@@ -39,6 +39,7 @@ import tempfile
 import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
 
@@ -94,16 +95,22 @@ class Recognizer:
             # The languages it can be told (Multilingual v2); none: it hears without being told.
             embedding = getattr(self.model, "language_embedding", None)
             self.languages = frozenset(getattr(embedding, "languages", ()))
-        self.lock = threading.Lock()  # one inference at a time: a single model, a single GPU queue
+        # One inference at a time, and always on the same thread: a single model, a single GPU queue. On CUDA a call
+        # from a thread that has not made one before costs ~300 ms more (GigaAM v4 on an RTX A400: 44 ms on one
+        # thread, 343 ms on a new thread each time), and ThreadingHTTPServer gives every request a new thread.
+        self.worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix=f"asr {model_name}")
         self.transcribe(np.zeros(SAMPLE_RATE, dtype=np.float32))  # warm-up: first MPS/CUDA call is slow
         log.info("loaded %s in %.1f s", model_name, time.monotonic() - started)
 
     def transcribe(self, samples: np.ndarray, language: str | None = None) -> str:
         """`language`: the gateway's hint (the household's language); Whisper takes it, None — it detects. GigaAM
         Multilingual v2 takes it when it is one of its languages; the other GigaAM and Parakeet hear without one."""
+        return self.worker.submit(self._transcribe, samples, language).result()
+
+    def _transcribe(self, samples: np.ndarray, language: str | None) -> str:
         samples = samples[: MAX_SECONDS * SAMPLE_RATE]
         if self.parakeet is not None:
-            with self.lock, torch.inference_mode():
+            with torch.inference_mode():
                 inputs = self.processor(samples, sampling_rate=SAMPLE_RATE, return_tensors="pt").to(self.device)
                 ids = self.parakeet.generate(**inputs, max_new_tokens=224)
                 row = ids[0].tolist() if hasattr(ids[0], "tolist") else list(ids[0])
@@ -112,17 +119,16 @@ class Recognizer:
                     text = text[0]
                 return text.strip()
         if self.whisper is not None:
-            with self.lock:
-                fd, path = tempfile.mkstemp(suffix=".wav")
-                os.close(fd)
-                try:
-                    write_wav(path, samples)
-                    segments, _ = self.whisper.transcribe(path, language=language, vad_filter=False)
-                    return " ".join(segment.text.strip() for segment in segments).strip()
-                finally:
-                    os.unlink(path)
+            fd, path = tempfile.mkstemp(suffix=".wav")
+            os.close(fd)
+            try:
+                write_wav(path, samples)
+                segments, _ = self.whisper.transcribe(path, language=language, vad_filter=False)
+                return " ".join(segment.text.strip() for segment in segments).strip()
+            finally:
+                os.unlink(path)
         told = told_language(language, self.languages)
-        with self.lock, torch.inference_mode():
+        with torch.inference_mode():
             try:
                 return self._transcribe_tensor(samples, told)
             except (AttributeError, TypeError) as error:
