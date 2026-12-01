@@ -31,6 +31,8 @@ pub mod reader;
 pub mod ready;
 pub mod routes;
 pub mod rules;
+/// The works and the chat in the home's search, and the model's `find` and `open` (docs/architecture/search.md).
+pub mod search_sources;
 pub mod store;
 pub mod system;
 pub mod systems;

@@ -9,7 +9,9 @@
 //! «игру») or names a work of the device. A verb of making is no sign: «сделай так, чтобы музыка замолчала» and
 //! «поставь таймер» are commands. Else — and when the model reads it as conversation — the brain answers as before,
 //! with the works' tools. A model that answers the call in words gets its
-//! JSON read all the same: some servers do not hold a model to a tool.
+//! JSON read all the same: some servers do not hold a model to a tool. An act that needs a work no work of the device
+//! fits (show, details…) goes to the conversation too, where the model can look in the home's past
+//! (docs/plans/home-search.md, «The way out of the reader»).
 
 use std::sync::{Arc, Weak};
 
@@ -23,7 +25,7 @@ use super::origin::Origin;
 use super::pack;
 use super::ready::Answer;
 use super::rules::{Heard, TalkRules};
-use super::work_tools::{alike, stems};
+use super::work_tools::{alike, stems, Found};
 use super::works::Face;
 use crate::dialog::llm::{LlmTool, ToolCall};
 use crate::dialog::{AnsweredBy, DialogContext, DialogService};
@@ -111,13 +113,14 @@ its short name.
 - add — they add to a thing or want it changed. Words for a thing being made go into that same work; a thing that is \
 ready or already on the desk gets a new version. Size, colours, beauty, layout are changes of the thing too.
 - status — how a thing goes, whether it is ready («как там виджет?», «делаешь?»). show — open it to try on. desk — put \
-it on the desk. details — what was done. stop — stop its work: only when they ask in so many words to stop, cancel or not make it («останови», «отмени», «не делай»); a «нет» or «не надо» alone is never stop.
+it on the desk. details — what was done, what it found, how it ended, its result. stop — stop its work: only when they ask in so many words to stop, cancel or not make it («останови», «отмени», «не делай»); a «нет» or «не надо» alone is never stop.
 - open — open the workshop. close — leave the workshop, in any words («выйди из режима мастерской», «хватит \
 мастерской»).
 - answer — the answer to the question waiting for one (below), in `answer`.
 - noise — a scrap of speech, a lone word or a sound that says nothing to do («Ос», «Виджут»).
 - talk — anything else: a question about the world, chat, thanks, a command for the home not about the things being \
-made (music, timers, the weather).
+made (music, timers, the weather). A question about something done or said before that «Сейчас» does not list \
+(yesterday's search, an agent's work that ended) is talk too: the conversation looks in the home's past.
 Never read words that only ask, thank or leave as `new`.";
 
 /// What the model's choice reads — its words and its calls: the call of `read`, or the same JSON in its words; None —
@@ -203,6 +206,11 @@ impl Reader {
             return None;
         }
         let heard = layer.heard_of(&device, text, reading)?;
+        // The way out (docs/plans/home-search.md): no work fits the act — the conversation answers, with `find`.
+        if layer.misses_its_work(&device, &heard) {
+            tracing::info!(target: "talk", "read on {device}: no work fits the act, the conversation answers");
+            return None;
+        }
         let since = now_ms();
         let said = self.rules.act(heard, origin).await?;
         // The history keeps the work's line, not the phrase (change 2).
@@ -214,6 +222,20 @@ impl Reader {
 }
 
 impl TalkLayer {
+    /// Whether an act the reader read needs a work no work of the device fits: showing, the desk, what was done, how
+    /// a named thing goes. Such a phrase is about something else — an agent's work of yesterday, a thing on another
+    /// device, an app — and the conversation, which can look in the home's past (`find`), answers it instead of «Сейчас
+    /// в работе ничего нет» (the hand check of 01.12). A bare «как там?» with nothing in work stays the layer's.
+    pub(super) fn misses_its_work(&self, device: &str, heard: &Heard) -> bool {
+        let thing = match heard {
+            Heard::Show { thing } | Heard::Desk { thing } => thing.as_deref(),
+            Heard::Status { thing: Some(thing) } => Some(thing.as_str()),
+            Heard::Details => None,
+            _ => return false,
+        };
+        matches!(self.find(device, thing), Found::None | Found::Thing(..))
+    }
+
     /// Whether a phrase on a device is about the works: read before the talk. The desk's apps by name do not count —
     /// «какая погода» is not about the app «Погода».
     pub fn wants_reading(&self, device: &str, text: &str) -> bool {
@@ -427,6 +449,26 @@ mod tests {
                 again: false,
             })
             .id
+    }
+
+    /// The hand check of 01.12: «посмотри, что агент нашёл» read as details with no work in focus went to «Сейчас в
+    /// работе ничего нет». An act that needs a work none fits goes to the conversation, which can look in the past.
+    #[test]
+    fn an_act_that_needs_a_work_none_fits_goes_to_the_conversation() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        assert!(layer.misses_its_work(COMPUTER, &Heard::Details));
+        assert!(layer.misses_its_work(COMPUTER, &Heard::Show { thing: None }));
+        assert!(layer.misses_its_work(COMPUTER, &Heard::Desk { thing: Some("платы".into()) }));
+        assert!(layer.misses_its_work(COMPUTER, &Heard::Status { thing: Some("поиск на Лазаде".into()) }));
+        assert!(
+            !layer.misses_its_work(COMPUTER, &Heard::Status { thing: None }),
+            "a bare «как там?» stays the layer's"
+        );
+        assert!(!layer.misses_its_work(COMPUTER, &Heard::Stop { thing: None }));
+        work(&layer, "Испанский: слова дня");
+        assert!(!layer.misses_its_work(COMPUTER, &Heard::Details), "the work in focus");
+        assert!(!layer.misses_its_work(COMPUTER, &Heard::Show { thing: Some("испанский".into()) }));
+        assert!(layer.misses_its_work("kitchen", &Heard::Details), "another device's work is no focus here");
     }
 
     /// The phrases of 14.11 that went wrong: each is read when the device is in the works' context, and only then.

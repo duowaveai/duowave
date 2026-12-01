@@ -4,7 +4,7 @@
 //! The live channel (src/live) and scenarios to come listen on the bus, not here.
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::Duration;
 
 use axum::extract::Query;
@@ -90,7 +90,13 @@ pub struct RequestsService {
     /// One publisher at a time, so an older snapshot never goes out after a newer one.
     publishing: Mutex<()>,
     keep_days: AtomicU32,
+    /// Whether the words of a request go to the home's search: not while the memory is off or paused, as the chat
+    /// keeps none then (search_source.rs). Unset — they go.
+    words_kept: OnceLock<WordsKept>,
 }
+
+/// Whether the words said now are kept (the memory's switch and pause), as the program asks it.
+pub type WordsKept = Arc<dyn Fn() -> bool + Send + Sync>;
 
 fn guard<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -118,6 +124,7 @@ impl RequestsService {
             pending: Mutex::new(Pending::default()),
             publishing: Mutex::new(()),
             keep_days: AtomicU32::new(keep_days),
+            words_kept: OnceLock::new(),
         });
         service.prune(now_ms());
         if keep_days > 0 {
@@ -127,6 +134,11 @@ impl RequestsService {
             }
         }
         service
+    }
+
+    /// Asks the memory's switch whether a request's words go to the home's search.
+    pub fn set_words_kept(&self, kept: WordsKept) {
+        let _ = self.words_kept.set(kept);
     }
 
     /// The sweep every 30 s, the prune every 6 hours, and the days to keep followed when someone else sets them
@@ -341,7 +353,9 @@ impl RequestsService {
         let keep_days = self.keep();
         let pruned = self.db.with(|c| {
             if keep_days == 0 {
-                return c.execute("DELETE FROM requests", []);
+                let all = c.execute("DELETE FROM requests", [])?;
+                super::search_source::prune(c);
+                return Ok(all);
             }
             let cutoff = chrono::DateTime::from_timestamp_millis(now.saturating_sub(keep_days as u64 * DAY_MS) as i64)
                 .map(iso)
@@ -351,6 +365,7 @@ impl RequestsService {
                 "DELETE FROM requests WHERE id NOT IN (SELECT id FROM requests ORDER BY started_at DESC LIMIT ?1)",
                 params![MAX_ROWS],
             )?;
+            super::search_source::prune(c);
             Ok(old + past_cap)
         });
         match pruned {
@@ -439,6 +454,8 @@ impl RequestsService {
 
     fn save(&self, view: &RequestView) {
         let steps = serde_json::to_string(&view.steps).unwrap_or_else(|_| "[]".into());
+        // Asked before the connection is taken: the memory reads its switch from the same database.
+        let searched = self.words_kept.get().is_none_or(|kept| kept());
         let saved = self.db.with(|c| {
             c.execute(
                 "INSERT INTO requests (id, device, session, kind, mode, status, started_at, ms, text, answer, capability,
@@ -465,7 +482,12 @@ impl RequestsService {
                     view.origin.as_ref().and_then(|origin| serde_json::to_string(origin).ok()),
                     view.thinking.as_ref().map(|line| line.to_string()),
                 ],
-            )
+            )?;
+            // Its row of the home's search, on the same connection, while the words are kept.
+            if searched {
+                super::search_source::index_request(c, &view.id);
+            }
+            Ok(())
         });
         if let Err(error) = saved {
             tracing::warn!("request {} not journaled: {error}", view.id.chars().take(8).collect::<String>());
@@ -727,6 +749,81 @@ mod tests {
             )
         })
         .unwrap();
+    }
+
+    fn finished(id: &str, started_at: &str, text: &str, answer: &str, thread: Option<&str>) -> RequestView {
+        let mut origin = crate::core::origin::Origin::computer(crate::core::origin::Activator::Text);
+        origin.thread = thread.map(str::to_string);
+        RequestView {
+            id: id.into(),
+            device: "computer".into(),
+            session: None,
+            kind: RequestKind::Text,
+            mode: "own".into(),
+            status: RequestStatus::Answered,
+            phase: None,
+            started_at: started_at.into(),
+            ms: Some(1500),
+            text: Some(text.into()),
+            partial: None,
+            answer: Some(answer.into()),
+            capability: None,
+            executor: None,
+            steps: Vec::new(),
+            error: None,
+            parent: None,
+            tokens: None,
+            origin: Some(origin),
+            thinking: None,
+            thought_in: None,
+        }
+    }
+
+    /// A finished request is in the home's search (docs/architecture/search.md): whose its chat is, found by another
+    /// form of its words, opened whole; not while the memory keeps no words; gone with the journal's prune.
+    #[test]
+    fn a_finished_request_is_in_the_search_while_words_are_kept_and_leaves_with_the_journal() {
+        use crate::search::{Query, Search, Seeker};
+        use std::sync::atomic::AtomicBool;
+        let built = build_with(Some(30));
+        let db = built.db.clone();
+        let search = Search::new(db.clone());
+        search.add(super::super::search_source::JournalSource::new(db.clone()));
+        let anna = crate::talk::threads::main_of(&db, "p-anna", 1).unwrap();
+        let now = chrono::Utc::now();
+        let today = iso(now);
+        built.service.save(&finished("r1", &today, "Какая погода в Пхукете?", "Жарко, +32.", Some(&anna.id)));
+        built.service.save(&finished("r2", &today, "Погода на завтра?", "Дождь.", None));
+        let found = |who: &Seeker| -> Vec<String> {
+            let query = Query { words: vec!["погоду".into(), "phuket".into()], ..Query::default() };
+            let mut refs: Vec<String> = search.find(&query, who).hits.into_iter().map(|hit| hit.reference).collect();
+            refs.sort();
+            refs
+        };
+        assert_eq!(found(&Seeker::Person("p-anna".into())), ["journal:r1", "journal:r2"]);
+        assert_eq!(found(&Seeker::Household), ["journal:r2"], "a phrase of a person's chat is theirs");
+        let opened = search.open("journal:r1", &Seeker::Person("p-anna".into())).unwrap();
+        assert!(opened.text.contains("Said: Какая погода в Пхукете?") && opened.text.contains("Answer: Жарко, +32."));
+        assert!(search.open("journal:r1", &Seeker::Household).is_none());
+
+        // The memory paused: the words are not kept for the search, as the chat keeps none.
+        let kept = Arc::new(AtomicBool::new(false));
+        {
+            let kept = kept.clone();
+            built.service.set_words_kept(Arc::new(move || kept.load(Ordering::Relaxed)));
+        }
+        built.service.save(&finished("r3", &today, "Погода в Бангкоке?", "Тепло.", None));
+        assert_eq!(found(&Seeker::Household), ["journal:r2"]);
+
+        // A month and a day later the journal lets the rows go, and the search with it.
+        let later = now.timestamp_millis() as u64 + 31 * DAY_MS;
+        built.service.prune(later);
+        assert!(found(&Seeker::Person("p-anna".into())).is_empty());
+        // Filled from the journal, as at the first start after the update: what the journal has now. The filling
+        // cannot tell a paused memory's words, r4's: it writes what the journal keeps.
+        built.service.save(&finished("r4", &iso(now), "Погода в Пхукете", "Жарко.", None));
+        assert_eq!(search.fill(), 1);
+        assert_eq!(found(&Seeker::Household), ["journal:r4"]);
     }
 
     /// A journal of before Thinking's column (docs/plans/thinking.md, D2) is brought to the new schema on opening:

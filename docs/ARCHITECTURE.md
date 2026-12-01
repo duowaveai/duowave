@@ -30,7 +30,7 @@ Docker или на самой колонке — тогда без тяжёлы�
 
 Модули шлюза стоят на этажах. Модуль пользуется своим этажом и теми, что ниже, — как в доме: из кухни спускаются в
 подвал за банкой, а не наоборот. Этажи — крейты воркспейса (план): «Основание» —
-`crates/duowave-base`, «Права» — `crates/duowave-rights`, «Голос» — `crates/duowave-voice`, «Мозг» —
+`crates/duowave-base`, «Права» — `crates/duowave-rights`, «Поиск» — `crates/duowave-search`, «Голос» — `crates/duowave-voice`, «Мозг» —
 `crates/duowave-brain`, «Уши» — `crates/duowave-ears`, «Приложения» — `crates/duowave-apps`, «Дом» —
 `crates/duowave-home`, «Только компьютер» — `crates/duowave-pc`; «Программа» — `gateway/src/` (крейт `duowave`). Каждый
 крейт и программа передают модули нижних под их же именами, так что `crate::config` в любом крейте и `duowave::config`
@@ -43,6 +43,7 @@ Docker или на самой колонке — тогда без тяжёлы�
 | Основание | настройки и `.env`, база SQLite и миграции, секреты, исходящий HTTP, ответы API и кто спрашивает, языки, общие типы и события, домашние сети и сроки хранения | `config` `storage` `secrets` `utils` `platform` `locale` `core` `settings` `operations` |
 | Чутьё | one judge of phrases for both sides of the door: is the thought over, is it ours, what a phrase in the window is (`crates/duowave-sense`) | `sense` |
 | Права | ядро «Связей» — адреса, ступени, правило, цепочка вызова, согласие, журнал, договор поставщика, сохранённые связи; люди, роли и ключи API | `rights` `access` |
+| Поиск | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources — «Мозг» the works and the chat, «Уши» the journal ([contract](architecture/search.md), plan) | `search` |
 | Голос | VAD, распознавание, синтез, конец фразы; заглушки своих голосов и магазина моделей¹; договор «уха» — что ухо говорит о себе, что умеет (громкость, плеер, таймеры…), режимы дома и выбор «колонка или микрофон» | `speech` `voice_lab` `models` `ear` |
 | Мозг | модели и дороги к ним, вход к поставщикам, разговор без колонки, память, характеры, навыки и маршруты, долгие задачи, ночная работа | `dialog` `router` `oauth` `talk` `memory` `characters` `skills` `tasks` `sleep` |
 | Уши | переходники ушей к договору — сейчас один, Станция Яндекса: её протокол, сессии и команды, связь с Яндексом (за фичей `yandex-station`), медиа, журнал и отладка; колонки и их одобрение; слово-активатор; живой канал пульта; журнал запросов; the computer's own voice channel (feature `computer-ear`, the computer's build only) | `gateway` `stations` `activator` `live` `requests` `channel` |
@@ -100,6 +101,7 @@ Node, он в git под тегом `node-gateway-last` ([gateway/PORTING.md](..
 | Дом и устройства | [architecture/home.md](architecture/home.md) |
 | Пакеты и плагины, «Как называем и где работает» | [architecture/packages.md](architecture/packages.md) |
 | Шина «Связи» | [architecture/bus.md](architecture/bus.md) |
+| Search in the home: one tool, sources on their floors | [architecture/search.md](architecture/search.md) |
 | Разговор без колонки, слой разговора | [architecture/talk.md](architecture/talk.md) |
 | Thinking behind the door: `OurThinking`, the card, the rounds, the turn's line | [architecture/talk.md](architecture/talk.md#thinking-behind-the-door-cratesduowave-brainsrcthinking-plan) |
 | Отладка — первый класс | [architecture/debugging.md](architecture/debugging.md) |

@@ -3,6 +3,22 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.22.0 — 01.12.2026
+
+- **The character finds what was at home before.** Ask "what did the agent find on Lazada yesterday?" or "when did I
+  ask about the weather in Phuket?" and the character looks it up itself: in the works (with an agent's whole answer),
+  in the chat with its projects and in the journal of requests. Words of any language meet in any of their forms
+  ("Лазаде" and "Лазада", "boards" and "board"), and the character turns "yesterday" or "last week" into dates. A person
+  finds their own talk and the home's shared one; a voice at a speaker finds the home's shared things only, and a guest
+  nothing. While the memory is off or paused, the words said then are not kept for the search, as in the chat. The
+  first start after the update fills the search with what is already there, in the background.
+- **A question about a work no work fits goes to the character.** "Show what it found" with nothing in work used to get
+  "Nothing is in work now"; now the character answers it and can look in the past.
+- **"Make your own" on the desk stands below the top bar** instead of under it.
+- **Recognition on a graphics card answers about five times faster.** The recognition server runs every request on
+  one thread of its model, so a short phrase on CUDA takes about 60 ms instead of about 340 ms. On the processor
+  nothing changes (#4, thanks @salekseev).
+
 ## 0.21.0 — 01.12.2026
 
 - **The built-in agent on a Mac.** "Settings → Agent" can now turn on DuoWave's own agent, the "Agent", in

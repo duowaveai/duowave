@@ -112,9 +112,10 @@ async fn answers_the_check_chat_as_a_stream_of_events() {
     let events = events(response.unwrap()).await;
     let types: Vec<&str> = events.iter().map(|event| event["type"].as_str().unwrap()).collect();
     assert_eq!(types, ["start", "text", "done"]);
-    // No connectors here: the tools are the memory's own — remember, forget, recall (src/memory/tools.rs) — and
-    // the works' — work_start, work_add, work_do (src/talk/work_tools.rs).
-    assert_eq!(events[0], json!({ "type": "start", "model": "home-small", "provider": "Дома", "tools": 6 }));
+    // No connectors here: the tools are the memory's own — remember, forget, recall (src/memory/tools.rs) —, the
+    // search's — find, open_found (talk/search_sources.rs) — and the works' — work_start, work_add, work_do
+    // (src/talk/work_tools.rs).
+    assert_eq!(events[0], json!({ "type": "start", "model": "home-small", "provider": "Дома", "tools": 8 }));
     assert_eq!(events[1]["text"], json!("Да."));
     assert_eq!(model.forgotten.lock().unwrap().as_slice(), ["panel:u2"], "its own history per person");
 }
@@ -157,7 +158,11 @@ async fn shows_every_tool_call_with_what_it_returned() {
     .await;
     let types: Vec<&str> = events.iter().map(|event| event["type"].as_str().unwrap()).collect();
     assert_eq!(types, ["start", "tool", "result", "text", "text", "done"]);
-    assert_eq!(events[0]["tools"], json!(7), "the fixture's echo, the memory's three and the works' three");
+    assert_eq!(
+        events[0]["tools"],
+        json!(9),
+        "the fixture's echo, the memory's three, the search's two, the works' three"
+    );
     assert_eq!(
         events[1],
         json!({ "type": "tool", "name": "mcp_fixture__echo", "server": "Fixture", "input": { "text": "да" } })

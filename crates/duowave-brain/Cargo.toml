@@ -9,9 +9,9 @@ publish.workspace = true
 [features]
 # The gateway's own switches, passed down (gateway/Cargo.toml). The characters' voices on a computer are the
 # computer's floor's (crates/duowave-pc).
-station = ["duowave-base/station", "duowave-voice/station"]
+station = ["duowave-base/station", "duowave-search/station", "duowave-voice/station"]
 # What the tests of the crates above take from this one (the brain's, the dialog's and the sign-in's stand-ins).
-testing = ["duowave-base/testing", "duowave-door/testing", "duowave-sense/testing", "duowave-voice/testing"]
+testing = ["duowave-base/testing", "duowave-door/testing", "duowave-search/testing", "duowave-sense/testing", "duowave-voice/testing"]
 
 [dependencies]
 # The door to the audio side: Thinking's first implementation of it is the talk layer (talk/thinking.rs).
@@ -20,6 +20,8 @@ duowave-base = { path = "../duowave-base" }
 # «Чутьё»: the words of the thought and of the window (talk/listen.rs, talk/window.rs).
 duowave-sense = { path = "../duowave-sense" }
 duowave-voice = { path = "../duowave-voice" }
+# «Поиск»: the works and the chat are its sources, and the model's `find` and `open` (talk/search_sources.rs).
+duowave-search = { path = "../duowave-search" }
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true

@@ -5,6 +5,7 @@
     { "name": "base", "title": "Основание", "modules": ["config", "storage", "secrets", "utils", "locale", "platform", "core", "settings", "operations", "lib"] },
     { "name": "sense", "title": "Чутьё", "modules": ["sense"] },
     { "name": "rights", "title": "Права", "modules": ["rights", "access"] },
+    { "name": "search", "title": "Поиск", "modules": ["search"] },
     { "name": "voice", "title": "Голос", "modules": ["speech", "voice_lab", "models", "ear"] },
     { "name": "brain", "title": "Мозг", "modules": ["dialog", "router", "oauth", "talk", "thinking", "memory", "characters", "skills", "tasks", "sleep"] },
     { "name": "ears", "title": "Уши", "modules": ["gateway", "stations", "activator", "live", "requests", "channel"] },

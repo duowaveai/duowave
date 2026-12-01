@@ -706,6 +706,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-shell:has(.desk-canvas) .desk-canvas { top: env(safe-area-inset-top); }
 .k-shell:has(.desk-canvas) .desk-plane { top: calc(50% + var(--k-top-h) / 2); }
 .k-shell:has(.desk-canvas) .desk-canvas-banner { top: calc(var(--k-top-h) + 16px); }
+.k-shell:has(.desk-canvas) .desk-float { top: calc(var(--k-top-h) + 16px); }
 .k-shell:has(.desk-canvas) > .k-top { pointer-events: none; }
 .k-shell:has(.desk-canvas) > .k-top > * { pointer-events: auto; }
 .k-phone-title { display: none; }

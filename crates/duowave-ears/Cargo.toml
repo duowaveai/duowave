@@ -10,7 +10,7 @@ build = "build.rs"
 [features]
 # The gateway's own switches, passed down (gateway/Cargo.toml). Connecting stations over SSH and finding them on the
 # network is the computer's floor's (crates/duowave-pc).
-station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station"]
+station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-search/station", "duowave-voice/station", "duowave-brain/station"]
 # The Station's adapter to the ear contract (src/gateway: Yandex's protocol, the uniproxy server and sessions, the relay
 # to Yandex, the Station's commands; Alice's listener, src/activator). A build without it is a home without Yandex's
 # Station — the computer's microphone, the panel, the apps.
@@ -30,6 +30,8 @@ duowave-base = { path = "../duowave-base" }
 duowave-rights = { path = "../duowave-rights" }
 duowave-voice = { path = "../duowave-voice" }
 duowave-brain = { path = "../duowave-brain" }
+# «Поиск»: the journal is one of its sources (requests/search_source.rs).
+duowave-search = { path = "../duowave-search" }
 anyhow.workspace = true
 axum.workspace = true
 base64.workspace = true

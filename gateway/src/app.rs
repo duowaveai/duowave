@@ -133,6 +133,8 @@ pub struct App {
     pub talk: Arc<crate::talk::TalkLayer>,
     /// The chat (src/talk/chat.rs, docs/plans/own-agent/home-agent.md): a person's general chat and their projects.
     pub chat: Arc<crate::talk::chat::Chat>,
+    /// The home's search (docs/architecture/search.md): its sources, the index, the model's `find` and `open`.
+    pub search: Arc<crate::search::Search>,
     /// The work systems (talk/systems.rs, docs/plans/work-systems.md): ours and those of the installed cards.
     pub systems: Arc<crate::talk::systems::Systems>,
     /// `/mcp/home` (docs/plans/own-agent.md, stage 1): DuoWave's MCP server for an agent on this computer.
@@ -236,6 +238,8 @@ impl App {
         self.skills.start();
         // The chat writes the talk and the works' lines as they happen, and folds old days (src/talk/chat.rs).
         self.chat.start();
+        // The search's index gets what was there before it, once, in the background (docs/architecture/search.md).
+        self.search.fill_later();
         // A new chat (the update made its tables) starts with the last week of the journal: the talk is not empty.
         let query = crate::requests::HistoryQuery { limit: Some(200.0), ..Default::default() };
         if let Ok(views) = self.requests.history(&query) {
@@ -1022,6 +1026,16 @@ impl App {
         // project's folder is made in the home folder.
         let chat = crate::talk::chat::Chat::new(db.clone(), events.clone(), talk.clone(), Some(memory.clone()));
         chat.set_folders(Arc::new(crate::client::chat::HomeProjects(bus.clone())));
+        // The home's search (docs/architecture/search.md): each floor's source of what was there — the works and the
+        // chat of «Мозг», the journal of «Уши». The journal's words go to it while the memory keeps words, as the chat.
+        let search = crate::search::Search::new(db.clone());
+        search.add(crate::talk::search_sources::WorksSource::new(&talk));
+        search.add(crate::talk::search_sources::ChatSource::new(db.clone()));
+        search.add(crate::requests::search_source::JournalSource::new(db.clone()));
+        {
+            let memory = Arc::downgrade(&memory);
+            requests.set_words_kept(Arc::new(move || memory.upgrade().is_none_or(|memory| memory.writing().is_ok())));
+        }
         {
             let live = live.clone();
             chat.set_panels(Arc::new(move || live.size() > 0));
@@ -1365,6 +1379,10 @@ impl App {
         if let Err(error) = connectors.register(Arc::new(crate::memory::tools::MemoryConnector::new(&memory))) {
             tracing::error!("{error}");
         }
+        // The search's tools for the model: `find` and `open` over the home's past (talk/search_sources.rs).
+        if let Err(error) = connectors.register(Arc::new(crate::talk::search_sources::SearchConnector::new(&search))) {
+            tracing::error!("{error}");
+        }
         // The works' tools for the brain: begin a thing from the whole wish, how it goes, the desk (src/talk).
         if let Err(error) = connectors.register(Arc::new(crate::talk::work_tools::TalkConnector::new(&talk))) {
             tracing::error!("{error}");
@@ -1696,6 +1714,7 @@ impl App {
             workshop,
             talk,
             chat,
+            search,
             systems,
             home_line,
             agent_links,

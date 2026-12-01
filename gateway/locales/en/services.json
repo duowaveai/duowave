@@ -1194,5 +1194,9 @@
   "На этом компьютере нет сервера голосов.": "This computer has no voice server.",
   "Голос в облаке не настроен.": "No voice in the cloud is set up.",
   "Облака закрыты регулятором «Что может уходить из дома»: этот голос сейчас не звучит.": "The clouds are closed by “What may leave the home”: this voice does not speak now.",
-  "Где работает каждое умение": "Where each ability works"
+  "Где работает каждое умение": "Where each ability works",
+  "Поиск": "Search",
+  "Что было дома: работы, чат, журнал запросов": "What was at home: works, the chat, the journal of requests",
+  "включён": "on",
+  "не запущен": "not running"
 }

@@ -1,0 +1,29 @@
+[package]
+name = "duowave-search"
+description = "DuoWave's floor «Поиск»: one search of the home for the model and for agents — the sources' contract, the registry, the FTS5 index in the gateway's database, and words of any language split and stemmed (charabia, rust-stemmers)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The gateway's own switches, passed down (gateway/Cargo.toml).
+station = ["duowave-base/station"]
+# What the tests of the crates above take from this one.
+testing = ["duowave-base/testing"]
+
+[dependencies]
+duowave-base = { path = "../duowave-base" }
+# Meilisearch's tokenizer: a text split by its script and language, each word normalized (case, diacritics, the forms
+# of letters). Without the scripts that need a dictionary (Chinese, Japanese, Korean, Thai, Khmer) and German
+# compounds: their dictionaries would weigh on the speaker's build.
+charabia = { version = "0.10.0", default-features = false, features = ["greek", "hebrew", "turkish", "vietnamese", "swedish-recomposition"] }
+rusqlite.workspace = true
+# Snowball stems in about twenty languages: «Лазаде» and «Лазада», «boards» and «board» meet.
+rust-stemmers = "1.2.0"
+tracing.workspace = true
+# Letters charabia leaves apart («и» and its breve) put back together: «й» stays «й», «ё» stays one letter.
+unicode-normalization = "0.1.25"
+
+[dev-dependencies]
+duowave-base = { path = "../duowave-base", features = ["testing"] }

@@ -95,7 +95,7 @@ yandex-station = ["duowave-ears/yandex-station", "duowave-apps/yandex-station", 
 # MCP servers as programs on this computer (npx, uvx) too.
 pc = ["dep:duowave-pc", "duowave-pc/pc", "dep:libc", "duowave-ears/computer-ear"]
 # The build for the station itself: none of the PC parts; mimalloc in place of musl's allocator (src/main.rs).
-station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station", "duowave-apps/station", "duowave-home/station", "dep:mimalloc", "dep:libmimalloc-sys"]
+station = ["yandex-station", "duowave-base/station", "duowave-rights/station", "duowave-search/station", "duowave-voice/station", "duowave-brain/station", "duowave-ears/station", "duowave-apps/station", "duowave-home/station", "dep:mimalloc", "dep:libmimalloc-sys"]
 # Recognition on this computer itself (src/speech/asr/local): GigaAM, Parakeet and Whisper as GGUF through
 # transcribe.cpp, in a worker process of this same program. The desktop app's build; transcribe.cpp compiles from C++
 # source, so the build needs cmake and a C++ toolchain (docs/plans/speech-servers.md).
@@ -119,6 +119,7 @@ midi = ["duowave-apps/midi"]
 # The floors below, crates of their own (crates/, docs/plans/modular-gateway.md).
 duowave-base = { path = "../crates/duowave-base" }
 duowave-rights = { path = "../crates/duowave-rights" }
+duowave-search = { path = "../crates/duowave-search" }
 duowave-voice = { path = "../crates/duowave-voice" }
 duowave-brain = { path = "../crates/duowave-brain" }
 duowave-ears = { path = "../crates/duowave-ears" }

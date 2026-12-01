@@ -12,7 +12,8 @@
 //! 5. the numbers are here, in one place.
 //!
 //! The table is `works` (migration 0012). A work that was going on when the gateway stopped becomes `interrupted` at
-//! the next start: nothing restarts by itself.
+//! the next start: nothing restarts by itself. Each record written writes its row of the home's search too
+//! (search_sources.rs), and a work dropped after a month leaves it.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -437,10 +438,13 @@ impl Works {
         }
         if let Some(db) = &db {
             let _ = db.with(|c| {
-                c.execute(
+                let gone = c.execute(
                     "DELETE FROM works WHERE ended_at IS NOT NULL AND ended_at < ?1",
                     params![(now.saturating_sub(KEPT_MS)) as i64],
-                )
+                )?;
+                // The search keeps no work the table dropped.
+                super::search_sources::prune_works(c);
+                Ok(gone)
             });
             for work in &cut {
                 save(db, work);
@@ -686,8 +690,10 @@ fn save(db: &Db, work: &Work) {
                 work.outside,
                 work.watched,
             ],
-        )
-        .map(|_| ())
+        )?;
+        // The search's row of the work, on the same connection (docs/architecture/search.md).
+        super::search_sources::index_work(c, work);
+        Ok(())
     });
     if let Err(error) = saved {
         tracing::warn!(target: "talk", "the work {} is not kept: {error}", work.id);

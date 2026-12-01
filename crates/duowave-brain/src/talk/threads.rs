@@ -11,6 +11,8 @@
 //!   one line (`system`). A line may carry a card (JSON): `{kind: work, work, state}` — a work's card, drawn from the
 //!   work as it is now. While the memory is paused the words are not kept: the line keeps its card only.
 //! - A request of the journal writes its words once: the pair (request, who) is unique.
+//! - A line with words is in the home's search (search_sources.rs): written, moved, emptied, folded and deleted there
+//!   in the same transaction as here.
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
@@ -263,6 +265,8 @@ pub fn update_project(
     db.with(|c| {
         if let Some(title) = title {
             c.execute("UPDATE talk_threads SET title = ?2 WHERE id = ?1 AND kind = 'project'", params![id, title])?;
+            // The project's name is its lines' title in the search.
+            super::search_sources::index_thread(c, id);
         }
         if let Some(folder) = folder {
             c.execute("UPDATE talk_threads SET folder = ?2 WHERE id = ?1 AND kind = 'project'", params![id, folder])?;
@@ -288,6 +292,7 @@ pub fn delete_project(db: &Db, id: &str) -> rusqlite::Result<bool> {
         }
         t.execute("DELETE FROM talk_messages WHERE thread_id = ?1", [id])?;
         t.execute("DELETE FROM talk_threads WHERE id = ?1", [id])?;
+        super::search_sources::prune_lines(t);
         Ok(true)
     })
 }
@@ -322,6 +327,7 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
             "UPDATE talk_threads SET updated_at = MAX(updated_at, ?2) WHERE id = ?1",
             params![line.thread, line.at as i64],
         )?;
+        super::search_sources::index_line(t, id);
         t.query_row(&format!("SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE id = ?1"), [id], message_of).map(Some)
     })
 }
@@ -377,7 +383,12 @@ pub fn work_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
 
 /// A line moves to another thread («перенеси в „Переезд“»).
 pub fn move_line(db: &Db, id: i64, thread: &str) -> rusqlite::Result<bool> {
-    db.with(|c| c.execute("UPDATE talk_messages SET thread_id = ?2 WHERE id = ?1", params![id, thread]).map(|n| n > 0))
+    db.with(|c| {
+        let moved = c.execute("UPDATE talk_messages SET thread_id = ?2 WHERE id = ?1", params![id, thread])? > 0;
+        // Its chat's owner and name come with it.
+        super::search_sources::index_line(c, id);
+        Ok(moved)
+    })
 }
 
 /// The lines with the memory's copy `episode` lose their words («Забудь совсем», decision 7): a card stays.
@@ -386,6 +397,8 @@ pub fn erase_episode(db: &Db, episode: &str) -> rusqlite::Result<usize> {
         let cleared =
             t.execute("UPDATE talk_messages SET text = '' WHERE episode_id = ?1 AND card IS NOT NULL", [episode])?;
         let removed = t.execute("DELETE FROM talk_messages WHERE episode_id = ?1 AND card IS NULL", [episode])?;
+        // Forgotten for the search too.
+        super::search_sources::prune_lines(t);
         Ok(cleared + removed)
     })
 }
@@ -428,6 +441,9 @@ pub fn fold_day(db: &Db, thread: &str, ids: &[i64], line: NewMessage) -> rusqlit
             "INSERT INTO talk_messages (thread_id, at, who, text, card) VALUES (?1, ?2, 'system', ?3, ?4)",
             params![thread, line.at as i64, line.text, card],
         )?;
+        let day = t.last_insert_rowid();
+        super::search_sources::prune_lines(t);
+        super::search_sources::index_line(t, day);
         Ok(())
     })
 }
