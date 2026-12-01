@@ -69,6 +69,9 @@ What a gateway user can see, release by release. The format follows
   than a week fold into one line a day. Without a remembered place the panel opens on "Chat". "Open projects", "open
   the desk" and "open the chat" work on the talk key too: the window comes up on that place. The dock's line shows your
   own talk key from the settings.
+- **Alice answers what DuoWave gives her on a Yandex Station Midi too.** Some speakers ask Yandex to wait on every
+  request. On them, requests DuoWave passed to Alice, such as "Turn on music", ended with "Yandex did not answer".
+  Now Alice answers them (#3, thanks @salekseev).
 - **Smaller things from the hand check.** A speaker set to "Speaker" in its room answers by itself even while the
   computer listens by its microphone. A newly chosen character shows on top, in its panel and in the chat at once,
   with its own picture. Under the character a status shows only when something waits or runs. The desk runs under
