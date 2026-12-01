@@ -78,6 +78,10 @@ name = "talk"
 required-features = ["yandex-station"]
 
 [[test]]
+name = "chat"
+required-features = ["yandex-station"]
+
+[[test]]
 name = "works"
 required-features = ["yandex-station"]
 

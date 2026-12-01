@@ -313,13 +313,17 @@ const API_KEY: &str = "own-agent:api-key";
 /// The secret of the home line's key its connection got: the door adds it to the machine's calls.
 const HOME_KEY: &str = "own-agent:home-key";
 /// Failures this close together pause it.
+#[cfg(target_os = "macos")]
 const FAILURES: usize = 3;
+#[cfg(target_os = "macos")]
 const FAILURE_WINDOW: Duration = Duration::from_secs(300);
 /// How long Hermes may take to answer after the machine started (its first start seeds its home).
+#[cfg(target_os = "macos")]
 const HERMES_READY: Duration = Duration::from_secs(240);
 /// The supervisor looks this often.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// The machine's clock is set again this often (a Mac's sleep stops it).
+#[cfg(target_os = "macos")]
 const CLOCK_EVERY: Duration = Duration::from_secs(300);
 /// vsock ports (agent-box/README.md).
 pub const DOOR_PORT: u32 = 7781;
@@ -339,6 +343,7 @@ pub struct OwnAgent {
     /// Why it cannot run here; Ok when it can.
     supported: Result<(), String>,
     /// AGENT_BOX_FILE: a machine built here, instead of the release's.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     local_box: Option<PathBuf>,
     state: Mutex<State>,
     wake: Notify,
@@ -445,6 +450,7 @@ impl OwnAgent {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn phase(&self, phase: Phase) {
         let mut state = locked(&self.state);
         state.phase = Some(phase);
@@ -561,6 +567,7 @@ impl OwnAgent {
         self.halt(Duration::from_secs(4)).await;
     }
 
+    #[cfg(target_os = "macos")]
     fn failed(&self, why: String) {
         tracing::warn!(target: "own_agent", "{why}");
         let mut state = locked(&self.state);
