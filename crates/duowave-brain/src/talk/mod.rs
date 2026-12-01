@@ -11,6 +11,8 @@
 
 pub mod actions;
 pub mod asked;
+/// The chat: a person's general chat and their projects (docs/plans/own-agent/home-agent.md, stages 6 and 8).
+pub mod chat;
 pub mod door;
 pub mod executor;
 pub mod folder;
@@ -35,6 +37,8 @@ pub mod systems;
 pub mod task_work;
 /// The talk layer behind the door to the audio side (docs/plans/audio-thinking-contract.md).
 pub mod thinking;
+/// The chat's store: threads and their lines (migration 0021).
+pub mod threads;
 /// The thought's numbers and the words of the language pack are «Чутьё»'s (crates/duowave-sense, since 27.11.2026).
 pub use crate::sense::{thought, words};
 pub mod tools;
@@ -95,6 +99,7 @@ pub struct Parts {
 crate::route_needs!(
     Parts,
     Arc<TalkLayer>,
+    Arc<chat::Chat>,
     Arc<crate::router::Router>,
     Arc<crate::dialog::PersonaService>,
     Arc<crate::settings::SettingsService>,
@@ -109,7 +114,7 @@ pub type Journal = Arc<dyn Fn(RequestStart) -> Arc<RequestHandle> + Send + Sync>
 /// A person → the connectors' tools they may use.
 pub type ConnectorTools = Arc<dyn Fn(&Principal) -> Vec<ToolContribution> + Send + Sync>;
 
-pub const NO_MODEL: &str = "Модель не выбрана: добавьте провайдера в «Персонаж» → «Мышление».";
+pub const NO_MODEL: &str = "Модель не выбрана: добавьте её в «Настройки» → «Модель».";
 
 /// Where the phrase was recognized before it came here (the panel's `POST /api/v1/listen`), for the journal's step.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,18 +145,11 @@ pub struct Turn {
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum TalkEvent {
     /// The request of the journal, and where the brain thinks: `home` or `cloud`.
-    Start {
-        request: String,
-        by: &'static str,
-    },
+    Start { request: String, by: &'static str },
     /// A phrase ready to be said.
-    Phrase {
-        text: String,
-    },
+    Phrase { text: String },
     /// A tool works: its name for people.
-    Tool {
-        name: String,
-    },
+    Tool { name: String },
     Done {
         said: String,
         by: &'static str,
@@ -172,6 +170,10 @@ pub enum TalkEvent {
     },
     Error {
         message: String,
+        /// The failure's own words, when it has them (`SpokenFailure`: no model on the line, the plan's limit): said
+        /// in place of «Не получилось ответить. Подробности в пульте.» (owner's hand check 01.12).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        spoken: Option<String>,
     },
 }
 
@@ -360,7 +362,8 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
                     }
                     let message: String = parts.secrets.redact(&format!("{error:#}")).chars().take(300).collect();
                     trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
-                    let _ = events.send(TalkEvent::Error { message });
+                    let spoken = crate::talk::pack::spoken_of(&error);
+                    let _ = events.send(TalkEvent::Error { message, spoken });
                     return;
                 }
                 None => {

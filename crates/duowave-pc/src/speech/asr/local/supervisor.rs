@@ -8,7 +8,9 @@
 //! - A new model loads in a new worker while the old one goes on serving; it takes over once it is in.
 //! - The worker ends with the gateway: it reads its stdin, and the gateway's end closes it, a crash too.
 //! - The model follows the household's language (catalog::pick): a one-language choice gives way to a model that is
-//!   here and knows the language; none here — the choice serves, and the status names the model to fetch.
+//!   here and knows the language; none here — the choice serves, and the status names the model to fetch. A fresh
+//!   computer fetches nothing before the language is known, then the language's small first model.
+//! - Hearing through the internet chosen for this computer: the model rests, out of memory (`rest`).
 //!
 //! The way Handy keeps its engine (engine_supervisor/supervisor.rs, MIT), cut to what a gateway needs: one model,
 //! whole phrases, no streaming.
@@ -306,6 +308,8 @@ pub struct LocalStatus {
     pub language: Option<String>,
     /// The model to fetch for that language: nothing here knows it (the person fetches it, nothing is fetched).
     pub needs: Option<String>,
+    /// The internet hears for this computer: the model is not in memory (`LocalAsr::rest`).
+    pub resting: bool,
 }
 
 /// The household's language now (the gateway reads its setting; a test says it).
@@ -367,6 +371,8 @@ struct State {
     failures: VecDeque<Instant>,
     /// The download under way and the model it is for: a new choice stops it.
     downloading: Option<(String, CancellationToken)>,
+    /// The internet hears for this computer (`rest`): no worker, no download.
+    resting: bool,
 }
 
 pub struct LocalAsr {
@@ -387,11 +393,6 @@ impl Drop for LocalAsr {
             cancel.cancel();
         }
     }
-}
-
-/// The model a choice names: ours by that name, else the default.
-fn wanted_model(asked: Option<&str>) -> &'static str {
-    asked.and_then(catalog::find).map_or(catalog::DEFAULT_MODEL, |entry| entry.model)
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -480,6 +481,47 @@ impl LocalAsr {
         self.lock().chosen.clone()
     }
 
+    /// Nothing to serve (a fresh computer before its household's language is known): a download stops.
+    fn unchoose(&self) {
+        {
+            let mut state = self.lock();
+            state.chosen = None;
+            state.phase = None;
+            state.error = None;
+            if let Some((_, cancel)) = state.downloading.take() {
+                cancel.cancel();
+            }
+        }
+        self.wake.notify_one();
+    }
+
+    /// Hearing through the internet chosen for this computer (docs/plans/onboarding-computer.md, part D): the model
+    /// is not kept in memory — the worker ends, a download stops, nothing loads — until local hearing is wanted again.
+    pub fn rest(&self, resting: bool) {
+        {
+            let mut state = self.lock();
+            if state.resting == resting {
+                return;
+            }
+            state.resting = resting;
+            if resting {
+                if let Some((_, cancel)) = state.downloading.take() {
+                    cancel.cancel();
+                }
+            }
+        }
+        tracing::info!(
+            target: "speech",
+            "local recognition: {}",
+            if resting { "resting, the internet hears" } else { "this computer hears again" }
+        );
+        self.wake.notify_one();
+    }
+
+    pub fn resting(&self) -> bool {
+        self.lock().resting
+    }
+
     /// The language recognition is for now: ASR_LANGUAGE, else the household's.
     pub fn language(&self) -> Option<String> {
         crate::speech::asr::wanted_language(self.options.language.as_deref(), (self.options.household)())
@@ -487,21 +529,30 @@ impl LocalAsr {
 
     /// The person's choice (None: none yet), served as the household's language allows (catalog::pick): a model that
     /// does not know the language gives way to one here that does; none here — it serves still, and the status names
-    /// the model to fetch. Only the person's own choice is ever fetched.
+    /// the model to fetch. Only the person's own choice is fetched, and on a fresh computer the language's first
+    /// model (catalog::first_for) once the language is known: before it nothing serves and nothing is fetched.
     pub fn serve(&self, asked: Option<&str>) {
         if let Some(other) = asked.filter(|model| catalog::find(model).is_none()) {
-            tracing::warn!(
-                target: "speech",
-                "asr: {other} runs only on a recognition server; this computer hears with {}",
-                catalog::DEFAULT_MODEL
-            );
+            tracing::warn!(target: "speech", "asr: {other} runs only on a recognition server; this computer hears with its own");
         }
         let language = self.language();
         let models_dir = self.models_dir();
         let pick = catalog::pick(asked, language.as_deref(), |entry| {
             download::present(&models_dir.join(entry.file), entry.size)
         });
-        let wanted = wanted_model(asked);
+        let Some(pick) = pick else {
+            tracing::info!(target: "speech", "local recognition: no model here yet; the household's language comes first");
+            {
+                let mut state = self.lock();
+                state.asked = asked.map(str::to_string);
+                state.wanted = None;
+                state.needs = None;
+            }
+            self.unchoose();
+            return;
+        };
+        // No choice of the person: what serves is what they have, never «instead of» anything.
+        let wanted = asked.and_then(catalog::find).map_or(pick.model, |entry| entry.model);
         if pick.model != wanted {
             tracing::info!(
                 target: "speech",
@@ -575,6 +626,7 @@ impl LocalAsr {
         let language = self.language();
         let state = self.lock();
         let phase = match (state.phase, &state.chosen) {
+            _ if state.resting => Phase::Idle,
             (Some(phase), _) => phase,
             (None, None) => Phase::Idle,
             (None, Some(_)) => Phase::Loading,
@@ -597,6 +649,7 @@ impl LocalAsr {
                 .map(str::to_string),
             language,
             needs: state.needs.clone(),
+            resting: state.resting,
         }
     }
 
@@ -672,6 +725,14 @@ impl LocalAsr {
 
     /// One look: the chosen model fetched if missing, loaded if not serving, a dead worker replaced.
     async fn settle(&self) {
+        if self.resting() {
+            if self.live.lock().await.take().is_some() {
+                tracing::info!(target: "speech", "local recognition: the worker ends while the internet hears");
+            }
+            *locked(&self.serving) = None;
+            self.lock().phase = None;
+            return;
+        }
         let Some(model) = self.chosen() else { return };
         if self.lock().paused {
             return;
@@ -1226,7 +1287,7 @@ mod tests {
         assert_eq!(heard_with(&asr, &launch).await.as_deref(), Some("ru"), "GigaAM is told its own language");
         let status = asr.status();
         assert_eq!(status.model.as_deref(), Some(catalog::DEFAULT_MODEL));
-        assert_eq!(status.needs.as_deref(), Some("parakeet-0.6b-v3"));
+        assert_eq!(status.needs.as_deref(), Some("whisper-small"));
         assert_eq!(status.language.as_deref(), Some("en"));
         assert_eq!(status.instead_of, None);
         // Nothing was fetched for the language: only GigaAM is here.
@@ -1270,6 +1331,55 @@ mod tests {
         asr.serve(None);
         assert_eq!(heard_with(&asr, &launch).await.as_deref(), Some("ru"));
         assert_eq!(asr.status().serving.as_deref(), Some(catalog::DEFAULT_MODEL), "no language: the choice serves");
+    }
+
+    #[tokio::test]
+    async fn a_fresh_computer_fetches_nothing_before_the_language_then_the_small_first_model() {
+        let launch = MemoryLaunch::new(&[]);
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("models")).unwrap();
+        // No household language yet (the cell is blank): the gateway's start serves nothing.
+        let cell = Arc::new(Mutex::new(String::new()));
+        let household = cell.clone();
+        let mut options = LocalAsrOptions::new(dir.path().to_path_buf(), None, None, false);
+        options.household = Arc::new(move || Some(household.lock().unwrap().clone()).filter(|code| !code.is_empty()));
+        let asr = LocalAsr::with_launch(options, launch.clone());
+        asr.serve(None);
+        asr.settle().await;
+        let status = asr.status();
+        assert_eq!(status.model, None, "{status:?}");
+        assert_eq!(status.phase, Phase::Idle);
+        assert_eq!(status.needs, None);
+        assert!(status.installed.is_empty());
+        assert_eq!(launch.launches.load(Ordering::SeqCst), 0);
+
+        // The language arrives (the start screen, the first sign-in): the small model for it is chosen and fetched.
+        *cell.lock().unwrap() = "en".into();
+        asr.relook();
+        let status = asr.status();
+        assert_eq!(status.model.as_deref(), Some("whisper-small"));
+        assert_eq!(status.instead_of, None, "no choice was made: nothing is «instead of» another");
+        *cell.lock().unwrap() = "ru".into();
+        asr.relook();
+        assert_eq!(asr.status().model.as_deref(), Some(catalog::DEFAULT_MODEL), "Russian starts with GigaAM");
+    }
+
+    #[tokio::test]
+    async fn a_resting_computer_keeps_no_worker_and_hears_again_when_woken() {
+        let launch = MemoryLaunch::new(&[]);
+        let (asr, _dir) = service(launch.clone(), false);
+        ready(&asr).await;
+        asr.rest(true);
+        asr.settle().await;
+        let status = asr.status();
+        assert!(status.resting);
+        assert_eq!(status.phase, Phase::Idle);
+        assert_eq!(status.serving, None, "the model is not kept in memory");
+        assert!(!asr.ready());
+        asr.rest(false);
+        asr.settle().await;
+        assert_eq!(asr.status().phase, Phase::Ready);
+        assert_eq!(launch.launches.load(Ordering::SeqCst), 2, "a new worker after the rest");
     }
 
     async fn ready(asr: &Arc<LocalAsr>) {

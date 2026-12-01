@@ -5,12 +5,17 @@ import type { Placement } from '../availability';
 import type { Host, Solved, Who } from '../truth';
 import { DuoWaveMark } from '../ui/duowave';
 import { tr } from '../i18n';
+import '../kit/areas/set-home-place.css';
 
 /**
  * Схема «Где работает DuoWave» — по эскизам владельца (ноябрь 2026): две зоны, «Дома» и «Облако» через интернет, и
  * топология под каждое размещение. Шлюз — хаб: зелёное остаётся дома, оранжевое уходит в интернет; точка бежит по
  * живым связям из того же расчёта, что и строка главного экрана (truth.ts). Имя модели не хардкодим: выбранная —
  * её имя, никакой — «ChatGPT, DeepSeek…».
+ *
+ * One interface (stage 8): the map stands only in the window «Где будет работать хаб». Its drawing is kept; its colours,
+ * type and the parts around it are the kit's (kit/areas/set-home-place.css). `NodeIcon`, `Gear` and `WhoThree` keep
+ * their look: the desk uses them.
  */
 
 export function NodeIcon({ host }: { host: Host }) {
@@ -163,7 +168,7 @@ const BRAND_OF_NAME: Record<string, BrandId> = {
 function BrandGlyph({ id, on }: { id: BrandId; on: boolean }) {
     const brand = BRANDS[id];
     return (
-        <g class={`cap${on ? ' on' : ''}`}>
+        <g class={`k-set-home-place-cap${on ? ' is-on' : ''}`}>
             <title>{brand.title}</title>
             <svg width="13" height="13" viewBox={brand.viewBox ?? '0 0 24 24'} fill="currentColor" aria-hidden="true">
                 <path d={brand.path} fill-rule={brand.fillRule} />
@@ -175,7 +180,7 @@ function BrandGlyph({ id, on }: { id: BrandId; on: boolean }) {
 /** Значок Алисы — смайлик, как на остальных схемах пульта; в деле — янтарный. */
 function AliceGlyph({ on }: { on: boolean }) {
     return (
-        <g class={`cap alice${on ? ' on' : ''}`}>
+        <g class={`k-set-home-place-cap is-alice${on ? ' is-on' : ''}`}>
             <title>{tr.placementMap.alice}</title>
             <svg width="13" height="13" viewBox="0 0 24 24" aria-hidden="true">
                 <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -253,10 +258,10 @@ export function PlacementMap({
     const litIds = new Set(links.filter((link) => alive[link.lit]).map(idOf));
 
     // Карточка горит, если до неё доходит живая связь.
-    const cardLit = (card: Card): 'lit-own' | 'lit-out' | 'dim' | '' => {
-        if (card.dim) return 'dim';
+    const cardLit = (card: Card): ' is-lit-own' | ' is-lit-out' | ' is-dim' | '' => {
+        if (card.dim) return ' is-dim';
         const mine = links.filter((link) => link.a === card.id || link.b === card.id);
-        return mine.some((link) => litIds.has(idOf(link))) ? (card.home ? 'lit-own' : 'lit-out') : '';
+        return mine.some((link) => litIds.has(idOf(link))) ? (card.home ? ' is-lit-own' : ' is-lit-out') : '';
     };
 
     // Точка бежит по всем связям туда-обратно по кругу: схема — не только как работает сейчас, но и как может.
@@ -286,7 +291,7 @@ export function PlacementMap({
                 dot.setAttribute('cx', String(from.x + (to.x - from.x) * k));
                 dot.setAttribute('cy', String(from.y + (to.y - from.y) * k));
                 const on = alive[link.lit];
-                dot.style.fill = on ? (link.kind === 'local' ? 'var(--bar-own)' : 'var(--bar-yandex)') : 'var(--sub)';
+                dot.style.fill = on ? (link.kind === 'local' ? 'var(--k-own)' : 'var(--k-out)') : 'var(--k-sub)';
                 dot.style.opacity = on ? '1' : '0.55';
             }
             frame = requestAnimationFrame(tick);
@@ -306,21 +311,21 @@ export function PlacementMap({
     const text = solved.silent ? tr.placementMap.silent : caption;
 
     return (
-        <div class="map-card">
-            <svg class="place-map" viewBox="0 0 360 244" role="img" aria-label={tr.placementMap.mapLabel(text)}>
+        <div class="k-set-home-place-map">
+            <svg class="k-set-home-place-map-svg" viewBox="0 0 360 244" role="img" aria-label={tr.placementMap.mapLabel(text)}>
                 {/* Зоны: дом и облако через интернет; подписи зон — выше карточек, ничего не перекрывают. */}
-                <rect x="4" y="22" width="214" height="200" rx="20" class="zone home" />
-                <rect x="228" y="22" width="128" height="200" rx="20" class="zone cloud" />
-                <text class="zone-title" x="16" y="42">
+                <rect x="4" y="22" width="214" height="200" rx="20" class="k-set-home-place-zone is-home" />
+                <rect x="228" y="22" width="128" height="200" rx="20" class="k-set-home-place-zone is-cloud" />
+                <text class="k-set-home-place-zone-title" x="16" y="42">
                     {tr.placementMap.zoneHome}
                 </text>
-                <text class="zone-sub" x="16" y="55">
+                <text class="k-set-home-place-zone-sub" x="16" y="55">
                     {homeSub}
                 </text>
-                <text class="zone-title" x="292" y="42" text-anchor="middle">
+                <text class="k-set-home-place-zone-title" x="292" y="42" text-anchor="middle">
                     {tr.placementMap.zoneCloud}
                 </text>
-                <text class="zone-sub" x="292" y="55" text-anchor="middle">
+                <text class="k-set-home-place-zone-sub" x="292" y="55" text-anchor="middle">
                     {tr.placementMap.zoneCloudSub}
                 </text>
 
@@ -334,13 +339,13 @@ export function PlacementMap({
                     return (
                         <g key={id}>
                             <line
-                                class={`edge ${link.kind}${on ? ` on ${link.kind === 'local' ? 'own' : 'yandex'}` : ''}`}
+                                class={`k-set-home-place-edge is-${link.kind}${on ? ` is-on ${link.kind === 'local' ? 'is-own' : 'is-out'}` : ''}`}
                                 x1={from.x}
                                 y1={from.y}
                                 x2={to.x}
                                 y2={to.y}
                             />
-                            <circle class={`edot ${link.kind}${on ? '' : ' off'}`} cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r="3" />
+                            <circle class={`k-set-home-place-edot is-${link.kind}${on ? '' : ' is-off'}`} cx={(from.x + to.x) / 2} cy={(from.y + to.y) / 2} r="3" />
                         </g>
                     );
                 })}
@@ -348,12 +353,12 @@ export function PlacementMap({
                 {/* Карточки: одна высота у всех, значки умений — сверху посередине (строка под них зарезервирована
                     всегда), заголовок и подпись — ниже; значки на карточке не меняют её размер. */}
                 {cards.map((card) => (
-                    <g key={card.id} class={`node ${cardLit(card)}`} transform={`translate(${card.x},${card.y})`}>
-                        <rect class="node-box" x={-card.w / 2} y={-CARD_H / 2} width={card.w} height={CARD_H} rx="15" />
+                    <g key={card.id} class={`k-set-home-place-node${cardLit(card)}`} transform={`translate(${card.x},${card.y})`}>
+                        <rect class="k-set-home-place-node-box" x={-card.w / 2} y={-CARD_H / 2} width={card.w} height={CARD_H} rx="15" />
                         {card.caps && (
                             <g transform={`translate(${(-(card.caps.length - 1) * 18) / 2 - 6.5}, -22)`}>
                                 {card.caps.map((cap) => (
-                                    <g key={cap} class={`cap${CAP_ON[cap](solved) ? ' on' : ''}`} transform={`translate(${card.caps!.indexOf(cap) * 18}, 0)`}>
+                                    <g key={cap} class={`k-set-home-place-cap${CAP_ON[cap](solved) ? ' is-on' : ''}`} transform={`translate(${card.caps!.indexOf(cap) * 18}, 0)`}>
                                         <title>{capTitle(cap)}</title>
                                         <CapIcon cap={cap} />
                                     </g>
@@ -374,37 +379,37 @@ export function PlacementMap({
                                 <AliceGlyph on={yandex && !solved.silent} />
                             </g>
                         )}
-                        <text class="node-title" x={-card.w / 2 + 9} y={6}>
+                        <text class="k-set-home-place-node-title" x={-card.w / 2 + 9} y={6}>
                             {card.title}
                         </text>
                         {card.sub && (
-                            <text class="node-sub" x={-card.w / 2 + 9} y={20}>
+                            <text class="k-set-home-place-node-sub" x={-card.w / 2 + 9} y={20}>
                                 {card.sub}
                             </text>
                         )}
                     </g>
                 ))}
 
-                <circle ref={packet} class="packet" r="5" cx={-20} cy={-20} style={{ opacity: run.length && !reduced ? 1 : 0 }} />
-                <g class="badge" style={badge(gatewayCard, (gateway?.w ?? 100) / 2 - 10, -24)}>
+                <circle ref={packet} class="k-set-home-place-packet" r="5" cx={-20} cy={-20} style={{ opacity: run.length && !reduced ? 1 : 0 }} />
+                <g class="k-set-home-place-badge" style={badge(gatewayCard, (gateway?.w ?? 100) / 2 - 10, -24)}>
                     <svg x={-12} y={-12} width={24} height={24} viewBox="0 0 28 28" aria-hidden="true">
                         <DuoWaveMark size={28} />
                     </svg>
                 </g>
-                <g class="badge" style={badge(gearCard, -(at.get(gearCard)?.w ?? 100) / 2 + 10, -24)}>
-                    <circle class="badge-ring" r="12" />
-                    <svg x={-8} y={-8} width={16} height={16} viewBox="0 0 16 16" style={{ color: 'var(--text)' }}>
+                <g class="k-set-home-place-badge" style={badge(gearCard, -(at.get(gearCard)?.w ?? 100) / 2 + 10, -24)}>
+                    <circle class="k-set-home-place-badge-ring" r="12" />
+                    <svg x={-8} y={-8} width={16} height={16} viewBox="0 0 16 16" class="k-set-home-place-gear">
                         <Gear />
                     </svg>
                 </g>
             </svg>
-            <div class="map-legend">
+            <div class="k-set-home-place-legend">
                 <span>
-                    <i class="dot own" aria-hidden="true" />
+                    <span class="k-set-home-place-dot is-own" aria-hidden="true" />
                     {tr.placementMap.legendHome}
                 </span>
                 <span>
-                    <i class="dot out" aria-hidden="true" />
+                    <span class="k-set-home-place-dot is-out" aria-hidden="true" />
                     {tr.placementMap.legendNet}
                 </span>
                 <span>
@@ -416,7 +421,7 @@ export function PlacementMap({
                     {tr.placementMap.legendSettings}
                 </span>
             </div>
-            <p class="map-cap">{text}</p>
+            <p class="k-small k-set-home-place-caption">{text}</p>
         </div>
     );
 }

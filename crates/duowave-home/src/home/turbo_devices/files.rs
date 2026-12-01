@@ -128,7 +128,7 @@ impl HouseFiles {
         let reads = SEEING.contains(&letter.handle.as_str()) || READING.contains(&letter.handle.as_str());
         if reads && letter.trail.through_cloud() && !rule.model {
             return Err(BusError::Denied(crate::tr!(
-                "модель «Мышления» в облаке, а папка «{name}» ей закрыта: галочка «Модель может читать» в разделе «Папки»",
+                "модель дома в облаке, а папка «{name}» ей закрыта: галочка «Модель может читать» в разделе «Папки»",
                 name = ATTACHED
             )));
         }

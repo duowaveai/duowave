@@ -1,0 +1,20 @@
+{
+  "На диске свободно {free} ГБ, а машине нужно около {need} ГБ.": "The disk has {free} GB free, and the machine needs about {need} GB.",
+  "Машина распаковалась не целиком.": "The machine did not unpack whole.",
+  "Встроенный агент пока есть только на Mac. Здесь подключите своего.": "The built-in agent is on a Mac only for now. Here, connect your own.",
+  "Встроенный агент работает в приложении DuoWave для Mac.": "The built-in agent runs in the DuoWave app for Mac.",
+  "Агент не запустился {count} раза за 5 минут: {why}": "The agent did not start {count} times in 5 minutes: {why}",
+  "машина агента остановилась сама ({state}).": "the agent's machine stopped by itself ({state}).",
+  "Машина для агента ещё не выпущена для этой версии DuoWave.": "The agent's machine is not released for this version of DuoWave yet.",
+  "Машина агента остановилась при запуске. Её журнал: {file}": "The agent's machine stopped while starting. Its log: {file}",
+  "Агент не ответил за 4 минуты.": "The agent did not answer within 4 minutes.",
+  "Агент не подключился: {why}": "The agent did not connect: {why}",
+  "lines: сколько строк, числом.": "lines: how many lines, as a number.",
+  "kind: net или console.": "kind: net or console.",
+  "Нужен объект с правами агента.": "An object with the agent's rights is needed.",
+  "{field}: allow, ask или never.": "{field}: allow, ask or never.",
+  "hosts: список адресов сайтов.": "hosts: a list of site addresses.",
+  "Не похоже на адрес сайта: {host}": "This does not look like a site's address: {host}",
+  "Не больше {max} сайтов.": "No more than {max} sites.",
+  "Что можно встроенному агенту": "What the built-in agent may do"
+}

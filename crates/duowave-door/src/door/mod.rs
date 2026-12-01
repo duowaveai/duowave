@@ -173,6 +173,10 @@ pub struct Context {
     /// Start the talk over.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fresh: bool,
+    /// The chat it was said in (docs/plans/own-agent/home-agent.md): a project's, when the screen had it open or the
+    /// phrase named it. None — the general chat of whoever said it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
 }
 
 /// What the window opened after: Thinking's question, a work's line, a notice.

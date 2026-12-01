@@ -295,7 +295,7 @@ impl Workshop {
     ) -> Result<Made, ApiError> {
         let mut words: String = words.trim().chars().take(4000).collect();
         let dialog = self.dialog.get().cloned().filter(|dialog| dialog.enabled()).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Модель не выбрана: добавьте провайдера в «Персонаж» → «Мышление»."))
+            ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель»."))
         })?;
         if words.is_empty() {
             return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "Скажите, что сделать."));
@@ -357,7 +357,7 @@ impl Workshop {
     ) -> Result<Made, ApiError> {
         let brief: String = brief.trim().chars().take(4000).collect();
         let dialog = self.dialog.get().cloned().filter(|dialog| dialog.enabled()).ok_or_else(|| {
-            ApiError::conflict(crate::tr!("Модель не выбрана: добавьте провайдера в «Персонаж» → «Мышление»."))
+            ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель»."))
         })?;
         if brief.is_empty() {
             return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "Скажите, что сделать."));

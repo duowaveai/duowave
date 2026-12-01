@@ -2,29 +2,31 @@
 // (работает, ошибка, выключен), его память против бюджета, вызовы и последняя ошибка, права и хосты, что он даёт
 // шлюзу, его настройки — и кнопки по виду: системный не выключить и не удалить, встроенный — только выключить или
 // сделать свою копию, свой — всё, включая «Открыть в мастерской». Шлюз проверяет каждое действие сам.
+// Laid out with the kit (docs/plans/one-interface.md, stage 5; board `PcWindow`): the tabs «Обзор · Доступ ·
+// Настройки · Версии» stay. The schedules of apps and the delayed commands are here too: «Список» shows them in a
+// window of their own.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { LaterCommandView, PackageOrigin, PackageView, MidiView, PluginFilesView, ScheduleJob, ScheduleSpec, ScheduleView, api, problemOf, sessionStore, can } from '../api';
-import { formatNumber, locale, tr } from '../i18n';
+import { formatNumber, language, locale, tr } from '../i18n';
+import { Button, Chip, ChipButton, Chips, DangerRow, Note, State, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { registeredPlugins } from '../shell/registry';
 import { STARTING_SHORTCUTS, useDeskLayout } from '../shell/widgets';
 import { timeAgo } from '../time';
-import { Action } from '../ui/cards';
 import { SaveBar, Sheet, SkeletonRows, WinRow, WinSection } from '../ui/sheet';
 import { AppIcon } from '../ui/app-icon';
 import { SettingsFields } from '../ui/settings-fields';
-import { Switch } from '../ui/switch';
 import { useMicHold } from '../voice/phrases';
 import { placeOf } from './catalog';
 import { pluginMemoryLine } from './memory';
 import { HistoryCard } from './history';
-import { ask } from '../ui/confirm';
 import { saveLabel } from '../via';
 import { LinksBlock } from '../bus/links-block';
 import { rightTitle } from '../bus/rights';
 import { byMode } from '../words';
+import '../kit/areas/apps.css';
 
 /** Вид пакета по тому, откуда он, — на метке и в окне. */
 export const ORIGIN_TITLES: Record<PackageOrigin, string> = {
@@ -58,9 +60,13 @@ const ORIGIN_RULES: Record<PackageOrigin, string> = {
     },
 };
 
-
 /** Мегабайты одной цифрой после запятой: «2,1». */
 const mb = (bytes: number): string => formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+
+/** A word of the code (a right, a host, a tool): small and monospace. */
+function Code({ children }: { children: string }) {
+    return <span class="k-apps-code">{children}</span>;
+}
 
 /** Картинки плагина в его окне (этап 10): сколько их и сколько места. На компьютере предел у каждого плагина свой
  *  (budget.storageMb); на колонке предел общий на все плагины — показываем, сколько из него занято всеми вместе. */
@@ -122,6 +128,16 @@ export const permissionTitle = rightTitle;
 
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
 
+/** What a press said: done (calm) or failed (red). */
+export function SaidLine({ said }: { said: { ok: boolean; text: string } | null }) {
+    if (!said) return null;
+    return (
+        <p class={`k-small${said.ok ? '' : ' k-apps-bad'}`} role={said.ok ? 'status' : 'alert'}>
+            {said.text}
+        </p>
+    );
+}
+
 /**
  * Настройки приложения из манифеста (строка, выбор, число, да/нет, секрет): поля — во вкладке «Настройки», а
  * «Сохранить» — в нижней полосе окна (SaveBar), только когда что-то изменили.
@@ -151,15 +167,11 @@ function useSettingsForm(entry: PackageView, onSaved: (view: PackageView) => voi
     };
     const form =
         fields.length === 0 ? (
-            <p class="win-text m-0">{tr.plugins.noSettings}</p>
+            <p class="k-text">{tr.plugins.noSettings}</p>
         ) : (
-            <div class="flex flex-col gap-12">
+            <div class="k-apps-stack">
                 <SettingsFields fields={fields} values={values} busy={busy} onChange={(next) => (setNote(null), setValues(next))} onPrivate={setPrivateOpen} />
-                {note && (
-                    <span class={`t-caption ${note.ok ? 'c-accent-text' : 'c-dot-offline'}`} role={note.ok ? 'status' : 'alert'}>
-                        {note.text}
-                    </span>
-                )}
+                <SaidLine said={note} />
             </div>
         );
     return { has: fields.length > 0, form, dirty, busy, save, revert: () => setValues(initial()) };
@@ -190,9 +202,13 @@ export function scheduleWords(spec: ScheduleSpec): string {
     return tr.plugins.once;
 }
 
+/** Can the app keep a schedule: the right of the bus or the former one. */
+export const keepsSchedule = (entry: Pick<PackageView, 'permissions'>): boolean =>
+    entry.permissions.includes('call:system/schedule') || entry.permissions.includes('schedule');
+
 /** Расписание плагина (docs/plans/plugin-schedules.md, этап 3): ритмы манифеста и задачи из кода — когда, следующий
  *  срок, чем кончился прошлый раз; администратор запускает сейчас, ставит на паузу и снимает задачи из кода. */
-function ScheduleBlock({ id, admin }: { id: string; admin: boolean }) {
+export function ScheduleBlock({ id, admin, title }: { id: string; admin: boolean; title?: string }) {
     const panel = usePanel();
     // undefined — читается (место держит скелет), null — не прочиталось или задач нет.
     const [view, setView] = useState<ScheduleView | null | undefined>(undefined);
@@ -207,9 +223,10 @@ function ScheduleBlock({ id, admin }: { id: string; admin: boolean }) {
             alive = false;
         };
     }, [id, panel.version]);
+    const heading = title ?? tr.plugins.schedule;
     if (view === undefined)
         return (
-            <WinSection title={tr.plugins.schedule}>
+            <WinSection title={heading}>
                 <SkeletonRows rows={1} />
             </WinSection>
         );
@@ -241,45 +258,43 @@ function ScheduleBlock({ id, admin }: { id: string; admin: boolean }) {
             .filter(Boolean)
             .join(' · ');
     return (
-        <WinSection title={tr.plugins.schedule} aside={!view.on ? tr.plugins.schedulesOff : undefined}>
-            <div class="win-group">
+        <WinSection title={heading} aside={!view.on ? tr.plugins.schedulesOff : undefined}>
+            <div class="k-group">
                 {view.jobs.map((job) => (
-                    <div key={job.id} class="win-row is-col">
-                        <span class="win-row-t">{job.title}</span>
-                        <span class="win-row-s">{line(job)}</span>
-                        {job.problem && (
-                            <span class="win-row-s c-dot-offline" role="alert">
-                                {job.problem}
-                            </span>
-                        )}
-                        {admin && (
-                            <div class="flex flex-wrap items-center gap-8">
-                                <button class="btn btn-plain btn-sm" disabled={!!busy} aria-busy={busy === `run:${job.id}` || undefined} onClick={() => void act(`run:${job.id}`, () => api.runScheduleJob(id, job.id))}>
-                                    {tr.plugins.runNow}
-                                </button>
-                                <button class="btn btn-plain btn-sm" disabled={!!busy} aria-busy={busy === `pause:${job.id}` || undefined} onClick={() => void act(`pause:${job.id}`, () => api.pauseScheduleJob(id, job.id, !job.paused))}>
-                                    {job.paused ? tr.plugins.resume : tr.plugins.pause}
-                                </button>
-                                {job.source === 'code' && (
-                                    <button class="btn btn-quiet btn-sm" disabled={!!busy} aria-busy={busy === `remove:${job.id}` || undefined} onClick={() => void act(`remove:${job.id}`, () => api.removeScheduleJob(id, job.id))}>
-                                        {tr.plugins.removeJob}
-                                    </button>
-                                )}
-                            </div>
-                        )}
+                    <div key={job.id} class="k-row is-top">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{job.title}</span>
+                            <span class="k-row-s">{line(job)}</span>
+                            {job.problem && (
+                                <span class="k-row-s k-apps-bad" role="alert">
+                                    {job.problem}
+                                </span>
+                            )}
+                            {admin && (
+                                <span class="k-apps-row-actions">
+                                    <Button size="sm" disabled={!!busy} busy={busy === `run:${job.id}`} onClick={() => void act(`run:${job.id}`, () => api.runScheduleJob(id, job.id))}>
+                                        {tr.plugins.runNow}
+                                    </Button>
+                                    <Button size="sm" disabled={!!busy} busy={busy === `pause:${job.id}`} onClick={() => void act(`pause:${job.id}`, () => api.pauseScheduleJob(id, job.id, !job.paused))}>
+                                        {job.paused ? tr.plugins.resume : tr.plugins.pause}
+                                    </Button>
+                                    {job.source === 'code' && (
+                                        <Button size="sm" kind="ghost" disabled={!!busy} busy={busy === `remove:${job.id}`} onClick={() => void act(`remove:${job.id}`, () => api.removeScheduleJob(id, job.id))}>
+                                            {tr.plugins.removeJob}
+                                        </Button>
+                                    )}
+                                </span>
+                            )}
+                        </span>
                     </div>
                 ))}
             </div>
-            {note && (
-                <span class={`t-caption ${note.ok ? 'c-accent-text' : 'c-dot-offline'}`} role={note.ok ? 'status' : 'alert'}>
-                    {note.text}
-                </span>
-            )}
+            <SaidLine said={note} />
         </WinSection>
     );
 }
 
-/** Выключатель «Расписания плагинов» (этап 3): все ритмы и задачи разом; сами задачи остаются. Видит тот, кто видит
+/** Выключатель «Расписания приложений» (этап 3): все ритмы и задачи разом; сами задачи остаются. Видит тот, кто видит
  *  подключения, меняет администратор. */
 export function SchedulesSwitchLine() {
     const panel = usePanel();
@@ -292,7 +307,7 @@ export function SchedulesSwitchLine() {
             .catch(() => setState(null));
     }, [panel.version]);
     if (!state) return null;
-    if (!state.allowed) return <p class="t-caption m-0 mb-6">{tr.plugins.schedulesEnvOff}</p>;
+    if (!state.allowed) return <Note>{tr.plugins.schedulesEnvOff}</Note>;
     const flip = async (on: boolean) => {
         setBusy(true);
         setError(null);
@@ -305,67 +320,61 @@ export function SchedulesSwitchLine() {
         }
     };
     return (
-        <div class="flex flex-col gap-4 mb-6">
-            <div class="pkg-switch">
-                <div class="flex-1 min-w-0 flex flex-col gap-2">
-                    <span class="fw-700">{tr.plugins.schedulesTitle}</span>
-                    <span class="t-caption">{state.on ? tr.plugins.schedulesOn : tr.plugins.schedulesOffShort}</span>
-                </div>
-                <Switch on={state.on} label={tr.plugins.schedulesTitle} disabled={busy || !isAdmin()} onChange={(on) => void flip(on)} />
-            </div>
-            {error && (
-                <span class="t-caption c-dot-offline" role="alert">
-                    {error}
-                </span>
-            )}
-        </div>
+        <WinSection group>
+            <WinRow title={tr.plugins.schedulesTitle} sub={error ?? (state.on ? tr.plugins.schedulesOn : tr.plugins.schedulesOffShort)}>
+                <Toggle checked={state.on} label={tr.plugins.schedulesTitle} disabled={!isAdmin()} busy={busy} onChange={(on) => void flip(on)} />
+            </WinRow>
+        </WinSection>
     );
 }
 
-/** Отложенные команды («через 10 минут выключи свет», этап 9): что и когда, «Снять». Нет ни одной — строки нет. */
-export function LaterLine() {
+/** The delayed commands («через 10 минут выключи свет», этап 9) the home keeps now; none, nothing. */
+export function useLaterCommands(): { commands: LaterCommandView[]; reload: () => Promise<void> } {
     const panel = usePanel();
     const [commands, setCommands] = useState<LaterCommandView[]>([]);
-    const [busy, setBusy] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const read = () =>
+    const reload = () =>
         api.laterCommands()
             .then(setCommands)
             .catch(() => setCommands([]));
     useEffect(() => {
-        void read();
+        void reload();
     }, [panel.version]);
-    if (commands.length === 0) return null;
+    return { commands, reload };
+}
+
+/** When a delayed command runs: «30.11, 14:32». */
+export const laterWhen = (at: number): string => new Date(at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+/** Отложенные команды: что и когда, «Снять». Нет ни одной — ничего. */
+export function LaterLine({ later }: { later: { commands: LaterCommandView[]; reload: () => Promise<void> } }) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    if (later.commands.length === 0) return null;
     const cancel = async (id: string) => {
         setBusy(id);
         setError(null);
         try {
             await api.cancelLaterCommand(id);
-            await read();
+            await later.reload();
         } catch (e) {
             setError(problemOf(e));
         } finally {
             setBusy(null);
         }
     };
-    const when = (at: number) => new Date(at).toLocaleString(locale(), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
     return (
-        <div class="flex flex-col gap-4 mb-6">
-            <span class="fw-700">{tr.plugins.laterTitle}</span>
-            {commands.map((command) => (
-                <div key={command.id} class="flex flex-wrap items-center gap-8">
-                    <span class="t-caption">
-                        {tr.plugins.laterItem(command.command, when(command.at))}
-                    </span>
-                    <Action label={tr.plugins.removeJob} busy={busy === command.id} disabled={!!busy} onClick={() => void cancel(command.id)} />
-                </div>
-            ))}
-            {error && (
-                <span class="t-caption c-dot-offline" role="alert">
-                    {error}
-                </span>
-            )}
-        </div>
+        <WinSection title={tr.plugins.laterTitle}>
+            <div class="k-group">
+                {later.commands.map((command) => (
+                    <WinRow key={command.id} title={`«${command.command}»`} sub={laterWhen(command.at)}>
+                        <Button size="sm" busy={busy === command.id} disabled={!!busy} onClick={() => void cancel(command.id)}>
+                            {tr.plugins.removeJob}
+                        </Button>
+                    </WinRow>
+                ))}
+            </div>
+            {error && <SaidLine said={{ ok: false, text: error }} />}
+        </WinSection>
     );
 }
 
@@ -385,7 +394,7 @@ const bare = (text: string): string => text.replace(/^[\s—:(]+/, '').replace(/
  * Окно установленного пакета (холст «Окна DuoWave», владелец 17.11): шапка — значок, имя и метки (состояние, откуда,
  * где, версия), редкое — за «⋯». Вкладки: «Обзор» — что это, что сказать, что даёт, состояние, «Опасное»; «Доступ» —
  * права, адреса, ОЗУ, картинки и связи; «Настройки» — поля, «Сохранить» снизу; «Версии» — история. Главная кнопка одна,
- * внизу справа: «Включить», «Обновить» или «Открыть».
+ * внизу справа, тёмная: «Включить», «Обновить» или «Открыть».
  */
 export function InstalledPackageSheet({
     entry,
@@ -400,7 +409,7 @@ export function InstalledPackageSheet({
     onChanged: () => void;
     /** Удаление — общим путём экрана пакетов (спрашивает подтверждение). */
     onRemove: (entry: PackageView) => void;
-    /** В MagicPlace есть новая версия: «Обновить» — общим путём экрана пакетов. */
+    /** В каталоге есть новая версия: «Обновить» — общим путём экрана пакетов. */
     update?: { busy: boolean; run: () => void };
 }) {
     const panel = usePanel();
@@ -408,6 +417,7 @@ export function InstalledPackageSheet({
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [tab, setTab] = useState<AppTab>('overview');
+    const [allPhrases, setAllPhrases] = useState(false);
     useEffect(() => setView(entry), [entry]);
     const kind = view.kind ?? 'plugin';
     // Приложение (своя программа рядом со шлюзом) ведёт себя как плагин: включается, работает, пишет журнал.
@@ -475,18 +485,18 @@ export function InstalledPackageSheet({
     ];
 
     const state = !runs ? null : view.problem ? (
-        <span class="pill pill-error">{tr.plugins.stateProblem}</span>
+        <State tone="danger">{tr.plugins.stateProblem}</State>
     ) : view.enabled ? (
-        <span class="pill pill-own">{tr.plugins.stateOn}</span>
+        <State tone="ok">{tr.plugins.stateOn}</State>
     ) : (
-        <span class="pill pill-off">{tr.plugins.stateOff}</span>
+        <State tone="off">{tr.plugins.stateOff}</State>
     );
     const meta = (
         <>
             {state}
-            <span class="win-chip">{ORIGIN_TITLES[origin]}</span>
-            <span class="win-chip">{placeOf(kind, view.runtime, view.runs, view.place)}</span>
-            {view.version && <span class="win-chip">{view.version}</span>}
+            <Chip>{ORIGIN_TITLES[origin]}</Chip>
+            <Chip>{placeOf(kind, view.runtime, view.runs, view.place)}</Chip>
+            {view.version && <Chip>{view.version}</Chip>}
         </>
     );
 
@@ -497,30 +507,33 @@ export function InstalledPackageSheet({
                 <SaveBar dirty={settings.dirty} busy={settings.busy} saveLabel={saveLabel()} onRevert={settings.revert} onSave={() => void settings.save()} />
             ) : undefined
         ) : admin && runs && !view.enabled && (view.canDisable ?? true) ? (
-            <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'toggle' || undefined} onClick={() => void run('toggle', () => api.enablePackage(view.id))}>
-                {busy === 'toggle' && <span class="spinner spinner-sm" aria-hidden="true" />}
-                {tr.plugins.turnOn}
-            </button>
+            <>
+                <span class="k-win-grow" />
+                <Button kind="dark" busy={busy === 'toggle'} disabled={!!busy} onClick={() => void run('toggle', () => api.enablePackage(view.id))}>
+                    {tr.plugins.turnOn}
+                </Button>
+            </>
         ) : update ? (
             <>
-                {open && (
-                    <button class="btn btn-plain" onClick={open}>
-                        {tr.magicplace.open}
-                    </button>
-                )}
-                <button class="btn btn-main" disabled={update.busy} aria-busy={update.busy || undefined} onClick={update.run}>
-                    {update.busy && <span class="spinner spinner-sm" aria-hidden="true" />}
-                    {tr.catalog.update}
-                </button>
+                <span class="k-win-grow" />
+                {open && <Button onClick={open}>{tr.magicplace.open}</Button>}
+                <Button kind="dark" busy={update.busy} onClick={update.run}>
+                    {tr.magicplace.update}
+                </Button>
             </>
         ) : open ? (
-            <button class="btn btn-main" onClick={open}>
-                {tr.magicplace.open}
-            </button>
+            <>
+                <span class="k-win-grow" />
+                <Button kind="dark" onClick={open}>
+                    {tr.magicplace.open}
+                </Button>
+            </>
         ) : undefined;
 
     // Фразы как их говорят: «какая погода {when}» → «какая погода …»; одинаковые после этого — одной меткой.
     const phrases = [...new Set((contributes?.phrases ?? []).map((phrase) => phrase.replace(/\{[^}]+\}/g, '…')))];
+    // «N more» opens the rest in place: it was a plain chip that did nothing (owner's hand check 01.12).
+    const shownPhrases = allPhrases ? phrases : phrases.slice(0, 8);
     const gives = contributes && runs && (contributes.tools.length > 0 || contributes.media.length > 0 || contributes.events.length > 0 || contributes.panel);
     const panelWords = !contributes?.panel
         ? ''
@@ -546,64 +559,58 @@ export function InstalledPackageSheet({
             onClose={onClose}
             footer={footer}
         >
-            {error && (
-                <p class="win-callout m-0" role="alert">
-                    {error}
-                </p>
-            )}
+            {error && <Note tone="danger">{error}</Note>}
             {shown === 'overview' && (
                 <>
-                    {view.description && <p class="win-lead">{view.description}</p>}
-                    {admin && runs && !view.enabled && (view.canDisable ?? true) && <p class="win-callout is-calm m-0">{tr.plugins.offNote}</p>}
+                    {view.description && <p class="k-text">{view.description}</p>}
+                    {admin && runs && !view.enabled && (view.canDisable ?? true) && <Note>{tr.plugins.offNote}</Note>}
                     {runs && phrases.length > 0 && (
-                        <WinSection title={tr.plugins.sayTitle}>
-                            <div class="win-tags">
-                                {phrases.slice(0, 8).map((phrase) => (
-                                    <span key={phrase} class="win-tag">
+                        // An app's phrases are heard in its own language: Russian ones under an English interface say so
+                        // (owner's hand check 01.12). An app brings phrases of another language with its own package.
+                        <WinSection title={language() !== 'ru' && phrases.some((phrase) => /[а-яё]/i.test(phrase)) ? tr.plugins.sayTitleRussian : tr.plugins.sayTitle}>
+                            <Chips>
+                                {shownPhrases.map((phrase) => (
+                                    <Chip key={phrase} tone="outline">
                                         {phrase}
-                                    </span>
+                                    </Chip>
                                 ))}
-                                {phrases.length > 8 && <span class="win-tag is-more">{tr.plugins.phrasesMore(phrases.length - 8)}</span>}
-                            </div>
+                                {phrases.length > 8 && !allPhrases && <ChipButton onClick={() => setAllPhrases(true)}>{tr.plugins.phrasesMore(phrases.length - 8)}</ChipButton>}
+                            </Chips>
                         </WinSection>
                     )}
                     {(gives || (runs && view.enabled && desk.shortcutsBar)) && (
                         <WinSection title={tr.plugins.contributes} group>
                             {contributes && runs && contributes.tools.length > 0 && (
-                                <div class="win-row is-col">
-                                    <div class="win-row-main">
-                                        <span class="win-row-t">{tr.plugins.toolsTitle}</span>
-                                        <span class="win-row-s">{tr.plugins.toolsAbout}</span>
-                                    </div>
-                                    <div class="win-tags">
-                                        {contributes.tools.map((tool) => (
-                                            <span key={tool} class="win-code">
-                                                {tool}
-                                            </span>
-                                        ))}
-                                    </div>
+                                <div class="k-row is-top">
+                                    <span class="k-row-main">
+                                        <span class="k-row-t">{tr.plugins.toolsTitle}</span>
+                                        <span class="k-row-s">{tr.plugins.toolsAbout}</span>
+                                        <span class="k-apps-codes">
+                                            {contributes.tools.map((tool) => (
+                                                <Code key={tool}>{tool}</Code>
+                                            ))}
+                                        </span>
+                                    </span>
                                 </div>
                             )}
-                            {contributes && runs && contributes.media.length > 0 && (
-                                <WinRow title={tr.plugins.sourcesTitle} sub={contributes.media.join(', ')} />
-                            )}
+                            {contributes && runs && contributes.media.length > 0 && <WinRow title={tr.plugins.sourcesTitle} sub={contributes.media.join(', ')} />}
                             {contributes && runs && contributes.events.length > 0 && (
-                                <div class="win-row is-col">
-                                    <span class="win-row-t">{tr.plugins.eventsTitle}</span>
-                                    <div class="win-tags">
-                                        {contributes.events.map((event) => (
-                                            <span key={event} class="win-code">
-                                                {event}
-                                            </span>
-                                        ))}
-                                    </div>
+                                <div class="k-row is-top">
+                                    <span class="k-row-main">
+                                        <span class="k-row-t">{tr.plugins.eventsTitle}</span>
+                                        <span class="k-apps-codes">
+                                            {contributes.events.map((event) => (
+                                                <Code key={event}>{event}</Code>
+                                            ))}
+                                        </span>
+                                    </span>
                                 </div>
                             )}
                             {contributes?.panel && runs && <WinRow title={tr.plugins.panelPart} sub={panelWords || undefined} />}
                             {runs && view.enabled && desk.shortcutsBar && (
                                 <WinRow title={tr.desk.shortcutOnDesk} sub={tr.desk.shortcutOnDeskAbout}>
-                                    <Switch
-                                        on={pinned}
+                                    <Toggle
+                                        checked={pinned}
                                         label={tr.desk.shortcutOnDesk}
                                         onChange={(on) => deskDo.shortcuts(on ? [...shortcuts.filter((id) => id !== view.id), view.id] : shortcuts.filter((id) => id !== view.id))}
                                     />
@@ -611,24 +618,24 @@ export function InstalledPackageSheet({
                             )}
                         </WinSection>
                     )}
-                    {runs && view.permissions.includes('call:system/schedule') && <ScheduleBlock id={view.id} admin={admin} />}
+                    {runs && keepsSchedule(view) && <ScheduleBlock id={view.id} admin={admin} />}
                     {status && (
                         <WinSection title={tr.plugins.statusTitle} group>
                             {view.problem && (
-                                <div class="win-row">
-                                    <span class="win-row-s c-dot-offline" role="alert">
+                                <div class="k-row">
+                                    <span class="k-row-s k-apps-bad" role="alert">
                                         {view.problem}
                                     </span>
                                 </div>
                             )}
                             {view.lastError && (
-                                <div class="win-row">
-                                    <span class="win-row-s c-dot-offline">{tr.plugins.lastError(timeAgo(view.lastError.at), view.lastError.message)}</span>
+                                <div class="k-row">
+                                    <span class="k-row-s k-apps-bad">{tr.plugins.lastError(timeAgo(view.lastError.at), view.lastError.message)}</span>
                                 </div>
                             )}
                             {view.lastCallAt && (
-                                <div class="win-row">
-                                    <span class="win-row-s">{tr.plugins.lastCall(timeAgo(view.lastCallAt))}</span>
+                                <div class="k-row">
+                                    <span class="k-row-s">{tr.plugins.lastCall(timeAgo(view.lastCallAt))}</span>
                                 </div>
                             )}
                         </WinSection>
@@ -641,8 +648,8 @@ export function InstalledPackageSheet({
                             />
                             {/* Турбо не поставил код этой версии (20.11): виден сразу, не только когда вызов не прошёл. */}
                             {view.turbo && (
-                                <div class="win-row">
-                                    <span class="win-row-s c-dot-offline" role="alert">
+                                <div class="k-row">
+                                    <span class="k-row-s k-apps-bad" role="alert">
                                         {tr.plugins.turboRefused(view.turbo)}
                                     </span>
                                 </div>
@@ -652,23 +659,19 @@ export function InstalledPackageSheet({
                     {(canDisable || removable) && (
                         <WinSection title={tr.ui.danger} group>
                             {canDisable && (
-                                <WinRow title={tr.plugins.turnOff} sub={tr.plugins.turnOffAbout}>
-                                    <button class="btn btn-danger btn-sm" disabled={!!busy} aria-busy={busy === 'toggle' || undefined} onClick={() => void run('toggle', () => api.disablePackage(view.id))}>
-                                        {tr.plugins.turnOff}
-                                    </button>
-                                </WinRow>
+                                <DangerRow disabled={!!busy} onClick={() => void run('toggle', () => api.disablePackage(view.id))}>
+                                    {tr.apps.turnOffRow(view.title)}
+                                </DangerRow>
                             )}
                             {removable && (
-                                <WinRow title={tr.plugins.remove} sub={tr.plugins.removeAbout}>
-                                    <button class="btn btn-danger btn-sm" disabled={!!busy} onClick={() => onRemove(view)}>
-                                        {tr.plugins.remove}
-                                    </button>
-                                </WinRow>
+                                <DangerRow disabled={!!busy} onClick={() => onRemove(view)}>
+                                    {tr.apps.removeRow(view.title)}
+                                </DangerRow>
                             )}
                         </WinSection>
                     )}
-                    <p class="win-note">{ORIGIN_RULES[origin]}</p>
-                    {!admin && runs && <p class="win-note">{tr.plugins.adminOnly}</p>}
+                    <p class="k-small">{ORIGIN_RULES[origin]}</p>
+                    {!admin && runs && <p class="k-small">{tr.plugins.adminOnly}</p>}
                 </>
             )}
             {shown === 'access' && (
@@ -676,22 +679,20 @@ export function InstalledPackageSheet({
                     <WinSection title={tr.plugins.takesTitle} group>
                         {rights.map((right) => (
                             <WinRow key={right} title={permissionTitle(right)}>
-                                <span class="win-code">{right}</span>
+                                <Code>{right}</Code>
                             </WinRow>
                         ))}
                         {hosts.length > 0 && (
-                            <div class="win-row is-col">
-                                <div class="win-row-main">
-                                    <span class="win-row-t">{tr.plugins.internetTitle}</span>
-                                    <span class="win-row-s">{tr.plugins.internetAbout}</span>
-                                </div>
-                                <div class="win-tags">
-                                    {hosts.map((host) => (
-                                        <span key={host} class="win-code">
-                                            {host}
-                                        </span>
-                                    ))}
-                                </div>
+                            <div class="k-row is-top">
+                                <span class="k-row-main">
+                                    <span class="k-row-t">{tr.plugins.internetTitle}</span>
+                                    <span class="k-row-s">{tr.plugins.internetAbout}</span>
+                                    <span class="k-apps-codes">
+                                        {hosts.map((host) => (
+                                            <Code key={host}>{host}</Code>
+                                        ))}
+                                    </span>
+                                </span>
                             </div>
                         )}
                         {memory && runs && <WinRow title={memory} />}

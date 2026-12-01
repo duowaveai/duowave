@@ -12,17 +12,22 @@
 //   жёлтая стала красной); оставленная строка, ставшая красной, снова считается.
 // Что свернули и что оставили — в памяти пульта у человека (ключ `homeStatus`): по id строки и её цвету, не по тексту
 // (у строки Wi-Fi текст меняется).
+//
+// «Обзор» of the settings (docs/plans/one-interface.md, stage 6) shows the rows that need a look, laid out with the kit
+// (`look: 'kit'`): the green ones are told by the rows of «Сейчас» there.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { FoundStation, HomeStatusRow, HomeStatusView, api, can, problemOf, stationCall } from '../api';
 import { useOwnHealth } from '../home-devices';
 import { tr } from '../i18n';
+import { Button, Note, Row, RowGroup, Section, StatusDot } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { remember, useRecalled } from '../shell/memory';
 import { VIA } from '../via';
 import { IconClose } from '../icons';
 import { AllowFirewall } from './connect';
+import '../kit/areas/set-main.css';
 
 type Panel = ReturnType<typeof usePanel>;
 
@@ -116,8 +121,8 @@ export function HomeStatusRows({
     centre?: string;
     onFixed: () => void;
     go: (section: string, tab?: string) => void;
-    /** `onb` — список первых шагов (их стиль), `desk` — строки виджета на столе. */
-    look?: 'onb' | 'desk';
+    /** `onb` — список первых шагов (их стиль), `desk` — строки виджета на столе, `kit` — «Обзор» настроек: только то, что требует взгляда. */
+    look?: 'onb' | 'desk' | 'kit';
 }) {
     const memo = useRecalled<Memo>(MEMO) ?? {};
     const keep = (row: HomeStatusRow, on: boolean): void => {
@@ -205,6 +210,67 @@ export function HomeStatusRows({
                 {t.statusFix[row.action]}
             </button>
         );
+    if (look === 'kit') {
+        const open = rows.filter((row) => row.state !== 'ok' && !isKept(row, memo));
+        if (open.length === 0 && !error) return null;
+        return (
+            <Section title={tr.setMain.attention}>
+                <RowGroup>
+                    {open.map((row) => {
+                        const canFix = row.action && !(row.action === 'firewall' && onTurboOf(row));
+                        const opens = row.action === 'windowsVoice' && note?.id === row.id && onTurboOf(row);
+                        return (
+                            <div key={row.id}>
+                                <Row
+                                    icon={<StatusDot tone={row.state === 'bad' ? 'danger' : 'warn'} />}
+                                    title={row.text}
+                                    sub={note?.id === row.id ? note.text : undefined}
+                                    end={
+                                        (canFix || keepable(row) || opens) && (
+                                            <>
+                                                {opens && (
+                                                    <Button
+                                                        size="sm"
+                                                        busy={busy === row.id}
+                                                        disabled={busy !== null}
+                                                        onClick={() => {
+                                                            setBusy(row.id);
+                                                            setError(null);
+                                                            api.openWindowsSecurity()
+                                                                .catch((e) => setError(problemOf(e)))
+                                                                .finally(() => setBusy(null));
+                                                        }}
+                                                    >
+                                                        {t.statusWindowsVoiceOpen}
+                                                    </Button>
+                                                )}
+                                                {keepable(row) && (
+                                                    <Button size="sm" kind="ghost" title={t.statusKeepNote} onClick={() => keep(row, true)}>
+                                                        {t.statusKeep}
+                                                    </Button>
+                                                )}
+                                                {canFix && !opens && (
+                                                    <Button size="sm" busy={busy === row.id} disabled={busy !== null} onClick={() => void act(row)}>
+                                                        {row.action && t.statusFix[row.action]}
+                                                    </Button>
+                                                )}
+                                            </>
+                                        )
+                                    }
+                                />
+                                {row.action === 'firewall' && onTurboOf(row) && (
+                                    <div class="k-set-main-steps">
+                                        <AllowFirewall onAllowed={onFixed} />
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </RowGroup>
+                {error && <Note tone="danger">{error}</Note>}
+            </Section>
+        );
+    }
     if (look === 'desk')
         return (
             <>
@@ -214,7 +280,7 @@ export function HomeStatusRows({
                             <div class={`w-row${isKept(row, memo) ? ' is-kept' : ''}`}>
                                 <span class={isKept(row, memo) ? 'dot' : MARK[row.state].dot} aria-hidden="true" />
                                 {/* Строка — целая фраза: переносится, а не обрезается многоточием. */}
-                                <span class="flex-1 min-w-0 w-text" style={{ whiteSpace: 'normal' }}>
+                                <span class="w-text" style={{ whiteSpace: 'normal' }}>
                                     {row.text}
                                     {isKept(row, memo) && <span class="w-cap"> · {t.statusKept}</span>}
                                 </span>

@@ -1,10 +1,12 @@
-// Тексты: screens/cloud-speech.tsx — облачный слух и голос колонки без компьютера (docs/plans/speaker-alone.md).
+// Тексты: screens/cloud-speech.tsx — слух и голос через облако (docs/plans/speaker-alone.md).
 
 export default {
     hearingTitle: 'Облачный слух',
     voiceTitle: 'Облачный голос',
-    hearingAbout: 'Колонка распознаёт речь в облаке — без компьютера и без Яндекса. Одна фраза — один запрос.',
-    voiceAbout: 'Колонка отвечает облачным голосом — без компьютера и без Яндекса.',
+    hearingWindow: 'Слух в облаке',
+    voiceWindow: 'Голос в облаке',
+    hearingAbout: 'Речь распознаёт сервис в интернете, без моделей компьютера и без Яндекса. Каждая фраза уходит туда отдельным запросом.',
+    voiceAbout: 'Ответы озвучивает сервис в интернете, без моделей компьютера и без Яндекса.',
     service: 'Сервис',
     openai: 'OpenAI',
     groq: 'Groq',
@@ -15,8 +17,8 @@ export default {
     url: 'Адрес сервиса',
     urlHint: 'https://… /v1, совместимый с OpenAI',
     keyOf: (service: string) => `Ключ ${service}`,
-    keyShared: (service: string) => `Ключ ${service} уже есть — тот же, что у «Мышления».`,
-    keySharedNote: 'Этот ключ общий с «Мышлением»: новый заменит и его.',
+    keyShared: (service: string) => `Ключ ${service} уже есть: тот же, что у модели.`,
+    keySharedNote: 'Этот ключ общий с моделью: новый заменит и его.',
     keyOwn: 'Ключ сохранён.',
     keyOptional: 'Ключ, если сервис его просит',
     newKey: 'Новый ключ',
@@ -26,8 +28,8 @@ export default {
     ready: 'работает',
     notReady: 'не настроено',
     fromEnv: 'Задано в .env DuoWave. Сохраните здесь, чтобы настраивать из пульта.',
-    onStation: 'Ключ хранится на колонке.',
+    keyKept: 'Ключ хранится в сейфе DuoWave.',
     adminOnly: 'Настраивать может администратор.',
     whereKey: 'Где взять ключ',
-    saved: 'Сохранено — работает со следующей фразы.',
+    saved: 'Сохранено. Работает со следующей фразы.',
 };

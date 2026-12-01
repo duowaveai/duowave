@@ -23,7 +23,8 @@ use super::executor::{
 use super::origin::{Activator, Origin};
 use super::pack::{self, fill};
 use super::system::{
-    About, Can, Outcome, Question, Reply, Start, SystemEvent, SystemReady, SystemState, When, WorkSystem, DUOWAVE,
+    About, Can, Expects, Outcome, Question, Reply, Start, SystemEvent, SystemReady, SystemState, When, WorkSystem,
+    DUOWAVE,
 };
 use super::works::{End, Work, WorkState};
 use crate::utils::time::now_ms;
@@ -32,6 +33,8 @@ use crate::utils::time::now_ms;
 const POLL_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 /// How long a system's question waits for the person in the layer.
 const ASK_FOR_MS: u64 = 120_000;
+/// The most of an agent's whole answer kept in its work, in bytes.
+const DATA_MAX: usize = 64 * 1024;
 
 /// The executor's name in the records.
 pub const SYSTEM_EXECUTOR: &str = "system";
@@ -226,6 +229,8 @@ pub struct SystemExecutor {
     staged: Mutex<HashMap<String, String>>,
     /// The work folder of each work given to a system from here, by the work's id: «добавить туда».
     in_folder: Mutex<HashMap<String, String>>,
+    /// The ended work a work goes on, by the work's id: the system's id of it («вдогонку» after the end).
+    after: Mutex<HashMap<String, String>>,
     /// A station as the hub (stage 9): the Турбо's folders, from the home floor.
     remote_folders: OnceLock<RemoteFolders>,
     reports: OnceLock<Reporter>,
@@ -268,6 +273,7 @@ impl SystemExecutor {
             settings: OnceLock::new(),
             staged: Mutex::new(HashMap::new()),
             in_folder: Mutex::new(HashMap::new()),
+            after: Mutex::new(HashMap::new()),
             remote_folders: OnceLock::new(),
             reports: OnceLock::new(),
             known: Mutex::new(HashMap::new()),
@@ -382,6 +388,48 @@ impl SystemExecutor {
     pub fn stage(&self, work: &str, folder: &str) {
         locked(&self.staged).insert(work.to_string(), folder.to_string());
         locked(&self.in_folder).insert(work.to_string(), folder.to_string());
+    }
+
+    /// The ended work `after` (its id in the system) that the work `work` goes on.
+    pub fn follow(&self, work: &str, after: &str) {
+        locked(&self.after).insert(work.to_string(), after.to_string());
+    }
+
+    /// The systems that take works with no folder (agents of their own, docs/plans/own-agent/first-version.md): their
+    /// titles and names.
+    pub fn anywhere(&self) -> Vec<(String, Vec<String>)> {
+        self.systems
+            .all()
+            .into_iter()
+            .filter(|system| system.id() != DUOWAVE && system.can().anywhere && system.can().start)
+            .map(|system| {
+                let about = system.about();
+                (about.title, about.names)
+            })
+            .collect()
+    }
+
+    /// A system that takes works with no folder, said in a phrase: its title or a name, as whole words or by the stems
+    /// of its words («попроси Гермеса» — «Гермес»).
+    pub fn anywhere_in(&self, phrase: &str) -> Option<String> {
+        let said = super::work_tools::stems(phrase);
+        let words = format!(" {} ", crate::memory::text::normalize(phrase));
+        self.systems.all().into_iter().find_map(|system| {
+            let (about, can) = (system.about(), system.can());
+            if about.id == DUOWAVE || !can.anywhere || !can.start {
+                return None;
+            }
+            let mut names = std::iter::once(about.title.clone()).chain(about.names.iter().cloned());
+            let named = names.any(|name| {
+                let name = crate::memory::text::normalize(&name);
+                if name.chars().count() < 2 {
+                    return false;
+                }
+                let stems = super::work_tools::stems(&name);
+                words.contains(&format!(" {name} ")) || (!stems.is_empty() && stems.is_subset(&said))
+            });
+            named.then_some(about.id)
+        })
     }
 
     /// The registry this executor leads the works of.
@@ -562,6 +610,7 @@ impl Executor for SystemExecutor {
             title: Some(work.title.clone()).filter(|title| !title.trim().is_empty()),
             who: work.origin.who.clone(),
             model: self.model_for(&id),
+            after: locked(&self.after).remove(&work.id),
             ..Start::default()
         };
         let folder = locked(&self.staged).remove(&work.id);
@@ -708,14 +757,28 @@ impl Executor for SystemExecutor {
 
     /// The answer to the question the work's system waits on: a dangerous one only by a tap (D3).
     fn answer_question(&self, work: &Work, yes: bool, by_voice: bool) -> Result<(), NotAnswered> {
+        self.answer_reply(work, if yes { Reply::Yes } else { Reply::No }, by_voice)
+    }
+
+    /// Any reply to the system's question as it is: yes or no, an option of its choice, its words. A choice out of
+    /// its options or words to a yes-or-no question is no answer to it.
+    fn answer_reply(&self, work: &Work, reply: Reply, by_voice: bool) -> Result<(), NotAnswered> {
         let target = work.target.as_deref().ok_or(NotAnswered::Gone)?;
         let question = locked(&self.questions).get(target).cloned().ok_or(NotAnswered::Gone)?;
-        if question.dangerous && yes && by_voice {
+        if question.dangerous && reply == Reply::Yes && by_voice {
             return Err(NotAnswered::Dangerous);
+        }
+        let fits = match (&question.expects, &reply) {
+            (_, Reply::Yes | Reply::No) => true,
+            (Expects::Choice { options }, Reply::Choice(index)) => *index < options.len(),
+            (Expects::Free, Reply::Free(text)) => !text.trim().is_empty(),
+            _ => false,
+        };
+        if !fits {
+            return Err(NotAnswered::Gone);
         }
         let (system, id) = self.resolve(target).ok_or(NotAnswered::Gone)?;
         locked(&self.questions).remove(target);
-        let reply = if yes { Reply::Yes } else { Reply::No };
         beside(async move {
             if let Err(refusal) = system.answer(&id, &question.id, reply).await {
                 tracing::info!(target: "talk", "work systems: {} took no answer for {id}: {}", system.id(), refusal.why);
@@ -729,6 +792,19 @@ impl Executor for SystemExecutor {
         self.systems.get(system).map(|system| system.about().title)
     }
 
+    fn who_to(&self, work: &Work) -> Option<String> {
+        let system = work.target.as_deref().and_then(system_of).or(work.system.as_deref())?;
+        self.systems.get(system).map(|system| {
+            let about = system.about();
+            about.to.unwrap_or(about.title)
+        })
+    }
+
+    fn opens(&self, work: &Work) -> Option<String> {
+        let system = work.target.as_deref().and_then(system_of).or(work.system.as_deref())?;
+        self.systems.get(system).filter(|system| system.can().open).map(|system| system.about().title)
+    }
+
     /// What came of it, as the system said.
     fn told(&self, work: &Work) -> Option<Told> {
         let known = self.known(work)?;
@@ -737,10 +813,20 @@ impl Executor for SystemExecutor {
         // The summary is a sentence of «…: готово. {summary} Подробности в пульте.».
         let said =
             outcome.summary.clone().or(known.line.clone()).map(|said| sentence(&said)).filter(|said| !said.is_empty());
+        // An agent of its own answers in text (docs/plans/own-agent/first-version.md): the whole answer is what came,
+        // shown in the work as a background work's data is, at most 64 KB.
+        let anywhere = work.target.as_deref().and_then(system_of).and_then(|system| self.systems.get(system));
+        let data = outcome.more.clone().filter(|_| anywhere.is_some_and(|system| system.can().anywhere)).map(|more| {
+            let mut end = more.len().min(DATA_MAX);
+            while !more.is_char_boundary(end) {
+                end -= 1;
+            }
+            more[..end].to_string()
+        });
         Some(Told {
             summary: said.clone().filter(|_| !failed),
             more: outcome.more,
-            data: None,
+            data,
             error: if failed { said } else { None },
         })
     }
@@ -854,16 +940,131 @@ impl super::TalkLayer {
         Ok(fill(words.started, &[("folder", folder_name), ("system", &who), ("title", &work.title)]))
     }
 
+    /// The system a task with no folder goes to (docs/plans/own-agent/first-version.md): an agent of its own named as
+    /// `agent`, at the head of the task («Гермес: сравни …»), or in the person's phrase; and the task without the name.
+    /// None: not such a task. An agent named that is not of its own (a coding agent) is the folder's business.
+    pub(super) fn anywhere_said(&self, device: &str, task: &str, agent: Option<&str>) -> Option<(String, String)> {
+        let executor = self.systems()?;
+        if let Some(said) = agent.map(str::trim).filter(|said| !said.is_empty()) {
+            return executor.anywhere_in(said).map(|id| (id, task.to_string()));
+        }
+        if let Some((head, rest)) = task.split_once([':', ',']) {
+            let rest = rest.trim();
+            if let (Some(id), false) = (executor.anywhere_in(head), rest.is_empty()) {
+                return Some((id, rest.to_string()));
+            }
+        }
+        let heard = self.last_heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(device).cloned()?;
+        executor.anywhere_in(&heard).map(|id| (id, task.to_string()))
+    }
+
+    /// A task for an agent of its own (docs/plans/own-agent/first-version.md): a work of that system with no folder,
+    /// begun at once. Only the home's admin gives one. The words said.
+    pub fn start_anywhere(
+        &self,
+        origin: Origin,
+        system: &str,
+        task: &str,
+    ) -> Result<String, super::work_tools::Refusal> {
+        use super::work_tools::Refusal;
+        let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
+        let pack = pack::of(self.lang(&origin.device));
+        if !origin.admin() {
+            return Err(Refusal::Said(pack.work.system.agent_admin_only.to_string()));
+        }
+        let task = task.trim();
+        if task.is_empty() {
+            return Err(Refusal::NoBrief);
+        }
+        if executor.registry().get(system).is_none_or(|known| !known.can().anywhere) {
+            return Err(Refusal::Failed(format!("no agent «{system}»")));
+        }
+        let work = self.works.create(super::works::NewWork {
+            kind: super::works::SYSTEM,
+            face: None,
+            executor: SYSTEM_EXECUTOR.into(),
+            target: None,
+            title: super::folder::title_of(task),
+            brief: task.to_string(),
+            origin,
+            again: false,
+        });
+        let work = self.works.update(&work.id, |work| work.system = Some(system.to_string())).unwrap_or(work);
+        let started = Executor::start(executor.as_ref(), &work).map_err(Refusal::Failed)?;
+        let work = self.works.update(&work.id, |work| work.target = Some(started.target.clone())).unwrap_or(work);
+        self.told(&work, "started");
+        let who = executor.who_to(&work).unwrap_or_else(|| system.to_string());
+        Ok(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
+    }
+
+    /// Words to an ended work of an agent of its own (docs/plans/own-agent/first-version.md): its talk goes on as a new
+    /// work of the same title, and the agent gets the earlier talk with them. None: the work's system does not go on
+    /// after the end.
+    pub(super) fn follow_up(
+        &self,
+        work: &Work,
+        text: &str,
+        origin: Origin,
+    ) -> Option<Result<String, super::work_tools::Refusal>> {
+        use super::work_tools::Refusal;
+        let executor = self.systems()?;
+        let system = work.system.clone()?;
+        let (known, id) = executor.resolve(work.target.as_deref()?)?;
+        let can = known.can();
+        if !can.anywhere || !can.tell_after {
+            return None;
+        }
+        let pack = pack::of(self.lang(&origin.device));
+        if !origin.admin() {
+            return Some(Err(Refusal::Said(pack.work.system.agent_admin_only.to_string())));
+        }
+        let next = self.works.create(super::works::NewWork {
+            kind: super::works::SYSTEM,
+            face: None,
+            executor: SYSTEM_EXECUTOR.into(),
+            target: None,
+            title: work.title.clone(),
+            brief: text.to_string(),
+            origin,
+            again: true,
+        });
+        let next = self.works.update(&next.id, |next| next.system = Some(system.clone())).unwrap_or(next);
+        executor.follow(&next.id, &id);
+        let started = match Executor::start(executor.as_ref(), &next) {
+            Ok(started) => started,
+            Err(why) => return Some(Err(Refusal::Failed(why))),
+        };
+        let next = self.works.update(&next.id, |next| next.target = Some(started.target.clone())).unwrap_or(next);
+        self.told(&next, "started");
+        let who = executor.who_to(&next).unwrap_or(system);
+        Some(Ok(fill(pack.work.system.follows, &[("system", &who), ("title", &next.title)])))
+    }
+
     /// A work system's question holds one of its works: its words in the record, told to the panel (which says it
     /// aloud on the computer); «как там» asks it too.
     pub(super) fn system_asks(&self, target: &str, system: &str, question: &Question) {
-        self.ask_yes_no_on(SYSTEM_EXECUTOR, target, system, &question.text);
+        let expects = (question.expects != Expects::YesNo).then(|| question.expects.clone());
+        self.ask_on(SYSTEM_EXECUTOR, target, system, &question.text, expects, question.dangerous);
     }
 
     /// A yes or no question of whoever leads a work (a work system, an MCP server during a background call): the
     /// work's question, said aloud and in «как там»; the home's admin answers it, and the answer goes to the
     /// executor's `answer_question`.
     pub fn ask_yes_no_on(&self, executor: &str, target: &str, who: &str, what: &str) {
+        self.ask_on(executor, target, who, what, None, false);
+    }
+
+    /// The same for a question that expects a choice or words (`expects`), and one whose «yes» is dangerous: the
+    /// panel and the phone show its options or a field (docs/plans/onboarding-computer.md, part I).
+    pub fn ask_on(
+        &self,
+        executor: &str,
+        target: &str,
+        who: &str,
+        what: &str,
+        expects: Option<Expects>,
+        dangerous: bool,
+    ) {
         let Some(work) = self.works.going_on(executor, target) else { return };
         let words = &pack::of(self.lang(work.device())).work.system;
         // A question that is one already (an agent's «Купить за 3000?») is said as it is; a command to allow asks
@@ -871,7 +1072,10 @@ impl super::TalkLayer {
         let pattern = if what.trim_end().ends_with('?') { words.asks_q } else { words.permission_q };
         let text = fill(pattern, &[("system", who), ("what", what.trim_end())]);
         let changed = self.works.update(&work.id, |work| {
-            work.question = Some(super::works::Question::new(text.clone(), now_ms() + ASK_FOR_MS, Kind::Permission));
+            let mut question = super::works::Question::new(text.clone(), now_ms() + ASK_FOR_MS, Kind::Permission);
+            question.expects = expects.clone();
+            question.dangerous = dangerous;
+            work.question = Some(question);
         });
         if let Some(work) = changed {
             self.told(&work, "asks");
@@ -1199,9 +1403,10 @@ mod stage_3 {
         assert_eq!(said, "Остановить отсюда не могу. Откройте Stand-in t3.");
         assert!(layer.works().get(&work.id).unwrap().going(), "it goes on");
         let said = layer.add(admin(), "и ещё кнопку", Some(&label), false).await.unwrap();
-        assert!(said.starts_with("Stand-in t3 вдогонку не принимает."), "{said}");
+        assert!(said.starts_with("Stand-in t3 не принимает дополнений к заданию."), "{said}");
         let said = layer.act(&admin(), "show", Some(&label)).await.unwrap();
         assert_eq!(said, "Stand-in t3 не умеет показывать свои работы отсюда. Откройте его сами.");
+        assert_eq!(layer.work_notes(&work).1, None, "so its card offers no «Открыть в …»");
     }
 
     /// «Открой» on a system's work opens it in the system itself (the hand check of 27.11: «Плитка ждёт на столе»).
@@ -1215,5 +1420,115 @@ mod stage_3 {
         let label = format!("{}{}", pack::of(crate::memory::text::Lang::Ru).work.label, work.id);
         let said = layer.act(&admin(), "show", Some(&label)).await.unwrap();
         assert_eq!(said, "Открыла в Stand-in bb.");
+        assert_eq!(
+            layer.work_notes(&work).1.as_deref(),
+            Some("Stand-in bb"),
+            "its card offers «Открыть в Stand-in bb»"
+        );
+    }
+}
+
+/// «Свой агент» by its address (docs/plans/own-agent/first-version.md): a system that takes works with no folder.
+#[cfg(test)]
+mod own_agent {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::core::events::EventBus;
+    use crate::core::identity::Role;
+    use crate::talk::system::stand_in::StandIn;
+    use crate::talk::TalkLayer;
+
+    async fn until(what: &str, check: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !check() {
+            assert!(std::time::Instant::now() < end, "timed out waiting: {what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    fn admin() -> Origin {
+        let mut origin = Origin::computer(Activator::Text);
+        origin.role = Some(Role::Admin);
+        origin
+    }
+
+    /// «Попроси Гермеса сравнить три ноутбука»: the agent is named in another form of its name, with no folder, on a
+    /// hub that has no folders at all; a guest gives it nothing; a system that needs a folder is not taken so.
+    /// DuoWave's own agent is «Агент» to people, and a task goes «агенту» (the owner, 30.11).
+    #[tokio::test]
+    async fn a_task_goes_to_the_agent_in_its_own_form() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let systems = Systems::new();
+        let mut own = StandIn::new("агент", Can { start: true, list: true, anywhere: true, ..Can::default() });
+        own.to = Some("агенту".into());
+        systems.add(Arc::new(own));
+        let _executor = SystemExecutor::new(&layer, &systems, false);
+        let said = layer.start_folder_said(admin(), "найти новости про Linux", None, Some("агенту")).unwrap();
+        assert_eq!(said, "Передала агенту: «Найти новости про Linux». Скажу, когда закончит.");
+    }
+
+    #[tokio::test]
+    async fn an_agent_of_its_own_takes_a_task_with_no_folder() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let systems = Systems::new();
+        let agent = Arc::new(StandIn::new("гермес", Can { start: true, list: true, anywhere: true, ..Can::default() }));
+        systems.add(agent.clone());
+        systems.add(Arc::new(StandIn::full("bb")));
+        let executor = SystemExecutor::new(&layer, &systems, false);
+        assert_eq!(executor.anywhere_in("попроси Гермеса сравнить три ноутбука").as_deref(), Some("гермес"));
+        assert_eq!(executor.anywhere_in("дай бэбэ задачу"), None);
+        assert_eq!(executor.anywhere_in("bb поправь опечатку"), None, "bb needs a folder");
+
+        let said = layer.start_folder_said(admin(), "сравнить три ноутбука", None, Some("Гермеса")).unwrap();
+        assert_eq!(said, "Передала Stand-in гермес: «Сравнить три ноутбука». Скажу, когда закончит.");
+        let work = || layer.works().all(None, None).into_iter().find(|work| work.system.as_deref() == Some("гермес"));
+        until("the agent's work", || {
+            work().is_some_and(|work| work.target.as_deref().is_some_and(|t| !t.contains('~')))
+        })
+        .await;
+        // Named at the head of the task, the name leaves it.
+        let said = layer.start_folder_said(admin(), "Гермес: найди билеты", None, None).unwrap();
+        assert!(said.contains("«Найди билеты»"), "{said}");
+
+        let mut guest = Origin::computer(Activator::Text);
+        guest.role = Some(Role::Guest);
+        let refused = layer.start_folder_said(guest, "сравни цены", None, Some("гермес")).unwrap_err();
+        assert_eq!(
+            refused.for_person(pack::of(crate::memory::text::Lang::Ru)),
+            "Поручить агенту может только администратор дома."
+        );
+        assert_eq!(executor.anywhere().len(), 1);
+    }
+
+    /// The reader takes «agent» as a task with no folder, and a phrase with the agent's name is read first.
+    #[tokio::test]
+    async fn the_reader_reads_a_task_for_the_agent() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let systems = Systems::new();
+        systems.add(Arc::new(StandIn::new("гермес", Can { start: true, anywhere: true, ..Can::default() })));
+        SystemExecutor::new(&layer, &systems, false);
+        let device = crate::talk::origin::COMPUTER;
+        assert!(layer.wants_reading(device, "попроси Гермеса сравнить три ноутбука"));
+        assert!(!layer.wants_reading(device, "какая сегодня погода"));
+        let reading = crate::talk::reader::Reading {
+            act: crate::talk::reader::Act::Agent,
+            thing: None,
+            text: Some("сравнить три ноутбука".into()),
+            title: None,
+            face: None,
+            answer: None,
+            folder: None,
+            agent: Some("Гермеса".into()),
+        };
+        let heard = layer.heard_of(device, "попроси Гермеса сравнить три ноутбука", reading);
+        assert_eq!(
+            heard,
+            Some(crate::talk::rules::Heard::Folder {
+                ask: "сравнить три ноутбука".into(),
+                folder: None,
+                agent: Some("Гермеса".into())
+            })
+        );
     }
 }

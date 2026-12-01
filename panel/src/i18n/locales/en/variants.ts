@@ -1,0 +1,62 @@
+// Where hearing, thinking and the voice run (screens/variants.tsx): the quick choice, three rows and «Custom».
+import type { Translation } from '../../types';
+import type ru from '../ru/variants';
+
+const en: Translation<typeof ru> = {
+    title: 'Where hearing, thinking and the voice run',
+    variant: {
+        advised: 'As we advise',
+        local: 'On this computer',
+        cloud: 'Through the internet',
+        own: 'Custom',
+    },
+    variantSub: {
+        advised: 'Hearing and the voice run on this computer. Your AI thinks.',
+        local: 'Everything runs on this computer. Nothing goes to the internet.',
+        cloud: 'Everything runs through the internet. Nothing to download.',
+        own: 'You choose each part yourself.',
+    },
+    parts: { hearing: 'Hearing', thinking: 'Thinking', voice: 'Voice' },
+    side: { here: 'on this computer', cloud: 'through the internet', none: 'not chosen' },
+    preparing: 'getting ready',
+    preparingPercent: (percent: number) => `getting ready, ${percent}%`,
+    failed: 'not working',
+    fix: {
+        retry: 'Try again',
+        brain: 'Choose an AI',
+        key: 'Paste a key',
+        voice: 'Choose a voice',
+        windows: 'Open Windows Security',
+        cloud: 'Voice through the internet',
+        language: '',
+    },
+    cannotYet: 'Not possible yet.',
+    ownLead: 'In your own variant you choose each part yourself. The label on the right shows whether it stays on the computer or goes to the internet.',
+    hearingTitle: 'What to listen with',
+    first: 'the first one for your language',
+    better: 'more accurate for your language',
+    serving: 'listening now',
+    downloaded: (mb: number) => `${mb} MB, already downloaded.`,
+    toDownload: (mb: number) => `${mb} MB.`,
+    download: 'Download',
+    choose: 'Choose',
+    cloudHearing: 'A service on the internet',
+    cloudHearingSub: 'OpenAI or Groq. Nothing to download.',
+    cloudVoice: 'A voice from the internet',
+    cloudVoiceSub: 'The OpenAI voice. The service charges for every answer.',
+    hereVoice: 'This computer’s voice',
+    thinkingChange: 'Change',
+    voiceChips: 'The answer’s voice',
+    voiceMore: 'More voices and characters',
+    voiceInstalling: (title: string) => `Installing the voice “${title}”.`,
+    bridge: 'Listen through the internet while it downloads',
+    bridgeOn: 'While the model downloads, the internet listens.',
+    bridgeOff: 'Wait for the model',
+    details: 'More',
+    firstNote: 'First DuoWave downloads a small hearing model for your language, so that you start sooner. A more accurate model can be downloaded later.',
+    keyNote: 'An OpenAI or Groq key works for hearing, the voice and thinking at once.',
+    changing: 'Changing…',
+    sameRows: 'The same three rows are in Settings, in the Voice section.',
+};
+
+export default en;

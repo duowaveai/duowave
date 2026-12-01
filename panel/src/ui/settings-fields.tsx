@@ -1,10 +1,13 @@
 // Поля настроек приложения (docs/plans/voice-creation.md, «Что ему нужно»): одни и те же в карточке установленного
 // (screens/plugins.tsx) и в «Примерке» черновика (screens/fitting.tsx). Строка (или выбор), число, да/нет, личное.
 // Личное (`secret`) шлюз не отдаёт: заданное видно маской, пустое поле уходит маской — значение остаётся прежним. Пока
-// поле личного открыто, микрофон пульта выключен (`onPrivate`).
+// поле личного открыто, микрофон пульта выключен (`onPrivate`). The fields have the kit's look (docs/plans/
+// one-interface.md, stage 9): the caption above, the field with the dark ring on focus, the description under it.
 
+import { Field, Input, Select } from '../kit/parts';
 import { Switch } from './switch';
 import { tr } from '../i18n';
+import '../kit/areas/windows.css';
 
 /** Маска секрета (ссылка с ключом внутри): значение шлюз не отдаёт, а та же маска при сохранении оставляет прежнее. */
 export const SECRET_MASK = '••••••';
@@ -26,26 +29,28 @@ export interface SettingFieldSpec {
 
 export const isSecret = (field: SettingFieldSpec): boolean => field.type === 'secret' || field.secret === true || field.value === SECRET_MASK;
 
-/** Поле одной настройки. `onPrivate(true)` — поле личного открыто, `false` — закрыто. */
+/** Поле одной настройки. `onPrivate(true)` — поле личного открыто, `false` — закрыто. `id` — для подписи над полем. */
 export function SettingInput({
     field,
     value,
     busy,
     onChange,
     onPrivate,
+    id,
 }: {
     field: SettingFieldSpec;
     value: unknown;
     busy?: boolean;
     onChange: (value: unknown) => void;
     onPrivate?: (open: boolean) => void;
+    id?: string;
 }) {
     if (field.type === 'boolean') return <Switch on={value === true} label={field.title} disabled={busy} onChange={(on) => onChange(on)} />;
     if (isSecret(field))
         return (
             // Заданный секрет не показывается: поле пустое, и пустым оно уходит маской — шлюз оставит прежнее.
-            <input
-                class="field"
+            <Input
+                id={id}
                 type="password"
                 autocomplete="off"
                 spellcheck={false}
@@ -62,17 +67,17 @@ export function SettingInput({
         );
     if (field.options)
         return (
-            <select class="field" value={String(value ?? '')} disabled={busy} onChange={(e) => onChange((e.target as HTMLSelectElement).value)}>
+            <Select id={id} value={String(value ?? '')} disabled={busy} onChange={(e) => onChange((e.target as HTMLSelectElement).value)}>
                 {field.options.map((option) => (
                     <option key={option} value={option}>
                         {option}
                     </option>
                 ))}
-            </select>
+            </Select>
         );
     return (
-        <input
-            class="field"
+        <Input
+            id={id}
             type={field.type === 'number' ? 'number' : 'text'}
             value={value == null ? '' : String(value)}
             disabled={busy}
@@ -84,7 +89,17 @@ export function SettingInput({
     );
 }
 
-/** Поля настроек подряд, с подписями. */
+/** Название настройки и «можно не заполнять». */
+function Caption({ field }: { field: SettingFieldSpec }) {
+    return (
+        <>
+            {field.title}
+            {field.optional && ` · ${tr.ui.optionalField}`}
+        </>
+    );
+}
+
+/** Поля настроек подряд, с подписями: да/нет — строкой с переключателем справа, остальное — полем под подписью. */
 export function SettingsFields({
     fields,
     values,
@@ -98,18 +113,26 @@ export function SettingsFields({
     onChange: (values: Record<string, unknown>) => void;
     onPrivate?: (open: boolean) => void;
 }) {
+    const change = (field: SettingFieldSpec) => (value: unknown) => onChange({ ...values, [field.key]: value });
     return (
         <>
-            {fields.map((field) => (
-                <label key={field.key} class="flex flex-col gap-4">
-                    <span class="fw-700">
-                        {field.title}
-                        {field.optional && <span class="t-caption fw-400"> · {tr.ui.optionalField}</span>}
-                    </span>
-                    {field.description && <span class="t-caption">{field.description}</span>}
-                    <SettingInput field={field} value={values[field.key]} busy={busy} onChange={(value) => onChange({ ...values, [field.key]: value })} onPrivate={onPrivate} />
-                </label>
-            ))}
+            {fields.map((field) =>
+                field.type === 'boolean' ? (
+                    <div key={field.key} class="k-win-x-switch-field">
+                        <div class="k-row-main">
+                            <span class="k-row-t">
+                                <Caption field={field} />
+                            </span>
+                            {field.description && <span class="k-row-s">{field.description}</span>}
+                        </div>
+                        <SettingInput field={field} value={values[field.key]} busy={busy} onChange={change(field)} onPrivate={onPrivate} />
+                    </div>
+                ) : (
+                    <Field key={field.key} label={<Caption field={field} />} note={field.description ?? undefined}>
+                        {(id) => <SettingInput id={id} field={field} value={values[field.key]} busy={busy} onChange={change(field)} onPrivate={onPrivate} />}
+                    </Field>
+                ),
+            )}
         </>
     );
 }

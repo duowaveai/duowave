@@ -41,6 +41,10 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
 - Шрифт Manrope (@fontsource/manrope) — SIL Open Font License 1.1.
 - Шрифты Inter, Inter Tight и JetBrains Mono (@fontsource/inter, @fontsource/inter-tight, @fontsource/jetbrains-mono) —
   SIL Open Font License 1.1.
+- Пружины острова голоса (`panel/src/voice/spring.ts`) переписаны на TypeScript из `DripCore/Spring.swift` проекта
+  [drip](https://github.com/jrnxf/drip) — MIT, © 2026 Colby Thomas. Оттуда же взяты приёмы, а не код: окно острова
+  одного размера, окно-панель, которое не делает приложение активным, «приземление» нового состояния, точка ожидания
+  с расходящимся кругом, задержка нажатий на только что появившиеся кнопки.
 
 ## В репозитории
 

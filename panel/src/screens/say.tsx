@@ -1,17 +1,21 @@
-// «Сказать» (владелец, 20.11): своё слово вписать и услышать — голосом персонажа или Алисой. Звучит на колонке, а без
-// живой колонки — на этом компьютере. Одно поле: в «Настройки → Голос» и окном из поиска («Сказать текст»).
-// - Колонка: `/station/sessions/latest/say` с `voice` — шлюз говорит её сессией своим голосом или синтезом Яндекса;
-//   какого голоса нет — отвечает словами (409) до того, как колонка заговорит.
-// - Компьютер: свой голос дома (`/api/v1/talk/speech`) в динамики. Алиса говорит только через колонку.
+// «Сказать текст» (the owner, 20.11; board `SetVoice`): write a text and hear it in the character's voice or Alice's. It
+// sounds on the speaker, and without a live speaker on this computer. One window: from «Голос и слух» and from the
+// search («Сказать текст»).
+// - The speaker: `/station/sessions/latest/say` with `voice`; the gateway says it in the speaker's session with its own
+//   voice or Yandex's synthesis, and a voice that is missing answers in words (409) before the speaker speaks.
+// - The computer: the home's own voice (`/api/v1/talk/speech`) in the speakers. Alice speaks only through the speaker.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { ApiError, Health, SessionSnapshot, UnsupportedEntry, api, can, problemOf } from '../api';
-import { IconSend } from '../icons';
-import { Slot } from '../shell/slot';
 import { tr } from '../i18n';
+import { KChat } from '../kit/icons';
+import { Button, Field, Segments, State, TextArea } from '../kit/parts';
+import { Slot } from '../shell/slot';
 import { Sheet } from '../ui/sheet';
+import { onComputer } from '../voice-input';
 import { sayAloud } from '../voice/speak';
+import '../kit/areas/set-voice.css';
 
 interface Props {
     health: Health | null;
@@ -33,7 +37,7 @@ function rememberedVoice(): Voice {
     }
 }
 
-/** Сессии колонок: свои, если их не дали, — раз при открытии. */
+/** The speakers' sessions: our own when none were given, once when the window opens. */
 function useSessions(given?: SessionSnapshot[] | null): SessionSnapshot[] | null {
     const [own, setOwn] = useState<SessionSnapshot[] | null>(null);
     useEffect(() => {
@@ -49,18 +53,19 @@ function useSessions(given?: SessionSnapshot[] | null): SessionSnapshot[] | null
     return given !== undefined ? given : own;
 }
 
-/** Поле «Сказать»: текст, чей голос, кнопка. Где прозвучит — колонка, иначе этот компьютер. */
-export function SayField({ sessions: given, autoFocus = false }: { sessions?: SessionSnapshot[] | null; autoFocus?: boolean }) {
+/** The window «Сказать»: the text, whose voice, where it sounds, and «Сказать» as its main button. */
+export function SaySheet({ health, debug, onClose }: Props) {
     const t = tr.say;
-    const sessions = useSessions(given);
+    const sessions = useSessions(debug.sessions);
     const [text, setText] = useState('');
     const [voice, setVoice] = useState<Voice>(rememberedVoice);
     const [outcome, setOutcome] = useState<Outcome>({ state: 'idle' });
     const live = sessions?.find((session) => !session.closedAt && session.canSpeak);
     const where: 'station' | 'computer' = live && can('station.say') ? 'station' : 'computer';
-    // Алиса — только голосом колонки: на компьютере её синтеза нет.
+    // Alice speaks only in the speaker's voice: the computer has no synthesis of hers.
     const aliceHere = where === 'station';
     const chosen: Voice = voice === 'alice' && !aliceHere ? 'own' : voice;
+    const connected = !!health?.station?.connected;
 
     const pick = (next: Voice): void => {
         setVoice(next);
@@ -68,7 +73,7 @@ export function SayField({ sessions: given, autoFocus = false }: { sessions?: Se
         try {
             localStorage.setItem(VOICE_KEY, next);
         } catch {
-            /* без памяти — выбор только на это окно */
+            // no storage: the choice holds for this window only
         }
     };
 
@@ -98,68 +103,68 @@ export function SayField({ sessions: given, autoFocus = false }: { sessions?: Se
     };
 
     return (
-        <div class="flex flex-col gap-10">
-            <textarea
-                value={text}
-                rows={3}
-                maxLength={1000}
-                onInput={(e) => {
-                    setText((e.target as HTMLTextAreaElement).value);
-                    if (outcome.state !== 'sending') setOutcome({ state: 'idle' });
-                }}
-                onKeyDown={(e) => {
-                    // Enter — сказать, Shift+Enter — новая строка.
-                    if (e.key === 'Enter' && !e.shiftKey) {
-                        e.preventDefault();
-                        void send();
-                    }
-                }}
-                placeholder={t.placeholder}
-                aria-label={t.inputLabel}
-                autoFocus={autoFocus}
-                class="say-text py-10 px-14 r-12 border-glass bg-icon-bg outline-none"
-            />
-            <div class="flex gap-8 items-center flex-wrap">
-                <div class="seg" role="group" aria-label={t.voiceLabel}>
-                    <button type="button" aria-pressed={chosen === 'own'} onClick={() => pick('own')}>
-                        {t.voiceOwn}
-                    </button>
-                    <button type="button" aria-pressed={chosen === 'alice'} disabled={!aliceHere} title={aliceHere ? undefined : t.aliceOnStation} onClick={() => pick('alice')}>
-                        {t.voiceAlice}
-                    </button>
-                </div>
-                <span class="w-cap flex-1 min-w-0">{where === 'station' ? t.onStation : t.onComputer}</span>
-                <button class="btn btn-main flex-none" onClick={() => void send()} disabled={!text.trim() || outcome.state === 'sending'}>
-                    <IconSend size={16} />
-                    {outcome.state === 'sending' ? t.saying : t.sendLabel}
-                </button>
-            </div>
+        <Sheet
+            title={t.title}
+            icon={<KChat size={20} />}
+            meta={!onComputer() && <State tone={connected ? 'ok' : 'off'}>{connected ? t.stationOnline : t.stationOffline}</State>}
+            onClose={onClose}
+            footer={
+                <>
+                    <span class="k-win-grow" />
+                    <Button kind="dark" busy={outcome.state === 'sending'} disabled={!text.trim()} onClick={() => void send()}>
+                        {outcome.state === 'sending' ? t.saying : t.sendLabel}
+                    </Button>
+                </>
+            }
+        >
+            <Field label={t.inputLabel} note={where === 'station' ? t.onStation : t.onComputer}>
+                {(id) => (
+                    <TextArea
+                        id={id}
+                        value={text}
+                        rows={3}
+                        maxLength={1000}
+                        placeholder={t.placeholder}
+                        autoFocus
+                        data-autofocus
+                        onInput={(event) => {
+                            setText((event.target as HTMLTextAreaElement).value);
+                            if (outcome.state !== 'sending') setOutcome({ state: 'idle' });
+                        }}
+                        onKeyDown={(event) => {
+                            // Enter says it, Shift+Enter breaks the line.
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                                event.preventDefault();
+                                void send();
+                            }
+                        }}
+                    />
+                )}
+            </Field>
+            {aliceHere && (
+                <Segments<Voice>
+                    role="group"
+                    size="sm"
+                    label={t.voiceLabel}
+                    value={chosen}
+                    onChange={pick}
+                    items={[
+                        { id: 'own', label: t.voiceOwn },
+                        { id: 'alice', label: t.voiceAlice },
+                    ]}
+                />
+            )}
             {outcome.state === 'done' && (
-                <p class="t-meta m-0" role="status">
+                <p class="k-set-voice-note is-ok" role="status">
                     {outcome.where === 'station' ? t.said : t.saidHere}
                 </p>
             )}
             {outcome.state === 'error' && (
-                <p class="t-meta m-0 c-dot-offline" role="alert">
+                <p class="k-set-voice-note is-error" role="alert">
                     {outcome.message}
                 </p>
             )}
-        </div>
-    );
-}
-
-/** Окно «Сказать» из поиска. */
-export function SaySheet({ health, debug, onClose }: Props) {
-    const live = debug.sessions?.find((s) => !s.closedAt);
-    const speakable = live?.canSpeak === true;
-    return (
-        <Sheet
-            title={tr.say.title}
-            meta={<span class={`pill ${health?.station?.connected ? 'pill-own' : 'pill-off'}`}>{health?.station?.connected ? tr.say.stationOnline : tr.say.stationOffline}</span>}
-            onClose={onClose}
-        >
-            <SayField sessions={debug.sessions} autoFocus />
-            <Slot name="say.extras" props={{ speakable }} />
+            <Slot name="say.extras" props={{ speakable: debug.sessions?.find((session) => !session.closedAt)?.canSpeak === true }} />
         </Sheet>
     );
 }

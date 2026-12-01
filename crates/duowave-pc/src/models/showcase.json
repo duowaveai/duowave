@@ -136,7 +136,7 @@
             "title": "Parakeet TDT v3 — 25 языков",
             "description": "Модель NVIDIA, понимает 25 европейских языков, в том числе русский. Быстро работает на Mac с Apple Silicon и сразу ставит знаки препинания.",
             "badge": "много языков",
-            "size": "2.3 ГБ",
+            "size": "740 МБ",
             "license": "CC-BY-4.0 · NVIDIA",
             "source": "huggingface:nvidia/parakeet-tdt-0.6b-v3"
         },
@@ -146,7 +146,7 @@
             "title": "Whisper Large v3 Turbo",
             "description": "Модель OpenAI, понимает 99 языков. Точная и при этом быстрая.",
             "badge": "много языков",
-            "size": "1.6 ГБ",
+            "size": "886 МБ",
             "license": "MIT · OpenAI",
             "source": "huggingface:Systran/faster-whisper-large-v3-turbo"
         },
@@ -156,7 +156,7 @@
             "title": "Whisper Large v3",
             "description": "Самая точная модель Whisper на любом языке, но тяжёлая и медленная.",
             "badge": "много языков",
-            "size": "3 ГБ",
+            "size": "1.7 ГБ",
             "license": "MIT · OpenAI",
             "source": "huggingface:Systran/faster-whisper-large-v3"
         },
@@ -166,7 +166,7 @@
             "title": "Whisper Medium",
             "description": "Понимает много языков, средняя по точности и размеру. Сразу ставит знаки препинания.",
             "badge": "много языков",
-            "size": "1.5 ГБ",
+            "size": "832 МБ",
             "license": "MIT · OpenAI",
             "source": "huggingface:Systran/faster-whisper-medium"
         },
@@ -176,7 +176,7 @@
             "title": "Whisper Small",
             "description": "Лёгкая и быстрая. С обычными русскими фразами справляется хорошо.",
             "badge": "много языков",
-            "size": "470 МБ",
+            "size": "270 МБ",
             "license": "MIT · OpenAI",
             "source": "huggingface:Systran/faster-whisper-small"
         },
@@ -186,7 +186,7 @@
             "title": "Whisper Base",
             "description": "Маленькая модель для слабых компьютеров и быстрых проверок.",
             "badge": "много языков",
-            "size": "145 МБ",
+            "size": "85 МБ",
             "license": "MIT · OpenAI",
             "source": "huggingface:Systran/faster-whisper-base"
         },
@@ -196,7 +196,7 @@
             "title": "Whisper Tiny",
             "description": "Самая маленькая и быстрая. Подойдёт, чтобы попробовать Whisper без долгой загрузки.",
             "badge": "много языков",
-            "size": "75 МБ",
+            "size": "46 МБ",
             "license": "MIT · OpenAI",
             "source": "huggingface:Systran/faster-whisper-tiny"
         }
@@ -240,7 +240,7 @@
             "id": "piper-denis",
             "engine": "piper",
             "voice": "denis",
-            "title": "Денис (Piper)",
+            "title": "Денис",
             "description": "Спокойный мужской голос. Работает и без видеокарты.",
             "size": "60 МБ",
             "license": "CC0 · rhasspy/piper-voices",
@@ -253,7 +253,7 @@
             "id": "piper-dmitri",
             "engine": "piper",
             "voice": "dmitri",
-            "title": "Дмитрий (Piper)",
+            "title": "Дмитрий",
             "description": "Мужской голос, чуть ниже. Работает и без видеокарты.",
             "size": "60 МБ",
             "license": "CC0 · rhasspy/piper-voices",
@@ -266,7 +266,7 @@
             "id": "piper-irina",
             "engine": "piper",
             "voice": "irina",
-            "title": "Ирина (Piper)",
+            "title": "Ирина",
             "description": "Женский голос. Работает и без видеокарты.",
             "size": "60 МБ",
             "license": "лицензия не указана (RHVoice) · rhasspy/piper-voices",
@@ -279,7 +279,7 @@
             "id": "piper-ruslan",
             "engine": "piper",
             "voice": "ruslan",
-            "title": "Руслан (Piper)",
+            "title": "Руслан",
             "description": "Мягкий мужской голос. Работает и без видеокарты.",
             "size": "60 МБ",
             "license": "CC BY-NC-SA 4.0 · некоммерчески · rhasspy/piper-voices",

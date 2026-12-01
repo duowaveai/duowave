@@ -101,6 +101,16 @@ typography:
     fontSize: "15px"
     fontWeight: 500
     lineHeight: "20px"
+  title-lg:
+    fontFamily: "Inter Panel, Inter, system-ui, sans-serif"
+    fontSize: "16px"
+    fontWeight: 500
+    lineHeight: "24px"
+  title-phone:
+    fontFamily: "Inter Panel, Inter, system-ui, sans-serif"
+    fontSize: "17px"
+    fontWeight: 500
+    lineHeight: "22px"
   body:
     fontFamily: "Inter Panel, Inter, system-ui, sans-serif"
     fontSize: "15px"
@@ -370,16 +380,18 @@ components:
 - **Headline** (Inter Tight 300, 28/32, −0,02em): заголовок шита (H2 сайта на телефоне). **Headline-sm** (24/30) — заголовок панели «+».
 - **Figure** (Inter Tight 300, 40/44, −0,03em): главное число виджета — температура, остаток. **Number** (22/26, моноширинные) — число в строке, таймер.
 - **Title** (Inter 500, 15/20): заголовок окна раздела, заголовок панели, имя строки, название трека в «Музыке», капсула «Сказать через колонку», «Готово».
+- **Title-lg** (Inter 500, 16/24) и **Title-phone** (Inter 500, 17/22) — шаги набора одного интерфейса (`panel/src/kit/`, доски `PcFace`, `PhFace`, `PcList`): имя персонажа в его панели и название выбранного на компьютере, заголовок окна, имя и плитка на телефоне. На телефоне поле ввода — 16px, чтобы телефон не увеличивал страницу при наборе.
 - **Body** (Inter 400, 15/22): базовый текст. **Body-sm** (14/20): строка роли в верхней строке, вкладки раздела (500), «Новый виджет» (500), сильная строка виджета.
 - **Label** (Inter 500, 13/18): кнопки-капсулы, шапка виджета, кнопки виджета; **Meta** (400, 13/18) — подпись под ролью, часы, строки виджета.
 - **Caption** (Inter 400, 12/16): вторая строка списков, подписи в виджете, метки статуса (500, 12/18).
 - **Micro** (Inter 500, 11/14): подписи ячеек дока, «играет на колонке»; источник виджета — 400.
 - **Code** (JetBrains Mono 400, 13/1,5): редактор Мастерской с подсветкой; **Code-sm** (12/1,5) — код в шите, строки программы.
   Стек кода — `'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace` (`minimal.css`, редактор — `desk.css`).
-  Базовые правила `glass.css` — подсказка выбора колонки (`.picker-hint code`), строки программы (`.t-mono`), план и
-  команда мастера подключения, код в шите — задают 12px и тот же стек без JetBrains Mono впереди:
+  Базовые правила `glass.css` — подсказка выбора колонки (`.picker-hint code`), план и команда мастера подключения,
+  код в шите — задают 12px и тот же стек без JetBrains Mono впереди:
   `ui-monospace, SFMono-Regular, Menlo, monospace`. В «Минимале» JetBrains Mono встаёт перед ним (`minimal.css`), а
-  SFMono-Regular и Menlo остаются запасными шрифтами, пока JetBrains Mono не загрузился.
+  SFMono-Regular и Menlo остаются запасными шрифтами, пока JetBrains Mono не загрузился. В наборе одного интерфейса
+  (`panel/src/kit/`, план) моноширинный текст — класс `.k-mono` и поля `.k-input.is-mono`.
 
 ### Named Rules
 **The Two-Weight Rule.** У текста два веса. Семья `Inter Panel` отдаёт всё до 450 начертанием 400, всё тяжелее — 500: прежние 600–800 в разметке звучат как Inter 500. Вес 300 — только у Inter Tight.

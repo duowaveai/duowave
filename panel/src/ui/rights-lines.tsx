@@ -1,56 +1,59 @@
-// Права черновика словами (docs/plans/voice-creation.md, «Что ему можно»): в мастерской — капсулами (новые янтарём,
-// ненужные зачёркнуты), в «Примерке» — строками с точкой исполнителя: что уходит из дома — янтарь (с тем, что туда
-// уйдёт), остальное — своё.
+// Права черновика словами (docs/plans/voice-creation.md, «Что ему можно»): в мастерской — метками (новые янтарём,
+// ненужные зачёркнуты), в «Примерке» — строками с точкой: что уходит из дома — янтарная (с тем, что туда уйдёт),
+// остальное — своё. The kit's look (docs/plans/one-interface.md, stage 9): a section with a grey caption, chips, framed
+// rows.
 
 import type { DraftNeed, InstallPlan } from '../api';
 import { rightTitle as permissionTitle, rightWords } from '../bus/rights';
+import { Chip, Chips, RowGroup, StatusDot } from '../kit/parts';
 import { tr } from '../i18n';
+import '../kit/areas/windows.css';
 
-/** Капсулы прав для мастерской: новые — янтарём, ненужные — зачёркнуты, прежние — строкой. */
+/** Метки прав для мастерской: новые — янтарём, ненужные — зачёркнуты, прежние — строкой. */
 export function RightsLines({ plan }: { plan: InstallPlan }) {
     const rights = plan.kept.filter((name) => !name.startsWith('net:'));
     const hosts = plan.kept.filter((name) => name.startsWith('net:')).map((name) => name.slice(4));
     const nothing = !plan.added.length && !plan.removed.length && !plan.hostsAdded.length && !plan.hostsRemoved.length && !plan.kept.length;
     return (
-        <div class="flex flex-col gap-6">
-            <h3 class="t-title-xs m-0">{tr.ui.rightsTitle}</h3>
-            {nothing && <span class="t-caption">{tr.ui.rightsNone}</span>}
+        <section class="k-section">
+            <div class="k-section-head">
+                <h3 class="k-section-title">{tr.ui.rightsTitle}</h3>
+            </div>
+            {nothing && <p class="k-sub">{tr.ui.rightsNone}</p>}
             {(plan.added.length > 0 || plan.hostsAdded.length > 0) && (
-                <div class="ws-chips">
-                    <span class="t-caption">{plan.first ? tr.ui.rightsAsks : tr.ui.rightsNew}</span>
+                <Chips label={plan.first ? tr.ui.rightsAsks : tr.ui.rightsNew}>
+                    <span class="k-sub">{plan.first ? tr.ui.rightsAsks : tr.ui.rightsNew}</span>
                     {plan.added.map((name) => (
-                        <span key={name} class="pill pill-yandex">
+                        <Chip key={name} tone="warn">
                             {permissionTitle(name)}
-                        </span>
+                        </Chip>
                     ))}
                     {plan.hostsAdded.map((host) => (
-                        <span key={host} class="pill pill-yandex">
+                        <Chip key={host} tone="warn">
                             {tr.ui.netHost(host)}
-                        </span>
+                        </Chip>
                     ))}
-                </div>
+                </Chips>
             )}
             {(plan.removed.length > 0 || plan.hostsRemoved.length > 0) && (
-                <div class="ws-chips">
-                    <span class="t-caption">{tr.ui.rightsNotNeeded}</span>
+                <Chips label={tr.ui.rightsNotNeeded}>
+                    <span class="k-sub">{tr.ui.rightsNotNeeded}</span>
                     {plan.removed.map((name) => (
-                        <span key={name} class="pill pill-off line-through">
-                            {permissionTitle(name)}
-                        </span>
+                        <Chip key={name}>
+                            <span class="k-win-x-strike">{permissionTitle(name)}</span>
+                        </Chip>
                     ))}
                     {plan.hostsRemoved.map((host) => (
-                        <span key={host} class="pill pill-off line-through">
-                            {tr.ui.netHost(host)}
-                        </span>
+                        <Chip key={host}>
+                            <span class="k-win-x-strike">{tr.ui.netHost(host)}</span>
+                        </Chip>
                     ))}
-                </div>
+                </Chips>
             )}
             {(rights.length > 0 || hosts.length > 0) && (
-                <span class="t-caption">
-                    {tr.ui.rightsUnchanged([...rights.map(permissionTitle), ...hosts.map((host) => tr.ui.netHost(host))].join(', '))}
-                </span>
+                <p class="k-sub">{tr.ui.rightsUnchanged([...rights.map(permissionTitle), ...hosts.map((host) => tr.ui.netHost(host))].join(', '))}</p>
             )}
-        </div>
+        </section>
     );
 }
 
@@ -67,39 +70,41 @@ function rightLine(name: string): { title: string; note: string } {
     return { title: words.title, note: [words.note, tr.ui.asksYesFirst].filter(Boolean).join(' · ') };
 }
 
-/** Строки прав для «Примерки»: хосты — янтарём (уходит из дома), остальное — своё. Новые права одобряете вы. */
+/** Строки прав для «Примерки»: хосты — с янтарной точкой (уходит из дома), остальное — с зелёной. Новые права одобряете вы. */
 export function PermissionLines({ plan, needs }: { plan: InstallPlan; needs: DraftNeed[] }) {
     const rights = [...plan.added, ...plan.kept].filter((name, index, all) => !name.startsWith('net:') && all.indexOf(name) === index);
     const hosts = [...plan.hostsAdded, ...plan.kept.filter((name) => name.startsWith('net:')).map((name) => name.slice(4))];
-    if (!rights.length && !hosts.length) return <p class="t-caption m-0">{tr.ui.rightsNoneHome}</p>;
+    if (!rights.length && !hosts.length) return <p class="k-sub">{tr.ui.rightsNoneHome}</p>;
     return (
-        <div class="fit-rights">
-            {hosts.map((host) => (
-                <div key={host} class="fit-right">
-                    <span class="fit-dot is-out" aria-hidden="true" />
-                    <span>
-                        {tr.ui.goOnline}
-                        <span class="t-caption">
-                            <code>{host}</code> — {goesThere(needs)}
-                        </span>
-                    </span>
-                </div>
-            ))}
-            {rights.map((name) => {
-                const line = rightLine(name);
-                return (
-                    <div key={name} class="fit-right">
-                        <span class="fit-dot is-own" aria-hidden="true" />
-                        <span>
-                            {line.title}
-                            {line.note && <span class="t-caption">{line.note}</span>}
+        <>
+            <RowGroup>
+                {hosts.map((host) => (
+                    <div key={host} class="k-row is-compact">
+                        <StatusDot tone="warn" />
+                        <span class="k-row-main">
+                            <span class="k-row-t">{tr.ui.goOnline}</span>
+                            <span class="k-row-s">
+                                <code class="k-mono">{host}</code>: {goesThere(needs)}
+                            </span>
                         </span>
                     </div>
-                );
-            })}
+                ))}
+                {rights.map((name) => {
+                    const line = rightLine(name);
+                    return (
+                        <div key={name} class="k-row is-compact">
+                            <StatusDot tone="ok" />
+                            <span class="k-row-main">
+                                <span class="k-row-t">{line.title}</span>
+                                {line.note && <span class="k-row-s">{line.note}</span>}
+                            </span>
+                        </div>
+                    );
+                })}
+            </RowGroup>
             {plan.removed.length + plan.hostsRemoved.length > 0 && (
-                <p class="t-caption m-0">{tr.ui.rightsNotNeededList([...plan.removed.map(permissionTitle), ...plan.hostsRemoved.map((host) => tr.ui.netHost(host))].join(', '))}</p>
+                <p class="k-sub">{tr.ui.rightsNotNeededList([...plan.removed.map(permissionTitle), ...plan.hostsRemoved.map((host) => tr.ui.netHost(host))].join(', '))}</p>
             )}
-        </div>
+        </>
     );
 }

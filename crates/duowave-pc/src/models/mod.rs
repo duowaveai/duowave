@@ -8,6 +8,7 @@ pub mod model_files;
 pub mod model_servers;
 pub mod models_controller;
 pub mod models_service;
+pub mod variants;
 
 pub use model_servers::{server_env, AsrStatus, ModelServers, ServerName, TtsLoaded, TtsStatus};
 pub use models_controller::router;

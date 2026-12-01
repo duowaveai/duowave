@@ -61,6 +61,7 @@ impl WorkSystem for DuowaveSystem {
             id: DUOWAVE.into(),
             title: "DuoWave".into(),
             names: vec!["DuoWave".into(), "дуовейв".into()],
+            to: None,
             plug: "runner".into(),
             protocol: None,
             version: Some(crate::VERSION.into()),
@@ -92,6 +93,7 @@ impl WorkSystem for DuowaveSystem {
             ceiling: true,
             open: false,
             actions: false,
+            anywhere: false,
         }
     }
 

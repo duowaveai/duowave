@@ -1,0 +1,163 @@
+/* «Где работает хаб» (screens/placement.tsx, screens/placement-map.tsx): the parts the kit has no part for. Only `--k-*`
+   tokens; the prefix is `k-set-home-place-`. This sheet loads before kit.css (it comes with the screen's module), so a
+   rule that changes a kit part names both classes. */
+
+/* The inside of the window and of the page's section: its parts stand as far apart as in a window. */
+.k-set-home-place-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* A warning and what fixes it under its words: «Проверить», «Попробовать снова», «Разрешить в брандмауэре». */
+.k-set-home-place-note { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.k-set-home-place-note > p { margin: 0; }
+
+/* A row of a group with more under it, without a line between: the version and its button (they wrap on a phone),
+   the address of the speaker and its field. */
+.k-set-home-place-stack { display: flex; flex-direction: column; min-width: 0; }
+.k-set-home-place-actions { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 12px 12px 16px; }
+.k-set-home-place-field { padding: 0 16px 16px; }
+
+/* The small form of a speaker with DuoWave 0.11: the address and the key of its computer. */
+.k-set-home-place-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+
+/* The last red row of a group follows the group's round corners, as the board's «Убрать из дома» does (the kit rounds
+   only its plain rows). */
+.k-set-home-place-body .k-group > .k-row-danger:first-child { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
+.k-set-home-place-body .k-group > .k-row-danger:last-child { border-bottom-left-radius: var(--k-r-card); border-bottom-right-radius: var(--k-r-card); }
+
+/* Short lines with a mark in one frame: «Что будет», what happens when the speaker goes back to Yandex, what works
+   where. The list is a `k-group`: the kit draws the frame and the lines between. */
+.k-set-home-place-list { margin: 0; padding: 0; list-style: none; }
+.k-set-home-place-list > li { display: flex; align-items: flex-start; gap: 10px; padding: 10px 16px; font-size: 14px; line-height: 20px; color: var(--k-text); }
+.k-set-home-place-list > li.is-off { color: var(--k-sub); }
+.k-set-home-place-line { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.k-set-home-place-mark { flex: none; width: 16px; text-align: center; font-weight: 600; color: var(--k-sub); }
+.k-set-home-place-mark.is-plus,
+.k-set-home-place-mark.is-yes { color: var(--k-ok); }
+.k-set-home-place-mark.is-minus,
+.k-set-home-place-mark.is-partial { color: var(--k-warn); }
+
+/* The choice of a place: three cards in one row, on a phone too. The window puts its focus on the group itself
+   (each card has its own ring), so the group shows none. */
+.k-set-home-place-choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.k-set-home-place-choices:focus { outline: none; }
+
+/* Who hears, thinks and speaks: the dot says whether it stays home or goes over the internet, as on the map. */
+.k-set-home-place-who { display: inline-flex; align-items: center; gap: 6px; }
+.k-set-home-place-dot { display: inline-block; width: 8px; height: 8px; flex: none; border-radius: var(--k-r-pill); background: var(--k-off); }
+.k-set-home-place-dot.is-own { background: var(--k-own); }
+.k-set-home-place-dot.is-out { background: var(--k-out); }
+
+/* A move's steps, drawn as the steps of the board `SetAdd`: a round mark, a tick when done, a spinner while it runs. */
+.k-set-home-place-move { display: flex; flex-direction: column; min-width: 0; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-set-home-place-move-head { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 14px 20px 10px; }
+.k-set-home-place-move-title { flex: 1 1 200px; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--k-sub); }
+.k-set-home-place-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
+.k-set-home-place-steps > li { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; padding: 10px 20px; border-top: 1px solid var(--k-line-soft); }
+.k-set-home-place-steps > li:last-child { padding-bottom: 12px; }
+.k-set-home-place-step-mark {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--k-chip);
+    color: var(--k-text);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+}
+.k-set-home-place-steps > li.is-done .k-set-home-place-step-mark { background: color-mix(in srgb, var(--k-ok) 16%, var(--k-surface)); color: var(--k-accent-text); }
+.k-set-home-place-steps > li.is-running .k-set-home-place-step-mark { background: var(--k-ink); color: var(--k-on-ink); }
+.k-set-home-place-steps > li.is-failed .k-set-home-place-step-mark { background: color-mix(in srgb, var(--k-danger) 12%, var(--k-surface)); color: var(--k-danger); }
+.k-set-home-place-step-t { flex: 1 1 200px; min-width: 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+.k-set-home-place-steps > li.is-pending .k-set-home-place-step-t,
+.k-set-home-place-steps > li.is-skipped .k-set-home-place-step-t { font-weight: 400; color: var(--k-sub); }
+.k-set-home-place-step-state { flex: none; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+.k-set-home-place-steps > li.is-done .k-set-home-place-step-state { color: var(--k-accent-text); }
+.k-set-home-place-steps > li.is-failed .k-set-home-place-step-state { color: var(--k-danger); }
+.k-set-home-place-move-foot { display: flex; flex-direction: column; gap: 10px; padding: 4px 20px 16px; }
+
+/* «Или одной командой на колонке», «Что будет доступно»: closed until pressed. */
+.k-set-home-place-more > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    margin: 0 4px;
+    list-style: none;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    color: var(--k-text);
+    border-radius: var(--k-r-tile);
+}
+.k-set-home-place-more > summary::-webkit-details-marker { display: none; }
+.k-set-home-place-more > summary:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-set-home-place-more > summary > svg { flex: none; color: var(--k-sub); transition: transform 0.15s ease; }
+.k-set-home-place-more[open] > summary > svg { transform: rotate(180deg); }
+.k-set-home-place-more-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding-top: 4px; }
+
+/* What the speaker says about itself: its log in mono, scrolled inside. */
+.k-set-home-place-log {
+    margin: 0;
+    max-height: 40vh;
+    overflow: auto;
+    box-sizing: border-box;
+    padding: 12px 16px;
+    border-radius: var(--k-r-inner);
+    background: var(--k-card);
+    color: var(--k-text);
+    font-family: var(--k-font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* ─── The map of the chooser (screens/placement-map.tsx) ──────────────────────────────────────────────────────────
+   The drawing stays as it was; only its colours and type are the kit's now. Green stays home, amber goes over the
+   internet; the dot runs along the links. */
+.k-set-home-place-map { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 8px 14px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-set-home-place-map-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.k-set-home-place-zone.is-home { fill: var(--k-own); fill-opacity: 0.06; stroke: var(--k-line); }
+.k-set-home-place-zone.is-cloud { fill: var(--k-out); fill-opacity: 0.06; stroke: var(--k-out); stroke-opacity: 0.55; stroke-dasharray: 5 6; }
+.k-set-home-place-zone-title { font: 500 11.5px var(--k-font); fill: var(--k-text); }
+.k-set-home-place-zone-sub { font: 400 9.5px var(--k-font); fill: var(--k-sub); }
+.k-set-home-place-edge { fill: none; stroke: var(--k-tabs); stroke-width: 2; transition: stroke 0.3s ease; }
+.k-set-home-place-edge.is-net { stroke-dasharray: 3 5; }
+.k-set-home-place-edge.is-on { stroke-width: 2.5; stroke-dasharray: 5 7; animation: k-set-home-place-flow 1s linear infinite; }
+.k-set-home-place-edge.is-on.is-own { stroke: var(--k-own); }
+.k-set-home-place-edge.is-on.is-out { stroke: var(--k-out); }
+@keyframes k-set-home-place-flow { to { stroke-dashoffset: -12; } }
+.k-set-home-place-edot.is-local { fill: var(--k-own); }
+.k-set-home-place-edot.is-net { fill: var(--k-out); }
+.k-set-home-place-edot.is-off { opacity: 0.45; }
+.k-set-home-place-node { transition: opacity 0.3s ease; }
+.k-set-home-place-node.is-dim { opacity: 0.38; }
+.k-set-home-place-node-box { fill: var(--k-surface); stroke: var(--k-line); stroke-width: 1; }
+.k-set-home-place-node.is-lit-own .k-set-home-place-node-box { stroke: var(--k-own); stroke-width: 1.5; }
+.k-set-home-place-node.is-lit-out .k-set-home-place-node-box { stroke: var(--k-out); stroke-width: 1.5; }
+.k-set-home-place-node-title { font: 500 11px var(--k-font); fill: var(--k-text); }
+.k-set-home-place-node-sub { font: 400 9.5px var(--k-font); fill: var(--k-sub); }
+/* The marks of what a card does (hearing, voice, connections; the models; Alice): grey while silent, coloured at work. */
+.k-set-home-place-cap { color: var(--k-sub); opacity: 0.6; }
+.k-set-home-place-cap.is-on { color: var(--k-own); opacity: 1; }
+.k-set-home-place-cap.is-alice.is-on { color: var(--k-out); }
+.k-set-home-place-badge { transition: transform 0.6s cubic-bezier(0.3, 0.7, 0.2, 1); }
+.k-set-home-place-badge-ring { fill: var(--k-surface); stroke: var(--k-line); }
+.k-set-home-place-gear { color: var(--k-text); }
+.k-set-home-place-packet { transition: opacity 0.2s ease; }
+.k-set-home-place-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-set-home-place-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+/* The line under the map keeps its height: picking another place does not move the window. */
+.k-set-home-place-caption { min-height: 36px; padding: 0 8px; text-align: center; }
+
+@media (prefers-reduced-motion: reduce) {
+    .k-set-home-place-edge.is-on { animation: none; stroke-dasharray: none; }
+    .k-set-home-place-badge,
+    .k-set-home-place-node,
+    .k-set-home-place-more > summary > svg { transition: none; }
+}

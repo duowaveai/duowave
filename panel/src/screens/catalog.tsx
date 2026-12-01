@@ -1,29 +1,27 @@
-// Пакеты и общий каталог: «Приложения» → «Установлено» показывает, что стоит (свои — первыми, с фильтром по
-// происхождению); сам каталог — магазин MagicPlace (magicplace/*, docs/plans/magicplace.md), «Персонаж» → «Персонажи» —
-// он же, отфильтрованный по виду character. Хуки, метки, окно пакета и «Свои источники» — отсюда, общие для них.
-// Каталог сам ничего не ставит и не обновляет: только кнопка человека с правом на этот вид (шлюз всё равно проверяет
-// каждое действие сам).
+// Пакеты и общий каталог: «Приложения» → «Список» показывает, что стоит (screens/apps-list.tsx); сам каталог — магазин
+// (magicplace/*, docs/plans/magicplace.md; в пульте он «Каталог», имя MagicPlace осталось у сайта), «Персонаж» →
+// «Персонажи» — он же, отфильтрованный по виду character. Хуки, метки, окно пакета и «Свои источники» — отсюда, общие
+// для них. Каталог сам ничего не ставит и не обновляет: только кнопка человека с правом на этот вид (шлюз всё равно
+// проверяет каждое действие сам). The windows are laid out with the kit (docs/plans/one-interface.md, stage 5).
 
-import { OtherDevicesApps } from './home-apps';
 import { useEffect, useState } from 'preact/hooks';
 
-import { ApiError, CatalogEntry, CatalogPlace, CatalogSource, CatalogView, HomeVoicePlan, PackageKind, PackageOrigin, PackageView, PackagesView, VoiceLabEngine, api, can, installApi, problemOf, sessionStore } from '../api';
-import { IconPackage } from '../icons';
+import { ApiError, CatalogEntry, CatalogPlace, CatalogSource, CatalogView, HomeVoicePlan, PackageKind, VoiceLabEngine, api, can, installApi, problemOf, sessionStore } from '../api';
 import { busChanged } from '../bus/state';
 import { openInstallWizard, unfinishedInstall } from '../magicplace/wizard-state';
 import { tr } from '../i18n';
-import { useLinkedItem, usePanel } from '../shell/context';
+import { KApps } from '../kit/icons';
+import { Button, Chip, Chips, DangerRow, Input, Note } from '../kit/parts';
+import { usePanel } from '../shell/context';
 import { timeAgo } from '../time';
-import { AppIcon } from '../ui/app-icon';
-import { Action, CardNote } from '../ui/cards';
+import { CardNote } from '../ui/cards';
 import { PlayButton, useMediaUrl } from '../ui/media';
 import { needsSize } from '../ui/needs';
 import { defaultEngine, planGb, usableEngines } from '../ui/voice-plan';
-import { InstalledPackageSheet, LaterLine, SchedulesSwitchLine } from './plugins';
 import { rightWords } from '../plugins/rights';
-import { panelSafeMode } from '../plugins/loader';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { ask } from '../ui/confirm';
+import '../kit/areas/apps.css';
 
 /**
  * Вид пакета одним словом — на метке. Людям — не «плагин» и «приложение», а где оно работает (docs/ARCHITECTURE.md, «Как
@@ -383,7 +381,7 @@ async function removePairs(id: string, remove: (other: CatalogEntry) => Promise<
     }
 }
 
-/** Пакеты-пара в карточке: стоит ли, выключен, спит — или «поставить»: вернуться к отказу и к тому, что не влезло. */
+/** Пакеты-пара в карточке: стоит ли, выключен, спит — или «Установить»: вернуться к отказу и к тому, что не влезло. */
 export function Companions({ entry, all, actions }: { entry?: CatalogEntry; all?: CatalogEntry[]; actions: PackageActions }) {
     const pairs = (entry?.companions ?? []).flatMap((pair) => {
         const other = all?.find((item) => item.id === pair.id);
@@ -391,33 +389,38 @@ export function Companions({ entry, all, actions }: { entry?: CatalogEntry; all?
     });
     if (!pairs.length) return null;
     return (
-        <div class="char-block">
-            <span class="t-meta fw-700">{tr.catalog.pairHead}</span>
+        <WinSection title={tr.catalog.pairHead} group>
             {pairs.map(({ pair, other }) => {
                 const installed = isInstalled(other);
                 const status = !installed ? tr.catalog.pairMissing : other.asleep ? tr.catalog.pairAsleep : other.on === false ? tr.catalog.pairOff : tr.catalog.pairOn;
                 const busy = actions.busy[other.id];
                 return (
-                    <div key={other.id} class="flex flex-wrap items-center gap-8">
-                        <span class="t-body-sm">{other.title}</span>
-                        <span class={`t-caption ${other.asleep ? 'c-pill-yandex-fg' : ''}`}>{status}</span>
+                    <WinRow
+                        key={other.id}
+                        title={other.title}
+                        sub={
+                            <>
+                                {[status, !installed && isBlocked(other) ? other.reason : null, pair.why].filter(Boolean).join('. ')}
+                                <NoteLine note={actions.notes[other.id]} />
+                            </>
+                        }
+                    >
                         {!installed && !isBlocked(other) && canManage(other.kind) && (
-                            <Action tone="on" label={tr.catalog.pairInstall} busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(other)} />
+                            <Button size="sm" busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(other)}>
+                                {tr.magicplace.install}
+                            </Button>
                         )}
-                        {!installed && isBlocked(other) && other.reason && <span class="t-caption c-pill-yandex-fg">{other.reason}</span>}
-                        {pair.why && <span class="t-caption w-full">{pair.why}</span>}
-                        <NoteLine note={actions.notes[other.id]} />
-                    </div>
+                    </WinRow>
                 );
             })}
-        </div>
+        </WinSection>
     );
 }
 
-/** Картинка превью или значок пакета — круг 40. */
+/** Картинка превью пакета во всю свою рамку (плитка строки, круг окна), без неё — значок приложения. */
 export function PackageThumb({ url }: { url?: string | null }) {
     const src = useMediaUrl(url);
-    return <span class="pkg-thumb">{src ? <img src={src} alt="" /> : <IconPackage size={20} />}</span>;
+    return src ? <img class="k-apps-thumb" src={src} alt="" /> : <KApps size={20} />;
 }
 
 /** Итог последнего нажатия под пакетом. */
@@ -425,14 +428,14 @@ export function NoteLine({ note }: { note?: CardNote }) {
     if (!note) return null;
     return (
         <>
-            {note.notice && <span class="t-caption c-accent-text">{note.notice}</span>}
+            {note.notice && <span class="k-small k-apps-said">{note.notice}</span>}
             {note.warning && (
-                <span class="t-caption c-pill-yandex-fg" role="status">
+                <span class="k-small k-apps-said is-warn" role="status">
                     {note.warning}
                 </span>
             )}
             {note.error && (
-                <span class="t-caption c-dot-offline" role="alert">
+                <span class="k-small k-apps-said k-apps-bad" role="alert">
                     {note.error}
                 </span>
             )}
@@ -440,31 +443,20 @@ export function NoteLine({ note }: { note?: CardNote }) {
     );
 }
 
-/** Кнопки пакета каталога: поставить, обновить, удалить — по состоянию и праву на его вид. */
-export function EntryButtons({ entry, actions }: { entry: CatalogEntry; actions: PackageActions }) {
-    if (!canManage(entry.kind)) return null;
-    const busy = actions.busy[entry.id];
-    if (isBlocked(entry) && !isInstalled(entry)) return null;
-    return (
-        <>
-            {entry.state === 'update' && (
-                <Action tone="on" label={tr.catalog.update} busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)} />
-            )}
-            {isInstalled(entry) ? (
-                <Action label={tr.catalog.removeShort} busy={busy === 'remove'} disabled={!!busy} onClick={() => void actions.remove(entry.id, entry.title, entry.kind)} />
-            ) : (
-                <Action tone="on" label={tr.catalog.install} busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(entry)} />
-            )}
-        </>
-    );
+/** Chip tone of a catalog pill (`entryPills`): signed and own are calm green, a source of one's own and a missing model amber. */
+export function pillTone(cls: string): 'ok' | 'warn' | 'outline' | undefined {
+    if (cls === 'pill-own') return 'ok';
+    if (cls === 'pill-yandex') return 'warn';
+    if (cls === 'pill-agent') return 'outline';
+    return undefined;
 }
 
 const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
 /**
- * Пакет каталога в своём окне (холст «Окна DuoWave», 17.11): шапка — значок, имя и метки (подпись, откуда, версия);
- * почему не ставится — плашкой сверху; описание, «Послушать», что понадобится, что берёт, лицензия — разделами;
- * «Установить», «Обновить» или «Открыть» — одна главная внизу справа; «Удалить» — в «Опасном».
+ * Пакет каталога в своём окне (холст «Окна DuoWave», 17.11; доска `PcWindow`): шапка — значок, имя и метки (подпись,
+ * откуда, версия); почему не ставится — плашкой сверху; описание, «Послушать», что понадобится, что берёт, лицензия —
+ * разделами; «Установить», «Обновить» или «Открыть» — одна главная, тёмная, внизу справа; «Удалить» — в «Опасном».
  */
 export function CatalogEntrySheet({
     entry,
@@ -474,6 +466,7 @@ export function CatalogEntrySheet({
     onClose,
     open,
     children,
+    place,
 }: {
     entry: CatalogEntry;
     actions: PackageActions;
@@ -485,6 +478,8 @@ export function CatalogEntrySheet({
     open?: { label: string; go: () => void } | null;
     /** Что ещё сказать в окне: факты агента, что скачается, «после установки…». */
     children?: preact.ComponentChildren;
+    /** Where it will run in this home, a chip next to the others (the catalog gives it). */
+    place?: preact.ComponentChildren;
 }) {
     const samples = entry.preview?.samples ?? [];
     const pills = entryPills(entry, engines);
@@ -506,54 +501,41 @@ export function CatalogEntrySheet({
         return () => void (alive = false);
     }, [entry.id]);
     const needs = needsLines(entry, voicePlan);
-    const spin = (what: string) => busy === what && <span class="spinner spinner-sm" aria-hidden="true" />;
-    const footer = !manage ? (
-        open ? (
-            <button class="btn btn-main" onClick={open.go}>
-                {open.label}
-            </button>
-        ) : undefined
+    const openButton = (main: boolean) => open && <Button kind={main ? 'dark' : 'plain'} onClick={open.go}>{open.label}</Button>;
+    // The main button stands on the right of the window's foot (board `PcWindow`).
+    const main = !manage ? (
+        openButton(true)
     ) : blocked ? (
-        <>
-            <span class="win-dirty">{tr.catalog.pillIncompatible}</span>
-            <span class="win-grow" />
-            <button class="btn btn-main" disabled>
-                {cap(tr.catalog.install)}
-            </button>
-        </>
-    ) : !installed ? (
-        <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'install' || undefined} onClick={() => void actions.install(entry)}>
-            {spin('install')}
+        <Button kind="dark" disabled>
             {cap(tr.catalog.install)}
-        </button>
+        </Button>
+    ) : !installed ? (
+        <Button kind="dark" busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(entry)}>
+            {cap(tr.catalog.install)}
+        </Button>
     ) : entry.state === 'update' ? (
         <>
-            {open && (
-                <button class="btn btn-plain" onClick={open.go}>
-                    {open.label}
-                </button>
-            )}
-            <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'update' || undefined} onClick={() => void actions.update(entry.id, entry.title)}>
-                {spin('update')}
+            {openButton(false)}
+            <Button kind="dark" busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)}>
                 {cap(tr.catalog.update)}
-            </button>
+            </Button>
         </>
     ) : unfinishedInstall(entry.id) ? (
         // Мастер установки закрыли посреди: продолжить — мастер покажет, где остановились.
         <>
-            {open && (
-                <button class="btn btn-plain" onClick={open.go}>
-                    {open.label}
-                </button>
-            )}
-            <button class="btn btn-main" onClick={() => void openInstallWizard(entry, undefined, true)}>
+            {openButton(false)}
+            <Button kind="dark" onClick={() => void openInstallWizard(entry, undefined, true)}>
                 {tr.wizard.resume}
-            </button>
+            </Button>
         </>
-    ) : open ? (
-        <button class="btn btn-main" onClick={open.go}>
-            {open.label}
-        </button>
+    ) : (
+        openButton(true)
+    );
+    const footer = main ? (
+        <>
+            <span class="k-win-grow" />
+            {main}
+        </>
     ) : undefined;
     return (
         <Sheet
@@ -562,34 +544,31 @@ export function CatalogEntrySheet({
             meta={
                 <>
                     {pills.map((pill) => (
-                        <span key={pill.text} class={`pill ${pill.cls}`}>
+                        <Chip key={pill.text} tone={pillTone(pill.cls)}>
                             {pill.text}
-                        </span>
+                        </Chip>
                     ))}
                     {/* Где работает — как на плитке (тест 26.11: у YouTube Lite для колонки окно писало «на компьютере»). */}
-                    <span class="win-chip">{placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
-                    {entry.version && <span class="win-chip">{entry.version}</span>}
+                    <Chip>{placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</Chip>
+                    {place}
+                    {entry.version && <Chip>{entry.version}</Chip>}
                 </>
             }
             onClose={onClose}
             footer={footer}
         >
-            {entry.reason && (
-                <p class="win-callout m-0" role="status">
-                    {entry.reason}
-                </p>
-            )}
-            {entry.description && <p class="win-lead">{entry.description}</p>}
+            {entry.reason && <Note tone="warn">{entry.reason}</Note>}
+            {entry.description && <p class="k-text">{entry.description}</p>}
             {samples.length > 0 && (
                 <WinSection title={tr.catalog.listenTitle}>
-                    <div class="win-tags">
+                    <Chips>
                         {samples.map((url, at) => (
-                            <span key={url} class="win-tag gap-6">
-                                <PlayButton id={`catalog:${entry.id}:${at}`} url={url} label={tr.catalog.phraseLabel(entry.title, at + 1)} className="char-play is-inline" />
+                            <span key={url} class="k-apps-sample">
+                                <PlayButton id={`catalog:${entry.id}:${at}`} url={url} label={tr.catalog.phraseLabel(entry.title, at + 1)} className="k-apps-play" />
                                 {tr.catalog.phrase(at + 1)}
                             </span>
                         ))}
-                    </div>
+                    </Chips>
                 </WinSection>
             )}
             {needs.length > 0 && (
@@ -605,7 +584,7 @@ export function CatalogEntrySheet({
                 <WinSection title={tr.plugins.takesTitle} group>
                     {rights.map((right, at) => (
                         <WinRow key={right} title={words[at] ?? right}>
-                            <span class="win-code">{right}</span>
+                            <span class="k-apps-code">{right}</span>
                         </WinRow>
                     ))}
                 </WinSection>
@@ -620,14 +599,12 @@ export function CatalogEntrySheet({
             )}
             {manage && installed && (
                 <WinSection title={tr.ui.danger} group>
-                    <WinRow title={cap(tr.catalog.removeShort)} sub={tr.plugins.removeAbout}>
-                        <button class="btn btn-danger btn-sm" disabled={!!busy} aria-busy={busy === 'remove' || undefined} onClick={() => void actions.remove(entry.id, entry.title, entry.kind)}>
-                            {cap(tr.catalog.removeShort)}
-                        </button>
-                    </WinRow>
+                    <DangerRow disabled={!!busy} onClick={() => void actions.remove(entry.id, entry.title, entry.kind)}>
+                        {tr.apps.removeRow(entry.title)}
+                    </DangerRow>
                 </WinSection>
             )}
-            {!manage && <p class="win-note">{entry.kind === 'character' ? tr.catalog.onlyCharacterEditor : tr.catalog.onlyAdmin}</p>}
+            {!manage && <p class="k-small">{entry.kind === 'character' ? tr.catalog.onlyCharacterEditor : tr.catalog.onlyAdmin}</p>}
             <NoteLine note={actions.notes[entry.id]} />
         </Sheet>
     );
@@ -734,44 +711,44 @@ export function OwnSources({ view, onView }: { view: CatalogView | null; onView:
     };
 
     return (
-        <div class="pkg-own" aria-labelledby="own-sources-h">
-            <span id="own-sources-h" class="fw-700">
-                {tr.catalog.ownSources}
-            </span>
-            <span class="t-caption">{tr.catalog.ownSourcesNote}</span>
-            {own.map((feed) => {
-                const line = sourceLine(feed);
-                return (
-                    <div key={feed.url} class="pkg-row">
-                        <div class="pkg-main">
-                            <span class="pkg-text">
-                                <span class="pkg-title">
-                                    {feed.title}
-                                    <span class="pill pill-yandex">{tr.catalog.pillUnverified}</span>
-                                </span>
-                                <span class="t-caption break-all">{feed.url}</span>
-                                <span class={`t-caption${line.warning ? ' c-pill-yandex-fg' : ''}`} role={line.warning ? 'status' : undefined}>
-                                    {line.text}
-                                </span>
-                            </span>
-                            <div class="pkg-actions">
-                                <Action label={tr.catalog.removeShortLower} busy={busy === feed.url} disabled={busy !== null} onClick={() => void remove(feed)} />
-                            </div>
-                        </div>
-                    </div>
-                );
-            })}
+        <WinSection title={tr.catalog.ownSources}>
+            <p class="k-small k-apps-pad">{tr.catalog.ownSourcesNote}</p>
+            {own.length > 0 && (
+                <div class="k-group">
+                    {own.map((feed) => {
+                        const line = sourceLine(feed);
+                        return (
+                            <WinRow
+                                key={feed.url}
+                                title={feed.title}
+                                sub={
+                                    <>
+                                        <span class="k-apps-url">{feed.url}</span>
+                                        <span class={line.warning ? 'k-apps-warn' : undefined} role={line.warning ? 'status' : undefined}>
+                                            {line.text}
+                                        </span>
+                                    </>
+                                }
+                            >
+                                <Chip tone="warn">{tr.catalog.pillUnverified}</Chip>
+                                <Button size="sm" busy={busy === feed.url} disabled={busy !== null} onClick={() => void remove(feed)}>
+                                    {tr.catalog.removeSource}
+                                </Button>
+                            </WinRow>
+                        );
+                    })}
+                </div>
+            )}
             {full ? (
-                <span class="t-caption">{tr.catalog.sourcesFull(MAX_SOURCES)}</span>
+                <p class="k-small k-apps-pad">{tr.catalog.sourcesFull(MAX_SOURCES)}</p>
             ) : (
                 <form
-                    class="flex gap-8 items-center"
-                    // Enter в поле сам нажимает «добавить» (кнопка формы): здесь — только не перезагрузить страницу,
+                    class="k-apps-inline-form"
+                    // Enter в поле сам нажимает «Добавить» (кнопка формы): здесь — только не перезагрузить страницу,
                     // иначе предупреждение всплывало дважды.
                     onSubmit={(e) => e.preventDefault()}
                 >
-                    <input
-                        class="field flex-1 min-w-0"
+                    <Input
                         type="url"
                         inputMode="url"
                         autocomplete="off"
@@ -783,225 +760,16 @@ export function OwnSources({ view, onView }: { view: CatalogView | null; onView:
                             setError(null);
                         }}
                     />
-                    <Action label={tr.catalog.addLower} busy={busy === 'add'} disabled={!link.trim() || busy !== null} onClick={() => void add()} />
+                    <Button type="submit" busy={busy === 'add'} disabled={!link.trim() || busy !== null} onClick={() => void add()}>
+                        {tr.catalog.add}
+                    </Button>
                 </form>
             )}
             {error && (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
+                <p class="k-small k-apps-bad k-apps-pad" role="alert">
                     {error}
                 </p>
             )}
-        </div>
-    );
-}
-
-/** Состояние плагина одним словом. */
-const pluginStates = (): Record<string, { text: string; cls: string }> => ({
-    loaded: { text: tr.catalog.stateLoaded, cls: 'pill-own' },
-    ready: { text: tr.catalog.stateReady, cls: 'pill-own' },
-    off: { text: tr.catalog.stateOff, cls: 'pill-off' },
-    error: { text: tr.catalog.stateError, cls: 'pill-error' },
-    safeMode: { text: tr.catalog.stateSafeMode, cls: 'pill-off' },
-});
-
-/** Фильтр установленного по происхождению: свои, встроенные (и системные), из каталога. */
-type OriginFilter = 'all' | 'user' | 'bundled' | 'catalog';
-
-const originFilters = (): Array<{ id: OriginFilter; label: string }> => [
-    { id: 'all', label: tr.catalog.filterAll },
-    { id: 'user', label: tr.catalog.filterUser },
-    { id: 'bundled', label: tr.catalog.filterBundled },
-    { id: 'catalog', label: tr.catalog.filterCatalog },
-];
-
-const originOf = (entry: PackageView): PackageOrigin => entry.origin ?? (entry.source === 'catalog' ? 'catalog' : 'user');
-const filterOf = (entry: PackageView): OriginFilter => {
-    const origin = originOf(entry);
-    return origin === 'system' ? 'bundled' : origin;
-};
-/** Свои — первыми, потом из каталога, потом встроенные; внутри — как отдал шлюз. */
-const ORIGIN_ORDER: Record<OriginFilter, number> = { user: 0, catalog: 1, bundled: 2, all: 3 };
-
-/**
- * «Приложения» → «Установлено»: что стоит (плагины включаются здесь же; свои — первыми, фильтр «свои · встроенные · из
- * каталога»). Окно пакета — по ссылке `#/skills/installed/<id>`; ссылка на ещё не поставленный открывает его окно
- * каталога. Сам каталог — MagicPlace.
- */
-/** Одна строка состояния плитки «Моих»: ошибка, новая версия, ждёт ключ — или как работает. */
-function tileStatus(entry: PackageView, fromCatalog: CatalogEntry | undefined, station: boolean): { text: string; tone: 'ok' | 'off' | 'bad' | 'new' | 'wait' } {
-    const kindOf = entry.kind ?? 'plugin';
-    const runs = kindOf === 'plugin' || kindOf === 'app';
-    // Только для компьютера, а стоит у центра на колонке (встроенные «Папки»): не ошибка — здесь ему просто не место
-    // (проверка начисто 18.11, п. 10). Шлюз пишет «не работает здесь…» в `problem`; плитка говорит, где оно работает.
-    if (entry.problem && station && elsewhere(entry.runs)) return { text: tr.catalog.kindApp, tone: 'off' };
-    if (entry.problem) return { text: tr.skills.stateProblem, tone: 'bad' };
-    if (fromCatalog?.state === 'update') return { text: tr.catalog.pillNewVersion, tone: 'new' };
-    if ((entry.waits?.length ?? 0) > 0) return { text: tr.core.waitsKey, tone: 'wait' };
-    if (!runs) return { text: KIND_TITLES[kindOf] ?? kindOf, tone: 'ok' };
-    if (!entry.enabled) return { text: tr.catalog.stateOff, tone: 'off' };
-    if (entry.state === 'error') return { text: tr.catalog.stateError, tone: 'bad' };
-    return { text: pluginStates()[entry.state]?.text ?? tr.catalog.stateReady, tone: entry.state === 'off' || entry.state === 'safeMode' ? 'off' : 'ok' };
-}
-
-/** Приложение только для компьютера: ни колонки, ни шлюза на колонке среди мест, где оно работает. */
-const elsewhere = (runs?: string[] | null): boolean => !!runs && runs.length > 0 && runs.every((place) => place === 'pc');
-
-export function PackagesTab() {
-    const panel = usePanel();
-    const catalog = useCatalog();
-    const engines = useEngines();
-    const linked = useLinkedItem('skills', 'installed');
-    const [installed, setInstalled] = useState<PackagesView | null>(null);
-    const [installedError, setInstalledError] = useState<string | null>(null);
-    const [origin, setOrigin] = useState<OriginFilter>('all');
-    /** Открытое окно установленного пакета — по ссылке вкладки. */
-    const opened = linked.item;
-    const isAdmin = can('plugins.manage') && sessionStore.get()?.role === 'admin';
-
-    const readInstalled = () =>
-        api
-            .packages()
-            .then((view) => {
-                setInstalled(view);
-                setInstalledError(null);
-            })
-            .catch((e) => setInstalledError(problemOf(e)));
-    useEffect(() => {
-        if (can('connectors.view')) void readInstalled();
-    }, [panel.version]);
-
-    const changed = () => {
-        void catalog.reload();
-        if (can('connectors.view')) void readInstalled();
-    };
-    const actions = usePackageActions(changed);
-
-
-    const view = catalog.view;
-    const entries = view?.packages ?? [];
-    const byId = new Map(entries.map((entry) => [entry.id, entry]));
-    // Ссылка вела на ещё не поставленный пакет: его окно каталога.
-    const linkedEntry = linked.item && !installed?.packages.some((entry) => entry.id === linked.item) ? byId.get(linked.item) : undefined;
-    // Персонажи и темы — не приложения: их выбирают в «Персонаже» и в «Оформлении» (docs/plans/menu-scheme.md).
-    const all = (installed?.packages ?? []).filter((entry) => entry.kind !== 'character' && entry.kind !== 'theme');
-    const counts = Object.fromEntries(originFilters().map((filter) => [filter.id, filter.id === 'all' ? all.length : all.filter((entry) => filterOf(entry) === filter.id).length]));
-    const listed = all
-        .map((entry, index) => ({ entry, index }))
-        .filter(({ entry }) => origin === 'all' || filterOf(entry) === origin)
-        .sort((a, b) => ORIGIN_ORDER[filterOf(a.entry)] - ORIGIN_ORDER[filterOf(b.entry)] || a.index - b.index)
-        .map(({ entry }) => entry);
-
-    return (
-        <>
-            {can('connectors.view') && (
-                <section class="card glass card-list card-apps" aria-labelledby="packages-h">
-                    <h2 id="packages-h" class="sr-only">
-                        {tr.catalog.installedTitle}
-                    </h2>
-                    {installed?.safeMode && <p class="t-caption m-0 mb-6">{tr.catalog.safeModeApps}</p>}
-                    {installedError && (
-                        <p class="t-caption m-0 c-dot-offline" role="alert">
-                            {installedError}
-                        </p>
-                    )}
-                    {panelSafeMode() && (
-                        <p class="t-caption m-0 mb-6 c-pill-yandex-fg" role="status">
-                            {tr.catalog.panelSafeMode}
-                        </p>
-                    )}
-                    {installed && installed.packages.some((entry) => entry.permissions.includes('schedule')) && <SchedulesSwitchLine />}
-                    <LaterLine />
-                    {installed && all.length === 0 && (
-                        <p class="t-caption m-0 mb-6">
-                            {tr.catalog.nothingInstalledBefore}{' '}
-                            <button class="underline cursor-pointer" onClick={() => panel.go('magicplace')}>
-                                {tr.catalog.inCatalog}
-                            </button>
-                            .
-                        </p>
-                    )}
-                    {all.length > 0 && originFilters().filter((filter) => filter.id === 'all' || counts[filter.id] > 0).length > 2 && (
-                        <div class="pkg-chips" role="group" aria-label={tr.catalog.originGroup}>
-                            {originFilters().filter((filter) => filter.id === 'all' || counts[filter.id] > 0).map((filter) => (
-                                <button
-                                    key={filter.id}
-                                    class={`pill ${origin === filter.id ? 'pill-pick' : 'pill-off'} cursor-pointer min-h-32`}
-                                    aria-pressed={origin === filter.id}
-                                    onClick={() => setOrigin(filter.id)}
-                                >
-                                    {filter.label} <span class="opacity-70">{counts[filter.id]}</span>
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                    <div class="app-tiles">
-                        {/* Пока список читается — плитки-скелеты той же высоты: пришёл, ничего не сдвинулось. */}
-                        {!installed &&
-                            !installedError &&
-                            [0, 1, 2, 3].map((at) => (
-                                <span key={`sk${at}`} class="app-tile" aria-hidden="true">
-                                    <span class="sk sk-ico" style={{ width: '40px', height: '40px' }} />
-                                    <span class="app-tile-text sk-lines" style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-                                        <span class="sk sk-line" style={{ width: `${[56, 44, 62, 50][at]}%` }} />
-                                        <span class="sk sk-line sk-thin" style={{ width: '40%' }} />
-                                    </span>
-                                </span>
-                            ))}
-                        {listed.map((entry) => {
-                            const kindOf = entry.kind ?? 'plugin';
-                            const fromCatalog = byId.get(entry.id);
-                            const status = tileStatus(entry, fromCatalog, installed?.placement === 'station' || installed?.placement === 'stationServer');
-                            return (
-                                <button key={entry.id} class="app-tile" onClick={() => linked.open(entry.id)}>
-                                    <AppIcon id={entry.id} title={entry.title} image={fromCatalog?.preview?.image} />
-                                    <span class="app-tile-text">
-                                        <span class="app-tile-title">{entry.title}</span>
-                                        <span class={`app-tile-state is-${status.tone}`}>{status.text}</span>
-                                    </span>
-                                    <span class="sr-only">{KIND_TITLES[kindOf] ?? kindOf}</span>
-                                </button>
-                            );
-                        })}
-                    </div>
-                    {listed.map((entry) => (
-                        <NoteLine key={entry.id} note={actions.notes[entry.id]} />
-                    ))}
-                    {!isAdmin && installed?.packages.some((entry) => (entry.kind ?? 'plugin') === 'plugin') && (
-                        <p class="t-caption m-0 mt-8">{tr.catalog.adminTurnsOn}</p>
-                    )}
-                </section>
-            )}
-            {/* Один список дома (docs/plans/home-and-devices.md, этап 5а): что стоит у Турбо дома. */}
-            {can('station.view') && <OtherDevicesApps />}
-
-            {opened && installed?.packages.find((entry) => entry.id === opened) && (
-                <InstalledPackageSheet
-                    entry={installed.packages.find((entry) => entry.id === opened)!}
-                    onClose={linked.close}
-                    onChanged={changed}
-                    update={
-                        byId.get(opened)?.state === 'update' && canManage(byId.get(opened)?.kind)
-                            ? { busy: actions.busy[opened] === 'update', run: () => void actions.update(opened, byId.get(opened)?.title ?? opened) }
-                            : undefined
-                    }
-                    onRemove={(entry) =>
-                        void actions.remove(entry.id, entry.title, entry.kind).then((removed) => {
-                            if (removed) linked.close();
-                        })
-                    }
-                />
-            )}
-
-            {linkedEntry && (
-                <CatalogEntrySheet
-                    entry={linkedEntry}
-                    actions={actions}
-                    engines={engines}
-                    all={view?.packages}
-                    onClose={linked.close}
-                    open={linkedEntry.kind === 'character' && isInstalled(linkedEntry) ? { label: tr.catalog.openCharacter, go: () => panel.go('character', 'characters', linkedEntry.id) } : null}
-                />
-            )}
-        </>
+        </WinSection>
     );
 }

@@ -4,41 +4,47 @@
 // - «Ход» — заявка и заметки вдогонку; у приложения мастерской — шаги агента (`/api/v1/workshop/drafts/{id}/activity`,
 //   тот же «Ход работы», что в мастерской); у задачи приложения — её шаги (`/api/v1/tasks/{id}`); у инструмента — где
 //   он сейчас; у всех — итог.
-// - «Сделки» — сделки роутера этой работы: место, модель, причина, токены, доллары (`/api/v1/works/{id}/deals`); строка
-//   сделки — та же, что в «Расходе» (screens/spend.tsx).
+// - «Сделки» — сделки роутера этой работы: место, модель, причина, токены, доллары (`/api/v1/works/{id}/deals`).
 // - «Где» — что известно о месте работы: шлюз, где попросили, кто делает, черновик и его папка, сервис или
 //   приложение, модель и где она думает.
 // Работа в рабочей папке (этап 3): в «Ходе» — агент, модель, строка хода, проверки папки и последнее сообщение агента;
 // вкладка «Журнал» (screens/work-journal.tsx) — запуски и журнал выбранного; в «Где» — папка, ветка, рабочая копия,
 // сессия агента и команда, которой она открывается в терминале; у кнопок — «Продолжить» и «Добавить вдогонку» (новый
-// запуск в той же сессии). Бюджет работы — этап 6в.
+// запуск в той же сессии).
+// In the one interface (docs/plans/one-interface.md, stage 4) the page opens from the character's panel and is laid out
+// with the kit; «‹ Работы» goes back to the panel's tab it came from.
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkView, api, problemOf } from '../api';
-import { IconChevronLeft } from '../icons';
+import { openFace, takeWorkFrom } from '../face/state';
 import { formatDate, tr } from '../i18n';
+import { Back } from '../kit/frame';
+import { Button, Card, Chip, Chips, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
 import { usePoll } from '../poll';
 import { elapsed, useSecondTick } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
-import { SectionTabs } from '../ui/tabs';
-import { DealRow, dealsMoney } from './spend';
+import { dealsMoney, moneyOf, outcomeWord, reasonWord, seatWord } from './spend';
 import { AgentLog } from './workshop';
 import { Journal, useFolderRuns } from './work-journal';
 import {
     AnswerButtons,
     ModelChip,
     WORKS_POLL_MS,
-    dotOf,
     endWord,
     gatewayNow,
     kindWord,
     placeWord,
     progressLine,
     spentLine,
+    systemTitle,
+    tokensShort,
+    toneOf,
+    useSystems,
     waitLine,
 } from './works';
+import '../kit/areas/face.css';
 
 /** Вкладки работы: у работы в рабочей папке между «Ходом» и «Сделками» — «Журнал» её запусков. */
 type WorkTab = 'progress' | 'journal' | 'deals' | 'where';
@@ -55,8 +61,26 @@ function dayAt(ms: number, skew: number): string {
     return formatDate(ms - skew, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
+/**
+ * «‹ Работы»: back to the character's panel at the tab the page was opened from; opened by a link — the chat with the
+ * panel at «История». The former shell goes to its own page of the works.
+ */
+function useBack(): () => void {
+    const panel = usePanel();
+    return () => {
+        const from = takeWorkFrom();
+        if (from && history.length > 1) {
+            history.back();
+            return openFace(from);
+        }
+        panel.go('chat');
+        openFace('history');
+    };
+}
+
 export function WorkPage({ id }: { id: string }) {
     const panel = usePanel();
+    const back = useBack();
     const picked = panel.link.item as WorkTab | undefined;
     const [work, setWork] = useState<WorkView | null>(null);
     const tabs = work?.kind === 'folder' ? FOLDER_TABS : TABS;
@@ -83,33 +107,26 @@ export function WorkPage({ id }: { id: string }) {
                     else setProblem(problemOf(e));
                 }),
     });
-    const back = (
-        <button type="button" class="deeper-back" onClick={() => panel.go('works', '')}>
-            <IconChevronLeft size={16} />
-            {tr.router.back}
-        </button>
+    const backButton = (
+        <div>
+            <Back label={tr.router.title} onClick={back} />
+        </div>
     );
     if (!work)
         return (
-            <div class="wk-page">
-                {back}
-                <p class={`w-cap m-0${problem || missing ? ' c-dot-offline' : ''}`} role={problem || missing ? 'alert' : undefined}>
-                    {missing ? tr.router.notFound : (problem ?? tr.router.reading)}
-                </p>
+            <div class="k-page">
+                {backButton}
+                {missing ? <Note>{tr.router.notFound}</Note> : problem ? <Note tone="warn">{problem}</Note> : <SkeletonRows rows={4} label={tr.router.reading} />}
             </div>
         );
     const label = (entry: WorkTab) =>
         entry === 'progress' ? tr.router.tabProgress : entry === 'journal' ? tr.router.tabJournal : entry === 'deals' ? tr.router.tabDeals : tr.router.tabWhere;
+    const items: Array<SegmentItem<WorkTab>> = tabs.map((entry) => ({ id: entry, label: label(entry) }));
     return (
-        <div class="wk-page">
-            {back}
+        <div class="k-page">
+            {backButton}
             <Head work={work} onChanged={reread} />
-            <SectionTabs
-                label={tr.router.tabsLabel}
-                tabs={tabs.map((entry) => ({ id: entry, label: label(entry), icon: null }))}
-                tab={tab}
-                onPick={(next) => panel.openItem('works', id, next === 'progress' ? null : next, {}, true)}
-            />
+            <Segments<WorkTab> items={items} value={tab} label={tr.router.tabsLabel} onChange={(next) => panel.openItem('works', id, next === 'progress' ? null : next, {}, true)} />
             {tab === 'progress' && <Progress work={work} />}
             {tab === 'journal' && <Journal work={work} />}
             {tab === 'deals' && <Deals work={work} />}
@@ -136,33 +153,40 @@ function useOpenIn(system: string | undefined): string | null {
     return title;
 }
 
-/** Шапка работы: название и вид, где она, модель и расход, действия и открытый вопрос. */
+/** Шапка работы: название, состояние и время, кто делает и модель, открытый вопрос, действия. */
 function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
     const panel = usePanel();
     const going = work.state === 'working';
     const queued = work.state === 'queued';
     const tick = useSecondTick(going || queued);
     const now = gatewayNow(panel.feed.skew, tick);
-    const [busy, setBusy] = useState(false);
+    const [busy, setBusy] = useState<string | null>(null);
     const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
     const [noteOpen, setNoteOpen] = useState(false);
     const [note, setNote] = useState('');
     // Вдогонку — работе, что делает вещь (мастерская): пока она идёт или ждёт, или ответом на её вопрос — новая версия.
     // Работе в папке — всегда: идёт — заметка ждёт конца запуска; кончилась — новый запуск в той же сессии.
     const folder = work.kind === 'folder';
-    const mayAdd = (work.kind === 'app' && (going || queued || work.group === 'asking')) || folder;
+    // The work's system from the registry: its own name («Hermes», not «система работ») and what it takes.
+    const systems = useSystems(work.kind === 'system' ? (work.system ?? '') : '');
+    const system = systems?.find((entry) => entry.id === work.system);
+    // A system that takes words after its turn (an agent of its own): on the way, or a new work after the end.
+    const mayAdd =
+        (work.kind === 'app' && (going || queued || work.group === 'asking')) ||
+        folder ||
+        (work.kind === 'system' && !!system?.can.tellAfter);
     // «Продолжить» — работе в папке, которую прервали, остановили или которая не доделана: та же сессия агента.
     const mayGoOn = folder && ['interrupted', 'stopped', 'unfinished', 'failed'].includes(work.state);
     // «Открыть в bb»: работу системы — в ней самой, её командой на компьютере, где она стоит (проверка руками 27.11).
     const openIn = useOpenIn(work.system);
-    const act = (job: () => Promise<{ said: string }>) => {
-        setBusy(true);
+    const act = (key: string, job: () => Promise<{ said: string }>) => {
+        setBusy(key);
         setSaid(null);
         job()
             .then((reply) => setSaid({ text: reply.said, failed: false }))
             .catch((e) => setSaid({ text: problemOf(e), failed: true }))
             .finally(() => {
-                setBusy(false);
+                setBusy(null);
                 onChanged();
             });
     };
@@ -173,12 +197,12 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
             ok: tr.router.stop,
             danger: true,
         });
-        if (sure) act(() => api.workDo(work.id, 'stop'));
+        if (sure) act('stop', () => api.workDo(work.id, 'stop'));
     };
     const send = () => {
         const text = note.trim();
         if (!text) return;
-        act(() =>
+        act('note', () =>
             api.workNotes(work.id, text).then((reply) => {
                 setNote('');
                 setNoteOpen(false);
@@ -192,24 +216,26 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
           ? [waitLine(work.wait, panel.feed.skew), tr.router.queuedFor(elapsed(now - work.startedAt))]
           : [endWord(work), work.endedAt ? dayAt(work.endedAt, panel.feed.skew) : null];
     const lines = [...when, spentLine(work.spent, work)].filter((line): line is string => !!line && line.trim() !== '');
+    const who = work.kind === 'system' && work.system ? systemTitle(work.system, systems) : kindWord(work.kind);
     return (
-        <section class="card glass wk-head" aria-labelledby="wk-head-h">
-            <div class="wk-head-top">
-                <span class={dotOf(work)} aria-hidden="true" />
-                <div class="wk-row-main">
-                    <div class="wk-row-title">
-                        <h2 id="wk-head-h" class="wk-head-title m-0">
-                            {work.title}
-                        </h2>
-                        <span class="wk-kind">{kindWord(work.kind)}</span>
-                    </div>
-                    <span class="wk-meta">{lines.join(' · ')}</span>
-                    <ModelChip model={work.model} />
-                </div>
-            </div>
+        <section class="k-face-work-head" aria-label={work.title}>
+            <PageHead
+                title={work.title}
+                lead={
+                    <span class="k-face-work-state">
+                        <StatusDot tone={toneOf(work)} />
+                        {lines.join(' · ')}
+                    </span>
+                }
+            />
+            <Chips>
+                <Chip tone="outline">{who}</Chip>
+                {work.outside && <Chip tone="outline">{tr.router.beganOutside}</Chip>}
+                <ModelChip model={work.model} />
+            </Chips>
             {work.group === 'asking' && (
-                <div class="wk-question">
-                    <p class="m-0">{work.result?.line ?? work.question?.text}</p>
+                <Card>
+                    <p class="k-text">{work.result?.line ?? work.question?.text}</p>
                     <AnswerButtons
                         work={work}
                         onAnswered={(text) => {
@@ -217,42 +243,41 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
                             onChanged();
                         }}
                     />
-                </div>
+                </Card>
             )}
             {(going || queued || mayAdd || mayGoOn || openIn) && !noteOpen && (
-                <div class="wk-actions">
-                    {(going || queued) && (
-                        <button type="button" class="pill" disabled={busy} onClick={() => void stop()}>
-                            {tr.router.stop}
-                        </button>
-                    )}
+                <div class="k-card-actions">
                     {mayGoOn && (
-                        <button type="button" class="pill pill-own" disabled={busy} onClick={() => act(() => goOn(work, (id) => panel.go('works', id)))}>
+                        <Button kind="dark" busy={busy === 'goOn'} disabled={busy !== null} onClick={() => act('goOn', () => goOn(work, (id) => panel.go('works', id)))}>
                             {tr.router.goOn}
-                        </button>
+                        </Button>
+                    )}
+                    {(going || queued) && (
+                        <Button busy={busy === 'stop'} disabled={busy !== null} onClick={() => void stop()}>
+                            {tr.router.stop}
+                        </Button>
                     )}
                     {openIn && (
-                        <button type="button" class="pill" disabled={busy} onClick={() => act(() => api.workDo(work.id, 'show'))}>
+                        <Button busy={busy === 'show'} disabled={busy !== null} onClick={() => act('show', () => api.workDo(work.id, 'show'))}>
                             {tr.router.openIn(openIn)}
-                        </button>
+                        </Button>
                     )}
                     {mayAdd && (
-                        <button type="button" class="pill" disabled={busy} onClick={() => setNoteOpen(true)}>
+                        <Button kind="outline" disabled={busy !== null} onClick={() => setNoteOpen(true)}>
                             {tr.router.addNote}
-                        </button>
+                        </Button>
                     )}
                 </div>
             )}
             {noteOpen && (
                 <form
-                    class="wk-note-form"
+                    class="k-face-work-note"
                     onSubmit={(event) => {
                         event.preventDefault();
                         send();
                     }}
                 >
-                    <textarea
-                        class="field wk-note-field"
+                    <TextArea
                         rows={2}
                         maxLength={1000}
                         placeholder={tr.router.notePlaceholder}
@@ -267,20 +292,20 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
                             }
                         }}
                     />
-                    <div class="wk-actions">
-                        <button type="submit" class="pill pill-own" disabled={busy || !note.trim()}>
-                            {busy ? '…' : tr.router.noteSend}
-                        </button>
-                        <button type="button" class="pill" disabled={busy} onClick={() => setNoteOpen(false)}>
+                    <div class="k-card-actions">
+                        <Button type="submit" kind="dark" busy={busy === 'note'} disabled={!note.trim()}>
+                            {tr.router.noteSend}
+                        </Button>
+                        <Button disabled={busy !== null} onClick={() => setNoteOpen(false)}>
                             {tr.router.noteCancel}
-                        </button>
+                        </Button>
                     </div>
                 </form>
             )}
             {said && (
-                <p class={`w-cap m-0${said.failed ? ' c-dot-offline' : ''}`} role={said.failed ? 'alert' : 'status'}>
-                    {said.text}
-                </p>
+                <Note tone={said.failed ? 'warn' : undefined}>
+                    <span role={said.failed ? 'alert' : 'status'}>{said.text}</span>
+                </Note>
             )}
         </section>
     );
@@ -313,45 +338,34 @@ function Progress({ work }: { work: WorkView }) {
     const how = work.origin.activator === 'text' ? tr.router.howText : work.origin.via === 'voice' ? tr.router.howVoice : tr.router.howButton;
     return (
         <>
-            <section class="card glass card-list" aria-labelledby="wk-asked-h">
-                <div class="card-head">
-                    <h3 id="wk-asked-h" class="t-title-xs m-0">
-                        {tr.router.asked}
-                    </h3>
-                </div>
-                {/* У приложения мастерской заявка — всё желание; у фонового дела — его название, а `brief` — сервис и
-                    инструмент или приложение задачи. */}
-                <p class="wk-brief m-0">{work.kind === 'app' || work.kind === 'folder' ? work.brief : work.title}</p>
-                {work.kind === 'tool' && <p class="w-cap m-0">{work.brief}</p>}
-                {work.kind === 'task' && <p class="w-cap m-0">{tr.router.taskOf(work.brief)}</p>}
-                <p class="w-cap m-0 wk-under">{tr.router.askedHow(how, askedWhere(work.origin.device, panel.stations), dayAt(work.startedAt, skew))}</p>
-                {work.notes.length > 0 && (
-                    <>
-                        <h4 class="wk-sub m-0">{tr.router.notes}</h4>
-                        <ul class="wk-notes">
-                            {work.notes.map((note) => (
-                                <li key={note.at} class="wk-note">
-                                    <span class="w-cap wk-time">{at(note.at, skew)}</span>
-                                    <span class="wk-note-text">+ {note.text}</span>
-                                    <span class="w-cap">{note.readAt ? tr.router.noteRead : tr.router.noteUnread}</span>
-                                </li>
-                            ))}
-                        </ul>
-                    </>
-                )}
-            </section>
+            <Section title={tr.router.asked}>
+                <Card>
+                    {/* У приложения мастерской заявка — всё желание; у фонового дела — его название, а `brief` — сервис и
+                        инструмент или приложение задачи. */}
+                    <p class="k-text k-face-pre">{['app', 'folder', 'system'].includes(work.kind) ? work.brief : work.title}</p>
+                    {work.kind === 'tool' && <p class="k-sub">{work.brief}</p>}
+                    {work.kind === 'task' && <p class="k-sub">{tr.router.taskOf(work.brief)}</p>}
+                    <p class="k-small">{tr.router.askedHow(how, askedWhere(work.origin.device, panel.stations), dayAt(work.startedAt, skew))}</p>
+                </Card>
+            </Section>
+            {work.notes.length > 0 && (
+                <Section title={tr.router.notes}>
+                    <RowGroup>
+                        {work.notes.map((note) => (
+                            <Row key={note.at} compact title={note.text} sub={note.readAt ? tr.router.noteRead : tr.router.noteUnread} value={at(note.at, skew)} />
+                        ))}
+                    </RowGroup>
+                </Section>
+            )}
             {work.kind === 'app' && work.target && <AgentLog id={work.target} title={work.title} />}
             {work.kind === 'folder' && <FolderProgress work={work} />}
             {work.kind === 'task' && work.target && <TaskSteps id={work.target} going={work.state === 'working'} />}
             {work.kind === 'tool' && work.state === 'working' && work.step && (
-                <section class="card glass card-list" aria-labelledby="wk-tool-h">
-                    <div class="card-head">
-                        <h3 id="wk-tool-h" class="t-title-xs m-0">
-                            {tr.router.toolStep}
-                        </h3>
-                    </div>
-                    <p class="m-0 wk-brief">{work.step}</p>
-                </section>
+                <Section title={tr.router.toolStep}>
+                    <Card>
+                        <p class="k-text k-face-pre">{work.step}</p>
+                    </Card>
+                </Section>
             )}
             <Result work={work} />
         </>
@@ -364,46 +378,49 @@ function FolderProgress({ work }: { work: WorkView }) {
     if (!folder) return null;
     const checks = folder.checks ?? [];
     return (
-        <section class="card glass card-list" aria-labelledby="wk-folder-h">
-            <div class="card-head">
-                <h3 id="wk-folder-h" class="t-title-xs m-0">
-                    {folder.agentTitle}
-                </h3>
-                <span class="w-cap">{[folder.folderName, folder.model].filter(Boolean).join(' · ')}</span>
-            </div>
-            {work.state === 'working' && work.step && <p class="m-0 wk-brief">{work.step}</p>}
+        <Section title={folder.agentTitle} aside={[folder.folderName, folder.model].filter(Boolean).join(' · ')}>
+            {work.state === 'working' && work.step && (
+                <Card>
+                    <p class="k-text k-face-pre">{work.step}</p>
+                </Card>
+            )}
             {(checks.length > 0 || folder.checksSkipped) && (
                 <>
-                    <h4 class="wk-sub m-0">{tr.router.folderChecksTitle}</h4>
+                    <h3 class="k-section-title k-face-sub-title">{tr.router.folderChecksTitle}</h3>
                     {folder.checksSkipped ? (
-                        <p class="w-cap m-0">{tr.router.choreChecksSkipped}</p>
+                        <Note>{tr.router.choreChecksSkipped}</Note>
                     ) : (
-                        <ul class="wk-steps">
+                        <RowGroup>
                             {checks.map((check) => (
-                                <li key={check.command} class="wk-step">
-                                    <span class={`wk-dot ${check.ok ? 'is-own' : 'is-failed'}`} aria-hidden="true" />
-                                    <span class="wk-step-text">
-                                        <code class="wk-code">{check.command}</code> — {check.ok ? tr.router.checkPassed : tr.router.checkFailed}
+                                <div key={check.command} class="k-row is-top">
+                                    <StatusDot tone={check.ok ? 'ok' : 'danger'} />
+                                    <div class="k-row-main">
+                                        <span class="k-row-t">
+                                            <code class="k-mono">{check.command}</code>
+                                        </span>
+                                        <span class="k-row-s">{check.ok ? tr.router.checkPassed : tr.router.checkFailed}</span>
                                         {!check.ok && check.tail && (
-                                            <details class="wk-data">
+                                            <details class="k-face-more-text">
                                                 <summary>{tr.router.toolOutput}</summary>
-                                                <pre>{check.tail}</pre>
+                                                <pre class="k-face-code">{check.tail}</pre>
                                             </details>
                                         )}
-                                    </span>
-                                </li>
+                                    </div>
+                                </div>
                             ))}
-                        </ul>
+                        </RowGroup>
                     )}
                 </>
             )}
             {folder.last && (
                 <>
-                    <h4 class="wk-sub m-0">{tr.router.folderLast}</h4>
-                    <p class="m-0 wk-brief">{folder.last}</p>
+                    <h3 class="k-section-title k-face-sub-title">{tr.router.folderLast}</h3>
+                    <Card>
+                        <p class="k-text k-face-pre">{folder.last}</p>
+                    </Card>
                 </>
             )}
-        </section>
+        </Section>
     );
 }
 
@@ -423,29 +440,14 @@ function TaskSteps({ id, going }: { id: string; going: boolean }) {
     });
     if (!task || task.log.length === 0) return null;
     return (
-        <section class="card glass card-list" aria-labelledby="wk-task-h">
-            <div class="card-head">
-                <h3 id="wk-task-h" class="t-title-xs m-0">
-                    {tr.router.taskLog}
-                </h3>
-            </div>
-            <ol class="wk-steps">
+        <Section title={tr.router.taskLog}>
+            <RowGroup>
                 {task.log.map((step, index) => (
-                    <li key={index} class="wk-step">
-                        <span class="w-cap wk-time">{at(step.at, panel.feed.skew)}</span>
-                        <span class="wk-step-text">
-                            {step.percent !== undefined && <b>{step.percent}% </b>}
-                            {step.text}
-                        </span>
-                    </li>
+                    <Row key={index} compact title={step.percent !== undefined ? `${step.percent}% ${step.text}` : step.text} value={at(step.at, panel.feed.skew)} />
                 ))}
-            </ol>
-            {task.error && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {task.error}
-                </p>
-            )}
-        </section>
+            </RowGroup>
+            {task.error && <Note tone="warn">{task.error}</Note>}
+        </Section>
     );
 }
 
@@ -455,31 +457,60 @@ function Result({ work }: { work: WorkView }) {
     if (!result) return null;
     const data = result.data && result.data.length > 4000 ? `${result.data.slice(0, 4000)}…` : result.data;
     return (
-        <section class="card glass card-list" aria-labelledby="wk-result-h">
-            <div class="card-head">
-                <h3 id="wk-result-h" class="t-title-xs m-0">
-                    {tr.router.result}
-                </h3>
-                <span class="w-cap">{endWord(work)}</span>
-            </div>
-            <p class="m-0 wk-brief">{result.line}</p>
-            {result.summary && (
-                <>
-                    <h4 class="wk-sub m-0">{tr.router.retold}</h4>
-                    <p class="m-0 wk-brief">{result.summary}</p>
-                </>
-            )}
-            {data && (
-                <details class="wk-data">
-                    <summary>{tr.router.data}</summary>
-                    <pre>{data}</pre>
-                </details>
-            )}
-        </section>
+        <Section title={tr.router.result} aside={endWord(work)}>
+            <Card>
+                <p class="k-text k-face-pre">{result.line}</p>
+                {result.summary && (
+                    <>
+                        <h3 class="k-section-title">{tr.router.retold}</h3>
+                        <p class="k-text k-face-pre">{result.summary}</p>
+                    </>
+                )}
+                {data && (
+                    <details class="k-face-more-text" open={!result.summary}>
+                        <summary>{tr.router.data}</summary>
+                        <pre class="k-face-code">{data}</pre>
+                    </details>
+                )}
+            </Card>
+        </Section>
     );
 }
 
 // ─── «Сделки» ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Время сделки: сегодня — «14:05», раньше — «15 нояб., 14:05». */
+function dealTime(ms: number, skew: number): string {
+    const ours = ms - skew;
+    return new Date(ours).toDateString() === new Date().toDateString() ? at(ms, skew) : dayAt(ms, skew);
+}
+
+/** Сделка строкой: модель и место, причина и где думает, токены и время, деньги справа. */
+function DealLine({ deal, skew }: { deal: ModelDeal; skew: number }) {
+    const cache = deal.tokens.cacheRead + deal.tokens.cacheWrite;
+    // Дома — это скажут деньги справа («дома, бесплатно»): место не повторяем.
+    const notes = [seatWord(deal.seat), reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome)].filter(Boolean);
+    const money = moneyOf(deal.usdMicro, deal.billing);
+    return (
+        <Row
+            compact
+            title={deal.model}
+            sub={
+                <>
+                    {notes.join(' · ')}
+                    <br />
+                    {`${dealTime(deal.at, skew)} · ${tr.router.dealTokens(tokensShort(deal.tokens.input), tokensShort(deal.tokens.output), cache ? tokensShort(cache) : '')}`}
+                </>
+            }
+            value={
+                <span class="k-face-money">
+                    <span class="k-num">{money.main}</span>
+                    {money.sub && <span class="k-small">{money.sub}</span>}
+                </span>
+            }
+        />
+    );
+}
 
 function Deals({ work }: { work: WorkView }) {
     const panel = usePanel();
@@ -501,35 +532,21 @@ function Deals({ work }: { work: WorkView }) {
     });
     const skew = panel.feed.skew;
     return (
-        <section class="card glass card-list" aria-labelledby="wk-deals-h">
-            <div class="card-head">
-                <h3 id="wk-deals-h" class="t-title-xs m-0">
-                    {tr.router.tabDeals}
-                </h3>
-                {deals && deals.length > 0 && (
-                    <span class="w-cap">
-                        {tr.router.dealsTotal(deals.length)} · {dealsMoney(deals)}
-                    </span>
-                )}
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.dealsAbout}</p>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
+        <Section title={tr.router.tabDeals} aside={deals && deals.length > 0 ? `${tr.router.dealsTotal(deals.length)} · ${dealsMoney(deals)}` : undefined}>
+            <p class="k-sub k-face-under">{tr.router.dealsAbout}</p>
+            {problem && <Note tone="warn">{problem}</Note>}
             {!deals ? (
-                !problem && <p class="w-cap m-0">{tr.router.reading}</p>
+                !problem && <SkeletonRows rows={3} label={tr.router.reading} />
             ) : deals.length === 0 ? (
-                <p class="w-cap m-0 wk-empty">{work.state === 'working' ? tr.router.noDealsGoing : tr.router.noDeals}</p>
+                <Note>{work.state === 'working' ? tr.router.noDealsGoing : tr.router.noDeals}</Note>
             ) : (
-                <ul class="wk-rows">
+                <RowGroup>
                     {deals.map((deal) => (
-                        <DealRow key={deal.id} deal={deal} skew={skew} />
+                        <DealLine key={deal.id} deal={deal} skew={skew} />
                     ))}
-                </ul>
+                </RowGroup>
             )}
-        </section>
+        </Section>
     );
 }
 
@@ -547,9 +564,9 @@ export function CopyButton({ text }: { text: string }) {
             })
             .catch(() => undefined);
     return (
-        <button type="button" class="w-btn wk-copy" onClick={copy}>
+        <Button size="sm" onClick={copy}>
             {done ? tr.router.copied : tr.router.copy}
-        </button>
+        </Button>
     );
 }
 
@@ -619,24 +636,13 @@ function Where({ work }: { work: WorkView }) {
     const place = placeWord(work.model?.place);
     if (place) rows.push([tr.router.wherePlace, place]);
     return (
-        <section class="card glass card-list" aria-labelledby="wk-where-h">
-            <div class="card-head">
-                <h3 id="wk-where-h" class="t-title-xs m-0">
-                    {tr.router.tabWhere}
-                </h3>
-            </div>
-            {work.kind === 'folder' && folder?.resumeCommand && <p class="w-cap m-0 wk-under">{tr.router.whereResumeHint}</p>}
-            <dl class="wk-facts">
+        <Section title={tr.router.tabWhere}>
+            {work.kind === 'folder' && folder?.resumeCommand && <p class="k-sub k-face-under">{tr.router.whereResumeHint}</p>}
+            <RowGroup>
                 {rows.map(([name, value, code]) => (
-                    <div key={name} class="wk-fact">
-                        <dt class="w-cap">{name}</dt>
-                        <dd class="m-0 wk-fact-value">
-                            {code ? <code class="wk-code">{value}</code> : value}
-                            {code && <CopyButton text={value} />}
-                        </dd>
-                    </div>
+                    <Row key={name} compact title={name} sub={code ? <code class="k-mono">{value}</code> : value} end={code && <CopyButton text={value} />} />
                 ))}
-            </dl>
-        </section>
+            </RowGroup>
+        </Section>
     );
 }

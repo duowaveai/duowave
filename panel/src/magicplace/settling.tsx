@@ -8,6 +8,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { HomeVoicePlan, api, installApi, problemOf } from '../api';
 import { tr } from '../i18n';
+import { Button, Note } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { Sheet, WinRow } from '../ui/sheet';
 
@@ -192,21 +193,22 @@ function SettlingSheet({ now }: { now: SettlingView }) {
             onClose={close}
             footer={
                 <>
-                    <button class="btn btn-quiet" onClick={() => (dropSettling(), close())}>
+                    <Button kind="ghost" onClick={() => (dropSettling(), close())}>
                         {t.settlingDrop}
-                    </button>
+                    </Button>
+                    <span class="k-win-grow" />
                     {mayRetry && (
-                        <button class="btn btn-plain" disabled={busy} onClick={() => void retry()}>
+                        <Button busy={busy} onClick={() => void retry()}>
                             {t.retry}
-                        </button>
+                        </Button>
                     )}
-                    <button class="btn btn-main" onClick={close}>
+                    <Button kind="dark" onClick={close}>
                         {t.close}
-                    </button>
+                    </Button>
                 </>
             }
         >
-            <div class="win-group" role="list">
+            <div class="k-group" role="list">
                 <div role="listitem">
                     <WinRow title={t.settlingModelRow} sub={now.failed ?? model} />
                 </div>
@@ -217,11 +219,7 @@ function SettlingSheet({ now }: { now: SettlingView }) {
                     />
                 </div>
             </div>
-            {problem && (
-                <p class="win-note m-0" role="alert">
-                    {problem}
-                </p>
-            )}
+            {problem && <Note tone="danger">{problem}</Note>}
         </Sheet>
     );
 }

@@ -42,6 +42,9 @@ pub struct Heard {
     pub heard: &'static str,
     /// How the piece ends its thought.
     pub thought: super::thought::Thought,
+    /// The model that heard it, for the journal's Recognize step (docs/plans/onboarding-computer.md, part G).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
 }
 
 /// Which piece of its thought the audio is.
@@ -126,5 +129,6 @@ pub async fn listen(
     })?;
     let first = piece.piece.unwrap_or(1) <= 1;
     let thought = crate::sense::home().finished(&recognition.text, None, first);
-    Ok(ok(Heard { text: recognition.text, heard: if speech.at_home() { "home" } else { "cloud" }, thought }))
+    let heard = if speech.at_home() { "home" } else { "cloud" };
+    Ok(ok(Heard { text: recognition.text, heard, thought, model: speech.ear() }))
 }

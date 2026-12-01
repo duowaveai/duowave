@@ -1,28 +1,39 @@
-// «Расход» (docs/plans/router-and-works.md, «Устройство: пульт», этап 6б) — «Персонаж» → «Мозг» → «Расход»,
-// `#/character/brain/spend`. Место выбрал владелец 15.11.2026: внутри «Мозга», как в плане, хотя расход считает весь
-// дом — разговор, мастерскую, память и приложения.
+// «Расход» (docs/plans/router-and-works.md, «Устройство: пульт», этап 6б; docs/plans/one-interface.md, stage 6): its own
+// page under «Модель», `#/settings/model/spend`, laid out with the kit. The home's spend in one place: the talk, the
+// workshop, the memory and the apps.
 //
-// Сверху — за сегодня, неделю или месяц: доллары и токены рядом, сколько сделок дома (бесплатно), сколько по подписке
-// (как стоило бы по ключу) и сколько без цены. Ниже — по дням, по местам, по моделям (нажатие — цена модели: вписать
-// руками или вернуть цену из снимка) и сами сделки с причиной. Всё из API этапа 1: `/api/v1/router/stats` одним
-// запросом по дням, местам, провайдерам, моделям и способу оплаты, `/api/v1/router/deals`, `/api/v1/router/prices`.
-// Сутки шлюз складывает по UTC — так их и показываем. Доллары — оценка (решение 12), рубли не считаем.
+// On top: today, the week or the month, dollars and tokens side by side, how many deals ran at home (free), by a plan
+// (what a key would have cost) and without a price. Below: by days, by seats, by models (a tap opens the model's price:
+// write one by hand or return the snapshot's) and the deals themselves with their reason. All from stage 1's API:
+// `/api/v1/router/stats` in one request by days, seats, providers, models and the way of paying, `/api/v1/router/deals`,
+// `/api/v1/router/prices`. The gateway sums days in UTC and so they are shown. Dollars are an estimate (decision 12).
 //
-// Слова о сделке (место, причина, исход, деньги) и строка сделки живут здесь: их берут вкладка «Сделки» у работы
-// (screens/work.tsx) и журнал запросов (screens/journal.tsx).
+// The words of a deal (seat, reason, outcome, money) and the deal's row live here: the tab «Сделки» of a work
+// (screens/work.tsx) and the journal of requests (screens/journal.tsx) take them.
 
 import { useId, useState } from 'preact/hooks';
 
 import { DealSums, ModelDeal, ModelPrice, PriceNow, PriceWrite, RouterStats, api, problemOf } from '../api';
-import { IconChevronRight } from '../icons';
 import { formatDate, formatNumber, tr } from '../i18n';
+import { Back } from '../kit/frame';
+import { KCheck, type KIcon } from '../kit/icons';
+import { Button, ChipButton, Chips, Field, Input, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, Tile } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
-import { Sheet, SkeletonRows, WinRow, WinSection } from '../ui/sheet';
+import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { dollars, gatewayNow, placeWord, tokensShort } from './works';
+import '../kit/areas/set-main.css';
+// The one rule of the former look «Работы» still uses (`.sp-link`): it goes with that screen's rebuild.
 import '../ui/spend.css';
 
-// ─── Слова о сделке ─────────────────────────────────────────────────────────────────────────────────────────────
+// The board draws the spend's row with bars, and the kit has no such icon.
+const KBars: KIcon = ({ size = 18, class: cls }) => (
+    <svg aria-hidden="true" class={cls} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M5 20V10M12 20V4M19 20v-7" />
+    </svg>
+);
+
+// ─── The words of a deal ─────────────────────────────────────────────────────────────────────────────────────────
 
 export function seatWord(seat: string): string {
     switch (seat) {
@@ -42,6 +53,8 @@ export function seatWord(seat: string): string {
             return tr.router.seatBackground;
         case 'worker':
             return tr.router.seatWorker;
+        case 'agent':
+            return tr.router.seatAgent;
         default:
             return seat;
     }
@@ -84,11 +97,11 @@ export function outcomeWord(outcome: string): string | null {
     }
 }
 
-/** Деньги словами: дома — «дома, бесплатно», по подписке — «≈ $…, по подписке», цены нет — «без цены». */
+/** Money in words: at home «дома, бесплатно», by a plan «≈ $…, по подписке», no price «без цены». */
 export interface Money {
     main: string;
     sub?: string;
-    /** Обычные доллары по ключу — не слово. */
+    /** Plain dollars by a key: not a word. */
     plain?: boolean;
 }
 
@@ -97,7 +110,7 @@ export function moneyOf(usdMicro: number | null | undefined, billing: string | u
     if (billing === 'plan') {
         return usdMicro === null || usdMicro === undefined ? { main: tr.router.moneyPlan } : { main: tr.router.moneyPlanUsd(dollars(usdMicro)), sub: tr.router.moneyPlan };
     }
-    // Агент карточки платит своим счётом: его доллары — его оценка, без цены — «цена неизвестна».
+    // An agent of a card pays from its own account: its dollars are its own estimate, without a price «цена неизвестна».
     if (billing === 'agent') {
         return usdMicro === null || usdMicro === undefined ? { main: tr.router.moneyAgentNone } : { main: dollars(usdMicro), sub: tr.router.priceFromAgent };
     }
@@ -105,7 +118,7 @@ export function moneyOf(usdMicro: number | null | undefined, billing: string | u
     return { main: dollars(usdMicro), plain: true };
 }
 
-/** Деньги итога: один способ оплаты — его слова; смешанные — доллары и сколько сделок без цены. */
+/** Money of a sum: one way of paying — its words; mixed — the dollars and how many deals have no price. */
 function moneyOfSums(sums: DealSums, billing: string | null): Money {
     if (billing === 'local') return moneyOf(0, 'local');
     const priced = sums.deals - sums.unpriced;
@@ -116,16 +129,16 @@ function moneyOfSums(sums: DealSums, billing: string | null): Money {
 
 function MoneyCell({ money }: { money: Money }) {
     return (
-        <span class={`sp-money${money.plain ? '' : ' is-word'}`}>
-            <span class="wk-usd">{money.main}</span>
-            {money.sub && <span class="wk-meta">{money.sub}</span>}
+        <span class={`k-set-main-money${money.plain ? '' : ' is-word'}`}>
+            <span class="k-set-main-money-main">{money.main}</span>
+            {money.sub && <span class="k-set-main-money-sub">{money.sub}</span>}
         </span>
     );
 }
 
 /**
- * Деньги нескольких сделок одной строкой: всё бесплатно — «бесплатно»; всё по подписке — «≈ $… по подписке»; иначе
- * доллары с пометкой «оценка».
+ * The money of several deals in one line: all free — «бесплатно»; all by a plan — «≈ $… по подписке»; else dollars
+ * marked «оценка».
  */
 export function dealsMoney(deals: ModelDeal[]): string {
     const usd = deals.reduce((sum, deal) => sum + (deal.usdMicro ?? 0), 0);
@@ -137,59 +150,66 @@ export function dealsMoney(deals: ModelDeal[]): string {
 
 const allTokens = (tokens: DealSums['tokens']): number => tokens.input + tokens.output + tokens.cacheRead + tokens.cacheWrite;
 
-/** Время шлюза (мс) по часам браузера: сегодня — «14:05», раньше — «15 нояб., 14:05». */
+/** The gateway's time (ms) by the browser's clock: today «14:05», earlier «15 нояб., 14:05». */
 function dealTime(ms: number, skew: number, withDay: boolean): string {
     const at = ms - skew;
     return withDay ? formatDate(at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : formatDate(at, { hour: '2-digit', minute: '2-digit' });
 }
 
-/** Сделка строкой: время, модель и место, причина и где думает, токены — и деньги справа. */
+/**
+ * A deal as a row of the kit: the time in place of the icon, the model and its seat, the reason, where it thinks and the
+ * tokens under them, the money on the right. Put it in a `RowGroup`.
+ */
 export function DealRow({ deal, skew, withDay = false, onWork }: { deal: ModelDeal; skew: number; withDay?: boolean; onWork?: (id: string) => void }) {
     const cache = deal.tokens.cacheRead + deal.tokens.cacheWrite;
-    // Дома — это скажут деньги справа («дома, бесплатно»): место не повторяем.
+    // At home the money on the right says it («дома, бесплатно»): the place is not repeated.
     const notes = [reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome)].filter(Boolean);
     return (
-        <li class="wk-deal">
-            <span class={`w-cap wk-time${withDay ? ' sp-time-day' : ''}`}>{dealTime(deal.at, skew, withDay)}</span>
-            <span class="wk-row-main">
-                <span class="wk-row-title">
-                    <b title={deal.provider}>{deal.model}</b>
-                    <span class="wk-kind">{seatWord(deal.seat)}</span>
-                </span>
-                <span class="wk-meta">{notes.join(' · ')}</span>
-                <span class="wk-meta">
+        <Row
+            top
+            icon={<span class={`k-set-main-time${withDay ? ' is-day' : ''}`}>{dealTime(deal.at, skew, withDay)}</span>}
+            title={
+                <>
+                    <span title={deal.provider}>{deal.model}</span>
+                    <span class="k-set-main-seat">{seatWord(deal.seat)}</span>
+                </>
+            }
+            sub={
+                <>
+                    {notes.join(' · ')}
+                    <br />
                     {tr.router.dealTokens(tokensShort(deal.tokens.input), tokensShort(deal.tokens.output), cache ? tokensShort(cache) : '')}
                     {deal.work && onWork && (
                         <>
                             {' · '}
-                            <button type="button" class="sp-link" onClick={() => onWork(deal.work as string)}>
+                            <button type="button" class="k-set-main-link" onClick={() => onWork(deal.work as string)}>
                                 {tr.router.dealOfWork(deal.work)}
                             </button>
                         </>
                     )}
-                </span>
-            </span>
-            <MoneyCell money={moneyOf(deal.usdMicro, deal.billing)} />
-        </li>
+                </>
+            }
+            value={<MoneyCell money={moneyOf(deal.usdMicro, deal.billing)} />}
+        />
     );
 }
 
-// ─── Итоги ──────────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── Sums ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 type Period = 'day' | 'week' | 'month';
 const PERIOD_DAYS: Record<Period, number> = { day: 1, week: 7, month: 30 };
 const DAY_MS = 86_400_000;
-/** Все строки сразу: по ним складываются дни, места и модели. */
+/** All the rows at once: days, seats and models are summed from them. */
 const BY = ['day', 'seat', 'provider', 'model', 'billing'];
 const DEALS_PAGE = 50;
 const DEALS_MAX = 500;
 
-/** День по UTC, как шлюз складывает сутки: «2026-11-15». */
+/** A day in UTC, as the gateway sums days: «2026-11-15». */
 function utcDay(ms: number): string {
     return new Date(ms).toISOString().slice(0, 10);
 }
 
-/** Первый и последний день периода по часам шлюза. */
+/** The first and the last day of a period by the gateway's clock. */
 function daysOf(period: Period, now: number): { from: string; to: string } {
     return { from: utcDay(now - (PERIOD_DAYS[period] - 1) * DAY_MS), to: utcDay(now) };
 }
@@ -214,11 +234,11 @@ interface Group {
     key: string;
     of: Record<string, string>;
     sums: DealSums;
-    /** Способ оплаты, если он у всех строк один; разные — null. */
+    /** The way of paying, when all its rows share one; different — null. */
     billing: string | null;
 }
 
-/** Строки, сложенные по ключу; дороже и чаще — выше. */
+/** Rows summed by a key; the dearer and the more often, the higher. */
 function groupBy(rows: DealSums[], keyOf: (of: Record<string, string>) => string): Group[] {
     const groups = new Map<string, Group>();
     for (const row of rows) {
@@ -236,7 +256,7 @@ function groupBy(rows: DealSums[], keyOf: (of: Record<string, string>) => string
     return [...groups.values()].sort((a, b) => b.sums.usdMicro - a.sums.usdMicro || b.sums.deals - a.sums.deals);
 }
 
-/** Сколько сделок было дома, сколько долларов — по подписке. */
+/** How many deals ran at home, how many dollars went by a plan. */
 function shares(rows: DealSums[]): { home: number; planUsd: number; plan: number } {
     let home = 0;
     let planUsd = 0;
@@ -251,7 +271,11 @@ function shares(rows: DealSums[]): { home: number; planUsd: number; plan: number
     return { home, planUsd, plan };
 }
 
-export function SpendPage() {
+/**
+ * The page «Расход»: «‹ Модель» back, the title, the period, the sum, then by days, seats and models, and the deals.
+ * `onBack` — where «‹» leads (the page of «Модель»); `back` — its name.
+ */
+export function SpendPage({ back, onBack }: { back?: string; onBack?: () => void } = {}) {
     const panel = usePanel();
     const skew = panel.feed.skew;
     const [period, setPeriod] = useState<Period>('day');
@@ -283,7 +307,13 @@ export function SpendPage() {
     };
 
     return (
-        <div class="wk-page">
+        <div class="k-page">
+            {onBack && back && (
+                <div>
+                    <Back label={back} onClick={onBack} />
+                </div>
+            )}
+            <PageHead title={tr.router.spendTitle} lead={tr.router.spendRowSub} />
             <Totals period={period} onPeriod={pick} stats={stats} problem={problem} />
             {stats && stats.total.deals > 0 && (
                 <>
@@ -292,8 +322,10 @@ export function SpendPage() {
                     <Models rows={stats.rows} onPrice={(provider, model, billing) => setPricing({ provider, model, billing })} />
                 </>
             )}
-            {/* Пусто за период — сказано выше, второй раз не повторяем. */}
-            {!(stats && stats.total.deals === 0) && <Deals from={days.from} withDay={period !== 'day'} seats={stats ? groupBy(stats.rows, (of) => of.seat ?? '').map((group) => group.key) : []} seat={seat} onSeat={setSeat} />}
+            {/* Nothing in the period is said above already, it is not said twice. */}
+            {!(stats && stats.total.deals === 0) && (
+                <Deals from={days.from} withDay={period !== 'day'} seats={stats ? groupBy(stats.rows, (of) => of.seat ?? '').map((group) => group.key) : []} seat={seat} onSeat={setSeat} />
+            )}
             {pricing && <PriceSheet {...pricing} onClose={() => setPricing(null)} />}
         </div>
     );
@@ -308,51 +340,37 @@ const periods = (): Array<{ id: Period; label: string }> => [
 function Totals({ period, onPeriod, stats, problem }: { period: Period; onPeriod: (period: Period) => void; stats: RouterStats | null; problem: string | null }) {
     const total = stats?.total;
     const share = stats ? shares(stats.rows) : null;
-    // Всё дома — «бесплатно», а не «$0.00».
+    // All at home: «бесплатно», not «$0.00».
     const allHome = !!total && !!share && total.deals > 0 && share.home === total.deals;
-    const lines = share && total
-        ? [
-              share.home ? tr.router.spendHome(share.home) : '',
-              share.plan ? tr.router.spendPlan(tr.router.moneyPlanUsd(dollars(share.planUsd))) : '',
-              total.unpriced ? tr.router.spendUnpriced(total.unpriced) : '',
-          ].filter(Boolean)
-        : [];
+    const lines =
+        share && total
+            ? [
+                  share.home ? tr.router.spendHome(share.home) : '',
+                  share.plan ? tr.router.spendPlan(tr.router.moneyPlanUsd(dollars(share.planUsd))) : '',
+                  total.unpriced ? tr.router.spendUnpriced(total.unpriced) : '',
+              ].filter(Boolean)
+            : [];
     return (
-        <section class="card glass card-list" aria-labelledby="sp-h">
-            <div class="card-head sp-head">
-                <h2 id="sp-h" class="t-title-xs m-0">
-                    {tr.router.spendTitle}
-                </h2>
-                <div role="radiogroup" aria-label={tr.router.periodLabel} class="look-seg glass sp-periods">
-                    {periods().map((entry) => (
-                        <button key={entry.id} role="radio" aria-checked={entry.id === period} onClick={() => onPeriod(entry.id)}>
-                            {entry.label}
-                        </button>
-                    ))}
-                </div>
-            </div>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
+        <Section label={tr.router.periodLabel}>
+            <Segments<Period> label={tr.router.periodLabel} value={period} onChange={onPeriod} items={periods().map((entry) => ({ id: entry.id, label: entry.label }))} />
+            {problem && <Note tone="danger">{problem}</Note>}
             {!total ? (
-                !problem && <p class="w-cap m-0 wk-empty">{tr.router.reading}</p>
+                !problem && <SkeletonRows rows={1} label={tr.router.reading} />
             ) : total.deals === 0 ? (
-                <p class="w-cap m-0 wk-empty">{tr.router.spendNone}</p>
+                <Note>{tr.router.spendNone}</Note>
             ) : (
-                <div class="sp-total">
-                    <div class="sp-total-main">
-                        <span class="sp-usd">{allHome ? tr.router.moneyFree : dollars(total.usdMicro)}</span>
-                        {!allHome && <span class="w-cap">{tr.router.estimate}</span>}
+                <div class="k-set-main-total">
+                    <div class="k-set-main-sum">
+                        <span class="k-set-main-usd">{allHome ? tr.router.moneyFree : dollars(total.usdMicro)}</span>
+                        {!allHome && <span class="k-sub">{tr.router.estimate}</span>}
                     </div>
-                    <span class="sp-total-line">
+                    <span class="k-sub">
                         {tr.router.spendTokens(tokensShort(allTokens(total.tokens)))} · {tr.router.seatDeals(total.deals)}
                     </span>
                     {lines.length > 0 && (
-                        <ul class="sp-shares">
+                        <ul class="k-set-main-shares">
                             {lines.map((line) => (
-                                <li key={line} class="wk-meta">
+                                <li key={line} class="k-small">
                                     {line}
                                 </li>
                             ))}
@@ -360,80 +378,67 @@ function Totals({ period, onPeriod, stats, problem }: { period: Period; onPeriod
                     )}
                 </div>
             )}
-            <p class="w-cap m-0 wk-under">{tr.router.spendAbout}</p>
-        </section>
+            <p class="k-small">{tr.router.spendAbout}</p>
+        </Section>
     );
 }
 
-/** День по UTC словами: «пн, 15 нояб.». */
+/** A day in UTC in words: «пн, 15 нояб.». */
 function dayWord(day: string): string {
     return formatDate(Date.parse(`${day}T00:00:00Z`), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
 }
 
-/** По дням: полоска — доллары дня (а если долларов нет вовсе — токены), рядом то и другое числом. */
+/** By days: the bar is the day's dollars (or its tokens when there are no dollars at all), both written beside it. */
 function Days({ rows }: { rows: DealSums[] }) {
     const days = groupBy(rows, (of) => of.day ?? '').sort((a, b) => b.key.localeCompare(a.key));
     const byUsd = days.some((day) => day.sums.usdMicro > 0);
     const measure = (sums: DealSums) => (byUsd ? sums.usdMicro : allTokens(sums.tokens));
     const most = Math.max(1, ...days.map((day) => measure(day.sums)));
     return (
-        <section class="card glass card-list" aria-labelledby="sp-days-h">
-            <div class="card-head">
-                <h3 id="sp-days-h" class="t-title-xs m-0">
-                    {tr.router.byDay}
-                </h3>
-                <span class="w-cap">{tr.router.byDayEmpty}</span>
-            </div>
-            <ul class="wk-rows">
+        <Section title={tr.router.byDay} aside={tr.router.byDayEmpty}>
+            <RowGroup>
                 {days.map((day) => {
                     const money = moneyOfSums(day.sums, day.billing);
                     const tokens = tr.router.tokens(tokensShort(allTokens(day.sums.tokens)));
                     return (
-                        <li key={day.key} class="sp-day" title={`${dayWord(day.key)}: ${money.main} · ${tokens}`}>
-                            <span class="w-cap sp-day-name">{dayWord(day.key)}</span>
-                            <span class="sp-bar" aria-hidden="true">
+                        <div key={day.key} class="k-set-main-day" title={`${dayWord(day.key)}: ${money.main} · ${tokens}`}>
+                            <span>{dayWord(day.key)}</span>
+                            <span class="k-set-main-bar" aria-hidden="true">
                                 <span style={{ width: `${Math.max(2, (measure(day.sums) / most) * 100)}%` }} />
                             </span>
-                            <span class="sp-day-value">
-                                <span class="wk-usd">{money.main}</span>
-                                <span class="wk-meta">{tokens}</span>
-                            </span>
-                        </li>
+                            <MoneyCell money={{ main: money.main, sub: tokens, plain: money.plain }} />
+                        </div>
                     );
                 })}
-            </ul>
-        </section>
+            </RowGroup>
+        </Section>
     );
 }
 
-/** По местам: какое место сколько сделок, токенов и денег; нажатие — его сделки ниже. */
+/** By seats: how many deals, tokens and money each seat took; a tap keeps only its deals below. */
 function Seats({ rows, picked, onPick }: { rows: DealSums[]; picked: string | null; onPick: (seat: string | null) => void }) {
     const seats = groupBy(rows, (of) => of.seat ?? '');
     return (
-        <section class="card glass card-list" aria-labelledby="sp-seats-h">
-            <div class="card-head">
-                <h3 id="sp-seats-h" class="t-title-xs m-0">
-                    {tr.router.bySeat}
-                </h3>
-            </div>
-            <ul class="wk-rows">
-                {seats.map((seat) => (
-                    <li key={seat.key}>
-                        <button type="button" class="wk-row-open sp-row" aria-pressed={picked === seat.key} onClick={() => onPick(picked === seat.key ? null : seat.key)}>
-                            <span class="wk-row-main">
-                                <span class="wk-row-title">
-                                    <b>{seatWord(seat.key)}</b>
-                                </span>
-                                <span class="wk-meta">
-                                    {tr.router.seatDeals(seat.sums.deals)} · {tr.router.tokens(tokensShort(allTokens(seat.sums.tokens)))}
-                                </span>
+        <Section title={tr.router.bySeat} group>
+            {seats.map((seat) => (
+                <Row
+                    key={seat.key}
+                    compact
+                    title={seatWord(seat.key)}
+                    sub={`${tr.router.seatDeals(seat.sums.deals)} · ${tr.router.tokens(tokensShort(allTokens(seat.sums.tokens)))}`}
+                    value={<MoneyCell money={moneyOfSums(seat.sums, seat.billing)} />}
+                    end={
+                        picked === seat.key ? (
+                            <span class="k-set-main-mark" role="img" aria-label={tr.router.dealsSeatLabel}>
+                                <KCheck size={14} />
                             </span>
-                            <MoneyCell money={moneyOfSums(seat.sums, seat.billing)} />
-                        </button>
-                    </li>
-                ))}
-            </ul>
-        </section>
+                        ) : undefined
+                    }
+                    chevron={false}
+                    onClick={() => onPick(picked === seat.key ? null : seat.key)}
+                />
+            ))}
+        </Section>
     );
 }
 
@@ -443,48 +448,34 @@ function billingWord(billing: string | null): string | null {
     return null;
 }
 
-/** По моделям: провайдер, как платим, токены, деньги; нажатие — цена модели. */
+/** By models: the provider, how it is paid, the tokens and the money; a tap opens the model's price. */
 function Models({ rows, onPrice }: { rows: DealSums[]; onPrice: (provider: string, model: string, billing: string | null) => void }) {
     const models = groupBy(rows, (of) => `${of.provider ?? ''}\u0000${of.model ?? ''}`);
     return (
-        <section class="card glass card-list" aria-labelledby="sp-models-h">
-            <div class="card-head">
-                <h3 id="sp-models-h" class="t-title-xs m-0">
-                    {tr.router.byModel}
-                </h3>
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.byModelAbout}</p>
-            <ul class="wk-rows">
+        <Section title={tr.router.byModel} aside={tr.router.byModelAbout}>
+            <RowGroup>
                 {models.map((model) => {
                     const provider = model.of.provider ?? '';
                     const name = model.of.model ?? '';
                     const meta = [provider, billingWord(model.billing), tr.router.tokens(tokensShort(allTokens(model.sums.tokens)))].filter(Boolean);
                     return (
-                        <li key={model.key}>
-                            <button
-                                type="button"
-                                class="wk-row-open sp-row"
-                                aria-label={tr.router.priceOpen(name)}
-                                onClick={() => onPrice(provider, name, model.billing)}
-                            >
-                                <span class="wk-row-main">
-                                    <span class="wk-row-title">
-                                        <b title={name}>{name}</b>
-                                    </span>
-                                    <span class="wk-meta">{meta.join(' · ')}</span>
-                                </span>
-                                <MoneyCell money={moneyOfSums(model.sums, model.billing)} />
-                                <IconChevronRight size={16} />
-                            </button>
-                        </li>
+                        <Row
+                            key={model.key}
+                            compact
+                            title={name}
+                            sub={meta.join(' · ')}
+                            value={<MoneyCell money={moneyOfSums(model.sums, model.billing)} />}
+                            label={`${tr.router.priceOpen(name)}. ${meta.join(', ')}`}
+                            onClick={() => onPrice(provider, name, model.billing)}
+                        />
                     );
                 })}
-            </ul>
-        </section>
+            </RowGroup>
+        </Section>
     );
 }
 
-/** Сделки периода, новые первыми; можно оставить одно место. */
+/** The deals of the period, the newest first; one seat can be kept. */
 function Deals({ from, withDay, seats, seat, onSeat }: { from: string; withDay: boolean; seats: string[]; seat: string | null; onSeat: (seat: string | null) => void }) {
     const panel = usePanel();
     const [deals, setDeals] = useState<ModelDeal[] | null>(null);
@@ -510,53 +501,43 @@ function Deals({ from, withDay, seats, seat, onSeat }: { from: string; withDay: 
     };
     const full = !!deals && deals.length >= limit;
     return (
-        <section class="card glass card-list" aria-labelledby="sp-deals-h">
-            <div class="card-head">
-                <h3 id="sp-deals-h" class="t-title-xs m-0">
-                    {tr.router.dealsTitle}
-                </h3>
-                {full && <span class="w-cap">{tr.router.dealsLast(deals.length)}</span>}
-            </div>
+        <Section title={tr.router.dealsTitle} aside={full ? tr.router.dealsLast(deals.length) : undefined}>
             {seats.length > 1 && (
-                <div class="sp-chips" role="group" aria-label={tr.router.dealsSeatLabel}>
-                    <button type="button" class="sp-chip" aria-pressed={seat === null} onClick={() => choose(null)}>
+                <Chips label={tr.router.dealsSeatLabel}>
+                    <ChipButton filter selected={seat === null} onClick={() => choose(null)}>
                         {tr.router.dealsAll}
-                    </button>
+                    </ChipButton>
                     {seats.map((entry) => (
-                        <button key={entry} type="button" class="sp-chip" aria-pressed={seat === entry} onClick={() => choose(seat === entry ? null : entry)}>
+                        <ChipButton key={entry} filter selected={seat === entry} onClick={() => choose(seat === entry ? null : entry)}>
                             {seatWord(entry)}
-                        </button>
+                        </ChipButton>
                     ))}
-                </div>
+                </Chips>
             )}
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
+            {problem && <Note tone="danger">{problem}</Note>}
             {!deals ? (
-                !problem && <p class="w-cap m-0 wk-empty">{tr.router.reading}</p>
+                !problem && <SkeletonRows rows={3} label={tr.router.reading} />
             ) : deals.length === 0 ? (
-                <p class="w-cap m-0 wk-empty">{tr.router.spendNone}</p>
+                <Note>{tr.router.spendNone}</Note>
             ) : (
-                <ul class="wk-rows">
+                <RowGroup>
                     {deals.map((deal) => (
                         <DealRow key={deal.id} deal={deal} skew={panel.feed.skew} withDay={withDay} onWork={(id) => panel.go('works', id)} />
                     ))}
-                </ul>
+                </RowGroup>
             )}
             {full && limit < DEALS_MAX && (
-                <button type="button" class="pill pill-off wk-more" onClick={() => setLimit(Math.min(DEALS_MAX, limit + DEALS_PAGE))}>
-                    {tr.router.dealsMore}
-                </button>
+                <div>
+                    <Button onClick={() => setLimit(Math.min(DEALS_MAX, limit + DEALS_PAGE))}>{tr.router.dealsMore}</Button>
+                </div>
             )}
-        </section>
+        </Section>
     );
 }
 
-// ─── Цена модели ────────────────────────────────────────────────────────────────────────────────────────────────
+// ─── The price of a model ────────────────────────────────────────────────────────────────────────────────────────
 
-/** Доллары за миллион токенов: «$3», «$0.075». */
+/** Dollars for a million tokens: «$3», «$0.075». */
 function perMillion(value: number | null | undefined): string {
     if (value === null || value === undefined) return '—';
     return `$${formatNumber(value, { maximumFractionDigits: 4 })}`;
@@ -589,7 +570,7 @@ function sourceWord(from: string): string {
 
 const text = (value: number | null | undefined): string => (value === null || value === undefined ? '' : String(value));
 
-/** Число из поля: «0,3» и «0.3»; пусто — undefined, не число — NaN. */
+/** A number from a field: «0,3» and «0.3»; empty — undefined, not a number — NaN. */
 function read(value: string): number | undefined {
     const trimmed = value.trim().replace(',', '.');
     if (!trimmed) return undefined;
@@ -598,8 +579,8 @@ function read(value: string): number | undefined {
 }
 
 /**
- * Цена модели: какая сейчас и откуда; вписать свою — следующие сделки считаются по ней; вписанную можно убрать —
- * вернётся цена провайдера или снимка. У модели дома цены нет — платить не за что.
+ * The price of a model: which one now and where from; write your own and the next deals count by it; a written one can
+ * be removed and the provider's or the snapshot's comes back. A model at home has no price: nothing to pay for.
  */
 function PriceSheet({ provider, model, billing, onClose }: { provider: string; model: string; billing: string | null; onClose: () => void }) {
     const [now, setNow] = useState<PriceNow | null>(null);
@@ -655,95 +636,76 @@ function PriceSheet({ provider, model, billing, onClose }: { provider: string; m
 
     const backLabel = !now?.unwritten ? tr.router.priceBackNone : now.unwritten.from === 'provider' ? tr.router.priceBackProvider : tr.router.priceBackSnapshot;
     const field = (name: keyof typeof fields, label: string, hint?: string) => (
-        <label class="sp-field">
-            <span class="win-label">{label}</span>
-            <input
-                class="field"
-                inputMode="decimal"
-                autoComplete="off"
-                placeholder={hint ?? ''}
-                value={fields[name]}
-                disabled={busy}
-                onInput={(event) => {
-                    const value = (event.target as HTMLInputElement).value;
-                    setFields((all) => ({ ...all, [name]: value }));
-                }}
-            />
-        </label>
+        <Field label={label}>
+            {(id) => (
+                <Input
+                    id={id}
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder={hint ?? ''}
+                    value={fields[name]}
+                    disabled={busy}
+                    onInput={(event) => {
+                        const value = (event.target as HTMLInputElement).value;
+                        setFields((all) => ({ ...all, [name]: value }));
+                    }}
+                />
+            )}
+        </Field>
     );
 
-    // «Вписать цену» — главная внизу (кнопка формы через form=); «Вернуть цену…» — рядом, когда вписана своя.
-    // Полоса есть и пока цена читается (кнопка приглушена): пришла — ничего не сдвинулось.
+    // «Вписать цену» is the main one at the bottom (the form's button through form=); «Вернуть цену…» beside it when an
+    // own price is written. The bar stands while the price is read too (its button dimmed): it comes, nothing moves.
     const footer = !home ? (
         <>
+            <span class="k-win-grow" />
             {now?.written && (
-                <button type="button" class="btn btn-plain" disabled={busy} onClick={() => void save(null)}>
+                <Button disabled={busy} onClick={() => void save(null)}>
                     {backLabel}
-                </button>
+                </Button>
             )}
-            <button type="submit" form={formId} class="btn btn-main" disabled={busy || !now} aria-busy={busy || undefined}>
-                {busy && <span class="spinner spinner-sm" aria-hidden="true" />}
+            <Button kind="dark" type="submit" form={formId} busy={busy} disabled={!now}>
                 {busy ? tr.router.priceSaving : tr.router.priceSave}
-            </button>
+            </Button>
         </>
     ) : undefined;
 
     return (
         <Sheet title={model} about={home ? provider : tr.router.priceAbout(provider)} onClose={onClose} footer={footer}>
             {home ? (
-                <p class="win-callout is-calm m-0">{tr.router.priceHome}</p>
+                <Note>{tr.router.priceHome}</Note>
             ) : !now ? (
-                problem ? (
-                    <p class="win-callout m-0" role="alert">
-                        {problem}
-                    </p>
-                ) : (
-                    <SkeletonRows rows={2} />
-                )
+                problem ? <Note tone="danger">{problem}</Note> : <SkeletonRows rows={2} label={tr.router.priceReading} />
             ) : (
-                <form id={formId} class="sp-price" onSubmit={submit}>
+                <form id={formId} class="k-page" onSubmit={submit}>
                     <WinSection title={tr.router.priceNow} group>
                         {now.price ? (
                             <WinRow title={priceLine(now.price)} sub={sourceWord(now.price.from)} />
                         ) : (
-                            <div class="win-row">
-                                <span class="win-row-s">{tr.router.priceNone}</span>
-                            </div>
+                            <WinRow title={tr.router.priceNone} />
                         )}
-                        {(now.plan || billing === 'plan') && (
-                            <div class="win-row">
-                                <span class="win-row-s">{tr.router.pricePlan}</span>
-                            </div>
-                        )}
+                        {(now.plan || billing === 'plan') && <WinRow title={tr.router.pricePlan} />}
                     </WinSection>
-                    <div class="sp-fields">
+                    <div class="k-set-main-fields">
                         {field('input', tr.router.priceInput)}
                         {field('output', tr.router.priceOutput)}
                         {field('cacheRead', tr.router.priceCacheRead, tr.router.priceCacheEmpty)}
                         {field('cacheWrite', tr.router.priceCacheWrite, tr.router.priceCacheEmpty)}
                     </div>
-                    <p class="win-note">{tr.router.priceNext}</p>
-                    {/* Что будет без вписанной — до кнопки, а не после. */}
-                    {now.written && <p class="win-note">{now.unwritten ? tr.router.priceBackWill(priceLine(now.unwritten)) : tr.router.priceBackWillNone}</p>}
-                    {problem && (
-                        <p class="win-callout m-0" role="alert">
-                            {problem}
-                        </p>
-                    )}
-                    {notice && (
-                        <p class="win-callout is-calm m-0" role="status">
-                            {notice}
-                        </p>
-                    )}
+                    <p class="k-small">{tr.router.priceNext}</p>
+                    {/* What comes without the written price: before the button, not after it. */}
+                    {now.written && <p class="k-small">{now.unwritten ? tr.router.priceBackWill(priceLine(now.unwritten)) : tr.router.priceBackWillNone}</p>}
+                    {problem && <Note tone="danger">{problem}</Note>}
+                    {notice && <Note>{notice}</Note>}
                 </form>
             )}
         </Sheet>
     );
 }
 
-// ─── Строка в «Мозге» ───────────────────────────────────────────────────────────────────────────────────────────
+// ─── The row on «Модель» ─────────────────────────────────────────────────────────────────────────────────────────
 
-/** Строка «Расход» в «Мозге»: сколько сегодня — и вглубь, на страницу. */
+/** «Расход» on «Модель» (board `SetModel`): how much went today, and the page of the spend behind it. */
 export function SpendRow({ onOpen }: { onOpen: () => void }) {
     const panel = usePanel();
     const [today, setToday] = useState<RouterStats | null>(null);
@@ -758,7 +720,7 @@ export function SpendRow({ onOpen }: { onOpen: () => void }) {
                 .catch(() => undefined);
         },
     });
-    // Всё дома — «дома», всё по подписке — «≈ $…»; иначе доллары.
+    // All at home — «дома», all by a plan — «≈ $…»; else dollars.
     const billing = today ? (groupBy(today.rows, () => '')[0]?.billing ?? null) : null;
     const sub =
         today === null
@@ -767,16 +729,17 @@ export function SpendRow({ onOpen }: { onOpen: () => void }) {
               ? tr.router.spendTodayNone
               : tr.router.spendToday(moneyOfSums(today.total, billing).main, tr.router.tokens(tokensShort(allTokens(today.total.tokens))));
     return (
-        <section class="card glass card-list" aria-label={tr.router.spendTitle}>
-            <button type="button" class="wk-row-open sp-row" onClick={onOpen}>
-                <span class="wk-row-main">
-                    <span class="wk-row-title">
-                        <b>{tr.router.spendTitle}</b>
-                    </span>
-                    <span class="wk-meta">{sub}</span>
-                </span>
-                <IconChevronRight size={16} />
-            </button>
-        </section>
+        <Section title={tr.router.spendTitle} group>
+            <Row
+                icon={
+                    <Tile>
+                        <KBars size={16} />
+                    </Tile>
+                }
+                title={tr.router.spendTitle}
+                sub={sub}
+                onClick={onOpen}
+            />
+        </Section>
     );
 }

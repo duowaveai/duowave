@@ -57,8 +57,9 @@ const CLEAN_EVERY: Duration = Duration::from_secs(24 * 3600);
 
 /// The seat a model answers on: the conversation's two (by the rule of the phrase), «Запасная» once it took over, the
 /// workshop's agent, the memory's night, an app, a background work's round (`DialogService::background_round`), the
-/// agent of a work in a folder («Исполнитель», stage 3). The planner's and the validator's come with the work by parts
-/// (set aside, decision 18).
+/// agent of a work in a folder («Исполнитель», stage 3), an agent that thinks with «Мозг»'s model through the model
+/// door (`DialogService::agent_turn`, docs/plans/own-agent/home-agent.md, stage 1). The planner's and the validator's
+/// come with the work by parts (set aside, decision 18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Seat {
@@ -70,10 +71,11 @@ pub enum Seat {
     App,
     Background,
     Worker,
+    Agent,
 }
 
 impl Seat {
-    pub const ALL: [Seat; 8] = [
+    pub const ALL: [Seat; 9] = [
         Seat::Fast,
         Seat::Smart,
         Seat::Backup,
@@ -82,9 +84,11 @@ impl Seat {
         Seat::App,
         Seat::Background,
         Seat::Worker,
+        Seat::Agent,
     ];
-    /// The five a model is put on: «Разговор» (fast), «Умная», «Запасная», «Мастерская», «Исполнитель». The other three
-    /// take what «Мозг» or their own settings have; people see them only in «Расход».
+    /// The five a model is put on: «Разговор» (fast), «Умная», «Запасная», «Мастерская», «Исполнитель». The other four
+    /// take what «Мозг» or their own settings have (the agent names «Быстрая» or «Умная» itself); people see them only
+    /// in «Расход».
     pub const PLACED: [Seat; 5] = [Seat::Fast, Seat::Smart, Seat::Backup, Seat::Workshop, Seat::Worker];
 
     pub fn as_str(self) -> &'static str {
@@ -97,6 +101,7 @@ impl Seat {
             Seat::App => "app",
             Seat::Background => "background",
             Seat::Worker => "worker",
+            Seat::Agent => "agent",
         }
     }
 
@@ -1074,9 +1079,11 @@ mod tests {
     fn names_the_seats_and_the_reasons() {
         assert_eq!(
             Seat::ALL.map(Seat::as_str),
-            ["fast", "smart", "backup", "workshop", "memory", "app", "background", "worker"]
+            ["fast", "smart", "backup", "workshop", "memory", "app", "background", "worker", "agent"]
         );
         assert_eq!(Seat::parse("memory"), Some(Seat::Memory));
+        assert_eq!(Seat::parse("agent"), Some(Seat::Agent));
+        assert_eq!(serde_json::to_value(Seat::Agent).unwrap(), serde_json::json!("agent"));
         assert_eq!(Seat::parse("planner"), None);
         assert_eq!((Seat::of(ModelProfile::Fast), Seat::of(ModelProfile::Smart)), (Seat::Fast, Seat::Smart));
         let reasons = [
@@ -1133,8 +1140,8 @@ mod tests {
         }
     }
 
-    /// The conversation, the workshop, the memory, the apps and the background works keep the seat's model with the
-    /// default table — the door changes nothing but the deal's words.
+    /// The conversation, the workshop, the memory, the apps, the background works and an agent keep the seat's model
+    /// with the default table — the door changes nothing but the deal's words.
     #[test]
     fn with_the_default_table_every_seat_keeps_its_model_and_reason() {
         let (router, _) = door();
@@ -1151,6 +1158,7 @@ mod tests {
             (Seat::Memory, Reason::Seat),
             (Seat::App, Reason::Seat),
             (Seat::Background, Reason::Seat),
+            (Seat::Agent, Reason::Seat),
         ] {
             let ask = policy::Ask::of(seat, reason.clone());
             let (slot, answerer) = router.slot(&ask, model("openrouter", "m", true), &resolve);

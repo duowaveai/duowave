@@ -10,7 +10,7 @@ const en: Translation<typeof ru> = {
     checkUpdates: 'Updates arrive by themselves; their count shows on “Apps”.',
     checkSources: 'Your own sources: other authors’ feeds are added by a link.',
     ownLine: 'Not in the catalog? Say what you need and DuoWave makes the app itself, like the snake on the previous step.',
-    open: 'Open MagicPlace',
+    open: 'Open the catalog',
     tabsLabel: 'What to show',
     tabs: {
         apps: 'Apps',
@@ -40,7 +40,7 @@ const en: Translation<typeof ru> = {
     reading: 'Reading the catalog…',
     noApps: 'The catalog has no apps for this home yet — you can make your own: “Make your own”.',
     noChars: 'The catalog has no characters yet — add them by invitation or build your own in “Character”.',
-    more: (count: number) => `${count} more in MagicPlace.`,
+    more: (count: number) => `${count} more in the catalog.`,
     examples: {
         own: { t: 'Make your own', s: 'Describe what you need: a widget, a skill or a window. The workshop makes it and shows it.' },
         vEn: { t: 'English voices', s: 'Voices for English: the character answers in the language you asked in.' },

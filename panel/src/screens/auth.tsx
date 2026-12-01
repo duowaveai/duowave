@@ -1,21 +1,52 @@
-import { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 
 import { PanelUser, api, problemOf, sessionStore } from '../api';
 import { Mascot } from '../ui/mascot';
-import { language, tr } from '../i18n';
-import { LanguageSwitch } from '../i18n/picker';
+import { LANGUAGES, language, setLanguage, tr, useLanguage } from '../i18n';
+import { Button, Field, Input, Segments, Select } from '../kit/parts';
+import '../kit/areas/windows.css';
+
+/**
+ * Язык — первым: определён по системе, его можно сменить до всего остального. Языков немного — сегменты набора,
+ * больше четырёх — список.
+ */
+function AuthLanguage() {
+    const current = useLanguage();
+    const choose = (code: string): void => void setLanguage(code);
+    if (LANGUAGES.length > 4)
+        return (
+            <Select aria-label={tr.settings.languageLabel} value={current} onChange={(event) => choose((event.target as HTMLSelectElement).value)}>
+                {LANGUAGES.map((entry) => (
+                    <option key={entry.code} value={entry.code} lang={entry.code}>
+                        {entry.name}
+                    </option>
+                ))}
+            </Select>
+        );
+    return (
+        <Segments<string>
+            role="group"
+            size="sm"
+            label={tr.settings.languageLabel}
+            value={current}
+            onChange={choose}
+            items={LANGUAGES.map((entry) => ({ id: entry.code, label: <span lang={entry.code}>{entry.name}</span>, aria: entry.name }))}
+        />
+    );
+}
 
 /**
  * Первый запуск и вход. Визард задаёт пароль администратора — первый вошедший им и становится; дальше вход
  * паролем (имя появится, когда администратор добавит людей). Это же место потом обрастает шагами: люди,
- * обратные звонки, агенты, обновления.
+ * обратные звонки, агенты, обновления. The screen is not drawn on the canvas: it takes the kit's look (docs/plans/
+ * one-interface.md, stage 9): one card on the ground, the fields with the dark ring on focus, the dark main button.
  */
 export function AuthScreen({
     mode,
     accounts,
     needsCode = false,
     station = false,
+    windowOnly = false,
     onDone,
 }: {
     mode: 'setup' | 'login';
@@ -25,6 +56,8 @@ export function AuthScreen({
     needsCode?: boolean;
     /** Шлюз на колонке: где взять код — у установщика, а не в журнале Mac. */
     station?: boolean;
+    /** Пароля ещё нет ни у кого: войти может только окно приложения на компьютере (часть K плана onboarding-computer). */
+    windowOnly?: boolean;
     onDone: () => void;
 }) {
     const [name, setName] = useState('');
@@ -59,125 +92,107 @@ export function AuthScreen({
         }
     };
 
-    const onEnter = (e: KeyboardEvent) => e.key === 'Enter' && void submit();
-
-    /** Поле входа: капсула на стекле. */
-    const field = 'py-12 px-16 r-pill border-glass bg-icon-bg';
+    // Пароля ещё нет ни у кого: пульт открывает окно приложения DuoWave на этом компьютере, а пароль для браузера и
+    // телефона задаётся там (часть K плана onboarding-computer).
+    if (mode === 'login' && windowOnly) {
+        return (
+            <main class="k-win-x-auth">
+                <section class="k-win-x-auth-box" aria-labelledby="auth-h">
+                    <div class="k-win-x-auth-top">
+                        <AuthLanguage />
+                    </div>
+                    <div class="k-win-x-auth-hero">
+                        <Mascot mood="idle" class="k-win-x-auth-mascot" />
+                    </div>
+                    <div class="k-win-x-auth-head">
+                        <h1 id="auth-h" class="k-h1">
+                            {tr.auth.panel}
+                        </h1>
+                    </div>
+                    <p class="k-text">{tr.auth.windowOnly}</p>
+                    <p class="k-sub">{tr.auth.windowOnlyHow}</p>
+                </section>
+            </main>
+        );
+    }
 
     return (
-        <div class="screen justify-center min-h-screen">
-            <section class="card glass flex flex-col gap-14 p-24">
+        <main class="k-win-x-auth">
+            <form
+                class="k-win-x-auth-box"
+                aria-labelledby="auth-h"
+                noValidate
+                onSubmit={(e) => {
+                    e.preventDefault();
+                    void submit();
+                }}
+            >
                 {/* Язык — первым: определён по системе, его можно сменить до всего остального. */}
-                <LanguageSwitch class="self-center" />
-                {/* The mascot meets you (ui/mascot.tsx, Deevi today): waits, thinks while the gateway checks, is sad while an error is shown. */}
-                <div class="auth-hero">
-                    <Mascot mood={busy ? 'think' : error ? 'sad' : 'idle'} class="auth-mascot" />
+                <div class="k-win-x-auth-top">
+                    <AuthLanguage />
                 </div>
-                <div class="auth-head">
-                    <h1 class="t-title m-0">{mode === 'setup' ? tr.auth.welcome : tr.auth.panel}</h1>
-                    <p class="t-meta m-0 mt-4">
-                        {mode === 'setup'
-                            ? tr.auth.setupSteps
-                            : accounts > 1
-                              ? tr.auth.loginNamed
-                              : tr.auth.loginPassword}
-                    </p>
+                {/* The mascot meets you (ui/mascot.tsx, Deevi today): waits, thinks while the gateway checks, is sad while an error is shown. */}
+                <div class="k-win-x-auth-hero">
+                    <Mascot mood={busy ? 'think' : error ? 'sad' : 'idle'} class="k-win-x-auth-mascot" />
+                </div>
+                <div class="k-win-x-auth-head">
+                    <h1 id="auth-h" class="k-h1">
+                        {mode === 'setup' ? tr.auth.welcome : tr.auth.panel}
+                    </h1>
+                    <p class="k-lead">{mode === 'setup' ? tr.auth.setupSteps : accounts > 1 ? tr.auth.loginNamed : tr.auth.loginPassword}</p>
                 </div>
 
                 {mode === 'setup' && needsCode && (
-                    <Field
-                        label={tr.auth.setupCode}
-                        hint={station ? tr.auth.setupCodeHintStation(location.hostname) : tr.auth.setupCodeHint}
-                    >
-                        <input
-                            value={code}
-                            onInput={(e) => setCode((e.target as HTMLInputElement).value)}
-                            onKeyDown={onEnter}
-                            placeholder="1234-5678"
-                            aria-label={tr.auth.setupCode}
-                            inputMode="numeric"
-                            autoComplete="one-time-code"
-                            autoFocus
-                            class={field}
-                        />
+                    <Field label={tr.auth.setupCode} note={station ? tr.auth.setupCodeHintStation(location.hostname) : tr.auth.setupCodeHint}>
+                        {(id) => (
+                            <Input
+                                id={id}
+                                value={code}
+                                onInput={(e) => setCode((e.target as HTMLInputElement).value)}
+                                placeholder="1234-5678"
+                                inputMode="numeric"
+                                autoComplete="one-time-code"
+                                autoFocus
+                            />
+                        )}
                     </Field>
                 )}
                 {mode === 'login' && accounts > 1 && (
                     <Field label={tr.auth.name}>
-                        <input
-                            value={name}
-                            onInput={(e) => setName((e.target as HTMLInputElement).value)}
-                            onKeyDown={onEnter}
-                            autoComplete="username"
-                            aria-label={tr.auth.name}
-                            autoFocus
-                            class={field}
-                        />
+                        {(id) => <Input id={id} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} autoComplete="username" autoFocus />}
                     </Field>
                 )}
                 <Field label={mode === 'setup' ? tr.auth.adminPassword : tr.auth.password}>
-                    <input
-                        type="password"
-                        value={password}
-                        onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
-                        onKeyDown={onEnter}
-                        placeholder={mode === 'setup' ? tr.auth.passwordPlaceholder : undefined}
-                        aria-label={mode === 'setup' ? tr.auth.adminPassword : tr.auth.password}
-                        autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
-                        autoFocus={!(mode === 'setup' && needsCode) && !(mode === 'login' && accounts > 1)}
-                        class={field}
-                    />
+                    {(id) => (
+                        <Input
+                            id={id}
+                            type="password"
+                            value={password}
+                            onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
+                            placeholder={mode === 'setup' ? tr.auth.passwordPlaceholder : undefined}
+                            autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
+                            autoFocus={!(mode === 'setup' && needsCode) && !(mode === 'login' && accounts > 1)}
+                        />
+                    )}
                 </Field>
                 {mode === 'setup' && (
                     <Field label={tr.auth.passwordAgain}>
-                        <input
-                            type="password"
-                            value={repeat}
-                            onInput={(e) => setRepeat((e.target as HTMLInputElement).value)}
-                            onKeyDown={onEnter}
-                            autoComplete="new-password"
-                            aria-label={tr.auth.passwordAgain}
-                            class={field}
-                        />
+                        {(id) => <Input id={id} type="password" value={repeat} onInput={(e) => setRepeat((e.target as HTMLInputElement).value)} autoComplete="new-password" />}
                     </Field>
                 )}
 
                 {error && (
-                    <p class="m-0 fs-13 lh-18 c-dot-offline" role="alert">
+                    <p class="k-win-x-line is-error" role="alert">
                         {error}
                     </p>
                 )}
 
-                <button
-                    class="pill justify-center min-h-48 bg-accent c-on-accent fs-15 shadow-talk"
-                    disabled={busy}
-                    onClick={() => void submit()}
-                >
+                <Button type="submit" kind="dark" wide busy={busy}>
                     {busy ? tr.auth.wait : mode === 'setup' ? tr.auth.saveAndEnter : tr.auth.enter}
-                </button>
+                </Button>
 
-                <p class="t-caption m-0">
-                    {mode === 'setup'
-                        ? needsCode
-                            ? tr.auth.setupNoteCode
-                            : tr.auth.setupNote
-                        : tr.auth.loginNote}
-                </p>
-            </section>
-        </div>
-    );
-}
-
-/** Поле с подписью сверху: и заполненное, оно говорит, что в нём, — код не спутать с паролем. Подсказка — под полем,
- * вне подписи: она описывает поле, а не называет его. */
-function Field({ label, hint, children }: { label: string; hint?: string; children: ComponentChildren }) {
-    return (
-        <div class="flex flex-col gap-6">
-            <label class="flex flex-col gap-6">
-                <span class="t-caption fw-700 c-text">{label}</span>
-                {children}
-            </label>
-            {hint && <span class="t-caption my-0 mx-4">{hint}</span>}
-        </div>
+                <p class="k-sub">{mode === 'setup' ? (needsCode ? tr.auth.setupNoteCode : tr.auth.setupNote) : tr.auth.loginNote}</p>
+            </form>
+        </main>
     );
 }

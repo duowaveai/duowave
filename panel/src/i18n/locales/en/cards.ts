@@ -1,5 +1,4 @@
 // Texts: cards/*.
-import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/cards';
 
@@ -10,6 +9,7 @@ const en: Translation<typeof ru> = {
     pictureMissing: (name?: string) => `Picture not found${name ? `: ${name}` : ''}`,
     fieldLabel: 'Card field',
     send: 'Send',
+    progress: 'How much is done',
     nothingYet: 'Nothing to show yet.',
     notACard: (fn: string) => `The ${fn} function didn’t return a card.`,
     loading: 'Loading…',

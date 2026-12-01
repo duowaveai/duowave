@@ -1,10 +1,18 @@
+// «История разговоров» (docs/plans/one-interface.md, stage 8: «Настройки» → «Приватность» → «История разговоров»):
+// the speaker's connection, what was asked and answered, who did each step and how long it took (live ones on top),
+// how long the journal is kept, and what DuoWave cannot do yet. `RequestRow` stays as it was for the desk's widget
+// (screens/home.tsx): the desk keeps its look (decision 5).
+
 import { useEffect, useMemo, useState } from 'preact/hooks';
 
 import { AccessCatalog, ApiError, RequestView, SessionSnapshot, Station, ThinkingLine, UnsupportedEntry, api, can, problemOf } from '../api';
 import { CAPABILITY_TITLES } from '../capabilities';
 import { tr } from '../i18n';
+import '../kit/areas/set-home.css';
+import { Button, Chip, Note, Row, Section, Segments, SkeletonRows, State } from '../kit/parts';
 import { clock, timeAgo } from '../time';
-import { toneClass } from './dash-model';
+import { ask } from '../ui/confirm';
+import { toneClass, type Tone } from './dash-model';
 import { KIND_WORDS, PLACE_WORDS, STEP_TITLES, answeredBy, feltMs, seconds, statusOf } from './trip';
 import { byMode } from '../words';
 import { onComputer } from '../voice-input';
@@ -14,12 +22,12 @@ import { tokensShort } from './works';
 interface Props {
     debug: { sessions: SessionSnapshot[] | null; unsupported: UnsupportedEntry[]; error: ApiError | null };
     catalog: AccessCatalog | null;
-    /** Запросы из живого канала: идущие и последние — поверх журнала. */
+    /** Requests of the live channel: going and the last ones, over the journal. */
     live: RequestView[];
     stations: Station[] | null;
 }
 
-/** Сколько журнал запросов хранится: варианты сегмента, дни. */
+/** How long the request journal is kept: the choices, days. */
 const keepOptions = (): Array<{ days: number; label: string }> => [
     { days: 0, label: tr.journal.keepNone },
     { days: 7, label: tr.journal.keepWeek },
@@ -36,46 +44,301 @@ function debugHint(error: ApiError | null): string | null {
     return tr.journal.noSessions;
 }
 
-function SessionCard({ sessions }: { sessions: SessionSnapshot[] }) {
-    const live = sessions.find((s) => !s.closedAt) ?? sessions[0];
+/** The speaker's connection: its model, firmware, events, whether it speaks and whether Yandex is on the line. */
+function SessionPart({ sessions }: { sessions: SessionSnapshot[] }) {
+    const t = tr.journal;
+    const live = sessions.find((session) => !session.closedAt) ?? sessions[0];
     if (!live) return null;
     const device = live.device;
+    const facts = [device?.firmwareVersion && `${t.firmware} ${device.firmwareVersion}`, `${t.events} ${live.events}`].filter(Boolean).join(' · ');
     return (
-        <section class="card glass flex flex-col gap-10" aria-label={tr.journal.stationTitle}>
-            <div class="flex items-baseline justify-between gap-8">
-                <h2 class="t-title-xs m-0">
-                    {tr.journal.stationTitle}
-                </h2>
-                <span class="t-meta">
-                    {live.closedAt ? tr.journal.disconnected(timeAgo(live.closedAt)) : tr.journal.connected(timeAgo(live.connectedAt))}
-                </span>
-            </div>
-            <div class="flex flex-wrap gap-8">
-                {device?.deviceModel && (
-                    <span class="stat-chip">
-                        <b>{device.deviceModel}</b>
-                    </span>
-                )}
-                {device?.firmwareVersion && (
-                    <span class="stat-chip">
-                        <b>{tr.journal.firmware}</b>
-                        <span class="val">{device.firmwareVersion}</span>
-                    </span>
-                )}
-                <span class="stat-chip">
-                    <b>{tr.journal.events}</b>
-                    <span class="val">{live.events}</span>
-                </span>
-                {live.canSpeak && <span class="pill pill-own">{tr.journal.canSpeak}</span>}
-                {live.yandexConnected ? (
-                    <span class="pill pill-yandex">{tr.journal.yandexOn}</span>
-                ) : (
-                    <span class="pill pill-off">{tr.journal.yandexOff}</span>
-                )}
-            </div>
-        </section>
+        <Section title={t.stationTitle} aside={live.closedAt ? t.disconnected(timeAgo(live.closedAt)) : t.connected(timeAgo(live.connectedAt))} group>
+            <Row
+                title={device?.deviceModel ?? t.stationTitle}
+                sub={facts}
+                value={
+                    <>
+                        {live.canSpeak && <Chip tone="ok">{t.canSpeak}</Chip>}
+                        <Chip tone={live.yandexConnected ? 'warn' : undefined}>{live.yandexConnected ? t.yandexOn : t.yandexOff}</Chip>
+                    </>
+                }
+            />
+        </Section>
     );
 }
+
+/** The trip of a request: its steps by length, in the colour of who did each; a going step blinks. */
+function Trip({ request }: { request: RequestView }) {
+    // The player's marks are not parts of the way: the bar is the steps with a length of their own.
+    const steps = request.steps.filter((step) => step.phase !== 'play');
+    if (!steps.length) return null;
+    return (
+        <span class="k-set-home-trip" aria-hidden="true">
+            {steps.map((step, index) => (
+                <span key={index} class={`is-${tone(step.by ?? 'off')}${step.ms === undefined ? ' is-going' : ''}`} style={{ flexGrow: Math.max(step.ms ?? 400, 150) }} />
+            ))}
+        </span>
+    );
+}
+
+/** A trip's tone in the area's words: at home, out of home, the agent, off. */
+const tone = (by: Tone): 'own' | 'out' | 'agent' | 'off' => (by === 'own' ? 'own' : by === 'agent' ? 'agent' : by === 'off' ? 'off' : 'out');
+
+/** The deal's money in one line: «$0,0072», «дома», «≈ $0,0070 по подписке», «без цены». */
+function dealMoney(usdMicro: number | undefined, billing: string | undefined): string {
+    const money = moneyOf(usdMicro, billing);
+    return billing === 'plan' && money.sub ? `${money.main} ${money.sub}` : money.main;
+}
+
+/** A word of the dictionary by the gateway's key; no such key — nothing. */
+function wordOf(words: Record<string, string>, key: string | undefined): string | undefined {
+    return key !== undefined && Object.hasOwn(words, key) ? words[key] : undefined;
+}
+
+/**
+ * The «Мышление» lines of a request (docs/plans/thinking.md, «The turn's line»): the card in tokens (or the fast way's
+ * step when there were no rounds), the groups opened, the rounds, the first word; then, when there is any: whether the
+ * card in the shadow would do, how many waits, what the person did next.
+ */
+function thinkingLines(line: ThinkingLine): string[] {
+    const t = tr.journal;
+    const rounds = line.rounds ?? [];
+    const parts = line.card?.tokens;
+    const tokens = parts ? parts.tools + parts.stable + parts.changing + parts.history : undefined;
+    const card = tokens !== undefined ? t.thinkingCard(tokensShort(tokens), tokens) : undefined;
+    // Built-in groups by their words («календарь»), apps' and MCP groups as the gateway named them.
+    const opened = [...new Set(rounds.flatMap((round) => round.opened ?? []))].map((group) => wordOf(t.thinkingGroups, group) ?? group);
+    const main = [
+        line.fast && !rounds.length ? t.thinkingFast(line.fast) : card,
+        opened.length ? t.thinkingOpened(opened.join(', ')) : undefined,
+        rounds.length ? t.thinkingRounds(rounds.length) : undefined,
+        line.first_word_ms != null ? t.thinkingFirstWord(seconds(line.first_word_ms)) : undefined,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    const quiet = [
+        wordOf(t.thinkingShadow, line.shadow?.find((shadow) => shadow.part === 'card')?.hit),
+        line.waits?.length ? t.thinkingWaits(line.waits.length) : undefined,
+        wordOf(t.thinkingNext, line.next?.what),
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    return [`${t.thinkingTitle}${main ? ` ${main}` : ''}`, quiet].filter(Boolean);
+}
+
+/** The end of a request as a state: going (its step), answered (how long), silent, cancelled, an error. */
+function requestState(request: RequestView) {
+    const { label } = statusOf(request);
+    if (request.status === 'active') return <State tone="run">{label}</State>;
+    if (request.status === 'answered' || request.status === 'silent' || request.status === 'cancelled') return <Chip>{label}</Chip>;
+    return <State tone="danger">{label}</State>;
+}
+
+/** A request of the page: time, words, answer, its end and trip; pressed — its steps. */
+function JournalRow({ request, station, titles, open, onToggle }: { request: RequestView; station?: string; titles: Record<string, string>; open: boolean; onToggle: () => void }) {
+    const t = tr.journal;
+    const by = answeredBy(request);
+    // How the phrase was opened, how soon the first word came, what the model spent (docs/plans/audio-interface.md).
+    const felt = feltMs(request);
+    const tokens = request.tokens;
+    const meta = [
+        by?.label,
+        KIND_WORDS[request.kind],
+        station,
+        request.capability ? (titles[request.capability] ?? request.capability) : undefined,
+        request.origin ? t.opened(request.origin.activator, request.origin.name) : undefined,
+        felt !== undefined && request.steps.some((step) => step.phase === 'speak') ? t.firstWord(seconds(felt)) : undefined,
+        tokens ? t.tokens(tokens.input, tokens.output, tokens.cacheRead, tokens.rounds) : undefined,
+        // The answer's deal: the seat, the model and the dollars (docs/plans/router-and-works.md, stage 6b).
+        tokens?.model ? t.deal(tokens.seat ? seatWord(tokens.seat) : '', tokens.model, tokens.seat ? dealMoney(tokens.usdMicro, tokens.billing) : '') : undefined,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    return (
+        <div class="k-set-home-req">
+            <button type="button" class="k-row k-row-link is-top" aria-expanded={open} onClick={onToggle}>
+                <span class="k-set-home-req-time">{clock(request.startedAt)}</span>
+                <span class="k-row-main">
+                    <span class="k-row-t">{request.text ? t.quote(request.text) : request.partial ? t.quotePartial(request.partial) : t.noWords}</span>
+                    {request.answer && <span class="k-row-s k-set-home-clamp">{request.answer}</span>}
+                    <Trip request={request} />
+                    {meta && <span class="k-row-s">{meta}</span>}
+                </span>
+                <span class="k-row-value">{requestState(request)}</span>
+            </button>
+            {open && (
+                <ol class="k-set-home-steps-of">
+                    {request.steps.map((step, index) => (
+                        <li key={index}>
+                            <span class="k-set-home-step-of">{STEP_TITLES[step.phase]}</span>
+                            {/* The player is a mark of what the speaker said, not a step with a length: when it was. */}
+                            {step.phase === 'play' ? t.playAt(seconds(step.at)) : ` ${step.ms !== undefined ? seconds(step.ms) : '…'}`}
+                            {step.by ? ` · ${PLACE_WORDS[step.by]}` : ''}
+                            {step.what ? ` · ${step.what}` : ''}
+                        </li>
+                    ))}
+                    {request.thinking && thinkingLines(request.thinking).map((line) => <li key={line}>{line}</li>)}
+                    {request.error && <li class="k-set-home-warn">{request.error}</li>}
+                    {!request.steps.length && !request.error && !request.thinking && <li>{t.noSteps}</li>}
+                </ol>
+            )}
+        </div>
+    );
+}
+
+/** How long to keep the journal: a choice for whoever may change the settings; shorter — asked first. */
+function KeepChoice({ days, onChanged }: { days: number; onChanged: (days: number) => void }) {
+    const t = tr.journal;
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const keep = keepOptions();
+    const options = keep.some((option) => option.days === days) ? keep : [...keep, { days, label: t.keepDays(days) }];
+    const pick = async (next: number): Promise<void> => {
+        if (next === days) return;
+        // Shorter than before: the old is deleted at once — asked first.
+        if ((next === 0 || next < days) && !(await ask({ title: t.keepLabel, text: next === 0 ? t.deleteAllNow : t.deleteOlderNow(next), ok: t.delete, danger: true }))) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const saved = await api.keepRequests(next);
+            onChanged(saved.days);
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Section title={t.keepLabel}>
+            <Segments<string>
+                role="group"
+                label={t.keepAria}
+                value={String(days)}
+                items={options.map((option) => ({ id: String(option.days), label: option.label, disabled: busy }))}
+                onChange={(id) => void pick(Number(id))}
+            />
+            {error && <Note tone="danger">{error}</Note>}
+        </Section>
+    );
+}
+
+/** The request journal: what was asked and answered, who did each step and how long; the live ones on top. */
+function Requests({ live, stations, titles }: { live: RequestView[]; stations: Station[] | null; titles: Record<string, string> }) {
+    const t = tr.journal;
+    const [history, setHistory] = useState<RequestView[]>([]);
+    const [keepDays, setKeepDays] = useState<number | null>(null);
+    const [more, setMore] = useState(false);
+    const [loading, setLoading] = useState(false);
+    const [read, setRead] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [open, setOpen] = useState<string | null>(null);
+    const load = async (before?: string): Promise<void> => {
+        setLoading(true);
+        setError(null);
+        try {
+            const page = await api.requests({ limit: PAGE, before });
+            setKeepDays(page.keepDays);
+            setHistory((list) => (before ? [...list, ...page.requests] : page.requests));
+            setMore(page.requests.length === PAGE);
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setLoading(false);
+            setRead(true);
+        }
+    };
+    useEffect(() => {
+        void load();
+    }, []);
+    // The live channel is fresher than the journal: the same request from it replaces the written one.
+    const rows = useMemo(() => {
+        const byId = new Map<string, RequestView>();
+        for (const request of history) byId.set(request.id, request);
+        for (const request of live) byId.set(request.id, request);
+        return [...byId.values()].sort(byStart);
+    }, [history, live]);
+    const names = new Map((stations ?? []).map((station) => [station.device, station.name]));
+    const several = (stations ?? []).filter((station) => station.status === 'approved').length > 1;
+    return (
+        <>
+            <Section title={t.requests} aside={keepDays === null ? undefined : keepDays === 0 ? t.notKept : t.keptFor(keepDays)}>
+                {error && <Note tone="danger">{error}</Note>}
+                {!read && rows.length === 0 ? (
+                    <SkeletonRows rows={3} label={t.loading} />
+                ) : rows.length === 0 ? (
+                    <Note>{byMode(t.emptyStation, t.emptyComputer)}</Note>
+                ) : (
+                    <div class="k-group">
+                        {rows.map((request) => (
+                            <JournalRow
+                                key={request.id}
+                                request={request}
+                                station={several ? names.get(request.device) : undefined}
+                                titles={titles}
+                                open={open === request.id}
+                                onToggle={() => setOpen(open === request.id ? null : request.id)}
+                            />
+                        ))}
+                    </div>
+                )}
+                {more && (
+                    <div>
+                        <Button busy={loading} onClick={() => void load(history.at(-1)?.startedAt)}>
+                            {loading ? t.loading : t.more}
+                        </Button>
+                    </div>
+                )}
+            </Section>
+            {keepDays !== null && can('settings.edit') && (
+                <KeepChoice
+                    days={keepDays}
+                    onChanged={(days) => {
+                        setKeepDays(days);
+                        void load();
+                    }}
+                />
+            )}
+        </>
+    );
+}
+
+/** «История разговоров»: the speaker's connection, the requests and what DuoWave cannot do yet. */
+export function JournalScreen({ debug, catalog, live, stations }: Props) {
+    const t = tr.journal;
+    const allowed = can('journal.view');
+    const hint = debugHint(debug.error) ?? (allowed ? null : byMode(t.noRightStation, t.noRightComputer));
+    const titles: Record<string, string> = catalog ? Object.fromEntries(catalog.capabilities.map((capability) => [capability.id, capability.title])) : CAPABILITY_TITLES;
+    return (
+        <>
+            {hint ? <Note>{hint}</Note> : debug.sessions && !onComputer() && <SessionPart sessions={debug.sessions} />}
+            {allowed && <Requests live={live} stations={stations} titles={titles} />}
+            <Section title={t.unsupported} aside={String(debug.unsupported.length)}>
+                {debug.unsupported.length === 0 ? (
+                    <Note>{t.unsupportedEmpty}</Note>
+                ) : (
+                    <div class="k-group">
+                        {debug.unsupported.map((entry, index) => (
+                            <Row
+                                key={`${entry.at}-${index}`}
+                                title={t.quote(entry.text)}
+                                sub={entry.reason}
+                                value={
+                                    <>
+                                        <Chip>{titles[entry.capability] ?? entry.capability}</Chip>
+                                        {timeAgo(entry.at)}
+                                    </>
+                                }
+                                top
+                            />
+                        ))}
+                    </div>
+                )}
+            </Section>
+        </>
+    );
+}
+
+// ─── The desk's widget of the last requests (screens/home.tsx): it keeps its look (decision 5) ───
 
 /** Полоска пути: шаги по длительности, цветом того, кто их делал; идущий шаг дышит. */
 function TripBar({ request }: { request: RequestView }) {
@@ -95,56 +358,30 @@ function TripBar({ request }: { request: RequestView }) {
     );
 }
 
-/** Деньги сделки запроса одной строкой: «$0,0072», «дома», «≈ $0,0070 по подписке», «без цены». */
-function dealMoney(usdMicro: number | undefined, billing: string | undefined): string {
-    const money = moneyOf(usdMicro, billing);
-    return billing === 'plan' && money.sub ? `${money.main} ${money.sub}` : money.main;
-}
-
-/** Слово словаря по ключу шлюза; ключа в словаре нет — ничего. */
-function wordOf(words: Record<string, string>, key: string | undefined): string | undefined {
-    return key !== undefined && Object.hasOwn(words, key) ? words[key] : undefined;
-}
-
-/**
- * Блок «Мышление» в подробностях запроса (docs/plans/thinking.md, «The turn's line»). Строкой: карточка в токенах (или
- * шаг быстрого пути, когда кругов не было), открытые группы, круги, первое слово. Второй строкой, когда есть что:
- * хватило бы карточки в тени, сколько ждали, что человек сделал потом.
- */
+/** Блок «Мышление» в подробностях запроса на столе: заголовок жирным, как было. */
 function ThinkingLines({ line }: { line: ThinkingLine }) {
-    const rounds = line.rounds ?? [];
-    const parts = line.card?.tokens;
-    const tokens = parts ? parts.tools + parts.stable + parts.changing + parts.history : undefined;
-    const card = tokens !== undefined ? tr.journal.thinkingCard(tokensShort(tokens), tokens) : undefined;
-    // Встроенные группы словами («календарь»), группы приложений и MCP — как их назвал шлюз.
-    const opened = [...new Set(rounds.flatMap((round) => round.opened ?? []))].map((group) => wordOf(tr.journal.thinkingGroups, group) ?? group);
-    const main = [
-        line.fast && !rounds.length ? tr.journal.thinkingFast(line.fast) : card,
-        opened.length ? tr.journal.thinkingOpened(opened.join(', ')) : undefined,
-        rounds.length ? tr.journal.thinkingRounds(rounds.length) : undefined,
-        line.first_word_ms != null ? tr.journal.thinkingFirstWord(seconds(line.first_word_ms)) : undefined,
-    ]
-        .filter(Boolean)
-        .join(' · ');
-    const quiet = [
-        wordOf(tr.journal.thinkingShadow, line.shadow?.find((shadow) => shadow.part === 'card')?.hit),
-        line.waits?.length ? tr.journal.thinkingWaits(line.waits.length) : undefined,
-        wordOf(tr.journal.thinkingNext, line.next?.what),
-    ]
-        .filter(Boolean)
-        .join(' · ');
+    const [main, quiet] = thinkingLines(line);
+    const title = tr.journal.thinkingTitle;
     return (
         <>
             <li>
-                <b>{tr.journal.thinkingTitle}</b>
-                {main ? ` ${main}` : ''}
+                <b>{title}</b>
+                {main.slice(title.length)}
             </li>
             {quiet && <li>{quiet}</li>}
         </>
     );
 }
 
-/** Запрос строкой: время, слова, итог, полоска пути; по нажатию — шаги. И в журнале, и на главной. */
+/** The kit's tone for the former pill classes of a request's state: own answers green, outside amber. */
+function chipTone(cls: string): 'ok' | 'warn' | 'outline' | undefined {
+    if (cls.includes('own')) return 'ok';
+    if (cls.includes('yandex')) return 'warn';
+    if (cls.includes('off')) return 'outline';
+    return undefined;
+}
+
+/** Запрос строкой на столе: время, слова, итог, полоска пути; по нажатию — шаги. */
 export function RequestRow({
     request,
     station,
@@ -160,7 +397,6 @@ export function RequestRow({
 }) {
     const status = statusOf(request);
     const by = answeredBy(request);
-    // Чем открыта фраза, через сколько первое слово, что потратила модель (docs/plans/audio-interface.md, «Пульт»).
     const felt = feltMs(request);
     const tokens = request.tokens;
     const meta = [
@@ -170,7 +406,6 @@ export function RequestRow({
         request.origin ? tr.journal.opened(request.origin.activator, request.origin.name) : undefined,
         felt !== undefined && request.steps.some((step) => step.phase === 'speak') ? tr.journal.firstWord(seconds(felt)) : undefined,
         tokens ? tr.journal.tokens(tokens.input, tokens.output, tokens.cacheRead, tokens.rounds) : undefined,
-        // Сделка ответа: место, модель и доллары (docs/plans/router-and-works.md, этап 6б); у старых запросов — модель.
         tokens?.model ? tr.journal.deal(tokens.seat ? seatWord(tokens.seat) : '', tokens.model, tokens.seat ? dealMoney(tokens.usdMicro, tokens.billing) : '') : undefined,
     ]
         .filter(Boolean)
@@ -178,24 +413,23 @@ export function RequestRow({
     return (
         <li class="req-row">
             <button class="req-head" aria-expanded={open} onClick={onToggle}>
-                <span class="req-time t-caption">{clock(request.startedAt)}</span>
+                <span class="req-time k-small">{clock(request.startedAt)}</span>
                 <span class="req-words">
                     <b>{request.text ? tr.journal.quote(request.text) : request.partial ? tr.journal.quotePartial(request.partial) : tr.journal.noWords}</b>
-                    {request.answer && <span class="t-meta">{request.answer}</span>}
+                    {request.answer && <span class="k-sub">{request.answer}</span>}
                 </span>
-                <span class={`pill ${status.cls}`}>{status.label}</span>
+                <Chip tone={chipTone(status.cls)}>{status.label}</Chip>
             </button>
             <TripBar request={request} />
             <div class="req-meta">
-                {by && <span class={`pill pill-${by.tone === 'cloud' ? 'yandex' : by.tone}`}>{by.label}</span>}
-                <span class="t-caption">{meta}</span>
+                {by && <Chip tone={chipTone(`pill-${by.tone === 'cloud' ? 'yandex' : by.tone}`)}>{by.label}</Chip>}
+                <span class="k-small">{meta}</span>
             </div>
             {open && (
-                <ol class="req-steps t-caption">
+                <ol class="req-steps k-small">
                     {request.steps.map((step, index) => (
                         <li key={index}>
                             <b>{STEP_TITLES[step.phase]}</b>
-                            {/* Плеер — отметка того, что сказала колонка, не шаг со своей длительностью: когда это было. */}
                             {step.phase === 'play' ? tr.journal.playAt(seconds(step.at)) : ` ${step.ms !== undefined ? seconds(step.ms) : '…'}`}
                             {step.by ? ` · ${PLACE_WORDS[step.by]}` : ''}
                             {step.what ? ` · ${step.what}` : ''}
@@ -210,215 +444,3 @@ export function RequestRow({
     );
 }
 
-/** Сколько хранить журнал: сегмент для того, кому можно менять настройки; укоротить — спросить. */
-function KeepChoice({ days, onChanged }: { days: number; onChanged: (days: number) => void }) {
-    const [pending, setPending] = useState<number | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const keep = keepOptions();
-    const options = keep.some((option) => option.days === days) ? keep : [...keep, { days, label: tr.journal.keepDays(days) }];
-    const apply = async (next: number): Promise<void> => {
-        setBusy(true);
-        setError(null);
-        try {
-            const saved = await api.keepRequests(next);
-            onChanged(saved.days);
-            setPending(null);
-        } catch (e) {
-            setError(problemOf(e));
-        } finally {
-            setBusy(false);
-        }
-    };
-    const pick = (next: number): void => {
-        if (next === days) return;
-        // Короче, чем было: старое удалится сразу — сначала спросить.
-        if (next === 0 || next < days) setPending(next);
-        else void apply(next);
-    };
-    return (
-        <div class="keep-choice">
-            <span class="t-caption">{tr.journal.keepLabel}</span>
-            <div
-                role="radiogroup"
-                aria-label={tr.journal.keepAria}
-                class={`look-seg glass keep-seg${options.length > 4 ? ' keep-seg-5' : ''}`}
-            >
-                {options.map((option) => (
-                    <button
-                        key={option.days}
-                        role="radio"
-                        aria-checked={option.days === (pending ?? days)}
-                        disabled={busy}
-                        onClick={() => pick(option.days)}
-                    >
-                        {option.label}
-                    </button>
-                ))}
-            </div>
-            {pending !== null && (
-                <div class="keep-confirm" role="alert">
-                    <span class="t-meta">
-                        {pending === 0 ? tr.journal.deleteAllNow : tr.journal.deleteOlderNow(pending)}
-                    </span>
-                    <div class="flex gap-8">
-                        <button class="pill pill-error dash-confirm-btn" disabled={busy} onClick={() => void apply(pending)}>
-                            {tr.journal.delete}
-                        </button>
-                        <button class="pill pill-off dash-confirm-btn" disabled={busy} onClick={() => setPending(null)}>
-                            {tr.journal.cancel}
-                        </button>
-                    </div>
-                </div>
-            )}
-            {error && (
-                <span class="t-caption c-dot-offline" role="alert">
-                    {error}
-                </span>
-            )}
-        </div>
-    );
-}
-
-/** Журнал запросов: что спрашивали и что ответили, кто делал каждый шаг и сколько он шёл; живые — сверху. */
-function RequestsCard({ live, stations, titles }: { live: RequestView[]; stations: Station[] | null; titles: Record<string, string> }) {
-    const [history, setHistory] = useState<RequestView[]>([]);
-    const [keepDays, setKeepDays] = useState<number | null>(null);
-    const [more, setMore] = useState(false);
-    const [loading, setLoading] = useState(false);
-    const [error, setError] = useState<string | null>(null);
-    const [open, setOpen] = useState<string | null>(null);
-
-    const load = async (before?: string): Promise<void> => {
-        setLoading(true);
-        setError(null);
-        try {
-            const page = await api.requests({ limit: PAGE, before });
-            setKeepDays(page.keepDays);
-            setHistory((list) => (before ? [...list, ...page.requests] : page.requests));
-            setMore(page.requests.length === PAGE);
-        } catch (e) {
-            setError(problemOf(e));
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        void load();
-    }, []);
-
-    // Живой канал свежее журнала: тот же запрос из него заменяет записанный.
-    const rows = useMemo(() => {
-        const byId = new Map<string, RequestView>();
-        for (const request of history) byId.set(request.id, request);
-        for (const request of live) byId.set(request.id, request);
-        return [...byId.values()].sort(byStart);
-    }, [history, live]);
-    const names = new Map((stations ?? []).map((station) => [station.device, station.name]));
-    const several = (stations ?? []).filter((station) => station.status === 'approved').length > 1;
-
-    return (
-        <section class="card glass px-16 pt-4 pb-12 flex flex-col" aria-labelledby="requests-h">
-            <div class="card-head">
-                <h2 id="requests-h" class="t-title-xs m-0">
-                    {tr.journal.requests}
-                </h2>
-                <span class="t-meta">{keepDays === null ? '' : keepDays === 0 ? tr.journal.notKept : tr.journal.keptFor(keepDays)}</span>
-            </div>
-            {error && (
-                <p class="t-meta m-0 mb-8" role="alert">
-                    {error}
-                </p>
-            )}
-            {rows.length === 0 && !loading ? (
-                <p class="t-meta m-0 p-0 pt-8 pb-12">
-                    {byMode(tr.journal.emptyStation, tr.journal.emptyComputer)}
-                </p>
-            ) : (
-                <ol class="req-list">
-                    {rows.map((request) => (
-                        <RequestRow
-                            key={request.id}
-                            request={request}
-                            station={several ? names.get(request.device) : undefined}
-                            titles={titles}
-                            open={open === request.id}
-                            onToggle={() => setOpen(open === request.id ? null : request.id)}
-                        />
-                    ))}
-                </ol>
-            )}
-            {more && (
-                <button
-                    class="pill pill-off self-center mt-8"
-                    disabled={loading}
-                    onClick={() => void load(history.at(-1)?.startedAt)}
-                >
-                    {loading ? tr.journal.loading : tr.journal.more}
-                </button>
-            )}
-            {keepDays !== null && can('settings.edit') && (
-                <KeepChoice
-                    days={keepDays}
-                    onChanged={(days) => {
-                        setKeepDays(days);
-                        void load();
-                    }}
-                />
-            )}
-        </section>
-    );
-}
-
-export function JournalScreen({ debug, catalog, live, stations }: Props) {
-    const allowed = can('journal.view');
-    const hint = debugHint(debug.error) ?? (allowed ? null : byMode(tr.journal.noRightStation, tr.journal.noRightComputer));
-    const titles: Record<string, string> = catalog
-        ? Object.fromEntries(catalog.capabilities.map((capability) => [capability.id, capability.title]))
-        : CAPABILITY_TITLES;
-
-    return (
-        <>
-            {hint ? (
-                <section class="card glass">
-                    <p class="t-meta m-0">
-                        {hint}
-                    </p>
-                </section>
-            ) : (
-                debug.sessions && !onComputer() && <SessionCard sessions={debug.sessions} />
-            )}
-
-            {allowed && <RequestsCard live={live} stations={stations} titles={titles} />}
-
-            <section class="card glass card-list card-list-tight" aria-labelledby="journal-h">
-                <div class="card-head">
-                    <h2 id="journal-h" class="t-title-xs m-0">
-                        {tr.journal.unsupported}
-                    </h2>
-                    <span class="t-meta">{debug.unsupported.length}</span>
-                </div>
-                {debug.unsupported.length === 0 ? (
-                    <p class="t-meta m-0 p-0 pt-8 pb-12">
-                        {tr.journal.unsupportedEmpty}
-                    </p>
-                ) : (
-                    debug.unsupported.map((entry, index) => (
-                        <div
-                            key={`${entry.at}-${index}`}
-                            class="flex flex-col gap-2 py-10 px-0 bt-divider"
-                        >
-                            <div class="flex items-center gap-8">
-                                <span class="pill pill-off">{titles[entry.capability] ?? entry.capability}</span>
-                                <span class="t-caption">{timeAgo(entry.at)}</span>
-                            </div>
-                            <span class="fw-700">{tr.journal.quote(entry.text)}</span>
-                            <span class="t-caption">{entry.reason}</span>
-                        </div>
-                    ))
-                )}
-            </section>
-        </>
-    );
-}

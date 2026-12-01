@@ -27,13 +27,14 @@ use crate::config::{Config, TtsProvider, UniproxyMode};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::platform::http::ApiError;
 use crate::settings::definitions::{
-    MemoryTight, PanelMode, PendingWait, VoicePending, VoiceRecipe, ASR_MODEL, LANGUAGE, MODE, VOICE_CHOICE,
-    VOICE_PENDING, VOICE_PROVIDER,
+    MemoryTight, PanelMode, PendingWait, VoicePending, VoiceRecipe, ASR_MODEL, COMPUTER_SPEECH, LANGUAGE, MODE,
+    VOICE_CHOICE, VOICE_INPUT, VOICE_PENDING, VOICE_PROVIDER,
 };
 use crate::settings::SettingsService;
 use crate::speech::asr::local::catalog as local_catalog;
 use crate::speech::asr::local::supervisor::{LocalAsr, LocalStatus};
-use crate::speech::tts::managed::{ManagedTts, TtsStatus as ManagedTtsStatus, RUNTIME_ID, RUNTIME_TITLE};
+use crate::speech::cloud_speech::{ComputerSpeech, Side};
+use crate::speech::tts::managed::{Kit, ManagedTts, TtsStatus as ManagedTtsStatus, RUNTIME_ID};
 use crate::storage::Db;
 use crate::utils::time::now_iso;
 
@@ -150,7 +151,17 @@ pub trait Voice: Send + Sync {
     fn use_own(&self, own: VoicePair, ids: VoiceIds, route: Option<OwnRoute>) -> Result<(), ApiError>;
     /// At start: what the settings say, without an event (nothing changed).
     fn restore(&self, provider: Option<TtsProvider>, own: Option<VoicePair>, route: Option<OwnRoute>);
+    /// The cloud speaks for this computer now: its person chose it for the voice, and it is set up.
+    fn cloud_speaks(&self) -> bool {
+        false
+    }
 }
+
+/// The voice a computer speaks with in its household's language until its person picks one
+/// (docs/plans/onboarding-computer.md, part E, owner decision 11): Piper, for its light kit, and the voices of stage 0
+/// whose licence is CC0. The owner picks the defaults by listening; this is where they change.
+pub const DEFAULT_VOICES: &[(&str, &str, &str)] =
+    &[("ru", "piper-denis", "ru_RU-denis-medium"), ("en", "piper-en_US-mike-medium", "en_US-mike-medium")];
 
 /// One of the owner's own voices as its card needs it (the voice lab's voicesForCards).
 #[derive(Debug, Clone, PartialEq)]
@@ -458,7 +469,7 @@ fn file_needs(record: &VoiceModelRecord) -> VoiceNeeds {
     VoiceNeeds {
         kind: "file",
         id: record.id.clone(),
-        title: record.title.clone(),
+        title: shown(&record.title),
         download_mb: megabytes,
         disk_mb: megabytes,
         minutes: Some(1),
@@ -889,7 +900,113 @@ impl ModelsService {
                 }
             });
         }
+        // Where this computer hears and speaks (`computer_speech`), and its default voice once its language and its
+        // own microphone are known (docs/plans/onboarding-computer.md, parts D and E).
+        let me = Arc::downgrade(self);
+        self.events.on("computer-speech", move |event| {
+            let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event else { return };
+            let Some(shop) = me.upgrade() else { return };
+            if key == COMPUTER_SPEECH.key {
+                shop.apply_sides();
+            } else if key == LANGUAGE.key || key == VOICE_INPUT.key {
+                tokio::spawn(async move { shop.default_voice().await });
+            }
+        });
+        // The default voice comes with the first steps (the language and «Начать» are set then), never by itself at
+        // a start: an install that answers in text keeps doing so after an update.
+        self.apply_sides();
         Ok(())
+    }
+
+    /// Where this computer hears and speaks (`computer_speech`): hearing through the internet rests the computer's
+    /// model out of memory, a voice through the internet gives the own voice's server its memory back. At the start
+    /// and on every change of the setting.
+    fn apply_sides(&self) {
+        let sides = ComputerSpeech::read(&self.settings);
+        if let Some(local) = &self.links.local_asr {
+            local.rest(sides.hearing == Side::Cloud);
+        }
+        if let Some(tts) = &self.links.managed_tts {
+            let cloud = self.links.voice.as_ref().is_some_and(|voice| voice.cloud_speaks());
+            tts.want(!cloud && self.own_voice_speaks());
+        }
+    }
+
+    /// A Silero or Piper voice of the catalog is chosen and ours speaks: the app's voice server is wanted.
+    fn own_voice_speaks(&self) -> bool {
+        let catalog_voice = lock(&self.choice).as_ref().is_some_and(|choice| !choice.model_id.starts_with(OWN_PREFIX));
+        let speaks = self
+            .links
+            .voice
+            .as_ref()
+            .is_some_and(|voice| matches!(voice.chosen_provider(), TtsProvider::Own | TtsProvider::Mixed));
+        catalog_voice && speaks
+    }
+
+    /// A computer that talks through its own microphone, its household's language known and no voice chosen by a
+    /// person: the language's default voice (`DEFAULT_VOICES`) is installed and switched on by itself, so the first
+    /// answer is heard, not only read. A voice a person chose is never replaced; one the gateway installed by itself
+    /// follows a new language. Only the desktop app sets up its own voice; the speaker's path is left as it is.
+    pub async fn default_voice(self: &Arc<Self>) {
+        if self.links.managed_tts.is_none() || !crate::ear::input::on_computer(&self.settings) {
+            return;
+        }
+        let Some(language) = crate::locale::household(&self.settings) else { return };
+        let mut sides = ComputerSpeech::read(&self.settings);
+        let by_default = sides.default_voice.is_some();
+        let chosen = self.settings.get(&VOICE_PROVIDER, None).is_some()
+            || self.settings.get(&VOICE_CHOICE, None).is_some()
+            || self.settings.get(&VOICE_PENDING, None).is_some();
+        if (chosen && !by_default)
+            || sides.default_voice.as_deref() == Some(language.as_str())
+            || sides.voice == Side::Cloud
+        {
+            return;
+        }
+        let Some((_, model_id, voice)) = DEFAULT_VOICES.iter().find(|(code, ..)| *code == language) else {
+            tracing::info!("tts: no default voice for {language}; the person picks one");
+            return;
+        };
+        // A voice of another language than Russian is the open registry's: read once, from where its file comes too.
+        if let Err(error) = self.voice_models().await {
+            tracing::warn!("tts: the voice catalog is not read: {}", error.message);
+        }
+        let request = VoiceRequest {
+            body: json!({ "modelId": model_id, "voiceId": format!("{model_id}/{voice}"), "install": true }),
+            install: true,
+            anyway: false,
+            recipe: None,
+        };
+        match self.choose(request, None).await {
+            Ok(_) => {
+                tracing::info!("tts: the default voice for {language} ({model_id}) is set up by itself");
+                sides.default_voice = Some(language);
+                if let Err(error) = sides.write(&self.settings, None) {
+                    tracing::warn!("tts: the default voice is not remembered: {}", error.message);
+                }
+            }
+            Err(error) => tracing::warn!("tts: the default voice for {language} did not start: {}", error.message),
+        }
+    }
+
+    /// A person chose a voice: it is theirs now — no default follows the language, and a voice of this computer
+    /// speaks instead of the cloud.
+    fn voice_chosen_by(&self, actor: &Option<Actor>) {
+        if actor.is_none() {
+            return;
+        }
+        let mut sides = ComputerSpeech::read(&self.settings);
+        if sides.default_voice.is_none() && sides.voice == Side::Here {
+            return;
+        }
+        sides.default_voice = None;
+        if sides.voice == Side::Cloud {
+            sides.voice = Side::Here;
+            sides.variant = None;
+        }
+        if let Err(error) = sides.write(&self.settings, actor.clone()) {
+            tracing::warn!("tts: where the voice speaks is not remembered: {}", error.message);
+        }
     }
 
     async fn restore(self: &Arc<Self>) -> Result<(), ApiError> {
@@ -943,12 +1060,15 @@ impl ModelsService {
                 .voice
                 .as_ref()
                 .is_some_and(|voice| matches!(voice.chosen_provider(), TtsProvider::Own | TtsProvider::Mixed));
-            tts.want(catalog_voice && speaks);
+            // The cloud chosen for this computer's voice speaks instead: the server stays off (`apply_sides`).
+            let cloud = self.links.voice.as_ref().is_some_and(|voice| voice.cloud_speaks());
+            tts.want(catalog_voice && speaks && !cloud);
             // A Silero or Piper voice chosen before this app set up its server (a server of one's own then, or an
             // update with other pins): its environment is installed now, and the voice speaks once it is.
-            if catalog_voice && speaks && !tts.installed() && !tts.installing() {
+            let kit = lock(&self.choice).as_ref().map_or(Kit::Full, |choice| Kit::for_engine(&choice.engine));
+            if catalog_voice && speaks && !cloud && !tts.installed_for(kit) && !tts.installing() {
                 tracing::info!("tts: the chosen voice needs the own voice server's environment: installing it");
-                tts.install();
+                tts.install_kit(kit);
             }
         }
 
@@ -1449,6 +1569,7 @@ impl ModelsService {
             )?;
             self.settings.set(&VOICE_CHOICE, &stored_ids(&ids), actor.clone())?;
             self.settings.set(&VOICE_PROVIDER, &voice.chosen_provider().as_str().to_string(), actor.clone())?;
+            self.voice_chosen_by(&actor);
             self.clear_pending(actor);
             if let Some(tts) = &self.links.managed_tts {
                 tts.want(false);
@@ -1476,12 +1597,14 @@ impl ModelsService {
         // The app's own voice server: its Python first — a voice's need like a voice lab engine. With `install`
         // it is installed in the background and the voice waits for it (then its file, then it speaks).
         if let Some(tts) = &self.links.managed_tts {
-            if !tts.installed() {
-                let (download_mb, disk_mb) = ManagedTts::sizes();
+            // A Piper voice needs only the light kit (no PyTorch); a Silero voice everything.
+            let kit = Kit::for_engine(&choice.engine);
+            if !tts.installed_for(kit) {
+                let (download_mb, disk_mb) = ManagedTts::sizes_of(kit);
                 let needs = VoiceNeeds {
                     kind: "engine",
                     id: RUNTIME_ID.into(),
-                    title: crate::locale::text::translate(RUNTIME_TITLE, &[]).to_string(),
+                    title: crate::locale::text::translate(ManagedTts::title_of(kit), &[]).to_string(),
                     download_mb: Some(download_mb),
                     disk_mb: Some(disk_mb),
                     minutes: Some(minutes_for(download_mb)),
@@ -1490,7 +1613,8 @@ impl ModelsService {
                 if !request.install {
                     return Err(needed(&needs, tts.installing()));
                 }
-                tts.install();
+                tts.install_kit(kit);
+                self.voice_chosen_by(&actor);
                 let wait = PendingWait { kind: "engine".into(), id: RUNTIME_ID.into() };
                 let pending = self.set_pending(
                     &choice.model_id,
@@ -1505,6 +1629,9 @@ impl ModelsService {
             tts.want(true);
         }
         if !self.files.installed(&record.id, record.file.as_deref()) {
+            if request.install {
+                self.voice_chosen_by(&actor);
+            }
             return self.file_needed(&record, &choice, &request, actor).await.map(Chosen::Pending);
         }
         let ids = choice.ids();
@@ -1513,6 +1640,7 @@ impl ModelsService {
         voice.use_own(pair, ids.clone(), None)?;
         self.settings.set(&VOICE_CHOICE, &stored_ids(&ids), actor.clone())?;
         self.settings.set(&VOICE_PROVIDER, &voice.chosen_provider().as_str().to_string(), actor.clone())?;
+        self.voice_chosen_by(&actor);
         self.clear_pending(actor);
         tracing::info!("tts: {}/{} speaks now", ids.model_id, ids.voice_id);
         // No own voice speaks any more: its server gives its memory back.
@@ -1753,7 +1881,9 @@ impl ModelsService {
                 if tts.installing() {
                     return;
                 }
-                if !tts.installed() {
+                // The kit this voice needs: a light install that is here does not serve a Silero voice.
+                let engine = self.voice_model(&pending.model_id).await.ok().flatten().map(|record| record.engine);
+                if !tts.installed_for(engine.as_deref().map_or(Kit::Full, Kit::for_engine)) {
                     let why = tts.status().error.unwrap_or_else(|| crate::tr!("установка голоса прервалась"));
                     self.pending_failed(pending, why);
                     return;
@@ -1883,7 +2013,8 @@ impl ModelsService {
             None => self.catalog.list_voice_models().ok()?.into_iter().find(|record| record.id == id),
         }?;
         let installed = self.files.installed(&record.id, record.file.as_deref());
-        Some((record.title, installed))
+        // In the reader's words, as every card: the waiting voice of an English home said its Russian title (28.11).
+        Some((shown(&record.title), installed))
     }
 
     /// A voice card's file size, MB, as the catalog writes it («60 МБ»); None when it does not say.

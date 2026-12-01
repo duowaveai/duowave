@@ -1,0 +1,103 @@
+/* Где работают слух, мышление и голос (screens/variants.tsx): на шаге «Первая фраза» (внутри .onb, её цвета) и в
+   «Настройках» → «Голос» (цвета пульта). Свои цвета — с запасными, чтобы одинаково читалось там и там. */
+
+.vr {
+    --vr-line: var(--line, var(--glass-border, rgba(127, 127, 127, 0.22)));
+    --vr-card: var(--card, var(--strong-bg, transparent));
+    --vr-here-bg: var(--own-bg, rgba(132, 204, 22, 0.14));
+    --vr-here-fg: var(--own-fg, #4d7c0f);
+    --vr-cloud-bg: var(--out-bg, rgba(245, 158, 11, 0.14));
+    --vr-cloud-fg: var(--out-fg, #b45309);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    color: var(--text);
+}
+html[data-theme='dark'] .vr {
+    --vr-here-fg: var(--own-fg, #bef264);
+    --vr-cloud-fg: var(--out-fg, #fcd34d);
+}
+.vr-title { margin: 0; color: var(--sub); font-weight: 500; }
+
+/* Колонки — по ширине самого выбора, не окна: в «Настройках» он уже экрана, и четыре колонки там не помещались
+   (владелец, 28.11). */
+.vr { container-type: inline-size; }
+.vr-variants { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+@container (max-width: 760px) {
+    .vr-variants { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container (max-width: 400px) {
+    .vr-variants { grid-template-columns: minmax(0, 1fr); }
+}
+.vr-variant {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--vr-line);
+    border-radius: 14px;
+    background: var(--vr-card);
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.vr-variant:hover { border-color: var(--sub); }
+.vr-variant.on { border-color: var(--ink, var(--text)); box-shadow: inset 0 0 0 1px var(--ink, var(--text)); }
+.vr-variant.off { opacity: 0.55; cursor: not-allowed; }
+.vr-variant[aria-busy='true'] { opacity: 0.7; }
+.vr-variant-title { font-weight: 600; font-size: 14px; line-height: 20px; }
+.vr-variant-sub { color: var(--sub); line-height: 17px; }
+
+.vr-privacy { margin: 0; color: var(--sub); }
+.vr-problem { margin: 0; color: var(--bad, #c8321f); }
+.vr-lead, .vr-note { margin: 0; color: var(--sub); }
+
+.vr-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border: 1px solid var(--vr-line); border-radius: 14px; background: var(--vr-card); }
+.vr-part { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; }
+.vr-part + .vr-part { border-top: 1px solid var(--vr-line); }
+.vr-part > .dot { margin-top: 7px; flex: none; }
+.vr-part-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.vr-part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 10px; }
+.vr-part-title { min-width: 0; overflow-wrap: anywhere; }
+.vr-part-state { color: var(--sub); }
+.vr-part-problem { color: var(--sub); }
+.vr-part-end { flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+
+.vr-side { display: inline-flex; align-items: center; padding: 1px 9px; border-radius: 999px; font-size: 12px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+.vr-side-here { background: var(--vr-here-bg); color: var(--vr-here-fg); }
+.vr-side-cloud { background: var(--vr-cloud-bg); color: var(--vr-cloud-fg); }
+.vr-side-none { background: var(--chip, rgba(127, 127, 127, 0.14)); color: var(--sub); }
+
+.vr-bridge { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.vr-voices { display: flex; flex-direction: column; gap: 8px; }
+.vr-voices-title { color: var(--sub); }
+.vr-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.vr-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border: 1px solid var(--vr-line, rgba(127, 127, 127, 0.22));
+    border-radius: 999px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.vr-chip.on { border-color: var(--ink, var(--text)); box-shadow: inset 0 0 0 1px var(--ink, var(--text)); }
+.vr-chip:disabled { cursor: default; opacity: 0.7; }
+
+.vr-custom { display: flex; flex-direction: column; gap: 14px; }
+.vr-custom-part { display: flex; flex-direction: column; gap: 8px; }
+.vr-custom-head { margin: 0; font-size: 15px; line-height: 22px; font-weight: 600; }
+.vr-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vr-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border: 1px solid var(--vr-line); border-radius: 12px; }
+.vr-row.on { border-color: var(--ink, var(--text)); }
+.vr-row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.vr-row-sub { color: var(--sub); }
+.vr-row-end { flex: none; display: flex; align-items: center; gap: 8px; }

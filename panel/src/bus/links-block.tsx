@@ -3,17 +3,17 @@
 // что ждут вашего «да»; что оно видит сейчас; последние письма в журнале. Всё решает шлюз: блок только показывает и
 // передаёт ваше слово.
 
-import { SkeletonRows, WinRow, WinSection } from '../ui/sheet';
 import { useEffect, useState } from 'preact/hooks';
 
 import { BusAppView, BusJournalLine, BusLevel, BusLink, BusMode, api, can, problemOf } from '../api';
 import { folderTitle } from '../folders/title';
 import { tr } from '../i18n';
+import { Button, ChipButton, Chips, Note, Select, Toggle } from '../kit/parts';
 import { timeAgo } from '../time';
-import { Action } from '../ui/cards';
-import { Switch } from '../ui/switch';
+import { SkeletonRows, WinRow, WinSection } from '../ui/sheet';
 import { busChanged, useBusVersion } from './state';
 import { KIND_TITLES, LEVELS, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, SOURCE_TITLES, levelWord } from './words';
+import '../kit/areas/windows.css';
 
 /** Образец адреса словами: `files/home/*` — «все папки дома», `files/home/Photos/*` — «папка «Фото» со всем в ней». */
 export function patternTitle(pattern: string, titles: Map<string, string>): string {
@@ -66,40 +66,44 @@ function LinkRow({ link, me, titles, onChanged }: { link: BusLink; me: string; t
             setBusy(false);
         }
     };
+    // A row of the window (docs/plans/one-interface.md, stage 9): who and since when on the left, the step of the link
+    // and «Убрать» on the right; on a narrow window the controls go under the words.
     return (
-        <div class="win-row">
-            <div class="win-row-main">
-                <span class="win-row-t">{outgoing ? tr.bus.outgoing(name) : tr.bus.incoming(name)}</span>
-                <span class="win-row-s">
+        <div class="k-row k-win-x-wrap">
+            <div class="k-row-main">
+                <span class="k-row-t">{outgoing ? tr.bus.outgoing(name) : tr.bus.incoming(name)}</span>
+                <span class="k-row-s">
                     {SOURCE_TITLES[link.source] ?? link.source}
                     {link.at ? ` · ${timeAgo(link.at)}` : ''}
                 </span>
                 {error && (
-                    <span class="win-row-s c-dot-offline" role="alert">
+                    <span class="k-win-x-line is-error" role="alert">
                         {error}
                     </span>
                 )}
             </div>
-            <select
-                class="field"
-                aria-label={tr.bus.levelLabel(name)}
-                value={link.level}
-                disabled={busy}
-                onChange={(e) => void run(() => api.busLink(link.from, link.to, (e.target as HTMLSelectElement).value as BusLevel))}
-            >
-                {LEVELS.map((level) => (
-                    <option key={level} value={level}>
-                        {levelWord(level, link.to)}
-                    </option>
-                ))}
-            </select>
-            <button
-                class="btn btn-quiet btn-sm"
-                disabled={busy || (fromInstall && link.level === 'none')}
-                onClick={() => void run(() => (fromInstall ? api.busLink(link.from, link.to, 'none') : api.busUnlink(link.from, link.to)))}
-            >
-                {fromInstall ? tr.bus.close : tr.bus.remove}
-            </button>
+            <div class="k-row-end">
+                <Select
+                    class="k-win-x-level"
+                    aria-label={tr.bus.levelLabel(name)}
+                    value={link.level}
+                    disabled={busy}
+                    onChange={(e) => void run(() => api.busLink(link.from, link.to, (e.target as HTMLSelectElement).value as BusLevel))}
+                >
+                    {LEVELS.map((level) => (
+                        <option key={level} value={level}>
+                            {levelWord(level, link.to)}
+                        </option>
+                    ))}
+                </Select>
+                <Button
+                    kind="ghost"
+                    disabled={busy || (fromInstall && link.level === 'none')}
+                    onClick={() => void run(() => (fromInstall ? api.busLink(link.from, link.to, 'none') : api.busUnlink(link.from, link.to)))}
+                >
+                    {fromInstall ? tr.bus.close : tr.bus.remove}
+                </Button>
+            </div>
         </div>
     );
 }
@@ -112,14 +116,19 @@ function JournalLines({ me, titles }: { me: string; titles: Map<string, string> 
             .then((answer) => setLines(answer.lines))
             .catch(() => setLines([]));
     }, [me, version]);
-    if (!lines) return <span class="t-caption">{tr.bus.readingJournal}</span>;
-    if (lines.length === 0) return <span class="t-caption">{tr.bus.noLetters}</span>;
+    if (!lines) return <SkeletonRows rows={2} label={tr.bus.readingJournal} />;
+    if (lines.length === 0) return <p class="k-sub">{tr.bus.noLetters}</p>;
     return (
-        <ul class="flex flex-col gap-4 m-0 p-0" style={{ listStyle: 'none' }}>
+        <ul class="k-group k-win-x-log" aria-label={tr.bus.journalTitle}>
             {lines.map((line) => (
-                <li key={line.seq} class="t-caption">
-                    {timeAgo(line.at)} · {line.from === me ? tr.bus.outgoing(titles.get(line.to) ?? line.to) : tr.bus.incoming(titles.get(line.from) ?? line.from)} ·{' '}
-                    {KIND_TITLES[line.kind] ?? line.kind} {line.handle} · {OUTCOME_TITLES[line.outcome] ?? line.outcome}
+                <li key={line.seq}>
+                    <span class="k-win-x-log-t">
+                        {line.from === me ? tr.bus.outgoing(titles.get(line.to) ?? line.to) : tr.bus.incoming(titles.get(line.from) ?? line.from)} {KIND_TITLES[line.kind] ?? line.kind}{' '}
+                        {line.handle}
+                    </span>
+                    <span class="k-win-x-log-s">
+                        {timeAgo(line.at)} · {OUTCOME_TITLES[line.outcome] ?? line.outcome}
+                    </span>
                 </li>
             ))}
         </ul>
@@ -151,7 +160,7 @@ export function LinksBlock({ id }: { id: string }) {
         };
     }, [id, version, nonce]);
     if (!can('plugins.manage')) return null;
-    if (error && !view) return <p class="win-callout m-0">{tr.bus.linksError(error)}</p>;
+    if (error && !view) return <Note tone="danger">{tr.bus.linksError(error)}</Note>;
     if (!view)
         return (
             <WinSection title={tr.bus.links}>
@@ -174,45 +183,57 @@ export function LinksBlock({ id }: { id: string }) {
     };
     const answer = (question: string, yes: boolean) => run(() => api.busAnswer(question, yes));
     const reaches = view.reaches.filter((visible) => visible.address !== me);
+    // The app's links in its window (docs/plans/one-interface.md, stage 9): sections with grey captions, framed rows,
+    // the switch on the right, the mode as chips, the questions with the dark «Разрешить».
     return (
         <>
             <WinSection
                 title={tr.bus.links}
                 aside={
-                    <button class="btn btn-quiet btn-sm" aria-expanded={journal} onClick={() => setJournal((open) => !open)}>
+                    <Button kind="ghost" size="sm" aria-expanded={journal} onClick={() => setJournal((open) => !open)}>
                         {journal ? tr.bus.hideJournal : tr.bus.journalTitle}
-                    </button>
+                    </Button>
                 }
                 group
             >
                 <WinRow title={tr.bus.talksToOthers}>
-                    <Switch
-                        on={mode !== 'isolated'}
+                    <Toggle
+                        checked={mode !== 'isolated'}
                         label={tr.bus.talksToOthers}
                         disabled={busy}
                         onChange={(on) => void run(() => api.busMode(me, on ? (view.ownMode ? null : 'rules') : 'isolated'))}
                     />
                 </WinRow>
-                <div class="win-row is-col">
+                <div class="k-win-x-stack">
                     {mode !== 'isolated' && (
-                        <div class="flex flex-wrap items-center gap-8">
+                        <Chips label={tr.bus.links}>
                             {(['rules', 'free'] as BusMode[]).map((option) => (
-                                <Action key={option} on={mode === option} label={MODE_TITLES[option]} disabled={busy} onClick={() => void run(() => api.busMode(me, option))} />
+                                <ChipButton key={option} selected={mode === option} disabled={busy} onClick={() => void run(() => api.busMode(me, option))}>
+                                    {MODE_TITLES[option]}
+                                </ChipButton>
                             ))}
-                            {view.ownMode && <Action label={tr.bus.likeHome} disabled={busy} onClick={() => void run(() => api.busMode(me, null))} />}
-                        </div>
+                            {view.ownMode && (
+                                <Button kind="ghost" disabled={busy} onClick={() => void run(() => api.busMode(me, null))}>
+                                    {tr.bus.likeHome}
+                                </Button>
+                            )}
+                        </Chips>
                     )}
-                    <span class="win-row-s">
+                    <span class="k-row-s">
                         {MODE_HINTS[mode]}
                         {view.ownMode ? '' : tr.bus.homeMode}
                     </span>
                 </div>
                 {view.questions.map((question) => (
-                    <div key={question.id} class="win-row is-col">
-                        <span class="win-row-t">{tr.bus.waitsYes(question.what)}</span>
-                        <div class="flex flex-wrap gap-8">
-                            <Action tone="on" label={question.kind === 'once' ? tr.bus.allowOnce : tr.bus.allow} disabled={busy} onClick={() => void answer(question.id, true)} />
-                            <Action label={tr.bus.deny} disabled={busy} onClick={() => void answer(question.id, false)} />
+                    <div key={question.id} class="k-win-x-stack">
+                        <span class="k-row-t">{tr.bus.waitsYes(question.what)}</span>
+                        <div class="k-win-x-actions">
+                            <Button kind="dark" disabled={busy} onClick={() => void answer(question.id, true)}>
+                                {question.kind === 'once' ? tr.bus.allowOnce : tr.bus.allow}
+                            </Button>
+                            <Button disabled={busy} onClick={() => void answer(question.id, false)}>
+                                {tr.bus.deny}
+                            </Button>
                         </div>
                     </div>
                 ))}
@@ -224,9 +245,9 @@ export function LinksBlock({ id }: { id: string }) {
                     <WinRow title={tr.bus.noOwnLinks} />
                 )}
             </WinSection>
-            {view.asked.length > 0 && <p class="win-note">{tr.bus.asksInManifest(view.asked.map((right) => askedWords(right, titles)).join(', '))}</p>}
+            {view.asked.length > 0 && <p class="k-sub">{tr.bus.asksInManifest(view.asked.map((right) => askedWords(right, titles)).join(', '))}</p>}
             {reaches.length > 0 && (
-                <p class="win-note">
+                <p class="k-sub">
                     {tr.bus.seesNow(
                         reaches
                             .map((visible) => tr.bus.seesItem(visible.title, !visible.handles.some((handle) => handle.allowed && handle.level !== 'see')))
@@ -236,9 +257,9 @@ export function LinksBlock({ id }: { id: string }) {
             )}
             {journal && <JournalLines me={me} titles={titles} />}
             {error && (
-                <p class="win-callout m-0" role="alert">
-                    {error}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
             )}
         </>
     );

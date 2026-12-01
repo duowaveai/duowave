@@ -1,0 +1,228 @@
+// Icons of the one interface, drawn as on the canvas boards: 24 × 24, stroke 1.75, round ends.
+
+import type { ComponentChildren } from 'preact';
+
+export type KIconProps = { size?: number; class?: string };
+export type KIcon = (props: KIconProps) => preact.JSX.Element;
+
+const make =
+    (children: ComponentChildren, filled = false): KIcon =>
+    ({ size = 18, class: cls }: KIconProps) => (
+        <svg
+            aria-hidden="true"
+            class={cls}
+            width={size}
+            height={size}
+            viewBox="0 0 24 24"
+            fill={filled ? 'currentColor' : 'none'}
+            stroke={filled ? 'none' : 'currentColor'}
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+        >
+            {children}
+        </svg>
+    );
+
+// Dock
+export const KChat = make(<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z" />);
+export const KProjects = make(<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z" />);
+export const KApps = make(
+    <>
+        <rect x="4" y="4" width="7" height="7" rx="1.5" />
+        <rect x="13" y="4" width="7" height="7" rx="1.5" />
+        <rect x="4" y="13" width="7" height="7" rx="1.5" />
+        <rect x="13" y="13" width="7" height="7" rx="1.5" />
+    </>,
+);
+export const KSettings = make(
+    <>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1" />
+    </>,
+);
+export const KMic = make(
+    <>
+        <rect x="9" y="3" width="6" height="11" rx="3" />
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+    </>,
+);
+export const KMicOff = make(
+    <>
+        <path d="M15 9.3V6a3 3 0 0 0-5.7-1.3M9 9v2a3 3 0 0 0 4.6 2.5" />
+        <path d="M5 11a7 7 0 0 0 11.3 5.5M19 11a7 7 0 0 1-.6 2.8M12 18v3M4 4l16 16" />
+    </>,
+);
+
+// Top bar and lines
+export const KSearch = make(
+    <>
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="M16 16l4 4" />
+    </>,
+);
+export const KUser = make(
+    <>
+        <circle cx="12" cy="8.5" r="3.5" />
+        <path d="M5 20a7 7 0 0 1 14 0" />
+    </>,
+);
+export const KPlus = make(<path d="M12 5v14M5 12h14" />);
+export const KSend = make(<path d="M12 19V5M6 11l6-6 6 6" />);
+export const KStop = make(<rect x="7" y="7" width="10" height="10" rx="2" />);
+export const KChevron = make(<path d="M9 6l6 6-6 6" />);
+export const KBackIcon = make(<path d="M15 6l-6 6 6 6" />);
+export const KDown = make(<path d="M6 9l6 6 6-6" />);
+export const KClose = make(<path d="M6 6l12 12M18 6L6 18" />);
+export const KDots = make(
+    <>
+        <circle cx="5" cy="12" r="1.6" />
+        <circle cx="12" cy="12" r="1.6" />
+        <circle cx="19" cy="12" r="1.6" />
+    </>,
+    true,
+);
+export const KCheck = make(<path d="M5 12.5l4.5 4.5L19 7.5" />);
+export const KComputer = make(
+    <>
+        <rect x="3.5" y="4.5" width="17" height="11.5" rx="2" />
+        <path d="M9 20h6M12 16v4" />
+    </>,
+);
+export const KPhone = make(
+    <>
+        <rect x="7" y="3" width="10" height="18" rx="2.5" />
+        <path d="M11 18h2" />
+    </>,
+);
+export const KSpeaker = make(
+    <>
+        <rect x="6" y="3" width="12" height="18" rx="4" />
+        <circle cx="12" cy="14" r="3" />
+    </>,
+);
+export const KPlay = make(<path d="M8 5.5v13l10-6.5-10-6.5z" />);
+export const KPause = make(<path d="M8 5v14M16 5v14" />);
+export const KFile = make(
+    <>
+        <path d="M7 3h7l5 5v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z" />
+        <path d="M14 3v5h5" />
+    </>,
+);
+export const KFolder = KProjects;
+export const KLink = make(<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />);
+export const KExternal = make(<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />);
+export const KTrash = make(<path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13" />);
+export const KEdit = make(<path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />);
+export const KRefresh = make(<path d="M20 12a8 8 0 1 1-2.6-5.9M20 4v5h-5" />);
+export const KKey = make(
+    <>
+        <circle cx="8" cy="15" r="4" />
+        <path d="M11 12l9-9M16 7l3 3" />
+    </>,
+);
+export const KLock = make(
+    <>
+        <rect x="5" y="11" width="14" height="9" rx="2" />
+        <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>,
+);
+export const KWave = make(<path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2" />);
+export const KSparkle = make(<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3zM19 16l.7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16z" />);
+export const KClock = make(
+    <>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+    </>,
+);
+/** «Работы» of the character's panel: a list with its dots. */
+export const KList = make(
+    <>
+        <path d="M9.5 6.5H20M9.5 12H20M9.5 17.5H20" />
+        <circle cx="4.75" cy="6.5" r="1.25" fill="currentColor" stroke="none" />
+        <circle cx="4.75" cy="12" r="1.25" fill="currentColor" stroke="none" />
+        <circle cx="4.75" cy="17.5" r="1.25" fill="currentColor" stroke="none" />
+    </>,
+);
+/** «История»: a clock with its hand going back. */
+export const KHistory = make(
+    <>
+        <path d="M3.5 12a8.5 8.5 0 1 0 8.5-8.5 9.2 9.2 0 0 0-6.36 2.59L3.5 8.2" />
+        <path d="M3.5 4v4.2h4.2M12 7.5V12l3 2" />
+    </>,
+);
+export const KInfo = make(
+    <>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 11v5M12 8v.5" />
+    </>,
+);
+export const KWarn = make(<path d="M12 4l9 16H3l9-16zM12 10v4M12 17v.5" />);
+export const KGlobe = make(
+    <>
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z" />
+    </>,
+);
+export const KDownload = make(<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />);
+export const KPin = make(<path d="M9 4h6l-1 5 3 3v2H7v-2l3-3-1-5zM12 14v6" />);
+
+// Settings pages
+export const KOverview = make(
+    <>
+        <rect x="4" y="4" width="7" height="9" rx="1.5" />
+        <rect x="13" y="4" width="7" height="5" rx="1.5" />
+        <rect x="13" y="11" width="7" height="9" rx="1.5" />
+        <rect x="4" y="15" width="7" height="5" rx="1.5" />
+    </>,
+);
+export const KModel = make(
+    <>
+        <rect x="6" y="6" width="12" height="12" rx="2" />
+        <path d="M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3" />
+    </>,
+);
+export const KCharacter = make(
+    <>
+        <circle cx="12" cy="12" r="8" />
+        <path d="M9 14a4 4 0 0 0 6 0M9.5 10v.5M14.5 10v.5" />
+    </>,
+);
+export const KMemory = make(
+    <>
+        <path d="M12 4l8 4-8 4-8-4 8-4z" />
+        <path d="M4 12l8 4 8-4M4 16l8 4 8-4" />
+    </>,
+);
+export const KAgent = make(
+    <>
+        <rect x="5" y="8" width="14" height="11" rx="3" />
+        <path d="M12 4v4M9.5 13v1.5M14.5 13v1.5M3 13v2M21 13v2" />
+    </>,
+);
+export const KPlug = make(<path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0V8zM12 16v5" />);
+export const KDevices = make(
+    <>
+        <rect x="3" y="5" width="18" height="11" rx="2" />
+        <path d="M2 19h20" />
+    </>,
+);
+export const KPeople = make(
+    <>
+        <circle cx="9" cy="8" r="3.5" />
+        <path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5a6.5 6.5 0 0 1 3.5 5.5" />
+    </>,
+);
+export const KPalette = make(
+    <>
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="8.5" cy="10.5" r="1" />
+        <circle cx="12" cy="8" r="1" />
+        <circle cx="15.5" cy="10.5" r="1" />
+    </>,
+);
+export const KShield = make(<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" />);
+/** «Доступ» of the character's panel: the shield with a tick. */
+export const KShieldCheck = make(<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM9 12l2.2 2.2L15.5 10" />);
+export const KUpdates = KRefresh;
+export const KCode = make(<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />);

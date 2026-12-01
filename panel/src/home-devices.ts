@@ -11,6 +11,7 @@ import { usePoll } from './poll';
 import { usePanel } from './shell/context';
 import { VIA } from './via';
 import { dotOf, thisDeviceOf } from './home-model';
+import { drawingOf } from './stations';
 
 /** Последний ответ; null — шлюз постарше (404), undefined — ещё не читали. */
 let cache: HomeDevices | null | undefined;
@@ -39,7 +40,13 @@ export function readHomeDevices(): Promise<void> {
                 if (e instanceof ApiError && e.status === 404) {
                     cache = null;
                     failure = null;
-                } else failure = problemOf(e);
+                } else {
+                    failure = problemOf(e);
+                    // The list was read before and now is not (a second computer while the hub is away): its states
+                    // are old, so they are not shown as «на связи» (owner's hand check 01.12). This computer is here.
+                    const here = (device: HomeDevice): boolean => !!ownGateway && device.gatewayId === ownGateway;
+                    if (cache) cache = { ...cache, devices: cache.devices.map((device) => (here(device) ? device : { ...device, state: 'unknown' })) };
+                }
             },
         )
         .finally(() => {
@@ -214,5 +221,13 @@ export function deviceDot(device: HomeDevice): string {
 
 /** Имя устройства для людей: «Колонка «Кухня»», «MacBook»; марка — только в подписи. */
 export function deviceTitle(device: HomeDevice): string {
-    return device.kind === 'station' ? tr.devices.stationNamed(device.name) : device.name;
+    if (device.kind !== 'station') return device.name;
+    // A speaker that kept its factory name is named by its model, as its window names it (`displayName` in
+    // screens/stations.tsx): «Колонка «Мини 2»», not «Колонка «Колонка»».
+    const factory = (name: string): boolean => name === FACTORY_NAME || name === tr.stations.speaker;
+    const name = factory(device.name) ? drawingOf(null, device.model).title : device.name;
+    return factory(name) ? tr.stations.speaker : tr.devices.stationNamed(name);
 }
+
+/** The name a speaker comes with (the gateway's default). */
+const FACTORY_NAME = 'Колонка';

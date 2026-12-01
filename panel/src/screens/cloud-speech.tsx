@@ -1,12 +1,18 @@
-// Облачный слух и голос колонки (gateway/src/speech/cloud_speech.rs, docs/plans/speaker-alone.md, этап 1): колонка
-// слышит и говорит через облако — без компьютера и без Яндекса. Ключ OpenAI и Groq — общий с «Мозгом»: уже вставленный
-// там подходит и здесь. Ключ хранится на колонке, в сейфе шлюза. Изменение работает со следующей фразы, без перезапуска.
+// Hearing and voice through a cloud (gateway/src/speech/cloud_speech.rs, docs/plans/speaker-alone.md, stage 1): the
+// home hears and speaks through OpenAI, Groq or an own address, without a computer's models and without Yandex. The
+// OpenAI and Groq key is shared with «Мышление»: the one pasted there fits here. The key is kept in the gateway's
+// vault. A change works from the next phrase, with no restart. Laid out with the kit (docs/plans/one-interface.md,
+// stage 6): a part of a window, or the window «Слух в облаке» / «Голос в облаке» of «Голос и слух».
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { CloudPart, CloudPartView, CloudService, CloudSpeechView, api, can, problemOf } from '../api';
 import { tr } from '../i18n';
-import { Action, CardNote } from '../ui/cards';
+import { KGlobe } from '../kit/icons';
+import { Button, Field, Input, Note, Select, State } from '../kit/parts';
+import { Sheet, WinSection } from '../ui/sheet';
+import { VoiceProviders } from './voice-providers';
+import '../kit/areas/set-voice.css';
 
 const KEY_PAGES: Partial<Record<CloudService, string>> = {
     openai: 'https://platform.openai.com/api-keys',
@@ -31,12 +37,16 @@ const draftOf = (part: CloudPartView): Draft => ({
     key: '',
 });
 
-/** Одна часть — слух или голос. `onChanged` — шлюз принял изменение (окно «Голос» перечитывает выбор). */
+/** What the cloud part is called for people: «OpenAI», «Groq», «Свой адрес». */
+export const cloudServiceName = (service: CloudService): string => tr.cloudSpeech[service];
+
+/** One part, hearing or voice. `onChanged`: the gateway took the change (the voice's choice reads itself again). */
 export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChanged?: () => void }) {
+    const t = tr.cloudSpeech;
     const [view, setView] = useState<CloudSpeechView | null>(null);
     const [draft, setDraft] = useState<Draft | null>(null);
     const [busy, setBusy] = useState<'save' | 'check' | null>(null);
-    const [note, setNote] = useState<CardNote>({});
+    const [note, setNote] = useState<{ ok?: string; error?: string }>({});
     const manage = can('models.manage');
 
     const apply = (fresh: CloudSpeechView): void => {
@@ -80,7 +90,7 @@ export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChange
                 key: draft.key.trim() || undefined,
             });
             apply(fresh);
-            setNote({ notice: tr.cloudSpeech.saved });
+            setNote({ ok: t.saved });
             onChanged?.();
         } catch (error) {
             setNote({ error: problemOf(error) });
@@ -94,7 +104,7 @@ export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChange
         setNote({});
         try {
             const answer = await api.checkCloudSpeech(part);
-            setNote(answer.problem ? { error: answer.problem } : { notice: tr.cloudSpeech.works });
+            setNote(answer.problem ? { error: answer.problem } : { ok: t.works });
         } catch (error) {
             setNote({ error: problemOf(error) });
         } finally {
@@ -102,151 +112,132 @@ export function CloudSpeechCard({ part, onChanged }: { part: CloudPart; onChange
         }
     };
 
-    const title = hearing ? tr.cloudSpeech.hearingTitle : tr.cloudSpeech.voiceTitle;
-    const serviceLabel = (service: CloudService): string => tr.cloudSpeech[service];
     const keyPage = KEY_PAGES[draft.service];
+    const keyNote = [keyKnown && shared ? t.keyShared(SERVICE_NAMES[draft.service]) : keyKnown ? t.keyOwn : shared ? t.keySharedNote : '', t.keyKept]
+        .filter(Boolean)
+        .join(' ');
 
     return (
-        <section class="card glass py-12 px-16 mb-10" aria-label={title}>
-            <h2 class="t-title-xs m-0 mb-6 flex items-center gap-8">
-                {title}
-                <span class={`pill ${current.ready ? 'pill-own' : 'pill-off'}`}>
-                    {current.ready ? tr.cloudSpeech.ready : tr.cloudSpeech.notReady}
-                </span>
-            </h2>
-            <p class="t-body m-0 mb-10">{hearing ? tr.cloudSpeech.hearingAbout : tr.cloudSpeech.voiceAbout}</p>
-            {current.fromEnv && <p class="t-caption m-0 mb-8">{tr.cloudSpeech.fromEnv}</p>}
+        <WinSection title={hearing ? t.hearingTitle : t.voiceTitle} aside={<State tone={current.ready ? 'ok' : 'off'}>{current.ready ? t.ready : t.notReady}</State>}>
+            <p class="k-set-voice-note">{hearing ? t.hearingAbout : t.voiceAbout}</p>
+            {current.fromEnv && <Note>{t.fromEnv}</Note>}
             {!manage ? (
-                <p class="t-caption m-0">{tr.cloudSpeech.adminOnly}</p>
+                <p class="k-set-voice-note">{t.adminOnly}</p>
             ) : (
                 <form
-                    class="flex flex-col gap-8"
+                    class="k-set-voice-form"
                     onSubmit={(event) => {
                         event.preventDefault();
                         void save();
                     }}
                 >
-                    <label class="list-row">
-                        <span class="flex-1 min-w-180">
-                            <b>{tr.cloudSpeech.service}</b>
-                        </span>
-                        <select
-                            class="field max-w-full min-w-0 flex-1-1-220"
-                            value={draft.service}
-                            onChange={(e) =>
-                                set({ service: (e.target as HTMLSelectElement).value as CloudService, model: '', key: '' })
-                            }
-                        >
-                            {services.map((service) => (
-                                <option key={service} value={service}>
-                                    {serviceLabel(service)}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
+                    <Field label={t.service}>
+                        {(id) => (
+                            <Select id={id} value={draft.service} onChange={(event) => set({ service: (event.target as HTMLSelectElement).value as CloudService, model: '', key: '' })}>
+                                {services.map((service) => (
+                                    <option key={service} value={service}>
+                                        {cloudServiceName(service)}
+                                    </option>
+                                ))}
+                            </Select>
+                        )}
+                    </Field>
                     {draft.service === 'custom' && (
-                        <label class="list-row">
-                            <span class="flex-1 min-w-180">
-                                <b>{tr.cloudSpeech.url}</b>
-                            </span>
-                            <input
-                                class="field flex-1-1-220 min-w-0"
-                                type="url"
-                                placeholder={tr.cloudSpeech.urlHint}
-                                value={draft.url}
-                                onInput={(e) => set({ url: (e.target as HTMLInputElement).value })}
-                            />
-                        </label>
+                        <Field label={t.url}>
+                            {(id) => <Input id={id} type="url" placeholder={t.urlHint} value={draft.url} onInput={(event) => set({ url: (event.target as HTMLInputElement).value })} />}
+                        </Field>
                     )}
                     {draft.service !== 'off' && (
-                        <label class="list-row">
-                            <span class="flex-1 min-w-180">
-                                <b>{tr.cloudSpeech.model}</b>
-                            </span>
-                            <input
-                                class="field flex-1-1-220 min-w-0"
-                                type="text"
-                                placeholder={defaultModel}
-                                value={draft.model}
-                                onInput={(e) => set({ model: (e.target as HTMLInputElement).value })}
-                            />
-                        </label>
+                        <Field label={t.model}>
+                            {(id) => <Input id={id} type="text" placeholder={defaultModel} value={draft.model} onInput={(event) => set({ model: (event.target as HTMLInputElement).value })} />}
+                        </Field>
                     )}
                     {!hearing && draft.service !== 'off' && (
-                        <label class="list-row">
-                            <span class="flex-1 min-w-180">
-                                <b>{tr.cloudSpeech.voice}</b>
-                            </span>
-                            {draft.service === 'openai' ? (
-                                <select
-                                    class="field max-w-full min-w-0 flex-1-1-220"
-                                    value={draft.voice || view.defaults.openaiVoice}
-                                    onChange={(e) => set({ voice: (e.target as HTMLSelectElement).value })}
-                                >
-                                    {view.defaults.openaiVoices.map((voice) => (
-                                        <option key={voice} value={voice}>
-                                            {voice}
-                                        </option>
-                                    ))}
-                                </select>
-                            ) : (
-                                <input
-                                    class="field flex-1-1-220 min-w-0"
-                                    type="text"
-                                    value={draft.voice}
-                                    onInput={(e) => set({ voice: (e.target as HTMLInputElement).value })}
-                                />
-                            )}
-                        </label>
+                        <Field label={t.voice}>
+                            {(id) =>
+                                draft.service === 'openai' ? (
+                                    <Select id={id} value={draft.voice || view.defaults.openaiVoice} onChange={(event) => set({ voice: (event.target as HTMLSelectElement).value })}>
+                                        {view.defaults.openaiVoices.map((voice) => (
+                                            <option key={voice} value={voice}>
+                                                {voice}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                ) : (
+                                    <Input id={id} type="text" value={draft.voice} onInput={(event) => set({ voice: (event.target as HTMLInputElement).value })} />
+                                )
+                            }
+                        </Field>
                     )}
                     {draft.service !== 'off' && (
-                        <div class="flex flex-col gap-4">
-                            <input
-                                class="field min-w-0"
-                                type="password"
-                                autocomplete="off"
-                                aria-label={tr.cloudSpeech.keyOf(SERVICE_NAMES[draft.service] || tr.cloudSpeech.custom)}
-                                placeholder={
-                                    keyKnown
-                                        ? tr.cloudSpeech.newKey
-                                        : draft.service === 'custom'
-                                          ? tr.cloudSpeech.keyOptional
-                                          : tr.cloudSpeech.keyOf(SERVICE_NAMES[draft.service])
-                                }
-                                value={draft.key}
-                                onInput={(e) => set({ key: (e.target as HTMLInputElement).value })}
-                            />
-                            <span class="t-caption">
-                                {keyKnown && shared
-                                    ? tr.cloudSpeech.keyShared(SERVICE_NAMES[draft.service])
-                                    : keyKnown
-                                      ? tr.cloudSpeech.keyOwn
-                                      : shared
-                                        ? tr.cloudSpeech.keySharedNote
-                                        : ''}{' '}
-                                {tr.cloudSpeech.onStation}{' '}
-                                {keyPage && (
-                                    <a class="c-accent-text" href={keyPage} target="_blank" rel="noopener noreferrer">
-                                        {tr.cloudSpeech.whereKey}
-                                    </a>
-                                )}
-                            </span>
-                        </div>
+                        <Field
+                            label={t.keyOf(SERVICE_NAMES[draft.service] || t.custom)}
+                            note={
+                                <>
+                                    {keyNote}
+                                    {keyPage && (
+                                        <>
+                                            {' '}
+                                            <a class="k-link" href={keyPage} target="_blank" rel="noopener noreferrer">
+                                                {t.whereKey}
+                                            </a>
+                                        </>
+                                    )}
+                                </>
+                            }
+                        >
+                            {(id) => (
+                                <Input
+                                    id={id}
+                                    type="password"
+                                    autocomplete="off"
+                                    placeholder={keyKnown ? t.newKey : draft.service === 'custom' ? t.keyOptional : t.keyOf(SERVICE_NAMES[draft.service])}
+                                    value={draft.key}
+                                    onInput={(event) => set({ key: (event.target as HTMLInputElement).value })}
+                                />
+                            )}
+                        </Field>
                     )}
-                    <div class="flex flex-wrap gap-8">
-                        <Action label={tr.cloudSpeech.save} tone="on" busy={busy === 'save'} disabled={!!busy} onClick={() => void save()} />
+                    <div class="k-chips">
+                        <Button kind="dark" type="submit" busy={busy === 'save'} disabled={!!busy}>
+                            {t.save}
+                        </Button>
                         {current.ready && (
-                            <Action label={tr.cloudSpeech.check} busy={busy === 'check'} disabled={!!busy} onClick={() => void check()} />
+                            <Button busy={busy === 'check'} disabled={!!busy} onClick={() => void check()}>
+                                {t.check}
+                            </Button>
                         )}
                     </div>
-                    {note.notice && <span class="t-caption c-accent-text">{note.notice}</span>}
+                    {note.ok && (
+                        <p class="k-set-voice-note is-ok" role="status">
+                            {note.ok}
+                        </p>
+                    )}
                     {note.error && (
-                        <span class="t-caption c-dot-offline" role="alert">
+                        <p class="k-set-voice-note is-error" role="alert">
                             {note.error}
-                        </span>
+                        </p>
                     )}
                 </form>
             )}
-        </section>
+        </WinSection>
+    );
+}
+
+/**
+ * The window «Слух в облаке» or «Голос в облаке»: the cloud part's service, model, voice and key. `problem` — why the
+ * page opened it (the side «В облаке» was refused: no key yet).
+ */
+export function CloudSpeechWindow({ part, problem, onClose, onChanged }: { part: CloudPart; problem?: string | null; onClose: () => void; onChanged?: () => void }) {
+    const t = tr.cloudSpeech;
+    return (
+        <Sheet title={part === 'hearing' ? t.hearingWindow : t.voiceWindow} icon={<KGlobe size={20} />} onClose={onClose}>
+            {problem && <Note tone="warn">{problem}</Note>}
+            <CloudSpeechCard part={part} onChanged={onChanged} />
+            {/* The cloud voices of the apps (ElevenLabs) stand with the home's cloud voice: one place for the cloud's
+                voices (the owner, 01.12). The home's answers take OpenAI, Groq or an own address; ElevenLabs serves the
+                apps for now. */}
+            {part === 'voice' && <VoiceProviders />}
+        </Sheet>
     );
 }

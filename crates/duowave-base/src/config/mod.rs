@@ -154,6 +154,17 @@ pub struct AppConfig {
     /// BIND_ADDRESS: the one address the gateway listens on (its link's port too); unset — every address, as always.
     /// A pretend station listens on its own (docs/plans/pretend-stations.md).
     pub bind_address: Option<std::net::IpAddr>,
+    /// DUOWAVE_WINDOW_KEY: the key the desktop app made at its start and gave its own window
+    /// (docs/plans/onboarding-computer.md, part K): that window gets a session for this computer's owner without a
+    /// password. Unset — no such window (a server, Docker, the speaker): the first setup asks for its password.
+    pub window_key: Option<String>,
+    /// Where the secrets' key is kept (src/secrets/keychain.rs): this Mac's Keychain in the desktop app on a Mac
+    /// (DUOWAVE_MANAGED=desktop), a file beside the database elsewhere. SECRETS_KEY_PLACE=file brings the key back
+    /// into its file, for a build that knows no Keychain; `keychain` asks for the Keychain on any Mac.
+    pub secrets_in_keychain: bool,
+    /// AGENT_BOX_FILE: the built-in agent's machine from a file built here (agent-box/build.sh), instead of the
+    /// release's: for a hand check before the release. DATA_DIR/.env may name it.
+    pub agent_box_file: Option<PathBuf>,
     /// NODE_ENV (kept for the name): development, production.
     pub env: String,
     pub port: u16,
@@ -934,6 +945,14 @@ fn build(env: &Env) -> Config {
                 // A pretend station listens on its own address alone: several of them share the Mac.
                 PretendConfig::of(env).filter(PretendConfig::is_station).map(|pretend| pretend.address.into())
             }),
+            window_key: env.get("DUOWAVE_WINDOW_KEY").map(str::trim).filter(|key| key.len() >= 32).map(str::to_string),
+            secrets_in_keychain: cfg!(target_os = "macos")
+                && match env.get("SECRETS_KEY_PLACE").map(str::trim) {
+                    Some("file") => false,
+                    Some("keychain") => true,
+                    _ => env.get("DUOWAVE_MANAGED") == Some("desktop"),
+                },
+            agent_box_file: env.get("AGENT_BOX_FILE").map(str::trim).filter(|path| !path.is_empty()).map(PathBuf::from),
             env: env.string("NODE_ENV", "development"),
             port,
             public_port: env.get("PUBLIC_PORT").and_then(|port| port.trim().parse().ok()).filter(|port| *port > 0),

@@ -27,6 +27,35 @@ use crate::core::events::{EventBus, GatewayEvent};
 /// The id the panel's «Голосу нужна модель …» and a pending voice know the environment by.
 pub const RUNTIME_ID: &str = "tts-runtime";
 pub const RUNTIME_TITLE: &str = "Свой голос (Silero и Piper)";
+/// The light environment's title: Piper alone.
+pub const PIPER_TITLE: &str = "Голос Piper";
+
+/// What an install sets up (docs/plans/onboarding-computer.md, part E): Piper alone — its own environment and the
+/// server's without PyTorch, the light first voice of a new computer — or everything, PyTorch for Silero too. The
+/// server imports torch only for a Silero voice, so it runs on the light kit with Piper's voices.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kit {
+    Piper,
+    Full,
+}
+
+impl Kit {
+    /// The kit a voice of this engine needs: Piper's voices the light one, every other engine all of it.
+    pub fn for_engine(engine: &str) -> Kit {
+        if engine == "piper" {
+            Kit::Piper
+        } else {
+            Kit::Full
+        }
+    }
+
+    fn name(self) -> &'static str {
+        match self {
+            Kit::Piper => "piper",
+            Kit::Full => "full",
+        }
+    }
+}
 /// Where the app's own uv is (set by the app before the gateway starts).
 const BUNDLED_UV_ENV: &str = crate::voice_lab::platform::BUNDLED_UV_ENV;
 const PYTHON: &str = "3.12";
@@ -78,6 +107,8 @@ pub struct ManagedTtsOptions {
 #[derive(Default)]
 struct State {
     installing: bool,
+    /// The kit the last install was asked for: «Повторить» installs it again.
+    kit: Option<Kit>,
     stage: Option<String>,
     percent: u32,
     error: Option<String>,
@@ -124,6 +155,11 @@ fn torch_index() -> Option<&'static str> {
 /// The pinned `torch==…` line of a requirements file.
 fn torch_pin(requirements: &str) -> Option<String> {
     requirements.lines().map(str::trim).find(|line| line.starts_with("torch==")).map(str::to_string)
+}
+
+/// The pinned `numpy==…` line: all the server itself needs besides the standard library (Piper is its own program).
+fn numpy_pin(requirements: &str) -> Option<String> {
+    requirements.lines().map(str::trim).find(|line| line.starts_with("numpy==")).map(str::to_string)
 }
 
 impl ManagedTts {
@@ -177,22 +213,46 @@ impl ManagedTts {
         self.options.dir.join("logs")
     }
 
-    /// The requirements this app carries, hashed: an environment of other pins is installed anew.
-    fn requirements_hash(&self) -> String {
+    /// The requirements of a kit this app carries, hashed: an environment of other pins is installed anew. The light
+    /// kit's are the server's numpy pin and Piper's environment.
+    fn requirements_hash_of(&self, kit: Kit) -> String {
+        let read = |name: &str| std::fs::read(self.options.server_dir.join(name)).unwrap_or_default();
         let mut hasher = Sha256::new();
-        for name in ["requirements.txt", "requirements-piper.txt"] {
-            hasher.update(std::fs::read(self.options.server_dir.join(name)).unwrap_or_default());
+        match kit {
+            Kit::Full => {
+                for name in ["requirements.txt", "requirements-piper.txt"] {
+                    hasher.update(read(name));
+                }
+                hasher.update(PYTHON.as_bytes());
+                hasher.update(torch_index().unwrap_or("pypi").as_bytes());
+            }
+            Kit::Piper => {
+                let pins = String::from_utf8_lossy(&read("requirements.txt")).into_owned();
+                hasher.update(numpy_pin(&pins).unwrap_or_default().as_bytes());
+                hasher.update(read("requirements-piper.txt"));
+                hasher.update(PYTHON.as_bytes());
+                hasher.update(b"piper-only");
+            }
         }
-        hasher.update(PYTHON.as_bytes());
-        hasher.update(torch_index().unwrap_or("pypi").as_bytes());
         hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
     }
 
-    /// The environment is here, for these requirements.
+    /// The kit that is here, for these requirements: ready.json names it and its Python is in place.
+    fn ready_kit(&self) -> Option<Kit> {
+        let ready = self.ready()?;
+        let hash = ready.get("requirements").and_then(serde_json::Value::as_str)?;
+        let kit = [Kit::Full, Kit::Piper].into_iter().find(|kit| self.requirements_hash_of(*kit) == hash)?;
+        program(&self.env_dir(), "python").exists().then_some(kit)
+    }
+
+    /// An environment is here, for these requirements: the light one or all of it.
     pub fn installed(&self) -> bool {
-        let Some(ready) = self.ready() else { return false };
-        ready.get("requirements").and_then(serde_json::Value::as_str) == Some(self.requirements_hash().as_str())
-            && program(&self.env_dir(), "python").exists()
+        self.ready_kit().is_some()
+    }
+
+    /// What is here serves this kit: everything serves Piper too.
+    pub fn installed_for(&self, kit: Kit) -> bool {
+        matches!((self.ready_kit(), kit), (Some(Kit::Full), _) | (Some(Kit::Piper), Kit::Piper))
     }
 
     pub fn installing(&self) -> bool {
@@ -225,12 +285,28 @@ impl ManagedTts {
         }
     }
 
-    /// About what the install takes here, MB: downloaded and on the disk.
+    /// About what the install of everything takes here, MB: downloaded and on the disk.
     pub fn sizes() -> (u64, u64) {
-        if cfg!(target_os = "macos") {
-            (250, 900)
-        } else {
-            (450, 1_600)
+        Self::sizes_of(Kit::Full)
+    }
+
+    /// About what a kit's install takes here, MB: downloaded and on the disk. The light kit is Python, numpy and
+    /// Piper with onnxruntime: measured on a Mac 28.11 (docs/plans/onboarding-computer.md, stage 0) at 25 MB of
+    /// Python and 62 MB of Piper's packages, 74 and 153 MB on the disk; Windows from its wheels' sizes.
+    pub fn sizes_of(kit: Kit) -> (u64, u64) {
+        match kit {
+            Kit::Piper if cfg!(target_os = "macos") => (90, 260),
+            Kit::Piper => (90, 280),
+            Kit::Full if cfg!(target_os = "macos") => (250, 900),
+            Kit::Full => (450, 1_600),
+        }
+    }
+
+    /// The needs' title of a kit, as the panel shows it.
+    pub fn title_of(kit: Kit) -> &'static str {
+        match kit {
+            Kit::Piper => PIPER_TITLE,
+            Kit::Full => RUNTIME_TITLE,
         }
     }
 
@@ -265,14 +341,15 @@ impl ManagedTts {
             state.paused = false;
             state.failures.clear();
             state.error = None;
-            !state.installing && !self.installed() && state.wanted
+            let kit = state.kit.unwrap_or(Kit::Full);
+            (!state.installing && !self.installed_for(kit) && state.wanted).then_some(kit)
         };
         if let Some(mut child) = self.child.lock().await.take() {
             let _ = child.kill().await;
         }
         self.lock().running = false;
-        if reinstall {
-            self.install();
+        if let Some(kit) = reinstall {
+            self.install_kit(kit);
         }
         self.wake.notify_one();
     }
@@ -482,22 +559,28 @@ impl ManagedTts {
             .unwrap_or_default()
     }
 
-    /// Installs the environment in the background (a second call while one runs does nothing). Its end wakes a
-    /// pending voice (VoiceEngineInstalled with RUNTIME_ID).
+    /// Installs everything in the background (`install_kit`).
     pub fn install(self: &Arc<Self>) {
+        self.install_kit(Kit::Full);
+    }
+
+    /// Installs a kit in the background (a second call while one runs does nothing: a pending voice asks again when
+    /// it ends, and gets the rest then). Its end wakes a pending voice (VoiceEngineInstalled with RUNTIME_ID).
+    pub fn install_kit(self: &Arc<Self>, kit: Kit) {
         {
             let mut state = self.lock();
             if state.installing {
                 return;
             }
             state.installing = true;
+            state.kit = Some(kit);
             state.error = None;
             state.stage = Some(crate::tr!("Готовлю установку"));
             state.percent = 1;
         }
         let me = self.clone();
         tokio::spawn(async move {
-            let result = me.install_now().await;
+            let result = me.install_now(kit).await;
             {
                 let mut state = me.lock();
                 state.installing = false;
@@ -549,7 +632,7 @@ impl ManagedTts {
         state.percent = percent;
     }
 
-    async fn install_now(&self) -> Result<(), String> {
+    async fn install_now(&self, kit: Kit) -> Result<(), String> {
         let uv = find_uv().await.ok_or_else(|| {
             crate::tr!(
                 "Не нашёл uv — установщик Python. В приложении он свой; без приложения: https://docs.astral.sh/uv/"
@@ -558,7 +641,7 @@ impl ManagedTts {
         let dir = &self.options.dir;
         std::fs::create_dir_all(self.logs()).map_err(|error| format!("{}: {error}", dir.display()))?;
         let free = crate::voice_lab::platform::free_disk_bytes(dir) / 1_000_000;
-        let need = Self::sizes().1 + 500;
+        let need = Self::sizes_of(kit).1 + 500;
         if free > 0 && free < need {
             return Err(crate::tr!("На диске свободно {free} МБ, а нужно около {need} МБ.", free = free, need = need));
         }
@@ -566,7 +649,7 @@ impl ManagedTts {
         let piper_requirements = self.options.server_dir.join("requirements-piper.txt");
         let pins =
             std::fs::read_to_string(&requirements).map_err(|error| format!("{}: {error}", requirements.display()))?;
-        let hash = self.requirements_hash();
+        let hash = self.requirements_hash_of(kit);
         let tag = &hash[..8];
         let (env_name, piper_name) = (format!("env-{tag}"), format!("piper-{tag}"));
         let (env_new, piper_new) = (dir.join(&env_name), self.options.piper_root.join(&piper_name));
@@ -584,28 +667,41 @@ impl ManagedTts {
         let path = |p: &Path| p.to_string_lossy().into_owned();
         run(vec!["venv".into(), "--python".into(), PYTHON.into(), path(&env_new)], "Ставлю Python", 5).await?;
         let python = path(&program(&env_new, "python"));
-        if let (Some(index), Some(torch)) = (torch_index(), torch_pin(&pins)) {
-            run(
-                vec![
-                    "pip".into(),
-                    "install".into(),
-                    "-p".into(),
-                    python.clone(),
-                    torch,
-                    "--index-url".into(),
-                    index.into(),
-                ],
-                "Ставлю PyTorch",
-                15,
-            )
-            .await?;
+        match kit {
+            Kit::Full => {
+                if let (Some(index), Some(torch)) = (torch_index(), torch_pin(&pins)) {
+                    run(
+                        vec![
+                            "pip".into(),
+                            "install".into(),
+                            "-p".into(),
+                            python.clone(),
+                            torch,
+                            "--index-url".into(),
+                            index.into(),
+                        ],
+                        "Ставлю PyTorch",
+                        15,
+                    )
+                    .await?;
+                }
+                run(
+                    vec!["pip".into(), "install".into(), "-p".into(), python.clone(), "-r".into(), path(&requirements)],
+                    "Ставлю библиотеки голоса",
+                    45,
+                )
+                .await?;
+            }
+            Kit::Piper => {
+                let numpy = numpy_pin(&pins).unwrap_or_else(|| "numpy".into());
+                run(
+                    vec!["pip".into(), "install".into(), "-p".into(), python.clone(), numpy],
+                    "Ставлю библиотеки голоса",
+                    30,
+                )
+                .await?;
+            }
         }
-        run(
-            vec!["pip".into(), "install".into(), "-p".into(), python.clone(), "-r".into(), path(&requirements)],
-            "Ставлю библиотеки голоса",
-            45,
-        )
-        .await?;
         run(vec!["venv".into(), "--python".into(), PYTHON.into(), path(&piper_new)], "Ставлю Piper", 75).await?;
         let piper_python = path(&program(&piper_new, "python"));
         run(
@@ -615,8 +711,12 @@ impl ManagedTts {
         )
         .await?;
         self.stage("Проверяю установку", 92);
+        let probe = match kit {
+            Kit::Full => "import torch, numpy, scipy; print(torch.__version__)",
+            Kit::Piper => "import numpy; print('')",
+        };
         let check = tokio::process::Command::new(&python)
-            .args(["-c", "import torch, numpy, scipy; print(torch.__version__)"])
+            .args(["-c", probe])
             .stdin(Stdio::null())
             .output()
             .await
@@ -627,12 +727,14 @@ impl ManagedTts {
                 why = String::from_utf8_lossy(&check.stderr).lines().last().unwrap_or("")
             ));
         }
+        let torch = String::from_utf8_lossy(&check.stdout).trim().to_string();
         let ready = serde_json::json!({
             "requirements": hash,
+            "kit": kit.name(),
             "env": env_name,
             "piper": piper_name,
             "piperPath": piper_new.to_string_lossy(),
-            "torch": String::from_utf8_lossy(&check.stdout).trim(),
+            "torch": (!torch.is_empty()).then_some(torch),
             "installedAt": crate::utils::time::now_iso(),
         });
         std::fs::write(dir.join("ready.json"), serde_json::to_string_pretty(&ready).unwrap_or_default())
@@ -748,13 +850,34 @@ mod tests {
         let speech = dir.path().join("speech").join("tts");
         std::fs::create_dir_all(program(&speech.join("env-1a2b3c4d"), "python").parent().unwrap()).unwrap();
         std::fs::write(program(&speech.join("env-1a2b3c4d"), "python"), "").unwrap();
-        let ready = serde_json::json!({ "requirements": tts.requirements_hash(), "env": "env-1a2b3c4d", "piper": "piper-1a2b3c4d" });
+        let ready = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Full), "env": "env-1a2b3c4d", "piper": "piper-1a2b3c4d" });
         std::fs::write(speech.join("ready.json"), ready.to_string()).unwrap();
         assert!(tts.installed());
         assert_eq!(tts.status().phase, TtsPhase::Idle);
         // The app's new pins: installed anew.
         std::fs::write(dir.path().join("tts-server").join("requirements.txt"), "torch==2.16.0\n").unwrap();
         assert!(!tts.installed());
+    }
+
+    #[test]
+    fn the_light_kit_serves_piper_and_not_silero_and_everything_serves_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let tts = tts(dir.path());
+        let speech = dir.path().join("speech").join("tts");
+        std::fs::create_dir_all(program(&speech.join("env-00aa11bb"), "python").parent().unwrap()).unwrap();
+        std::fs::write(program(&speech.join("env-00aa11bb"), "python"), "").unwrap();
+        let light = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Piper), "kit": "piper", "env": "env-00aa11bb" });
+        std::fs::write(speech.join("ready.json"), light.to_string()).unwrap();
+        assert!(tts.installed());
+        assert!(tts.installed_for(Kit::Piper));
+        assert!(!tts.installed_for(Kit::Full), "a Silero voice needs PyTorch: everything is installed then");
+        let full = serde_json::json!({ "requirements": tts.requirements_hash_of(Kit::Full), "kit": "full", "env": "env-00aa11bb" });
+        std::fs::write(speech.join("ready.json"), full.to_string()).unwrap();
+        assert!(tts.installed_for(Kit::Piper) && tts.installed_for(Kit::Full));
+        assert_eq!(Kit::for_engine("piper"), Kit::Piper);
+        assert_eq!(Kit::for_engine("silero"), Kit::Full);
+        assert!(ManagedTts::sizes_of(Kit::Piper).1 < ManagedTts::sizes_of(Kit::Full).1);
+        assert_eq!(numpy_pin("numpy==2.5.4\ntorch==2.15.0\n").as_deref(), Some("numpy==2.5.4"));
     }
 
     #[tokio::test]

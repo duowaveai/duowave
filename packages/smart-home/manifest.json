@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-7334b3fd20b1",
-  "version": "2.0.2",
+  "version": "2.0.4",
   "title": "Умный дом",
-  "description": "Свет и устройства Home Assistant голосом: «включи свет на кухне», «выключи свет», и что включено дома — для «Мозга». Подключение и его ключ — в «Дом» → «Коннекторы», приложение их не видит. Встроенное приложение: без него умным домом управляет встроенный навык.",
+  "description": "Свет и устройства Home Assistant голосом: «включи свет на кухне», «выключи свет». В разговоре модель может узнать, что включено дома. Подключение к Home Assistant и его ключ настраивают в «Настройки» → «Подключения» → «Home Assistant». Приложение ключа не видит. Это встроенное приложение. Если его выключить, умным домом управляет встроенный навык DuoWave.",
   "api": "^2",
   "runs": [
     "pc",
@@ -25,7 +25,27 @@
   "locales": {
     "en": {
       "title": "Smart home",
-      "description": "Home Assistant lights and devices by voice: “turn on the kitchen light”, “turn off the light”, and what is on at home — for the “Brain”. The connection and its key are in “Home” → “Connections”; the app does not see them. A built-in app: without it the built-in skill runs the smart home."
+      "description": "Home Assistant lights and devices by voice: “turn on the kitchen light”, “turn off the light”. In a conversation the model can find out what is on at home. The connection to Home Assistant and its key are set in Settings → Connections → Home Assistant. The app does not see the key. This is a built-in app. When it is off, DuoWave’s built-in skill runs the smart home.",
+      "intents": {
+        "light": [
+          "turn on the light",
+          "turn on the lights",
+          "turn on the light {place}",
+          "turn on the lights {place}",
+          "turn on the {place} light",
+          "turn on the {place} lights",
+          "switch on the light {place}",
+          "turn off the light",
+          "turn off the lights",
+          "turn off the light {place}",
+          "turn off the lights {place}",
+          "turn off the {place} light",
+          "turn off the {place} lights",
+          "switch off the light {place}",
+          "lights on",
+          "lights off"
+        ]
+      }
     }
   },
   "contributes": {

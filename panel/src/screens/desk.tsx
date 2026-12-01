@@ -4,11 +4,11 @@
 // виде с боковой панелью — столбцом под колонкой. Что стоит на столе — у каждой роли своё, и хранит это шлюз, а не
 // браузер (shell/widgets.ts). Замок закрепляет только свободный стол: у ленты и столбца поля нет.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
 import { usePanel } from '../shell/context';
 import { useRecalled } from '../shell/memory';
-import { useTheme } from '../shell/theme';
 import { DeskWidget, isFresh, orderedOnDesk, repairedLayout, useDeskLayout, useWidgets } from '../shell/widgets';
 import { landingsOf } from '../shell/desk-repair';
 import { WidgetFrame, WidgetMenu } from '../ui/widget';
@@ -18,9 +18,8 @@ import { HomeStatusCard } from './home-status';
 import { FirstRun } from './first-run';
 import { MicFirstCard } from './voice-input';
 import { LocalAsrSetup, localAsrNeedsCard, useLocalAsr } from './local-asr';
-import { Dashboard } from './dashboard';
+import { Dashboard, type OrbitWays } from './dashboard';
 import { DeskCanvas } from './desk-canvas';
-import { TurboDesk } from './turbo-desk';
 import { NOTES_FOLDED } from './home-scene';
 import { VIA } from '../via';
 import { useWhoOpen } from './desk-widgets';
@@ -32,9 +31,27 @@ export { AddTile };
 import { RememberedLine } from './recall';
 import { DeskAsk } from './desk-ask';
 import { Shortcuts } from './shortcuts';
+import { useOnComputer } from '../voice-input';
+import { NowList, useDeskView } from './now';
+import { tr } from '../i18n';
 
 /** С этой ширины виджеты стоят по сторонам от колонки; уже — лентой. */
 const WIDE = '(min-width: 1100px)';
+/** The width from which the desk is the free canvas; narrower, the one interface shows its widgets as a list. */
+export const DESK_WIDE = WIDE;
+
+/**
+ * What the one interface asks of the desk (docs/plans/one-interface.md, stage 5): the ring's nodes open the settings,
+ * the DiVi opens the short setup, «Сделать своё» stands over the desk, and in a narrow window the desk is a list.
+ */
+export interface DeskWays {
+    orbit?: OrbitWays;
+    figure?: { open: () => void; label: string };
+    /** Over the free desk at its right edge. */
+    make?: ComponentChildren;
+    /** Narrower than the free desk: the widgets as a list, without the scene (board `PhApps`). */
+    list?: boolean;
+}
 
 export function useMedia(query: string): boolean {
     const [matches, setMatches] = useState(() => matchMedia(query).matches);
@@ -48,26 +65,10 @@ export function useMedia(query: string): boolean {
     return matches;
 }
 
-/** Стол пульта Турбо: компьютер только помогает — вместо орбиты его Турбо и шлюзы, которым он помогает. */
-const turboPanel = (role: string): boolean => role === 'helper' && !VIA;
-
-/**
- * Стол пульта Турбо (его тело — в сцене, справа от «Здесь не разговаривают»): сцене на свободном столе нужно места на
- * него справа. Столько точек ему. Карточка Турбо рядом со шлюзом места не берёт: она висит поверх стола (баг-лист
- * 19.11, dashboard.tsx).
- */
-const TURBO_W = 360;
-
 /** Сцена колонки — середина стола. `room` — её высота, без неё — до низа экрана; `notesFolded` — подписи свёрнуты. */
-function Scene({ room, notesFolded }: { room?: number; notesFolded?: boolean }) {
+function Scene({ room, notesFolded, ways }: { room?: number; notesFolded?: boolean; ways?: DeskWays }) {
     const panel = usePanel();
     const [whoOpen, toggleWho] = useWhoOpen();
-    if (turboPanel(panel.role.role))
-        return (
-            <div class="desk-scene">
-                <TurboDesk />
-            </div>
-        );
     return (
         <div class="desk-scene">
             <Dashboard
@@ -86,6 +87,8 @@ function Scene({ room, notesFolded }: { room?: number; notesFolded?: boolean }) 
                 onOpenHome={() => panel.go('settings', 'helpers')}
                 onOpenTurbo={(id) => panel.go('settings', 'devices', `turbo:${id}`, { view: 'computer' })}
                 notesFolded={notesFolded}
+                orbit={ways?.orbit}
+                figure={ways?.figure}
             />
             {/* Персонаж только что запомнил что-то голосом или мимоходом: видно сразу, с «Отменить». */}
             {/* Строки под сценой — своим блоком с отступом снизу: широкий виджет под сценой (витрина) заходит на пустой низ
@@ -130,9 +133,8 @@ export function WidgetOnDesk({ widget, menu, grip, fresh }: { widget: DeskWidget
     );
 }
 
-export function DeskScreen() {
+export function DeskScreen({ ways }: { ways?: DeskWays; children?: ComponentChildren }) {
     const panel = usePanel();
-    const { view } = useTheme();
     const wide = useMedia(WIDE);
     const role = panel.role.role;
     const widgets = useWidgets(role, panel.health);
@@ -165,11 +167,14 @@ export function DeskScreen() {
         for (const key of landings) actions.land(key);
     }, [landings.join()]);
     const ordered = orderedOnDesk(widgets, repaired ?? layout);
-    // Место справа от колонки — только столу пульта Турбо: карточка Турбо у шлюза висит поверх стола.
-    const sceneExtra = turboPanel(role) ? TURBO_W : 0;
+    const sceneExtra = 0;
     // Подписи под колонкой сворачиваются, когда на столе свои виджеты (поставили сами или убрали стартовые): место —
     // виджетам. Свернуть самому и «Не сворачивать» — память пульта.
     const notesChoice = useRecalled<boolean>(NOTES_FOLDED);
+    // Компьютер без колонки (docs/plans/onboarding-computer.md, решение 13): стол с карточкой «Сейчас» — первый вид, тот
+    // же список — второй, за «Стол / Список»; в узком окне и на телефоне — только список.
+    const computer = useOnComputer();
+    const deskView = useDeskView();
     const notesFolded = notesChoice ?? (layout.added.length > 0 || layout.hidden.length > 0);
     // Без колонки столу нечего показать: режимы и орбита были бы о колонке, которой нет. Виджеты «под сценой» —
     // приложения этого компьютера («Лента») — стоят и здесь, под первыми шагами: им колонка не нужна.
@@ -208,16 +213,30 @@ export function DeskScreen() {
         <WidgetOnDesk key={widget.key} widget={widget} menu={menuOf(widget, feed)} fresh={isFresh(layout, widget.key)} />
     );
 
-    // Боковая панель: колонка, под ней виджеты столбцом.
-    if (view === 'sidebar')
+    // «Стол / Список» — посередине верхней строки (app.tsx), не здесь: в обоих видах на одном месте (владелец, 28.11).
+    // На узком экране и телефоне стол — лента со сценой, список — первым. Где есть три места (решение 9), «Стол /
+    // Список» ушёл: список открывает полоска «Сейчас» в чате, и широкий стол — всегда стол.
+    const places = panel.role.role !== 'helper' && !VIA;
+    // The one interface (docs/plans/one-interface.md, decision 4): narrower than the free desk, the desk is a list of the
+    // same widgets, without the scene (board `PhApps`). The place around it draws the switch, the hint and «Сделать своё».
+    if (ways?.list && !wide)
         return (
-            <>
+            <div class="k-apps-desk-widgets">
                 {banner}
                 <Shortcuts layout={layout} actions={actions} place="row" />
-                <Scene notesFolded={notesChoice === true} />
-                <div class="desk-column">{shown.map((widget) => tile(widget, true))}</div>
-            </>
+                <FeedDraft drafts={drafts} />
+                {shown.map((widget) => tile(widget, true))}
+            </div>
         );
+    if (computer && deskView === 'list' && !(places && wide)) {
+        return (
+            <div class="now-page">
+                {banner}
+                <h1 class="now-page-title">{tr.now.title}</h1>
+                <NowList />
+            </div>
+        );
+    }
 
     // Телефон и узкое окно: лента — колонка посередине, по виджету-два выше, остальные ниже. Плитка-черновик — первой в
     // ленте (решение 9), над колонкой.
@@ -231,7 +250,7 @@ export function DeskScreen() {
                 <FeedDraft drafts={drafts} />
                 {above.length > 0 && <div class="desk-feed-grid">{above.map((widget) => tile(widget, true))}</div>}
                 {/* Здесь подписи сворачиваются только крестиком: сами — лишь на свободном столе со своими виджетами. */}
-                <Scene room={420} notesFolded={notesChoice === true} />
+                <Scene room={420} notesFolded={notesChoice === true} ways={ways} />
                 <div class="desk-feed-grid">
                     {below.map((widget) => tile(widget, true))}
                     <AddTile onAdd={panel.openAdd} />
@@ -250,10 +269,11 @@ export function DeskScreen() {
             sceneExtra={sceneExtra}
             layout={layout}
             actions={actions}
-            scene={<Scene room={460} notesFolded={notesFolded} />}
+            scene={<Scene room={460} notesFolded={notesFolded} ways={ways} />}
             addTile={<Making drafts={drafts} onAdd={panel.openAdd} />}
             banner={banner}
             render={(widget, menu, grip) => <WidgetOnDesk widget={widget} menu={menu} grip={grip} fresh={isFresh(layout, widget.key)} />}
+            float={ways?.make}
             />
         </>
     );

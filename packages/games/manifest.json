@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-1d5783476a25",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "title": "Игры",
   "description": "Голосовые игры с моделью шлюза: викторина, города, загадки. Колонка слушает ходы без «Алиса», пока игрок не скажет «хватит». Встроенное приложение: если оно выключено, игры ведёт встроенный навык.",
   "api": "^2",
@@ -25,7 +25,18 @@
   "locales": {
     "en": {
       "title": "Games",
-      "description": "Voice games with the gateway’s model: quiz, cities, riddles. The speaker listens to moves without “Alice” until the player says “stop”. A built-in app: when it is off, the built-in skill runs the games."
+      "description": "Voice games with the gateway’s model: quiz, cities, riddles. The speaker listens to moves without “Alice” until the player says “stop”. A built-in app: when it is off, the built-in skill runs the games.",
+      "intents": {
+        "start": [
+          "let's play",
+          "let's play a game",
+          "let's play {game}",
+          "play a game of {game}",
+          "i want to play {game}",
+          "start the game {game}",
+          "start a game of {game}"
+        ]
+      }
     }
   },
   "contributes": {

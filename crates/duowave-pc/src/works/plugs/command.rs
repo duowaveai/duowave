@@ -487,6 +487,7 @@ impl WorkSystem for CommandSystem {
             id: self.id.clone(),
             title: self.title.clone(),
             names,
+            to: None,
             plug: "command".into(),
             protocol: None,
             version: None,
@@ -538,6 +539,7 @@ impl WorkSystem for CommandSystem {
             ceiling: false,
             open: card.open.as_ref().is_some_and(|open| !by_mcp(open)),
             actions: false,
+            anywhere: false,
         }
     }
 

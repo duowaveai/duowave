@@ -53,6 +53,10 @@ webpki-roots.workspace = true
 [target."cfg(unix)".dependencies]
 libc.workspace = true
 
+# The secrets' key in this Mac's Keychain (secrets/keychain.rs).
+[target."cfg(target_os = \"macos\")".dependencies]
+security-framework.workspace = true
+
 [target."cfg(windows)".dependencies]
 # The system's and a process's memory (operations/system_memory.rs), the firewall and the network (platform/).
 windows-sys.workspace = true

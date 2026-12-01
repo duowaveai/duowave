@@ -353,6 +353,67 @@ async fn hearing_voice_and_apps_go_to_the_first_helper_up_and_down_the_list_when
     assert_eq!(station.by(Ability::Voice).as_deref(), Some("home-a"), "back: the first again");
 }
 
+/// «Где работает» (docs/plans/one-interface.md, stage 10): the device chosen for one ability gives it while it can, the
+/// list's order otherwise; the other abilities keep the order; the choice is kept, refused for what the device does not
+/// give, and forgotten by null.
+#[tokio::test]
+async fn the_device_chosen_for_an_ability_gives_it_while_it_is_up_and_the_order_otherwise() {
+    let (a, b) = (stand(contract("a", ALL)).await, stand(contract("b", ALL)).await);
+    let station = station(&[]);
+    station.put("home-a", &a.url, HelperKind::Home);
+    station.put("home-b", &b.url, HelperKind::Home);
+    looks(&station, 1).await;
+    assert_eq!(station.by(Ability::Hearing).as_deref(), Some("home-a"), "the order");
+    station.helpers.choose_device(Ability::Hearing, Some("home-b"), None).unwrap();
+    assert_eq!(station.by(Ability::Hearing).as_deref(), Some("home-b"), "the chosen one");
+    assert_eq!(station.by(Ability::Voice).as_deref(), Some("home-a"), "another ability keeps the order");
+    let order: Vec<String> = station
+        .helpers
+        .pick_all(Ability::Hearing)
+        .into_iter()
+        .filter_map(|giver| match giver {
+            Giver::Helper(remote) => Some(remote.id().to_string()),
+            Giver::Itself => None,
+        })
+        .collect();
+    assert_eq!(order, ["home-b", "home-a"], "each once, the chosen one first");
+    assert_eq!(station.helpers.chosen_now(Ability::Hearing).as_deref(), Some("home-b"));
+    assert_eq!(station.helpers.chosen_all().get("hearing").map(String::as_str), Some("home-b"));
+    // Away: the order, until it is back.
+    b.set_away(true);
+    looks(&station, 2).await;
+    assert_eq!(station.by(Ability::Hearing).as_deref(), Some("home-a"));
+    assert_eq!(station.helpers.chosen_now(Ability::Hearing), None);
+    assert_eq!(station.helpers.chosen(Ability::Hearing).as_deref(), Some("home-b"), "still chosen");
+    b.set_away(false);
+    looks(&station, 1).await;
+    assert_eq!(station.by(Ability::Hearing).as_deref(), Some("home-b"));
+    // «Не брать у него» wins over the choice: its order then.
+    station.change("home-b", Change { without: Some(vec![Ability::Hearing]), ..Change::default() });
+    assert_eq!(station.by(Ability::Hearing).as_deref(), Some("home-a"));
+    let refused = station.helpers.choose_device(Ability::Hearing, Some("home-b"), None).unwrap_err();
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    // Kept in the settings: read again by a new start's list.
+    let stored = station.settings.get(&crate::settings::definitions::HELPERS_CHOSEN, None).unwrap();
+    assert_eq!(stored.get("hearing").map(String::as_str), Some("home-b"));
+    // Forgotten: the order alone; only hearing, voice and the model; only a device of the list, or this computer
+    // where it has its own parts.
+    station.helpers.choose_device(Ability::Hearing, None, None).unwrap();
+    assert_eq!(station.helpers.chosen(Ability::Hearing), None);
+    assert_eq!(
+        station.helpers.choose_device(Ability::Apps, Some("home-a"), None).unwrap_err().status,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        station.helpers.choose_device(Ability::Voice, Some("home-z"), None).unwrap_err().status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        station.helpers.choose_device(Ability::Voice, Some(SELF), None).unwrap_err().status,
+        StatusCode::BAD_REQUEST
+    );
+}
+
 #[tokio::test]
 async fn a_helper_switched_off_or_off_for_an_ability_gives_way_to_the_next() {
     let (a, b) = (stand(contract("a", ALL)).await, stand(contract("b", ALL)).await);

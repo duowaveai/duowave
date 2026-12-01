@@ -38,6 +38,9 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     ("agent.ask", "Агенту: спрашивать «да или нет» голосом"),
     ("agent.notify", "Агенту: писать на телефон"),
     ("agent.desk", "Агенту: показывать свои дела в «Работах»"),
+    // The model door `/agent/v1` (docs/plans/own-agent/home-agent.md, stage 1): the agent thinks with «Мышление»'s
+    // model, and DuoWave puts its own key on the request.
+    ("agent.model", "Агенту: пользоваться моделью дома"),
 ];
 
 pub const STATION_VIEW: &str = "station.view";
@@ -64,6 +67,7 @@ pub const AGENT_SAY: &str = "agent.say";
 pub const AGENT_ASK: &str = "agent.ask";
 pub const AGENT_NOTIFY: &str = "agent.notify";
 pub const AGENT_DESK: &str = "agent.desk";
+pub const AGENT_MODEL: &str = "agent.model";
 
 /// The use of a capability: by voice through the router, or as the model's tool.
 pub fn use_of(capability: CapabilityName) -> String {
@@ -132,5 +136,7 @@ mod tests {
         assert!(covers("station.*", "station.say"));
         assert!(!covers("station.*", "stations.manage"));
         assert!(!covers("use:music", "use:radio"));
+        assert!(is_grant(AGENT_MODEL) && is_grant("agent.*"));
+        assert!(covers("agent.*", AGENT_MODEL));
     }
 }

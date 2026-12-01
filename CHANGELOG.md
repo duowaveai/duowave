@@ -3,6 +3,103 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.21.0 — 01.12.2026
+
+- **The built-in agent on a Mac.** "Settings → Agent" can now turn on DuoWave's own agent, the "Agent", in
+  its own Linux virtual machine on this Mac, started by the app itself with Apple's virtualization. Say "ask the agent
+  to …" or use "Assign to the agent…" in the character's panel. The card of its answer has "The whole answer". The machine has
+  no network card: its model goes through DuoWave's "Brain" with your key, which never enters the machine, and its
+  internet goes through DuoWave, which keeps it away from your home network and writes down where it went. It sees
+  only the "Agent" and "Projects" folders of your DuoWave folder. Once on, it is one of your connected agents: the
+  chat, works, its questions and "Stop" work the same. On Windows and Linux you connect your own agent, as before; an
+  agent in Docker or WSL now gets the address it can reach DuoWave by.
+- **Keys in the Keychain.** On a Mac the app keeps the key that seals your secrets in the Keychain instead of a file
+  beside the database, so a copy of the data folder does not open on another computer.
+- **One interface.** The panel has one shell on every screen. The character stands on top in the centre: its face,
+  its name and a line that says how many things wait for you and how many run. A tap opens its panel: "Works" (what
+  waits for you, what runs, what is done today), "What it may do", "History" and "Character", with a short setup to
+  pick the character, its manner, its voice and whether it thinks longer over hard questions. The dock at the bottom
+  is always "Chat · Projects · [microphone] · Apps · Settings". "Apps" has "Desk" (the 3D DiVi with its ring in the
+  middle and the widgets around it), "List" (everything installed, its updates and what apps do by themselves) and
+  "Catalog" (the store). "Settings" is one list, each thing in one place: "Overview", "Model", "Voice and hearing",
+  "Character", "Memory", then "Agent" and "Connections", "Devices" and "People and access", "Look", "Privacy",
+  "Updates and backups" and "For developers". A window opened from a window takes its place with "‹ Back", and only a
+  short question lies over a window. On a phone the same dock and face stand around the place, and a window is a
+  sheet from the bottom. Every old link of the panel leads to its new place. The view "Sidebar" is gone.
+- **A window for every device.** A device of the home opens as a window in the middle, from "Settings → Devices" or
+  from the line under the character ("The Mac in the study is asleep"). The hub, a Turbo and a speaker have windows of
+  one shape: a line with one button when something is wrong ("Wake up", "Allow"), then what is changed most, then rows
+  that open a sub-window with "‹ Back", "Danger zone" last. "Devices" shows the requests to join on top, the home's
+  devices with their marks and the speakers found in the home network with "Add to the home". A speaker is added in
+  one window: the home finds it, installs DuoWave or takes the code it says, then asks only its room and who answers.
+- **A second computer shows the whole home.** A Turbo shows the home in the same panel as the hub. Its mark at the top
+  right opens "This computer": what the hub takes from it, its models and voices, its key, the other homes it helps,
+  its version. The chat and the projects say "The talk goes on at the hub" there for now. While the hub is away it
+  shows what was there. A speaker that hears for a hub, opened by its own address, shows a short page with "Open the
+  home", its safety net and "Give the voice to Yandex". The Turbo's own desk and the framed speaker panel are gone.
+- **More you can set.** "Settings → Overview" can start DuoWave at login. "Settings → Agent" shows how much of its
+  machine's memory and storage is taken, what it opened in the internet and its machine's log, and what it may do is
+  now a choice: open sites, run commands, send and buy, enter the home network, each "Allow", "Ask" or "Never"
+  (by default as before: sites yes, commands and purchases ask, the home network never). "Settings → Model" can let
+  DuoWave choose the fast and the smart model itself. A voice can be listened to before you choose it. With a second
+  computer in the home, "Where it works" lets you pick the device that hears, speaks or thinks.
+- **DuoWave in English.** With English chosen, the built-in apps hear English and answer in English: weather
+  ("weather in London this week"), news, radio, tales, the shopping list ("add milk and bread"), smart home, calendar,
+  exchange rates, games, folders, the morning show and your music, and YouTube and DuoGram. In an English home news
+  and radio start from international sources (BBC, NPR, the Guardian, Al Jazeera…; BBC World Service, KEXP, Radio
+  Paradise, SomaFM…), and the radio catalog is not limited to one country. A Russian home keeps its sources and its
+  answers word for word. An app's window shows its phrases in the panel's language ("Say in Russian" over phrases it
+  has only in Russian), and "N more" opens the rest. The English panel never names Yandex or Alice: the speaker's own
+  assistant is "Speaker", the modes are "Speaker", "Speaker + your AI" and "Your AI". At the first start the panel is
+  Russian only when the computer's main language is Russian, else English, and every window of the app follows a
+  switch of the language at once. In the catalog, characters in the panel's language come first, the others behind
+  "Characters in other languages". When the chosen recognition model does not know the household's language, Whisper
+  hears instead, as it writes in the language it is told.
+- **One chat and projects.** In "Chat" the whole talk stands in one line of time: what you said to the speaker or the
+  computer, what you typed there, and the answers, each phrase signed with where it was said. A task comes into the
+  talk as its card, the same card as in the character's panel and in the phone: its last step and "Stop" while it
+  goes, its question with the answers, its result. When the card changes, the new one comes at the bottom and the old
+  one folds into a line. A widget the workshop makes is drawn live in its card with "To the desk", "Try on" and "Fix";
+  on a wide window the try-on opens beside the talk. A key the widget needs gets a field in its card: the key goes
+  straight into the safe, never into the talk or to the model. The bottom of "Chat" and "Projects" is one line with
+  "+", a field and the send button, above the dock. A project is a talk of its own with a folder in DuoWave's home
+  folder: make one in "Projects" or say "create a project Moving", and say "in the project moving, …" to put a phrase
+  there. Tasks begun in a project report there, and a dot by its name says it waits for you. "What's up?" reads the
+  top work aloud, so a "yes" or "no" answers it. While memory is paused, the chat keeps only the cards; words older
+  than a week fold into one line a day. Without a remembered place the panel opens on "Chat". "Open projects", "open
+  the desk" and "open the chat" work on the talk key too: the window comes up on that place. The dock's line shows your
+  own talk key from the settings.
+- **Smaller things from the hand check.** A speaker set to "Speaker" in its room answers by itself even while the
+  computer listens by its microphone. A newly chosen character shows on top, in its panel and in the chat at once,
+  with its own picture. Under the character a status shows only when something waits or runs. The desk runs under
+  the top bar. The home network warning of macOS is one line under the character, only with another device in the
+  home, and it goes as soon as access is allowed. The scene shows DiVi until it knows the speaker and its model. A
+  failed answer says why in words ("the model on this computer is off") instead of "see the panel". YouTube Turbo
+  may take 512 MB: its first search no longer gets it restarted mid-request.
+- **The panel opens where you left it.** Close the app and open it again: the panel comes back to the same section,
+  tab and place, not to the start.
+- **A voice pill you can read.** On a Mac the pill grows out of the screen's notch, or hangs from the top edge on a
+  screen without one. When nothing goes on it folds into a small capsule with the logo that always stays: just under
+  the notch, or in the middle of the menu bar, also with DuoWave's window minimized. Under the mouse the capsule grows
+  a little and shows the key; a click opens "Talk" and "Open DuoWave". Changes are smooth: the old content fades,
+  the shape flows to its new size, the new content comes in from a soft blur. DuoWave's live logo on the left shows whether it listens, thinks or speaks, and the sound level stays on
+  the right. Your words appear while you talk, and the answer reads whole, wrapped inside the
+  pill, with the phrase the voice says now underlined. "Stop" silences the voice and keeps the text. Escape or a click outside folds the open pill. A read answer
+  folds back into the line by itself. A work's question comes with its buttons for two minutes, then waits as a light
+  on the line. A finished work shows what the agent wrote and "Open in Claude Code". When something fails (no
+  microphone access, no hearing, a silent microphone, no answer), the pill says so and offers the button that fixes
+  it. In DuoWave's own window the same pill stands above the dock. Works' questions and results come over the windows
+  even on a computer that does not hear by itself. After a lid or a display change the pill goes back to the top of
+  the new main screen.
+- **Your own agent, by its address and key.** In "Settings" → "Agent", "Own agent" connects Hermes, OpenClaw or
+  another agent with an OpenAI-compatible door: on this computer, in the home network or in the cloud. DuoWave checks
+  the address first and says in words what is wrong. Say "ask Hermes to compare three laptops", or use "Assign to
+  Hermes…" in the character's panel: the task is a work there, and "how is it going?" answers with the agent's last step. At the end
+  DuoWave says a short result aloud and writes to your phone, and the whole answer is in the character's panel. Words added while it
+  works go to it after its turn, words after the end go on the same talk, and "stop" stops it. When Hermes asks to
+  allow a command, DuoWave asks you, and only a tap in the panel allows it. For an agent on this computer or in the
+  home network the sheet gives lines for the agent's own settings, so it can also speak first.
+
 ## 0.20.0 — 28.11.2026
 
 - **Permissions asked at the right moment.** In the app on a Mac, the first steps have a new step "Permissions"

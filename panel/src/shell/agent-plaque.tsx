@@ -1,16 +1,17 @@
 // Плашка «Делаю виджет» (docs/plans/desk.md; просьба владельца 10.11.2026): пока агент мастерской работает над
-// черновиком — по просьбе голосом у колонки, в мастерской или из «+», — в верхней строке стола (в боковой панели — над
-// разделами) видно, что работа идёт и чем агент занят сейчас: «пишет panel.js», «проверяет», «думает 23 с». Нажатие
-// открывает у администратора страницу «Работы» (screens/works.tsx), у остальных — мастерскую на этом черновике; там и
-// там — весь ход работы. Закончил — «Готово», «Не вышло: …» или «Остановлено» ещё полторы минуты. Работа идёт и без
-// открытого пульта (gateway/src/plugins/workshop/activity.rs); плашка видна тому, кто может мастерскую (plugins.manage).
-// У помощника виджет, заказанный голосом у колонки, делает мастерская колонки: плашка читает и её, через проход, а
-// нажатие открывает черновик в окне колонки «Плагины».
+// черновиком — по просьбе голосом у колонки, в мастерской или из «+», — видно, что работа идёт и чем агент занят
+// сейчас: «пишет panel.js», «проверяет», «думает 23 с». Закончил — «Готово», «Не вышло: …» или «Остановлено» ещё
+// полторы минуты. Работа идёт и без открытого пульта (gateway/src/plugins/workshop/activity.rs); её видно тому, кто
+// может мастерскую (plugins.manage). У помощника виджет, заказанный голосом у колонки, делает мастерская колонки: она
+// читается тоже, через проход.
+// In the one interface (docs/plans/one-interface.md, stage 4) the jobs are rows of «Идёт» in the character's panel
+// (`useAgentJobs`, screens/now.tsx); the plaque in the top bar stays for the former shell of a Turbo's own panel and of a
+// speaker's panel through this computer (answer 2 of the plan). There a press opens «Работы» for the admin, the
+// workshop on the draft for the others.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { AgentActivity, AgentJob, AgentStep, ApiError, api, can, problemOf, stationCall, stationRead } from '../api';
-import { IconClose } from '../icons';
 import { onStationChange } from '../live';
 import { onWorkshopChange, useAgentPlace } from '../voice/drafts';
 import { usePoll } from '../poll';
@@ -133,7 +134,7 @@ const widgetDrafts = new Map<string, boolean>();
  * Виджет ли черновик: по манифесту, прочитанному раз (черновик колонки — у неё, через проход). Пока он читается — по
  * имени: `widget-…` делает «+», `golos-vidzhet-…` — голос («сделай виджет»).
  */
-function useWidgetDraft(id: string | undefined, station?: string): boolean {
+export function useWidgetDraft(id: string | undefined, station?: string): boolean {
     const guess = !!id && (id.startsWith('widget-') || id.startsWith('golos-vidzhet'));
     const key = id ? (station ? `${station}/${id}` : id) : '';
     const [, rerender] = useState(0);
@@ -257,15 +258,34 @@ export function plaqueWords(
     };
 }
 
+/** The workshop agent's jobs as the plaque and the character's panel show them. */
+export interface AgentJobs {
+    /** Whether this sign-in may see them (plugins.manage) and the gateway gives them. */
+    allowed: boolean;
+    /** Going, or ended less than a minute and a half ago; the newest first. */
+    shown: PlaqueJob[];
+    /** Our clock now: it ticks each second while a job is shown. */
+    tick: number;
+    /** The station whose workshop is read too (a helper's); null — only our own. */
+    station: string | null;
+    /** «Не остановить: …» for a few seconds after a failed stop. */
+    trouble: string | null;
+    stopping: boolean;
+    /** Where the agent thinks: true — in the cloud, false — at home, null — not known. */
+    cloud: boolean | null;
+    /** Asks first (askToStop), then stops the job where it goes. */
+    stop: (entry: PlaqueJob) => Promise<void>;
+}
+
 /**
- * Плашка «Делаю виджет»: в верхней строке стола (`top`) — тихая капсула, в боковой панели (`side`) — блок над
- * разделами. Новейшая идущая работа, иначе закончившаяся за последние полторы минуты; «и ещё N» — сколько ещё идёт.
- * У помощника — работы и своей мастерской, и мастерской колонки, вместе.
+ * The jobs of the workshop agent: our own workshop and, at a helper, the station's one through the pass. Read at once,
+ * at each change of the workshop (every step of the agent is `workshop.changed`, read once per burst) and every two
+ * seconds while a job goes: the live channel may have dropped.
  */
-export function AgentPlaque({ place }: { place: 'top' | 'side' }) {
+export function useAgentJobs(): AgentJobs {
     const panel = usePanel();
     const allowed = can('plugins.manage');
-    // Колонка помощника: что попросили голосом у неё, делает её мастерская. В окне колонки (VIA) плашки нет, а у шлюза
+    // Колонка помощника: что попросили голосом у неё, делает её мастерская. В окне колонки (VIA) её не читаем, а у шлюза
     // колонка — он сам.
     const station = !VIA && panel.role.role === 'helper' ? panel.role.station?.key : undefined;
     const [own, setOwn] = useState<Activity | null>(null);
@@ -289,7 +309,7 @@ export function AgentPlaque({ place }: { place: 'top' | 'side' }) {
     // Где агент (docs/plans/voice-creation.md): модель в облаке — янтарь, дома — своё; это же пишет полоса голоса.
     const cloud = useAgentPlace();
     // О своих черновиках, о которых уже решили (поставили, в черновики, удалили), — когда, по нашим часам: их «Готово»
-    // уходит с плашки сразу (shell/plaque-model.ts).
+    // уходит сразу (shell/plaque-model.ts).
     const [decided, setDecided] = useState<Map<string, number>>(() => new Map());
     useEffect(
         () =>
@@ -300,8 +320,8 @@ export function AgentPlaque({ place }: { place: 'top' | 'side' }) {
         [],
     );
 
-    // Своя мастерская: сразу и с каждой переменой (каждый шаг агента — `workshop.changed`), пока агент работает — ещё
-    // и раз в две секунды: живой канал мог оборваться. Без наложений: пока идёт чтение, нового нет (poll.ts).
+    // Своя мастерская: сразу и с каждой переменой, пока агент работает — ещё и раз в две секунды. Без наложений: пока
+    // идёт чтение, нового нет (poll.ts).
     const read = usePoll({
         on: allowed && !refused,
         every: busy ? POLL_MS : 0,
@@ -349,7 +369,7 @@ export function AgentPlaque({ place }: { place: 'top' | 'side' }) {
                 });
         },
     });
-    // «Не остановить: …» видно несколько секунд, потом плашка снова говорит, чем занят агент.
+    // «Не остановить: …» видно несколько секунд, потом снова видно, чем занят агент.
     useEffect(() => {
         if (!trouble) return;
         const timer = window.setTimeout(() => setTrouble(null), 6000);
@@ -367,28 +387,8 @@ export function AgentPlaque({ place }: { place: 'top' | 'side' }) {
     // Время шагов — по часам их шлюза (`now` его ответа): у компьютера и колонки часы свои.
     const recent = plaqueJobs(entries, Date.now());
     const tick = useSecondTick(recent.length > 0);
-    const shown = plaqueJobs(recent, tick);
-    const current = shown.find((entry) => entry.job.busy) ?? shown[0];
-    const widget = useWidgetDraft(current?.job.draft, current?.whose === 'station' ? (asked ?? undefined) : undefined);
-    if (!allowed || refused || !current) return null;
-
-    const { job, whose } = current;
-    const words = plaqueWords(current, shown.filter((entry) => entry.job.busy && entry !== current), widget, tick);
-    const doing = trouble ?? words.doing;
-    const end = job.last?.kind;
-    const state = job.busy ? 'is-busy' : end === 'failed' ? 'is-failed' : end === 'stopped' ? 'is-stopped' : 'is-done';
-    // Черновик колонки — в её окне «Плагины», на вкладке мастерской (StationFrame кладёт его в адрес фрейма). Своя работа
-    // у администратора — на странице «Работы» (docs/plans/router-and-works.md, решение 17): там что идёт, что ждёт и
-    // что спрашивает, а внутри работы — тот же ход агента; без права на «Работы» — мастерская, как прежде.
-    const works = whose === 'own' && can('settings.edit');
-    const open = () =>
-        whose === 'station'
-            ? panel.go('skills', 'workshop', job.draft, { on: 'station' })
-            : works
-              ? panel.go('works', '')
-              : panel.go('skills', 'workshop', job.draft);
-    const title = whose === 'station' ? tr.shell.openStationWorkshop : works ? tr.shell.openWorks : tr.shell.openWorkshop;
-    const stop = async () => {
+    const shown = allowed && !refused ? plaqueJobs(recent, tick) : [];
+    const stop = async ({ job, whose }: PlaqueJob): Promise<void> => {
         const key = asked;
         if (whose === 'station' && !key) return;
         if (!(await askToStop(job.title?.trim() || job.draft))) return;
@@ -407,46 +407,6 @@ export function AgentPlaque({ place }: { place: 'top' | 'side' }) {
             setStopping(false);
         }
     };
-    const mark = job.busy ? <span class="agent-spin" aria-hidden="true" /> : <span class={`agent-dot ${state}`} aria-hidden="true" />;
-    const stopButton = job.busy && (
-        <button class="agent-plaque-stop" disabled={stopping} aria-label={tr.shell.stopAgent} title={tr.shell.stopAgent} onClick={() => void stop()}>
-            {stopping ? '…' : <IconClose size={12} />}
-        </button>
-    );
-    // Где он думает: облако — янтарём (туда уходят просьба и файлы черновика), дома — своё.
-    const where =
-        job.busy && whose === 'own' && cloud !== null ? (
-            <span class={`agent-plaque-place ${cloud ? 'is-cloud' : 'is-home'}`}>
-                <span class="agent-plaque-place-dot" aria-hidden="true" />
-                {cloud ? tr.shell.cloud : tr.shell.athome}
-            </span>
-        ) : null;
-
-    if (place === 'side')
-        return (
-            <div class={`agent-plaque agent-plaque-side ${state}`}>
-                <button class="agent-plaque-open" title={title} onClick={open}>
-                    {mark}
-                    <span class="agent-plaque-lines">
-                        <span class="agent-plaque-what">{words.what}</span>
-                        <span class="agent-plaque-doing">{[doing, words.tail].filter(Boolean).join(' · ')}</span>
-                    </span>
-                </button>
-                {stopButton}
-            </div>
-        );
-    return (
-        <div class={`agent-plaque ${state}`}>
-            <button class="agent-plaque-open" title={title} onClick={open}>
-                {mark}
-                <span class="agent-plaque-text">
-                    <span class="agent-plaque-what">{words.what}</span>
-                    <span class="agent-plaque-doing"> · {doing}</span>
-                    {words.tail && <span class="agent-plaque-doing"> · {words.tail}</span>}
-                </span>
-            </button>
-            {where}
-            {stopButton}
-        </div>
-    );
+    return { allowed: allowed && !refused, shown, tick, station: asked, trouble, stopping, cloud, stop };
 }
+

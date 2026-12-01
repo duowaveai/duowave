@@ -158,6 +158,9 @@ fn main() {
             }
             build_window(&handle)?;
             build_tray(&handle)?;
+            // «Запускать при входе» from the panel (docs/plans/one-interface.md, stage 10): the login item the tray
+            // switches, through the gateway's route; the tray's mark follows.
+            duowave::placement::login::set_port(Arc::new(AppLogin(handle.clone())));
             // The computer's screen: a window of its own for each photo, video or sound the gateway shows.
             screen::follow(&handle);
             // The computer's own ear and voice: the gateway's voice channel stands on this port (audio_port.rs).
@@ -181,6 +184,13 @@ fn main() {
                     .flatten();
                     picked.and_then(|path| path.into_path().ok())
                 })
+            }));
+            // «Открой проекты» on the talk key (docs/plans/own-agent/home-agent.md): the panel goes to the place, and
+            // the window comes up to show it.
+            let opener = handle.clone();
+            duowave::talk::chat::set_window_shower(Arc::new(move || {
+                let app = opener.clone();
+                let _ = opener.run_on_main_thread(move || show_window(&app));
             }));
             // Into the home by a code (docs/plans/home-setup-flow.md, stage 2): this computer is the home's centre and
             // a Turbo or an ear asks in — the code in a notification, and the window comes up with the request's card
@@ -290,10 +300,45 @@ fn resolve_paths(app: &AppHandle, data: Option<PathBuf>) -> tauri::Result<Paths>
 #[derive(Default)]
 struct Shown(Mutex<Option<Url>>);
 
+/// The app window's initialization script (docs/plans/onboarding-computer.md, part K): the window's key, put where the
+/// panel takes it at its start (panel/src/window-key.ts), in the top frame of this gateway's own panel only. WKWebView
+/// runs it in the main frame alone; WebView2 in every frame, the sandboxed app frames too, whose `location.origin` is
+/// still the gateway's — but their `self.origin` is "null" and they are not the top, so the key never reaches them.
+/// Every top-level navigation runs it again: on the splash and on any other site it puts nothing.
+fn window_script(key: &str) -> String {
+    format!(
+        r#"(function () {{
+  try {{
+    if (window.top !== window.self || self.origin === "null") return;
+    var host = location.hostname;
+    if (location.protocol !== "http:" || (host !== "127.0.0.1" && host !== "localhost")) return;
+    if (location.pathname.indexOf("/panel") !== 0) return;
+    Object.defineProperty(window, "__duowaveWindowKey", {{ value: "{key}", configurable: true, enumerable: false, writable: false }});
+  }} catch (e) {{}}
+}})();"#
+    )
+}
+
+/// What the app window may show itself: its splash and this gateway's panel (part K). Every other site opens in the
+/// browser, so the window's key is never in a page that is not ours.
+fn allowed_in_window(url: &Url, port: Option<u16>) -> bool {
+    match url.scheme() {
+        "tauri" | "about" | "blob" | "data" => true,
+        "http" => match url.host_str() {
+            Some("tauri.localhost") => true,
+            Some("127.0.0.1" | "localhost") => port.is_none_or(|port| url.port_or_known_default() == Some(port)),
+            _ => false,
+        },
+        _ => false,
+    }
+}
+
 fn build_window(app: &AppHandle) -> tauri::Result<()> {
     let opener = app.clone();
+    let guard = app.clone();
     app.manage(Shown::default());
     let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
+        .initialization_script(window_script(engine::window_key()))
         .title("DuoWave")
         .inner_size(1180.0, 820.0)
         .min_inner_size(400.0, 560.0)
@@ -306,6 +351,16 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
             }
             NewWindowResponse::Deny
+        })
+        .on_navigation(move |url| {
+            let port = guard.try_state::<Arc<Gateway>>().map(|gateway| gateway.status().port);
+            if allowed_in_window(url, port) {
+                return true;
+            }
+            if matches!(url.scheme(), "http" | "https" | "mailto") {
+                let _ = guard.opener().open_url(url.as_str(), None::<&str>);
+            }
+            false
         })
         .on_page_load(|window, payload| {
             if matches!(payload.event(), PageLoadEvent::Started) {
@@ -575,6 +630,27 @@ fn toggle_autostart(app: &AppHandle) {
     }
     if let Some(tray) = app.try_state::<Tray>() {
         let _ = tray.autostart.set_checked(manager.is_enabled().unwrap_or(false));
+    }
+}
+
+/// The app's login item as the gateway's route reads and switches it (`duowave::placement::login`): the same item as
+/// the tray's «Запускать при входе», whose mark follows each switch.
+struct AppLogin(AppHandle);
+
+impl duowave::placement::login::LoginItem for AppLogin {
+    fn enabled(&self) -> Result<bool, String> {
+        self.0.autolaunch().is_enabled().map_err(|error| error.to_string())
+    }
+
+    fn set(&self, on: bool) -> Result<bool, String> {
+        let manager = self.0.autolaunch();
+        let switched = if on { manager.enable() } else { manager.disable() };
+        // Not read back: as the switch said.
+        let now = manager.is_enabled().unwrap_or(if switched.is_ok() { on } else { !on });
+        if let Some(tray) = self.0.try_state::<Tray>() {
+            let _ = tray.autostart.set_checked(now);
+        }
+        switched.map(|()| now).map_err(|error| format!("autostart: {error}"))
     }
 }
 

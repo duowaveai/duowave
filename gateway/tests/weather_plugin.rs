@@ -195,6 +195,10 @@ impl HostApi for Host {
         self.settings.clone()
     }
     fn log(&self, _level: &str, _message: &str) {}
+    /// A Russian household: the answers and the geocoder's names are Russian, as these tests read them.
+    fn locale(&self) -> String {
+        "ru".into()
+    }
 }
 
 /// The package's file, read as the gateway lays it out.

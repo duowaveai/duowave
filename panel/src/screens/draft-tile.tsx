@@ -92,7 +92,8 @@ function Outline({ drawing, working }: { drawing: boolean; working: boolean }) {
 }
 
 /** Внутри готовой плитки — пример: виджет черновика на примере данных; черновик колонки — после вопроса. */
-function Example({ draft }: { draft: DraftView }) {
+/** Пример черновика, как он встанет на стол: и в плитке стола, и в карточке чата (screens/chat.tsx). */
+export function Example({ draft }: { draft: DraftView }) {
     const [code, setCode] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const voice = madeByVoice(draft.id) || draft.meta.by === 'voice';

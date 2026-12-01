@@ -100,9 +100,11 @@ pub fn preferences(settings: &SettingsService) -> Vec<String> {
     out
 }
 
-/// The language the household's apps speak now: the household's; none set — English, the language of last resort.
+/// The language the household's apps speak now: the household's; none set — the source language, Russian. A home from
+/// before the household's language existed spoke Russian, and its apps keep speaking it after an update until the
+/// panel sets the language (it does at the first sign-in of whoever may edit the settings, from the panel's own).
 pub fn current(settings: &SettingsService) -> String {
-    household(settings).unwrap_or_else(|| FALLBACK.to_string())
+    household(settings).unwrap_or_else(|| SOURCE.to_string())
 }
 
 #[derive(Debug, Serialize)]

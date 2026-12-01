@@ -42,6 +42,8 @@ export interface OnbRecord {
      * и шаги открываются с этого места, а не с «Где живёт» (замечание 5 после 0.18.1).
      */
     joined?: { key: string; name: string; status?: boolean };
+    /** Дверь первого экрана (docs/plans/onboarding-computer.md): `start` — «Начать», `speaker` — путь колонки. */
+    door?: string;
 }
 
 /** Запись сейчас; нет — шаги не открыты. */

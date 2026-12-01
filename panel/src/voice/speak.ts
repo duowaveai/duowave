@@ -11,6 +11,7 @@ import { startedHere } from './works';
 import { playToEnd, stopAudio } from '../audio';
 import { tr } from '../i18n';
 import { hideStrip, onStripClosed, showStrip, updateStrip } from './strip';
+import { onPhone, talkThread } from '../chat/state';
 
 /** После вопроса микрофон слушает столько без нажатия. */
 export const ANSWER_WAIT_MS = 6_000;
@@ -170,7 +171,8 @@ export function answerTo(turn: TalkTurn, after?: (why: WindowWhy) => void, voice
         stopAnswer();
         showStrip({ kind: 'note', head: tr.voice.failedTry, caps: turn.text, text: message }, 8000);
     };
-    talk({ ...turn, voice }, (event) => {
+    // Чат, в который сказано: открытый проект (chat/state.ts); с телефона — подпись «Телефон».
+    talk({ ...turn, voice, thread: turn.thread ?? talkThread(), from: turn.from ?? (onPhone() ? 'phone' : undefined) }, (event) => {
         if (current !== answer) return;
         // Начало ответа — шлюз принял фразу: теперь её можно показать.
         if (event.type === 'start') updateStrip('answer', { chip: chipOf(event.by), caps: turn.text });

@@ -37,6 +37,27 @@ fn without_markup(text: &str) -> String {
     spaced.split(is_js_space).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
+/// The language a voice of the computer's server speaks, when its name says it: a Piper voice is named by its locale
+/// (`en_US-lessac-medium` → `en`). None: the name does not say (Silero's voices, the voice lab's) — they speak Russian.
+pub fn voice_language(model: &str, voice: &str) -> Option<String> {
+    if model != "piper" {
+        return None;
+    }
+    let (locale, _) = voice.split_once('-')?;
+    let (language, region) = locale.split_once('_')?;
+    let tag = |part: &str, upper: bool| {
+        (2..=3).contains(&part.len())
+            && part.chars().all(|c| if upper { c.is_ascii_uppercase() } else { c.is_ascii_lowercase() })
+    };
+    (tag(language, false) && tag(region, true)).then(|| language.to_string())
+}
+
+/// Whether text for this voice goes in Russian letters and Russian number words: a Russian voice, or one whose name
+/// says no language.
+pub fn speaks_russian(model: &str, voice: &str) -> bool {
+    voice_language(model, voice).is_none_or(|language| language == "ru")
+}
+
 /// Phrases in flight and waiting: for tests and the log.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RouteLoad {
@@ -395,14 +416,13 @@ impl OwnSpeech {
         let env = Arc::ptr_eq(&route, &self.env_route);
         let api_key = if env { config.api_key.clone() } else { None };
         let format = if env { config.format.clone() } else { "wav".to_string() };
-        // Silero and Piper at home skip digits and Latin: numbers go in words, Latin in Russian letters. A cloud's
-        // voice reads them itself, in any language.
+        // Silero and Piper at home skip digits and Latin: for a Russian voice numbers go in words, Latin in Russian
+        // letters. A voice of another language reads its own text as it is (docs/plans/onboarding-computer.md, part
+        // E), and a cloud's voice reads everything itself, in any language.
         let plain = without_markup(text);
-        let input = if crate::operations::networks::is_local_url(Some(route.base_url())) {
-            say_numbers(&say_latin(&plain))
-        } else {
-            plain
-        };
+        let local = crate::operations::networks::is_local_url(Some(route.base_url()));
+        let input =
+            if local && speaks_russian(&config.model, &config.voice) { say_numbers(&say_latin(&plain)) } else { plain };
         let body = serde_json::json!({
             "model": config.model,
             "voice": config.voice,
@@ -455,10 +475,12 @@ impl OwnSpeech {
     ) -> Result<Bytes> {
         let api_key = self.lock().config.api_key.clone();
         let route = self.env_route.clone();
+        let plain = without_markup(text);
+        let input = if speaks_russian(model, voice) { say_numbers(&say_latin(&plain)) } else { plain };
         let body = serde_json::json!({
             "model": model,
             "voice": voice,
-            "input": say_numbers(&say_latin(&without_markup(text))),
+            "input": input,
             "response_format": "wav",
         });
         let place = route.acquire(cancel).await?;
@@ -527,6 +549,19 @@ mod tests {
     use crate::speech::audio::ogg_opus_demuxer::{OggOpusDemuxer, OggOpusEvent};
     use crate::speech::audio::pcm::{encode_wav, resample};
     use crate::speech::test_audio::voice;
+
+    #[test]
+    fn a_voice_of_another_language_gets_its_text_as_it_is_and_russian_ones_get_russian_letters() {
+        assert_eq!(voice_language("piper", "en_US-lessac-medium").as_deref(), Some("en"));
+        assert_eq!(voice_language("piper", "ru_RU-denis-medium").as_deref(), Some("ru"));
+        assert_eq!(voice_language("piper", "de_DE-thorsten-high").as_deref(), Some("de"));
+        assert_eq!(voice_language("piper", "denis"), None, "a short name says no language");
+        assert_eq!(voice_language("silero", "xenia"), None);
+        assert!(!speaks_russian("piper", "en_US-lessac-medium"));
+        assert!(speaks_russian("piper", "ru_RU-irina-medium"));
+        assert!(speaks_russian("silero", "baya"), "Silero's voices are Russian");
+        assert!(speaks_russian("cosyvoice", "own-voice-1"), "the voice lab's: as before");
+    }
 
     #[derive(Default)]
     struct Heard {

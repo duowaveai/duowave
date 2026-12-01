@@ -29,6 +29,7 @@ pub mod endpoint;
 pub mod mouth;
 pub mod routes;
 pub mod share;
+pub mod strip;
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
@@ -139,11 +140,62 @@ pub struct View {
     /// A line the channel said of itself last («Жду.», «Слушать некому…»), for the strip.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// What the ear has heard of the thought so far, piece by piece, while the person speaks (the pill shows it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heard: Option<String>,
+    /// The phrase of the answer that sounds now (the pill underlines it in the answer).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saying: Option<String>,
+    /// Why the ear could not do its part, as a code the pill turns into words and a button (`Problem`). Told once,
+    /// in the view of the moment it happened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// The language «Слух» hears in (`ru`, `en`); none — the model tells it by itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 impl Default for View {
     fn default() -> View {
-        View { state: State::Quiet, why: None, wait: None, request: None, parked: None, note: None }
+        View {
+            state: State::Quiet,
+            why: None,
+            wait: None,
+            request: None,
+            parked: None,
+            note: None,
+            heard: None,
+            saying: None,
+            problem: None,
+            language: None,
+        }
+    }
+}
+
+/// Why the ear could not do its part (`View::problem`): each has its own words and button in the pill.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Problem {
+    /// The system gives DuoWave no microphone.
+    Mic,
+    /// Nobody to recognize: «Слух» is not chosen.
+    Hearing,
+    /// The microphone gave no sound at all.
+    Silent,
+    /// Thinking said nothing for a minute.
+    Thinking,
+    /// The computer has no voice of its own: the answer is only shown.
+    Voice,
+}
+
+impl Problem {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Problem::Mic => "mic",
+            Problem::Hearing => "hearing",
+            Problem::Silent => "silent",
+            Problem::Thinking => "thinking",
+            Problem::Voice => "voice",
+        }
     }
 }
 
@@ -194,6 +246,14 @@ pub trait Hear: Send + Sync {
     fn ready(&self) -> bool;
     /// It hears at home, not in a cloud.
     fn at_home(&self) -> bool;
+    /// The model that hears now, for the journal's Recognize step (docs/plans/onboarding-computer.md, part G).
+    fn model(&self) -> Option<String> {
+        None
+    }
+    /// The language it hears in (`ru`, `en`), for the pill's letters; none — the model tells it by itself.
+    fn language(&self) -> Option<String> {
+        None
+    }
     fn recognize(&self, pcm: Vec<i16>) -> futures::future::BoxFuture<'static, Result<String, String>>;
 }
 
@@ -219,6 +279,18 @@ impl Hear for HomeHearing {
 
     fn at_home(&self) -> bool {
         self.0.at_home()
+    }
+
+    fn model(&self) -> Option<String> {
+        self.0.ear()
+    }
+
+    /// ASR_LANGUAGE, else the household's language: what recognition is asked to hear (`speech::asr::wanted_language`).
+    fn language(&self) -> Option<String> {
+        crate::speech::asr::wanted_language(
+            self.0.config().asr.language.as_deref(),
+            crate::locale::text::household_now(),
+        )
     }
 
     fn recognize(&self, pcm: Vec<i16>) -> futures::future::BoxFuture<'static, Result<String, String>> {
@@ -313,9 +385,6 @@ pub struct VoiceChannel {
     settings: Arc<SettingsService>,
     port: Arc<dyn AudioPort>,
     sound: broadcast::Sender<Arc<Vec<i16>>>,
-    open_panel: watch::Sender<u64>,
-    /// The strip's × (and the dock's): stopped by the person, the strip over the windows goes at once.
-    closed: watch::Sender<u64>,
     /// The key «Сказать» as chosen (К4): the app registers it, and again when it changes.
     key: watch::Sender<String>,
     /// Another program holds the key: the app could not register it.
@@ -327,6 +396,9 @@ pub struct VoiceChannel {
 impl VoiceChannel {
     /// The channel starts its task.
     pub fn start(deps: Deps) -> Arc<VoiceChannel> {
+        // The microphone chosen before (the first steps or «Слух»): the port listens with it from the first capture.
+        let input = deps.settings.get(&TALK_VOICE, None).and_then(|voice| voice.input);
+        deps.port.set_input(input.as_deref());
         let (commands, receiver) = mpsc::unbounded_channel();
         let (view_by, view) = watch::channel(View::default());
         let person = Arc::new(Mutex::new(None));
@@ -338,8 +410,6 @@ impl VoiceChannel {
             settings: deps.settings.clone(),
             port: deps.port.clone(),
             sound: sound.clone(),
-            open_panel: watch::channel(0).0,
-            closed: watch::channel(0).0,
             key: watch::channel(
                 deps.settings
                     .get(&crate::settings::definitions::TALK_KEY, None)
@@ -374,6 +444,8 @@ impl VoiceChannel {
             window_until: None,
             word_on: false,
             owner: journal::new_owner(),
+            saying: None,
+            problem: None,
             deps,
         };
         tokio::spawn(actor.run(receiver));
@@ -398,16 +470,15 @@ impl VoiceChannel {
         let _ = self.commands.send(Command::Release { held_ms });
     }
 
-    /// The person stopped the talk (the strip's ×): silence, and the strip goes at once (27.11: the × of the strip over
-    /// the windows did nothing a person could see; the strip went 4 seconds later by itself).
+    /// The person stopped the talk (the strip's ×): silence. The strip's page folds the pill into its line at once
+    /// (27.11: the × did nothing a person could see; 28.11: the page folds it, the window stays as the line).
     pub fn stop(&self) {
         let _ = self.commands.send(Command::Stop);
-        self.closed.send_modify(|closed| *closed += 1);
     }
 
-    /// The strip was closed by the person: the app hides it now.
-    pub fn strip_closed(&self) -> watch::Receiver<u64> {
-        self.closed.subscribe()
+    /// The pill's «Хватит»: the talk stops as by `stop`, but the pill stays with its words to be read.
+    pub fn hush(&self) {
+        let _ = self.commands.send(Command::Stop);
     }
 
     /// An app's word woke the computer (К10).
@@ -451,11 +522,11 @@ impl VoiceChannel {
 
     /// The strip asked for the panel's window: the app follows this (К8).
     pub fn open_panel(&self) {
-        self.open_panel.send_modify(|asked| *asked += 1);
+        strip::bus().open_panel();
     }
 
     pub fn panel_asked(&self) -> watch::Receiver<u64> {
-        self.open_panel.subscribe()
+        strip::bus().panel_asked()
     }
 
     /// The key «Сказать» as it changes: the app follows it.
@@ -608,6 +679,10 @@ struct Actor {
     word_on: bool,
     /// The channel's claim on its trips: Thinking going on in one does not end it, the channel does once it is said.
     owner: Owner,
+    /// The answer's phrase that sounds now (`View::saying`).
+    saying: Option<String>,
+    /// Why the ear could not do its part last (`View::problem`); the next try clears it.
+    problem: Option<Problem>,
 }
 
 /// The next of an optional receiver, or never.
@@ -734,12 +809,27 @@ impl Actor {
         let request = self.turn.as_ref().and_then(|turn| turn.request.clone());
         let parked = self.parked.as_ref().map(|parked| parked.text.clone());
         let state = self.state;
+        // What is heard so far: the hanging thought it goes on with, then the pieces recognized while the person speaks.
+        let heard = self.ear.as_ref().and_then(|ear| {
+            let pieces: Vec<&str> =
+                ear.goes_on.as_deref().into_iter().chain(ear.texts.iter().map(String::as_str)).collect();
+            Some(pieces.join(" ")).filter(|text| !text.trim().is_empty())
+        });
+        let saying = if state == State::Speaking { self.saying.clone() } else { None };
+        // A problem is told once, when it happens: the pill keeps it as long as it needs, and the same problem again
+        // (a second press without the microphone) is a new one.
+        let problem = self.problem.take().map(|problem| problem.as_str().to_string());
+        let language = self.deps.hear.language();
         self.view.send_modify(|view| {
             view.state = state;
             view.why = why.map(str::to_string);
             view.wait = wait;
             view.request = request.clone();
             view.parked = parked.clone();
+            view.heard = heard.clone();
+            view.saying = saying.clone();
+            view.problem = problem.clone();
+            view.language = language.clone();
             if state != State::Quiet && state != State::Speaking {
                 view.note = None;
             }
@@ -752,6 +842,10 @@ impl Actor {
             wait,
             request,
             parked,
+            heard,
+            saying,
+            problem,
+            language,
         });
     }
 
@@ -808,10 +902,13 @@ impl Actor {
 
     /// The microphone opens for a thought.
     fn listen(&mut self, opened: Opened, after: Option<After>, answer_to: Option<String>, over: Option<String>) {
-        if let Some(refused) = self.cannot_listen() {
+        if let Some((refused, problem)) = self.cannot_listen() {
+            self.problem = Some(problem);
             self.say_own(refused);
             return;
         }
+        // A new try: what went wrong before is not shown any more.
+        self.problem = None;
         let window = opened == Opened::Window;
         let sounds = self.voice_settings().sounds;
         let tone = if sounds { tones::listen() } else { Vec::new() };
@@ -845,15 +942,21 @@ impl Actor {
         self.set(if window { State::Window } else { State::Listening });
     }
 
-    /// Why the microphone cannot open now, in words; None — it can.
-    fn cannot_listen(&self) -> Option<String> {
+    /// Why the microphone cannot open now, in words and as the pill's code; None — it can.
+    fn cannot_listen(&self) -> Option<(String, Problem)> {
         if self.deps.port.access() == Access::Denied {
-            return Some(crate::tr!(
-                "Нет доступа к микрофону. Разрешите его DuoWave: «Системные настройки» → «Конфиденциальность и безопасность» → «Микрофон»."
+            return Some((
+                crate::tr!(
+                    "Нет доступа к микрофону. Разрешите его DuoWave: «Системные настройки» → «Конфиденциальность и безопасность» → «Микрофон»."
+                ),
+                Problem::Mic,
             ));
         }
         if !self.deps.hear.ready() {
-            return Some(crate::tr!("Слушать некому: «Слух» не настроен. Его выбирают в «Настройки» → «Микрофон»."));
+            return Some((
+                crate::tr!("Слушать некому: «Слух» не настроен. Его выбирают в «Настройки» → «Микрофон»."),
+                Problem::Hearing,
+            ));
         }
         None
     }
@@ -907,6 +1010,7 @@ impl Actor {
         let Some(ear) = self.ear.as_mut() else { return };
         ear.ms += heard.ms;
         ear.by_cloud |= heard.cloud;
+        let before = ear.texts.len();
         if let Some(thought) = &heard.thought {
             if !thought.text.trim().is_empty() {
                 ear.texts.push(thought.text.trim().to_string());
@@ -914,6 +1018,11 @@ impl Actor {
         } else if !heard.text.trim().is_empty() {
             ear.texts.push(heard.text.trim().to_string());
         }
+        if ear.texts.len() != before {
+            // The pill shows the words while the person still speaks.
+            self.show(None);
+        }
+        let Some(ear) = self.ear.as_mut() else { return };
         let steps = ear.endpoint.judged(heard.thought.as_ref());
         let finishing = ear.ending;
         let settled = ear.endpoint.settled();
@@ -941,7 +1050,8 @@ impl Actor {
         if ending != Ending::Nobody {
             if let Some(trip) = ear.trip.as_ref() {
                 let by = if self.deps.hear.at_home() { journal::Place::Own } else { journal::Place::Cloud };
-                trip.step(RequestPhase::Recognize, Some(by), None);
+                let model = self.deps.hear.model();
+                trip.step(RequestPhase::Recognize, Some(by), model.as_deref());
             }
         }
         self.window_until = None;
@@ -1043,7 +1153,8 @@ impl Actor {
             place: Place { device: DEVICE.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
             hands: Vec::new(),
             opened,
-            context: Context { answer_to: ear.answer_to, after: ear.after, over: ear.over, fresh: false },
+            // The chat: the one the panel has open, which the chat reads when the phrase ends (src/talk/chat.rs).
+            context: Context { answer_to: ear.answer_to, after: ear.after, over: ear.over, fresh: false, thread: None },
             budget: Budget { voice: true, first_word_ms: Some(1_500), limit_ms: Some(TURN_SILENT.as_millis() as u64) },
             heard: Some(door::Heard {
                 by: if ear.by_cloud { "cloud" } else { "home" }.to_string(),
@@ -1145,6 +1256,11 @@ impl Actor {
             What::Say { text } => {
                 let id = self.next + 1;
                 self.next = id;
+                if !self.deps.speak.ready() && self.problem != Some(Problem::Voice) {
+                    // No voice of its own: the answer is only shown, and the pill says why.
+                    self.problem = Some(Problem::Voice);
+                    self.show(None);
+                }
                 if let Some(turn) = self.turn.as_mut() {
                     turn.said.push((id, text.clone(), None));
                 }
@@ -1163,15 +1279,28 @@ impl Actor {
 
     fn spoken(&mut self, spoken: Spoken) {
         match spoken {
-            Spoken::Started { .. } => {
+            Spoken::Started { id } => {
                 if let Some(trip) = self.turn.as_ref().and_then(|turn| turn.trip.as_ref()) {
                     trip.step(RequestPhase::Speak, Some(journal::Place::Own), None);
                 }
+                // The phrase that sounds now: an answer's, or a «Готово» the channel tells.
+                self.saying = self
+                    .turn
+                    .as_ref()
+                    .and_then(|turn| turn.said.iter().find(|(said, _, _)| *said == id).map(|(_, text, _)| text.clone()))
+                    .or_else(|| {
+                        self.telling
+                            .as_ref()
+                            .filter(|(_, telling)| *telling == id)
+                            .map(|(notice, _)| notice.text.clone())
+                    });
                 if self.state != State::Speaking {
                     if self.barges() && self.check.is_none() {
                         self.barge = Some(barge(self.deps.hear.clone()));
                     }
                     self.set(State::Speaking);
+                } else {
+                    self.show(None);
                 }
             }
             Spoken::Ended { id, full } => {
@@ -1194,6 +1323,7 @@ impl Actor {
             }
             Spoken::Idle => {
                 self.barge = None;
+                self.saying = None;
                 if self.check.is_some() {
                     return;
                 }
@@ -1248,6 +1378,7 @@ impl Actor {
     /// The turn going on is stopped: what was heard of it goes to Thinking.
     fn stop_turn(&mut self, why: StopWhy) {
         let Some(turn) = self.turn.take() else { return };
+        self.saying = None;
         tracing::info!(target: "talk", "the computer's turn {} is stopped: {why:?}", turn.id);
         let said: Vec<&str> =
             turn.said.iter().filter(|(_, _, done)| done.is_some()).map(|(_, text, _)| text.as_str()).collect();
@@ -1607,6 +1738,7 @@ impl Actor {
             ear.ending.is_none() && ear.sound_at.elapsed() > if ear.heard_any { NO_SOUND } else { NO_SOUND_YET }
         }) {
             tracing::warn!(target: "talk", "the computer's microphone gave no sound for {NO_SOUND:?}: it stops listening");
+            self.problem = Some(Problem::Silent);
             self.end_thought(Ending::Nobody);
         }
         if self.parked.as_ref().is_some_and(|parked| parked.until <= Instant::now()) {
@@ -1633,6 +1765,7 @@ impl Actor {
                 tracing::warn!(target: "talk", "Thinking said nothing for a minute on {DEVICE}: the turn is given up");
                 self.mouth.ask(Say::Stop);
                 self.stop_turn(StopWhy::Timeout);
+                self.problem = Some(Problem::Thinking);
                 self.say_own(crate::tr!("Не получилось ответить. Подробности в пульте."));
             }
         }

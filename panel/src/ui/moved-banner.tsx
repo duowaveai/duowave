@@ -2,6 +2,7 @@ import { MovedGateway, Station } from '../api';
 import { displayName } from '../screens/stations';
 import { drawingOf } from '../stations';
 import { tr } from '../i18n';
+import { Banner, Button } from '../kit/parts';
 
 /**
  * Строка на главном экране: шлюз сменил порт (прежний был занят), а колонка всё ещё ходит на старый — её голос никуда
@@ -12,19 +13,17 @@ export function MovedBanner({ moved, name, onReconnect }: { moved: MovedGateway;
     const drawing = drawingOf(name?.look, name?.deviceModel);
     const { Glyph } = drawing;
     return (
-        <section class="card glass setup-banner" aria-label={tr.ui.movedLabel}>
-            <span class="picker-glyph" aria-hidden="true">
-                <Glyph color={drawing.color} size={26} />
-            </span>
-            <div class="flex-1 min-w-0 flex flex-col">
-                <b class="fs-14 lh-20">{tr.ui.movedTitle(name ? displayName(name, drawing) : moved.address)}</b>
-                <span class="t-caption">
-                    {tr.ui.movedAbout(moved.was, moved.now)}
-                </span>
-            </div>
-            <button class="pill pill-own setup-go" onClick={onReconnect}>
-                {tr.ui.reconnect}
-            </button>
-        </section>
+        <Banner
+            label={tr.ui.movedLabel}
+            tone="warn"
+            icon={<Glyph color={drawing.color} size={20} />}
+            title={tr.ui.movedTitle(name ? displayName(name, drawing) : moved.address)}
+            text={tr.ui.movedAbout(moved.was, moved.now)}
+            actions={
+                <Button kind="dark" onClick={onReconnect}>
+                    {tr.ui.reconnect}
+                </Button>
+            }
+        />
     );
 }

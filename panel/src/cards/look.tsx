@@ -1,12 +1,16 @@
 // Вид карточки (`look`, gateway/src/bus/cards.rs): цвета фона градиентом, своя картинка фоном и живая сцена пульта —
 // дождь, снег, солнце, звёзды, волны (scenes.ts). Красит весь виджет вместе с шапкой: рамка стола даёт карточке
 // контекст `WidgetPaint`; где рамки нет (черновик, чат), карточка красит свою коробку сама.
+// The layers are the kit's (kit/areas/cards.css). The desk's widget frame (ui/widget.tsx) keeps the paint of its own
+// head in cards.css until the desk is drawn (docs/plans/one-interface.md, decision 5).
 
 import { createContext } from 'preact';
-import { useContext, useEffect, useRef, useState } from 'preact/hooks';
+import { useContext, useEffect, useRef } from 'preact/hooks';
 
 import { useMediaSrc } from '../media/links';
 import { runScene, SCENE_COLORS, SCENES, SceneName } from './scenes';
+import '../kit/areas/cards.css';
+import './cards.css';
 
 export interface CardLook {
     scene?: SceneName;
@@ -83,7 +87,7 @@ function SceneCanvas({ scene, seed }: { scene: SceneName; seed: number }) {
         if (!canvas.current) return undefined;
         return runScene(canvas.current, scene, seed);
     }, [scene, seed]);
-    return <canvas ref={canvas} class="look-scene" />;
+    return <canvas ref={canvas} class="k-cards-look-scene" />;
 }
 
 function Backdrop({ app, picture }: { app: string; picture: NonNullable<CardLook['picture']> }) {
@@ -91,16 +95,17 @@ function Backdrop({ app, picture }: { app: string; picture: NonNullable<CardLook
     // own picture as it is.
     const target = picture.address ?? (picture.name ? `files/app/${app}/${picture.name}` : null);
     const { src, retry } = useMediaSrc(target, { app, size: picture.address ? 960 : undefined });
-    return src ? <img class="look-picture" src={src} alt="" onError={retry} /> : null;
+    return src ? <img class="k-cards-look-picture" src={src} alt="" onError={retry} /> : null;
 }
 
 /** Слои вида за содержимым: градиент, фото, сцена, тень для текста. */
 export function LookLayers({ app, look }: { app: string; look: CardLook }) {
+    const { ink, shade } = inkOf(look);
     return (
-        <div class="look-layers" aria-hidden="true" style={{ background: gradientOf(look) }}>
+        <div class="k-cards-look" aria-hidden="true" style={{ background: gradientOf(look) }}>
             {look.picture && <Backdrop app={app} picture={look.picture} />}
             {look.scene && <SceneCanvas scene={look.scene} seed={seedOf(`${app}:${look.scene}`)} />}
-            <div class="look-shade" data-ink={inkOf(look).ink} data-shade={inkOf(look).shade} />
+            <div class="k-cards-look-shade" data-ink={ink} data-shade={shade} />
         </div>
     );
 }

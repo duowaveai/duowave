@@ -1,0 +1,493 @@
+// «Подключения» (docs/plans/one-interface.md, stage 7; board `SetConnections`): services, MCP servers, AI tools and
+// agents in one list, joined here from four routes of the gateway (`/api/v1/connectors`, `/api/v1/mcp`,
+// `/api/v1/harnesses`, `/api/v1/agent-links`) and the systems of works (one-interface-later.md, item 12). «Подключено ·
+// Доступно» choose the half, the search narrows it. Each row opens the thing's window (screens/connectors.tsx,
+// screens/mcp.tsx); `#/settings/connections/<id>` opens it by address. The list shows what the gateway returns:
+// nothing is added by name here (item 10).
+
+import { useEffect, useState } from 'preact/hooks';
+
+import {
+    AgentLinkView,
+    ConnectorView,
+    HarnessView,
+    McpServer,
+    McpView,
+    OwnAgentStatus,
+    WorkSystemView,
+    api,
+    can,
+    problemOf,
+} from '../../api';
+import { tr } from '../../i18n';
+import { KPlus } from '../../kit/icons';
+import { Button, Empty, Note, Row, SearchField, Section, Segments, SkeletonRows, State, Tile, type Tone } from '../../kit/parts';
+import { usePoll } from '../../poll';
+import { usePanel } from '../../shell/context';
+import { onComputer } from '../../voice-input';
+import { AgentConnectSheet, ownAgentLine, useAgentLinks, useOwnAgent } from '../agent-connect';
+import {
+    AgentLinkWindow,
+    ConnectionTile,
+    ConnectorWindow,
+    HarnessWindow,
+    SystemWindow,
+    WITH_STATION,
+    aboutWithoutStation,
+    brandOf,
+    canLine,
+    connectorState,
+    harnessLine,
+} from '../connectors';
+import { AddMcpWindows, McpServerWindow, mcpState, serverLine } from '../mcp';
+import { connectedApart } from '../own-agent-model';
+import { useHarnesses, useWorkSystems } from '../work-folders';
+import { SetPage } from './page';
+import '../../kit/areas/set-agent.css';
+
+/** A thing of the list. `key` is what the address names: a connector's id, `mcp:<id>`, `tool:<id>`, `agent:<id>`… */
+interface Item {
+    key: string;
+    title: string;
+    sub: string;
+    brand?: string;
+    connected: boolean;
+    /** Where it stands among the available. */
+    group: 'services' | 'tools';
+    state?: { tone: Tone; word: string };
+    /** It has a window: the row opens it, «Подключить» too. */
+    opens: boolean;
+    /** Not in this build yet. */
+    soon?: boolean;
+}
+
+interface Sources {
+    connectors: ConnectorView[] | null;
+    mcp: McpView | null;
+    harnesses: HarnessView[] | null;
+    links: AgentLinkView[] | null;
+    own: OwnAgentStatus | null;
+    systems: WorkSystemView[] | null;
+}
+
+/**
+ * The four routes as one list. The model, hearing and the voice live on their pages; DuoWave's own abilities that the
+ * gateway lists as connectors (memory, the screen, the works) are not services and stay out. A system of works that is
+ * a connected agent is that agent's row, once.
+ */
+function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Item[] {
+    const items: Item[] = [];
+    const mayManage = can('connectors.manage');
+    for (const view of connectors ?? []) {
+        const { manifest, status } = view;
+        if (manifest.kind === 'mcp' || manifest.setup === 'brain' || manifest.setup === 'voice') continue;
+        if (onComputer() && WITH_STATION.has(manifest.id)) continue;
+        if (!manifest.setup && !manifest.cloud) continue;
+        const about = aboutWithoutStation(manifest.id) ?? manifest.description;
+        const connected = status.state !== 'unset' && status.state !== 'soon';
+        items.push({
+            key: manifest.id,
+            title: manifest.title,
+            sub: connected ? (status.detail ?? about) : about,
+            brand: brandOf(manifest.id),
+            connected,
+            group: 'services',
+            state: connected ? connectorState(status.state) : undefined,
+            opens: manifest.setup === 'panel' && mayManage,
+            soon: status.state === 'soon',
+        });
+    }
+    const builtIn = (links ?? []).find((link) => link.own || link.id === own?.link);
+    if (builtIn)
+        items.push({
+            key: `agent:${builtIn.id}`,
+            title: tr.agentConnect.own.name,
+            sub: own ? ownAgentLine(own) : builtIn.address,
+            connected: true,
+            group: 'tools',
+            state: own?.phase === 'failed' ? { tone: 'danger', word: tr.agentConnect.own.pillFailed } : undefined,
+            opens: true,
+        });
+    for (const link of connectedApart(links ?? [], own).filter((link) => link !== builtIn))
+        items.push({ key: `agent:${link.id}`, title: link.title, sub: link.address, connected: true, group: 'tools', opens: true });
+    for (const harness of harnesses ?? []) {
+        const ready = !harness.ready.not;
+        items.push({
+            key: `tool:${harness.id}`,
+            title: harness.title,
+            sub: harnessLine(harness),
+            brand: brandOf(harness.id),
+            connected: ready,
+            group: 'tools',
+            state: ready ? { tone: 'ok', word: tr.connectors.toolReady } : undefined,
+            opens: true,
+        });
+    }
+    const agentSystems = new Set((links ?? []).map((link) => link.system));
+    for (const system of systems ?? []) {
+        if (agentSystems.has(system.id)) continue;
+        const ready = system.ready.ready;
+        items.push({
+            key: `system:${system.id}`,
+            title: system.title,
+            sub: ready ? canLine(system) : (system.ready.why ?? canLine(system)),
+            connected: ready,
+            group: 'tools',
+            state: ready ? { tone: 'ok', word: tr.connectors.systemReady } : undefined,
+            opens: true,
+        });
+    }
+    for (const server of mcp?.servers ?? [])
+        items.push({ key: `mcp:${server.id}`, title: server.title, sub: serverLine(server), brand: server.brand, connected: true, group: 'services', state: mcpState(server.state), opens: true });
+    const added = new Set((mcp?.servers ?? []).map((server) => server.preset));
+    for (const preset of [...(mcp?.presets ?? [])].sort((a, b) => a.order - b.order)) {
+        if (added.has(preset.id)) continue;
+        // Its description tells it from a service of the same name (Home Assistant); why it is not ready, its window says.
+        items.push({
+            key: `preset:${preset.id}`,
+            title: preset.title,
+            sub: preset.description,
+            brand: preset.brand,
+            connected: false,
+            group: 'services',
+            opens: mayManage,
+        });
+    }
+    // An MCP server named as a service of the list (Home Assistant) says how it connects: «Home Assistant через MCP»
+    // (the owner, 01.12).
+    const services = new Set(items.filter((item) => !item.key.startsWith('mcp:') && !item.key.startsWith('preset:')).map((item) => item.title));
+    for (const item of items) if ((item.key.startsWith('mcp:') || item.key.startsWith('preset:')) && services.has(item.title)) item.title = tr.connectors.viaMcp(item.title);
+    return items;
+}
+
+/** Words for the search: lower case, «ё» as «е». */
+const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
+
+/** The list of «Подключения» with its windows: the settings page and the former «Приложения» of a Turbo's panel. */
+export function ConnectionsList() {
+    const t = tr.setAgent;
+    const panel = usePanel();
+    const mayManage = can('connectors.manage');
+    const admin = can('settings.edit');
+    const [connectors, setConnectors] = useState<ConnectorView[] | null>(null);
+    const [connectorsError, setConnectorsError] = useState<string | null>(null);
+    const [mcp, setMcp] = useState<McpView | null>(null);
+    const [mcpError, setMcpError] = useState<string | null>(null);
+    const tools = useHarnesses(admin);
+    const agents = useAgentLinks();
+    const own = useOwnAgent();
+    const systems = useWorkSystems(admin);
+    const [segment, setSegment] = useState<'on' | 'off' | null>(null);
+    const [query, setQuery] = useState('');
+    const [open, setOpen] = useState<string | null>(null);
+    // A server just added: its window opens before the list is read again.
+    const [added, setAdded] = useState<McpServer | null>(null);
+
+    const rereadConnectors = usePoll({
+        version: panel.version,
+        every: 15_000,
+        read: (signal) =>
+            api.connectors().then(
+                (answer) => {
+                    if (signal.aborted) return;
+                    setConnectors(answer.connectors);
+                    setConnectorsError(null);
+                },
+                (e) => !signal.aborted && setConnectorsError(problemOf(e)),
+            ),
+    });
+    // Servers connect and sign in on their own: read often while the page is open.
+    const rereadMcp = usePoll({
+        version: panel.version,
+        every: 5000,
+        read: (signal) =>
+            api.mcp().then(
+                (answer) => {
+                    if (signal.aborted) return;
+                    setMcp(answer);
+                    setMcpError(null);
+                },
+                (e) => !signal.aborted && setMcpError(problemOf(e)),
+            ),
+    });
+
+    // A link (`#/settings/connections/telegram`, a card of the desk) opens its window at once.
+    useEffect(() => {
+        const asked = panel.openConnector;
+        if (!asked) return;
+        if (mayManage || asked.startsWith('mcp:')) setOpen(asked);
+        panel.connectorOpened();
+    }, [panel.openConnector]);
+
+    const items = join({ connectors, mcp, harnesses: tools.harnesses, links: agents.links, own: own.status, systems: systems.systems });
+    // Both main routes answered: the half shown first is chosen once, and it does not jump while the rest comes.
+    const loaded = (connectors !== null || connectorsError !== null) && (mcp !== null || mcpError !== null);
+    const connectedCount = items.filter((item) => item.connected).length;
+    useEffect(() => {
+        if (loaded && segment === null) setSegment(connectedCount > 0 ? 'on' : 'off');
+    }, [loaded]);
+    const shown = segment ?? 'on';
+    const words = plain(query.trim());
+    const matches = (item: Item) => !words || plain(`${item.title} ${item.sub}`).includes(words);
+    const onSide = (side: 'on' | 'off') => items.filter((item) => item.connected === (side === 'on') && matches(item));
+    const visible = onSide(shown);
+    const other = shown === 'on' ? 'off' : 'on';
+    const elsewhere = words ? onSide(other).length : 0;
+    // The own agent and «Свой сервер» are ways to add: they stand among the available, and the search finds them too.
+    const ownAgentRow = mayManage && can('users.manage') && (!words || plain(`${t.ownAgent} ${t.ownAgentSub}`).includes(words));
+    const addMcpRow = mayManage && mcp !== null && (!words || plain(`${t.addMcp} ${t.addMcpSub}`).includes(words));
+    const reread = () => {
+        rereadConnectors();
+        rereadMcp();
+        agents.reread();
+        tools.reread();
+    };
+    /** A server's window changed it: its new state at once, or the list again (removed). */
+    const serverChanged = (fresh?: McpServer) => {
+        if (!fresh) return rereadMcp();
+        setAdded((was) => (was?.id === fresh.id ? fresh : was));
+        setMcp((view) => view && { ...view, servers: view.servers.map((server) => (server.id === fresh.id ? fresh : server)) });
+    };
+    const onAdded = (server?: McpServer) => {
+        setAdded(server ?? null);
+        rereadMcp();
+        rereadConnectors();
+        setOpen(server ? `mcp:${server.id}` : null);
+    };
+
+    // The first «Подключить» on the page is the dark one (board `SetConnections`).
+    let firstConnect = true;
+    const row = (item: Item) => {
+        if (item.connected)
+            return (
+                <Row
+                    key={item.key}
+                    icon={<ConnectionTile brand={item.brand} title={item.title} />}
+                    title={item.title}
+                    sub={item.sub}
+                    value={item.state && <State tone={item.state.tone}>{item.state.word}</State>}
+                    onClick={item.opens ? () => setOpen(item.key) : undefined}
+                />
+            );
+        const dark = item.opens && !item.soon && firstConnect;
+        if (dark) firstConnect = false;
+        return (
+            <Row
+                key={item.key}
+                icon={<ConnectionTile brand={item.brand} title={item.title} />}
+                title={item.title}
+                sub={item.sub}
+                value={item.soon ? tr.connectors.stateSoon : undefined}
+                end={
+                    item.opens && !item.soon ? (
+                        <Button kind={dark ? 'dark' : 'plain'} aria-label={t.connectThe(item.title)} onClick={() => setOpen(item.key)}>
+                            {t.connect}
+                        </Button>
+                    ) : undefined
+                }
+            />
+        );
+    };
+
+    const services = visible.filter((item) => item.group === 'services');
+    const aiTools = visible.filter((item) => item.group === 'tools');
+    const nothing = loaded && (shown === 'on' ? visible.length === 0 : visible.length === 0 && !ownAgentRow && !addMcpRow);
+
+    return (
+        <>
+            {mcp && mcp.toolsOn > mcp.toolsLimit && <Note tone="warn">{t.toolsOverLimit(mcp.toolsOn, mcp.toolsLimit)}</Note>}
+            <div class="k-set-agent-bar">
+                <SearchField value={query} onInput={setQuery} placeholder={t.find} />
+                <Segments
+                    role="group"
+                    size="sm"
+                    label={t.show}
+                    value={shown}
+                    onChange={setSegment}
+                    items={[
+                        { id: 'on', label: t.connected },
+                        { id: 'off', label: t.available },
+                    ]}
+                />
+            </div>
+            {connectorsError && <Note tone="danger">{connectorsError}</Note>}
+            {mcpError && <Note tone="danger">{mcpError}</Note>}
+            {!loaded ? (
+                <SkeletonRows rows={3} icon label={t.reading} />
+            ) : shown === 'on' ? (
+                visible.length > 0 && (
+                    <Section title={t.connected} group>
+                        {visible.map(row)}
+                    </Section>
+                )
+            ) : (
+                <>
+                    {services.length > 0 && (
+                        <Section title={t.services} group>
+                            {services.map(row)}
+                        </Section>
+                    )}
+                    {(aiTools.length > 0 || ownAgentRow) && (
+                        <Section title={t.tools} group>
+                            {aiTools.map(row)}
+                            {ownAgentRow && (
+                                <Row
+                                    icon={<ConnectionTile title="Hermes" />}
+                                    title={t.ownAgent}
+                                    sub={t.ownAgentSub}
+                                    onClick={() => panel.go('settings', 'agent')}
+                                />
+                            )}
+                        </Section>
+                    )}
+                    {addMcpRow && (
+                        <Section title={t.ownServer} group>
+                            <Row
+                                icon={
+                                    <Tile>
+                                        <KPlus size={16} />
+                                    </Tile>
+                                }
+                                title={t.addMcp}
+                                sub={t.addMcpSub}
+                                chevron={false}
+                                onClick={() => setOpen('add-mcp')}
+                            />
+                        </Section>
+                    )}
+                </>
+            )}
+            {nothing &&
+                (words ? (
+                    <Empty
+                        title={t.nothingFound}
+                        action={
+                            elsewhere > 0 ? (
+                                <Button onClick={() => setSegment(other)}>{other === 'on' ? t.foundConnected(elsewhere) : t.foundAvailable(elsewhere)}</Button>
+                            ) : undefined
+                        }
+                    />
+                ) : shown === 'on' ? (
+                    <Empty title={t.noneConnected} text={t.noneConnectedText} action={<Button onClick={() => setSegment('off')}>{t.showAvailable}</Button>} />
+                ) : (
+                    <Empty title={t.noneAvailable} />
+                ))}
+            <Windows
+                open={open}
+                onOpen={setOpen}
+                items={items}
+                connectors={connectors}
+                mcp={mcp}
+                added={added}
+                onAdded={onAdded}
+                onServer={serverChanged}
+                harnesses={tools.harnesses}
+                links={agents.links}
+                systems={systems}
+                onChanged={reread}
+                onHarness={tools.set}
+            />
+        </>
+    );
+}
+
+/** The window that is open now, by its key. Things not read yet wait; a thing that is gone closes its window. */
+function Windows({
+    open,
+    onOpen,
+    items,
+    connectors,
+    mcp,
+    added,
+    onAdded,
+    onServer,
+    harnesses,
+    links,
+    systems,
+    onChanged,
+    onHarness,
+}: {
+    open: string | null;
+    onOpen: (key: string | null) => void;
+    items: Item[];
+    connectors: ConnectorView[] | null;
+    mcp: McpView | null;
+    added: McpServer | null;
+    onAdded: (server?: McpServer) => void;
+    onServer: (fresh?: McpServer) => void;
+    harnesses: HarnessView[] | null;
+    links: AgentLinkView[] | null;
+    systems: ReturnType<typeof useWorkSystems>;
+    onChanged: () => void;
+    onHarness: (fresh: HarnessView) => void;
+}) {
+    const panel = usePanel();
+    const close = () => onOpen(null);
+    // `add-mcp` and `connect-agent` add a thing; `<kind>:<id>` is a thing of a kind; a plain id is a connector's.
+    const [kind, id] = !open
+        ? [null, '']
+        : open === 'add-mcp' || open === 'connect-agent'
+          ? [open, '']
+          : open.includes(':')
+            ? [open.slice(0, open.indexOf(':')), open.slice(open.indexOf(':') + 1)]
+            : ['connector', open];
+    const server = kind === 'mcp' ? (mcp?.servers.find((entry) => entry.id === id) ?? (added?.id === id ? added : undefined)) : undefined;
+    const preset = kind === 'preset' ? mcp?.presets.find((entry) => entry.id === id) : undefined;
+    const harness = kind === 'tool' ? harnesses?.find((entry) => entry.id === id) : undefined;
+    const link = kind === 'agent' ? links?.find((entry) => entry.id === id) : undefined;
+    const system = kind === 'system' ? systems.systems?.find((entry) => entry.id === id) : undefined;
+    // Read, and the thing is not there (removed, or a wrong address): no window.
+    const gone =
+        (kind === 'mcp' && mcp !== null && !server) ||
+        (kind === 'preset' && mcp !== null && !preset) ||
+        (kind === 'tool' && harnesses !== null && !harness) ||
+        (kind === 'agent' && links !== null && !link) ||
+        (kind === 'system' && systems.systems !== null && !system) ||
+        (kind === 'connector' && connectors !== null && !connectors.some((view) => view.manifest.id === id));
+    useEffect(() => {
+        if (gone) onOpen(null);
+    }, [gone]);
+    if (!open || gone) return null;
+    if (open === 'connect-agent') return <AgentConnectSheet onClose={close} onConnected={onChanged} />;
+    if (open === 'add-mcp') return mcp ? <AddMcpWindows presets={mcp.presets} onClose={close} onAdded={onAdded} /> : null;
+    if (kind === 'connector') {
+        const item = items.find((entry) => entry.key === id);
+        const view = connectors?.find((entry) => entry.manifest.id === id);
+        return <ConnectorWindow id={id} title={item?.title} brand={item?.brand} cloud={view?.manifest.cloud} onClose={close} onChanged={onChanged} />;
+    }
+    if (server) return <McpServerWindow server={server} onClose={close} onChanged={onServer} />;
+    if (preset) return <AddMcpWindows presets={mcp?.presets ?? []} start={preset} onClose={close} onAdded={onAdded} />;
+    if (harness)
+        return (
+            <HarnessWindow
+                harness={harness}
+                onClose={close}
+                onChanged={(fresh) => {
+                    onHarness(fresh);
+                    onChanged();
+                }}
+            />
+        );
+    if (link)
+        return (
+            <AgentLinkWindow
+                link={link}
+                system={systems.systems?.find((entry) => entry.id === link.system)}
+                setup={systems.setup}
+                onAssigned={systems.setSetup}
+                onOpenPage={link.own ? () => panel.go('settings', 'agent') : undefined}
+                onClose={close}
+                onChanged={onChanged}
+            />
+        );
+    if (system) return <SystemWindow system={system} setup={systems.setup} onAssigned={systems.setSetup} onClose={close} />;
+    return null;
+}
+
+export function ConnectionsPage() {
+    return (
+        <SetPage id="connections">
+            <ConnectionsList />
+        </SetPage>
+    );
+}

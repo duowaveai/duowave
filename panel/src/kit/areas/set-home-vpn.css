@@ -1,0 +1,199 @@
+/* «Выход в интернет» (screens/egress.tsx): the parts the kit has no part for. The big state of «Главная» with its on and
+   off choice, flags, signal bars, the four-cell mark of «Режим VPN для DuoWave», a row with a round mark for a choice
+   of a few, a row with a check box. Only `--k-*` tokens, so the dark theme and a person's own colours need no rules of
+   their own; lime stays the microphone's, «включён» is the kit's ink. The prefix is `k-set-home-vpn-`. This sheet loads
+   before kit.css (it comes with the screen's module), so a rule that changes a kit part names both classes. */
+
+/* ─── The big state of «Главная» ─────────────────────────────── */
+.k-set-home-vpn-hero {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 28px 20px 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    text-align: center;
+}
+.k-set-home-vpn-state {
+    margin: 0;
+    font-family: var(--k-font-head);
+    font-weight: 300;
+    font-size: 26px;
+    line-height: 1.16;
+    letter-spacing: -0.02em;
+    color: var(--k-text);
+    overflow-wrap: anywhere;
+}
+/* Who goes through the server now: a dot of the state and one or two lines. */
+.k-set-home-vpn-hint {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    max-width: 100%;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--k-sub);
+}
+.k-set-home-vpn-hint-text { min-width: 0; overflow-wrap: anywhere; }
+
+/* «Выкл · Вкл»: a track with two halves; the chosen «Выкл» is a white capsule, the chosen «Вкл» is the dark ink. */
+.k-set-home-vpn-power {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3px;
+    width: min(320px, 100%);
+    box-sizing: border-box;
+    margin-top: 6px;
+    padding: 4px;
+    border-radius: var(--k-r-pill);
+    background: var(--k-tabs);
+}
+.k-set-home-vpn-power-item {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-width: 0;
+    height: 48px;
+    box-sizing: border-box;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: transparent;
+    color: var(--k-sub);
+    font-family: inherit;
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+.k-set-home-vpn-power-item:hover:not(:disabled) { color: var(--k-text); }
+.k-set-home-vpn-power-item[aria-checked='true'] { background: var(--k-surface); color: var(--k-text); box-shadow: var(--k-shadow-tab); }
+.k-set-home-vpn-power-item.is-on[aria-checked='true'] { background: var(--k-ink); color: var(--k-on-ink); }
+.k-set-home-vpn-power-item:disabled { cursor: default; }
+.k-set-home-vpn-power-item:disabled:not([aria-checked='true']) { opacity: 0.4; }
+.k-set-home-vpn-power[aria-busy='true'] .k-set-home-vpn-power-item { opacity: 0.7; }
+.k-set-home-vpn-power-item > svg { flex: none; }
+
+/* The way to «Настройки» under the switch: quiet words with a chevron. */
+.k-set-home-vpn-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: transparent;
+    color: var(--k-sub);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    text-align: center;
+    cursor: pointer;
+}
+.k-set-home-vpn-link:hover { background: var(--k-hover); color: var(--k-text); }
+.k-set-home-vpn-link > svg { flex: none; }
+.k-set-home-vpn-power-item:focus-visible,
+.k-set-home-vpn-link:focus-visible {
+    outline: 2px solid var(--k-ink);
+    outline-offset: 2px;
+}
+
+/* ─── Flags and signal ───────────────────────────────────────── */
+/* A flag in the round place of a row's icon (32 points); without a country, a shield. `is-lg` fills a window's head. */
+.k-set-home-vpn-flag {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    border-radius: var(--k-r-pill);
+    background: var(--k-card);
+    color: var(--k-sub);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-size: 19px;
+    line-height: 1;
+}
+.k-set-home-vpn-flag.is-lg { width: 100%; height: 100%; background: transparent; font-size: 24px; }
+
+/* Three bars from the delay: dark ones count, a server that does not answer has all three faint red. */
+.k-set-home-vpn-bars { flex: none; display: inline-flex; align-items: flex-end; gap: 2px; height: 16px; }
+.k-set-home-vpn-bar { display: block; width: 4px; border-radius: 2px; background: var(--k-tabs); }
+.k-set-home-vpn-bar:nth-child(1) { height: 8px; }
+.k-set-home-vpn-bar:nth-child(2) { height: 12px; }
+.k-set-home-vpn-bar:nth-child(3) { height: 16px; }
+.k-set-home-vpn-bar.is-on { background: var(--k-ink); }
+.k-set-home-vpn-bars.is-dead .k-set-home-vpn-bar { background: color-mix(in srgb, var(--k-danger) 40%, transparent); }
+.k-set-home-vpn-dead { color: var(--k-sub); }
+
+/* ─── «Режим VPN для DuoWave» ────────────────────────────────── */
+/* Four cells: filled ones go through the VPN, those with a tick are the chosen. */
+.k-set-home-vpn-cells {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 3px;
+}
+.k-set-home-vpn-cell { display: flex; align-items: center; justify-content: center; border-radius: 5px; color: var(--k-ink); }
+.k-set-home-vpn-cell.is-fill { background: var(--k-ink); }
+.k-set-home-vpn-cell.is-tick { box-shadow: inset 0 0 0 1.5px var(--k-ink); }
+.k-set-home-vpn-cell.is-empty { box-shadow: inset 0 0 0 1.5px var(--k-switch-off); }
+
+/* A choice of a few is a row of the kit with a round mark on the right: empty, or dark with a tick when chosen. */
+.k-set-home-vpn-radio {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    box-shadow: inset 0 0 0 2px var(--k-switch-off);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--k-on-ink);
+}
+[aria-checked='true'] > .k-set-home-vpn-radio { background: var(--k-ink); box-shadow: none; }
+.k-row-link.k-set-home-vpn-choice:disabled { cursor: default; }
+
+/* A row one ticks: the whole row is the check box's label; a row that goes through a server may pick which one. */
+.k-set-home-vpn-pick { display: flex; flex-direction: column; min-width: 0; }
+.k-set-home-vpn-pick.is-off { opacity: 0.55; }
+.k-row.k-set-home-vpn-check { cursor: pointer; }
+.k-set-home-vpn-pick.is-off .k-row.k-set-home-vpn-check { cursor: default; }
+.k-set-home-vpn-box { flex: none; width: 20px; height: 20px; margin: 0 6px 0 0; accent-color: var(--k-ink); cursor: pointer; }
+.k-set-home-vpn-box:disabled { cursor: default; }
+.k-set-home-vpn-via { padding: 0 12px 12px 16px; }
+
+/* ─── Layout ─────────────────────────────────────────────────── */
+/* A search with something next to it; on a phone the second part goes under the search. */
+.k-set-home-vpn-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.k-set-home-vpn-add { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.k-set-home-vpn-grow { flex: 1 1 240px; min-width: 0; }
+/* The inside of a note: words, then a button or a list under them. */
+.k-set-home-vpn-note { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.k-set-home-vpn-note p { margin: 0; }
+.k-set-home-vpn-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+/* Quiet words of a section: in line with its caption. */
+.k-set-home-vpn-about { margin: 0 4px; }
+/* Links and WireGuard text are code. */
+.k-textarea.k-set-home-vpn-mono { font-family: var(--k-font-mono); font-size: 13px; line-height: 20px; }
+
+@media (max-width: 760px) {
+    .k-set-home-vpn-hero { padding: 24px 16px 12px; }
+    .k-set-home-vpn-state { font-size: 24px; }
+}

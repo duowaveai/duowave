@@ -140,16 +140,18 @@ export function ringOf(s: DeeviState, i: number): { radius: number; opacity: num
     return { radius: 1.3 + q * 0.95, opacity };
 }
 
-/** Ball of light `i` (0..2) inside the bubble: its centre in units from the body's centre (z toward the viewer), its
- * radius, and how bright it is (dimmer in sleep). It swells a little with the talking mouth. */
+/** Light `i` (0..2) inside the bubble (bubble.ts INNER: 0 the core, 1 and 2 the balls): its centre in units from the
+ * body's centre (z toward the viewer; the core stays just behind the middle, the balls drift in depth too), its size
+ * (the core's scale of the body, a ball's radius), and how bright it is (dimmer in sleep). It swells a little with the
+ * talking mouth. */
 export function innerOf(s: DeeviState, i: number): { x: number; y: number; z: number; r: number; alpha: number } {
     const b = INNER[i];
     const t = s.inner[i];
     return {
         x: Math.sin(t + b.phase) * b.ax,
         y: Math.cos(t * 0.8 + b.phase) * b.ay,
-        z: -0.15 + Math.sin(t * 0.6 + b.phase) * 0.12,
-        r: b.r * (1 + s.pose.talk * 0.14 * Math.sin(s.t * 9 + i * 2)),
+        z: b.shape === 'body' ? -0.02 : -0.15 + Math.sin(t * 0.6 + b.phase) * 0.12,
+        r: b.r * (1 + s.pose.talk * b.swell * Math.sin(s.t * 9 + i * 2)),
         alpha: b.alpha * (s.mood === 'sleep' ? 0.55 : 1),
     };
 }

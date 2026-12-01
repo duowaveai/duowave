@@ -62,6 +62,10 @@ impl ModelHelpers for Helpers {
     fn lets(&self, reach: Reach) -> bool {
         Helpers::lets(self, reach)
     }
+
+    fn chosen_device(&self) -> Option<String> {
+        self.chosen(Ability::Model)
+    }
 }
 
 impl Helpers {

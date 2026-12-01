@@ -29,12 +29,19 @@ static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
 /// The plugin with its handler: every registered key comes here.
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(
-            |app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent| match event.state() {
+        .with_handler(|app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent| {
+            // The strip's Escape, registered only while its island is open (strip.rs).
+            if crate::strip::is_escape(shortcut) {
+                if event.state() == ShortcutState::Pressed {
+                    crate::strip::escape(app);
+                }
+                return;
+            }
+            match event.state() {
                 ShortcutState::Pressed => pressed(app),
                 ShortcutState::Released => released(app),
-            },
-        )
+            }
+        })
         .build()
 }
 

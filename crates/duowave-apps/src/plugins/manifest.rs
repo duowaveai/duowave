@@ -942,6 +942,23 @@ impl Manifest {
         None
     }
 
+    /// Its phrases in the first of `preferences` it has phrases in, else in its own language: the panel shows what to
+    /// say in the interface's language, not every language mixed (owner's hand check 01.12). The voice hears all.
+    pub fn phrases_in(&self, preferences: &[String]) -> Vec<String> {
+        let own = self.source_language();
+        let all = || self.contributes.intents.iter().flat_map(|intent| intent.phrases.iter());
+        for code in preferences.iter().map(String::as_str).chain(std::iter::once(own)) {
+            let shown: Vec<String> = all()
+                .filter(|phrase| phrase.language.as_deref().unwrap_or(own) == code)
+                .map(|phrase| phrase.template.clone())
+                .collect();
+            if !shown.is_empty() {
+                return shown;
+            }
+        }
+        Vec::new()
+    }
+
     /// Its title in the first language of `preferences` it has one in.
     pub fn title_in(&self, preferences: &[String]) -> String {
         self.texts(preferences).and_then(|texts| texts.title.clone()).unwrap_or_else(|| self.title.clone())
@@ -1675,7 +1692,10 @@ fn languages(
                         for template in templates {
                             phrases_seen += 1;
                             match template.as_str().map(Phrase::parse) {
-                                Some(Ok(phrase)) => intent.phrases.push(phrase),
+                                Some(Ok(mut phrase)) => {
+                                    phrase.language = Some(code.clone());
+                                    intent.phrases.push(phrase)
+                                }
                                 Some(Err(problem)) => problems.push(format!("{at}.intents.{handler}: {problem}")),
                                 None => problems.push(crate::tr!(
                                     "{at}.intents.{handler}: фраза — строка",
@@ -2230,6 +2250,10 @@ mod tests {
         let phrases: Vec<&str> =
             manifest.contributes.intents[0].phrases.iter().map(|phrase| phrase.template.as_str()).collect();
         assert_eq!(phrases, ["включи радио {station}", "play radio {station}"]);
+        // The panel shows the phrases of its language; one it has none in gets the app's own.
+        assert_eq!(manifest.phrases_in(&en), ["play radio {station}"]);
+        assert_eq!(manifest.phrases_in(&["ru".to_string()]), ["включи радио {station}"]);
+        assert_eq!(manifest.phrases_in(&["de".to_string()]), ["включи радио {station}"]);
         // Without `languages`: Russian.
         assert_eq!(check(&radio()).unwrap().languages, ["ru"]);
     }

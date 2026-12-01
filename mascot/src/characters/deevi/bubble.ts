@@ -1,9 +1,10 @@
 // Deevi's bubble (the designer's handoff 1.2.0, 24.11.2026): a clear shell in a pale, cooler shade of the mood's colour,
-// and inside it three soft balls of light — the mood's colour (his own lime at rest), a lighter shade and a slightly
-// warmer one — drifting slowly. The colours come from the mood's colour the same way for both bodies, so the flat one
-// and the 3D one agree; the motion of the balls is the rig's (rig.ts `innerOf`).
+// and light inside it. Since the handoff of 28.11.2026 the light is a core in the body's own shape that fills the shell,
+// in the mood's colour (his own lime at rest), with two soft balls in a lighter and a warmer shade drifting over it.
+// The colours come from the mood's colour the same way for both bodies, so the flat one and the 3D one agree; the
+// motion of the light is the rig's (rig.ts `innerOf`).
 //
-// Colour maths, as in the handoff: r128 shifted hue and mixed the balls on the raw sRGB numbers, and mixed the shell
+// Colour maths, as in the handoff: r128 shifted hue and mixed the shades on the raw sRGB numbers, and mixed the shell
 // toward white in linear light. Kept, so the shades are the designer's.
 
 /** sRGB, each 0..1. */
@@ -54,7 +55,7 @@ function offsetHsl([r, g, b]: RGB, dh: number, ds: number, dl: number): RGB {
 }
 
 export interface BubbleColors {
-    /** The three balls of light inside: the mood's colour, a lighter shade, a slightly warmer one. */
+    /** The light inside: the core in the mood's colour, then a lighter shade and a warmer, brighter one. */
     inner: [RGB, RGB, RGB];
     /** The shell: a cooler, paler shade. */
     shell: RGB;
@@ -64,18 +65,25 @@ export interface BubbleColors {
 export function bubbleOf(color: readonly number[]): BubbleColors {
     const core: RGB = [color[0] / 255, color[1] / 255, color[2] / 255];
     return {
-        inner: [core, mixRaw(core, WHITE, 0.35), offsetHsl(core, -0.05, 0.05, 0)],
+        inner: [core, mixRaw(core, WHITE, 0.55), offsetHsl(core, -0.07, 0.1, 0.1)],
         shell: mixLinear(offsetHsl(core, 0.12, -0.1, 0), WHITE, 0.55),
     };
 }
 
-/** The balls of light: radius and brightness, how far and how fast each drifts, and where in its path it starts. Units
- * as in rig.ts (the body is 2 × 2.2). */
+/** The light inside, drawn in this order: the core, the body's own shape at 88 % that fills the shell and barely moves,
+ * then two soft balls drifting over it. For each: its shape, size (the core's scale of the body, a ball's radius) and
+ * brightness, how far and how fast it drifts and where in its path it starts, how much it swells with the talking
+ * mouth, and `falloff`, how its light fades toward the edge (`pow(facing, falloff)`: under 1 stays bright almost to the
+ * edge, over 1 fades early). Units as in rig.ts (the body is 2 × 2.2). */
 export const INNER = [
-    { r: 0.8, alpha: 1.0, ax: 0.07, ay: 0.06, speed: 0.6, phase: 0 },
-    { r: 0.5, alpha: 0.8, ax: 0.32, ay: 0.28, speed: 0.9, phase: 2.1 },
-    { r: 0.44, alpha: 0.8, ax: 0.32, ay: 0.3, speed: 1.15, phase: 4.2 },
+    { shape: 'body', r: 0.88, alpha: 1.0, ax: 0.03, ay: 0.03, speed: 0.6, phase: 0, swell: 0.04, falloff: 0.55 },
+    { shape: 'ball', r: 0.72, alpha: 0.85, ax: 0.24, ay: 0.22, speed: 0.9, phase: 2.1, swell: 0.14, falloff: 1.3 },
+    { shape: 'ball', r: 0.64, alpha: 0.85, ax: 0.26, ay: 0.24, speed: 1.15, phase: 4.2, swell: 0.14, falloff: 1.3 },
 ] as const;
+
+/** The 3D light's brightness at `rho` of the way from its middle (0) to its edge (1), seen flat: the surface there faces
+ * the viewer by √(1 − rho²), raised to `falloff`. */
+export const glowAt = (rho: number, falloff: number): number => (1 - Math.min(1, rho * rho)) ** (falloff / 2);
 
 export const cssRgb = (c: RGB, alpha = 1): string =>
     `rgba(${Math.round(c[0] * 255)},${Math.round(c[1] * 255)},${Math.round(c[2] * 255)},${alpha})`;

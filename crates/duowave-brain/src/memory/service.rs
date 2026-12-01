@@ -356,7 +356,8 @@ impl MemoryService {
     /// chosen (src/talk); a card of before or one's own text keeps answering as her.
     fn built_in_name(&self) -> String {
         if crate::talk::input::on_computer(&self.settings) {
-            crate::talk::pack::of(Lang::Ru).name.to_string()
+            // In the household's language: Deevi in an English home (28.11).
+            crate::talk::pack::of(crate::dialog::system_prompt::computer_lang(&self.settings)).name.to_string()
         } else {
             "Алиса".to_string()
         }

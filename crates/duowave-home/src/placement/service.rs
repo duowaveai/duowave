@@ -243,6 +243,8 @@ impl PlacementService {
                         | "station.state"
                         | "tasks.changed"
                         | "workshop.changed"
+                        | "talk.changed"
+                        | "talk.place"
                         | "works.run"
                         | "home.devices.changed"
                         | "router.deal"

@@ -1,0 +1,170 @@
+/* «Обзор», «Модель» and «Расход» (docs/plans/one-interface.md, stage 6; boards `Settings`, `SetModel`, `PhSettings`):
+   what these pages need beyond the kit's parts. Every rule uses the kit's tokens only, so the dark theme and a
+   person's own colours work without rules of their own. Prefix `k-set-main-`. */
+
+/* ─── Marks in a row ────────────────────────────────────────────── */
+
+/* «Используется» (board `SetModel`): a dark round mark with a white check at the right of an account. */
+.k-set-main-mark {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: var(--k-r-pill);
+    background: var(--k-ink);
+    color: var(--k-on-ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+.k-set-main-mark svg { stroke-width: 2.5; }
+
+/* The first letter of a service without a mark of its own, in the round tile of its row. */
+.k-set-main-letter { font-size: 14px; line-height: 1; font-weight: 600; color: var(--k-text); }
+.k-tile.is-lg .k-set-main-letter { font-size: 18px; }
+
+/* A row whose value is a model name: the name gives way to the title and is cut with «…», never pushed out. */
+.k-set-main-picks .k-row-value { flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.k-set-main-clip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The found-here chip stands where a row's second line stands (the kit's chip is 2 points taller than the board's, so
+   no gap above it: the row keeps the board's height). */
+.k-set-main-found { display: flex; min-width: 0; }
+/* On a phone the button beside it leaves the chip less room than its words: they wrap inside the chip. */
+.k-set-main-found .k-chip { max-width: 100%; height: auto; min-height: 24px; padding-top: 3px; padding-bottom: 3px; white-space: normal; }
+
+/* ─── A choice of one from a list (a model, the backup, how long to think) ──────────────────────────────────── */
+
+.k-set-main-option {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 6px 16px;
+    border: 0;
+    background: transparent;
+    color: var(--k-text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    min-width: 0;
+}
+.k-set-main-option:hover { background: var(--k-hover); }
+.k-set-main-option:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-set-main-option:disabled { cursor: default; opacity: 0.4; }
+.k-set-main-option[aria-checked='true']:disabled { opacity: 1; }
+.k-group > .k-set-main-option:first-child { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
+.k-group > .k-set-main-option:last-child { border-bottom-left-radius: var(--k-r-card); border-bottom-right-radius: var(--k-r-card); }
+.k-set-main-option-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
+.k-set-main-option-t { font-size: 15px; line-height: 22px; font-weight: 500; overflow-wrap: anywhere; }
+.k-set-main-option-s { font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+/* The place of the check is kept on every row: the words do not move when the choice does. */
+.k-set-main-option-tick { width: 28px; height: 28px; flex: none; display: inline-flex; align-items: center; justify-content: center; }
+
+/* ─── Windows ───────────────────────────────────────────────────── */
+
+/* A field and its button in one line (a key, a model name, an invite code); the button goes under on a phone. */
+.k-set-main-inline { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; }
+.k-set-main-inline > .k-field { flex: 1 1 220px; }
+.k-set-main-inline > .k-btn { margin-bottom: 2px; }
+
+/* What the model gets with every question: the gateway's text as it is, lines kept (a div: the old look sets every
+   `pre` in a monospace font). */
+.k-set-main-pre {
+    margin: 0;
+    padding: 12px 16px;
+    border-radius: var(--k-r-inner);
+    background: var(--k-card);
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* A service's own share of its limit (DuoWave): the words and a bar under them. */
+.k-set-main-quota { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
+.k-set-main-quota.is-warn .k-progress-fill { background: var(--k-warn); }
+.k-set-main-quota.is-danger .k-progress-fill { background: var(--k-danger); }
+
+/* Links of a window: «Где взять ключ», «Лимиты». */
+.k-set-main-links { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* The steps of a sign-in under its row: the page of the service, the code. */
+.k-set-main-steps { padding: 0 16px 14px; font-size: 13px; line-height: 19px; color: var(--k-sub); }
+
+/* ─── «Расход» ──────────────────────────────────────────────────── */
+
+.k-set-main-total {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 16px 20px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-set-main-sum { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; }
+.k-set-main-usd {
+    font-family: var(--k-font-head);
+    font-weight: 300;
+    font-size: 32px;
+    line-height: 1.16;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--k-text);
+}
+.k-set-main-shares { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+
+/* Money in a row: the sum and under it what it means («дома», «по подписке», «без цены» are words, not sums). */
+.k-set-main-money { display: inline-flex; flex-direction: column; align-items: flex-end; text-align: right; white-space: nowrap; }
+.k-set-main-money-main { font-size: 13px; line-height: 18px; font-weight: 500; color: var(--k-text); font-variant-numeric: tabular-nums; }
+.k-set-main-money.is-word .k-set-main-money-main { font-weight: 400; color: var(--k-sub); }
+.k-set-main-money-sub { font-size: 12px; line-height: 16px; color: var(--k-sub); }
+
+/* By days: the day · its bar · money and tokens. One colour, a pill; the values are written, no legend. */
+.k-set-main-day {
+    display: grid;
+    grid-template-columns: minmax(84px, 112px) minmax(0, 1fr) minmax(88px, auto);
+    align-items: center;
+    gap: 12px;
+    min-height: 52px;
+    box-sizing: border-box;
+    padding: 6px 16px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--k-sub);
+}
+.k-set-main-bar { display: block; height: 8px; border-radius: var(--k-r-pill); background: var(--k-tabs); overflow: hidden; }
+.k-set-main-bar > span { display: block; height: 100%; border-radius: var(--k-r-pill); background: var(--k-ink); }
+
+/* A deal: its time in place of a row's icon. */
+.k-set-main-time { flex: none; min-width: 44px; padding-top: 2px; font-size: 13px; line-height: 19px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-set-main-time.is-day { min-width: 96px; }
+.k-set-main-seat { margin-left: 8px; font-size: 12px; line-height: 16px; font-weight: 400; color: var(--k-sub); white-space: nowrap; }
+.k-set-main-link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--k-line);
+    text-underline-offset: 2px;
+    cursor: pointer;
+}
+.k-set-main-link:hover { color: var(--k-text); text-decoration-color: currentColor; }
+
+/* The price of a model: two numbers side by side, two more under them. */
+.k-set-main-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.k-set-main-fields .k-input { font-variant-numeric: tabular-nums; }
+
+@media (max-width: 560px) {
+    .k-set-main-day { grid-template-columns: minmax(72px, 92px) minmax(0, 1fr) minmax(80px, auto); gap: 8px; }
+    .k-set-main-time.is-day { min-width: 0; }
+    .k-set-main-fields { grid-template-columns: minmax(0, 1fr); }
+    .k-set-main-inline > .k-btn { flex: 1 1 100%; }
+}

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { BusQuestion, api, can, problemOf } from '../api';
 import { tr } from '../i18n';
+import { Button, Chip, Note } from '../kit/parts';
 import { Sheet } from '../ui/sheet';
 import { busChanged, useBusVersion } from './state';
 import { DANGER_TITLES } from './words';
@@ -53,41 +54,33 @@ export function ConsentSheet() {
         setHidden((n) => n + 1);
     };
     const waiting = questions.filter((entry) => !later.has(entry.id)).length;
-    const spin = (what: 'yes' | 'no') => busy === what && <span class="spinner spinner-sm" aria-hidden="true" />;
     return (
         <Sheet
             title={once ? tr.bus.wantsDanger(question.fromTitle) : tr.bus.asksAccess(question.fromTitle)}
-            meta={waiting > 1 ? <span class="win-chip">{tr.bus.moreQuestions(waiting - 1)}</span> : undefined}
+            meta={waiting > 1 ? <Chip>{tr.bus.moreQuestions(waiting - 1)}</Chip> : undefined}
             onClose={postpone}
             footer={
                 <>
-                    <button class="btn btn-quiet" disabled={!!busy} onClick={postpone}>
+                    <span class="k-win-grow" />
+                    <Button kind="ghost" disabled={!!busy} onClick={postpone}>
                         {tr.bus.later}
-                    </button>
-                    <button class="btn btn-plain" disabled={!!busy} aria-busy={busy === 'no' || undefined} onClick={() => void answer(false)}>
-                        {spin('no')}
+                    </Button>
+                    <Button disabled={!!busy && busy !== 'no'} busy={busy === 'no'} onClick={() => void answer(false)}>
                         {once ? tr.bus.no : tr.bus.deny}
-                    </button>
-                    <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'yes' || undefined} onClick={() => void answer(true)}>
-                        {spin('yes')}
+                    </Button>
+                    <Button kind="dark" disabled={!!busy && busy !== 'yes'} busy={busy === 'yes'} onClick={() => void answer(true)}>
                         {once && !question.standing ? tr.bus.allowOnce : tr.bus.allow}
-                    </button>
+                    </Button>
                 </>
             }
         >
-            <p class="win-lead">{tr.bus.wants(question.fromTitle, question.what)}</p>
+            <p class="k-lead">{tr.bus.wants(question.fromTitle, question.what)}</p>
             {once && question.danger && (
-                <p class="win-callout m-0">
-                    {(question.standing ? tr.bus.standingNote : tr.bus.dangerNote)(DANGER_TITLES[question.danger] ?? question.danger)}
-                </p>
+                <Note tone="warn">{(question.standing ? tr.bus.standingNote : tr.bus.dangerNote)(DANGER_TITLES[question.danger] ?? question.danger)}</Note>
             )}
-            {question.root && <p class="win-note">{tr.bus.startedBy(question.root)}</p>}
-            <p class="win-note">{once ? tr.bus.answerOnce : tr.bus.answerRemembered}</p>
-            {error && (
-                <p class="win-callout m-0" role="alert">
-                    {error}
-                </p>
-            )}
+            {question.root && <p class="k-sub">{tr.bus.startedBy(question.root)}</p>}
+            <p class="k-sub">{once ? tr.bus.answerOnce : tr.bus.answerRemembered}</p>
+            {error && <Note tone="danger">{error}</Note>}
         </Sheet>
     );
 }

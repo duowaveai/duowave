@@ -2640,6 +2640,12 @@ impl PluginHost {
         Ok(self.view_of(&plugin).await)
     }
 
+    /// Whether a private setting of a package (or of a draft, before it is one) has its value in the safe: a key the
+    /// chat's card saved (docs/plans/own-agent/home-agent.md, decision 10). Never the value.
+    pub fn private_set(&self, id: &str, key: &str) -> bool {
+        self.secrets.has(&crate::secrets::plugin_secret(id, key))
+    }
+
     /// Writes settings checked against a manifest (`check_settings`): the plain ones among the plugins' settings, the
     /// private ones into the gateway's safe. Also before the package is known: the workshop writes a new plugin's
     /// settings before its first start (docs/plans/voice-creation.md, stage 4).
@@ -3077,12 +3083,7 @@ impl PluginHost {
             contributes: manifest
                 .as_ref()
                 .map(|manifest| ContributesView {
-                    phrases: manifest
-                        .contributes
-                        .intents
-                        .iter()
-                        .flat_map(|intent| intent.phrases.iter().map(|phrase| phrase.template.clone()))
-                        .collect(),
+                    phrases: manifest.phrases_in(&crate::locale::preferences(&self.settings)),
                     tools: manifest.contributes.tools.iter().map(|tool| tool.name.clone()).collect(),
                     media: manifest
                         .contributes

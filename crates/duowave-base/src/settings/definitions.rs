@@ -233,6 +233,27 @@ pub const CLOUD_SPEECH: SettingDefinition<Value> = SettingDefinition {
     parse: |value| value.is_object().then(|| value.clone()),
 };
 
+/// The person the desktop app's own window signs in as without a password (docs/plans/onboarding-computer.md,
+/// part K): this computer's owner, by their id. The computer's own (`LOCAL_SETTINGS`): a move never carries it.
+pub const PANEL_WINDOW_OWNER: SettingDefinition<String> = SettingDefinition {
+    key: "panel_window_owner",
+    scope: SettingScope::Global,
+    description: "Владелец этого компьютера: его окно приложения входит без пароля",
+    sensitive: false,
+    parse: as_string,
+};
+
+/// Where a computer hears and speaks (src/speech/cloud_speech.rs, `ComputerSpeech`; docs/plans/onboarding-computer.md,
+/// parts D–F): `{hearing, voice}` each `here` or `cloud`, the bridge while the model downloads, the variant that set
+/// them. The computer's own (`LOCAL_SETTINGS`).
+pub const COMPUTER_SPEECH: SettingDefinition<Value> = SettingDefinition {
+    key: "computer_speech",
+    scope: SettingScope::Global,
+    description: "Где компьютер слышит и говорит",
+    sensitive: false,
+    parse: |value| value.is_object().then(|| value.clone()),
+};
+
 /// Whether the gateway reads the packages' catalog (src/plugins/catalog.rs): asking for it tells the site the
 /// gateway's address, as the update checks do. On unless the owner turns it off.
 pub const PACKAGES_CATALOG: SettingDefinition<bool> = SettingDefinition {
@@ -586,6 +607,13 @@ pub struct Brain {
     /// «Когда у модели кончился лимит и запасной нет» (docs/plans/provider-limits.md): unset — ask once by voice.
     #[serde(default, rename = "onLimit", skip_serializing_if = "Option::is_none")]
     pub on_limit: Option<OnLimit>,
+    /// «Выбирать самому» for the fast model (docs/plans/one-interface.md, stage 10): the gateway keeps `fast` itself;
+    /// a person's own pick turns it off. Unset — off, as before.
+    #[serde(default, rename = "autoFast", skip_serializing_if = "std::ops::Not::not")]
+    pub auto_fast: bool,
+    /// The same for the smart model.
+    #[serde(default, rename = "autoSmart", skip_serializing_if = "std::ops::Not::not")]
+    pub auto_smart: bool,
 }
 
 /// What the station does when a profile's provider is out of its limit and nothing stands in for it, in «Вместе»:
@@ -665,6 +693,8 @@ pub const BRAIN: SettingDefinition<Brain> = SettingDefinition {
             backup: pick("backup"),
             backup_by: object.get("backupBy").and_then(|by| serde_json::from_value(by.clone()).ok()),
             on_limit: object.get("onLimit").and_then(Value::as_str).and_then(OnLimit::parse),
+            auto_fast: object.get("autoFast").and_then(Value::as_bool).unwrap_or(false),
+            auto_smart: object.get("autoSmart").and_then(Value::as_bool).unwrap_or(false),
         })
     },
 };
@@ -1115,6 +1145,21 @@ pub const HELPERS: SettingDefinition<Vec<crate::core::helpers::HelperSetting>> =
     parse: crate::core::helpers::parse_helpers,
 };
 
+/// «Где работает» (docs/plans/one-interface.md, stage 10, item 6): the device the person chose for one ability —
+/// `hearing`, `voice`, `model` — by its entry's id in `helpers`, or `self` for this computer. The home takes it while it
+/// gives that ability, and goes by the list's order otherwise. Unset — the order alone, as before. Each gateway's own:
+/// it does not travel with the settings package.
+pub const HELPERS_CHOSEN: SettingDefinition<BTreeMap<String, String>> = SettingDefinition {
+    key: "helpers_chosen",
+    scope: SettingScope::Global,
+    description: "Где работает каждое умение",
+    sensitive: false,
+    parse: |value| {
+        let object = value.as_object()?;
+        Some(object.iter().filter_map(|(ability, id)| Some((ability.clone(), id.as_str()?.to_string()))).collect())
+    },
+};
+
 /// A room of the home (docs/plans/home-and-devices.md, «Комнаты», stage 2): what may differ in one device's room —
 /// Alice's mode, the volume, who answers here; none — as in the whole home. The name and the room are the device's
 /// own (its record in `stations`). Kept at the centre, by device.
@@ -1315,7 +1360,8 @@ pub struct TalkVoice {
     /// Speaking over the computer stops it — once the echo check has passed (К7).
     #[serde(default = "yes")]
     pub barge_in: bool,
-    /// The strip over all windows while a talk goes on (К8).
+    /// The strip over all windows (К8): a thin line at the top of the screen, opening into the island while a talk or
+    /// a work goes on (docs/plans/voice-pill.md).
     #[serde(default = "yes")]
     pub strip: bool,
     /// The word on the computer (К10): the microphone is open all the time, its sound only for the word's program.
@@ -1331,6 +1377,10 @@ pub struct TalkVoice {
     /// judges it — and at the next press too. Off: only the key ends it, as in Handy (the owner, 27.11).
     #[serde(default = "yes")]
     pub auto_end: bool,
+    /// The microphone the computer's ear listens with, by its name; none — the system's (the owner, 28.11: another
+    /// microphone can be chosen on the first steps).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 impl Default for TalkVoice {
@@ -1343,6 +1393,7 @@ impl Default for TalkVoice {
             echo: None,
             activation: KeyActivation::default(),
             auto_end: true,
+            input: None,
         }
     }
 }

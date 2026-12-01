@@ -2,15 +2,16 @@
 // шаги «Примерка», «Личное», «Ваше «да»», «На столе»). Окно собирает готовые части в одно место: та же плитка на кусочке
 // стола (стенд) с примером данных — её место на столе ждёт пунктиром; фразы для колонки — нажать или сказать, ответ из
 // примера; «Что ему нужно» — обычное можно сказать, личное только руками (пока поле открыто, микрофон выключен); «Что
-// ему можно» — права, янтарь — то, что уходит из дома. Внизу — «Переделать…», «В черновики», «Только фразы» и лаймовая
-// «На стол»; пустой обязательный ключ — вместо неё «Вставить ключ». Первую установку и новые права одобряют рукой:
+// ему можно» — права, янтарь — то, что уходит из дома. Внизу — «Переделать…», «В черновики», «Только фразы» и тёмная
+// «На стол» (лайм — только у микрофона); пустой обязательный ключ — вместо неё «Вставить ключ». Первую установку и новые права одобряют рукой:
 // янтарная плашка «Станет: …» и «Одобрить и поставить · Enter» (голос можно подделать). Без новых прав «На стол» ставит
 // сразу. Поставили — плитка садится на своё место настоящим листом с меткой «новый», и только теперь в ней ваши данные.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { DraftView, InstallPlan, InstallReport, PhraseReport, api, can, problemOf } from '../api';
-import { IconLock, IconMicOff, IconPlay } from '../icons';
+import { KLock, KMicOff, KPlay } from '../kit/icons';
+import { Button, Chip, Chips, IconButton, Input, Kbd, Note, PageHead, Section, Segments, StatusDot } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { registerPlugin, unregisterPlugin } from '../shell/registry';
 import type { SlotContribution } from '../shell/slot';
@@ -30,6 +31,7 @@ import { DraftCardPreview } from '../cards/draft-card';
 import { faceWord } from './draft-tile';
 import { formatList, tr } from '../i18n';
 import { byMode } from '../words';
+import '../kit/areas/apps.css';
 
 /** Ширина плитки на столе: так она встанет. */
 const WIDTHS = { narrow: 240, normal: 300, wide: 420 } as const;
@@ -59,8 +61,8 @@ function willBe(draft: DraftView, plan: InstallPlan): string {
 export function FittingSection() {
     const panel = usePanel();
     const id = panel.link.section === 'fitting' ? panel.link.tab : undefined;
-    if (!can('plugins.manage')) return <p class="t-caption m-0">{tr.fitting.needManage}</p>;
-    if (!id) return <p class="t-caption m-0">{tr.fitting.nothingToTry}</p>;
+    if (!can('plugins.manage')) return <Note>{tr.fitting.needManage}</Note>;
+    if (!id) return <Note>{tr.fitting.nothingToTry}</Note>;
     return <Fitting key={id} id={id} yes={'yes' in panel.link.query} redo={'redo' in panel.link.query} />;
 }
 
@@ -293,63 +295,63 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
         if (value !== undefined && value !== null && value !== '') setValues((before) => ({ ...before, [need.key]: value }));
     });
 
-    if (problem && !draft) return <p class="t-caption c-dot-offline m-0">{problem}</p>;
-    if (!draft || !plan) return <p class="t-caption m-0">{tr.fitting.openingDraft}</p>;
+    if (problem && !draft) return <Note tone="danger">{problem}</Note>;
+    if (!draft || !plan) return <p class="k-sub">{tr.fitting.openingDraft}</p>;
 
     const face = draft.meta.kind;
     const asked = draft.meta.by === 'voice' ? byMode(tr.fitting.askedSpeaker, tr.fitting.askedVoice) : null;
     const seconds = draft.meta.stage === 'ready' ? null : draft.meta.stage;
 
     return (
-        <div class="fitting desk-window-wide">
-            <div class="fitting-chips">
-                <span class="fit-chip">
-                    <span class="fit-dot is-agent" aria-hidden="true" />
-                    {tr.fitting.madeByAgent}{asked ? ` · ${asked}` : ''}
-                </span>
-                <span class="fit-chip">{tr.fitting.draftNothingInstalled}</span>
-                {seconds && <span class="fit-chip">{seconds === 'working' ? tr.fitting.agentStillWorking : seconds}</span>}
-                <span class="fitting-sp" />
-                <button class="pill" onClick={() => panel.go('skills', 'workshop', id)}>
+        <div class="k-apps-fitting">
+            <div class="k-apps-fit-chips">
+                <Chips>
+                    <Chip>
+                        <StatusDot tone="run" />
+                        {tr.fitting.madeByAgent}
+                        {asked ? ` · ${asked}` : ''}
+                    </Chip>
+                    <Chip>{tr.fitting.draftNothingInstalled}</Chip>
+                    {seconds && <Chip>{seconds === 'working' ? tr.fitting.agentStillWorking : seconds}</Chip>}
+                </Chips>
+                <Button size="sm" onClick={() => panel.go('skills', 'workshop', id)}>
                     {tr.fitting.openCode}
-                </button>
+                </Button>
             </div>
-            <div class="fitting-body">
-                <div class="fitting-col">
-                    <div>
-                        <h3 class="fitting-title">{title}</h3>
-                        <p class="t-caption m-0">{draft.meta.note ?? `${word[0].toUpperCase()}${word.slice(1)}: ${draft.meta.asked}`}</p>
-                    </div>
-                    <div class="fitting-stand">
-                        <div class="fitting-stand-top">
+            <div class="k-apps-fit">
+                <div class="k-apps-fit-col">
+                    <PageHead title={title} lead={draft.meta.note ?? `${word[0].toUpperCase()}${word.slice(1)}: ${draft.meta.asked}`} />
+                    <div class="k-apps-stand">
+                        <div class="k-apps-stand-top">
                             {face === 'widget' && (
-                                <div class="seg" role="group" aria-label={tr.fitting.widthLabel}>
-                                    {(Object.keys(WIDTHS) as Width[]).map((entry) => (
-                                        <button key={entry} aria-pressed={width === entry} onClick={() => setWidth(entry)}>
-                                            {widthWords()[entry]}
-                                        </button>
-                                    ))}
-                                </div>
+                                <Segments<Width>
+                                    role="group"
+                                    size="sm"
+                                    label={tr.fitting.widthLabel}
+                                    value={width}
+                                    onChange={setWidth}
+                                    items={(Object.keys(WIDTHS) as Width[]).map((entry) => ({ id: entry, label: widthWords()[entry] }))}
+                                />
                             )}
-                            <span class="t-caption">{asWindow ? tr.fitting.standWindow : face === 'widget' ? tr.fitting.standWidget : tr.fitting.standSample}</span>
+                            <span class="k-small k-apps-stand-say">{asWindow ? tr.fitting.standWindow : face === 'widget' ? tr.fitting.standWidget : tr.fitting.standSample}</span>
                             {hasWindow && (
-                                <button class="pill" aria-pressed={asWindow} onClick={() => setAsWindow(!asWindow)}>
+                                <Button size="sm" aria-pressed={asWindow} onClick={() => setAsWindow(!asWindow)}>
                                     {asWindow ? tr.fitting.collapse : tr.fitting.expand}
-                                </button>
+                                </Button>
                             )}
                         </div>
-                        <div class="fitting-tile" style={{ width: asWindow ? '100%' : `${face === 'widget' ? WIDTHS[width] : 340}px` }}>
+                        <div class="k-apps-fit-tile" style={{ width: asWindow ? '100%' : `${face === 'widget' ? WIDTHS[width] : 340}px` }}>
                             {face === 'theme' ? (
-                                <div class="flex flex-col gap-8">
-                                    <p class="t-caption m-0">{tr.fitting.themeVisible}</p>
+                                <div class="k-apps-stack">
+                                    <p class="k-small">{tr.fitting.themeVisible}</p>
                                     {themeBefore ? (
-                                        <button class="pill" onClick={untryTheme}>
+                                        <Button size="sm" onClick={untryTheme}>
                                             {tr.fitting.untryTheme}
-                                        </button>
+                                        </Button>
                                     ) : (
-                                        <button class="pill" disabled={busy !== null} onClick={() => void tryTheme()}>
+                                        <Button size="sm" disabled={busy !== null} onClick={() => void tryTheme()}>
                                             {tr.fitting.tryTheme}
-                                        </button>
+                                        </Button>
                                     )}
                                 </div>
                             ) : code ? (
@@ -363,12 +365,12 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                     onWindow={setHasWindow}
                                 />
                             ) : draft.files.some((file) => file.path === 'panel.js') ? (
-                                <div class="draft-ask">
-                                    <p class="t-caption m-0">{asked ? byMode(tr.fitting.askedSpeakerCode, tr.fitting.askedVoiceCode) : tr.fitting.loading}</p>
+                                <div class="k-apps-stack">
+                                    <p class="k-small">{asked ? byMode(tr.fitting.askedSpeakerCode, tr.fitting.askedVoiceCode) : tr.fitting.loading}</p>
                                     {asked && (
-                                        <button class="pill" onClick={() => void mayRunDraft(id).then(setCode)}>
+                                        <Button size="sm" onClick={() => void mayRunDraft(id).then(setCode)}>
                                             {tr.fitting.show}
-                                        </button>
+                                        </Button>
                                     )}
                                 </div>
                             ) : (
@@ -377,201 +379,198 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                     nonce={draft.meta.updated + version}
                                     trying={{ example: true, settings: plainValues }}
                                     onWidget={setWidget}
-                                    fallback={<p class="t-caption m-0">{(draft.meta.kind === 'theme' ? tr.fitting.noWidgetTheme : tr.fitting.noWidgetThing)(byMode(tr.fitting.onlyPhrasesSpeaker, tr.fitting.onlyPhrasesVoice))}</p>}
+                                    fallback={<p class="k-small">{(draft.meta.kind === 'theme' ? tr.fitting.noWidgetTheme : tr.fitting.noWidgetThing)(byMode(tr.fitting.onlyPhrasesSpeaker, tr.fitting.onlyPhrasesVoice))}</p>}
                                 />
                             )}
                         </div>
-                        <span class="fitting-note t-caption">{tr.fitting.sampleNote}</span>
+                        <span class="k-small k-apps-stand-note">{tr.fitting.sampleNote}</span>
                     </div>
                     {plan.phrases.length > 0 && (
-                        <>
-                            <div class="fitting-h">
-                                {tr.fitting.hears} <span class="t-caption">{tr.fitting.hearsHint}</span>
-                            </div>
-                            <div class="fitting-phrases">
-                                {plan.phrases.map((template) => {
-                                    const answer = tried[template];
-                                    const said = typeof answer === 'string' ? answer : (answer?.speech ?? answer?.error ?? (answer?.matched ? tr.fitting.answeredNoSpeech : answer ? tr.fitting.unknownPhrase : null));
-                                    return (
-                                        <div key={template} class="fitting-phrase">
-                                            <button class="fitting-play" aria-label={tr.fitting.tryPhrase(shown(template))} disabled={busy !== null} onClick={() => void tryPhrase(template)}>
-                                                <IconPlay size={10} />
-                                            </button>
-                                            «{shown(template)}»
-                                            {said && <span class="fitting-answer">«{said}»</span>}
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </>
+                        <Section title={tr.fitting.hears} aside={tr.fitting.hearsHint} group>
+                            {plan.phrases.map((template) => {
+                                const answer = tried[template];
+                                const said = typeof answer === 'string' ? answer : (answer?.speech ?? answer?.error ?? (answer?.matched ? tr.fitting.answeredNoSpeech : answer ? tr.fitting.unknownPhrase : null));
+                                return (
+                                    <div key={template} class="k-row is-compact">
+                                        <IconButton icon={KPlay} size={14} label={tr.fitting.tryPhrase(shown(template))} disabled={busy !== null} onClick={() => void tryPhrase(template)} />
+                                        <span class="k-row-main">
+                                            <span class="k-row-t">«{shown(template)}»</span>
+                                            {said && <span class="k-row-s">«{said}»</span>}
+                                        </span>
+                                    </div>
+                                );
+                            })}
+                        </Section>
                     )}
                 </div>
-                <div class="fitting-col">
-                    <div class="fitting-block">
-                        <div class="fitting-h">{tr.fitting.needs}</div>
-                        {draft.needs.length === 0 && <p class="t-caption m-0">{tr.fitting.needsNothing}</p>}
-                        {plain.length > 0 && (
-                            <>
-                                <div class="fitting-group">
-                                    <b>{tr.fitting.groupPlainBold}</b>{tr.fitting.groupPlainRest}
-                                </div>
-                                {plain.map((need) => (
-                                    <label key={need.key} class="fitting-row">
-                                        <span>{need.title}</span>
-                                        <SettingInput field={need} value={values[need.key]} busy={busy !== null} onChange={(value) => setValues((before) => ({ ...before, [need.key]: value }))} />
-                                    </label>
-                                ))}
-                            </>
-                        )}
-                        {secret.length > 0 && (
-                            <>
-                                {plain.length > 0 && <div class="fitting-sep" />}
-                                <div class="fitting-group">
-                                    <IconLock size={13} />
-                                    <b>{tr.fitting.groupPrivateBold}</b>{tr.fitting.groupPrivateRest}
-                                </div>
-                                <div
-                                    ref={keyField}
-                                    class={`fitting-keys${privateOpen ? ' is-open' : ''}`}
-                                    // Enter в поле ключа — «Готово»: поле закрывается, микрофон снова можно.
-                                    onKeyDown={(event) => event.key === 'Enter' && (event.target as HTMLElement).blur()}
-                                >
-                                    {secret.map((need) => (
-                                        <label key={need.key} class="fitting-row">
-                                            <span>
-                                                {need.title}
-                                                {need.required ? '' : tr.fitting.optionalSuffix}
-                                            </span>
-                                            <SettingInput field={{ ...need, secret: true }} value={values[need.key]} busy={busy !== null} onChange={(value) => setValues((before) => ({ ...before, [need.key]: value }))} onPrivate={setPrivateOpen} />
+                <div class="k-apps-fit-col">
+                    <Section title={tr.fitting.needs}>
+                        <div class="k-apps-block">
+                            {draft.needs.length === 0 && <p class="k-small">{tr.fitting.needsNothing}</p>}
+                            {plain.length > 0 && (
+                                <>
+                                    <p class="k-small">
+                                        <b>{tr.fitting.groupPlainBold}</b>
+                                        {tr.fitting.groupPlainRest}
+                                    </p>
+                                    {plain.map((need) => (
+                                        <label key={need.key} class="k-field">
+                                            <span class="k-field-label">{need.title}</span>
+                                            <SettingInput field={need} value={values[need.key]} busy={busy !== null} onChange={(value) => setValues((before) => ({ ...before, [need.key]: value }))} />
                                         </label>
                                     ))}
-                                </div>
-                                <ul class="fitting-private">
-                                    {privateOpen && (
-                                        <li class="is-mic">
-                                            <IconMicOff size={13} />
-                                            {tr.fitting.micOffWhileKey}
+                                </>
+                            )}
+                            {secret.length > 0 && (
+                                <>
+                                    {plain.length > 0 && <hr class="k-divider" />}
+                                    <p class="k-small k-apps-lock">
+                                        <KLock size={13} />
+                                        <span>
+                                            <b>{tr.fitting.groupPrivateBold}</b>
+                                            {tr.fitting.groupPrivateRest}
+                                        </span>
+                                    </p>
+                                    <div
+                                        ref={keyField}
+                                        class={`k-apps-keys${privateOpen ? ' is-open' : ''}`}
+                                        // Enter в поле ключа — «Готово»: поле закрывается, микрофон снова можно.
+                                        onKeyDown={(event) => event.key === 'Enter' && (event.target as HTMLElement).blur()}
+                                    >
+                                        {secret.map((need) => (
+                                            <label key={need.key} class="k-field">
+                                                <span class="k-field-label">
+                                                    {need.title}
+                                                    {need.required ? '' : tr.fitting.optionalSuffix}
+                                                </span>
+                                                <SettingInput field={{ ...need, secret: true }} value={values[need.key]} busy={busy !== null} onChange={(value) => setValues((before) => ({ ...before, [need.key]: value }))} onPrivate={setPrivateOpen} />
+                                            </label>
+                                        ))}
+                                    </div>
+                                    <ul class="k-apps-private">
+                                        {privateOpen && (
+                                            <li class="is-mic">
+                                                <KMicOff size={13} />
+                                                {tr.fitting.micOffWhileKey}
+                                            </li>
+                                        )}
+                                        <li>
+                                            <StatusDot tone="ok" />
+                                            {tr.fitting.staysInGateway}
                                         </li>
-                                    )}
-                                    <li>
-                                        <span class="fit-dot is-own" aria-hidden="true" />
-                                        {tr.fitting.staysInGateway}
-                                    </li>
-                                    <li>
-                                        <span class="fit-dot is-own" aria-hidden="true" />
-                                        {tr.fitting.agentCantSee}
-                                    </li>
-                                </ul>
-                            </>
-                        )}
-                    </div>
-                    <div class="fitting-block">
-                        <div class="fitting-h">
-                            {tr.fitting.allowed} <span class="t-caption">{tr.fitting.youApprove}</span>
+                                        <li>
+                                            <StatusDot tone="ok" />
+                                            {tr.fitting.agentCantSee}
+                                        </li>
+                                    </ul>
+                                </>
+                            )}
                         </div>
-                        <PermissionLines plan={plan} needs={draft.needs} />
-                    </div>
+                    </Section>
+                    <Section title={tr.fitting.allowed} aside={tr.fitting.youApprove}>
+                        <div class="k-apps-block">
+                            <PermissionLines plan={plan} needs={draft.needs} />
+                        </div>
+                    </Section>
                 </div>
             </div>
             {redoOpen && !consent && (
                 <form
-                    class="fitting-redo"
+                    class="k-apps-inline-form"
                     onSubmit={(event) => {
                         event.preventDefault();
                         void again(redoWords);
                     }}
                 >
-                    <input class="field" value={redoWords} placeholder={tr.fitting.redoPlaceholder} aria-label={tr.fitting.redoLabel} onInput={(event) => setRedoWords((event.target as HTMLInputElement).value)} />
-                    <button type="submit" class="pill" disabled={busy !== null}>
+                    <Input value={redoWords} placeholder={tr.fitting.redoPlaceholder} aria-label={tr.fitting.redoLabel} onInput={(event) => setRedoWords((event.target as HTMLInputElement).value)} />
+                    <Button type="submit" busy={busy === 'redo'} disabled={busy !== null}>
                         {busy === 'redo' ? tr.fitting.handingToAgent : tr.fitting.redo}
-                    </button>
+                    </Button>
                 </form>
             )}
-            <footer class="fitting-foot">
+            <footer class="k-apps-foot">
                 {consent ? (
-                    <div class="fitting-will" role="group" aria-label={tr.fitting.approvalLabel}>
+                    <div class="k-apps-will" role="group" aria-label={tr.fitting.approvalLabel}>
                         <p>
-                            <b>{tr.fitting.willBeLabel}</b> {willBe(draft, plan)}{tr.fitting.approveByHand}
+                            <b>{tr.fitting.willBeLabel}</b> {willBe(draft, plan)}
+                            {tr.fitting.approveByHand}
                         </p>
-                        <button class="pill pill-lg" disabled={busy !== null} onClick={() => setConsent(false)}>
+                        <Button disabled={busy !== null} onClick={() => setConsent(false)}>
                             {tr.fitting.cancel}
-                        </button>
-                        <button class="pill pill-lg pill-own fitting-approve" disabled={busy !== null} autoFocus onClick={() => void install(true)}>
+                        </Button>
+                        <Button kind="dark" busy={busy === 'install'} disabled={busy !== null} autoFocus onClick={() => void install(true)}>
                             {busy === 'install' ? tr.fitting.installing : tr.fitting.approveAndInstall}
-                            <span class="kbd">Enter</span>
-                        </button>
+                            <Kbd>Enter</Kbd>
+                        </Button>
                     </div>
                 ) : privateOpen ? (
-                    <div class="fitting-say">
-                        <span class="strip-mic is-off" aria-hidden="true">
-                            <IconMicOff size={18} />
-                        </span>
+                    <div class="k-apps-foot-say">
+                        <KMicOff size={18} />
                         <p>
-                            <b>{tr.fitting.micOffBold}</b>{tr.fitting.keyByHand}
+                            <b>{tr.fitting.micOffBold}</b>
+                            {tr.fitting.keyByHand}
                         </p>
-                        <button
-                            class="pill pill-lg pill-ink"
+                        <Button
+                            kind="dark"
                             // Нажатие не уводит фокус раньше времени: кнопка сама закрывает поле.
                             onMouseDown={(event) => event.preventDefault()}
                             onClick={() => (document.activeElement as HTMLElement | null)?.blur()}
                         >
                             {tr.fitting.done}
-                        </button>
+                        </Button>
                     </div>
                 ) : (
                     <>
-                        <div class="fitting-say">
+                        <div class="k-apps-foot-say">
                             <p>
                                 {tr.fitting.sayButtons}{' '}
                                 {keyMissing ? (
                                     <>
-                                        {tr.fitting.keyNotAloud}<b>{tr.fitting.keyByHandBold}</b>.
+                                        {tr.fitting.keyNotAloud}
+                                        <b>{tr.fitting.keyByHandBold}</b>.
                                     </>
                                 ) : plain.length > 0 ? (
                                     <>
-                                        {tr.fitting.orLike}<b>{tr.fitting.orLikeSay(plain[0].title.toLowerCase())}</b>, <b>{tr.fitting.orLikeWider}</b>.
+                                        {tr.fitting.orLike}
+                                        <b>{tr.fitting.orLikeSay(plain[0].title.toLowerCase())}</b>, <b>{tr.fitting.orLikeWider}</b>.
                                     </>
                                 ) : null}
                             </p>
                         </div>
-                        <button class="pill pill-lg" disabled={busy !== null} onClick={() => setRedoOpen(!redoOpen)}>
+                        <Button disabled={busy !== null} onClick={() => setRedoOpen(!redoOpen)}>
                             {tr.fitting.redoEllipsis}
-                        </button>
-                        <button class="pill pill-lg" disabled={busy !== null} onClick={() => void park()}>
+                        </Button>
+                        <Button disabled={busy !== null} onClick={() => void park()}>
                             {tr.fitting.toDrafts}
-                        </button>
+                        </Button>
                         {keyMissing ? (
-                            <button class="pill pill-lg pill-own" onClick={toDesk}>
+                            <Button kind="dark" onClick={toDesk}>
                                 {tr.fitting.pasteKey}
-                            </button>
+                            </Button>
                         ) : (
                             <>
                                 {face === 'widget' && plan.phrases.length > 0 && (
-                                    <button class="pill pill-lg pill-ink" disabled={busy !== null} onClick={() => (needsYes(plan) ? setConsent(true) : void install(false, true))}>
+                                    <Button disabled={busy !== null} onClick={() => (needsYes(plan) ? setConsent(true) : void install(false, true))}>
                                         {tr.fitting.onlyPhrases}
-                                    </button>
+                                    </Button>
                                 )}
-                                <button class="pill pill-lg pill-own" disabled={busy !== null} onClick={toDesk}>
+                                <Button kind="dark" busy={busy === 'install'} disabled={busy !== null} onClick={toDesk}>
                                     {busy === 'install' ? tr.fitting.installing : face === 'widget' ? tr.fitting.toDesk : tr.fitting.enable}
-                                </button>
+                                </Button>
                             </>
                         )}
                     </>
                 )}
             </footer>
-            <div class="fitting-more">
-                <button class="linkish" onClick={() => panel.go('skills', 'workshop', id)}>
+            <div class="k-apps-fit-more">
+                <Button size="sm" kind="ghost" onClick={() => panel.go('skills', 'workshop', id)}>
                     {byMode(tr.fitting.tryOnSpeaker, tr.fitting.tryOnVoice)}
-                </button>
-                <button class="linkish" onClick={dropDraft}>
+                </Button>
+                <Button size="sm" kind="ghost" onClick={dropDraft}>
                     {tr.fitting.dropDraft}
-                </button>
+                </Button>
             </div>
-            {trouble && (
-                <p class="t-caption c-dot-offline m-0" role="alert">
-                    {trouble}
-                </p>
-            )}
+            {trouble && <Note tone="danger">{trouble}</Note>}
         </div>
     );
 }

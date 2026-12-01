@@ -5,9 +5,9 @@
 // добавить провайдера, войти, проверить, выбрать модели (логика — общий хук screens/brain-connect.ts, тот же у витрины
 // стола); слух — useLocalAsr (screens/local-asr.tsx).
 
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
-import type { ProviderView } from '../../api';
+import { api, type LocalBrainView, type ProviderView } from '../../api';
 import { tr } from '../../i18n';
 import { Path, SignInPath, accessLine, useBrainConnect } from '../brain-connect';
 import { localAsrNeedsCard, localAsrPercent, useLocalAsr } from '../local-asr';
@@ -49,9 +49,21 @@ function Said({ mark, title, note }: { mark: 'ok' | 'warn' | 'busy'; title: stri
     );
 }
 
-/** Шаг «Кто думает» первых шагов: доска Brain. */
-export function BrainStep() {
+/**
+ * Шаг «Кто думает» первых шагов: доска Brain. `computer` — шаг «Ваш ИИ» компьютера без колонки
+ * (docs/plans/onboarding-computer.md, часть C): карточка Ollama или LM Studio — только когда одна из них отвечает на
+ * этом компьютере (шлюз только спрашивает их, ничего не добавляя).
+ */
+export function BrainStep({ computer = false }: { computer?: boolean } = {}) {
     const t = tr.onbBrain;
+    const tc = tr.onbComputer.ai;
+    const [localServers, setLocalServers] = useState<LocalBrainView[] | null>(null);
+    useEffect(() => {
+        if (!computer) return;
+        api.localBrains()
+            .then((answer) => setLocalServers(answer.found))
+            .catch(() => setLocalServers([]));
+    }, [computer]);
     const { next } = useOnboarding();
     const [ear] = useLocalAsr();
     const {
@@ -101,6 +113,12 @@ export function BrainStep() {
         local: { title: t.localTitle, chip: backupAway ? undefined : { text: t.localChip }, sub: backupAway ? t.localSubAway : t.localSub },
     };
 
+    // Компьютер без колонки: «Модель на этом компьютере» — только когда такая есть (или уже выбрана).
+    const localNow = !!view?.choice.fast && !!view.providers.find((row) => row.id === view.choice.fast?.provider)?.local;
+    const shownPaths = computer ? paths.filter((which) => which !== 'local' || (localServers?.length ?? 0) > 0 || localNow) : paths;
+    if (computer && localServers && localServers.length > 0) {
+        card.local = { title: localServers[0].title, chip: { text: tc.localFound }, sub: t.localSub };
+    }
     const working = workingOn(path);
     const busy = checking?.path === path ? checking : null;
     const said = problem?.path === path ? problem.text : null;
@@ -308,15 +326,21 @@ export function BrainStep() {
         <div class="ob-brain">
             <div class="ob-brain-head">
                 <h1 class="h2" id="onb-brain-h">
-                    {t.title1}
-                    <br />
-                    {t.title2}
+                    {computer ? (
+                        tc.title
+                    ) : (
+                        <>
+                            {t.title1}
+                            <br />
+                            {t.title2}
+                        </>
+                    )}
                 </h1>
-                <p class="lead">{t.lead}</p>
+                <p class="lead">{computer ? tc.lead : t.lead}</p>
             </div>
 
             <div class="ob-brain-opts" role="group" aria-labelledby="onb-brain-h">
-                {paths.map((which) => (
+                {shownPaths.map((which) => (
                     <button
                         key={which}
                         type="button"
@@ -380,6 +404,7 @@ export function BrainStep() {
                         )}
                     </div>
                 )}
+                {computer && <span class="small">{tc.background}</span>}
                 {!answering && <span class="small">{t.noModelNote}</span>}
             </div>
         </div>

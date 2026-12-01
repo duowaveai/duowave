@@ -89,14 +89,17 @@ export const MINIMAL: Theme = {
     radius: { panel: 16, large: 20, bar: 20 },
     palette: {
         light: {
-            // Основа: белый фон без сияния (решение владельца 08.11.2026), текст, вторичный 56 %, приглушённый 38 %
-            bg: '#FFFFFF',
+            // Основа: почти белый фон дизайн-системы без сияния (холст «Один интерфейс», 30.11), текст, вторичный 56 %,
+            // приглушённый 38 %
+            bg: '#FDFCFC',
             aurora: 'none',
             text: '#000000',
             sub: 'rgba(0, 0, 0, 0.56)',
             mute: 'rgba(0, 0, 0, 0.38)',
             // Карточка — светло-серая #FAFAFA (решение владельца 08.11.2026) с линией, без стекла: блика, тени нет
             'glass-bg': '#FAFAFA',
+            // Карточка дизайн-системы: пузырь фразы в чате, плитка значка в строке (kit/kit.css, --k-card)
+            card: '#F5F3F1',
             'glass-border': '#ECE9E6',
             'glass-hi': 'transparent',
             'glass-shadow': '0 0 0 rgba(0, 0, 0, 0)',
@@ -123,7 +126,7 @@ export const MINIMAL: Theme = {
             'talk-shadow': '0 6px 18px rgba(132, 204, 22, 0.32)',
             'talk-shadow-hi': '0 8px 26px rgba(132, 204, 22, 0.46)',
             // Вторая кнопка — чёрная
-            'ink-bg': '#000000',
+            'ink-bg': '#0B0F0A',
             'ink-hi': '#262626',
             'ink-fg': '#FFFFFF',
             // Исполнители (С1, статусы): работает — лайм, снаружи — янтарь, агент — фиолет, нет — камень
@@ -143,11 +146,6 @@ export const MINIMAL: Theme = {
             // Слои памяти (окно «Память»): дом — бирюзовый, личное персонажа — розовый, из пакета — синий с замком.
             // Лайм, янтарь и фиолет не берутся: они значат «кто отвечает».
             'mem-home-fg': '#0F5F59',
-            'mem-home-bg': '#E2F2EE',
-            'mem-pers-fg': '#9F1239',
-            'mem-pers-bg': '#FBEAF0',
-            'mem-pkg-fg': '#1D4E89',
-            'mem-pkg-bg': '#E8EFF8',
             // Выбор — белая капсула с тенью на тёплой дорожке (вкладки панели, сегменты)
             'seg-on-bg': '#FFFFFF',
             'seg-on-fg': '#000000',
@@ -184,6 +182,7 @@ export const MINIMAL: Theme = {
             sub: 'rgba(245, 243, 241, 0.6)',
             mute: 'rgba(245, 243, 241, 0.4)',
             'glass-bg': '#1A1918',
+            card: '#1F1D1C',
             'glass-border': '#2A2826',
             'glass-hi': 'transparent',
             'glass-shadow': '0 0 0 rgba(0, 0, 0, 0)',
@@ -224,11 +223,6 @@ export const MINIMAL: Theme = {
             'pill-off-bg': '#262422',
             'dot-offline': '#FF8A75',
             'mem-home-fg': '#8FD8CA',
-            'mem-home-bg': 'rgba(45, 212, 191, 0.12)',
-            'mem-pers-fg': '#F3A8BD',
-            'mem-pers-bg': 'rgba(244, 114, 182, 0.12)',
-            'mem-pkg-fg': '#A9C8F2',
-            'mem-pkg-bg': 'rgba(96, 165, 250, 0.12)',
             'seg-on-bg': '#33312E',
             'seg-on-fg': '#F5F3F1',
             'seg-off-fg': 'rgba(245, 243, 241, 0.6)',

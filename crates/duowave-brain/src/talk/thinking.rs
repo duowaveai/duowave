@@ -117,6 +117,8 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         device: phrase.place.device.clone(),
         via: if activator == Activator::Text { Via::Text } else { Via::Voice },
         why,
+        // The chat it was said in (a project's): the phrase's context carries it through the door.
+        thread: phrase.context.thread.clone(),
         role: None,
     };
     let heard = phrase.heard.as_ref().map(|heard| Heard {
@@ -189,11 +191,11 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
             }
             whats
         }
-        TalkEvent::Error { message } => {
+        TalkEvent::Error { message, spoken } => {
             tracing::info!(target: "talk", "an answer on {device} broke off: {message}");
             let pack = super::pack::of(parts.talk.lang(device));
             vec![
-                What::Say { text: pack.failed.to_string() },
+                What::Say { text: super::pack::failed_words(pack, spoken.as_deref()) },
                 What::End {
                     outcome: Outcome::Failed,
                     reason: Some(Failure::Error),

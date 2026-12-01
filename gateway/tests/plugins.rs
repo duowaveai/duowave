@@ -50,6 +50,10 @@ async fn env(extra: &[(&str, &str)]) -> Env {
         StatusCode::CREATED,
     );
     let admin = setup.await["token"].as_str().unwrap().to_string();
+    // A Russian home: with no language set the apps speak English and take their English defaults.
+    let (name, value) = bearer(&admin);
+    let russian = gateway.put("/api/v1/language").header(name, value).json(&json!({"language": "ru"}));
+    message(russian, StatusCode::OK).await;
     Env { gateway, admin, _yandex: yandex }
 }
 
@@ -177,7 +181,9 @@ async fn plays_the_pilots_radio_when_the_station_says_vklyuchi_radio_and_leaves_
     // One phrase reached the plugin, «включи радио джаз»; «стоп» did not. (The events it follows — a station that
     // connected — are its calls too, in the background.)
     let journal = env.gateway.app.plugins.journal(RADIO);
-    let phrases = journal.iter().filter(|line| line.level == "call" && line.message.contains("(фраза)")).count();
+    // The journal speaks the process's language, which another test here may switch to English.
+    let phrase = |line: &str| line.contains("(фраза)") || line.contains("(phrase)");
+    let phrases = journal.iter().filter(|line| line.level == "call" && phrase(&line.message)).count();
     assert_eq!(phrases, 1, "{journal:?}");
     station.close();
 
@@ -230,6 +236,23 @@ async fn lets_only_the_admin_switch_plugins_and_shows_them_to_whoever_sees_the_c
     let titles: Vec<&str> =
         found["stations"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
     assert_eq!(titles, ["Радио Орфей", "Радио Культура"]);
+    // An English home: its own international list.
+    let (name, value) = bearer(&env.admin);
+    let english = env.gateway.put("/api/v1/language").header(name, value).json(&json!({"language": "en"}));
+    message(english, StatusCode::OK).await;
+    let (name, value) = bearer(&env.admin);
+    let tried = message(
+        env.gateway
+            .post(&format!("/api/v1/packages/{RADIO}/tools/radio_search/try"))
+            .header(name, value)
+            .json(&json!({"arguments": {"query": "classical"}})),
+        StatusCode::OK,
+    )
+    .await;
+    let found: Value = serde_json::from_str(tried["content"].as_str().unwrap()).unwrap();
+    let titles: Vec<&str> =
+        found["stations"].as_array().unwrap().iter().map(|s| s["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, ["WQXR", "Classic FM"]);
     // The connectors list shows the plugins as one connector.
     let connectors = env.get("/api/v1/connectors").await;
     let plugins =

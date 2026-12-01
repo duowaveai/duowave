@@ -1,0 +1,71 @@
+// Тексты одного интерфейса (docs/plans/one-interface.md): «Обзор» настроек (screens/set/overview.tsx).
+
+export default {
+    attention: 'Нужно взглянуть',
+    hearing: 'Слух',
+    voice: 'Голос',
+    and: 'и',
+    // Состояние справа
+    works: 'работает',
+    broken: 'не работает',
+    notChosen: 'не выбрана',
+    limit: 'лимит',
+    look: 'есть замечание',
+    preparing: (percent: number | null) => (percent === null ? 'готовится' : `готовится, ${percent}%`),
+    off: 'выключен',
+    starting: 'запускается',
+    downloading: (percent: number | null) => (percent === null ? 'скачивается' : `скачивается, ${percent}%`),
+    stopping: 'останавливается',
+    failed: 'сбой',
+    paused: 'ждёт «Повторить»',
+    notHere: 'не на этом компьютере',
+    // Слух
+    hearHere: 'Распознаёт речь на этом компьютере',
+    hearHereStation: 'Речь распознаёт сама колонка',
+    hearBy: (name: string) => `Речь распознаёт «${name}»`,
+    hearCloud: (name: string) => (name ? `Речь распознаётся в облаке, ${name}` : 'Речь распознаётся в облаке'),
+    hearYandex: 'Речь распознаёт Яндекс',
+    hearNone: 'Речь сейчас никто не распознаёт',
+    // Модель
+    // «Где работает» as a choice (stage 10, item 6)
+    whereHearing: 'Где распознаётся речь',
+    whereVoice: 'Где звучит голос',
+    whereModel: 'Где думает модель',
+    whereAbout: 'Выбранное устройство работает, пока оно на связи. Когда его нет, дом берёт следующее по порядку.',
+    whereHome: 'Как решит дом',
+    whereHomeSub: 'По порядку Турбо в «Устройствах»',
+    whereNow: 'Работает сейчас',
+    whereAway: 'Не на связи',
+    modelAuto: (provider: string) => `${provider}, быструю и умную DuoWave выбирает сам`,
+    modelOne: (provider: string, fast: string, smart: string) => (smart && smart !== fast ? `${provider}, быстрая ${fast}, умная ${smart}` : `${provider}, ${fast}`),
+    modelTwo: (fastProvider: string, smartProvider: string) => `Быстрая в ${fastProvider}, умная в ${smartProvider}`,
+    modelEnv: (title: string, model: string) => `Из настроек запуска: ${title}, ${model}`,
+    modelNone: 'Модель ещё не выбрана',
+    // Голос
+    speakHere: 'Отвечает вслух на этом компьютере',
+    speakHereStation: 'Вслух отвечает сама колонка',
+    speakBy: (name: string) => `Вслух отвечает «${name}»`,
+    speakCloud: (name: string) => (name ? `Голос приходит из облака, ${name}` : 'Голос приходит из облака'),
+    speakAlice: 'Отвечает голосом Алисы',
+    speakNone: 'Вслух сейчас никто не отвечает',
+    // Агент
+    agentBox: 'В своей машине с Linux на этом Mac',
+    agentElsewhere: 'Встроенный агент работает на Mac. Своего агента можно подключить на странице «Агент».',
+    // Подключения
+    connectedNone: 'Пока ничего не подключено',
+    connectedMore: (names: string, more: number) => `${names} и ещё ${more}`,
+    connectedCount: (n: number) => `подключено ${n}`,
+    connectedZero: 'нет',
+    // Устройства
+    count: (n: number) => (['одно', 'два', 'три', 'четыре'][n - 1] ?? String(n)),
+    hears: 'слышит',
+    thinks: 'думает',
+    speaks: 'говорит',
+    thisComputer: 'Этот компьютер',
+    offline: (n: number) => `не на связи: ${n}`,
+    // Этот компьютер
+    launchAtLogin: 'Запускать при входе',
+    launchAtLoginSub: 'DuoWave стартует вместе с компьютером и работает в фоне.',
+    keepAwake: 'Не давать компьютеру засыпать',
+    keepAwakeSub: 'Агент доделывает работы, пока вас нет. Экран может гаснуть.',
+};

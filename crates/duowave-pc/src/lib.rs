@@ -8,7 +8,7 @@
 #![cfg(feature = "pc")]
 
 // The floors below under their own names, as the gateway passes them: `crate::core`, `crate::talk` read as they did.
-pub use duowave_apps::{apps, bus, connectors, midi, plugins, screen};
+pub use duowave_apps::{apps, bus, client, connectors, midi, plugins, screen};
 pub use duowave_base::{config, core, locale, operations, secrets, storage, utils};
 pub use duowave_base::{log_file, route_needs, tr, ApiError, VERSION};
 pub use duowave_brain::{dialog, memory, oauth, router, skills, sleep, talk, tasks};
@@ -31,6 +31,7 @@ pub mod home;
 pub mod home_server;
 pub mod mcp;
 pub mod models;
+pub mod own_agent;
 pub mod permissions;
 pub mod placement;
 pub mod platform;

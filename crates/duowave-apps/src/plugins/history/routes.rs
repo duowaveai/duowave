@@ -289,9 +289,7 @@ pub fn start_agent(
     message: String,
 ) -> Result<(), ApiError> {
     if !dialog.enabled() {
-        return Err(ApiError::conflict(crate::tr!(
-            "Модель не выбрана: добавьте провайдера в «Персонаж» → «Мышление»."
-        )));
+        return Err(ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».")));
     }
     let principal = caller.principal().map(|principal| principal.id.clone()).unwrap_or_default();
     let key = format!("workshop:{principal}:{id}");

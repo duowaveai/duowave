@@ -26,9 +26,61 @@ pub struct Pack {
     pub work: &'static WorkWords,
     /// MagicPlace by voice (talk/store.rs).
     pub store: &'static StoreWords,
+    /// The chat by voice: projects made, named and asked about (talk/chat.rs).
+    pub chat: &'static ChatWords,
     /// Said when an answer broke off on an error, before the door's `end` (talk/thinking.rs): the details are the
     /// panel's.
     pub failed: &'static str,
+}
+
+/// The chat by voice (talk/chat.rs, docs/plans/own-agent/home-agent.md, stage 8): regular expressions over the
+/// normalized phrase (as `RuleWords`), and what is said. Impersonal: the character may be of any gender and name.
+pub struct ChatWords {
+    /// «заведи проект переезд», «создай новый проект ремонт кухни»: `name`, none — the name is missing.
+    pub create: &'static [&'static str],
+    /// «что в проекте переезд», «как дела в проекте переезд»: `name`.
+    pub what: &'static [&'static str],
+    /// The words before a project's name that put a phrase into the project: «в проекте», «для проекта», «для». Each
+    /// as normalized words; the project's name follows them.
+    pub into: &'static [&'static str],
+    /// «что там у меня», «что меня ждёт»: the top row of «Сейчас» read aloud, its question open (stage 11).
+    pub now: &'static [&'static str],
+    /// «открой проекты», «покажи стол», «чат»: a place of the panel, as (`chat` | `projects` | `desk`, pattern). The
+    /// panel matches its own microphone's words itself; these are for the computer's own ear and a station's.
+    pub places: &'static [(&'static str, &'static str)],
+    pub say: ChatSay,
+}
+
+/// What the chat says by voice.
+pub struct ChatSay {
+    /// `{title}`: the project is made.
+    pub created: &'static str,
+    /// `{title}`: there is one by that name.
+    pub exists: &'static str,
+    /// Asked to make one with no name.
+    pub unnamed: &'static str,
+    /// `{title}`: no project by that name.
+    pub unknown: &'static str,
+    /// `{title}`: nothing waits in it, nothing goes on.
+    pub quiet: &'static str,
+    /// `{title} {list}`: what waits for the person in it.
+    pub waiting: &'static str,
+    /// `{title} {list}`: what goes on in it.
+    pub going: &'static str,
+    /// The project was not made.
+    pub failed: &'static str,
+    /// `{title} {line}`: the top row of «Сейчас», the work's question after it.
+    pub top: &'static str,
+    /// `{list}`: nothing waits for the person, this goes on.
+    pub only_going: &'static str,
+    /// Nothing waits, nothing goes on.
+    pub nothing: &'static str,
+    /// `{place}`: the open panels went to a place.
+    pub opened: &'static str,
+    /// The places as `opened` names them: (`chat` | `projects` | `desk`, words).
+    pub places: &'static [(&'static str, &'static str)],
+    /// A place asked for while no panel is open.
+    pub no_panel: &'static str,
 }
 
 /// MagicPlace by voice (talk/store.rs, docs/plans/magicplace.md, «Голос»): regular expressions over the normalized
@@ -222,6 +274,8 @@ pub struct SystemWords {
     pub asks_q: &'static str,
     pub allowed: &'static str,
     pub denied: &'static str,
+    /// A choice or words passed on to the system.
+    pub answered: &'static str,
     /// A dangerous one is approved only by a tap (D3).
     pub tap_only: &'static str,
     pub admin_only: &'static str,
@@ -241,6 +295,13 @@ pub struct SystemWords {
     pub no_place: &'static str,
     /// A work of the same system goes on in the folder: `{title}`.
     pub add_or_new: &'static str,
+    /// A task given to an agent of its own, with no folder (docs/plans/own-agent/first-version.md): `{system}`,
+    /// `{title}`.
+    pub given: &'static str,
+    /// Words to an agent's ended work go on as a new one: `{system}`, `{title}`.
+    pub follows: &'static str,
+    /// Only the home's admin gives an agent a task.
+    pub agent_admin_only: &'static str,
 }
 
 /// The background works' phrases: the frame is the gateway's, the result in it is the model's retelling.
@@ -688,6 +749,20 @@ pub fn of(lang: Lang) -> &'static Pack {
     }
 }
 
+/// The words of a failure that has its own (`SpokenFailure`: no model on the line, the plan's limit).
+pub fn spoken_of(error: &anyhow::Error) -> Option<String> {
+    error
+        .downcast_ref::<crate::dialog::llm::SpokenFailure>()
+        .map(|failure| failure.phrase.trim().to_string())
+        .filter(|phrase| !phrase.is_empty())
+}
+
+/// Said when an answer broke off: the failure's own words when it has them, else `failed` («подробности в пульте»):
+/// the owner heard only «подробности в пульте» while the hub's model was off (hand check 01.12).
+pub fn failed_words(pack: &Pack, spoken: Option<&str>) -> String {
+    spoken.map(str::to_string).unwrap_or_else(|| pack.failed.to_string())
+}
+
 /// A template with its slots filled: `{name}` → its value; a slot without a value stays as it is.
 pub fn fill(template: &str, values: &[(&str, &str)]) -> String {
     let mut text = template.to_string();
@@ -814,5 +889,19 @@ mod tests {
                 assert_eq!(slots(template), *wanted, "{name} of {}", pack.name);
             }
         }
+    }
+
+    /// A failure with its own words is said by them, any other by «подробности в пульте» (hand check 01.12).
+    #[test]
+    fn a_failure_with_its_words_is_said_by_them() {
+        let pack = of(Lang::Ru);
+        let spoken = anyhow::Error::new(crate::dialog::llm::SpokenFailure {
+            phrase: "Модель на этом компьютере не отвечает, а запасной модели нет.".into(),
+            detail: "no model".into(),
+        });
+        let said = failed_words(pack, spoken_of(&spoken).as_deref());
+        assert_eq!(said, "Модель на этом компьютере не отвечает, а запасной модели нет.");
+        let plain = anyhow::anyhow!("connection refused");
+        assert_eq!(failed_words(pack, spoken_of(&plain).as_deref()), pack.failed);
     }
 }

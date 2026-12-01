@@ -6,6 +6,11 @@ use std::sync::Arc;
 use axum::extract::DefaultBodyLimit;
 use axum::Router;
 
+/// «Свой агент» by its address and key (docs/plans/own-agent/first-version.md): its tasks and its connections.
+pub mod agent_link;
+/// `/agent/v1`: the model door, an agent thinks with «Мышление»'s model and DuoWave's key
+/// (docs/plans/own-agent/home-agent.md, stage 1).
+pub mod agent_model;
 pub mod ask_controller;
 pub mod for_systems;
 /// `/mcp/home`: DuoWave's MCP server for an agent on this computer (docs/plans/own-agent.md, stage 1).

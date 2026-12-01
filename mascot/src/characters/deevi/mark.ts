@@ -17,6 +17,11 @@
 // only blinks, rarely plays the scene. `cheer` — joy with a hop right on appearing: the speaker connected. While the
 // page is hidden or the mark is off screen, it stands still.
 //
+// Driven (`state`, the voice pill, 28.11: the owner chose the mark over the 3D Deevi there): the host says what goes on
+// and the mark plays it until told otherwise — listens with open eyes, thinks looking one way and the other, speaks
+// with smiling arches and a nod, rejoices with a hop, waits with a wink, is sorry with half-shut eyes. No «Hello» on
+// hover then.
+//
 // A server-rendered page (the sites) draws the still mark itself, so it is there before any script, and hands that
 // <svg> to `mountDivi`, which brings it to life in place: viewBox 0 0 256 256, `<g data-divi="body">` holding the body
 // path and `<g data-divi="l">`, `<g data-divi="r">` with one path each (DIVI_BODY, diviEyes('open'), DIVI_FILL). Such an
@@ -172,6 +177,14 @@ function reduced(): boolean {
     }
 }
 
+/**
+ * What a driven mark plays (see the top): `idle` — open eyes, a blink now and then; `listen` — open eyes, blinks more
+ * often; `think` — looks one way and the other; `speak` — smiling arches, nodding; `happy` — a hop with arches, then
+ * the arches; `wink` — one eye bent, a thought waits; `sad` — eyes half shut, something failed. With
+ * prefers-reduced-motion each is a still pose.
+ */
+export type DiviState = 'idle' | 'listen' | 'think' | 'speak' | 'happy' | 'wink' | 'sad';
+
 export interface DiviOptions {
     /** On load: looks for 600 ms, then the «Hello» scene. */
     intro?: boolean;
@@ -181,11 +194,15 @@ export interface DiviOptions {
     idle?: boolean | 'lively';
     /** On appearing — joy with a hop. */
     cheer?: boolean;
+    /** Driven by the host from the start: it plays this state, `state()` changes it; no intro, idle or hover scene. */
+    state?: DiviState;
 }
 
 export interface DiviMark {
     /** Remove listeners and stop the animation: the mark left the page. */
     destroy: () => void;
+    /** Play another state (see `DiviState`); the mark is driven from now on. */
+    state: (next: DiviState) => void;
 }
 
 /** The parts of a mark the page already drew (see the top), or null when `host` is not such an <svg>. */
@@ -377,9 +394,83 @@ export function mountDivi(host: Element, options: DiviOptions = {}): DiviMark {
         next();
     };
 
-    set(POSES.listen());
+    /** Eyes half shut: something failed. */
+    const sorry = (): Pose => {
+        const pose = POSES.listen();
+        pose.l.sy = pose.r.sy = 0.5;
+        return pose;
+    };
+    /** A state as one still pose: where it starts, and all of it with reduced motion. */
+    const still = (state: DiviState): Pose => {
+        if (state === 'think') return POSES.look();
+        if (state === 'speak' || state === 'happy') return POSES.happy();
+        if (state === 'wink') return POSES.wink();
+        if (state === 'sad') return sorry();
+        return POSES.listen();
+    };
+
+    /** The host's state, played until the next one: each new state stops the loop of the one before. */
+    let playing = 0;
+    const play = async (state: DiviState): Promise<void> => {
+        const mine = ++playing;
+        // Driven: hovering plays no «Hello», the idle timer stops.
+        busy = true;
+        window.clearTimeout(idleTimer);
+        const on = (): boolean => alive && mine === playing;
+        const rest = async (ms: number): Promise<boolean> => {
+            await wait(ms);
+            return on();
+        };
+        if (reduced()) return set(still(state));
+        switch (state) {
+            case 'think':
+                while (on()) {
+                    await to(POSES.look(-7), 280);
+                    if (!(await rest(520))) return;
+                    await to(POSES.look(7), 360);
+                    if (!(await rest(520))) return;
+                    await to(POSES.listen(), 260, back);
+                    if (!(await rest(420))) return;
+                }
+                return;
+            case 'speak':
+                await to(POSES.happy(), 220);
+                while (on()) {
+                    const nod = POSES.happy();
+                    nod.b = body({ sx: 1.03, sy: 0.95 });
+                    await to(nod, 150);
+                    if (!on()) return;
+                    await to(POSES.happy(), 170);
+                    if (!(await rest(120 + Math.random() * 260))) return;
+                }
+                return;
+            case 'happy':
+                await hop();
+                return;
+            case 'wink':
+                await to(POSES.wink(), 300, back);
+                return;
+            case 'sad':
+                await to(sorry(), 320);
+                while (on()) {
+                    if (!(await rest(4200 + Math.random() * 1800))) return;
+                    await blink();
+                }
+                return;
+            default:
+                await to(POSES.listen(), 260);
+                while (on()) {
+                    const ms = state === 'listen' ? 2600 + Math.random() * 2400 : 6000 + Math.random() * 5000;
+                    if (!(await rest(ms))) return;
+                    await blink();
+                }
+        }
+    };
+
+    set(options.state ? still(options.state) : POSES.listen());
     const target = options.hover ?? host;
-    if (!reduced()) {
+    if (options.state) void play(options.state);
+    else if (!reduced()) {
         if (options.cheer) void wait(250).then(cheer);
         else if (options.intro) void wait(600).then(greet);
         if (options.idle) idle(options.idle === 'lively');
@@ -397,6 +488,7 @@ export function mountDivi(host: Element, options: DiviOptions = {}): DiviMark {
             target.removeEventListener('mouseenter', hover);
             target.removeEventListener('focusin', hover);
         },
+        state: (next) => void play(next),
     };
 }
 

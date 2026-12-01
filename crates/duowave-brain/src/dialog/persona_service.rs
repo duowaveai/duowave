@@ -12,12 +12,13 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use super::system_prompt::{
-    alice_positions, alice_text, build_character_prompt, build_computer_prompt, build_system_prompt, computer_preset,
-    computer_text, is_legacy_text, is_package_character, legacy, load_system_prompt, persona_presets, Channel, Legacy,
-    PersonaPreset, SystemPrompt, ALICE, DEFAULT_PERSONA,
+    alice_positions, alice_text, alice_tones, build_character_prompt, build_computer_prompt, build_system_prompt,
+    computer_lang, computer_preset, computer_text, computer_tones, is_legacy_text, is_package_character, legacy,
+    load_system_prompt, persona_presets, Channel, Legacy, PersonaPreset, SystemPrompt, ALICE, DEFAULT_PERSONA,
 };
 use crate::config::DialogConfig;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
+use crate::memory::text::Lang;
 use crate::platform::http::ApiError;
 use crate::settings::definitions::{Persona, PERSONA, ROOMS};
 use crate::settings::SettingsService;
@@ -123,7 +124,7 @@ impl PersonaService {
             return self.system_prompt(user_id);
         }
         let text = match self.stored(user_id) {
-            Some(persona) if built_in_as_given(&persona) => computer_text(persona.tones.as_ref()),
+            Some(persona) if built_in_as_given(&persona) => computer_text(self.lang(), persona.tones.as_ref()),
             Some(persona) => persona.text,
             None => match &self.system_prompt_file {
                 // A whole prompt of the owner's: said as written, on any channel.
@@ -132,9 +133,9 @@ impl PersonaService {
                     if own.problem.is_none() {
                         return own;
                     }
-                    computer_text(None)
+                    computer_text(self.lang(), None)
                 }
-                None => computer_text(None),
+                None => computer_text(self.lang(), None),
             },
         };
         SystemPrompt { text: build_computer_prompt(&text), problem: None }
@@ -165,11 +166,25 @@ impl PersonaService {
         crate::talk::input::on_computer(&self.settings)
     }
 
+    /// The built-in character's language on a computer: the household's (`system_prompt::computer_lang`).
+    fn lang(&self) -> Lang {
+        computer_lang(&self.settings)
+    }
+
+    /// The built-in character's regulators as the panel shows them: in the household's language on a computer.
+    pub fn builtin_tones(&self) -> Vec<crate::characters::Tone> {
+        if self.on_computer() {
+            computer_tones(self.lang())
+        } else {
+            alice_tones()
+        }
+    }
+
     /// A card as the panel shows it now: the built-in one under the name of the talk without a station while the
     /// microphone is chosen.
     pub fn shown(&self, preset: PersonaPreset) -> PersonaPreset {
         if preset.id == ALICE && self.on_computer() {
-            computer_preset()
+            computer_preset(self.lang())
         } else {
             preset
         }
@@ -206,7 +221,7 @@ impl PersonaService {
             // The built-in character's text as the panel shows it while the microphone is chosen is no edit of it.
             let stored_tones = self.stored(None).filter(|stored| stored.preset_id.as_deref() == Some(ALICE));
             let stored_tones = stored_tones.as_ref().and_then(|stored| stored.tones.as_ref());
-            if preset_id == ALICE && edited.is_some_and(|edited| edited == computer_text(stored_tones)) {
+            if preset_id == ALICE && edited.is_some_and(|edited| edited == computer_text(self.lang(), stored_tones)) {
                 return self.save(alice(stored_tones), actor);
             }
             let Some(edited) = edited else {
@@ -248,7 +263,7 @@ impl PersonaService {
         Ok(match stored {
             Some(stored) => PersonaView {
                 persona: if on_computer && built_in_as_given(&stored) {
-                    computer_text(stored.tones.as_ref())
+                    computer_text(self.lang(), stored.tones.as_ref())
                 } else {
                     stored.text
                 },
@@ -261,7 +276,7 @@ impl PersonaService {
                     PersonaView { persona: file.text, active_preset: None, source: PersonaSource::File, presets }
                 }
                 None => PersonaView {
-                    persona: if on_computer { computer_text(None) } else { DEFAULT_PERSONA.to_string() },
+                    persona: if on_computer { computer_text(self.lang(), None) } else { DEFAULT_PERSONA.to_string() },
                     active_preset: Some(ALICE.into()),
                     source: PersonaSource::Default,
                     presets,

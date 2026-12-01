@@ -58,6 +58,53 @@ struct Chosen {
     own_voice: Option<VoicePair>,
 }
 
+/// A voice asked for one phrase apart from the household's choice: «Послушать» at every voice
+/// (docs/plans/one-interface.md, stage 10, item 4). By the ids the panel lists: a card of the computer's catalog
+/// (`/api/v1/models` → `tts[].id` and its `voices[].id`, as `/api/v1/models/tts/activate` takes them), or a voice of
+/// the cloud the person set up (`openaiVoices` of the cloud's view).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AskedVoice {
+    Catalog { model_id: String, voice_id: Option<String> },
+    Cloud(String),
+}
+
+/// Why the asked voice says nothing here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NotHere {
+    /// Alice's voice speaks only through the speaker.
+    Alice,
+    /// No such voice in the catalog.
+    Unknown,
+    /// An own voice that is not the chosen one: its server would start for one phrase. Its sample plays instead.
+    OwnNotChosen,
+    /// No voice server of ours on this computer.
+    NoServer,
+    /// No voice in the cloud is set up.
+    NoCloud,
+    /// The regulator «Что может уходить из дома» keeps the clouds in.
+    Shut,
+}
+
+/// Who says the phrase in the asked voice.
+pub enum Sampler {
+    /// Our engine as it speaks for the household: the asked voice is the own voice chosen now.
+    Chosen(Arc<OwnSpeech>),
+    /// The computer's voice server in another of its voices (Silero, Piper).
+    Server { speech: Arc<OwnSpeech>, model: String, voice: String },
+    /// The cloud in another of its voices.
+    Cloud(Arc<OwnSpeech>),
+}
+
+impl Sampler {
+    /// The phrase as a WAV for the computer's speakers.
+    pub async fn wav(&self, text: &str, cancel: &tokio_util::sync::CancellationToken) -> Result<bytes::Bytes> {
+        match self {
+            Sampler::Chosen(speech) | Sampler::Cloud(speech) => speech.synthesize_wav(text, cancel).await,
+            Sampler::Server { speech, model, voice } => speech.synthesize_wav_as(model, voice, text, cancel).await,
+        }
+    }
+}
+
 /// The provider a computer's gateway speaks with, as its start settles it (`restore_from_settings`): the stored choice
 /// when it can speak — «ours» needs a voice server of ours (TTS_OWN_URL) — the env's `own` kept over a stored `mixed`;
 /// else the env's. A move to the station reads the computer's so (src/placement/moves.rs).
@@ -102,6 +149,10 @@ pub struct VoiceService {
     /// The station's cloud voice as its panel sets it (src/speech/cloud_speech.rs): after the computer's and the
     /// env's own.
     cloud: OnceLock<Arc<super::cloud_speech::CloudSpeech>>,
+    /// A computer's settings: whether its person chose the cloud for the voice (`computer_speech`).
+    computer: OnceLock<Arc<SettingsService>>,
+    /// The computer's catalog of voices (its model shop): a phrase in another voice than the chosen one.
+    catalog: OnceLock<Arc<dyn VoiceCatalog>>,
 }
 
 impl VoiceService {
@@ -117,7 +168,83 @@ impl VoiceService {
             own_speech,
             home: OnceLock::new(),
             cloud: OnceLock::new(),
+            computer: OnceLock::new(),
+            catalog: OnceLock::new(),
         }
+    }
+
+    /// The computer's catalog of voices (its model shop, set when it is made).
+    pub fn set_catalog(&self, catalog: Arc<dyn VoiceCatalog>) {
+        let _ = self.catalog.set(catalog);
+    }
+
+    /// Whether a road of this reach may be taken now (the regulator «Что может уходить из дома»).
+    fn lets(&self, reach: Reach) -> bool {
+        self.home.get().is_none_or(|home| home.allows(reach))
+    }
+
+    /// Who says one phrase in the asked voice now, apart from the household's choice («Послушать»). An own voice speaks
+    /// only while it is the chosen one: another one's server would start for one phrase, and its sample plays instead.
+    /// A catalog's voice is never resolved through an own voice's id: that would start its server.
+    pub fn sampler(&self, asked: &AskedVoice) -> std::result::Result<Sampler, NotHere> {
+        match asked {
+            AskedVoice::Catalog { model_id, .. } if model_id == "yandex" => Err(NotHere::Alice),
+            AskedVoice::Catalog { model_id, .. } if model_id.starts_with(OWN_PREFIX) => {
+                let own = &model_id[OWN_PREFIX.len()..];
+                let ours = matches!(self.chosen_provider(), TtsProvider::Own | TtsProvider::Mixed);
+                let chosen = self.own_choice().is_some_and(|pair| pair.voice == own);
+                match &self.own_speech {
+                    Some(speech) if ours && chosen && !own.is_empty() => Ok(Sampler::Chosen(speech.clone())),
+                    _ => Err(NotHere::OwnNotChosen),
+                }
+            }
+            AskedVoice::Catalog { model_id, voice_id } => {
+                let catalog = self.catalog.get().ok_or(NotHere::Unknown)?;
+                let mut stored = Map::new();
+                stored.insert("modelId".into(), Value::String(model_id.clone()));
+                if let Some(voice_id) = voice_id {
+                    stored.insert("voiceId".into(), Value::String(voice_id.clone()));
+                }
+                let choice = catalog.resolve_stored(&stored).ok_or(NotHere::Unknown)?;
+                if choice.route.is_some() {
+                    return Err(NotHere::OwnNotChosen);
+                }
+                let speech = self.own_speech.clone().ok_or(NotHere::NoServer)?;
+                let reach = if is_local_url(Some(speech.env_base_url())) { Reach::Home } else { Reach::Foreign };
+                if !self.lets(reach) {
+                    return Err(NotHere::Shut);
+                }
+                Ok(Sampler::Server { speech, model: choice.engine, voice: choice.voice })
+            }
+            AskedVoice::Cloud(voice) => {
+                let cloud = self.cloud.get().ok_or(NotHere::NoCloud)?;
+                if !self.lets(Reach::Foreign) {
+                    return Err(NotHere::Shut);
+                }
+                cloud.speech_in(voice).map(|speech| Sampler::Cloud(Arc::new(speech))).ok_or(NotHere::NoCloud)
+            }
+        }
+    }
+
+    /// A computer: its voice follows its person's choice of where it speaks (docs/plans/onboarding-computer.md, part
+    /// E) — the cloud first when chosen, else its own voice as before.
+    pub fn set_computer(&self, settings: Arc<SettingsService>) {
+        let _ = self.computer.set(settings);
+    }
+
+    /// The cloud voice the computer's person chose, while it speaks and the regulator lets the clouds out.
+    fn chosen_cloud(&self) -> Option<Arc<OwnSpeech>> {
+        let settings = self.computer.get()?;
+        if super::cloud_speech::ComputerSpeech::read(settings).voice != super::cloud_speech::Side::Cloud {
+            return None;
+        }
+        let lets = self.home.get().is_none_or(|home| home.allows(Reach::Foreign));
+        self.cloud_speech().filter(|_| lets)
+    }
+
+    /// The cloud speaks for this computer now: its person chose it, and it is set up.
+    pub fn cloud_speaks(&self) -> bool {
+        self.chosen_cloud().is_some()
     }
 
     /// The station with a home server: its voice comes first while it is up.
@@ -153,6 +280,10 @@ impl VoiceService {
     /// too. Alice's voice comes through the station's session with Yandex and cannot speak there, so with hers chosen,
     /// or none, there is no engine: the caller says so in words.
     pub fn for_computer(&self) -> Option<Arc<OwnSpeech>> {
+        // The cloud the person chose for this computer speaks first, whatever voice of ours is chosen besides.
+        if let Some(cloud) = self.chosen_cloud() {
+            return Some(cloud);
+        }
         match self.chosen_provider() {
             TtsProvider::Own | TtsProvider::Mixed => self.speaker(),
             TtsProvider::Yandex | TtsProvider::None => None,
@@ -605,6 +736,38 @@ mod tests {
         assert!(Arc::ptr_eq(&own.speaker().unwrap(), own.own_speech().unwrap()), "the own engine itself");
         assert_eq!((own.provider(true), own.provider(false)), (TtsProvider::Mixed, TtsProvider::Mixed));
         assert_eq!(own.describe(true), "mixed: ours own, Yandex's its own: silero/xenia via http://127.0.0.1:8091/v1");
+    }
+
+    /// «Послушать» at every voice (docs/plans/one-interface.md, stage 10): who says one phrase in the asked voice, and
+    /// why nobody does.
+    #[test]
+    fn a_phrase_in_another_voice_comes_from_the_catalogs_server_and_an_own_voice_only_when_chosen() {
+        let catalog = |id: &str| AskedVoice::Catalog { model_id: id.into(), voice_id: None };
+        let local = VoiceService::new(&gateway(&[("TTS_OWN_URL", "http://127.0.0.1:8091/v1")]), EventBus::new());
+        assert!(matches!(local.sampler(&catalog("yandex")), Err(NotHere::Alice)));
+        assert!(matches!(local.sampler(&catalog("piper-ru_RU-irina-medium")), Err(NotHere::Unknown)), "no catalog");
+        local.set_catalog(Arc::new(Catalog));
+        match local.sampler(&catalog("piper-ru_RU-irina-medium")) {
+            Ok(Sampler::Server { model, voice, .. }) => {
+                assert_eq!((model.as_str(), voice.as_str()), ("piper", "irina"))
+            }
+            _ => panic!("the computer's server says it"),
+        }
+        assert!(matches!(local.sampler(&catalog("piper-nobody")), Err(NotHere::Unknown)));
+        // An own voice: only the chosen one, never another one's server started for a phrase.
+        assert!(matches!(local.sampler(&catalog("own:v1")), Err(NotHere::OwnNotChosen)));
+        local.use_own("f5", "v1", None, None).unwrap();
+        assert!(matches!(local.sampler(&catalog("own:v1")), Ok(Sampler::Chosen(_))));
+        assert!(matches!(local.sampler(&catalog("own:v2")), Err(NotHere::OwnNotChosen)));
+        // No voice server of ours; a server in the cloud while the regulator keeps the clouds in; no cloud voice.
+        let bare = VoiceService::new(&gateway(&[]), EventBus::new());
+        bare.set_catalog(Arc::new(Catalog));
+        assert!(matches!(bare.sampler(&catalog("piper-ru_RU-irina-medium")), Err(NotHere::NoServer)));
+        assert!(matches!(bare.sampler(&AskedVoice::Cloud("coral".into())), Err(NotHere::NoCloud)));
+        let far = VoiceService::new(&gateway(&[("TTS_OWN_URL", "https://tts.example.invalid/v1")]), EventBus::new());
+        far.set_catalog(Arc::new(Catalog));
+        far.set_home(Arc::new(Helpers { speech: None, allows: false, leans: true }));
+        assert!(matches!(far.sampler(&catalog("piper-ru_RU-irina-medium")), Err(NotHere::Shut)));
     }
 
     #[test]

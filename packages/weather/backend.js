@@ -11,22 +11,82 @@ const TIMEOUT = 1700;
 // Сколько ещё можно ждать сети в этом вызове.
 function left(until) {
   const ms = until - Date.now();
-  if (ms < 150) throw new Error("Open-Meteo не ответил вовремя");
+  if (ms < 150) throw new Error(t("late"));
   return ms;
 }
 
-const CODES = [
-  [[0], "ясно"], [[1], "преимущественно ясно"], [[2], "переменная облачность"], [[3], "пасмурно"],
-  [[45, 48], "туман"], [[51, 53, 55], "морось"], [[56, 57], "ледяная морось"], [[61], "небольшой дождь"],
-  [[63], "дождь"], [[65], "сильный дождь"], [[66, 67], "ледяной дождь"], [[71], "небольшой снег"], [[73], "снег"],
-  [[75], "сильный снег"], [[77], "снежная крупа"], [[80, 81], "ливень"], [[82], "сильный ливень"],
-  [[85, 86], "снегопад"], [[95], "гроза"], [[96, 99], "гроза с градом"],
-];
+// Texts for people, in the home's language (host.i18n.locale, read on every call): answers, the card, the sky.
+const T = {
+  ru: {
+    noPlace: "Место для погоды не задано. Задайте его в «Настройки» → «Подключения» → «Погода».",
+    notFound: "Не нашла такое место: {place}.",
+    wind: "ветер {n} м/с",
+    tomorrow: "завтра",
+    d0: "воскресенье", d1: "понедельник", d2: "вторник", d3: "среда", d4: "четверг", d5: "пятница", d6: "суббота",
+    c0: "ясно", c1: "преимущественно ясно", c2: "переменная облачность", c3: "пасмурно", c45: "туман", c51: "морось",
+    c56: "ледяная морось", c61: "небольшой дождь", c63: "дождь", c65: "сильный дождь", c66: "ледяной дождь",
+    c71: "небольшой снег", c73: "снег", c75: "сильный снег", c77: "снежная крупа", c80: "ливень", c82: "сильный ливень",
+    c85: "снегопад", c95: "гроза", c96: "гроза с градом", cNone: "погода без описания",
+    late: "Open-Meteo не ответил вовремя",
+    geocoderFailed: "геокодер Open-Meteo: ответ {status}",
+    forecastFailed: "Open-Meteo: ответ {status}",
+    here: "Здесь",
+    noCity: "Не знаю, для какого города узнать погоду.",
+    noPlaceTool: "Место для погоды не задано.",
+    day: "от {min} до {max}, {sky}{rain}",
+    rain: ", вероятность осадков {n}%",
+    tomorrowSaid: "{place}, завтра: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, неделя: {days}.",
+    weekendSaid: "{place}, выходные: {days}.",
+    nowPart: "сейчас {temperature}, {sky}{wind}",
+    windPart: ", ветер {n} м/с",
+    todayPart: "сегодня {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "послезавтра",
+  },
+  en: {
+    noPlace: "No place is set for the weather. Set it in Settings → Connections → Weather.",
+    notFound: "Couldn't find that place: {place}.",
+    wind: "wind {n} m/s",
+    tomorrow: "tomorrow",
+    d0: "Sunday", d1: "Monday", d2: "Tuesday", d3: "Wednesday", d4: "Thursday", d5: "Friday", d6: "Saturday",
+    c0: "clear", c1: "mostly clear", c2: "partly cloudy", c3: "overcast", c45: "fog", c51: "drizzle",
+    c56: "freezing drizzle", c61: "light rain", c63: "rain", c65: "heavy rain", c66: "freezing rain",
+    c71: "light snow", c73: "snow", c75: "heavy snow", c77: "snow grains", c80: "showers", c82: "heavy showers",
+    c85: "snow showers", c95: "thunderstorm", c96: "thunderstorm with hail", cNone: "no description",
+    late: "Open-Meteo did not answer in time",
+    geocoderFailed: "Open-Meteo geocoder: answer {status}",
+    forecastFailed: "Open-Meteo: answer {status}",
+    here: "Here",
+    noCity: "I don't know which city to get the weather for.",
+    noPlaceTool: "No place is set for the weather.",
+    day: "from {min} to {max}, {sky}{rain}",
+    rain: ", {n}% chance of precipitation",
+    tomorrowSaid: "{place}, tomorrow: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, this week: {days}.",
+    weekendSaid: "{place}, the weekend: {days}.",
+    nowPart: "now {temperature}, {sky}{wind}",
+    windPart: ", wind {n} m/s",
+    todayPart: "today {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "the day after tomorrow",
+  },
+};
+const t = (key, params) => host.i18n.t(T, key, params);
 
-function describeCode(code) {
-  const found = CODES.find(([codes]) => codes.includes(code));
-  return found ? found[1] : "погода без описания";
+const CODE_KEYS = [
+  [[0], "c0"], [[1], "c1"], [[2], "c2"], [[3], "c3"], [[45, 48], "c45"], [[51, 53, 55], "c51"], [[56, 57], "c56"],
+  [[61], "c61"], [[63], "c63"], [[65], "c65"], [[66, 67], "c66"], [[71], "c71"], [[73], "c73"], [[75], "c75"],
+  [[77], "c77"], [[80, 81], "c80"], [[82], "c82"], [[85, 86], "c85"], [[95], "c95"], [[96, 99], "c96"],
+];
+// A weather code in the home's language.
+function codeText(code) {
+  const found = CODE_KEYS.find(([codes]) => codes.includes(code));
+  return t(found ? found[1] : "cNone");
 }
+
 
 function signed(value) {
   const rounded = Math.round(Number(value));
@@ -83,14 +143,57 @@ function placeIn(text) {
   return null;
 }
 
-// A place as settings or a tool give it: «Москва», «Париж, Франция», «в Нижнем Новгороде», «55.75, 37.62».
+// The same in English: «in London», «for New York», «in Paris, France», «in Paris in France». The words that end a
+// place tell when («in London tomorrow», «in the morning», «on Friday»).
+const EN_PREPOSITIONS = new Set(["in", "for"]);
+const EN_NOT_PLACE = new Set([
+  "today", "tomorrow", "tonight", "now", "right", "currently", "later", "this", "next", "coming", "on", "at", "during",
+  "over", "week", "weekend", "morning", "afternoon", "evening", "night", "day", "days", "after", "a", "an", "hour",
+  "hours", "few", "couple", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "will",
+  "it", "be", "is", "going", "like", "rain", "snow", "weather", "and", "or", "please", "outside", "in",
+]);
+
+function englishPhraseAt(words, start) {
+  const taken = [];
+  let at = start;
+  for (; at < words.length && taken.length < PLACE_WORDS; at += 1) {
+    const word = words[at];
+    if (EN_NOT_PLACE.has(word) || word === "," || /\d/.test(word)) break;
+    taken.push(word);
+  }
+  return { words: taken, end: at };
+}
+
+function englishPlaceIn(text) {
+  const words = normalize(text).replace(/\./g, " ").replace(/,/g, " , ").split(" ").filter(Boolean);
+  for (let index = 0; index < words.length; index += 1) {
+    if (!EN_PREPOSITIONS.has(words[index])) continue;
+    const start = words[index + 1] === "the" ? index + 2 : index + 1;
+    const place = englishPhraseAt(words, start);
+    if (place.words.length === 0) continue;
+    let country = null;
+    if (words[place.end] === "," || words[place.end] === "in") {
+      const named = englishPhraseAt(words, place.end + 1 + (words[place.end + 1] === "the" ? 1 : 0));
+      if (named.words.length > 0) country = named.words.join(" ");
+    }
+    return { place: place.words.join(" "), country, shown: words.slice(index, place.end).join(" ") };
+  }
+  return null;
+}
+
+// A place as settings or a tool give it: «Москва», «Париж, Франция», «в Нижнем Новгороде», «55.75, 37.62»,
+// «in London».
 function givenPlace(text) {
   const raw = String(text ?? "").trim();
   const coordinates = raw.match(/^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/);
-  if (coordinates) return { coordinates: { name: "Здесь", latitude: Number(coordinates[1]), longitude: Number(coordinates[2]) } };
+  if (coordinates) return { coordinates: { name: t("here"), latitude: Number(coordinates[1]), longitude: Number(coordinates[2]) } };
   const clean = normalize(raw);
   if (PREPOSITIONS.has(clean.split(" ")[0])) {
     const heard = placeIn(clean);
+    if (heard) return heard;
+  }
+  if (EN_PREPOSITIONS.has(clean.split(" ")[0])) {
+    const heard = englishPlaceIn(clean);
     if (heard) return heard;
   }
   const [place, country] = clean.split(",").map((part) => part.replace(/\./g, " ").trim());
@@ -306,28 +409,31 @@ function remember(key, entry) {
   }
 }
 
-async function geocode(name, until) {
-  const url = `${GEOCODE}?name=${encodeURIComponent(name)}&count=${GEOCODE_COUNT}&language=ru&format=json`;
+async function geocode(name, until, language) {
+  const url = `${GEOCODE}?name=${encodeURIComponent(name)}&count=${GEOCODE_COUNT}&language=${encodeURIComponent(language)}&format=json`;
   const answer = await host.http.fetch(url, { timeoutMs: left(until) });
-  if (!answer.ok) throw new Error(`геокодер Open-Meteo: ответ ${answer.status}`);
+  if (!answer.ok) throw new Error(t("geocoderFailed", { status: answer.status }));
   return (await answer.json())?.results ?? [];
 }
 
 // The place's name and coordinates, or null when it is not found. The geocoder unreachable and nothing found —
 // an exception: on a phrase the gateway's built-in skill answers then.
+// A Russian name is looked up in Russian whatever the home's language: its case forms are matched against the
+// geocoder's Russian names. A Latin one — in the home's language, and remembered per language but Russian.
 async function locate(target, until) {
   if (target.coordinates) return target.coordinates;
-  const key = `${plain(target.place)}${target.country ? `|${plain(target.country)}` : ""}`.slice(0, 120);
+  const { first, then, names, latin } = candidates(target.place);
+  const language = latin ? host.i18n.locale : "ru";
+  const key = `${plain(target.place)}${target.country ? `|${plain(target.country)}` : ""}${language === "ru" ? "" : `#${language}`}`.slice(0, 120);
   const known = knownPlaces()[key];
   if (known?.none && Date.now() - known.at < MISS_MS) return null;
   if (known && !known.none) return { name: known.name, latitude: known.latitude, longitude: known.longitude };
-  const { first, then, names, latin } = candidates(target.place);
   if (first.length === 0) return null;
   const by = Math.min(until, Date.now() + GEOCODE_MS);
   const countries = countryForms(target.country);
   let failed = null;
   const ask = async (queries) => {
-    const answers = await Promise.all(queries.map((query) => geocode(query, by).catch((error) => ((failed = error), []))));
+    const answers = await Promise.all(queries.map((query) => geocode(query, by, language).catch((error) => ((failed = error), []))));
     return choose(answers.flat(), names, latin, countries);
   };
   let found = await ask(first);
@@ -340,33 +446,58 @@ async function locate(target, until) {
 
 // ---- Answers ----------------------------------------------------------------------------------------------------
 
+// The weekday of a forecast's date (0 — Sunday).
+const weekdayOf = (date) => new Date(`${date}T12:00:00`).getDay();
+
+// `days`: 0 — now and today, 1 — tomorrow, 2 — the day after, 7 — the week, "weekend", { weekday } — the next one.
 function describe(forecast, name, days) {
   const daily = forecast.daily;
+  const dates = daily?.time ?? [];
   const day = (index) => {
-    if (!daily || index >= (daily.time ?? []).length) return "";
+    if (!daily || index >= dates.length) return "";
     const rain = daily.precipitation_probability_max?.[index];
-    return `от ${signed(daily.temperature_2m_min[index])} до ${signed(daily.temperature_2m_max[index])}, ${describeCode(daily.weather_code[index])}${rain ? `, вероятность осадков ${rain}%` : ""}`;
+    return t("day", {
+      min: signed(daily.temperature_2m_min[index]),
+      max: signed(daily.temperature_2m_max[index]),
+      sky: codeText(daily.weather_code[index]),
+      rain: rain ? t("rain", { n: rain }) : "",
+    });
   };
-  if (days === 1) return `${name}, завтра: ${day(1)}.`;
+  if (days === 1) return t("tomorrowSaid", { place: name, day: day(1) });
+  if (days === 2) return t("daySaid", { place: name, when: t("dayAfter"), day: day(2) });
   if (days === 7 && daily) {
-    return `${name}, неделя: ${daily.time.slice(0, 7).map((date, index) => `${date}: ${day(index)}`).join("; ")}.`;
+    return t("weekSaid", { place: name, days: dates.slice(0, 7).map((date, index) => `${date}: ${day(index)}`).join("; ") });
+  }
+  if (days === "weekend" && daily) {
+    const start = dates.slice(0, 7).findIndex((date) => [6, 0].includes(weekdayOf(date)));
+    if (start >= 0) {
+      const shown = weekdayOf(dates[start]) === 6 && start + 1 < dates.length ? [start, start + 1] : [start];
+      return t("weekendSaid", { place: name, days: shown.map((index) => `${t(`d${weekdayOf(dates[index])}`)}: ${day(index)}`).join("; ") });
+    }
+  }
+  if (typeof days === "object" && days !== null && daily) {
+    const index = dates.slice(0, 7).findIndex((date) => weekdayOf(date) === days.weekday);
+    if (index >= 0) return t("daySaid", { place: name, when: t(`d${days.weekday}`), day: day(index) });
   }
   const now = forecast.current;
   const parts = [];
-  if (now) parts.push(`сейчас ${signed(now.temperature_2m)}, ${describeCode(now.weather_code)}${now.wind_speed_10m !== undefined ? `, ветер ${Math.round(now.wind_speed_10m)} м/с` : ""}`);
-  if (daily) parts.push(`сегодня ${day(0)}`);
-  return `${name}: ${parts.join("; ")}.`;
+  if (now) {
+    const wind = now.wind_speed_10m !== undefined ? t("windPart", { n: Math.round(now.wind_speed_10m) }) : "";
+    parts.push(t("nowPart", { temperature: signed(now.temperature_2m), sky: codeText(now.weather_code), wind }));
+  }
+  if (daily) parts.push(t("todayPart", { day: day(0) }));
+  return t("nowSaid", { place: name, parts: parts.join("; ") });
 }
 
 // Прогноз Open-Meteo; ответ с ошибкой — исключение: на фразу тогда отвечает встроенный навык.
 async function fetchForecast(url, until) {
   const answer = await host.http.fetch(url, { timeoutMs: left(until) });
-  if (!answer.ok) throw new Error(`Open-Meteo: ответ ${answer.status}`);
+  if (!answer.ok) throw new Error(t("forecastFailed", { status: answer.status }));
   return answer.json();
 }
 
 function notFound(target) {
-  return `Не нашла такое место: ${target.shown}.`;
+  return t("notFound", { place: target.shown });
 }
 
 async function lookup(target, days) {
@@ -390,19 +521,29 @@ async function usualPlace(request) {
   return zone ? zone.replace(/_/g, " ") : null;
 }
 
+const EN_WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+// When, in Russian or English: «завтра», «на неделю»; «tomorrow», «the day after tomorrow», «this week», «on the
+// weekend», «on friday».
 function daysOf(when) {
   const text = normalize(when);
   if (text.includes("недел") || text === "week") return 7;
   if (text.includes("завтра") || text === "tomorrow") return 1;
+  if (/\bday after tomorrow\b/.test(text)) return 2;
+  if (/\btomorrow\b/.test(text)) return 1;
+  if (/\bweekend\b/.test(text)) return "weekend";
+  if (/\bweek\b/.test(text)) return 7;
+  const weekday = EN_WEEKDAYS.findIndex((name) => new RegExp(`\\b${name}\\b`).test(text));
+  if (weekday >= 0) return { weekday };
   return 0;
 }
 
-// Фраза: «какая погода завтра в москве».
+// Фраза: «какая погода завтра в москве», «what's the weather in london tomorrow».
 export async function forecast({ when, request }) {
-  let target = placeIn(when ?? "");
+  let target = placeIn(when ?? "") ?? englishPlaceIn(when ?? "");
   if (!target) {
     const usual = await usualPlace(request);
-    if (!usual) return "Не знаю, для какого города узнать погоду.";
+    if (!usual) return t("noCity");
     target = givenPlace(usual);
   }
   const answer = await lookup(target, daysOf(when ?? ""));
@@ -412,30 +553,31 @@ export async function forecast({ when, request }) {
 // Инструмент weather_now — «Мозгу» и утреннему шоу.
 export async function weatherNow({ place, when, timezone }) {
   const name = String(place ?? "").trim() || (await usualPlace({ timezone }));
-  if (!name) return "Место для погоды не задано.";
+  if (!name) return t("noPlaceTool");
   return (await lookup(givenPlace(name), daysOf(when ?? "now"))).text;
 }
 
 // Виджет «Погода» на столе пульта (panel.js, docs/plans/desk.md): сейчас и три дня вперёд — данными, не словами.
 // Прогноз держится 10 минут: стол перечитывает его с каждой переменой на шлюзе. Кэш помнит своё место: сменили город
-// в плагине или в «Дом» → «Коннекторы» → «Погода» — виджет сразу берёт новый.
+// в плагине или в «Настройки» → «Подключения» → «Погода» — виджет сразу берёт новый.
 const PANEL_TTL_MS = 10 * 60 * 1000;
-const WEEKDAYS = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
 
 export async function panelWeather() {
   const { _err, ...data } = await panelData();
   return data;
 }
 
-// The same, with `_err` (a dictionary key and params) beside the Russian error text: the card words it itself.
+// The same, with `_err` (a dictionary key and params) beside the error text: the card words it itself.
 async function panelData() {
   const until = Date.now() + TIMEOUT;
   const name = await usualPlace({});
-  if (!name) return { place: null, error: "Место для погоды не задано: «Дом» → «Коннекторы» → «Погода».", _err: { key: "noPlace" } };
+  if (!name) return { place: null, error: t("noPlace"), _err: { key: "noPlace" } };
+  // The data holds words in the home's language: another language — read anew.
+  const lang = host.i18n.locale;
   const cached = host.kv.get("panel:weather:2");
-  if (cached && cached.name === name && Date.now() - cached.at < PANEL_TTL_MS) return cached.data;
+  if (cached && cached.name === name && (cached.lang ?? "ru") === lang && Date.now() - cached.at < PANEL_TTL_MS) return cached.data;
   const place = await locate(givenPlace(name), until);
-  if (!place) return { place: name, error: `Не нашла такое место: ${name}.`, _err: { key: "notFound", params: { place: name } } };
+  if (!place) return { place: name, error: t("notFound", { place: name }), _err: { key: "notFound", params: { place: name } } };
   const url = `${FORECAST}?latitude=${place.latitude}&longitude=${place.longitude}` +
     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day" +
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
@@ -445,10 +587,10 @@ async function panelData() {
   const daily = forecast.daily ?? {};
   const days = (daily.time ?? []).slice(1, 4).map((date, index) => ({
     date,
-    label: index === 0 ? "завтра" : WEEKDAYS[new Date(`${date}T12:00:00`).getDay()],
+    label: index === 0 ? t("tomorrow") : t(`d${weekdayOf(date)}`),
     max: Math.round(daily.temperature_2m_max[index + 1]),
     min: Math.round(daily.temperature_2m_min[index + 1]),
-    text: describeCode(daily.weather_code[index + 1]),
+    text: codeText(daily.weather_code[index + 1]),
     code: daily.weather_code[index + 1],
     rain: daily.precipitation_probability_max?.[index + 1] ?? null,
   }));
@@ -457,14 +599,14 @@ async function panelData() {
     now: {
       temperature: Math.round(now.temperature_2m),
       feels: now.apparent_temperature === undefined ? null : Math.round(now.apparent_temperature),
-      text: describeCode(now.weather_code),
+      text: codeText(now.weather_code),
       code: now.weather_code,
       isDay: now.is_day === undefined ? null : now.is_day === 1,
       wind: now.wind_speed_10m === undefined ? null : Math.round(now.wind_speed_10m),
     },
     days,
   };
-  host.kv.set("panel:weather:2", { at: Date.now(), name, data });
+  host.kv.set("panel:weather:2", { at: Date.now(), name, lang, data });
   return data;
 }
 
@@ -503,41 +645,6 @@ function skyLook(now) {
 
 // Карточка на столе пульта (docs/plugins/cards.md): сейчас крупно, три дня плитками со значками, фон — живое небо
 // за окном. Рисует пульт.
-const T = {
-  ru: {
-    noPlace: "Место для погоды не задано: «Дом» → «Коннекторы» → «Погода».",
-    notFound: "Не нашла такое место: {place}.",
-    wind: "ветер {n} м/с",
-    tomorrow: "завтра",
-    d0: "воскресенье", d1: "понедельник", d2: "вторник", d3: "среда", d4: "четверг", d5: "пятница", d6: "суббота",
-    c0: "ясно", c1: "преимущественно ясно", c2: "переменная облачность", c3: "пасмурно", c45: "туман", c51: "морось",
-    c56: "ледяная морось", c61: "небольшой дождь", c63: "дождь", c65: "сильный дождь", c66: "ледяной дождь",
-    c71: "небольшой снег", c73: "снег", c75: "сильный снег", c77: "снежная крупа", c80: "ливень", c82: "сильный ливень",
-    c85: "снегопад", c95: "гроза", c96: "гроза с градом", cNone: "погода без описания",
-  },
-  en: {
-    noPlace: "No place set for weather: Home → Connectors → Weather.",
-    notFound: "Couldn't find that place: {place}.",
-    wind: "wind {n} m/s",
-    tomorrow: "tomorrow",
-    d0: "Sunday", d1: "Monday", d2: "Tuesday", d3: "Wednesday", d4: "Thursday", d5: "Friday", d6: "Saturday",
-    c0: "clear", c1: "mostly clear", c2: "partly cloudy", c3: "overcast", c45: "fog", c51: "drizzle",
-    c56: "freezing drizzle", c61: "light rain", c63: "rain", c65: "heavy rain", c66: "freezing rain",
-    c71: "light snow", c73: "snow", c75: "heavy snow", c77: "snow grains", c80: "showers", c82: "heavy showers",
-    c85: "snow showers", c95: "thunderstorm", c96: "thunderstorm with hail", cNone: "no description",
-  },
-};
-const CODE_KEYS = [
-  [[0], "c0"], [[1], "c1"], [[2], "c2"], [[3], "c3"], [[45, 48], "c45"], [[51, 53, 55], "c51"], [[56, 57], "c56"],
-  [[61], "c61"], [[63], "c63"], [[65], "c65"], [[66, 67], "c66"], [[71], "c71"], [[73], "c73"], [[75], "c75"],
-  [[77], "c77"], [[80, 81], "c80"], [[82], "c82"], [[85, 86], "c85"], [[95], "c95"], [[96, 99], "c96"],
-];
-// A weather code in the home's language.
-function codeText(code) {
-  const found = CODE_KEYS.find(([codes]) => codes.includes(code));
-  return host.i18n.t(T, found ? found[1] : "cNone");
-}
-
 export async function weatherCard() {
   // Без прогноза — спокойное облачное небо.
   const quiet = { scene: "clouds", colors: ["#3a74c4", "#7aaee4"] };
@@ -547,13 +654,13 @@ export async function weatherCard() {
   } catch (error) {
     return { empty: String(error?.message ?? error), look: quiet };
   }
-  if (data.error) return { empty: data._err ? host.i18n.t(T, data._err.key, data._err.params) : data.error, look: quiet };
+  if (data.error) return { empty: data._err ? t(data._err.key, data._err.params) : data.error, look: quiet };
   const now = data.now;
-  const line = [codeText(now.code), now.wind !== null ? host.i18n.t(T, "wind", { n: now.wind }) : null, data.place].filter(Boolean).join(" · ");
+  const line = [codeText(now.code), now.wind !== null ? t("wind", { n: now.wind }) : null, data.place].filter(Boolean).join(" · ");
   return {
     big: `${signed(now.temperature)}°`,
     cap: line,
-    tiles: data.days.map((day, index) => ({ label: index === 0 ? host.i18n.t(T, "tomorrow") : host.i18n.t(T, `d${new Date(`${day.date}T12:00:00`).getDay()}`), value: `${iconOf(day.code)} ${signed(day.max)}°` })),
+    tiles: data.days.map((day, index) => ({ label: index === 0 ? t("tomorrow") : t(`d${weekdayOf(day.date)}`), value: `${iconOf(day.code)} ${signed(day.max)}°` })),
     look: skyLook(now),
     say: `${data.place}: ${signed(now.temperature)}°, ${now.text}.`,
   };

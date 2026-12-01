@@ -1,4 +1,4 @@
-// Texts: screens/draft-tile.tsx, draft-preview.tsx, widget-agent.tsx, add-widget.tsx.
+// Texts: screens/draft-tile.tsx, draft-preview.tsx, widget-agent.tsx.
 import type { Translation } from '../../types';
 import type ru from '../ru/drafts';
 
@@ -63,7 +63,7 @@ const en: Translation<typeof ru> = {
     loadingWidget: 'Loading the widget…',
 
     // widget-agent
-    askedSpeakerHint: 'or “Say” in the dock, or to the speaker: “Alice, make a widget…”',
+    askedSpeakerHint: 'or “Say” in the dock, or to the speaker: “Make a widget…”',
     askedVoiceHint: 'or “Say” in the dock: “Make a widget…”',
     adminOnly: 'A new widget is drawn by the workshop agent — an administrator can ask for it.',
     askTitle: 'Say or write what to show',
@@ -72,21 +72,6 @@ const en: Translation<typeof ru> = {
     handingToAgent: 'Handing it to the agent…',
     draw: 'Draw',
     appearsAsTile: 'It will appear on the desk as a tile — you can watch the agent make it, with sample data.',
-
-    // add-widget
-    close: 'Close',
-    addTitle: 'New widget',
-    addCap: 'by voice or text — or a ready one',
-    readyHeading: 'Ready',
-    readyAllOnDesk: 'Ready — all are already on the desk',
-    builtIn: 'built-in',
-    app: 'app',
-    sizeLarge: 'large',
-    sizeSmall: 'small',
-    put: 'Add',
-    catalog: 'MagicPlace',
-    catalogCap: 'apps with widgets: weather, radio, exchange rates, a shopping list…',
-    dragHint: 'Move a widget on the desk by its header and resize it by the corner.',
 };
 
 export default en;

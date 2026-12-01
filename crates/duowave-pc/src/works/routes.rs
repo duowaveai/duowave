@@ -53,6 +53,7 @@ pub fn routes<S: crate::works::RouteNeeds>() -> Router<S> {
         .route("/api/v1/works/{id}/runs/{n}/raw", get(raw))
         .route(super::plugs::plugin::HOOKS_PATH, post(hooks))
         .route("/api/v1/work-systems/claude-code/plugin", get(plugin))
+        .route("/api/v1/work-systems/claude-code/plugin/{action}", post(plugin_run))
 }
 
 /// Two keys alike, compared in a time that does not tell how much of them matched.
@@ -82,16 +83,12 @@ async fn hooks(
     axum::Json(claude.hook(&input, super::plugs::claude::ASK_WAIT).await).into_response()
 }
 
-/// DuoWave's plugin for Claude Code, written now with this system's key and this gateway's port, and the commands
-/// that install and remove it (the person runs them; DuoWave edits nothing of Claude Code's).
-async fn plugin(
-    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
-    Uses(secrets): Uses<Arc<SecretsService>>,
-    Uses(config): Uses<Arc<crate::config::Config>>,
-    caller: Caller,
-) -> ApiResult<super::plugs::plugin::PluginView> {
-    caller.permitted(SETTINGS_EDIT)?;
-    let works = helper(&works_service)?;
+/// The plugin's files written now with this system's key and this gateway's port: where it lies and its commands.
+fn plugin_files(
+    works: &FolderWorks,
+    secrets: &SecretsService,
+    port: u16,
+) -> Result<super::plugs::plugin::PluginView, ApiError> {
     let key = match secrets.get(super::plugs::plugin::KEY_SECRET).filter(|key| !key.is_empty()) {
         Some(key) => key,
         None => {
@@ -102,8 +99,87 @@ async fn plugin(
         }
     };
     let dir = super::plugs::plugin::dir_of(&works.dir);
-    let view = super::plugs::plugin::write(&dir, config.app.port, &key).map_err(ApiError::internal)?;
-    Ok(ok(view))
+    super::plugs::plugin::write(&dir, port, &key).map_err(ApiError::internal)
+}
+
+/// DuoWave's plugin for Claude Code, written now with this system's key and this gateway's port, and the commands
+/// that install and remove it. The person runs them, or asks DuoWave to (`plugin_run`); DuoWave edits nothing of
+/// Claude Code's settings itself.
+async fn plugin(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(secrets): Uses<Arc<SecretsService>>,
+    Uses(config): Uses<Arc<crate::config::Config>>,
+    caller: Caller,
+) -> ApiResult<super::plugs::plugin::PluginView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    Ok(ok(plugin_files(&works, &secrets, config.app.port)?))
+}
+
+/// How long one of Claude Code's commands may take.
+const PLUGIN_COMMAND_FOR: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// A command's answer that means its work was done before: the marketplace or the plugin is there already.
+fn done_before(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("already")
+}
+
+/// «Поставить плагин» / «Убрать плагин» (docs/plans/onboarding-computer.md, part H, owner decision 12): the two commands
+/// the panel showed, run by the gateway with `claude` as the panel set it, one after the other. One that fails answers
+/// `done: false` with its last line, and the panel leaves the commands to be run by hand.
+async fn plugin_run(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(secrets): Uses<Arc<SecretsService>>,
+    Uses(config): Uses<Arc<crate::config::Config>>,
+    caller: Caller,
+    Path(action): Path<String>,
+) -> ApiResult<serde_json::Value> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    let view = plugin_files(&works, &secrets, config.app.port)?;
+    let Some(program) = works.claude.program() else {
+        return Err(ApiError::conflict(crate::tr!("Claude Code не найден на этом компьютере.")));
+    };
+    let plugin = format!("{}@{}", super::plugs::plugin::PLUGIN, super::plugs::plugin::MARKETPLACE);
+    let marketplace = super::plugs::plugin::MARKETPLACE.to_string();
+    let commands: Vec<Vec<String>> = match action.as_str() {
+        "install" => vec![
+            vec!["plugin".into(), "marketplace".into(), "add".into(), view.dir.clone()],
+            vec!["plugin".into(), "install".into(), plugin],
+        ],
+        "remove" => vec![
+            vec!["plugin".into(), "uninstall".into(), plugin],
+            vec!["plugin".into(), "marketplace".into(), "remove".into(), marketplace],
+        ],
+        _ => return Err(ApiError::bad_request(crate::tr!("Можно install или remove."))),
+    };
+    for args in commands {
+        let mut command = tokio::process::Command::new(&program);
+        command.args(&args).stdin(std::process::Stdio::null()).kill_on_drop(true);
+        #[cfg(windows)]
+        command.creation_flags(0x0800_0000);
+        let output = match tokio::time::timeout(PLUGIN_COMMAND_FOR, command.output()).await {
+            Ok(Ok(output)) => output,
+            Ok(Err(error)) => {
+                return Ok(ok(serde_json::json!({ "done": false, "output": error.to_string() })));
+            }
+            Err(_) => {
+                return Ok(ok(serde_json::json!({
+                    "done": false,
+                    "output": crate::tr!("Claude Code не ответил за {seconds} с.", seconds = PLUGIN_COMMAND_FOR.as_secs())
+                })));
+            }
+        };
+        let text = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        if !output.status.success() && !done_before(&text) {
+            let last = text.lines().map(str::trim).rfind(|line| !line.is_empty()).unwrap_or_default();
+            tracing::warn!(target: "works", "claude {}: {last}", args.join(" "));
+            return Ok(ok(serde_json::json!({ "done": false, "output": last.chars().take(300).collect::<String>() })));
+        }
+        tracing::info!(target: "works", "claude {}: done", args.join(" "));
+    }
+    Ok(ok(serde_json::json!({ "done": true })))
 }
 
 /// A folder as the panel shows it: the setting, its branch now and whether git answers there.
@@ -174,7 +250,7 @@ async fn update_folder(
 fn check_agent(works: &FolderWorks, agent: Option<&str>) -> Result<(), ApiError> {
     match agent.map(str::trim).filter(|agent| !agent.is_empty()) {
         Some(agent) if works.harness(agent).is_none() => {
-            Err(ApiError::field("agent", crate::tr!("Такого агента нет: поставьте его карточку в MagicPlace.")))
+            Err(ApiError::field("agent", crate::tr!("Такого агента нет: поставьте его карточку из каталога.")))
         }
         _ => Ok(()),
     }
@@ -346,10 +422,12 @@ async fn set_agent_path(
 ) -> ApiResult<HarnessView> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let card =
-        works.agents.cards().into_iter().find(|card| card.id == id).ok_or_else(|| {
-            ApiError::not_found(crate::tr!("Такого агента нет: поставьте его карточку в MagicPlace."))
-        })?;
+    let card = works
+        .agents
+        .cards()
+        .into_iter()
+        .find(|card| card.id == id)
+        .ok_or_else(|| ApiError::not_found(crate::tr!("Такого агента нет: поставьте его карточку из каталога.")))?;
     let mut paths = settings.get(&HARNESS_PATHS, None).unwrap_or_default();
     match asked.path.as_deref().map(str::trim).filter(|path| !path.is_empty()) {
         Some(path) if super::harness::find_program(path).is_none() => {

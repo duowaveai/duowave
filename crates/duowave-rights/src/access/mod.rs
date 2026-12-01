@@ -37,6 +37,25 @@ pub struct AccessService {
     pub household: Arc<HouseholdService>,
     pub audit: Arc<AuditService>,
     events: EventBus,
+    settings: Arc<SettingsService>,
+}
+
+/// Whether somebody of this gateway signs in with a password (docs/plans/onboarding-computer.md, part K), read
+/// straight from its database file before the gateway is built: until somebody does, the desktop app's gateway listens
+/// on this computer alone. No file or no table yet — nobody.
+pub fn password_account_in(state_dir: Option<&std::path::Path>) -> bool {
+    let Some(dir) = state_dir else { return false };
+    let path = dir.join(crate::storage::db::DB_FILE);
+    if !path.is_file() {
+        return false;
+    }
+    let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    let Ok(connection) = rusqlite::Connection::open_with_flags(&path, flags) else { return false };
+    connection
+        .query_row("SELECT count(*) FROM users WHERE status = 'active' AND password_hash IS NOT NULL", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .is_ok_and(|count| count > 0)
 }
 
 impl AccessService {
@@ -55,10 +74,17 @@ impl AccessService {
             users: Arc::new(UsersService::new(repository, events.clone())),
             keys,
             auth,
-            household: Arc::new(HouseholdService::new(settings)),
+            household: Arc::new(HouseholdService::new(settings.clone())),
             audit: Arc::new(AuditService::new(db)),
             events,
+            settings,
         })
+    }
+
+    /// The desktop app's own window, by the key it was given (DUOWAVE_WINDOW_KEY; docs/plans/onboarding-computer.md,
+    /// part K): it signs in as this computer's owner without a password.
+    pub fn set_window_key(&self, key: String) {
+        self.auth.set_window(key, self.settings.clone());
     }
 
     /// The audit log and the household's voice start following the bus (inside a tokio runtime).

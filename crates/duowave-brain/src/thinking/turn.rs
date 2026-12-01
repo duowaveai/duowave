@@ -305,7 +305,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                 trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
                 tracing::info!(target: "thinking", "an answer on {device} broke off: {message}");
                 let pack = crate::talk::pack::of(parts.talk.lang(&device));
-                out.say(pack.failed);
+                out.say(&crate::talk::pack::failed_words(pack, crate::talk::pack::spoken_of(&error).as_deref()));
                 out.end_said(Outcome::Failed, Some(Failure::Error), String::new(), Some(message.clone()));
                 break Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(message) };
             }

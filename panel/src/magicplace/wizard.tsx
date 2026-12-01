@@ -9,8 +9,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { CatalogEntry, HomeVoicePlan, InstallApi, installApi, problemOf } from '../api';
-import { IconCheck } from '../icons';
 import { tr } from '../i18n';
+import { KCheck } from '../kit/icons';
+import { Button } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { PackageThumb, busRights, isInstalled, placeOf, rightsLines } from '../screens/catalog';
@@ -43,7 +44,7 @@ const USAGE: Record<string, (place: { station: string | null; word: string }) =>
     'p-4db294c19645': ({ station }) => (station ? tr.wizard.useAirplay(station) : tr.wizard.useAirplayAny),
     'p-2a4594f148e9': ({ word }) => tr.wizard.sayPhrase(word, tr.wizard.vpnPhrase),
 };
-import './magicplace.css';
+import '../kit/areas/apps.css';
 
 type StepState = 'wait' | 'run' | 'done' | 'fail' | 'skip' | 'later';
 
@@ -517,12 +518,13 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
                 onClose={close}
                 footer={
                     <>
-                        <button class="btn btn-quiet" onClick={close}>
+                        <span class="k-win-grow" />
+                        <Button kind="ghost" onClick={close}>
                             {t.cancel}
-                        </button>
-                        <button class="btn btn-main" disabled={!read || voicePlan === undefined} onClick={start}>
+                        </Button>
+                        <Button kind="dark" disabled={!read || voicePlan === undefined} onClick={start}>
                             {t.start}
-                        </button>
+                        </Button>
                     </>
                 }
             >
@@ -549,15 +551,15 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
                 {/* Выбор модели — только когда подходят две и больше (п. 40); место и ОЗУ — до «Поставить всё», не после. */}
                 {character && <EnginePicker plan={voicePlan} engine={engine} onSelect={setEngine} />}
                 {/* Своего слова у персонажа нет — честно, как его звать: прежним словом или «Алиса» (п. 49). */}
-                {character && !own && <p class="win-note m-0">{t.callAsBefore([...words, tr.wizard.alice])}</p>}
+                {character && !own && <p class="k-small">{t.callAsBefore([...words, tr.wizard.alice])}</p>}
                 {rights.length > 0 && (
                     <WinSection title={t.rights}>
-                        <ul class="wz-rights">
+                        <ul class="k-apps-rights">
                             {rights.map((line) => (
                                 <li key={line}>{line}</li>
                             ))}
                         </ul>
-                        <p class="t-caption m-0">{t.rightsNote}</p>
+                        <p class="k-small">{t.rightsNote}</p>
                     </WinSection>
                 )}
             </Sheet>
@@ -576,30 +578,27 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
             onClose={close}
             footer={
                 <>
-                    {failed && (
-                        <button class="btn btn-plain" onClick={retry}>
-                            {t.retry}
-                        </button>
-                    )}
+                    <span class="k-win-grow" />
+                    {failed && <Button onClick={retry}>{t.retry}</Button>}
                     {open ? (
-                        <button
-                            class="btn btn-main"
+                        <Button
+                            kind="dark"
                             onClick={() => {
                                 close();
                                 open();
                             }}
                         >
                             {t.open}
-                        </button>
+                        </Button>
                     ) : (
-                        <button class={`btn ${phase === 'end' ? 'btn-main' : 'btn-quiet'}`} onClick={phase === 'end' ? close : () => setHidden(true)}>
+                        <Button kind={phase === 'end' ? 'dark' : 'ghost'} onClick={phase === 'end' ? close : () => setHidden(true)}>
                             {phase === 'end' ? t.close : t.hide}
-                        </button>
+                        </Button>
                     )}
                 </>
             }
         >
-            <div class="win-group" role="list">
+            <div class="k-group" role="list">
                 {steps.map((step) => (
                     <div key={step.key} role="listitem">
                         <WinRow icon={<StepMark state={step.state} />} title={step.title} sub={step.note} />
@@ -607,7 +606,7 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
                 ))}
             </div>
             {phase === 'end' && (
-                <p class="wz-say" role="status">
+                <p class="k-apps-say" role="status">
                     {later
                         ? t.readyLater
                         : talks
@@ -624,14 +623,14 @@ function Wizard({ opening, onClose }: { opening: WizardOpening; onClose: () => v
 }
 
 function StepMark({ state }: { state: StepState }) {
-    if (state === 'run') return <span class="spinner spinner-sm" aria-hidden="true" />;
+    if (state === 'run') return <span class="k-spinner" aria-hidden="true" />;
     if (state === 'done')
         return (
-            <span class="wz-mark is-done" aria-hidden="true">
-                <IconCheck size={14} />
+            <span class="k-apps-step is-done" aria-hidden="true">
+                <KCheck size={12} />
             </span>
         );
-    return <span class={`wz-mark is-${state}`} aria-hidden="true" />;
+    return <span class={`k-apps-step is-${state}`} aria-hidden="true" />;
 }
 
 /**

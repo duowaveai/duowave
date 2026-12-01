@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-e28975f15f73",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "title": "Курсы валют",
   "description": "Курсы ЦБ России голосом и виджетом на столе пульта: доллар, евро, юань и другие, на сегодня и как изменились. Открытый источник cbr-xml-daily.ru, без ключа; курс держится час.",
   "api": "^2",
@@ -28,6 +28,34 @@
       "description": "Central Bank of Russia rates by voice and as a widget on the panel desk: dollar, euro, yuan and more, today and how they changed. Open source cbr-xml-daily.ru, no key; a rate is kept for an hour.",
       "cards": {
         "rates": "Exchange rates"
+      },
+      "intents": {
+        "rateSay": [
+          "dollar rate",
+          "dollar rate {rest}",
+          "the dollar rate",
+          "what's the dollar rate",
+          "what's the dollar rate {rest}",
+          "what's the {kind} dollar rate",
+          "how much is the dollar",
+          "how much is the dollar {rest}",
+          "euro rate",
+          "euro rate {rest}",
+          "what's the euro rate",
+          "what's the euro rate {rest}",
+          "how much is the euro",
+          "yuan rate",
+          "what's the yuan rate",
+          "how much is the yuan",
+          "pound rate",
+          "what's the pound rate",
+          "what's the {kind} pound rate",
+          "exchange rates",
+          "exchange rates {rest}",
+          "what are the exchange rates",
+          "currency rates",
+          "what are the currency rates"
+        ]
       }
     }
   },

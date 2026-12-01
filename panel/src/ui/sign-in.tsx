@@ -2,8 +2,9 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { JSX } from 'preact';
 
 import { ApiError, SignInStart, api, problemOf } from '../api';
-import { Action } from './cards';
+import { Button, Input } from '../kit/parts';
 import { tr } from '../i18n';
+import '../kit/areas/windows.css';
 
 /** Как часто пульт спрашивает шлюз, вошёл ли человек. */
 const POLL_MS = 2000;
@@ -140,40 +141,46 @@ export function useSignIn(onDone: (target: string, title: string, note?: string)
         code: tr.ui.signInCodeFrom(service),
         address: 'http://127.0.0.1:…/auth/callback?code=…',
     };
+    // The steps under the button, with the kit's look (docs/plans/one-interface.md, stage 9): what to do in a grey
+    // line, the link to the service's page, the field with «Завершить вход» (the dark one) and «Отменить».
     const steps = (
-        <div class="flex flex-col gap-6">
+        <div class="k-win-x-column">
             {started && mode && (
                 <>
-                    <span class="t-caption">{say[mode]}</span>
-                    <a class="t-caption c-accent-text self-start" href={started.url} target="_blank" rel="noopener noreferrer">
+                    <p class="k-sub">{say[mode]}</p>
+                    <a class="k-link k-sub" href={started.url} target="_blank" rel="noopener noreferrer">
                         {opened ? tr.ui.signInOpenAgain(service) : tr.ui.signInOpen(service)}
                     </a>
                     <form
-                        class="flex gap-8 flex-wrap"
+                        class="k-win-x-form"
                         onSubmit={(e) => {
                             e.preventDefault();
                             void finish();
                         }}
                     >
-                        <input
-                            class="field flex-1-1-220 min-w-0"
+                        <Input
+                            class="k-win-x-grow"
                             autocomplete="off"
                             aria-label={code ? tr.ui.signInCodeFrom(service) : tr.ui.signInAddressAfter}
                             placeholder={placeholder[mode]}
                             value={text}
                             onInput={(e) => setText((e.target as HTMLInputElement).value)}
                         />
-                        <Action label={tr.ui.signInFinish} tone="on" disabled={!text.trim()} busy={finishing} onClick={() => void finish()} />
-                        <Action label={tr.ui.cancelLower} disabled={finishing} onClick={close} />
+                        <Button type="submit" kind="dark" disabled={!text.trim()} busy={finishing}>
+                            {tr.ui.signInFinish}
+                        </Button>
+                        <Button disabled={finishing} onClick={close}>
+                            {tr.ui.cancel}
+                        </Button>
                     </form>
                 </>
             )}
             {error && (
-                <div class="flex gap-8 flex-wrap items-center">
-                    <p class="t-caption m-0 c-dot-offline" role="alert">
+                <div class="k-win-x-form">
+                    <p class="k-win-x-line is-error k-win-x-grow" role="alert">
                         {error}
                     </p>
-                    {!started && <Action label={tr.ui.closeLower} onClick={close} />}
+                    {!started && <Button onClick={close}>{tr.ui.close}</Button>}
                 </div>
             )}
         </div>

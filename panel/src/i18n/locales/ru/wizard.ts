@@ -18,10 +18,8 @@ export default {
     later: 'Продолжите с карточки приложения — мастер покажет, где остановились.',
     resume: 'Продолжить установку',
 
-    itemPackage: (size: string) => size,
     itemVoice: 'Голос персонажа — на компьютере',
     itemVoiceSize: (mb: number) => `скачается около ${mb} МБ`,
-    itemVoiceNone: 'Своего голоса нет — говорит запасным',
     sizeMb: (mb: number) => `${mb} МБ`,
 
     stepPackage: (name: string) => `Ставлю ${name}`,

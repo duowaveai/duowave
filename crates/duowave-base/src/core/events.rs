@@ -177,8 +177,10 @@ events! {
     /// `failed`, `stopped`, `interrupted` — and `decided` (on the desk, in the drafts). Never what was asked.
     /// The computer's own ear (docs/plans/audio-interface-3.md, part К; src/channel): its state for the panel's strip
     /// — `quiet`, `listening`, `recognizing`, `thinking`, `speaking`, `window` —, the sound's level while it listens,
-    /// why the window is open, the seconds left, the journal's request of the turn, and the thought left hanging
-    /// (speech: the panel's live channel gives it only to those who may read the journal).
+    /// why the window is open, the seconds left, the journal's request of the turn, the thought left hanging, what is
+    /// heard so far and the answer's phrase that sounds now (speech: the panel's live channel gives these three only to
+    /// those who may read the journal), why the ear could not do its part (`mic`, `hearing`, `silent`, `thinking`,
+    /// `voice`) and the language «Слух» hears in (docs/plans/voice-pill.md).
     VoiceChannel = "voice.channel" {
         device: String,
         state: String,
@@ -187,11 +189,32 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] wait: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")] request: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] parked: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] heard: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] saying: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] problem: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")] language: Option<String>,
     }
     WorkChanged = "work.changed" {
         work: String,
         device: String,
         change: String,
+    }
+    /// The clients' feed «Сейчас» changed (src/client, docs/plans/mobile-app.md, «Протокол клиента»): the panel and the
+    /// phone read `GET /api/v1/client/now` again. `why` names the source (`work`). Never what changed in it.
+    ClientNow = "client.now" {
+        why: String,
+    }
+    /// A chat got a line, or a project was made, renamed, archived or deleted (src/talk/chat.rs): the panel reads the
+    /// chat and the list of projects again. Never the words.
+    TalkChanged = "talk.changed" {
+        thread: String,
+    }
+    /// A place of the panel was asked for by voice (src/talk/chat.rs): «открой проекты» heard by the computer's own
+    /// ear or a station. The open panels go there: `chat`, `projects` or `desk`; a phone's panel stays, its own voice
+    /// is matched by the panel itself. `device` — where it was said.
+    TalkPlace = "talk.place" {
+        place: String,
+        device: String,
     }
     /// A long task of an app moved (src/tasks): the panel reads the app's tasks again. The change: `started`,
     /// `progress` (at most twice a second per task), `cancelling` (a person asked to cancel it), how it ended —

@@ -41,8 +41,8 @@ const en: Translation<typeof ru> = {
     onlyAdminLook: 'Only the administrator can change the speaker’s look.',
     firmware: (version: string) => `Firmware ${version}`,
     firmwareTried: ' — DuoWave is tested with it.',
-    firmwareUntried: ' — DuoWave has not been tested with it yet. If something goes wrong: “Алиса, аварийный возврат к Яндексу” (“Alice, emergency return to Yandex”).',
-    restoreYandex: 'Return to Yandex',
+    firmwareUntried: '. DuoWave has not been tested with it yet. If something goes wrong, say the speaker’s word and then “аварийный возврат к Яндексу” (emergency return to stock).',
+    restoreYandex: 'Return the speaker to stock',
     removeDuowave: 'Remove DuoWave from the speaker',
     done: 'Done',
 

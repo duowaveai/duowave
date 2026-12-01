@@ -896,6 +896,11 @@ mod tests {
         use futures::StreamExt;
         let dir = tempfile::tempdir().unwrap();
         let host = built_in_host(dir.path(), &["games", "music"], Arc::new(Content)).await;
+        // The apps speak the household's language: Russian here (unset, it would be English).
+        let language = |code: &str| {
+            host.settings().set(&crate::settings::definitions::LANGUAGE, &code.to_string(), None).unwrap();
+        };
+        language("ru");
         let player = Arc::new(MediaPlayer::new());
         let router = Arc::new(Router::new(RouteTable::parse("own,yandex", ""), Vec::new()));
         let skill = Arc::new(PluginSkill::new(Arc::downgrade(&host), Arc::downgrade(&router), player));
@@ -948,6 +953,18 @@ mod tests {
         let ended = served.execute(&intent, &context).await.unwrap();
         assert_eq!(ended.speech.as_deref(), Some("Хорошо, поиграем в другой раз."));
         assert!(ended.continuation.is_none());
+
+        // In an English household the same game speaks English and «stop» ends it.
+        language("en");
+        let (intent, served, context) = run(router.decide(&input("let's play cities", None)), "let's play cities");
+        let started = served.execute(&intent, &context).await.unwrap();
+        let said: Vec<String> = started.phrases.unwrap().map(|phrase| phrase.unwrap()).collect().await;
+        assert!(said[0].starts_with("Ход: Let's begin!"), "{said:?}");
+        assert!(asked.lock().unwrap().last().unwrap().1.contains("“cities”"));
+        let (intent, served, context) = run(router.decide(&input("stop", Some(going))), "stop");
+        let ended = served.execute(&intent, &context).await.unwrap();
+        assert_eq!(ended.speech.as_deref(), Some("Okay, let's play another time."));
+        language("ru");
 
         // «Включи мою музыку»: the household's file, its link made by the gateway.
         let (intent, served, mut context) = run(router.decide(&input("включи мою музыку", None)), "включи мою музыку");
@@ -1013,6 +1030,8 @@ mod tests {
     async fn the_morning_show_tells_the_weather_and_the_news_from_other_plugins_and_plays_the_radio_after() {
         let dir = tempfile::tempdir().unwrap();
         let host = built_in_host(dir.path(), &["morning"], Arc::new(Morning)).await;
+        // The show speaks the household's language: Russian here (unset, it would be English).
+        host.settings().set(&crate::settings::definitions::LANGUAGE, &"ru".to_string(), None).unwrap();
         let router = Arc::new(Router::new(RouteTable::parse("own,yandex", ""), Vec::new()));
         let skill =
             Arc::new(PluginSkill::new(Arc::downgrade(&host), Arc::downgrade(&router), Arc::new(MediaPlayer::new())));

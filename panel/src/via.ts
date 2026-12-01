@@ -44,8 +44,6 @@ export const TOP_VIA: boolean = (() => {
  */
 export const OWN_PAGE: string | null = VIA ? null : params.get('own')?.trim() || null;
 
-/** `?local` — остаться в пульте компьютера, не уходить в пульт колонки (разработчику и когда колонка не пускает). */
-export const LOCAL: boolean = params.has('local');
 
 /**
  * `?onboarding` — открыть «Первые шаги» сразу: так их просит окно колонки у помощника («Настройки» → «Пройти первые
@@ -56,8 +54,24 @@ export const ONBOARDING: boolean = !VIA && params.has('onboarding');
 const BASE = VIA ? `/station/${encodeURIComponent(VIA)}` : '';
 
 /** Адрес шлюза: через проход, когда пульт смотрит на колонку. Чужой адрес — как есть. */
+/** Calls made inside `toOwn` go to this computer's own gateway, past the pass (the window «Этот компьютер»). */
+let ownDepth = 0;
+
+/** Run `call` with its address taken here, not at the home through the pass: the address is read synchronously. */
+export function toOwn<T>(call: () => T): T {
+    ownDepth++;
+    try {
+        return call();
+    } finally {
+        ownDepth--;
+    }
+}
+
+/** Whether the call being made now goes to this computer's own gateway (read before the first await). */
+export const ownNow = (): boolean => ownDepth > 0;
+
 export function gw(path: string): string {
-    return BASE && path.startsWith('/') && !path.startsWith('//') ? `${BASE}${path}` : path;
+    return BASE && ownDepth === 0 && path.startsWith('/') && !path.startsWith('//') ? `${BASE}${path}` : path;
 }
 
 /** Подпись кнопки сохранения: в окне колонки — «Сохранить на колонке»; в окне центра-компьютера — как есть. */

@@ -41,8 +41,6 @@
             root.dataset.modePick = picked || '';
             root.dataset.themeId = id || fallbackId;
             root.dataset.look = 'minimal';
-            const view = localStorage.getItem('panel-view');
-            root.dataset.shell = view === 'sidebar' || view === 'desk' ? view : (retired[was] || 'desk');
             const cached = JSON.parse(localStorage.getItem('panel-theme-css') || 'null');
             if (cached && cached.id === (id || fallbackId) && cached.mode === mode && typeof cached.css === 'string') {
                 const style = document.createElement('style');

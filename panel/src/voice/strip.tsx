@@ -6,8 +6,8 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { IconMic, IconMicOff } from '../icons';
 import { tr } from '../i18n';
+import { Pill, type PillFace, type PillRow, type PillView } from './pill';
 
 /** Чей цвет у метки: своё и дома — лайм, снаружи — янтарь, агент — фиолет. */
 export type Tone = 'own' | 'out' | 'agent';
@@ -134,63 +134,93 @@ export function useStrip(): StripMessage | null {
     return message;
 }
 
-/** Микрофон полосы: слушает — белый с зелёным кольцом, ждёт ответа — кольцо отсчёта, выключен — серый перечёркнутый. */
-function StripMic({ message }: { message: StripMessage }) {
-    if (message.kind === 'hold')
-        return (
-            <span class="strip-mic is-off" aria-hidden="true">
-                <IconMicOff size={18} />
-            </span>
-        );
-    if (message.kind !== 'listen' && !message.wait) return null;
-    const level = Math.max(0, Math.min(1, message.level ?? 0));
-    return (
-        <span class={`strip-mic${message.kind === 'listen' ? ' is-listening' : ''}${message.wait ? ' is-waiting' : ''}`} aria-hidden="true">
-            {message.wait ? (
-                <svg class="strip-mic-ring" viewBox="0 0 44 44">
-                    <circle cx="22" cy="22" r="20" style={{ animationDuration: `${message.wait}s` }} />
-                </svg>
-            ) : null}
-            <span class="strip-mic-level" style={{ transform: `scale(${1 + level * 0.35})` }} />
-            <IconMic size={18} />
-        </span>
-    );
+/** Неудачи, у которых ДиВи огорчён. */
+const SAD_HEADS = (): string[] => [
+    tr.voice.failedHead,
+    tr.voice.failedTry,
+    tr.voice.notRecognized,
+    tr.voice.notCaught,
+    tr.voice.notHeard,
+    tr.voice.micFailed,
+    tr.voice.noMic,
+    tr.voice.notUnderstood,
+];
+
+/**
+ * Сообщение полосы как пилюля над доком (docs/plans/voice-pill.md): тот же остров, что у выреза экрана, — ДиВи в
+ * настроении шага, слова, ответ, кнопки ответа на вопрос работы и подсказки «Можно сказать».
+ */
+export function pillOf(message: StripMessage): PillView {
+    const rows: PillRow[] = [];
+    const buttons = (message.chips ?? []).filter((chip) => chip.act).map((chip) => ({ label: chip.label, tone: 'dark' as const, act: chip.act }));
+    const say = (message.chips ?? []).filter((chip) => !chip.act).map((chip) => chip.label);
+    let face: PillFace = 'idle';
+    const view: PillView = { rows, close: closeStrip, note: message.chip?.text };
+    switch (message.kind) {
+        case 'listen':
+            face = 'listen';
+            view.level = message.level ?? 0;
+            view.note = message.head;
+            if (message.caps) rows.push({ t: 'words', text: message.caps });
+            if (message.text) rows.push({ t: 'sub', text: message.text });
+            break;
+        case 'answer':
+            if (message.wait) {
+                face = 'listen';
+                view.ring = message.wait;
+            } else if (!message.text) {
+                face = 'think';
+                view.dots = true;
+            } else if (message.head === tr.voice.answering) {
+                face = 'speak';
+                view.wave = true;
+            } else {
+                face = 'success';
+            }
+            if (message.wait || !message.text) view.note = message.head;
+            if (message.caps) rows.push({ t: 'you', text: message.caps });
+            if (message.text) rows.push({ t: 'text', text: message.text });
+            break;
+        case 'agent':
+            face = 'think';
+            view.dots = true;
+            rows.push({ t: 'title', text: message.head });
+            if (message.text) rows.push({ t: 'sub', text: message.text });
+            break;
+        case 'ready':
+            face = 'surprise';
+            if (message.wait) view.ring = message.wait;
+            rows.push({ t: 'title', text: message.head });
+            if (message.text) rows.push({ t: 'text', text: message.text });
+            break;
+        case 'done':
+            face = 'success';
+            view.check = message.head;
+            if (message.caps) rows.push({ t: 'you', text: message.caps });
+            if (message.text) rows.push({ t: 'text', text: message.text });
+            break;
+        case 'hold':
+            view.alert = true;
+            rows.push({ t: 'title', text: message.head });
+            if (message.text) rows.push({ t: 'sub', text: message.text });
+            break;
+        case 'note':
+            if (SAD_HEADS().includes(message.head)) face = 'sad';
+            rows.push({ t: 'title', text: message.head });
+            if (message.caps) rows.push({ t: 'you', text: message.caps });
+            if (message.text) rows.push({ t: 'sub', text: message.text });
+            break;
+    }
+    if (buttons.length) rows.push({ t: 'buttons', items: buttons });
+    if (say.length) rows.push({ t: 'say', label: tr.voice.canSay, items: say });
+    if (message.after) rows.push({ t: 'sub', text: message.after });
+    view.face = face;
+    return view;
 }
 
-/** Полоса над доком. Пусто — её нет. */
+/** Полоса над доком: пилюля. Пусто — её нет. */
 export function VoiceStrip() {
     const message = useStrip();
     if (!message) return null;
-    const dot = message.kind === 'agent' || message.kind === 'ready' ? 'agent' : message.kind === 'done' || message.kind === 'answer' ? 'own' : null;
-    return (
-        <section class={`voice-strip is-${message.kind}`} aria-live="polite">
-            <div class="voice-strip-head">
-                <StripMic message={message} />
-                {dot && <span class={`voice-strip-dot is-${dot}`} aria-hidden="true" />}
-                <span class="voice-strip-who">{message.head}</span>
-                {message.chip && (
-                    <span class={`voice-strip-chip is-${message.chip.tone}`}>
-                        <span class="voice-strip-chip-dot" aria-hidden="true" />
-                        {message.chip.text}
-                    </span>
-                )}
-                <button class="voice-strip-close" aria-label={tr.voice.hideStrip} onClick={closeStrip}>
-                    ×
-                </button>
-            </div>
-            {message.caps && <p class="voice-strip-caps">{message.caps}</p>}
-            {message.text && <p class="voice-strip-text">{message.text}</p>}
-            {message.chips && message.chips.length > 0 && (
-                <div class="voice-strip-chips">
-                    <span class="w-cap">{tr.voice.canSay}</span>
-                    {message.chips.map((chip) => (
-                        <button key={chip.label} class="say-chip" onClick={chip.act} disabled={!chip.act}>
-                            {chip.label}
-                        </button>
-                    ))}
-                </div>
-            )}
-            {message.after && <p class="w-cap m-0">{message.after}</p>}
-        </section>
-    );
+    return <Pill view={pillOf(message)} place="dock" />;
 }

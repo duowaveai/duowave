@@ -28,7 +28,6 @@ import {
     sessionStore,
     workshopChat,
 } from '../api';
-import { IconCheck } from '../icons';
 import { syncPackages } from '../plugins/loader';
 import { forgetStationPackages } from '../sdk';
 import { POLL_MS, aboutOf, askToStop, doingWords, elapsed, shortText, toolWords, useSecondTick, useSettledVersion } from '../shell/agent-plaque';
@@ -41,7 +40,28 @@ import '../shell/theme-apply';
 import { Theme, normalizeTheme } from '../shell/themes';
 import { deskActions } from '../shell/widgets';
 import { timeAgo } from '../time';
-import { Action } from '../ui/cards';
+import { KPlus } from '../kit/icons';
+import {
+    Badge,
+    Button,
+    Chip,
+    ChipButton,
+    Chips,
+    ChoiceCard,
+    Choices,
+    DangerRow,
+    Field,
+    Input,
+    Note,
+    PageHead,
+    Row,
+    RowGroup,
+    Section,
+    Segments,
+    Select,
+    StatusDot,
+    TextArea,
+} from '../kit/parts';
 import { Sheet, SkeletonRows, WinSection } from '../ui/sheet';
 import { locale, tr } from '../i18n';
 import { VIA } from '../via';
@@ -53,6 +73,7 @@ import { DraftCardPreview } from '../cards/draft-card';
 import { HistoryCard, HistoryRoomLine } from './history';
 import { CodeEditor } from '../ui/code-editor';
 import { byMode, device, examplePhrase } from '../words';
+import '../kit/areas/windows.css';
 
 const PREVIEW = 'workshop.preview';
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
@@ -127,113 +148,133 @@ function DraftList({ drafts, onOpen, onMade }: { drafts: DraftView[]; onOpen: (i
             setBusy(false);
         }
     };
+    const kindWord = (draft: DraftView): string => (draft.kind === 'theme' ? tr.workshop.kindTheme : tr.workshop.kindPlugin);
+    // The list of drafts with the kit (docs/plans/one-interface.md, stage 9): the page's title and line, framed rows that
+    // open a draft, the new draft's buttons under them; the form of a new draft in a frame of its own.
     return (
-        <section class="card glass card-list" aria-labelledby="drafts-h">
-            <div class="card-head">
-                <h2 id="drafts-h" class="t-title-xs m-0">
-                    {tr.workshop.drafts}
-                </h2>
-                <span class="t-meta">{drafts.length}</span>
-            </div>
-            <p class="t-caption m-0 mb-6">{tr.workshop.draftsAbout}</p>
-            {drafts.length === 0 && <p class="t-caption m-0 mb-6">{tr.workshop.draftsEmpty}</p>}
-            {drafts.map((draft) => (
-                <div key={draft.id} class="pkg-row">
-                    <div class="pkg-main">
-                        <button class="pkg-text text-left cursor-pointer" onClick={() => onOpen(draft.id)}>
-                            <span class="pkg-title">
-                                {draft.title ?? draft.id}
-                                <span class="pill pill-off">{draft.kind === 'theme' ? tr.workshop.kindTheme : tr.workshop.kindPlugin}</span>
-                                {draft.trial && <span class="pill pill-agent">{tr.workshop.pillTrial}</span>}
-                                {draft.problems.length > 0 && <span class="pill pill-error">{tr.workshop.manifestBroken}</span>}
-                            </span>
-                            <span class="t-caption">
-                                {[draft.id, draft.version && tr.workshop.draftVersion(draft.version), draft.installed ? tr.workshop.installedVersion(draft.installed) : tr.workshop.notInstalledShort].filter(Boolean).join(' · ')}
-                            </span>
-                        </button>
+        <>
+            <PageHead title={tr.workshop.title} lead={tr.workshop.draftsAbout} />
+            <Section title={tr.workshop.drafts} aside={drafts.length > 0 ? String(drafts.length) : undefined}>
+                {drafts.length === 0 ? (
+                    <p class="k-sub">{tr.workshop.draftsEmpty}</p>
+                ) : (
+                    <RowGroup>
+                        {drafts.map((draft) => (
+                            <Row
+                                key={draft.id}
+                                title={
+                                    <span class="k-win-x-item-title">
+                                        {draft.title ?? draft.id}
+                                        <Chip>{kindWord(draft)}</Chip>
+                                        {draft.trial && <span class="k-chip k-win-x-chip-agent">{tr.workshop.pillTrial}</span>}
+                                        {draft.problems.length > 0 && <span class="k-chip k-win-x-chip-danger">{tr.workshop.manifestBroken}</span>}
+                                    </span>
+                                }
+                                sub={[draft.id, draft.version && tr.workshop.draftVersion(draft.version), draft.installed ? tr.workshop.installedVersion(draft.installed) : tr.workshop.notInstalledShort]
+                                    .filter(Boolean)
+                                    .join(' · ')}
+                                onClick={() => onOpen(draft.id)}
+                            />
+                        ))}
+                    </RowGroup>
+                )}
+                {making ? (
+                    <div class="k-group">
+                        <form
+                            class="k-win-x-stack"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                if (!busy && (making === 'openapi' ? openapi.trim() : title.trim())) void make();
+                            }}
+                        >
+                            <h3 class="k-h3">
+                                {making === 'theme'
+                                    ? base
+                                        ? tr.workshop.newThemeBased(base.title)
+                                        : tr.workshop.newTheme
+                                    : making === 'openapi'
+                                      ? tr.workshop.fromApiTitle
+                                      : making === 'quiz'
+                                        ? tr.workshop.quizTitle
+                                        : tr.workshop.newPlugin}
+                            </h3>
+                            <Field label={tr.workshop.nameLabel}>
+                                {(id) => <Input id={id} value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />}
+                            </Field>
+                            {making === 'openapi' && (
+                                <Field label={tr.workshop.openapiLabel}>
+                                    {(id) => <TextArea id={id} class="k-win-x-mono" rows={8} spellcheck={false} value={openapi} onInput={(e) => setOpenapi((e.target as HTMLTextAreaElement).value)} />}
+                                </Field>
+                            )}
+                            <div class="k-win-x-actions">
+                                <Button type="submit" kind="dark" busy={busy} disabled={making === 'openapi' ? !openapi.trim() : !title.trim()}>
+                                    {tr.workshop.create}
+                                </Button>
+                                <Button disabled={busy} onClick={() => (setMaking(null), base && linked.close())}>
+                                    {tr.workshop.cancel}
+                                </Button>
+                            </div>
+                        </form>
                     </div>
-                </div>
-            ))}
-            {making ? (
-                <div class="ws-form">
-                    <h3 class="t-title-xs m-0">
-                        {making === 'theme'
-                            ? base
-                                ? tr.workshop.newThemeBased(base.title)
-                                : tr.workshop.newTheme
-                            : making === 'openapi'
-                              ? tr.workshop.fromApiTitle
-                              : making === 'quiz'
-                                ? tr.workshop.quizTitle
-                                : tr.workshop.newPlugin}
-                    </h3>
-                    <label class="ws-label">
-                        <span class="t-caption">{tr.workshop.nameLabel}</span>
-                        <input class="field" value={title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
-                    </label>
-                    {making === 'openapi' && (
-                        <label class="ws-label">
-                            <span class="t-caption">{tr.workshop.openapiLabel}</span>
-                            <textarea class="field font-mono ws-code" rows={8} spellcheck={false} value={openapi} onInput={(e) => setOpenapi((e.target as HTMLTextAreaElement).value)} />
-                        </label>
-                    )}
-                    <div class="flex flex-wrap gap-8">
-                        <Action tone="on" label={tr.workshop.create} busy={busy} disabled={making === 'openapi' ? !openapi.trim() : !title.trim()} onClick={() => void make()} />
-                        <Action label={tr.workshop.cancel} disabled={busy} onClick={() => (setMaking(null), base && linked.close())} />
+                ) : (
+                    <div class="k-win-x-actions">
+                        <Button kind="dark" icon={<KPlus size={16} />} onClick={() => setMaking('plugin')}>
+                            {tr.workshop.newPlugin}
+                        </Button>
+                        <Button onClick={() => setMaking('quiz')}>{tr.workshop.quizButton}</Button>
+                        <Button onClick={() => setMaking('theme')}>{tr.workshop.newThemeButton}</Button>
+                        <Button onClick={() => setMaking('openapi')}>{tr.workshop.fromApiButton}</Button>
                     </div>
-                </div>
-            ) : (
-                <div class="flex flex-wrap gap-8 mt-8">
-                    <Action tone="on" label={tr.workshop.newPlugin} onClick={() => setMaking('plugin')} />
-                    <Action label={tr.workshop.quizButton} onClick={() => setMaking('quiz')} />
-                    <Action label={tr.workshop.newThemeButton} onClick={() => setMaking('theme')} />
-                    <Action label={tr.workshop.fromApiButton} onClick={() => setMaking('openapi')} />
-                </div>
-            )}
-            {error && (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
-                    {error}
-                </p>
-            )}
-        </section>
+                )}
+                {error && (
+                    <Note tone="danger">
+                        <span role="alert">{error}</span>
+                    </Note>
+                )}
+            </Section>
+        </>
     );
 }
 
-/** Итог проверки словами. */
+/** Итог проверки словами: строки с точкой, ошибки красным, советы серым. */
 function CheckLines({ report }: { report: CheckReport }) {
     return (
-        <div class="flex flex-col gap-4">
-            <span class={`t-caption ${report.ok ? 'c-accent-text' : 'c-dot-offline'}`}>
+        <div class="k-win-x-lines" role="status">
+            <p class={`k-win-x-line ${report.ok ? 'is-text' : 'is-error'}`}>
+                <StatusDot tone={report.ok ? 'ok' : 'danger'} />
                 {report.ok ? tr.workshop.checkOk(report.ms, report.exports.join(', ')) : tr.workshop.checkFailed}
-            </span>
+            </p>
             {report.manifest.map((problem) => (
-                <span key={problem} class="t-caption c-dot-offline">
+                <p key={problem} class="k-win-x-line is-error">
                     {tr.workshop.manifestProblem(problem)}
-                </span>
+                </p>
             ))}
-            {report.code && <span class="t-caption c-dot-offline">{tr.workshop.codeProblem(report.code)}</span>}
-            {report.missing.length > 0 && <span class="t-caption c-dot-offline">{tr.workshop.missingFunctions(report.missing.join(', '))}</span>}
+            {report.code && <p class="k-win-x-line is-error">{tr.workshop.codeProblem(report.code)}</p>}
+            {report.missing.length > 0 && <p class="k-win-x-line is-error">{tr.workshop.missingFunctions(report.missing.join(', '))}</p>}
             {report.warnings.map((warning) => (
-                <span key={warning} class="t-caption c-pill-yandex-fg">
+                <p key={warning} class="k-win-x-line is-text">
+                    <StatusDot tone="warn" />
                     {warning}
-                </span>
+                </p>
             ))}
             {(report.languages ?? []).map((hint) => (
-                <span key={hint} class="t-caption">
+                <p key={hint} class="k-win-x-line">
                     {hint}
-                </span>
+                </p>
             ))}
         </div>
     );
 }
 
+/** Строки журнала плагина: уровень моноширинным, ошибки красным, предупреждения с янтарной точкой. */
 function LogLines({ lines }: { lines: JournalLine[] }) {
     if (lines.length === 0) return null;
     return (
-        <ol class="ws-log t-caption">
+        <ol class="k-group k-win-x-log">
             {lines.map((line, index) => (
-                <li key={index} class={line.level === 'error' ? 'c-dot-offline' : line.level === 'warn' ? 'c-pill-yandex-fg' : ''}>
-                    <b>{line.level}</b> {line.message}
+                <li key={index}>
+                    <span class={`k-win-x-log-t${line.level === 'error' ? ' is-error' : line.level === 'warn' ? ' is-warn' : ''}`}>{line.message}</span>
+                    <span class="k-win-x-log-s k-mono">{line.level}</span>
                 </li>
             ))}
         </ol>
@@ -266,36 +307,32 @@ function InstallSheet({
     const asks = plan.first || plan.added.length > 0 || plan.hostsAdded.length > 0;
     const title = trial ? tr.workshop.trialTitle(plan.to) : plan.first ? tr.workshop.installFirstTitle(plan.title, plan.to) : tr.workshop.installTitle(plan.to);
     const about = plan.first ? (plugin ? tr.workshop.aboutFirstPlugin : tr.workshop.aboutFirstTheme) : tr.workshop.aboutFromTo(plan.from ?? '', plan.to);
-    const spin = (what: string) => busy === what && <span class="spinner spinner-sm" aria-hidden="true" />;
-    // Внизу: «Отмена», второе действие (насовсем или проба) и главное справа.
+    // Внизу: «Отмена», второе действие (насовсем или проба) и главное справа, тёмное.
     const buttons = (
         <>
-            <button class="btn btn-plain" disabled={!!busy} onClick={onClose}>
+            <span class="k-win-grow" />
+            <Button disabled={!!busy} onClick={onClose}>
                 {tr.workshop.cancel}
-            </button>
+            </Button>
             {trial ? (
                 <>
-                    <button class="btn btn-plain" disabled={!!busy} aria-busy={busy === 'install' || undefined} onClick={onInstall}>
-                        {spin('install')}
+                    <Button disabled={!!busy && busy !== 'install'} busy={busy === 'install'} onClick={onInstall}>
                         {tr.workshop.installForever(plan.to)}
-                    </button>
-                    <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'trial' || undefined} onClick={() => onTrial(minutes)}>
-                        {spin('trial')}
+                    </Button>
+                    <Button kind="dark" disabled={!!busy && busy !== 'trial'} busy={busy === 'trial'} onClick={() => onTrial(minutes)}>
                         {asks ? tr.workshop.approveTrial(minutes) : tr.workshop.tryMinutes(minutes)}
-                    </button>
+                    </Button>
                 </>
             ) : (
                 <>
                     {plugin && (
-                        <button class="btn btn-plain" disabled={!!busy} aria-busy={busy === 'trial' || undefined} onClick={() => onTrial(minutes)}>
-                            {spin('trial')}
+                        <Button disabled={!!busy && busy !== 'trial'} busy={busy === 'trial'} onClick={() => onTrial(minutes)}>
                             {tr.workshop.trialMinutes(minutes)}
-                        </button>
+                        </Button>
                     )}
-                    <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'install' || undefined} onClick={onInstall}>
-                        {spin('install')}
+                    <Button kind="dark" disabled={!!busy && busy !== 'install'} busy={busy === 'install'} onClick={onInstall}>
                         {asks ? tr.workshop.approveInstall(plan.to) : tr.workshop.installTo(plan.to)}
-                    </button>
+                    </Button>
                 </>
             )}
         </>
@@ -304,7 +341,7 @@ function InstallSheet({
     return (
         <Sheet title={title} about={about} onClose={onClose} footer={buttons}>
             {trial && (
-                <p class="win-lead">
+                <p class="k-lead">
                     {plan.from
                         ? tr.workshop.trialBodyFrom(plan.from, byMode(tr.workshop.speakAsUsualSpeaker, tr.workshop.speakAsUsual))
                         : tr.workshop.trialBodyNew(byMode(tr.workshop.speakAsUsualSpeaker, tr.workshop.speakAsUsual))}
@@ -314,51 +351,51 @@ function InstallSheet({
             {(plan.phrases.length > 0 || plan.tools.length > 0) && (
                 <WinSection title={tr.workshop.gives} group>
                     {plan.phrases.length > 0 && (
-                        <div class="win-row is-col">
-                            <span class="win-row-t">{tr.plugins.sayTitle}</span>
-                            <div class="win-tags">
+                        <div class="k-win-x-stack">
+                            <span class="k-row-t">{tr.plugins.sayTitle}</span>
+                            <Chips>
                                 {phrases.map((phrase) => (
-                                    <span key={phrase} class="win-tag">
+                                    <Chip key={phrase} tone="outline">
                                         {phrase}
-                                    </span>
+                                    </Chip>
                                 ))}
-                                {plan.phrases.length > 6 && <span class="win-tag is-more">{tr.plugins.phrasesMore(plan.phrases.length - 6)}</span>}
-                            </div>
+                                {plan.phrases.length > 6 && <Chip>{tr.plugins.phrasesMore(plan.phrases.length - 6)}</Chip>}
+                            </Chips>
                         </div>
                     )}
                     {plan.tools.length > 0 && (
-                        <div class="win-row is-col">
-                            <span class="win-row-t">{tr.plugins.toolsTitle}</span>
-                            <div class="win-tags">
+                        <div class="k-win-x-stack">
+                            <span class="k-row-t">{tr.plugins.toolsTitle}</span>
+                            <Chips>
                                 {plan.tools.map((tool) => (
-                                    <span key={tool} class="win-code">
+                                    <span key={tool} class="k-win-x-code">
                                         {tool}
                                     </span>
                                 ))}
-                            </div>
+                            </Chips>
                         </div>
                     )}
                 </WinSection>
             )}
             {plugin && (
                 <WinSection title={!trial ? tr.workshop.orTryFirst : undefined}>
-                    <div class="win-tags items-center" role="radiogroup" aria-label={tr.workshop.trialLengthLabel}>
-                        <span class="win-row-s">{byMode(tr.workshop.trialColonSpeaker, tr.workshop.trialColonVoice)}</span>
+                    <Chips label={tr.workshop.trialLengthLabel}>
+                        <span class="k-sub">{byMode(tr.workshop.trialColonSpeaker, tr.workshop.trialColonVoice)}</span>
                         {TRIAL_MINUTES.map((value) => (
-                            <button key={value} role="radio" aria-checked={minutes === value} class={`pill ${minutes === value ? 'pill-pick' : 'pill-off'} cursor-pointer min-h-36`} onClick={() => setMinutes(value)}>
+                            <ChipButton key={value} selected={minutes === value} onClick={() => setMinutes(value)}>
                                 {tr.workshop.minShort(value)}
-                            </button>
+                            </ChipButton>
                         ))}
-                    </div>
+                    </Chips>
                 </WinSection>
             )}
             {!trial && plan.from && (
-                <p class="win-note">
+                <p class="k-sub">
                     {tr.workshop.previousStays(plan.from, plan.keptVersions)}
                     {plugin && !plan.enabled ? tr.workshop.pluginDisabledNote : ''}
                 </p>
             )}
-            {plugin && <p class="win-note">{tr.workshop.budget(plan.budget.memoryMb, plan.budget.storageMb)}</p>}
+            {plugin && <p class="k-sub">{tr.workshop.budget(plan.budget.memoryMb, plan.budget.storageMb)}</p>}
         </Sheet>
     );
 }
@@ -377,17 +414,23 @@ function TrialBanner({ draft, busy, onEnd }: { draft: DraftView; busy: string | 
         const timer = window.setInterval(() => setNow(Date.now()), 15000);
         return () => window.clearInterval(timer);
     }, []);
+    // The kit's banner over a place, with the actions in a row that wraps: on a phone two buttons do not fit one line
+    // (the kit's `Banner` keeps its actions on one line).
     return (
-        <div class="ws-trial" role="status">
-            <span class="t-body-sm">
-                <b>{byMode(tr.workshop.trialColonSpeaker, tr.workshop.trialColonVoice)}</b>
-                {tr.workshop.trialRunning(trial.version, trial.previous ?? undefined, left(trial.until, now))}
-            </span>
-            <div class="flex flex-wrap gap-8">
-                <Action tone="on" label={tr.workshop.keepVersion} busy={busy === 'keep'} disabled={!!busy} onClick={() => onEnd(true)} />
-                <Action label={trial.previous ? tr.workshop.returnNow(trial.previous) : tr.workshop.removeNow} busy={busy === 'end'} disabled={!!busy} onClick={() => onEnd(false)} />
+        <section class="k-banner" role="status">
+            <div class="k-row-main">
+                <span class="k-row-t">{byMode(tr.workshop.trialBannerSpeaker, tr.workshop.trialBanner)}</span>
+                <span class="k-row-s">{tr.workshop.trialRunning(trial.version, trial.previous ?? undefined, left(trial.until, now))}</span>
             </div>
-        </div>
+            <div class="k-win-x-actions">
+                <Button kind="dark" busy={busy === 'keep'} disabled={!!busy && busy !== 'keep'} onClick={() => onEnd(true)}>
+                    {tr.workshop.keepVersion}
+                </Button>
+                <Button busy={busy === 'end'} disabled={!!busy && busy !== 'end'} onClick={() => onEnd(false)}>
+                    {trial.previous ? tr.workshop.returnNow(trial.previous) : tr.workshop.removeNow}
+                </Button>
+            </div>
+        </section>
     );
 }
 
@@ -396,31 +439,34 @@ function VersionsCard({ entry, busy, trial, onRollback }: { entry: PackageView; 
     const ready = entry.versions.filter((version) => version.problems.length === 0);
     const canRollback = (entry.removable ?? true) && ready.length > 1 && !trial;
     return (
-        <section class="card glass card-list" aria-labelledby="versions-h">
-            <div class="card-head">
-                <h2 id="versions-h" class="t-title-xs m-0">
-                    {tr.workshop.versionsTitle}
-                </h2>
-                <span class="t-meta">{entry.versions.length}</span>
-            </div>
-            <ol class="ws-versions">
+        <Section title={tr.workshop.versionsTitle} aside={String(entry.versions.length)}>
+            <RowGroup>
                 {entry.versions.map((version, index) => (
-                    <li key={version.version} class="ws-version">
-                        <span class="font-mono">{version.version}</span>
-                        {version.version === entry.version && <span class={`pill ${entry.enabled ? 'pill-own' : 'pill-off'}`}>{entry.enabled ? tr.workshop.versionWorking : tr.workshop.versionChosenDisabled}</span>}
-                        {index === 0 && version.version !== entry.version && <span class="pill pill-off">{tr.workshop.versionNewest}</span>}
-                        {version.problems.length > 0 && <span class="t-caption c-dot-offline">{version.problems.join('; ')}</span>}
-                    </li>
+                    <Row
+                        key={version.version}
+                        compact
+                        title={<span class="k-mono">{version.version}</span>}
+                        sub={version.problems.length > 0 ? <span class="k-win-x-line is-error">{version.problems.join(', ')}</span> : undefined}
+                        end={
+                            version.version === entry.version ? (
+                                <Chip tone={entry.enabled ? 'ok' : undefined}>{entry.enabled ? tr.workshop.versionWorking : tr.workshop.versionChosenDisabled}</Chip>
+                            ) : index === 0 ? (
+                                <Chip>{tr.workshop.versionNewest}</Chip>
+                            ) : undefined
+                        }
+                    />
                 ))}
-            </ol>
+            </RowGroup>
             {canRollback && (
-                <div class="mt-8">
-                    <Action label={tr.workshop.rollbackTo(ready[1].version)} busy={busy === 'rollback'} disabled={!!busy} onClick={onRollback} />
+                <div>
+                    <Button busy={busy === 'rollback'} disabled={!!busy && busy !== 'rollback'} onClick={onRollback}>
+                        {tr.workshop.rollbackTo(ready[1].version)}
+                    </Button>
                 </div>
             )}
-            {trial && <p class="t-caption m-0 mt-8">{tr.workshop.rollbackDuringTrial}</p>}
-            {!trial && ready.length <= 1 && <p class="t-caption m-0 mt-8">{tr.workshop.nothingToRollback}</p>}
-        </section>
+            {trial && <p class="k-sub">{tr.workshop.rollbackDuringTrial}</p>}
+            {!trial && ready.length <= 1 && <p class="k-sub">{tr.workshop.nothingToRollback}</p>}
+        </Section>
     );
 }
 
@@ -452,26 +498,24 @@ function sampleInput(tool?: ManifestTool): string {
 /** Ответ на фразу словами: кто ответит и что колонка скажет или включит. */
 function PhraseLines({ report }: { report: PhraseReport }) {
     return (
-        <div class="flex flex-col gap-4">
-            <span class="t-caption">
+        <div class="k-win-x-lines" role="status">
+            <p class="k-win-x-line is-text">
+                <StatusDot tone={report.matched && !report.error ? 'ok' : 'off'} />
                 {report.matched ? tr.workshop.matchedLine(report.matched, report.handler ?? '') : tr.workshop.notHeardLine(report.normalized)}
-            </span>
-            {report.speech && (
-                <span class="t-caption">
-                    {tr.workshop.deviceSays(device('nom', true), report.speech)}
-                </span>
-            )}
+            </p>
+            {report.speech && <p class="k-win-x-line">{tr.workshop.deviceSays(device('nom', true), report.speech)}</p>}
             {report.play.map((item) => (
-                <span key={item.url} class="t-caption">
+                <p key={item.url} class="k-win-x-line">
                     {tr.workshop.willPlay(item.title, item.url, item.format)}
-                </span>
+                </p>
             ))}
-            {report.letGo && report.matched && <span class="t-caption">{tr.workshop.letGo}</span>}
-            {report.error && <span class="t-caption c-dot-offline">{report.error}</span>}
+            {report.letGo && report.matched && <p class="k-win-x-line">{tr.workshop.letGo}</p>}
+            {report.error && <p class="k-win-x-line is-error">{report.error}</p>}
             {report.warnings.map((warning) => (
-                <span key={warning} class="t-caption c-pill-yandex-fg">
+                <p key={warning} class="k-win-x-line is-text">
+                    <StatusDot tone="warn" />
                     {warning}
-                </span>
+                </p>
             ))}
             <LogLines lines={report.log} />
         </div>
@@ -592,145 +636,174 @@ function Sandbox({ id, manifest, exports }: { id: string; manifest: string; expo
                 setAll([...results]);
             }
         });
+    // The sandbox with the kit (docs/plans/one-interface.md, stage 9): blocks of a section divided by thin lines, phrases as
+    // buttons, fields with the dark ring on focus, answers as grey lines with a dot.
     return (
-        <section class="card glass card-list" aria-labelledby="try-h">
-            <div class="card-head">
-                <h2 id="try-h" class="t-title-xs m-0">
-                    {tr.workshop.sandbox}
-                </h2>
-                <span class="t-meta">{byMode(tr.workshop.sandboxMetaSpeaker, tr.workshop.sandboxMetaVoice)}</span>
-            </div>
-
-            <div class="ws-block">
-                <h3 class="t-title-xs m-0">{tr.workshop.phraseHeading}</h3>
-                {phrases.length > 0 && (
-                    <div class="ws-chips">
-                        {phrases.map((template) => (
-                            <button key={template} class="pill pill-off cursor-pointer min-h-36" disabled={!!busy} onClick={() => void tryPhrase(sample(template))}>
-                                {template}
-                            </button>
-                        ))}
-                        {phrases.length > 1 && <Action tone="on" label={tr.workshop.runAll} busy={busy === 'all'} disabled={!!busy} onClick={() => void tryAll()} />}
+        <Section title={tr.workshop.sandbox} aside={byMode(tr.workshop.sandboxMetaSpeaker, tr.workshop.sandboxMetaVoice)}>
+            <div class="k-group">
+                <div class="k-win-x-stack">
+                    <div class="k-win-x-block">
+                        <h3 class="k-h3">{tr.workshop.phraseHeading}</h3>
+                        {phrases.length > 0 && (
+                            <div class="k-win-x-actions">
+                                {phrases.map((template) => (
+                                    <Button key={template} size="sm" disabled={!!busy} onClick={() => void tryPhrase(sample(template))}>
+                                        {template}
+                                    </Button>
+                                ))}
+                                {phrases.length > 1 && (
+                                    <Button size="sm" kind="outline" busy={busy === 'all'} disabled={!!busy && busy !== 'all'} onClick={() => void tryAll()}>
+                                        {tr.workshop.runAll}
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+                        <form
+                            class="k-win-x-form"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                if (phraseText.trim() && !busy) void tryPhrase(phraseText);
+                            }}
+                        >
+                            <Input
+                                class="k-win-x-grow"
+                                placeholder={tr.workshop.ownPhrase(examplePhrase())}
+                                aria-label={tr.workshop.phraseLabel}
+                                value={phraseText}
+                                onInput={(e) => setPhraseText((e.target as HTMLInputElement).value)}
+                            />
+                            <Button type="submit" busy={busy === 'phrase'} disabled={(!!busy && busy !== 'phrase') || !phraseText.trim()}>
+                                {tr.workshop.runPhrase}
+                            </Button>
+                        </form>
+                        {phrase && <PhraseLines report={phrase} />}
+                        {silences && (
+                            <div class="k-win-x-lines">
+                                <p class="k-win-x-line is-text">{tr.workshop.timerLine(silences.timeout.seconds, silences.timeout.handler ?? tr.workshop.readyPhrase(silences.timeout.say ?? ''))}</p>
+                                {silences.lines.map((line) => (
+                                    <p key={line} class="k-win-x-line">
+                                        {line}
+                                    </p>
+                                ))}
+                                {!silences.done && (
+                                    <div>
+                                        <Button busy={busy === 'silence'} disabled={!!busy && busy !== 'silence'} onClick={() => void silence()}>
+                                            {tr.workshop.stayQuiet(silences.timeout.seconds)}
+                                        </Button>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+                        {all && (
+                            <ol class="k-win-x-results">
+                                {all.map((row) => {
+                                    const fine = !!row.report?.matched && !row.report.error;
+                                    return (
+                                        <li key={row.text}>
+                                            <StatusDot tone={fine ? 'ok' : 'danger'} />
+                                            <span class="k-row-main">
+                                                <span class="k-win-x-log-t">«{row.text}»</span>
+                                                <span class={`k-win-x-log-s${fine ? '' : ' is-error'}`}>
+                                                    {row.error ??
+                                                        (row.report?.error
+                                                            ? row.report.error
+                                                            : row.report?.matched
+                                                              ? [row.report.handler && `→ ${row.report.handler}`, row.report.speech && tr.workshop.resultSays(row.report.speech), row.report.play[0] && tr.workshop.resultPlays(row.report.play[0].title)].filter(Boolean).join(' · ') || tr.workshop.resultNoWords
+                                                              : tr.workshop.resultNotHeard)}
+                                                </span>
+                                            </span>
+                                        </li>
+                                    );
+                                })}
+                            </ol>
+                        )}
                     </div>
-                )}
-                <div class="ws-row">
-                    <input
-                        class="field ws-grow"
-                        placeholder={tr.workshop.ownPhrase(examplePhrase())}
-                        aria-label={tr.workshop.phraseLabel}
-                        value={phraseText}
-                        onInput={(e) => setPhraseText((e.target as HTMLInputElement).value)}
-                        onKeyDown={(e) => e.key === 'Enter' && phraseText.trim() && !busy && void tryPhrase(phraseText)}
-                    />
-                    <Action label={tr.workshop.runPhrase} busy={busy === 'phrase'} disabled={!!busy || !phraseText.trim()} onClick={() => void tryPhrase(phraseText)} />
-                </div>
-                {phrase && <PhraseLines report={phrase} />}
-                {silences && (
-                    <div class="flex flex-col gap-4">
-                        <span class="t-caption">
-                            {tr.workshop.timerLine(silences.timeout.seconds, silences.timeout.handler ?? tr.workshop.readyPhrase(silences.timeout.say ?? ''))}
-                        </span>
-                        {silences.lines.map((line) => (
-                            <span key={line} class="t-caption">
-                                {line}
-                            </span>
-                        ))}
-                        {!silences.done && (
-                            <div class="ws-row">
-                                <Action label={tr.workshop.stayQuiet(silences.timeout.seconds)} busy={busy === 'silence'} disabled={!!busy} onClick={() => void silence()} />
+
+                    {rhythms.length > 0 && (
+                        <div class="k-win-x-block">
+                            <h3 class="k-h3">{tr.workshop.scheduleHeading}</h3>
+                            {rhythms.map((rhythm) => (
+                                <div key={rhythm.id} class="k-win-x-form">
+                                    <p class="k-win-x-line is-text k-win-x-grow">
+                                        {rhythm.title ?? rhythm.id} · {rhythm.at ? tr.workshop.atTime(rhythm.at) : tr.workshop.everyInterval(rhythm.every ?? '?')}
+                                        {rhythm.say ? tr.workshop.saysReady(rhythm.say) : rhythm.handler ? ` → ${rhythm.handler}` : ''}
+                                    </p>
+                                    {rhythm.handler && (
+                                        <Button
+                                            busy={busy === `rhythm:${rhythm.id}`}
+                                            disabled={!!busy && busy !== `rhythm:${rhythm.id}`}
+                                            onClick={() =>
+                                                void act(`rhythm:${rhythm.id}`, async () =>
+                                                    setRun(await api.runDraft(id, rhythm.handler!, { schedule: { id: rhythm.id, title: rhythm.title ?? rhythm.id, due: Date.now(), late: 0 }, data: null })),
+                                                )
+                                            }
+                                        >
+                                            {tr.workshop.launch}
+                                        </Button>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+
+                    <div class="k-win-x-block">
+                        <h3 class="k-h3">{tr.workshop.functionHeading}</h3>
+                        <div class="k-win-x-form">
+                            {functions.length > 0 ? (
+                                <Select class="k-win-x-grow" aria-label={tr.workshop.functionLabel} value={fn} onChange={(e) => pick((e.target as HTMLSelectElement).value)}>
+                                    {functions.map((name) => (
+                                        <option key={name} value={name}>
+                                            {name}
+                                        </option>
+                                    ))}
+                                </Select>
+                            ) : (
+                                <Input class="k-win-x-grow" placeholder={tr.workshop.functionPlaceholder} aria-label={tr.workshop.functionLabel} value={fn} onInput={(e) => setFn((e.target as HTMLInputElement).value)} />
+                            )}
+                            <Button
+                                busy={busy === 'run'}
+                                disabled={(!!busy && busy !== 'run') || !fn.trim()}
+                                onClick={() => void act('run', async () => setRun(await api.runDraft(id, fn.trim(), JSON.parse(input || '{}'))))}
+                            >
+                                {tr.workshop.launch}
+                            </Button>
+                        </div>
+                        <Field label={tr.workshop.inputJson}>
+                            {(field) => (
+                                <TextArea
+                                    id={field}
+                                    class="k-win-x-mono"
+                                    rows={Math.min(10, Math.max(3, input.split('\n').length))}
+                                    spellcheck={false}
+                                    value={input}
+                                    onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)}
+                                />
+                            )}
+                        </Field>
+                        {run && (
+                            <div class="k-win-x-lines" role="status">
+                                <p class={`k-win-x-line ${run.ok ? 'is-text' : 'is-error'}`}>
+                                    <StatusDot tone={run.ok ? 'ok' : 'danger'} />
+                                    {run.ok ? tr.workshop.answeredIn(run.ms) : tr.workshop.errorLine(run.error ?? '')}
+                                </p>
+                                {run.ok && <pre class="k-win-x-out">{JSON.stringify(run.result, null, 2)}</pre>}
+                                {run.said.map((said) => (
+                                    <p key={said} class="k-win-x-line">
+                                        {tr.workshop.wouldSay(said)}
+                                    </p>
+                                ))}
+                                <LogLines lines={run.log} />
                             </div>
                         )}
                     </div>
-                )}
-                {all && (
-                    <ol class="ws-results">
-                        {all.map((row) => (
-                            <li key={row.text} class="ws-result">
-                                <span class={`ws-mark ${row.report?.matched && !row.report.error ? 'c-accent-text' : 'c-dot-offline'}`} aria-hidden="true">
-                                    {row.report?.matched && !row.report.error ? '✓' : '✗'}
-                                </span>
-                                <span class="flex flex-col gap-2 min-w-0">
-                                    <b class="t-body-sm">«{row.text}»</b>
-                                    <span class="t-caption">
-                                        {row.error ??
-                                            (row.report?.error
-                                                ? row.report.error
-                                                : row.report?.matched
-                                                  ? [row.report.handler && `→ ${row.report.handler}`, row.report.speech && tr.workshop.resultSays(row.report.speech), row.report.play[0] && tr.workshop.resultPlays(row.report.play[0].title)].filter(Boolean).join(' · ') || tr.workshop.resultNoWords
-                                                  : tr.workshop.resultNotHeard)}
-                                    </span>
-                                </span>
-                            </li>
-                        ))}
-                    </ol>
-                )}
-            </div>
-
-            {rhythms.length > 0 && (
-                <div class="ws-block">
-                    <h3 class="t-title-xs m-0">{tr.workshop.scheduleHeading}</h3>
-                    {rhythms.map((rhythm) => (
-                        <div key={rhythm.id} class="ws-row">
-                            <span class="t-caption ws-grow">
-                                {rhythm.title ?? rhythm.id} · {rhythm.at ? tr.workshop.atTime(rhythm.at) : tr.workshop.everyInterval(rhythm.every ?? '?')}
-                                {rhythm.say ? tr.workshop.saysReady(rhythm.say) : rhythm.handler ? ` → ${rhythm.handler}` : ''}
-                            </span>
-                            {rhythm.handler && (
-                                <Action
-                                    label={tr.workshop.launch}
-                                    busy={busy === `rhythm:${rhythm.id}`}
-                                    disabled={!!busy}
-                                    onClick={() =>
-                                        void act(`rhythm:${rhythm.id}`, async () =>
-                                            setRun(await api.runDraft(id, rhythm.handler!, { schedule: { id: rhythm.id, title: rhythm.title ?? rhythm.id, due: Date.now(), late: 0 }, data: null })),
-                                        )
-                                    }
-                                />
-                            )}
-                        </div>
-                    ))}
                 </div>
-            )}
-
-            <div class="ws-block">
-                <h3 class="t-title-xs m-0">{tr.workshop.functionHeading}</h3>
-                <div class="ws-row">
-                    {functions.length > 0 ? (
-                        <select class="field ws-grow" aria-label={tr.workshop.functionLabel} value={fn} onChange={(e) => pick((e.target as HTMLSelectElement).value)}>
-                            {functions.map((name) => (
-                                <option key={name} value={name}>
-                                    {name}
-                                </option>
-                            ))}
-                        </select>
-                    ) : (
-                        <input class="field ws-grow" placeholder={tr.workshop.functionPlaceholder} aria-label={tr.workshop.functionLabel} value={fn} onInput={(e) => setFn((e.target as HTMLInputElement).value)} />
-                    )}
-                    <Action label={tr.workshop.launch} busy={busy === 'run'} disabled={!!busy || !fn.trim()} onClick={() => void act('run', async () => setRun(await api.runDraft(id, fn.trim(), JSON.parse(input || '{}'))))} />
-                </div>
-                <label class="ws-label">
-                    <span class="t-caption">{tr.workshop.inputJson}</span>
-                    <textarea class="field font-mono ws-code" rows={Math.min(10, Math.max(3, input.split('\n').length))} spellcheck={false} value={input} onInput={(e) => setInput((e.target as HTMLTextAreaElement).value)} />
-                </label>
-                {run && (
-                    <div class="flex flex-col gap-4">
-                        <span class={`t-caption ${run.ok ? '' : 'c-dot-offline'}`}>{run.ok ? tr.workshop.answeredIn(run.ms) : tr.workshop.errorLine(run.error ?? '')}</span>
-                        {run.ok && <pre class="ws-pre">{JSON.stringify(run.result, null, 2)}</pre>}
-                        {run.said.map((said) => (
-                            <span key={said} class="t-caption">
-                                {tr.workshop.wouldSay(said)}
-                            </span>
-                        ))}
-                        <LogLines lines={run.log} />
-                    </div>
-                )}
             </div>
             {error && (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
-                    {error}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
             )}
-        </section>
+        </Section>
     );
 }
 
@@ -769,83 +842,73 @@ function AgentModelSheet({ current, onSaved, onClose }: { current: WorkshopAgent
     const smart = current.smart;
     const buttons = (
         <>
-            <button class="btn btn-plain" disabled={busy} onClick={onClose}>
+            <span class="k-win-grow" />
+            <Button disabled={busy} onClick={onClose}>
                 {tr.workshop.cancel}
-            </button>
-            <button class="btn btn-main" disabled={busy || (own && (!provider || !model.trim()))} aria-busy={busy || undefined} onClick={() => void save()}>
-                {busy && <span class="spinner spinner-sm" aria-hidden="true" />}
+            </Button>
+            <Button kind="dark" disabled={own && (!provider || !model.trim())} busy={busy} onClick={() => void save()}>
                 {tr.workshop.save}
-            </button>
+            </Button>
         </>
     );
     const ownLocked = !brain?.providers.length;
     return (
         <Sheet title={tr.workshop.modelSheetTitle} about={tr.workshop.modelSheetAbout} onClose={onClose} footer={buttons}>
-            <p class="win-lead">{tr.workshop.modelHint}</p>
-            <div role="radiogroup" aria-label={tr.workshop.modelGroupLabel} class="win-group">
-                <button role="radio" aria-checked={!own} class={`win-row win-choice text-left${!own ? ' is-on' : ''}`} onClick={() => setOwn(false)}>
-                    <span class="win-row-main">
-                        <span class="win-row-t">{tr.workshop.likeBrain}</span>
-                        <span class="win-row-s">{smart ? tr.workshop.smartProfileWith(smart.model, smart.title) : tr.workshop.smartProfile}</span>
-                    </span>
-                    {!own && <IconCheck size={18} />}
-                </button>
-                <button
-                    role="radio"
-                    aria-checked={own}
-                    class={`win-row win-choice text-left${own ? ' is-on' : ''}${ownLocked ? ' opacity-50' : ''}`}
+            <p class="k-lead">{tr.workshop.modelHint}</p>
+            <Choices label={tr.workshop.modelGroupLabel}>
+                <ChoiceCard selected={!own} onClick={() => setOwn(false)} title={tr.workshop.likeBrain} sub={smart ? tr.workshop.smartProfileWith(smart.model, smart.title) : tr.workshop.smartProfile} />
+                <ChoiceCard
+                    selected={own}
                     disabled={ownLocked}
                     onClick={() => setOwn(true)}
-                >
-                    <span class="win-row-main">
-                        <span class="win-row-t">{tr.workshop.ownModel}</span>
-                        <span class="win-row-s">{brain && !brain.providers.length ? tr.workshop.addProviderFirst : tr.workshop.providerAndModel}</span>
-                    </span>
-                    {own && <IconCheck size={18} />}
-                </button>
-            </div>
+                    title={tr.workshop.ownModel}
+                    sub={brain && !brain.providers.length ? tr.workshop.addProviderFirst : tr.workshop.providerAndModel}
+                />
+            </Choices>
             {own && !brain && !error && <SkeletonRows rows={2} />}
             {own && brain && brain.providers.length > 0 && (
-                <div class="flex flex-col gap-14">
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.workshop.provider}</span>
-                        <select
-                            class="field"
-                            value={provider}
-                            onChange={(e) => {
-                                const next = (e.target as HTMLSelectElement).value;
-                                setProvider(next);
-                                setModel(brain.providers.find((entry) => entry.id === next)?.models[0] ?? '');
-                            }}
-                        >
-                            {brain.providers.map((entry) => (
-                                <option key={entry.id} value={entry.id}>
-                                    {entry.title}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.workshop.model}</span>
-                        {chosen && chosen.models.length > 0 ? (
-                            <select class="field" value={model} onChange={(e) => setModel((e.target as HTMLSelectElement).value)}>
-                                {!chosen.models.includes(model) && model && <option value={model}>{model}</option>}
-                                {chosen.models.map((name) => (
-                                    <option key={name} value={name}>
-                                        {name}
+                <>
+                    <Field label={tr.workshop.provider}>
+                        {(id) => (
+                            <Select
+                                id={id}
+                                value={provider}
+                                onChange={(e) => {
+                                    const next = (e.target as HTMLSelectElement).value;
+                                    setProvider(next);
+                                    setModel(brain.providers.find((entry) => entry.id === next)?.models[0] ?? '');
+                                }}
+                            >
+                                {brain.providers.map((entry) => (
+                                    <option key={entry.id} value={entry.id}>
+                                        {entry.title}
                                     </option>
                                 ))}
-                            </select>
-                        ) : (
-                            <input class="field" placeholder={tr.workshop.modelIdPlaceholder} value={model} onInput={(e) => setModel((e.target as HTMLInputElement).value)} />
+                            </Select>
                         )}
-                    </label>
-                </div>
+                    </Field>
+                    <Field label={tr.workshop.model}>
+                        {(id) =>
+                            chosen && chosen.models.length > 0 ? (
+                                <Select id={id} value={model} onChange={(e) => setModel((e.target as HTMLSelectElement).value)}>
+                                    {!chosen.models.includes(model) && model && <option value={model}>{model}</option>}
+                                    {chosen.models.map((name) => (
+                                        <option key={name} value={name}>
+                                            {name}
+                                        </option>
+                                    ))}
+                                </Select>
+                            ) : (
+                                <Input id={id} placeholder={tr.workshop.modelIdPlaceholder} value={model} onInput={(e) => setModel((e.target as HTMLInputElement).value)} />
+                            )
+                        }
+                    </Field>
+                </>
             )}
             {error && (
-                <p class="win-callout m-0" role="alert">
-                    {error}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
             )}
         </Sheet>
     );
@@ -1025,18 +1088,10 @@ export function AgentLog({ id, title }: { id: string; title: string }) {
         }
     };
     return (
-        <section class="card glass card-list" aria-labelledby="agent-log-h">
-            <div class="card-head">
-                <h2 id="agent-log-h" class="t-title-xs m-0">
-                    {tr.workshop.logTitle}
-                </h2>
-                <span class="t-meta">
-                    {job?.busy ? tr.workshop.logRunning(elapsed(now - job.since)) : job?.ended ? tr.workshop.logEnded(clock(job.ended)) : ''}
-                </span>
-            </div>
+        <Section title={tr.workshop.logTitle} aside={job?.busy ? tr.workshop.logRunning(elapsed(now - job.since)) : job?.ended ? tr.workshop.logEnded(clock(job.ended)) : undefined}>
             <div
                 ref={box}
-                class="agent-log"
+                class="k-group k-win-x-agentlog"
                 role="log"
                 aria-label={tr.workshop.logStepsLabel}
                 tabIndex={0}
@@ -1046,14 +1101,14 @@ export function AgentLog({ id, title }: { id: string; title: string }) {
                 }}
             >
                 {rows.map((row) => (
-                    <div key={row.key} class={`agent-log-row is-${row.kind}${row.failed ? ' is-failed' : ''}`}>
-                        <span class="agent-log-time">{clock(row.at)}</span>
-                        <div class="agent-log-text">
-                            {row.who && <span class="agent-log-who">{row.who}: </span>}
+                    <div key={row.key} class={`k-win-x-step is-${row.kind}${row.failed ? ' is-failed' : ''}`}>
+                        <span class="k-win-x-time">{clock(row.at)}</span>
+                        <div>
+                            {row.who && <span class="k-win-x-step-who">{row.who}: </span>}
                             {row.text}
-                            {row.mark && <span class="agent-log-mark">{row.mark}</span>}
+                            {row.mark && <span class="k-win-x-step-mark">{row.mark}</span>}
                             {row.seen && (
-                                <details class="agent-log-seen">
+                                <details class="k-win-x-seen">
                                     <summary>{tr.workshop.seenSummary}</summary>
                                     <pre>{row.seen}</pre>
                                 </details>
@@ -1063,18 +1118,20 @@ export function AgentLog({ id, title }: { id: string; title: string }) {
                 ))}
             </div>
             {job?.busy && (
-                <div class="agent-log-now">
-                    <span class="agent-spin" aria-hidden="true" />
-                    <span class="flex-1 min-w-0">{doingWords(job.last, now)}</span>
-                    <Action label={tr.workshop.stopAction} busy={stopping} onClick={() => void stop()} />
+                <div class="k-win-x-now" role="status">
+                    <span class="k-spinner" aria-hidden="true" />
+                    <span>{doingWords(job.last, now)}</span>
+                    <Button busy={stopping} onClick={() => void stop()}>
+                        {tr.workshop.stopAction}
+                    </Button>
                 </div>
             )}
             {error && (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
-                    {error}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
             )}
-        </section>
+        </Section>
     );
 }
 
@@ -1169,54 +1226,67 @@ function AgentChat({ draft, onChanged }: { draft: string; onChanged: () => void 
     const answers = model?.answers;
     return (
         <>
-        <section class="card glass card-list" aria-labelledby="agent-h">
-            <div class="card-head">
-                <h2 id="agent-h" class="t-title-xs m-0">
-                    {tr.workshop.agentTitle}
-                </h2>
-                {entries.length > 0 && !busy && (
-                    <button class="t-caption cursor-pointer underline min-h-44" onClick={() => (setEntries([]), setFresh(true))}>
-                        {tr.workshop.newConversation}
-                    </button>
+            <Section
+                title={tr.workshop.agentTitle}
+                aside={
+                    entries.length > 0 &&
+                    !busy && (
+                        <Button kind="ghost" size="sm" onClick={() => (setEntries([]), setFresh(true))}>
+                            {tr.workshop.newConversation}
+                        </Button>
+                    )
+                }
+            >
+                <p class="k-sub">{tr.workshop.agentIntro}</p>
+                {model && (
+                    <RowGroup>
+                        <Row
+                            compact
+                            title={answers ? `${answers.model} · ${answers.title}` : tr.workshop.modelNotChosen}
+                            sub={model.choice ? tr.workshop.modelOwn : tr.workshop.modelLikeBrain}
+                            end={
+                                <Button size="sm" disabled={busy} onClick={() => setPicking(true)}>
+                                    {tr.workshop.change}
+                                </Button>
+                            }
+                        />
+                    </RowGroup>
                 )}
-            </div>
-            <p class="t-caption m-0 mb-6">{tr.workshop.agentIntro}</p>
-            {model && (
-                <div class="ws-model">
-                    <span class="t-caption">
-                        {tr.workshop.modelPrefix}<b>{answers ? `${answers.model} · ${answers.title}` : tr.workshop.modelNotChosen}</b>
-                        {model.choice ? tr.workshop.modelOwn : tr.workshop.modelLikeBrain}
-                    </span>
-                    <button class="t-caption cursor-pointer underline min-h-44" disabled={busy} onClick={() => setPicking(true)}>
-                        {tr.workshop.change}
-                    </button>
+                <div class="k-win-x-chat" role="log" aria-label={tr.workshop.agentTitle}>
+                    {entries.map((entry, index) => (
+                        <p key={index} class={`k-win-x-msg is-${entry.who}`}>
+                            {entry.text}
+                        </p>
+                    ))}
+                    {busy && (
+                        <p class="k-win-x-msg is-tool" role="status">
+                            {tr.workshop.working}
+                        </p>
+                    )}
                 </div>
-            )}
-            <div class="ws-chat">
-                {entries.map((entry, index) => (
-                    <p key={index} class={`ws-msg ws-${entry.who} m-0`}>
-                        {entry.text}
-                    </p>
-                ))}
-                {busy && <p class="ws-msg ws-tool m-0">{tr.workshop.working}</p>}
-            </div>
-            <div class="ws-row mt-8">
-                <textarea
-                    class="field ws-grow"
-                    rows={2}
-                    aria-label={tr.workshop.messageLabel}
-                    placeholder={tr.workshop.messagePlaceholder}
-                    value={text}
-                    disabled={busy}
-                    onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
-                    onKeyDown={(e) => {
-                        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send();
-                    }}
-                />
-                {busy ? <Action label={tr.workshop.stopAction} onClick={stop} /> : <Action tone="on" label={tr.workshop.send} disabled={!text.trim()} onClick={() => void send()} />}
-            </div>
-        </section>
-        {picking && model && <AgentModelSheet current={model} onSaved={setModel} onClose={() => setPicking(false)} />}
+                <div class="k-win-x-form">
+                    <TextArea
+                        class="k-win-x-grow"
+                        rows={2}
+                        aria-label={tr.workshop.messageLabel}
+                        placeholder={tr.workshop.messagePlaceholder}
+                        value={text}
+                        disabled={busy}
+                        onInput={(e) => setText((e.target as HTMLTextAreaElement).value)}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send();
+                        }}
+                    />
+                    {busy ? (
+                        <Button onClick={stop}>{tr.workshop.stopAction}</Button>
+                    ) : (
+                        <Button kind="dark" disabled={!text.trim()} onClick={() => void send()}>
+                            {tr.workshop.send}
+                        </Button>
+                    )}
+                </div>
+            </Section>
+            {picking && model && <AgentModelSheet current={model} onSaved={setModel} onClose={() => setPicking(false)} />}
         </>
     );
 }
@@ -1479,136 +1549,137 @@ function Workbench({ id, onClose, onListChanged }: { id: string; onClose: () => 
     const dirty = content !== saved;
     // Редактор — по высоте кода (до 70% экрана, дальше прокрутка внутри).
     const rows = Math.min(48, Math.max(12, content.split('\n').length + 1));
+    const status = [
+        plugin ? tr.workshop.kindPlugin : tr.workshop.kindTheme,
+        draft?.version && tr.workshop.draftVersion(draft.version),
+        helperStation
+            ? onStation === undefined
+                ? null
+                : onStation
+                  ? tr.workshop.statusOnSpeaker(onStation)
+                  : tr.workshop.statusNotOnSpeaker
+            : draft?.installed
+              ? tr.workshop.statusOnGateway(draft.installed)
+              : tr.workshop.notInstalledShort,
+        helperStation && draft?.installed ? tr.workshop.statusOnComputer(draft.installed) : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
+    const fileItems = [
+        ...files.map((file) => file.path),
+        // Новый файл, ещё не сохранённый: его вкладка — пока он открыт.
+        ...(files.some((file) => file.path === path) ? [] : [path]),
+    ].map((name) => ({
+        id: name,
+        label: name,
+        badge: name === path && dirty ? <Badge dot label={tr.workshop.unsavedLabel} /> : undefined,
+    }));
+    // The draft with the kit (docs/plans/one-interface.md, stage 9): the title and its state as a page head, the actions
+    // as buttons (the dark one installs), then sections with grey captions. The code editor stays as it is. «Удалить
+    // черновик» is a red row under «Опасное» at the end, as on the boards.
     return (
         <>
-            <section class="card glass card-list" aria-labelledby="draft-h">
-                <div class="card-head">
-                    <h2 id="draft-h" class="t-title-xs m-0">
-                        {draft?.title ?? id}
-                    </h2>
-                    <button class="t-caption cursor-pointer underline min-h-44" onClick={() => void mayLeave().then((ok) => ok && onClose())}>
-                        {tr.workshop.toDrafts}
-                    </button>
-                </div>
-                <p class="t-caption m-0">
-                    {[
-                        plugin ? tr.workshop.kindPlugin : tr.workshop.kindTheme,
-                        draft?.version && tr.workshop.draftVersion(draft.version),
-                        helperStation
-                            ? onStation === undefined
-                                ? null
-                                : onStation
-                                  ? tr.workshop.statusOnSpeaker(onStation)
-                                  : tr.workshop.statusNotOnSpeaker
-                            : draft?.installed
-                              ? tr.workshop.statusOnGateway(draft.installed)
-                              : tr.workshop.notInstalledShort,
-                        helperStation && draft?.installed ? tr.workshop.statusOnComputer(draft.installed) : null,
-                    ]
-                        .filter(Boolean)
-                        .join(' · ')}
+            <div class="k-win-x-head">
+                <PageHead title={draft?.title ?? id} lead={status} />
+                <Button kind="ghost" onClick={() => void mayLeave().then((ok) => ok && onClose())}>
+                    {tr.workshop.toDrafts}
+                </Button>
+            </div>
+            {helperStation && plugin && <p class="k-sub">{tr.workshop.writtenHere}</p>}
+            {draft?.problems.map((problem) => (
+                <p key={problem} class="k-win-x-line is-error">
+                    {problem}
                 </p>
-                {helperStation && plugin && <p class="t-caption m-0">{tr.workshop.writtenHere}</p>}
-                {draft?.problems.map((problem) => (
-                    <span key={problem} class="t-caption c-dot-offline">
-                        {problem}
-                    </span>
-                ))}
-                {draft?.trial && <TrialBanner draft={draft} busy={busy} onEnd={(keep) => void endTrial(keep)} />}
-                <div class="flex flex-wrap gap-8 mt-8">
-                    <Action label={tr.workshop.check} busy={busy === 'check'} disabled={!!busy} onClick={() => void act('check', async () => (await saveNow(), setCheck(await api.checkDraft(id))))} />
-                    {helperStation && plugin ? (
-                        <>
-                            <Action tone="on" label={tr.workshop.installOnSpeaker} busy={busy === 'ask'} disabled={!!busy} onClick={() => void askStation(false)} />
-                            <Action label={tr.workshop.trialOnSpeaker} busy={busy === 'ask-trial'} disabled={!!busy} onClick={() => void askStation(true)} />
-                            <Action label={tr.workshop.installOnComputer} disabled={!!busy} onClick={() => void ask(false)} />
-                        </>
+            ))}
+            {draft?.trial && <TrialBanner draft={draft} busy={busy} onEnd={(keep) => void endTrial(keep)} />}
+            <div class="k-win-x-actions">
+                {helperStation && plugin ? (
+                    <>
+                        <Button kind="dark" busy={busy === 'ask'} disabled={!!busy && busy !== 'ask'} onClick={() => void askStation(false)}>
+                            {tr.workshop.installOnSpeaker}
+                        </Button>
+                        <Button busy={busy === 'ask-trial'} disabled={!!busy && busy !== 'ask-trial'} onClick={() => void askStation(true)}>
+                            {tr.workshop.trialOnSpeaker}
+                        </Button>
+                        <Button disabled={!!busy} onClick={() => void ask(false)}>
+                            {tr.workshop.installOnComputer}
+                        </Button>
+                    </>
+                ) : (
+                    <>
+                        <Button kind="dark" busy={busy === 'ask'} disabled={!!busy && busy !== 'ask'} onClick={() => void ask(false)}>
+                            {tr.workshop.installEllipsis}
+                        </Button>
+                        {plugin && !draft?.trial && (
+                            <Button busy={busy === 'ask-trial'} disabled={!!busy && busy !== 'ask-trial'} onClick={() => void ask(true)}>
+                                {byMode(tr.workshop.trialEllipsisSpeaker, tr.workshop.trialEllipsisVoice)}
+                            </Button>
+                        )}
+                    </>
+                )}
+                <Button busy={busy === 'check'} disabled={!!busy && busy !== 'check'} onClick={() => void act('check', async () => (await saveNow(), setCheck(await api.checkDraft(id))))}>
+                    {tr.workshop.check}
+                </Button>
+                {!plugin &&
+                    (previewing ? (
+                        <Button onClick={endPreview}>{tr.workshop.untryTheme}</Button>
                     ) : (
-                        <>
-                            <Action tone="on" label={tr.workshop.installEllipsis} busy={busy === 'ask'} disabled={!!busy} onClick={() => void ask(false)} />
-                            {plugin && !draft?.trial && <Action label={byMode(tr.workshop.trialEllipsisSpeaker, tr.workshop.trialEllipsisVoice)} busy={busy === 'ask-trial'} disabled={!!busy} onClick={() => void ask(true)} />}
-                        </>
-                    )}
-                    {!plugin &&
-                        (previewing ? <Action label={tr.workshop.untryTheme} onClick={endPreview} /> : <Action label={tr.workshop.tryTheme} busy={busy === 'preview'} disabled={!!busy} onClick={() => void preview()} />)}
-                    {plugin && (
-                        <Action
-                            label={widgetShown ? tr.workshop.showAgain : tr.workshop.showWidget}
-                            disabled={!!busy}
-                            onClick={() =>
-                                void act('widget', async () => {
-                                    await saveNow();
-                                    // panel.js работает в своём окошке, без прав пульта; карточку рисует сам пульт.
-                                    if (hasPanel) {
-                                        const code = await mayRunDraft(id);
-                                        if (code === null) return;
-                                        setApproved(code);
-                                    }
-                                    setWidgetShown((n) => n + 1);
-                                })
-                            }
-                        />
-                    )}
-                    <Action
-                        label={tr.workshop.deleteDraft}
+                        <Button busy={busy === 'preview'} disabled={!!busy && busy !== 'preview'} onClick={() => void preview()}>
+                            {tr.workshop.tryTheme}
+                        </Button>
+                    ))}
+                {plugin && (
+                    <Button
                         disabled={!!busy}
-                        onClick={async () =>
-                            (await confirmAsk({ title: tr.workshop.deleteTitle, text: tr.workshop.deleteText, ok: tr.workshop.deleteOk, danger: true })) &&
-                            void act('delete', async () => {
-                                await api.deleteDraft(id);
-                                onListChanged();
-                                onClose();
+                        onClick={() =>
+                            void act('widget', async () => {
+                                await saveNow();
+                                // panel.js работает в своём окошке, без прав пульта; карточку рисует сам пульт.
+                                if (hasPanel) {
+                                    const code = await mayRunDraft(id);
+                                    if (code === null) return;
+                                    setApproved(code);
+                                }
+                                setWidgetShown((n) => n + 1);
                             })
                         }
-                    />
-                </div>
-                {widgetShown > 0 &&
-                    (hasPanel ? (
-                        <DraftWidgetPreview id={id} nonce={widgetShown} code={approved} />
-                    ) : (
-                        <DraftCardPreview id={id} nonce={widgetShown} trying={{ example: false }} fallback={<p class="t-caption m-0">{tr.workshop.noCardNoWindow}</p>} />
-                    ))}
-                {check && <CheckLines report={check} />}
-                {note && (
-                    <span class={`t-caption ${note.ok ? 'c-accent-text' : 'c-dot-offline'}`} role="status">
-                        {note.text}
-                    </span>
+                    >
+                        {widgetShown ? tr.workshop.showAgain : tr.workshop.showWidget}
+                    </Button>
                 )}
-                {error && (
-                    <p class="t-caption m-0 c-dot-offline" role="alert">
-                        {error}
-                    </p>
-                )}
-            </section>
+            </div>
+            {widgetShown > 0 &&
+                (hasPanel ? (
+                    <DraftWidgetPreview id={id} nonce={widgetShown} code={approved} />
+                ) : (
+                    <DraftCardPreview id={id} nonce={widgetShown} trying={{ example: false }} fallback={<p class="k-sub">{tr.workshop.noCardNoWindow}</p>} />
+                ))}
+            {check && <CheckLines report={check} />}
+            {note && (
+                <p class={`k-win-x-line ${note.ok ? 'is-text' : 'is-error'}`} role="status">
+                    {note.ok && <StatusDot tone="ok" />}
+                    {note.text}
+                </p>
+            )}
+            {error && (
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
+            )}
 
             <AgentLog key={id} id={id} title={draft?.title ?? id} />
 
-            <section class="card glass card-list" aria-labelledby="files-h">
-                <div class="card-head">
-                    <h2 id="files-h" class="t-title-xs m-0">
-                        {tr.workshop.filesTitle}
-                    </h2>
-                    <span class="t-meta">{dirty ? tr.workshop.unsaved : tr.workshop.savedState}</span>
-                </div>
-                <div class="ws-tabs" role="tablist" aria-label={tr.workshop.filesLabel}>
-                    {files.map((file) => (
-                        <button key={file.path} role="tab" aria-selected={file.path === path} class={`ws-tab${file.path === path ? ' on' : ''}`} onClick={() => file.path !== path && pickFile(file.path)}>
-                            {file.path}
-                            {file.path === path && dirty && <span class="ws-dirty" aria-label={tr.workshop.unsavedLabel} />}
-                        </button>
-                    ))}
-                    {!files.some((file) => file.path === path) && (
-                        <button role="tab" aria-selected={true} class="ws-tab on">
-                            {path}
-                            {dirty && <span class="ws-dirty" aria-label={tr.workshop.unsavedLabel} />}
-                        </button>
-                    )}
+            <Section title={tr.workshop.filesTitle} aside={dirty ? tr.workshop.unsaved : tr.workshop.savedState}>
+                <div class="k-win-x-files">
+                    <Segments<string> role="group" size="sm" label={tr.workshop.filesLabel} value={path} onChange={(file) => file !== path && void pickFile(file)} items={fileItems} />
                     {plugin &&
-                        ['backend.js', 'panel.js'].filter((file) => file !== path && !files.some((entry) => entry.path === file)).map((file) => (
-                            <button key={file} class="ws-tab ws-tab-new" onClick={() => pickFile(file, true)}>
-                                + {file}
-                            </button>
-                        ))}
+                        ['backend.js', 'panel.js']
+                            .filter((file) => file !== path && !files.some((entry) => entry.path === file))
+                            .map((file) => (
+                                <Button key={file} kind="ghost" size="sm" icon={<KPlus size={16} />} onClick={() => void pickFile(file, true)}>
+                                    {file}
+                                </Button>
+                            ))}
                 </div>
                 <CodeEditor
                     value={content}
@@ -1622,11 +1693,17 @@ function Workbench({ id, onClose, onListChanged }: { id: string; onClose: () => 
                         }
                     }}
                 />
-                <div class="flex flex-wrap items-center gap-8">
-                    <Action tone="on" label={tr.workshop.savePath(path)} busy={busy === 'save'} disabled={!!busy || !dirty} onClick={() => void save()} />
-                    {dirty && <Action label={tr.workshop.revert} disabled={!!busy} onClick={() => setContent(saved)} />}
+                <div class="k-win-x-actions">
+                    <Button kind="dark" busy={busy === 'save'} disabled={(!!busy && busy !== 'save') || !dirty} onClick={() => void save()}>
+                        {tr.workshop.savePath(path)}
+                    </Button>
+                    {dirty && (
+                        <Button disabled={!!busy} onClick={() => setContent(saved)}>
+                            {tr.workshop.revert}
+                        </Button>
+                    )}
                 </div>
-            </section>
+            </Section>
 
             {plugin && <Sandbox id={id} manifest={manifest} exports={exports} />}
 
@@ -1643,21 +1720,36 @@ function Workbench({ id, onClose, onListChanged }: { id: string; onClose: () => 
             />
 
             {draft?.installed && plugin && (
-                <section class="card glass card-list" aria-labelledby="journal-h">
-                    <div class="card-head">
-                        <h2 id="journal-h" class="t-title-xs m-0">
-                            {tr.workshop.journalTitle}
-                        </h2>
-                        <button class="t-caption cursor-pointer underline min-h-44" onClick={() => void readJournal()}>
+                <Section
+                    title={tr.workshop.journalTitle}
+                    aside={
+                        <Button kind="ghost" size="sm" onClick={() => void readJournal()}>
                             {tr.workshop.refresh}
-                        </button>
-                    </div>
-                    {journal.length === 0 ? <p class="t-caption m-0">{tr.workshop.journalQuiet}</p> : <LogLines lines={journal} />}
-                    {journal.length > 0 && <span class="t-meta">{tr.workshop.journalLast(timeAgo(journal[journal.length - 1].at))}</span>}
-                </section>
+                        </Button>
+                    }
+                >
+                    {journal.length === 0 ? <p class="k-sub">{tr.workshop.journalQuiet}</p> : <LogLines lines={journal} />}
+                    {journal.length > 0 && <p class="k-small">{tr.workshop.journalLast(timeAgo(journal[journal.length - 1].at))}</p>}
+                </Section>
             )}
 
             <AgentChat draft={id} onChanged={() => void readDraft().then(() => (content === saved ? readFile(path) : readManifestFile()))} />
+
+            <Section title={tr.ui.danger} group>
+                <DangerRow
+                    disabled={!!busy}
+                    onClick={async () =>
+                        (await confirmAsk({ title: tr.workshop.deleteTitle, text: tr.workshop.deleteText, ok: tr.workshop.deleteOk, danger: true })) &&
+                        void act('delete', async () => {
+                            await api.deleteDraft(id);
+                            onListChanged();
+                            onClose();
+                        })
+                    }
+                >
+                    {tr.workshop.deleteDraft}
+                </DangerRow>
+            </Section>
 
             {plan && <InstallSheet plan={plan.plan} trial={plan.trial} busy={busy} onInstall={() => void doInstall()} onTrial={(minutes) => void doTrial(minutes)} onClose={() => setPlan(null)} />}
         </>
@@ -1681,34 +1773,23 @@ export function WorkshopScreen() {
     useEffect(() => {
         if (isAdmin()) void read();
     }, [version]);
-    if (!isAdmin()) {
-        return (
-            <section class="card glass">
-                <p class="t-caption m-0">{tr.workshop.adminOnly}</p>
-            </section>
-        );
-    }
+    if (!isAdmin()) return <Note>{tr.workshop.adminOnly}</Note>;
     return (
         <>
             {error && (
-                <section class="card glass" role="alert">
-                    <p class="t-caption m-0 c-dot-offline">{error}</p>
-                </section>
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
             )}
             {linked.item ? (
                 <Workbench id={linked.item} onClose={linked.close} onListChanged={() => void read()} />
             ) : (
                 <>
                     <DraftList drafts={drafts ?? []} onOpen={(id) => linked.open(id)} onMade={(draft) => (void read(), linked.open(draft.id))} />
-                    <section class="card glass card-list" aria-labelledby="history-room-h">
-                        <div class="card-head">
-                            <h2 id="history-room-h" class="t-title-xs m-0">
-                                {tr.workshop.historyTitle}
-                            </h2>
-                        </div>
-                        <p class="t-caption m-0">{tr.workshop.historyAbout}</p>
+                    <Section title={tr.workshop.historyTitle}>
+                        <p class="k-sub">{tr.workshop.historyAbout}</p>
                         <HistoryRoomLine titled />
-                    </section>
+                    </Section>
                 </>
             )}
         </>

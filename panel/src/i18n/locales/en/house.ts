@@ -1,22 +1,13 @@
 // Texts: screens/house.tsx.
-import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/house';
 
 const en: Translation<typeof ru> = {
-    pillApproved: 'answering',
-    pillPending: 'waiting for approval',
-    pillBlocked: 'blocked',
     blockTitle: (name) => `Block “${name}”?`,
     blockText: 'It will stop answering until you allow it again.',
     blockOk: 'Block',
-    stations: 'Speakers',
-    stationsCount: (n) => `${n} ${plural(n, { one: 'speaker', other: 'speakers' })}`,
-    noStations: 'No speaker has connected yet.',
     addressUnknown: 'address unknown',
     lastSeen: (address, ago) => `${address} · seen ${ago}`,
-    allow: 'allow',
-    block: 'block',
     feedNoAnswer: (error) => `The feed did not answer: ${error}`,
     latestInstalled: 'The latest version is installed.',
     installTitle: (version) => `Install version ${version}?`,
@@ -28,7 +19,7 @@ const en: Translation<typeof ru> = {
     updates: 'Updates',
     version: (version) => `version ${version}`,
     urgent: 'Urgent update',
-    urgentText: ' — fixes something important in this version.',
+    urgentText: 'It fixes something important in this version.',
     urgentAuto: 'DuoWave will install it on its own within an hour; you can do it now.',
     urgentManual: 'Install it as soon as possible.',
     availableVersion: 'Version available: ',
@@ -43,9 +34,9 @@ const en: Translation<typeof ru> = {
         `Version ${version} passed its trial and took the previous one’s place: DuoWave will restart for a couple of seconds once the speaker is quiet.`,
     trialStuck: (version, why) => `Version ${version} runs from memory but is not on the disk yet: ${why}`,
     trialAppsPaused: 'The speaker’s apps are off for the trial and will come back on by themselves.',
-    check: 'check',
-    installingShort: 'installing…',
-    update: 'update',
+    check: 'Check',
+    installingShort: 'Installing…',
+    update: 'Update',
     updateBoth: (version) => `Update the computer and the speaker to ${version}`,
     installTextComputerFirst:
         'The computer gives the speaker only its own version, and that one is older. First DuoWave on this computer updates — it restarts and the window opens again. Then the computer installs the new version on the speaker by itself: it takes a copy of the settings, tries it from RAM and restarts DuoWave. Nothing more to press.',
@@ -56,7 +47,7 @@ const en: Translation<typeof ru> = {
     computerFailed: (error) => `The computer did not update the speaker: ${error}`,
     installTextOwn: 'DuoWave on this computer restarts, and the window opens again.',
     urgentByComputer: 'The computer that runs the speaker installs it by itself while it is online; you can do it now too.',
-    installAlone: 'install without the computer',
+    installAlone: 'Install without the computer',
     installAloneTitle: (version) => `Install ${version} without the computer?`,
     installAloneText:
         'Usually the computer that runs the speaker updates it: it takes a copy of the settings and installs its own version. Without it, the speaker downloads the new version from the release itself, checks its signature and tries it from RAM — if it fails, the speaker goes back to the one before. Once the computer is back, update DuoWave on it too.',

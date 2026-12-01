@@ -4,6 +4,22 @@
 
 const LIMIT = 100;
 
+const T = {
+  ru: {
+    notFound: "В моей музыке нет «{query}».",
+    empty: "В папке музыки пусто: положите файлы в content/music.",
+    playingOne: "Включаю: {title}",
+    playingAll: "Включаю вашу музыку.",
+  },
+  en: {
+    notFound: "There’s no “{query}” in your music.",
+    empty: "The music folder is empty: put some files in content/music.",
+    playingOne: "Playing: {title}",
+    playingAll: "Playing your music.",
+  },
+};
+const t = (key, params) => host.i18n.t(T, key, params);
+
 // Источник для встроенного навыка музыки: по запросу — лучшее, без запроса — вперемешку.
 export async function library({ query, limit = LIMIT }) {
   return await host.bus.call("system/content", "music", { query: query ?? "", limit: Math.min(Number(limit) || LIMIT, LIMIT) });
@@ -13,7 +29,7 @@ export async function library({ query, limit = LIMIT }) {
 export async function playMine({ query }) {
   const items = await host.bus.call("system/content", "music", { query: query ?? "", limit: LIMIT });
   if (items.length === 0) {
-    return query ? `В моей музыке нет «${query}».` : "В папке музыки пусто: положите файлы в content/music.";
+    return query ? t("notFound", { query }) : t("empty");
   }
-  return { say: query ? `Включаю: ${items[0].title}` : "Включаю вашу музыку.", play: items };
+  return { say: query ? t("playingOne", { title: items[0].title }) : t("playingAll"), play: items };
 }

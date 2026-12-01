@@ -1,33 +1,47 @@
-import { useEffect, useState } from 'preact/hooks';
+// The windows of «Подключения» (docs/plans/one-interface.md, stage 7; boards `PcWindow`, `PcWindowBack`, `PcAsk`): a
+// service set up here (Home Assistant, Telegram, LiveKit, SIP, the weather), an agent connected by address and key, an
+// AI tool (Claude Code and the agents of catalog cards), a system of works (bb, T3 Code). One anatomy for all: the head
+// with the mark, the name and the state, sections of rows, a key row with «Заменить», fields with the dark ring,
+// «Опасное» with the red row, and the save bar «Есть несохранённое · Отменить · Сохранить». Switches and choices act at
+// once; only text waits for the button. The list that opens them is screens/set/connections.tsx.
 
-import { ConnectorSettings, ConnectorView, ContactView, TelegramStranger, api, can, problemOf } from '../api';
-import { type BrandId } from '../brand-icons';
-import { IconEar, IconGlobe, IconHome, IconLinks, IconMcp, IconPhone, IconRobot, IconSend, IconSparkle, IconSpeaker, IconVoice } from '../icons';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
+
+import {
+    AgentLinkView,
+    AssignMode,
+    ClaudePluginView,
+    ConnectorSettings,
+    ConnectorState,
+    ContactView,
+    HarnessView,
+    ProviderView,
+    TelegramStranger,
+    WorkSystemView,
+    WorkSystemsSetup,
+    api,
+    can,
+    problemOf,
+} from '../api';
+import { BRANDS, type BrandId } from '../brand-icons';
 import { tr } from '../i18n';
+import { KClose, KPlus } from '../kit/icons';
+import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
 import { timeAgo } from '../time';
 import { BrandMark } from '../ui/brand';
-import { Action } from '../ui/cards';
-import { CheckLine, ContactDraft, ContactsField, EnvNote, SecretField, TextField, contactsInput } from '../ui/fields';
-import { SaveBar, Sheet, SkeletonRows, WinRow, WinSection } from '../ui/sheet';
-import { Switch } from '../ui/switch';
-import type { SettingsTab } from './mind';
-import { NewsSheet } from './news';
 import { ask } from '../ui/confirm';
+import { type ContactDraft, contactsInput } from '../ui/fields';
+import { SaveBar, Sheet, type SheetMenuItem, SkeletonRows, WinSection } from '../ui/sheet';
 import { saveLabel } from '../via';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
+import { NewsSheet } from './news';
+import '../kit/areas/set-agent.css';
 
-/** Работает и настроено — лайм, не настроено и выключено — сланец, нет связи — коралл, «скоро» — чего в этой сборке ещё нет. */
-const statePill = (): Record<ConnectorView['status']['state'], { cls: string; label: string }> => ({
-    ready: { cls: 'pill-own', label: tr.connectors.stateReady },
-    configured: { cls: 'pill-own', label: tr.connectors.stateConfigured },
-    unset: { cls: 'pill-off', label: tr.connectors.stateUnset },
-    off: { cls: 'pill-off', label: tr.connectors.stateOff },
-    soon: { cls: 'pill-off', label: tr.connectors.stateSoon },
-    error: { cls: 'pill-error', label: tr.connectors.stateError },
-});
+// ─── Marks and states ─────────────────────────────────────────
 
-/** Знак подключения: сервис, если его знак есть (Telegram, Home Assistant…), иначе наш значок по виду. У Яндекса знака нет. */
+/** A connector's brand, when the panel has its mark. Yandex has none. */
 const CONNECTOR_BRANDS: Record<string, BrandId> = {
     'home-assistant': 'homeassistant',
     telegram: 'telegram',
@@ -35,219 +49,267 @@ const CONNECTOR_BRANDS: Record<string, BrandId> = {
     sip: 'asterisk',
     news: 'rss',
     'piper-registry': 'huggingface',
-};
-const KIND_ICONS: Record<string, (props: { size?: number }) => preact.JSX.Element> = {
-    station: IconSpeaker,
-    llm: IconSparkle,
-    stt: IconEar,
-    tts: IconVoice,
-    lookup: IconGlobe,
-    calls: IconPhone,
-    messenger: IconSend,
-    smart_home: IconHome,
-    mcp: IconMcp,
-    agent: IconRobot,
+    'claude-code': 'claude',
 };
 
-export function ConnectorIcon({ id, kind, size = 38 }: { id: string; kind: string; size?: number }) {
-    const brand = CONNECTOR_BRANDS[id];
-    const Glyph = KIND_ICONS[kind] ?? IconLinks;
+export const brandOf = (id: string, brand?: string): string | undefined => brand ?? CONNECTOR_BRANDS[id];
+
+/** A connection's mark: its brand, or the first letter of its name (as the boards draw it). */
+export function ConnectionMark({ brand, title, large }: { brand?: string; title: string; large?: boolean }) {
+    if (brand && brand in BRANDS) return <BrandMark id={brand as BrandId} size={large ? 22 : 16} />;
+    return <span class={`k-set-agent-mark${large ? ' is-lg' : ''}`}>{(title.trim()[0] ?? '·').toUpperCase()}</span>;
+}
+
+/** The mark in a round 32-point tile: the icon of a row. */
+export function ConnectionTile({ brand, title }: { brand?: string; title: string }) {
     return (
-        <span class="route-icon" aria-hidden="true" style={{ width: size, height: size, flex: 'none' }}>
-            {brand ? <BrandMark id={brand} size={Math.round(size / 2)} /> : <Glyph size={Math.round(size / 2)} />}
-        </span>
+        <Tile round>
+            <ConnectionMark brand={brand} title={title} />
+        </Tile>
     );
 }
 
-/**
- * Подключения из реестра шлюза: облачные — янтарные (DESIGN.md: то, что уходит из дома). Строка того, что
- * настраивается здесь, открывает свой лист; модель ведёт в «Мозг», голос и распознавание — в «Голос».
- */
-export function Connectors({
-    onOpenSettings,
-    openId,
-    onOpened,
-}: {
-    onOpenSettings: (tab: SettingsTab) => void;
-    /** Открыть этот лист сразу (ссылка с дашборда). */
-    openId?: string | null;
-    onOpened?: () => void;
-}) {
-    const [list, setList] = useState<ConnectorView[] | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [open, setOpen] = useState<string | null>(null);
-    const mayManage = can('connectors.manage');
-    const read = () =>
-        api
-            .connectors()
-            .then((answer) => {
-                setList(answer.connectors);
-                setError(null);
-            })
-            .catch((e) => setError(problemOf(e)));
-    useEffect(() => {
-        void read();
-        const id = setInterval(read, 15_000);
-        return () => clearInterval(id);
-    }, []);
-    useEffect(() => {
-        if (!openId) return;
-        if (mayManage) setOpen(openId);
-        onOpened?.();
-    }, [openId]);
+/** A connector's state in words with its tone. */
+export function connectorState(state: ConnectorState): { tone: Tone; word: string } {
+    const t = tr.connectors;
+    switch (state) {
+        case 'ready':
+            return { tone: 'ok', word: t.stateReady };
+        case 'configured':
+            return { tone: 'ok', word: t.stateConfigured };
+        case 'off':
+            return { tone: 'off', word: t.stateOff };
+        case 'error':
+            return { tone: 'danger', word: t.stateError };
+        case 'soon':
+            return { tone: 'off', word: t.stateSoon };
+        default:
+            return { tone: 'off', word: t.stateUnset };
+    }
+}
 
-    const go = (view: ConnectorView): (() => void) | null => {
-        switch (view.manifest.setup) {
-            case 'panel':
-                return mayManage ? () => setOpen(view.manifest.id) : null;
-            case 'brain':
-                return () => onOpenSettings('brain');
-            case 'voice':
-                return () => onOpenSettings(view.manifest.kind === 'stt' ? 'recognition' : 'voice');
-            default:
-                return null;
+/**
+ * Connectors that need the speaker: the session with Yandex and the calls to the speaker. Without a speaker (mode
+ * «Микрофон», docs/plans/mic-mode.md) they are not in the list.
+ */
+export const WITH_STATION = new Set(['yandex', 'livekit', 'sip']);
+
+/** What to say of a connector without a speaker: the gateway describes it for the speaker. */
+export function aboutWithoutStation(id: string): string | undefined {
+    return onComputer() && id === 'telegram' ? tr.connectors.withoutStationTelegram : undefined;
+}
+
+// ─── Small parts of the windows ───────────────────────────────
+
+export interface RadioOption {
+    value: string;
+    title: ComponentChildren;
+    sub?: ComponentChildren;
+    disabled?: boolean;
+}
+
+/** One choice of a few as rows with a round mark: applied at once (board `PcWindowBack`). */
+export function RadioRows({
+    legend,
+    value,
+    options,
+    onChange,
+    disabled,
+    after,
+}: {
+    legend: ComponentChildren;
+    value: string;
+    options: RadioOption[];
+    onChange: (value: string) => void;
+    disabled?: boolean;
+    /** A last row of the same group: «Добавить чат». */
+    after?: ComponentChildren;
+}) {
+    const name = useId();
+    return (
+        <fieldset class="k-set-agent-radios">
+            <legend>{legend}</legend>
+            <div class="k-group">
+                {options.map((option) => {
+                    const off = disabled || option.disabled;
+                    return (
+                        <label key={option.value} class="k-set-agent-radio" aria-disabled={off || undefined}>
+                            <input type="radio" name={name} value={option.value} checked={option.value === value} disabled={off} onChange={() => onChange(option.value)} />
+                            <span class="k-row-main">
+                                <span class="k-row-t">{option.title}</span>
+                                {option.sub && <span class="k-row-s">{option.sub}</span>}
+                            </span>
+                        </label>
+                    );
+                })}
+                {after}
+            </div>
+        </fieldset>
+    );
+}
+
+/** Text to copy: a command, the lines for an agent's settings. Without the clipboard (no HTTPS) it is selected. */
+export function CopyBlock({ text, label, rows = 3 }: { text: string; label: string; rows?: number }) {
+    const [copied, setCopied] = useState(false);
+    const field = useRef<HTMLTextAreaElement>(null);
+    // Another text is not copied yet.
+    useEffect(() => setCopied(false), [text]);
+    const copy = async () => {
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopied(true);
+        } catch {
+            field.current?.select();
         }
     };
-    const opened = list?.find((view) => view.manifest.id === open);
-    // Окна — вне стеклянной карточки: её backdrop-filter стал бы опорой их position: fixed.
     return (
-        <>
-            <section class="card glass card-list card-list-tight" aria-labelledby="connectors-h">
-                <div class="section-head">
-                    <h2 id="connectors-h" class="t-title-xs m-0">
-                        {tr.connectors.title}
-                    </h2>
-                    <span class="t-meta">{mayManage ? tr.connectors.tapToSetUp : tr.connectors.mcpBelow}</span>
-                </div>
-                {error && (
-                    <p class="t-caption c-dot-offline m-0 mb-8" role="alert">
-                        {error}
-                    </p>
-                )}
-                {!list && !error && (
-                    <p class="t-meta m-0 mb-8">
-                        {tr.connectors.askingGateway}
-                    </p>
-                )}
-                {list
-                    // Модель, слух и голос живут у себя — «Персонаж → Мозг», «Настройки → Колонка → Слух», «Персонаж → Голос»
-                    // (docs/plans/menu-scheme.md): у места один дом. Здесь — внешние сервисы.
-                    ?.filter(({ manifest }) => manifest.kind !== 'mcp' && manifest.setup !== 'brain' && manifest.setup !== 'voice' && !(onComputer() && WITH_STATION.has(manifest.id)))
-                    .map((view) => {
-                        const { manifest, status } = view;
-                        const action = go(view);
-                        const where =
-                            manifest.setup === 'brain' ? tr.connectors.inBrain : manifest.setup === 'voice' ? tr.connectors.inVoice : '';
-                        const body = (
-                            <>
-                                <ConnectorIcon id={manifest.id} kind={manifest.kind} />
-                                <span class="flex-1 min-w-0 flex flex-col gap-2">
-                                    <b class="flex gap-8 items-center flex-wrap">
-                                        {manifest.title}
-                                        {manifest.cloud && status.state !== 'unset' && <span class="pill pill-yandex">{tr.connectors.viaInternet}</span>}
-                                    </b>
-                                    <span class="t-caption">
-                                        {status.detail ?? (onComputer() ? (withoutStation()[manifest.id] ?? manifest.description) : manifest.description)}
-                                        {where}
-                                    </span>
-                                </span>
-                                <span class={`pill ${statePill()[status.state].cls}`}>{statePill()[status.state].label}</span>
-                            </>
-                        );
-                        const row = 'flex items-center gap-12 w-full py-10 px-0 bt-divider';
-                        return action ? (
-                            <button key={manifest.id} class={`dash-option ${row} cursor-pointer`} onClick={action}>
-                                {body}
-                            </button>
-                        ) : (
-                            <div key={manifest.id} class={row}>
-                                {body}
-                            </div>
-                        );
-                    })}
-            </section>
-            {open && (
-                <ConnectorSheet
-                    id={open}
-                    kind={opened?.manifest.kind ?? ''}
-                    title={opened?.manifest.title}
-                    onClose={() => setOpen(null)}
-                    onChanged={() => void read()}
-                />
-            )}
-        </>
+        <div class="k-set-agent-copy">
+            <textarea ref={field} class="k-textarea" readOnly rows={rows} value={text} aria-label={label} onFocus={(event) => event.currentTarget.select()} />
+            <Button size="sm" onClick={() => void copy()}>
+                {copied ? tr.connect.copied : tr.connect.copy}
+            </Button>
+        </div>
+    );
+}
+
+/** How many lines commands take in a copy block of a window: long ones wrap. */
+export const linesOf = (commands: string[]): number => commands.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / 60)), 0);
+
+/** A problem in words, read out when it comes. */
+export function Problem({ text }: { text: string | null }) {
+    if (!text) return null;
+    return (
+        <Note tone="danger">
+            <span role="alert">{text}</span>
+        </Note>
     );
 }
 
 /**
- * Окно подключения: новости — своё, остальные — поля, секреты маской. Одно окно с первого кадра: пока настройки
- * читаются — скелет на их месте, окно не открывается второй раз.
+ * A key: «Ключ сохранён» with «Заменить» (board `PcWindow`), its new value in a field under it. A key not set yet is
+ * a field at once. «Убрать» takes the key away when the window is saved.
  */
-function ConnectorSheet({ id, kind, title, onClose, onChanged }: { id: string; kind: string; title?: string; onClose: () => void; onChanged: () => void }) {
-    const [view, setView] = useState<ConnectorSettings | null>(null);
-    const [error, setError] = useState<string | null>(null);
+export function KeySection({
+    label,
+    hint,
+    mask,
+    value,
+    removing = false,
+    onInput,
+    onRemove,
+}: {
+    label: string;
+    hint?: ComponentChildren;
+    mask?: { set: boolean; hint?: string };
+    value: string;
+    removing?: boolean;
+    onInput: (value: string) => void;
+    /** Without it the key cannot be taken away here, only replaced. */
+    onRemove?: (removing: boolean) => void;
+}) {
+    const t = tr.connectors;
+    const [replacing, setReplacing] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    // A new key saved (or the key taken away): the row says so again, without the field.
+    useEffect(() => setReplacing(false), [mask?.set, mask?.hint]);
+    // The field comes after «Заменить»: the cursor goes into it.
     useEffect(() => {
-        api.connectorSettings(id)
-            .then(setView)
-            .catch((e) => setError(problemOf(e)));
-    }, [id]);
-    if (id === 'news') return <NewsSheet onClose={onClose} onChanged={onChanged} />;
-    return (
-        <SettingsForm
+        if (replacing) box.current?.querySelector('input')?.focus();
+    }, [replacing]);
+    const set = !!mask?.set;
+    const input = (id: string) => (
+        <Input
             id={id}
-            view={view}
-            loadError={error}
-            title={title}
-            kind={kind}
-            onClose={onClose}
-            onSaved={(fresh) => {
-                setView(fresh);
-                onChanged();
-            }}
+            type="password"
+            autocomplete="off"
+            spellcheck={false}
+            placeholder={t.pasteHere}
+            value={value}
+            onInput={(event) => onInput(event.currentTarget.value)}
         />
+    );
+    if (!set)
+        return (
+            <Field label={label} note={hint}>
+                {input}
+            </Field>
+        );
+    return (
+        <WinSection title={label}>
+            <div class="k-group">
+                {removing ? (
+                    <Row title={t.keyRemoving} sub={t.keyRemovingSub} end={<Button onClick={() => onRemove?.(false)}>{t.keyKeep}</Button>} />
+                ) : (
+                    <Row
+                        title={replacing ? t.keyNew : t.keySaved}
+                        sub={replacing ? t.keyNewSub : t.keySavedSub(mask?.hint ?? '')}
+                        end={
+                            replacing ? (
+                                <Button
+                                    onClick={() => {
+                                        setReplacing(false);
+                                        onInput('');
+                                    }}
+                                >
+                                    {t.keyNewCancel}
+                                </Button>
+                            ) : (
+                                <span class="k-set-agent-key-tools">
+                                    {onRemove && (
+                                        <Button kind="ghost" onClick={() => onRemove(true)}>
+                                            {t.keyRemove}
+                                        </Button>
+                                    )}
+                                    <Button onClick={() => setReplacing(true)}>{t.keyReplace}</Button>
+                                </span>
+                            )
+                        }
+                    />
+                )}
+            </div>
+            {replacing && !removing && (
+                <div ref={box}>
+                    <Field label={t.keyNewField} note={hint}>
+                        {input}
+                    </Field>
+                </div>
+            )}
+        </WinSection>
     );
 }
 
-/** Поля каждого подключения: обычные — их имя в шлюзе и подпись; секреты — отдельно. */
+// ─── A service set up here ────────────────────────────────────
+
+/** The fields of each connector: plain ones by their name in the gateway, secrets apart. */
 interface FormSpec {
     about: string;
-    fields: Array<{ name: string; label: string; placeholder?: string; hint?: preact.ComponentChildren; numeric?: boolean }>;
-    secrets: Array<{ name: string; label: string; hint?: preact.ComponentChildren }>;
+    fields: Array<{ name: string; label: string; placeholder?: string; hint?: ComponentChildren; numeric?: boolean }>;
+    secrets: Array<{ name: string; label: string; hint?: ComponentChildren }>;
     contacts?: { title: string; targetLabel: string; targetPlaceholder: string; targetMode: 'numeric' | 'tel' };
-    /** Есть переключатель «включено» (у погоды нет: она работает всегда). */
+    /** It has «Включено» (the weather has not: it always works). */
     switchable: boolean;
 }
 
-/**
- * Подключения, которым нужна колонка: сессия с Яндексом и звонки на колонку. В режиме «Микрофон»
- * (docs/plans/mic-mode.md) колонки нет — их нет в списке.
- */
-const WITH_STATION = new Set(['yandex', 'livekit', 'sip']);
-
-/** Что о подключении сказать без колонки: шлюз описывает его для колонки. */
-const withoutStation = (): Record<string, string> => ({
-    telegram: tr.connectors.withoutStationTelegram,
-});
-
 function specOf(id: string, values: Record<string, unknown>): FormSpec {
+    const t = tr.connectors;
     const homeUrl = typeof values.url === 'string' && values.url ? values.url : null;
     switch (id) {
         case 'home-assistant':
             return {
-                about: byMode(tr.connectors.haAboutSpeaker, tr.connectors.haAboutOwn),
-                fields: [{ name: 'url', label: tr.connectors.haUrl, placeholder: 'http://homeassistant.local:8123' }],
+                about: byMode(t.haAboutSpeaker, t.haAboutOwn),
+                fields: [{ name: 'url', label: t.haUrl, placeholder: 'http://homeassistant.local:8123' }],
                 secrets: [
                     {
                         name: 'token',
-                        label: tr.connectors.haToken,
+                        label: t.haToken,
                         hint: (
                             <>
-                                {tr.connectors.haTokenHint}
+                                {t.haTokenHint}
                                 {homeUrl && (
                                     <>
                                         {' '}
-                                        <a href={`${homeUrl.replace(/\/+$/, '')}/profile/security`} target="_blank" rel="noreferrer">
-                                            {tr.connectors.open}
+                                        <a class="k-link" href={`${homeUrl.replace(/\/+$/, '')}/profile/security`} target="_blank" rel="noreferrer">
+                                            {t.open}
                                         </a>
                                     </>
                                 )}
@@ -259,64 +321,59 @@ function specOf(id: string, values: Record<string, unknown>): FormSpec {
             };
         case 'telegram':
             return {
-                about: byMode(tr.connectors.tgAboutSpeaker, tr.connectors.tgAboutOwn),
+                about: byMode(t.tgAboutSpeaker, t.tgAboutOwn),
                 fields: [],
                 secrets: [
                     {
                         name: 'token',
-                        label: tr.connectors.tgToken,
+                        label: t.tgToken,
                         hint: (
                             <>
-                                {tr.connectors.tgTokenHintBefore}{' '}
-                                <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">
+                                {t.tgTokenHintBefore}{' '}
+                                <a class="k-link" href="https://t.me/BotFather" target="_blank" rel="noreferrer">
                                     @BotFather
                                 </a>{' '}
-                                {tr.connectors.tgTokenHintAfter}
+                                {t.tgTokenHintAfter}
                             </>
                         ),
                     },
                 ],
-                contacts: { title: byMode(tr.connectors.tgContactsSpeaker, tr.connectors.tgContactsOwn), targetLabel: tr.connectors.tgTargetLabel, targetPlaceholder: tr.connectors.tgTargetPlaceholder, targetMode: 'numeric' },
+                contacts: { title: t.contactsTitle, targetLabel: t.tgTargetLabel, targetPlaceholder: t.tgTargetPlaceholder, targetMode: 'numeric' },
                 switchable: true,
             };
         case 'livekit':
             return {
-                about: tr.connectors.lkAbout,
+                about: t.lkAbout,
                 fields: [
-                    { name: 'url', label: tr.connectors.lkUrl, placeholder: 'ws://127.0.0.1:7880' },
-                    { name: 'publicUrl', label: tr.connectors.lkPublicUrl, placeholder: 'wss://livekit.example.com', hint: tr.connectors.lkPublicUrlHint },
-                    {
-                        name: 'pageUrl',
-                        label: tr.connectors.lkPageUrl,
-                        placeholder: 'https://call.example.com/calls/livekit',
-                        hint: tr.connectors.lkPageUrlHint,
-                    },
-                    { name: 'room', label: tr.connectors.lkRoom, placeholder: 'home' },
+                    { name: 'url', label: t.lkUrl, placeholder: 'ws://127.0.0.1:7880' },
+                    { name: 'publicUrl', label: t.lkPublicUrl, placeholder: 'wss://livekit.example.com', hint: t.lkPublicUrlHint },
+                    { name: 'pageUrl', label: t.lkPageUrl, placeholder: 'https://call.example.com/calls/livekit', hint: t.lkPageUrlHint },
+                    { name: 'room', label: t.lkRoom, placeholder: 'home' },
                 ],
                 secrets: [
-                    { name: 'apiKey', label: tr.connectors.lkApiKey, hint: tr.connectors.lkApiKeyHint },
-                    { name: 'apiSecret', label: tr.connectors.lkApiSecret },
+                    { name: 'apiKey', label: t.lkApiKey, hint: t.lkApiKeyHint },
+                    { name: 'apiSecret', label: t.lkApiSecret },
                 ],
                 switchable: true,
             };
         case 'sip':
             return {
-                about: tr.connectors.sipAbout,
+                about: t.sipAbout,
                 fields: [
-                    { name: 'url', label: tr.connectors.sipUrl, placeholder: 'http://127.0.0.1:8088' },
-                    { name: 'user', label: tr.connectors.sipUser, placeholder: 'duowave' },
-                    { name: 'app', label: tr.connectors.sipApp, placeholder: 'duowave' },
-                    { name: 'rtpHost', label: tr.connectors.sipRtpHost, placeholder: '127.0.0.1' },
-                    { name: 'rtpPort', label: tr.connectors.sipRtpPort, placeholder: '40000', numeric: true },
+                    { name: 'url', label: t.sipUrl, placeholder: 'http://127.0.0.1:8088' },
+                    { name: 'user', label: t.sipUser, placeholder: 'duowave' },
+                    { name: 'app', label: t.sipApp, placeholder: 'duowave' },
+                    { name: 'rtpHost', label: t.sipRtpHost, placeholder: '127.0.0.1' },
+                    { name: 'rtpPort', label: t.sipRtpPort, placeholder: '40000', numeric: true },
                 ],
-                secrets: [{ name: 'password', label: tr.connectors.sipPassword, hint: tr.connectors.sipPasswordHint }],
-                contacts: { title: tr.connectors.sipContacts, targetLabel: tr.connectors.sipTargetLabel, targetPlaceholder: tr.connectors.sipTargetPlaceholder, targetMode: 'tel' },
+                secrets: [{ name: 'password', label: t.sipPassword, hint: t.sipPasswordHint }],
+                contacts: { title: t.sipContacts, targetLabel: t.sipTargetLabel, targetPlaceholder: t.sipTargetPlaceholder, targetMode: 'tel' },
                 switchable: true,
             };
         default:
             return {
-                about: byMode(tr.connectors.weatherAboutSpeaker, tr.connectors.weatherAboutOwn),
-                fields: [{ name: 'location', label: tr.connectors.weatherCity, placeholder: byMode(tr.connectors.weatherCityPlaceholderSpeaker, tr.connectors.weatherCityPlaceholderOwn) }],
+                about: byMode(t.weatherAboutSpeaker, t.weatherAboutOwn),
+                fields: [{ name: 'location', label: t.weatherCity, placeholder: byMode(t.weatherCityPlaceholderSpeaker, t.weatherCityPlaceholderOwn) }],
                 secrets: [],
                 switchable: false,
             };
@@ -325,7 +382,7 @@ function specOf(id: string, values: Record<string, unknown>): FormSpec {
 
 const text = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
 
-/** Выбор «как есть» для чата оповещений, которого нет среди контактов. */
+/** The alerts' chat that is not among the contacts (moved from .env): kept until another is chosen. */
 const KEEP = '\u0000keep';
 
 function contactsOf(values: Record<string, unknown>): ContactDraft[] {
@@ -333,112 +390,130 @@ function contactsOf(values: Record<string, unknown>): ContactDraft[] {
     return list.map((contact, index) => ({ key: `saved-${index}`, name: contact.name, was: contact.name, hint: contact.hint, to: '' }));
 }
 
-function SettingsForm({
+/**
+ * The window of a service set up here. The news have their own (screens/news.tsx). One window from the first frame:
+ * while the settings are read, grey rows stand in their place.
+ */
+export function ConnectorWindow({
     id,
-    view,
-    loadError,
     title,
-    kind,
+    brand,
+    cloud,
+    onClose,
+    onChanged,
+}: {
+    id: string;
+    title?: string;
+    brand?: string;
+    /** It leaves the house: the window says so. */
+    cloud?: boolean;
+    onClose: () => void;
+    onChanged: () => void;
+}) {
+    const [view, setView] = useState<ConnectorSettings | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        if (id === 'news') return;
+        api.connectorSettings(id)
+            .then(setView)
+            .catch((e) => setError(problemOf(e)));
+    }, [id]);
+    if (id === 'news') return <NewsSheet onClose={onClose} onChanged={onChanged} />;
+    const mark = <ConnectionMark brand={brandOf(id, brand)} title={view?.title ?? title ?? id} large />;
+    if (!view)
+        return (
+            <Sheet title={title ?? tr.connectors.sheetTitle} icon={mark} onClose={onClose}>
+                {error ? <Problem text={error} /> : <SkeletonRows rows={3} label={tr.connectors.readingSettings} />}
+            </Sheet>
+        );
+    return (
+        <ConnectorForm
+            view={view}
+            mark={mark}
+            cloud={!!cloud}
+            onClose={onClose}
+            onSaved={(fresh) => {
+                setView(fresh);
+                onChanged();
+            }}
+        />
+    );
+}
+
+function ConnectorForm({
+    view,
+    mark,
+    cloud,
     onClose,
     onSaved,
 }: {
-    id: string;
-    view: ConnectorSettings | null;
-    loadError: string | null;
-    title?: string;
-    kind: string;
+    view: ConnectorSettings;
+    mark: ComponentChildren;
+    cloud: boolean;
     onClose: () => void;
     onSaved: (view: ConnectorSettings) => void;
 }) {
-    const values = view?.values ?? {};
+    const t = tr.connectors;
+    const id = view.id;
+    const values = view.values;
     const spec = specOf(id, values);
-    const fieldsOf = () => Object.fromEntries(spec.fields.map((field) => [field.name, text(values[field.name])]));
-    const [fields, setFields] = useState<Record<string, string>>(fieldsOf);
+    const fieldsOf = (from: Record<string, unknown> = values) => Object.fromEntries(spec.fields.map((field) => [field.name, text(from[field.name])]));
+    const [fields, setFields] = useState<Record<string, string>>(() => fieldsOf());
     const [secrets, setSecrets] = useState<Record<string, string>>({});
     const [removing, setRemoving] = useState<Record<string, boolean>>({});
     const [contacts, setContacts] = useState<ContactDraft[]>(() => contactsOf(values));
-    // Чат оповещений не из контактов (перенесён из .env) остаётся, пока не выбран другой.
-    const alertOf = () => (typeof values.alertHint === 'string' ? KEEP : text(values.alertTo));
-    const [alertTo, setAlertTo] = useState(alertOf);
     const [strangers, setStrangers] = useState<TelegramStranger[]>([]);
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [alerts, setAlerts] = useState(false);
+    // «Отменить»: the fields go back to what the gateway has.
     const reset = () => {
         setFields(fieldsOf());
         setSecrets({});
         setRemoving({});
         setContacts(contactsOf(values));
-        setAlertTo(alertOf());
     };
-    // Настройки пришли — поля встают в их значения (окно то же, без второго открытия).
-    const loaded = view !== null;
     useEffect(() => {
-        if (loaded) reset();
-    }, [loaded]);
-
-    useEffect(() => {
-        if (id === 'telegram' && view?.available)
+        if (id === 'telegram' && view.available)
             api.telegramChats()
                 .then(setStrangers)
                 .catch(() => setStrangers([]));
-    }, [id, view?.available]);
+    }, [id, view.available]);
 
-    if (!view) {
-        return (
-            <Sheet title={title ?? tr.connectors.sheetTitle} icon={<ConnectorIcon id={id} kind={kind} />} onClose={onClose}>
-                {loadError ? (
-                    <p class="win-callout m-0" role="alert">
-                        {loadError}
-                    </p>
-                ) : (
-                    <>
-                        <div class="flex flex-col gap-8" aria-hidden="true">
-                            <span class="sk sk-line" style={{ width: '92%' }} />
-                            <span class="sk sk-line" style={{ width: '64%' }} />
-                        </div>
-                        <SkeletonRows rows={2} label={tr.connectors.readingSettings} />
-                    </>
-                )}
-            </Sheet>
-        );
-    }
-
-    // Что изменилось: шлюзу уходит только это. «Включено» — сразу, отдельно (переключатель полосы не ждёт).
+    // What changed: only this goes to the gateway. «Включено» and the alerts' chat act at once, apart.
     const change: Record<string, unknown> = {};
     for (const field of spec.fields) {
-        const before = text(view.values[field.name]);
-        if (fields[field.name] !== before) change[field.name] = field.numeric ? Number(fields[field.name]) : fields[field.name];
+        if (fields[field.name] !== text(values[field.name])) change[field.name] = field.numeric ? Number(fields[field.name]) : fields[field.name];
     }
     for (const secret of spec.secrets) {
         if (removing[secret.name]) change[secret.name] = '';
         else if ((secrets[secret.name] ?? '').trim()) change[secret.name] = secrets[secret.name].trim();
     }
     if (spec.contacts) {
-        const before = JSON.stringify(contactsInput(contactsOf(view.values)));
         const now = contactsInput(contacts);
-        if (JSON.stringify(now) !== before) change.contacts = now;
+        if (JSON.stringify(now) !== JSON.stringify(contactsInput(contactsOf(values)))) change.contacts = now;
     }
-    if (id === 'telegram' && alertTo !== KEEP && alertTo !== text(view.values.alertTo)) change.alertTo = alertTo;
     const changed = Object.keys(change).length > 0;
 
-    const act = async (key: string, work: () => Promise<ConnectorSettings>) => {
+    /** A request of the window: its answer is the connector's fresh settings (null: it failed, the window says why). */
+    const act = async (key: string, work: () => Promise<ConnectorSettings>): Promise<ConnectorSettings | null> => {
         setBusy(key);
         setError(null);
         try {
             const fresh = await work();
             onSaved(fresh);
-            return true;
+            return fresh;
         } catch (e) {
             setError(problemOf(e));
-            return false;
+            return null;
         } finally {
             setBusy(null);
         }
     };
     const save = () =>
         void act('save', async () => {
-            let fresh = changed ? await api.updateConnector(view.id, change) : view;
-            if (fresh.status.state !== 'unset' && fresh.status.state !== 'off') fresh = await api.checkConnector(view.id);
+            let fresh = changed ? await api.updateConnector(id, change) : view;
+            if (fresh.status.state !== 'unset' && fresh.status.state !== 'off') fresh = await api.checkConnector(id);
             return fresh;
         }).then((ok) => {
             if (ok) {
@@ -446,156 +521,648 @@ function SettingsForm({
                 setRemoving({});
             }
         });
-    const enabled = view.values.enabled !== false;
-    const flip = (on: boolean) => void act('enabled', () => api.updateConnector(view.id, { enabled: on }));
-    const clear = async () => {
+    const check = () => void act('check', () => api.checkConnector(id));
+    const enabled = values.enabled !== false;
+    const flip = (on: boolean) => void act('enabled', () => api.updateConnector(id, { enabled: on }));
+    const disconnect = async () => {
+        const yes = await ask({ title: t.disconnectTitle(view.title), text: t.disconnectText, ok: t.disconnectOk, danger: true });
+        const fresh = yes ? await act('clear', () => api.clearConnector(id)) : null;
+        // Cleared: the fields show what the gateway has now, its defaults.
+        if (fresh) {
+            setFields(fieldsOf(fresh.values));
+            setContacts(contactsOf(fresh.values));
+            setSecrets({});
+            setRemoving({});
+        }
+    };
+    const state = connectorState(view.status.state);
+    const ready = view.status.state !== 'unset' && view.status.state !== 'off';
+    const known = new Set(contacts.map((contact) => contact.stranger).filter(Boolean));
+    const fresh = strangers.filter((stranger) => !known.has(stranger.id));
+    const savedContacts = Array.isArray(values.contacts) ? (values.contacts as ContactView[]) : [];
+    const alertTo = typeof values.alertHint === 'string' ? KEEP : text(values.alertTo);
+    const alertName = alertTo === KEEP ? t.chatOf(text(values.alertHint)) : alertTo || t.nowhere;
+    // «Сохранить» checks too: while something waits for it, «Проверить» rests.
+    const menu: SheetMenuItem[] = view.available && ready ? [{ label: t.check, disabled: busy !== null || changed, act: check }] : [];
+
+    return (
+        <>
+            <Sheet
+                title={view.title}
+                icon={mark}
+                meta={
+                    <>
+                        <State tone={state.tone}>{state.word}</State>
+                        {cloud && view.status.state !== 'unset' && <Chip tone="warn">{t.viaInternet}</Chip>}
+                    </>
+                }
+                menu={menu}
+                onClose={onClose}
+                footer={
+                    view.available && (changed || busy === 'save') ? (
+                        <SaveBar dirty={changed} busy={busy === 'save'} what={t.unsaved} saveLabel={saveLabel()} onRevert={reset} onSave={save} />
+                    ) : undefined
+                }
+            >
+                <p class="k-lead">{aboutWithoutStation(id) ?? spec.about}</p>
+                {!view.available ? (
+                    <Note>{t.noCallsOnStation}</Note>
+                ) : (
+                    <>
+                        {view.status.detail && <p class="k-set-agent-status">{view.status.detail}</p>}
+                        {view.check && (
+                            <p class={`k-set-agent-status ${view.check.ok ? 'is-ok' : 'is-error'}`} role="status">
+                                {view.check.ok ? t.checkedOk(timeAgo(view.check.at), view.check.text) : t.checkedFail(timeAgo(view.check.at), view.check.text)}
+                            </p>
+                        )}
+                        {(view.fromEnv || view.envLeft.length > 0) && (
+                            <Note>
+                                {view.fromEnv ? t.envMoved : t.envHere}
+                                {view.envLeft.length > 0 && ` ${t.envLeft(view.envLeft.join(', '))}`}
+                            </Note>
+                        )}
+                        {view.busy && <Note tone="warn">{t.callInProgress}</Note>}
+                        {spec.switchable && (
+                            <WinSection group>
+                                <Row
+                                    title={t.enabled}
+                                    sub={t.enabledHint}
+                                    end={<Toggle checked={enabled} label={t.enabled} busy={busy === 'enabled'} disabled={busy !== null} onChange={flip} />}
+                                />
+                            </WinSection>
+                        )}
+                        {id === 'telegram' && view.stored && (
+                            <WinSection title={t.alertsSection} group>
+                                <Row title={alertName} sub={byMode(t.alertsRowSpeaker, t.alertsRowOwn)} onClick={() => setAlerts(true)} />
+                            </WinSection>
+                        )}
+                        {spec.contacts && <Contacts spec={spec.contacts} contacts={contacts} onChange={setContacts} />}
+                        {id === 'telegram' && fresh.length > 0 && (
+                            <WinSection title={t.wroteToBot} group>
+                                {fresh.map((stranger) => (
+                                    <Row
+                                        key={stranger.id}
+                                        title={stranger.name}
+                                        sub={t.chatWithAgo(stranger.hint, timeAgo(stranger.at))}
+                                        end={
+                                            <Button
+                                                onClick={() =>
+                                                    setContacts((all) => [
+                                                        ...all,
+                                                        { key: `stranger-${stranger.id}`, name: stranger.name.split(' ')[0], hint: stranger.hint, to: '', stranger: stranger.id },
+                                                    ])
+                                                }
+                                            >
+                                                {t.add}
+                                            </Button>
+                                        }
+                                    />
+                                ))}
+                            </WinSection>
+                        )}
+                        {spec.fields.map((field) => (
+                            <Field key={field.name} label={field.label} note={field.hint}>
+                                {(fieldId) => (
+                                    <Input
+                                        id={fieldId}
+                                        inputMode={field.numeric ? 'numeric' : 'url'}
+                                        autocomplete="off"
+                                        spellcheck={false}
+                                        placeholder={field.placeholder}
+                                        value={fields[field.name] ?? ''}
+                                        onInput={(event) => {
+                                            const next = event.currentTarget.value;
+                                            setFields((all) => ({ ...all, [field.name]: next }));
+                                        }}
+                                    />
+                                )}
+                            </Field>
+                        ))}
+                        {spec.secrets.map((secret) => (
+                            <KeySection
+                                key={secret.name}
+                                label={secret.label}
+                                hint={secret.hint}
+                                mask={view.secrets[secret.name]}
+                                value={secrets[secret.name] ?? ''}
+                                removing={!!removing[secret.name]}
+                                onInput={(value) => setSecrets((all) => ({ ...all, [secret.name]: value }))}
+                                onRemove={(on) => setRemoving((all) => ({ ...all, [secret.name]: on }))}
+                            />
+                        ))}
+                        {spec.secrets.length > 0 && <p class="k-small">{t.keysNote}</p>}
+                        {view.stored && (
+                            <WinSection title={tr.ui.danger} group>
+                                <DangerRow disabled={busy !== null} onClick={() => void disconnect()}>
+                                    {t.disconnectRow(view.title)}
+                                </DangerRow>
+                            </WinSection>
+                        )}
+                    </>
+                )}
+                <Problem text={error} />
+            </Sheet>
+            {alerts && (
+                <AlertsWindow
+                    id={id}
+                    contacts={savedContacts}
+                    value={alertTo}
+                    keepHint={typeof values.alertHint === 'string' ? values.alertHint : null}
+                    onClose={() => setAlerts(false)}
+                    onSaved={onSaved}
+                />
+            )}
+        </>
+    );
+}
+
+/** Contacts: the name said aloud and where it leads. A saved number shows only its last digits. */
+function Contacts({
+    spec,
+    contacts,
+    onChange,
+}: {
+    spec: NonNullable<FormSpec['contacts']>;
+    contacts: ContactDraft[];
+    onChange: (contacts: ContactDraft[]) => void;
+}) {
+    const t = tr.connectors;
+    const edit = (key: string, change: Partial<ContactDraft>) => onChange(contacts.map((contact) => (contact.key === key ? { ...contact, ...change } : contact)));
+    const note =
+        contacts.length === 0 ? byMode(t.contactsEmptySpeaker, t.contactsEmptyAloud) : contacts.some((contact) => contact.hint && !contact.stranger) ? t.contactsHint : null;
+    return (
+        <WinSection title={spec.title}>
+            <div class="k-group">
+                {contacts.map((contact) => (
+                    <div key={contact.key} class="k-set-agent-contact">
+                        <Input
+                            aria-label={t.contactName}
+                            placeholder={t.contactNamePlaceholder}
+                            value={contact.name}
+                            onInput={(event) => edit(contact.key, { name: event.currentTarget.value })}
+                        />
+                        {contact.stranger ? (
+                            <span class="k-set-agent-contact-sub">{t.contactWroteBot(contact.hint ?? '')}</span>
+                        ) : (
+                            <Input
+                                aria-label={contact.hint ? t.contactTargetNew(spec.targetLabel, contact.name, contact.hint) : t.contactTarget(spec.targetLabel, contact.name)}
+                                inputMode={spec.targetMode}
+                                autocomplete="off"
+                                placeholder={contact.hint ? t.contactTargetHint(spec.targetLabel, contact.hint) : spec.targetPlaceholder}
+                                value={contact.to}
+                                onInput={(event) => edit(contact.key, { to: event.currentTarget.value })}
+                            />
+                        )}
+                        <IconButton
+                            kind="plain"
+                            icon={KClose}
+                            size={16}
+                            label={t.contactRemove(contact.name)}
+                            onClick={() => onChange(contacts.filter((other) => other.key !== contact.key))}
+                        />
+                    </div>
+                ))}
+                <Row
+                    icon={
+                        <Tile>
+                            <KPlus size={16} />
+                        </Tile>
+                    }
+                    title={t.contactAdd}
+                    chevron={false}
+                    compact
+                    onClick={() => onChange([...contacts, { key: `new-${Date.now()}`, name: '', to: '' }])}
+                />
+            </div>
+            {note && <p class="k-field-note">{note}</p>}
+        </WinSection>
+    );
+}
+
+/**
+ * «Кому писать» (board `PcWindowBack`), a window from the Telegram window: which saved contact gets the alerts of
+ * DuoWave and its apps. The choice acts at once.
+ */
+function AlertsWindow({
+    id,
+    contacts,
+    value,
+    keepHint,
+    onClose,
+    onSaved,
+}: {
+    id: string;
+    contacts: ContactView[];
+    value: string;
+    keepHint: string | null;
+    onClose: () => void;
+    onSaved: (view: ConnectorSettings) => void;
+}) {
+    const t = tr.connectors;
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [chosen, setChosen] = useState(value);
+    const choose = (next: string) => {
+        if (next === KEEP || next === chosen) return;
+        const before = chosen;
+        setChosen(next);
+        setBusy(true);
+        setError(null);
+        api.updateConnector(id, { alertTo: next })
+            .then(onSaved)
+            .catch((e) => {
+                setChosen(before);
+                setError(problemOf(e));
+            })
+            .finally(() => setBusy(false));
+    };
+    const options: RadioOption[] = [
+        ...(keepHint !== null ? [{ value: KEEP, title: t.chatOf(keepHint), sub: t.keepChatSub }] : []),
+        ...contacts.map((contact) => ({ value: contact.name, title: contact.name, sub: t.chatOf(contact.hint) })),
+        { value: '', title: t.nowhere, sub: t.nowhereSub },
+    ];
+    return (
+        <Sheet title={t.alertsTitle} onClose={onClose}>
+            <p class="k-lead">{byMode(t.alertsLeadSpeaker, t.alertsLeadOwn)}</p>
+            <RadioRows
+                legend={t.alertsLegend}
+                value={chosen}
+                options={options}
+                disabled={busy}
+                onChange={choose}
+                after={<Row title={t.alertsAddChat} sub={t.alertsAddChatSub} end={<KPlus size={18} />} chevron={false} onClick={onClose} />}
+            />
+            <p class="k-sub">{t.alertsNow}</p>
+            <Problem text={error} />
+        </Sheet>
+    );
+}
+
+// ─── «Что поручать …?» ───────────────────────────────────────
+
+/** The answer to «Что поручать …?» as things are set up now. */
+export function modeOf(setup: WorkSystemsSetup | null, id: string): AssignMode {
+    if (setup?.default === id) return 'all';
+    if (Object.values(setup?.folders ?? {}).includes(id)) return 'places';
+    return 'named';
+}
+
+/** Which works a system of works gets: all, those in its projects, only when named. Acts at once. */
+function AssignChoice({ system, setup, onAssigned }: { system: WorkSystemView; setup: WorkSystemsSetup | null; onAssigned: (setup: WorkSystemsSetup) => void }) {
+    const t = tr.connectors;
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const choose = (mode: string) => {
+        setBusy(true);
+        setError(null);
+        api.assignWorkSystem(system.id, mode as AssignMode)
+            .then(onAssigned)
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    const options: RadioOption[] = [
+        { value: 'all', title: tr.router.assignAll },
+        ...(system.can.places ? [{ value: 'places', title: tr.router.assignPlaces }] : []),
+        { value: 'named', title: tr.router.assignNamed },
+    ];
+    return (
+        <>
+            <RadioRows legend={t.assignQuestion(system.title)} value={modeOf(setup, system.id)} options={options} disabled={busy || !can('settings.edit')} onChange={choose} />
+            <Problem text={error} />
+        </>
+    );
+}
+
+/** What a system can, in words: start, show its works, take words after, stop, open at its place. */
+export function canLine(system: WorkSystemView): string {
+    const c = system.can;
+    const t = tr.router;
+    const verbs = [
+        c.start ? t.canStart : null,
+        c.list ? t.canList : null,
+        c.tellNow || c.tellAfter ? t.canTell : null,
+        c.stop ? t.canStop : null,
+        c.open ? t.canOpen : null,
+        c.places ? t.canPlaces : null,
+    ].filter(Boolean);
+    return tr.connectors.systemCan(verbs.join(', '));
+}
+
+// ─── An agent connected by address and key ────────────────────
+
+/**
+ * The window of a connected agent (docs/plans/own-agent/first-version.md): where it is, its model, how it is called by
+ * voice, which works it gets, and «Отключить» (its key to DuoWave stops working). The built-in agent («Агент») has no
+ * «Отключить» here: its page turns it off and removes it.
+ */
+export function AgentLinkWindow({
+    link,
+    system,
+    setup,
+    onAssigned,
+    onOpenPage,
+    onClose,
+    onChanged,
+}: {
+    link: AgentLinkView;
+    /** Its system of works, when the gateway lists it. */
+    system?: WorkSystemView;
+    setup: WorkSystemsSetup | null;
+    onAssigned: (setup: WorkSystemsSetup) => void;
+    /** The built-in agent: its own page. */
+    onOpenPage?: () => void;
+    onClose: () => void;
+    onChanged: () => void;
+}) {
+    const t = tr.connectors;
+    const mayLink = can('users.manage');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const name = link.own ? tr.agentConnect.own.name : link.title;
+    const disconnect = async () => {
+        // «Другой агент» does not fit «Отключить …?» as it is (it needs another case): it has its own question.
         const yes = await ask({
-            title: tr.connectors.clearTitle(view.title),
-            text: tr.connectors.clearText,
-            ok: tr.connectors.clear,
+            title: link.kind === 'other' ? t.agentDisconnectOther : t.agentDisconnectTitle(link.title),
+            text: t.agentDisconnectText,
+            ok: t.agentDisconnect,
             danger: true,
         });
         if (!yes) return;
-        void act('clear', () => api.clearConnector(view.id));
+        setBusy(true);
+        setError(null);
+        try {
+            await api.disconnectAgent(link.id);
+            onChanged();
+            onClose();
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
     };
-    const ready = view.status.state !== 'unset' && view.status.state !== 'off';
-    const pill = statePill()[view.status.state];
-    const named = contacts.filter((contact) => contact.name.trim());
-    const known = new Set(contacts.map((contact) => contact.stranger).filter(Boolean));
-    const fresh = strangers.filter((stranger) => !known.has(stranger.id));
-
-    // Нижняя полоса: изменили — «Сохранить и проверить»; нет — «Проверить», если есть что проверять.
-    const footer = !view.available ? undefined : changed || busy === 'save' ? (
-        <SaveBar dirty={changed} busy={busy === 'save'} saveLabel={tr.connectors.andCheck(saveLabel())} onRevert={reset} onSave={save} />
-    ) : ready ? (
-        <button class="btn btn-plain" disabled={busy !== null} aria-busy={busy === 'save' || undefined} onClick={save}>
-            {tr.connectors.check}
-        </button>
-    ) : undefined;
-
     return (
         <Sheet
-            title={view.title}
-            meta={
-                <>
-                    <span class={`pill ${pill.cls}`}>{pill.label}</span>
-                    {view.status.detail && <span class="win-chip">{view.status.detail}</span>}
-                </>
-            }
-            icon={<ConnectorIcon id={view.id} kind={kind} />}
+            title={name}
+            icon={<ConnectionMark title={name} large />}
+            meta={<State tone={link.home ? 'ok' : 'warn'}>{link.home ? t.atHome : t.viaInternet}</State>}
             onClose={onClose}
-            footer={footer}
         >
-            <p class="win-lead">{spec.about}</p>
-            {!view.available ? (
-                <p class="win-callout is-calm m-0">{tr.connectors.noCallsOnStation}</p>
+            {link.own && onOpenPage ? (
+                <WinSection group>
+                    <Row title={t.ownPage} sub={t.ownPageSub} onClick={onOpenPage} />
+                </WinSection>
             ) : (
+                <WinSection title={t.agentWhere} group>
+                    <Row title={t.agentAddress} sub={link.address} compact />
+                    {link.model && <Row title={t.agentModel} sub={link.model} compact />}
+                    {link.names.length > 0 && <Row title={t.agentNames} sub={link.names.join(', ')} compact />}
+                </WinSection>
+            )}
+            {system && <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />}
+            {!link.own && mayLink && (
+                <WinSection title={tr.ui.danger} group>
+                    <DangerRow disabled={busy} onClick={() => void disconnect()}>
+                        {link.kind === 'other' ? t.agentDisconnectOtherRow : t.agentDisconnectRow(link.title)}
+                    </DangerRow>
+                </WinSection>
+            )}
+            <Problem text={error} />
+        </Sheet>
+    );
+}
+
+// ─── A system of works ─────────────────────────────────────────
+
+/**
+ * The window of a system of works (docs/plans/work-systems.md, stage 4): besides DuoWave, bb, T3 Code and the systems
+ * of catalog cards start works. Whether it is ready, what it can, and «Что поручать …?».
+ */
+export function SystemWindow({
+    system,
+    setup,
+    onAssigned,
+    onClose,
+}: {
+    system: WorkSystemView;
+    setup: WorkSystemsSetup | null;
+    onAssigned: (setup: WorkSystemsSetup) => void;
+    onClose: () => void;
+}) {
+    const t = tr.connectors;
+    const ready = system.ready.ready;
+    return (
+        <Sheet
+            title={system.title}
+            icon={<ConnectionMark title={system.title} large />}
+            meta={<State tone={ready ? 'ok' : 'danger'}>{ready ? t.systemReady : t.systemNotReady}</State>}
+            onClose={onClose}
+        >
+            <p class="k-lead">{t.systemsAbout}</p>
+            {!ready && system.ready.why && <Note tone="warn">{system.ready.why}</Note>}
+            <WinSection title={t.systemCanTitle} group>
+                <Row title={canLine(system)} compact />
+            </WinSection>
+            <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />
+        </Sheet>
+    );
+}
+
+// ─── An AI tool: Claude Code or the agent of a catalog card ───
+
+/** Whether an AI tool is ready, as rows: the program, its version, the sign-in. Not ready: why and what to do. */
+function facts(harness: HarnessView): Array<{ title: string; value: string }> {
+    const t = tr.connectors;
+    const ready = harness.ready;
+    const not = ready.not;
+    const rows: Array<{ title: string; value: string }> = [];
+    rows.push({ title: t.factProgram, value: not?.why === 'missing' ? t.programMissing : (ready.path ?? t.programByName) });
+    if (not?.why === 'missing') return rows;
+    if (not?.why === 'old') rows.push({ title: t.factVersion, value: t.versionOld(not.version ?? '?', not.need ?? '?') });
+    else if (not?.why === 'unknown') rows.push({ title: t.factVersion, value: not.detail ? t.protocol(not.detail) : t.versionUnknown });
+    else if (ready.version) rows.push({ title: t.factVersion, value: ready.version });
+    let signIn: string | null = null;
+    if (not?.why === 'no-key') signIn = t.noKey;
+    else if (ready.signedIn === true) signIn = ready.pays === 'key' ? t.signedInKey : ready.pays === 'plan' ? t.signedInPlan : t.signedIn;
+    else if (ready.signedIn === null && !harness.builtin && !not) signIn = t.signInThere(harness.title);
+    else if (ready.signedIn === false) signIn = t.signedOut(harness.title);
+    else if (!not && ready.version) signIn = t.signInUnknown;
+    if (signIn) rows.push({ title: t.factSignIn, value: signIn });
+    if (not && !['missing', 'old', 'unknown', 'no-key', 'signed-out'].includes(not.why) && not.detail) rows.push({ title: t.factWhy, value: not.detail });
+    return rows;
+}
+
+/** An AI tool in a row: ready, and a line about it. */
+export function harnessLine(harness: HarnessView): string {
+    if (harness.description) return harness.description;
+    if (harness.builtin) return tr.connectors.claudeAbout;
+    return facts(harness)[0]?.value ?? '';
+}
+
+/**
+ * The window of an AI tool. Claude Code: what pays for it («Как в терминале» or «По ключу API», at once), its key,
+ * where its program is, and its plugin for the terminal. A card's agent: where its program is and its terms; an agent
+ * that asks nothing before commands says so.
+ */
+export function HarnessWindow({ harness, onClose, onChanged }: { harness: HarnessView; onClose: () => void; onChanged: (fresh: HarnessView) => void }) {
+    const t = tr.connectors;
+    const [path, setPath] = useState(harness.pathSet ?? '');
+    const [key, setKey] = useState('');
+    const [busy, setBusy] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [providers, setProviders] = useState<ProviderView[]>([]);
+    const ok = !harness.ready.not;
+    const builtin = harness.builtin;
+    const auth = harness.auth ?? 'terminal';
+    const card = harness.card;
+    const install = harness.ready.not?.why === 'missing' ? harness.ready.not.install : undefined;
+    useEffect(() => {
+        if (!builtin) return;
+        let alive = true;
+        api.brain()
+            .then((brain) => alive && setProviders(brain.providers.filter((provider) => provider.kind === 'anthropic' && provider.key.set)))
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [builtin]);
+    const act = (what: string, work: () => Promise<HarnessView>, done?: () => void) => {
+        setBusy(what);
+        setError(null);
+        work()
+            .then((fresh) => {
+                onChanged(fresh);
+                done?.();
+            })
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(null));
+    };
+    const pathChanged = path !== (harness.pathSet ?? '');
+    const keyChanged = builtin && auth === 'key' && !!key.trim();
+    const dirty = pathChanged || keyChanged;
+    const save = () =>
+        act(
+            'save',
+            () =>
+                builtin
+                    ? api.setClaudeCode({ ...(pathChanged ? { path } : {}), ...(keyChanged ? { key: key.trim() } : {}) })
+                    : api.setAgentPath(harness.id, path.trim()),
+            () => setKey(''),
+        );
+    const revert = () => {
+        setPath(harness.pathSet ?? '');
+        setKey('');
+    };
+    return (
+        <Sheet
+            title={harness.title}
+            icon={<ConnectionMark brand={brandOf(harness.id)} title={harness.title} large />}
+            meta={<State tone={ok ? 'ok' : 'danger'}>{ok ? t.toolReady : t.toolNotReady}</State>}
+            onClose={onClose}
+            footer={dirty || busy === 'save' ? <SaveBar dirty={dirty} busy={busy === 'save'} what={t.unsaved} onRevert={revert} onSave={save} /> : undefined}
+        >
+            <p class="k-lead">{harness.description ?? (builtin ? t.claudeLead : t.toolLead)}</p>
+            {card?.asks === false && <Note tone="warn">{t.noQuestions}</Note>}
+            <WinSection title={t.factsTitle} group>
+                {facts(harness).map((fact) => (
+                    <Row key={fact.title} title={fact.title} sub={fact.value} compact />
+                ))}
+            </WinSection>
+            {install && (
+                <WinSection title={t.installTitle}>
+                    <p class="k-sub">{t.installLead}</p>
+                    <CopyBlock text={install} label={t.installTitle} rows={1} />
+                </WinSection>
+            )}
+            {harness.ready.not?.why === 'signed-out' && harness.ready.not.hint && <Note>{harness.ready.not.hint}</Note>}
+            {builtin && (
                 <>
-                    <EnvNote fromEnv={view.fromEnv} envLeft={view.envLeft} />
-                    <CheckLine check={view.check} />
-                    {view.busy && (
-                        <p class="win-callout m-0" role="status">
-                            {tr.connectors.callInProgress}
-                        </p>
-                    )}
-                    {spec.switchable && (
-                        <WinSection group>
-                            <WinRow title={tr.connectors.enabled} sub={tr.connectors.enabledHint}>
-                                <Switch on={enabled} label={tr.connectors.enabled} disabled={busy !== null} onChange={flip} />
-                            </WinRow>
-                        </WinSection>
-                    )}
-                    {(spec.fields.length > 0 || spec.secrets.length > 0) && (
-                        <section class="win-sec gap-14">
-                            {spec.fields.map((field) => (
-                                <TextField
-                                    key={field.name}
-                                    label={field.label}
-                                    value={fields[field.name] ?? ''}
-                                    placeholder={field.placeholder}
-                                    hint={field.hint}
-                                    inputMode={field.numeric ? 'numeric' : 'url'}
-                                    onInput={(value) => setFields((all) => ({ ...all, [field.name]: value }))}
-                                />
-                            ))}
-                            {spec.secrets.map((secret) => (
-                                <SecretField
-                                    key={secret.name}
-                                    label={secret.label}
-                                    mask={view.secrets[secret.name]}
-                                    value={secrets[secret.name] ?? ''}
-                                    removing={!!removing[secret.name]}
-                                    hint={secret.hint}
-                                    onInput={(value) => setSecrets((all) => ({ ...all, [secret.name]: value }))}
-                                    onRemove={(on) => setRemoving((all) => ({ ...all, [secret.name]: on }))}
-                                />
-                            ))}
-                            {spec.secrets.length > 0 && <p class="win-note">{tr.connectors.secretsNote}</p>}
-                        </section>
-                    )}
-                    {spec.contacts && (
-                        <section class="win-sec">
-                            <ContactsField
-                                title={spec.contacts.title}
-                                contacts={contacts}
-                                targetLabel={spec.contacts.targetLabel}
-                                targetPlaceholder={spec.contacts.targetPlaceholder}
-                                targetMode={spec.contacts.targetMode}
-                                onChange={setContacts}
-                            />
-                        </section>
-                    )}
-                    {id === 'telegram' && fresh.length > 0 && (
-                        <WinSection title={byMode(tr.connectors.wroteToBotSpeaker, tr.connectors.wroteToBotOwn)} group>
-                            {fresh.map((stranger) => (
-                                <WinRow key={stranger.id} title={stranger.name} sub={tr.connectors.chatWithAgo(stranger.hint, timeAgo(stranger.at))}>
-                                    <button
-                                        class="btn btn-plain btn-sm"
-                                        onClick={() =>
-                                            setContacts((all) => [
-                                                ...all,
-                                                { key: `stranger-${stranger.id}`, name: stranger.name.split(' ')[0], hint: stranger.hint, to: '', stranger: stranger.id },
-                                            ])
-                                        }
-                                    >
-                                        {tr.connectors.add}
-                                    </button>
-                                </WinRow>
-                            ))}
-                        </WinSection>
-                    )}
-                    {id === 'telegram' && (
-                        <WinSection group>
-                            <div class="win-row is-col">
-                                <span class="win-row-t">{byMode(tr.connectors.alertsSpeaker, tr.connectors.alertsOwn)}</span>
-                                <select class="field" value={alertTo} onChange={(e) => setAlertTo((e.target as HTMLSelectElement).value)}>
-                                    {typeof view.values.alertHint === 'string' && <option value={KEEP}>{tr.connectors.chatNotFromContacts(view.values.alertHint)}</option>}
-                                    <option value="">{tr.connectors.nowhere}</option>
-                                    {named.map((contact) => (
-                                        <option key={contact.key} value={contact.name.trim()}>
-                                            {contact.name.trim()}
-                                        </option>
+                    <RadioRows
+                        legend={t.authTitle(harness.title)}
+                        value={auth}
+                        disabled={busy !== null}
+                        onChange={(next) => act('auth', () => api.setClaudeCode({ auth: next as 'terminal' | 'key' }))}
+                        options={[
+                            { value: 'terminal', title: t.authTerminal, sub: t.authTerminalSub(harness.title) },
+                            { value: 'key', title: t.authKey, sub: t.authKeySub },
+                        ]}
+                    />
+                    {!harness.auth && harness.ready.signedIn === false && <p class="k-sub">{t.authChoose}</p>}
+                    {auth === 'key' && (
+                        <>
+                            <KeySection label={t.keyApi} mask={{ set: !!harness.keySet }} value={key} onInput={setKey} />
+                            {providers.length > 0 && (
+                                <div class="k-set-agent-actions">
+                                    {providers.map((provider) => (
+                                        <Button key={provider.id} size="sm" disabled={busy !== null} onClick={() => act(`from:${provider.id}`, () => api.setClaudeCode({ keyFrom: provider.id }))}>
+                                            {t.keyFrom(provider.title)}
+                                        </Button>
                                     ))}
-                                </select>
-                            </div>
-                        </WinSection>
-                    )}
-                    {view.stored && (
-                        <WinSection title={tr.ui.danger} group>
-                            <WinRow title={tr.connectors.clearSettings} sub={tr.connectors.clearText}>
-                                <button class="btn btn-danger btn-sm" disabled={busy !== null} aria-busy={busy === 'clear' || undefined} onClick={() => void clear()}>
-                                    {tr.connectors.clear}
-                                </button>
-                            </WinRow>
-                        </WinSection>
+                                </div>
+                            )}
+                        </>
                     )}
                 </>
             )}
-            {error && (
-                <p role="alert" class="win-callout m-0">
-                    {error}
-                </p>
+            <Field label={t.pathLabel} note={t.pathHint}>
+                {(id) => (
+                    <Input
+                        id={id}
+                        autocomplete="off"
+                        spellcheck={false}
+                        placeholder={card?.program.name ?? t.pathPlaceholder}
+                        value={path}
+                        onInput={(event) => setPath(event.currentTarget.value)}
+                    />
+                )}
+            </Field>
+            {card?.terms && (
+                <a class="k-link k-sub" href={card.terms} target="_blank" rel="noopener noreferrer">
+                    {t.terms(harness.title)}
+                </a>
             )}
+            {builtin && <ByHand />}
+            <Problem text={error} />
         </Sheet>
+    );
+}
+
+/**
+ * Claude Code run by you in the terminal (docs/plans/work-systems.md, stage 3): DuoWave sees its sessions anyway. The
+ * plugin of DuoWave for Claude Code brings the rest. You put it in yourself with two commands and take it out the same
+ * way.
+ */
+function ByHand() {
+    const t = tr.connectors;
+    const [plugin, setPlugin] = useState<ClaudePluginView | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [busy, setBusy] = useState(false);
+    const show = () => {
+        setBusy(true);
+        setProblem(null);
+        api.claudePlugin()
+            .then(setPlugin)
+            .catch((e) => setProblem(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <WinSection title={t.byHandTitle}>
+            <p class="k-sub">{t.byHandAbout}</p>
+            {!plugin && (
+                <div class="k-set-agent-actions">
+                    <Button size="sm" busy={busy} onClick={show}>
+                        {t.byHandShow}
+                    </Button>
+                </div>
+            )}
+            {plugin && (
+                <>
+                    <p class="k-field-note">{t.byHandInstall}</p>
+                    <CopyBlock text={plugin.install.join('\n')} label={t.byHandInstall} rows={linesOf(plugin.install)} />
+                    <p class="k-field-note">{t.byHandRemove}</p>
+                    <CopyBlock text={plugin.remove.join('\n')} label={t.byHandRemove} rows={linesOf(plugin.remove)} />
+                </>
+            )}
+            <Problem text={problem} />
+        </WinSection>
     );
 }

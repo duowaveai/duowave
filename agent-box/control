@@ -1,0 +1,41 @@
+#!/bin/bash
+# DuoWave's word to the agent's machine, one line over vsock port 1024 (agent-box/init):
+#   stop                 Hermes stops, the files are written, the machine goes off
+#   restart              Hermes stops and starts again (with the home line's key DuoWave has just made)
+#   time <unix seconds>  the machine's clock, after a start and after the Mac woke up
+#   ping                 «pong»: the machine is up
+#   stats                its memory and its own disk in KB: «mem <total> <available> disk <size> <used>»
+#                        (the panel's «Память и диск машины», docs/plans/one-interface.md, stage 10)
+read -r word rest
+case "$word" in
+    stats)
+        total=0
+        available=0
+        while read -r name value _; do
+            case "$name" in
+                MemTotal:) total=$value ;;
+                MemAvailable:) available=$value ;;
+            esac
+        done < /proc/meminfo
+        # The machine's own disk, the root; the shared folders are the Mac's.
+        set -- $(df -Pk / 2> /dev/null | tail -n 1)
+        echo "mem $total $available disk ${2:-0} ${3:-0}"
+        ;;
+    stop)
+        echo stopping
+        kill -TERM 1
+        ;;
+    restart)
+        echo restarting
+        kill -USR1 1
+        ;;
+    time)
+        if date -s "@${rest%%[!0-9]*}" > /dev/null 2>&1; then echo ok; else echo "bad time"; fi
+        ;;
+    ping)
+        echo pong
+        ;;
+    *)
+        echo "unknown: $word"
+        ;;
+esac

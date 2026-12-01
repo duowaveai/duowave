@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-d530e4cef817",
-  "version": "2.0.2",
+  "version": "2.0.4",
   "title": "Новости",
-  "description": "Заголовки новостей голосом: главное или по теме — из лент, выбранных в «Дом» → «Коннекторы» → «Новости», а без выбора — из каталога лент. Встроенное приложение: если оно выключено или не ответило, новости говорит встроенный навык шлюза.",
+  "description": "Заголовки новостей голосом: главное или по теме. Ленты выбирают в «Настройки» → «Подключения» → «Новости». Если ленты не выбраны, новости берутся из своего каталога лент. Это встроенное приложение. Если оно выключено или не ответило, новости читает встроенный навык DuoWave.",
   "api": "^2",
   "runs": [
     "pc",
@@ -19,7 +19,10 @@
     "net:3dnews.ru",
     "net:dtf.ru",
     "net:elementy.ru",
+    "net:feeds.arstechnica.com",
     "net:feeds.bbci.co.uk",
+    "net:feeds.npr.org",
+    "net:feeds.skynews.com",
     "net:habr.com",
     "net:hightech.plus",
     "net:indicator.ru",
@@ -29,12 +32,20 @@
     "net:rg.ru",
     "net:ria.ru",
     "net:rss.dw.com",
+    "net:rss.nytimes.com",
     "net:rss.stopgame.ru",
     "net:rssexport.rbc.ru",
     "net:tass.ru",
+    "net:techcrunch.com",
     "net:vz.ru",
+    "net:www.aljazeera.com",
+    "net:www.cbsnews.com",
     "net:www.championat.com",
+    "net:www.cnbc.com",
     "net:www.cnews.ru",
+    "net:www.espn.com",
+    "net:www.eurogamer.net",
+    "net:www.gamespot.com",
     "net:www.gazeta.ru",
     "net:www.igromania.ru",
     "net:www.interfax.ru",
@@ -42,7 +53,12 @@
     "net:www.kommersant.ru",
     "net:www.mirf.ru",
     "net:www.mk.ru",
+    "net:www.nasa.gov",
+    "net:www.newscientist.com",
+    "net:www.polygon.com",
+    "net:www.skysports.com",
     "net:www.sport-express.ru",
+    "net:www.theguardian.com",
     "net:www.vedomosti.ru",
     "call:system/home"
   ],
@@ -53,7 +69,24 @@
   "locales": {
     "en": {
       "title": "News",
-      "description": "News headlines by voice: the top stories or by topic — from the feeds chosen in “Home” → “Connections” → “News”, or from the feed catalog when none are chosen. A built-in app: when it is off or does not answer, the gateway’s built-in skill reads the news."
+      "description": "News headlines by voice: the top stories or by topic. Feeds are chosen in Settings → Connections → News. When none are chosen, the news comes from the app’s own feed catalog. This is a built-in app. When it is off or does not answer, DuoWave’s built-in skill reads the news.",
+      "intents": {
+        "headlines": [
+          "news",
+          "news about {topic}",
+          "what is the news",
+          "what's the news",
+          "what's the news about {topic}",
+          "tell me the news",
+          "tell me the news about {topic}",
+          "read the news",
+          "play the news",
+          "top news",
+          "the latest news",
+          "what's new",
+          "what's new in {topic}"
+        ]
+      }
     }
   },
   "contributes": {

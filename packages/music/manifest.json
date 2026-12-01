@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-19a3d37a21ff",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "title": "Своя музыка",
   "description": "Музыка из папки дома (content/music): «включи мою музыку», по исполнителю, альбому или песне; источник музыки для плеера шлюза. Встроенное приложение: если оно выключено, папку играет встроенный навык.",
   "api": "^2",
@@ -25,7 +25,18 @@
   "locales": {
     "en": {
       "title": "My music",
-      "description": "Music from the home folder (content/music): “play my music”, by artist, album or song; a music source for the gateway’s player. A built-in app: when it is off, the built-in skill plays the folder."
+      "description": "Music from the home folder (content/music): “play my music”, by artist, album or song; a music source for the gateway’s player. A built-in app: when it is off, the built-in skill plays the folder.",
+      "intents": {
+        "playMine": [
+          "play my music",
+          "play my music {query}",
+          "put on my music",
+          "put on my music {query}",
+          "play my own music",
+          "play music from my folder",
+          "play {query} from my music"
+        ]
+      }
     }
   },
   "contributes": {

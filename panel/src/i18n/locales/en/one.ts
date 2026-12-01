@@ -1,0 +1,51 @@
+// Texts: the one interface (docs/plans/one-interface.md): the shell, the dock, the character's face, «Apps», the settings frame.
+import type { Translation } from '../../types';
+import type ru from '../ru/one';
+
+const en: Translation<typeof ru> = {
+    chat: 'Chat',
+    projects: 'Projects',
+    apps: 'Apps',
+    settings: 'Settings',
+    generalChat: 'General chat',
+    appsViews: 'Views of the apps',
+    desk: 'Desk',
+    list: 'List',
+    catalog: 'Catalog',
+    workshop: 'Workshop',
+    fromApp: 'From an app',
+    dockHint: (key: string) => `Hold ${key} in any program or press the microphone.`,
+    dockHintNoKey: 'Press the microphone to speak.',
+    faceCalm: 'Nothing waits',
+    facePanel: (name: string) => `${name} and the works`,
+    faceTabs: 'Parts of the panel',
+    tabWorks: 'Works',
+    tabCan: 'Access',
+    tabHistory: 'History',
+    tabPersona: 'Character',
+    closePanel: 'Close the panel',
+    settingsList: 'Parts of the settings',
+    groupAgent: 'Agent',
+    groupHome: 'Home',
+    groupSystem: 'System',
+    pages: {
+        overview: { title: 'Overview', lead: 'Whether everything works and what is connected.' },
+        model: { title: 'Model', lead: 'Which AI answers and how you pay for it.' },
+        voice: { title: 'Voice and hearing', lead: 'How DuoWave hears you and the voice it answers with.' },
+        character: { title: 'Character', lead: 'Who answers, its manner and its word.' },
+        memory: { title: 'Memory', lead: 'What DuoWave remembers about you and the home.' },
+        agent: { title: 'Agent', lead: 'Does works on its own: searches, reads, writes.' },
+        connections: { title: 'Connections', lead: 'Services and programs DuoWave may use.' },
+        devices: { title: 'Devices', lead: 'What there is in the home and what each one does.' },
+        access: { title: 'People and access', lead: 'Who signs in to the panel and what they may do.' },
+        look: { title: 'Look', lead: 'Theme, language and the desk.' },
+        privacy: { title: 'Privacy', lead: 'What leaves the home and how long the talk is kept.' },
+        updates: { title: 'Updates and backups', lead: 'New versions and backups.' },
+        developer: { title: 'For developers', lead: 'The developer layer and its hidden options.' },
+    },
+    now: 'Now',
+    thisComputer: 'This computer',
+    privacyWhat: 'What you can look at',
+};
+
+export default en;

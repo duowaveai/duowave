@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-ad07a08e06e1",
-  "version": "2.1.2",
+  "version": "2.1.4",
   "title": "Погода",
   "description": "Погода голосом: сейчас, на завтра и на неделю — для обычного места дома или для названного города. Открытый API Open-Meteo, без ключа. Встроенное приложение: если оно выключено или не ответило, погоду говорит встроенный навык шлюза.",
   "api": "^2",
@@ -24,7 +24,7 @@
       "key": "place",
       "type": "string",
       "title": "Где узнавать погоду",
-      "description": "Город или «широта, долгота». Пусто — место из «Дом» → «Коннекторы» → «Погода», а без него — город часового пояса колонки"
+      "description": "Город или «широта, долгота». Если пусто, берётся место из «Настройки» → «Подключения» → «Погода». Если и там пусто, берётся город по часовому поясу колонки."
     }
   ],
   "languages": [
@@ -38,11 +38,33 @@
       "settings": {
         "place": {
           "title": "Where to get the weather for",
-          "description": "A city or “latitude, longitude”. Empty — the place from “Home” → “Connections” → “Weather”, or else the city of the speaker’s time zone"
+          "description": "A city or “latitude, longitude”. When empty, the place from Settings → Connections → Weather is used. When that is empty too, the city of the speaker’s time zone is used."
         }
       },
       "cards": {
         "now": "Weather"
+      },
+      "intents": {
+        "forecast": [
+          "what's the weather",
+          "what's the weather {when}",
+          "what's the weather like",
+          "what's the weather like {when}",
+          "what is the weather {when}",
+          "how is the weather {when}",
+          "weather",
+          "weather {when}",
+          "tell me the weather",
+          "will it rain",
+          "will it rain {when}",
+          "is it going to rain {when}",
+          "will it snow",
+          "will it snow {when}",
+          "how many degrees is it",
+          "what's the temperature",
+          "what's the temperature outside",
+          "how cold is it outside"
+        ]
       }
     }
   },

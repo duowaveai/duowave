@@ -203,9 +203,10 @@ pub async fn ask(
     if question.is_empty() {
         return Err(ApiError::bad_request(crate::tr!("Напишите вопрос.")));
     }
-    let dialog = mcp.dialog().filter(|dialog| dialog.enabled()).ok_or_else(|| {
-        ApiError::conflict(crate::tr!("Модель не выбрана: добавьте провайдера в «Персонаж» → «Мышление»."))
-    })?;
+    let dialog = mcp
+        .dialog()
+        .filter(|dialog| dialog.enabled())
+        .ok_or_else(|| ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».")))?;
     let key = format!("panel:{}", principal.id);
     if body.fresh.as_ref().and_then(Json::as_bool) == Some(true) {
         dialog.forget(&key);

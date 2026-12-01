@@ -1,4 +1,5 @@
-import { IconSparkle } from '../icons';
+import { KSparkle } from '../kit/icons';
+import { Banner, Button } from '../kit/parts';
 import { tr } from '../i18n';
 
 /**
@@ -23,36 +24,20 @@ export function UpdateBanner({
     onHide: () => void;
 }) {
     return (
-        <section
-            class="card glass setup-banner"
-            aria-label={critical ? tr.ui.updateUrgentLabel : tr.ui.newGatewayVersion}
+        <Banner
+            label={critical ? tr.ui.updateUrgentLabel : tr.ui.newGatewayVersion}
             role={critical ? 'alert' : undefined}
-        >
-            <span class="picker-glyph" aria-hidden="true">
-                <IconSparkle size={22} />
-            </span>
-            <div class="flex-1 min-w-0 flex flex-col">
-                <b class={critical ? 'fs-14 lh-20 c-dot-offline' : 'fs-14 lh-20'}>
-                    {critical ? tr.ui.updateUrgent(version) : tr.ui.updateAvailable(version)}
-                </b>
-                <span class="t-caption">
-                    {!critical
-                        ? computer
-                            ? tr.ui.updateForComputer
-                            : tr.ui.updateWhatsNew
-                        : auto
-                          ? tr.ui.updateAutoSoon
-                          : tr.ui.updateInstallSoon}
-                </span>
-            </div>
-            <button class="pill pill-own setup-go" onClick={onOpen}>
-                {tr.ui.update}
-            </button>
-            {!critical && (
-                <button class="banner-hide" aria-label={tr.ui.hideUntilNext} title={tr.ui.hideUntilNext} onClick={onHide}>
-                    ×
-                </button>
-            )}
-        </section>
+            tone={critical ? 'danger' : undefined}
+            icon={<KSparkle size={16} />}
+            title={critical ? tr.ui.updateUrgent(version) : tr.ui.updateAvailable(version)}
+            text={!critical ? (computer ? tr.ui.updateForComputer : tr.ui.updateWhatsNew) : auto ? tr.ui.updateAutoSoon : tr.ui.updateInstallSoon}
+            actions={
+                <Button kind="dark" onClick={onOpen}>
+                    {tr.ui.update}
+                </Button>
+            }
+            onHide={critical ? undefined : onHide}
+            hideLabel={tr.ui.hideUntilNext}
+        />
     );
 }

@@ -38,7 +38,7 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
         place: Place { device: COMPUTER.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
         hands: Vec::new(),
         opened,
-        context: Context { answer_to, fresh: turn.fresh, ..Context::default() },
+        context: Context { answer_to, fresh: turn.fresh, thread: turn.origin.thread.clone(), ..Context::default() },
         budget: Budget { voice: turn.voice, first_word_ms: None, limit_ms: None },
         heard: turn.heard.as_ref().map(|heard| Heard {
             by: if heard.by == Where::Cloud { "cloud" } else { "home" }.to_string(),
@@ -84,7 +84,7 @@ pub fn talk(thinking: &std::sync::Arc<OurThinking>, principal: &Principal, turn:
                     continue;
                 }
                 What::End { outcome: Outcome::Failed, error, said, .. } => {
-                    let _ = sender.send(TalkEvent::Error { message: error.unwrap_or(said) });
+                    let _ = sender.send(TalkEvent::Error { message: error.unwrap_or(said), spoken: None });
                     return;
                 }
                 What::End { outcome, said, ms, .. } => {

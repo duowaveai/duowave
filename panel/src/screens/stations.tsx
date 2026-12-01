@@ -1,22 +1,32 @@
-import { useId, useRef, useState } from 'preact/hooks';
+// The home's speakers. On a speaker's page in «Устройства» (docs/plans/one-interface.md, stage 8; board `SetDevice`):
+// what it does for the home, its own things («Кто отвечает», «Что уходит в Яндекс», its room, the character there, the
+// answer's volume, its name and look) and its connection («Обновление колонки», where the hub runs, its memory, the
+// way back to Yandex, «Убрать из дома»). Also: the first setup of a new speaker (connect, name, look) and the line
+// about it over every place. The former shell's top bar keeps its speaker switch and the window «Колонки» (answer 2 of
+// the plan). What a speaker says of itself (model, colour) is the gateway's (gateway/src/stations/looks.rs); a person
+// chooses the rest.
+
+import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import { useEgressLine } from './egress';
-import { LookSource, LookVariant, SessionSnapshot, Station, StationLook, StationPresence, api, can, problemOf } from '../api';
-import { here } from '../availability';
-import { IconCheck, IconChevronDown, IconPlus } from '../icons';
+import { LookSource, LookVariant, ModeView, PanelMode, SessionSnapshot, Station, StationLook, StationPresence, api, can, problemOf } from '../api';
+import type { HomeDevice } from '../api';
+import { available, here, useAvailability, whyNot, type FeatureId } from '../availability';
+import { IconCheck, IconPlus } from '../icons';
+import { locale, tr } from '../i18n';
+import { deviceTitle } from '../home-devices';
+import { ControlRow, Done, KSpeakerPill } from '../kit/areas/set-home';
+import { KCheck } from '../kit/icons';
+import { Button, Card, CardActions, CardHead, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Row, Section, Segments, Tile, Toggle } from '../kit/parts';
 import { Reach, dotClass, isReachable, reachOf } from '../presence';
 import { StationDrawing, colorInfo, drawingOf } from '../stations';
 import { timeAgo } from '../time';
-import { tr } from '../i18n';
 import { usePanel } from '../shell/context';
 import { syncStationName } from '../station-name';
+import { ask } from '../ui/confirm';
 import { Sheet, WinSection, useDialogFocus } from '../ui/sheet';
 import { ConnectSheet, RestoreSheet, UninstallSheet } from './connect';
-import { Switch } from '../ui/switch';
-
-// Колонки дома: переключатель в шапке, окно «Колонки» со списком и видом выбранной, мастер первой настройки и
-// плашка о новой колонке на дашборде. Макет — блок pickerOpen в docs/design/glass/source/GlassDash.dc.html.
-// Что колонка сообщает о себе (модель, цвет), решает шлюз (gateway/src/stations/looks.rs); человек выбирает остальное.
+import {  modeWord } from './room-card';
 
 /** Имя, с которым колонка приходит в первый раз (StationsService.admit). */
 const DEFAULT_NAME = 'Колонка';
@@ -84,162 +94,391 @@ function noteOf(look: StationLook, model: LookSource, color: LookSource): string
     return tr.stationsScreen.noteDefault(look.title);
 }
 
-/** Переключатель колонок в шапке: значок её цвета, имя и состояние. */
-export function StationButton({
-    name,
-    drawing,
-    status,
-    reach,
-    open,
-    onOpen,
-}: {
-    name: string;
-    drawing: StationDrawing;
-    status: string;
-    reach: Reach;
-    open: boolean;
-    onOpen: () => void;
-}) {
-    const { Glyph } = drawing;
+/** The record of a speaker of the home, by its device; the hub speaker itself is the one the panel talks to. */
+export function stationOf(device: HomeDevice, stations: Station[] | null, current: Station | null, centre: boolean): Station | null {
+    return (stations ?? []).find((entry) => entry.device === device.device) ?? (centre ? current : null);
+}
+
+// ─── A speaker's page ────────────────────────────────────────────
+
+/**
+ * «Сделать хабом» (stage 4): at the hub — a speaker with a copy of the home becomes the hub, the present hub hears for
+ * it.
+ */
+export function MakeHubRow({ device }: { device: HomeDevice }) {
+    const t = tr.setHome;
+    const [busy, setBusy] = useState(false);
+    const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+    const run = async (): Promise<void> => {
+        if (!device.device) return;
+        if (!device.copy) {
+            setNote({ ok: false, text: tr.devices.makeCentreNoCopy });
+            return;
+        }
+        if (!(await ask({ title: tr.devices.makeCentreAsk(device.name), text: tr.devices.makeCentreText, ok: tr.devices.makeCentre }))) return;
+        setBusy(true);
+        setNote(null);
+        try {
+            await api.makeCentre(device.device);
+            setNote({ ok: true, text: tr.devices.makeCentreDone });
+        } catch (e) {
+            setNote({ ok: false, text: problemOf(e) });
+        } finally {
+            setBusy(false);
+        }
+    };
+    // The speaker is named in its row: «Сделать хабом» says which speaker «эту колонку» is.
     return (
-        <button
-            class="station-switch"
-            aria-haspopup="dialog"
-            aria-expanded={open}
-            aria-label={tr.stationsScreen.switchLabel(name, status)}
-            onClick={onOpen}
-        >
-            <span class="icon-btn glass" aria-hidden="true">
-                <Glyph color={drawing.color} size={28} />
-            </span>
-            <span class="station-switch-text">
-                <span class="station-switch-name">
-                    <span>{name}</span>
-                    <IconChevronDown />
-                </span>
-                <span class="t-meta flex items-center gap-6">
-                    <span aria-hidden="true" class={dotClass(reach)} />
-                    {status}
-                </span>
-            </span>
-        </button>
+        <Row
+            icon={
+                <Tile>
+                    <KSpeakerPill size={16} />
+                </Tile>
+            }
+            title={deviceTitle(device)}
+            sub={note ? <span class={note.ok ? undefined : 'k-set-home-warn'} role={note.ok ? 'status' : 'alert'}>{note.text}</span> : tr.devices.makeCentreAbout}
+            end={
+                <Button size="sm" busy={busy} onClick={() => void run()}>
+                    {t.makeHubRow}
+                </Button>
+            }
+        />
     );
 }
 
 /**
- * Выбор вида: рисунок, модель (если данные оставили выбор) и цвет. Меняет одно за раз: `onChange` получает
- * только то, что выбрали, — окно «Колонки» сохраняет сразу, мастер копит до «Готово».
+ * One way to Yandex (docs/plans/panel-rebuild.md, stage 6): the whole speaker is Yandex's again, as before DuoWave.
+ * Undone by the mode above; DuoWave stays on the speaker and waits.
  */
-export function LookEditor({
-    station,
-    value,
-    disabled,
-    onChange,
-}: {
-    station: Station;
-    value: LookValue;
-    disabled: boolean;
-    onChange: (change: Partial<LookValue>) => void;
-}) {
+export function BackToYandex() {
+    const t = tr.places;
+    const [busy, setBusy] = useState(false);
+    const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+    const back = async (): Promise<void> => {
+        if (!(await ask({ title: t.backAskTitle, text: t.backAskText, ok: t.backAskOk, danger: true }))) return;
+        setBusy(true);
+        setNote(null);
+        try {
+            await api.setMode('relay');
+            setNote({ ok: true, text: t.backDone });
+        } catch (e) {
+            setNote({ ok: false, text: problemOf(e) });
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <>
+            <DangerRow disabled={busy} onClick={() => void back()}>
+                {busy ? t.backBusy : tr.setHome.backYandexRow}
+            </DangerRow>
+            {note && <div class="k-set-home-block">{note.ok ? <Done>{note.text}</Done> : <Note tone="danger">{note.text}</Note>}</div>}
+        </>
+    );
+}
+
+const MODES: Array<{ value: PanelMode; feature: FeatureId }> = [
+    { value: 'relay', feature: 'mode.relay' },
+    { value: 'gateway', feature: 'mode.gateway' },
+    { value: 'own', feature: 'mode.own' },
+];
+
+/** «с 14:02»: the time of a move today, else with its date. */
+function sinceAt(at: string): string {
+    const date = new Date(at);
+    const time = date.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+    return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString(locale())} ${time}`;
+}
+
+/**
+ * «Кто отвечает» of the hub speaker: its mode «Алиса · Вместе · Ваш ИИ». The switch closes the connection and the
+ * speaker reconnects in the new mode. A mode this build has not got answers with the gateway's words; «Ваш ИИ» with
+ * Alice's voice asks first; a move the gateway made itself is said with «Остаться»; in «Вместе» — «Слух Яндекса».
+ */
+export function StationModeRow() {
+    const panel = usePanel();
+    const health = panel.health;
+    const t = tr.home;
+    const [mode, setMode] = useState<PanelMode | null>(health?.panelMode ?? null);
+    const [note, setNote] = useState('');
+    const [voice, setVoice] = useState<'yandex' | 'own'>('own');
+    /** A move the gateway made itself (the computer went away): why, and «Остаться». */
+    const [auto, setAuto] = useState<ModeView['auto']>(undefined);
+    /** «Слух Яндекса» (docs/plans/yandex-ear.md); an older gateway does not send it: no switch. */
+    const [yandexEar, setYandexEar] = useState<boolean | undefined>(health?.yandexEar);
+    const [earBusy, setEarBusy] = useState(false);
+    // What is available where: read again on every change at the gateway — the modes follow it.
+    useAvailability();
+    const [busy, setBusy] = useState(false);
+    const [reconnecting, setReconnecting] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [warn, setWarn] = useState(false);
+    /** A mode this build has not got: its reason instead of the switch. */
+    const [unavailable, setUnavailable] = useState<string | null>(null);
+    const mayPick = can('station.mode');
+    // For the timer: the fresh flags, not those of its making.
+    const quiet = useRef(true);
+    quiet.current = !busy && !reconnecting;
+    // The speaker's connection before the switch: «back» is «none → there».
+    const wasConnected = useRef<boolean | undefined>(undefined);
+    useEffect(() => {
+        const read = () =>
+            api
+                .mode()
+                .then((current) => {
+                    if (!quiet.current) return;
+                    setMode(current.mode);
+                    setNote(current.note);
+                    setVoice(current.voice);
+                    setAuto(current.by === 'auto' ? current.auto : undefined);
+                    setYandexEar(current.yandexEar);
+                })
+                .catch(() => {});
+        void read();
+        // The mode and the voice change from other devices too.
+        const id = setInterval(read, 5000);
+        return () => clearInterval(id);
+    }, []);
+    const doSwitch = async (next: PanelMode): Promise<void> => {
+        const before = mode;
+        setWarn(false);
+        setBusy(true);
+        setError(null);
+        setMode(next);
+        try {
+            const switched = await api.setMode(next);
+            setMode(switched.mode);
+            setNote(switched.note);
+            setVoice(switched.voice);
+            setAuto(undefined);
+            wasConnected.current = true;
+            setReconnecting(true);
+        } catch (e) {
+            setMode(before);
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+    /** A switch takes a second or two: the segments answer at once, the buttons wait, an error puts it back. */
+    const pick = async (next: PanelMode): Promise<void> => {
+        if (!mayPick || busy || next === mode) return;
+        const feature = MODES.find((option) => option.value === next)?.feature;
+        if (feature && !available(feature)) return setUnavailable(whyNot(feature) ?? t.modeUnavailable);
+        setUnavailable(null);
+        // «Ваш ИИ» without its own voice: a warning first — the answers would go to Yandex.
+        if (next === 'own' && voice === 'yandex') return setWarn(true);
+        await doSwitch(next);
+    };
+    /** «Слух Яндекса»: from the next question, without reconnecting the speaker. */
+    const switchEar = async (on: boolean): Promise<void> => {
+        if (!mayPick || earBusy) return;
+        setEarBusy(true);
+        setError(null);
+        setYandexEar(on);
+        try {
+            setYandexEar((await api.setYandexEar(on)).yandexEar);
+        } catch (e) {
+            setYandexEar(!on);
+            setError(problemOf(e));
+        } finally {
+            setEarBusy(false);
+        }
+    };
+    // The speaker reconnects after the break: once back («none → there») the words go.
+    useEffect(() => {
+        const connected = health?.station?.connected;
+        if (!reconnecting) return;
+        if (connected === false) wasConnected.current = false;
+        if (connected && wasConnected.current === false) setReconnecting(false);
+    }, [health, reconnecting]);
+    // Not back in 20 seconds: the words go. Its own timer: a fresh /health does not reset it.
+    useEffect(() => {
+        if (!reconnecting) return;
+        const giveUp = setTimeout(() => setReconnecting(false), 20_000);
+        return () => clearTimeout(giveUp);
+    }, [reconnecting]);
+    const line = busy ? t.switching : reconnecting ? t.reconnecting : [note, !mayPick ? t.adminSwitches.trim() : '', !available('mode.own') && !auto ? (whyNot('mode.own') ?? '') : ''].filter(Boolean).join(' ');
+    return (
+        <>
+            <ControlRow title={tr.setHome.whoAnswers} sub={line || undefined}>
+                <Segments<PanelMode>
+                    role="group"
+                    label={t.modeGroup}
+                    value={mode ?? 'gateway'}
+                    items={MODES.map((option) => ({ id: option.value, label: modeWord(option.value), disabled: !mayPick || busy }))}
+                    onChange={(next) => void pick(next)}
+                />
+            </ControlRow>
+            {mode === 'gateway' && yandexEar !== undefined && (
+                <Row title={t.yandexEar} sub={t.yandexEarNote} end={<Toggle checked={yandexEar} label={t.yandexEar} disabled={!mayPick || earBusy} onChange={(on) => void switchEar(on)} />} />
+            )}
+            {(auto && mode === auto.to) || unavailable || warn || error ? (
+                <div class="k-set-home-block">
+                    {auto && mode === auto.to && (
+                        <Note>
+                            <p class="k-text">{t.autoNow(modeWord(auto.to), auto.reason, sinceAt(auto.at), modeWord(auto.from))}</p>
+                            {mayPick && (
+                                <div class="k-set-home-actions">
+                                    <Button
+                                        size="sm"
+                                        onClick={() =>
+                                            void api
+                                                .keepMode()
+                                                .then(() => setAuto(undefined))
+                                                .catch((e) => setError(problemOf(e)))
+                                        }
+                                    >
+                                        {t.stayIn(modeWord(auto.to))}
+                                    </Button>
+                                </div>
+                            )}
+                        </Note>
+                    )}
+                    {unavailable && <Note>{unavailable}</Note>}
+                    {warn && (
+                        <Note tone="warn">
+                            <p class="k-h3">{t.warnTitle}</p>
+                            <p class="k-text">{t.warnText}</p>
+                            <div class="k-set-home-actions">
+                                <Button size="sm" onClick={() => panel.go('settings', 'voice')}>
+                                    {t.pickOwnVoice}
+                                </Button>
+                                <Button size="sm" onClick={() => void doSwitch('own')}>
+                                    {t.proceed}
+                                </Button>
+                                <Button size="sm" kind="ghost" onClick={() => setWarn(false)}>
+                                    {t.cancel}
+                                </Button>
+                            </div>
+                        </Note>
+                    )}
+                    {error && <Note tone="danger">{error}</Note>}
+                </div>
+            ) : null}
+        </>
+    );
+}
+
+/** «Как выглядит колонка»: the model and the colour are saved at once, as the gateway decides what to take. */
+export function LookWindow({ station, onClose }: { station: Station; onClose: () => void }) {
+    const panel = usePanel();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const mayManage = can('stations.manage');
+    // The record read again after each change: this window shows the panel's own list.
+    const fresh = (panel.stations ?? []).find((entry) => entry.device === station.device) ?? station;
+    const save = async (change: Partial<LookValue>): Promise<void> => {
+        setBusy(true);
+        setError(null);
+        try {
+            await api.updateStation(fresh.device, change);
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Sheet title={tr.setHome.lookTitle} onClose={onClose}>
+            <LookEditor
+                station={fresh}
+                value={{ model: fresh.model ?? null, color: fresh.color ?? null, sticker: fresh.look?.sticker ?? null }}
+                disabled={!mayManage || busy}
+                onChange={(change) => void save(change)}
+            />
+            {!mayManage && <p class="k-sub">{tr.stationsScreen.onlyAdminLook}</p>}
+            {error && <Note tone="danger">{error}</Note>}
+        </Sheet>
+    );
+}
+
+// ─── The look of a speaker ───────────────────────────────────────
+
+/**
+ * Выбор вида: рисунок, модель (если данные оставили выбор) и цвет. Меняет одно за раз: `onChange` получает только то,
+ * что выбрали, — окно вида сохраняет сразу, первая настройка копит до «Готово».
+ */
+export function LookEditor({ station, value, disabled, onChange }: { station: Station; value: LookValue; disabled: boolean; onChange: (change: Partial<LookValue>) => void }) {
+    const t = tr.stationsScreen;
     const look = station.look;
     const drawing = drawingOf(look, station.deviceModel);
     const { Art } = drawing;
     if (!look)
         return (
-            <div class="look-row">
-                <div class="look-preview">
-                    <Art skin={drawing.color} clock={drawing.clock} sticker={drawing.sticker} ring="var(--bar-own)" stage="idle" />
+            <div class="k-set-home-look">
+                <div class="k-set-home-look-art">
+                    <Art skin={drawing.color} clock={drawing.clock} sticker={drawing.sticker} ring="var(--k-own)" stage="idle" />
                 </div>
-                <p class="t-caption m-0 flex-1">
-                    {station.deviceModel
-                        ? tr.stationsScreen.noDrawing
-                        : tr.stationsScreen.modelUnknown}
-                </p>
+                <p class="k-sub">{station.deviceModel ? t.noDrawing : t.modelUnknown}</p>
             </div>
         );
     const { variant, color, colors } = previewLook(look, value);
     const sticker = value.sticker ?? look.sticker ?? false;
     const modelFrom: LookSource =
-        look.variants.length === 1
-            ? 'station'
-            : value.model && look.variants.some((entry) => entry.id === value.model)
-              ? 'chosen'
-              : 'default';
-    const colorFrom: LookSource =
-        look.colorFrom === 'station' ? 'station' : value.color && colors.includes(value.color) ? 'chosen' : 'default';
+        look.variants.length === 1 ? 'station' : value.model && look.variants.some((entry) => entry.id === value.model) ? 'chosen' : 'default';
+    const colorFrom: LookSource = look.colorFrom === 'station' ? 'station' : value.color && colors.includes(value.color) ? 'chosen' : 'default';
     return (
         <>
-            <div class="look-row">
-                <div class="look-preview">
-                    <Art skin={color} clock={variant.clock} sticker={sticker} ring="var(--bar-own)" stage="idle" />
+            <div class="k-set-home-look">
+                <div class="k-set-home-look-art">
+                    <Art skin={color} clock={variant.clock} sticker={sticker} ring="var(--k-own)" stage="idle" />
                 </div>
-                <div class="look-side">
-                    <span class="t-caption">{tr.stationsScreen.model}</span>
+                <div class="k-set-home-look-side">
+                    <span class="k-section-title">{t.model}</span>
                     {look.variants.length > 1 ? (
-                        <div role="radiogroup" aria-label={tr.stationsScreen.modelLabel} class="look-seg glass">
-                            {look.variants.map((entry) => (
-                                <button
-                                    key={entry.id}
-                                    role="radio"
-                                    aria-checked={entry.id === variant.id}
-                                    disabled={disabled}
-                                    onClick={() => entry.id !== variant.id && onChange({ model: entry.id })}
-                                >
-                                    {entry.label}
-                                </button>
-                            ))}
-                        </div>
+                        <Segments<string>
+                            role="group"
+                            label={t.modelLabel}
+                            value={variant.id}
+                            items={look.variants.map((entry) => ({ id: entry.id, label: entry.label, disabled }))}
+                            onChange={(id) => id !== variant.id && onChange({ model: id })}
+                        />
                     ) : (
-                        <span class="pill pill-off self-start">
-                            {variant.label}
-                        </span>
+                        <Chip>{variant.label}</Chip>
                     )}
-                    <span class="look-name">
-                        <b>
+                    <span class="k-row-main">
+                        <span class="k-row-t">
                             {variant.title}, {colorInfo(color).name}
-                        </b>
-                        <span class="t-caption">{howOf(modelFrom, colorFrom)}</span>
+                        </span>
+                        <span class="k-row-s">{howOf(modelFrom, colorFrom)}</span>
                     </span>
                 </div>
             </div>
-            <div class="look-colors">
-                <span class="t-caption">{tr.stationsScreen.color}</span>
-                <div role="radiogroup" aria-label={tr.stationsScreen.colorLabel} class="look-swatches">
+            <Section title={t.color}>
+                <div role="radiogroup" aria-label={t.colorLabel} class="k-set-home-swatches">
                     {colors.map((id, index) => {
                         const info = colorInfo(id);
                         const on = id === color;
                         return (
                             <button
                                 key={id}
+                                type="button"
                                 role="radio"
                                 aria-checked={on}
-                                aria-label={tr.stationsScreen.colorLabelOf(info.label, look.colorFrom === 'station', index === 0)}
+                                aria-label={t.colorLabelOf(info.label, look.colorFrom === 'station', index === 0)}
                                 disabled={disabled || colors.length === 1}
-                                class={`look-swatch${on ? ' on' : ''}`}
+                                class="k-set-home-swatch"
                                 style={{ background: `linear-gradient(160deg, ${info.top} 0%, ${info.body} 75%)` }}
                                 onClick={() => !on && onChange({ color: id })}
                             >
-                                {on && <IconCheck size={16} />}
+                                {on && <KCheck size={16} />}
                             </button>
                         );
                     })}
                 </div>
-            </div>
+            </Section>
             {look.sticker != null && (
-                <div class="look-sticker">
-                    <span class="look-name">
-                        <b>{tr.stationsScreen.sticker}</b>
-                        <span class="t-caption">{tr.stationsScreen.stickerAbout}</span>
-                    </span>
-                    <Switch on={sticker} label={tr.stationsScreen.stickerLabel} disabled={disabled} onChange={(on) => onChange({ sticker: on })} />
+                <div class="k-group">
+                    <Row title={t.sticker} sub={t.stickerAbout} end={<Toggle checked={sticker} label={t.stickerLabel} disabled={disabled} onChange={(on) => onChange({ sticker: on })} />} />
                 </div>
             )}
-            <p class="t-caption m-0">
-                {noteOf(look, modelFrom, colorFrom)}
-            </p>
+            <p class="k-sub">{noteOf(look, modelFrom, colorFrom)}</p>
         </>
     );
 }
+
+// ─── The former shell's speaker switch (answer 2: it keeps its look until it is drawn) ──
 
 interface PickerProps {
     /** null — список не прочитать (нет права или шлюз постарше). */
@@ -256,7 +495,7 @@ interface PickerProps {
     onOpenBrain?: () => void;
 }
 
-/** Окно «Колонки» из макета: какие есть и какая в сети, «Добавить колонку» и вид выбранной. */
+/** Окно «Колонки» прежней рамки: какие есть и какая в сети, «Добавить колонку» и вид выбранной. */
 export function StationsPicker({ stations, current, sessions, presence, onPick, onSetup, onChanged, onClose, onOpenBrain }: PickerProps) {
     // «Выход в интернет»: через какой сервер идут модели и Алиса (egress.tsx); без подключений — ничего.
     const vpnLine = useEgressLine();
@@ -323,9 +562,7 @@ export function StationsPicker({ stations, current, sessions, presence, onPick, 
                     )}
                 </div>
                 {stations === null ? (
-                    <p class="t-meta m-0">
-                        {tr.stationsScreen.listForAdmins}
-                    </p>
+                    <p class="t-meta m-0">{tr.stationsScreen.listForAdmins}</p>
                 ) : (
                     <div class="flex flex-col">
                         <div role="radiogroup" aria-labelledby={labelId} class="flex flex-col">
@@ -348,32 +585,22 @@ export function StationsPicker({ stations, current, sessions, presence, onPick, 
                                         <span class="dash-option-text">
                                             <b>{displayName(station, drawing)}</b>
                                             <span class="t-caption">
-                                                {pending
-                                                    ? mayManage
-                                                        ? tr.stationsScreen.pendingManage
-                                                        : tr.stationsScreen.pendingAdmin
-                                                    : lookName(station.look, drawing)}
+                                                {pending ? (mayManage ? tr.stationsScreen.pendingManage : tr.stationsScreen.pendingAdmin) : lookName(station.look, drawing)}
                                             </span>
                                         </span>
-                                        <span
-                                            aria-hidden="true"
-                                            class={pending ? 'status-dot dot-unknown' : dotClass(reach(station.device))}
-                                        />
+                                        <span aria-hidden="true" class={pending ? 'status-dot dot-unknown' : dotClass(reach(station.device))} />
                                         <span class={`dash-radio${on ? ' on' : ''}`} aria-hidden="true">
                                             {on && <IconCheck />}
                                         </span>
                                     </button>
                                 );
                             })}
-                            {!visible.length && (
-                                <p class="t-meta m-0 py-8 px-2">
-                                    {tr.stationsScreen.noStations}
-                                </p>
-                            )}
+                            {!visible.length && <p class="t-meta m-0 py-8 px-2">{tr.stationsScreen.noStations}</p>}
                         </div>
                         {mayManage && !here('stations.connect') && (
                             <p class="t-caption m-0 py-8 px-2">
-                                {tr.stationsScreen.onStationBefore}<code>duowave station point local --reboot</code>
+                                {tr.stationsScreen.onStationBefore}
+                                <code>duowave station point local --reboot</code>
                             </p>
                         )}
                         {mayManage && here('stations.connect') && (
@@ -398,18 +625,13 @@ export function StationsPicker({ stations, current, sessions, presence, onPick, 
                             disabled={!mayManage || busy}
                             onChange={(change) => void save(change)}
                         />
-                        {!mayManage && (
-                            <p class="t-caption m-0">
-                                {tr.stationsScreen.onlyAdminLook}
-                            </p>
-                        )}
+                        {!mayManage && <p class="t-caption m-0">{tr.stationsScreen.onlyAdminLook}</p>}
                         {vpnLine && <p class="t-caption m-0">{vpnLine}</p>}
                         {current.firmware && (
                             <p class="t-caption m-0">
                                 {tr.stationsScreen.firmware(current.firmware)}
                                 {current.firmwareTried === true && tr.stationsScreen.firmwareTried}
-                                {current.firmwareTried === false &&
-                                    tr.stationsScreen.firmwareUntried}
+                                {current.firmwareTried === false && tr.stationsScreen.firmwareUntried}
                             </p>
                         )}
                         {mayManage && here('stations.connect') && current.status === 'approved' && current.lastAddress && (
@@ -437,23 +659,28 @@ export function StationsPicker({ stations, current, sessions, presence, onPick, 
     );
 }
 
+// ─── The first setup of a speaker ────────────────────────────────
+
 /**
- * Первая настройка колонки: подключить (если ждёт одобрения), назвать и сказать, какая она, — только то, чего
- * шлюз не видит по её данным.
+ * Первая настройка колонки: подключить (если ждёт одобрения), назвать и сказать, какая она, — только то, чего шлюз не
+ * видит по её данным. `start` — с какого шага (имя из страницы колонки).
  */
 export function SetupSheet({
     station,
+    start,
     onClose,
     onChanged,
     onLater,
 }: {
     station: Station;
+    start?: 'name';
     onClose: () => void;
     onChanged: () => void;
     onLater: () => void;
 }) {
     const health = usePanel().health;
-    const [step, setStep] = useState<'approve' | 'name' | 'look'>(station.status === 'pending' ? 'approve' : 'name');
+    const t = tr.stationsScreen;
+    const [step, setStep] = useState<'approve' | 'name' | 'look'>(station.status === 'pending' && !start ? 'approve' : 'name');
     const [name, setName] = useState(station.name === DEFAULT_NAME ? '' : station.name);
     const [value, setValue] = useState<LookValue>({ model: station.model ?? null, color: station.color ?? null, sticker: station.look?.sticker ?? null });
     const [busy, setBusy] = useState(false);
@@ -475,7 +702,6 @@ export function SetupSheet({
             setBusy(false);
         }
     };
-
     const approve = () =>
         run(async () => {
             await api.updateStation(station.device, { status: 'approved' });
@@ -506,54 +732,44 @@ export function SetupSheet({
             onClose();
         });
 
-    const later = (
-        <button class="btn btn-plain" disabled={busy} onClick={onLater}>
-            {tr.stationsScreen.later}
-        </button>
-    );
-    const problem = error && (
-        <p role="alert" class="win-callout m-0">
-            {error}
-        </p>
-    );
-    const spin = busy && <span class="spinner spinner-sm" aria-hidden="true" />;
+    const problem = error && <Note tone="danger">{error}</Note>;
 
     if (step === 'approve')
         return (
             <Sheet
-                title={tr.stationsScreen.newStation}
+                title={t.newStation}
                 meta={
                     <>
-                        <span class="win-chip">{lookName(look, drawing)}</span>
-                        {station.lastAddress && <span class="win-chip">{station.lastAddress}</span>}
+                        <Chip>{lookName(look, drawing)}</Chip>
+                        {station.lastAddress && <Chip>{station.lastAddress}</Chip>}
                     </>
                 }
                 onClose={onClose}
                 footer={
                     mayManage ? (
                         <>
-                            <button class="btn btn-plain" disabled={busy} onClick={() => void block()}>
-                                {tr.stationsScreen.dontConnect}
-                            </button>
-                            <button class="btn btn-main" disabled={busy} aria-busy={busy || undefined} onClick={() => void approve()}>
-                                {spin}
-                                {busy ? tr.stationsScreen.connecting : tr.stationsScreen.connect}
-                            </button>
+                            <Button disabled={busy} onClick={() => void block()}>
+                                {t.dontConnect}
+                            </Button>
+                            <span class="k-win-grow" />
+                            <Button kind="dark" busy={busy} onClick={() => void approve()}>
+                                {busy ? t.connecting : t.connect}
+                            </Button>
                         </>
                     ) : undefined
                 }
             >
-                <div class="look-row">
-                    <div class="look-preview">
-                        <Art skin={drawing.color} clock={drawing.clock} sticker={drawing.sticker} ring="var(--bar-off)" stage="idle" offline />
+                <div class="k-set-home-look">
+                    <div class="k-set-home-look-art">
+                        <Art skin={drawing.color} clock={drawing.clock} sticker={drawing.sticker} ring="var(--k-off)" stage="idle" offline />
                     </div>
-                    <p class="win-lead flex-1">
-                        {tr.stationsScreen.asksBefore}
-                        {station.firstSeen ? tr.stationsScreen.firstSeen(timeAgo(station.firstSeen)) : ''}
-                        {tr.stationsScreen.asksAfter}
+                    <p class="k-text">
+                        {t.asksBefore}
+                        {station.firstSeen ? t.firstSeen(timeAgo(station.firstSeen)) : ''}
+                        {t.asksAfter}
                     </p>
                 </div>
-                {!mayManage && <p class="win-note">{tr.stationsScreen.onlyAdminConnect}</p>}
+                {!mayManage && <p class="k-sub">{t.onlyAdminConnect}</p>}
                 {problem}
             </Sheet>
         );
@@ -561,48 +777,44 @@ export function SetupSheet({
     if (step === 'name')
         return (
             <Sheet
-                title={tr.stationsScreen.nameTitle}
-                about={tr.stationsScreen.nameAbout}
+                title={t.nameTitle}
+                about={t.nameAbout}
                 onClose={onClose}
                 footer={
                     <>
-                        {later}
-                        <button
-                            class="btn btn-main"
-                            disabled={busy}
-                            aria-busy={busy || undefined}
-                            onClick={() => (askLook ? setStep('look') : void finish())}
-                        >
-                            {!askLook && spin}
-                            {askLook ? tr.stationsScreen.next : busy ? tr.stationsScreen.saving : tr.stationsScreen.done}
-                        </button>
+                        <Button disabled={busy} onClick={onLater}>
+                            {t.later}
+                        </Button>
+                        <span class="k-win-grow" />
+                        <Button kind="dark" busy={busy && !askLook} disabled={busy} onClick={() => (askLook ? setStep('look') : void finish())}>
+                            {askLook ? t.next : busy ? t.saving : t.done}
+                        </Button>
                     </>
                 }
             >
-                <input
-                    class="field"
-                    value={name}
-                    maxLength={40}
-                    placeholder={tr.stationsScreen.namePlaceholder}
-                    aria-label={tr.stationsScreen.nameLabel}
-                    onInput={(event) => setName((event.target as HTMLInputElement).value)}
-                    onKeyDown={(event) => {
-                        if (event.key === 'Enter') askLook ? setStep('look') : void finish();
-                    }}
-                />
-                <WinSection title={tr.stationsScreen.readyNames}>
-                    <div class="name-chips" role="group" aria-label={tr.stationsScreen.readyNames}>
-                        {tr.stationsScreen.places.map((place) => (
-                            <button
-                                key={place}
-                                class={`pill ${name === place ? 'pill-pick' : 'pill-off'} dash-chip`}
-                                aria-pressed={name === place}
-                                onClick={() => setName(place)}
-                            >
+                <Field label={t.nameLabel}>
+                    {(id) => (
+                        <Input
+                            id={id}
+                            value={name}
+                            maxLength={40}
+                            placeholder={t.namePlaceholder}
+                            data-autofocus
+                            onInput={(event) => setName((event.currentTarget as HTMLInputElement).value)}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter') askLook ? setStep('look') : void finish();
+                            }}
+                        />
+                    )}
+                </Field>
+                <WinSection title={t.readyNames}>
+                    <Chips label={t.readyNames}>
+                        {t.places.map((place) => (
+                            <ChipButton key={place} selected={name === place} onClick={() => setName(place)}>
                                 {place}
-                            </button>
+                            </ChipButton>
                         ))}
-                    </div>
+                    </Chips>
                 </WinSection>
                 {problem}
             </Sheet>
@@ -610,18 +822,18 @@ export function SetupSheet({
 
     return (
         <Sheet
-            title={tr.stationsScreen.lookTitle}
-            about={tr.stationsScreen.lookAbout}
+            title={t.lookTitle}
+            about={t.lookAbout}
             onClose={onClose}
             footer={
                 <>
-                    <button class="btn btn-plain" disabled={busy} onClick={() => setStep('name')}>
-                        {tr.stationsScreen.back}
-                    </button>
-                    <button class="btn btn-main" disabled={busy} aria-busy={busy || undefined} onClick={() => void finish()}>
-                        {spin}
-                        {busy ? tr.stationsScreen.saving : tr.stationsScreen.done}
-                    </button>
+                    <Button disabled={busy} onClick={() => setStep('name')}>
+                        {t.back}
+                    </Button>
+                    <span class="k-win-grow" />
+                    <Button kind="dark" busy={busy} onClick={() => void finish()}>
+                        {busy ? t.saving : t.done}
+                    </Button>
                 </>
             }
         >
@@ -631,33 +843,36 @@ export function SetupSheet({
     );
 }
 
-/** Плашка на дашборде: новая колонка ждёт одобрения или про неё есть что спросить; «Позже» — в мастере. */
+/** The line over every place: a new speaker waits to be let in, or there is something to ask about it; «Позже» — in the setup. */
 export function SetupBanner({ station, onOpen }: { station: Station; onOpen: () => void }) {
+    const t = tr.stationsScreen;
     const drawing = drawingOf(station.look, station.deviceModel);
     const pending = station.status === 'pending';
     const mayManage = can('stations.manage');
     const { Glyph } = drawing;
-    const unknown = station.look && station.look.colorFrom === 'default' ? tr.stationsScreen.unknownBoth : tr.stationsScreen.unknownClock;
+    const unknown = station.look && station.look.colorFrom === 'default' ? t.unknownBoth : t.unknownClock;
     return (
-        <section class="card glass setup-banner" aria-label={pending ? tr.stationsScreen.newStation : tr.stationsScreen.setupLabel}>
-            <span class="picker-glyph" aria-hidden="true">
-                <Glyph color={drawing.color} size={26} />
-            </span>
-            <div class="flex-1 min-w-0 flex flex-col">
-                <b class="fs-14 lh-20">{pending ? tr.stationsScreen.newStation : tr.stationsScreen.whichYours(drawing.title)}</b>
-                <span class="t-caption">
-                    {pending
-                        ? mayManage
-                            ? `${tr.stationsScreen.asksConnect}${station.lastAddress ? ` · ${station.lastAddress}` : ''}`
-                            : tr.stationsScreen.waitingAdmin
-                        : tr.stationsScreen.gatewayCantSee(unknown)}
-                </span>
-            </div>
-            {mayManage && (
-                <button class="pill pill-own setup-go" onClick={onOpen}>
-                    {pending ? tr.stationsScreen.look : tr.stationsScreen.setUp}
-                </button>
-            )}
-        </section>
+        <Card label={pending ? t.newStation : t.setupLabel}>
+            <CardHead
+                title={
+                    <span class="k-set-home-head">
+                        <Tile>
+                            <Glyph color={drawing.color} size={22} />
+                        </Tile>
+                        {pending ? t.newStation : t.whichYours(drawing.title)}
+                    </span>
+                }
+                sub={pending ? (mayManage ? `${t.asksConnect}${station.lastAddress ? ` · ${station.lastAddress}` : ''}` : t.waitingAdmin) : t.gatewayCantSee(unknown)}
+                end={
+                    mayManage ? (
+                        <CardActions>
+                            <Button kind="dark" onClick={onOpen}>
+                                {pending ? t.look : t.setUp}
+                            </Button>
+                        </CardActions>
+                    ) : undefined
+                }
+            />
+        </Card>
     );
 }

@@ -8,6 +8,10 @@
 //!
 //! Adding with a connection key pairs over the link (stage 7, link.rs); a computer that helps also shows its key
 //! («Подключить шлюз», to an admin signed in with a password only) and who it helps («Помогаю»).
+//!
+//! «Где работает» (docs/plans/one-interface.md, stage 10): `PUT /api/v1/helpers/chosen {ability, device}` — a device for
+//! hearing, voice or the model (an entry's id, `self` for this computer, null for the list's order); the page's
+//! `chosen` says each ability's device.
 
 use std::sync::Arc;
 
@@ -31,13 +35,15 @@ pub fn router<S: crate::helpers::RouteNeeds>() -> Router<S> {
         .route("/api/v1/helpers", get(list).post(add))
         .route("/api/v1/helpers/order", put(order))
         .route("/api/v1/helpers/away", get(away).put(set_away))
+        .route("/api/v1/helpers/chosen", put(set_chosen))
         .route("/api/v1/helpers/{id}", put(update).delete(remove))
         .route("/api/v1/helpers/{id}/check", post(check));
     // A computer that helps adds its key and its clients (crates/duowave-pc, helpers::routes).
     router
 }
 
-/// The page in one answer: the helpers, «Где сейчас», the regulator, this gateway.
+/// The page in one answer: the helpers, «Где сейчас», the regulator, this gateway, and the devices chosen for abilities
+/// («Где работает»: an ability's name → an entry's id or `self`).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct HelpersView {
     pub helpers: Vec<HelperView>,
@@ -45,6 +51,7 @@ pub struct HelpersView {
     pub away: Away,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub gateway: Option<GatewayHealth>,
+    pub chosen: std::collections::BTreeMap<String, String>,
 }
 
 pub fn view(parts: &Parts) -> HelpersView {
@@ -53,6 +60,7 @@ pub fn view(parts: &Parts) -> HelpersView {
         now: super::now::rows(parts),
         away: parts.helpers.away(),
         gateway: parts.identity.gateway(),
+        chosen: parts.helpers.chosen_all(),
     }
 }
 
@@ -275,6 +283,20 @@ async fn check(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<String>)
 async fn away(Uses(helpers): Uses<Arc<Helpers>>, caller: Caller) -> ApiResult<Value> {
     caller.permitted(CONNECTORS_VIEW)?;
     Ok(ok(json!({ "away": helpers.away() })))
+}
+
+/// `{ability: "hearing" | "voice" | "model", device: <entry id> | "self" | null}`: «Где работает» — the home takes that
+/// device for the ability while it gives it, the list's order otherwise; null forgets the choice.
+async fn set_chosen(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) -> ApiResult<HelpersView> {
+    caller.permitted(CONNECTORS_MANAGE)?;
+    let ability = body
+        .get("ability")
+        .and_then(Value::as_str)
+        .and_then(Ability::parse)
+        .ok_or_else(|| ApiError::bad_request(crate::tr!("ability: hearing, voice или model.")))?;
+    let device = text(&body, "device")?;
+    parts.helpers.choose_device(ability, device.as_deref().map(str::trim), caller.actor())?;
+    Ok(ok(view(&parts)))
 }
 
 /// `{away: "home" | "mine" | "any"}`: «Что может уходить из дома».

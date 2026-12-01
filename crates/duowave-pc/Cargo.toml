@@ -103,6 +103,17 @@ workspace = true
 [target."cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))".dependencies]
 transcribe-cpp = { version = "=0.4.1", default-features = false, features = ["metal"], optional = true }
 
+# The built-in agent's Linux machine on a Mac (own_agent/machine_macos.rs): Apple's Virtualization.framework, its queue
+# and its callbacks.
+[target."cfg(target_os = \"macos\")".dependencies]
+objc2 = "0.6.5"
+objc2-foundation = "0.3.2"
+objc2-virtualization = "0.3.2"
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+# The machine's disk comes compressed (agent-box/Dockerfile, own_agent/install.rs).
+zstd = "0.14.5"
+
 [target."cfg(windows)".dependencies]
 # The voice lab's processes on Windows (voice_lab/platform.rs).
 windows-sys.workspace = true

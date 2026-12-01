@@ -1,4 +1,4 @@
-// Texts: screens/say.tsx.
+// Texts: screens/say.tsx («Say a text»).
 import type { Translation } from '../../types';
 import type ru from '../ru/say';
 
@@ -10,22 +10,19 @@ const en: Translation<typeof ru> = {
     inputLabel: 'Text to say',
     sendLabel: 'Say',
     said: 'The speaker said it.',
-    noAnswer: 'The speaker did not respond — it may be busy right now. Try again.',
+    noAnswer: 'The speaker did not respond. It may be busy right now, so try again.',
     noSession: 'No live session with the speaker.',
-    failed: 'That did not work — try again.',
-    cannotSpeak: 'The speaker is connected, but the hub cannot speak for it (relay mode or no voice rights).',
-    needSession: 'A live session with the speaker is needed: say “Alice” and try again.',
+    failed: 'That did not work. Try again.',
     voiceLabel: 'Whose voice',
     voiceOwn: 'Character’s voice',
-    voiceAlice: 'Alice',
-    aliceOnStation: 'Alice speaks only through the speaker',
-    onStation: 'Plays on the speaker',
-    onComputer: 'Plays on this computer',
+    voiceAlice: 'Speaker',
+    onStation: 'It plays on the speaker.',
+    onComputer: 'It plays on this computer.',
     saying: 'Saying…',
     saidHere: 'Said.',
-    noOwnVoiceHere: 'This computer has no voice of its own: choose one in “Settings → Voice”.',
-    cardTitle: 'Say',
-    cardSub: 'Type a text — the character’s voice or Alice will say it',
+    noOwnVoiceHere: 'This computer has no voice of its own. Choose one in “Settings” → “Voice and hearing”.',
+    rowTitle: 'Say a text',
+    rowSub: 'DuoWave says what you write',
 };
 
 export default en;

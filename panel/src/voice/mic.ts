@@ -74,6 +74,8 @@ interface Session {
     max: number;
     park: number;
     by: 'home' | 'cloud';
+    /** Модель, что распознала (шлюз постарше не говорит): в журнал, шаг «Слух». */
+    what?: string;
     ms: number;
     failure: string | null;
 }
@@ -272,6 +274,7 @@ function cut(current: Session): void {
             const heard = await api.listen(wav, piece);
             current.ms += Date.now() - asked;
             if (heard.heard === 'cloud') current.by = 'cloud';
+            if (heard.model) current.what = heard.model;
             const text = heard.text.trim();
             if (!text) return;
             const thought = heard.thought;
@@ -334,7 +337,7 @@ async function finish(current: Session, ending: Ending): Promise<void> {
     playTone('heard');
     // Фраза окна (без нажатия) не показывается, пока шлюз её не принял.
     showStrip({ kind: 'listen', head: tr.voice.heard, chip, caps: current.answer ? undefined : text }, 4000);
-    act(text, { by: current.by, ms: current.ms }, current.answer ? (current.why ?? 'question') : undefined);
+    act(text, { by: current.by, ms: current.ms, what: current.what }, current.answer ? (current.why ?? 'question') : undefined);
 }
 
 /** Недосказанное ждёт `ms`: на полосе с «×», в режиме «Микрофон» — «Жду.» голосом. */
@@ -352,7 +355,7 @@ function park(text: string, ms: number): void {
  * реплики: она идёт шлюзу как есть (его закрытое окно решает, принять ли), кнопки на экране её не перехватывают —
  * разве что после вопроса «Мозга», как и раньше. После ответа микрофон снова открывается сам, если шлюз так сказал.
  */
-function act(text: string, heard?: { by: 'home' | 'cloud'; ms?: number }, why?: WindowWhy): void {
+function act(text: string, heard?: { by: 'home' | 'cloud'; ms?: number; what?: string }, why?: WindowWhy): void {
     if (!why || why === 'question') {
         const action = matchAction(text);
         if (action) return action.run();

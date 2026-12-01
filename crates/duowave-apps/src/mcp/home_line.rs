@@ -8,6 +8,11 @@
 //! a question by voice are the works' own: `desk_card` begins a work begun outside (quiet at its end, D1),
 //! `task_step` is its step or its end, and `ask_yes_no` is the work's question, answered by the home's admin. While
 //! «Не беспокоить» is on, nothing is said aloud: a question goes to the phone and waits for its answer in «Работы».
+//!
+//! An agent connected by its address (agent_link.rs, docs/plans/own-agent/first-version.md) gets DuoWave's tasks too:
+//! its key's line stands behind a system of its own in the registry, and the works of those tasks are ids `dw-<id>` in
+//! the same list. A `dw-` work is DuoWave's: the agent's `task_step` adds a step to it and never ends it, its
+//! `desk_card` changes only its line, and an id the line does not know is no new work.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -72,6 +77,32 @@ fn grant_of(tool: &str) -> Option<&'static str> {
 impl HomeLine {
     pub fn new(systems: Arc<Systems>, speak: Speak, notify: Notify, quiet: Quiet) -> Arc<HomeLine> {
         Arc::new(HomeLine { systems, speak, notify, quiet, lines: Mutex::new(HashMap::new()) })
+    }
+
+    /// The line of a key whose agent is connected by its address (agent_link.rs): made now if it has none, and kept
+    /// out of the registry — the agent's own system stands there in front of it (`front`).
+    pub fn line_for(&self, key_id: &str, title: &str) -> Arc<AgentLine> {
+        let mut lines = locked(&self.lines);
+        let line = lines
+            .entry(key_id.to_string())
+            .or_insert_with(|| Arc::new(AgentLine::new(&format!("agent-{key_id}"), title)));
+        line.clone()
+    }
+
+    /// The system that stands for a key's line in the registry, in place of the line itself.
+    pub fn front(&self, system: Arc<dyn WorkSystem>) {
+        self.systems.add(system);
+    }
+
+    /// A key's agent is gone (disconnected): its line and its system leave.
+    pub fn unbind(&self, key_id: &str) {
+        locked(&self.lines).remove(key_id);
+        self.systems.remove(&format!("agent-{key_id}"));
+    }
+
+    /// The owner's phone, as the home line writes to it.
+    pub fn phone(&self) -> Notify {
+        self.notify.clone()
     }
 
     /// The system of this caller's key: made at its first call, in the registry from then on.
@@ -158,8 +189,10 @@ impl HomeLine {
                     None | Some("working") => SystemState::Working,
                     Some(word) => SystemState::parse(word),
                 };
-                self.line_of(principal).step(&needed("task")?, &needed("line")?, state);
-                Ok(if state.going() { "noted" } else { "ended" }.into())
+                let task = needed("task")?;
+                self.line_of(principal).step(&task, &needed("line")?, state);
+                // DuoWave's own work only takes the step: it ends when its answer does.
+                Ok(if state.going() || ours(&task) { "noted" } else { "ended" }.into())
             }
             "ask_yes_no" => {
                 let question = needed("question")?;
@@ -206,15 +239,29 @@ impl AgentLine {
         }
     }
 
-    fn emit(&self, event: SystemEvent) {
+    pub(super) fn emit(&self, event: SystemEvent) {
         let listeners: Vec<SystemListener> = locked(&self.listeners).clone();
         for listener in listeners {
             listener(&self.id, event.clone());
         }
     }
 
-    /// A task shown: begun the first time, its line changed after.
+    /// A task shown: begun the first time, its line changed after. DuoWave's own `dw-` work keeps its title, and one
+    /// the line does not know is not begun: its agent does not make a twin of a task it was given.
     fn card(&self, task: &str, title: &str, line: Option<String>) {
+        if ours(task) {
+            let known = match locked(&self.works).get_mut(task) {
+                Some(seen) => {
+                    seen.line = line.clone();
+                    true
+                }
+                None => false,
+            };
+            if known {
+                self.emit(SystemEvent::State { work: task.to_string(), state: SystemState::Working, line });
+            }
+            return;
+        }
         let begun = {
             let mut works = locked(&self.works);
             match works.get_mut(task) {
@@ -245,8 +292,14 @@ impl AgentLine {
     }
 
     /// A step of a task; a state that does not go on ends it, with the line as its result. A task never shown is
-    /// shown first, by its id.
+    /// shown first, by its id. DuoWave's own `dw-` work only takes the step: it ends when its answer does.
     fn step(&self, task: &str, line: &str, state: SystemState) {
+        if ours(task) {
+            if locked(&self.works).contains_key(task) {
+                self.step_ours(task, line);
+            }
+            return;
+        }
         if !locked(&self.works).contains_key(task) {
             self.card(task, task, None);
         }
@@ -260,6 +313,26 @@ impl AgentLine {
         locked(&self.works).remove(task);
         let outcome = Outcome { summary: Some(line.to_string()), ..Outcome::default() };
         self.emit(SystemEvent::Ended { work: task.to_string(), state, outcome });
+    }
+
+    /// DuoWave's own work begins: a task given to the agent (agent_link.rs).
+    pub(super) fn begin_ours(&self, seen: Seen) {
+        locked(&self.works).insert(seen.id.clone(), seen.clone());
+        self.emit(SystemEvent::Began { seen });
+    }
+
+    /// A step of DuoWave's own work, in a line.
+    pub(super) fn step_ours(&self, work: &str, line: &str) {
+        if let Some(seen) = locked(&self.works).get_mut(work) {
+            seen.line = Some(line.to_string());
+        }
+        self.emit(SystemEvent::Step { work: work.to_string(), line: line.to_string() });
+    }
+
+    /// DuoWave's own work ends: how, and what came of it.
+    pub(super) fn end_ours(&self, work: &str, state: SystemState, outcome: Outcome) {
+        locked(&self.works).remove(work);
+        self.emit(SystemEvent::Ended { work: work.to_string(), state, outcome });
     }
 
     /// The person is asked; the answer, or silence when none comes in `wait`. A question about no task is a work of its
@@ -307,6 +380,7 @@ impl WorkSystem for AgentLine {
             id: self.id.clone(),
             title: self.title.clone(),
             names: vec![self.title.clone()],
+            to: None,
             plug: "home-line".into(),
             protocol: Some("MCP".into()),
             version: None,
@@ -341,6 +415,14 @@ impl WorkSystem for AgentLine {
         locked(&self.listeners).push(events);
     }
 }
+
+/// DuoWave's own work, a task given to an agent connected by its address: `dw-<id>`.
+pub fn ours(task: &str) -> bool {
+    task.starts_with(OURS)
+}
+
+/// The prefix of DuoWave's own works in an agent's line.
+pub const OURS: &str = "dw-";
 
 /// `POST /mcp/home`: one JSON-RPC message, one answer; a notification is taken with 202.
 pub fn routes<S>() -> Router<S>

@@ -1,161 +1,164 @@
+// «Люди и доступ» and «Оформление» (docs/plans/one-interface.md, stage 8: not drawn, built from the kit by the page
+// shape of the drawn pages, with today's contents). «Люди и доступ»: the people of the home and their rights, the voice
+// of the home, the keys for scripts and agents, the links of the apps, one's own sign-in, the permissions of this
+// computer and the history of changes. «Оформление»: the language, light and dark and the theme, the desk's shortcuts,
+// «Пройти первые шаги». Each tab is seen by whoever has a right to something in it; the gateway checks every action.
+
 import { useEffect, useState } from 'preact/hooks';
 
-import { AccessCatalog, ApiKey, AuditEntry, Person, Role, api, can, problemOf, sessionStore } from '../api';
-import { IconJournal, IconKey, IconPalette, IconPlus } from '../icons';
-import { timeAgo } from '../time';
-import { ThemeCard } from '../shell/theme-picker';
-import { MoreMenu, Sheet, SkeletonRows, WinSection } from '../ui/sheet';
-import { SectionTabs, TabEntry } from '../ui/tabs';
-import { ask } from '../ui/confirm';
-import { BusCard } from '../bus/settings-card';
-import { byMode } from '../words';
-import { tr } from '../i18n';
-import { LanguageCard } from '../i18n/picker';
+import { AccessCatalog, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, Person, Role, api, can, problemOf, sessionStore } from '../api';
+import { busChanged, useBusVersion } from '../bus/state';
+import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '../bus/words';
+import { LANGUAGES, languageInfo, setLanguage, tr, useLanguage } from '../i18n';
+import { Done } from '../kit/areas/set-home';
+import { KKey, KPlus } from '../kit/icons';
+import { Button, ChipButton, Chips, Field, Input, Note, Row, Section, Segments, Select, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
+import { ThemeCard } from '../shell/theme-picker';
 import { useDeskLayout } from '../shell/widgets';
-import { Switch } from '../ui/switch';
-import { useVoiceAction } from '../voice/phrases';
-import { VIA } from '../via';
-import { openOnboarding } from './onboarding';
+import { timeAgo } from '../time';
+import { ask } from '../ui/confirm';
 import { PermissionRows, usePermissions } from '../ui/permissions';
+import { MoreMenu, Sheet, WinSection } from '../ui/sheet';
+import { VIA } from '../via';
+import { useVoiceAction } from '../voice/phrases';
+import { byMode } from '../words';
+import { openOnboarding } from './onboarding';
 
-export type SettingsSectionTab = 'access' | 'look';
-
-/**
- * «Настройки» — раздел «Ещё» рядом с «Домом», «Голосом» и «Журналом». «Доступ» — люди и их права, ключи для скриптов
- * и агентов, свой вход и история изменений; вкладка видна тому, у кого есть право хоть на что-то в ней, шлюз всё
- * равно проверяет каждое действие сам. «Оформление» — как пульт выглядит в этом браузере (тема и режим); сюда же
- * пойдут и остальные настройки пульта.
- */
-export function SettingsScreen({
-    catalog,
-    tab,
-    onTab,
-    onSignOut,
-    bare = false,
-}: {
-    catalog: AccessCatalog | null;
-    tab: string;
-    onTab: (tab: string) => void;
-    onSignOut: () => void;
-    /** Без своих вкладок: страница в списке «Настроек» (docs/plans/panel-rebuild.md). */
-    bare?: boolean;
-}) {
-    const tabs: Array<TabEntry<string>> = [
-        { id: 'access', label: tr.settings.tabAccess, icon: <IconKey size={16} /> },
-        { id: 'look', label: tr.settings.tabLook, icon: <IconPalette size={16} /> },
-    ];
-    const shown = tabs.some((entry) => entry.id === tab) ? tab : tabs[0].id;
+/** «Люди и доступ»: the parts of the page, each for whoever has the right to it. */
+export function AccessSections() {
+    const panel = usePanel();
     return (
         <>
-            {!bare && <SectionTabs label={tr.settings.title} tabs={tabs} tab={shown} onPick={onTab} />}
-            {shown === 'access' && (
-                <>
-                    {can('users.manage') && <People catalog={catalog} />}
-                    {can('users.manage') && <Keys catalog={catalog} />}
-                    {can('plugins.manage') && <BusCard />}
-                    <Account onSignOut={onSignOut} />
-                    {/* Пульт колонки через компьютер: разрешения — этого компьютера, не колонки. */}
-                    {!VIA && <PermissionsCard />}
-                    {can('audit.view') && <History />}
-                </>
-            )}
-            {shown === 'look' && (
-                <>
-                    <LanguageCard />
-                    <ThemeCard />
-                    <DeskCard />
-                    {/* Первые шаги открывает только свой пульт шлюза (app.tsx): в пульте колонки через компьютер кнопке
-                        нечего открыть. */}
-                    {can('settings.edit') && !VIA && <OnboardingCard />}
-                </>
+            {can('users.manage') && <People catalog={panel.catalog} />}
+            {can('users.manage') && <Keys catalog={panel.catalog} />}
+            {can('plugins.manage') && <AppLinks />}
+            <Account onSignOut={panel.signOut} />
+            {/* The speaker's panel through a computer: the permissions are this computer's, not the speaker's. */}
+            {!VIA && <Permissions />}
+            {can('audit.view') && <History />}
+        </>
+    );
+}
+
+/** «Оформление»: the language, light and dark and the theme, the desk's shortcuts, «Пройти первые шаги». */
+export function LookSections() {
+    return (
+        <>
+            <Language />
+            <ThemeCard />
+            <Desk />
+            {/* The first steps open only in the gateway's own panel (app.tsx): in the speaker's panel through a
+                computer the button would have nothing to open. */}
+            {can('settings.edit') && !VIA && (
+                <Section group>
+                    <Row title={tr.onboarding.againTitle} sub={tr.onboarding.againAbout} end={<Button onClick={openOnboarding}>{tr.onboarding.againButton}</Button>} />
+                </Section>
             )}
         </>
     );
 }
 
+// ─── «Оформление» ────────────────────────────────────────────────
+
 /**
- * «Разрешения этого компьютера» (docs/plans/permissions.md): что система должна разрешить приложению DuoWave, с кнопкой у
- * каждой строки. Только в приложении на компьютере: у сервера, колонки и Docker список пуст, и карточки нет.
+ * «Язык»: the panel's language on this device and the home's — the apps, schedules and notices speak it. Whoever may
+ * change the settings changes both by the choice.
  */
-function PermissionsCard() {
-    const perms = usePermissions();
-    const view = perms.view;
-    if (!view?.app || view.items.length === 0) return null;
+function Language() {
+    const t = tr.settings;
+    const current = useLanguage();
+    const mayEdit = can('settings.edit');
+    const [household, setHousehold] = useState<string | null | undefined>(undefined);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        let alive = true;
+        api.language().then(
+            (answer) => alive && setHousehold(answer.language),
+            () => alive && setHousehold(undefined),
+        );
+        return () => {
+            alive = false;
+        };
+    }, []);
+    const picked = async (code: string): Promise<void> => {
+        setProblem(null);
+        if (!mayEdit || household === code) return;
+        try {
+            setHousehold((await api.setLanguage(code)).language);
+        } catch (error) {
+            setProblem(problemOf(error));
+        }
+    };
+    const choose = (code: string): void => {
+        void setLanguage(code).then(() => picked(code));
+    };
+    const householdName = household ? (languageInfo(household)?.name ?? household) : null;
     return (
-        <section class="card glass card-list" aria-labelledby="perm-h">
-            <div class="section-head">
-                <h2 id="perm-h" class="t-title-xs m-0">
-                    {tr.permissions.sectionTitle}
-                </h2>
-            </div>
-            <p class="w-cap m-0">{tr.permissions.sectionAbout}</p>
-            <PermissionRows perms={perms} />
-        </section>
+        <Section title={t.languageTitle} aside={t.languageWhere}>
+            {LANGUAGES.length > 4 ? (
+                <Select aria-label={t.languageLabel} value={current} onChange={(event) => choose((event.currentTarget as HTMLSelectElement).value)}>
+                    {LANGUAGES.map((language) => (
+                        <option key={language.code} value={language.code} lang={language.code}>
+                            {language.name}
+                        </option>
+                    ))}
+                </Select>
+            ) : (
+                <Segments<string>
+                    role="group"
+                    label={t.languageLabel}
+                    value={current}
+                    items={LANGUAGES.map((language) => ({ id: language.code, label: <span lang={language.code}>{language.name}</span>, aria: language.name }))}
+                    onChange={choose}
+                />
+            )}
+            <p class="k-sub">{householdName && household !== current ? t.householdDiffers(householdName) : mayEdit ? t.householdFollows : t.householdOnlyAdmin}</p>
+            {mayEdit && household && household !== current && (
+                <div>
+                    <Button onClick={() => void picked(current)}>{t.makeHousehold(languageInfo(current)?.name ?? current)}</Button>
+                </div>
+            )}
+            {problem && <Note tone="danger">{problem}</Note>}
+        </Section>
     );
 }
 
 /**
- * Стол: лента ярлыков (screens/shortcuts.tsx). По умолчанию её нет (владелец, 16.11) — включают только здесь. Хранится в
- * раскладке стола на шлюзе: одна на все устройства человека, своя у каждой роли. Голосом — «покажи ярлыки» и «спрячь
- * ярлыки», только пока переключатель на экране (фразы у кнопок, docs/plans/voice-creation.md, принцип 2).
+ * «Стол»: the strip of shortcuts (screens/shortcuts.tsx). Off by default (owner, 16.11), turned on only here. Kept in the
+ * desk's layout at the gateway: one for all the person's devices, its own for each role. By voice — «покажи ярлыки» and
+ * «спрячь ярлыки», only while the switch is on the screen (docs/plans/voice-creation.md, principle 2).
  */
-function DeskCard() {
+function Desk() {
+    const t = tr.settings;
     const panel = usePanel();
     const [layout, actions] = useDeskLayout(panel.role.role);
-    useVoiceAction([tr.settings.shortcutsBarOnPhrase], () => actions.shortcutsBar(true));
-    useVoiceAction([tr.settings.shortcutsBarOffPhrase], () => actions.shortcutsBar(false));
+    useVoiceAction([t.shortcutsBarOnPhrase], () => actions.shortcutsBar(true));
+    useVoiceAction([t.shortcutsBarOffPhrase], () => actions.shortcutsBar(false));
     return (
-        <section class="card glass card-list" aria-labelledby="desk-h">
-            <div class="section-head">
-                <h2 id="desk-h" class="t-title-xs m-0">
-                    {tr.settings.deskTitle}
-                </h2>
-            </div>
-            <label class="w-toggle">
-                <span class="flex-1 min-w-0 flex flex-col">
-                    <span class="w-strong">{tr.settings.shortcutsBar}</span>
-                    <span class="w-cap">{tr.settings.shortcutsBarAbout}</span>
-                </span>
-                <Switch on={!!layout.shortcutsBar} label={tr.settings.shortcutsBar} onChange={(on) => actions.shortcutsBar(on)} />
-            </label>
-        </section>
+        <Section title={t.deskTitle} group>
+            <Row title={t.shortcutsBar} sub={t.shortcutsBarAbout} end={<Toggle checked={!!layout.shortcutsBar} label={t.shortcutsBar} onChange={(on) => actions.shortcutsBar(on)} />} />
+        </Section>
     );
 }
 
-/** «Пройти первые шаги»: экран первого запуска заново (screens/onboarding.tsx). */
-function OnboardingCard() {
-    return (
-        <section class="card glass card-list" aria-labelledby="onb-again-h">
-            <div class="section-head">
-                <h2 id="onb-again-h" class="t-title-xs m-0">
-                    {tr.onboarding.againTitle}
-                </h2>
-            </div>
-            <p class="w-cap m-0">{tr.onboarding.againAbout}</p>
-            <div>
-                <button class="w-btn w-btn-ink" onClick={openOnboarding}>
-                    {tr.onboarding.againButton}
-                </button>
-            </div>
-        </section>
-    );
-}
+// ─── «Люди и доступ» ─────────────────────────────────────────────
 
-/** Названия ролей на языке пульта: функция — словарь читается при отрисовке. */
+/** Role names in the panel's language: a function — the dictionary is read at render time. */
 const roleTitles = (): Record<Role, string> => ({ admin: tr.settings.roleAdmin, member: tr.settings.roleMember, guest: tr.settings.roleGuest });
 const ROLES: Role[] = ['admin', 'member', 'guest'];
 
-/** Буква-аватар человека или ключа. */
+/** The letter of a person or a key. */
 function Initial({ name }: { name: string }) {
-    return <span class="win-row-ico win-initial">{name.trim().slice(0, 1).toUpperCase() || '·'}</span>;
+    return <Tile>{name.trim().slice(0, 1).toUpperCase() || '·'}</Tile>;
 }
 
 /**
- * Люди дома и голос дома (холст «Окна DuoWave», 17.11): строки — имя, роль выбором, редкое за «⋯» (что нельзя голосом,
- * приостановить, удалить); добавить человека — своим окном справа.
+ * The people of the home and the voice of the home: rows with the name and the role, the rare things behind «⋯» (what
+ * may not be done by voice, suspend, remove); a new person in a window of its own.
  */
 function People({ catalog }: { catalog: AccessCatalog | null }) {
+    const t = tr.settings;
     const [people, setPeople] = useState<Person[] | null>(null);
     const [household, setHousehold] = useState<Role | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -165,7 +168,6 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
     const [name, setName] = useState('');
     const [password, setPassword] = useState('');
     const [role, setRole] = useState<Role>('member');
-
     const read = async () => {
         try {
             setPeople(await api.people());
@@ -176,7 +178,6 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
         }
     };
     useEffect(() => void read(), []);
-
     const run = async (work: () => Promise<unknown>) => {
         setBusy(true);
         setError(null);
@@ -191,7 +192,6 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
             setBusy(false);
         }
     };
-
     const add = () =>
         void run(async () => {
             await api.addPerson({ name: name.trim(), role, ...(password ? { password } : {}) });
@@ -201,7 +201,6 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
             setPassword('');
             setAdding(false);
         });
-
     const toggleDeny = (person: Person, permission: string) => {
         const deny = new Set(person.restrictions.deny ?? []);
         if (deny.has(permission)) deny.delete(permission);
@@ -209,162 +208,136 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
         return run(() => api.updatePerson(person.id, { restrictions: { ...person.restrictions, deny: [...deny] } }));
     };
     const remove = async (person: Person) => {
-        const yes = await ask({ title: tr.settings.removePersonTitle(person.name), text: tr.settings.removePersonText, ok: tr.settings.removeOk, danger: true });
+        const yes = await ask({ title: t.removePersonTitle(person.name), text: t.removePersonText, ok: t.removeOk, danger: true });
         if (yes) void run(() => api.removePerson(person.id));
     };
-
+    const signedIn = (person: Person): string =>
+        [
+            person.canSignIn ? (person.lastLoginAt ? t.signedInAgo(timeAgo(person.lastLoginAt)) : t.neverSignedIn) : t.noSignIn,
+            person.restrictions.deny?.length ? t.denials(person.restrictions.deny.length) : '',
+        ]
+            .join('')
+            .replace(/^\s*·\s*/, '');
     return (
-        <section class="card glass card-list" aria-labelledby="people-h">
-            <div class="section-head">
-                <h2 id="people-h" class="t-title-xs m-0">
-                    {tr.settings.people}
-                </h2>
-                {people && <span class="t-meta">{tr.settings.peopleCount(people.length)}</span>}
-            </div>
-            {error && (
-                <p class="win-callout m-0 mb-8" role="alert">
-                    {error}
-                </p>
-            )}
+        <Section title={t.people} aside={people ? t.peopleCount(people.length) : undefined}>
+            {error && !adding && <Note tone="danger">{error}</Note>}
             {!people && !error ? (
-                <SkeletonRows rows={2} icon />
+                <SkeletonRows rows={2} icon label={tr.ui.loading} />
             ) : (
-                <div class="win-group">
+                <div class="k-group">
                     {people?.map((person) => (
-                        <div key={person.id} class="win-person">
-                            <div class="win-row">
+                        <div key={person.id} class="k-set-home-person">
+                            <div class="k-row k-set-home-wrap">
                                 <Initial name={person.name} />
-                                <div class="win-row-main">
-                                    <span class="win-row-t">{person.name}</span>
-                                    <span class="win-row-s">
-                                        {person.canSignIn
-                                            ? person.lastLoginAt
-                                                ? tr.settings.signedInAgo(timeAgo(person.lastLoginAt)).replace(/^\s*·\s*/, '')
-                                                : tr.settings.neverSignedIn.replace(/^\s*·\s*/, '')
-                                            : tr.settings.noSignIn.replace(/^\s*·\s*/, '')}
-                                        {person.restrictions.deny?.length ? tr.settings.denials(person.restrictions.deny.length) : ''}
-                                    </span>
+                                <span class="k-row-main">
+                                    <span class="k-row-t">{person.name}</span>
+                                    <span class="k-row-s">{signedIn(person)}</span>
+                                </span>
+                                <div class="k-set-home-control">
+                                    <Select
+                                        aria-label={t.roleOf(person.name)}
+                                        value={person.role}
+                                        disabled={busy}
+                                        onChange={(event) => void run(() => api.updatePerson(person.id, { role: (event.currentTarget as HTMLSelectElement).value as Role }))}
+                                    >
+                                        {ROLES.map((value) => (
+                                            <option key={value} value={value}>
+                                                {roleTitles()[value]}
+                                            </option>
+                                        ))}
+                                    </Select>
+                                    <MoreMenu
+                                        title={person.name}
+                                        items={[
+                                            { label: open === person.id ? t.collapse : t.voiceDenied, act: () => setOpen(open === person.id ? null : person.id) },
+                                            {
+                                                label: person.status === 'active' ? t.suspend : t.restore,
+                                                disabled: busy,
+                                                act: () => void run(() => api.updatePerson(person.id, { status: person.status === 'active' ? 'disabled' : 'active' })),
+                                            },
+                                            { label: t.removeAction, danger: true, disabled: busy, act: () => void remove(person) },
+                                        ]}
+                                    />
                                 </div>
-                                <select
-                                    class="field"
-                                    aria-label={tr.settings.roleOf(person.name)}
-                                    value={person.role}
-                                    disabled={busy}
-                                    onChange={(e) => void run(() => api.updatePerson(person.id, { role: (e.target as HTMLSelectElement).value as Role }))}
-                                >
-                                    {ROLES.map((value) => (
-                                        <option key={value} value={value}>
-                                            {roleTitles()[value]}
-                                        </option>
-                                    ))}
-                                </select>
-                                <MoreMenu
-                                    title={person.name}
-                                    items={[
-                                        { label: open === person.id ? tr.settings.collapse : tr.settings.voiceDenied, act: () => setOpen(open === person.id ? null : person.id) },
-                                        {
-                                            label: person.status === 'active' ? tr.settings.suspend : tr.settings.restore,
-                                            disabled: busy,
-                                            act: () => void run(() => api.updatePerson(person.id, { status: person.status === 'active' ? 'disabled' : 'active' })),
-                                        },
-                                        { label: tr.settings.removeAction, danger: true, disabled: busy, act: () => void remove(person) },
-                                    ]}
-                                />
                             </div>
                             {open === person.id && (
-                                <div class="win-row is-col">
-                                    <span class="win-row-s">{tr.settings.deniedByVoice}</span>
-                                    <div class="win-tags">
+                                <div class="k-set-home-block">
+                                    <span class="k-sub">{t.deniedByVoice}</span>
+                                    <Chips label={t.voiceDenied}>
                                         {(catalog?.capabilities ?? []).map((capability) => {
                                             const denied = person.restrictions.deny?.includes(capability.permission) ?? false;
                                             return (
-                                                <button
-                                                    key={capability.id}
-                                                    class={`pill ${denied ? 'pill-pick' : 'pill-off'} cursor-pointer py-6 px-12 min-h-32`}
-                                                    aria-pressed={denied}
-                                                    disabled={busy}
-                                                    onClick={() => void toggleDeny(person, capability.permission)}
-                                                >
-                                                    {denied ? '✕ ' : ''}
+                                                <ChipButton key={capability.id} filter selected={denied} disabled={busy} onClick={() => void toggleDeny(person, capability.permission)}>
                                                     {capability.title}
-                                                </button>
+                                                </ChipButton>
                                             );
                                         })}
-                                    </div>
+                                    </Chips>
                                 </div>
                             )}
                         </div>
                     ))}
-                    <div class="win-row">
-                        <div class="win-row-main">
-                            <span class="win-row-t">{tr.settings.householdVoice}</span>
-                            <span class="win-row-s">{byMode(tr.settings.householdVoiceAbout, tr.settings.householdVoiceAboutComputer)}</span>
+                    <div class="k-row k-set-home-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.householdVoice}</span>
+                            <span class="k-row-s">{byMode(t.householdVoiceAbout, t.householdVoiceAboutComputer)}</span>
+                        </span>
+                        <div class="k-set-home-control">
+                            <Select
+                                aria-label={t.householdVoiceRole}
+                                value={household ?? 'member'}
+                                disabled={busy}
+                                onChange={(event) => void run(() => api.setHousehold({ role: (event.currentTarget as HTMLSelectElement).value as Role }))}
+                            >
+                                <option value="member">{t.householdMember}</option>
+                                <option value="guest">{t.householdGuest}</option>
+                            </Select>
                         </div>
-                        <select
-                            class="field"
-                            aria-label={tr.settings.householdVoiceRole}
-                            value={household ?? 'member'}
-                            disabled={busy}
-                            onChange={(e) => void run(() => api.setHousehold({ role: (e.target as HTMLSelectElement).value as Role }))}
-                        >
-                            <option value="member">{tr.settings.householdMember}</option>
-                            <option value="guest">{tr.settings.householdGuest}</option>
-                        </select>
                     </div>
-                    <div class="win-row">
-                        <button class="btn btn-plain btn-sm" onClick={() => setAdding(true)}>
-                            <IconPlus size={14} />
-                            {tr.settings.addPerson}
-                        </button>
-                    </div>
+                    <Row icon={<Tile><KPlus size={16} /></Tile>} title={t.addPerson} onClick={() => setAdding(true)} />
                 </div>
             )}
             {adding && (
                 <Sheet
-                    title={tr.settings.newPerson}
+                    title={t.newPerson}
                     onClose={() => setAdding(false)}
                     footer={
                         <>
-                            <button class="btn btn-plain" onClick={() => setAdding(false)}>
-                                {tr.ui.cancel}
-                            </button>
-                            <button class="btn btn-main" disabled={busy || name.trim().length < 2} aria-busy={busy || undefined} onClick={add}>
-                                {tr.settings.addPerson}
-                            </button>
+                            <Button onClick={() => setAdding(false)}>{tr.ui.cancel}</Button>
+                            <span class="k-win-grow" />
+                            <Button kind="dark" busy={busy} disabled={busy || name.trim().length < 2} onClick={add}>
+                                {t.addPerson}
+                            </Button>
                         </>
                     }
                 >
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.settings.newPersonName}</span>
-                        <input class="field" value={name} placeholder={tr.settings.namePlaceholder} data-autofocus onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-                    </label>
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.settings.passwordOptionalLabel}</span>
-                        <input class="field" type="password" value={password} placeholder={tr.settings.passwordOptional} onInput={(e) => setPassword((e.target as HTMLInputElement).value)} />
-                        <span class="win-hint">{byMode(tr.settings.noPasswordNote, tr.settings.noPasswordNoteComputer)}</span>
-                    </label>
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.settings.newPersonRole}</span>
-                        <select class="field" value={role} onChange={(e) => setRole((e.target as HTMLSelectElement).value as Role)}>
-                            {ROLES.map((value) => (
-                                <option key={value} value={value}>
-                                    {roleTitles()[value]}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    {error && (
-                        <p class="win-callout m-0" role="alert">
-                            {error}
-                        </p>
-                    )}
+                    <Field label={t.newPersonName}>
+                        {(id) => <Input id={id} value={name} placeholder={t.namePlaceholder} data-autofocus onInput={(event) => setName((event.currentTarget as HTMLInputElement).value)} />}
+                    </Field>
+                    <Field label={t.passwordOptionalLabel} note={byMode(t.noPasswordNote, t.noPasswordNoteComputer)}>
+                        {(id) => (
+                            <Input id={id} type="password" autocomplete="new-password" value={password} placeholder={t.passwordOptional} onInput={(event) => setPassword((event.currentTarget as HTMLInputElement).value)} />
+                        )}
+                    </Field>
+                    <Field label={t.newPersonRole}>
+                        {(id) => (
+                            <Select id={id} value={role} onChange={(event) => setRole((event.currentTarget as HTMLSelectElement).value as Role)}>
+                                {ROLES.map((value) => (
+                                    <option key={value} value={value}>
+                                        {roleTitles()[value]}
+                                    </option>
+                                ))}
+                            </Select>
+                        )}
+                    </Field>
+                    {error && <Note tone="danger">{error}</Note>}
                 </Sheet>
             )}
-        </section>
+        </Section>
     );
 }
 
-/** Группа права ключа: смотреть, делать, настраивать — по имени права. */
+/** The group of a key's right: see, do, set up — by the right's name. */
 function keyGroup(id: string): 'see' | 'do' | 'manage' {
     if (id.endsWith('.view')) return 'see';
     if (['station.say', 'station.mode', 'mcp.use'].includes(id)) return 'do';
@@ -372,10 +345,11 @@ function keyGroup(id: string): 'see' | 'do' | 'manage' {
 }
 
 /**
- * Ключи для скриптов и агентов: ровно те права, что дал администратор; секрет показывается один раз. Строки — имя,
- * когда пользовались, права кодом; «Отозвать» — за «⋯»; новый ключ — своим окном с правами по смыслу.
+ * Keys for scripts and agents: exactly the rights the admin gave; the secret is shown once. Rows — the name, when it
+ * was used, the rights as code; «Отозвать» behind «⋯»; a new key in a window of its own with the rights by meaning.
  */
 function Keys({ catalog }: { catalog: AccessCatalog | null }) {
+    const t = tr.settings;
     const [keys, setKeys] = useState<ApiKey[] | null>(null);
     const [creating, setCreating] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -405,7 +379,7 @@ function Keys({ catalog }: { catalog: AccessCatalog | null }) {
         }
     };
     const revoke = async (key: ApiKey) => {
-        const yes = await ask({ title: tr.settings.revokeTitle(key.name), text: tr.settings.revokeText, ok: tr.settings.revokeOk, danger: true });
+        const yes = await ask({ title: t.revokeTitle(key.name), text: t.revokeText, ok: t.revokeOk, danger: true });
         if (!yes) return;
         try {
             await api.revokeApiKey(key.id);
@@ -416,129 +390,250 @@ function Keys({ catalog }: { catalog: AccessCatalog | null }) {
     };
     const choices = (catalog?.permissions ?? []).filter((permission) => !['users.manage', 'audit.view'].includes(permission.id));
     const groups: Array<{ id: 'see' | 'do' | 'manage'; title: string }> = [
-        { id: 'see', title: tr.settings.keyGroupSee },
-        { id: 'do', title: tr.settings.keyGroupDo },
-        { id: 'manage', title: tr.settings.keyGroupManage },
+        { id: 'see', title: t.keyGroupSee },
+        { id: 'do', title: t.keyGroupDo },
+        { id: 'manage', title: t.keyGroupManage },
     ];
     const live = keys?.filter((key) => !key.revoked);
     return (
-        <section class="card glass card-list" aria-labelledby="keys-h">
-            <div class="section-head">
-                <h2 id="keys-h" class="t-title-xs m-0">
-                    {tr.settings.keys}
-                </h2>
-                <span class="t-meta">{tr.settings.keysFor}</span>
-            </div>
-            {error && !creating && (
-                <p class="win-callout m-0 mb-8" role="alert">
-                    {error}
-                </p>
-            )}
+        <Section title={t.keys} aside={t.keysFor}>
+            {error && !creating && <Note tone="danger">{error}</Note>}
             {secret && (
-                <div role="status" class="win-callout flex-col mb-8">
-                    <b>{tr.settings.copyKeyNow}</b>
-                    <code class="win-code break-all">{secret}</code>
-                    <button class="btn btn-plain btn-sm self-start" onClick={() => setSecret(null)}>
-                        {tr.settings.copiedKey}
-                    </button>
-                </div>
+                <Note tone="warn">
+                    <p class="k-h3">{t.copyKeyNow}</p>
+                    <p class="k-set-home-secret">{secret}</p>
+                    <div>
+                        <Button size="sm" onClick={() => setSecret(null)}>
+                            {t.copiedKey}
+                        </Button>
+                    </div>
+                </Note>
             )}
             {!keys && !error ? (
-                <SkeletonRows rows={1} icon />
+                <SkeletonRows rows={1} icon label={tr.ui.loading} />
             ) : (
-                <div class="win-group">
+                <div class="k-group">
                     {live?.map((key) => (
-                        <div key={key.id} class="win-row">
-                            <span class="win-row-ico">
-                                <IconKey size={16} />
-                            </span>
-                            <div class="win-row-main">
-                                <span class="win-row-t">{key.name}</span>
-                                <span class="win-row-s">{key.lastUsedAt ? tr.settings.usedAgo(timeAgo(key.lastUsedAt)) : tr.settings.neverUsed}</span>
-                                <span class="win-tags mt-6">
-                                    {key.grants.slice(0, 3).map((grant) => (
-                                        <span key={grant} class="win-code">
-                                            {grant}
-                                        </span>
-                                    ))}
-                                    {key.grants.length > 3 && <span class="win-chip">{tr.settings.grantsMore(key.grants.length - 3)}</span>}
+                        <Row
+                            key={key.id}
+                            icon={
+                                <Tile>
+                                    <KKey size={16} />
+                                </Tile>
+                            }
+                            title={key.name}
+                            sub={
+                                <span class="k-set-home-lines">
+                                    <span>{key.lastUsedAt ? t.usedAgo(timeAgo(key.lastUsedAt)) : t.neverUsed}</span>
+                                    <span class="k-mono">
+                                        {key.grants.slice(0, 3).join(' · ')}
+                                        {key.grants.length > 3 ? ` · ${t.grantsMore(key.grants.length - 3)}` : ''}
+                                    </span>
                                 </span>
-                            </div>
-                            <MoreMenu title={key.name} items={[{ label: tr.settings.revokeAction, danger: true, act: () => void revoke(key) }]} />
-                        </div>
+                            }
+                            end={<MoreMenu title={key.name} items={[{ label: t.revokeAction, danger: true, act: () => void revoke(key) }]} />}
+                        />
                     ))}
-                    <div class="win-row">
-                        <button class="btn btn-plain btn-sm" onClick={() => (setError(null), setCreating(true))}>
-                            <IconPlus size={14} />
-                            {tr.settings.createKey}
-                        </button>
-                    </div>
+                    <Row icon={<Tile><KPlus size={16} /></Tile>} title={t.createKey} onClick={() => (setError(null), setCreating(true))} />
                 </div>
             )}
             {creating && (
                 <Sheet
-                    title={tr.settings.newKey}
-                    meta={<span class="win-chip">{tr.settings.keysFor}</span>}
-                    icon={
-                        <span class="win-row-ico win-head-ico">
-                            <IconKey size={20} />
-                        </span>
-                    }
+                    title={t.newKey}
+                    about={t.keysFor}
+                    icon={<KKey size={20} />}
                     onClose={() => setCreating(false)}
                     footer={
                         <>
-                            <button class="btn btn-plain" onClick={() => setCreating(false)}>
-                                {tr.ui.cancel}
-                            </button>
-                            <button class="btn btn-main" disabled={busy || name.trim().length < 2 || !grants.length} aria-busy={busy || undefined} onClick={() => void create()}>
-                                {tr.settings.createKey}
-                            </button>
+                            <Button onClick={() => setCreating(false)}>{tr.ui.cancel}</Button>
+                            <span class="k-win-grow" />
+                            <Button kind="dark" busy={busy} disabled={busy || name.trim().length < 2 || !grants.length} onClick={() => void create()}>
+                                {t.createKey}
+                            </Button>
                         </>
                     }
                 >
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.settings.keyName}</span>
-                        <input class="field" value={name} placeholder={tr.settings.keyPlaceholder} data-autofocus onInput={(e) => setName((e.target as HTMLInputElement).value)} />
-                    </label>
-                    <WinSection title={tr.settings.keyWhatCan} aside={tr.settings.keyChosen(grants.length, choices.length)}>
+                    <Field label={t.keyName}>
+                        {(id) => <Input id={id} value={name} placeholder={t.keyPlaceholder} data-autofocus onInput={(event) => setName((event.currentTarget as HTMLInputElement).value)} />}
+                    </Field>
+                    <WinSection title={t.keyWhatCan} aside={t.keyChosen(grants.length, choices.length)}>
                         {groups.map((group) => {
                             const list = choices.filter((permission) => keyGroup(permission.id) === group.id);
                             if (list.length === 0) return null;
                             return (
-                                <div key={group.id} class="flex flex-col gap-6">
-                                    <span class="win-sec-title">{group.title}</span>
-                                    <div class="win-group">
-                                        {list.map((permission) => {
-                                            const on = grants.includes(permission.id);
-                                            return (
-                                                <label key={permission.id} class="win-row win-check">
-                                                    <input
-                                                        type="checkbox"
+                                <WinSection key={group.id} title={group.title} group>
+                                    {list.map((permission) => {
+                                        const on = grants.includes(permission.id);
+                                        return (
+                                            <Row
+                                                key={permission.id}
+                                                title={permission.title}
+                                                sub={<span class="k-mono">{permission.id}</span>}
+                                                end={
+                                                    <Toggle
                                                         checked={on}
+                                                        label={permission.title}
                                                         onChange={() => setGrants(on ? grants.filter((grant) => grant !== permission.id) : [...grants, permission.id])}
                                                     />
-                                                    <span class="win-row-main win-row-t">{permission.title}</span>
-                                                    <span class="win-code">{permission.id}</span>
-                                                </label>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
+                                                }
+                                            />
+                                        );
+                                    })}
+                                </WinSection>
                             );
                         })}
                     </WinSection>
-                    {error && (
-                        <p class="win-callout m-0" role="alert">
-                            {error}
-                        </p>
-                    )}
+                    {error && <Note tone="danger">{error}</Note>}
                 </Sheet>
             )}
-        </section>
+        </Section>
     );
 }
 
-/** Подключение в «Истории изменений»: какое (поля и значения шлюз в историю не пишет). */
+/**
+ * «Связи приложений» (docs/plans/bus.md, decisions 1 and 4): the home's mode for every app, «Вопросы словами через
+ * облако» with a plain warning that apps asking each other in words may give a cloud model what they know, and the
+ * bus journal: who wrote to whom and how it ended, without the content. For the home's admin.
+ */
+function AppLinks() {
+    const t = tr.bus;
+    const version = useBusVersion();
+    const [view, setView] = useState<BusOverview | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [journal, setJournal] = useState(false);
+    useEffect(() => {
+        api.bus()
+            .then(setView)
+            .catch((e) => setError(problemOf(e)));
+    }, [version]);
+    const run = async (action: () => Promise<unknown>): Promise<void> => {
+        setBusy(true);
+        setError(null);
+        try {
+            await action();
+            busChanged();
+            setView(await api.bus());
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const house: BusMode | null = view?.modes.house ?? null;
+    const titles = new Map((view?.participants ?? []).map((participant) => [participant.address, participant.title]));
+    const cloud = view?.options.cloudAsks ?? false;
+    const modes: BusMode[] = ['rules', 'free', 'isolated'];
+    return (
+        <Section
+            title={t.appLinks}
+            aside={
+                can('journal.view') ? (
+                    <Button kind="ghost" size="sm" onClick={() => setJournal(true)}>
+                        {t.journalTitle}
+                    </Button>
+                ) : undefined
+            }
+        >
+            <p class="k-sub">{t.appLinksNote}</p>
+            {/* Until the mode is read: grey rows, not «По правилам» by default, so the choice does not jump. */}
+            {!view && !error ? (
+                <SkeletonRows rows={2} label={t.reading} />
+            ) : (
+                <div class="k-group">
+                    <div class="k-set-home-block">
+                        <Segments<BusMode>
+                            role="group"
+                            label={t.appLinks}
+                            value={house ?? 'rules'}
+                            items={modes.map((mode) => ({ id: mode, label: MODE_TITLES[mode], disabled: busy || !view }))}
+                            onChange={(mode) => void run(() => api.busMode(null, mode))}
+                        />
+                        {house && <span class="k-sub">{MODE_HINTS[house]}</span>}
+                    </div>
+                    <Row
+                        title={t.cloudAsks}
+                        sub={<span class={cloud ? 'k-set-home-warn' : undefined}>{t.cloudAsksNote}</span>}
+                        end={<Toggle checked={cloud} label={t.cloudAsks} disabled={busy || !view} onChange={(on) => void run(() => api.busOptions({ cloudAsks: on }))} />}
+                    />
+                    {view && view.questions.length > 0 && <Row title={t.waitingYes(view.questions.length)} />}
+                </div>
+            )}
+            {error && <Note tone="danger">{error}</Note>}
+            {journal && <BusJournal titles={titles} onClose={() => setJournal(false)} />}
+        </Section>
+    );
+}
+
+function BusJournal({ titles, onClose }: { titles: Map<string, string>; onClose: () => void }) {
+    const t = tr.bus;
+    const [lines, setLines] = useState<BusJournalLine[] | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [more, setMore] = useState(true);
+    const read = (before?: number): void => {
+        api.busJournal(undefined, before, 100)
+            .then((answer) => {
+                setLines((had) => (before != null ? [...(had ?? []), ...answer.lines] : answer.lines));
+                setMore(answer.lines.length === 100);
+            })
+            .catch((e) => setError(problemOf(e)));
+    };
+    useEffect(() => read(), []);
+    const name = (address: string): string => titles.get(address) ?? address;
+    return (
+        <Sheet title={t.journalTitle} about={t.journalAbout} onClose={onClose}>
+            {error && <Note tone="danger">{error}</Note>}
+            {!lines && !error && <SkeletonRows rows={3} label={t.reading} />}
+            {lines && lines.length === 0 && <Note>{t.noLetters}</Note>}
+            {lines && lines.length > 0 && (
+                <div class="k-group">
+                    {lines.map((line) => (
+                        <Row
+                            key={line.seq}
+                            title={t.journalLine(name(line.from), KIND_TITLES[line.kind] ?? line.kind, name(line.to), line.handle ?? '')}
+                            sub={`${t.journalMeta(timeAgo(line.at), OUTCOME_TITLES[line.outcome] ?? line.outcome, rootWord(line.root), line.ms)}${line.note ? ` · ${line.note}` : ''}`}
+                        />
+                    ))}
+                </div>
+            )}
+            {lines && more && lines.length > 0 && (
+                <div>
+                    <Button onClick={() => read(lines[lines.length - 1].seq)}>{t.more}</Button>
+                </div>
+            )}
+        </Sheet>
+    );
+}
+
+/**
+ * «Разрешения этого компьютера» (docs/plans/permissions.md): what the system must allow the DuoWave app, with a button
+ * at each row. Only in the app on a computer: a server, a speaker and Docker have none, and there is no part.
+ */
+function Permissions() {
+    const perms = usePermissions();
+    const view = perms.view;
+    if (!view?.app || view.items.length === 0) return null;
+    return (
+        <Section title={tr.permissions.sectionTitle}>
+            <p class="k-sub">{tr.permissions.sectionAbout}</p>
+            <PermissionRows perms={perms} />
+        </Section>
+    );
+}
+
+/** Who changed what: a window by a button, the list is long and rarely needed. */
+function History() {
+    const t = tr.settings;
+    const [open, setOpen] = useState(false);
+    return (
+        <Section group>
+            <Row title={t.history} sub={byMode(t.historyAbout, t.historyAboutComputer)} onClick={() => setOpen(true)} />
+            {open && <HistorySheet onClose={() => setOpen(false)} />}
+        </Section>
+    );
+}
+
+/** A connector in the history: which (the gateway writes no fields or values there). */
 const connectorTitles = (): Record<string, string> => ({
     'home-assistant': 'Home Assistant',
     telegram: 'Telegram',
@@ -548,33 +643,9 @@ const connectorTitles = (): Record<string, string> => ({
     news: tr.settings.connectorNews,
 });
 
-
-/** Кто что менял — по кнопке: список длинный, а нужен редко. */
-function History() {
-    const [open, setOpen] = useState(false);
-    // Окно — рядом с карточкой, не внутри: стекло карточки (backdrop-filter) заперло бы его в своих границах.
-    return (
-        <>
-            <section class="card glass card-list" aria-labelledby="history-h">
-                <div class="section-head">
-                    <h2 id="history-h" class="t-title-xs m-0">
-                        {tr.settings.history}
-                    </h2>
-                    <button class="pill pill-off pill-btn" onClick={() => setOpen(true)}>
-                        {tr.settings.openAction}
-                    </button>
-                </div>
-                <p class="t-caption m-0">
-                    {byMode(tr.settings.historyAbout, tr.settings.historyAboutComputer)}
-                </p>
-            </section>
-            {open && <HistorySheet onClose={() => setOpen(false)} />}
-        </>
-    );
-}
-
-/** Последние сто изменений, новые сверху. */
+/** The last hundred changes, the new ones on top. */
 function HistorySheet({ onClose }: { onClose: () => void }) {
+    const t = tr.settings;
     const [entries, setEntries] = useState<AuditEntry[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
@@ -584,40 +655,23 @@ function HistorySheet({ onClose }: { onClose: () => void }) {
             .catch((e) => setError(problemOf(e)));
     }, []);
     return (
-        <Sheet title={tr.settings.history} about={tr.settings.historySheetAbout} icon={<span class="route-icon w-38 h-38 flex-none" aria-hidden="true"><IconJournal size={19} /></span>} onClose={onClose}>
-            {error && (
-                <p class="t-caption c-dot-offline m-0" role="alert">
-                    {error}
-                </p>
-            )}
-            {!entries && !error && (
-                <p class="t-meta m-0">
-                    {tr.settings.askingGateway}
-                </p>
-            )}
-            {entries?.length === 0 && (
-                <p class="t-meta m-0">
-                    {tr.settings.nothingChanged}
-                </p>
-            )}
+        <Sheet title={t.history} about={t.historySheetAbout} onClose={onClose}>
+            {error && <Note tone="danger">{error}</Note>}
+            {!entries && !error && <SkeletonRows rows={4} label={t.askingGateway} />}
+            {entries?.length === 0 && <Note>{t.nothingChanged}</Note>}
             {!!entries?.length && (
-                <div>
+                <div class="k-group">
                     {entries.map((entry) => (
-                        <div
+                        <Row
                             key={entry.id}
-                            class="flex justify-between gap-12 py-8 px-0 bt-divider"
-                        >
-                            <span>
-                                <b>{tr.settings.actions[entry.action] ?? entry.action}</b>
-                                {entry.action === 'connector.changed' && typeof entry.details.connector === 'string'
+                            title={`${t.actions[entry.action] ?? entry.action}${
+                                entry.action === 'connector.changed' && typeof entry.details.connector === 'string'
                                     ? ` ${connectorTitles()[entry.details.connector] ?? entry.details.connector}`
-                                    : ''}
-                                {entry.actor?.name ? ` · ${entry.actor.name}` : ''}
-                            </span>
-                            <span class="t-caption flex-none">
-                                {timeAgo(entry.at)}
-                            </span>
-                        </div>
+                                    : ''
+                            }`}
+                            sub={entry.actor?.name}
+                            value={timeAgo(entry.at)}
+                        />
                     ))}
                 </div>
             )}
@@ -625,8 +679,9 @@ function HistorySheet({ onClose }: { onClose: () => void }) {
     );
 }
 
-/** Свой вход: пароль, выход отсюда и отовсюду. */
+/** One's own sign-in: the password, signing out here and everywhere. */
 function Account({ onSignOut }: { onSignOut: () => void }) {
+    const t = tr.settings;
     const [current, setCurrent] = useState('');
     const [next, setNext] = useState('');
     const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -637,13 +692,13 @@ function Account({ onSignOut }: { onSignOut: () => void }) {
             if (session) sessionStore.set({ ...session, token });
             setCurrent('');
             setNext('');
-            setMessage({ ok: true, text: tr.settings.passwordChanged });
+            setMessage({ ok: true, text: t.passwordChanged });
         } catch (e) {
             setMessage({ ok: false, text: problemOf(e) });
         }
     };
     const everywhere = async () => {
-        if (!(await ask({ title: tr.settings.signOutEverywhereTitle, text: tr.settings.signOutEverywhereText, ok: tr.settings.signOutEverywhereOk, danger: true }))) return;
+        if (!(await ask({ title: t.signOutEverywhereTitle, text: t.signOutEverywhereText, ok: t.signOutEverywhereOk, danger: true }))) return;
         try {
             await api.logoutEverywhere();
         } finally {
@@ -651,54 +706,37 @@ function Account({ onSignOut }: { onSignOut: () => void }) {
         }
     };
     return (
-        <section class="card glass card-list" aria-labelledby="account-h">
-            <div class="section-head">
-                <h2 id="account-h" class="t-title-xs m-0">
-                    {tr.settings.myAccount}
-                </h2>
-                <span class="t-meta">{session?.name}</span>
+        <Section title={t.myAccount} aside={session?.name}>
+            <form
+                class="k-group"
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (current && next.length >= 8) void change();
+                }}
+            >
+                <div class="k-set-home-block">
+                    <div class="k-set-home-fields">
+                        <Field label={t.currentPassword}>
+                            {(id) => <Input id={id} type="password" autocomplete="off" value={current} onInput={(event) => setCurrent((event.currentTarget as HTMLInputElement).value)} />}
+                        </Field>
+                        <Field label={t.newPassword} note={t.newPasswordPlaceholder}>
+                            {(id) => <Input id={id} type="password" autocomplete="new-password" value={next} onInput={(event) => setNext((event.currentTarget as HTMLInputElement).value)} />}
+                        </Field>
+                    </div>
+                    <div>
+                        <Button type="submit" disabled={!current || next.length < 8}>
+                            {t.changeAction}
+                        </Button>
+                    </div>
+                    {message && (message.ok ? <Done>{message.text}</Done> : <Note tone="danger">{message.text}</Note>)}
+                </div>
+            </form>
+            <div class="k-set-home-actions">
+                <Button onClick={onSignOut}>{t.signOut}</Button>
+                <Button kind="ghost" onClick={() => void everywhere()}>
+                    {t.signOutEverywhere}
+                </Button>
             </div>
-            <div class="flex gap-8 flex-wrap">
-                <input
-                    class="field flex-1 min-w-120"
-                    type="password"
-                    value={current}
-                    placeholder={tr.settings.currentPassword}
-                    aria-label={tr.settings.currentPassword}
-                    onInput={(e) => setCurrent((e.target as HTMLInputElement).value)}
-                />
-                <input
-                    class="field flex-1 min-w-120"
-                    type="password"
-                    value={next}
-                    placeholder={tr.settings.newPasswordPlaceholder}
-                    aria-label={tr.settings.newPassword}
-                    onInput={(e) => setNext((e.target as HTMLInputElement).value)}
-                />
-                <button
-                    class="pill pill-own pill-btn"
-                    disabled={!current || next.length < 8}
-                    onClick={() => void change()}
-                >
-                    {tr.settings.changeAction}
-                </button>
-            </div>
-            {message && (
-                <p
-                    class={`t-caption m-0 mt-8 ${message.ok ? 'c-accent-text' : 'c-dot-offline'}`}
-                    role={message.ok ? 'status' : 'alert'}
-                >
-                    {message.text}
-                </p>
-            )}
-            <div class="flex gap-8 flex-wrap mt-10">
-                <button class="pill pill-off pill-btn" onClick={onSignOut}>
-                    {tr.settings.signOut}
-                </button>
-                <button class="pill pill-off pill-btn" onClick={() => void everywhere()}>
-                    {tr.settings.signOutEverywhere}
-                </button>
-            </div>
-        </section>
+        </Section>
     );
 }

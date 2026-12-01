@@ -16,6 +16,9 @@ import '../ui/minimal.css';
 import '../ui/desk.css';
 import '../ui/piano-keys.css';
 import './frame.css';
+// The kit (docs/plans/one-interface.md): the SDK gives apps the kit's window, switch and buttons (ui/sheet.tsx,
+// ui/switch.tsx, ui/cards.tsx), so the app's window loads the kit's rules too.
+import '../kit/kit.css';
 import type { PanelPlugin } from '../shell/registry';
 import type { SectionDef } from '../shell/sections';
 import type { SlotContribution } from '../shell/slot';

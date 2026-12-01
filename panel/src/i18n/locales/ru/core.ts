@@ -34,7 +34,7 @@ export default {
     // availability.ts
     groupModes: 'Режимы',
     groupVoice: 'Голос',
-    groupBrain: 'Мышление',
+    groupBrain: 'Модель',
     groupSkills: 'Навыки',
     groupHouse: 'Дом',
     groupSystem: 'Система',
@@ -205,7 +205,7 @@ export default {
     hopAliceAnswers: 'Вопрос отвечает Алиса',
     whoDash: '—',
     whyNothingToAnswer: 'отвечать нечего',
-    noteChooseBrain: 'ИИ не выбран: выберите его в «Персонаж» → «Мышление».',
+    noteChooseBrain: 'ИИ не выбран: выберите его в «Настройки» → «Модель».',
     whoAliceVoice: 'Голос Алисы',
     whyAliceVoice: 'текст ваш, озвучивает Яндекс',
     hopStationVoice: 'Ответ своим голосом звучит из колонки',

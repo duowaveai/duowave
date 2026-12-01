@@ -5,12 +5,13 @@
 // The eyes are the mark's own curves (mark.ts): a capsule at rest, an arch when it smiles. A flat head can't turn, so the
 // 3D turn toward the gaze shows as a slightly larger eye shift.
 //
-// The bubble (bubble.ts) drawn flat: a faint back wall, the three balls of light (radial gradients, clipped to the
-// body), the front wall clear in the middle and pale toward the rim (a radial gradient standing in for the 3D fresnel),
-// a thin rainbow rim and the two window glares where the 3D lights put them.
+// The bubble (bubble.ts) drawn flat: a faint back wall, the light inside (the core: the body's outline at 88 % with an
+// elliptical gradient; the two balls: radial gradients; all clipped to the body), the front wall clear in the middle
+// and pale toward the rim (a radial gradient standing in for the 3D fresnel), a thin rainbow rim and the two window
+// glares where the 3D lights put them.
 
 import { type Body, type BodyHost } from '../../engine/types.ts';
-import { INNER, bubbleOf, cssRgb } from './bubble.ts';
+import { INNER, bubbleOf, cssRgb, glowAt } from './bubble.ts';
 import { CHEEK, DEEVI_COLORS, LOOKS } from './looks.ts';
 import { EYE_LEFT, EYE_RIGHT, EYE_Y, archEye, mixShape, openEye } from './mark.ts';
 import { type DeeviState, dotRadius, eyeOf, innerOf, mouthOf, ringOf, shadowOf } from './rig.ts';
@@ -52,24 +53,27 @@ const WALL: Array<[number, number]> = [
     [0.97, 0.7],
     [1, 0.84],
 ];
-/** A ball of light from its centre (0) to its edge (1): the 3D ball's `pow(cos, 1.1)` seen flat. */
-const GLOW: Array<[number, number]> = [
-    [0, 1],
-    [0.3, 0.95],
-    [0.5, 0.85],
-    [0.7, 0.69],
-    [0.85, 0.49],
-    [0.95, 0.28],
-    [1, 0],
-];
+/** Light `i` from its middle to its edge, as gradient stops: the 3D light's fade (bubble.ts `glowAt`) seen flat.
+ * A ball's gradient is its circle. The core's is the ellipse inside its box: the body is a box of 0.3 × 0.5 swept by a
+ * ball of 0.85 (scene3d.ts), so its light at `rho` of the way out lies at about `coreAt(rho)` of the half-size along
+ * the axes. Its last stop, just inside the edge, carries on to the edge and into the corners, which reach past the
+ * ellipse; the edge itself is the outline's, as in 3D, where the light drops from about half to nothing in the last
+ * few percent. */
+const coreAt = (rho: number): number => (0.15 + 0.85 * rho + (0.25 + 0.85 * rho) / 1.1) / 2;
+const glowStops = (i: number): Array<[number, number]> => {
+    const { shape, falloff } = INNER[i];
+    return shape === 'body'
+        ? [0, 0.3, 0.5, 0.7, 0.8, 0.9, 0.95].map((rho) => [coreAt(rho), glowAt(rho, falloff)])
+        : [0, 0.3, 0.5, 0.7, 0.85, 0.95, 1].map((rho) => [rho, glowAt(rho, falloff)]);
+};
 /** The glares, where the 3D lights put them: up-left and, smaller, down-right. */
 const GLARES = [
     { cx: 83, cy: 68, rx: 20, ry: 13, angle: -38, alpha: 0.75 },
     { cx: 176, cy: 178, rx: 9, ry: 6, angle: -40, alpha: 0.35 },
 ];
 
-/** The bubble's static parts as markup: gradients (by `id`), back wall, clip, front wall, rim, glares. The balls of light
- * go between the walls (`inner`). */
+/** The bubble's static parts as markup: gradients (by `id`), back wall, clip, front wall, rim, glares. The light inside
+ * goes between the walls (`inner`). */
 function bubbleMarkup(id: string, inner: string, look = bubbleOf(rgbOf(LOOKS.idle.color))): { defs: string; body: string } {
     const stops = (list: Array<[number, number]>, color: string): string =>
         list.map(([at, alpha]) => `<stop offset="${at}" stop-color="${color}" stop-opacity="${alpha}"/>`).join('');
@@ -77,9 +81,7 @@ function bubbleMarkup(id: string, inner: string, look = bubbleOf(rgbOf(LOOKS.idl
     const defs =
         `<clipPath id="${id}-clip"><path d="${BODY}"/></clipPath>` +
         `<radialGradient id="${id}-wall" cx="0.5" cy="0.5" r="0.5">${stops(WALL, shell)}</radialGradient>` +
-        look.inner
-            .map((c, i) => `<radialGradient id="${id}-in${i}">${stops(GLOW, cssRgb(c))}</radialGradient>`)
-            .join('') +
+        look.inner.map((c, i) => `<radialGradient id="${id}-in${i}">${stops(glowStops(i), cssRgb(c))}</radialGradient>`).join('') +
         `<radialGradient id="${id}-glare">${stops(
             [
                 [0, 1],
@@ -108,13 +110,21 @@ const rgbOf = (hex: string): number[] => {
     return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 };
 
-/** The balls of light at rest (idle, the start of their paths), as markup. */
+/** Light `i` inside the bubble, centred at (`x`, `y`) on the 256 canvas with size `r` (rig.ts `innerOf`): the core is
+ * the body's outline scaled about its centre, a ball is a circle. */
+const coreTransform = (x: number, y: number, r: number): string => `translate(${x} ${y}) scale(${r}) translate(${-CX} ${-CENTRE_Y})`;
+function innerShape(id: string, i: number, x: number, y: number, r: number, alpha: number): string {
+    const paint = `data-inner="${i}" fill="url(#${id}-in${i})" opacity="${alpha}"`;
+    return INNER[i].shape === 'body'
+        ? `<path d="${BODY}" transform="${coreTransform(x, y, r)}" ${paint}/>`
+        : `<circle cx="${x}" cy="${y}" r="${r * U}" ${paint}/>`;
+}
+
+/** The light inside at rest (idle, the start of its paths), as markup. */
 function innerStill(id: string): string {
-    return INNER.map((b, i) => {
-        const x = CX + Math.sin(b.phase) * b.ax * U;
-        const y = CENTRE_Y - Math.cos(b.phase) * b.ay * U;
-        return `<circle cx="${x}" cy="${y}" r="${b.r * U}" fill="url(#${id}-in${i})" opacity="${b.alpha}"/>`;
-    }).join('');
+    return INNER.map((b, i) =>
+        innerShape(id, i, CX + Math.sin(b.phase) * b.ax * U, CENTRE_Y - Math.cos(b.phase) * b.ay * U, b.r, b.alpha),
+    ).join('');
 }
 
 /** Deevi standing still in `idle`, as markup (Character.still): the same framing as the live body, whatever the box's
@@ -157,15 +167,12 @@ export function createFlat(host: BodyHost): Body<DeeviState> {
     const head = el('g', {}, rig); // tilt, pivot in the centre
 
     // The bubble: static markup (shared with the still frame), then the parts that change are looked up once.
-    const bubble = bubbleMarkup(
-        id,
-        [0, 1, 2].map((i) => `<circle data-inner="${i}" fill="url(#${id}-in${i})"/>`).join(''),
-    );
+    const bubble = bubbleMarkup(id, innerStill(id));
     defs.insertAdjacentHTML('beforeend', bubble.defs);
     const shell = el('g', {}, head);
     shell.innerHTML = bubble.body;
     const backWall = shell.firstElementChild as SVGPathElement;
-    const balls = Array.from(shell.querySelectorAll<SVGCircleElement>('circle[data-inner]'));
+    const lights = Array.from(shell.querySelectorAll<SVGGraphicsElement>('[data-inner]'));
     const wallStops = Array.from(defs.querySelectorAll(`#${id}-wall stop`));
     const innerStops = [0, 1, 2].map((i) => Array.from(defs.querySelectorAll(`#${id}-in${i} stop`)));
     let painted = '';
@@ -238,12 +245,17 @@ export function createFlat(host: BodyHost): Body<DeeviState> {
         draw(s) {
             const p = s.pose;
             paint(s);
-            balls.forEach((ball, i) => {
+            lights.forEach((light, i) => {
                 const b = innerOf(s, i);
-                ball.setAttribute('cx', String(CX + b.x * U));
-                ball.setAttribute('cy', String(CENTRE_Y - b.y * U));
-                ball.setAttribute('r', String(b.r * U));
-                ball.setAttribute('opacity', String(b.alpha));
+                const x = CX + b.x * U;
+                const y = CENTRE_Y - b.y * U;
+                if (INNER[i].shape === 'body') light.setAttribute('transform', coreTransform(x, y, b.r));
+                else {
+                    light.setAttribute('cx', String(x));
+                    light.setAttribute('cy', String(y));
+                    light.setAttribute('r', String(b.r * U));
+                }
+                light.setAttribute('opacity', String(b.alpha));
             });
             rig.setAttribute(
                 'transform',

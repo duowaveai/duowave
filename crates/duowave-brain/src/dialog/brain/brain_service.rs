@@ -74,6 +74,11 @@ const ACCESS_ACTIVE: &str = "access.active";
 const ACCESS_TIER: &str = "access.tier";
 const ACCESS_PLAN: &str = "access.plan";
 const ACCESS_ENDS: &str = "access.endsAt";
+/// The models a key's service names for the profiles at its sign-in (DuoWave's `defaults`), kept on its row beside its
+/// word on the access: what «Выбирать самому» takes from that account (docs/plans/one-interface.md, stage 10).
+const DEFAULTS_PREFIX: &str = "defaults.";
+const DEFAULTS_FAST: &str = "defaults.fast";
+const DEFAULTS_SMART: &str = "defaults.smart";
 
 /// A provider's access as its service told it (DuoWave's): active or not, its kind, the plan, until when, and what its
 /// last refusal asks of the owner. The panel words it by the kind and shows no date (the owner, 22.11): «Пробная
@@ -244,10 +249,17 @@ pub struct ChoiceView {
     /// «Когда кончился лимит, а запасной нет»: ask once, Alice, or the words (docs/plans/provider-limits.md).
     #[serde(rename = "onLimit")]
     pub on_limit: OnLimit,
+    /// «Выбирать самому» (docs/plans/one-interface.md, stage 10): the gateway keeps the fast model, and `fast` is what it
+    /// took; it takes `fast: "auto"` (and so says this gateway, which a gateway without it never does).
+    #[serde(rename = "autoFast")]
+    pub auto_fast: bool,
+    /// The same for the smart model.
+    #[serde(rename = "autoSmart")]
+    pub auto_smart: bool,
 }
 
 /// `backup: "auto"` in a choice: «пусть выберет шлюз» — no backup of a person's and no «не нужна»: the gateway sets
-/// one by itself when it may (default 6).
+/// one by itself when it may (default 6). The same word for the fast and the smart model: «Выбирать самому».
 pub const AUTO_BACKUP: &str = "auto";
 
 /// The model .env describes: it answers while the panel has chosen nothing.
@@ -365,6 +377,8 @@ struct Seen {
     lets: [bool; 3],
     /// The providers paused by a limit now, by id (docs/plans/provider-limits.md).
     limited: HashSet<String>,
+    /// The device chosen for thinking («Где работает»): an entry's id, or `self`.
+    chosen: Option<String>,
 }
 
 impl Seen {
@@ -531,7 +545,7 @@ impl BrainService {
         let limited = self.paused_providers();
         let Some(helpers) = self.helpers.get() else { return Seen { limited, ..Seen::default() } };
         let lets = [Reach::Home, Reach::Mine, Reach::Foreign].map(|reach| helpers.lets(reach));
-        Seen { known: true, helpers: helpers.model_helpers(), lets, limited }
+        Seen { known: true, helpers: helpers.model_helpers(), lets, limited, chosen: helpers.chosen_device() }
     }
 
     /// The providers a limit pauses now: «Мозг» passes them by until their probe is due.
@@ -562,6 +576,8 @@ impl BrainService {
                 backup_by: choice.backup_by,
                 auto_backup: true,
                 on_limit: choice.on_limit.unwrap_or_default(),
+                auto_fast: choice.auto_fast,
+                auto_smart: choice.auto_smart,
             },
             note: self.note(&rows, &choice, &seen),
             invite: self.has_invite(),
@@ -642,12 +658,12 @@ impl BrainService {
             };
             let options = match (preset, input.get("options")) {
                 (Some(preset), Some(value)) => {
-                    // The service's word on the access is not the panel's to change.
+                    // The service's word on the access and on its models is not the panel's to change.
                     let mut given = fields(preset, Some(value));
                     given.extend(
                         row.options
                             .iter()
-                            .filter(|(name, _)| name.starts_with(ACCESS_PREFIX))
+                            .filter(|(name, _)| name.starts_with(ACCESS_PREFIX) || name.starts_with(DEFAULTS_PREFIX))
                             .map(|(name, value)| (name.clone(), value.clone())),
                     );
                     Some(json!(given).to_string())
@@ -695,11 +711,14 @@ impl BrainService {
             }
             let choice = self.settings.peek(&BRAIN)?.unwrap_or_default();
             let answering = |pick: &Option<BrainPick>| pick.as_ref().is_some_and(|pick| pick.provider == id);
-            if answering(&choice.fast) || answering(&choice.smart) {
+            // A model the gateway keeps by itself («Выбирать самому») holds nothing back: it is taken anew after.
+            if (answering(&choice.fast) && !choice.auto_fast) || (answering(&choice.smart) && !choice.auto_smart) {
                 return Err(ApiError::conflict(crate::tr!(
                     "Этот провайдер сейчас отвечает. Сначала выберите другую модель."
                 )));
             }
+            let auto_pick =
+                (answering(&choice.fast) && choice.auto_fast) || (answering(&choice.smart) && choice.auto_smart);
             // The gateway's own pick is no person's choice to keep: it goes with its provider, and after the removal's
             // news the gateway looks again among the clouds left (keep_backup). A person's backup stays theirs to change.
             let gateways_pick = answering(&choice.backup) && choice.backup_by == Some(BackupBy::Gateway);
@@ -712,10 +731,16 @@ impl BrainService {
             if self.db.with(|c| c.execute("DELETE FROM llm_providers WHERE id = ?1", params![id]))? == 0 {
                 return Err(missing());
             }
-            if gateways_pick {
+            if gateways_pick || auto_pick {
                 let mut next = choice;
-                next.backup = None;
-                next.backup_by = None;
+                if gateways_pick {
+                    next.backup = None;
+                    next.backup_by = None;
+                }
+                if auto_pick {
+                    let rows = self.load_rows()?;
+                    self.apply_auto(&rows, &mut next);
+                }
                 self.settings.set(&BRAIN, &next, actor.clone())?;
             }
             self.secrets.delete_all(&format!("llm:{id}:"))?;
@@ -850,9 +875,14 @@ impl BrainService {
         let mut options: BTreeMap<String, String> = row
             .options
             .iter()
-            .filter(|(name, _)| !name.starts_with(ACCESS_PREFIX))
+            .filter(|(name, _)| !name.starts_with(ACCESS_PREFIX) && !name.starts_with(DEFAULTS_PREFIX))
             .map(|(n, v)| (n.clone(), v.clone()))
             .collect();
+        for (name, model) in [(DEFAULTS_FAST, &grant.fast), (DEFAULTS_SMART, &grant.smart)] {
+            if let Some(model) = model.as_ref().filter(|model| !model.is_empty()) {
+                options.insert(name.into(), model.clone());
+            }
+        }
         if let Some(access) = &grant.access {
             options.insert(ACCESS_ACTIVE.into(), access.active.to_string());
             if let Some(tier) = &access.tier {
@@ -886,16 +916,22 @@ impl BrainService {
         let choice = self.settings.peek(&BRAIN)?.unwrap_or_default();
         let ours = |pick: &Option<BrainPick>| pick.as_ref().is_some_and(|pick| pick.provider == id);
         let mut input = Map::new();
-        for (profile, model, chosen) in [("fast", &grant.fast, &choice.fast), ("smart", &grant.smart, &choice.smart)] {
-            if let Some(model) = model.as_ref().filter(|_| first || ours(chosen)) {
+        // A profile the gateway keeps by itself («Выбирать самому») is left to it: it takes the service's word from the
+        // row (`apply_grant`) at its next look.
+        for (profile, model, chosen, auto) in [
+            ("fast", &grant.fast, &choice.fast, choice.auto_fast),
+            ("smart", &grant.smart, &choice.smart, choice.auto_smart),
+        ] {
+            if let Some(model) = model.as_ref().filter(|_| !auto && (first || ours(chosen))) {
                 input.insert(profile.into(), json!({ "provider": id, "model": model }));
             }
         }
         if input.is_empty() {
+            self.keep_auto();
             return Ok(());
         }
         // A smart left out follows the fast one (`choose`): kept as it was when the service names only «быстрый».
-        if !input.contains_key("smart") {
+        if !input.contains_key("smart") && !choice.auto_smart {
             if let Some(smart) = &choice.smart {
                 input.insert("smart".into(), json!({ "provider": smart.provider, "model": smart.model }));
             }
@@ -927,6 +963,15 @@ impl BrainService {
                 next.backup_by = None;
                 continue;
             }
+            // «Выбирать самому» (docs/plans/one-interface.md, stage 10): the gateway takes the model below
+            // (`apply_auto`) and keeps it after every change of the accounts (`keep_auto`).
+            if value.as_str() == Some(AUTO_BACKUP) {
+                match profile {
+                    "fast" => next.auto_fast = true,
+                    _ => next.auto_smart = true,
+                }
+                continue;
+            }
             let pick = if value.is_null() {
                 None
             } else {
@@ -945,8 +990,9 @@ impl BrainService {
                 Some(BrainPick { provider: provider.to_string(), model })
             };
             match profile {
-                "fast" => next.fast = pick,
-                "smart" => next.smart = pick,
+                // A person's own pick, or «по умолчанию» (null): the gateway no longer keeps it.
+                "fast" => (next.fast, next.auto_fast) = (pick, false),
+                "smart" => (next.smart, next.auto_smart) = (pick, false),
                 _ => {
                     // A person's choice is theirs; their «не нужна» is remembered: the gateway sets none by itself.
                     next.backup_by = if pick.is_some() { None } else { Some(BackupBy::Declined) };
@@ -969,6 +1015,9 @@ impl BrainService {
                     )))
                 }
             }
+        }
+        if next.auto_fast || next.auto_smart {
+            self.apply_auto(&rows, &mut next);
         }
         if next.fast.is_none() {
             next.smart = None;
@@ -2038,6 +2087,72 @@ fn candidate<'a>(
     (None, unlisted)
 }
 
+/// A row's model for a profile as its service names it: its own word kept at its sign-in (DuoWave's `defaults`), then
+/// the preset's suggestion while its list holds it (or is not known yet); for the fast profile also a fast model of the
+/// preset its list holds by its exact id. None — it names none.
+fn named_model(row: &ProviderRow, profile: ModelProfile) -> Option<String> {
+    let own_word = match profile {
+        ModelProfile::Fast => DEFAULTS_FAST,
+        ModelProfile::Smart => DEFAULTS_SMART,
+    };
+    if let Some(model) = row.options.get(own_word).filter(|model| !model.is_empty()) {
+        return Some(model.clone());
+    }
+    let preset = preset_of(&row.preset)?;
+    let id = |model: &str| model.strip_prefix("models/").unwrap_or(model).to_string();
+    let listed = |model: &str| row.models.is_empty() || row.models.iter().any(|known| id(known) == model);
+    let suggested = preset.suggested.as_ref().map(|suggested| match profile {
+        ModelProfile::Fast => suggested.fast,
+        ModelProfile::Smart => suggested.smart,
+    });
+    if let Some(model) = suggested.filter(|model| !model.is_empty() && listed(model)) {
+        return Some(model.to_string());
+    }
+    if profile == ModelProfile::Fast {
+        return preset.fast.iter().find_map(|hint| row.models.iter().find(|model| id(model) == *hint)).cloned();
+    }
+    None
+}
+
+/// An account «Выбирать самому» may take: a provider of the panel with its key or its sign-in — not a helper's model,
+/// not a server at home without a key —, and not refused by «Выход в интернет» now.
+fn usable_for_auto(row: &ProviderRow, secrets: &SecretsService, refused: &dyn Fn(&str) -> bool) -> bool {
+    row.helper().is_none() && (secrets.has(&key_of(&row.id)) || secrets.has(&record_id(&row.id))) && !refused(&row.id)
+}
+
+/// What «Выбирать самому» takes (docs/plans/one-interface.md, stage 10, item 5), over the rows in the panel's order.
+/// The fast model: on the account that answers now while it may — the model its service names, else the one it has —,
+/// else on the first account whose service names one, else the pick as it is while its provider is there. The smart
+/// model: on the fast one's account when its service names one, else on the first account that names one, else the
+/// fast one.
+fn auto_choice(
+    rows: &[ProviderRow],
+    choice: &Brain,
+    usable: &dyn Fn(&ProviderRow) -> bool,
+) -> (Option<BrainPick>, Option<BrainPick>) {
+    let account = |id: &str| rows.iter().find(|row| row.id == id && usable(row));
+    let pick = |row: &ProviderRow, model: String| BrainPick { provider: row.id.clone(), model };
+    let first_naming = |profile: ModelProfile| {
+        rows.iter().filter(|row| usable(row)).find_map(|row| named_model(row, profile).map(|model| pick(row, model)))
+    };
+    let fast = choice
+        .fast
+        .as_ref()
+        .and_then(|now| {
+            account(&now.provider)
+                .map(|row| pick(row, named_model(row, ModelProfile::Fast).unwrap_or_else(|| now.model.clone())))
+        })
+        .or_else(|| first_naming(ModelProfile::Fast))
+        .or_else(|| choice.fast.clone().filter(|now| rows.iter().any(|row| row.id == now.provider)));
+    let smart = fast
+        .as_ref()
+        .and_then(|fast| account(&fast.provider))
+        .and_then(|row| named_model(row, ModelProfile::Smart).map(|model| pick(row, model)))
+        .or_else(|| first_naming(ModelProfile::Smart))
+        .or_else(|| fast.clone());
+    (fast, smart)
+}
+
 /// How far a helper's row reaches, as its options say it.
 fn reach_word(reach: Reach) -> &'static str {
     if reach == Reach::Home {
@@ -2087,6 +2202,7 @@ impl BrainService {
             Some((row, pick)) => judge_row(row, &pick.model, seen),
             None => judge_env(self.env.slot(profile)?, seen),
         };
+        let chosen = self.on_chosen_device(rows, seen, chosen);
         let backup = choice
             .backup
             .as_ref()
@@ -2164,6 +2280,34 @@ impl BrainService {
             (Why::Away(whose), Some(backup)) => both_away(whose, backup.whose.as_ref()),
         };
         Some(Answer::Words(words))
+    }
+
+    /// «Где работает» (docs/plans/one-interface.md, stage 10, item 6): a model of the home — a helper's or a model
+    /// server of this computer — goes to the device chosen for thinking while that device gives a model now and the
+    /// regulator lets it out: the same model when that device's list holds it, else the first of its list. A cloud, the
+    /// .env model, or a device away: as chosen.
+    fn on_chosen_device<'a>(&self, rows: &'a [ProviderRow], seen: &Seen, chosen: Pick<'a>) -> Pick<'a> {
+        let (Some(device), Some(whose)) = (seen.chosen.as_deref(), chosen.whose.as_ref()) else { return chosen };
+        if whose.id == device {
+            return chosen;
+        }
+        let row =
+            seen.helpers.iter().filter(|helper| helper.id == device && helper.up).find_map(|helper| {
+                match &helper.provider {
+                    Some(id) => rows.iter().find(|row| row.id == *id),
+                    None => rows.iter().find(|row| row.helper() == Some(helper.id.as_str())),
+                }
+            });
+        let Some(row) = row.filter(|row| !self.refused(&row.id)) else { return chosen };
+        let Some(model) = row.models.iter().find(|model| **model == chosen.model).or(row.models.first()) else {
+            return chosen;
+        };
+        let there = judge_row(row, model, seen);
+        if there.judged == Judged::Open {
+            there
+        } else {
+            chosen
+        }
     }
 
     /// A pick's slot, without a backup. The caller holds `mutation`.
@@ -2481,6 +2625,8 @@ impl BrainService {
         if !self.owns() {
             return;
         }
+        // The fast and the smart model the gateway keeps by itself first: the backup is judged beside them.
+        self.keep_auto();
         let seen = self.seen();
         let (rows, choice) = self.snapshot();
         if !wants_backup(&rows, &choice, &seen) {
@@ -2518,6 +2664,68 @@ impl BrainService {
             }
             Ok(false) => {}
             Err(error) => tracing::warn!(target: "brain", "the backup is not set: {}", error.message),
+        }
+    }
+
+    /// The fast and the smart model the gateway keeps by itself, taken over `rows` into `next` (`auto_choice`). The caller
+    /// holds `mutation`.
+    fn apply_auto(&self, rows: &[ProviderRow], next: &mut Brain) {
+        let usable = |row: &ProviderRow| usable_for_auto(row, &self.secrets, &|provider| self.refused(provider));
+        let (fast, smart) = auto_choice(rows, next, &usable);
+        if next.auto_fast {
+            next.fast = fast;
+        }
+        if next.auto_smart {
+            next.smart = smart;
+        }
+        if next.fast.is_none() {
+            next.smart = None;
+        }
+    }
+
+    /// «Выбирать самому» (docs/plans/one-interface.md, stage 10, item 5): while it is on for a profile, the gateway keeps
+    /// that profile's model after every change — a provider came, went, signed in, listed its models, or VPN refuses
+    /// it —; «Мозг» says what it took. Only on a gateway that keeps its own settings, as its own backup.
+    pub fn keep_auto(&self) {
+        if !self.owns() {
+            return;
+        }
+        let set = || -> Result<Option<Brain>, ApiError> {
+            let _mutation = self.lock();
+            let mut next = self.settings.peek(&BRAIN)?.unwrap_or_default();
+            if !next.auto_fast && !next.auto_smart {
+                return Ok(None);
+            }
+            let before = next.clone();
+            self.apply_auto(&self.load_rows()?, &mut next);
+            if next == before {
+                return Ok(None);
+            }
+            self.settings.set(&BRAIN, &next, None)?;
+            self.reload()?;
+            Ok(Some(next))
+        };
+        match set() {
+            Ok(Some(next)) => {
+                let named = |pick: &Option<BrainPick>| {
+                    pick.as_ref().map(|pick| format!("{} via {}", pick.model, pick.provider)).unwrap_or("none".into())
+                };
+                tracing::info!(
+                    target: "brain",
+                    "the models chosen by the gateway: fast {}, smart {}",
+                    named(&next.fast),
+                    named(&next.smart)
+                );
+                self.events.emit(GatewayEvent::BrainChanged {
+                    change: "choice.auto".into(),
+                    provider_id: None,
+                    actor: None,
+                });
+            }
+            Ok(None) => {}
+            Err(error) => {
+                tracing::warn!(target: "brain", "the models are not chosen by the gateway: {}", error.message)
+            }
         }
     }
 
@@ -3141,6 +3349,8 @@ pub mod tests {
     pub struct FakeHelpers {
         pub list: Mutex<Vec<ModelHelper>>,
         pub shut: Mutex<Vec<Reach>>,
+        /// The device chosen for thinking («Где работает»).
+        pub chosen: Mutex<Option<String>>,
     }
 
     impl FakeHelpers {
@@ -3158,6 +3368,10 @@ pub mod tests {
         pub(crate) fn shut(&self, reaches: &[Reach]) {
             *self.shut.lock().unwrap() = reaches.to_vec();
         }
+
+        pub(crate) fn choose(&self, device: Option<&str>) {
+            *self.chosen.lock().unwrap() = device.map(str::to_string);
+        }
     }
 
     impl ModelHelpers for FakeHelpers {
@@ -3167,6 +3381,10 @@ pub mod tests {
 
         fn lets(&self, reach: Reach) -> bool {
             !self.shut.lock().unwrap().contains(&reach)
+        }
+
+        fn chosen_device(&self) -> Option<String> {
+            self.chosen.lock().unwrap().clone()
         }
     }
 
@@ -3563,6 +3781,43 @@ pub mod tests {
             (now.state, now.helper.as_deref(), now.reason.as_deref()),
             (Answering::Fallback, Some("home-b"), Some("А не на связи"))
         );
+    }
+
+    /// «Где работает» (docs/plans/one-interface.md, stage 10): a model of the home goes to the device chosen for
+    /// thinking while it gives a model — the same model when it has it —, and back to the chosen row when it is away.
+    /// A cloud model is not moved.
+    #[tokio::test]
+    async fn a_home_model_goes_to_the_device_chosen_for_thinking_while_it_is_up() {
+        let (_at_b, b_url) = service().await;
+        let (brain, helpers, _) = with_helpers();
+        helpers.set(vec![
+            model_helper("home-a", "А", "http://127.0.0.1:9/v1", true),
+            model_helper("home-b", "Б", &b_url, true),
+        ]);
+        brain.keep_helper_models().unwrap();
+        let (a, b) = (row_of(&brain, "home-a").unwrap().id, row_of(&brain, "home-b").unwrap().id);
+        listed(&brain, &a, &["small-model"]);
+        listed(&brain, &b, &["big-model", "small-model"]);
+        choose(&brain, json!({"fast": {"provider": a, "model": "small-model"}}));
+        assert_eq!(brain.now(ModelProfile::Fast).helper.as_deref(), Some("home-a"), "none chosen: as picked");
+        helpers.choose(Some("home-b"));
+        let slot = brain.slot(ModelProfile::Fast).unwrap();
+        assert_eq!((slot.provider.as_str(), slot.model.as_str()), (b.as_str(), "small-model"), "the same model there");
+        let now = brain.now(ModelProfile::Fast);
+        assert_eq!((now.state, now.helper.as_deref()), (Answering::Ready, Some("home-b")));
+        // Away: the chosen row answers as before the choice.
+        helpers.up("home-b", false);
+        assert_eq!(brain.now(ModelProfile::Fast).helper.as_deref(), Some("home-a"));
+        helpers.up("home-b", true);
+        // A device not giving a model at all, or one the regulator keeps in, changes nothing either.
+        helpers.choose(Some("home-z"));
+        assert_eq!(brain.now(ModelProfile::Fast).helper.as_deref(), Some("home-a"));
+        // A cloud model is no model of the home: it stays where it is.
+        helpers.choose(Some("home-b"));
+        let cloud = brain.add(&input(json!({"preset": "claude", "key": "sk-ant-test-0001"})), None).unwrap().id;
+        choose(&brain, json!({"fast": {"provider": cloud, "model": "claude-haiku-5-5"}}));
+        let now = brain.now(ModelProfile::Fast);
+        assert_eq!((now.provider.as_deref(), now.helper.as_deref()), (Some(cloud.as_str()), None));
     }
 
     #[tokio::test]
@@ -3972,9 +4227,83 @@ pub mod tests {
         assert_eq!(brain.view().choice.backup, None);
         brain.keep_backup();
         assert_eq!(brain.view().choice.backup, Some(taken));
-        // Only the backup is the gateway's to choose; the view says that this gateway takes "auto".
-        assert!(brain.choose(&object(json!({"fast": "auto"})), None).is_err());
-        assert_eq!(serde_json::to_value(brain.view().choice).unwrap()["autoBackup"], true);
+        // The view says that this gateway takes "auto": for the backup, and for the fast and the smart model, off here.
+        let choice = serde_json::to_value(brain.view().choice).unwrap();
+        assert_eq!(
+            (&choice["autoBackup"], &choice["autoFast"], &choice["autoSmart"]),
+            (&json!(true), &json!(false), &json!(false))
+        );
+    }
+
+    /// «Выбирать самому» (docs/plans/one-interface.md, stage 10): the gateway takes the fast and the smart model of the
+    /// first account whose service names them, keeps them while that account answers, takes another when it goes; a
+    /// person's own pick turns it off for that model.
+    #[tokio::test]
+    async fn choosing_by_itself_takes_the_models_an_account_names_and_keeps_them() {
+        let (brain, _) = brain();
+        // Nothing by keys yet: «auto» is kept with nothing to take, and the .env model answers.
+        let view = brain.choose(&object(json!({"fast": "auto", "smart": "auto"})), None).unwrap();
+        assert!(view.choice.auto_fast && view.choice.auto_smart);
+        assert_eq!((view.choice.fast, view.choice.smart), (None, None));
+        // A server at home without a key is no account to take.
+        brain.add(&input(json!({"preset": "ollama"})), None).unwrap();
+        // An account whose service names its models: taken.
+        let claude = brain.add(&input(json!({"preset": "claude", "key": "sk-ant-test-0001"})), None).unwrap().id;
+        brain.keep_auto();
+        let view = brain.view();
+        assert_eq!(view.choice.fast, Some(BrainPick { provider: claude.clone(), model: "claude-haiku-5-5".into() }));
+        assert_eq!(view.choice.smart, Some(BrainPick { provider: claude.clone(), model: "claude-sonnet-5-5".into() }));
+        let shown = serde_json::to_value(&view.choice).unwrap();
+        assert_eq!((&shown["autoFast"], &shown["autoSmart"]), (&json!(true), &json!(true)));
+        assert_eq!(brain.status().profiles.fast.unwrap().model, "claude-haiku-5-5", "it answers");
+        // An account later in the panel's order takes nothing while the first answers.
+        let openai = brain.add(&input(json!({"preset": "openai", "key": "sk-test-key-1234"})), None).unwrap().id;
+        listed(&brain, &openai, &["gpt-5", "gpt-5-mini"]);
+        brain.keep_auto();
+        assert_eq!(brain.view().choice.fast.unwrap().provider, claude);
+        // The account goes: the gateway's own pick holds nothing back, and the next account that names a model is
+        // taken; it names no smart one, so the smart follows the fast.
+        brain.remove(&claude, None).unwrap();
+        let view = brain.view();
+        let mini = BrainPick { provider: openai.clone(), model: "gpt-5-mini".into() };
+        assert_eq!((view.choice.fast.as_ref(), view.choice.smart.as_ref()), (Some(&mini), Some(&mini)));
+        // A person's own pick is theirs: the gateway no longer keeps that model, and it holds its provider back.
+        let view = brain.choose(&object(json!({"smart": {"provider": openai, "model": "gpt-5"}})), None).unwrap();
+        assert!(view.choice.auto_fast && !view.choice.auto_smart);
+        assert_eq!(view.choice.smart.unwrap().model, "gpt-5");
+        assert_eq!(brain.remove(&openai, None).unwrap_err().status, axum::http::StatusCode::CONFLICT);
+        // Stored and read again as it was.
+        let stored = brain.settings.peek(&BRAIN).unwrap().unwrap();
+        assert!(stored.auto_fast && !stored.auto_smart);
+    }
+
+    /// The models a service names for «Выбирать самому»: its own word from its sign-in, the preset's suggestion while its
+    /// list holds it, a fast model of the preset by its exact id.
+    #[test]
+    fn a_service_names_its_models_by_its_own_word_then_the_presets() {
+        let row = |preset: &str, options: &[(&str, &str)], models: &[&str]| ProviderRow {
+            id: preset.into(),
+            preset: preset.into(),
+            kind: ProviderKind::OpenAi,
+            title: preset.into(),
+            base_url: None,
+            options: options.iter().map(|(name, value)| (name.to_string(), value.to_string())).collect(),
+            models: models.iter().map(|model| model.to_string()).collect(),
+            last_check: None,
+            created_at: String::new(),
+            updated_at: String::new(),
+        };
+        let duowave =
+            row("duowave", &[(DEFAULTS_FAST, "dw-fast"), (DEFAULTS_SMART, "dw-smart")], &["dw-fast", "dw-smart"]);
+        assert_eq!(named_model(&duowave, ModelProfile::Fast).as_deref(), Some("dw-fast"));
+        assert_eq!(named_model(&duowave, ModelProfile::Smart).as_deref(), Some("dw-smart"));
+        assert_eq!(named_model(&row("duowave", &[], &["dw-fast"]), ModelProfile::Fast), None, "no word: none");
+        assert_eq!(named_model(&row("claude", &[], &[]), ModelProfile::Smart).as_deref(), Some("claude-sonnet-5-5"));
+        assert_eq!(named_model(&row("claude", &[], &["claude-opus-5-5"]), ModelProfile::Smart), None, "left the list");
+        let gemini = row("gemini", &[], &["models/gemini-2.5-pro", "models/gemini-2.5-flash"]);
+        assert_eq!(named_model(&gemini, ModelProfile::Fast).as_deref(), Some("models/gemini-2.5-flash"));
+        assert_eq!(named_model(&gemini, ModelProfile::Smart), None);
+        assert_eq!(named_model(&row("openrouter", &[], &["any/model"]), ModelProfile::Fast), None);
     }
 
     #[tokio::test]

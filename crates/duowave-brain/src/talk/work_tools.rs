@@ -363,8 +363,12 @@ impl TalkLayer {
                     }
                     return Ok(fill(say.noted, &[("text", &in_sentence(text))]));
                 }
-                // A work system that takes no words on the way says so; «следи за этой» is what it can.
+                // A work system that takes no words on the way says so; «следи за этой» is what it can. An agent of
+                // its own goes on after the end: a new work, with the earlier talk.
                 if work.kind == super::works::SYSTEM {
+                    if let Some(said) = self.follow_up(&work, text, origin.clone()) {
+                        return said;
+                    }
                     let words = &pack::of(self.lang(&device)).work.system;
                     let system = executor.who(&work).unwrap_or_default();
                     return Ok(fill(words.no_tell, &[("system", &system)]));
@@ -608,16 +612,17 @@ pub fn start_tool() -> LlmTool {
         name: "work_start".into(),
         // Its rules came from checks by hand (docs/plans/audio-interface.md); the words are kept few: every one goes
         // with every question (docs/plans/fast-tools.md).
-        description: "Make a new thing for the home: a widget for the desk (default), a skill, a game or a theme — \
-                      whenever the person wants something that does not exist yet; never tell them a phrase to say \
-                      instead. Kind folder: a task for a coding agent in a work folder. Its answer is spoken as is."
+        description: "Make a new thing: a desk widget (default), skill, game or theme — whenever the person wants \
+                      something that does not exist yet; never tell them a phrase to say instead. Kind folder: a \
+                      coding agent's task in a work folder. For a connected agent they name («попроси Гермеса …»): \
+                      agent, no folder. Its answer is spoken as is."
             .into(),
         parameters: object(
             json!({
-                "brief": { "type": "string", "description": "The whole wish from the conversation, every detail, in the person's words." },
+                "brief": { "type": "string", "description": "The whole wish from the talk, every detail, in the person's words." },
                 "face": { "type": "string", "enum": ["widget", "skill", "game", "theme"] },
-                "title": { "type": "string", "description": "A short name: «Испанский: слова дня»." },
-                "new": { "type": "boolean", "description": "Confirmed: new, although a similar one was made lately." },
+                "title": { "type": "string", "description": "Short name: «Испанский: слова дня»." },
+                "new": { "type": "boolean", "description": "Confirmed: new, though a similar one was made lately." },
                 "kind": { "type": "string", "enum": ["thing", "folder"] },
                 "folder": { "type": "string", "description": "The work folder's name as said." },
                 "agent": { "type": "string", "description": "Agent or system named («дай T3 Code»)." }
@@ -630,13 +635,13 @@ pub fn start_tool() -> LlmTool {
 pub fn add_tool() -> LlmTool {
     LlmTool {
         name: "work_add".into(),
-        description: "Add to or change a thing: while it is made, into that same work — never start it over; a \
-                      ready one or one on the desk gets a new version — never a new thing. Its answer is spoken as is."
+        description: "Add to or change a thing: while it is made, into that same work — never start it over; one \
+                      ready or on the desk gets a new version — never a new thing. Its answer is spoken as is."
             .into(),
         parameters: object(
             json!({
                 "text": { "type": "string", "description": "What to add or change, in the person's words." },
-                "thing": { "type": "string", "description": "Its label from «Сейчас» («[р3]») or name; none for the last one." },
+                "thing": { "type": "string", "description": "Its «Сейчас» label («[р3]») or name; none for the last." },
                 "copy": { "type": "boolean", "description": "Agreed to copy a built-in app to change it." }
             }),
             &["text"],
@@ -647,13 +652,13 @@ pub fn add_tool() -> LlmTool {
 pub fn do_tool() -> LlmTool {
     LlmTool {
         name: "work_do".into(),
-        description: "Act on a thing being made or made lately: status, details (what was done), show (open in \
-                      the panel), desk (put on the desk), park (to drafts), stop. Its answer is spoken as is."
+        description: "Act on a thing being made or made lately: status, details (what was done), show (in the \
+                      panel), desk (onto the desk), park (to drafts), stop. Its answer is spoken as is."
             .into(),
         parameters: object(
             json!({
                 "action": { "type": "string", "enum": ["status", "details", "show", "desk", "park", "stop"] },
-                "thing": { "type": "string", "description": "Its label from «Сейчас» («[р3]») or name; none for the last one." }
+                "thing": { "type": "string", "description": "Its «Сейчас» label («[р3]») or name; none for the last." }
             }),
             &["action"],
         ),

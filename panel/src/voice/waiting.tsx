@@ -4,6 +4,9 @@
 // полоса показать не смогла) — страница работы с её кнопками (voice/waiting-model.ts). Нет таких — пилюли нет.
 // Список шлюза (`GET /api/v1/works?waiting=1`) перечитывается на каждую перемену работ и на каждое нажатие: число и то,
 // что за ним, — одно и то же.
+// In the one interface (docs/plans/one-interface.md, stages 2 and 4) there is no such pill: the face on top counts what
+// waits, and the character's panel shows each question as a card with its answers. The pill stays in the top bar of
+// the former shell (a Turbo's own panel, a speaker's panel through this computer) until it is drawn (answer 2).
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 

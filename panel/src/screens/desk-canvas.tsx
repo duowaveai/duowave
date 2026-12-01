@@ -148,9 +148,11 @@ interface Props {
     banner: ComponentChildren;
     /** `grip` — перетаскивание за шапку; у закреплённого стола его нет. */
     render: (widget: DeskWidget, menu: WidgetMenu, grip?: (event: PointerEvent) => void) => ComponentChildren;
+    /** What the place puts over the desk at its right edge, first in the float (the one interface: «Сделать своё»). */
+    float?: ComponentChildren;
 }
 
-export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, render, sceneExtra = 0 }: Props) {
+export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, render, sceneExtra = 0, float }: Props) {
     const box = useRef<HTMLDivElement>(null);
     const plane = useRef<HTMLDivElement>(null);
     const top = -SCENE_H / 2;
@@ -614,7 +616,9 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
                 </div>
             )}
             {/* Что висит поверх стола у правого края (карточка Турбо): сцена кладёт его сюда сама (useDeskFloat). */}
-            <div ref={setFloatHost} class="desk-float" />
+            <div ref={setFloatHost} class="desk-float">
+                {float}
+            </div>
             {/* Опускание под баннером — своим слоем с плавным ходом: сдвиг и масштаб поля идут без задержки. */}
             <DeskFloat.Provider value={floatHost}>
             <div class="desk-push" style={push ? { transform: `translateY(${push}px)` } : undefined}>

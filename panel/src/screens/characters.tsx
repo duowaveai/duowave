@@ -1,17 +1,19 @@
-// «Мозг» → «Персонажи»: галерея — встроенные, поставленные, «Каталог» (персонажи из ленты, ещё не поставленные) и
-// последней — «Собрать своего». Персонаж = характер (промт и регуляторы тона) + голос + оформление
-// (docs/plans/characters.md). Каталог здесь — тот же, что в «Дом» → «Пакеты», отфильтрованный по виду character
-// (screens/catalog.tsx). Карточка персонажа: аватар и приветствие, тоны, строка голоса, «Выбрать», «Тонкая настройка»
-// с полным текстом (тот же редактор и PUT /api/v1/persona), «Удалить». Голосу без модели — окно «нужна модель».
-// Ссылка `#/mind/characters/<пакет>?install` (сайт каталога) открывает персонажа, а не поставленного — его пакет с
-// кнопкой установки; после установки — персонажа и окно модели.
+// «Все персонажи» (docs/plans/one-interface.md, stage 6; page «Персонаж», `#/settings/character/all`): the installed
+// characters, those of the catalog not installed yet, and «Собрать своего» at the end. A character is a manner (its
+// text and regulators), a voice and a look (docs/plans/characters.md). The catalog here is the one of «Приложения» →
+// «Каталог», cut to characters (screens/catalog.tsx). A row opens the character's card as a window
+// (`#/settings/character/<id>`): the greeting, the manner, the voice, «Выбрать», the update, the text and «Удалить».
+// A voice without its model opens the window «нужна модель». A link with `?install` opens the catalog's card of a
+// character not installed yet; after the install, the character and the window of the model.
 
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import {
     ActiveCharacter,
     ApiError,
     CatalogEntry,
+    CharacterTone,
     CharacterView,
     CharactersView,
     ModelsView,
@@ -23,17 +25,36 @@ import {
     needsOf,
     problemOf,
 } from '../api';
-import { IconChevronRight, IconPlus } from '../icons';
+import { useAudio } from '../audio';
+import { tr } from '../i18n';
+import { Mark } from '../kit/frame';
+import { KApps, KGlobe, KPlay, KPlus, KStop } from '../kit/icons';
+import { speaksHere } from '../magicplace/filters';
+import {
+    Button,
+    Chip,
+    ChipButton,
+    Chips,
+    DangerRow,
+    IconButton,
+    Note,
+    Progress,
+    Row,
+    RowGroup,
+    Section,
+    Segments,
+    SkeletonRows,
+    State,
+    Tile,
+} from '../kit/parts';
 import { useLinkedItem, usePanel } from '../shell/context';
-import { CardNote } from '../ui/cards';
 import { diffText } from '../ui/diff';
-import { Avatar, PlayButton, markOf } from '../ui/media';
-import { Progress, useNeedsFlow, voicePill } from '../ui/needs';
-import { Sheet, SkeletonRows, WinRow, WinSection } from '../ui/sheet';
+import { Avatar, markOf, safeColor, useMediaUrl } from '../ui/media';
+import { useNeedsFlow, voicePill } from '../ui/needs';
+import { Sheet } from '../ui/sheet';
+import { byMode } from '../words';
 import {
     CatalogEntrySheet,
-    Companions,
-    NoteLine,
     PackageActions,
     canManage,
     catalogOpen,
@@ -46,25 +67,37 @@ import {
     useEngines,
     usePackageActions,
 } from './catalog';
-import { PersonaEditor, PersonaTab } from './persona';
+import { MANNERS, hasManners, mannerOf, mannerTitle, withManner } from './manners';
+import { type CharNote, NoteLine, PersonaEditor, PersonaTab } from './persona';
 import { OwnVoiceRows, VoiceWizard } from './voice-lab';
-import { tr } from '../i18n';
-import { byMode } from '../words';
+import '../kit/areas/set-char.css';
 
-/** id «Собрать своего» в адресе: `#/mind/characters/own`. */
-const OWN = 'own';
+/** The id of «Собрать своего» in the address: `#/settings/character/own`. */
+export const OWN = 'own';
 
-/** Крутилка в занятой кнопке. */
-const spin = (on: boolean) => on && <span class="spinner spinner-sm" aria-hidden="true" />;
+/** The gallery itself in the address of the one interface: `#/settings/character/all`. */
+export const ALL = 'all';
 
-type Pill = { text: string; cls: string };
+/** A word under a character: «нужна модель · 4 ГБ», «новая версия». */
+interface Tag {
+    text: string;
+    tone?: 'ok' | 'warn' | 'outline';
+}
 
-/** Персонаж по id из адреса: свой id (`p-6dbdfc39330b:arthur`, `standard`) или id его пакета (`p-6dbdfc39330b` — так ведёт сайт). */
+/** The tone of a former pill class (ui/needs.tsx, screens/catalog.tsx give them): amber asks for a look. */
+function tagOf(pill: { text: string; cls: string }): Tag {
+    return {
+        text: pill.text,
+        tone: pill.cls === 'pill-yandex' || pill.cls === 'pill-error' ? 'warn' : pill.cls === 'pill-own' ? 'ok' : undefined,
+    };
+}
+
+/** A character by the id in the address: its own id (`p-6dbdfc39330b:arthur`, `alice`) or its package's (the site leads so). */
 function findCharacter(list: CharacterView[], item: string): CharacterView | undefined {
     return list.find((entry) => entry.id === item) ?? list.find((entry) => entry.package?.id === item);
 }
 
-/** Новый текст персонажа из пакета, если шлюз его прислал; иначе — текст его карточки (persona.presets). */
+/** The package's new text of the character, if the gateway sent it; else the text of its card (persona.presets). */
 function updateText(active: ActiveCharacter | null, persona: PersonaInfo | null, id: string): string | null {
     const update = active?.update;
     if (typeof update === 'string') return update;
@@ -72,82 +105,154 @@ function updateText(active: ActiveCharacter | null, persona: PersonaInfo | null,
     return persona?.presets.find((preset) => preset.id === id)?.text ?? null;
 }
 
-/** Метки плитки: говорит, нужна модель, качается, не пойдёт здесь, новая версия, не из каталога, установлен. */
-function characterPills(character: CharacterView, active: ActiveCharacter | null, entry?: CatalogEntry): Pill[] {
-    const pills: Pill[] = [];
+/** The words under a character's row: needs a model, downloads, does not go here, a new version, not from the catalog. */
+function characterTags(character: CharacterView, active: ActiveCharacter | null, entry?: CatalogEntry): Tag[] {
+    const tags: Tag[] = [];
     const speaking = active?.id === character.id;
-    if (speaking) pills.push({ text: tr.characters.speaks, cls: 'pill-own' });
-    if (entry?.state === 'update' || (speaking && active?.update)) pills.push({ text: tr.characters.newVersion, cls: 'pill-agent' });
-    if (character.problem) pills.push({ text: tr.characters.pillDoesntFit, cls: 'pill-off' });
+    if (entry?.state === 'update' || (speaking && active?.update)) tags.push({ text: tr.characters.newVersion, tone: 'outline' });
+    if (character.problem) tags.push({ text: tr.characters.pillDoesntFit });
     const voice = voicePill(character.voice);
-    if (voice) pills.push(voice);
-    // Чей голос — никто не проверял (свой источник): сказать прежде всего прочего о пакете.
-    if (character.voiceOrigin === 'unknown') pills.push({ text: tr.characters.voiceNotChecked, cls: 'pill-yandex' });
-    else if (character.package && !character.package.verified) pills.push({ text: tr.characters.notFromCatalog, cls: 'pill-off' });
-    else if (character.package && pills.length === 0) pills.push({ text: tr.characters.pillInstalled, cls: 'pill-off' });
-    return pills.slice(0, 2);
+    if (voice) tags.push(tagOf(voice));
+    // Whose voice it is nobody checked (an own source): said before anything else about the package.
+    if (character.voiceOrigin === 'unknown') tags.push({ text: tr.characters.voiceNotChecked, tone: 'warn' });
+    else if (character.package && !character.package.verified) tags.push({ text: tr.characters.notFromCatalog });
+    return tags.slice(0, 2);
 }
 
-/** Плитка галереи: аватар, имя, строка, метки; ▶ — фраза-пробник, слышно до установки и без модели. */
-function Tile({
-    id,
-    title,
-    line,
-    avatar,
-    color,
-    mark,
-    sample,
-    pills,
-    active = false,
-    dim = false,
-    add = false,
-    onOpen,
-}: {
-    id: string;
-    title: string;
-    line: string;
-    avatar?: string | null;
-    color?: string | null;
-    mark?: 'voice';
-    sample?: string | null;
-    pills: Pill[];
-    active?: boolean;
-    dim?: boolean;
-    add?: boolean;
-    onOpen: () => void;
-}) {
+/** The words of a row under its line. */
+function Tags({ tags }: { tags: Tag[] }) {
+    if (tags.length === 0) return null;
     return (
-        <div class={`char-tile${active ? ' is-active' : ''}${dim ? ' is-dim' : ''}${add ? ' is-add' : ''}`}>
-            <button type="button" class="char-open" onClick={onOpen}>
-                {add ? (
-                    <span class="char-avatar char-avatar-add" aria-hidden="true">
-                        <IconPlus size={22} />
-                    </span>
-                ) : (
-                    <Avatar src={avatar} title={title} color={color} mark={mark} />
-                )}
-                <span class="char-name">{title}</span>
-                <span class="char-line">{line}</span>
-                {pills.length > 0 && (
-                    <span class="char-pills">
-                        {pills.map((pill) => (
-                            <span key={pill.text} class={`pill ${pill.cls}`}>
-                                {pill.text}
-                            </span>
-                        ))}
-                    </span>
-                )}
-            </button>
-            <PlayButton id={`tile:${id}`} url={sample} label={title} />
-        </div>
+        <span class="k-set-char-tags">
+            {tags.map((tag) => (
+                <Chip key={tag.text} tone={tag.tone}>
+                    {tag.text}
+                </Chip>
+            ))}
+        </span>
     );
 }
 
-export function CharactersTab() {
+/**
+ * The face of a character in a row and in a window: the DiVi mark for the built-in one (as on top of every screen),
+ * else its picture, or its first letter on its own colour.
+ */
+export function CharAvatar({
+    character,
+    title,
+    src,
+    color,
+    size = 32,
+}: {
+    character?: { id: string; builtin: boolean } | null;
+    title: string;
+    src?: string | null;
+    color?: string | null;
+    size?: 32 | 44;
+}) {
+    const url = useMediaUrl(src);
+    if (!url && character?.builtin && character.id === 'alice') return <Mark size={size} />;
+    const tint = safeColor(color);
+    return (
+        <span
+            class={`k-set-char-ava${size === 44 ? ' is-lg' : ''}${tint && !url ? ' is-tinted' : ''}`}
+            style={tint ? { '--k-set-char-tint': tint } : undefined}
+            aria-hidden="true"
+        >
+            {url ? <img src={url} alt="" /> : (title.trim()[0] ?? '?').toUpperCase()}
+        </span>
+    );
+}
+
+/** ▶ a sample phrase: heard before the install and without the voice's model. One sound plays at a time. */
+export function PlaySample({ id, url, label }: { id: string; url?: string | null; label: string }) {
+    const audio = useAudio();
+    if (!url) return null;
+    const key = `media:${id}:${url}`;
+    const playing = audio.playing === key;
+    return (
+        <IconButton
+            icon={playing ? KStop : KPlay}
+            label={playing ? tr.ui.stop : tr.ui.listen(label)}
+            aria-pressed={playing}
+            onClick={(event) => {
+                event.stopPropagation();
+                void audio.toggle(key, () => api.media(url));
+            }}
+        />
+    );
+}
+
+/** The regulators of a character, one row each: «Ирония: без шуток · в меру · с искоркой». */
+export function Regulators({
+    tones,
+    positions,
+    onPick,
+    disabled,
+}: {
+    tones: CharacterTone[];
+    positions: Record<string, number>;
+    onPick: (id: string, at: number) => void;
+    disabled?: boolean;
+}) {
+    return (
+        <>
+            {tones.map((tone) => (
+                <div key={tone.id} class="k-row k-set-char-wrap">
+                    <span class="k-row-main">
+                        <span class="k-row-t">{tone.title}</span>
+                    </span>
+                    <Segments
+                        role="group"
+                        size="sm"
+                        label={tone.title}
+                        value={String(positions[tone.id] ?? tone.default)}
+                        onChange={(at) => onPick(tone.id, Number(at))}
+                        items={tone.options.map((option, at) => ({ id: String(at), label: option.label, disabled }))}
+                    />
+                </div>
+            ))}
+        </>
+    );
+}
+
+/** The ready manners as chips; the chip whose set the regulators stand at is chosen. */
+export function MannerChips({
+    positions,
+    onPick,
+    disabled,
+}: {
+    positions: Record<string, number>;
+    onPick: (positions: Record<string, number>) => void;
+    disabled?: boolean;
+}) {
+    const now = mannerOf(positions);
+    return (
+        <Chips label={tr.characters.manner}>
+            {MANNERS.map((manner) => (
+                <ChipButton
+                    key={manner.id}
+                    selected={now === manner.id}
+                    disabled={disabled}
+                    onClick={() => onPick(withManner(positions, manner.id))}
+                >
+                    {mannerTitle(manner.id)}
+                </ChipButton>
+            ))}
+        </Chips>
+    );
+}
+
+/**
+ * The installed characters, the catalog's ones and «Собрать своего», with their windows. `back` is where the address
+ * goes when a window closes: the gallery (`all`) on the page «Все персонажи», the page itself otherwise. `windowsOnly`
+ * draws the windows alone: the card was opened from the page «Персонаж» and stands over it.
+ */
+export function CharactersTab({ back = null, windowsOnly = false }: { back?: string | null; windowsOnly?: boolean } = {}) {
     const panel = usePanel();
     const linked = useLinkedItem('character', 'characters');
-    // У компьютера-помощника персонажи дома ставятся у центра (п. 49, как MagicPlace и первые шаги): его каталог,
-    // его картинки, его мастер установки — персонаж, слово, модель голоса, права.
+    // A Турбо's panel installs the home's characters at the hub (as the catalog and the first steps do): its catalog,
+    // its pictures, its install wizard for the character, the word, the voice's model and the rights.
     const station = panel.role.role === 'helper' ? panel.role.station?.key : undefined;
     const catalog = useCatalog(station);
     const media = installApi(station).mediaPath;
@@ -156,8 +261,9 @@ export function CharactersTab() {
     const [absent, setAbsent] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [persona, setPersona] = useState<PersonaInfo | null>(null);
-    /** Ссылка вела с `?install`: после установки пакета открыть персонажа и окно «нужна модель». */
+    /** The link came with `?install`: after the package is installed, open the character and the window of the model. */
     const [intent, setIntent] = useState<string | null>(null);
+    const [otherShown, setOtherShown] = useState(false);
     const mayEdit = can('persona.edit');
 
     const read = async (): Promise<void> => {
@@ -186,7 +292,7 @@ export function CharactersTab() {
         void readPersona();
     }, [panel.version]);
 
-    // Пока голос персонажа ставится — чаще: метка «качается N %» и строка голоса идут за установкой.
+    // While a character's voice installs, read more often: the row's «качается N %» and the voice line follow it.
     const installing = !!view?.characters.some((entry) => entry.voice.state === 'installing');
     useEffect(() => {
         if (!installing) return;
@@ -194,7 +300,7 @@ export function CharactersTab() {
         return () => clearInterval(id);
     }, [installing]);
 
-    // `?install` — разовое: запомнили намерение, из адреса убрали (обновление страницы не откроет окно снова).
+    // `?install` happens once: the wish is kept and the address loses it (a reload does not open the window again).
     const wantsInstall = 'install' in linked.query;
     useEffect(() => {
         if (!linked.item || !wantsInstall) return;
@@ -202,132 +308,38 @@ export function CharactersTab() {
         linked.settle();
     }, [linked.item, wantsInstall]);
 
-    if (absent) return <PersonaTab isAdmin={mayEdit} />;
-    if (!view)
-        return (
-            <section class="card glass">
-                <p class="t-meta m-0" role={error ? 'alert' : undefined}>
-                    {error ?? tr.characters.reading}
-                </p>
-            </section>
-        );
+    const open = (id: string) => linked.open(id);
+    const close = () => (back ? linked.open(back) : linked.close());
+
+    if (absent) return windowsOnly ? null : <PersonaTab isAdmin={mayEdit} />;
+    if (!view) {
+        if (windowsOnly) return null;
+        return error ? <Note tone="danger">{error}</Note> : <SkeletonRows rows={3} icon label={tr.characters.reading} />;
+    }
 
     const active = view.active;
     const entries = (catalog.view?.packages ?? []).filter((entry) => entry.kind === 'character');
-    const entryOf = (character: CharacterView) => (character.package ? entries.find((entry) => entry.id === character.package!.id) : undefined);
-    // Скрытые лентой (`unlisted`) — только со скрытой опцией разработчика, как в MagicPlace и первых шагах (п. 51);
-    // `hidden` шлюз не присылает вовсе, поставленный — среди своих персонажей выше.
-    const offered = catalogOpen(catalog.view)
+    const entryOf = (character: CharacterView) =>
+        character.package ? entries.find((entry) => entry.id === character.package!.id) : undefined;
+    // Those the feed keeps hidden (`unlisted`) only with the developer's hidden option, as in the catalog and the first
+    // steps; `hidden` the gateway does not send at all, and an installed one stands among the installed above.
+    const offeredAll = catalogOpen(catalog.view)
         ? entries.filter((entry) => !isInstalled(entry) && (!entry.unlisted || !!catalog.view?.showHidden))
         : [];
+    // Characters in the interface's language; the others behind «На других языках» (owner, 01.12).
+    const otherCount = offeredAll.filter((entry) => !speaksHere(entry)).length;
+    const offered = otherShown ? offeredAll : offeredAll.filter(speaksHere);
     const status = catalogStatus(catalog);
     const ownSpeaks = !!active && active.id === null;
 
-    const item = linked.item;
+    // `all` is the gallery itself, not a character.
+    const item = linked.item && linked.item !== ALL ? linked.item : null;
     const opened = item && item !== OWN ? findCharacter(view.characters, item) : undefined;
     const openedEntry = item && item !== OWN && !opened ? entries.find((entry) => entry.id === item) : undefined;
     const lost = !!item && item !== OWN && !opened && !openedEntry && (!!catalog.view || catalog.absent || !!catalog.error);
 
-    const ownTile = (
-        <Tile
-            key={OWN}
-            id={OWN}
-            title={tr.characters.buildOwn}
-            line={tr.characters.buildOwnLine}
-            pills={ownSpeaks ? [{ text: tr.characters.speaks, cls: 'pill-own' }] : []}
-            active={ownSpeaks}
-            add
-            onOpen={() => linked.open(OWN)}
-        />
-    );
-
-    return (
+    const windows = (
         <>
-            <section class="card glass card-list" aria-labelledby="characters-h">
-                <div class="card-head">
-                    <h2 id="characters-h" class="t-title-xs m-0">
-                        {tr.characters.characters}
-                    </h2>
-                    <span class="t-meta">{tr.characters.fromNextQuestion}</span>
-                </div>
-                {active?.replacedBy && !view.characters.some((character) => character.package?.id === active.replacedBy) && (
-                    <p class="t-caption m-0" role="status">
-                        {tr.characters.majordomoReplaced}
-                        <button class="underline cursor-pointer min-h-44" onClick={() => linked.open(active.replacedBy!)}>
-                            {tr.characters.installArthur}
-                        </button>
-                        .
-                    </p>
-                )}
-                <div class="char-grid">
-                    {view.characters.map((character) => (
-                        <Tile
-                            key={character.id}
-                            id={character.id}
-                            title={character.title}
-                            line={character.description}
-                            avatar={character.avatar}
-                            color={character.color}
-                            mark={markOf(character)}
-                            sample={character.samples[0]?.url}
-                            pills={characterPills(character, active, entryOf(character))}
-                            active={active?.id === character.id}
-                            dim={!!character.problem}
-                            onOpen={() => linked.open(character.id)}
-                        />
-                    ))}
-                    {offered.length === 0 && ownTile}
-                </div>
-
-                {(offered.length > 0 || status || catalog.view) && (
-                    <>
-                        <div class="char-grid-head">
-                            {/* Каталог — это MagicPlace (docs/plans/magicplace.md): заголовок ведёт туда, на персонажей. */}
-                            <h3 class="t-title-xs m-0">
-                                <button class="mp-link" onClick={() => panel.go('magicplace', 'store', undefined, { kind: 'character' })}>
-                                    {tr.magicplace.charactersLink}
-                                    <IconChevronRight size={14} />
-                                </button>
-                            </h3>
-                            {catalog.view?.configured && catalog.view.enabled && (
-                                <button class="t-caption cursor-pointer underline min-h-44" disabled={catalog.refreshing} onClick={() => void catalog.reload(true)}>
-                                    {catalog.refreshing ? tr.characters.checking : tr.characters.checkNew}
-                                </button>
-                            )}
-                        </div>
-                        {status && (
-                            <p class={`t-caption m-0 ${status.tone === 'warning' ? 'c-pill-yandex-fg' : ''}`} role="status">
-                                {status.text}
-                            </p>
-                        )}
-                        {feedLines(catalog.view).map((line) => (
-                            <p key={line} class="t-caption m-0 c-pill-yandex-fg" role="status">
-                                {line}
-                            </p>
-                        ))}
-                        {offered.length > 0 && (
-                            <div class="char-grid">
-                                {offered.map((entry) => (
-                                    <Tile
-                                        key={`catalog:${entry.id}`}
-                                        id={`catalog:${entry.id}`}
-                                        title={entry.title}
-                                        line={entry.description ?? ''}
-                                        avatar={entry.preview?.image ? media(entry.preview.image) : null}
-                                        sample={entry.preview?.samples?.[0] ? media(entry.preview.samples[0]) : undefined}
-                                        pills={entryPills(entry, engines).slice(0, 2)}
-                                        dim={isBlocked(entry)}
-                                        onOpen={() => linked.open(entry.id)}
-                                    />
-                                ))}
-                                {ownTile}
-                            </div>
-                        )}
-                    </>
-                )}
-                {!mayEdit && <p class="t-caption m-0 mt-10">{tr.characters.onlyEditors}</p>}
-            </section>
-
             {opened && (
                 <CharacterSheet
                     key={opened.id}
@@ -341,20 +353,18 @@ export function CharactersTab() {
                     onAsked={() => setIntent(null)}
                     onPersona={setPersona}
                     onChanged={changed}
-                    onClose={linked.close}
+                    onClose={close}
                 />
             )}
             {openedEntry && (
-                <CatalogEntrySheet entry={openedEntry} actions={actions} engines={engines} all={catalog.view?.packages} onClose={linked.close}>
-                    {intent === openedEntry.id && !isInstalled(openedEntry) && (
-                        <p class="win-note">{tr.characters.afterInstall}</p>
-                    )}
+                <CatalogEntrySheet entry={openedEntry} actions={actions} engines={engines} all={catalog.view?.packages} onClose={close}>
+                    {intent === openedEntry.id && !isInstalled(openedEntry) && <p class="k-sub">{tr.characters.afterInstall}</p>}
                 </CatalogEntrySheet>
             )}
-            {item === OWN && <OwnSheet active={active} persona={persona} onPersona={setPersona} onChanged={changed} onClose={linked.close} />}
+            {item === OWN && <OwnSheet active={active} persona={persona} onPersona={setPersona} onChanged={changed} onClose={close} />}
             {lost && (
-                <Sheet title={tr.characters.notFoundTitle} meta={item ? <span class="win-code">{item}</span> : undefined} onClose={linked.close}>
-                    <p class="win-lead">
+                <Sheet title={tr.characters.notFoundTitle} meta={item ? <Chip>{item}</Chip> : undefined} onClose={close}>
+                    <p class="k-text">
                         {catalogOpen(catalog.view)
                             ? tr.characters.notInstalledNorCatalog(item)
                             : tr.characters.notInstalledCatalogDown(item)}
@@ -363,51 +373,229 @@ export function CharactersTab() {
             )}
         </>
     );
+    if (windowsOnly) return windows;
+
+    const replaced =
+        active?.replacedBy && !view.characters.some((character) => character.package?.id === active.replacedBy) ? active.replacedBy : null;
+
+    return (
+        <>
+            {replaced && (
+                <Note tone="warn">
+                    <p class="k-text">{tr.characters.majordomoReplaced}</p>
+                    <div class="k-set-char-note-actions">
+                        <Button size="sm" onClick={() => open(replaced)}>
+                            {tr.characters.installArthur}
+                        </Button>
+                    </div>
+                </Note>
+            )}
+
+            <Section title={tr.characters.installed}>
+                <RowGroup>
+                    {view.characters.map((character) => (
+                        <Row
+                            key={character.id}
+                            icon={
+                                <CharAvatar character={character} title={character.title} src={character.avatar} color={character.color} />
+                            }
+                            title={character.title}
+                            sub={
+                                <>
+                                    {character.description}
+                                    <Tags tags={characterTags(character, active, entryOf(character))} />
+                                </>
+                            }
+                            value={active?.id === character.id ? <State tone="ok">{tr.characters.speaks}</State> : undefined}
+                            onClick={() => open(character.id)}
+                        />
+                    ))}
+                    <Row
+                        icon={
+                            <Tile>
+                                <KPlus size={16} />
+                            </Tile>
+                        }
+                        title={tr.characters.buildOwn}
+                        sub={tr.characters.buildOwnLine}
+                        value={ownSpeaks ? <State tone="ok">{tr.characters.speaks}</State> : undefined}
+                        onClick={() => open(OWN)}
+                    />
+                </RowGroup>
+            </Section>
+
+            {(offered.length > 0 || status || catalog.view) && (
+                <Section
+                    title={tr.characters.catalog}
+                    aside={
+                        catalog.view?.configured &&
+                        catalog.view.enabled && (
+                            <Button size="sm" kind="ghost" busy={catalog.refreshing} onClick={() => void catalog.reload(true)}>
+                                {catalog.refreshing ? tr.characters.checking : tr.characters.checkNew}
+                            </Button>
+                        )
+                    }
+                >
+                    {status && <p class={status.tone === 'warning' ? 'k-small k-set-char-warn' : 'k-small'}>{status.text}</p>}
+                    {feedLines(catalog.view).map((line) => (
+                        <p key={line} class="k-small k-set-char-warn" role="status">
+                            {line}
+                        </p>
+                    ))}
+                    <RowGroup>
+                        {offered.map((entry) => (
+                            <Row
+                                key={entry.id}
+                                icon={<CharAvatar title={entry.title} src={entry.preview?.image ? media(entry.preview.image) : null} />}
+                                title={entry.title}
+                                sub={
+                                    <>
+                                        {entry.description ?? ''}
+                                        <Tags tags={entryPills(entry, engines).slice(0, 2).map(tagOf)} />
+                                    </>
+                                }
+                                onClick={() => open(entry.id)}
+                            />
+                        ))}
+                        {otherCount > 0 && (
+                            <Row
+                                icon={
+                                    <Tile>
+                                        <KGlobe size={16} />
+                                    </Tile>
+                                }
+                                title={otherShown ? tr.characters.otherLanguagesHide : tr.characters.otherLanguages(otherCount)}
+                                onClick={() => setOtherShown(!otherShown)}
+                            />
+                        )}
+                        {/* The whole catalog of «Приложения», at its characters. */}
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KApps size={16} />
+                                </Tile>
+                            }
+                            title={tr.characters.catalogAll}
+                            sub={tr.characters.catalogAllSub}
+                            onClick={() => panel.go('magicplace', 'store', undefined, { kind: 'character' })}
+                        />
+                    </RowGroup>
+                </Section>
+            )}
+            {!mayEdit && <p class="k-small">{tr.characters.onlyEditors}</p>}
+            {windows}
+        </>
+    );
 }
 
-/** Строка голоса персонажа: свой готов, звучит похожим (запасной) и почему, ставится. */
+/** The character's own voice: ready, sounds alike (a spare one) and why, installs. */
 function VoiceLine({ character, onInstall }: { character: CharacterView; onInstall?: () => void }) {
     const voice = character.voice;
     const fallback = voice.fallback?.title;
     const similar = fallback ? tr.characters.voiceFallbackSimilar(fallback) : tr.characters.voiceFallbackReserve;
-    let text: string;
+    let title: string;
+    let sub: string | null = null;
     switch (voice.state) {
         case 'ready':
-            text = tr.characters.voiceReady;
+            title = tr.characters.voiceReady;
             break;
         case 'needs':
-            text = tr.characters.voiceNeeds(similar);
+            title = tr.characters.voiceNeeds;
+            sub = similar;
             break;
         case 'installing':
-            text = tr.characters.voiceInstalling(similar);
+            title = tr.characters.voiceInstalling;
+            sub = similar;
             break;
         case 'unsupported':
-            text = tr.characters.voiceUnsupported(voice.reason ?? '', similar);
+            title = tr.characters.voiceUnsupported;
+            sub = [voice.reason, similar].filter(Boolean).join('. ');
             break;
         case 'fallback':
-            text = tr.characters.voiceFallback(similar, voice.reason ?? '');
+            title = tr.characters.voiceFallback;
+            sub = [similar, voice.reason].filter(Boolean).join('. ');
             break;
         default:
-            text = tr.characters.voiceNone;
+            title = tr.characters.voiceNone;
+            sub = tr.characters.voiceNoneSub;
     }
     return (
-        <WinSection title={tr.characters.voice} group>
-            <div class="win-row is-col">
-                <div class="flex flex-wrap items-center gap-12">
-                    <span class="win-row-s flex-1 min-w-0">{text}</span>
-                    {voice.state === 'needs' && onInstall && (
-                        <button class="btn btn-plain btn-sm" onClick={onInstall}>
-                            {tr.characters.installReal}
-                        </button>
+        <Section title={tr.characters.voice} group>
+            <div class="k-row k-set-char-wrap">
+                <span class="k-row-main">
+                    <span class="k-row-t">{title}</span>
+                    {sub && <span class="k-row-s">{sub}</span>}
+                    {voice.state === 'installing' && voice.progress !== undefined && (
+                        <span class="k-set-char-progress">
+                            <Progress value={voice.progress} label={tr.characters.installingModel} />
+                        </span>
                     )}
-                </div>
-                {voice.state === 'installing' && voice.progress !== undefined && <Progress percent={voice.progress} label={tr.characters.installingModel} />}
+                </span>
+                {voice.state === 'needs' && onInstall && (
+                    <Button size="sm" onClick={onInstall}>
+                        {tr.characters.installReal}
+                    </Button>
+                )}
             </div>
-        </WinSection>
+        </Section>
     );
 }
 
-/** Карточка персонажа: аватар и приветствие, тоны, голос, «Выбрать», обновление, «Тонкая настройка», «Удалить». */
+/** The character's pair in the catalog (`companions`): its word, later its voice; installing one offers the other. */
+function Pairs({ entry, all, actions }: { entry?: CatalogEntry; all?: CatalogEntry[]; actions: PackageActions }) {
+    const pairs = (entry?.companions ?? []).flatMap((pair) => {
+        const other = all?.find((item) => item.id === pair.id);
+        return other ? [{ pair, other }] : [];
+    });
+    if (pairs.length === 0) return null;
+    return (
+        <Section title={tr.characters.pairTitle}>
+            <RowGroup>
+                {pairs.map(({ pair, other }) => {
+                    const installed = isInstalled(other);
+                    const status = !installed
+                        ? tr.characters.pairMissing
+                        : other.asleep
+                          ? tr.characters.pairAsleep
+                          : other.on === false
+                            ? tr.characters.pairOff
+                            : tr.characters.pairOn;
+                    const busy = actions.busy[other.id];
+                    const reason = !installed && isBlocked(other) ? other.reason : null;
+                    return (
+                        <div key={other.id} class="k-set-char-item">
+                            <Row
+                                title={other.title}
+                                sub={pair.why ?? undefined}
+                                value={status}
+                                end={
+                                    !installed && !isBlocked(other) && canManage(other.kind) ? (
+                                        <Button
+                                            size="sm"
+                                            busy={busy === 'install'}
+                                            disabled={!!busy}
+                                            onClick={() => void actions.install(other)}
+                                        >
+                                            {tr.characters.pairInstall}
+                                        </Button>
+                                    ) : undefined
+                                }
+                            />
+                            {(reason || actions.notes[other.id]) && (
+                                <div class="k-set-char-item-note">
+                                    {reason && <p class="k-small k-set-char-warn">{reason}</p>}
+                                    <NoteLine note={actions.notes[other.id]} />
+                                </div>
+                            )}
+                        </div>
+                    );
+                })}
+            </RowGroup>
+        </Section>
+    );
+}
+
+/** The card of a character: its face and greeting, the manner, the voice, «Выбрать», the update, the text, «Удалить». */
 function CharacterSheet({
     character,
     active,
@@ -425,10 +613,10 @@ function CharacterSheet({
     active: ActiveCharacter | null;
     persona: PersonaInfo | null;
     entry?: CatalogEntry;
-    /** Весь каталог: строка «В паре» (слово персонажа) находит в нём пакеты-пару. */
+    /** The whole catalog: the pair of the character (its word) is found in it. */
     all?: CatalogEntry[];
     actions: PackageActions;
-    /** Пришли по ссылке «поставить»: голосу нужна модель — сразу окно. */
+    /** Came by an «install» link: the voice needs a model, so its window opens at once. */
     askNeeds: boolean;
     onAsked: () => void;
     onPersona: (persona: PersonaInfo) => void;
@@ -442,8 +630,8 @@ function CharacterSheet({
         Object.fromEntries(character.tones.map((tone) => [tone.id, (speaking ? active?.tones?.[tone.id] : undefined) ?? tone.default]));
     const [tones, setTones] = useState<Record<string, number>>(initialTones);
     const [busy, setBusy] = useState<'choose' | 'tones' | 'update' | 'text' | null>(null);
-    const [note, setNote] = useState<CardNote>({});
-    /** Памяти впритык (428): текст шлюза, следующее «Выбрать» — всё равно. */
+    const [note, setNote] = useState<CharNote>({});
+    /** Memory is tight (428): the gateway's words, and the next «Выбрать» goes anyway. */
     const [tight, setTight] = useState<string | null>(null);
     const [tuning, setTuning] = useState(false);
     const [draft, setDraft] = useState('');
@@ -455,7 +643,7 @@ function CharacterSheet({
 
     const tonesChanged = speaking && character.tones.some((tone) => (active?.tones?.[tone.id] ?? tone.default) !== tones[tone.id]);
 
-    /** Окно «нужна модель»: «Скачать и включить» — выбор с install; запасной — выбор без модели (если ещё не выбран). */
+    /** The window «нужна модель»: «Скачать и включить» chooses with the install; the spare voice chooses without the model. */
     const askModel = (chosen: boolean): void => {
         const wanted = character.voice.needs;
         if (!wanted) return;
@@ -469,7 +657,7 @@ function CharacterSheet({
         });
     };
 
-    // По ссылке с `?install`: голосу нужна модель — окно сразу; не нужна — карточка с «Выбрать».
+    // By a link with `?install`: a voice that needs a model opens its window at once; otherwise the card with «Выбрать».
     useEffect(() => {
         if (!askNeeds) return;
         onAsked();
@@ -481,12 +669,15 @@ function CharacterSheet({
         setBusy(what);
         setNote({});
         try {
-            const result = await api.chooseCharacter(character.id, { tones, ...(tight !== null ? { anyway: true } : {}), ...(voice ? {} : { voice: false }) });
+            const result = await api.chooseCharacter(character.id, {
+                tones,
+                ...(tight !== null ? { anyway: true } : {}),
+                ...(voice ? {} : { voice: false }),
+            });
             setTight(null);
             const state = result.voice?.state;
             const wanted = result.voice?.needs ?? character.voice.needs;
-            if (voice && state === 'needs' && wanted && !mayVoice)
-                setNote({ notice: tr.characters.spokenReserveRestricted });
+            if (voice && state === 'needs' && wanted && !mayVoice) setNote({ notice: tr.characters.spokenReserveRestricted });
             else if (voice && state === 'needs' && wanted) {
                 setNote({ notice: tr.characters.spokenReserveNeeds });
                 needs.open({
@@ -521,7 +712,7 @@ function CharacterSheet({
         setBusy('text');
         setNote({});
         try {
-            // Непустой текст — правка этого персонажа (он остаётся выбранным); пустой — назад к стандартной.
+            // A text edits this character (it stays chosen); an empty one returns to the standard.
             onPersona(draft.trim() ? await api.setCharacterText(character.id, draft.trim()) : await api.setPersonaText(''));
             setNote({ notice: draft.trim() ? tr.characters.savedSpeaks(character.title) : tr.characters.textCleared });
             onChanged();
@@ -537,7 +728,7 @@ function CharacterSheet({
         setDraft(speaking ? (persona?.persona ?? '') : (persona?.presets.find((preset) => preset.id === character.id)?.text ?? ''));
     };
 
-    // Окно модели — вместо карточки, не поверх: Esc и «мимо» закрывают одно окно, а не оба.
+    // The window of the model stands instead of the card, not over it: Esc and a press outside close one window.
     if (needs.dialog) return needs.dialog;
 
     const greeting = character.samples[0];
@@ -546,153 +737,149 @@ function CharacterSheet({
     const removing = actions.busy[character.package?.id ?? ''];
     const removable = !!character.package && canManage('character');
 
-    // Главная внизу: говорит — «Применить тон», когда тон поменяли; не говорит — «Выбрать».
+    // The main button below: the one who answers gets «Применить манеру» once the regulators moved; another one gets «Выбрать».
+    // The one dark button stands on the right of the window's bottom line.
     const footer = speaking ? (
         tonesChanged && mayEdit ? (
-            <button class="btn btn-main" disabled={busy === 'tones'} aria-busy={busy === 'tones' || undefined} onClick={() => void choose('tones', false)}>
-                {spin(busy === 'tones')}
-                {tr.characters.applyTone}
-            </button>
+            <>
+                <span class="k-win-grow" />
+                <Button kind="dark" busy={busy === 'tones'} onClick={() => void choose('tones', false)}>
+                    {tr.characters.applyTone}
+                </Button>
+            </>
         ) : undefined
     ) : mayEdit ? (
-        <button
-            class="btn btn-main"
-            disabled={busy === 'choose' || !!character.problem}
-            aria-busy={busy === 'choose' || undefined}
-            onClick={() => void choose('choose')}
-        >
-            {spin(busy === 'choose')}
-            {tight !== null ? tr.characters.chooseAnyway : tr.characters.choose}
-        </button>
+        <>
+            <span class="k-win-grow" />
+            <Button kind="dark" busy={busy === 'choose'} disabled={!!character.problem} onClick={() => void choose('choose')}>
+                {tight !== null ? tr.characters.chooseAnyway : tr.characters.choose}
+            </Button>
+        </>
     ) : undefined;
+
+    const tags: ComponentChildren[] = [];
+    if (speaking)
+        tags.push(
+            <Chip key="speaks" tone="ok">
+                {tr.characters.speaks}
+            </Chip>,
+        );
+    if (character.voiceOrigin === 'unknown')
+        tags.push(
+            <Chip key="voice" tone="warn">
+                {tr.characters.voiceNotChecked}
+            </Chip>,
+        );
+    if (character.package && !character.package.verified) tags.push(<Chip key="source">{tr.characters.notFromCatalog}</Chip>);
+    if (character.builtin) tags.push(<Chip key="builtin">{tr.characters.builtin}</Chip>);
+    if (character.package) tags.push(<Chip key="version">{tr.characters.versionMeta(character.package.version)}</Chip>);
+    if (character.package?.license) tags.push(<Chip key="license">{character.package.license}</Chip>);
 
     return (
         <Sheet
             title={character.title}
-            icon={<Avatar src={character.avatar} title={character.title} color={character.color} mark={markOf(character)} />}
-            meta={
-                <>
-                    {speaking && <span class="pill pill-own">{tr.characters.speaks}</span>}
-                    {character.voiceOrigin === 'unknown' && <span class="pill pill-yandex">{tr.characters.voiceNotChecked}</span>}
-                    {character.package && !character.package.verified && <span class="pill pill-off">{tr.characters.notFromCatalog}</span>}
-                    {character.builtin && <span class="win-chip">{tr.characters.builtin}</span>}
-                    {character.package && <span class="win-chip">{tr.characters.versionMeta(character.package.version)}</span>}
-                    {character.package?.license && <span class="win-chip">{character.package.license}</span>}
-                </>
-            }
+            icon={<CharAvatar character={character} title={character.title} src={character.avatar} color={character.color} size={44} />}
+            meta={tags.length ? <>{tags}</> : undefined}
             onClose={onClose}
             footer={footer}
         >
-            {character.problem && (
-                <p class="win-callout m-0" role="alert">
-                    {character.problem}
-                </p>
-            )}
-            {character.voiceOrigin === 'unknown' && <p class="win-callout m-0">{tr.characters.unknownVoiceOwner}</p>}
-            {character.description && <p class="win-lead">{character.description}</p>}
+            {character.problem && <Note tone="danger">{character.problem}</Note>}
+            {character.voiceOrigin === 'unknown' && <Note tone="warn">{tr.characters.unknownVoiceOwner}</Note>}
+            {character.description && <p class="k-text">{character.description}</p>}
             {greeting && (
-                <div class="flex items-center gap-10">
-                    <PlayButton id={`sheet:${character.id}`} url={greeting.url} label={character.title} className="char-play is-inline" />
-                    <p class="char-greeting">{tr.characters.quoted(greeting.text)}</p>
+                <div class="k-set-char-greeting">
+                    <PlaySample id={`sheet:${character.id}`} url={greeting.url} label={character.title} />
+                    <p class="k-text">{tr.characters.quoted(greeting.text)}</p>
                 </div>
             )}
-            {tight && (
-                <p class="win-callout m-0" role="status">
-                    {tight}
-                </p>
-            )}
+            {tight && <Note tone="warn">{tight}</Note>}
             <NoteLine note={note} />
             <NoteLine note={character.package ? actions.notes[character.package.id] : undefined} />
 
             {character.tones.length > 0 && (
-                <WinSection title={tr.characters.tone} group>
-                    {character.tones.map((tone) => (
-                        <div key={tone.id} class="win-row is-col">
-                            <span class="win-row-t">{tone.title}</span>
-                            <div role="radiogroup" aria-label={tone.title} class="tone-seg">
-                                {tone.options.map((option, at) => (
-                                    <button
-                                        key={option.label}
-                                        type="button"
-                                        role="radio"
-                                        class="seg-btn"
-                                        aria-checked={tones[tone.id] === at}
-                                        disabled={!mayEdit}
-                                        onClick={() => setTones((all) => ({ ...all, [tone.id]: at }))}
-                                    >
-                                        {option.label}
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
-                    ))}
-                </WinSection>
+                <Section title={tr.characters.manner}>
+                    {hasManners(character.tones) && <MannerChips positions={tones} disabled={!mayEdit} onPick={setTones} />}
+                    <RowGroup>
+                        <Regulators
+                            tones={character.tones}
+                            positions={tones}
+                            disabled={!mayEdit}
+                            onPick={(id, at) => setTones((now) => ({ ...now, [id]: at }))}
+                        />
+                    </RowGroup>
+                    {!speaking && mayEdit && <p class="k-small">{tr.characters.mannerWithChoice}</p>}
+                </Section>
             )}
 
-            <VoiceLine character={character} onInstall={mayEdit && mayVoice && character.voice.needs ? () => askModel(speaking) : undefined} />
+            <VoiceLine
+                character={character}
+                onInstall={mayEdit && mayVoice && character.voice.needs ? () => askModel(speaking) : undefined}
+            />
 
-            <Companions entry={entry} all={all} actions={actions} />
+            <Pairs entry={entry} all={all} actions={actions} />
 
             {entry?.state === 'update' && (
-                <WinSection title={tr.characters.inCatalogVersion(entry.version)} group>
-                    <div class="win-row is-col">
-                        <span class="win-row-s">{tr.characters.downloadsNew}</span>
-                        {canManage('character') && (
-                            <button
-                                class="btn btn-plain btn-sm self-start"
-                                disabled={!!actions.busy[entry.id]}
-                                aria-busy={actions.busy[entry.id] === 'update' || undefined}
-                                onClick={() => void actions.update(entry.id, entry.title)}
-                            >
-                                {spin(actions.busy[entry.id] === 'update')}
-                                {tr.characters.downloadNew}
-                            </button>
-                        )}
-                    </div>
-                </WinSection>
+                <Section title={tr.characters.inCatalogVersion(entry.version)} group>
+                    <Row
+                        title={tr.characters.downloadNewTitle}
+                        sub={tr.characters.downloadsNew}
+                        end={
+                            canManage('character') ? (
+                                <Button
+                                    size="sm"
+                                    busy={actions.busy[entry.id] === 'update'}
+                                    disabled={!!actions.busy[entry.id]}
+                                    onClick={() => void actions.update(entry.id, entry.title)}
+                                >
+                                    {tr.characters.downloadNew}
+                                </Button>
+                            ) : undefined
+                        }
+                    />
+                </Section>
             )}
 
             {speaking && active?.update && (
-                <WinSection title={tr.characters.newVersionOtherCharacter} group>
-                    <div class="win-row is-col">
-                        {diff ? (
-                            <div class="diff" aria-label={tr.characters.whatChanges}>
-                                {diff.map((part, at) => (
-                                    <span key={at} class={`diff-${part.op}`}>
-                                        {part.op === 'del' ? '− ' : part.op === 'add' ? '+ ' : ''}
-                                        {part.text}
-                                    </span>
-                                ))}
-                            </div>
-                        ) : (
-                            <span class="win-row-s">{tr.characters.readingChanges}</span>
-                        )}
-                        <span class="win-row-s">
-                            {active.edited ? tr.characters.editedKept : ''}
-                            {tr.characters.untilUpdate}
-                        </span>
-                        {mayEdit && (
-                            <button class="btn btn-plain btn-sm self-start" disabled={busy === 'update'} aria-busy={busy === 'update' || undefined} onClick={() => void choose('update', false)}>
-                                {spin(busy === 'update')}
+                <Section title={tr.characters.newVersionOtherCharacter}>
+                    {diff ? (
+                        <div class="k-set-char-diff" aria-label={tr.characters.whatChanges}>
+                            {diff.map((part, at) => (
+                                <span key={at} class={`is-${part.op}`}>
+                                    {part.op === 'del' ? '− ' : part.op === 'add' ? '+ ' : ''}
+                                    {part.text}
+                                </span>
+                            ))}
+                        </div>
+                    ) : (
+                        <p class="k-sub">{tr.characters.readingChanges}</p>
+                    )}
+                    <p class="k-small">
+                        {active.edited ? tr.characters.editedKept : ''}
+                        {tr.characters.untilUpdate}
+                    </p>
+                    {mayEdit && (
+                        <div>
+                            <Button size="sm" busy={busy === 'update'} onClick={() => void choose('update', false)}>
                                 {tr.characters.update}
-                            </button>
-                        )}
-                    </div>
-                </WinSection>
+                            </Button>
+                        </div>
+                    )}
+                </Section>
             )}
 
-            <WinSection
-                title={tr.characters.fineTuning}
+            <Section
+                title={tr.characters.textTitle}
                 aside={
-                    <button class="btn btn-quiet btn-sm" aria-expanded={tuning} disabled={!persona} onClick={openTuning}>
+                    <Button size="sm" kind="ghost" aria-expanded={tuning} disabled={!persona} onClick={openTuning}>
                         {tuning ? tr.characters.hideText : tr.characters.showText}
-                    </button>
+                    </Button>
                 }
             >
+                {!tuning && <p class="k-sub">{tr.characters.textAbout}</p>}
                 {tuning &&
                     (speaking && mayEdit ? (
                         <>
-                            {active?.edited && <span class="win-hint">{tr.characters.editedByHand}</span>}
+                            {active?.edited && <p class="k-small">{tr.characters.editedByHand}</p>}
                             <PersonaEditor
                                 editorRef={editor}
                                 label={tr.characters.characterText(character.title)}
@@ -704,38 +891,33 @@ function CharacterSheet({
                         </>
                     ) : draft ? (
                         <>
-                            <pre class="prompt-view">{draft}</pre>
-                            <span class="win-hint">{mayEdit ? tr.characters.editOnlySpeaking : tr.characters.adminChangesCharacter}</span>
+                            <pre class="k-set-char-pre">{draft}</pre>
+                            <p class="k-small">{mayEdit ? tr.characters.editOnlySpeaking : tr.characters.adminChangesCharacter}</p>
                         </>
                     ) : (
-                        <span class="win-hint">{tr.characters.fullTextLater}</span>
+                        <p class="k-small">{tr.characters.fullTextLater}</p>
                     ))}
-            </WinSection>
+            </Section>
 
             {removable && (
-                <WinSection title={tr.ui.danger} group>
-                    <WinRow title={tr.characters.remove}>
-                        <button
-                            class="btn btn-danger btn-sm"
-                            disabled={!!removing}
-                            aria-busy={removing === 'remove' || undefined}
-                            onClick={() =>
-                                void actions.remove(character.package!.id, character.title, 'character').then((done) => {
-                                    if (done) onClose();
-                                })
-                            }
-                        >
-                            {spin(removing === 'remove')}
-                            {tr.characters.remove}
-                        </button>
-                    </WinRow>
-                </WinSection>
+                <div class="k-group k-set-char-danger">
+                    <DangerRow
+                        disabled={!!removing}
+                        onClick={() =>
+                            void actions.remove(character.package!.id, character.title, 'character').then((done) => {
+                                if (done) onClose();
+                            })
+                        }
+                    >
+                        {tr.characters.remove}
+                    </DangerRow>
+                </div>
             )}
         </Sheet>
     );
 }
 
-/** «Собрать своего»: свой текст характера и свой голос из лаборатории (или записать новый). */
+/** «Собрать своего»: an own text of the character and an own voice of the voice lab (or a new recording). */
 function OwnSheet({
     active,
     persona,
@@ -754,11 +936,11 @@ function OwnSheet({
     const own = !!active && active.id === null;
     const [draft, setDraft] = useState(() => (own ? (persona?.persona ?? '') : ''));
     const [saving, setSaving] = useState(false);
-    const [note, setNote] = useState<CardNote>({});
+    const [note, setNote] = useState<CharNote>({});
     const [models, setModels] = useState<ModelsView | null>(null);
-    /** Голоса не прочитать: шлюз без своих голосов (на колонке, absent) или ошибка. */
+    /** The voices cannot be read: a gateway without own voices (on a speaker, absent) or an error. */
     const [noVoices, setNoVoices] = useState<{ absent: boolean; text: string } | null>(null);
-    const [voiceNotes, setVoiceNotes] = useState<Record<string, CardNote>>({});
+    const [voiceNotes, setVoiceNotes] = useState<Record<string, CharNote>>({});
     const [voiceBusy, setVoiceBusy] = useState<Record<string, boolean>>({});
     const [tightFor, setTightFor] = useState<string | null>(null);
     const [wizard, setWizard] = useState(false);
@@ -772,7 +954,7 @@ function OwnSheet({
             })
             .catch((e) => setNoVoices({ absent: e instanceof ApiError && e.status === 501, text: problemOf(e) }));
     useEffect(readModels, []);
-    // Текст пришёл позже окна — подставить, пока в поле ничего не писали.
+    // The text came after the window: put it in while nothing was written in the field.
     useEffect(() => {
         if (own && persona && !draft) setDraft(persona.persona);
     }, [persona]);
@@ -800,7 +982,12 @@ function OwnSheet({
         const card = models?.tts.find((entry) => entry.id === cardId);
         if (!card) return;
         if (card.state === 'needs' && card.needs) {
-            needs.open({ who: card.title, needs: card.needs, ownId: card.own?.id, retry: ({ install, anyway }) => api.activateTts(cardId, undefined, anyway, install) });
+            needs.open({
+                who: card.title,
+                needs: card.needs,
+                ownId: card.own?.id,
+                retry: ({ install, anyway }) => api.activateTts(cardId, undefined, anyway, install),
+            });
             return;
         }
         setVoiceBusy((all) => ({ ...all, [cardId]: true }));
@@ -817,14 +1004,19 @@ function OwnSheet({
                 setVoiceNotes((all) => ({ ...all, [cardId]: { warning: tr.characters.voiceNotEnabled(problemOf(e)) } }));
             } else if (wanted) {
                 setVoiceNotes((all) => ({ ...all, [cardId]: {} }));
-                needs.open({ who: card.title, needs: wanted, ownId: card.own?.id, retry: ({ install, anyway }) => api.activateTts(cardId, undefined, anyway, install) });
+                needs.open({
+                    who: card.title,
+                    needs: wanted,
+                    ownId: card.own?.id,
+                    retry: ({ install, anyway }) => api.activateTts(cardId, undefined, anyway, install),
+                });
             } else setVoiceNotes((all) => ({ ...all, [cardId]: { error: problemOf(e) } }));
         } finally {
             setVoiceBusy((all) => ({ ...all, [cardId]: false }));
         }
     };
 
-    // Мастер голоса и окно модели — вместо этого окна: одно окно за раз.
+    // The voice wizard and the window of the model stand instead of this window: one window at a time.
     if (wizard)
         return (
             <VoiceWizard
@@ -841,15 +1033,11 @@ function OwnSheet({
         <Sheet
             title={tr.characters.buildOwn}
             about={tr.characters.buildOwnAbout}
-            icon={
-                <span class="char-avatar char-avatar-add" aria-hidden="true">
-                    <IconPlus size={22} />
-                </span>
-            }
-            meta={own ? <span class="pill pill-own">{tr.characters.speaks}</span> : undefined}
+            icon={<KPlus size={20} />}
+            meta={own ? <Chip tone="ok">{tr.characters.speaks}</Chip> : undefined}
             onClose={onClose}
         >
-            <WinSection title={tr.characters.manner}>
+            <Section title={tr.characters.textTitle}>
                 {mayEdit ? (
                     <PersonaEditor
                         label={tr.characters.ownCharacter}
@@ -860,15 +1048,15 @@ function OwnSheet({
                         placeholder={tr.characters.ownPlaceholder}
                     />
                 ) : (
-                    <p class="win-callout is-calm m-0">{tr.characters.adminChangesCharacter}</p>
+                    <Note>{tr.characters.adminChangesCharacter}</Note>
                 )}
                 <NoteLine note={note} />
-            </WinSection>
-            <WinSection title={tr.characters.voice}>
+            </Section>
+            <Section title={tr.characters.voice}>
                 {noVoices ? (
-                    <p class={noVoices.absent ? 'win-callout is-calm m-0' : 'win-callout m-0'} role={noVoices.absent ? undefined : 'alert'}>
+                    <Note tone={noVoices.absent ? undefined : 'danger'}>
                         {noVoices.absent ? tr.characters.ownVoiceOnComputer(noVoices.text) : noVoices.text}
-                    </p>
+                    </Note>
                 ) : !models ? (
                     <SkeletonRows rows={2} label={tr.characters.readingVoices} />
                 ) : (
@@ -884,31 +1072,27 @@ function OwnSheet({
                                 onChanged={readModels}
                             />
                         )}
-                        {(ownCards.length === 0 || mayVoice) && (
-                            <div class="win-group">
-                                {ownCards.length === 0 && (
-                                    <div class="win-row">
-                                        <span class="win-row-s">{byMode(tr.characters.noOwnVoicesStation, tr.characters.noOwnVoicesDevice)}</span>
-                                    </div>
-                                )}
-                                {mayVoice && (
-                                    <div class="win-row">
-                                        <button class="btn btn-plain btn-sm" onClick={() => setWizard(true)}>
-                                            <IconPlus size={14} />
-                                            {tr.characters.recordVoice}
-                                        </button>
-                                    </div>
-                                )}
+                        {ownCards.length === 0 && (
+                            <p class="k-sub">{byMode(tr.characters.noOwnVoicesStation, tr.characters.noOwnVoicesDevice)}</p>
+                        )}
+                        {mayVoice && (
+                            <div>
+                                <Button icon={<KPlus size={16} />} onClick={() => setWizard(true)}>
+                                    {tr.characters.recordVoice}
+                                </Button>
                             </div>
                         )}
                     </>
                 )}
-            </WinSection>
+            </Section>
         </Sheet>
     );
 }
 
-/** «Сейчас отвечает: Артур» на главном экране — встроенный вклад в home.cards; открывает карточку персонажа. */
+/**
+ * «Сейчас отвечает: Артур» on the desk: a built-in widget of `desk.widgets`; it opens the character's card. The desk
+ * keeps its widgets' look until a later design round (docs/plans/one-interface.md, decision 5).
+ */
 export function NowAnsweringCard() {
     const panel = usePanel();
     const [view, setView] = useState<CharactersView | null>(null);
@@ -935,7 +1119,11 @@ export function NowAnsweringCard() {
                     <span class="t-meta">{tr.characters.nowAnswering}</span>
                     <span class="char-name">{name}</span>
                 </span>
-                {voice ? <span class={`pill ${voice.cls}`}>{voice.text}</span> : active.update ? <span class="pill pill-agent">{tr.characters.newVersion}</span> : null}
+                {voice ? (
+                    <span class={`pill ${voice.cls}`}>{voice.text}</span>
+                ) : active.update ? (
+                    <span class="pill pill-agent">{tr.characters.newVersion}</span>
+                ) : null}
             </button>
         </section>
     );

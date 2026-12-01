@@ -330,6 +330,43 @@ impl Gateway {
         self.stop_locked(grace);
     }
 
+    /// A gateway that listens on this computer alone waits for the first password (the owner sets it when the phone
+    /// or a device comes, docs/plans/onboarding-computer.md, part K): then it starts again on the home network. The
+    /// app window comes back through the splash and signs in by its key, as before.
+    fn watch_first_password(
+        self: &Arc<Self>,
+        generation: u64,
+        engine: &Arc<duowave::app::App>,
+        state_dir: Option<PathBuf>,
+    ) {
+        let gateway = Arc::clone(self);
+        let mut events = engine.events.subscribe();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let Ok(event) = events.recv().await else { return };
+                if gateway.generation.load(Ordering::SeqCst) != generation {
+                    return;
+                }
+                let password = match &*event {
+                    duowave::core::events::GatewayEvent::UserUpdated { changes, .. } => {
+                        changes.iter().any(|change| change == "password")
+                    }
+                    duowave::core::events::GatewayEvent::UserCreated { .. } => true,
+                    _ => false,
+                };
+                if !password || !duowave::access::password_account_in(state_dir.as_deref()) {
+                    continue;
+                }
+                gateway.note("the first password is set: listening on the home network now");
+                // The answer to the password's request reaches the panel first.
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let gateway = gateway.clone();
+                thread::spawn(move || gateway.restart());
+                return;
+            }
+        });
+    }
+
     pub fn restart(self: &Arc<Self>) {
         let _op = self.ops.lock().unwrap();
         self.stop_locked(STOP_GRACE);
@@ -363,7 +400,9 @@ impl Gateway {
         if self.state.lock().unwrap().run.is_some() {
             return;
         }
-        let mut env = engine_env(&self.paths);
+        // The window's key (docs/plans/onboarding-computer.md, part K): the same for every run of this app, given to
+        // the gateway here and to the app's own window by its initialization script — never by an address or a cookie.
+        let mut env = engine_env(&self.paths).with("DUOWAVE_WINDOW_KEY", window_key());
         if let (None, Some(feed)) = (env.get("UPDATE_FEED_URL"), self.feed.lock().unwrap().clone()) {
             env = env.with("UPDATE_FEED_URL", &feed);
         }
@@ -394,7 +433,7 @@ impl Gateway {
                 },
             });
         }
-        let config = match duowave::config::Config::load(&env) {
+        let mut config = match duowave::config::Config::load(&env) {
             Ok(config) => config,
             Err(error) => {
                 self.note(&error.to_string());
@@ -426,7 +465,22 @@ impl Gateway {
             self.update(|status| status.port_busy = true);
             return self.fail(problem);
         }
-        let listener = match std::net::TcpListener::bind(("0.0.0.0", port)) {
+        // Until somebody has a password the gateway listens on this computer alone: only its app window gets in, and
+        // Windows asks nothing about its firewall at the first start. The first password switches it to the home
+        // network (`watch_first_password`); BIND_ADDRESS, when the .env sets one, wins.
+        let wide = duowave::access::password_account_in(config.skills.state_dir.as_deref());
+        let address: std::net::IpAddr = config.app.bind_address.unwrap_or(if wide {
+            std::net::Ipv4Addr::UNSPECIFIED.into()
+        } else {
+            std::net::Ipv4Addr::LOCALHOST.into()
+        });
+        if !wide && config.app.bind_address.is_none() {
+            self.note("listening on this computer alone until a password is set");
+            // The station's microphone bridges listen on the home network too: none until then, so the first start
+            // opens no port to the network at all. A station comes only after a password (its door asks for one).
+            config.calls.station_mic_port = None;
+        }
+        let listener = match std::net::TcpListener::bind((address, port)) {
             Ok(listener) => listener,
             Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => {
                 self.update(|status| status.port_busy = true);
@@ -472,9 +526,9 @@ impl Gateway {
             // A task of its own: a panic in the engine ends this run, not the app's watch over it.
             let serving = {
                 let gateway = gateway.clone();
-                tauri::async_runtime::spawn(
-                    async move { gateway.serve(generation, config, listener, stop_signal).await },
-                )
+                tauri::async_runtime::spawn(async move {
+                    gateway.serve(generation, config, listener, stop_signal, wide).await
+                })
             };
             let outcome = serving.await.unwrap_or_else(|error| {
                 Err(Problem {
@@ -502,7 +556,10 @@ impl Gateway {
         config: duowave::config::Config,
         listener: std::net::TcpListener,
         stop_signal: tokio::sync::oneshot::Receiver<()>,
+        wide: bool,
     ) -> Result<(), Problem> {
+        let state_dir = config.skills.state_dir.clone();
+        let bind_set = config.app.bind_address.is_some();
         let engine = duowave::app::App::build(config).map_err(|error| Problem {
             short: t("не запускается", "will not start").into(),
             advice: t(
@@ -523,6 +580,9 @@ impl Gateway {
             .into(),
         })?;
         self.state.lock().unwrap().engine = Some((generation, engine.clone()));
+        if !wide && !bind_set {
+            self.watch_first_password(generation, &engine, state_dir);
+        }
         let listener = tokio::net::TcpListener::from_std(listener).map_err(|error| Problem {
             short: "порт не открывается".into(),
             advice: format!("{error}"),
@@ -741,6 +801,13 @@ impl Gateway {
 
 /// The engine's environment: the system's basics from the app's own, DATA_DIR and the app's marks, then
 /// DATA_DIR/.env under them.
+/// The app window's key: made once per run of the app, from the system's randomness (docs/plans/onboarding-computer.md,
+/// part K). The gateway takes it through its environment, the window through its initialization script.
+pub fn window_key() -> &'static str {
+    static KEY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    KEY.get_or_init(|| duowave::utils::ids::random_hex(32))
+}
+
 fn engine_env(paths: &Paths) -> duowave::config::Env {
     let mut vars: HashMap<String, String> = std::env::vars_os()
         .filter_map(|(name, value)| {

@@ -50,7 +50,10 @@ async fn adds_a_provider_with_a_key_the_panel_never_shows_again_checks_it_and_an
     assert_eq!(start["providers"], json!([]));
     assert_eq!(
         start["choice"],
-        json!({"fast": null, "smart": null, "effort": "low", "autoBackup": true, "onLimit": "ask"})
+        json!({
+            "fast": null, "smart": null, "effort": "low", "autoBackup": true, "onLimit": "ask",
+            "autoFast": false, "autoSmart": false,
+        })
     );
     assert_eq!(start["status"]["source"], json!("env"));
 
@@ -110,7 +113,10 @@ async fn keeps_the_provider_that_answers_then_lets_it_go_with_its_key_once_env_a
     assert_eq!(back["status"]["source"], json!("env"));
     assert_eq!(
         back["choice"],
-        json!({"fast": null, "smart": null, "effort": "low", "autoBackup": true, "onLimit": "ask"})
+        json!({
+            "fast": null, "smart": null, "effort": "low", "autoBackup": true, "onLimit": "ask",
+            "autoFast": false, "autoSmart": false,
+        })
     );
     let gone = remove(Uses::of(&app), admin(&app), Path("custom-openai".into())).await.unwrap();
     assert_eq!(gone.status(), StatusCode::NO_CONTENT);

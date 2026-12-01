@@ -9,7 +9,7 @@ import { MediaLink } from '../api';
 import { tr } from '../i18n';
 import { IconDownload, IconMusic } from '../icons';
 import { mediaSrc, photoSide } from './links';
-import './media.css';
+import '../kit/areas/windows.css';
 
 export interface StageProps {
     link: MediaLink;
@@ -49,7 +49,7 @@ export function MediaStage(props: StageProps) {
 function Photo({ link, onError }: { link: MediaLink; onError: () => void }) {
     const [side, setSide] = useState(photoSide(link));
     useEffect(() => setSide(photoSide(link)), [link.url]);
-    return <img class="media-photo" src={mediaSrc(link, side)} alt={link.title ?? ''} draggable={false} onError={() => (side ? onError() : setSide(2048))} />;
+    return <img class="k-win-x-media-photo" src={mediaSrc(link, side)} alt={link.title ?? ''} draggable={false} onError={() => (side ? onError() : setSide(2048))} />;
 }
 
 function Player({ link, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, onError }: StageProps & { onError: () => void }) {
@@ -78,23 +78,23 @@ function Player({ link, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, 
         onEnded: () => onEnded?.(),
         onError,
     };
-    if (link.kind === 'video') return <video class="media-video" {...own} playsInline />;
+    if (link.kind === 'video') return <video class="k-win-x-media-video" {...own} playsInline />;
     return (
-        <div class="media-audio">
-            <div class="media-audio-art" aria-hidden="true">
+        <div class="k-win-x-media-audio">
+            <div class="k-win-x-media-art" aria-hidden="true">
                 <IconMusic size={56} />
             </div>
-            <p class="media-audio-title">{link.title}</p>
-            <audio class="media-audio-player" {...own} />
+            <p class="k-win-x-media-art-title">{link.title}</p>
+            <audio class="k-win-x-media-player" {...own} />
         </div>
     );
 }
 
 function Unplayable({ link }: { link: MediaLink }) {
     return (
-        <div class="media-unplayable" role="status">
-            <p class="m-0">{link.kind === 'image' ? tr.media.notShown : tr.media.notPlayed}</p>
-            <a class="media-button media-button-text" href={mediaSrc(link)} download={fileName(link)}>
+        <div class="k-win-x-media-none" role="status">
+            <p>{link.kind === 'image' ? tr.media.notShown : tr.media.notPlayed}</p>
+            <a class="k-win-x-media-btn is-text" href={mediaSrc(link)} download={fileName(link)}>
                 <IconDownload size={18} />
                 <span>{tr.media.original}</span>
             </a>

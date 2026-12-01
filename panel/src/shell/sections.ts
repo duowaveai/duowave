@@ -27,13 +27,20 @@ export interface SectionDef {
     nav?: 'main' | 'more' | 'link';
     /** Метка у раздела в навигации (точка новой версии у «Дома»). Компонент — может держать свои хуки. */
     Badge?: FunctionComponent;
+    /**
+     * Which shell has the section (docs/plans/one-interface.md): 'one' — only the one interface of the home's panel,
+     * 'legacy' — only the former shell (a Turbo's own panel, a speaker's panel through this computer). Without it — both.
+     */
+    mode?: 'one' | 'legacy';
 }
 
 /** Разделы, которые видит этот вход, по порядку. Раздел с тем же id из плагина позже заменяет прежний. */
 export function visibleSections(): SectionDef[] {
     const byId = new Map<string, SectionDef>();
     for (const plugin of registeredPlugins()) for (const section of plugin.sections ?? []) byId.set(section.id, section);
-    return [...byId.values()].filter((section) => !section.permission || can(section.permission)).sort((a, b) => a.order - b.order);
+    return [...byId.values()]
+        .filter((section) => section.mode !== 'legacy' && (!section.permission || can(section.permission)))
+        .sort((a, b) => a.order - b.order);
 }
 
 /** То же для компонентов: перерисовка, когда плагин принёс или убрал раздел. */

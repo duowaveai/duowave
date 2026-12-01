@@ -33,6 +33,7 @@ where
         .route("/api/v1/placement/pair-code/{id}/say", post(pc::pair_code_say))
         .route("/api/v1/placement/probe", get(pc::probe))
         .route("/api/v1/desktop/awake", get(pc::awake).put(pc::set_awake))
+        .route("/api/v1/desktop/autostart", get(pc::autostart).put(pc::set_autostart))
         .route("/api/v1/placement/helper", post(pc::helper))
         .route("/api/v1/placement/retry", post(pc::retry));
     duowave_home::placement::routes::router::<S>().merge(computer.layer(DefaultBodyLimit::max(BODY_LIMIT)))
@@ -327,6 +328,43 @@ pub mod pc {
         std::fs::write(&path, format!("{}\n", serde_json::to_string_pretty(&settings).unwrap_or_default()))
             .map_err(|error| ApiError::unavailable(crate::tr!("Настройка не записалась: {error}", error = error)))?;
         Ok(ok(json!({ "managed": true, "keepAwake": on })))
+    }
+
+    /// «Запускать при входе» of the desktop app (docs/plans/one-interface.md, stage 10): its login item through the
+    /// port the app gives (placement/login.rs), read now — the tray may have switched it. Seen and changed with the
+    /// same rights as «Не давать компьютеру засыпать».
+    pub async fn autostart(caller: Caller) -> ApiResult<crate::placement::login::AutostartView> {
+        caller.permitted(STATION_VIEW)?;
+        let port = crate::placement::login::port();
+        let view = tokio::task::spawn_blocking(move || crate::placement::login::read(port.as_deref()))
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        Ok(ok(view))
+    }
+
+    pub async fn set_autostart(
+        caller: Caller,
+        Body(body): Body<Value>,
+    ) -> ApiResult<crate::placement::login::AutostartView> {
+        use crate::placement::login::NotSwitched;
+        caller.permitted(SETTINGS_EDIT)?;
+        let on = body
+            .get("on")
+            .and_then(Value::as_bool)
+            .ok_or_else(|| ApiError::bad_request(crate::tr!("on: true или false")))?;
+        let port = crate::placement::login::port();
+        let switched = tokio::task::spawn_blocking(move || crate::placement::login::switch(port.as_deref(), on))
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?;
+        match switched {
+            Ok(view) => Ok(ok(view)),
+            Err(NotSwitched::NoApp) => {
+                Err(ApiError::conflict(crate::tr!("Это настройка приложения DuoWave на компьютере.")))
+            }
+            Err(NotSwitched::Refused(error)) => {
+                Err(ApiError::unavailable(crate::tr!("Запуск при входе не переключился: {error}", error = error)))
+            }
+        }
     }
 
     /// Is a DuoWave gateway on this station already? Its /health answers in our shape: the first run on a computer

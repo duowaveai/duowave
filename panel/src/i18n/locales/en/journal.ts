@@ -9,7 +9,7 @@ const en: Translation<typeof ru> = {
     keepMonth: 'A month',
     keepYear: 'A year',
     keepDays: (days: number) => `${days} d`,
-    noSessions: 'The hub did not return sessions — try again later.',
+    noSessions: 'The hub did not return sessions. Try again later.',
 
     stationTitle: 'Speaker',
     disconnected: (ago: string) => `disconnected ${ago}`,
@@ -17,8 +17,8 @@ const en: Translation<typeof ru> = {
     firmware: 'firmware',
     events: 'events',
     canSpeak: 'can speak',
-    yandexOn: 'Yandex connected',
-    yandexOff: 'No Yandex',
+    yandexOn: 'Speaker’s cloud connected',
+    yandexOff: 'No speaker’s cloud',
 
     noWords: 'No words',
     quote: (text: string) => `“${text}”`,
@@ -31,13 +31,12 @@ const en: Translation<typeof ru> = {
     deleteAllNow: 'The whole request journal will be deleted now.',
     deleteOlderNow: (days: number) => `Requests older than ${days} d will be deleted now.`,
     delete: 'Delete',
-    cancel: 'Cancel',
 
     requests: 'Requests',
     notKept: 'not kept',
     keptFor: (days: number) => `kept for ${days} d`,
-    emptyStation: 'Nothing yet: ask the speaker — the request shows up here while it answers.',
-    emptyComputer: 'Nothing yet: press “Say” and ask — the request shows up here while DuoWave answers.',
+    emptyStation: 'Nothing yet. Ask the speaker, and the request shows up here while it answers.',
+    emptyComputer: 'Nothing yet. Press “Say” and ask, and the request shows up here while DuoWave answers.',
     loading: 'Loading…',
     more: 'More',
 

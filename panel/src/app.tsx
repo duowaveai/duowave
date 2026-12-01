@@ -4,41 +4,46 @@ import { AccessCatalog, ApiError, Health, MovedGateway, SessionSnapshot, Station
 import { noteAvailability } from './availability';
 import { language, tr } from './i18n';
 import { settingsPlace } from './builtin';
-import { IconSearch } from './icons';
 import { useLive, useStationLive } from './live';
-import { Reach, dotClass, isReachable, reachOf } from './presence';
+import { Reach, isReachable, reachOf } from './presence';
 import { AuthScreen } from './screens/auth';
 import { tripOfHome } from './screens/trip-of-home';
 import { SaySheet } from './screens/say';
 import { ConnectSheet } from './screens/connect';
 import { OPEN_ONBOARDING, Onboarding, onboardingPending } from './screens/onboarding';
-import { SetupBanner, SetupSheet, StationButton, StationsPicker, displayName, needsSetup } from './screens/stations';
+import { SetupBanner, SetupSheet, StationsPicker, needsSetup } from './screens/stations';
 import { DebugState, PanelContext, PanelState } from './shell/context';
-import { Place, hashOf, normalizePlace, parsePlace, writePlace } from './shell/links';
+import { Place, hashOf, lastPlace, normalizePlace, parsePlace, rememberPlace, writePlace } from './shell/links';
 import { AccountMenu } from './shell/account-menu';
 import { flushPanelMemory, loadPanelMemory } from './shell/memory';
 import { SearchPalette, SearchPlace, searchPlaces, useSearchKey, useTalkKey } from './shell/search';
-import { timeAgo } from './time';
-import { SectionDef, useSections } from './shell/sections';
-import { Nav, NavEntry, OpenWindow, TopLine } from './shell/shell';
-import { homeWindowKey, ownName, roleOf, RoleInfo } from './shell/role';
-import { HomeBar } from './shell/home-bar';
+import { useSections } from './shell/sections';
+import { homeWindowKey, roleOf } from './shell/role';
 import { noteHomeDevicesNews, notePluggedNews } from './home-devices';
 import { noteHomeJoinNews } from './home-join';
 import { JoinRequests } from './screens/home-join';
-import { useHomeStationName } from './station-name';
-import { shellFor } from './shell/shells';
+import { OneShell, PanelDock, TopFace } from './shell/one-shell';
+import { TopTitle } from './kit/frame';
+import { KSearch } from './kit/icons';
+import { IconButton, Note } from './kit/parts';
+import { closeFace, openFace, useFace } from './face/state';
+import { FacePanel } from './screens/face-panel';
+import { PersonaQuick } from './screens/persona-quick';
+import { DeviceWindowHost } from './screens/device-window';
+import { DeviceMark, HubAwayNotice, HubChatPage } from './shell/device-mark';
+import { SpeakerCard, useEarOf } from './screens/speaker-card';
+import { OwnPage } from './screens/helper-pc';
+import { AppsSwitch, appsViewOf } from './screens/apps';
 import { Boundary, Slot } from './shell/slot';
 import { useTheme } from './shell/theme';
 import { DIVI_DRAWING, drawingOf } from './stations';
-import { LocalNetworkBanner } from './ui/local-network-banner';
 import { MovedBanner } from './ui/moved-banner';
 import { UpdateBanner } from './ui/update-banner';
 import { OWN_READ_MS, readOwnUpdateStatus, readUpdateStatus, useOfferedUpdate } from './updates';
 import { syncPackages } from './plugins/loader';
 import { notePackageChange, runtimeOnly } from './plugins/versions';
 import { ConsentSheet } from './bus/consent-sheet';
-import { InstallWizard } from './magicplace/wizard';
+import { InstallPill, InstallWizard } from './magicplace/wizard';
 import { PendingInstallRunner } from './magicplace/pending-install';
 import { SettlingRunner } from './magicplace/settling';
 import { VoiceWaitingRunner } from './voice/pending-voice';
@@ -59,13 +64,12 @@ import { micOn, toggleListening } from './voice/mic';
 import { readAppVoice } from './voice/app-voice';
 import { useVoiceAction } from './voice/phrases';
 import { onTextToStation } from './voice/strip';
-import { deskActions } from './shell/widgets';
-import { StationFrame, StationModeChip, ViaRefused, WindowShell } from './shell/station-window';
+import { ViaRefused } from './shell/station-window';
 import { leaving, mayLeave } from './shell/leave';
-import { LOCAL, ONBOARDING, OWN_PAGE, TOP_VIA, VIA, WINDOW } from './via';
+import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, WINDOW } from './via';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
-import { OwnPage } from './screens/helper-pc';
-import { ViaNotice } from './shell/station-window';
+import { goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { windowKey as appWindowKey } from './window-key';
 
 /**
  * Пульт колонки во всё окно (этап 4) смотрит, помогает ли ей ещё этот компьютер: его /health — напрямую, без прохода.
@@ -118,56 +122,10 @@ function remember(key: string, value: string): void {
     }
 }
 
-/** Как колонку слышно — для строки состояния: «на связи», «не на связи · была 5 мин назад». */
-function reachWords(reach: Reach, lastSeen?: string): string {
-    switch (reach) {
-        case 'online':
-            return tr.core.reachWordsOnline;
-        case 'waiting':
-            return tr.core.reachWordsWaiting;
-        case 'reconnecting':
-            return tr.core.reachReconnecting;
-        case 'unknown':
-            return tr.core.reachUnknown;
-        default:
-            return lastSeen ? tr.core.reachWordsOfflineSeen(timeAgo(lastSeen)) : tr.core.reachWordsOffline;
-    }
-}
 
-/**
- * Турбо колонки — второй половиной строки: «Турбо на связи», «Турбо уснул» (решение владельца 16.11). В пульте самого
- * Турбо строки нет: кто он, говорят вкладки и «Вы в пульте компьютера». Шлюз на компьютере без колонки со своим
- * шлюзом — ничего.
- */
-function helpWords(role: RoleInfo): string | null {
-    if (role.role === 'helper') return null;
-    const helper = role.helper;
-    // Выключен или его не пускает регулятор — это выбор, не поломка: строке состояния сказать нечего.
-    if (!helper || !helper.enabled || helper.state === 'kept') return null;
-    // Помощники по именам (docs/plans/home-and-helpers.md, блок 1); шлюз 0.11 имени не знает — прежние слова.
-    if (helper.name) return helper.state === 'up' ? tr.helpers.statusHelping(helper.name) : tr.helpers.statusAway(helper.name);
-    return helper.state === 'up' ? tr.core.helperHelping : tr.core.helperOffline;
-}
 
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
 
-/**
- * Док (docs/plans/menu-scheme.md): всегда пять — «Главная · Персонаж · [Сказать] · Приложения · Настройки». Ни разделы
- * плагинов, ни MagicPlace с «Папками», ни слой разработчика ячеек не добавляют: MagicPlace — вкладка «Приложений»,
- * «Папки» и разделы приложений открываются ярлыком со стола и со страницы приложения, «Мастерская» — кнопкой
- * «Сделать своё». Число обновлений MagicPlace — на ячейке «Приложения».
- */
-function navOf(sections: SectionDef[]): Nav {
-    const byId = new Map(sections.map((section) => [section.id, section]));
-    const entry = (id: string, over: Partial<NavEntry> = {}): NavEntry[] => {
-        const section = byId.get(id);
-        return section ? [{ key: id, title: section.title, icon: section.icon, Badge: section.Badge, section: id, ...over }] : [];
-    };
-    return {
-        left: [...entry('home'), ...entry('character')],
-        right: [...entry('skills'), ...entry('settings', { tab: '' })],
-    };
-}
 
 /** Разделы с ячейкой в доке; остальные голос открывает фразой «открой …» (OffDockPhrase). */
 const DOCK = new Set(['home', 'character', 'skills', 'settings']);
@@ -185,30 +143,28 @@ function OffDockPhrase({ title, open }: { title: string; open: () => void }) {
  */
 const tabKey = (section: string, query: Record<string, string>): string => (query.on === 'station' ? `station:${section}` : section);
 
-/**
- * Какой пункт навигации открыт: стол, раздел колонки у помощника или раздел. MagicPlace и «Мастерская» — части
- * «Приложений»: в доке подсвечены «Приложения», и окно MagicPlace зовётся так же.
- */
-function activeKey(place: Place, role: RoleInfo): string {
-    if (place.section === 'home') return 'home';
-    if (role.role === 'helper' && place.query.on === 'station') return `station:${place.section}`;
-    if (place.section === 'magicplace') return 'skills';
-    return place.section;
-}
 
 export function App() {
     const [auth, setAuth] = useState<'loading' | 'setup' | 'login' | 'ok'>('loading');
     const [accounts, setAccounts] = useState(1);
     const [needsCode, setNeedsCode] = useState(false);
+    // Войти пока может только окно приложения: пароля ещё нет ни у кого (docs/plans/onboarding-computer.md, часть K).
+    const [windowOnly, setWindowOnly] = useState(false);
     /** Шлюз на колонке: код первой настройки показал установщик (замечание 19 теста 19.11). */
     const [onStationGateway, setOnStationGateway] = useState(false);
     const [health, setHealth] = useState<Health | null>(null);
     const [offline, setOffline] = useState(false);
     const [debug, setDebug] = useState<DebugState>({ sessions: null, unsupported: [], error: null });
     const [catalog, setCatalog] = useState<AccessCatalog | null>(null);
-    /** Куда вела ссылка, с которой открыли пульт (`#/<раздел>/<вкладка>/<id>`): ждёт входа и открывается после него. */
-    const [boot] = useState(() => parsePlace(location.hash));
-    const [section, setSection] = useState(() => boot?.section ?? WINDOW ?? 'home');
+    /**
+     * Куда вела ссылка, с которой открыли пульт (`#/<раздел>/<вкладка>/<id>`): ждёт входа и открывается после него.
+     * Без ссылки — место, где пульт был в прошлый раз (окно приложения закрыли и открыли снова). Окна разделов и пульт
+     * колонки во фрейме открываются своим.
+     */
+    const [boot] = useState(() => parsePlace(location.hash) ?? (WINDOW || VIA || OWN_PAGE ? null : lastPlace()));
+    const [section, setSection] = useState(() => boot?.section ?? WINDOW ?? (VIA ? 'apps' : 'chat'));
+    /** The character's panel and its short setup (docs/plans/one-interface.md, stage 4). */
+    const faceState = useFace();
     /** Вкладки внутри разделов: раздел помнит, где его оставили, а шиты дашборда ведут прямо к нужной. */
     const [tabs, setTabs] = useState<Record<string, string>>(() => (boot?.tab ? { [tabKey(boot.section, boot.query)]: boot.tab } : {}));
     /** Что открыто во вкладке по адресу (лист подключения, карточка персонажа) и параметры ссылки. */
@@ -315,6 +271,10 @@ export function App() {
         if (name === 'workshop.changed' || name === 'hello') noteWorkshopChange(subject, change);
         // Работы разговора: «Готово…» на полосе и голосом компьютера, заметки на плитке (voice/works.ts).
         if (name === 'work.changed') noteWorkChange(subject, change);
+        // Чат и проекты: строка в чате, проект завели или убрали, дело сдвинулось (chat/state.ts).
+        noteTalkChange(name);
+        // «Открой проекты» по клавише «Сказать» или колонке: пульт идёт в это место (shell/places.tsx).
+        noteTalkPlace(name, subject);
         // MagicPlace: снимок каталога для точки в доке и виджета; колонка попросила открыть магазин (magicplace/*).
         noteStoreChange(name);
         noteMagicPlaceOpen(name, subject, change);
@@ -370,9 +330,23 @@ export function App() {
     useEffect(() => {
         void (async () => {
             try {
+                // Окно приложения: сессия владельца этого компьютера по ключу окна, без пароля (часть K). Владелец
+                // заведён только что — дальше первые шаги.
+                const key = appWindowKey();
+                const viaWindow = async (): Promise<boolean> => {
+                    const session = key ? await api.windowSession(key).catch(() => null) : null;
+                    if (!session) return false;
+                    sessionStore.set({ token: session.token, name: session.user.name, role: session.user.role });
+                    if (session.fresh) setFirstRun(true);
+                    return true;
+                };
+                // Кто-то вошёл в этом окне своим паролем — его сессия остаётся; окно входит владельцем, когда её нет.
+                if (!sessionStore.get()) await viaWindow();
+                else if (key && !(await learnWhoIAm())) await viaWindow();
                 const state = await api.panelState();
                 setAccounts(state.accounts);
                 setNeedsCode(state.needsCode);
+                setWindowOnly(!!state.windowOnly);
                 setOnStationGateway(!!state.station);
                 if (!state.configured) return setAuth('setup');
             } catch {
@@ -489,10 +463,6 @@ export function App() {
     const sections = useSections();
     // Раздел, которого этому входу не видно (или его плагин выключили), — первый из видных.
     const active = sections.find((entry) => entry.id === section) ?? sections[0];
-    const home = sections.find((entry) => entry.id === 'home') ?? sections[0];
-    // У помощника раздел колонки — её пульт во фрейме окна, через проход компьютера (docs/plans/desk.md, этап 4).
-    const stationWindow =
-        !VIA && role.role === 'helper' && opened.query.on === 'station' && active && active.id !== home?.id ? role.station : undefined;
     // Её перемены — на её шине: «добавь молоко», сказанное ей, шина компьютера не услышит. Её канал шлюз компьютера
     // пересказывает по сокету этой страницы (live.ts, gateway/src/placement/relay.rs) — своего потока к колонке у
     // страницы нет, и у окна колонки тоже: прежде их было по два на вкладку, и браузер, давая адресу шесть соединений
@@ -512,7 +482,10 @@ export function App() {
     // Режим «Микрофон» (docs/plans/mic-mode.md): колонки в пульте нет — стол не зовёт её подключать, в центре ДиВи.
     const noStation = !computer && !helperStation && stations !== null && stations.every((entry) => entry.status === 'blocked');
     const station = computer ? undefined : current ? (live(current.device) ?? debug.sessions?.find((s) => s.deviceTag === current.device)) : pickStation(debug);
-    const drawing = computer ? DIVI_DRAWING : drawingOf(current?.look, station?.device?.deviceModel ?? current?.deviceModel);
+    // A speaker is drawn only once the hub is known to stand on one and its model or look is known. Until then DiVi: a
+    // blue Lite 2 flashed for a second before DiVi on a computer hub (owner's hand check 01.12).
+    const speakerDrawing = computer ? null : drawingOf(current?.look, station?.device?.deviceModel ?? current?.deviceModel);
+    const drawing = speakerDrawing && (speakerDrawing.drawn || current?.look) ? speakerDrawing : DIVI_DRAWING;
     // Как её слышно: по присутствию из живого канала, а без него — по голосовой сессии или по /health.
     const presence = current ? feed.presence[current.device] : undefined;
     const voiceSession = current && debug.sessions ? !!live(current.device) : health ? (health.station?.connected ?? false) : undefined;
@@ -530,17 +503,6 @@ export function App() {
               : 'offline'
           : reachOf(presence, voiceSession);
     const online = isReachable(reach);
-    const lastSeen = presence?.lastSeen ?? (current && approved.length > 1 ? current.lastSeen : health?.station?.lastSeenAt);
-    // Строка состояния: «на связи · компьютер помогает». Режим — на главной («Кто отвечает») и в «Настройки» → «Колонка».
-    const status = computer
-        ? reach === 'online'
-            ? tr.core.reachWordsOnline
-            : reach === 'unknown'
-              ? tr.core.reachUnknown
-              : tr.core.statusNoAnswer
-        : noStation
-          ? tr.core.statusNoStation
-          : [reachWords(reach, lastSeen), helpWords(role)].filter(Boolean).join(' · ');
     // The question's path on the dashboard: any ear's of this home, not one station's (screens/trip-of-home.ts).
     const { trip, ofHome } = tripOfHome(feed.requests, {
         onComputer: computer,
@@ -573,6 +535,16 @@ export function App() {
             window.removeEventListener('popstate', follow);
         };
     }, []);
+    // Место прошлого раза — и в адрес: «назад» и ссылка на страницу ведут туда же.
+    useEffect(() => {
+        if (boot && !location.hash) writePlace(boot, true);
+    }, []);
+    // Где пульт сейчас: с этого места он откроется в следующий раз. Пишется после входа (до него раздел — тот, куда
+    // ведёт ссылка); окна разделов и пульт колонки во фрейме своё место не пишут.
+    useEffect(() => {
+        if (auth !== 'ok' || WINDOW || VIA || OWN_PAGE) return;
+        rememberPlace({ section, tab: tabs[tabKey(section, opened.query)], item: opened.item, query: opened.query });
+    }, [auth, section, tabs, opened]);
     /** Перейти и записать адрес: новый шаг истории или замена текущего. */
     const navigate = (raw: Place, replace = false): void => {
         const place = normalizePlace(raw);
@@ -584,16 +556,20 @@ export function App() {
      * (мастерская) сначала спрашивает: закрыть окно, выбрать раздел в доке — всё идёт сюда (shell/leave.ts).
      */
     const go = (next: string, tab?: string, item?: string, query: Record<string, string> = {}): void => {
+        // «Работы» without a work: the character's panel over the place where the person is.
+        if (next === 'works' && !tab) return openFace('works');
+        // On a phone the character's panel covers the place: going somewhere closes it.
+        if (narrow()) closeFace();
         // Прежнее имя раздела («Мозг», «Дом», «Журнал») — сразу на его новое место (shell/links.ts).
         const named = normalizePlace({ section: next, tab, item, query });
-        // Страница компьютера во фрейме пульта колонки (`?own=`) своих разделов не рисует: переход из неё — в самом
-        // пульте вокруг, его адресом (источник тот же). Иначе нажатие меняло бы невидимое состояние фрейма.
+        // The workshop of this computer in a frame of the home's window (`?own=workshop`) draws no places: a move from
+        // it goes to the panel around it, by its address (the same origin).
         if (OWN_PAGE && window.parent !== window) {
             try {
                 window.parent.location.hash = hashOf(named);
                 return;
             } catch {
-                // чужой источник — переход остаётся здесь
+                // another origin: the move stays here
             }
         }
         // Пустая вкладка — раздел как есть, без запомненной (док открывает «Настройки» списком на телефоне).
@@ -623,13 +599,44 @@ export function App() {
     // Турбо центра-компьютера по связи (этап 7 плана home-setup-flow) — так же, в окно центра, пока связь с ним есть.
     const windowKey = homeWindowKey(role);
     useEffect(() => {
-        if (VIA || OWN_PAGE || LOCAL || auth !== 'ok' || !windowKey) return;
+        if (VIA || OWN_PAGE || auth !== 'ok' || !windowKey) return;
         if (onboardingOpen || onboardingPending()) return;
         // Сначала память пульта: «шаги пройдены» только что записаны и ещё ждут отправки (shell/memory.ts).
         const station = encodeURIComponent(windowKey);
         void flushPanelMemory().then(() => location.replace(`${location.pathname}?via=${station}${location.hash}`));
     }, [auth, windowKey, onboardingOpen]);
     useLeaveWhenNotHelping();
+    // A second computer (docs/plans/one-interface-devices.md, D7): the whole home through the pass, in the same shell.
+    // The chat and the projects are not open here yet («Разговор идёт на хабе»); it opens on «Приложения».
+    const second = !!VIA || role.role === 'helper';
+    // A speaker that hears for a hub, opened by its own address: its short page (one-interface-devices.md, D8).
+    const earOf = useEarOf(VIA ? null : health);
+    const linkTab = tabs[tabKey(section, opened.query)];
+    // Where the panel is now: the chat, a project, the desk (chat/state.ts mirrors the address for the voice and cards).
+    useEffect(() => {
+        const shown = section === 'chat' ? 'chat' : section === 'projects' ? 'projects' : section === 'apps' && appsViewOf(linkTab) === 'desk' ? 'desk' : null;
+        notePlaceShown(shown, section === 'projects' ? (linkTab ?? null) : null);
+    }, [section, linkTab]);
+    // A place asked by a phrase, a card or a button (chat/state.ts): the router moves there.
+    const goRef = useRef(go);
+    goRef.current = go;
+    useEffect(
+        () =>
+            onPlaceRequest((to, project) => {
+                if (to === 'chat') goRef.current('chat');
+                else if (to === 'projects') goRef.current('projects', project ?? '');
+                else goRef.current('apps', 'desk');
+            }),
+        [],
+    );
+    // «Открой проекты» by the talk key or a speaker (`talk.place`): what the panel does not hear itself.
+    useEffect(() => onPlaceAsked((next) => goPlace(next)), []);
+    // «Работы» without a work (`#/works`): the character's panel over the chat.
+    useEffect(() => {
+        if (section !== 'works' || linkTab) return;
+        openFace('works');
+        navigate({ section: 'chat', query: {} }, true);
+    }, [section, linkTab]);
 
     if (auth === 'setup' || auth === 'login') {
         // Окно колонки у помощника вход не спрашивает: вход — у пульта компьютера; окно говорит, почему колонка не пустила.
@@ -640,6 +647,7 @@ export function App() {
                 accounts={accounts}
                 needsCode={needsCode}
                 station={onStationGateway}
+                windowOnly={windowOnly}
                 onDone={() => {
                     // После первой настройки — шаг 2: как говорить с DuoWave (колонка — дальше её подключение).
                     const first = auth === 'setup';
@@ -651,9 +659,8 @@ export function App() {
             />
         );
     }
-    // Одно имя колонки (владелец 16.11, station-name.ts): в окне колонки на компьютере — имя из списка компьютера.
-    const homeName = useHomeStationName();
     if (auth === 'loading') return <div class="screen" />;
+    if (earOf) return <SpeakerCard earOf={earOf} health={health} />;
 
     const link: Place = { section, tab: tabs[tabKey(section, opened.query)], item: opened.item, query: opened.query };
     const panel: PanelState = {
@@ -683,8 +690,6 @@ export function App() {
         recent: can('journal.view') ? ofHome.slice(0, 3) : undefined,
         banner: (
             <>
-                {/* macOS не пускает DuoWave в домашнюю сеть: без этого его не видят колонки и другие компьютеры дома. */}
-                {health?.placement?.localNetwork === 'blocked' && <LocalNetworkBanner />}
                 {moved.map((entry) => (
                     <MovedBanner
                         key={entry.address}
@@ -697,7 +702,8 @@ export function App() {
                 {/* Кто просится в дом по коду (этап 2 плана home-setup-flow): на любом экране, у администратора. */}
                 <JoinRequests />
                 {/* Срочный выпуск не прячется: «скрыть» у прошлой версии его не касается. */}
-                {offered && (offered.critical || offered.version !== hiddenUpdate) && (
+                {/* Not on «Обновления и копии» itself: its own card says the same and has the same button. */}
+                {offered && (offered.critical || offered.version !== hiddenUpdate) && !(section === 'settings' && linkTab === 'updates') && (
                     <UpdateBanner
                         version={offered.version}
                         critical={offered.critical}
@@ -715,32 +721,21 @@ export function App() {
         noStation,
         openConnect: () => setConnectOpen(true),
         openHouse,
-        // Лист подключения — элемент вкладки «Подключения»: `#/skills/connectors/telegram` открывает его сразу.
-        openConnector: section === 'skills' && tabs.skills === 'connectors' ? (opened.item ?? null) : null,
-        connectorOpened: () => opened.item && navigate({ section: 'skills', tab: 'connectors', query: {} }, true),
+        // Лист подключения — элемент страницы «Подключения»: `#/settings/connections/telegram` открывает его сразу.
+        openConnector: section === 'settings' && (linkTab === 'connections' || linkTab === 'agent') ? (opened.item ?? null) : null,
+        connectorOpened: () => opened.item && navigate({ section: 'settings', tab: linkTab ?? 'connections', query: {} }, true),
         signOut,
         role,
         openAdd: () => setAddOpen(true),
     };
-    // Страница компьютера внутри пульта колонки (`?own=`): только она, без дока и строки — её рамка уже стоит снаружи.
+    // The workshop of this computer inside the home's window (`?own=workshop`, docs/plans/desk.md, stage 4): drafts are
+    // written here and installed into the home. The one page of this computer still shown in a frame.
     if (OWN_PAGE)
         return (
             <PanelContext.Provider value={panel}>
                 <OwnPage page={OWN_PAGE} />
             </PanelContext.Provider>
         );
-    // Во фрейме окна — пульт колонки без своего дока; во всё окно (этап 4) — обычный, с доком и строкой состояния.
-    const { Shell } = VIA && !TOP_VIA ? { Shell: WindowShell } : shellFor(theme.view);
-    const nav = navOf(sections);
-    const activeNav = activeKey(link, role);
-    const onNav = (entry: NavEntry): void => go(entry.section, entry.tab, undefined, entry.station ? { on: 'station' } : {});
-    const name = computer ? 'DuoWave' : (homeName ?? ownName(health, role) ?? displayName(current, drawing));
-    // Верхняя строка — дом и его устройства (docs/plans/home-and-devices.md, этап 1): пульт один, откуда ни открой;
-    // вкладок устройств и рамки по роли нет. Капсула ведёт на страницу устройства.
-    const line = <HomeBar />;
-    // Телефон: те же капсулы — имя и точка.
-    const short = <HomeBar short />;
-    const top: TopLine = { role: role.role, line, narrow: short };
     const places: SearchPlace[] = searchPlaces(role.role === 'helper', health?.placement?.role === 'station');
     const pickPlace = (entry: SearchPlace): void => {
         setSearchOpen(false);
@@ -749,115 +744,10 @@ export function App() {
         if (entry.act === 'theme') return theme.toggleMode();
         if (entry.place) go(entry.place.section, entry.place.tab, entry.place.item, entry.place.query ?? {});
     };
-    const entryOf = (key: string): NavEntry | undefined => [...nav.left, ...nav.right].find((entry) => entry.key === key);
-    const openedEntry = active && active.id !== home?.id ? entryOf(activeNav) : undefined;
-    const scope: OpenWindow['scope'] = role.role === 'helper' && !VIA ? (link.query.on === 'station' ? 'station' : 'own') : undefined;
-    const openWindow: OpenWindow | null =
-        active && active.id !== home?.id
-            ? {
-                  // Окно — раздел и чей он; пункт дока («Плагины компьютера» или «Мастерская») — только подсветка и заголовок.
-                  id: `${scope ?? ''}:${active.id}`,
-                  key: activeNav,
-                  title: openedEntry?.title ?? active.title,
-                  scope,
-                  badge: stationWindow ? (
-                      <span class={`role-chip${stationWindow.reachable ? '' : ' is-off'}`}>
-                          <span class="role-chip-dot" aria-hidden="true" />
-                          {tr.core.stationChip(name)}
-                      </span>
-                  ) : undefined,
-                  content: stationWindow ? (
-                      // Элемент вкладки — тоже в адрес фрейма: плашка открывает черновик колонки в её «Плагинах».
-                      <StationFrame
-                          key={`${active.id}/${link.tab ?? ''}/${link.item ?? ''}`}
-                          station={stationWindow.key}
-                          section={active.id}
-                          tab={link.tab}
-                          item={link.item}
-                      />
-                  ) : (
-                      <Boundary key={active.id} name={`раздел ${active.id}`} fallback={<SectionFailed title={active.title} />}>
-                          <active.Screen />
-                      </Boundary>
-                  ),
-                  onClose: () => go('home'),
-              }
-            : null;
-
-    return (
-        <PanelContext.Provider value={panel}>
-            {sections
-                .filter((entry) => !DOCK.has(entry.id) && entry.nav !== 'link')
-                .map((entry) => (
-                    <OffDockPhrase key={entry.id} title={entry.title} open={() => go(entry.id)} />
-                ))}
-            {isAdmin() && <OffDockPhrase title={tr.core.workshop} open={() => go('skills', 'workshop')} />}
-            <Shell
-                sections={sections}
-                nav={nav}
-                active={activeNav}
-                onNav={onNav}
-                top={top}
-                desk={
-                    home && (
-                        <Boundary key={home.id} name={`раздел ${home.id}`} fallback={<SectionFailed title={home.title} />}>
-                            <home.Screen />
-                        </Boundary>
-                    )
-                }
-                window={openWindow}
-                station={
-                    computer ? (
-                        // Боковой вид: вместо кнопки колонки — DuoWave и связь со шлюзом.
-                        <span class="desk-top-state">
-                            <span aria-hidden="true" class={dotClass(reach)} />
-                            {name} · {status}
-                        </span>
-                    ) : (
-                        <StationButton
-                            name={name}
-                            drawing={drawing}
-                            status={status}
-                            reach={reach}
-                            open={pickerOpen}
-                            onOpen={() => setPickerOpen(true)}
-                        />
-                    )
-                }
-                actions={
-                    <>
-                        <button class="icon-btn glass search-btn" aria-label={tr.core.searchLabel} title={tr.core.searchTitle} onClick={() => setSearchOpen(true)}>
-                            <IconSearch size={16} />
-                        </button>
-                        <Slot name="header.actions" />
-                        <AccountMenu
-                            onLook={() => go('settings', 'look')}
-                            onAccess={() => go('settings', 'access')}
-                            onSignOut={signOut}
-                            other={
-                                // Турбо (этап 7 плана home-setup-flow): окно дома — главное, свой стол компьютера — отсюда.
-                                VIA
-                                    ? { label: tr.shell.ownDesk, open: () => (TOP_VIA ? window : (window.top ?? window)).location.assign(`${location.pathname}?local`) }
-                                    : LOCAL && role.role === 'helper'
-                                      ? { label: tr.shell.homeDesk, open: () => location.assign(location.pathname) }
-                                      : undefined
-                            }
-                        />
-                    </>
-                }
-                talk={{ disabled: false, onTalk: toggleListening }}
-                notice={
-                    <>
-                        {offline && (
-                            <div class="banner-offline" role="status">
-                                {tr.core.gatewayDown}
-                            </div>
-                        )}
-                        {TOP_VIA && <ViaNotice />}
-                    </>
-                }
-            />
-
+    // Windows and runners over any place: search, the new widget, the say sheet, the flows of the store and the voice,
+    // the first steps, the speakers' sheets.
+    const overlays = (
+        <>
             {searchOpen && <SearchPalette places={places} onPick={pickPlace} onClose={() => setSearchOpen(false)} />}
             {addOpen && (
                 <AddWidgetPanel onClose={() => setAddOpen(false)}>
@@ -932,6 +822,86 @@ export function App() {
                     onLater={() => later(setupStation.device)}
                 />
             )}
+        </>
+    );
+    // Sections of plugins have no dock cell: the voice opens them by their name («открой …»).
+    const phrases = (
+        <>
+            {sections
+                .filter((entry) => !DOCK.has(entry.id) && entry.nav !== 'link')
+                .map((entry) => (
+                    <OffDockPhrase key={entry.id} title={entry.title} open={() => go(entry.id)} />
+                ))}
+            {isAdmin() && <OffDockPhrase title={tr.core.workshop} open={() => go('skills', 'workshop')} />}
+        </>
+    );
+    const account = (
+        <AccountMenu
+            onLook={() => go('settings', 'look')}
+            onAccess={() => go('settings', 'access')}
+            onSignOut={signOut}
+        />
+    );
+
+    // The one interface (docs/plans/one-interface.md): the character on top, the place, the dock.
+    const desk = section === 'apps' && appsViewOf(link.tab) === 'desk';
+    // On a second computer «Чат» and «Проекты» say that the talk goes on at the hub (the owner's decision 5).
+    const onHub = second && (section === 'chat' || section === 'projects');
+    const talking = !onHub && (section === 'chat' || section === 'projects');
+    const title =
+        section === 'chat' ? tr.one.generalChat : section === 'settings' ? tr.one.settings : section === 'projects' ? tr.one.projects : (active?.title ?? '');
+    const own = section === 'chat' || section === 'projects' || section === 'apps' || section === 'settings';
+    return (
+        <PanelContext.Provider value={panel}>
+            {phrases}
+            <OneShell
+                start={section === 'apps' ? <AppsSwitch /> : <TopTitle>{title}</TopTitle>}
+                face={<TopFace />}
+                extras={
+                    <>
+                        {/* How an install or a voice goes, by the search: a press opens its window again (owner's hand
+                            check 01.12, as before the one interface). */}
+                        <InstallPill place="top" />
+                        {second && <DeviceMark />}
+                        <Slot name="header.actions" />
+                    </>
+                }
+                search={<IconButton label={tr.core.searchLabel} title={tr.core.searchTitle} icon={KSearch} onClick={() => setSearchOpen(true)} />}
+                account={account}
+                notice={
+                    <>
+                        {offline && !second && <Note tone="warn">{tr.core.gatewayDown}</Note>}
+                        {second && <HubAwayNotice away={offline} />}
+                        {/* The desk shows the banners itself, under its scene. */}
+                        {!desk && panel.banner}
+                    </>
+                }
+                dock={<PanelDock />}
+                ownScroll={talking || desk}
+                // The character's panel slides in over every place, the rest dimmed.
+                floating={faceState.open && <FacePanel />}
+            >
+                {onHub ? (
+                    <HubChatPage />
+                ) : (
+                    active &&
+                    (own ? (
+                        <Boundary key={active.id} name={`раздел ${active.id}`} fallback={<SectionFailed title={active.title} />}>
+                            <active.Screen />
+                        </Boundary>
+                    ) : (
+                        <div class="k-place">
+                            <Boundary key={active.id} name={`раздел ${active.id}`} fallback={<SectionFailed title={active.title} />}>
+                                <active.Screen />
+                            </Boundary>
+                        </div>
+                    ))
+                )}
+            </OneShell>
+            {faceState.persona && <PersonaQuick />}
+            {/* A device's window over any place (docs/plans/one-interface-devices.md, D3). */}
+            <DeviceWindowHost />
+            {overlays}
         </PanelContext.Provider>
     );
 }

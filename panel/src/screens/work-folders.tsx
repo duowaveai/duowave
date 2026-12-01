@@ -1,40 +1,28 @@
 // «Рабочие папки» (docs/plans/router-and-works.md, «Устройство: пульт», этап 3) — `#/works/folders`, со страницы
 // «Работы» (решение владельца 16.11.2026: папки и работы — в одном месте). Папки на этом компьютере, где агент делает
 // работы: добавить (только папка с git), агент и модель папки, потолок запуска, подготовка, проверки, разрешённые
-// команды; убрать из списка. Рядом — «Агенты»: Claude Code и поставленные карточки — найден ли, версия, вошёл ли; у
-// Claude Code — чем платит: «Как в терминале» или «По ключу API». Свою возможность именем Claude Code не называем:
-// место — «Агенты», а Claude Code — один из них, обычным текстом.
+// команды; убрать из списка. Агенты (Claude Code и карточки) и системы работ стоят в «Подключениях» (docs/plans/
+// one-interface.md, stage 7; screens/set/connections.tsx): здесь — их чтение для папок и «Новой работы».
 
 import { useEffect, useState } from 'preact/hooks';
 
-import {
-    ApiError,
-    AssignMode,
-    ClaudePluginView,
-    HarnessView,
-    ModelSet,
-    SetsView,
-    ProviderView,
-    WorkFolderInput,
-    WorkFolderView,
-    WorkSystemView,
-    WorkSystemsSetup,
-    api,
-    problemOf,
-} from '../api';
+import { ApiError, HarnessView, ModelSet, SetsView, WorkFolderInput, WorkFolderView, WorkSystemView, WorkSystemsSetup, api, problemOf } from '../api';
 import { IconChevronLeft } from '../icons';
 import { tr } from '../i18n';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
-import { CopyButton } from './work';
 import { ask } from '../ui/confirm';
 
-/** Агенты шлюза — для папок и «Новой работы»; null — ещё не прочитаны, `problem` — не прочитать. */
-export function useHarnesses(): { harnesses: HarnessView[] | null; problem: string | null; reread: () => void; set: (fresh: HarnessView) => void } {
+/**
+ * Агенты шлюза — для папок, «Новой работы» и «Подключений»; null — ещё не прочитаны, `problem` — не прочитать. `on`:
+ * false — не читать (агентов видит тот, кто меняет настройки шлюза).
+ */
+export function useHarnesses(on = true): { harnesses: HarnessView[] | null; problem: string | null; reread: () => void; set: (fresh: HarnessView) => void } {
     const panel = usePanel();
     const [harnesses, setHarnesses] = useState<HarnessView[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const reread = usePoll({
+        on,
         version: panel.version,
         settle: 2000,
         read: (signal) =>
@@ -186,8 +174,11 @@ function Sets({ harnesses }: { harnesses: HarnessView[] | null }) {
     );
 }
 
-/** Системы работ, что начинают работы, кроме нашей, и кому что поручать; null — ещё не прочитаны. */
-function useWorkSystems(): {
+/**
+ * Системы работ, что начинают работы, кроме нашей, и кому что поручать; null — ещё не прочитаны. Для «Кто делает» у
+ * папки и для окон систем в «Подключениях». `on`: false — не читать.
+ */
+export function useWorkSystems(on = true): {
     systems: WorkSystemView[] | null;
     setup: WorkSystemsSetup | null;
     problem: string | null;
@@ -197,6 +188,7 @@ function useWorkSystems(): {
     const [setup, setSetup] = useState<WorkSystemsSetup | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
+        if (!on) return;
         const abort = new AbortController();
         Promise.all([api.workSystems(abort.signal), api.workSystemsSetup(abort.signal)])
             .then(([list, fresh]) => {
@@ -207,15 +199,8 @@ function useWorkSystems(): {
                 if (!abort.signal.aborted) setProblem(problemOf(e));
             });
         return () => abort.abort();
-    }, []);
+    }, [on]);
     return { systems, setup, problem, setSetup };
-}
-
-/** Ответ на «Что поручать …?» по тому, как всё настроено сейчас. */
-function modeOf(setup: WorkSystemsSetup | null, id: string): AssignMode {
-    if (setup?.default === id) return 'all';
-    if (Object.values(setup?.folders ?? {}).includes(id)) return 'places';
-    return 'named';
 }
 
 /** Кто делает работы папки: её своя система, иначе система дома, иначе DuoWave. */
@@ -246,7 +231,12 @@ export function WorkFoldersPage() {
                         </button>
                     )}
                 </div>
-                <p class="w-cap m-0 wk-under">{tr.router.foldersAbout}</p>
+                <p class="w-cap m-0 wk-under">
+                    {tr.router.foldersAbout}{' '}
+                    <button type="button" class="sp-link" onClick={() => panel.go('settings', 'connections')}>
+                        {tr.connectors.agentsMoved}
+                    </button>
+                </p>
                 {problem && (
                     <p class="w-cap m-0 c-dot-offline" role="alert">
                         {problem}
@@ -271,147 +261,8 @@ export function WorkFoldersPage() {
                     </ul>
                 )}
             </section>
-            <Systems {...systems} />
             <Sets harnesses={agents.harnesses} />
-            <Agents {...agents} />
-            <ByHand />
         </div>
-    );
-}
-
-/** Что система умеет, словами: начать, показать свои работы, принять слова вдогонку, остановить, открыть у себя. */
-function canLine(system: WorkSystemView): string {
-    const can = system.can;
-    const verbs = [
-        can.start ? tr.router.canStart : null,
-        can.list ? tr.router.canList : null,
-        can.tellNow || can.tellAfter ? tr.router.canTell : null,
-        can.stop ? tr.router.canStop : null,
-        can.open ? tr.router.canOpen : null,
-        can.places ? tr.router.canPlaces : null,
-    ].filter(Boolean);
-    return tr.router.systemCan(verbs.join(', '));
-}
-
-/**
- * Системы работ (docs/plans/work-systems.md, этап 4): кроме DuoWave работы делают bb, T3 Code и системы карточек
- * MagicPlace. У каждой: готова ли, что умеет, и вопрос «Что поручать …?» — все работы, работы в её проектах или только
- * когда назову. Claude Code в терминале работ не начинает: он ниже, своей карточкой.
- */
-function Systems({
-    systems,
-    setup,
-    problem,
-    setSetup,
-}: {
-    systems: WorkSystemView[] | null;
-    setup: WorkSystemsSetup | null;
-    problem: string | null;
-    setSetup: (fresh: WorkSystemsSetup) => void;
-}) {
-    const [failed, setFailed] = useState<string | null>(null);
-    if (!problem && (!systems || systems.length === 0)) return null;
-    const assign = (id: string, mode: AssignMode) => {
-        setFailed(null);
-        api.assignWorkSystem(id, mode)
-            .then(setSetup)
-            .catch((e) => setFailed(problemOf(e)));
-    };
-    const shown = problem ?? failed;
-    return (
-        <section class="card glass card-list" aria-labelledby="wf-systems-h">
-            <div class="card-head">
-                <h2 id="wf-systems-h" class="t-title-xs m-0">
-                    {tr.router.systemsTitle}
-                </h2>
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.systemsAbout}</p>
-            {shown && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {shown}
-                </p>
-            )}
-            {systems && systems.length > 0 && (
-                <ul class="wk-rows">
-                    {systems.map((system) => (
-                        <li key={system.id} class="wk-row wf-folder">
-                            <div class="wf-folder-head">
-                                <span class={`wk-dot ${system.ready.ready ? 'is-own' : 'is-failed'}`} aria-hidden="true" />
-                                <div class="wk-row-main">
-                                    <span class="wk-row-title">
-                                        <b>{system.title}</b>
-                                    </span>
-                                    <span class="wk-meta">
-                                        {system.ready.ready ? tr.router.systemReady : tr.router.systemNotReady(system.ready.why ?? '')}
-                                    </span>
-                                    <span class="wk-meta">{canLine(system)}</span>
-                                </div>
-                            </div>
-                            <label class="flex flex-col gap-4 wk-under">
-                                <span class="w-cap">{tr.router.assignQuestion(system.title)}</span>
-                                <select
-                                    class="field"
-                                    value={modeOf(setup, system.id)}
-                                    onChange={(e) => assign(system.id, (e.target as HTMLSelectElement).value as AssignMode)}
-                                >
-                                    <option value="all">{tr.router.assignAll}</option>
-                                    {system.can.places && <option value="places">{tr.router.assignPlaces}</option>}
-                                    <option value="named">{tr.router.assignNamed}</option>
-                                </select>
-                            </label>
-                        </li>
-                    ))}
-                </ul>
-            )}
-        </section>
-    );
-}
-
-/**
- * Claude Code, запущенный вами в терминале (docs/plans/work-systems.md, этап 3): DuoWave видит его сессии и так. Плагин
- * DuoWave для Claude Code приносит остальное: вопросы о разрешении голосом, конец хода, слова вдогонку. Ставите его вы
- * сами, двумя командами; убираете так же.
- */
-function ByHand() {
-    const [plugin, setPlugin] = useState<ClaudePluginView | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    const show = () => {
-        setBusy(true);
-        setProblem(null);
-        api.claudePlugin()
-            .then(setPlugin)
-            .catch((e) => setProblem(problemOf(e)))
-            .finally(() => setBusy(false));
-    };
-    const commands = (title: string, lines: string[]) => (
-        <div class="wk-under">
-            <p class="w-cap m-0">{title}</p>
-            <pre class="wk-code m-0">{lines.join('\n')}</pre>
-            <CopyButton text={lines.join('\n')} />
-        </div>
-    );
-    return (
-        <section class="card glass card-list" aria-labelledby="wf-byhand-h">
-            <div class="card-head">
-                <h2 id="wf-byhand-h" class="t-title-xs m-0">
-                    {tr.router.byHandTitle}
-                </h2>
-                {!plugin && (
-                    <button type="button" class="pill pill-own" disabled={busy} onClick={show}>
-                        {busy ? '…' : tr.router.byHandShow}
-                    </button>
-                )}
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.byHandAbout}</p>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
-            {plugin && commands(tr.router.byHandInstall, plugin.install)}
-            {plugin && commands(tr.router.byHandRemove, plugin.remove)}
-        </section>
     );
 }
 
@@ -630,218 +481,5 @@ function FolderForm({
                 </button>
             </div>
         </form>
-    );
-}
-
-// ─── «Агенты» ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Готов ли агент — строками: где найден, версия, вход, чем платит; не готов — почему и что сделать. */
-export function readyLines(harness: HarnessView): string[] {
-    const ready = harness.ready;
-    const out: string[] = [];
-    const not = ready.not;
-    if (not?.why === 'missing') return [tr.router.agentMissing];
-    if (ready.path) out.push(tr.router.agentFound(ready.path));
-    if (not?.why === 'old') out.push(tr.router.agentOld(not.version ?? '?', not.need ?? '?'));
-    else if (not?.why === 'unknown') out.push(not.detail ? tr.router.agentProtocol(not.detail) : tr.router.agentUnknown);
-    else if (ready.version) out.push(tr.router.agentVersion(ready.version));
-    if (not?.why === 'no-key') out.push(tr.router.agentNoKey);
-    else if (ready.signedIn === true) out.push(ready.pays === 'key' ? `${tr.router.agentSignedIn} · ${tr.router.agentPaysKey}` : ready.pays === 'plan' ? `${tr.router.agentSignedIn} · ${tr.router.agentPaysPlan}` : tr.router.agentSignedIn);
-    else if (ready.signedIn === null && !harness.builtin && !not) out.push(tr.router.agentSignInHere(harness.title));
-    else if (ready.signedIn === false) out.push(tr.router.agentSignedOut(harness.title));
-    else if (!not && ready.version) out.push(tr.router.agentSignedUnknown);
-    return out;
-}
-
-function Agents({ harnesses, problem, set }: { harnesses: HarnessView[] | null; problem: string | null; reread: () => void; set: (fresh: HarnessView) => void }) {
-    return (
-        <section class="card glass card-list" aria-labelledby="wf-agents-h">
-            <div class="card-head">
-                <h2 id="wf-agents-h" class="t-title-xs m-0">
-                    {tr.router.agentsTitle}
-                </h2>
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.agentsAbout}</p>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
-            {!harnesses && !problem && <p class="w-cap m-0">{tr.router.reading}</p>}
-            {harnesses && (
-                <ul class="wk-rows">
-                    {harnesses.map((harness) => (
-                        <AgentRow key={harness.id} harness={harness} onChanged={set} />
-                    ))}
-                </ul>
-            )}
-            <p class="w-cap m-0 wk-under">{tr.router.agentsMore}</p>
-        </section>
-    );
-}
-
-function AgentRow({ harness, onChanged }: { harness: HarnessView; onChanged: (fresh: HarnessView) => void }) {
-    const ok = !harness.ready.not;
-    const install = harness.ready.not?.why === 'missing' ? harness.ready.not.install : undefined;
-    return (
-        <li class="wk-row wf-agent">
-            <div class="wf-folder-head">
-                <span class={`wk-dot ${ok ? 'is-own' : 'is-failed'}`} aria-hidden="true" />
-                <div class="wk-row-main">
-                    <span class="wk-row-title">
-                        <b>{harness.title}</b>
-                        <span class="wk-kind">{[harness.builtin ? tr.router.agentBuiltin : null, ok ? tr.router.agentReady : tr.router.agentNotReady].filter(Boolean).join(' · ')}</span>
-                    </span>
-                    {readyLines(harness).map((line) => (
-                        <span key={line} class="wk-meta">
-                            {line}
-                        </span>
-                    ))}
-                    {install && (
-                        <>
-                            <span class="wk-meta">{tr.router.agentInstall}</span>
-                            <code class="wk-code wf-path">{install}</code>
-                        </>
-                    )}
-                </div>
-            </div>
-            {harness.builtin ? <ClaudeSettings harness={harness} onChanged={onChanged} /> : <CardAgent harness={harness} onChanged={onChanged} />}
-        </li>
-    );
-}
-
-/**
- * Агент карточки из MagicPlace: где его программа (пусто — по имени), его условия; агент без вопросов перед командами
- * помечен — разрешённые команды папки он не спрашивает.
- */
-function CardAgent({ harness, onChanged }: { harness: HarnessView; onChanged: (fresh: HarnessView) => void }) {
-    const [path, setPath] = useState(harness.pathSet ?? '');
-    const [busy, setBusy] = useState(false);
-    const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
-    const card = harness.card;
-    const save = () => {
-        setBusy(true);
-        setSaid(null);
-        api.setAgentPath(harness.id, path.trim())
-            .then((fresh) => {
-                onChanged(fresh);
-                setSaid({ text: tr.router.folderSaved, failed: false });
-            })
-            .catch((e) => setSaid({ text: problemOf(e), failed: true }))
-            .finally(() => setBusy(false));
-    };
-    return (
-        <div class="wf-claude">
-            {harness.description && <p class="t-meta m-0">{harness.description}</p>}
-            {card?.asks === false && <p class="t-meta m-0 wf-warn">{tr.router.agentNoQuestions}</p>}
-            {harness.ready.not?.why === 'signed-out' && harness.ready.not.hint && <p class="t-meta m-0">{harness.ready.not.hint}</p>}
-            <label class="flex flex-col gap-4">
-                <span class="t-caption">{tr.router.pathLabel}</span>
-                <div class="wf-path-row">
-                    <input class="field" autocomplete="off" spellcheck={false} placeholder={card?.program.name ?? tr.router.pathHint} value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
-                    <button type="button" class="pill" disabled={busy || path === (harness.pathSet ?? '')} onClick={save}>
-                        {tr.router.pathSave}
-                    </button>
-                </div>
-            </label>
-            {card?.terms && (
-                <a class="t-caption c-accent-text" href={card.terms} target="_blank" rel="noopener noreferrer">
-                    {tr.router.agentTerms(harness.title)}
-                </a>
-            )}
-            {said && (
-                <p class={`w-cap m-0${said.failed ? ' c-dot-offline' : ''}`} role={said.failed ? 'alert' : 'status'}>
-                    {said.text}
-                </p>
-            )}
-        </div>
-    );
-}
-
-/** Чем платит встроенный агент и где его программа. */
-function ClaudeSettings({ harness, onChanged }: { harness: HarnessView; onChanged: (fresh: HarnessView) => void }) {
-    const [busy, setBusy] = useState(false);
-    const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
-    const [key, setKey] = useState('');
-    const [path, setPath] = useState(harness.pathSet ?? '');
-    const [providers, setProviders] = useState<ProviderView[]>([]);
-    const auth = harness.auth ?? 'terminal';
-    useEffect(() => {
-        let alive = true;
-        api.brain()
-            .then((brain) => alive && setProviders(brain.providers.filter((provider) => provider.kind === 'anthropic' && provider.key.set)))
-            .catch(() => undefined);
-        return () => {
-            alive = false;
-        };
-    }, []);
-    const change = (body: Parameters<typeof api.setClaudeCode>[0], done?: () => void) => {
-        setBusy(true);
-        setSaid(null);
-        api.setClaudeCode(body)
-            .then((fresh) => {
-                onChanged(fresh);
-                setSaid({ text: tr.router.folderSaved, failed: false });
-                done?.();
-            })
-            .catch((e) => setSaid({ text: problemOf(e), failed: true }))
-            .finally(() => setBusy(false));
-    };
-    return (
-        <div class="wf-claude">
-            <fieldset class="wf-auth">
-                <legend class="t-caption">{tr.router.authTitle(harness.title)}</legend>
-                {!harness.auth && harness.ready.signedIn === false && <p class="t-meta m-0">{tr.router.authChoose}</p>}
-                <label class="wf-radio">
-                    <input type="radio" name="claude-auth" checked={auth === 'terminal'} disabled={busy} onChange={() => change({ auth: 'terminal' })} />
-                    <span>
-                        <b>{tr.router.authTerminal}</b>
-                        <span class="t-meta">{tr.router.authTerminalSub(harness.title)}</span>
-                    </span>
-                </label>
-                <label class="wf-radio">
-                    <input type="radio" name="claude-auth" checked={auth === 'key'} disabled={busy} onChange={() => change({ auth: 'key' })} />
-                    <span>
-                        <b>{tr.router.authKey}</b>
-                        <span class="t-meta">{tr.router.authKeySub}</span>
-                    </span>
-                </label>
-            </fieldset>
-            {auth === 'key' && (
-                <div class="flex flex-col gap-8">
-                    <label class="flex flex-col gap-4">
-                        <span class="t-caption">
-                            {tr.router.keyLabel}
-                            {harness.keySet ? ` · ${tr.router.keySet}` : ''}
-                        </span>
-                        <input class="field" type="password" autocomplete="off" placeholder={tr.router.keyPlaceholder} value={key} onInput={(e) => setKey((e.target as HTMLInputElement).value)} />
-                    </label>
-                    <div class="wk-actions">
-                        <button type="button" class="pill pill-own" disabled={busy || !key.trim()} onClick={() => change({ key: key.trim() }, () => setKey(''))}>
-                            {tr.router.keySave}
-                        </button>
-                        {providers.map((provider) => (
-                            <button key={provider.id} type="button" class="pill" disabled={busy} onClick={() => change({ keyFrom: provider.id })}>
-                                {`${tr.router.keyFromBrain}: ${provider.title}`}
-                            </button>
-                        ))}
-                    </div>
-                </div>
-            )}
-            <label class="flex flex-col gap-4">
-                <span class="t-caption">{tr.router.pathLabel}</span>
-                <div class="wf-path-row">
-                    <input class="field" autocomplete="off" spellcheck={false} placeholder={tr.router.pathHint} value={path} onInput={(e) => setPath((e.target as HTMLInputElement).value)} />
-                    <button type="button" class="pill" disabled={busy || path === (harness.pathSet ?? '')} onClick={() => change({ path })}>
-                        {tr.router.pathSave}
-                    </button>
-                </div>
-            </label>
-            {said && (
-                <p class={`w-cap m-0${said.failed ? ' c-dot-offline' : ''}`} role={said.failed ? 'alert' : 'status'}>
-                    {said.text}
-                </p>
-            )}
-        </div>
     );
 }

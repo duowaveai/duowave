@@ -1,12 +1,18 @@
+// «Спросить ИИ» (docs/plans/one-interface.md, stage 7): a test chat with the same model and the same MCP tools the voice
+// has, without the speaker. It shows which tool the model called, with what, and what came back: by that a server's
+// hint is fixed where it matters. Opened from a server's window in «Подключения» and from «Модель».
+
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, AskEvent, askBrain, problemOf } from '../api';
-import { IconSparkle } from '../icons';
 import { formatNumber, tr } from '../i18n';
+import { KSparkle } from '../kit/icons';
+import { Button, Chip, Input } from '../kit/parts';
 import { Sheet } from '../ui/sheet';
 import { byMode } from '../words';
+import '../kit/areas/set-agent.css';
 
-/** Одна реплика разговора: вопрос, ответ модели или шаг инструмента. */
+/** One line of the talk: a question, the model's answer, a tool's step, a note. */
 type Line =
     | { kind: 'question'; text: string }
     | { kind: 'answer'; text: string; ms?: number }
@@ -16,11 +22,8 @@ type Line =
 /** «mcp_home__HassTurnOn» → «HassTurnOn». */
 const toolTitle = (name: string): string => name.split('__').pop() ?? name;
 
-/**
- * «Спросить мозг»: проверочный чат с той же моделью и теми же инструментами MCP, что у колонки, — без колонки.
- * Видно, какой инструмент модель вызвала, с чем, и что он вернул: по этому подсказку серверу правят прицельно.
- */
 export function AskSheet({ onClose }: { onClose: () => void }) {
+    const t = tr.ask;
     const [lines, setLines] = useState<Line[]>([]);
     const [text, setText] = useState('');
     const [busy, setBusy] = useState(false);
@@ -38,7 +41,7 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
             const last = next[next.length - 1];
             switch (event.type) {
                 case 'start':
-                    setMeta(tr.ask.meta(event.model || tr.ask.metaModel, event.provider ?? '', event.tools));
+                    setMeta(t.meta(event.model || t.metaModel, event.provider ?? '', event.tools));
                     return next;
                 case 'text':
                     if (last?.kind === 'answer') next[next.length - 1] = { ...last, text: `${last.text} ${event.text}`.trim(), ms: last.ms ?? event.ms };
@@ -77,7 +80,7 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
             fresh.current = false;
         } catch (e) {
             if (!controller.signal.aborted) {
-                setLines((all) => [...all, { kind: 'note', text: e instanceof ApiError ? problemOf(e) : tr.ask.unreachable, error: true }]);
+                setLines((all) => [...all, { kind: 'note', text: e instanceof ApiError ? problemOf(e) : t.unreachable, error: true }]);
             }
         } finally {
             setBusy(false);
@@ -93,77 +96,57 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
 
     return (
         <Sheet
-            title={tr.ask.title}
-            about={meta ?? byMode(tr.ask.aboutStation, tr.ask.aboutComputer)}
-            icon={
-                <span class="dash-circle dash-sheet-icon" aria-hidden="true">
-                    <IconSparkle size={20} />
-                </span>
-            }
+            title={t.title}
+            about={meta ?? byMode(t.aboutStation, t.aboutComputer)}
+            icon={<KSparkle size={20} />}
             onClose={onClose}
             footer={
                 <form
-                    class="flex gap-8 items-center w-full"
-                    onSubmit={(e) => {
-                        e.preventDefault();
+                    class="k-set-agent-ask"
+                    onSubmit={(event) => {
+                        event.preventDefault();
                         void send();
                     }}
                 >
-                    <input
-                        class="field flex-1 min-w-0"
-                        aria-label={tr.ask.questionLabel}
-                        placeholder={tr.ask.placeholder}
-                        value={text}
-                        onInput={(e) => setText((e.target as HTMLInputElement).value)}
-                    />
-                    {lines.length > 0 && (
-                        <button class="btn btn-plain" type="button" onClick={restart}>
-                            {tr.ask.restart}
-                        </button>
-                    )}
-                    <button class="btn btn-main" type="submit" disabled={busy || !text.trim()} aria-busy={busy || undefined}>
-                        {busy && <span class="spinner spinner-sm" aria-hidden="true" />}
-                        {tr.ask.ask}
-                    </button>
+                    <Input aria-label={t.questionLabel} placeholder={t.placeholder} value={text} onInput={(event) => setText(event.currentTarget.value)} />
+                    {lines.length > 0 && <Button onClick={restart}>{t.restart}</Button>}
+                    <Button kind="dark" type="submit" busy={busy} disabled={!text.trim()}>
+                        {t.ask}
+                    </Button>
                 </form>
             }
         >
-            <div role="log" aria-live="polite" class="flex flex-col gap-8">
-                {!lines.length && <p class="win-lead">{byMode(tr.ask.introStation, tr.ask.introComputer)}</p>}
+            <div role="log" aria-live="polite" class="k-set-agent-log">
+                {!lines.length && <p class="k-lead">{byMode(t.introStation, t.introComputer)}</p>}
                 {lines.map((line, index) => {
-                    if (line.kind === 'question') {
+                    if (line.kind === 'question')
                         return (
-                            <p key={index} class="m-0 self-end max-w-85p py-8 px-12 r-16 bg-icon-bg">
+                            <p key={index} class="k-set-agent-q">
                                 {line.text}
                             </p>
                         );
-                    }
-                    if (line.kind === 'answer') {
+                    if (line.kind === 'answer')
                         return (
-                            <div key={index} class="flex flex-col gap-2 max-w-92p">
-                                <p class="m-0">{line.text}</p>
-                                {line.ms !== undefined && <span class="win-hint">{tr.ask.firstWord(formatNumber(line.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}</span>}
+                            <div key={index} class="k-set-agent-a">
+                                <p>{line.text}</p>
+                                {line.ms !== undefined && <span class="k-small">{t.firstWord(formatNumber(line.ms / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}</span>}
                             </div>
                         );
-                    }
-                    if (line.kind === 'tool') {
+                    if (line.kind === 'tool')
                         return (
-                            <div key={index} class="win-group">
-                                <div class="win-row is-col">
-                                    <span class="flex gap-6 items-center flex-wrap">
-                                        <span class="win-code">{toolTitle(line.name)}</span>
-                                        {line.server && <span class="win-chip">{line.server}</span>}
-                                        {line.result?.outside && <span class="pill pill-yandex">{tr.ask.outsideText}</span>}
-                                        {!line.result && <span class="spinner spinner-sm" aria-label={tr.ask.waitingServer} />}
-                                    </span>
-                                    <span class="t-mono opacity-80">{JSON.stringify(line.input)}</span>
-                                    {line.result && <span class={`t-mono ${line.result.isError ? 'c-dot-offline' : 'c-sub'}`}>{line.result.content}</span>}
-                                </div>
+                            <div key={index} class="k-set-agent-call">
+                                <span class="k-set-agent-call-head">
+                                    <span class="k-mono">{toolTitle(line.name)}</span>
+                                    {line.server && <Chip>{line.server}</Chip>}
+                                    {line.result?.outside && <Chip tone="warn">{t.outsideText}</Chip>}
+                                    {!line.result && <span class="k-spinner" role="status" aria-label={t.waitingServer} />}
+                                </span>
+                                <span class="k-set-agent-mono">{JSON.stringify(line.input)}</span>
+                                {line.result && <span class={`k-set-agent-mono ${line.result.isError ? 'is-error' : 'is-text'}`}>{line.result.content}</span>}
                             </div>
                         );
-                    }
                     return (
-                        <p key={index} role={line.error ? 'alert' : 'status'} class={line.error ? 'win-callout m-0' : 'win-note'}>
+                        <p key={index} role={line.error ? 'alert' : 'status'} class={`k-set-agent-status${line.error ? ' is-error' : ''}`}>
                             {line.text}
                         </p>
                     );

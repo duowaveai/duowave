@@ -142,3 +142,5 @@ dist-station/
 /.claude/worktrees/
 # The copy of the repository the adversarial review takes
 /.claude/review-snapshot/
+# The agent's machine built here (agent-box/build.sh): a release carries it, git does not.
+/agent-box/dist

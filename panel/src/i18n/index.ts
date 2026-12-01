@@ -93,14 +93,15 @@ export function hasChoice(): boolean {
     return readChoice() !== null;
 }
 
-/** Язык системы человека, который есть у пульта; нет такого — английский. */
+/**
+ * The language at the first start: the system's main language if the panel has it, otherwise English. Only the first
+ * system language counts: a German system with Russian second opens in English (owner, 01.12).
+ */
 export function detectLanguage(
-    preferred: readonly string[] = typeof navigator !== 'undefined' ? (navigator.languages ?? [navigator.language]) : [],
+    preferred: readonly string[] = typeof navigator !== 'undefined' ? (navigator.languages?.length ? navigator.languages : [navigator.language]) : [],
 ): string {
-    for (const tag of preferred) {
-        const base = baseOf(tag);
-        if (isSupported(base)) return base;
-    }
+    const main = baseOf(preferred[0]);
+    if (isSupported(main)) return main;
     return isSupported(FALLBACK_LANGUAGE) ? FALLBACK_LANGUAGE : SOURCE_LANGUAGE;
 }
 
@@ -150,6 +151,16 @@ export async function initLanguage(): Promise<string> {
     if (code !== language()) apply(code, await dictionary(code));
     else if (typeof document !== 'undefined') document.documentElement.lang = code;
     return code;
+}
+
+// A choice made in another window of the app (the island over every program, a device's window) reaches this one: the
+// island stayed in Russian after the main window was switched to English (owner's hand check 01.12).
+if (typeof window !== 'undefined') {
+    window.addEventListener('storage', (event) => {
+        if (event.key !== CHOICE_KEY) return;
+        const code = isSupported(event.newValue) ? event.newValue : null;
+        if (code && code !== language()) void dictionary(code).then((messages) => apply(code, messages));
+    });
 }
 
 /** Подписка на смену языка; возвращает отписку. */

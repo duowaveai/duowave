@@ -4,14 +4,19 @@
 // Идущий запуск дописывается вживую (`…/log?after=`); «Только ошибки» и поиск — у шлюза; «Скачать как есть» — сырой
 // файл запуска. Журнал местный и только администратору: в нём куски кода.
 
+// In the one interface (docs/plans/one-interface.md, stage 4) the tab is laid out with the kit: the runs as chips, «Только
+// ошибки» as a switch, the search as the kit's field, the steps as a list of the work's page.
+
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { FolderRun, FolderWorkView, RunStep, WorkView, api, downloadRunRaw, problemOf } from '../api';
 import { formatDate, formatNumber, tr } from '../i18n';
+import { Button, ChipButton, Chips, Note, Row, RowGroup, SearchField, Section, SkeletonRows, Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { tokensShort } from './works';
+import '../kit/areas/face.css';
 
 /** Пока запуск идёт, журнал дочитывается так часто. */
 const LIVE_MS = 1500;
@@ -56,60 +61,38 @@ export function Journal({ work }: { work: WorkView }) {
     const n = picked ?? last;
     const run = runs.find((entry) => entry.n === n);
     return (
-        <section class="card glass card-list" aria-labelledby="wj-h">
-            <div class="card-head">
-                <h3 id="wj-h" class="t-title-xs m-0">
-                    {tr.router.tabJournal}
-                </h3>
-                {run && (
-                    <button type="button" class="w-btn" onClick={() => void downloadRunRaw(work.id, run.n).catch(() => undefined)}>
+        <Section
+            title={tr.router.tabJournal}
+            aside={
+                run && (
+                    <Button size="sm" onClick={() => void downloadRunRaw(work.id, run.n).catch(() => undefined)}>
                         {tr.router.downloadRaw}
-                    </button>
-                )}
-            </div>
-            <p class="w-cap m-0 wk-under">{tr.router.journalLocal}</p>
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
+                    </Button>
+                )
+            }
+        >
+            <p class="k-sub k-face-under">{tr.router.journalLocal}</p>
+            {problem && <Note tone="warn">{problem}</Note>}
             {runs.length > 1 && (
-                <div class="wj-runs" role="tablist" aria-label={tr.router.runsTitle}>
+                <Chips label={tr.router.runsTitle}>
                     {runs.map((entry) => (
-                        <button
-                            key={entry.n}
-                            type="button"
-                            role="tab"
-                            aria-selected={entry.n === n}
-                            class={`pill${entry.n === n ? ' pill-pick' : ''}`}
-                            onClick={() => setPicked(entry.n)}
-                        >
+                        <ChipButton key={entry.n} filter selected={entry.n === n} onClick={() => setPicked(entry.n)}>
                             {tr.router.runOf(entry.n, runWhat(entry))}
                             {!entry.endedAt && ` · ${tr.router.runGoing}`}
-                        </button>
+                        </ChipButton>
                     ))}
-                </div>
+                </Chips>
             )}
-            <div class="wj-filters">
-                <label class="wj-check">
-                    <input type="checkbox" checked={trouble} onChange={(e) => setTrouble((e.target as HTMLInputElement).checked)} />
-                    {tr.router.onlyTrouble}
-                </label>
-                <input
-                    class="field wj-find"
-                    type="search"
-                    placeholder={tr.router.journalFind}
-                    aria-label={tr.router.journalFind}
-                    value={find}
-                    onInput={(e) => setFind((e.target as HTMLInputElement).value)}
-                />
-            </div>
+            <RowGroup>
+                <Row compact title={tr.router.onlyTrouble} end={<Toggle checked={trouble} label={tr.router.onlyTrouble} onChange={setTrouble} />} />
+            </RowGroup>
+            <SearchField value={find} onInput={setFind} placeholder={tr.router.journalFind} />
             {!run ? (
-                !problem && <p class="w-cap m-0 wk-empty">{runs.length === 0 ? tr.router.journalEmpty : tr.router.reading}</p>
+                !problem && (runs.length === 0 ? <Note>{tr.router.journalEmpty}</Note> : <SkeletonRows rows={3} label={tr.router.reading} />)
             ) : (
                 <RunSteps key={`${work.id}:${run.n}`} work={work.id} run={run} trouble={trouble} find={find.trim()} />
             )}
-        </section>
+        </Section>
     );
 }
 
@@ -150,21 +133,16 @@ function RunSteps({ work, run, trouble, find }: { work: string; run: FolderRun; 
     });
     // Вызов и его продолжение — одна строка: последний шаг с тем же `id` дополняет первый.
     const shown = useMemo(() => merged(steps ?? []), [steps]);
-    if (problem)
-        return (
-            <p class="w-cap m-0 c-dot-offline" role="alert">
-                {problem}
-            </p>
-        );
-    if (!steps) return <p class="w-cap m-0">{tr.router.reading}</p>;
+    if (problem) return <Note tone="warn">{problem}</Note>;
+    if (!steps) return <SkeletonRows rows={3} label={tr.router.reading} />;
     return (
         <>
-            {going && <p class="w-cap m-0 wj-live">{tr.router.journalLive}</p>}
-            {run.cut && <p class="w-cap m-0">{tr.router.journalCut}</p>}
+            {going && <p class="k-small">{tr.router.journalLive}</p>}
+            {run.cut && <Note>{tr.router.journalCut}</Note>}
             {shown.length === 0 ? (
-                <p class="w-cap m-0 wk-empty">{trouble || find ? tr.router.journalNothingFound : tr.router.journalEmpty}</p>
+                <Note>{trouble || find ? tr.router.journalNothingFound : tr.router.journalEmpty}</Note>
             ) : (
-                <ol class="wj-steps">
+                <ol class="k-face-steps">
                     {shown.map((step) => (
                         <Step key={step.n} step={step} skew={panel.feed.skew} />
                     ))}
@@ -241,7 +219,8 @@ function choreWord(chore: RunStep['chore']): string {
 function Step({ step, skew }: { step: RunStep; skew: number }) {
     const nested = !!step.parent;
     const failed = (step.type === 'tool' && step.state === 'failed') || (step.type === 'chore' && step.ok === false) || step.type === 'denied' || (step.type === 'asks' && step.allowed === false) || (step.type === 'end' && step.outcome !== 'ok');
-    const cls = `wj-step${nested ? ' is-nested' : ''}${failed ? ' is-trouble' : ''} is-${step.type}`;
+    const mono = step.type === 'tool' || step.type === 'chore';
+    const cls = `k-face-step${nested ? ' is-nested' : ''}${failed ? ' is-trouble' : ''}`;
     let line: string;
     let body: ComponentChildren = null;
     switch (step.type) {
@@ -249,19 +228,19 @@ function Step({ step, skew }: { step: RunStep; skew: number }) {
             line = tr.router.stepBegin(step.model ?? '—');
             if (step.prompt)
                 body = (
-                    <details class="wj-more">
+                    <details class="k-face-more-text">
                         <summary>{tr.router.stepPrompt}</summary>
-                        <pre>{step.prompt}</pre>
+                        <pre class="k-face-code">{step.prompt}</pre>
                     </details>
                 );
             break;
         case 'says':
             line = tr.router.stepSays;
-            body = <p class="m-0 wj-text">{step.text}</p>;
+            body = <p class="k-text k-face-pre">{step.text}</p>;
             break;
         case 'thinks':
             line = tr.router.stepThinks;
-            body = <p class="m-0 wj-text wj-thought">{step.text}</p>;
+            body = <p class="k-sub k-face-pre k-face-thought">{step.text}</p>;
             break;
         case 'tool': {
             const what = step.command ?? step.path ?? step.title ?? '';
@@ -269,16 +248,16 @@ function Step({ step, skew }: { step: RunStep; skew: number }) {
             const diff = step.diff ?? [];
             if (step.output || diff.length > 0)
                 body = (
-                    <details class="wj-more" open={step.state === 'failed'}>
+                    <details class="k-face-more-text" open={step.state === 'failed'}>
                         <summary>{diff.length > 0 ? `${tr.router.diffWas} / ${tr.router.diffNow}` : tr.router.toolOutput}</summary>
                         {diff.map((change, index) => (
-                            <div key={index} class="wj-diff">
-                                <code class="wk-code">{change.path}</code>
-                                {change.old !== undefined && <pre class="wj-was">{change.old}</pre>}
-                                <pre class="wj-now">{change.new}</pre>
+                            <div key={index} class="k-face-diff">
+                                <code class="k-mono">{change.path}</code>
+                                {change.old !== undefined && <pre class="k-face-code is-was">{change.old}</pre>}
+                                <pre class="k-face-code is-now">{change.new}</pre>
                             </div>
                         ))}
-                        {step.output && <pre>{step.output}</pre>}
+                        {step.output && <pre class="k-face-code">{step.output}</pre>}
                     </details>
                 );
             break;
@@ -286,7 +265,7 @@ function Step({ step, skew }: { step: RunStep; skew: number }) {
         case 'plan':
             line = tr.router.stepPlan;
             body = (
-                <ul class="wj-plan">
+                <ul class="k-face-plan">
                     {(step.entries ?? []).map((entry, index) => (
                         <li key={index} class={`is-${entry.state}`}>
                             {entry.text}
@@ -317,9 +296,9 @@ function Step({ step, skew }: { step: RunStep; skew: number }) {
             line = step.chore === 'check' && !step.command ? tr.router.choreChecksSkipped : `${choreWord(step.chore)}${step.command ? `: ${step.command}` : ''}${step.ok === false ? ` · ${tr.router.toolFailed}` : ''}`;
             if (step.output && step.chore !== 'copy' && step.output !== 'skipped')
                 body = (
-                    <details class="wj-more" open={step.ok === false}>
+                    <details class="k-face-more-text" open={step.ok === false}>
                         <summary>{tr.router.toolOutput}</summary>
-                        <pre>{step.output}</pre>
+                        <pre class="k-face-code">{step.output}</pre>
                     </details>
                 );
             break;
@@ -330,17 +309,17 @@ function Step({ step, skew }: { step: RunStep; skew: number }) {
             line = tr.router.stepEnd;
             body = (
                 <>
-                    {step.text && <p class="m-0 wj-text">{step.text}</p>}
-                    {step.error && <p class="m-0 wj-text c-dot-offline">{step.error}</p>}
+                    {step.text && <p class="k-text k-face-pre">{step.text}</p>}
+                    {step.error && <p class="k-text k-face-pre k-face-trouble">{step.error}</p>}
                 </>
             );
     }
     return (
         <li class={cls}>
-            <span class="w-cap wk-time">{time(step.at, skew)}</span>
-            <div class="wj-step-main">
-                <span class="wj-line">
-                    {nested && <span class="wj-sub-agent">{tr.router.subagent} · </span>}
+            <span class="k-small k-num k-face-step-time">{time(step.at, skew)}</span>
+            <div class="k-face-step-main">
+                <span class={`k-face-step-line${mono ? ' k-mono' : ''}`}>
+                    {nested && <span class="k-sub">{tr.router.subagent} · </span>}
                     {line}
                 </span>
                 {body}

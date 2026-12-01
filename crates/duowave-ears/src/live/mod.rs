@@ -69,6 +69,11 @@ pub const RELAYED: &[&str] = &[
     "tasks.changed",
     // A work of the talk changed (src/talk): the panel reads the works again, the computer says «Готово».
     "work.changed",
+    // The clients' feed «Сейчас» changed (src/client): the panel and the phone read it again.
+    "client.now",
+    "talk.changed",
+    // A place of the panel asked for by voice (src/talk/chat.rs): the panel goes to it.
+    "talk.place",
     // A deal closed (src/router): «Расход» reads the deals again.
     "router.deal",
     // A run of a work in a folder moved (src/works): its journal is read on.
@@ -153,8 +158,9 @@ pub enum LiveMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         message: Option<Value>,
     },
-    /// The computer's own ear (src/channel): what it does now, for the strip. `parked` — the thought left hanging —
-    /// only to those who may read the journal.
+    /// The computer's own ear (src/channel): what it does now, for the strip. `parked` — the thought left hanging —,
+    /// `heard` — what is heard so far — and `saying` — the answer's phrase that sounds now — only to those who may read
+    /// the journal.
     #[serde(rename_all = "camelCase")]
     Voice {
         device: String,
@@ -169,6 +175,14 @@ pub enum LiveMessage {
         request: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         parked: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        heard: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        saying: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        problem: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        language: Option<String>,
     },
 }
 
@@ -204,6 +218,11 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         }
         // Which work changed and how (src/talk): `started`, `ready`, `decided`…
         GatewayEvent::WorkChanged { work, change, .. } => (Some(work.clone()), Some(change.clone())),
+        GatewayEvent::ClientNow { why } => (Some(why.clone()), None),
+        // Which chat got a line, or which project changed (src/talk/chat.rs).
+        GatewayEvent::TalkChanged { thread } => (Some(thread.clone()), None),
+        // Which place of the panel the voice asked for: `chat`, `projects`, `desk`.
+        GatewayEvent::TalkPlace { place, .. } => (Some(place.clone()), None),
         // Whose task moved and how (src/tasks): `started`, `progress`, `done`…
         GatewayEvent::TasksChanged { app, change, .. } => (Some(app.clone()), Some(change.clone())),
         // Whose links changed and how; who asks; who told which news (src/bus).
@@ -453,7 +472,19 @@ impl LiveHub {
             GatewayEvent::StationPresenceChanged { presence } => {
                 deliver(&mut listeners, &|_| LiveMessage::Presence { presence: presence.clone() });
             }
-            GatewayEvent::VoiceChannel { device, state, level, why, wait, request, parked } => {
+            GatewayEvent::VoiceChannel {
+                device,
+                state,
+                level,
+                why,
+                wait,
+                request,
+                parked,
+                heard,
+                saying,
+                problem,
+                language,
+            } => {
                 deliver(&mut listeners, &|listener| LiveMessage::Voice {
                     device: device.clone(),
                     state: state.clone(),
@@ -462,6 +493,10 @@ impl LiveHub {
                     wait: *wait,
                     request: request.clone(),
                     parked: if listener.words { parked.clone() } else { None },
+                    heard: if listener.words { heard.clone() } else { None },
+                    saying: if listener.words { saying.clone() } else { None },
+                    problem: problem.clone(),
+                    language: language.clone(),
                 });
             }
             other if RELAYED.contains(&other.name()) => {

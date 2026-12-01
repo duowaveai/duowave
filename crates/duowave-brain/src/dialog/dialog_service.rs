@@ -20,7 +20,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::dialog_history::DialogHistory;
 use super::generator::{generate, Yielder};
-use super::llm::brain::{Backup, BrainOrigin, BrainSource, BrainStatus, EnvBrain, ModelSlot, WORDS_PROVIDER};
+use super::llm::brain::{
+    Backup, BrainOrigin, BrainProfile, BrainSource, BrainStatus, EnvBrain, ModelSlot, WORDS_PROVIDER,
+};
 use super::llm::{
     AssistantTurn, Interrupted, LlmClient, LlmEvent, LlmMessage, LlmRequest, LlmSettings, LlmStream, LlmTool,
     SpokenFailure, ToolCall, ToolCallCut, ToolChoice, ToolResult,
@@ -725,7 +727,7 @@ impl DialogService {
             .and_then(|pick| self.brain.slot_of(&pick.provider, &pick.model))
             .or_else(|| self.brain.slot(profile))
             .or_else(|| self.brain.slot(ModelProfile::Fast))
-            .ok_or_else(|| anyhow!("модель «Мышления» не выбрана"))?;
+            .ok_or_else(|| anyhow!("модель не выбрана"))?;
         // The app's deal: on the apps' seat, by what stands there for it.
         let (slot, asked) = self.door(Ask::of(Seat::App, Reason::Seat), slot);
         let tally = Tally::new(self.usage.get().cloned(), "", asked);
@@ -795,7 +797,7 @@ impl DialogService {
         tools: Vec<LlmTool>,
         cancel: CancellationToken,
     ) -> anyhow::Result<AssistantTurn> {
-        let slot = self.brain.slot(ModelProfile::Fast).ok_or_else(|| anyhow!("модель «Мышления» не выбрана"))?;
+        let slot = self.brain.slot(ModelProfile::Fast).ok_or_else(|| anyhow!("модель не выбрана"))?;
         // A background round is a deal of its own, on its own seat through the router's door: «Быстрая» stands there.
         let ask = Ask { tools: !tools.is_empty(), ..Ask::of(Seat::Background, Reason::Seat) };
         let (slot, asked) = self.door(ask, slot);
@@ -833,6 +835,18 @@ impl DialogService {
             turn.content = text;
         }
         Ok(turn)
+    }
+
+    /// A turn of a conversation an agent keeps itself (the model door, mcp/agent_model.rs, in «Приложения»;
+    /// docs/plans/own-agent/home-agent.md, stage 1): the model the context names — its own pick while its provider is
+    /// there, else its profile's —, through the router's door on the context's seat («Агент» without one); the deal
+    /// goes under `key`. Who answers is known before the turn is asked (`AgentTurn::answering`). None — no model is
+    /// chosen.
+    pub fn agent_turn(self: &Arc<Self>, key: &str, context: &DialogContext, tools: bool) -> Option<AgentTurn> {
+        let slot = self.slot_for(context)?;
+        let (slot, asked) = self.opened(context, slot, Seat::Agent, tools);
+        let tally = self.tally(key, asked);
+        Some(AgentTurn { service: self.clone(), slot, tally })
     }
 
     pub fn description(&self) -> String {
@@ -1904,6 +1918,68 @@ impl ModelChoice {
                 )
                 .await;
             ended(&tally, answered, &cancel, &y).await;
+        })
+    }
+}
+
+/// How long an agent's turn may write nothing before its first event: a model that thinks before its first word, or
+/// writes a whole call at once, still answers in it.
+const AGENT_FIRST_EVENT_MS: u64 = 120_000;
+
+/// One turn of an agent's own conversation (`DialogService::agent_turn`): its request goes as the agent wrote it — its
+/// instructions, messages and tools; no character, no history, no memory. Its deal is closed once the turn's stream is
+/// over or dropped and every copy of the turn is gone.
+#[derive(Clone)]
+pub struct AgentTurn {
+    service: Arc<DialogService>,
+    slot: ModelSlot,
+    tally: Arc<Tally>,
+}
+
+impl AgentTurn {
+    /// Who answers: the model taken, or «Запасная» once it took over.
+    pub fn answering(&self) -> BrainProfile {
+        match self.slot.backup.as_deref().filter(|backup| backup.taken()) {
+            Some(backup) => backup.slot.profile(),
+            None => self.slot.profile(),
+        }
+    }
+
+    /// Whether the model may be offered tools (echo may not): without, the request's tools are not sent.
+    pub fn tools(&self) -> bool {
+        self.slot.client.tools()
+    }
+
+    /// What the model writes for the request, as its client gives it: the text as it comes, the calls, the turn. The
+    /// request's own output limit, else the workshop's longer one (WORKSHOP_MAX_TOKENS: a model that refuses it as too
+    /// long is asked again with LLM_MAX_TOKENS); the history is cached too. The model has `AGENT_FIRST_EVENT_MS` for
+    /// its first event, and «Запасная» answers one that fails before it. `cancel` stops it.
+    pub fn ask(&self, request: LlmRequest, cancel: CancellationToken) -> LlmStream {
+        let (service, slot, tally) = (self.service.clone(), self.slot.clone(), self.tally.clone());
+        let mut request = request;
+        if !slot.client.tools() {
+            request.tools.clear();
+        }
+        request.model = Some(slot.model.clone());
+        request.max_tokens = request.max_tokens.or(Some(service.config.workshop_max_tokens));
+        request.cache_history = true;
+        generate(move |y| async move {
+            tally.asking();
+            let mut events = service.round_within(&slot, request, cancel.clone(), Until::Event, AGENT_FIRST_EVENT_MS);
+            while let Some(event) = events.next().await {
+                match event {
+                    Ok(LlmEvent::Turn(turn)) => {
+                        spent(&tally, &slot, &turn);
+                        y.send(Ok(LlmEvent::Turn(turn))).await;
+                    }
+                    Ok(event) => y.send(Ok(event)).await,
+                    Err(error) => {
+                        tally.failed(&error, Some(&cancel));
+                        return y.send(Err(error)).await;
+                    }
+                }
+            }
+            tally.end(Outcome::Ok);
         })
     }
 }
@@ -3607,5 +3683,106 @@ pub mod tests {
             *log.lock().unwrap(),
             ["start write_file", "end write_file", "start append_file", "end append_file"]
         );
+    }
+
+    /// The model door (mcp/agent_model.rs): an agent's turn goes as the agent wrote it — its own instructions,
+    /// messages and tools, on the model taken, with the workshop's longer limit unless it named one, its history
+    /// cached — and it is one deal on the seat «Агент» under the agent's key.
+    #[tokio::test]
+    async fn an_agents_turn_goes_as_the_agent_wrote_it_and_is_one_deal_on_the_agents_seat() {
+        let call = ToolCall { id: "toolu_1".into(), name: "search".into(), input: Map::new(), error: None };
+        let usage = crate::dialog::llm::LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None };
+        let turn = AssistantTurn {
+            content: "Ищу.".into(),
+            tool_calls: vec![call.clone()],
+            usage: Some(usage),
+            ..AssistantTurn::default()
+        };
+        let events = vec![LlmEvent::Text("Ищу.".into()), LlmEvent::Tool(call), LlmEvent::Turn(turn)];
+        let script = events.clone();
+        let (llm, service) = scripted(Box::new(move |_, _| script.iter().cloned().map(Ok).collect()));
+        let (rounds, deals) = listen(&service);
+        let request = LlmRequest {
+            system: "You are an agent.".into(),
+            messages: vec![LlmMessage::User("Find tickets.".into())],
+            tools: vec![tool("search")],
+            ..LlmRequest::default()
+        };
+        let agent = service.agent_turn("agent:k1", &DialogContext::default(), true).unwrap();
+        let answering = agent.answering();
+        assert_eq!((answering.provider.as_str(), answering.model.as_str()), ("test", "test-llm"));
+        assert!(agent.tools());
+        let got: Vec<LlmEvent> =
+            agent.ask(request.clone(), CancellationToken::new()).map(|event| event.unwrap()).collect().await;
+        assert_eq!(got, events);
+        {
+            let asked = llm.requests.lock().unwrap();
+            assert_eq!((asked[0].system.as_str(), asked[0].system_tail.as_deref()), ("You are an agent.", None));
+            assert_eq!((&asked[0].messages, &asked[0].tools), (&request.messages, &request.tools));
+            assert_eq!(asked[0].model.as_deref(), Some("test-llm"));
+            assert_eq!(asked[0].max_tokens, Some(service.config.workshop_max_tokens));
+            assert!(asked[0].cache_history);
+        }
+        assert!(deals.lock().unwrap().is_empty(), "not closed while the turn is kept");
+        drop(agent);
+        {
+            let deals = deals.lock().unwrap();
+            assert_eq!(deals.len(), 1, "{deals:?}");
+            assert_eq!(
+                (deals[0].key.as_str(), deals[0].by.seat, &deals[0].by.reason),
+                ("agent:k1", Seat::Agent, &Reason::Seat)
+            );
+            assert_eq!((deals[0].rounds, deals[0].outcome, deals[0].tokens.cache_read), (1, Outcome::Ok, 100));
+        }
+        assert_eq!(*rounds.lock().unwrap(), ["agent:k1 test test-llm agent"]);
+
+        // A limit of its own stands.
+        let agent = service.agent_turn("agent:k1", &DialogContext::default(), true).unwrap();
+        let _: Vec<_> =
+            agent.ask(LlmRequest { max_tokens: Some(700), ..request }, CancellationToken::new()).collect().await;
+        assert_eq!(llm.requests.lock().unwrap()[1].max_tokens, Some(700));
+    }
+
+    /// An agent's turn that fails ends its stream with the error and is a failed deal. The honest words, when no model
+    /// may be asked, are the stream's error and leave no deal; with no model at all there is no turn.
+    #[tokio::test]
+    async fn an_agents_turn_that_fails_ends_in_its_error_and_the_words_leave_no_deal() {
+        let failing = with_client(Arc::new(Failing { calls: AtomicUsize::new(0), after_word: true }));
+        let (_, deals) = listen(&failing);
+        let agent = failing.agent_turn("agent:k2", &DialogContext::default(), false).unwrap();
+        let events: Vec<_> = agent.ask(LlmRequest::default(), CancellationToken::new()).collect().await;
+        assert!(matches!(&events[0], Ok(LlmEvent::Text(text)) if text == "Сейчас"));
+        assert_eq!(events[1].as_ref().unwrap_err().to_string(), "the answer broke off");
+        drop(agent);
+        assert_eq!(deals.lock().unwrap()[0].outcome, Outcome::Failed);
+
+        let words = Arc::new(DialogService {
+            config: config(None),
+            personas: personas(),
+            brain: Arc::new(Words),
+            history: Mutex::new(DialogHistory::new(2, 60_000)),
+            prompt_problem: Mutex::new(None),
+            memory: std::sync::OnceLock::new(),
+            now: std::sync::OnceLock::new(),
+            usage: std::sync::OnceLock::new(),
+            router: std::sync::OnceLock::new(),
+            catchphrases: std::sync::OnceLock::new(),
+            picker: Mutex::new(Picker::default()),
+        });
+        let (_, none) = listen(&words);
+        let agent = words.agent_turn("agent:k3", &DialogContext::default(), false).unwrap();
+        assert_eq!(agent.answering().provider, WORDS_PROVIDER);
+        let events: Vec<_> = agent.ask(LlmRequest::default(), CancellationToken::new()).collect().await;
+        let failure = events[0].as_ref().unwrap_err().downcast_ref::<SpokenFailure>().map(|words| words.phrase.clone());
+        assert_eq!(failure.as_deref(), Some("Компьютер дома не на связи, а запасной модели нет."));
+        drop(agent);
+        assert!(none.lock().unwrap().is_empty(), "no model answered");
+
+        let mut echo = config(None);
+        echo.provider = DialogProvider::Echo;
+        assert!(!dialog(echo).agent_turn("agent:k4", &DialogContext::default(), true).unwrap().tools());
+        let mut off = config(None);
+        off.provider = DialogProvider::None;
+        assert!(dialog(off).agent_turn("agent:k5", &DialogContext::default(), true).is_none());
     }
 }

@@ -17,6 +17,7 @@ pub use duowave_voice::{ear, models, speech, voice_lab};
 pub mod apps;
 pub mod bus;
 pub mod capabilities;
+pub mod client;
 pub mod connectors;
 pub mod mcp;
 pub mod midi;

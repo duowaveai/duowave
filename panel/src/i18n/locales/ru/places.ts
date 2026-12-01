@@ -48,7 +48,7 @@ export default {
     hiddenOpened: 'Скрытые возможности открыты',
     hiddenTitle: 'Скрытые возможности',
     showHiddenPackages: 'Показывать скрытые пакеты',
-    showHiddenPackagesAbout: 'пакеты, которые ленты держат скрытыми, — в MagicPlace, в каталоге персонажей и голосом; из всех источников',
+    showHiddenPackagesAbout: 'пакеты, которые ленты держат скрытыми: в каталоге, в выборе персонажей и голосом, из всех источников',
     hiddenPackagesNow: (titles: string) => `Сейчас видны скрытые: ${titles}.`,
     hiddenPackagesNone: 'Скрытых пакетов в лентах сейчас нет.',
     hiddenClose: 'Спрятать скрытые возможности',

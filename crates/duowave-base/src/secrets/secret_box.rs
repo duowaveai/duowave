@@ -49,40 +49,100 @@ pub fn open(key: &Key, id: &str, sealed: &Sealed) -> Option<String> {
 pub struct LoadedKey {
     pub key: Key,
     pub created: bool,
+    /// The key's file, when it is kept in one.
     pub file: Option<PathBuf>,
+    /// The key is in this Mac's Keychain (keychain.rs).
+    pub keychain: bool,
+    /// Another key found beside it: a key file an older build made while the key was in the Keychain (it found no
+    /// file and made one). Secrets that open only with it are sealed again with `key` (service.rs).
+    pub other: Option<Key>,
+}
+
+/// Where the key is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPlace {
+    /// `<dir>/secrets.key`, readable by the owner only.
+    File,
+    /// This Mac's Keychain: the desktop app on a Mac (keychain.rs). A file on a system without one.
+    Keychain,
+}
+
+/// The key file's name in its folder.
+pub const KEY_FILE: &str = "secrets.key";
+
+pub(crate) fn key_file(dir: &Path) -> PathBuf {
+    dir.join(KEY_FILE)
+}
+
+pub(crate) fn fresh() -> Key {
+    let mut key = [0u8; KEY_BYTES];
+    key.copy_from_slice(&random_bytes(KEY_BYTES));
+    key
+}
+
+/// A key written as text: base64 of its 32 bytes.
+pub(crate) fn text_of(key: &Key) -> String {
+    B64.encode(key)
+}
+
+pub(crate) fn key_of(text: &str) -> Option<Key> {
+    let bytes = B64.decode(text.trim()).ok()?;
+    let key: Key = bytes.try_into().ok()?;
+    Some(key)
+}
+
+/// The key in `file`. None when there is none, or when the file holds no key (edited by hand?): then it is kept
+/// aside, never overwritten.
+pub(crate) fn file_key(file: &Path) -> std::io::Result<Option<Key>> {
+    if !file.exists() {
+        return Ok(None);
+    }
+    if let Some(key) = key_of(&std::fs::read_to_string(file)?) {
+        owner_only(file);
+        return Ok(Some(key));
+    }
+    let aside = file.with_file_name(format!("{KEY_FILE}.broken-{}", crate::utils::time::now_ms()));
+    std::fs::rename(file, aside)?;
+    Ok(None)
+}
+
+/// The key into its file, readable by the owner only: written beside, then put in place.
+pub(crate) fn write_key_file(dir: &Path, file: &Path, key: &Key) -> std::io::Result<()> {
+    std::fs::create_dir_all(dir)?;
+    let temp = dir.join(format!("{KEY_FILE}.tmp"));
+    std::fs::write(&temp, format!("{}\n", text_of(key)))?;
+    owner_only(&temp);
+    std::fs::rename(&temp, file)?;
+    owner_only(file);
+    Ok(())
 }
 
 /// The key from `<dir>/secrets.key`, made on first use (readable by the owner only). Without a directory (a
 /// database in memory) the key lives in memory and dies with the process.
 pub fn load_key(dir: Option<&Path>) -> std::io::Result<LoadedKey> {
-    let fresh = || -> Key {
-        let mut key = [0u8; KEY_BYTES];
-        key.copy_from_slice(&random_bytes(KEY_BYTES));
-        key
-    };
     let Some(dir) = dir else {
-        return Ok(LoadedKey { key: fresh(), created: true, file: None });
+        return Ok(LoadedKey { key: fresh(), created: true, file: None, keychain: false, other: None });
     };
-    let file = dir.join("secrets.key");
-    if file.exists() {
-        let text = std::fs::read_to_string(&file)?;
-        if let Ok(bytes) = B64.decode(text.trim()) {
-            if bytes.len() == KEY_BYTES {
-                owner_only(&file);
-                let mut key = [0u8; KEY_BYTES];
-                key.copy_from_slice(&bytes);
-                return Ok(LoadedKey { key, created: false, file: Some(file) });
-            }
-        }
-        // Not a key (edited by hand?): kept aside, never overwritten.
-        let aside = dir.join(format!("secrets.key.broken-{}", crate::utils::time::now_ms()));
-        std::fs::rename(&file, aside)?;
+    let file = key_file(dir);
+    if let Some(key) = file_key(&file)? {
+        return Ok(LoadedKey { key, created: false, file: Some(file), keychain: false, other: None });
     }
-    std::fs::create_dir_all(dir)?;
     let key = fresh();
-    std::fs::write(&file, format!("{}\n", B64.encode(key)))?;
-    owner_only(&file);
-    Ok(LoadedKey { key, created: true, file: Some(file) })
+    write_key_file(dir, &file, &key)?;
+    Ok(LoadedKey { key, created: true, file: Some(file), keychain: false, other: None })
+}
+
+/// The key of a folder from where `place` keeps it. A folder whose key moved into the Keychain and is opened with
+/// [`KeyPlace::File`] gets its key back into the file (keychain.rs).
+pub fn load_key_in(dir: Option<&Path>, place: KeyPlace) -> std::io::Result<LoadedKey> {
+    let Some(dir) = dir else { return load_key(None) };
+    match (place, super::keychain::system()) {
+        (KeyPlace::Keychain, Some(vault)) => super::keychain::in_vault(dir, vault),
+        (_, vault) => match super::keychain::back_to_file(dir, vault)? {
+            Some(loaded) => Ok(loaded),
+            None => load_key(Some(dir)),
+        },
+    }
 }
 
 /// «…a1b2»: enough to tell two keys apart, never enough to use one.

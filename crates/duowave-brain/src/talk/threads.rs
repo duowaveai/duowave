@@ -1,0 +1,545 @@
+//! The chat's store (docs/plans/own-agent/home-agent.md, stages 6 and 8; migration 0021): the threads and their lines.
+//!
+//! - A person has one general chat (`main`), made the first time something lands in it. What a room heard from
+//!   nobody the home knows (a station's phrase: the household's voice) goes to the home's shared general chat, owner
+//!   `household`. A person's «Чат» shows their own general chat and the home's shared one together: the room's talk
+//!   is what anyone at home could hear (the memory's rule «кто мог слышать»), the panel's and the phone's are theirs.
+//! - A project is a thread of its own (`project`) with a name and a folder `Projects/<name>` in DuoWave's home
+//!   folder. It belongs to the person who opened it. Archived, it keeps its words; deleted, its lines go (its folder
+//!   stays: files are the person's).
+//! - A line is a phrase (`person`), an answer or a work's line (`character`), or a day of the general chat folded into
+//!   one line (`system`). A line may carry a card (JSON): `{kind: work, work, state}` — a work's card, drawn from the
+//!   work as it is now. While the memory is paused the words are not kept: the line keeps its card only.
+//! - A request of the journal writes its words once: the pair (request, who) is unique.
+
+use rusqlite::{params, Connection, OptionalExtension, Row};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::storage::Db;
+use crate::utils::ids::random_hex;
+
+/// The owner of the home's shared general chat: the household's voice, nobody the home knows.
+pub const HOUSEHOLD: &str = "household";
+
+/// The longest project name.
+pub const TITLE_MAX: usize = 60;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThreadKind {
+    Main,
+    Project,
+}
+
+impl ThreadKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThreadKind::Main => "main",
+            ThreadKind::Project => "project",
+        }
+    }
+
+    fn parse(value: &str) -> ThreadKind {
+        if value == "project" {
+            ThreadKind::Project
+        } else {
+            ThreadKind::Main
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Thread {
+    pub id: String,
+    pub kind: ThreadKind,
+    pub owner: String,
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    pub archived: bool,
+    pub created_at: u64,
+    pub updated_at: u64,
+}
+
+/// Who a line is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Who {
+    Person,
+    Character,
+    System,
+}
+
+impl Who {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Who::Person => "person",
+            Who::Character => "character",
+            Who::System => "system",
+        }
+    }
+
+    fn parse(value: &str) -> Who {
+        match value {
+            "person" => Who::Person,
+            "system" => Who::System,
+            _ => Who::Character,
+        }
+    }
+}
+
+/// A line as it is kept.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Message {
+    pub id: i64,
+    pub thread: String,
+    pub at: u64,
+    pub who: Who,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said_by: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub episode_id: Option<String>,
+}
+
+/// A line to keep.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct NewMessage {
+    pub thread: String,
+    pub at: u64,
+    pub who: Option<Who>,
+    pub text: String,
+    pub card: Option<Value>,
+    pub channel: Option<String>,
+    pub device: Option<String>,
+    pub said_by: Option<String>,
+    pub request: Option<String>,
+    pub episode_id: Option<String>,
+}
+
+const THREAD_COLUMNS: &str = "id, kind, owner, title, folder, archived, created_at, updated_at";
+const MESSAGE_COLUMNS: &str = "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id";
+
+fn number(row: &Row, index: usize) -> rusqlite::Result<u64> {
+    row.get::<_, i64>(index).map(|value| value.max(0) as u64)
+}
+
+fn thread_of(row: &Row) -> rusqlite::Result<Thread> {
+    Ok(Thread {
+        id: row.get(0)?,
+        kind: ThreadKind::parse(&row.get::<_, String>(1)?),
+        owner: row.get(2)?,
+        title: row.get(3)?,
+        folder: row.get(4)?,
+        archived: row.get::<_, i64>(5)? != 0,
+        created_at: number(row, 6)?,
+        updated_at: number(row, 7)?,
+    })
+}
+
+fn message_of(row: &Row) -> rusqlite::Result<Message> {
+    let card: Option<String> = row.get(5)?;
+    Ok(Message {
+        id: row.get(0)?,
+        thread: row.get(1)?,
+        at: number(row, 2)?,
+        who: Who::parse(&row.get::<_, String>(3)?),
+        text: row.get(4)?,
+        card: card.and_then(|card| serde_json::from_str(&card).ok()),
+        channel: row.get(6)?,
+        device: row.get(7)?,
+        said_by: row.get(8)?,
+        request: row.get(9)?,
+        episode_id: row.get(10)?,
+    })
+}
+
+/// A new thread's id: `t-` and 12 hex digits.
+fn new_id() -> String {
+    format!("t-{}", random_hex(6))
+}
+
+/// One thread.
+pub fn thread(db: &Db, id: &str) -> rusqlite::Result<Option<Thread>> {
+    db.with(|c| one_thread(c, id))
+}
+
+fn one_thread(c: &Connection, id: &str) -> rusqlite::Result<Option<Thread>> {
+    c.query_row(&format!("SELECT {THREAD_COLUMNS} FROM talk_threads WHERE id = ?1"), [id], thread_of).optional()
+}
+
+/// The general chat of `owner` (a person's id, or `household`), made when there is none yet.
+pub fn main_of(db: &Db, owner: &str, now: u64) -> rusqlite::Result<Thread> {
+    db.with(|c| {
+        let found = c
+            .query_row(
+                &format!("SELECT {THREAD_COLUMNS} FROM talk_threads WHERE kind = 'main' AND owner = ?1"),
+                [owner],
+                thread_of,
+            )
+            .optional()?;
+        if let Some(found) = found {
+            return Ok(found);
+        }
+        let id = new_id();
+        c.execute(
+            "INSERT INTO talk_threads (id, kind, owner, title, created_at, updated_at) VALUES (?1, 'main', ?2, '', ?3, ?3)
+             ON CONFLICT DO NOTHING",
+            params![id, owner, now as i64],
+        )?;
+        c.query_row(
+            &format!("SELECT {THREAD_COLUMNS} FROM talk_threads WHERE kind = 'main' AND owner = ?1"),
+            [owner],
+            thread_of,
+        )
+    })
+}
+
+/// A new project of `owner`.
+pub fn create_project(db: &Db, owner: &str, title: &str, folder: Option<&str>, now: u64) -> rusqlite::Result<Thread> {
+    let id = new_id();
+    db.with(|c| {
+        c.execute(
+            "INSERT INTO talk_threads (id, kind, owner, title, folder, created_at, updated_at)
+             VALUES (?1, 'project', ?2, ?3, ?4, ?5, ?5)",
+            params![id, owner, title, folder, now as i64],
+        )?;
+        one_thread(c, &id).map(|thread| thread.expect("the project just made is there"))
+    })
+}
+
+/// The threads `owner` sees: their general chat and the home's shared one, then their projects and the home's (made
+/// at a station, by nobody the home knows), the latest first.
+pub fn threads_of(db: &Db, owner: &str) -> rusqlite::Result<Vec<Thread>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {THREAD_COLUMNS} FROM talk_threads
+             WHERE owner = ?1 OR owner = ?2
+             ORDER BY kind = 'project', updated_at DESC"
+        ))?;
+        let rows = statement.query_map(params![owner, HOUSEHOLD], thread_of)?;
+        rows.collect()
+    })
+}
+
+/// Every project of the home, the latest first: a station's phrase may name any of them.
+pub fn all_projects(db: &Db) -> rusqlite::Result<Vec<Thread>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {THREAD_COLUMNS} FROM talk_threads WHERE kind = 'project' ORDER BY updated_at DESC"
+        ))?;
+        let rows = statement.query_map([], thread_of)?;
+        rows.collect()
+    })
+}
+
+/// A project by its name, the person's own: the same name in any case.
+pub fn project_named(db: &Db, owner: &str, title: &str) -> rusqlite::Result<Option<Thread>> {
+    let wanted = title.trim().to_lowercase();
+    Ok(threads_of(db, owner)?
+        .into_iter()
+        .find(|thread| thread.kind == ThreadKind::Project && thread.title.to_lowercase() == wanted))
+}
+
+/// A project's new name, folder or place in the archive.
+pub fn update_project(
+    db: &Db,
+    id: &str,
+    title: Option<&str>,
+    folder: Option<&str>,
+    archived: Option<bool>,
+) -> rusqlite::Result<Option<Thread>> {
+    db.with(|c| {
+        if let Some(title) = title {
+            c.execute("UPDATE talk_threads SET title = ?2 WHERE id = ?1 AND kind = 'project'", params![id, title])?;
+        }
+        if let Some(folder) = folder {
+            c.execute("UPDATE talk_threads SET folder = ?2 WHERE id = ?1 AND kind = 'project'", params![id, folder])?;
+        }
+        if let Some(archived) = archived {
+            c.execute(
+                "UPDATE talk_threads SET archived = ?2 WHERE id = ?1 AND kind = 'project'",
+                params![id, archived],
+            )?;
+        }
+        one_thread(c, id)
+    })
+}
+
+/// A project and its lines go. A general chat is never deleted.
+pub fn delete_project(db: &Db, id: &str) -> rusqlite::Result<bool> {
+    db.transaction(|t| {
+        let found = t
+            .query_row("SELECT kind FROM talk_threads WHERE id = ?1", [id], |row| row.get::<_, String>(0))
+            .optional()?;
+        if found.as_deref() != Some("project") {
+            return Ok(false);
+        }
+        t.execute("DELETE FROM talk_messages WHERE thread_id = ?1", [id])?;
+        t.execute("DELETE FROM talk_threads WHERE id = ?1", [id])?;
+        Ok(true)
+    })
+}
+
+/// Keeps a line; the thread's time moves to it. None — this request's line of this kind is kept already.
+pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
+    let who = line.who.unwrap_or(Who::Character);
+    let card = line.card.as_ref().map(|card| card.to_string());
+    db.transaction(|t| {
+        let added = t.execute(
+            "INSERT INTO talk_messages (thread_id, at, who, text, card, channel, device, said_by, request, episode_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT DO NOTHING",
+            params![
+                line.thread,
+                line.at as i64,
+                who.as_str(),
+                line.text,
+                card,
+                line.channel,
+                line.device,
+                line.said_by,
+                line.request,
+                line.episode_id,
+            ],
+        )?;
+        if added == 0 {
+            return Ok(None);
+        }
+        let id = t.last_insert_rowid();
+        t.execute(
+            "UPDATE talk_threads SET updated_at = MAX(updated_at, ?2) WHERE id = ?1",
+            params![line.thread, line.at as i64],
+        )?;
+        t.query_row(&format!("SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE id = ?1"), [id], message_of).map(Some)
+    })
+}
+
+/// The lines of these threads together in time order: the newest `limit` before the line `before`.
+pub fn messages(db: &Db, threads: &[String], before: Option<i64>, limit: usize) -> rusqlite::Result<Vec<Message>> {
+    if threads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = (0..threads.len()).map(|at| format!("?{}", at + 3)).collect::<Vec<_>>().join(", ");
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE thread_id IN ({marks}) AND (?1 IS NULL OR id < ?1)
+             ORDER BY at DESC, id DESC LIMIT ?2"
+        ))?;
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![before.map(rusqlite::types::Value::Integer).unwrap_or(rusqlite::types::Value::Null)];
+        values.push(rusqlite::types::Value::Integer(limit as i64));
+        values.extend(threads.iter().map(|thread| rusqlite::types::Value::Text(thread.clone())));
+        let rows = statement.query_map(rusqlite::params_from_iter(values), message_of)?;
+        let mut found: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
+        found.reverse();
+        Ok(found)
+    })
+}
+
+/// The last line of a thread.
+pub fn last_line(db: &Db, thread: &str) -> rusqlite::Result<Option<Message>> {
+    db.with(|c| {
+        c.query_row(
+            &format!(
+                "SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE thread_id = ?1 ORDER BY at DESC, id DESC LIMIT 1"
+            ),
+            [thread],
+            message_of,
+        )
+        .optional()
+    })
+}
+
+/// The lines that carry a card of this work, in time order: the last one is drawn whole, the earlier ones fold.
+pub fn work_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE card IS NOT NULL AND json_extract(card, '$.work') = ?1 ORDER BY at, id"
+        ))?;
+        let rows = statement.query_map([work], message_of)?;
+        rows.collect()
+    })
+}
+
+/// A line moves to another thread («перенеси в „Переезд“»).
+pub fn move_line(db: &Db, id: i64, thread: &str) -> rusqlite::Result<bool> {
+    db.with(|c| c.execute("UPDATE talk_messages SET thread_id = ?2 WHERE id = ?1", params![id, thread]).map(|n| n > 0))
+}
+
+/// The lines with the memory's copy `episode` lose their words («Забудь совсем», decision 7): a card stays.
+pub fn erase_episode(db: &Db, episode: &str) -> rusqlite::Result<usize> {
+    db.transaction(|t| {
+        let cleared =
+            t.execute("UPDATE talk_messages SET text = '' WHERE episode_id = ?1 AND card IS NOT NULL", [episode])?;
+        let removed = t.execute("DELETE FROM talk_messages WHERE episode_id = ?1 AND card IS NULL", [episode])?;
+        Ok(cleared + removed)
+    })
+}
+
+/// The general chats' lines older than `before` on a day not folded yet, by day (`YYYY-MM-DD` of `day_of`): D2 keeps
+/// a general chat's words for 7 days, then one line per day.
+pub fn old_main_days(
+    db: &Db,
+    before: u64,
+    day_of: impl Fn(u64) -> String,
+) -> rusqlite::Result<Vec<(String, String, Vec<Message>)>> {
+    let lines: Vec<Message> = db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {} FROM talk_messages m JOIN talk_threads t ON t.id = m.thread_id
+             WHERE t.kind = 'main' AND m.at < ?1 AND m.who != 'system' ORDER BY m.thread_id, m.at, m.id",
+            MESSAGE_COLUMNS.split(", ").map(|column| format!("m.{column}")).collect::<Vec<_>>().join(", ")
+        ))?;
+        let rows = statement.query_map([before as i64], message_of)?;
+        rows.collect()
+    })?;
+    let mut days: Vec<(String, String, Vec<Message>)> = Vec::new();
+    for line in lines {
+        let day = day_of(line.at);
+        match days.last_mut() {
+            Some((thread, last, group)) if *thread == line.thread && *last == day => group.push(line),
+            _ => days.push((line.thread.clone(), day, vec![line])),
+        }
+    }
+    Ok(days)
+}
+
+/// One day of a general chat folds: its lines go, one line of the day stays in their place.
+pub fn fold_day(db: &Db, thread: &str, ids: &[i64], line: NewMessage) -> rusqlite::Result<()> {
+    db.transaction(|t| {
+        for id in ids {
+            t.execute("DELETE FROM talk_messages WHERE id = ?1 AND thread_id = ?2", params![id, thread])?;
+        }
+        let card = line.card.as_ref().map(|card| card.to_string());
+        t.execute(
+            "INSERT INTO talk_messages (thread_id, at, who, text, card) VALUES (?1, ?2, 'system', ?3, ?4)",
+            params![thread, line.at as i64, line.text, card],
+        )?;
+        Ok(())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn line(thread: &str, at: u64, who: Who, text: &str) -> NewMessage {
+        NewMessage { thread: thread.into(), at, who: Some(who), text: text.into(), ..NewMessage::default() }
+    }
+
+    #[test]
+    fn a_general_chat_is_made_once_and_projects_belong_to_their_owner() {
+        let db = Db::memory();
+        let mine = main_of(&db, "u-1", 10).unwrap();
+        assert_eq!((mine.kind, mine.owner.as_str()), (ThreadKind::Main, "u-1"));
+        assert_eq!(main_of(&db, "u-1", 20).unwrap().id, mine.id, "one general chat per person");
+        let home = main_of(&db, HOUSEHOLD, 10).unwrap();
+        let moving = create_project(&db, "u-1", "Переезд", Some("Projects/Переезд"), 30).unwrap();
+        create_project(&db, "u-2", "Чужой", None, 40).unwrap();
+
+        let shared = create_project(&db, HOUSEHOLD, "Дача", None, 50).unwrap();
+        let seen: Vec<String> = threads_of(&db, "u-1").unwrap().into_iter().map(|thread| thread.id).collect();
+        assert!(seen.contains(&mine.id) && seen.contains(&home.id) && seen.contains(&moving.id), "{seen:?}");
+        assert!(seen.contains(&shared.id), "a project made at a station is the whole home's");
+        assert_eq!(seen.len(), 4, "another person's project is not seen");
+        assert_eq!(all_projects(&db).unwrap().len(), 3);
+        assert_eq!(project_named(&db, "u-1", "переезд").unwrap().map(|thread| thread.id), Some(moving.id.clone()));
+        assert_eq!(project_named(&db, "u-2", "Переезд").unwrap(), None);
+
+        let archived = update_project(&db, &moving.id, Some("Переезд в Тбилиси"), None, Some(true)).unwrap().unwrap();
+        assert!(archived.archived);
+        assert_eq!(archived.title, "Переезд в Тбилиси");
+        assert!(!delete_project(&db, &mine.id).unwrap(), "a general chat is never deleted");
+        assert!(delete_project(&db, &moving.id).unwrap());
+        assert_eq!(thread(&db, &moving.id).unwrap(), None);
+    }
+
+    #[test]
+    fn lines_come_together_in_time_order_and_a_request_writes_its_words_once() {
+        let db = Db::memory();
+        let mine = main_of(&db, "u-1", 0).unwrap().id;
+        let home = main_of(&db, HOUSEHOLD, 0).unwrap().id;
+        append(&db, line(&home, 100, Who::Person, "Ди, найди подарок маме")).unwrap();
+        append(&db, line(&mine, 200, Who::Person, "А можно к четвергу?")).unwrap();
+        let said = NewMessage { request: Some("r-1".into()), ..line(&mine, 300, Who::Character, "Можно.") };
+        assert!(append(&db, said.clone()).unwrap().is_some());
+        assert_eq!(append(&db, said).unwrap(), None, "the same request's answer is kept once");
+
+        let both = messages(&db, &[mine.clone(), home.clone()], None, 50).unwrap();
+        let texts: Vec<&str> = both.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["Ди, найди подарок маме", "А можно к четвергу?", "Можно."]);
+        let page = messages(&db, &[mine.clone(), home.clone()], None, 2).unwrap();
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].text, "А можно к четвергу?", "a page is the newest lines, in time order");
+        let older = messages(&db, &[mine.clone(), home], Some(page[0].id), 50).unwrap();
+        assert_eq!(older.len(), 1);
+        assert_eq!(thread(&db, &mine).unwrap().unwrap().updated_at, 300, "the thread's time is its last line's");
+    }
+
+    #[test]
+    fn a_work_s_lines_are_found_and_an_erase_leaves_the_card() {
+        let db = Db::memory();
+        let mine = main_of(&db, "u-1", 0).unwrap().id;
+        let card = json!({ "kind": "work", "work": "w-1", "state": "working" });
+        append(
+            &db,
+            NewMessage {
+                card: Some(card.clone()),
+                episode_id: Some("e-1".into()),
+                ..line(&mine, 10, Who::Character, "Разбираю.")
+            },
+        )
+        .unwrap();
+        append(&db, NewMessage { episode_id: Some("e-1".into()), ..line(&mine, 5, Who::Person, "Разбери почту") })
+            .unwrap();
+        append(&db, NewMessage { card: Some(card), ..line(&mine, 20, Who::Character, "Готово.") }).unwrap();
+        assert_eq!(work_lines(&db, "w-1").unwrap().len(), 2);
+        assert_eq!(erase_episode(&db, "e-1").unwrap(), 2);
+        let left = messages(&db, &[mine], None, 50).unwrap();
+        let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["", "Готово."], "the phrase goes, the answer's card stays without its words");
+    }
+
+    #[test]
+    fn old_days_of_a_general_chat_fold_into_one_line() {
+        let db = Db::memory();
+        let mine = main_of(&db, "u-1", 0).unwrap().id;
+        let moving = create_project(&db, "u-1", "Переезд", None, 0).unwrap().id;
+        for (at, text) in [(1, "утро"), (2, "день"), (100, "другой день")] {
+            append(&db, line(&mine, at, Who::Person, text)).unwrap();
+        }
+        append(&db, line(&moving, 1, Who::Person, "в проекте")).unwrap();
+        let days =
+            old_main_days(&db, 1000, |at| if at < 50 { "2026-11-17".into() } else { "2026-11-18".into() }).unwrap();
+        assert_eq!(days.len(), 2, "a project's words are not folded");
+        let (thread, day, lines) = &days[0];
+        assert_eq!((thread.as_str(), day.as_str(), lines.len()), (mine.as_str(), "2026-11-17", 2));
+        let ids: Vec<i64> = lines.iter().map(|line| line.id).collect();
+        let folded =
+            NewMessage { card: Some(json!({ "kind": "day", "day": day })), ..line(&mine, 1, Who::System, "Итог") };
+        fold_day(&db, &mine, &ids, folded).unwrap();
+        let left = messages(&db, &[mine], None, 50).unwrap();
+        let texts: Vec<&str> = left.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(texts, ["Итог", "другой день"]);
+        assert_eq!(
+            old_main_days(&db, 1000, |_| "2026-11-17".into()).unwrap().len(),
+            1,
+            "a folded day is not folded again"
+        );
+    }
+}

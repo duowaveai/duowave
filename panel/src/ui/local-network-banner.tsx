@@ -1,39 +1,50 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 
 import { api, problemOf } from '../api';
 import { tr } from '../i18n';
-import { IconLaptop } from '../icons';
 
 /**
- * Строка на главном экране: macOS не пускает DuoWave в домашнюю сеть (нет разрешения «Локальная сеть»). Дом этого
- * компьютера тогда не объявляется, колонок он не находит, и другие компьютеры его не видят, а сам он об этом молчал
- * (находка 3 проверки шага 11). Разрешить можно только в настройках Mac: строка говорит, где, а кнопка открывает их с
- * окном-подсказкой рядом («Разрешения», docs/plans/permissions.md). С телефона кнопка скажет, что открыть можно только
- * на самом компьютере.
+ * The line under the character when macOS keeps DuoWave off the home network (no «Локальная сеть»): the home's other
+ * devices can't see this computer (finding 3 of the step 11 check). It was a wide card over the chat; the owner's hand
+ * check 01.12 asked for three things: only when the home has another device (a computer alone needs no home network),
+ * one quiet line like «Мак спит», and gone at once after allowing. So it shows only with another device (the caller
+ * says), the press opens the settings with the guide beside them, and when the window comes back it asks the system
+ * again («Разрешения», `GET /api/v1/permissions` probes the network) and hides as soon as the answer is «allowed».
  */
-export function LocalNetworkBanner() {
+export function LocalNetworkLine({ blocked }: { blocked: boolean }) {
+    const [cleared, setCleared] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        if (!blocked) {
+            setCleared(false);
+            return;
+        }
+        const check = () => {
+            if (document.visibilityState !== 'visible') return;
+            api.permissions()
+                .then((view) => {
+                    if (view.items.some((row) => row.item === 'localNetwork' && row.state === 'granted')) setCleared(true);
+                })
+                .catch(() => undefined);
+        };
+        window.addEventListener('focus', check);
+        document.addEventListener('visibilitychange', check);
+        return () => {
+            window.removeEventListener('focus', check);
+            document.removeEventListener('visibilitychange', check);
+        };
+    }, [blocked]);
+    if (!blocked || cleared) return null;
     const open = () => {
         setProblem(null);
         api.openPermission('localNetwork', true).catch((error: unknown) => setProblem(problemOf(error)));
     };
     return (
-        <section class="card glass setup-banner" role="status" aria-label={tr.ui.localNetworkTitle}>
-            <span class="picker-glyph" aria-hidden="true">
-                <IconLaptop size={22} />
-            </span>
-            <div class="flex-1 min-w-0 flex flex-col">
-                <b class="fs-14 lh-20">{tr.ui.localNetworkTitle}</b>
-                <span class="t-caption">{tr.ui.localNetworkAbout}</span>
-                {problem && (
-                    <span class="t-caption" role="alert">
-                        {problem}
-                    </span>
-                )}
-            </div>
-            <button type="button" class="btn-ghost" onClick={open}>
-                {tr.permissions.open}
-            </button>
-        </section>
+        <button type="button" class="k-dev-line" title={problem ?? tr.ui.localNetworkAbout} onClick={open}>
+            <span class="k-dot is-warn" aria-hidden="true" />
+            {/* Opening failed (from a phone the settings open only on the computer itself): the line says why. */}
+            {problem ? <span role="alert">{problem}</span> : tr.ui.localNetworkLine}
+            {!problem && <span class="k-dev-line-act">{tr.ui.localNetworkAllow}</span>}
+        </button>
     );
 }

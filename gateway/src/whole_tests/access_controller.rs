@@ -96,7 +96,13 @@ async fn the_first_run_from_another_device_at_home_needs_the_code_from_the_log()
     let (_, state) = call(&app, phone, "GET", "/api/v1/auth/state", Value::Null).await;
     assert_eq!(
         state["message"],
-        json!({"configured": false, "accounts": 0, "needsCode": true, "station": cfg!(feature = "station")})
+        json!({
+            "configured": false,
+            "accounts": 0,
+            "needsCode": true,
+            "station": cfg!(feature = "station"),
+            "windowOnly": false
+        })
     );
     let (status, body) = call(&app, phone, "POST", "/api/v1/auth/setup", json!({"password": "admin-password-1"})).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -112,7 +118,13 @@ async fn the_first_run_from_another_device_at_home_needs_the_code_from_the_log()
     let (_, state) = call(&app, phone, "GET", "/api/v1/auth/state", Value::Null).await;
     assert_eq!(
         state["message"],
-        json!({"configured": true, "accounts": 1, "needsCode": false, "station": cfg!(feature = "station")})
+        json!({
+            "configured": true,
+            "accounts": 1,
+            "needsCode": false,
+            "station": cfg!(feature = "station"),
+            "windowOnly": false
+        })
     );
 
     // From outside the home the panel answers only with PANEL_REMOTE; its first question is open.

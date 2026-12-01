@@ -1,0 +1,217 @@
+// Что показывает пилюля полосы поверх окон и сколько (docs/plans/voice-pill.md), без DOM и без слов: слова кладёт
+// страница (screens/voice-strip.tsx). Проверяет panel-check.
+//
+// Порядок: разговор с ухом, потом только что прозвучавший ответ (дочитать), потом сбой уха, потом отложенная мысль
+// (она часть разговора), потом остров «готов слушать» (нажали на линию), потом вопрос работы (2 минуты в острове,
+// потом огонёк на линии), потом готовая работа (15 секунд). Остальное время — линия. Мышь на пилюле держит её, но не
+// дольше HOVER_HOLD_MS сверх срока (28.11, владелец: ответ остался и не убирался — окно без фокуса не узнаёт, что мышь
+// ушла).
+
+import type { AppVoiceState, ClientCardView, RequestStep, RequestView } from '../api';
+
+/** Вопрос работы держит остров столько, потом сворачивается в точку у выреза. */
+export const ASK_FOR_MS = 120_000;
+/** Готовая работа держит остров столько. */
+export const DONE_FOR_MS = 15_000;
+/** Работа, кончившаяся раньше, на остров уже не выходит (окно открыли позже). */
+export const DONE_FRESH_MS = 60_000;
+/** Сбой уха держит остров столько. */
+export const PROBLEM_FOR_MS = 10_000;
+/** Остров «готов слушать» после нажатия на линию держится столько. */
+export const READY_FOR_MS = 8_000;
+/** Мышь на пилюле держит её не дольше этого сверх её срока: потом остров всё равно сворачивается в линию. */
+export const HOVER_HOLD_MS = 30_000;
+
+/** Сколько держать прозвучавший ответ, чтобы его дочитать: около 15 знаков в секунду, от 4 до 12 секунд. */
+export function readMs(text: string): number {
+    return Math.min(12_000, Math.max(4_000, Math.round((text.length / 15) * 1000)));
+}
+
+/** Ответ по частям для подчёркивания: сказанное, звучащее сейчас, ещё не сказанное. */
+export function splitAnswer(answer: string, saying?: string): { said: string; now: string; next: string } {
+    const text = answer.trim();
+    const now = saying?.trim() ?? '';
+    if (!now) return { said: text, now: '', next: '' };
+    if (!text) return { said: '', now, next: '' };
+    const at = text.indexOf(now);
+    if (at < 0) return { said: text, now: '', next: '' };
+    return { said: text.slice(0, at), now, next: text.slice(at + now.length) };
+}
+
+/** Где думал ИИ этого вопроса и какое приложение он позвал: по шагам запроса журнала. */
+export function thinkPlace(steps: RequestStep[] | undefined): { out: boolean; model?: string; app?: string } | null {
+    const think = [...(steps ?? [])].reverse().find((step) => step.phase === 'think');
+    if (!think) return null;
+    const app = [...(steps ?? [])].reverse().find((step) => step.app)?.app;
+    return { out: think.by === 'cloud', model: think.what || undefined, app: app || undefined };
+}
+
+/**
+ * Верх экрана в точках: вырез (ширина и высота, без выреза — нули) и строка меню (её высота, 0 — не знаем или она
+ * прячется). Приложение передаёт их в адресе окна полосы.
+ */
+export interface Notch {
+    width: number;
+    height: number;
+    bar?: number;
+}
+
+/**
+ * Капсула в покое (28.11, владелец): чёрная, висит отдельно, в воздухе. У выреза — чуть ниже него (слитая с ним, она
+ * не видна), без выреза — посреди строки меню, не касаясь края экрана. Как отдельная «минимальная» пилюля у Dynamic
+ * Island. Внутри живой знак DuoWave. Вечером того же дня владелец попросил её побольше, как капсулы Vorssaint, и чтобы
+ * под мышью она чуть подрастала и показывала клавишу, а по нажатию раскрывалась.
+ */
+/** Под мышью — на 10 точек с каждой стороны и на 5 выше, как у Vorssaint. */
+export const LINE = { width: 120, height: 26, gap: 4, waiting: 14, hover: { width: 140, height: 31 }, bar: 24 };
+
+export function lineBox(notch: Notch, waiting: boolean, hovered = false): { width: number; height: number; top: number } {
+    const base = hovered ? LINE.hover : LINE;
+    const width = base.width + (waiting ? LINE.waiting : 0);
+    const height = base.height;
+    if (notch.width > 0) return { width, height, top: Math.round(notch.height) + LINE.gap };
+    const bar = notch.bar && notch.bar > 0 ? notch.bar : LINE.bar;
+    // Посреди строки меню, сколько поместится; выше края экрана не поднимается.
+    return { width, height, top: Math.max(2, Math.round((bar - LINE.height) / 2)) };
+}
+
+/**
+ * The open island hangs from the screen's top edge on every Mac: at a notch it takes the notch in, and on a screen with
+ * none (an external display) it looks the same (the owner, 01.12: «Вплотную к краю»; before, it floated 6 points below
+ * the edge, over the menu bar, and looked slid). The capsule at rest still floats in the menu bar (`lineBox`).
+ */
+export const islandTop = (_notch: Notch): number => 0;
+
+/**
+ * Each row's key is its kind and how many of that kind came before it: a row that comes or goes above another does not
+ * mount the other again (with the place in the key, «Слушаю» giving way to your words re-ran every row's entrance).
+ */
+export function rowKeys<Row extends { t: string }>(rows: Row[]): Array<[string, Row]> {
+    const seen: Record<string, number> = {};
+    return rows.map((row) => {
+        const count = seen[row.t] ?? 0;
+        seen[row.t] = count + 1;
+        return [`${row.t}-${count}`, row];
+    });
+}
+
+/** Сколько минут назад: 0 — только что. */
+export const minutesAgo = (at: number, now: number): number => Math.max(0, Math.floor((now - at) / 60_000));
+
+/** Что сейчас у пилюли: выбор страницы полосы. */
+export type StripShown =
+    | { kind: 'voice' }
+    | { kind: 'answered' }
+    | { kind: 'problem' }
+    | { kind: 'parked' }
+    | { kind: 'question'; id: string; more: number }
+    | { kind: 'ready' }
+    | { kind: 'result'; id: string; more: number }
+    /** Линия: ничего не идёт; `waiting` — вопрос работы, свёрнутый в огонёк на её конце. */
+    | { kind: 'line'; waiting?: string };
+
+export interface StripInput {
+    now: number;
+    voice: AppVoiceState;
+    /** Ответ ещё дочитывают до этого времени (0 — нет). */
+    answeredUntil: number;
+    /** Сбой уха показан до этого времени (0 — нет). */
+    problemUntil: number;
+    /** Остров «готов слушать» до этого времени (0 — нет). */
+    readyUntil: number;
+    parked: boolean;
+    /** Вопросы работ, что ждут ответа: когда страница их впервые увидела, свёрнуты ли в точку. */
+    questions: Array<{ id: string; seenAt: number; dotted: boolean }>;
+    /** Готовые работы: когда кончились и когда страница их увидела. */
+    results: Array<{ id: string; updatedAt: number; seenAt: number }>;
+    /** Мышь на пилюле: часы стоят. */
+    hover: boolean;
+    /** Какой по счёту из дел показать (кружок «ещё»). */
+    index: number;
+    /**
+     * «Говорить» was pressed on the island and the ear has not answered yet: the island shows the talk at once instead
+     * of folding into the capsule and opening again when the ear says it listens (01.12, the owner: it flickered).
+     */
+    pressed?: boolean;
+}
+
+export function stripShown(input: StripInput): StripShown {
+    const { now, hover } = input;
+    // До срока — всегда; после — пока мышь на пилюле, но не дольше HOVER_HOLD_MS.
+    const holds = (until: number): boolean => until > now || (hover && until > 0 && now - until < HOVER_HOLD_MS);
+    if (input.voice !== 'quiet' || input.pressed) return { kind: 'voice' };
+    if (holds(input.answeredUntil)) return { kind: 'answered' };
+    if (holds(input.problemUntil)) return { kind: 'problem' };
+    if (input.parked) return { kind: 'parked' };
+    if (holds(input.readyUntil)) return { kind: 'ready' };
+    const open = input.questions.filter((question) => !question.dotted && holds(question.seenAt + ASK_FOR_MS));
+    const results = input.results.filter((result) => now - result.updatedAt < DONE_FRESH_MS && holds(result.seenAt + DONE_FOR_MS));
+    // Решение важнее итога: вопросы первыми, потом итоги.
+    const items = [
+        ...open.map((question) => ({ kind: 'question' as const, id: question.id })),
+        ...results.map((result) => ({ kind: 'result' as const, id: result.id })),
+    ];
+    if (items.length) {
+        const item = items[((input.index % items.length) + items.length) % items.length];
+        return { ...item, more: items.length - 1 };
+    }
+    const waiting = input.questions[0];
+    return waiting ? { kind: 'line', waiting: waiting.id } : { kind: 'line' };
+}
+
+/** Кнопки карточки работы для пилюли: подпись, нажатие, главная ли (лайм — «да» вопроса). */
+export interface CardButton {
+    label: string;
+    tap: string;
+    with: unknown;
+    main: boolean;
+}
+
+/** Кнопки и варианты выбора карточки ленты «Сейчас» (crates/duowave-apps/src/client): не больше трёх вариантов. */
+export function cardButtons(card: ClientCardView['card']): { buttons: CardButton[]; moreChoices: boolean; free: boolean } {
+    const raw = (card.buttons as Array<{ text: string; tap: string; with?: unknown }> | undefined) ?? [];
+    const buttons: CardButton[] = raw.slice(0, 4).map((button) => ({
+        label: button.text,
+        tap: button.tap,
+        with: button.with ?? {},
+        main: button.tap === 'answer' && (button.with as { answer?: string } | undefined)?.answer === 'yes',
+    }));
+    const choice = card.choice as { options: Array<{ id: string; text: string }>; tap: string } | undefined;
+    const options = choice?.options ?? [];
+    for (const option of options.slice(0, 3)) {
+        buttons.push({ label: option.text, tap: choice!.tap, with: { id: option.id }, main: false });
+    }
+    return { buttons, moreChoices: options.length > 3, free: !!card.input };
+}
+
+/** The device of the computer's own ear in the journal (the gateway's `core::origin::COMPUTER`). */
+const COMPUTER_EAR = 'computer';
+
+/** How a speaker's question goes, as the island shows it while the computer's own ear is quiet. */
+export interface SpeakerTurn {
+    phase: 'listen' | 'think' | 'speak' | 'answered';
+    /** The words heard so far. */
+    you: string;
+    answer: string;
+}
+
+/**
+ * The speaker's question to show on the island (owner's hand check 01.12: «говоришь, и там сразу видно, что что-то
+ * диктуется»): the newest voice question of a speaker of the home, going now, or ended with an answer not yet read.
+ * Shown only by the setting «Показывать, что слышит колонка» (off by default) and only while the computer's own ear is
+ * quiet. `requests` come newest first, as the live feed keeps them.
+ */
+export function speakerTurn(requests: RequestView[], now: number): SpeakerTurn | null {
+    const trip = requests.find((request) => request.kind === 'voice' && request.device !== COMPUTER_EAR && !request.parent);
+    if (!trip) return null;
+    const you = (trip.text ?? trip.partial ?? '').trim();
+    const answer = (trip.answer ?? '').trim();
+    if (trip.status === 'active') {
+        const phase = trip.phase === 'think' || trip.phase === 'tool' ? 'think' : trip.phase === 'speak' || trip.phase === 'play' ? 'speak' : 'listen';
+        return { phase, you, answer };
+    }
+    const started = Date.parse(trip.startedAt);
+    if (!answer || !Number.isFinite(started)) return null;
+    const ended = started + (trip.ms ?? 0);
+    return now < ended + readMs(answer) ? { phase: 'answered', you, answer } : null;
+}

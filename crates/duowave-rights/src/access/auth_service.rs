@@ -2,7 +2,7 @@
 //! (ApiKeysService) is a token of its own. The first password ever set makes the admin; who else exists and what they
 //! may do is the UsersService's.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use serde::Serialize;
 use serde_json::Value;
@@ -20,6 +20,8 @@ use crate::core::identity::principal::{user_principal, Principal, Restrictions};
 use crate::core::identity::roles::Role;
 use crate::platform::http::ApiError;
 use crate::secrets::SecretsService;
+use crate::settings::definitions::PANEL_WINDOW_OWNER;
+use crate::settings::SettingsService;
 use crate::utils::ids::{random_hex, uuid};
 use crate::utils::time::{now_iso, now_ms};
 
@@ -44,6 +46,21 @@ pub enum LoginResult {
     Throttled { wait_ms: u64 },
 }
 
+/// The desktop app's own window signed in (docs/plans/onboarding-computer.md, part K): the session, and whether its
+/// owner was made just now — a new computer, its first steps next.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WindowSignedIn {
+    #[serde(flatten)]
+    pub signed_in: SignedIn,
+    pub fresh: bool,
+}
+
+/// The app window's key and where its owner is kept.
+struct Window {
+    key: String,
+    settings: Arc<SettingsService>,
+}
+
 /// Why the first run from another device is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupRefused {
@@ -63,6 +80,8 @@ pub struct AuthService {
     /// The first run from another device (a phone on the Wi-Fi) needs this code from the gateway's log: whoever is on
     /// the home network first must not become the admin. From this computer no code is asked.
     setup_code: Mutex<String>,
+    /// The desktop app's window key (DUOWAVE_WINDOW_KEY): only with it does a session come without a password.
+    window: OnceLock<Window>,
 }
 
 impl AuthService {
@@ -89,7 +108,106 @@ impl AuthService {
             secret,
             dummy_hash: format!("scrypt:{}:{}", random_hex(16), random_hex(32)),
             setup_code: Mutex::new(setup_code),
+            window: OnceLock::new(),
         })
+    }
+
+    /// The desktop app gave its window this key (docs/plans/onboarding-computer.md, part K).
+    pub fn set_window(&self, key: String, settings: Arc<SettingsService>) {
+        let _ = self.window.set(Window { key, settings });
+    }
+
+    /// The owner of this computer whose app window signs in without a password: their id, while there is a window.
+    fn window_owner(&self) -> Option<String> {
+        self.window.get().and_then(|window| window.settings.get(&PANEL_WINDOW_OWNER, None))
+    }
+
+    /// This person signs in by the app window: the computer's owner, an active admin, while the window has its key.
+    fn owner_signs_in(&self, user: &UserRecord) -> bool {
+        user.status == UserStatus::Active
+            && user.role == Role::Admin
+            && self.window_owner().is_some_and(|owner| owner == user.id)
+    }
+
+    /// Nobody can sign in with a password yet: only the app window gets in (a browser is told to open the app).
+    pub fn window_only(&self) -> Result<bool, ApiError> {
+        Ok(self.window.get().is_some() && self.window_owner().is_some() && self.accounts()? == 0)
+    }
+
+    /// A session for the app window (docs/plans/onboarding-computer.md, part K). The route has checked the caller is
+    /// this computer itself, with no forwarding and no foreign origin; here the key, compared in constant time. The
+    /// owner is the person kept as such; a new computer's owner is made now — an admin without a password, who sets
+    /// one when the phone or another device comes; a computer that has its admin already gives the window to them.
+    /// None — no window here, or a wrong key.
+    pub async fn window_session(&self, given: &str, source: &str) -> Result<Option<WindowSignedIn>, ApiError> {
+        let Some(window) = self.window.get() else { return Ok(None) };
+        if given.len() != window.key.len() || !bool::from(given.as_bytes().ct_eq(window.key.as_bytes())) {
+            return Ok(None);
+        }
+        let mut fresh = false;
+        let kept = self.window_owner().map(|id| self.users.by_id(&id)).transpose()?.flatten();
+        let owner = match kept.filter(|user| user.status == UserStatus::Active && user.role == Role::Admin) {
+            Some(owner) => owner,
+            None => {
+                let first_admin = self
+                    .users
+                    .list()?
+                    .into_iter()
+                    .filter(|user| user.status == UserStatus::Active && user.role == Role::Admin)
+                    .min_by(|a, b| a.created_at.cmp(&b.created_at));
+                let owner = match first_admin {
+                    Some(admin) => admin,
+                    None => {
+                        let now = now_iso();
+                        let owner = UserRecord {
+                            id: uuid(),
+                            name: "admin".into(),
+                            password_hash: None,
+                            role: Role::Admin,
+                            status: UserStatus::Active,
+                            token_version: 0,
+                            restrictions: Restrictions::default(),
+                            profile: Profile::default(),
+                            last_login_at: Some(now.clone()),
+                            created_at: now.clone(),
+                            updated_at: now,
+                        };
+                        if !self.users.insert_if_empty(&owner)? {
+                            // Somebody came first (a setup at the same moment): the window takes the admin, if any.
+                            let first = self
+                                .users
+                                .list()?
+                                .into_iter()
+                                .filter(|user| user.status == UserStatus::Active && user.role == Role::Admin)
+                                .min_by(|a, b| a.created_at.cmp(&b.created_at));
+                            let Some(admin) = first else { return Ok(None) };
+                            window.settings.set(&PANEL_WINDOW_OWNER, &admin.id, None)?;
+                            return Ok(Some(WindowSignedIn {
+                                signed_in: SignedIn { token: self.issue(&admin), user: person_view(&admin) },
+                                fresh: false,
+                            }));
+                        }
+                        self.setup_code.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
+                        self.events.emit(GatewayEvent::UserCreated {
+                            user_id: owner.id.clone(),
+                            name: owner.name.clone(),
+                            role: owner.role.as_str().into(),
+                            actor: None,
+                        });
+                        fresh = true;
+                        owner
+                    }
+                };
+                window.settings.set(&PANEL_WINDOW_OWNER, &owner.id, None)?;
+                owner
+            }
+        };
+        self.events.emit(GatewayEvent::AuthLogin {
+            user_id: owner.id.clone(),
+            name: owner.name.clone(),
+            source: source.to_string(),
+        });
+        Ok(Some(WindowSignedIn { signed_in: SignedIn { token: self.issue(&owner), user: person_view(&owner) }, fresh }))
     }
 
     /// Whether the first-run code is right (from this computer none is needed). Written with or without its dash and
@@ -244,7 +362,7 @@ impl AuthService {
         }
         let Some(claims) = read_token(token, &self.secret, now_ms()) else { return Ok(None) };
         let Some(user) = self.users.by_id(&claims.user_id)? else { return Ok(None) };
-        if !user.signs_in() || user.token_version != claims.version {
+        if !(user.signs_in() || self.owner_signs_in(&user)) || user.token_version != claims.version {
             return Ok(None);
         }
         Ok(Some(user_principal(&user.id, &user.name, user.role, Some(&user.restrictions))))

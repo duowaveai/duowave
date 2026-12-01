@@ -4,31 +4,36 @@
 // а их адреса ведут на новые места (shell/links.ts). Экраны берут данные из контекста пульта (usePanel).
 
 import { tr } from './i18n';
-import { IconCode, IconFolder, IconGear, IconGlobe, IconHome, IconJournal, IconList, IconMemory, IconMusic, IconPackage, IconShield, IconSmile, IconSparkle, IconTimer } from './icons';
+import { IconCode, IconFolder, IconGear, IconJournal, IconList, IconMemory, IconMusic, IconShield, IconSparkle, IconTimer } from './icons';
 import { definePlugin } from './shell/registry';
 import { MINIMAL } from './shell/themes';
 import { NowAnsweringCard } from './screens/characters';
-import { CharacterSection } from './screens/character';
-import { SettingsSection } from './screens/places';
-import { SkillsSection } from './screens/skills';
+import { SettingsPlace } from './screens/set/frame';
+import { AppsPlace } from './screens/apps';
+import { ChatPlace } from './screens/chat';
+import { ProjectsPlace } from './screens/projects';
+import { KApps, KChat, KProjects } from './kit/icons';
 import { MemoryWidget } from './screens/recall';
-import { DeskScreen } from './screens/desk';
 import { FittingSection } from './screens/fitting';
 import { WorksSection } from './screens/works';
-import { EgressScreen } from './screens/egress';
 import { FoldersSection } from './screens/folders';
 import { AllocWidget, ModeWidget, RecentWidget, UnsupportedWidget, WatchWidget, WorkshopWidget, WorksWidget, useStationOffer } from './screens/desk-widgets';
+import { NowWidget } from './screens/now';
 import { usePanel } from './shell/context';
 import { MusicWidget, TimersWidget } from './screens/station-widgets';
 import { ShowcaseWidget } from './screens/showcase';
 import { useOfferedVersion } from './updates';
 import { useVoiceAttention } from './voice/pending-voice';
 import { IconMagicPlace } from './magicplace/icon';
-import { MagicPlaceSection } from './magicplace/section';
 import { MagicPlaceWidget, UpdatesBadge } from './magicplace/widget';
 
 /** Ссылка дашборда: в «Персонаж», «Навыки» или «Настройки», сразу на нужную вкладку. */
 export { settingsPlace } from './screens/places';
+
+/** «Настройки»: the one list of the one interface. */
+function SettingsScreen() {
+    return <SettingsPlace />;
+}
 
 /**
  * Точка у «Настроек»: шлюз нашёл новую версию (её страница — «Обновления и копии») или голос ждёт решения владельца
@@ -52,29 +57,21 @@ const withStation = (health: { voiceInput?: string } | null): boolean => health?
 export default definePlugin({
     id: 'core',
     sections: [
-        { id: 'home', get title() { return tr.core.sectionHome; }, icon: IconHome, Screen: DeskScreen, order: 10 },
-        { id: 'character', get title() { return tr.core.sectionCharacter; }, icon: IconSmile, Screen: CharacterSection, order: 20 },
-        // «Навыки» стали «Приложениями» (docs/plans/voice-creation.md, решение 11): навык — лицо приложения.
-        // Число обновлений MagicPlace — на «Приложениях»: магазин стал их вкладкой (docs/plans/menu-scheme.md).
-        { id: 'skills', get title() { return tr.core.sectionApps; }, icon: IconPackage, Screen: SkillsSection, order: 30, Badge: UpdatesBadge },
-        // MagicPlace — встроенный магазин (docs/plans/magicplace.md): часть пульта и шлюза, не пакет — не выключить и не
-        // удалить. В доке сразу после «Приложений», с числом обновлений; окно — `#/magicplace/store/<пакет>`.
-        // В доке ячейки нет (docs/plans/menu-scheme.md): вкладка «Приложений», ярлык на столе; адреса прежние.
-        { id: 'magicplace', get title() { return tr.magicplace.title; }, icon: IconMagicPlace, Screen: MagicPlaceSection, order: 32, nav: 'link', permission: 'station.view', Badge: UpdatesBadge },
+        // The one interface (docs/plans/one-interface.md): four places in the dock — «Чат», «Проекты», «Приложения»,
+        // «Настройки». The character's panel opens from the face on top; the works have no dock cell.
+        { id: 'chat', get title() { return tr.one.chat; }, icon: KChat, Screen: ChatPlace, order: 5, mode: 'one' },
+        { id: 'projects', get title() { return tr.one.projects; }, icon: KProjects, Screen: ProjectsPlace, order: 6, mode: 'one' },
+        { id: 'apps', get title() { return tr.one.apps; }, icon: KApps, Screen: AppsPlace, order: 30, mode: 'one', Badge: UpdatesBadge },
+        { id: 'settings', get title() { return tr.core.sectionSettings; }, icon: IconGear, Screen: SettingsScreen, order: 40, Badge: UpdateDot },
         // Домашняя папка DuoWave (docs/plans/shared-folders.md): что в ней, что подключено, кто что видит.
         // Ячейки в доке нет: «Папки» — приложение, открываются ярлыком со стола, плиткой и голосом.
         { id: 'folders', get title() { return tr.core.sectionFolders; }, icon: IconFolder, Screen: FoldersSection, order: 35, nav: 'link', permission: 'station.view' },
-        { id: 'settings', get title() { return tr.core.sectionSettings; }, icon: IconGear, Screen: SettingsSection, order: 40, Badge: UpdateDot },
         // «Примерка» черновика (docs/plans/voice-creation.md): только по ссылке `#/fitting/<черновик>` — её открывают
         // плитка, полоса голоса и колонка («примерить»); ячейки в доке нет.
         { id: 'fitting', get title() { return tr.core.sectionFitting; }, icon: IconSparkle, Screen: FittingSection, order: 90, nav: 'link', permission: 'plugins.manage' },
-        // «Работы» (docs/plans/router-and-works.md, решение 17): что идёт, что ждёт и почему, что спрашивает, недавние; по
-        // ссылке `#/works/<работа>` — сама работа. Ячейки в доке нет: туда ведут виджет «Работы» на столе и плашка «Делаю
-        // виджет». Администратору: в ней модели и деньги.
+        // «Работы» (docs/plans/router-and-works.md, решение 17): по ссылке `#/works/<работа>` — сама работа. В одном
+        // интерфейсе работы открываются из панели персонажа (лицо сверху); без работы в адресе — эта панель.
         { id: 'works', get title() { return tr.router.title; }, icon: IconList, Screen: WorksSection, order: 92, nav: 'link', permission: 'settings.edit' },
-        // «Выход в интернет» (docs/plans/own-server.md): страница «Настроек», а по ссылке `#/egress` — сама; туда ведёт окно
-        // приложения «VPN» (`go("egress")`).
-        { id: 'egress', get title() { return tr.egress.title; }, icon: IconGlobe, Screen: EgressScreen, order: 94, nav: 'link', permission: 'connectors.view' },
     ],
     slots: {
         // Виджеты стола: у шлюза — о колонке и её ответах, у помощника — о том, что он ей даёт.
@@ -93,7 +90,10 @@ export default definePlugin({
             { id: 'magicplace', get title() { return tr.magicplace.title; }, icon: IconMagicPlace, Component: MagicPlaceWidget, order: 18, size: 'small', bare: true, permission: 'station.view', initial: false },
             // «Работы»: сколько идёт и сколько ждёт ответа, по строке на работу; нажатие — страница «Работы» (решение 17).
             // Пока работ не было ни одной, его не видно: у новичка пустой виджет — шум (владелец, 16.11), появится сам.
-            { id: 'works', get title() { return tr.router.widgetTitle; }, icon: IconList, Component: WorksWidget, order: 19, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', hideWhileEmpty: true },
+            { id: 'works', get title() { return tr.router.widgetTitle; }, icon: IconList, Component: WorksWidget, order: 19, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', hideWhileEmpty: true, available: withStation },
+            // «Сейчас» (docs/plans/onboarding-computer.md, часть I): главная карточка стола компьютера без колонки — что
+            // ждёт вас, что идёт, что готово, лентой хаба; «Работы» — её предок, у колонки он остаётся.
+            { id: 'now', get title() { return tr.now.title; }, icon: IconList, Component: NowWidget, order: 1, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', available: (health) => !withStation(health) },
             // «Последние вопросы»: до первого вопроса не видны — подсказка «спросите что-нибудь» уже есть под колонкой.
             { id: 'recent', get title() { return tr.core.widgetRecent; }, icon: IconJournal, Component: RecentWidget, order: 20, start: true, size: 'large', get source() { return tr.core.sourceHistory; }, permission: 'journal.view', hideWhileEmpty: true },
             // «Где сейчас» и «Этот компьютер — помощник» ушли со стола (решение владельца 16.11): кто слышит, думает и

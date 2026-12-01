@@ -18,12 +18,8 @@ const CHOICE_KEY = 'panel-theme';
 const LEGACY_KEY = 'glass-theme';
 /** CSS последней применённой темы: index.html вставляет его до загрузки, и выбранная тема не мигает. */
 const CSS_KEY = 'panel-theme-css';
-/** Вид пульта: 'desk' — стол и док, 'sidebar' — боковая панель. */
-const VIEW_KEY = 'panel-view';
 /** Ключ темы человека в памяти пульта на шлюзе: id темы. */
 const SHARED_KEY = 'theme';
-
-export type View = 'desk' | 'sidebar';
 
 /** Режим, который выбирает человек: светлый, тёмный или «Авто» — как у системы, и меняется вместе с ней. */
 export type ModePick = Mode | 'auto';
@@ -31,10 +27,10 @@ export type ModePick = Mode | 'auto';
 const isPick = (value: unknown): value is ModePick => value === 'light' || value === 'dark' || value === 'auto';
 
 /**
- * Темы, которых больше нет (10.11.2026): «Стекло» и «Простор» удалены, «Минимал · панель» стал видом. Их выбор — тема
- * по умолчанию, а у тех, что были с боковой панелью, — ещё и вид «Боковая панель», если вид не выбран.
+ * Темы, которых больше нет (10.11.2026): «Стекло», «Простор» и «Минимал · панель». Их выбор — тема по умолчанию. Вида
+ * «Боковая панель» тоже больше нет (docs/plans/one-interface.md, stage 2): каркас один.
  */
-const RETIRED: Record<string, View> = { glass: 'desk', prostor: 'sidebar', 'minimal-panel': 'sidebar' };
+const RETIRED = new Set(['glass', 'prostor', 'minimal-panel']);
 
 interface Choice {
     /** Тема, которую выбрал человек; null — тема по умолчанию. */
@@ -67,7 +63,7 @@ function initialChoice(): Choice {
     const root = document.documentElement;
     const mode = root.dataset.modePick;
     const id = root.dataset.themePick || null;
-    return { id: id && !(id in RETIRED) ? id : null, mode: isPick(mode) ? mode : null };
+    return { id: id && !RETIRED.has(id) ? id : null, mode: isPick(mode) ? mode : null };
 }
 
 /** Выбор, как он записан сейчас: { v: 2, id, mode }. Запись постарше — не выбор (её читает только index.html). */
@@ -75,28 +71,14 @@ function storedChoice(): Choice | null {
     try {
         const raw = JSON.parse(read(CHOICE_KEY) ?? 'null') as { v?: unknown; id?: unknown; mode?: unknown } | null;
         if (!raw || raw.v !== 2) return null;
-        const id = typeof raw.id === 'string' && !(raw.id in RETIRED) ? raw.id : null;
+        const id = typeof raw.id === 'string' && !RETIRED.has(raw.id) ? raw.id : null;
         return { id, mode: isPick(raw.mode) ? raw.mode : null };
     } catch {
         return null;
     }
 }
 
-/** Вид: выбранный, иначе — тот, что был у удалённой темы человека, иначе стол. */
-function initialView(): View {
-    const picked = read(VIEW_KEY);
-    if (picked === 'desk' || picked === 'sidebar') return picked;
-    try {
-        const raw = JSON.parse(read(CHOICE_KEY) ?? 'null') as { id?: unknown } | null;
-        if (raw && typeof raw.id === 'string' && raw.id in RETIRED) return RETIRED[raw.id];
-    } catch {
-        // чужая запись — вид по умолчанию
-    }
-    return 'desk';
-}
-
 let choice: Choice = initialChoice();
-let view: View = initialView();
 const listeners = new Set<() => void>();
 
 function systemMode(): Mode {
@@ -132,10 +114,6 @@ export function currentTheme(): Theme {
     return availableThemes().find((theme) => theme.id === id) ?? DEFAULT_THEME;
 }
 
-/** Вид пульта сейчас. */
-export function currentView(): View {
-    return view;
-}
 
 /**
  * Применить выбор к странице: режим, тема и вид — в атрибуты <html>, токены темы — правилом в <style id="theme">, цвет
@@ -148,9 +126,8 @@ export function applyTheme(): void {
     const root = document.documentElement;
     root.dataset.theme = mode;
     root.dataset.themeId = theme.id;
-    // Материал один — «Минимал»; вид — для правил стилей, которым надо знать раскладку.
+    // Материал один — «Минимал».
     root.dataset.look = 'minimal';
-    root.dataset.shell = view;
     // Рисованный фон темы (backdrop.tsx): стол над ним прозрачный (ui/desk.css).
     if (theme.backdrop?.[mode]) root.dataset.backdrop = 'on';
     else delete root.dataset.backdrop;
@@ -172,8 +149,7 @@ export function applyTheme(): void {
     store(CHOICE_KEY, JSON.stringify({ v: 2, id: choice.id, mode: choice.mode }));
     // Старые сборки «auto» не знают: им — режим, что на экране.
     store(LEGACY_KEY, mode);
-    store(VIEW_KEY, view);
-    store(CSS_KEY, JSON.stringify({ id: theme.id, mode, css, look: 'minimal', layout: view }));
+    store(CSS_KEY, JSON.stringify({ id: theme.id, mode, css, look: 'minimal' }));
 }
 
 function changed(): void {
@@ -204,10 +180,6 @@ export const setTheme = (id: string): void => {
     if (SHARES && !isTrial(id)) remember(SHARED_KEY, id);
 };
 export const setMode = (mode: ModePick): void => choose({ ...choice, mode });
-export const setView = (next: View): void => {
-    view = next;
-    changed();
-};
 
 // Выбор поменяли в другой странице этого пульта — в другой вкладке, в пульте колонки вокруг страницы компьютера
 // (`?own=`) или в ней самой: эта страница красится так же. Запись того же выбора события не даёт — круга нет.
@@ -217,10 +189,6 @@ try {
             const next = storedChoice();
             if (!next || (next.id === choice.id && next.mode === choice.mode)) return;
             choice = next;
-        } else if (event.key === VIEW_KEY) {
-            const next = event.newValue;
-            if ((next !== 'desk' && next !== 'sidebar') || next === view) return;
-            view = next;
         } else {
             return;
         }
@@ -236,7 +204,7 @@ try {
 function followPerson(): void {
     if (!SHARES || isTrial(choice.id)) return;
     const id = recalled<unknown>(SHARED_KEY);
-    if (typeof id !== 'string' || !id || id in RETIRED || isTrial(id) || id === choice.id) return;
+    if (typeof id !== 'string' || !id || RETIRED.has(id) || isTrial(id) || id === choice.id) return;
     choice = { ...choice, id };
     changed();
 }
@@ -268,11 +236,9 @@ export function useTheme(): {
     mode: Mode;
     /** Что выбрано: светлый, тёмный или «Авто». */
     pick: ModePick;
-    view: View;
     themes: Theme[];
     setTheme: (id: string) => void;
     setMode: (mode: ModePick) => void;
-    setView: (view: View) => void;
     toggleMode: () => void;
 } {
     const [, rerender] = useState(0);
@@ -289,11 +255,9 @@ export function useTheme(): {
         theme,
         mode,
         pick: pickOf(theme),
-        view,
         themes: availableThemes(),
         setTheme,
         setMode,
-        setView,
         toggleMode: () => setMode(mode === 'dark' ? 'light' : 'dark'),
     };
 }

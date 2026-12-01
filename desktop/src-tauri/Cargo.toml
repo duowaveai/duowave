@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.20.0"
+version = "0.21.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -18,7 +18,8 @@ tauri-build = { version = "2", features = [] }
 # keyboards for apps (midi, docs/plans/midi.md: the app's window has no Web MIDI, the gateway hears the keyboard).
 duowave = { path = "../../gateway", features = ["local-asr", "midi"] }
 tokio = { version = "1", features = ["sync", "net", "time"] }
-tauri = { version = "2", features = ["tray-icon", "image-png"] }
+# `macos-private-api`: the voice strip's see-through window (strip.rs, docs/plans/voice-pill.md); no App Store build.
+tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-updater = "2"
@@ -47,7 +48,7 @@ libc = "0.2"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = "0.3"
-objc2-avf-audio = "0.3"
+objc2-avf-audio = { version = "0.3", features = ["objc2-audio-toolbox"] }
 objc2-core-audio = "0.3"
 objc2-core-audio-types = "0.3"
 block2 = "0.6"

@@ -43,6 +43,8 @@ fn known(word: &str) -> Option<&'static str> {
         "money" => "мани",
         "bluetooth" => "блютуз",
         "youtube" => "ютуб",
+        // Our own name (stage 0 of docs/plans/onboarding-computer.md: the rules said «Дуоуав»).
+        "duowave" => "дуовэйв",
         "google" => "гугл",
         "iphone" => "айфон",
         "wifi" => "вайфай",
@@ -469,6 +471,7 @@ mod tests {
         assert_eq!(say_latin("Highway to Hell"), "Хайуэй ту Хел");
         assert_eq!(say_latin("Queen, Metallica, Nirvana"), "Квин, Металика, Нирвана");
         assert_eq!(say_latin("girl, punk, music, time, sky"), "гёрл, панк, музик, тайм, скай");
+        assert_eq!(say_latin("DuoWave напомнит"), "Дуовэйв напомнит", "our own name, as it is said");
     }
 
     #[test]

@@ -1,26 +1,32 @@
-// «Работы» (docs/plans/router-and-works.md, решение 17, этап 6а): одна страница на все виды работ — приложения
-// мастерской (`app`), фоновые инструменты (`tool`), задачи приложений (`task`), работы в рабочих папках (`folder`, этап
-// 3). Сверху — «Новая работа» в рабочей папке и вход в «Рабочие папки» (`#/works/folders`, screens/work-folders.tsx:
-// папки и агенты — здесь же, решение владельца 16.11.2026). Ниже «Сейчас» — что идёт: вид, строка хода, сколько идёт, на какой модели,
-// расход; ниже «Ждёт» — очередь и почему, «Спрашивает» — открытый вопрос и кнопки ответа (те же ответы, что голосом),
-// «Недавние» — законченные за месяц, с исходом и расходом. Нажатие ведёт внутрь работы (screens/work.tsx):
-// `#/works/<работа>/<вкладка>`. Список — `GET /api/v1/works` с группами шлюза; перечитывается на перемены работ и, пока
-// что-то идёт, раз в несколько секунд. Страницу видит администратор: в ней модели и деньги.
+// «Работы» (docs/plans/router-and-works.md, решение 17, этап 6а): работы всех видов — приложения мастерской (`app`),
+// фоновые инструменты (`tool`), задачи приложений (`task`), работы в рабочих папках (`folder`, этап 3), работы систем.
+// In the one interface (docs/plans/one-interface.md, stage 4) they open from the character's panel: «Ждёт вас», «Идёт»
+// and «Готово сегодня» are its «Работы» (screens/now.tsx), the recent ones its «История» (`RecentWorks` here), and each
+// opens its full page `#/works/<работа>/<вкладка>` (screens/work.tsx). Starting a work in a work folder and «Поручить …»
+// an own agent (docs/plans/own-agent/first-version.md) are windows from «История»; the work folders stay with the works
+// (`#/works/folders`, screens/work-folders.tsx). `#/works` without a work opens the panel (app.tsx); a Turbo's own
+// panel and a speaker's panel through this computer keep the former shell (answer 2), and there `#/works` is a page of
+// its own with the same parts. The list is `GET /api/v1/works` with the gateway's groups, read again on changes of the
+// works and every few seconds while something goes on. The words about a work below serve the page, the panel and the
+// desk's widget «Работы».
 
-import type { JSX } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { WorkAnswer, WorkGroup, WorkModel, WorkSpent, WorkView, WorkWait, WorkWay, api, can, problemOf } from '../api';
-import { agentTitle, setTitle, useHarnesses, useWorkFolders, useWorkSets, WorkFoldersPage } from './work-folders';
-import { IconChevronRight } from '../icons';
+import { WorkAnswer, WorkGroup, WorkModel, WorkSpent, WorkSystemView, WorkView, WorkWait, WorkWay, api, can, problemOf, type AgentLinkView } from '../api';
+import { closeFace, leaveForWork } from '../face/state';
 import { formatDate, formatNumber, tr } from '../i18n';
+import { KAgent, KFolder, KPlus } from '../kit/icons';
+import { Button, Chip, Field, Input, Note, Row, RowGroup, Section, Select, SkeletonRows, TextArea, Tile, type Tone } from '../kit/parts';
 import { usePoll } from '../poll';
-import { elapsed, useSecondTick } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import { takeThemeWhenInstalled } from '../shell/theme-apply';
-import { timeAgo } from '../time';
+import { clock, dayTitle } from '../time';
+import { Sheet } from '../ui/sheet';
 import { WorkPage } from './work';
-
+import { agentTitle, setTitle, useHarnesses, useWorkFolders, useWorkSets, WorkFoldersPage } from './work-folders';
+import { markOf, WorkIcon, WorkRow } from './work-row';
+import '../kit/areas/face.css';
+// The rules the desk's widget «Работы», the spend and the work folders still use (until their stages).
 import '../ui/works.css';
 
 /** Недавних сразу видно столько; остальные — по «Показать ещё». */
@@ -31,8 +37,10 @@ export const WORKS_POLL_MS = 4000;
 // ─── Слова о работе — общие для страницы, работы и виджета ────────────────────────────────────────────────────────
 
 /** Вид работы словами: приложение, инструмент, задача приложения, рабочая папка. */
-/** Система работ словами людей: свои имена, остальные как есть. */
-export function systemTitle(system: string | undefined): string {
+/** Система работ словами людей: имя из реестра шлюза (агента — как его назвали), иначе свои имена, остальные как есть. */
+export function systemTitle(system: string | undefined, systems?: WorkSystemView[] | null): string {
+    const known = system ? systems?.find((entry) => entry.id === system)?.title : undefined;
+    if (known) return known;
     switch (system) {
         case 'claude-code':
             return 'Claude Code';
@@ -183,17 +191,21 @@ export function spentLine(spent: WorkSpent | undefined, work: WorkView): string 
     return own > 0 ? tr.router.tokens(tokensShort(own)) : null;
 }
 
-/** Модель работы: имя и где она думает. */
+/** Модель работы: имя и где она думает. Дома — своё, в облаке — янтарь. */
 export function ModelChip({ model }: { model?: WorkModel }) {
     if (!model) return null;
     const place = placeWord(model.place);
-    const tone = model.place === 'home' ? 'pill-own' : model.place ? 'pill-yandex' : 'pill-off';
-    return (
-        <span class={`pill ${tone} wk-model`} title={`${model.provider} · ${model.model}`}>
-            {model.model}
-            {place && <span class="wk-model-place">{place}</span>}
-        </span>
-    );
+    return <Chip tone={model.place === 'home' ? 'ok' : model.place ? 'warn' : 'outline'}>{place ? tr.face.modelAt(model.model, place) : model.model}</Chip>;
+}
+
+/** The state of a work as the kit's dot: runs (blinking), waits in the queue (stone), failed (red), else done (green). */
+export function toneOf(work: WorkView): Tone {
+    if (work.group === 'going' || work.state === 'working') return 'run';
+    if (work.group === 'asking') return 'warn';
+    if (work.group === 'queued' || work.state === 'queued') return 'off';
+    if (work.state === 'failed') return 'danger';
+    if (work.state === 'stopped' || work.state === 'interrupted') return 'off';
+    return 'ok';
 }
 
 /** Кнопки ответа на вопрос работы по его виду — те же ответы, что голосом; первая — главная. */
@@ -265,73 +277,140 @@ export function answersOf(work: WorkView): Array<{ answer: WorkAnswer; label: st
 }
 
 /**
- * Ответы на вопрос работы кнопками: нажатие — `POST /api/v1/works/{id}/do {action: answer}`, ответ шлюза — строкой под
- * кнопками (его же сказали бы голосом). `onAnswered` — перечитать.
+ * Вопрос системы, который ждёт выбор или слова (docs/plans/onboarding-computer.md, часть I): варианты кнопками, слова —
+ * полем. Ответ уходит системе как есть.
+ */
+function ReplyControls({ work, onAnswered }: { work: WorkView; onAnswered: (said: string) => void }) {
+    const expects = work.question?.expects;
+    const [busy, setBusy] = useState<string | null>(null);
+    const [text, setText] = useState('');
+    const [said, setSaid] = useState<string | null>(null);
+    const send = (key: string, reply: { choice: number } | { text: string }) => {
+        setBusy(key);
+        setSaid(null);
+        api.workReply(work.id, reply)
+            .then((answer) => onAnswered(tr.router.answered(answer.said)))
+            .catch((e) => setSaid(problemOf(e)))
+            .finally(() => setBusy(null));
+    };
+    return (
+        <>
+            {expects?.kind === 'choice' ? (
+                <div class="k-card-actions" role="group" aria-label={work.question?.text ?? work.title}>
+                    {expects.options.map((option, at) => (
+                        <Button key={option} kind={at === 0 ? 'dark' : 'plain'} busy={busy === `c${at}`} disabled={busy !== null} onClick={() => send(`c${at}`, { choice: at })}>
+                            {option}
+                        </Button>
+                    ))}
+                </div>
+            ) : (
+                <form
+                    class="k-face-ask-field"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        if (text.trim()) send('text', { text: text.trim() });
+                    }}
+                >
+                    <Input
+                        value={text}
+                        maxLength={2000}
+                        aria-label={work.question?.text ?? ''}
+                        placeholder={tr.face.answerHint}
+                        disabled={busy !== null}
+                        onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)}
+                    />
+                    <Button type="submit" kind="dark" busy={busy === 'text'} disabled={!text.trim()}>
+                        {tr.face.send}
+                    </Button>
+                </form>
+            )}
+            {said && (
+                <p class="k-small k-face-trouble" role="alert">
+                    {said}
+                </p>
+            )}
+        </>
+    );
+}
+
+/**
+ * Ответы на вопрос работы кнопками: нажатие — `POST /api/v1/works/{id}/do {action: answer}`, ответ шлюза уходит в
+ * `onAnswered` (его же сказали бы голосом); первая кнопка — главная, «опасные» — красные.
  */
 export function AnswerButtons({ work, onAnswered }: { work: WorkView; onAnswered: (said: string) => void }) {
-    const [busy, setBusy] = useState<WorkAnswer | null>(null);
-    const [said, setSaid] = useState<{ text: string; failed: boolean } | null>(null);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [said, setSaid] = useState<string | null>(null);
     const answers = answersOf(work);
-    if (answers.length === 0) return <p class="w-cap m-0">{tr.router.answerAloud}</p>;
-    // Ответ шлюза показывает тот, кто перечитывает: на вопрос ответили — работа уходит из «Спрашивает» вместе с кнопками.
-    const answer = (choice: WorkAnswer, to?: string) => {
-        setBusy(choice);
+    const expects = work.question?.expects?.kind;
+    if (expects === 'choice' || expects === 'free') return <ReplyControls work={work} onAnswered={onAnswered} />;
+    if (answers.length === 0) return <p class="k-sub">{tr.router.answerAloud}</p>;
+    // Ответ шлюза показывает тот, кто перечитывает: на вопрос ответили — работа уходит из «Ждёт вас» вместе с кнопками.
+    const answer = (key: string, choice: WorkAnswer, to?: string) => {
+        setBusy(key);
         setSaid(null);
         // «Применить» / «Включить» у темы: поставленная — сразу на пульте (shell/theme-apply.ts).
         if (choice === 'yes' && work.face === 'theme' && work.target) takeThemeWhenInstalled(work.target);
         api.workAnswer(work.id, choice, to)
             .then((reply) => onAnswered(tr.router.answered(reply.said)))
             .catch((e) => {
-                setSaid({ text: problemOf(e), failed: true });
+                setSaid(problemOf(e));
                 onAnswered('');
             })
             .finally(() => setBusy(null));
     };
     return (
-        <div class="wk-answers">
-            <div class="wk-answer-row">
-                {answers.map((entry, at) => (
-                    <button
-                        key={`${entry.answer}${entry.to ?? ''}`}
-                        type="button"
-                        class={`pill ${entry.danger ? 'pill-error' : at === 0 ? 'pill-own' : ''}`}
-                        disabled={busy !== null}
-                        onClick={() => answer(entry.answer, entry.to)}
-                    >
-                        {busy === entry.answer ? '…' : entry.label}
-                    </button>
-                ))}
+        <>
+            <div class="k-card-actions">
+                {answers.map((entry, at) => {
+                    const key = `${entry.answer}${entry.to ?? ''}`;
+                    return (
+                        <Button
+                            key={key}
+                            kind={entry.danger ? 'outline' : at === 0 ? 'dark' : 'plain'}
+                            busy={busy === key}
+                            disabled={busy !== null}
+                            onClick={() => answer(key, entry.answer, entry.to)}
+                        >
+                            {entry.label}
+                        </Button>
+                    );
+                })}
             </div>
             {said && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {said.text}
+                <p class="k-small k-face-trouble" role="alert">
+                    {said}
                 </p>
             )}
-        </div>
+        </>
     );
 }
 
-/** Что шлюз ответил на ответ кнопкой — строкой на несколько секунд: «Часы: на столе». */
-export function useSaid(): [string | null, (title: string, said: string) => void] {
+/** Что шлюз ответил на ответ кнопкой — строкой на несколько секунд: «Часы: на столе». Без названия — слова как есть. */
+export function useSaid(): [string | null, (title: string | null, said: string) => void] {
     const [said, setSaid] = useState<string | null>(null);
     useEffect(() => {
         if (!said) return;
         const timer = window.setTimeout(() => setSaid(null), 8000);
         return () => window.clearTimeout(timer);
     }, [said]);
-    return [said, (title, text) => text && setSaid(tr.router.saidAbout(title, text))];
+    return [said, (title, text) => text && setSaid(title ? tr.router.saidAbout(title, text) : text)];
 }
 
-// ─── Страница ───────────────────────────────────────────────────────────────────────────────────────────────────
-
-/** Раздел «Работы»: список или, по адресу `#/works/<работа>`, сама работа. */
-export function WorksSection() {
-    const panel = usePanel();
-    if (!can('settings.edit')) return <p class="w-cap m-0">{tr.router.adminOnly}</p>;
-    const id = panel.link.section === 'works' ? panel.link.tab : undefined;
-    if (id === 'folders') return <WorkFoldersPage />;
-    if (id) return <WorkPage key={id} id={id} />;
-    return <WorksList />;
+/**
+ * Системы работ из реестра шлюза (`/api/v1/work-systems`): их имена в строках работ. Читаются, когда в списке есть
+ * работы систем, и ещё раз, когда появилась новая система (подключили агента). `ids` — их id через запятую.
+ */
+export function useSystems(ids: string): WorkSystemView[] | null {
+    const [systems, setSystems] = useState<WorkSystemView[] | null>(null);
+    useEffect(() => {
+        if (!ids) return;
+        const abort = new AbortController();
+        api.workSystems(abort.signal)
+            .then((answer) => setSystems(answer.systems))
+            .catch(() => undefined);
+        return () => abort.abort();
+    }, [ids]);
+    return systems;
 }
 
 /** Работы, перечитанные на перемены и, пока что-то идёт, раз в несколько секунд. */
@@ -361,297 +440,332 @@ export function useWorks(groups: WorkGroup[], on = true): { works: WorkView[] | 
     return { works, problem, reread };
 }
 
-function WorksList() {
+// ─── The section ────────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Раздел «Работы»: по адресу `#/works/<работа>` — сама работа, `#/works/folders` — рабочие папки. Без работы в адресе
+ * одно окно открывает панель персонажа (app.tsx); у прежней рамки — своя страница.
+ */
+export function WorksSection() {
     const panel = usePanel();
-    const { works, problem, reread } = useWorks([]);
-    const [allRecent, setAllRecent] = useState(false);
-    const [said, say] = useSaid();
-    const of = (group: WorkGroup) => (works ?? []).filter((work) => work.group === group);
-    const going = of('going');
-    const queued = of('queued');
-    const asking = of('asking');
-    const recent = of('recent').sort((a, b) => (b.endedAt ?? b.updatedAt) - (a.endedAt ?? a.updatedAt));
-    const tick = useSecondTick(going.length > 0 || queued.length > 0);
-    const now = gatewayNow(panel.feed.skew, tick);
-    const open = (work: WorkView) => panel.go('works', work.id);
-    if (!works)
-        return (
-            <p class={`w-cap m-0${problem ? ' c-dot-offline' : ''}`} role={problem ? 'alert' : undefined}>
-                {problem ?? tr.router.reading}
-            </p>
-        );
-    const shownRecent = allRecent ? recent : recent.slice(0, RECENT_SHOWN);
+    if (!can('settings.edit')) return <Note>{tr.router.adminOnly}</Note>;
+    const id = panel.link.section === 'works' ? panel.link.tab : undefined;
+    if (id === 'folders') return <WorkFoldersPage />;
+    if (id) return <WorkPage key={id} id={id} />;
+    return null;
+}
+
+
+/** Open a work's full page: from the panel it closes the panel and remembers its tab for «‹ Работы». */
+export function useOpenWork(): (id: string) => void {
+    const panel = usePanel();
+    return (id) => {
+        leaveForWork();
+        panel.go('works', id);
+    };
+}
+
+/**
+ * «История»: the works that ended in the last month, the newest first — who did it, how it ended and when; each opens
+ * its full page. Twelve at once, the rest by «Показать ещё».
+ */
+export function RecentWorks() {
+    const panel = usePanel();
+    const open = useOpenWork();
+    const { works, problem } = useWorks(['recent']);
+    const [all, setAll] = useState(false);
+    const ids = [...new Set((works ?? []).flatMap((work) => (work.system ? [work.system] : [])))].sort().join(',');
+    const systems = useSystems(ids);
+    if (!works && problem) return <Note tone="warn">{problem}</Note>;
+    if (!works) return <SkeletonRows rows={4} label={tr.router.reading} />;
+    const endOf = (work: WorkView) => (work.endedAt ?? work.updatedAt) - panel.feed.skew;
+    const recent = [...works].sort((a, b) => endOf(b) - endOf(a));
+    if (recent.length === 0) return <Note>{tr.router.noneRecent}</Note>;
+    const shown = all ? recent : recent.slice(0, RECENT_SHOWN);
+    const mayOpen = can('settings.edit');
+    // By day, as Muse lists what it did (owner 01.12): «Сегодня», «Вчера», «28 ноября».
+    const days: Array<{ title: string; works: WorkView[] }> = [];
+    for (const work of shown) {
+        const title = dayTitle(endOf(work));
+        const last = days[days.length - 1];
+        if (last?.title === title) last.works.push(work);
+        else days.push({ title, works: [work] });
+    }
     return (
-        <div class="wk-page">
-            <div class="wk-top">
-                <p class="wk-summary m-0" role="status">
-                    {tr.router.summary(going.length, queued.length, asking.length)}
-                </p>
-                <button type="button" class="pill" onClick={() => panel.go('works', 'folders')}>
-                    {tr.router.foldersOpen}
-                </button>
-            </div>
-            <NewWork onStarted={(work, text) => {
-                say(work.title, text);
-                reread();
-            }} />
-            {said && (
-                <p class="wk-said m-0" role="status">
-                    {said}
-                </p>
-            )}
-            {problem && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
-            <Group id="going" title={tr.router.groupGoing}>
-                {going.length === 0 ? (
-                    <p class="w-cap m-0 wk-empty">{tr.router.noneGoing}</p>
-                ) : (
-                    <ul class="wk-rows">
-                        {going.map((work) => (
-                            <Row key={work.id} work={work} onOpen={open} meta={[progressLine(work), tr.router.since(elapsed(now - work.startedAt)), spentLine(work.spent, work)]} model={work.model} />
-                        ))}
-                    </ul>
-                )}
-            </Group>
-            {queued.length > 0 && (
-                <Group id="queued" title={tr.router.groupQueued}>
-                    <ul class="wk-rows">
-                        {queued.map((work) => (
-                            <Row key={work.id} work={work} onOpen={open} meta={[waitLine(work.wait, panel.feed.skew), tr.router.queuedFor(elapsed(now - work.startedAt))]} />
-                        ))}
-                    </ul>
-                </Group>
-            )}
-            {asking.length > 0 && (
-                <Group id="asking" title={tr.router.groupAsking}>
-                    <ul class="wk-rows">
-                        {asking.map((work) => (
-                            <Row key={work.id} work={work} onOpen={open} lead={work.result?.line ?? work.question?.text} meta={[spentLine(work.spent, work)]} model={work.model}>
-                                <AnswerButtons
-                                    work={work}
-                                    onAnswered={(text) => {
-                                        say(work.title, text);
-                                        reread();
-                                    }}
-                                />
-                            </Row>
-                        ))}
-                    </ul>
-                </Group>
-            )}
-            <Group id="recent" title={tr.router.groupRecent}>
-                {recent.length === 0 ? (
-                    <p class="w-cap m-0 wk-empty">{tr.router.noneRecent}</p>
-                ) : (
-                    <>
-                        <ul class="wk-rows">
-                            {shownRecent.map((work) => (
-                                <Row
+        <>
+            {days.map((day) => (
+                <section key={day.title} class="k-face-part" aria-label={day.title}>
+                    <h3 class="k-face-part-title">{day.title}</h3>
+                    <div class="k-face-list">
+                        {day.works.map((work) => {
+                            const who = work.system ? systemTitle(work.system, systems) : kindWord(work.kind);
+                            return (
+                                <WorkRow
                                     key={work.id}
-                                    work={work}
-                                    onOpen={open}
-                                    meta={[endWord(work), timeAgo(new Date((work.endedAt ?? work.updatedAt) - panel.feed.skew).toISOString()), spentLine(work.spent, work)]}
-                                    model={work.model}
+                                    icon={<WorkIcon work={work} />}
+                                    mark={markOf(work.state)}
+                                    title={work.title}
+                                    sub={`${who}, ${endWord(work)}`}
+                                    meta={clock(new Date(endOf(work)).toISOString())}
+                                    warn={markOf(work.state) === 'failed'}
+                                    label={tr.router.openWork(work.title)}
+                                    onOpen={mayOpen ? () => open(work.id) : undefined}
                                 />
-                            ))}
-                        </ul>
-                        {!allRecent && recent.length > RECENT_SHOWN && (
-                            <button type="button" class="w-btn wk-more" onClick={() => setAllRecent(true)}>
-                                {tr.router.moreRecent(recent.length - RECENT_SHOWN)}
-                            </button>
-                        )}
-                    </>
+                            );
+                        })}
+                    </div>
+                </section>
+            ))}
+            {!all && recent.length > RECENT_SHOWN && (
+                <div>
+                    <Button size="sm" onClick={() => setAll(true)}>
+                        {tr.router.moreRecent(recent.length - RECENT_SHOWN)}
+                    </Button>
+                </div>
+            )}
+        </>
+    );
+}
+
+/** The own agents connected by address: «Поручить …» goes to them. Read by who sets up the connections. */
+function useAgentLinks(): AgentLinkView[] | null {
+    const panel = usePanel();
+    const [links, setLinks] = useState<AgentLinkView[] | null>(null);
+    usePoll({
+        on: can('connectors.manage'),
+        version: panel.version,
+        settle: 2000,
+        read: (signal) => api.agentLinks(signal).then((answer) => !signal.aborted && setLinks(answer.links)),
+    });
+    return links;
+}
+
+/**
+ * How a work begins from here: «Новая работа» in a work folder (a window), «Поручить …» an own agent (a window), and
+ * the work folders themselves. What the gateway answered stands above them for a few seconds; the work comes up in
+ * «Идёт».
+ */
+export function StartWork() {
+    const t = tr.face;
+    const panel = usePanel();
+    const { folders, problem } = useWorkFolders();
+    const links = useAgentLinks();
+    const [open, setOpen] = useState<'folder' | AgentLinkView | null>(null);
+    const [said, say] = useSaid();
+    if (!can('settings.edit')) return null;
+    // Work in folders is the computer's: a speaker's gateway does not know them.
+    const withFolders = !!folders || !problem;
+    const agents = links ?? [];
+    if (!withFolders && agents.length === 0) return null;
+    return (
+        <Section title={t.start}>
+            {said && <Note>{said}</Note>}
+            <RowGroup>
+                {withFolders && (folders?.length ?? 0) > 0 && (
+                    <Row icon={<Tile><KPlus size={18} /></Tile>} title={t.newWork} sub={t.newWorkSub} onClick={() => setOpen('folder')} />
                 )}
-            </Group>
-        </div>
+                {agents.map((link) => (
+                    <Row
+                        key={link.id}
+                        icon={<Tile><KAgent size={18} /></Tile>}
+                        // «Другой агент» и встроенный «Агент» не встают в «Поручить …» как есть: у них своя строка.
+                        title={link.kind === 'other' || link.own ? t.giveAgent : t.giveTo(link.title)}
+                        sub={t.giveSub}
+                        onClick={() => setOpen(link)}
+                    />
+                ))}
+                {withFolders && (
+                    <Row
+                        icon={<Tile><KFolder size={18} /></Tile>}
+                        title={tr.router.foldersTitle}
+                        sub={t.foldersSub}
+                        onClick={() => {
+                            closeFace();
+                            panel.go('works', 'folders');
+                        }}
+                    />
+                )}
+            </RowGroup>
+            {open === 'folder' && folders && <NewWorkSheet folders={folders} onClose={() => setOpen(null)} onStarted={(title, text) => say(title, text)} />}
+            {open && open !== 'folder' && <AgentTaskSheet link={open} onClose={() => setOpen(null)} onGiven={(text) => say(null, text)} />}
+        </Section>
     );
 }
 
 /**
- * «Новая работа» в рабочей папке: папка, задание, агент (по умолчанию — агент папки), «Запустить». Ответ шлюза — строкой
- * сверху, работа встаёт в «Сейчас» или в очередь. Папок нет — ссылка на «Рабочие папки».
+ * «Новая работа» в рабочей папке: папка, агент (по умолчанию — агент папки), как делать, набор моделей, задание. Ответ
+ * шлюза — строкой, работа встаёт в «Идёт» или в очередь.
  */
-function NewWork({ onStarted }: { onStarted: (work: WorkView, said: string) => void }) {
-    const panel = usePanel();
-    const { folders, problem: foldersProblem } = useWorkFolders();
+function NewWorkSheet({
+    folders,
+    onClose,
+    onStarted,
+}: {
+    folders: NonNullable<ReturnType<typeof useWorkFolders>['folders']>;
+    onClose: () => void;
+    onStarted: (title: string, said: string) => void;
+}) {
     const { harnesses } = useHarnesses();
+    const sets = useWorkSets();
     const [folder, setFolder] = useState('');
     const [task, setTask] = useState('');
     const [agent, setAgent] = useState('');
     const [set, setSet] = useState('');
     const [way, setWay] = useState<'' | WorkWay>('');
-    const sets = useWorkSets();
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    // Работа в папках есть только у компьютера: шлюз колонки этих папок не знает.
-    if (foldersProblem && !folders) return null;
-    if (!folders) return null;
     const chosen = folders.find((entry) => entry.id === folder) ?? folders[0];
     const start = () => {
-        if (!chosen || !task.trim()) return;
+        if (!chosen || !task.trim() || busy) return;
         setBusy(true);
         setProblem(null);
         api.startFolderWork(chosen.id, task.trim(), agent || undefined, undefined, set || undefined, way || undefined)
             .then((begun) => {
-                setTask('');
-                onStarted(begun.work, begun.said);
+                onStarted(begun.work.title, begun.said);
+                onClose();
             })
             .catch((e) => setProblem(problemOf(e)))
             .finally(() => setBusy(false));
     };
     return (
-        <section class="card glass card-list wk-group" aria-labelledby="wk-new-h">
-            <div class="card-head">
-                <h2 id="wk-new-h" class="t-title-xs m-0">
-                    {tr.router.newWork}
-                </h2>
-            </div>
-            {folders.length === 0 ? (
-                <p class="w-cap m-0 wk-empty">
-                    {tr.router.newWorkNoFolders}{' '}
-                    <button type="button" class="sp-link" onClick={() => panel.go('works', 'folders')}>
-                        {tr.router.foldersOpen}
-                    </button>
-                </p>
-            ) : (
-                <form
-                    class="wf-form"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        start();
-                    }}
-                >
-                    <div class="wf-pair">
-                        <label class="flex flex-col gap-4">
-                            <span class="t-caption">{tr.router.newWorkFolder}</span>
-                            <select class="field" value={chosen?.id} onChange={(e) => setFolder((e.target as HTMLSelectElement).value)}>
-                                {folders.map((entry) => (
-                                    <option key={entry.id} value={entry.id}>
-                                        {entry.name}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                        <label class="flex flex-col gap-4">
-                            <span class="t-caption">{tr.router.newWorkAgent}</span>
-                            <select class="field" value={agent} onChange={(e) => setAgent((e.target as HTMLSelectElement).value)}>
-                                <option value="">{tr.router.newWorkAgentOfFolder(agentTitle(harnesses, chosen?.agent))}</option>
-                                {(harnesses ?? []).map((harness) => (
-                                    <option key={harness.id} value={harness.id}>
-                                        {harness.title}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
-                    </div>
-                    <label class="flex flex-col gap-4">
-                        <span class="t-caption">{tr.router.wayLabel}</span>
-                        <select class="field" value={way} onChange={(e) => setWay((e.target as HTMLSelectElement).value as '' | WorkWay)}>
-                            <option value="">{tr.router.wayAtOnce}</option>
-                            <option value="review">{tr.router.wayReview}</option>
-                            <option value="plan">{tr.router.wayPlan}</option>
-                        </select>
-                    </label>
-                    {sets && (
-                        <label class="flex flex-col gap-4">
-                            <span class="t-caption">{tr.router.setLabel}</span>
-                            <select class="field" value={set} onChange={(e) => setSet((e.target as HTMLSelectElement).value)}>
-                                <option value="">{tr.router.setOfFolder(setTitle(sets, chosen?.set ?? sets.default))}</option>
-                                {sets.sets.map((entry) => (
-                                    <option key={entry.id} value={entry.id}>
-                                        {setTitle(sets, entry.id)}
-                                    </option>
-                                ))}
-                            </select>
-                        </label>
+        <Sheet
+            title={tr.router.newWork}
+            onClose={onClose}
+            footer={
+                <>
+                    <span class="k-win-grow" />
+                    <Button kind="dark" busy={busy} disabled={!task.trim()} onClick={start}>
+                        {tr.router.newWorkStart}
+                    </Button>
+                </>
+            }
+        >
+            <Field label={tr.router.newWorkFolder}>
+                {(id) => (
+                    <Select id={id} value={chosen?.id} onChange={(event) => setFolder((event.currentTarget as HTMLSelectElement).value)}>
+                        {folders.map((entry) => (
+                            <option key={entry.id} value={entry.id}>
+                                {entry.name}
+                            </option>
+                        ))}
+                    </Select>
+                )}
+            </Field>
+            <Field label={tr.router.newWorkAgent}>
+                {(id) => (
+                    <Select id={id} value={agent} onChange={(event) => setAgent((event.currentTarget as HTMLSelectElement).value)}>
+                        <option value="">{tr.router.newWorkAgentOfFolder(agentTitle(harnesses, chosen?.agent))}</option>
+                        {(harnesses ?? []).map((harness) => (
+                            <option key={harness.id} value={harness.id}>
+                                {harness.title}
+                            </option>
+                        ))}
+                    </Select>
+                )}
+            </Field>
+            <Field label={tr.router.wayLabel}>
+                {(id) => (
+                    <Select id={id} value={way} onChange={(event) => setWay((event.currentTarget as HTMLSelectElement).value as '' | WorkWay)}>
+                        <option value="">{tr.router.wayAtOnce}</option>
+                        <option value="review">{tr.router.wayReview}</option>
+                        <option value="plan">{tr.router.wayPlan}</option>
+                    </Select>
+                )}
+            </Field>
+            {sets && (
+                <Field label={tr.router.setLabel}>
+                    {(id) => (
+                        <Select id={id} value={set} onChange={(event) => setSet((event.currentTarget as HTMLSelectElement).value)}>
+                            <option value="">{tr.router.setOfFolder(setTitle(sets, chosen?.set ?? sets.default))}</option>
+                            {sets.sets.map((entry) => (
+                                <option key={entry.id} value={entry.id}>
+                                    {setTitle(sets, entry.id)}
+                                </option>
+                            ))}
+                        </Select>
                     )}
-                    <label class="flex flex-col gap-4">
-                        <span class="t-caption">{tr.router.newWorkTask}</span>
-                        <textarea
-                            class="field wk-note-field"
-                            rows={3}
-                            maxLength={4000}
-                            placeholder={tr.router.newWorkTaskHint}
-                            value={task}
-                            onInput={(e) => setTask((e.currentTarget as HTMLTextAreaElement).value)}
-                            onKeyDown={(e) => {
-                                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
-                                    e.preventDefault();
-                                    start();
-                                }
-                            }}
-                        />
-                    </label>
-                    {problem && (
-                        <p class="w-cap m-0 c-dot-offline" role="alert">
-                            {problem}
-                        </p>
-                    )}
-                    <div class="wk-actions">
-                        <button type="submit" class="pill pill-own" disabled={busy || !task.trim()}>
-                            {busy ? '…' : tr.router.newWorkStart}
-                        </button>
-                    </div>
-                </form>
+                </Field>
             )}
-        </section>
-    );
-}
-
-function Group({ id, title, children }: { id: string; title: string; children: JSX.Element | JSX.Element[] | false }) {
-    return (
-        <section class="card glass card-list wk-group" aria-labelledby={`wk-${id}-h`}>
-            <div class="card-head">
-                <h2 id={`wk-${id}-h`} class="t-title-xs m-0">
-                    {title}
-                </h2>
-            </div>
-            {children}
-        </section>
+            <Field label={tr.router.newWorkTask} error={problem}>
+                {(id) => (
+                    <TextArea
+                        id={id}
+                        rows={3}
+                        maxLength={4000}
+                        placeholder={tr.router.newWorkTaskHint}
+                        value={task}
+                        data-autofocus
+                        onInput={(event) => setTask((event.currentTarget as HTMLTextAreaElement).value)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+                                event.preventDefault();
+                                start();
+                            }
+                        }}
+                    />
+                )}
+            </Field>
+        </Sheet>
     );
 }
 
 /**
- * Строка работы: точка, название и вид, ниже — вопрос и что о ней сказать (ход, очередь, исход, расход), справа — модель.
- * Нажатие — внутрь работы. `children` — под строкой (кнопки ответа), вне кнопки строки.
+ * «Поручить Hermes» (docs/plans/own-agent/first-version.md): пока подключён свой агент, задание ему можно дать отсюда,
+ * как голосом. Ответ шлюза показывается строкой, а работа агента встаёт в «Идёт».
  */
-function Row({
-    work,
-    lead,
-    meta,
-    model,
-    onOpen,
-    children,
-}: {
-    work: WorkView;
-    /** Главная строка под названием: вопрос работы. */
-    lead?: string;
-    meta: Array<string | null | undefined>;
-    model?: WorkModel;
-    onOpen: (work: WorkView) => void;
-    children?: JSX.Element;
-}) {
-    const lines = meta.filter((line): line is string => !!line && line.trim() !== '');
+function AgentTaskSheet({ link, onClose, onGiven }: { link: AgentLinkView; onClose: () => void; onGiven: (said: string) => void }) {
+    const t = tr.face;
+    const [task, setTask] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    // Preact gives no focus by `autoFocus` to a field drawn later: the field takes it when the window opens.
+    const field = useRef<HTMLTextAreaElement>(null);
+    useEffect(() => field.current?.focus(), []);
+    const give = () => {
+        const text = task.trim();
+        if (!text || busy) return;
+        setBusy(true);
+        setProblem(null);
+        api.agentTask(link.id, text)
+            .then((reply) => {
+                onGiven(reply.said);
+                onClose();
+            })
+            .catch((e) => setProblem(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
     return (
-        <li class="wk-row">
-            <button type="button" class="wk-row-open" aria-label={tr.router.openWork(work.title)} onClick={() => onOpen(work)}>
-                <span class={dotOf(work)} aria-hidden="true" />
-                <span class="wk-row-main">
-                    <span class="wk-row-title">
-                        <b>{work.title}</b>
-                        <span class="wk-kind">{work.kind === 'system' ? systemTitle(work.system) : kindWord(work.kind)}</span>
-                        {work.outside && <span class="wk-kind">{tr.router.beganOutside}</span>}
-                    </span>
-                    {lead && <span class="wk-lead">{lead}</span>}
-                    {lines.length > 0 && <span class="wk-meta">{lines.join(' · ')}</span>}
-                </span>
-                <ModelChip model={model} />
-                <IconChevronRight size={16} />
-            </button>
-            {children}
-        </li>
+        <Sheet
+            title={link.kind === 'other' || link.own ? t.giveAgent : t.giveTo(link.title)}
+            onClose={onClose}
+            footer={
+                <>
+                    <span class="k-win-grow" />
+                    <Button kind="dark" busy={busy} disabled={!task.trim()} onClick={give}>
+                        {tr.router.giveAgentSend}
+                    </Button>
+                </>
+            }
+        >
+            <Field label={tr.router.giveAgentTask} error={problem}>
+                {(id) => (
+                    <textarea
+                        ref={field}
+                        id={id}
+                        class="k-textarea"
+                        rows={3}
+                        maxLength={4000}
+                        value={task}
+                        onInput={(event) => setTask((event.currentTarget as HTMLTextAreaElement).value)}
+                        onKeyDown={(event) => {
+                            if (event.key === 'Enter' && !event.shiftKey) {
+                                event.preventDefault();
+                                give();
+                            }
+                        }}
+                    />
+                )}
+            </Field>
+        </Sheet>
     );
 }

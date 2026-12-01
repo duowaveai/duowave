@@ -1,44 +1,40 @@
+// MCP servers in «Подключения» (docs/plans/one-interface.md, stage 7): a server's window (its tools with switches, the
+// server's instruction, the hint to the model, who uses it, its keys, «Опасное») and the windows that add one: a ready
+// server of the gateway's set, an own program, an own address, pasted JSON. Laid out as the board `PcWindow`; a step
+// of adding is a window from the window with «‹ Добавить сервер MCP». The list is screens/set/connections.tsx.
+
 import { useEffect, useState } from 'preact/hooks';
 
-import { McpPreset, McpServer, McpServerInput, McpState, McpTool, McpView, api, can, problemOf } from '../api';
-import { BRANDS, type BrandId } from '../brand-icons';
+import { McpPreset, McpServer, McpServerInput, McpState, McpTool, api, can, problemOf } from '../api';
 import { CAPABILITIES } from '../capabilities';
-import { IconBraces, IconGlobe, IconPage, IconTerminal } from '../icons';
-import { BrandMark } from '../ui/brand';
-import { Action } from '../ui/cards';
-import { SaveBar, Sheet, WinRow, WinSection } from '../ui/sheet';
-import { Switch } from '../ui/switch';
-import { ask } from '../ui/confirm';
-import { byMode } from '../words';
 import { tr } from '../i18n';
+import { KCode, KGlobe } from '../kit/icons';
+import { Button, Chip, ChipButton, DangerRow, Field, Input, Note, Row, Select, State, TextArea, Tile, Toggle, type Tone } from '../kit/parts';
+import { ask } from '../ui/confirm';
+import { SaveBar, Sheet, type SheetMenuItem, WinSection } from '../ui/sheet';
+import { byMode } from '../words';
+import { AskSheet } from './ask';
+import { ConnectionMark, ConnectionTile, KeySection, Problem } from './connectors';
+import '../kit/areas/set-agent.css';
 
-const states = (): Record<McpState, { text: string; cls: string }> => ({
-    ready: { text: tr.mcp.stateReady, cls: 'pill-own' },
-    connecting: { text: tr.mcp.stateConnecting, cls: 'pill-off' },
-    login: { text: tr.mcp.stateLogin, cls: 'pill-yandex' },
-    error: { text: tr.mcp.stateError, cls: 'pill-error' },
-    off: { text: tr.mcp.stateOff, cls: 'pill-off' },
-});
-
-/** Значок сервера: знак сервиса, иначе — программа на Mac или адрес. */
-function ServerIcon({ brand, transport, preset, size = 38 }: { brand?: string; transport: 'stdio' | 'http'; preset?: string | null; size?: number }) {
-    const glyph = Math.round(size / 2);
-    return (
-        <span class="route-icon" aria-hidden="true" style={{ width: size, height: size, flex: 'none' }}>
-            {brand && brand in BRANDS ? (
-                <BrandMark id={brand as BrandId} size={glyph} />
-            ) : preset === 'fetch' ? (
-                <IconPage size={glyph} />
-            ) : transport === 'stdio' ? (
-                <IconTerminal size={glyph} />
-            ) : (
-                <IconGlobe size={glyph} />
-            )}
-        </span>
-    );
+/** A server's state in words with its tone. */
+export function mcpState(state: McpState): { tone: Tone; word: string } {
+    const t = tr.mcp;
+    switch (state) {
+        case 'ready':
+            return { tone: 'ok', word: t.stateReady };
+        case 'connecting':
+            return { tone: 'run', word: t.stateConnecting };
+        case 'login':
+            return { tone: 'warn', word: t.stateLogin };
+        case 'error':
+            return { tone: 'danger', word: t.stateError };
+        default:
+            return { tone: 'off', word: t.stateOff };
+    }
 }
 
-/** «NAME=value» по строке → переменные; пустые строки и строки без «=» пропускаются. */
+/** «NAME=value» by line into variables; empty lines and lines without the separator are skipped. */
 function pairs(text: string, separator: '=' | ':'): Record<string, string> {
     const out: Record<string, string> = {};
     for (const line of text.split('\n')) {
@@ -57,394 +53,358 @@ const hostOf = (url?: string): string => {
     }
 };
 
-/** Где сервер: команда программы или хост адреса. */
-const whereOf = (server: McpServer): string =>
+/** Where a server is: the program's command or the address's host. */
+export const whereOf = (server: McpServer): string =>
     server.transport === 'stdio' ? [server.command, ...(server.args ?? [])].join(' ') : hostOf(server.url);
 
+/** A server in a row: its tools when it works, else its trouble or where it is. */
+export function serverLine(server: McpServer): string {
+    const t = tr.mcp;
+    if (server.state !== 'ready') return server.detail ?? whereOf(server);
+    const on = server.tools.filter((tool) => tool.on).length;
+    const changed = server.tools.filter((tool) => tool.changed).length;
+    const parts = [t.toolsSummary(on, server.tools.length)];
+    if (changed) parts.push(t.toolsChanged(changed));
+    if (server.instructions.text && !server.instructions.approved) parts.push(t.instructionsWait);
+    return parts.join('. ');
+}
+
+// ─── Adding a server ──────────────────────────────────────────
+
+type Mode = { kind: 'pick' } | { kind: 'preset'; preset: McpPreset } | { kind: 'program' } | { kind: 'address' } | { kind: 'json' };
+
 /**
- * «MCP-серверы» в «Дом» → «Коннекторы»: подключённые серверы с состоянием и числом включённых инструментов, «Добавить» —
- * готовые, свои и вставка JSON, лист сервера — инструменты, инструкция, подсказка, права.
+ * «Добавить сервер MCP»: ready ones with their marks, an own program, an own address, pasted JSON. Opened at a ready
+ * server (its «Подключить» in the list), it is that step alone.
  */
-export function McpSection({ onAsk }: { onAsk: () => void }) {
-    const [view, setView] = useState<McpView | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const [adding, setAdding] = useState(false);
-    const [open, setOpen] = useState<string | null>(null);
-    const mayManage = can('connectors.manage');
-
-    const load = () =>
-        api
-            .mcp()
-            .then((fresh) => {
-                setView(fresh);
-                setError(null);
-            })
-            .catch((e) => setError(problemOf(e)));
-
-    useEffect(() => {
-        void load();
-        const id = setInterval(() => void load(), 5000);
-        return () => clearInterval(id);
-    }, []);
-
-    const opened = view?.servers.find((server) => server.id === open);
-    // Окна — вне стеклянной карточки: её backdrop-filter стал бы опорой их position: fixed.
+export function AddMcpWindows({
+    presets,
+    start,
+    onClose,
+    onAdded,
+}: {
+    presets: McpPreset[];
+    start?: McpPreset;
+    onClose: () => void;
+    onAdded: (server?: McpServer) => void;
+}) {
+    const t = tr.mcp;
+    const [mode, setMode] = useState<Mode>(start ? { kind: 'preset', preset: start } : { kind: 'pick' });
+    const back = start ? onClose : () => setMode({ kind: 'pick' });
+    const step =
+        mode.kind === 'preset' ? (
+            <PresetStep preset={mode.preset} onClose={back} onAdded={onAdded} />
+        ) : mode.kind === 'program' ? (
+            <ProgramStep onClose={back} onAdded={onAdded} />
+        ) : mode.kind === 'address' ? (
+            <AddressStep onClose={back} onAdded={onAdded} />
+        ) : mode.kind === 'json' ? (
+            <JsonStep onClose={back} onAdded={onAdded} />
+        ) : null;
+    if (start) return step;
     return (
         <>
-        <section class="card glass card-list" aria-labelledby="mcp-h">
-            <div class="flex items-center justify-between min-h-44 gap-8 flex-wrap">
-                <h2 id="mcp-h" class="t-title-xs m-0">
-                    {tr.mcp.title}
-                </h2>
-                <div class="flex gap-6 flex-wrap">
-                    {can('mcp.use') && <Action label={tr.mcp.askBrain} onClick={onAsk} />}
-                    {mayManage && <Action label={tr.mcp.add} tone="on" onClick={() => setAdding(true)} />}
-                </div>
-            </div>
-            {error && (
-                <p class="t-caption c-dot-offline m-0 mb-8" role="alert">
-                    {error}
-                </p>
-            )}
-            {view && view.toolsOn > view.toolsLimit && (
-                <p class="t-caption c-pill-yandex-fg m-0 mb-8" role="status">
-                    {tr.mcp.toolsOverLimit(view.toolsOn, view.toolsLimit)}
-                </p>
-            )}
-            {view && !view.servers.length && (
-                <p class="t-caption m-0 mb-8">
-                    {tr.mcp.emptyHint}
-                </p>
-            )}
-            {view?.servers.map((server) => {
-                const on = server.tools.filter((tool) => tool.on).length;
-                const changed = server.tools.filter((tool) => tool.changed).length;
-                return (
-                    <button
-                        key={server.id}
-                        class="dash-option flex items-center gap-12 w-full text-left py-10 px-0 bt-divider cursor-pointer"
-                        onClick={() => setOpen(server.id)}
-                    >
-                        <ServerIcon brand={server.brand} transport={server.transport} preset={server.preset} />
-                        <span class="flex-1 min-w-0 flex flex-col gap-2">
-                            <b class="flex gap-8 items-center flex-wrap">
-                                {server.title}
-                                <span class={`pill ${server.cloud ? 'pill-yandex' : 'pill-own'}`}>{server.cloud ? tr.mcp.viaInternet : tr.mcp.atHome}</span>
-                            </b>
-                            <span class="t-caption">
-                                {server.state === 'ready'
-                                    ? `${tr.mcp.toolsSummary(on, server.tools.length)}${changed ? tr.mcp.toolsChanged(changed) : ''}${
-                                          server.instructions.text && !server.instructions.approved ? tr.mcp.instructionsWait : ''
-                                      }`
-                                    : (server.detail ?? whereOf(server))}
-                            </span>
-                        </span>
-                        <span class={`pill ${states()[server.state].cls}`}>{states()[server.state].text}</span>
-                    </button>
-                );
-            })}
-        </section>
-            {adding && view && (
-                <AddServer
-                    presets={view.presets}
-                    onClose={() => setAdding(false)}
-                    onAdded={(server) => {
-                        setAdding(false);
-                        void load();
-                        if (server) setOpen(server.id);
-                    }}
-                />
-            )}
-            {opened && (
-                <ServerSheet
-                    server={opened}
-                    onClose={() => setOpen(null)}
-                    onChanged={(fresh) => (fresh ? setView({ ...view!, servers: view!.servers.map((s) => (s.id === fresh.id ? fresh : s)) }) : void load())}
-                />
-            )}
+            <Sheet title={t.addTitle} about={t.addAbout} onClose={onClose}>
+                {presets.length > 0 && (
+                    <WinSection title={t.presetsSection} group>
+                        {presets.map((preset) => (
+                            <Row
+                                key={preset.id}
+                                icon={<ConnectionTile brand={preset.brand} title={preset.title} />}
+                                title={preset.title}
+                                sub={preset.ready ? preset.description : (preset.why ?? preset.description)}
+                                onClick={() => setMode({ kind: 'preset', preset })}
+                            />
+                        ))}
+                    </WinSection>
+                )}
+                <WinSection title={t.ownSection} group>
+                    <Row
+                        icon={
+                            <Tile round>
+                                <KCode size={16} />
+                            </Tile>
+                        }
+                        title={t.ownProgram}
+                        sub={t.ownProgramText}
+                        onClick={() => setMode({ kind: 'program' })}
+                    />
+                    <Row
+                        icon={
+                            <Tile round>
+                                <KGlobe size={16} />
+                            </Tile>
+                        }
+                        title={t.ownAddress}
+                        sub={t.ownAddressText}
+                        onClick={() => setMode({ kind: 'address' })}
+                    />
+                    <Row icon={<ConnectionTile title="{ }" />} title={t.pasteJson} sub={t.pasteJsonText} onClick={() => setMode({ kind: 'json' })} />
+                </WinSection>
+            </Sheet>
+            {step}
         </>
     );
 }
 
-type Mode = { kind: 'pick' } | { kind: 'preset'; preset: McpPreset } | { kind: 'program' } | { kind: 'address' } | { kind: 'json' };
+/** Values of a step's fields by name. */
+function useValues(initial: Record<string, string> = {}): [(name: string) => string, (name: string, value: string) => void] {
+    const [values, setValues] = useState<Record<string, string>>(initial);
+    return [(name) => values[name] ?? '', (name, value) => setValues((all) => ({ ...all, [name]: value }))];
+}
 
-/** Слово с большой буквы — для кнопок, у которых строка словаря строчная (она же — в строках карточки). */
-const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-/** Крутилка в занятой кнопке. */
-const spin = (on: boolean) => on && <span class="spinner spinner-sm" aria-hidden="true" />;
-
-/** Окно «Добавить сервер»: готовые (со знаками), своя программа, свой адрес, вставка JSON. */
-function AddServer({ presets, onClose, onAdded }: { presets: McpPreset[]; onClose: () => void; onAdded: (server?: McpServer) => void }) {
-    const [mode, setMode] = useState<Mode>({ kind: 'pick' });
-    const [values, setValues] = useState<Record<string, string>>({});
+/** Adding: the request, its busy state and its problem. */
+function useAdd(onAdded: (server?: McpServer) => void): { busy: boolean; error: string | null; submit: (input: McpServerInput) => void } {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const [imported, setImported] = useState<{ added: McpServer[]; problems: string[] } | null>(null);
-    const set = (name: string) => (e: Event) => setValues((all) => ({ ...all, [name]: (e.target as HTMLInputElement).value }));
-    const value = (name: string) => values[name] ?? '';
-
-    const submit = async (input: McpServerInput) => {
+    const submit = (input: McpServerInput) => {
         setBusy(true);
         setError(null);
-        try {
-            onAdded(await api.addMcpServer(input));
-        } catch (e) {
-            setError(problemOf(e));
-        } finally {
-            setBusy(false);
-        }
+        api.addMcpServer(input)
+            .then(onAdded)
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
     };
+    return { busy, error, submit };
+}
 
-    const field = (name: string, title: string, options: { secret?: boolean; placeholder?: string; area?: boolean } = {}) => (
-        <label key={name} class="flex flex-col gap-6">
-            <span class="win-label">{title}</span>
-            {options.area ? (
-                <textarea
-                    class="field r-16 min-h-72 resize-y"
-                    placeholder={options.placeholder}
-                    value={value(name)}
-                    onInput={set(name)}
-                />
-            ) : (
-                <input
-                    class="field"
-                    type={options.secret ? 'password' : 'text'}
-                    autocomplete="off"
-                    placeholder={options.placeholder}
-                    value={value(name)}
-                    onInput={set(name)}
-                />
-            )}
-        </label>
-    );
-
-    // Нижняя полоса шага: «Назад» к выбору и одно главное справа.
-    const footer = (label: string, ready: boolean, go: () => void) => (
+/** The dark button at the bottom of a step: one, on the right. */
+function StepButton({ label, busy, ready, onClick }: { label: string; busy: boolean; ready: boolean; onClick: () => void }) {
+    return (
         <>
-            <button class="btn btn-plain" onClick={() => (setMode({ kind: 'pick' }), setError(null), setImported(null))}>
-                {tr.mcp.back}
-            </button>
-            <button class="btn btn-main" disabled={busy || !ready} aria-busy={busy || undefined} onClick={go}>
-                {spin(busy)}
+            <span class="k-win-grow" />
+            <Button kind="dark" busy={busy} disabled={!ready} onClick={onClick}>
                 {busy ? tr.mcp.connecting : label}
-            </button>
+            </Button>
         </>
     );
+}
 
-    const problem = error && (
-        <p role="alert" class="win-callout m-0">
-            {error}
-        </p>
+function TextInput({ label, value, onInput, placeholder, secret, note }: { label: string; value: string; onInput: (value: string) => void; placeholder?: string; secret?: boolean; note?: preact.ComponentChildren }) {
+    return (
+        <Field label={label} note={note}>
+            {(id) => (
+                <Input
+                    id={id}
+                    type={secret ? 'password' : 'text'}
+                    autocomplete="off"
+                    spellcheck={false}
+                    placeholder={placeholder}
+                    value={value}
+                    onInput={(event) => onInput(event.currentTarget.value)}
+                />
+            )}
+        </Field>
     );
+}
 
-    if (mode.kind === 'pick') {
-        const tile = (key: string, icon: preact.ComponentChildren, title: string, text: string, pick: () => void, disabled = false) => (
-            <button key={key} class={`win-row win-choice text-left${disabled ? ' opacity-50' : ''}`} disabled={disabled} onClick={pick}>
-                {icon}
-                <span class="win-row-main">
-                    <span class="win-row-t">{title}</span>
-                    <span class="win-row-s">{text}</span>
-                </span>
-            </button>
-        );
-        return (
-            <Sheet title={tr.mcp.addTitle} about={tr.mcp.addAbout} onClose={onClose}>
-                {presets.length > 0 && (
-                    <WinSection title={tr.mcp.presetsSection} group>
-                        {presets.map((preset) =>
-                            tile(
-                                preset.id,
-                                <ServerIcon brand={preset.brand} transport={preset.transport} preset={preset.id} size={32} />,
-                                preset.title,
-                                preset.ready ? preset.description : (preset.why ?? preset.description),
-                                () => (setValues({ note: preset.note ?? '' }), setMode({ kind: 'preset', preset })),
-                            ),
-                        )}
-                    </WinSection>
-                )}
-                <WinSection title={tr.mcp.ownSection} group>
-                    {tile('program', <ServerIcon transport="stdio" size={32} />, tr.mcp.ownProgram, tr.mcp.ownProgramText, () => setMode({ kind: 'program' }))}
-                    {tile('address', <ServerIcon transport="http" size={32} />, tr.mcp.ownAddress, tr.mcp.ownAddressText, () => setMode({ kind: 'address' }))}
-                    {tile(
-                        'json',
-                        <span class="route-icon w-32 h-32 flex-none" aria-hidden="true">
-                            <IconBraces size={16} />
-                        </span>,
-                        tr.mcp.pasteJson,
-                        tr.mcp.pasteJsonText,
-                        () => setMode({ kind: 'json' }),
-                    )}
-                </WinSection>
-            </Sheet>
-        );
-    }
+function AreaInput({ label, value, onInput, placeholder, mono }: { label: string; value: string; onInput: (value: string) => void; placeholder?: string; mono?: boolean }) {
+    return (
+        <Field label={label}>
+            {(id) => (
+                <TextArea
+                    id={id}
+                    class={mono ? 'k-set-agent-mono is-text' : undefined}
+                    spellcheck={false}
+                    placeholder={placeholder}
+                    value={value}
+                    onInput={(event) => onInput(event.currentTarget.value)}
+                />
+            )}
+        </Field>
+    );
+}
 
-    if (mode.kind === 'preset') {
-        const { preset } = mode;
-        const needsUrl = !preset.ready;
-        const missing = preset.fields.some((entry) => entry.secret && !value(entry.name).trim()) || (needsUrl && !value('url').trim());
-        return (
-            <Sheet
-                title={preset.title}
-                about={preset.transport === 'stdio' ? tr.mcp.aboutProgramMac : preset.outside ? tr.mcp.aboutServerInternet : tr.mcp.aboutServerAddress}
-                icon={<ServerIcon brand={preset.brand} transport={preset.transport} preset={preset.id} size={44} />}
-                onClose={onClose}
-                footer={footer(tr.mcp.connect, !missing, () =>
-                    void submit({
-                        preset: preset.id,
-                        ...(needsUrl ? { url: value('url').trim() } : {}),
-                        env: Object.fromEntries(preset.fields.filter((entry) => entry.name !== 'token').map((entry) => [entry.name, value(entry.name).trim()])),
-                        ...(preset.fields.some((entry) => entry.name === 'token') ? { token: value('token').trim() } : {}),
-                        note: value('note'),
-                    }),
-                )}
-            >
-                <p class="win-lead">{preset.description}</p>
-                {preset.id === 'homeassistant' && <p class="win-callout is-calm m-0">{tr.mcp.haSetup}</p>}
-                {needsUrl && field('url', tr.mcp.haAddress, { placeholder: 'http://homeassistant.local:8123' })}
-                {preset.fields.map((entry) => (
-                    <div key={entry.name} class="flex flex-col gap-6">
-                        {field(entry.name, entry.title, { secret: entry.secret, placeholder: entry.placeholder })}
-                        {entry.url && (
-                            <a class="win-hint c-accent-text self-start" href={entry.url} target="_blank" rel="noopener noreferrer">
-                                {tr.mcp.whereToGet}
-                            </a>
-                        )}
-                    </div>
-                ))}
-                {preset.auth === 'oauth' && <p class="win-note">{tr.mcp.oauthNote}</p>}
-                {preset.install && <p class="win-note">{tr.mcp.firstRunDownload(preset.install.package, preset.install.runner)}</p>}
-                {field('note', tr.mcp.modelNoteField, { area: true })}
-                <p class="win-note">{tr.mcp.secretsNote}</p>
-                {problem}
-            </Sheet>
-        );
-    }
-
-    if (mode.kind === 'program') {
-        return (
-            <Sheet
-                title={tr.mcp.ownProgram}
-                about={tr.mcp.programAbout}
-                icon={<ServerIcon transport="stdio" size={44} />}
-                onClose={onClose}
-                footer={footer(tr.mcp.connect, !!value('command').trim(), () =>
-                    void submit({
-                        transport: 'stdio',
-                        title: value('title').trim() || undefined,
-                        command: value('command').trim(),
-                        args: value('args').trim(),
-                        env: pairs(value('env'), '='),
-                    }),
-                )}
-            >
-                <p class="win-callout m-0">{tr.mcp.programWarning}</p>
-                {field('title', tr.mcp.fieldName, { placeholder: tr.mcp.programNamePlaceholder })}
-                {field('command', tr.mcp.fieldCommand, { placeholder: 'npx' })}
-                {field('args', tr.mcp.fieldArgs, { placeholder: '-y @modelcontextprotocol/server-filesystem /Users/…' })}
-                {field('env', tr.mcp.fieldEnv, { area: true, placeholder: 'API_KEY=…' })}
-                {problem}
-            </Sheet>
-        );
-    }
-
-    if (mode.kind === 'address') {
-        const auth = (values.auth as 'none' | 'token' | 'oauth') || 'none';
-        return (
-            <Sheet
-                title={tr.mcp.ownAddress}
-                about={tr.mcp.addressAbout}
-                icon={<ServerIcon transport="http" size={44} />}
-                onClose={onClose}
-                footer={footer(tr.mcp.connect, !!value('url').trim() && (auth !== 'token' || !!value('token').trim()), () =>
-                    void submit({
-                        transport: 'http',
-                        title: value('title').trim() || undefined,
-                        url: value('url').trim(),
-                        auth,
-                        ...(auth === 'token' ? { token: value('token').trim() } : {}),
-                        headers: pairs(value('headers'), ':'),
-                    }),
-                )}
-            >
-                {field('title', tr.mcp.fieldName, { placeholder: tr.mcp.addressNamePlaceholder })}
-                {field('url', tr.mcp.fieldAddress, { placeholder: 'https://example.org/mcp' })}
-                <label class="flex flex-col gap-6">
-                    <span class="win-label">{tr.mcp.fieldLogin}</span>
-                    <select class="field" value={auth} onChange={set('auth')}>
-                        <option value="none">{tr.mcp.authNone}</option>
-                        <option value="token">{tr.mcp.authToken}</option>
-                        <option value="oauth">{tr.mcp.authOauth}</option>
-                    </select>
-                </label>
-                {auth === 'token' && field('token', tr.mcp.fieldToken, { secret: true })}
-                {field('headers', tr.mcp.fieldHeaders, { area: true, placeholder: 'X-Api-Key: …' })}
-                {problem}
-            </Sheet>
-        );
-    }
-
-    // Разобрали: «Готово» открывает первый добавленный сервер; не добавилось ничего — окно закрывают крестиком.
+function PresetStep({ preset, onClose, onAdded }: { preset: McpPreset; onClose: () => void; onAdded: (server?: McpServer) => void }) {
+    const t = tr.mcp;
+    const [value, set] = useValues({ note: preset.note ?? '' });
+    const { busy, error, submit } = useAdd(onAdded);
+    const needsUrl = !preset.ready;
+    const missing = preset.fields.some((entry) => entry.secret && !value(entry.name).trim()) || (needsUrl && !value('url').trim());
+    const go = () =>
+        submit({
+            preset: preset.id,
+            ...(needsUrl ? { url: value('url').trim() } : {}),
+            env: Object.fromEntries(preset.fields.filter((entry) => entry.name !== 'token').map((entry) => [entry.name, value(entry.name).trim()])),
+            ...(preset.fields.some((entry) => entry.name === 'token') ? { token: value('token').trim() } : {}),
+            note: value('note'),
+        });
     return (
         <Sheet
-            title={tr.mcp.jsonTitle}
-            about={tr.mcp.jsonAbout}
-            icon={
-                <span class="route-icon flex-none" aria-hidden="true" style={{ width: 44, height: 44 }}>
-                    <IconBraces size={22} />
-                </span>
-            }
+            title={preset.title}
+            about={preset.transport === 'stdio' ? t.aboutProgramMac : preset.outside ? t.aboutServerInternet : t.aboutServerAddress}
+            icon={<ConnectionMark brand={preset.brand} title={preset.title} large />}
             onClose={onClose}
-            footer={
-                imported ? (
-                    imported.added.length > 0 ? (
-                        <button class="btn btn-main" onClick={() => onAdded(imported.added[0])}>
-                            {tr.mcp.done}
-                        </button>
-                    ) : undefined
-                ) : (
-                    footer(tr.mcp.parseAndAdd, !!value('json').trim(), async () => {
-                        setBusy(true);
-                        setError(null);
-                        try {
-                            setImported(await api.importMcp(value('json')));
-                        } catch (e) {
-                            setError(problemOf(e));
-                        } finally {
-                            setBusy(false);
-                        }
-                    })
-                )
-            }
+            footer={<StepButton label={t.connect} busy={busy} ready={!missing} onClick={go} />}
         >
-            {!imported && field('json', 'JSON', { area: true, placeholder: '{"mcpServers": {"name": {"command": "npx", "args": ["-y", "…"]}}}' })}
-            {imported && (
-                <>
-                    <p class="win-lead" role="status">
-                        {imported.added.length ? tr.mcp.importedAdded(imported.added.map((server) => server.title).join(', ')) : tr.mcp.importedNothing}{' '}
-                        {tr.mcp.importedToolsOff}
-                    </p>
-                    {imported.problems.map((problem) => (
-                        <p key={problem} class="win-callout m-0">
-                            {problem}
-                        </p>
-                    ))}
-                </>
-            )}
-            {problem}
+            <p class="k-lead">{preset.description}</p>
+            {!preset.ready && preset.why && <Note tone="warn">{preset.why}</Note>}
+            {preset.id === 'homeassistant' && <Note>{t.haSetup}</Note>}
+            {needsUrl && <TextInput label={t.haAddress} placeholder="http://homeassistant.local:8123" value={value('url')} onInput={(next) => set('url', next)} />}
+            {preset.fields.map((entry) => (
+                <TextInput
+                    key={entry.name}
+                    label={entry.title}
+                    secret={entry.secret}
+                    placeholder={entry.placeholder}
+                    value={value(entry.name)}
+                    onInput={(next) => set(entry.name, next)}
+                    note={
+                        entry.url && (
+                            <a class="k-link" href={entry.url} target="_blank" rel="noopener noreferrer">
+                                {t.whereToGet}
+                            </a>
+                        )
+                    }
+                />
+            ))}
+            {preset.auth === 'oauth' && <p class="k-sub">{t.oauthNote}</p>}
+            {preset.install && <p class="k-sub">{t.firstRunDownload(preset.install.package, preset.install.runner)}</p>}
+            <AreaInput label={t.modelNoteField} value={value('note')} onInput={(next) => set('note', next)} />
+            <p class="k-small">{t.secretsNote}</p>
+            <Problem text={error} />
         </Sheet>
     );
 }
 
+function ProgramStep({ onClose, onAdded }: { onClose: () => void; onAdded: (server?: McpServer) => void }) {
+    const t = tr.mcp;
+    const [value, set] = useValues();
+    const { busy, error, submit } = useAdd(onAdded);
+    const go = () =>
+        submit({
+            transport: 'stdio',
+            title: value('title').trim() || undefined,
+            command: value('command').trim(),
+            args: value('args').trim(),
+            env: pairs(value('env'), '='),
+        });
+    return (
+        <Sheet
+            title={t.ownProgram}
+            about={t.programAbout}
+            icon={<KCode size={22} />}
+            onClose={onClose}
+            footer={<StepButton label={t.connect} busy={busy} ready={!!value('command').trim()} onClick={go} />}
+        >
+            <Note tone="warn">{t.programWarning}</Note>
+            <TextInput label={t.fieldName} placeholder={t.programNamePlaceholder} value={value('title')} onInput={(next) => set('title', next)} />
+            <TextInput label={t.fieldCommand} placeholder="npx" value={value('command')} onInput={(next) => set('command', next)} />
+            <TextInput label={t.fieldArgs} placeholder="-y @modelcontextprotocol/server-filesystem /Users/…" value={value('args')} onInput={(next) => set('args', next)} />
+            <AreaInput label={t.fieldEnv} placeholder="API_KEY=…" mono value={value('env')} onInput={(next) => set('env', next)} />
+            <Problem text={error} />
+        </Sheet>
+    );
+}
+
+function AddressStep({ onClose, onAdded }: { onClose: () => void; onAdded: (server?: McpServer) => void }) {
+    const t = tr.mcp;
+    const [value, set] = useValues({ auth: 'none' });
+    const { busy, error, submit } = useAdd(onAdded);
+    const auth = (value('auth') || 'none') as 'none' | 'token' | 'oauth';
+    const ready = !!value('url').trim() && (auth !== 'token' || !!value('token').trim());
+    const go = () =>
+        submit({
+            transport: 'http',
+            title: value('title').trim() || undefined,
+            url: value('url').trim(),
+            auth,
+            ...(auth === 'token' ? { token: value('token').trim() } : {}),
+            headers: pairs(value('headers'), ':'),
+        });
+    return (
+        <Sheet
+            title={t.ownAddress}
+            about={t.addressAbout}
+            icon={<KGlobe size={22} />}
+            onClose={onClose}
+            footer={<StepButton label={t.connect} busy={busy} ready={ready} onClick={go} />}
+        >
+            <TextInput label={t.fieldName} placeholder={t.addressNamePlaceholder} value={value('title')} onInput={(next) => set('title', next)} />
+            <TextInput label={t.fieldAddress} placeholder="https://example.org/mcp" value={value('url')} onInput={(next) => set('url', next)} />
+            <Field label={t.fieldLogin}>
+                {(id) => (
+                    <Select id={id} value={auth} onChange={(event) => set('auth', event.currentTarget.value)}>
+                        <option value="none">{t.authNone}</option>
+                        <option value="token">{t.authToken}</option>
+                        <option value="oauth">{t.authOauth}</option>
+                    </Select>
+                )}
+            </Field>
+            {auth === 'token' && <TextInput label={t.fieldToken} secret value={value('token')} onInput={(next) => set('token', next)} />}
+            <AreaInput label={t.fieldHeaders} placeholder="X-Api-Key: …" mono value={value('headers')} onInput={(next) => set('headers', next)} />
+            <Problem text={error} />
+        </Sheet>
+    );
+}
+
+/** Pasted JSON: parsed and added at once. «Готово» opens the first added server; nothing added, the cross closes. */
+function JsonStep({ onClose, onAdded }: { onClose: () => void; onAdded: (server?: McpServer) => void }) {
+    const t = tr.mcp;
+    const [json, setJson] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [imported, setImported] = useState<{ added: McpServer[]; problems: string[] } | null>(null);
+    const parse = () => {
+        setBusy(true);
+        setError(null);
+        api.importMcp(json)
+            .then(setImported)
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <Sheet
+            title={t.jsonTitle}
+            about={t.jsonAbout}
+            icon={<ConnectionMark title="{ }" large />}
+            onClose={onClose}
+            footer={
+                imported ? (
+                    imported.added.length > 0 ? (
+                        <>
+                            <span class="k-win-grow" />
+                            <Button kind="dark" onClick={() => onAdded(imported.added[0])}>
+                                {t.done}
+                            </Button>
+                        </>
+                    ) : undefined
+                ) : (
+                    <StepButton label={t.parseAndAdd} busy={busy} ready={!!json.trim()} onClick={parse} />
+                )
+            }
+        >
+            {!imported && <AreaInput label="JSON" mono placeholder='{"mcpServers": {"name": {"command": "npx", "args": ["-y", "…"]}}}' value={json} onInput={setJson} />}
+            {imported && (
+                <>
+                    <p class="k-lead" role="status">
+                        {imported.added.length ? t.importedAdded(imported.added.map((server) => server.title).join(', ')) : t.importedNothing}{' '}
+                        {imported.added.length > 0 && t.importedToolsOff}
+                    </p>
+                    {imported.problems.map((problem) => (
+                        <Note key={problem} tone="warn">
+                            {problem}
+                        </Note>
+                    ))}
+                </>
+            )}
+            <Problem text={error} />
+        </Sheet>
+    );
+}
+
+// ─── A server's window ────────────────────────────────────────
+
 type ServerTab = 'tools' | 'settings';
 
 /**
- * Окно сервера: шапка — состояние, где он, версия; «Инструменты» — вход, инструкция сервера, инструменты с
- * переключателями; «Настройки» — подсказка модели (её «Сохранить» — в нижней полосе), кто пользуется, ключи, «Опасное».
- * Включить выключенный и войти — главная кнопка внизу; переподключить и войти заново — за «⋯».
+ * A server's window: the head says its state, where it is and its version. «Инструменты»: the sign-in, the server's
+ * instruction, the tools with switches. «Настройки»: the hint to the model and the keys (they wait for «Сохранить»),
+ * who uses it, «Опасное». Turning a stopped one on and signing in are the dark button at the bottom; reconnecting,
+ * signing in again and «Спросить ИИ» are behind «⋯».
  */
-function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClose: () => void; onChanged: (fresh?: McpServer) => void }) {
+export function McpServerWindow({ server, onClose, onChanged }: { server: McpServer; onClose: () => void; onChanged: (fresh?: McpServer) => void }) {
+    const t = tr.mcp;
     const mayManage = can('connectors.manage');
     const [tab, setTab] = useState<ServerTab>('tools');
     const [busy, setBusy] = useState<string | null>(null);
@@ -454,8 +414,20 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
     const [trying, setTrying] = useState<string | null>(null);
     const [args, setArgs] = useState('{}');
     const [tried, setTried] = useState<{ tool: string; content: string; isError: boolean; ms: number } | null>(null);
-    /** Вход начат: страница сервиса открыта в новом окне; с телефона адрес после входа вставляют сюда. */
+    const [asking, setAsking] = useState(false);
+    /** The sign-in began: the service's page is open in a new window; from a phone its address comes back here. */
     const [loginOpen, setLoginOpen] = useState(false);
+    // The sign-in goes on in the browser (the app's window shows only the panel, docs/plans/onboarding-computer.md, part
+    // K): while it is open, the server is read again by itself, so the end of the sign-in shows here.
+    useEffect(() => {
+        if (!loginOpen) return;
+        const timer = window.setInterval(onChanged, 3000);
+        const stop = window.setTimeout(() => window.clearInterval(timer), 180_000);
+        return () => {
+            window.clearInterval(timer);
+            window.clearTimeout(stop);
+        };
+    }, [loginOpen]);
     const [returned, setReturned] = useState('');
     const [notice, setNotice] = useState<string | null>(null);
 
@@ -463,7 +435,7 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
         setBusy('login');
         setError(null);
         setNotice(null);
-        // Окно открывается сразу, по нажатию: открытое позже браузер сочтёт всплывающим и закроет.
+        // The window opens at once, on the press: one opened later the browser takes for a popup and closes.
         const page = window.open('about:blank', '_blank');
         try {
             const result = await api.loginMcp(server.id);
@@ -473,7 +445,7 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
                 setLoginOpen(true);
             } else {
                 page?.close();
-                setNotice(tr.mcp.loginExists);
+                setNotice(t.loginExists);
                 onChanged();
             }
         } catch (e) {
@@ -489,7 +461,7 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
         setError(null);
         try {
             const done = await api.completeMcpLogin(returned.trim());
-            setNotice(tr.mcp.loginDone(done.title));
+            setNotice(t.loginDone(done.title));
             setLoginOpen(false);
             setReturned('');
             onChanged();
@@ -518,7 +490,7 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
         try {
             parsed = JSON.parse(args || '{}');
         } catch {
-            setError(tr.mcp.argsNotJson);
+            setError(t.argsNotJson);
             return;
         }
         setBusy(`try:${tool.name}`);
@@ -533,7 +505,7 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
     };
 
     const remove = async () => {
-        const yes = await ask({ title: tr.mcp.removeTitle(server.title), text: tr.mcp.removeText, ok: tr.mcp.removeOk, danger: true });
+        const yes = await ask({ title: t.removeTitle(server.title), text: t.removeText, ok: t.removeOk, danger: true });
         if (!yes) return;
         void act('remove', async () => {
             await api.removeMcpServer(server.id);
@@ -541,351 +513,319 @@ function ServerSheet({ server, onClose, onChanged }: { server: McpServer; onClos
         });
     };
 
-    const badge = (text: string, cls: string) => (
-        <span key={text} class={`pill ${cls}`}>
-            {text}
-        </span>
-    );
     const capabilities = CAPABILITIES.filter((entry) => ['smart_home', 'reminders', 'news', 'weather', 'calls', 'account', 'music'].includes(entry.name));
     const oauth = server.auth === 'oauth' && mayManage;
     const toolsOn = server.tools.filter((tool) => tool.on).length;
+    // What waits for «Сохранить»: the hint to the model and the new values of keys.
+    const secretChange: McpServerInput = {};
+    for (const secret of server.secrets) {
+        const value = (secretDraft[`${secret.kind}:${secret.name}`] ?? '').trim();
+        if (!value) continue;
+        if (secret.kind === 'token') secretChange.token = value;
+        else if (secret.kind === 'env') secretChange.env = { ...secretChange.env, [secret.name]: value };
+        else secretChange.headers = { ...secretChange.headers, [secret.name]: value };
+    }
     const noteDirty = mayManage && note !== server.note;
+    const dirty = noteDirty || Object.keys(secretChange).length > 0;
+    const save = () =>
+        void act('save', async () => {
+            const fresh = await api.updateMcpServer(server.id, { ...(noteDirty ? { note } : {}), ...secretChange });
+            setSecretDraft({});
+            return fresh;
+        });
+    const state = mcpState(server.state);
 
     const tabs = [
-        { id: 'tools' as const, label: tr.mcp.tools },
-        { id: 'settings' as const, label: tr.plugins.tabSettings },
+        { id: 'tools' as const, label: t.tools },
+        { id: 'settings' as const, label: t.settings },
     ];
-    const menu = mayManage
-        ? [
-              { label: cap(tr.mcp.reconnect), disabled: busy !== null, act: () => void act('reconnect', () => api.reconnectMcp(server.id)) },
-              ...(oauth && server.state !== 'login' ? [{ label: cap(tr.mcp.loginAgain), disabled: busy !== null, act: () => void login() }] : []),
-          ]
-        : undefined;
+    const menu: SheetMenuItem[] = [
+        ...(mayManage ? [{ label: t.reconnect, disabled: busy !== null, act: () => void act('reconnect', () => api.reconnectMcp(server.id)) }] : []),
+        ...(oauth && server.state !== 'login' ? [{ label: t.loginAgain, disabled: busy !== null, act: () => void login() }] : []),
+        ...(can('mcp.use') ? [{ label: tr.ask.title, act: () => setAsking(true) }] : []),
+    ];
 
-    // Нижняя полоса: на «Настройках» с изменённой подсказкой — «Сохранить»; иначе — войти или включить, если нужно.
+    // The bottom bar: what waits for «Сохранить» on «Настройки»; else signing in or turning on, when needed.
     const footer =
-        tab === 'settings' && (noteDirty || busy === 'note') ? (
-            <SaveBar
-                dirty={noteDirty}
-                busy={busy === 'note'}
-                onRevert={() => setNote(server.note)}
-                onSave={() => void act('note', () => api.updateMcpServer(server.id, { note }))}
-            />
+        tab === 'settings' && (dirty || busy === 'save') ? (
+            <SaveBar dirty={dirty} busy={busy === 'save'} what={t.unsaved} onRevert={() => (setNote(server.note), setSecretDraft({}))} onSave={save} />
         ) : oauth && server.state === 'login' ? (
-            <button class="btn btn-main" disabled={busy !== null} aria-busy={busy === 'login' || undefined} onClick={() => void login()}>
-                {spin(busy === 'login')}
-                {cap(tr.mcp.login)}
-            </button>
+            <>
+                <span class="k-win-grow" />
+                <Button kind="dark" busy={busy === 'login'} disabled={busy !== null && busy !== 'login'} onClick={() => void login()}>
+                    {t.login}
+                </Button>
+            </>
         ) : mayManage && !server.enabled ? (
-            <button
-                class="btn btn-main"
-                disabled={busy !== null}
-                aria-busy={busy === 'enabled' || undefined}
-                onClick={() => void act('enabled', () => api.updateMcpServer(server.id, { enabled: true }))}
-            >
-                {spin(busy === 'enabled')}
-                {cap(tr.mcp.enable)}
-            </button>
+            <>
+                <span class="k-win-grow" />
+                <Button kind="dark" busy={busy === 'enabled'} disabled={busy !== null && busy !== 'enabled'} onClick={() => void act('enabled', () => api.updateMcpServer(server.id, { enabled: true }))}>
+                    {t.enable}
+                </Button>
+            </>
         ) : undefined;
 
     return (
-        <Sheet
-            title={server.title}
-            about={whereOf(server)}
-            meta={
-                <>
-                    <span class={`pill ${states()[server.state].cls}`}>{states()[server.state].text}</span>
-                    {badge(server.cloud ? tr.mcp.viaInternet : tr.mcp.atHome, server.cloud ? 'pill-yandex' : 'pill-own')}
-                    {server.server && <span class="win-chip">{tr.mcp.versionBadge(server.server.name, server.server.version)}</span>}
-                </>
-            }
-            icon={<ServerIcon brand={server.brand} transport={server.transport} preset={server.preset} size={44} />}
-            menu={menu}
-            tabs={tabs}
-            tab={tab}
-            onTab={setTab}
-            onClose={onClose}
-            footer={footer}
-        >
-            {error && (
-                <p role="alert" class="win-callout m-0">
-                    {error}
-                </p>
-            )}
-            {tab === 'tools' && (
-                <>
-                    {server.detail && server.state !== 'ready' && (
-                        <p class="win-callout m-0" role="status">
-                            {server.state === 'login' ? (oauth ? `${tr.mcp.needLogin} ${cap(tr.mcp.loginByYou)}.` : tr.mcp.needLogin) : server.detail}
-                        </p>
-                    )}
-                    {server.state === 'error' && server.log.length > 0 && <p class="win-callout is-calm m-0 t-mono">{server.log.join('\n')}</p>}
-                    {oauth && loginOpen && (
-                        <WinSection group>
+        <>
+            <Sheet
+                title={server.title}
+                about={whereOf(server)}
+                meta={
+                    <>
+                        <State tone={state.tone}>{state.word}</State>
+                        <Chip tone={server.cloud ? 'warn' : 'ok'}>{server.cloud ? t.viaInternet : t.atHome}</Chip>
+                        {server.server && <Chip>{t.versionBadge(server.server.name, server.server.version)}</Chip>}
+                    </>
+                }
+                icon={<ConnectionMark brand={server.brand} title={server.title} large />}
+                menu={menu}
+                tabs={tabs}
+                tab={tab}
+                onTab={setTab}
+                onClose={onClose}
+                footer={footer}
+            >
+                <Problem text={error} />
+                {tab === 'tools' && (
+                    <>
+                        {server.detail && server.state !== 'ready' && (
+                            <Note tone={server.state === 'error' ? 'danger' : 'warn'}>
+                                <span role="status">{server.state === 'login' ? (oauth ? `${t.needLogin} ${t.loginByYou}` : t.needLogin) : server.detail}</span>
+                            </Note>
+                        )}
+                        {server.state === 'error' && server.log.length > 0 && <pre class="k-set-agent-mono">{server.log.join('\n')}</pre>}
+                        {oauth && loginOpen && (
                             <form
-                                class="win-row is-col"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
+                                class="k-set-agent-fields"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
                                     void finishLogin();
                                 }}
                             >
-                                <span class="win-row-s">{tr.mcp.loginPhoneNote}</span>
-                                <div class="flex gap-8 flex-wrap items-center">
-                                    <input
-                                        class="field flex-1-1-220 min-w-0"
-                                        aria-label={tr.mcp.returnedLabel}
-                                        placeholder="http://localhost/api/v1/mcp/oauth/callback?code=…"
-                                        value={returned}
-                                        onInput={(e) => setReturned((e.target as HTMLInputElement).value)}
-                                    />
-                                    <button type="submit" class="btn btn-plain btn-sm" disabled={!returned.trim() || busy === 'finish'} aria-busy={busy === 'finish' || undefined}>
-                                        {spin(busy === 'finish')}
-                                        {cap(tr.mcp.finishLogin)}
-                                    </button>
+                                <Field label={t.returnedLabel} note={t.loginPhoneNote}>
+                                    {(id) => (
+                                        <Input
+                                            id={id}
+                                            placeholder="http://localhost/api/v1/mcp/oauth/callback?code=…"
+                                            value={returned}
+                                            onInput={(event) => setReturned(event.currentTarget.value)}
+                                        />
+                                    )}
+                                </Field>
+                                <div class="k-set-agent-actions">
+                                    <Button type="submit" busy={busy === 'finish'} disabled={!returned.trim()}>
+                                        {t.finishLogin}
+                                    </Button>
                                 </div>
                             </form>
-                        </WinSection>
-                    )}
-                    {oauth && notice && (
-                        <p class="win-callout is-calm m-0" role="status">
-                            {notice}
-                        </p>
-                    )}
-
-                    {server.instructions.text && (
-                        <WinSection
-                            title={tr.mcp.instructionsTitle}
-                            aside={server.instructions.approved ? badge(tr.mcp.inPrompt, 'pill-own') : badge(tr.mcp.awaitsApproval, 'pill-yandex')}
-                            group
-                        >
-                            <div class="win-row is-col">
-                                <p class="win-text m-0 max-h-120 overflow-auto pre-wrap">{server.instructions.text}</p>
-                                {mayManage && !server.instructions.approved && (
-                                    <button
-                                        class="btn btn-plain btn-sm self-start"
-                                        disabled={busy === 'approve'}
-                                        aria-busy={busy === 'approve' || undefined}
-                                        onClick={() => void act('approve', () => api.approveMcpInstructions(server.id))}
-                                    >
-                                        {spin(busy === 'approve')}
-                                        {cap(tr.mcp.approve)}
-                                    </button>
-                                )}
-                            </div>
-                        </WinSection>
-                    )}
-
-                    {server.tools.length > 0 && (
-                        <WinSection title={tr.mcp.tools} aside={tr.mcp.toolsSummary(toolsOn, server.tools.length)} group>
-                            {server.tools.map((tool) => (
-                                <div key={tool.name} class="win-row is-col">
-                                    <div class="flex items-center gap-12">
-                                        <div class="win-row-main">
-                                            <span class="win-row-t">{tool.title}</span>
-                                            <span class="win-row-s line-clamp-2 overflow-hidden">{tool.description || tool.name}</span>
-                                        </div>
-                                        <Switch
-                                            on={tool.on}
-                                            label={tr.mcp.toolSwitch(tool.title, tool.on)}
-                                            disabled={!mayManage || busy === `tool:${tool.name}` || server.state !== 'ready'}
-                                            onChange={(on) => void act(`tool:${tool.name}`, () => api.setMcpTool(server.id, tool.name, { on }))}
-                                        />
-                                    </div>
-                                    <div class="win-tags">
-                                        {tool.readOnly ? badge(tr.mcp.readOnly, 'pill-off') : badge(tr.mcp.changesData, 'pill-yandex')}
-                                        {tool.openWorld && badge(tr.mcp.goesOnline, 'pill-yandex')}
-                                        {tool.background && badge(tr.mcp.inBackground, 'pill-own')}
-                                        {tool.paid && badge(tr.mcp.paidRun, 'pill-yandex')}
-                                    </div>
-                                    {tool.changed && (
-                                        <span class="win-row-s c-pill-yandex-fg" role="status">
-                                            {tr.mcp.descriptionChanged}
-                                        </span>
-                                    )}
-                                    {mayManage && server.state === 'ready' && (
-                                        <div class="flex gap-6 flex-wrap items-center" title={tr.mcp.backgroundHint}>
-                                            <Action
-                                                on={tool.background}
-                                                label={tr.mcp.backgroundToggle(tool.background)}
-                                                busy={busy === `bg:${tool.name}`}
-                                                onClick={() =>
-                                                    void act(`bg:${tool.name}`, () =>
-                                                        api.setMcpTool(server.id, tool.name, { background: !tool.background }),
-                                                    )
-                                                }
-                                            />
-                                            <Action
-                                                on={tool.paid}
-                                                label={tr.mcp.paidToggle(tool.paid)}
-                                                busy={busy === `paid:${tool.name}`}
-                                                onClick={() =>
-                                                    void act(`paid:${tool.name}`, () => api.setMcpTool(server.id, tool.name, { paid: !tool.paid }))
-                                                }
-                                            />
-                                            <button
-                                                class="btn btn-quiet btn-sm"
-                                                aria-expanded={trying === tool.name}
-                                                onClick={() => {
-                                                    setTrying(trying === tool.name ? null : tool.name);
-                                                    setTried(null);
-                                                    setArgs('{}');
-                                                }}
-                                            >
-                                                {cap(trying === tool.name ? tr.mcp.hide : tr.mcp.tryIt)}
-                                            </button>
-                                        </div>
-                                    )}
-                                    {trying === tool.name && (
-                                        <div class="flex flex-col gap-6">
-                                            <textarea
-                                                class="field t-mono r-16 min-h-56"
-                                                aria-label={tr.mcp.argsLabel(tool.title)}
-                                                value={args}
-                                                onInput={(e) => setArgs((e.target as HTMLTextAreaElement).value)}
-                                            />
-                                            <button
-                                                class="btn btn-plain btn-sm self-start"
-                                                disabled={busy === `try:${tool.name}`}
-                                                aria-busy={busy === `try:${tool.name}` || undefined}
-                                                onClick={() => void tryTool(tool)}
-                                            >
-                                                {spin(busy === `try:${tool.name}`)}
-                                                {cap(tr.mcp.call)}
-                                            </button>
-                                            {tried?.tool === tool.name && (
-                                                <p class={`t-mono m-0 ${tried.isError ? 'c-dot-offline' : 'c-text'}`} role="status">
-                                                    {tr.mcp.triedResult(tried.isError, tried.ms, tried.content)}
-                                                </p>
-                                            )}
+                        )}
+                        {oauth && notice && (
+                            <Note>
+                                <span role="status">{notice}</span>
+                            </Note>
+                        )}
+                        {server.instructions.text && (
+                            <WinSection
+                                title={t.instructionsTitle}
+                                aside={server.instructions.approved ? <Chip tone="ok">{t.inPrompt}</Chip> : <Chip tone="warn">{t.awaitsApproval}</Chip>}
+                                group
+                            >
+                                <div class="k-set-agent-tool">
+                                    <p class="k-set-agent-mono is-text k-set-agent-instructions">{server.instructions.text}</p>
+                                    {mayManage && !server.instructions.approved && (
+                                        <div class="k-set-agent-actions">
+                                            <Button size="sm" busy={busy === 'approve'} onClick={() => void act('approve', () => api.approveMcpInstructions(server.id))}>
+                                                {t.approve}
+                                            </Button>
                                         </div>
                                     )}
                                 </div>
-                            ))}
-                        </WinSection>
-                    )}
-                </>
-            )}
-
-            {tab === 'settings' && (
-                <>
-                    <label class="flex flex-col gap-6">
-                        <span class="win-label">{tr.mcp.modelNote}</span>
-                        <textarea
-                            class="field r-16 min-h-64 resize-y"
-                            placeholder={tr.mcp.modelNotePlaceholder}
-                            disabled={!mayManage}
-                            value={note}
-                            onInput={(e) => setNote((e.target as HTMLTextAreaElement).value)}
-                        />
-                    </label>
-
-                    {mayManage && (
-                        <WinSection title={tr.mcp.whoUses} group>
-                            {(
-                                [
-                                    ['voice', tr.mcp.voiceAllowed, byMode(tr.mcp.voiceAllowedSpeaker, tr.mcp.voiceAllowedMic), server.voice],
-                                    ['adminOnly', tr.mcp.adminOnly, tr.mcp.adminOnlySub, server.adminOnly],
-                                    ['outside', tr.mcp.outsideAnswers, tr.mcp.outsideAnswersSub, server.outside],
-                                ] as const
-                            ).map(([key, title, sub, on]) => (
-                                <WinRow key={key} title={title} sub={sub}>
-                                    <Switch on={on} label={title} disabled={busy === key} onChange={(next) => void act(key, () => api.updateMcpServer(server.id, { [key]: next }))} />
-                                </WinRow>
-                            ))}
-                            <WinRow title={byMode(tr.mcp.isCapabilitySpeaker, tr.mcp.isCapabilityOwn)} sub={tr.mcp.capabilitySub}>
-                                <select
-                                    class="field"
-                                    aria-label={byMode(tr.mcp.isCapabilitySpeaker, tr.mcp.isCapabilityOwn)}
-                                    value={server.capability ?? ''}
-                                    onChange={(e) => {
-                                        const capability = (e.target as HTMLSelectElement).value || null;
-                                        void act('capability', () => api.updateMcpServer(server.id, { capability }));
-                                    }}
-                                >
-                                    <option value="">{tr.mcp.none}</option>
-                                    {capabilities.map((entry) => (
-                                        <option key={entry.name} value={entry.name}>
-                                            {entry.title}
-                                        </option>
-                                    ))}
-                                </select>
-                            </WinRow>
-                        </WinSection>
-                    )}
-
-                    {mayManage && server.secrets.length > 0 && (
-                        <WinSection title={tr.mcp.secretsTitle} group>
-                            {server.secrets.map((secret) => {
-                                const key = `${secret.kind}:${secret.name}`;
-                                const draft = secretDraft[key] ?? '';
-                                return (
-                                    <form
-                                        key={key}
-                                        class="win-row is-col"
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            void act(key, () =>
-                                                api.updateMcpServer(
-                                                    server.id,
-                                                    secret.kind === 'token'
-                                                        ? { token: draft }
-                                                        : secret.kind === 'env'
-                                                          ? { env: { [secret.name]: draft } }
-                                                          : { headers: { [secret.name]: draft } },
-                                                ),
-                                            );
+                            </WinSection>
+                        )}
+                        {server.tools.length > 0 && (
+                            <WinSection title={t.tools} aside={t.toolsSummary(toolsOn, server.tools.length)} group>
+                                {server.tools.map((tool) => (
+                                    <ToolBlock
+                                        key={tool.name}
+                                        tool={tool}
+                                        mayManage={mayManage}
+                                        ready={server.state === 'ready'}
+                                        busy={busy}
+                                        trying={trying === tool.name}
+                                        args={args}
+                                        tried={tried?.tool === tool.name ? tried : null}
+                                        onSet={(key, change) => void act(key, () => api.setMcpTool(server.id, tool.name, change))}
+                                        onTry={() => {
+                                            setTrying(trying === tool.name ? null : tool.name);
+                                            setTried(null);
+                                            setArgs('{}');
                                         }}
-                                    >
-                                        <div class="win-row-main">
-                                            <span class="win-row-t">{secret.kind === 'token' ? tr.mcp.fieldToken : <span class="win-code">{secret.name}</span>}</span>
-                                            <span class="win-row-s">{secret.set ? tr.mcp.secretSet(secret.hint ?? '') : tr.mcp.secretNotSet}</span>
-                                        </div>
-                                        <div class="flex gap-8 flex-wrap items-center">
-                                            <input
-                                                class="field flex-1-1-160 min-w-0"
-                                                type="password"
-                                                autocomplete="off"
-                                                aria-label={tr.mcp.newValueLabel(secret.name)}
-                                                placeholder={tr.mcp.newValue}
-                                                value={draft}
-                                                onInput={(e) => setSecretDraft((all) => ({ ...all, [key]: (e.target as HTMLInputElement).value }))}
-                                            />
-                                            <button type="submit" class="btn btn-plain btn-sm" disabled={!draft.trim() || busy === key} aria-busy={busy === key || undefined}>
-                                                {spin(busy === key)}
-                                                {cap(tr.mcp.replace)}
-                                            </button>
-                                        </div>
-                                    </form>
+                                        onArgs={setArgs}
+                                        onCall={() => void tryTool(tool)}
+                                    />
+                                ))}
+                            </WinSection>
+                        )}
+                    </>
+                )}
+
+                {tab === 'settings' && (
+                    <>
+                        <Field label={t.modelNote}>
+                            {(id) => (
+                                <TextArea id={id} placeholder={t.modelNotePlaceholder} disabled={!mayManage} value={note} onInput={(event) => setNote(event.currentTarget.value)} />
+                            )}
+                        </Field>
+                        {mayManage && (
+                            <WinSection title={t.whoUses} group>
+                                {(
+                                    [
+                                        ['voice', t.voiceAllowed, byMode(t.voiceAllowedSpeaker, t.voiceAllowedMic), server.voice],
+                                        ['adminOnly', t.adminOnly, t.adminOnlySub, server.adminOnly],
+                                        ['outside', t.outsideAnswers, t.outsideAnswersSub, server.outside],
+                                    ] as const
+                                ).map(([key, title, sub, on]) => (
+                                    <Row
+                                        key={key}
+                                        title={title}
+                                        sub={sub}
+                                        end={<Toggle checked={on} label={title} busy={busy === key} onChange={(next) => void act(key, () => api.updateMcpServer(server.id, { [key]: next }))} />}
+                                    />
+                                ))}
+                                <Row
+                                    title={byMode(t.isCapabilitySpeaker, t.isCapabilityOwn)}
+                                    sub={t.capabilitySub}
+                                    end={
+                                        <Select
+                                            class="k-set-agent-select"
+                                            aria-label={byMode(t.isCapabilitySpeaker, t.isCapabilityOwn)}
+                                            value={server.capability ?? ''}
+                                            disabled={busy === 'capability'}
+                                            onChange={(event) => {
+                                                const capability = event.currentTarget.value || null;
+                                                void act('capability', () => api.updateMcpServer(server.id, { capability }));
+                                            }}
+                                        >
+                                            <option value="">{t.none}</option>
+                                            {capabilities.map((entry) => (
+                                                <option key={entry.name} value={entry.name}>
+                                                    {entry.title}
+                                                </option>
+                                            ))}
+                                        </Select>
+                                    }
+                                />
+                            </WinSection>
+                        )}
+                        {mayManage &&
+                            server.secrets.map((secret) => {
+                                const key = `${secret.kind}:${secret.name}`;
+                                return (
+                                    <KeySection
+                                        key={key}
+                                        label={secret.kind === 'token' ? t.fieldToken : secret.name}
+                                        mask={{ set: secret.set, hint: secret.hint }}
+                                        value={secretDraft[key] ?? ''}
+                                        onInput={(value) => setSecretDraft((all) => ({ ...all, [key]: value }))}
+                                    />
                                 );
                             })}
-                        </WinSection>
-                    )}
+                        {mayManage && server.secrets.length > 0 && <p class="k-small">{t.secretsNote}</p>}
+                        {mayManage && (
+                            <WinSection title={tr.ui.danger} group>
+                                {server.enabled && (
+                                    <DangerRow disabled={busy !== null} onClick={() => void act('enabled', () => api.updateMcpServer(server.id, { enabled: false }))}>
+                                        {t.disable}
+                                    </DangerRow>
+                                )}
+                                <DangerRow disabled={busy !== null} onClick={() => void remove()}>
+                                    {t.remove}
+                                </DangerRow>
+                            </WinSection>
+                        )}
+                    </>
+                )}
+            </Sheet>
+            {asking && <AskSheet onClose={() => setAsking(false)} />}
+        </>
+    );
+}
 
-                    {mayManage && (
-                        <WinSection title={tr.ui.danger} group>
-                            {server.enabled && (
-                                <WinRow title={cap(tr.mcp.disable)}>
-                                    <button
-                                        class="btn btn-danger btn-sm"
-                                        disabled={busy !== null}
-                                        aria-busy={busy === 'enabled' || undefined}
-                                        onClick={() => void act('enabled', () => api.updateMcpServer(server.id, { enabled: false }))}
-                                    >
-                                        {spin(busy === 'enabled')}
-                                        {cap(tr.mcp.disable)}
-                                    </button>
-                                </WinRow>
-                            )}
-                            <WinRow title={cap(tr.mcp.remove)} sub={tr.mcp.removeText}>
-                                <button class="btn btn-danger btn-sm" disabled={busy !== null} aria-busy={busy === 'remove' || undefined} onClick={() => void remove()}>
-                                    {spin(busy === 'remove')}
-                                    {cap(tr.mcp.remove)}
-                                </button>
-                            </WinRow>
-                        </WinSection>
-                    )}
-                </>
+/** One tool of a server: its switch, what it does, its marks and its buttons, and the try with arguments. */
+function ToolBlock({
+    tool,
+    mayManage,
+    ready,
+    busy,
+    trying,
+    args,
+    tried,
+    onSet,
+    onTry,
+    onArgs,
+    onCall,
+}: {
+    tool: McpTool;
+    mayManage: boolean;
+    ready: boolean;
+    busy: string | null;
+    trying: boolean;
+    args: string;
+    tried: { content: string; isError: boolean; ms: number } | null;
+    onSet: (key: string, change: { on?: boolean; background?: boolean; paid?: boolean }) => void;
+    onTry: () => void;
+    onArgs: (value: string) => void;
+    onCall: () => void;
+}) {
+    const t = tr.mcp;
+    return (
+        <div class="k-set-agent-tool">
+            <div class="k-set-agent-tool-top">
+                <span class="k-row-main">
+                    <span class="k-row-t">{tool.title}</span>
+                    <span class="k-row-s">{tool.description || tool.name}</span>
+                </span>
+                <Toggle checked={tool.on} label={tool.title} disabled={!mayManage || !ready} busy={busy === `tool:${tool.name}`} onChange={(on) => onSet(`tool:${tool.name}`, { on })} />
+            </div>
+            <div class="k-set-agent-tags">
+                {tool.readOnly ? <Chip>{t.readOnly}</Chip> : <Chip tone="warn">{t.changesData}</Chip>}
+                {tool.openWorld && <Chip tone="warn">{t.goesOnline}</Chip>}
+                {tool.background && <Chip tone="ok">{t.inBackground}</Chip>}
+                {tool.paid && <Chip tone="warn">{t.paidRun}</Chip>}
+            </div>
+            {tool.changed && (
+                <p class="k-field-note" role="status">
+                    {t.descriptionChanged}
+                </p>
             )}
-        </Sheet>
+            {mayManage && ready && (
+                <div class="k-set-agent-actions" title={t.backgroundHint}>
+                    <ChipButton filter selected={tool.background} disabled={busy === `bg:${tool.name}`} onClick={() => onSet(`bg:${tool.name}`, { background: !tool.background })}>
+                        {t.background}
+                    </ChipButton>
+                    <ChipButton filter selected={tool.paid} disabled={busy === `paid:${tool.name}`} onClick={() => onSet(`paid:${tool.name}`, { paid: !tool.paid })}>
+                        {t.paid}
+                    </ChipButton>
+                    <Button kind="ghost" size="sm" aria-expanded={trying} onClick={onTry}>
+                        {trying ? t.hide : t.tryIt}
+                    </Button>
+                </div>
+            )}
+            {trying && (
+                <div class="k-set-agent-try">
+                    <TextArea aria-label={t.argsLabel(tool.title)} spellcheck={false} value={args} onInput={(event) => onArgs(event.currentTarget.value)} />
+                    <div class="k-set-agent-actions">
+                        <Button size="sm" busy={busy === `try:${tool.name}`} onClick={onCall}>
+                            {t.call}
+                        </Button>
+                    </div>
+                    {tried && (
+                        <p class={`k-set-agent-mono ${tried.isError ? 'is-error' : 'is-text'}`} role="status">
+                            {t.triedResult(tried.isError, tried.ms, tried.content)}
+                        </p>
+                    )}
+                </div>
+            )}
+        </div>
     );
 }

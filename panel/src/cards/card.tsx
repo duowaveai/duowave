@@ -3,21 +3,22 @@
 // полоску, поле, кнопки, выбор, переключатель, — а пульт рисует их своими деталями. Кода приложения в пульте нет:
 // карточка безопасна, легка и одинакова на столе, в телефоне и в чате. Нажатие зовёт функцию приложения (из его
 // contributes.panel.calls) и получает новую карточку — или карточка перечитывается.
+// The parts are drawn with the kit of the one interface (docs/plans/one-interface.md, stage 3; boards `Main`,
+// `PcDesk`): the main button is dark, a choice is chips, the switch and the field are the kit's.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { CardSpec, problemOf } from '../api';
+import { locale, tr } from '../i18n';
+import { Button, CardActions, ChipButton, Chips, Input, Progress, Toggle } from '../kit/parts';
 import { useMediaSrc } from '../media/links';
 import { usePluginVersion } from '../plugins/versions';
 import { useApi } from '../sdk';
-import { Action } from '../ui/cards';
-import { Switch } from '../ui/switch';
-import { inkOf, LookLayers, lookOf, usePaint } from './look';
-import './cards.css';
-import { locale, tr } from '../i18n';
 import { useOnComputer } from '../voice-input';
 import { addressed } from '../words';
+import { inkOf, LookLayers, lookOf, usePaint } from './look';
+import '../kit/areas/cards.css';
 
 type Tone = 'up' | 'down' | 'flat';
 
@@ -79,6 +80,28 @@ const numbers = (points: unknown): number[] => (Array.isArray(points) ? points.f
 /** Число для подсказки: «1 234,5». */
 const shown = (value: number): string => value.toLocaleString(locale(), { maximumFractionDigits: 2 });
 
+/** Whether the card has a part the panel draws: without one it says «nothing yet». */
+export function drawable(card: CardData): boolean {
+    return Boolean(
+        card.big ||
+            card.cap ||
+            numbers(card.line?.points).length > 1 ||
+            numbers(card.bars?.points).length > 0 ||
+            card.tiles?.length ||
+            card.picture?.name ||
+            card.picture?.address ||
+            card.clocks?.length ||
+            card.rings?.length ||
+            card.shares ||
+            card.rows?.length ||
+            card.progress ||
+            card.input ||
+            card.buttons?.length ||
+            card.choice ||
+            card.toggle,
+    );
+}
+
 function Line({ points, area }: { points: number[]; area?: boolean }) {
     const box = useRef<HTMLDivElement>(null);
     const [at, setAt] = useState<number | null>(null);
@@ -96,14 +119,14 @@ function Line({ points, area }: { points: number[]; area?: boolean }) {
         setAt(Math.round(share * (points.length - 1)));
     };
     return (
-        <div ref={box} class="app-card-chart" onPointerMove={(event) => move(event as PointerEvent)} onPointerDown={(event) => move(event as PointerEvent)} onPointerLeave={() => setAt(null)}>
+        <div ref={box} class="k-cards-chart" onPointerMove={(event) => move(event as PointerEvent)} onPointerDown={(event) => move(event as PointerEvent)} onPointerLeave={() => setAt(null)}>
             <svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label={tr.cards.lineLabel(shown(points[0]), shown(points[points.length - 1]), shown(min), shown(max))}>
-                {area && <path d={`${path} L100,100 L0,100 Z`} fill="var(--card-area)" stroke="none" />}
-                <path d={path} fill="none" stroke="var(--card-line)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
-                {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2="100" stroke="var(--sub)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="3 3" />}
+                {area && <path d={`${path} L100,100 L0,100 Z`} fill="var(--k-cards-area)" stroke="none" />}
+                <path d={path} fill="none" stroke="var(--k-cards-line)" stroke-width="1.75" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round" />
+                {at != null && <line x1={x(at)} x2={x(at)} y1="0" y2="100" stroke="var(--k-sub)" stroke-width="1" vector-effect="non-scaling-stroke" stroke-dasharray="3 3" />}
             </svg>
             {at != null && (
-                <span class="tip" style={{ left: `${x(at)}%` }}>
+                <span class="k-cards-tip" style={{ left: `${x(at)}%` }}>
                     {shown(points[at])}
                 </span>
             )}
@@ -116,32 +139,26 @@ function Bars({ points, labels }: { points: number[]; labels?: string[] }) {
     if (points.length === 0) return null;
     const max = Math.max(...points.map(Math.abs)) || 1;
     return (
-        <div class="flex flex-col gap-4">
-            <div class="app-card-chart" style={{ display: 'flex', alignItems: 'flex-end', gap: '2px' }} onPointerLeave={() => setAt(null)} role="img" aria-label={tr.cards.barsLabel(points.map(shown).join(', '))}>
+        <div>
+            <div class="k-cards-chart k-cards-bars" onPointerLeave={() => setAt(null)} role="img" aria-label={tr.cards.barsLabel(points.map(shown).join(', '))}>
                 {points.map((value, index) => (
                     <span
                         key={index}
+                        class={`k-cards-bar${at == null || at === index ? '' : ' is-dim'}`}
                         onPointerEnter={() => setAt(index)}
                         onPointerDown={() => setAt(index)}
-                        style={{
-                            flex: 1,
-                            minWidth: 0,
-                            height: `${Math.max(2, (Math.abs(value) / max) * 100)}%`,
-                            background: 'var(--card-line)',
-                            borderRadius: '4px 4px 0 0',
-                            opacity: at == null || at === index ? 1 : 0.55,
-                        }}
+                        style={{ height: `${Math.max(2, (Math.abs(value) / max) * 100)}%` }}
                     />
                 ))}
                 {at != null && (
-                    <span class="tip" style={{ left: `${((at + 0.5) / points.length) * 100}%` }}>
+                    <span class="k-cards-tip" style={{ left: `${((at + 0.5) / points.length) * 100}%` }}>
                         {labels?.[at] ? `${labels[at]}: ` : ''}
                         {shown(points[at])}
                     </span>
                 )}
             </div>
             {labels && labels.length > 0 && (
-                <div class="app-card-bar-labels t-caption">
+                <div class="k-cards-labels">
                     {points.map((_, index) => (
                         <span key={index}>{labels[index] ?? ''}</span>
                     ))}
@@ -159,14 +176,14 @@ function Clocks({ clocks }: { clocks: NonNullable<CardData['clocks']> }) {
         return () => window.clearInterval(timer);
     }, []);
     return (
-        <div class="app-card-clocks">
+        <div class="k-cards-clocks">
             {clocks.map((clock, index) => {
                 const there = new Date(now + (Number(clock.offset) || 0) * 60_000);
                 const time = `${String(there.getUTCHours()).padStart(2, '0')}:${String(there.getUTCMinutes()).padStart(2, '0')}`;
                 return (
-                    <div key={index} class="app-card-clock">
+                    <div key={index} class="k-cards-clock">
                         <b>{time}</b>
-                        <span class="t-caption">{clock.label}</span>
+                        <span class="k-small">{clock.label}</span>
                     </div>
                 );
             })}
@@ -196,18 +213,18 @@ function Rings({ rings }: { rings: NonNullable<CardData['rings']> }) {
     const radius = 26;
     const around = 2 * Math.PI * radius;
     return (
-        <div class="app-card-rings">
+        <div class="k-cards-rings">
             {rings.map((ring, index) => {
                 const remaining = Number.isFinite(ends[index]) ? ends[index] - now : 0;
                 const share = ring.total && ring.total > 0 ? Math.min(1, Math.max(0, remaining / (ring.total * 1000))) : remaining > 0 ? 1 : 0;
                 return (
-                    <div key={index} class="app-card-ring">
+                    <div key={index} class="k-cards-ring">
                         <svg viewBox="0 0 64 64" aria-hidden="true">
-                            <circle class="track" cx="32" cy="32" r={radius} fill="none" stroke-width="6" />
-                            <circle class="left" cx="32" cy="32" r={radius} fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray={`${around}`} stroke-dashoffset={`${around * (1 - share)}`} transform="rotate(-90 32 32)" />
+                            <circle class="k-cards-ring-track" cx="32" cy="32" r={radius} fill="none" stroke-width="6" />
+                            <circle class="k-cards-ring-left" cx="32" cy="32" r={radius} fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray={`${around}`} stroke-dashoffset={`${around * (1 - share)}`} transform="rotate(-90 32 32)" />
                         </svg>
                         <b>{left(remaining)}</b>
-                        <span class="t-caption">{ring.label}</span>
+                        <span class="k-small">{ring.label}</span>
                     </div>
                 );
             })}
@@ -222,15 +239,15 @@ function Shares({ parts }: { parts: Array<{ label: string; value: number }> }) {
     const percent = (value: number): string => `${Math.round((value / total) * 100)} %`;
     return (
         <div>
-            <div class="app-card-shares-bar" role="img" aria-label={kept.map((part) => `${part.label} ${percent(part.value)}`).join(', ')}>
+            <div class="k-cards-shares" role="img" aria-label={kept.map((part) => `${part.label} ${percent(part.value)}`).join(', ')}>
                 {kept.map((part, index) => (
-                    <span key={index} title={`${part.label}: ${shown(part.value)} (${percent(part.value)})`} style={{ flexGrow: part.value, background: `var(--card-share-${index + 1})` }} />
+                    <span key={index} title={`${part.label}: ${shown(part.value)} (${percent(part.value)})`} style={{ flexGrow: part.value, background: `var(--k-cards-share-${index + 1})` }} />
                 ))}
             </div>
-            <ul class="app-card-shares-legend">
+            <ul class="k-cards-legend">
                 {kept.map((part, index) => (
                     <li key={index}>
-                        <i style={{ background: `var(--card-share-${index + 1})` }} />
+                        <i style={{ background: `var(--k-cards-share-${index + 1})` }} />
                         {part.label} · {percent(part.value)}
                     </li>
                 ))}
@@ -246,14 +263,14 @@ function Picture({ app, name, address, caption }: { app: string; name?: string; 
     const target = address ?? (name ? `files/app/${app}/${name}` : null);
     const { src: url, failed: missing, retry } = useMediaSrc(target, { app, size: address ? 960 : undefined });
     return (
-        <figure class="app-card-picture m-0">
+        <figure class="k-cards-picture">
             {url && <img src={url} alt={caption ?? ''} onError={retry} />}
             {missing && (
-                <p class="app-card-picture-missing t-caption m-0" role="status">
+                <p class="k-small k-cards-missing" role="status">
                     {tr.cards.pictureMissing(name)}
                 </p>
             )}
-            {caption && <figcaption class="t-caption">{caption}</figcaption>}
+            {caption && <figcaption class="k-small">{caption}</figcaption>}
         </figure>
     );
 }
@@ -271,7 +288,7 @@ function timeWord(time: string): string {
 
 function Delta({ delta }: { delta: { text: string; tone?: Tone } }) {
     return (
-        <span class="app-card-delta" data-tone={delta.tone ?? 'flat'}>
+        <span class="k-cards-delta" data-tone={delta.tone ?? 'flat'}>
             {delta.tone === 'up' ? '▲ ' : delta.tone === 'down' ? '▼ ' : ''}
             {delta.text}
         </span>
@@ -280,23 +297,23 @@ function Delta({ delta }: { delta: { text: string; tone?: Tone } }) {
 
 function Rows({ rows, tap, busy }: { rows: NonNullable<CardData['rows']>; tap: Tap; busy: boolean }) {
     return (
-        <ul class="app-card-rows">
+        <ul class="k-cards-rows">
             {rows.map((row, index) => {
                 const body: ComponentChildren = (
                     <>
-                        {row.mark && <span class="mark" data-mark={row.mark} aria-hidden="true" />}
-                        <span class="text">
+                        {row.mark && <span class="k-cards-mark" data-mark={row.mark} aria-hidden="true" />}
+                        <span class="k-cards-row-text">
                             {row.text}
-                            {row.time && <span class="t-caption"> · {timeWord(row.time)}</span>}
+                            {row.time && <span class="k-cards-row-time"> · {timeWord(row.time)}</span>}
                         </span>
                         {row.delta && <Delta delta={row.delta} />}
-                        {row.value && <span class="value">{row.value}</span>}
+                        {row.value && <span class="k-cards-row-value">{row.value}</span>}
                     </>
                 );
                 return (
-                    <li key={index} class="app-card-row">
+                    <li key={index} class="k-cards-row">
                         {row.tap ? (
-                            <button type="button" class="app-card-row-tap" disabled={busy} onClick={() => tap(row.tap!, row.with ?? {})}>
+                            <button type="button" class="k-cards-row-tap" disabled={busy} onClick={() => tap(row.tap!, row.with ?? {})}>
                                 {body}
                             </button>
                         ) : (
@@ -319,14 +336,13 @@ function Field({ input, tap, busy }: { input: NonNullable<CardData['input']>; ta
     };
     return (
         <form
-            class="app-card-input"
+            class="k-cards-input"
             onSubmit={(event) => {
                 event.preventDefault();
                 send();
             }}
         >
-            <input
-                class="field"
+            <Input
                 value={text}
                 placeholder={input.placeholder ?? ''}
                 maxLength={Math.min(input.max ?? 500, 2000)}
@@ -334,7 +350,9 @@ function Field({ input, tap, busy }: { input: NonNullable<CardData['input']>; ta
                 disabled={busy}
                 onInput={(event) => setText((event.target as HTMLInputElement).value)}
             />
-            <Action tone="on" label={tr.cards.send} disabled={busy || !text.trim()} onClick={send} />
+            <Button kind="dark" type="submit" disabled={busy || !text.trim()}>
+                {tr.cards.send}
+            </Button>
         </form>
     );
 }
@@ -347,24 +365,24 @@ export function CardView({ app, card, tap, busy = false }: { app: string; card: 
     const framed = usePaint(app, look);
     const line = numbers(card.line?.points).slice(0, 200);
     const bars = numbers(card.bars?.points).slice(0, 60);
-    const drawn =
-        card.big || card.cap || line.length > 1 || bars.length > 0 || card.tiles?.length || card.picture || card.clocks?.length || card.rings?.length || card.shares || card.rows?.length || card.progress || card.input || card.buttons?.length || card.choice || card.toggle;
+    // A painted card writes light or dark whatever the panel's theme, framed or not.
+    const ink = look ? inkOf(look).ink : null;
     const content = (
-        <div class="app-card">
+        <div class={`k-cards${ink ? ` is-ink-${ink}` : ''}`}>
             {(card.big || card.delta) && (
-                <div class="app-card-head">
-                    {card.big && <span class="app-card-big">{card.big}</span>}
+                <div class="k-cards-head">
+                    {card.big && <span class="k-cards-big">{card.big}</span>}
                     {card.delta && <Delta delta={card.delta} />}
                 </div>
             )}
-            {card.cap && <p class="t-meta m-0">{card.cap}</p>}
+            {card.cap && <p class="k-sub">{card.cap}</p>}
             {line.length > 1 && <Line points={line} area={card.line?.area} />}
             {bars.length > 0 && <Bars points={bars} labels={card.bars?.labels} />}
             {card.tiles && card.tiles.length > 0 && (
-                <div class="app-card-tiles">
+                <div class="k-cards-tiles">
                     {card.tiles.slice(0, 8).map((tile, index) => (
-                        <div key={index} class="app-card-tile">
-                            <span class="t-caption">{tile.label}</span>
+                        <div key={index} class="k-cards-tile">
+                            <span class="k-small">{tile.label}</span>
                             <b>{tile.value}</b>
                         </div>
                     ))}
@@ -376,42 +394,44 @@ export function CardView({ app, card, tap, busy = false }: { app: string; card: 
             {card.shares && <Shares parts={card.shares.parts ?? []} />}
             {card.rows && card.rows.length > 0 && <Rows rows={card.rows.slice(0, 50)} tap={tap} busy={busy} />}
             {card.progress && (
-                <div class="app-card-progress">
-                    <div class="app-card-progress-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, Math.max(0, card.progress.value)) * 100)}>
-                        <span style={{ width: `${Math.min(1, Math.max(0, card.progress.value)) * 100}%` }} />
-                    </div>
-                    {card.progress.text && <span class="t-caption">{card.progress.text}</span>}
+                <div class="k-cards-progress">
+                    <Progress value={Math.min(1, Math.max(0, card.progress.value)) * 100} label={card.progress.text ?? tr.cards.progress} />
+                    {card.progress.text && <span class="k-small">{card.progress.text}</span>}
                 </div>
             )}
             {card.choice && (
-                <div class="app-card-actions" role="group">
+                <Chips>
                     {card.choice.options.slice(0, 8).map((option) => (
-                        <Action key={option.id} on={card.choice!.selected === option.id} label={option.text} disabled={busy} onClick={() => tap(card.choice!.tap, { id: option.id })} />
+                        <ChipButton key={option.id} selected={card.choice!.selected === option.id} disabled={busy} onClick={() => tap(card.choice!.tap, { id: option.id })}>
+                            {option.text}
+                        </ChipButton>
                     ))}
-                </div>
+                </Chips>
             )}
             {card.toggle && (
-                <div class="app-card-toggle">
+                <div class="k-cards-toggle">
                     <span>{card.toggle.text}</span>
-                    <Switch on={!!card.toggle.on} label={card.toggle.text} disabled={busy} onChange={(on) => tap(card.toggle!.tap, { on })} />
+                    <Toggle checked={!!card.toggle.on} label={card.toggle.text} disabled={busy} onChange={(on) => tap(card.toggle!.tap, { on })} />
                 </div>
             )}
             {card.input && <Field input={card.input} tap={tap} busy={busy} />}
             {card.buttons && card.buttons.length > 0 && (
-                <div class="app-card-actions">
+                <CardActions>
                     {card.buttons.slice(0, 4).map((button, index) => (
-                        <Action key={index} tone={button.ink ? 'on' : 'off'} label={button.text} disabled={busy} onClick={() => tap(button.tap, button.with ?? {})} />
+                        <Button key={index} kind={button.ink ? 'dark' : 'plain'} disabled={busy} onClick={() => tap(button.tap, button.with ?? {})}>
+                            {button.text}
+                        </Button>
                     ))}
-                </div>
+                </CardActions>
             )}
-            {!drawn && <p class="t-caption m-0">{card.empty ?? tr.cards.nothingYet}</p>}
+            {!drawable(card) && <p class="k-small">{card.empty ?? tr.cards.nothingYet}</p>}
         </div>
     );
     if (!look || framed) return content;
     return (
-        <div class={`app-card-painted look-ink-${inkOf(look).ink}`}>
+        <div class="k-cards-painted">
             <LookLayers app={app} look={look} />
-            <div class="app-card-painted-body">{content}</div>
+            <div class="k-cards-painted-body">{content}</div>
         </div>
     );
 }
@@ -466,12 +486,12 @@ export function AppCard({ app, spec }: { app: string; spec: CardSpec }) {
         },
         [call],
     );
-    if (!card && !error) return <p class="t-caption m-0">{tr.cards.loading}</p>;
+    if (!card && !error) return <p class="k-small">{tr.cards.loading}</p>;
     return (
-        <div class="flex flex-col gap-8">
+        <div class="k-cards-app">
             {shown && <CardView app={app} card={shown} tap={tap} busy={busy} />}
             {error && (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
+                <p class="k-small k-cards-error" role="alert">
                     {error}
                 </p>
             )}

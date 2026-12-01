@@ -12,8 +12,10 @@ import { tr } from '../i18n';
 import { rightWords as busRightWords } from '../bus/rights';
 import { rightWords } from '../plugins/rights';
 import { Recorder, recordingSupport } from '../recorder';
+import { Button, Chip, Note } from '../kit/parts';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { mediaUrl } from './media';
+import '../kit/areas/windows.css';
 
 /** Что окошко отдаёт наружу: файл своей папки и/или текст к посту. */
 export interface ShareRequest {
@@ -321,9 +323,10 @@ function ShareSheet({ pending, close }: { pending: PendingShare; close: (result:
     const pages = (publishers ?? []).filter((place) => place.kind === 'manual' && (!request.file || fits(place)));
 
     const menuReady = typeof navigator.canShare === 'function';
-    const spin = (on: boolean) => on && <span class="spinner spinner-sm" aria-hidden="true" />;
 
     // Закрыть — крестиком, Esc или мимо: отправили что-то — «done», нет — null (как прежняя «Готово» / «Закрыть»).
+    // The kit's window (docs/plans/one-interface.md, stage 9): what goes and where in framed rows, the system menu as the
+    // one dark button at the bottom.
     return (
         <Sheet
             title={request.title || tr.share.title}
@@ -331,60 +334,56 @@ function ShareSheet({ pending, close }: { pending: PendingShare; close: (result:
             onClose={() => close({ where: said ? 'done' : null })}
             footer={
                 canSystem || (preparing && menuReady) ? (
-                    <button class="btn btn-main" disabled={!canSystem} aria-busy={preparing || undefined} onClick={() => void system()}>
-                        {spin(preparing)}
-                        {tr.share.sendMenu}
-                    </button>
+                    <>
+                        <span class="k-win-grow" />
+                        <Button kind="dark" disabled={!canSystem && !preparing} busy={preparing} onClick={() => void system()}>
+                            {tr.share.sendMenu}
+                        </Button>
+                    </>
                 ) : undefined
             }
         >
             {problem && (
-                <p class="win-callout m-0" role="alert">
-                    {problem}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{problem}</span>
+                </Note>
             )}
             {said && (
-                <p class="win-callout is-calm m-0 wrap-anywhere" role="status">
-                    {said}
-                </p>
+                <Note>
+                    <span role="status" class="k-win-x-pre">
+                        {said}
+                    </span>
+                </Note>
             )}
             {request.text && (
                 <WinSection group>
-                    <div class="win-row is-col">
-                        <p class="win-text m-0 pre-line">{request.text}</p>
-                        <button class="btn btn-plain btn-sm self-start" onClick={() => void copy()}>
-                            {tr.share.copyText}
-                        </button>
+                    <div class="k-win-x-stack">
+                        <p class="k-text k-win-x-pre">{request.text}</p>
+                        <div>
+                            <Button onClick={() => void copy()}>{tr.share.copyText}</Button>
+                        </div>
                     </div>
                 </WinSection>
             )}
             {request.file && (app || url) && (
-                <div class="flex flex-wrap gap-8">
+                <div class="k-win-x-actions">
                     {app && (
-                        <button class="btn btn-plain" disabled={busy === 'videos'} aria-busy={busy === 'videos' || undefined} onClick={() => void videos()}>
-                            {spin(busy === 'videos')}
+                        <Button busy={busy === 'videos'} onClick={() => void videos()}>
                             {tr.share.saveToVideos}
-                        </button>
+                        </Button>
                     )}
-                    <button class="btn btn-plain" disabled={!file} aria-busy={preparing || undefined} onClick={() => void download()}>
-                        {spin(preparing)}
+                    <Button disabled={!file && !preparing} busy={preparing} onClick={() => void download()}>
                         {tr.share.download}
-                    </button>
+                    </Button>
                 </div>
             )}
             {senders.length > 0 && (
                 <WinSection title={tr.share.gatewaySendsTitle} group>
                     {senders.map((place) => (
                         <WinRow key={place.id} title={place.title} sub={place.ready ? place.about : (place.needs ?? place.about)}>
-                            <button
-                                class="btn btn-plain btn-sm"
-                                disabled={!place.ready || busy === place.id}
-                                aria-busy={busy === place.id || undefined}
-                                onClick={() => void direct(place)}
-                            >
-                                {spin(busy === place.id)}
+                            <Button disabled={!place.ready} busy={busy === place.id} onClick={() => void direct(place)}>
                                 {busy === place.id ? tr.share.sending : tr.share.send}
-                            </button>
+                            </Button>
                         </WinRow>
                     ))}
                 </WinSection>
@@ -393,9 +392,7 @@ function ShareSheet({ pending, close }: { pending: PendingShare; close: (result:
                 <WinSection title={tr.share.pagesTitle} group>
                     {pages.map((place) => (
                         <WinRow key={place.id} title={place.title} sub={place.about}>
-                            <button class="btn btn-plain btn-sm" onClick={() => void page(place)}>
-                                {tr.share.openPage}
-                            </button>
+                            <Button onClick={() => void page(place)}>{tr.share.openPage}</Button>
                         </WinRow>
                     ))}
                 </WinSection>
@@ -452,34 +449,34 @@ function RecordSheet({ pending, close }: { pending: PendingRecord; close: (resul
             onClose={() => close(null, tr.share.recordCancelled)}
             footer={
                 <>
-                    <button class="btn btn-plain" onClick={() => close(null, tr.share.recordCancelled)}>
+                    <span class="k-win-grow" />
+                    <Button onClick={() => close(null, tr.share.recordCancelled)}>
                         {tr.share.cancel}
-                    </button>
+                    </Button>
                     {state !== 'recording' ? (
-                        <button class="btn btn-main" disabled={!support.ok || saving} aria-busy={saving || undefined} onClick={() => void start()}>
-                            {saving && <span class="spinner spinner-sm" aria-hidden="true" />}
+                        <Button kind="dark" disabled={!support.ok} busy={saving} onClick={() => void start()}>
                             {saving ? tr.share.saving : tr.share.record}
-                        </button>
+                        </Button>
                     ) : (
-                        <button class="btn btn-main" onClick={() => void stop()}>
+                        <Button kind="dark" onClick={() => void stop()}>
                             {tr.share.stop(Math.round(seconds))}
-                        </button>
+                        </Button>
                     )}
                 </>
             }
         >
-            {options.text && <p class="win-lead pre-line">{options.text}</p>}
+            {options.text && <p class="k-lead k-win-x-pre">{options.text}</p>}
             {state === 'recording' && (
-                <div class="record-level" aria-hidden="true">
-                    <div style={{ width: `${width}%` }} />
+                <div class="k-win-x-meter" aria-hidden="true">
+                    <span style={{ width: `${width}%` }} />
                 </div>
             )}
             {problem && (
-                <p class="win-callout m-0" role="alert">
-                    {problem}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{problem}</span>
+                </Note>
             )}
-            <p class="win-note">{'app' in into ? tr.share.micToApp : tr.share.intoFolder(into.folder.split('/').pop() ?? into.folder)}</p>
+            <p class="k-sub">{'app' in into ? tr.share.micToApp : tr.share.intoFolder(into.folder.split('/').pop() ?? into.folder)}</p>
         </Sheet>
     );
 }
@@ -492,19 +489,20 @@ function RightsSheet({ pending, close }: { pending: PendingRights; close: (allow
             onClose={() => close(false)}
             footer={
                 <>
-                    <button class="btn btn-plain" onClick={() => close(false)}>
+                    <span class="k-win-grow" />
+                    <Button kind="ghost" onClick={() => close(false)}>
                         {tr.share.notNow}
-                    </button>
-                    <button class="btn btn-main" onClick={() => close(true)}>
+                    </Button>
+                    <Button kind="dark" onClick={() => close(true)}>
                         {tr.share.allowAll}
-                    </button>
+                    </Button>
                 </>
             }
         >
             <WinSection group>
                 {pending.rights.map((right) => (
                     <WinRow key={right.right} title={right.words}>
-                        {right.out && <span class="pill pill-yandex">{tr.share.leavesHouseShort}</span>}
+                        {right.out && <Chip tone="warn">{tr.share.leavesHouseShort}</Chip>}
                     </WinRow>
                 ))}
             </WinSection>

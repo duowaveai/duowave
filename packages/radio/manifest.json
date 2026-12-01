@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-a2fd1d7eb8a4",
-  "version": "2.1.2",
+  "version": "2.1.4",
   "title": "Радио",
-  "description": "Радиостанции голосом: свой список популярных станций и открытый каталог Radio Browser. «Включи радио джаз», поиск и включение станций для «Мозга», источник радио для плеера шлюза; станцию, на которой колонка молчит, запоминает и включает следующую.",
+  "description": "Радио голосом: «включи радио джаз». Станции берутся из своего списка популярных и из открытого каталога Radio Browser. В разговоре модель может сама найти и включить станцию. Если на станции колонка молчит, приложение запоминает её и включает следующую.",
   "api": "^2",
   "runs": [
     "pc",
@@ -23,8 +23,8 @@
       "key": "country",
       "type": "string",
       "title": "Страна для поиска в каталоге",
-      "description": "Код страны (RU, DE, US…): её станции в каталоге идут первыми",
-      "default": "RU"
+      "description": "Код страны (RU, DE, US…): её станции в каталоге идут первыми. Если поле пустое, дом на русском ищет станции России, а дом на английском ищет по всему миру",
+      "optional": true
     },
     {
       "key": "catalog",
@@ -41,11 +41,11 @@
   "locales": {
     "en": {
       "title": "Radio",
-      "description": "Radio stations by voice: its own list of popular stations and the open Radio Browser catalog. “Play jazz radio”, station search and play for the “Brain”, a radio source for the gateway’s player; a station the speaker stays silent on is remembered and the next one plays.",
+      "description": "Radio by voice: “play jazz radio”. Stations come from the app’s own list of popular ones and from the open Radio Browser catalog. In a conversation the model can find and play a station itself. When the speaker stays silent on a station, the app remembers it and plays the next one.",
       "settings": {
         "country": {
           "title": "Country to search the catalog in",
-          "description": "Country code (RU, DE, US…): its stations come first in the catalog"
+          "description": "Country code (RU, DE, US…): its stations come first in the catalog. When it is empty, a Russian home looks for stations in Russia and an English home searches the whole world"
         },
         "catalog": {
           "title": "Search the Radio Browser catalog",
@@ -54,6 +54,22 @@
       },
       "cards": {
         "stations": "Radio"
+      },
+      "intents": {
+        "playStation": [
+          "play radio {station}",
+          "play {station} radio",
+          "turn on radio {station}",
+          "put on radio {station}",
+          "play the radio station {station}",
+          "play the station {station}",
+          "tune in to {station}",
+          "play the radio",
+          "turn on the radio",
+          "put on the radio",
+          "play radio",
+          "turn on radio"
+        ]
       }
     }
   },

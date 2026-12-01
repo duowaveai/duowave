@@ -1,103 +1,103 @@
+// «Модель» (docs/plans/one-interface.md, stage 6; board `SetModel`): who thinks over the answers. AI accounts — the
+// services with their keys and sign-ins, a model found on this computer, «Добавить»; which model answers — the fast
+// one, the smart one, the backup and how long Claude thinks; where it runs now; the spend; a question to the model and
+// what it knows now. Every account and every choice opens its window. Keys never come to the panel, only their tail.
+
+import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { BrainPick, BrainView, LlmEffort, OnLimit, ProviderCheck, ProviderPreset, ProviderQuota, ProviderView, api, can, problemOf } from '../api';
-import { IconKey } from '../icons';
+import { BrainPick, BrainView, LlmEffort, LocalBrainView, OnLimit, ProviderCheck, ProviderPreset, ProviderQuota, ProviderView, api, can, problemOf } from '../api';
 import { BRANDS, type BrandId } from '../brand-icons';
-import { placeIcon, placeTitle } from '../helpers';
+import { placeIcon, placeTitle, useHelpers } from '../helpers';
+import { useHomeDevices, useOwnHealth, useThisDevice } from '../home-devices';
+import { formatNumber, locale, tr } from '../i18n';
+import { inviteCode } from '../invite-code';
+import { KChat, KCheck, KClock, KDevices, KInfo, KKey, KPlus, KShield, type KIcon } from '../kit/icons';
+import { Button, Chip, ChipButton, Chips, DangerRow, Field, Input, Note, Progress, Row, RowGroup, Section, SkeletonRows, State, StatusDot, Tile, type Tone } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
+import { useWhereChoice } from './where-choice';
+import { clock } from '../time';
 import { BrandMark } from '../ui/brand';
-import { Action, Card, CardNote } from '../ui/cards';
-import { Sheet, WinSection } from '../ui/sheet';
+import { ask } from '../ui/confirm';
+import { DuoWaveMark } from '../ui/duowave';
+import { SaveBar, Sheet } from '../ui/sheet';
 import { useSignIn } from '../ui/sign-in';
+import { byMode } from '../words';
 import { AskSheet } from './ask';
 import { backupIdle, backupOf, backupPlace, backupShown, blankBackups, parsePick, pickValue } from './brain-backup';
-import { ask } from '../ui/confirm';
-import { byMode } from '../words';
-import { formatNumber, locale, tr } from '../i18n';
-import { clock } from '../time';
 import { accessLine, accessWarning } from './brain-connect';
-import { inviteCode } from '../invite-code';
-import { DuoWaveMark } from '../ui/duowave';
+import '../kit/areas/set-main.css';
 
-/**
- * «Что сейчас знает Мозг» (docs/plans/audio-interface.md, «Блок «Сейчас»»): тот же текст, что модель получает в каждом
- * запросе на этом компьютере, — работы, что ждёт ответа, что недавно, что на столе. Пусто — ничего не происходит.
- */
-function NowKnown() {
-    const [text, setText] = useState<string | null>(null);
-    const [error, setError] = useState<string | null>(null);
-    const read = () =>
-        api
-            .talkNow()
-            .then((now) => {
-                setText(now.text);
-                setError(null);
-            })
-            .catch((e) => setError(problemOf(e)));
-    useEffect(() => {
-        void read();
-        const timer = window.setInterval(() => void read(), 15_000);
-        return () => window.clearInterval(timer);
-    }, []);
-    return (
-        <section class="card glass card-list" aria-label={tr.brain.nowTitle}>
-            <div class="section-head flex items-center justify-between min-h-44 gap-8 flex-wrap">
-                <h2 class="t-title-xs m-0">{tr.brain.nowTitle}</h2>
-                <Action label={tr.brain.nowRefresh} onClick={() => void read()} />
-            </div>
-            {error ? (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
-                    {error}
-                </p>
-            ) : text === null ? (
-                <p class="t-caption m-0">{tr.brain.nowReading}</p>
-            ) : text ? (
-                <pre class="t-caption m-0" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit' }}>
-                    {text}
-                </pre>
-            ) : (
-                <p class="t-caption m-0">{tr.brain.nowEmpty}</p>
-            )}
-            <p class="t-caption m-0 mt-8">{tr.brain.nowAbout}</p>
-        </section>
-    );
+/** What a window or the page says after an action: done, worth a look, failed. */
+interface Said {
+    notice?: string;
+    warning?: string;
+    error?: string;
 }
 
-/** Глубина мышления Claude: три понятных ступени из пяти уровней effort. */
+function SaidNote({ said }: { said?: Said }) {
+    if (said?.error) return <Note tone="danger">{said.error}</Note>;
+    if (said?.warning) return <Note tone="warn">{said.warning}</Note>;
+    if (said?.notice) return <Note>{said.notice}</Note>;
+    return null;
+}
+
+// The board draws these two and the kit has not: the fast model (a bolt) and the smart one (a spark).
+const lineIcon =
+    (d: string): KIcon =>
+    ({ size = 18, class: cls }) => (
+        <svg aria-hidden="true" class={cls} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d={d} />
+        </svg>
+    );
+const KBolt = lineIcon('M13 3L5 13h6l-1 8 8-10h-6l1-8z');
+const KSpark = lineIcon('M12 4l1.8 5.2L19 11l-5.2 1.8L12 18l-1.8-5.2L5 11l5.2-1.8L12 4z');
+
+/** How deep Claude thinks: three plain steps of the five effort levels. */
 const efforts = (): Array<{ id: LlmEffort; name: string; sub: string }> => [
     { id: 'low', name: tr.brain.effortLowName, sub: tr.brain.effortLowSub },
     { id: 'medium', name: tr.brain.effortMediumName, sub: tr.brain.effortMediumSub },
     { id: 'high', name: tr.brain.effortHighName, sub: tr.brain.effortHighSub },
 ];
 
-/** Значок провайдера в круге строки (как у маршрутов): знак сервиса, ДиВи у моделей DuoWave или ключ у своего. */
-export function ProviderIcon({ brand, size = 38 }: { brand?: string; size?: number }) {
+/** The service's mark: its brand, DuoWave's own mark, the first letter of its name, else a key. */
+function ProviderMark({ brand, title, big }: { brand?: string; title?: string; big?: boolean }) {
+    if (brand === 'duowave') return <DuoWaveMark size={big ? 30 : 22} />;
+    if (brand && brand in BRANDS) return <BrandMark id={brand as BrandId} size={big ? 22 : 16} />;
+    const letter = title?.trim().charAt(0).toUpperCase();
+    if (letter) return <span class="k-set-main-letter">{letter}</span>;
+    return <KKey size={big ? 20 : 16} />;
+}
+
+/** The round tile of an account's row (board `SetModel`): the service's mark on white with a thin ring. */
+export function ProviderIcon({ brand, title, big }: { brand?: string; title?: string; big?: boolean }) {
     return (
-        <span class="route-icon" aria-hidden="true" style={{ width: size, height: size, flex: 'none' }}>
-            {brand === 'duowave' ? (
-                <DuoWaveMark size={Math.round(size * 0.66)} />
-            ) : brand && brand in BRANDS ? (
-                <BrandMark id={brand as BrandId} size={Math.round(size / 2)} />
-            ) : (
-                <IconKey size={Math.round(size / 2)} />
-            )}
-        </span>
+        <Tile round size={big ? 'lg' : undefined}>
+            <ProviderMark brand={brand} title={title} big={big} />
+        </Tile>
     );
 }
 
-
-/** Итог проверки словами для карточки. */
+/** The last check in words. */
 export function checkWords(check: ProviderCheck | null): { text: string; ok: boolean | null } {
     const t = tr.brain;
     if (!check) return { text: t.notChecked, ok: null };
     if (!check.ok) return { text: check.problem ?? t.notWorking, ok: false };
-    const seconds =
-        check.firstWordMs !== undefined ? t.firstWord(formatNumber(check.firstWordMs / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 })) : '';
-    return { text: t.working(seconds, !!check.tools), ok: true };
+    const seconds = check.firstWordMs !== undefined ? formatNumber(check.firstWordMs / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '';
+    return { text: t.checkOk(seconds, !!check.tools), ok: true };
 }
 
-/** Модели провайдера для выбора: что он назвал, иначе проверенная и советы пресета. */
+/** The last check as a row: «Работает» and under it how fast and whether it uses tools; failed — the reason under it. */
+function checkRow(check: ProviderCheck | null): { title: string; sub?: string } {
+    const t = tr.brain;
+    if (!check) return { title: t.notChecked };
+    if (!check.ok) return { title: t.notWorking, sub: check.problem };
+    const seconds = check.firstWordMs !== undefined ? formatNumber(check.firstWordMs / 1000, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : '';
+    return { title: t.works, sub: t.checkSub(seconds, !!check.tools) };
+}
+
+/** A provider's models to choose from: what it named, else the checked one and its preset's advice. */
 function modelsOf(provider: ProviderView, presets: ProviderPreset[]): string[] {
     const preset = presets.find((entry) => entry.id === provider.preset);
     const fromPreset = preset?.suggested ? [preset.suggested.fast, preset.suggested.smart, ...(preset.suggested.more ?? [])] : [];
@@ -105,7 +105,7 @@ function modelsOf(provider: ProviderView, presets: ProviderPreset[]): string[] {
     return [...new Set([...listed, ...(provider.check?.model ? [provider.check.model] : [])].filter(Boolean))];
 }
 
-/** Адрес в домашней сети или на этом Mac: вопросы не уходят из дома (как isLocalUrl шлюза). */
+/** An address in the home network or on this Mac: the questions do not leave the home (as isLocalUrl of the gateway). */
 function isHomeAddress(url: string): boolean {
     try {
         const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
@@ -117,34 +117,291 @@ function isHomeAddress(url: string): boolean {
     }
 }
 
+const isUp = (helper: NonNullable<ProviderView['helper']>) => helper.state === 'up' || helper.state === 'self';
+
+/** Everything the row and the window of one account say about it. */
+interface Facts {
+    words: { text: string; ok: boolean | null };
+    /** The fast or the smart model is one of its. */
+    answering: boolean;
+    backup: boolean;
+    models: string[];
+    preset?: ProviderPreset;
+    via?: ProviderPreset['signIn'];
+    /** Signed in (an account) or has a key. */
+    signedIn: boolean;
+    /** DuoWave never signed in: the invite code may be typed first. */
+    dwFresh: boolean;
+    /** DuoWave's invite code waits for the sign-in: the sign-in brings the gift. */
+    gift: boolean;
+    /** A helper's model: the gateway keeps its row, its address and key are on the device's page. */
+    managed: boolean;
+    /** Its account waits for a sign-in. */
+    needsSignIn: boolean;
+    /** The one thing to look at: a limit, the access, a sign-in, no key, a failed check. */
+    problem?: Said & { word: string; tone: Tone };
+}
+
+function factsOf(provider: ProviderView, view: BrainView): Facts {
+    const t = tr.brain;
+    const { choice, presets } = view;
+    const words = checkWords(provider.check);
+    const preset = presets.find((entry) => entry.id === provider.preset);
+    const via = preset?.signIn;
+    const account = provider.account;
+    const access = provider.access;
+    const signedIn = account ? account.signedIn : provider.key.set;
+    const dwFresh = provider.preset === 'duowave' && !signedIn && !access;
+    const managed = !!provider.helper && !provider.helper.builtin && provider.preset === 'helper';
+    const backup = choice.backup?.provider === provider.id;
+    // While its limit holds the questions go to the backup, if there is one beside it.
+    const otherBackup = !!choice.backup && choice.backup.provider !== provider.id;
+    const accessNote = access && accessWarning(access);
+    const service = via?.with ?? provider.title;
+    const problem: Facts['problem'] = provider.limit
+        ? { warning: otherBackup ? `${provider.limit.words} ${t.limitBackup}` : provider.limit.words, word: t.stateLimit, tone: 'warn' }
+        : accessNote
+          ? { warning: accessNote, word: access?.active ? t.stateLimit : t.stateBroken, tone: 'warn' }
+          : account && !account.signedIn
+            ? { warning: `${t.notSignedIn(service)}.`, word: t.stateSignIn, tone: 'warn' }
+            : account?.problem === 'limit'
+              ? { warning: t.planLimit(service), word: t.stateLimit, tone: 'warn' }
+              : !managed && provider.needsKey && !provider.key.set
+                ? { warning: via ? t.noKeyVia(via.with) : t.noKeyPlain, word: t.keyNone.toLowerCase(), tone: 'warn' }
+                : words.ok === false
+                  ? { error: words.text, word: t.stateBroken, tone: 'danger' }
+                  : undefined;
+    return {
+        words,
+        answering: [choice.fast, choice.smart].some((pick) => pick?.provider === provider.id),
+        backup,
+        models: modelsOf(provider, presets),
+        preset,
+        via,
+        signedIn,
+        dwFresh,
+        gift: dwFresh && !!view.invite,
+        managed,
+        needsSignIn: !!account && !account.signedIn,
+        problem,
+    };
+}
+
+/** The line under an account's name (board `SetModel`): what it is now, «Используется» first when it answers. */
+function rowSub(provider: ProviderView, facts: Facts): string {
+    const t = tr.brain;
+    const helper = provider.helper;
+    if (facts.managed && helper) return t.helperModel(helper.kind === 'home' ? t.helperHome : helper.kind === 'own' ? t.helperOwn : t.helperCloud, isUp(helper));
+    if (facts.needsSignIn) return facts.via?.keyless ? t.planSub : t.notSignedIn(facts.via?.with ?? provider.title);
+    if (provider.limit) return provider.limit.words;
+    if (facts.problem?.error) return facts.problem.error;
+    const what = provider.access
+        ? accessLine(provider.access)
+        : provider.account
+          ? t.signedInWord
+          : provider.local && !provider.key.set
+            ? t.worksHomeWord
+            : provider.key.set
+              ? t.keySavedWord
+              : provider.needsKey
+                ? t.noKeySub
+                : facts.words.text;
+    return facts.answering && !facts.problem ? t.inUseSub(what) : what;
+}
+
+/** One choice of a list: a model, the backup, a step of thinking. The chosen one has the dark mark. */
+export function OptionRow({ checked, title, sub, disabled, onPick }: { checked: boolean; title: ComponentChildren; sub?: ComponentChildren; disabled?: boolean; onPick: () => void }) {
+    return (
+        <button type="button" role="radio" aria-checked={checked} class="k-set-main-option" disabled={disabled} onClick={() => !checked && onPick()}>
+            <span class="k-set-main-option-main">
+                <span class="k-set-main-option-t">{title}</span>
+                {sub && <span class="k-set-main-option-s">{sub}</span>}
+            </span>
+            <span class="k-set-main-option-tick" aria-hidden="true">
+                {checked && (
+                    <span class="k-set-main-mark">
+                        <KCheck size={14} />
+                    </span>
+                )}
+            </span>
+        </button>
+    );
+}
+
+/** Rows of choices in one white frame, read as one radio group. */
+export function Options({ label, children }: { label: string; children: ComponentChildren }) {
+    return (
+        <div class="k-group" role="radiogroup" aria-label={label}>
+            {children}
+        </div>
+    );
+}
+
+interface Opt {
+    value: string;
+    title: string;
+    sub?: string;
+}
+
 /**
- * «Мозг»: кто думает над ответами. Сверху — быстрая модель (разговор) и умная (сказки, игры, сложное) из любых
- * добавленных провайдеров, ниже — сами провайдеры со своими ключами. Ключи пульт видит только хвостом.
+ * The items of a model's list: «Не выбрана» (or the model of the launch settings) for the fast one, «Как быстрая» for
+ * the smart one; for the backup the items without a model from blankBackups and the launch settings' model. Then every
+ * provider's models; a chosen model missing from its provider's list comes first.
  */
+function optionsOf(view: BrainView, profile: 'fast' | 'smart' | 'backup'): { blank: Opt[]; groups: Array<{ id: string; title: string; options: Opt[] }> } {
+    const t = tr.brain;
+    const { providers, presets, choice, env } = view;
+    const backup = choice.backup ?? null;
+    const chosen = profile === 'fast' ? choice.fast : profile === 'smart' ? choice.smart : backup;
+    const blank: Opt[] =
+        profile === 'backup'
+            ? [
+                  ...blankBackups(choice).map((entry) => ({
+                      value: entry.value,
+                      title: t[entry.word],
+                      sub: entry.model ? t.optGatewayChose(entry.model) : undefined,
+                  })),
+                  ...(env.usable
+                      ? [{ value: pickValue({ provider: 'env', model: backup?.provider === 'env' ? backup.model : env.models.fast }), title: t.optEnv(env.title, env.models.fast) }]
+                      : []),
+              ]
+            : [
+                  // «Выбирать самому» (stage 10, item 5): the gateway picks a model of an account that works; an older
+                  // gateway does not say `autoFast` and has no such item.
+                  ...((profile === 'fast' ? choice.autoFast : choice.autoSmart) !== undefined
+                      ? [{ value: 'auto', title: t.optAuto, sub: chosen ? t.optAutoNow(chosen.model) : t.optAutoSub }]
+                      : []),
+                  { value: '', title: profile === 'smart' ? t.optLikeFast : env.usable ? t.optEnv(env.title, env.models.fast) : t.optNotChosen },
+              ];
+    const groups = providers
+        .map((provider) => {
+            const models = modelsOf(provider, presets);
+            const extra = chosen?.provider === provider.id && !models.includes(chosen.model) ? [chosen.model] : [];
+            return {
+                id: provider.id,
+                title: provider.title,
+                options: [...extra, ...models].map((model) => ({ value: pickValue({ provider: provider.id, model }), title: model })),
+            };
+        })
+        .filter((group) => group.options.length > 0);
+    return { blank, groups };
+}
+
+/** A list of models as radio rows: the items without a model, then a group for every provider. */
+function ModelOptions({ view, profile, value, disabled, onPick }: { view: BrainView; profile: 'fast' | 'smart' | 'backup'; value: string; disabled: boolean; onPick: (value: string) => void }) {
+    const { blank, groups } = optionsOf(view, profile);
+    const label = profile === 'fast' ? tr.brain.fastTitle : profile === 'smart' ? tr.brain.smartTitle : tr.brain.backupTitle;
+    return (
+        <>
+            <Options label={label}>
+                {blank.map((option) => (
+                    <OptionRow key={option.value} checked={value === option.value} title={option.title} sub={option.sub} disabled={disabled} onPick={() => onPick(option.value)} />
+                ))}
+            </Options>
+            {groups.map((group) => (
+                <Section key={group.id} title={group.title}>
+                    <Options label={`${label}: ${group.title}`}>
+                        {group.options.map((option) => (
+                            <OptionRow key={option.value} checked={value === option.value} title={option.title} disabled={disabled} onPick={() => onPick(option.value)} />
+                        ))}
+                    </Options>
+                </Section>
+            ))}
+        </>
+    );
+}
+
+/** What the row of a chosen model says: its name; nothing chosen — what answers instead. */
+function pickWords(view: BrainView, profile: 'fast' | 'smart'): string {
+    const t = tr.brain;
+    const pick = profile === 'fast' ? view.choice.fast : view.choice.smart;
+    const auto = profile === 'fast' ? view.choice.autoFast : view.choice.autoSmart;
+    if (auto) return pick ? t.autoNow(pick.model) : t.duowaveChooses;
+    if (pick) return pick.model;
+    if (profile === 'smart') return t.likeFast;
+    return view.env.usable ? view.env.models.fast : t.notChosen;
+}
+
+/** What the row of the backup says: its model, «выбирает DuoWave» while the gateway may set one, «не нужна». */
+export function backupWords(choice: BrainView['choice']): string {
+    const t = tr.brain;
+    if (choice.backup) return choice.backup.model;
+    if (choice.backupBy === 'declined') return t.notNeeded;
+    return choice.autoBackup ? t.duowaveChooses : t.notChosen;
+}
+
 /**
- * `first` — шаг «Кто думает» первых шагов (docs/plans/onboarding.md): сначала провайдеры (вход и ключ), выбор модели —
- * когда есть из чего выбирать; «Что сейчас знает Мозг» там не нужно.
+ * «Где работает» (board `SetModel`, later-note item 4): who thinks now, as the gateway's «Где сейчас» says, and the
+ * device it runs on. The row leads to that device's page; choosing a device for the model is stage 10.
  */
-export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChildren; first?: boolean } = {}) {
+function useWhereThinks(): { title: string; sub: string; value?: string; tone?: Tone; device?: string } | null {
+    const t = tr.brain;
     const panel = usePanel();
+    const helpers = useHelpers();
+    const devices = useHomeDevices();
+    const health = useOwnHealth() ?? panel.health;
+    const self = useThisDevice(devices.view, health);
+    const row = helpers.view?.now.find((entry) => entry.ability === 'model');
+    if (!row || !helpers.view) return null;
+    const list = devices.view;
+    const named = (id: string | undefined, fallback?: string): string | undefined => {
+        const device = list?.devices.find((entry) => entry.id === id);
+        if (!device) return fallback;
+        return device.id === self?.id ? t.thisComputer : device.name;
+    };
+    const hub = list?.devices.find((entry) => entry.itself) ?? list?.devices.find((entry) => entry.id === list.centre);
+    switch (row.by) {
+        case 'here':
+            return { title: t.whereHomeTitle, sub: t.whereHomeSub, value: named(hub?.id, row.name ?? helpers.view.gateway?.name ?? t.thisComputer), device: hub?.id };
+        case 'helper': {
+            const helper = helpers.view.helpers.find((entry) => entry.id === row.helper);
+            if (helper && helper.kind !== 'home' && !helper.builtin) return { title: t.whereCloudTitle, sub: t.whereCloudSub, value: row.name ?? helper.name };
+            const id = helper?.builtin ? hub?.id : list?.devices.find((entry) => entry.id === `turbo:${row.helper}`)?.id;
+            return { title: t.whereHomeTitle, sub: t.whereHomeSub, value: named(id, row.name ?? helper?.name), device: id };
+        }
+        case 'cloud':
+            return { title: t.whereCloudTitle, sub: t.whereCloudSub, value: row.name || t.inCloud };
+        case 'yandex':
+            return { title: t.whereYandexTitle, sub: t.whereYandexSub, value: t.alice };
+        default:
+            return { title: t.whereNoneTitle, sub: t.whereNoneSub, tone: 'danger' };
+    }
+}
+
+/** The steps of a sign-in that the person follows: the page of the service, a code to paste. */
+function Steps({ children }: { children: ComponentChildren }) {
+    return <div class="k-set-main-steps">{children}</div>;
+}
+
+/**
+ * The page «Модель» without its title: the accounts, the models, where it runs, the spend (`spend`, a section the page
+ * gives) and «Проверить». `first` — the first steps' «Кто думает»: without «Проверить».
+ */
+export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; first?: boolean } = {}) {
+    const panel = usePanel();
+    const t = tr.brain;
     const [view, setView] = useState<BrainView | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
-    const [notes, setNotes] = useState<Record<string, CardNote>>({});
+    const [notes, setNotes] = useState<Record<string, Said>>({});
     const [busy, setBusy] = useState<Record<string, boolean>>({});
     /** What the person picked in a list, while its answer is on its way (`apply`). */
     const [picked, setPicked] = useState<Record<string, string | undefined>>({});
-    const [adding, setAdding] = useState(false);
-    const [keyFor, setKeyFor] = useState<string | null>(null);
-    const [keyDraft, setKeyDraft] = useState('');
+    /** The one window open now (one at a time): an account, a choice, «Добавить», a question, what the AI knows. */
+    const [open, setOpen] = useState<{ kind: 'provider'; id: string } | { kind: 'fast' | 'smart' | 'backup' | 'effort' | 'add' | 'ask' | 'now' } | null>(null);
+    const [keyDraft, setKeyDraft] = useState<string | null>(null);
     const [typed, setTyped] = useState<Record<string, string>>({});
-    const [asking, setAsking] = useState(false);
     /**
-     * Код приглашения у карточки DuoWave, что ещё не вошёл (слова владельца после 0.18.2: «на все настройки должны
-     * вернуть это»; код — до входа, подарок только при самом первом входе на сайте): что вписано в поле.
+     * DuoWave's invite code on its account before the first sign-in (the owner after 0.18.2: «на все настройки должны
+     * вернуть это»; the code goes before the sign-in, the gift comes only at the very first sign-in on the site).
      */
     const [inviteDraft, setInviteDraft] = useState('');
+    /** Model servers answering on this computer (Ollama, LM Studio) that are not an account yet: «Подключить». */
+    const [found, setFound] = useState<LocalBrainView[]>([]);
     const mayManage = can('connectors.manage');
     const mayChoose = can('models.manage');
+    const where = useWhereThinks();
+    // «Где работает» as a choice (stage 10, item 6): with more than this computer to think, a window to pick the device.
+    const thinksWhere = useWhereChoice('model');
 
     const load = () =>
         api
@@ -159,8 +416,27 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
     // (`brain.changed`, block «Дом», default 6) and a helper's model coming or going (`helpers.*`) show at once.
     usePoll({ every: 15_000, version: panel.version, read: () => load() });
 
-    const say = (id: string, note: CardNote) => setNotes((all) => ({ ...all, [id]: note }));
+    // The gateway only asks Ollama and LM Studio at their usual addresses, it adds nothing (GET /api/v1/brain/local).
+    useEffect(() => {
+        if (!mayManage) return;
+        let alive = true;
+        void api
+            .localBrains()
+            .then((answer) => alive && setFound(answer.found))
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, []);
+
+    const say = (id: string, note: Said) => setNotes((all) => ({ ...all, [id]: note }));
     const mark = (id: string, on: boolean) => setBusy((all) => ({ ...all, [id]: on }));
+    // A window closed takes its words with it: opened again, it says what is so now, not what happened before.
+    const close = () => {
+        setOpen(null);
+        setKeyDraft(null);
+        setNotes((all) => ({ accounts: all.accounts }));
+    };
 
     /**
      * A choice to the gateway. `value` — what the person picked in the list: it stays shown while the answer is on its
@@ -172,7 +448,7 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
         say('choice', {});
         try {
             setView(await api.chooseBrain(choice));
-            say('choice', { notice: tr.brain.applied });
+            say('choice', { notice: t.applied });
         } catch (e) {
             say('choice', { error: problemOf(e) });
         } finally {
@@ -180,16 +456,16 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
             setPicked((all) => ({ ...all, [profile]: undefined }));
         }
     };
-    const choose = (profile: 'fast' | 'smart' | 'backup', pick: BrainPick | null, value?: string) =>
-        apply(profile, { [profile]: pick }, value);
+    const choose = (profile: 'fast' | 'smart' | 'backup', pick: BrainPick | null, value?: string) => apply(profile, { [profile]: pick }, value);
     /** What the list shows: the person's pick while its answer is on its way, otherwise the choice as read. */
-    const shown = (profile: 'fast' | 'smart' | 'backup', read: string) => (busy[profile] && picked[profile] !== undefined ? picked[profile] : read);
+    const shown = (profile: 'fast' | 'smart' | 'backup', read: string) => (busy[profile] && picked[profile] !== undefined ? (picked[profile] as string) : read);
 
     const setEffort = async (effort: LlmEffort) => {
         mark('effort', true);
+        say('choice', {});
         try {
             setView(await api.chooseBrain({ effort }));
-            say('choice', { notice: tr.brain.applied });
+            say('choice', { notice: t.applied });
         } catch (e) {
             say('choice', { error: problemOf(e) });
         } finally {
@@ -203,7 +479,7 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
         try {
             const result = await api.checkProvider(id);
             const words = checkWords(result);
-            say(id, words.ok ? { notice: tr.brain.checkedNote(done ?? '', words.text) } : { error: words.text });
+            say(id, words.ok ? { notice: t.checkedNote(done ?? '', words.text) } : { error: words.text });
             await load();
         } catch (e) {
             say(id, { error: problemOf(e) });
@@ -212,22 +488,25 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
         }
     };
 
-    /** «Войти через …» на карточке: ключ придёт входом, потом провайдер сам проверится. */
+    /** «Войти через …»: the key comes with the sign-in, then the account checks itself. */
     const signIn = useSignIn((id, title, note) => {
-        // Ключ пришёл, но доступа пока нет (DuoWave): проверять нечем — сказать, что дальше, и перечитать карточку.
+        // The key came, but there is no access yet (DuoWave): nothing to check — say what is next and read again.
         if (note) {
             say(id, { warning: note });
             void load();
-        } else void check(id, tr.brain.signedIn(title));
+        } else void check(id, t.signedIn(title));
     });
+    const startSignIn = (provider: ProviderView, service: string) => {
+        signIn.start(provider.id, service, () => api.signInProvider(provider.id));
+        setOpen({ kind: 'provider', id: provider.id });
+    };
 
     const saveKey = async (provider: ProviderView, key: string) => {
         mark(provider.id, true);
         try {
             await api.updateProvider(provider.id, { key });
-            setKeyFor(null);
-            setKeyDraft('');
-            say(provider.id, { notice: key ? tr.brain.keySaved : tr.brain.keyRemoved });
+            setKeyDraft(null);
+            say(provider.id, { notice: key ? t.keySavedNote : t.keyRemovedNote });
             await load();
         } catch (e) {
             say(provider.id, { error: problemOf(e) });
@@ -236,7 +515,7 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
         }
     };
 
-    /** «Применить» у кода приглашения: шлюз запомнит код и приложит его ко входу DuoWave; кнопка входа — подарок. */
+    /** «Применить» at the invite code: the gateway keeps the code and adds it to DuoWave's sign-in. */
     const saveInvite = async (provider: ProviderView) => {
         if (!inviteDraft.trim()) return;
         mark(provider.id, true);
@@ -252,10 +531,11 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
     };
 
     const remove = async (provider: ProviderView) => {
-        if (!(await ask({ title: tr.brain.removeTitle(provider.title), text: tr.brain.removeText, ok: tr.brain.removeOk, danger: true }))) return;
+        if (!(await ask({ title: t.removeTitle(provider.title), text: t.removeText, ok: t.removeOk, danger: true }))) return;
         mark(provider.id, true);
         try {
             await api.removeProvider(provider.id);
+            close();
             await load();
         } catch (e) {
             say(provider.id, { error: problemOf(e) });
@@ -264,468 +544,549 @@ export function BrainTab({ spend, first = false }: { spend?: preact.ComponentChi
         }
     };
 
-    if (!view) {
+    /** «Подключить» at a model server found on this computer: an account at its address, checked at once. */
+    const connect = async (server: LocalBrainView) => {
+        mark(`local:${server.preset}`, true);
+        say('accounts', {});
+        try {
+            const provider = await api.addProvider({ preset: server.preset, baseUrl: server.baseUrl });
+            await api.checkProvider(provider.id).catch(() => undefined);
+            await load();
+            setFound((all) => all.filter((entry) => entry.preset !== server.preset));
+            say('accounts', { notice: t.connected(server.title) });
+        } catch (e) {
+            say('accounts', { error: problemOf(e) });
+        } finally {
+            mark(`local:${server.preset}`, false);
+        }
+    };
+
+    if (!view)
         return (
-            <section class="card glass">
-                <p class="t-meta m-0" role={loadError ? 'alert' : undefined}>
-                    {loadError ?? tr.brain.askingGateway}
-                </p>
-            </section>
+            <Section title={t.accounts}>
+                {loadError ? <Note tone="danger">{loadError}</Note> : <SkeletonRows rows={3} icon label={t.reading} />}
+            </Section>
         );
-    }
 
     const { providers, presets, choice, status, env } = view;
-    const anthropic = providers.some((provider) => provider.kind === 'anthropic' && [choice.fast, choice.smart].some((pick) => pick?.provider === provider.id));
-    /** Отвечает подписка (ChatGPT): рядом с выбором модели — что тратится и где лимиты, как просит OpenAI. */
-    const plan = [choice.fast, choice.smart]
-        .map((pick) => providers.find((provider) => provider.id === pick?.provider && provider.account))
-        .map((provider) => provider && presets.find((preset) => preset.id === provider.preset))
-        .find((preset) => preset?.signIn?.keyless);
     const envAnswers = status.source !== 'panel';
-    const backup = choice.backup ?? null;
-    /**
-     * Шлюз ставит «Запасную» сам, пока от неё не отказались (решение 18): тогда два пункта — «пусть выберет шлюз»
-     * (`'auto'`: шлюз выбирает заново) и «не нужна» (`null`, шлюз больше не ставит). Шлюз без блока (0.13.0, 0.14.0 —
-     * окно колонки) — один «не нужна», как в нём самом.
-     */
-    const autoBackup = !!choice.autoBackup;
-    const envLabel = tr.brain.envLabel(env.title, env.models.fast);
-    /** Куда уйдёт вопрос, если ответит запасная: её название и дома она или в интернете. */
-    const backupWhere = !backup
-        ? null
-        : backup.provider === 'env'
-          ? { title: env.title, cloud: env.cloud }
-          : providers.find((provider) => provider.id === backup.provider) ?? null;
-    /**
-     * Helpers whose model answers (docs/plans/home-and-helpers.md, блок 1): what happens when one is away. Not this
-     * computer's own model server: its card says whether it answers, and the gateway's note what answers when it does
-     * not — «Этот компьютер не на связи» on the computer itself would say nothing true.
-     */
-    const helpers = [choice.fast, choice.smart]
-        .map((pick) => providers.find((provider) => provider.id === pick?.provider)?.helper)
-        .filter(
-            (helper, i, all): helper is NonNullable<ProviderView['helper']> =>
-                !!helper && !helper.builtin && all.findIndex((other) => other?.id === helper.id) === i,
+    const anthropic = providers.some((provider) => provider.kind === 'anthropic' && [choice.fast, choice.smart].some((pick) => pick?.provider === provider.id));
+    const facts = new Map(providers.map((provider) => [provider.id, factsOf(provider, view)]));
+    const waiting = found.filter((server) => !providers.some((provider) => provider.preset === server.preset));
+    // «Добавить»: the ready services not added yet, three of them by name.
+    const more = [...presets].sort((a, b) => a.order - b.order).filter((preset) => !providers.some((provider) => provider.preset === preset.id) && !preset.id.startsWith('custom'));
+    const addSub = more.length ? t.addSubMore(more.slice(0, 3).map((preset) => preset.title).join(', ')) : t.addSubOwn;
+    const effortName = efforts().find((entry) => entry.id === choice.effort)?.name ?? choice.effort;
+    const canAsk = can('mcp.use') && (status.source === 'panel' || env.usable);
+    const canKnow = can('station.view');
+
+    const accountRow = (provider: ProviderView) => {
+        const f = facts.get(provider.id) as Facts;
+        const helper = provider.helper;
+        const MarkIcon = helper && f.managed ? placeIcon(helper) : null;
+        const icon = MarkIcon ? (
+            <Tile round>
+                <MarkIcon size={16} />
+            </Tile>
+        ) : (
+            <ProviderIcon brand={provider.brand} title={provider.title} />
         );
-    const isUp = (helper: NonNullable<ProviderView['helper']>) => helper.state === 'up' || helper.state === 'self';
-    const online = (helper: NonNullable<ProviderView['helper']>) =>
-        isUp(helper) ? { text: tr.helpers.brainHelperOnline, cls: 'pill-own' } : { text: tr.helpers.brainHelperOffline, cls: 'pill-off' };
-    /** The chosen model's card: «отвечает»; «выбрана» while its helper is away — the backup or the honest words answer. */
-    const chosenPill = (helper: ProviderView['helper']) =>
-        helper && !isUp(helper) ? { text: tr.brain.pillChosen, cls: 'pill-off' } : { text: tr.brain.pillAnswers, cls: 'pill-own' };
-    /**
-     * The backup stands in for a helper away only as the gateway judges it (stage 4): never one on that same helper —
-     * it is away with it —, nor one the regulator keeps in. The latter the gateway's note names (`backupClosed`); a backup
-     * beside a main model gives that note too, so the note is read as «kept in» only for a backup beside none.
-     */
-    const helperOf = (pick: BrainPick | null | undefined) => (pick ? providers.find((provider) => provider.id === pick.provider)?.helper : undefined);
-    const backupHelper = helperOf(backup)?.id;
-    const besideMain = !!backupHelper && [choice.fast, choice.smart].some((pick) => helperOf(pick)?.id === backupHelper);
-    const backupShut = view.note?.kind === 'backupClosed' && !besideMain;
-    const options = (profile: 'fast' | 'smart') => modelOptions(view, profile);
-
-    const choiceCard = (
-        <>
-            <section class="card glass card-list" aria-label={tr.brain.whoThinks}>
-                <div class="section-head flex items-center justify-between min-h-44 gap-8 flex-wrap">
-                    <h2 class="t-title-xs m-0">
-                        {tr.brain.whoThinks}
-                    </h2>
-                    <span class="flex items-center gap-8">
-                        <span class="t-meta">{!envAnswers ? tr.brain.fromNextQuestion : env.usable ? tr.brain.nowEnvModel : tr.brain.noModelChosen}</span>
-                        {can('mcp.use') && (status.source === 'panel' || env.usable) && <Action label={tr.brain.ask} onClick={() => setAsking(true)} />}
-                    </span>
-                </div>
-                {(['fast', 'smart'] as const).map((profile) => (
-                    <label
-                        key={profile}
-                        class="list-row"
-                    >
-                        <span class="flex-1 min-w-180 flex flex-col gap-2">
-                            <b>{profile === 'fast' ? tr.brain.fast : tr.brain.smart}</b>
-                            <span class="t-caption">{profile === 'fast' ? tr.brain.fastSub : tr.brain.smartSub}</span>
-                        </span>
-                        <select
-                            class="field max-w-full min-w-0 flex-1-1-220"
-                            value={shown(profile, pickValue(profile === 'fast' ? choice.fast : choice.smart))}
-                            disabled={!mayChoose || busy[profile] || (profile === 'smart' && !choice.fast)}
-                            onChange={(e) => {
-                                const value = (e.target as HTMLSelectElement).value;
-                                void choose(profile, parsePick(value), value);
-                            }}
+        // An account that waits for a sign-in shows «Войти» right in its row (board `SetModel`); the sign-in opens its
+        // window with the steps. DuoWave never signed in opens the window first: its invite code goes before.
+        if (mayManage && (f.needsSignIn || f.dwFresh) && f.via) {
+            const via = f.via;
+            return (
+                <Row
+                    key={provider.id}
+                    icon={icon}
+                    title={provider.title}
+                    sub={rowSub(provider, f)}
+                    end={
+                        <Button
+                            busy={signIn.starting && signIn.target === provider.id}
+                            onClick={() => (f.dwFresh ? setOpen({ kind: 'provider', id: provider.id }) : startSignIn(provider, via.with))}
                         >
-                            {options(profile)}
-                        </select>
-                    </label>
-                ))}
-                {/* «Запасная» — кто думает, пока Турбо спит — живёт в «Доме» (решение владельца 16.11): здесь только
-                    выбор моделей и одна строка туда. */}
-                <p class="t-caption m-0 mt-4">
-                    <button class="truth-more" onClick={() => panel.go('settings', 'helpers')}>
-                        {tr.brain.backupMoved}
-                    </button>
-                    {backup && backupWhere ? ` · ${tr.brain.backupNow(backupWhere.title, backup.model)}` : ''}
-                </p>
-                {anthropic && (
-                    <div class="list-row">
-                        <span class="flex-1 min-w-180 flex flex-col gap-2">
-                            <b>{tr.brain.depth}</b>
-                            <span class="t-caption">{tr.brain.depthSub}</span>
+                            {t.signIn}
+                        </Button>
+                    }
+                />
+            );
+        }
+        const used = f.answering && !f.problem;
+        return (
+            <Row
+                key={provider.id}
+                icon={icon}
+                title={provider.title}
+                sub={rowSub(provider, f)}
+                value={
+                    f.problem ? (
+                        <State tone={f.problem.tone}>{f.problem.word}</State>
+                    ) : helper && f.managed && !isUp(helper) ? (
+                        <State tone="off">{tr.helpers.brainHelperOffline}</State>
+                    ) : f.backup ? (
+                        t.stateBackup
+                    ) : undefined
+                }
+                end={
+                    used ? (
+                        <span class="k-set-main-mark" role="img" aria-label={t.inUse}>
+                            <KCheck size={14} />
                         </span>
-                        <div role="radiogroup" aria-label={tr.brain.depth} class="flex gap-6 flex-wrap">
-                            {efforts().map((effort) => (
-                                <button
-                                    key={effort.id}
-                                    role="radio"
-                                    aria-checked={choice.effort === effort.id}
-                                    title={effort.sub}
-                                    class={`pill ${choice.effort === effort.id ? 'pill-pick' : 'pill-off'} cursor-pointer py-8 px-14 min-h-32`}
-                                    disabled={!mayChoose || busy.effort}
-                                    onClick={() => void setEffort(effort.id)}
-                                >
-                                    {effort.name}
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                )}
-                {plan?.signIn && (
-                    <p class="t-caption m-0 mt-4">
-                        {tr.brain.planAnswers(plan.signIn.with)}
-                        {plan.usageUrl && (
-                            <>
-                                {' '}
-                                <a class="c-accent-text" href={plan.usageUrl} target="_blank" rel="noopener noreferrer">
-                                    {tr.brain.limits}
-                                </a>
-                            </>
-                        )}
-                    </p>
-                )}
-                {notes.choice?.notice && (
-                    <p class="t-caption m-0 mt-4 c-accent-text" role="status">
-                        {notes.choice.notice}
-                    </p>
-                )}
-                {notes.choice?.error && (
-                    <p class="t-caption m-0 mt-4 c-dot-offline" role="alert">
-                        {notes.choice.error}
-                    </p>
-                )}
-                {!mayChoose && <p class="t-caption m-0 mt-8">{tr.brain.adminChooses}</p>}
-            </section>
-        </>
-    );
+                    ) : undefined
+                }
+                chevron={!used}
+                onClick={() => setOpen({ kind: 'provider', id: provider.id })}
+            />
+        );
+    };
 
-    return (
-        <>
-            {!first && choiceCard}
-
-            {/* «Расход» (docs/plans/router-and-works.md, этап 6б): сколько стоили модели — рядом с тем, где их выбирают. */}
-            {spend}
-
-            {!first && can('station.view') && <NowKnown />}
-
-            <section class="card glass card-list" aria-label={tr.brain.providersLabel}>
-                <div class="flex items-center justify-between min-h-44 gap-8">
-                    <h2 class="t-title-xs m-0">
-                        {tr.brain.providers}
-                    </h2>
-                    {mayManage && <Action label={tr.brain.add} tone="on" onClick={() => setAdding(true)} />}
-                </div>
-                {providers.length === 0 && (
-                    <p class="t-caption m-0 mb-8">
-                        {tr.brain.noProviders}
-                    </p>
-                )}
-                {providers.map((provider) => {
-                    const words = checkWords(provider.check);
-                    const answering = [choice.fast, choice.smart].some((pick) => pick?.provider === provider.id);
-                    const models = modelsOf(provider, presets);
-                    const preset = presets.find((entry) => entry.id === provider.preset);
-                    const via = preset?.signIn;
-                    const account = provider.account;
-                    const access = provider.access;
-                    // DuoWave: its access in words («Пробная неделя», no date) in place of the key's tail.
-                    const keyLine = access
-                        ? accessLine(access)
-                        : account
-                          ? account.signedIn
-                              ? tr.brain.keyPlan(via?.with ?? '', account.who ?? '')
-                              : tr.brain.needLogin
-                          : provider.key.set
-                            ? tr.brain.keyHint(provider.key.hint ?? '')
-                            : provider.needsKey
-                              ? tr.brain.noKey
-                              : tr.brain.keyless;
-                    const noKey = via ? tr.brain.noKeyVia(via.with) : tr.brain.noKeyPlain;
-                    const signedIn = account ? account.signedIn : provider.key.set;
-                    // DuoWave, в который ещё не входили: код приглашения можно вписать здесь, а вписан — вход приносит подарок.
-                    const dwFresh = provider.preset === 'duowave' && !signedIn && !access;
-                    const gift = dwFresh && !!view.invite;
-                    // A helper's model: the gateway keeps its row (address and key live in «Помощники»); this computer's
-                    // own model server keeps its card, with whether it answers.
-                    const mark = provider.helper;
-                    const managed = !!mark && !mark.builtin && provider.preset === 'helper';
-                    const MarkIcon = mark && managed ? placeIcon(mark) : null;
-                    const accessNote = access && accessWarning(access);
-                    // Its limit, while it holds (docs/plans/provider-limits.md): the station's own words, and who answers.
-                    const otherBackup = !!backup && backup.provider !== provider.id;
-                    const limitNote: CardNote | undefined = provider.limit
-                        ? { warning: otherBackup ? `${provider.limit.words} ${tr.brain.limitBackup}` : provider.limit.words }
-                        : undefined;
-                    const accountNote: CardNote | undefined = accessNote
-                        ? { warning: accessNote }
-                        : !account
-                          ? undefined
-                          : !account.signedIn
-                            ? { warning: tr.brain.noLogin(via?.with ?? tr.brain.noLoginService) }
-                            : account.problem === 'limit'
-                              ? { warning: tr.brain.planLimit(via?.with ?? '') }
-                              : undefined;
-                    return (
-                        <Card
-                            key={provider.id}
-                            icon={
-                                MarkIcon ? (
-                                    <span class="route-icon" aria-hidden="true" style={{ width: 38, height: 38, flex: 'none' }}>
-                                        <MarkIcon size={19} />
-                                    </span>
-                                ) : (
-                                    <ProviderIcon brand={provider.brand} />
-                                )
-                            }
-                            title={provider.title}
-                            pills={[
-                                // Whose it is, by the colours of «Где сейчас»: at home lime, my server or cloud violet.
-                                managed && mark
-                                    ? { text: placeTitle(mark.kind), cls: mark.kind === 'home' ? 'pill-own' : 'pill-agent' }
-                                    : provider.cloud
-                                      ? { text: tr.brain.pillCloud, cls: 'pill-yandex' }
-                                      : { text: tr.brain.pillHome, cls: 'pill-own' },
-                                ...(mark ? [online(mark)] : []),
-                                ...(answering ? [chosenPill(mark)] : []),
-                                ...(backup?.provider === provider.id ? [{ text: tr.brain.pillBackup, cls: 'pill-off' }] : []),
-                            ]}
-                            description={managed ? `${words.text} · ${tr.helpers.brainManaged}` : `${words.text} · ${keyLine}`}
-                            note={
-                                notes[provider.id] ??
-                                limitNote ??
-                                accountNote ??
-                                (!managed && provider.needsKey && !provider.key.set ? { warning: noKey } : words.ok === false ? { error: words.text } : undefined)
-                            }
-                            action={null}
-                        >
-                            {mayManage && managed && (
-                                <div class="flex items-center gap-6 flex-wrap pl-50">
-                                    <Action label={tr.brain.check} tone="on" busy={busy[provider.id]} onClick={() => void check(provider.id)} />
-                                    <Action label={tr.helpers.brainOpenHelpers} onClick={() => panel.go('settings', 'helpers')} />
-                                </div>
-                            )}
-                            {mayManage && !managed && (
-                                <div class="flex items-center gap-6 flex-wrap pl-50">
-                                    <Action label={tr.brain.check} tone="on" busy={busy[provider.id]} onClick={() => void check(provider.id)} />
-                                    {via && (
-                                        <Action
-                                            label={gift ? tr.brain.inviteGift : dwFresh ? tr.brain.inviteNoCodeShort : signedIn ? tr.brain.signInAgain : tr.brain.signInAction}
-                                            tone={signedIn ? 'off' : 'on'}
+    const providerWindow = (provider: ProviderView) => {
+        const f = facts.get(provider.id) as Facts;
+        const { via, preset } = f;
+        const helper = provider.helper;
+        const MarkIcon = helper && f.managed ? placeIcon(helper) : null;
+        const account = provider.account;
+        const editing = keyDraft !== null;
+        const dirty = editing && !!keyDraft?.trim();
+        // A helper's model asleep is the first thing to say: its last check may have passed before it slept.
+        const state: { tone: Tone; word: string } = f.problem
+            ? { tone: f.problem.tone, word: f.problem.word }
+            : helper && !isUp(helper)
+              ? { tone: 'off', word: tr.helpers.brainHelperOffline }
+              : f.answering
+              ? { tone: 'ok', word: t.stateInUse }
+              : f.words.ok
+                ? { tone: 'ok', word: t.stateWorks }
+                : { tone: 'off', word: t.stateNotChecked };
+        const signInLabel = f.gift ? t.inviteGift : f.dwFresh ? t.inviteNoCodeShort : f.signedIn ? t.signInAgain : t.signIn;
+        // What the sign-in gives: DuoWave its access, an account (ChatGPT) itself, a service with keys (OpenRouter) a key.
+        const signInLine = provider.access
+            ? accessLine(provider.access)
+            : account?.signedIn
+              ? t.signedInAs(via?.with ?? provider.title, account.who ?? '')
+              : account
+                ? via?.keyless
+                    ? t.planSub
+                    : t.notSignedIn(via?.with ?? provider.title)
+                : t.signInWith(via?.with ?? provider.title);
+        const signInSub = via?.keyless && f.answering ? t.planAnswers(via.with) : !account && !provider.access ? t.signInKeySub : undefined;
+        return (
+            <Sheet
+                title={provider.title}
+                about={provider.cloud ? t.aboutCloud : t.aboutHome}
+                icon={MarkIcon ? <MarkIcon size={20} /> : <ProviderMark brand={provider.brand} title={provider.title} big />}
+                meta={
+                    <>
+                        <State tone={state.tone}>{state.word}</State>
+                        {f.backup && <Chip>{t.stateBackup}</Chip>}
+                        {helper && !helper.builtin && <Chip>{placeTitle(helper.kind)}</Chip>}
+                    </>
+                }
+                onClose={close}
+                footer={
+                    editing && (dirty || busy[provider.id]) ? (
+                        <SaveBar
+                            dirty={dirty}
+                            busy={!!busy[provider.id]}
+                            what={t.newKey}
+                            saveLabel={t.keySave}
+                            onRevert={() => setKeyDraft(null)}
+                            onSave={() => void saveKey(provider, (keyDraft ?? '').trim())}
+                        />
+                    ) : undefined
+                }
+            >
+                {/* A failed check is told by its own row below: the note on top is for the rest. */}
+                <SaidNote said={notes[provider.id] ?? (f.problem?.error ? undefined : f.problem)} />
+                <Section title={t.checkSection} group>
+                    <Row
+                        title={checkRow(provider.check).title}
+                        sub={f.managed ? t.managedSub : checkRow(provider.check).sub}
+                        end={
+                            mayManage && (
+                                <>
+                                    {f.managed && (
+                                        <Button onClick={() => panel.go('settings', 'devices', helper ? `turbo:${helper.id}` : undefined)}>{t.openDevice}</Button>
+                                    )}
+                                    <Button busy={busy[provider.id] && !editing} disabled={busy[provider.id]} onClick={() => void check(provider.id)}>
+                                        {t.check}
+                                    </Button>
+                                </>
+                            )
+                        }
+                    />
+                </Section>
+                {via && !f.managed && (
+                    <Section title={t.signInSection}>
+                        <RowGroup>
+                            <Row
+                                title={signInLine}
+                                sub={signInSub}
+                                end={
+                                    mayManage && (
+                                        <Button
+                                            kind={f.signedIn ? 'plain' : 'dark'}
                                             busy={signIn.starting && signIn.target === provider.id}
                                             disabled={busy[provider.id]}
                                             onClick={() => signIn.start(provider.id, via.with, () => api.signInProvider(provider.id))}
-                                        />
-                                    )}
-                                    {!via?.keyless && (
-                                        <Action
-                                            label={tr.brain.key}
-                                            disabled={busy[provider.id]}
-                                            onClick={() => {
-                                                setKeyFor(keyFor === provider.id ? null : provider.id);
-                                                setKeyDraft('');
-                                            }}
-                                        />
-                                    )}
-                                    {preset?.usageUrl && (
-                                        <a
-                                            class="pill pill-off py-8 px-14 min-h-36 inline-flex items-center"
-                                            href={preset.usageUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
                                         >
-                                            {provider.brand === 'duowave' ? tr.brain.cabinetLower : tr.brain.limitsLower}
-                                        </a>
-                                    )}
-                                    <Action label={tr.brain.remove} disabled={busy[provider.id]} onClick={() => void remove(provider)} />
-                                </div>
-                            )}
-                            {provider.quota && <QuotaLines quota={provider.quota} />}
-                            {mayManage && gift && <p class="t-caption m-0 pl-50">{tr.brain.inviteHere}</p>}
-                            {/* Ещё не входили и кода нет: сначала «Есть код приглашения?» с полем; «войти без кода» — в ряду. */}
-                            {mayManage && dwFresh && !gift && (
-                                <div class="flex flex-col gap-6 pl-50">
-                                    <p class="t-caption m-0">
-                                        <b class="c-text">{tr.brain.inviteAsk}</b> {tr.brain.inviteWhy}
-                                    </p>
-                                    <form
-                                        class="flex gap-8 flex-wrap"
-                                        onSubmit={(e) => {
-                                            e.preventDefault();
-                                            void saveInvite(provider);
-                                        }}
-                                    >
-                                        <input
-                                            class="field flex-1-1-200 min-w-0"
+                                            {signInLabel}
+                                        </Button>
+                                    )
+                                }
+                            />
+                            {signIn.target === provider.id && signIn.steps && <Steps>{signIn.steps}</Steps>}
+                        </RowGroup>
+                        {mayManage && f.gift && <Note>{t.inviteHere}</Note>}
+                        {/* Never signed in and no code yet: «Есть код приглашения?» with its field first. */}
+                        {mayManage && f.dwFresh && !f.gift && (
+                            <form
+                                class="k-set-main-inline"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    void saveInvite(provider);
+                                }}
+                            >
+                                <Field label={t.inviteAsk}>
+                                    {(id) => (
+                                        <Input
+                                            id={id}
                                             autocomplete="off"
                                             spellcheck={false}
-                                            aria-label={tr.brain.inviteLabel}
-                                            placeholder={`${tr.brain.inviteLabel}: s_…`}
+                                            placeholder={`${t.inviteLabel}: s_…`}
                                             value={inviteDraft}
-                                            onInput={(e) => setInviteDraft((e.target as HTMLInputElement).value)}
+                                            onInput={(event) => setInviteDraft((event.target as HTMLInputElement).value)}
                                         />
-                                        <button type="submit" class="btn btn-main btn-sm" disabled={!inviteDraft.trim() || busy[provider.id]}>
-                                            {tr.brain.inviteSave}
-                                        </button>
-                                    </form>
-                                </div>
-                            )}
-                            {signIn.target === provider.id && signIn.steps && <div class="pl-50">{signIn.steps}</div>}
-                            {keyFor === provider.id && (
-                                <form
-                                    class="flex gap-8 flex-wrap pl-50"
-                                    onSubmit={(e) => {
-                                        e.preventDefault();
-                                        void saveKey(provider, keyDraft.trim());
-                                    }}
-                                >
-                                    <input
-                                        class="field flex-1-1-200 min-w-0"
-                                        type="password"
-                                        autocomplete="off"
-                                        aria-label={tr.brain.newKeyLabel(provider.title)}
-                                        placeholder={tr.brain.newKey}
-                                        value={keyDraft}
-                                        onInput={(e) => setKeyDraft((e.target as HTMLInputElement).value)}
-                                    />
-                                    <Action label={tr.brain.save} tone="on" busy={busy[provider.id]} disabled={!keyDraft.trim()} onClick={() => void saveKey(provider, keyDraft.trim())} />
-                                    {provider.key.set && <Action label={tr.brain.removeKey} onClick={() => void saveKey(provider, '')} />}
-                                </form>
-                            )}
-                            {mayChoose && models.length === 0 && (
-                                <form
-                                    class="flex gap-8 flex-wrap pl-50"
-                                    onSubmit={(e) => {
-                                        e.preventDefault();
-                                        const model = (typed[provider.id] ?? '').trim();
-                                        if (model) void choose('fast', { provider: provider.id, model });
-                                    }}
-                                >
-                                    <input
-                                        class="field flex-1-1-200 min-w-0"
-                                        aria-label={tr.brain.modelLabel(provider.title)}
-                                        placeholder={tr.brain.modelPlaceholder}
-                                        value={typed[provider.id] ?? ''}
-                                        onInput={(e) => setTyped((all) => ({ ...all, [provider.id]: (e.target as HTMLInputElement).value }))}
-                                    />
-                                    <Action
-                                        label={tr.brain.makeFast}
-                                        disabled={!(typed[provider.id] ?? '').trim()}
-                                        onClick={() => void choose('fast', { provider: provider.id, model: (typed[provider.id] ?? '').trim() })}
-                                    />
-                                </form>
-                            )}
-                        </Card>
-                    );
-                })}
-                {/* Первые шаги: пустой .env новичку ни о чём не говорит. */}
-                {!(first && !env.usable) && (
-                    <Card
-                        icon={<ProviderIcon />}
-                        title={tr.brain.envTitle}
-                        pills={envAnswers && env.usable ? [{ text: tr.brain.pillAnswers, cls: 'pill-own' }] : []}
-                        description={
-                            env.usable
-                                ? env.models.smart !== env.models.fast
-                                    ? tr.brain.envSmart(env.title, env.models.fast, env.models.smart)
-                                    : tr.brain.envPlain(env.title, env.models.fast)
-                                : tr.brain.envUnset
-                        }
-                        meta={backup?.provider === 'env' ? tr.brain.envBackup : undefined}
-                        action={null}
-                    />
+                                    )}
+                                </Field>
+                                <Button type="submit" disabled={!inviteDraft.trim() || busy[provider.id]}>
+                                    {t.inviteSave}
+                                </Button>
+                            </form>
+                        )}
+                        {mayManage && f.dwFresh && !f.gift && <p class="k-small">{t.inviteWhy}</p>}
+                    </Section>
                 )}
-            </section>
+                {!via?.keyless && !f.managed && (
+                    <Section title={t.keySection}>
+                        <RowGroup>
+                            <Row
+                                title={provider.key.set ? t.keySaved : provider.needsKey ? t.keyNone : t.keyless}
+                                sub={provider.key.set ? t.keyHint(provider.key.hint ?? '') : provider.needsKey ? t.keyNoneSub : undefined}
+                                end={
+                                    mayManage && !editing && (
+                                        <Button disabled={busy[provider.id]} onClick={() => setKeyDraft('')}>
+                                            {provider.key.set ? t.keyReplace : t.keyAdd}
+                                        </Button>
+                                    )
+                                }
+                            />
+                        </RowGroup>
+                        {editing && (
+                            <form
+                                class="k-set-main-inline"
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    if (keyDraft?.trim()) void saveKey(provider, keyDraft.trim());
+                                }}
+                            >
+                                <Field label={t.newKeyLabel(provider.title)}>
+                                    {(id) => (
+                                        <Input
+                                            id={id}
+                                            type="password"
+                                            autocomplete="off"
+                                            autoFocus
+                                            mono
+                                            placeholder={t.newKey}
+                                            value={keyDraft ?? ''}
+                                            onInput={(event) => setKeyDraft((event.target as HTMLInputElement).value)}
+                                        />
+                                    )}
+                                </Field>
+                                {provider.key.set && (
+                                    <Button disabled={busy[provider.id]} onClick={() => void saveKey(provider, '')}>
+                                        {t.keyRemove}
+                                    </Button>
+                                )}
+                            </form>
+                        )}
+                    </Section>
+                )}
+                {provider.quota && <QuotaRows quota={provider.quota} />}
+                {mayChoose && f.models.length === 0 && (
+                    <Section title={t.modelSection}>
+                        <form
+                            class="k-set-main-inline"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                const model = (typed[provider.id] ?? '').trim();
+                                if (model) void choose('fast', { provider: provider.id, model });
+                            }}
+                        >
+                            <Field label={t.modelLabel}>
+                                {(id) => (
+                                    <Input
+                                        id={id}
+                                        mono
+                                        placeholder={t.modelPlaceholder}
+                                        value={typed[provider.id] ?? ''}
+                                        onInput={(event) => setTyped((all) => ({ ...all, [provider.id]: (event.target as HTMLInputElement).value }))}
+                                    />
+                                )}
+                            </Field>
+                            <Button type="submit" disabled={!(typed[provider.id] ?? '').trim() || busy.fast}>
+                                {t.makeFast}
+                            </Button>
+                        </form>
+                        <p class="k-small">{t.modelTypedSub}</p>
+                        <SaidNote said={notes.choice} />
+                    </Section>
+                )}
+                {preset?.usageUrl && (
+                    <div class="k-set-main-links">
+                        <Button kind="outline" href={preset.usageUrl} target="_blank">
+                            {provider.brand === 'duowave' ? t.cabinet : t.limits}
+                        </Button>
+                    </div>
+                )}
+                {mayManage && !f.managed && (
+                    <Section title={t.dangerSection} group>
+                        <DangerRow disabled={busy[provider.id]} onClick={() => void remove(provider)}>
+                            {t.removeRow(provider.title)}
+                        </DangerRow>
+                    </Section>
+                )}
+            </Sheet>
+        );
+    };
 
-            {asking && <AskSheet onClose={() => setAsking(false)} />}
-            {adding && (
+    const pickWindow = (profile: 'fast' | 'smart') => (
+        <Sheet title={profile === 'fast' ? t.fastTitle : t.smartTitle} about={profile === 'fast' ? t.fastAbout : t.smartAbout} onClose={close}>
+            <ModelOptions
+                view={view}
+                profile={profile}
+                value={shown(profile, (profile === 'fast' ? choice.autoFast : choice.autoSmart) ? 'auto' : pickValue(profile === 'fast' ? choice.fast : choice.smart))}
+                disabled={!mayChoose || !!busy[profile] || (profile === 'smart' && !choice.fast && !choice.autoFast)}
+                onPick={(value) => void (value === 'auto' ? apply(profile, { [profile]: 'auto' }, value) : choose(profile, parsePick(value), value))}
+            />
+            <SaidNote said={notes.choice} />
+        </Sheet>
+    );
+
+    const effortWindow = (
+        <Sheet title={t.depth} about={t.depthAbout} onClose={close}>
+            <Options label={t.depth}>
+                {efforts().map((effort) => (
+                    <OptionRow
+                        key={effort.id}
+                        checked={choice.effort === effort.id}
+                        title={effort.name}
+                        sub={effort.sub}
+                        disabled={!mayChoose || busy.effort}
+                        onPick={() => void setEffort(effort.id)}
+                    />
+                ))}
+            </Options>
+            <SaidNote said={notes.choice} />
+        </Sheet>
+    );
+
+    const openProvider = open?.kind === 'provider' ? providers.find((provider) => provider.id === open.id) : undefined;
+
+    return (
+        <>
+            <Section title={t.accounts}>
+                {providers.length === 0 && <Note>{env.usable ? t.noProvidersEnv : t.noProviders}</Note>}
+                <RowGroup>
+                    {providers.map(accountRow)}
+                    {waiting.map((server) => (
+                        <Row
+                            key={`local:${server.preset}`}
+                            icon={<ProviderIcon brand={server.preset} title={server.title} />}
+                            title={server.title}
+                            sub={
+                                <span class="k-set-main-found">
+                                    <Chip tone="ok">
+                                        <StatusDot tone="ok" />
+                                        {t.localFound}
+                                    </Chip>
+                                </span>
+                            }
+                            end={
+                                mayManage && (
+                                    <Button busy={busy[`local:${server.preset}`]} onClick={() => void connect(server)}>
+                                        {t.connect}
+                                    </Button>
+                                )
+                            }
+                        />
+                    ))}
+                    {/* The launch settings' model (.env): what answers while nothing is chosen here. */}
+                    {env.usable && (
+                        <Row
+                            icon={<ProviderIcon />}
+                            title={t.envTitle}
+                            sub={t.envSub(env.title, env.models.fast, env.models.smart)}
+                            value={choice.backup?.provider === 'env' ? t.envBackup : envAnswers ? t.envAnswers : undefined}
+                        />
+                    )}
+                    {mayManage && (
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KPlus size={16} />
+                                </Tile>
+                            }
+                            title={t.add}
+                            sub={addSub}
+                            chevron={false}
+                            onClick={() => setOpen({ kind: 'add' })}
+                        />
+                    )}
+                </RowGroup>
+                <SaidNote said={notes.accounts} />
+            </Section>
+
+            <div class="k-set-main-picks">
+                <Section title={t.which} group>
+                    <Row
+                        compact
+                        icon={
+                            <Tile>
+                                <KBolt size={16} />
+                            </Tile>
+                        }
+                        title={t.fast}
+                        value={<span class="k-set-main-clip">{pickWords(view, 'fast')}</span>}
+                        onClick={mayChoose ? () => setOpen({ kind: 'fast' }) : undefined}
+                    />
+                    <Row
+                        compact
+                        icon={
+                            <Tile>
+                                <KSpark size={16} />
+                            </Tile>
+                        }
+                        title={t.smart}
+                        sub={!choice.fast && !env.usable ? t.smartNeedsFast : undefined}
+                        value={<span class="k-set-main-clip">{pickWords(view, 'smart')}</span>}
+                        onClick={mayChoose && choice.fast ? () => setOpen({ kind: 'smart' }) : undefined}
+                    />
+                    <Row
+                        icon={
+                            <Tile>
+                                <KShield size={16} />
+                            </Tile>
+                        }
+                        title={t.backup}
+                        sub={t.backupSub}
+                        value={<span class="k-set-main-clip">{backupWords(choice)}</span>}
+                        onClick={mayChoose || can('connectors.view') ? () => setOpen({ kind: 'backup' }) : undefined}
+                    />
+                    {/* Only Claude thinks before its first word: the step shows while a Claude model answers. */}
+                    {anthropic && (
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KClock size={16} />
+                                </Tile>
+                            }
+                            title={t.depth}
+                            sub={t.depthSub}
+                            value={effortName}
+                            onClick={mayChoose ? () => setOpen({ kind: 'effort' }) : undefined}
+                        />
+                    )}
+                </Section>
+            </div>
+            {!mayChoose && <Note>{t.adminChooses}</Note>}
+
+            {where && (
+                <div class="k-set-main-picks">
+                    <Section title={t.where} group>
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KDevices size={16} />
+                                </Tile>
+                            }
+                            title={where.title}
+                            sub={where.sub}
+                            value={where.tone ? <State tone={where.tone}>{tr.brain.notChosen}</State> : where.value && <span class="k-set-main-clip">{where.value}</span>}
+                            onClick={thinksWhere.offered ? thinksWhere.open : where.device ? () => panel.go('settings', 'devices', where.device) : undefined}
+                        />
+                    </Section>
+                    {thinksWhere.window}
+                </div>
+            )}
+
+            {/* «Расход» (docs/plans/router-and-works.md, stage 6б): what the models cost, next to where they are chosen. */}
+            {spend}
+
+            {!first && (canAsk || canKnow) && (
+                <Section title={t.tryTitle} group>
+                    {canAsk && (
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KChat size={16} />
+                                </Tile>
+                            }
+                            title={t.askTitle}
+                            sub={t.askSub}
+                            onClick={() => setOpen({ kind: 'ask' })}
+                        />
+                    )}
+                    {canKnow && (
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KInfo size={16} />
+                                </Tile>
+                            }
+                            title={t.nowTitle}
+                            sub={t.nowSub}
+                            onClick={() => setOpen({ kind: 'now' })}
+                        />
+                    )}
+                </Section>
+            )}
+
+            {openProvider && providerWindow(openProvider)}
+            {(open?.kind === 'fast' || open?.kind === 'smart') && pickWindow(open.kind)}
+            {open?.kind === 'effort' && effortWindow}
+            {open?.kind === 'backup' && (
+                <Sheet title={t.backupTitle} about={t.backupAbout} onClose={close}>
+                    <BackupPicker view={view} onView={setView} />
+                </Sheet>
+            )}
+            {open?.kind === 'ask' && <AskSheet onClose={close} />}
+            {open?.kind === 'now' && <NowKnownSheet onClose={close} />}
+            {open?.kind === 'add' && (
                 <AddProvider
                     presets={presets}
                     firstOne={!choice.fast}
                     invite={!!view.invite}
-                    onClose={() => setAdding(false)}
+                    onClose={close}
                     onDone={(fresh) => {
                         if (fresh) setView(fresh);
                         else void load();
                     }}
                 />
             )}
-            {first && providers.length > 0 && choiceCard}
         </>
     );
 }
 
 /**
- * Шит «Добавить провайдера»: сначала какой (готовые и «свой»), потом ключ, адрес и поля пресета. «Проверить и
- * сохранить» сохраняет и сразу проверяет; если это первый провайдер и он работает — предложит отвечать им. У сервиса со
- * входом (OpenRouter) ключ можно не вставлять: «Войти через …» добавляет провайдера без ключа, ключ приходит входом.
+ * DuoWave's spend on its account (contract quota-headers.md): the share of the day and of the week, the time here, on
+ * this computer. From 80% amber, at 100% red. The gateway's numbers are its own tokens, not the model's: not shown.
  */
-/**
- * Пункты списка модели: «как быстрая» / модель из .env / «не выбрана» у быстрой и умной; у «Запасной» — пункты без
- * модели из blankBackups и модель из .env; дальше модели каждого провайдера (выбранная, которой нет в его списке, —
- * первой).
- */
-function modelOptions(view: BrainView, profile: 'fast' | 'smart' | 'backup') {
-    const { providers, presets, choice, env } = view;
-    const backup = choice.backup ?? null;
-    const envLabel = tr.brain.envLabel(env.title, env.models.fast);
-    const chosen = profile === 'fast' ? choice.fast : profile === 'smart' ? choice.smart : backup;
-    return (
-        <>
-            {profile === 'backup' ? (
-                blankBackups(choice).map((blank) => (
-                    <option key={blank.value} value={blank.value}>
-                        {blank.model ? tr.brain.optGatewayChose(blank.model) : tr.brain[blank.word]}
-                    </option>
-                ))
-            ) : (
-                <option value="">{profile === 'smart' ? tr.brain.optLikeFast : env.usable ? envLabel : tr.brain.optNotChosen}</option>
-            )}
-            {profile === 'backup' && env.usable && (
-                <option value={pickValue({ provider: 'env', model: backup?.provider === 'env' ? backup.model : env.models.fast })}>{envLabel}</option>
-            )}
-            {providers.map((provider) => {
-                const models = modelsOf(provider, presets);
-                const extra = chosen?.provider === provider.id && !models.includes(chosen.model) ? [chosen.model] : [];
-                return (
-                    <optgroup key={provider.id} label={provider.title}>
-                        {[...extra, ...models].map((model) => (
-                            <option key={model} value={pickValue({ provider: provider.id, model })}>
-                                {model}
-                            </option>
-                        ))}
-                    </optgroup>
-                );
-            })}
-        </>
-    );
-}
-
-/**
- * Расход DuoWave на карточке (контракт quota-headers.md): процент за день и за неделю, время — здесь, на компьютере.
- * От 80% — жёлтым, на 100% — красным. Числа шлюза — его токены, не модели: их не показываем.
- */
-function QuotaLines({ quota }: { quota: ProviderQuota }) {
+function QuotaRows({ quota }: { quota: ProviderQuota }) {
     const percent = (used: number, limit: number) => (limit > 0 ? Math.min(100, Math.floor((used * 100) / limit)) : 100);
-    const tone = (value: number) => (value >= 100 ? ' c-dot-offline' : value >= 80 ? ' c-pill-yandex-fg' : '');
-    const lines: { text: string; value: number }[] = [];
+    const lines: Array<{ text: string; value: number }> = [];
     if (quota.day) {
         const value = percent(quota.day.used, quota.day.limit);
         lines.push({ text: tr.brain.quotaDay(value, quota.day.resetsAt ? clock(quota.day.resetsAt) : ''), value });
@@ -735,37 +1096,154 @@ function QuotaLines({ quota }: { quota: ProviderQuota }) {
         const date = quota.period.resetsAt ? new Date(quota.period.resetsAt).toLocaleDateString(locale(), { day: 'numeric', month: 'long' }) : '';
         lines.push({ text: tr.brain.quotaWeek(value, date), value });
     }
+    if (lines.length === 0) return null;
     return (
-        <div class="flex flex-col gap-2 pl-50">
+        <Section title={tr.brain.quotaSection} group>
             {lines.map((line) => (
-                <p key={line.text} class={`t-caption m-0${tone(line.value)}`}>
-                    {line.text}
-                </p>
+                <Row
+                    key={line.text}
+                    title={
+                        <span class={`k-set-main-quota${line.value >= 100 ? ' is-danger' : line.value >= 80 ? ' is-warn' : ''}`}>
+                            <span>{line.text}</span>
+                            <Progress value={line.value} label={line.text} />
+                        </span>
+                    }
+                />
             ))}
-        </div>
+        </Section>
     );
 }
 
-/** «Когда у модели кончился лимит, а запасной нет»: спросить голосом (так по умолчанию), отдавать Алисе, сказать время. */
-const ON_LIMIT: { id: OnLimit; label: () => string }[] = [
+/** «Что сейчас знает ИИ» (docs/plans/audio-interface.md, «Блок «Сейчас»»): the text the model gets with every question. */
+function NowKnownSheet({ onClose }: { onClose: () => void }) {
+    const t = tr.brain;
+    const [text, setText] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    const read = usePoll({
+        every: 15_000,
+        read: () =>
+            api
+                .talkNow()
+                .then((now) => {
+                    setText(now.text);
+                    setError(null);
+                })
+                .catch((e) => setError(problemOf(e))),
+    });
+    return (
+        <Sheet title={t.nowTitle} about={t.nowSub} onClose={onClose}>
+            {error ? <Note tone="danger">{error}</Note> : text === null ? <SkeletonRows rows={2} label={t.nowReading} /> : text ? <div class="k-set-main-pre">{text}</div> : <Note>{t.nowEmpty}</Note>}
+            <p class="k-sub">{t.nowAbout}</p>
+            <div>
+                <Button size="sm" onClick={read}>
+                    {t.nowRefresh}
+                </Button>
+            </div>
+        </Sheet>
+    );
+}
+
+/** «When the model ran out of its limit and there is no backup»: ask by voice (the default), hand to Alice, say when. */
+const ON_LIMIT: Array<{ id: OnLimit; label: () => string }> = [
     { id: 'ask', label: () => tr.brain.onLimitAsk },
     { id: 'alice', label: () => tr.brain.onLimitAlice },
     { id: 'say', label: () => tr.brain.onLimitSay },
 ];
 
 /**
- * «Если Турбо уснёт» → «Думает» (страница «Дом», решение владельца 16.11): «Запасная» — кто ответит, пока модель Турбо
- * не на связи, и что станет с вопросом без неё. Прежде — в «Мозге», рядом с быстрой и умной; там теперь строка сюда.
+ * «Запасная»: who answers when the chosen model did not (a limit, no connection, a Turbo asleep) and what happens to a
+ * question without one. The window of «Модель» and the page of the home (`BackupChoice`) show the same.
+ */
+function BackupPicker({ view, onView }: { view: BrainView; onView: (view: BrainView) => void }) {
+    const t = tr.brain;
+    const [busy, setBusy] = useState(false);
+    /** What the person picked, while its answer is on its way. */
+    const [picked, setPicked] = useState<string | undefined>(undefined);
+    const [said, setSaid] = useState<Said>({});
+    const mayChoose = can('models.manage');
+    const { choice, providers } = view;
+    const backup = choice.backup ?? null;
+    const where = backupPlace(view);
+    const helperOf = (pick: BrainPick | null | undefined) => (pick ? providers.find((provider) => provider.id === pick.provider)?.helper : undefined);
+    // Computers whose model answers (not this computer's own model server: the gateway's note speaks of it).
+    const turbos = [choice.fast, choice.smart]
+        .map((pick) => helperOf(pick))
+        .filter((helper, i, all): helper is NonNullable<ProviderView['helper']> => !!helper && !helper.builtin && all.findIndex((other) => other?.id === helper.id) === i);
+    const backupHelper = helperOf(backup)?.id;
+    const besideMain = !!backupHelper && [choice.fast, choice.smart].some((pick) => helperOf(pick)?.id === backupHelper);
+    const shut = view.note?.kind === 'backupClosed' && !besideMain;
+    const apply = async (value: string): Promise<void> => {
+        setBusy(true);
+        setPicked(value);
+        setSaid({});
+        try {
+            onView(await api.chooseBrain({ backup: backupOf(value, !!choice.autoBackup) }));
+            setSaid({ notice: t.applied });
+        } catch (e) {
+            setSaid({ error: problemOf(e) });
+        } finally {
+            setBusy(false);
+            setPicked(undefined);
+        }
+    };
+    const setOnLimit = async (onLimit: OnLimit): Promise<void> => {
+        setBusy(true);
+        setSaid({});
+        try {
+            onView(await api.chooseBrain({ onLimit }));
+            setSaid({ notice: t.applied });
+        } catch (e) {
+            setSaid({ error: problemOf(e) });
+        } finally {
+            setBusy(false);
+        }
+    };
+    const onLimit = choice.onLimit ?? 'ask';
+    return (
+        <>
+            <ModelOptions view={view} profile="backup" value={busy && picked !== undefined ? picked : backupShown(choice)} disabled={!mayChoose || busy} onPick={(value) => void apply(value)} />
+            {/* Without a backup: through a speaker (a station, or a computer that answers one) a «Алиса + ваш ИИ»
+                question goes to Alice; in «Микрофон» there is no Alice. */}
+            {turbos.map((helper) => (
+                <p key={helper.id} class="k-sub">
+                    {t.helperState(helper.name, isUp(helper))}{' '}
+                    {backup && where && backupHelper !== helper.id && !shut
+                        ? t.helperIfAway(where.title, backup.model)
+                        : backup && where
+                          ? t.helperBackupIdle
+                          : byMode(t.helperIfAwayStation, t.helperIfAwayComputer)}
+                </p>
+            ))}
+            {backupIdle(choice, [choice.fast, choice.smart].some((pick) => !!helperOf(pick))) && <Note>{tr.brain.backupGatewayIdle}</Note>}
+            {where && <p class="k-sub">{t.backupExplain(where.title, where.cloud)}</p>}
+            {/* A gateway before the limits (0.18) sends no `onLimit`: nothing to choose there. */}
+            {choice.onLimit && (
+                <Section title={t.onLimitTitle}>
+                    <Chips label={t.onLimitTitle}>
+                        {ON_LIMIT.map((option) => (
+                            <ChipButton key={option.id} selected={onLimit === option.id} disabled={!mayChoose || busy} onClick={() => void setOnLimit(option.id)}>
+                                {option.label()}
+                            </ChipButton>
+                        ))}
+                    </Chips>
+                    <p class="k-sub">{t.onLimitSub}</p>
+                </Section>
+            )}
+            {view.note && <Note tone={view.note.kind === 'backupAuto' ? undefined : 'warn'}>{view.note.text}</Note>}
+            <SaidNote said={said} />
+        </>
+    );
+}
+
+/**
+ * «Если Турбо уснёт» → «Думает» on the page of the home (decision of 16.11): the row of the backup, as on «Модель», and
+ * the same window behind it, with its own reading of the gateway.
  */
 export function BackupChoice() {
     const panel = usePanel();
     const [view, setView] = useState<BrainView | null>(null);
     const [error, setError] = useState<string | null>(null);
-    const [busy, setBusy] = useState(false);
-    /** What the person picked, while its answer is on its way. */
-    const [picked, setPicked] = useState<string | undefined>(undefined);
-    const [note, setNote] = useState<CardNote>({});
-    const mayChoose = can('models.manage');
+    const [open, setOpen] = useState(false);
     // Every 15 s and on the gateway's news: the backup the gateway sets itself right after a choice shows at once.
     usePoll({
         every: 15_000,
@@ -779,116 +1257,37 @@ export function BackupChoice() {
                 (e) => setError(problemOf(e)),
             ),
     });
-    if (!view)
-        return (
-            <p class="w-cap m-0" role={error ? 'alert' : undefined}>
-                {error ?? tr.brain.askingGateway}
-            </p>
-        );
-    const { choice, providers } = view;
-    const backup = choice.backup ?? null;
-    const where = backupPlace(view);
-    const helperOf = (pick: BrainPick | null | undefined) => (pick ? providers.find((provider) => provider.id === pick.provider)?.helper : undefined);
-    // Турбо, чья модель отвечает (кроме сервера моделей этого компьютера: о нём — заметка шлюза).
-    const turbos = [choice.fast, choice.smart]
-        .map((pick) => helperOf(pick))
-        .filter((helper, i, all): helper is NonNullable<ProviderView['helper']> => !!helper && !helper.builtin && all.findIndex((other) => other?.id === helper.id) === i);
-    const isUp = (helper: NonNullable<ProviderView['helper']>) => helper.state === 'up' || helper.state === 'self';
-    const backupHelper = helperOf(backup)?.id;
-    const besideMain = !!backupHelper && [choice.fast, choice.smart].some((pick) => helperOf(pick)?.id === backupHelper);
-    const shut = view.note?.kind === 'backupClosed' && !besideMain;
-    const apply = async (value: string): Promise<void> => {
-        setBusy(true);
-        setPicked(value);
-        setNote({});
-        try {
-            setView(await api.chooseBrain({ backup: backupOf(value, !!choice.autoBackup) }));
-            setNote({ notice: tr.brain.applied });
-        } catch (e) {
-            setNote({ error: problemOf(e) });
-        } finally {
-            setBusy(false);
-            setPicked(undefined);
-        }
-    };
-    const setOnLimit = async (onLimit: OnLimit): Promise<void> => {
-        setBusy(true);
-        setNote({});
-        try {
-            setView(await api.chooseBrain({ onLimit }));
-            setNote({ notice: tr.brain.applied });
-        } catch (e) {
-            setNote({ error: problemOf(e) });
-        } finally {
-            setBusy(false);
-        }
-    };
-    const onLimit = choice.onLimit ?? 'ask';
+    if (!view) return error ? <Note tone="danger">{error}</Note> : <SkeletonRows rows={1} icon label={tr.brain.reading} />;
     return (
-        <div class="flex flex-col gap-6">
-            <select
-                class="field max-w-full min-w-0"
-                aria-label={tr.brain.backup}
-                value={busy && picked !== undefined ? picked : backupShown(choice)}
-                disabled={!mayChoose || busy}
-                onChange={(e) => void apply((e.target as HTMLSelectElement).value)}
-            >
-                {modelOptions(view, 'backup')}
-            </select>
-            {/* Without a backup: through a speaker — a station, or a computer that answers one — an «Алиса + ваш ИИ»
-                question goes to Alice; in «Микрофон» there is no Alice. */}
-            {turbos.map((helper) => (
-                <p key={helper.id} class="w-cap m-0">
-                    <b>{helper.name}</b> · {isUp(helper) ? tr.helpers.brainHelperOnline : tr.helpers.brainHelperOffline}.{' '}
-                    {backup && where && backupHelper !== helper.id && !shut
-                        ? tr.helpers.brainIfAway(where.title, backup.model)
-                        : byMode(tr.helpers.brainIfAwayNoneStation, tr.helpers.brainIfAwayNoneComputer)(
-                              backup && where ? tr.helpers.brainBackupIdle : tr.helpers.brainNoBackup,
-                          )}
-                </p>
-            ))}
-            {backupIdle(choice, [choice.fast, choice.smart].some((pick) => !!helperOf(pick))) && <p class="w-cap m-0">{tr.brain.backupGatewayIdle}</p>}
-            {where && <p class="w-cap m-0">{tr.brain.backupExplain(where.title, where.cloud)}</p>}
-            {/* A gateway before the limits (0.18) sends no `onLimit`: nothing to choose there. */}
-            {choice.onLimit && (
-                <div class="flex flex-col gap-4 mt-4">
-                    <b class="w-cap">{tr.brain.onLimitTitle}</b>
-                    <div class="flex gap-6 flex-wrap" role="group" aria-label={tr.brain.onLimitTitle}>
-                        {ON_LIMIT.map((option) => (
-                            <button
-                                key={option.id}
-                                type="button"
-                                aria-pressed={onLimit === option.id}
-                                class={`pill ${onLimit === option.id ? 'pill-pick' : 'pill-off'} cursor-pointer py-8 px-14 min-h-32`}
-                                disabled={!mayChoose || busy}
-                                onClick={() => void setOnLimit(option.id)}
-                            >
-                                {option.label()}
-                            </button>
-                        ))}
-                    </div>
-                    <p class="w-cap m-0">{tr.brain.onLimitSub}</p>
-                </div>
-            )}
-            {view.note && (
-                <p class={`w-cap m-0${view.note.kind === 'backupAuto' ? '' : ' c-pill-yandex-fg'}`} role="status">
-                    {view.note.text}
-                </p>
-            )}
-            {note.error && (
-                <p class="w-cap m-0 c-dot-offline" role="alert">
-                    {note.error}
-                </p>
-            )}
-            {note.notice && (
-                <p class="w-cap m-0" role="status">
-                    {note.notice}
-                </p>
+        <div class="k-set-main-picks">
+            <RowGroup>
+                <Row
+                    icon={
+                        <Tile>
+                            <KShield size={16} />
+                        </Tile>
+                    }
+                    title={tr.brain.backup}
+                    sub={tr.brain.backupSub}
+                    value={<span class="k-set-main-clip">{backupWords(view.choice)}</span>}
+                    onClick={() => setOpen(true)}
+                />
+            </RowGroup>
+            {open && (
+                <Sheet title={tr.brain.backupTitle} about={tr.brain.backupAbout} onClose={() => setOpen(false)}>
+                    <BackupPicker view={view} onView={setView} />
+                </Sheet>
             )}
         </div>
     );
 }
 
+/**
+ * «Добавить аккаунт ИИ»: which one first (ready services and an own address), then its key, address and fields.
+ * «Проверить и сохранить» saves and checks at once; the first account that works is offered to answer. A service with
+ * a sign-in (OpenRouter) needs no key pasted: «Войти через …» adds the account without one, the key comes with the
+ * sign-in.
+ */
 function AddProvider({
     presets,
     firstOne,
@@ -898,11 +1297,12 @@ function AddProvider({
 }: {
     presets: ProviderPreset[];
     firstOne: boolean;
-    /** Код приглашения DuoWave уже у шлюза: вход DuoWave — «Получить подарок». */
+    /** DuoWave's invite code is already at the gateway: DuoWave's sign-in is «Получить подарок». */
     invite: boolean;
     onClose: () => void;
     onDone: (fresh?: BrainView) => void;
 }) {
+    const t = tr.brain;
     const [preset, setPreset] = useState<ProviderPreset | null>(null);
     const [key, setKey] = useState('');
     const [url, setUrl] = useState('');
@@ -911,12 +1311,11 @@ function AddProvider({
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<{ provider: ProviderView; check: ProviderCheck } | null>(null);
-    /** Провайдер, уже добавленный входом: ключ, вставленный потом, ложится на него, а не на второго такого же. */
+    /** An account already added by a sign-in: a key pasted later goes to it, not to a second one like it. */
     const [created, setCreated] = useState<ProviderView | null>(null);
     /**
-     * Код приглашения DuoWave (замечание 19 после 0.18.2: здесь его было негде ввести): что в поле, идёт ли сохранение.
-     * Код — до входа: подарок даётся только при самом первом входе на сайте. Шлюз запомнит код и приложит его к входу
-     * DuoWave (PUT /api/v1/brain/invite).
+     * DuoWave's invite code (remark 19 after 0.18.2: there was nowhere to type it here): what is typed and whether it is
+     * being saved. The code goes before the sign-in: the gift comes only at the very first sign-in on the site.
      */
     const [inviteDraft, setInviteDraft] = useState('');
     const [inviteBusy, setInviteBusy] = useState(false);
@@ -954,7 +1353,7 @@ function AddProvider({
         options: fields,
     });
 
-    /** Войти: провайдер добавляется без ключа (если его ещё нет), потом страница сервиса. */
+    /** Sign in: the account is added without a key (if it is not there yet), then the service's page. */
     const beginSignIn = (chosen: ProviderPreset, service: string) =>
         signIn.start('new', service, async () => {
             const provider = created ?? (await api.addProvider({ preset: chosen.id, ...fieldsOf(chosen) }));
@@ -1009,19 +1408,21 @@ function AddProvider({
 
     if (!preset) {
         return (
-            <Sheet title={tr.brain.addTitle} about={tr.brain.addAbout} onClose={onClose}>
-                <div class="win-group">
-                    {presets.map((entry) => (
-                        <button key={entry.id} class="win-row win-choice text-left" onClick={() => start(entry)}>
-                            <ProviderIcon brand={entry.brand} size={32} />
-                            <span class="win-row-main">
-                                <span class="win-row-t">{entry.title}</span>
-                                <span class="win-row-s">{entry.description}</span>
-                            </span>
-                            {entry.local && <span class="pill pill-own">{tr.brain.pillHome}</span>}
-                        </button>
-                    ))}
-                </div>
+            <Sheet title={t.addTitle} about={t.addAbout} onClose={onClose}>
+                <RowGroup>
+                    {[...presets]
+                        .sort((a, b) => a.order - b.order)
+                        .map((entry) => (
+                            <Row
+                                key={entry.id}
+                                icon={<ProviderIcon brand={entry.brand} title={entry.title} />}
+                                title={entry.title}
+                                sub={entry.description}
+                                value={entry.local ? <Chip tone="ok">{t.home}</Chip> : undefined}
+                                onClick={() => start(entry)}
+                            />
+                        ))}
+                </RowGroup>
             </Sheet>
         );
     }
@@ -1029,198 +1430,151 @@ function AddProvider({
     const words = result ? checkWords(result.check) : null;
     const keyless = !!preset.signIn?.keyless;
     const duowave = preset.id === 'duowave';
-    const spin = (on: boolean) => on && <span class="spinner spinner-sm" aria-hidden="true" />;
+    const signInLabel = signIn.starting
+        ? t.opening
+        : duowave
+          ? invite
+              ? t.inviteGift
+              : t.inviteNoCode
+          : (preset.signIn?.label ?? t.signInWith(preset.signIn?.with ?? preset.title));
     const signInButton = (main: boolean) =>
         preset.signIn && (
-            <button
-                type="button"
-                class={main ? 'btn btn-main' : 'btn btn-plain btn-sm self-start'}
-                disabled={busy || signIn.starting}
-                aria-busy={signIn.starting || undefined}
-                onClick={() => preset.signIn && beginSignIn(preset, preset.signIn.with)}
-            >
-                {spin(signIn.starting)}
-                {signIn.starting
-                    ? tr.brain.opening
-                    : duowave
-                      ? invite
-                          ? tr.brain.inviteGift
-                          : tr.brain.inviteNoCode
-                      : (preset.signIn.label ?? tr.brain.signInWith(preset.signIn.with))}
-            </button>
+            <Button kind={main ? 'dark' : 'plain'} busy={signIn.starting} disabled={busy} onClick={() => preset.signIn && beginSignIn(preset, preset.signIn.with)}>
+                {signInLabel}
+            </Button>
         );
-    // Внизу: «Назад» к выбору и главное — «Проверить и сохранить» или, когда ключ не нужен, «Войти через …»;
-    // после проверки — «Отвечать им» (первый провайдер). Закрыть — крестиком.
+    // At the bottom: «Назад» to the list and the main one — «Проверить и сохранить» or, when no key is needed,
+    // «Войти через …»; after the check — «Отвечать моделью …» (the first account). The cross closes.
     const footer = result ? (
         firstOne && result.check.ok && result.check.model ? (
-            <button class="btn btn-main" disabled={busy} aria-busy={busy || undefined} onClick={() => void useIt()}>
-                {spin(busy)}
-                {tr.brain.useIt(result.check.model)}
-            </button>
+            <Button kind="dark" busy={busy} onClick={() => void useIt()}>
+                {t.useIt(result.check.model)}
+            </Button>
         ) : undefined
     ) : (
         <>
-            <button class="btn btn-plain" onClick={() => setPreset(null)}>
-                {tr.brain.back}
-            </button>
+            <Button onClick={() => setPreset(null)}>{t.back}</Button>
+            <span class="k-win-grow" />
             {keyless ? (
                 signInButton(true)
             ) : (
-                <button
-                    class="btn btn-main"
-                    disabled={busy || (preset.needsKey && !key.trim()) || (preset.editableUrl && !url.trim())}
-                    aria-busy={busy || undefined}
-                    onClick={() => void save()}
-                >
-                    {spin(busy)}
-                    {busy ? tr.brain.checking : tr.brain.checkAndSave}
-                </button>
+                <Button kind="dark" busy={busy} disabled={(preset.needsKey && !key.trim()) || (preset.editableUrl && !url.trim())} onClick={() => void save()}>
+                    {busy ? t.checking : t.checkAndSave}
+                </Button>
             )}
         </>
     );
+    const home = preset.local || (preset.editableUrl && url.trim() && isHomeAddress(url.trim()));
     return (
         <Sheet
             title={preset.title}
-            about={
-                preset.local || (preset.editableUrl && url.trim() && isHomeAddress(url.trim()))
-                    ? tr.brain.aboutHome
-                    : preset.editableUrl && !url.trim()
-                      ? tr.brain.aboutOwnAddress
-                      : tr.brain.aboutInternet
-            }
-            icon={<ProviderIcon brand={preset.brand} size={44} />}
+            about={home ? t.aboutHomeAddress : preset.editableUrl && !url.trim() ? t.aboutOwnAddress : t.aboutInternet}
+            icon={<ProviderMark brand={preset.brand} title={preset.title} big />}
             onClose={onClose}
             footer={footer}
         >
             {!result && (
                 <>
-                    <p class="win-lead">{preset.description}</p>
+                    <p class="k-lead">{preset.description}</p>
                     {preset.signIn && (
-                        <WinSection group>
-                            <div class="win-row is-col">
-                                {/* DuoWave: сначала код приглашения — над входом, до него; принят — строкой, и вход приносит
-                                    подарок. Кода нет — «Войти через DuoWave без кода». */}
-                                {duowave &&
-                                    (invite ? (
-                                        <span class="win-row-s" role="status">
-                                            {tr.brain.inviteHere}
-                                        </span>
-                                    ) : (
-                                        <form
-                                            class="flex gap-6"
-                                            style={{ alignItems: 'flex-end' }}
-                                            onSubmit={(e) => {
-                                                e.preventDefault();
-                                                void saveInvite();
-                                            }}
-                                        >
-                                            <label class="flex flex-col gap-6 flex-1">
-                                                <span class="win-label">{tr.brain.inviteAsk}</span>
-                                                <span class="win-row-s">{tr.brain.inviteWhy}</span>
-                                                <input
-                                                    class="field"
+                        <Section title={t.signInSection}>
+                            {/* DuoWave: the invite code first, above the sign-in; accepted — a line, and the sign-in
+                                brings the gift. No code — «Войти через DuoWave без кода». */}
+                            {duowave &&
+                                (invite ? (
+                                    <Note>{t.inviteHere}</Note>
+                                ) : (
+                                    <form
+                                        class="k-set-main-inline"
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
+                                            void saveInvite();
+                                        }}
+                                    >
+                                        <Field label={t.inviteAsk}>
+                                            {(id) => (
+                                                <Input
+                                                    id={id}
                                                     autocomplete="off"
                                                     spellcheck={false}
                                                     placeholder="s_…"
                                                     value={inviteDraft}
-                                                    onInput={(e) => setInviteDraft((e.target as HTMLInputElement).value)}
+                                                    onInput={(event) => setInviteDraft((event.target as HTMLInputElement).value)}
                                                 />
-                                            </label>
-                                            <button
-                                                type="submit"
-                                                class="btn btn-main btn-sm"
-                                                disabled={!inviteDraft.trim() || inviteBusy}
-                                                aria-busy={inviteBusy || undefined}
-                                            >
-                                                {spin(inviteBusy)}
-                                                {tr.brain.inviteSave}
-                                            </button>
-                                        </form>
-                                    ))}
-                                {!keyless && signInButton(false)}
-                                {keyless ? (
-                                    <span class="win-row-s">
-                                        {tr.brain.keylessNote(preset.signIn.with)}
-                                        {preset.usageUrl && (
-                                            <>
-                                                {' '}
-                                                <a class="c-accent-text" href={preset.usageUrl} target="_blank" rel="noopener noreferrer">
-                                                    {tr.brain.limits}
-                                                </a>
-                                            </>
-                                        )}
-                                    </span>
-                                ) : (
-                                    <span class="win-row-s">{tr.brain.keyCreated(preset.signIn.with)}</span>
-                                )}
-                                {signIn.steps}
-                            </div>
-                        </WinSection>
+                                            )}
+                                        </Field>
+                                        <Button type="submit" busy={inviteBusy} disabled={!inviteDraft.trim()}>
+                                            {t.inviteSave}
+                                        </Button>
+                                    </form>
+                                ))}
+                            {duowave && !invite && <p class="k-small">{t.inviteWhy}</p>}
+                            {!keyless && <div>{signInButton(false)}</div>}
+                            <p class="k-sub">{keyless ? t.keylessNote(preset.signIn.with) : t.keyCreated(preset.signIn.with)}</p>
+                            {keyless && preset.usageUrl && (
+                                <div class="k-set-main-links">
+                                    <Button kind="outline" size="sm" href={preset.usageUrl} target="_blank">
+                                        {t.limits}
+                                    </Button>
+                                </div>
+                            )}
+                            {signIn.steps && <Steps>{signIn.steps}</Steps>}
+                        </Section>
                     )}
                     <form
-                        class="flex flex-col gap-14"
-                        onSubmit={(e) => {
-                            e.preventDefault();
+                        class="k-page"
+                        onSubmit={(event) => {
+                            event.preventDefault();
                             void save();
                         }}
                     >
                         {preset.editableUrl && (
-                            <label class="flex flex-col gap-6">
-                                <span class="win-label">{tr.brain.address}</span>
-                                <input class="field" value={url} placeholder="http://localhost:8000/v1" onInput={(e) => setUrl((e.target as HTMLInputElement).value)} />
-                            </label>
+                            <Field label={t.address}>
+                                {(id) => <Input id={id} mono value={url} placeholder="http://localhost:8000/v1" onInput={(event) => setUrl((event.target as HTMLInputElement).value)} />}
+                            </Field>
                         )}
                         {!keyless && (
-                            <label class="flex flex-col gap-6">
-                                <span class="win-label">{preset.needsKey ? tr.brain.keyField : tr.brain.keyFieldOptional}</span>
-                                <input
-                                    class="field"
-                                    type="password"
-                                    autocomplete="off"
-                                    value={key}
-                                    onInput={(e) => setKey((e.target as HTMLInputElement).value)}
-                                />
-                                {preset.keyUrl && (
-                                    <a class="win-hint c-accent-text self-start" href={preset.keyUrl} target="_blank" rel="noopener noreferrer">
-                                        {tr.brain.whereKey}
-                                    </a>
-                                )}
-                            </label>
+                            <Field
+                                label={preset.needsKey ? t.keyField : t.keyFieldOptional}
+                                note={
+                                    preset.keyUrl && (
+                                        <a class="k-link" href={preset.keyUrl} target="_blank" rel="noopener noreferrer">
+                                            {t.whereKey}
+                                        </a>
+                                    )
+                                }
+                            >
+                                {(id) => <Input id={id} type="password" mono autocomplete="off" value={key} onInput={(event) => setKey((event.target as HTMLInputElement).value)} />}
+                            </Field>
                         )}
                         {keyless && preset.keyUrl && (
-                            <a class="win-hint c-accent-text self-start" href={preset.keyUrl} target="_blank" rel="noopener noreferrer">
-                                {tr.brain.whereKey}
+                            <a class="k-link" href={preset.keyUrl} target="_blank" rel="noopener noreferrer">
+                                {t.whereKey}
                             </a>
                         )}
                         {(preset.fields ?? []).map((field) => (
-                            <label key={field.id} class="flex flex-col gap-6">
-                                <span class="win-label">{field.title}</span>
-                                <input
-                                    class="field"
-                                    value={fields[field.id] ?? ''}
-                                    placeholder={field.placeholder}
-                                    onInput={(e) => setFields((all) => ({ ...all, [field.id]: (e.target as HTMLInputElement).value }))}
-                                />
-                            </label>
+                            <Field key={field.id} label={field.title}>
+                                {(id) => (
+                                    <Input
+                                        id={id}
+                                        value={fields[field.id] ?? ''}
+                                        placeholder={field.placeholder}
+                                        onInput={(event) => setFields((all) => ({ ...all, [field.id]: (event.target as HTMLInputElement).value }))}
+                                    />
+                                )}
+                            </Field>
                         ))}
-                        <label class="flex flex-col gap-6">
-                            <span class="win-label">{tr.brain.titleField}</span>
-                            <input class="field" value={title} placeholder={preset.title} onInput={(e) => setTitle((e.target as HTMLInputElement).value)} />
-                        </label>
+                        <Field label={t.titleField}>
+                            {(id) => <Input id={id} value={title} placeholder={preset.title} onInput={(event) => setTitle((event.target as HTMLInputElement).value)} />}
+                        </Field>
+                        {/* Enter in a field saves, as the main button does. */}
+                        <button type="submit" hidden />
                     </form>
-                    <p class="win-note">{keyless ? byMode(tr.brain.loginStoredSpeaker, tr.brain.loginStoredComputer) : tr.brain.keyStored}</p>
+                    <p class="k-small">{keyless ? byMode(t.loginStoredSpeaker, t.loginStoredComputer) : t.keyStored}</p>
                 </>
             )}
-            {result && words && (
-                <p role="status" class={words.ok ? 'win-callout is-calm m-0' : 'win-callout m-0'}>
-                    {words.ok ? tr.brain.savedOk(words.text) : tr.brain.savedFailed(words.text)}
-                </p>
-            )}
-            {error && (
-                <p role="alert" class="win-callout m-0">
-                    {error}
-                </p>
-            )}
+            {result && words && <Note tone={words.ok ? undefined : 'warn'}>{words.ok ? t.savedOk(words.text) : t.savedFailed(words.text)}</Note>}
+            {error && <Note tone="danger">{error}</Note>}
         </Sheet>
     );
 }

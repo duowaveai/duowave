@@ -9,8 +9,8 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 pub use duowave_pc::{
-    calls, capabilities, characters, helpers, home, home_server, mcp, models, permissions, placement, platform,
-    settings, speech, stations, voice_lab, works,
+    calls, capabilities, characters, helpers, home, home_server, mcp, models, own_agent, permissions, placement,
+    platform, settings, speech, stations, voice_lab, works,
 };
 
 use crate::access::AccessService;
@@ -41,6 +41,25 @@ mod tests;
 /// What the computer's floor says at the program's start, before the configuration is read (`duowave_pc::install`).
 pub fn install() {
     duowave_pc::install();
+}
+
+/// This computer's addresses toward the boxes on it, for an agent that runs in one (docs/plans/own-agent/home-agent.md,
+/// stage 1): Windows as WSL's network sees it, Docker's bridge on Linux. There 127.0.0.1 is the box itself.
+pub fn box_hosts() -> Vec<(String, String)> {
+    stations::connect::station_connect::host_interfaces()
+        .into_iter()
+        .filter(|iface| iface.ipv4 && !iface.internal)
+        .filter_map(|iface| {
+            let name = iface.name.to_lowercase();
+            if name.contains("wsl") {
+                Some(("wsl".to_string(), iface.address))
+            } else if name == "docker0" {
+                Some(("docker-linux".to_string(), iface.address))
+            } else {
+                None
+            }
+        })
+        .collect()
 }
 
 /// The computer's services in the gateway.
@@ -82,6 +101,8 @@ pub struct Computer {
     pub voice: std::sync::OnceLock<Arc<crate::channel::VoiceChannel>>,
     /// Where the ear's sound waits for the word's program (К10, channel/share.rs).
     pub voice_share: std::sync::OnceLock<u16>,
+    /// The built-in agent in its own Linux machine (own_agent, docs/plans/own-agent/home-agent.md, stage 1).
+    pub own_agent: Arc<own_agent::OwnAgent>,
 }
 
 /// What each step of `App::build` takes of the gateway's base.
@@ -110,6 +131,7 @@ pub struct Building {
     calls: Option<Arc<calls::CallsService>>,
     works: Option<Arc<works::FolderWorks>>,
     claude: Option<Arc<works::plugs::claude::ClaudeByHand>>,
+    own_agent: Option<Arc<own_agent::OwnAgent>>,
 }
 
 /// A step's part that an earlier step made.
@@ -306,6 +328,8 @@ impl Building {
             driven,
         ));
         voice.restore_from_settings(base.settings, Some(models.as_ref()));
+        // «Послушать» at every voice (docs/plans/one-interface.md, stage 10): a phrase in a voice of the catalog.
+        voice.set_catalog(models.clone());
         self.models = Some(models);
     }
 
@@ -509,6 +533,30 @@ impl Building {
         skills.calls.attach_relay(placement::messages::StationMessages::new(station_gateway));
     }
 
+    /// The built-in agent (own_agent): on a Mac in the desktop app, Hermes in its own Linux machine, connected as one
+    /// of «Свой агент»'s connections. AGENT_BOX_FILE runs a machine built here (agent-box/build.sh).
+    pub fn own_agent(
+        &mut self,
+        base: &Base<'_>,
+        access: &Arc<AccessService>,
+        links: &Arc<crate::mcp::agent_link::AgentLinks>,
+    ) {
+        let config = base.config;
+        let data_dir = config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
+        let paths = own_agent::paths_of(&data_dir, config.files.home.as_deref());
+        let local_box = config.app.agent_box_file.clone().filter(|path| path.is_file());
+        self.own_agent = Some(own_agent::OwnAgent::new(
+            paths,
+            config.app.port,
+            config.placement.managed_by.as_deref() == Some("desktop"),
+            local_box,
+            base.settings.clone(),
+            base.secrets.clone(),
+            access.clone(),
+            links.clone(),
+        ));
+    }
+
     /// The calls' Telegram bot among the publishers: where a file can go.
     pub fn publishers(&self, publishers: &crate::capabilities::publish::Publishers) {
         let calls = self.calls.as_ref().expect(MADE);
@@ -548,6 +596,7 @@ impl Building {
             home,
             voice: std::sync::OnceLock::new(),
             voice_share: std::sync::OnceLock::new(),
+            own_agent: self.own_agent.expect(MADE),
         }
     }
 }
@@ -614,6 +663,7 @@ impl Computer {
         if let Some(tts) = &self.managed_tts {
             tts.start();
         }
+        self.own_agent.start();
         Ok(())
     }
 
@@ -647,6 +697,8 @@ impl Computer {
         if let Some(tts) = &self.managed_tts {
             tts.shutdown().await;
         }
+        // The agent's machine is asked to stop and given a little time; it ends with the process anyway.
+        self.own_agent.shutdown().await;
     }
 
     /// The gateway stops: the calls' station clients and sockets end; the homes' links hear that this helper stops
@@ -703,6 +755,8 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
         .merge(works::routes::routes())
         .merge(placement::proxy::routes())
         .merge(crate::channel::routes::routes())
+        .merge(models::variants::router())
+        .merge(own_agent::routes::routes())
 }
 
 /// Outermost: the link's door for a proxy on this computer (a plain upgrade to /home/v1/link) — the proxy passes the
@@ -769,6 +823,7 @@ macro_rules! provides {
 }
 
 provides! {
+    own_agent: Arc<own_agent::OwnAgent>,
     voice_lab: Arc<voice_lab::VoiceLabService>,
     builtin: Arc<helpers::builtin::BuiltinHelper>,
     models: Arc<models::ModelsService>,

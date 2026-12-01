@@ -95,7 +95,7 @@ impl Provider for System {
             (SMART_HOME, crate::tr!("Умный дом")),
             (CONTENT, crate::tr!("Музыка и сказки семьи")),
             (HOME, crate::tr!("Дом: место погоды, ленты новостей")),
-            (BRAIN, crate::tr!("Модель «Мышления»")),
+            (BRAIN, crate::tr!("Модель дома")),
             (MEMORY, crate::tr!("Память: интересы дома")),
             (HEARING, crate::tr!("Слух: распознать речь в своём файле")),
             (PUBLISH, crate::tr!("Публикация: Telegram, страница «смотри и выбирай», страницы площадок")),
@@ -174,7 +174,7 @@ impl Provider for System {
             ],
             BRAIN => vec![
                 Handle::new("speak", Level::Call).titled(&crate::tr!("ответить моделью словами приложения")),
-                Handle::new("write", Level::Call).titled(&crate::tr!("написать текст моделью «Мышления»")),
+                Handle::new("write", Level::Call).titled(&crate::tr!("написать текст моделью дома")),
                 Handle::new("models", Level::Call).titled(&crate::tr!("какие модели есть, чтобы выбрать свою")),
                 Handle::new("agent", Level::Call).titled(&crate::tr!("агент приложения: модель с файлами его папки")),
             ],

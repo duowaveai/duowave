@@ -230,6 +230,13 @@ pub struct Question {
     /// buttons for what was said.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<Offer>,
+    /// What a work system's question expects besides yes or no (docs/plans/onboarding-computer.md, part I): the
+    /// options of a choice, or words. None — yes or no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expects: Option<super::system::Expects>,
+    /// Its «yes» is dangerous: only a tap in the panel gives it — not the voice, the strip or a phone.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dangerous: bool,
 }
 
 /// One more answer a question offers: `switch` to a cheaper set, `hand` to another system; its id and its title.
@@ -243,7 +250,17 @@ pub struct Offer {
 impl Question {
     /// A question of a finished work, not asked aloud yet.
     pub fn new(text: String, until: u64, kind: super::asked::Kind) -> Question {
-        Question { text, until, kind: Some(kind), asked_at: None, outcome: None, reminded: false, offers: Vec::new() }
+        Question {
+            text,
+            until,
+            kind: Some(kind),
+            asked_at: None,
+            outcome: None,
+            reminded: false,
+            offers: Vec::new(),
+            expects: None,
+            dangerous: false,
+        }
     }
 
     /// The question still waits for the person: nobody answered it nor said «not now».

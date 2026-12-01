@@ -5,7 +5,7 @@
  */
 
 import type { AvailabilityView, Placement } from './availability';
-import { VIA, gw, noteAnswer } from './via';
+import { VIA, gw, noteAnswer, ownNow, toOwn } from './via';
 import { language, tr } from './i18n';
 
 /** Ошибка шлюза: его слова из тела ответа (`message`), а нет их — код ответа. */
@@ -118,6 +118,8 @@ function authHeaders(): Record<string, string> {
 /** `signal` обрывает запрос: виджет ушёл со стола, опрос начался заново (poll.ts). */
 /** `keepalive` — запрос переживает уход со страницы (перезагрузку): так уходит последняя правка памяти пульта. */
 async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal, keepalive?: boolean): Promise<T> {
+    // Through the pass unless the call goes to this computer itself (ownApi): only the home's answers say a copy.
+    const pass = VIA && !ownNow();
     const response = await fetch(gw(path), {
         method,
         headers: { Accept: 'application/json', ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}), ...authHeaders() },
@@ -125,11 +127,11 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
         signal,
         keepalive,
     });
-    if (VIA && response.status !== 503) noteAnswer(response.headers.get('x-duowave-copy-at'), response.headers.get('x-duowave-away-since'));
+    if (pass && response.status !== 503) noteAnswer(response.headers.get('x-duowave-copy-at'), response.headers.get('x-duowave-away-since'));
     if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
     // Центр не на связи: компьютер сохранил правку и отдаст её центру, когда тот вернётся (docs/plans/home-and-devices.md,
     // этап 3). Экран показывает эти слова там же, где показал бы отказ, — правка не потеряна, но и не сделана.
-    if (response.status === 202 && VIA) throw new QueuedChange(await response.text().catch(() => ''));
+    if (response.status === 202 && pass) throw new QueuedChange(await response.text().catch(() => ''));
     if (response.status === 204) return undefined as T;
     const envelope = (await response.json()) as { message: T | null };
     return envelope.message as T;
@@ -349,6 +351,19 @@ const del = <T>(path: string) => call<T>('DELETE', path);
  */
 const ear = <T>(method: 'GET' | 'PUT' | 'POST', path: string, body?: unknown) =>
     VIA ? ownCall<T>(method, path, body) : call<T>(method, path, body);
+
+/**
+ * The same calls, to this computer's own gateway past the pass (docs/plans/one-interface-devices.md, stage D7): a
+ * second computer shows the home through the pass, and its window «Этот компьютер» sets its own things here. Without
+ * the pass both are the same gateway.
+ */
+export const ownApi: typeof api = new Proxy({} as typeof api, {
+    get(_target, key) {
+        const value = (api as unknown as Record<string | symbol, unknown>)[key];
+        if (typeof value !== 'function') return value;
+        return (...args: unknown[]) => toOwn(() => (value as (...rest: unknown[]) => unknown).apply(api, args));
+    },
+});
 
 export type Executor = 'own' | 'yandex' | 'unsupported';
 
@@ -727,6 +742,13 @@ export interface BrainView {
         autoBackup?: boolean;
         /** «Когда кончился лимит, а запасной нет» (в «Вместе»): спросить голосом, отдавать Алисе, сказать, когда обновится. */
         onLimit?: OnLimit;
+        /**
+         * «Выбирать самому» (docs/plans/one-interface.md, stage 10): the gateway keeps the fast or the smart model
+         * itself, and `fast` / `smart` say what it took (null: nothing to take, the .env model answers). A gateway
+         * before it sends neither field.
+         */
+        autoFast?: boolean;
+        autoSmart?: boolean;
     };
     status: BrainStatus;
     env: { provider: BrainStatus['provider']; title: string; models: { fast: string; smart: string }; usable: boolean; cloud: boolean };
@@ -1177,12 +1199,21 @@ export interface WhereRow {
     why?: string;
 }
 
+/** The abilities a device may be chosen for («Где работает», docs/plans/one-interface.md, stage 10). */
+export type ChosenAbility = 'hearing' | 'voice' | 'model';
+
 /** `GET /api/v1/helpers` и ответ на каждую перемену списка. */
 export interface HelpersView {
     helpers: HelperView[];
     now: WhereRow[];
     away: Away;
     gateway?: { id: string; name: string };
+    /**
+     * «Где работает» (stage 10): the device chosen for an ability — an entry's id, or `self` for this computer. The home
+     * takes it while it gives the ability (then its `now` row names it first), the list's order otherwise. A gateway
+     * before it sends nothing.
+     */
+    chosen?: Partial<Record<ChosenAbility, string>>;
 }
 
 /** Помощник в /health (`placement.helpers.list`). */
@@ -1544,6 +1575,10 @@ export interface WorkView {
         reminded?: boolean;
         /** Что ещё вопрос лимита предлагает: набор дешевле, другую систему. */
         offers?: WorkOffer[];
+        /** Вопрос системы, который ждёт выбор или слова (docs/plans/onboarding-computer.md, часть I). */
+        expects?: { kind: 'yes_no' } | { kind: 'choice'; options: string[] } | { kind: 'free' };
+        /** Его «да» опасно: только кнопкой в пульте. */
+        dangerous?: boolean;
     };
     origin: TalkOrigin;
     /** Когда итог прозвучал до конца; нет — ещё не сказан. */
@@ -1961,9 +1996,14 @@ export type WindowWhy = 'question' | 'work' | 'ready';
 export interface TalkTurn {
     text: string;
     via?: 'button' | 'answer' | 'text';
+    /** Чат, в который сказано: открытый проект; нет — общий чат (docs/plans/own-agent/home-agent.md). */
+    thread?: string;
+    /** Пульт на телефоне: фраза в чате подписана «Телефон». */
+    from?: 'phone';
     /** Для `answer` — почему микрофон слушал сам: фраза закрытого окна. */
     why?: WindowWhy;
-    heard?: { by: 'home' | 'cloud'; ms?: number };
+    /** Где и чем распознали: `what` — модель слуха (docs/plans/onboarding-computer.md, часть G). */
+    heard?: { by: 'home' | 'cloud'; ms?: number; what?: string };
     voice?: boolean;
     fresh?: boolean;
 }
@@ -1995,12 +2035,20 @@ export async function talk(turn: TalkTurn, onEvent: (event: TalkEvent) => void, 
     await readEvents(response, onEvent);
 }
 
-/** Фраза ответа своим голосом дома: WAV для динамиков компьютера. */
-export async function talkSpeech(text: string, signal?: AbortSignal): Promise<Blob> {
+/**
+ * A voice asked for one phrase apart from the household's choice («Послушать», docs/plans/one-interface.md, stage 10):
+ * a card of the computer's catalog by the ids `/api/v1/models` lists (`tts[].id`, `tts[].voices[].id`), or one of the
+ * cloud's voices (`openaiVoices`). An own voice speaks only while it is the chosen one (409 otherwise: play its sample);
+ * Alice's voice (`modelId: 'yandex'`) never here (409). A gateway before stage 10 ignores it and speaks the household's.
+ */
+export type SpeechVoice = { modelId: string; voiceId?: string } | { cloud: string };
+
+/** Фраза ответа своим голосом дома: WAV для динамиков компьютера; with `voice`, in that voice. */
+export async function talkSpeech(text: string, signal?: AbortSignal, voice?: SpeechVoice): Promise<Blob> {
     const response = await homeFetch('/api/v1/talk/speech', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(voice ? { text, voice } : { text }),
         signal,
     });
     if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
@@ -2272,7 +2320,16 @@ export type LiveMessage =
 /** Что делает ухо приложения этого компьютера (этап 3 аудиоинтерфейса, «К2»): для полосы. */
 export type AppVoiceState = 'quiet' | 'listening' | 'recognizing' | 'thinking' | 'speaking' | 'window';
 
-/** Сообщение живого канала об ухе приложения: состояние, уровень, причина окна, сколько ждать, отложенная мысль. */
+/**
+ * Почему ухо не сделало своё (пилюля, docs/plans/voice-pill.md): нет доступа к микрофону, не выбран слух, микрофон
+ * молчит, ИИ не ответил за минуту, у компьютера нет голоса.
+ */
+export type VoiceProblem = 'mic' | 'hearing' | 'silent' | 'thinking' | 'voice';
+
+/**
+ * Сообщение живого канала об ухе приложения: состояние, уровень, причина окна, сколько ждать, отложенная мысль, что
+ * услышано по ходу, какая фраза ответа звучит, почему не вышло и на каком языке слушает слух.
+ */
 export interface LiveVoice {
     type: 'voice';
     device: string;
@@ -2282,6 +2339,10 @@ export interface LiveVoice {
     wait?: number;
     request?: string;
     parked?: string;
+    heard?: string;
+    saying?: string;
+    problem?: VoiceProblem;
+    language?: string;
 }
 
 /** Ухо приложения сейчас (`GET /api/v1/talk/voice` → `state`). */
@@ -2292,6 +2353,19 @@ export interface VoiceView {
     request?: string;
     parked?: string;
     note?: string;
+    heard?: string;
+    saying?: string;
+    problem?: VoiceProblem;
+    language?: string;
+}
+
+/** Пилюля полосы поверх окон: её рамка в CSS px и есть ли что показать (`POST /api/v1/talk/voice/strip`). */
+export interface StripFit {
+    width: number;
+    height: number;
+    shown: boolean;
+    /** Остров раскрыт (не капсула): Escape и щелчок мимо его сворачивают. */
+    open?: boolean;
 }
 
 /**
@@ -2317,6 +2391,10 @@ export interface TalkVoiceView {
     activation?: KeyActivation;
     /** A tapped thought ends by itself when the person is done (on by default). */
     autoEnd?: boolean;
+    /** Микрофоны этого компьютера по именам (ухо приложения их знает); пусто — без уха. */
+    inputs?: string[];
+    /** Выбранный микрофон; нет — как в системе. С ним компьютер слушает без своего подавления эха. */
+    input?: string | null;
 }
 
 export type KeyActivation = 'hold_or_toggle' | 'push_to_talk' | 'toggle';
@@ -2329,6 +2407,8 @@ export interface TalkVoiceChange {
     key?: string;
     activation?: KeyActivation;
     autoEnd?: boolean;
+    /** Микрофон по имени из `inputs`; null — как в системе. */
+    input?: string | null;
 }
 
 export interface UnsupportedEntry {
@@ -2388,6 +2468,186 @@ export interface LocalAsr {
     language?: string | null;
     /** Модель, которую нужно скачать для этого языка: здесь его не знает ни одна. Скачивает человек. */
     needs?: string | null;
+    /** Слушает интернет (выбрано «через интернет»): модели нет в памяти. */
+    resting?: boolean;
+}
+
+/**
+ * Варианты (docs/plans/onboarding-computer.md, часть F): где слух, мышление и голос работают сейчас, и что нужно
+ * каждому варианту. Шлюз постарше этого не знает: 404.
+ */
+export type VariantId = 'advised' | 'local' | 'cloud' | 'own';
+export type PartFix = 'retry' | 'brain' | 'key' | 'voice' | 'windows' | 'cloud' | 'language';
+
+export interface PartNow {
+    /** here — на этом компьютере, cloud — через интернет, none — ничего ещё нет. */
+    side: 'here' | 'cloud' | 'none';
+    title: string;
+    state: 'ready' | 'preparing' | 'failed' | 'missing';
+    /** Проценты, пока готовится. */
+    progress?: number;
+    problem?: string;
+    fix?: PartFix;
+    service?: 'openai' | 'groq' | 'custom' | 'off';
+}
+
+export interface VariantChipView {
+    modelId: string;
+    voiceId: string;
+    title: string;
+    installed: boolean;
+    active: boolean;
+    license?: string;
+}
+
+export interface HearingRowView {
+    /** Карточка модели: для `activateAsr`. */
+    id: string;
+    model: string;
+    title: string;
+    sizeMb: number;
+    installed: boolean;
+    serving: boolean;
+    /** Точнее для языка дома. */
+    better: boolean;
+}
+
+export interface LocalBrainView {
+    preset: string;
+    title: string;
+    baseUrl: string;
+    models: string[];
+}
+
+export interface VariantsView {
+    hearing: PartNow;
+    thinking: PartNow;
+    voice: PartNow;
+    variant: VariantId;
+    variants: Array<{ id: VariantId; available: boolean; lacks: string[] }>;
+    /** Что уходит с компьютера, одной-двумя фразами. */
+    privacy: string;
+    bridge: { on: boolean; possible: boolean };
+    voices: VariantChipView[];
+    hearings: HearingRowView[];
+    localBrains: LocalBrainView[];
+    language?: string | null;
+}
+
+/**
+ * Лента «Сейчас» хаба (docs/plans/mobile-app.md, «Протокол клиента»; docs/plans/onboarding-computer.md, часть I): её
+ * рисуют и пульт, и телефон — одинаково. Карточка — детали `bus/cards.rs` (cards/card.tsx `CardData`).
+ */
+export interface ClientCardView {
+    id: string;
+    from: { kind: 'work' | 'app' | 'hub'; id: string; system?: string };
+    title: string;
+    state: 'asking' | 'going' | 'queued' | 'done' | 'failed';
+    card: Record<string, unknown>;
+    updatedAt: number;
+    /** Одна кнопка строки «Сейчас» (docs/plans/own-agent/home-agent.md, этап 11): первый ответ вопроса, «Стоп», «Открыть». */
+    verb?: { text: string; tap: string; with?: unknown };
+    /** Проект, в котором попросили; нет — общий чат. */
+    thread?: { id: string; title: string };
+    /** В чате есть строка этого дела: «Открыть» ведёт в чат (или в проект), иначе — на страницу дела. */
+    chat?: boolean;
+}
+
+/**
+ * Чат (docs/plans/own-agent/home-agent.md, этапы 6 и 8): общий чат человека — его и общий чат дома одним разговором —
+ * и проекты. Строки пишет шлюз сам: фразу и ответ, вопрос и конец работы (crates/duowave-brain/src/talk/chat.rs).
+ */
+export interface ThreadView {
+    id: string;
+    kind: 'main' | 'project';
+    title: string;
+    /** Папка проекта в домашней папке DuoWave: `Projects/<имя>`. */
+    folder?: string;
+    archived: boolean;
+    createdAt: number;
+    updatedAt: number;
+    /** Последняя строка, коротко. */
+    last?: string;
+    /** Его работы, которые ждут человека, и те, что идут. */
+    waiting: number;
+    going: number;
+}
+
+export interface ThreadsView {
+    main: ThreadView;
+    projects: ThreadView[];
+}
+
+/** Ключ, которого ждёт вещь мастерской: поле в карточке. */
+export interface ChatKeyNeed {
+    key: string;
+    title: string;
+    description?: string;
+}
+
+/** Черновик мастерской в чате: рисуется живым. */
+export interface ChatDraft {
+    id: string;
+    stage: string;
+    face: string;
+    nonce: number;
+    keys: ChatKeyNeed[];
+}
+
+export type ChatCardView =
+    | {
+          kind: 'work';
+          work: string;
+          title: string;
+          /** Состояние, когда строку писали: `working`, `ready`, `done`, `failed`… */
+          then: string;
+          /** Свёрнута: работу несёт строка ниже, или работы уже нет. */
+          folded: boolean;
+          card?: ClientCardView;
+          draft?: ChatDraft;
+      }
+    | { kind: 'day'; day: string }
+    | { kind: 'key'; title: string };
+
+export interface ChatLineView {
+    id: number;
+    at: number;
+    who: 'person' | 'character' | 'system';
+    text: string;
+    /** Откуда фраза: `speaker`, `computer`, `phone`, `telegram`. */
+    channel?: string;
+    /** Имя колонки, которой сказали: «Кухня». */
+    place?: string;
+    /** Кто сказал, когда это не вы. */
+    by?: string;
+    card?: ChatCardView;
+}
+
+export interface ChatPageView {
+    thread: ThreadView;
+    lines: ChatLineView[];
+    more: boolean;
+    /** Слова хранятся сейчас: память включена и не на паузе. */
+    kept: boolean;
+}
+
+export interface ClientNowView {
+    protocol: number;
+    sections: Array<{ id: 'asking' | 'going' | 'done' | string; title: string; cards: ClientCardView[] }>;
+}
+
+export interface ClientTapped {
+    said: string;
+    card?: ClientCardView;
+    /** Открыть пульт (на этой работе): ответ даёт только он. */
+    open?: 'panel';
+}
+
+export interface VariantChange {
+    variant?: VariantId;
+    hearing?: 'here' | 'cloud';
+    voice?: 'here' | 'cloud';
+    bridge?: boolean;
 }
 
 /** Сервер своего голоса, который ставит и держит приложение (docs/plans/speech-servers.md, этап 5). */
@@ -3582,6 +3842,8 @@ export interface CatalogEntry {
     version: string;
     title: string;
     description?: string | null;
+    /** The languages it speaks, its own first; none from an older gateway — Russian. */
+    languages?: string[];
     license?: string | null;
     verified?: boolean;
     runs?: string[];
@@ -3927,6 +4189,135 @@ export interface TelegramStranger {
     hint: string;
     at: string;
 }
+
+/** Вид своего агента: Hermes, OpenClaw или другой с адресом, как у OpenAI. */
+export type AgentKind = 'hermes' | 'openclaw' | 'other';
+
+/** Подключённый агент (docs/plans/own-agent/first-version.md): по адресу и ключу, на этом компьютере или в облаке. */
+export interface AgentLinkView {
+    /** Id ключа DuoWave, сделанного для агента. */
+    id: string;
+    /** Его система работ, `agent-<id>`: поле `system` его работ. */
+    system: string;
+    /** «Hermes», «OpenClaw», «Другой агент»; встроенный агент — «Агент». */
+    title: string;
+    kind: AgentKind;
+    /** Адрес агента: `http://127.0.0.1:8642` или `https://…`. */
+    address: string;
+    model: string;
+    /** Как его называют голосом: «Гермес». */
+    names: string[];
+    /** Адрес на этом компьютере или в домашней сети. */
+    home: boolean;
+    createdAt: string;
+    /** Встроенный агент DuoWave (машина на этом Mac): его зовут «Агент», что бы ни отвечало внутри. Шлюз постарше поля не знает. */
+    own?: boolean;
+}
+
+/** Итог проверки агента: что показать (`line`), а прошла — кто он и его модели. */
+export interface AgentCheck {
+    ok: boolean;
+    /** «Hermes отвечает», «Ключ не подходит.», «По этому адресу никто не отвечает.» */
+    line: string;
+    kind?: AgentKind;
+    title?: string;
+    model?: string;
+    models?: string[];
+}
+
+/** Что вставить в настройки агента дома: адрес домашней линии DuoWave и ключ к ней, показывается один раз. */
+export interface AgentSnippet {
+    /** Адрес домашней линии DuoWave для агента. */
+    url: string;
+    /** Ключ DuoWave: показывается один раз. */
+    token: string;
+    /** Готовые строки для config.yaml Hermes. */
+    hermes: string;
+    /** Готовые строки для настроек OpenClaw. */
+    openclaw: string;
+    /** Агенту на этом компьютере в контейнере: адрес DuoWave, как его видно из контейнера (там 127.0.0.1 — сам контейнер). */
+    boxes?: AgentBoxUrl[];
+}
+
+/** Адрес домашней линии из контейнера: docker (host.docker.internal), docker-linux (мост Docker на Linux), wsl. */
+export interface AgentBoxUrl {
+    place: 'docker' | 'docker-linux' | 'wsl' | string;
+    url: string;
+}
+
+/** Агент подключён: он сам, строка ответа («Hermes отвечает») и, агенту дома, строки для его настроек. */
+export interface AgentConnected {
+    link: AgentLinkView;
+    line: string;
+    snippet?: AgentSnippet;
+}
+
+/**
+ * Где встроенный агент (docs/plans/own-agent/home-agent.md, этап 1): `unsupported` — не на этом компьютере (Windows,
+ * Linux, шлюз без приложения для Mac), `off` — выключен, дальше — скачивание машины, её распаковка, запуск, работа,
+ * остановка и сбой.
+ */
+export type OwnAgentPhase = 'unsupported' | 'off' | 'downloading' | 'unpacking' | 'starting' | 'running' | 'stopping' | 'failed';
+
+/** Встроенный агент на Mac: Hermes в своей машине с Linux, одно из подключений «Свой агент». */
+export interface OwnAgentStatus {
+    /** Здесь он может работать: Mac в приложении DuoWave. */
+    supported: boolean;
+    /** Почему здесь нет, словами шлюза. */
+    whyNot?: string;
+    /** Человек включил его. */
+    on: boolean;
+    phase: OwnAgentPhase;
+    /** Скачано или распаковано, байт, из `total`. */
+    bytes: number;
+    total: number;
+    error?: string;
+    /** Три сбоя за пять минут: ждёт «Повторить». */
+    paused: boolean;
+    /** Сколько займёт: память (диск) и ОЗУ, пока работает, МБ. */
+    diskMb: number;
+    ramMb: number;
+    /** Id его подключения среди своих агентов (`GET /api/v1/agent-links`): в карточке он один раз, не в списке. */
+    link?: string;
+    /** Версия Hermes в машине. */
+    hermes: string;
+}
+
+/**
+ * The built-in agent's machine now (`GET /api/v1/own-agent/machine`, docs/plans/one-interface.md, stage 10): its memory
+ * and its own disk while it runs. A machine built before the `stats` word says neither.
+ */
+export interface OwnAgentMachine {
+    running: boolean;
+    memory?: { usedMb: number; totalMb: number };
+    /** In GB, to a tenth. */
+    disk?: { usedGb: number; totalGb: number };
+}
+
+/** Which log of the agent's machine: the sites it opened or was refused (a JSON line each), or its console. */
+export type OwnAgentLogKind = 'net' | 'console';
+
+/** One right of the built-in agent: «Разрешать · Спрашивать · Никогда». */
+export type AgentRight = 'allow' | 'ask' | 'never';
+
+/**
+ * «Что ему можно» (`GET|PUT /api/v1/own-agent/rights`, stage 10). The defaults are what the agent did before the
+ * choice: sites `allow`, commands `ask`, purchases `ask`, homeNetwork `never`. Sites and the home network apply at
+ * the next connection of the machine; commands and purchases at Hermes's next approval (`never` refuses it without
+ * asking, `allow` for both allows it). `hosts` — the sites the person allowed while sites or the home network ask;
+ * `asked` — the ones refused while asking, the newest first, for «Разрешить».
+ */
+export interface OwnAgentRights {
+    sites: AgentRight;
+    commands: AgentRight;
+    purchases: AgentRight;
+    homeNetwork: AgentRight;
+    hosts: string[];
+    asked: string[];
+}
+
+/** A part of the rights to change; `hosts` replaces the whole list. */
+export type OwnAgentRightsChange = Partial<Pick<OwnAgentRights, 'sites' | 'commands' | 'purchases' | 'homeNetwork' | 'hosts'>>;
 
 export interface NewsTopic {
     id: string;
@@ -4352,6 +4743,9 @@ export interface SleepView {
 /** Пауза памяти: на час, до утра (по часам этого браузера) или пока не включат. */
 export type MemoryPause = 'hour' | 'morning' | 'manual';
 
+/** A window event after a character is chosen here: the face on top reads it again. */
+export const CHARACTER_CHOSEN = 'duowave-character-chosen';
+
 export const api = {
     health: () => get<Health>('/health'),
     /** «Как говорить с DuoWave»: микрофон компьютера запирает режим «Своё», колонка возвращает прежний. */
@@ -4374,8 +4768,12 @@ export const api = {
     voicePress: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/press', {}),
     voiceRelease: (heldMs: number) => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/release', { heldMs }),
     voiceStop: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/stop', {}),
+    /** «Стоп» в пилюле: голос замолкает, пилюля остаётся со словами. */
+    voiceHush: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/hush', {}),
     voiceCheck: () => ear<{ ok: boolean; heard: string }>('POST', '/api/v1/talk/voice/check', {}),
     voicePanel: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/panel', {}),
+    /** Страница полосы поверх окон говорит приложению, какого размера пилюля и есть ли что показать. */
+    voiceStrip: (fit: StripFit) => ear<StripFit>('POST', '/api/v1/talk/voice/strip', fit),
     setTalkInput: (input: VoiceInput) => put<VoiceInputSetting>('/api/v1/talk/input', { input }),
     // Колонка
     sessions: () => get<SessionSnapshot[]>('/api/v1/station/sessions'),
@@ -4466,6 +4864,12 @@ export const api = {
     /** «Не давать компьютеру спать» приложения DuoWave на компьютере; managed: false — пульт не в приложении. */
     desktopAwake: () => get<{ managed: boolean; keepAwake?: boolean }>('/api/v1/desktop/awake'),
     setDesktopAwake: (on: boolean) => put<{ managed: boolean; keepAwake: boolean }>('/api/v1/desktop/awake', { on }),
+    /**
+     * «Запускать при входе» of the DuoWave app (stage 10): its login item, the same the tray switches. managed: false —
+     * the panel is not in the app; autostart absent — the system did not say. A gateway without the route answers 404.
+     */
+    desktopAutostart: () => get<{ managed: boolean; autostart?: boolean }>('/api/v1/desktop/autostart'),
+    setDesktopAutostart: (on: boolean) => put<{ managed: boolean; autostart: boolean }>('/api/v1/desktop/autostart', { on }),
     setStationHelper: (on: boolean, station?: string) =>
         post<StationGatewayView>(forStation('/api/v1/placement/helper', station), { on }),
     // Помощники (docs/plans/home-and-helpers.md, блок 1): список, порядок, регулятор, «Где сейчас»; у компьютера — ключ
@@ -4510,6 +4914,9 @@ export const api = {
     removeHelper: (id: string) => del<HelpersView>(`/api/v1/helpers/${encodeURIComponent(id)}`),
     checkHelper: (id: string) => post<HelpersView>(`/api/v1/helpers/${encodeURIComponent(id)}/check`),
     setAway: (away: Away) => put<HelpersView>('/api/v1/helpers/away', { away }),
+    /** «Где работает» (stage 10): a device for one ability (an entry's id, `self` for this computer), null — the order. */
+    chooseHelperDevice: (ability: ChosenAbility, device: string | null) =>
+        put<HelpersView>('/api/v1/helpers/chosen', { ability, device }),
     /** Этот шлюз: его имя, имя по умолчанию и дано ли имя человеком. */
     gatewaySelf: () => get<GatewayView>('/api/v1/gateway/self'),
     /** Имя этого шлюза, как его видят помощники; null — имя по умолчанию. */
@@ -4602,7 +5009,22 @@ export const api = {
     uninstallStation: (address: string) => post<ConnectJob>('/api/v1/stations/connect/uninstall', { address }),
     connectJob: (id: string) => get<ConnectJob>(`/api/v1/stations/connect/jobs/${encodeURIComponent(id)}`),
     // Вход
-    panelState: () => get<{ configured: boolean; accounts: number; needsCode: boolean; station?: boolean }>('/api/v1/auth/state'),
+    panelState: () => get<{ configured: boolean; accounts: number; needsCode: boolean; station?: boolean; windowOnly?: boolean }>('/api/v1/auth/state'),
+    /**
+     * Сессия окна приложения без пароля (docs/plans/onboarding-computer.md, часть K): ключ окна — своему шлюзу, в своём
+     * заголовке. `fresh` — владелец компьютера заведён только что: дальше первые шаги.
+     */
+    windowSession: (key: string) =>
+        fetch(gw('/api/v1/auth/window'), {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', 'X-DuoWave-Window': key },
+            body: '{}',
+        }).then(async (response) => {
+            if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+            return ((await response.json()) as { message: { token: string; user: PanelUser; fresh?: boolean } }).message;
+        }),
+    /** Первый пароль владельца компьютера: старого нет (часть K). */
+    setFirstPassword: (next: string) => put<{ token: string }>('/api/v1/auth/password', { next }),
     setup: (password: string, code?: string) => post<{ token: string; user: PanelUser }>('/api/v1/auth/setup', { password, code }),
     login: (name: string | undefined, password: string) =>
         post<{ token: string; user: PanelUser }>('/api/v1/auth/login', { name, password }),
@@ -4634,6 +5056,43 @@ export const api = {
     telegramChats: () => get<TelegramStranger[]>('/api/v1/connectors/telegram/chats'),
     newsCatalog: () => get<NewsCatalog>('/api/v1/connectors/news/catalog'),
     previewFeed: (url: string) => post<FeedPreview>('/api/v1/connectors/news/preview', { url }),
+    // Свой агент (docs/plans/own-agent/first-version.md): Hermes, OpenClaw или другой по адресу и ключу. Право — настраивать
+    // подключения; подключить и отключить — ещё и давать ключи доступа: подключение делает агенту ключ DuoWave.
+    /** Подключённые агенты. */
+    agentLinks: (signal?: AbortSignal) => get<{ links: AgentLinkView[] }>('/api/v1/agent-links', signal),
+    /** Проверить агента, не подключая: проверка прошла или нет — ответ 200, слова в `line`. */
+    checkAgent: (address: string, key: string) => post<AgentCheck>('/api/v1/agent-links/check', { address, key }),
+    /** Проверить и подключить: проверка не прошла — 422, его слова и есть то, что показать. */
+    connectAgent: (address: string, key: string, model?: string) => post<AgentConnected>('/api/v1/agent-links', { address, key, model }),
+    /** Отключить агента: его ключ к DuoWave перестаёт работать, его работы уходят из «Работ». */
+    disconnectAgent: (id: string) => del<void>(`/api/v1/agent-links/${encodeURIComponent(id)}`),
+    /** Поручить агенту задание: что сказать в ответ («Передала Hermes: …»). */
+    agentTask: (id: string, task: string) => post<{ said: string }>(`/api/v1/agent-links/${encodeURIComponent(id)}/task`, { task }),
+    // Встроенный агент на Mac (docs/plans/own-agent/home-agent.md, этап 1). Читать — право настраивать подключения;
+    // включить, выключить, повторить и удалить — ещё и давать ключи доступа, как подключить агента. Шлюз постарше
+    // отвечает 404: тогда «Подключения» прежние.
+    /** Где он: скачивание, запуск, работа, сбой; сколько займёт. */
+    ownAgent: (signal?: AbortSignal) => get<OwnAgentStatus>('/api/v1/own-agent', signal),
+    /** «Включить агента на этом Mac»: машина скачивается и запускается в фоне, ответ — сразу. */
+    ownAgentOn: () => post<OwnAgentStatus>('/api/v1/own-agent/on'),
+    /** «Выключить»: машина останавливается, её файлы остаются. */
+    ownAgentOff: () => post<OwnAgentStatus>('/api/v1/own-agent/off'),
+    /** «Повторить» после трёх сбоев. */
+    ownAgentRetry: () => post<OwnAgentStatus>('/api/v1/own-agent/retry'),
+    /** «Удалить»: машина, её файлы и подключение; заметки Hermes — тоже, если не `keepNotes`. */
+    ownAgentRemove: (keepNotes: boolean) => del<OwnAgentStatus>(`/api/v1/own-agent${keepNotes ? '?notes=keep' : ''}`),
+    /** «Память и диск машины» (stage 10): the same right as reading the agent. */
+    ownAgentMachine: (signal?: AbortSignal) => get<OwnAgentMachine>('/api/v1/own-agent/machine', signal),
+    /** The last `lines` lines of its log, oldest first (200 when not given, 1000 at most); no log yet — none. */
+    ownAgentLog: (kind: OwnAgentLogKind, lines?: number, signal?: AbortSignal) =>
+        get<{ lines: string[] }>(
+            `/api/v1/own-agent/log?${new URLSearchParams({ kind, ...(lines ? { lines: String(lines) } : {}) })}`,
+            signal,
+        ),
+    /** «Что ему можно» (stage 10). */
+    ownAgentRights: (signal?: AbortSignal) => get<OwnAgentRights>('/api/v1/own-agent/rights', signal),
+    /** A part of the rights; the answer is the whole. Takes the right to change the agent. */
+    setOwnAgentRights: (change: OwnAgentRightsChange) => put<OwnAgentRights>('/api/v1/own-agent/rights', change),
     updates: () => get<UpdateStatus>('/api/v1/updates'),
     checkUpdates: () => post<UpdateStatus>('/api/v1/updates/check'),
     installUpdate: () => post<UpdateStatus>('/api/v1/updates/install'),
@@ -4689,6 +5148,41 @@ export const api = {
     activateAsr: (id: string) => post<{ needsRestart: boolean }>('/api/v1/models/asr/activate', { id }),
     /** Распознавание на этом компьютере, лёгким запросом; local: null — распознаёт сервер. */
     localAsr: () => get<{ local: LocalAsr | null }>('/api/v1/models/asr/local'),
+    variants: (signal?: AbortSignal) => get<VariantsView>('/api/v1/speech/variants', signal),
+    setVariant: (change: VariantChange) => put<VariantsView>('/api/v1/speech/variants', change),
+    localBrains: () => get<{ found: LocalBrainView[] }>('/api/v1/brain/local'),
+    clientNow: (signal?: AbortSignal) => get<ClientNowView>('/api/v1/client/now', signal),
+    /** Чат и проекты (docs/plans/own-agent/home-agent.md, этапы 6 и 8). */
+    talkThreads: (signal?: AbortSignal) => get<ThreadsView>('/api/v1/talk/threads', signal),
+    talkLines: (thread: string, before?: number, signal?: AbortSignal) =>
+        get<ChatPageView>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/messages${before ? `?before=${before}` : ''}`, signal),
+    createProject: (title: string) => post<ThreadView>('/api/v1/talk/threads', { title }),
+    updateProject: (id: string, change: { title?: string; archived?: boolean }) => patch<ThreadView>(`/api/v1/talk/threads/${encodeURIComponent(id)}`, change),
+    deleteProject: (id: string) => del<{ deleted: boolean }>(`/api/v1/talk/threads/${encodeURIComponent(id)}`),
+    /** Ключ вещи мастерской — сразу в хранилище секретов: в слова чата и в модель он не попадает. */
+    saveChatKey: (thread: string, draft: string, key: string, value: string) =>
+        post<{ saved: boolean }>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/key`, { draft, key, value }),
+    /** Проект, который пульт показывает: ухо приложения говорит его фразы туда. */
+    talkFocus: (thread: string | null) => put<{ ok: boolean }>('/api/v1/talk/focus', { thread }),
+    clientTap: (card: string, tap: string, input?: unknown) => post<ClientTapped>('/api/v1/client/tap', { card, tap, with: input ?? {}, value: input ?? {} }),
+    /**
+     * Лента и нажатие от имени другого клиента (`X-DuoWave-Client`): полоса поверх окон рисует не все детали, и её
+     * опасное «да» хаб заменяет на «Подтвердить на компьютере».
+     */
+    clientNowAs: (client: string, signal?: AbortSignal) =>
+        fetch(gw('/api/v1/client/now'), { headers: { Accept: 'application/json', ...authHeaders(), 'X-DuoWave-Client': client }, signal }).then(async (response) => {
+            if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+            return ((await response.json()) as { message: ClientNowView }).message;
+        }),
+    clientTapAs: (client: string, card: string, tap: string, input?: unknown) =>
+        fetch(gw('/api/v1/client/tap'), {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'Content-Type': 'application/json', ...authHeaders(), 'X-DuoWave-Client': client },
+            body: JSON.stringify({ card, tap, with: input ?? {}, value: input ?? {} }),
+        }).then(async (response) => {
+            if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+            return ((await response.json()) as { message: ClientTapped }).message;
+        }),
     restartServer: (which: 'asr' | 'tts') => post<{ restarted: boolean }>(`/api/v1/models/servers/${which}/restart`),
     // Свой голос: модели, дубли, отпечаток. Выбор голоса — тот же activateTts с id `own:<голос>`; при памяти впритык
     // шлюз отвечает 428 с предупреждением, и тот же запрос с anyway запускает всё равно.
@@ -4707,7 +5201,7 @@ export const api = {
             body: wav,
         }).then(async (response) => {
             if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
-            return ((await response.json()) as { message: { text: string; heard: 'home' | 'cloud'; thought?: Thought } }).message;
+            return ((await response.json()) as { message: { text: string; heard: 'home' | 'cloud'; thought?: Thought; model?: string } }).message;
         }),
     addTake: (wav: Blob, passage?: number) =>
         fetch(gw(`/api/v1/voice-lab/draft/takes${passage ? `?passage=${passage}` : ''}`), {
@@ -4749,7 +5243,8 @@ export const api = {
     /** Код со страницы сервиса или адрес страницы после входа — с другого устройства. */
     completeSignIn: (id: string, text: string) => post<{ title: string; note?: string }>('/api/v1/oauth/complete', { id, text }),
     /** `backup`: null — «не нужна» (шлюз сам больше не ставит); 'auto' — «пусть выберет шлюз» (только при `autoBackup`). */
-    chooseBrain: (choice: { fast?: BrainPick | null; smart?: BrainPick | null; backup?: BrainPick | null | 'auto'; effort?: LlmEffort; onLimit?: OnLimit }) =>
+    /** `'auto'` for the fast or the smart model: «Выбирать самому» (stage 10); a pick or null turns it off. */
+    chooseBrain: (choice: { fast?: BrainPick | null | 'auto'; smart?: BrainPick | null | 'auto'; backup?: BrainPick | null | 'auto'; effort?: LlmEffort; onLimit?: OnLimit }) =>
         put<BrainView>('/api/v1/brain/choice', choice),
 
     mcp: () => get<McpView>('/api/v1/mcp'),
@@ -4774,8 +5269,12 @@ export const api = {
 
     // Персонажи: встроенные и из пакетов, с состоянием голоса. Выбор — одно действие: характер и голос.
     characters: () => get<CharactersView>('/api/v1/characters'),
+    // The face on top reads the character again at once (face/state.ts), not after its 10 s pause.
     chooseCharacter: (id: string, input: ChooseInput = {}) =>
-        post<ChooseResult>(`/api/v1/characters/${encodeURIComponent(id)}/choose`, input),
+        post<ChooseResult>(`/api/v1/characters/${encodeURIComponent(id)}/choose`, input).then((result) => {
+            window.dispatchEvent(new Event(CHARACTER_CHOSEN));
+            return result;
+        }),
 
     // Пакеты любого вида и общий каталог. Ставит и удаляет только человек с правом на этот вид.
     packages: () => get<PackagesView>('/api/v1/packages'),
@@ -4881,6 +5380,9 @@ export const api = {
     /** Ответ на вопрос работы кнопкой — тот же, что голосом. Ничего не спрашивает — 409. */
     workAnswer: (id: string, answer: WorkAnswer, to?: string) =>
         post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer, to }),
+    /** Ответ на вопрос системы выбором (номер варианта) или словами. */
+    workReply: (id: string, reply: { choice: number } | { text: string }) =>
+        post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer: 'choice' in reply ? 'choice' : 'free', ...reply }),
     /** Наборы моделей для работ: все, свои и набор дома. */
     workSets: (signal?: AbortSignal) => get<SetsView>('/api/v1/work-sets', signal),
     setWorkSets: (sets: { default?: string; own: ModelSet[] }) => put<SetsView>('/api/v1/work-sets', sets),
@@ -4924,6 +5426,8 @@ export const api = {
     harnesses: (signal?: AbortSignal) => get<{ harnesses: HarnessView[] }>('/api/v1/harnesses', signal),
     /** Плагин DuoWave для Claude Code: записан заново, с командами поставить и убрать. */
     claudePlugin: () => get<ClaudePluginView>('/api/v1/work-systems/claude-code/plugin'),
+    /** Поставить или убрать плагин: шлюз выполняет обе команды сам (решение 12 плана onboarding-computer). */
+    claudePluginRun: (action: 'install' | 'remove') => post<{ done: boolean; output?: string }>(`/api/v1/work-systems/claude-code/plugin/${action}`),
     /** Системы работ: наша, Claude Code в терминале, bb, T3 Code и системы карточек. */
     workSystems: (signal?: AbortSignal) => get<{ systems: WorkSystemView[] }>('/api/v1/work-systems', signal),
     workSystemsSetup: (signal?: AbortSignal) => get<WorkSystemsSetup>('/api/v1/work-systems/setup', signal),

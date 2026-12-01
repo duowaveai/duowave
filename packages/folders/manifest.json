@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-e99d4491bc27",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "title": "Папки",
   "description": "Голосом по домашней папке DuoWave (~/DuoWave): «какие у меня папки», «что в папке Фото», «открой папку Рецепты», «покажи фото из Отпуска», «прочитай файл борщ», «найди рецепт борща», «запиши в папку Рецепты блины два яйца», «что на флешке». В разговоре — «дальше», «предыдущая», «назад», «номер три», «прочитай», «оставь», «закрой», «пауза», «продолжи», «хватит». Фото и видео открываются окном на экране компьютера; большая карточка на столе показывает то же место. Имена файлов вслух — только своим голосом или с галочкой папки; облачной модели — только с галочкой.",
   "api": "^2",
@@ -28,6 +28,56 @@
       "description": "Your DuoWave home folder (~/DuoWave) by voice: what folders there are, what is in a folder, open it, show photos, read a file, find, write a note, what is on a USB drive. In a conversation: next, previous, back, number three, read, keep, close, pause, go on, stop. Photos and videos open in a window on the computer’s screen.",
       "cards": {
         "place": "Folders"
+      },
+      "intents": {
+        "folders": [
+          "what folders do i have",
+          "what folders are there",
+          "what's in my home folder",
+          "my folders",
+          "show my folders"
+        ],
+        "openFolder": [
+          "what's in the folder {name}",
+          "what's in the {name} folder",
+          "open the folder {name}",
+          "open folder {name}",
+          "open the {name} folder",
+          "show the folder {name}",
+          "go to the folder {name}"
+        ],
+        "photos": [
+          "show photos from {name}",
+          "show me photos from {name}",
+          "show pictures from {name}",
+          "show me pictures from {name}"
+        ],
+        "readFile": [
+          "read the file {name}",
+          "read file {name}",
+          "read the document {name}",
+          "open the file {name}",
+          "open the document {name}"
+        ],
+        "find": [
+          "find in my folders {query}",
+          "find the file {query}",
+          "find file {query}",
+          "find the document {query}",
+          "find a recipe for {query}"
+        ],
+        "write": [
+          "write to the folder {rest}",
+          "write in the folder {rest}",
+          "save to the folder {rest}"
+        ],
+        "drive": [
+          "what's on the usb drive",
+          "what's on the flash drive",
+          "open the usb drive",
+          "show the usb drive",
+          "what's on the drive"
+        ]
       }
     }
   },

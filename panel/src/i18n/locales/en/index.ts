@@ -22,6 +22,10 @@ import deskAsk from './deskAsk';
 import onbCharacter from './onbCharacter';
 import onbConnect from './onbConnect';
 import onbTry from './onbTry';
+import onbComputer from './onbComputer';
+import variants from './variants';
+import now from './now';
+import chat from './chat';
 import permissions from './permissions';
 import onbStore from './onbStore';
 import stations from './stations';
@@ -44,6 +48,7 @@ import routes from './routes';
 import mcp from './mcp';
 import connect from './connect';
 import connectors from './connectors';
+import agentConnect from './agentConnect';
 import catalog from './catalog';
 import magicplace from './magicplace';
 import plugins from './plugins';
@@ -71,6 +76,16 @@ import router from './router';
 import egress from './egress';
 import cloudSpeech from './cloudSpeech';
 import voiceHome from './voiceHome';
+import kit from './kit';
+import one from './one';
+import face from './face';
+import apps from './apps';
+import setMain from './setMain';
+import setVoice from './setVoice';
+import setChar from './setChar';
+import setAgent from './setAgent';
+import setHome from './setHome';
+import device from './device';
 
 const en: Translation<Messages> = {
     common,
@@ -93,6 +108,10 @@ const en: Translation<Messages> = {
     onbCharacter,
     onbConnect,
     onbTry,
+    onbComputer,
+    variants,
+    now,
+    chat,
     permissions,
     onbStore,
     stations,
@@ -115,6 +134,7 @@ const en: Translation<Messages> = {
     mcp,
     connect,
     connectors,
+    agentConnect,
     catalog,
     magicplace,
     plugins,
@@ -142,6 +162,16 @@ const en: Translation<Messages> = {
     egress,
     cloudSpeech,
     voiceHome,
+    kit,
+    one,
+    face,
+    apps,
+    setMain,
+    setVoice,
+    setChar,
+    setAgent,
+    setHome,
+    device,
 };
 
 export default en;

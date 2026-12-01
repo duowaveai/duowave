@@ -10,8 +10,8 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { ApiError, HomeVoiceAnswer, HomeVoiceWaiting, TtsPending, api, can, ownCall, problemOf } from '../api';
 import { tr } from '../i18n';
-import { Action } from '../ui/cards';
-import { Progress, needsWhat } from '../ui/needs';
+import { Button, Chip, Note, Progress, Section } from '../kit/parts';
+import { needsWhat } from '../ui/needs';
 import { Sheet } from '../ui/sheet';
 import { VIA } from '../via';
 
@@ -229,7 +229,7 @@ function BackupWhy({ pending }: { pending: Waiting }) {
     if (!backup) return null;
     const who = tr.wizard.quote(plainName(backup.title));
     return (
-        <p class="m-0 t-body-sm">
+        <p class="k-text">
             {tr.voiceHome.backupCant(who)}
             {backup.why ? ` ${backup.why}` : ''} {tr.voiceHome.backupInstall(who, tr.models.quoted(pending.title))}
         </p>
@@ -240,30 +240,25 @@ function BackupWhy({ pending }: { pending: Waiting }) {
 const waitingChip = (pending: Waiting): string =>
     pending.backupOf ? tr.voiceHome.backupChip(tr.wizard.quote(plainName(pending.backupOf.title))) : tr.models.quoted(pending.title);
 
-/** Текст, ход и подробность ждущего голоса. */
+/** The waiting voice's words, its progress and its detail, laid out with the kit. */
 function WaitingText({ waiting, pending }: { waiting: HomeVoiceWaiting; pending: Waiting }) {
     const going = !asksOwner(pending);
     return (
         <>
             <BackupWhy pending={pending} />
-            {/* Запасной ставится — его слова выше; ждёт ответа (память, не вышло) — и слова шлюза об этом. */}
+            {/* A backup voice that installs has its words above; one that waits for an answer (memory, a failure) has the gateway's too. */}
             {!(pending.backupOf && going) && (
-                <p
-                    class={`m-0 t-body-sm${pending.state === 'tight' ? ' c-pill-yandex-fg' : pending.state === 'failed' ? ' c-dot-offline' : ''}`}
-                    role={pending.state === 'failed' ? 'alert' : 'status'}
-                >
-                    {pendingWords(pending, pending.title)}
-                </p>
+                <Note tone={pending.state === 'tight' ? 'warn' : pending.state === 'failed' ? 'danger' : undefined}>{pendingWords(pending, pending.title)}</Note>
             )}
-            {going && pending.progress !== undefined && pending.progress !== null && <Progress percent={pending.progress} label={tr.models.installProgress(pending.title)} />}
-            {pending.detail && <span class="t-caption">{pending.detail}</span>}
-            {asksOwner(pending) && <span class="t-caption">{tr.voiceHome.waitMeanwhile}</span>}
-            {waiting.turbo && !waiting.turbo.up && <span class="t-caption">{tr.models.computerDown}</span>}
+            {going && pending.progress !== undefined && pending.progress !== null && <Progress value={pending.progress} label={tr.models.installProgress(pending.title)} />}
+            {pending.detail && <p class="k-sub">{pending.detail}</p>}
+            {asksOwner(pending) && <p class="k-sub">{tr.voiceHome.waitMeanwhile}</p>}
+            {waiting.turbo && !waiting.turbo.up && <p class="k-sub">{tr.models.computerDown}</p>}
         </>
     );
 }
 
-/** Окно с вопросом — открывается само один раз на ожидание, потом — с пилюли у дока. */
+/** The window with the question: it opens by itself once per wait, then from the pill by the dock. */
 function WaitingSheet({ waiting, pending }: { waiting: HomeVoiceWaiting; pending: Waiting }) {
     const { busy, error, answer } = useAnswer();
     const admin = can('models.manage');
@@ -273,48 +268,41 @@ function WaitingSheet({ waiting, pending }: { waiting: HomeVoiceWaiting; pending
     return (
         <Sheet
             title={tr.voiceHome.waitTitle}
-            meta={<span class="win-chip">{waitingChip(pending)}</span>}
+            meta={<Chip tone="outline">{waitingChip(pending)}</Chip>}
             about={waiting.turbo ? tr.voiceHome.waitOn(waiting.turbo.name) : undefined}
             onClose={closeVoiceWaiting}
             footer={
                 <>
-                    <button class="btn btn-quiet" onClick={closeVoiceWaiting}>
+                    <Button kind="ghost" onClick={closeVoiceWaiting}>
                         {asksOwner(pending) ? tr.voiceHome.waitLater : tr.wizard.close}
-                    </button>
+                    </Button>
+                    <span class="k-win-grow" />
                     {admin && (
-                        <button class="btn btn-plain" disabled={!!busy} aria-busy={busy === 'cancel' || undefined} onClick={() => void answer('cancel').then(done)}>
+                        <Button busy={busy === 'cancel'} disabled={!!busy} onClick={() => void answer('cancel').then(done)}>
                             {tr.models.cancelUpper}
-                        </button>
+                        </Button>
                     )}
                     {admin && pending.state === 'tight' && (
-                        <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'anyway' || undefined} onClick={() => void answer('anyway').then(done)}>
-                            {busy === 'anyway' && <span class="spinner spinner-sm" aria-hidden="true" />}
+                        <Button kind="dark" busy={busy === 'anyway'} disabled={!!busy} onClick={() => void answer('anyway').then(done)}>
                             {tr.models.enableAnyway}
-                        </button>
+                        </Button>
                     )}
                     {admin && pending.state === 'failed' && (
-                        <button class="btn btn-main" disabled={!!busy} aria-busy={busy === 'retry' || undefined} onClick={() => void answer('retry').then(done)}>
-                            {busy === 'retry' && <span class="spinner spinner-sm" aria-hidden="true" />}
+                        <Button kind="dark" busy={busy === 'retry'} disabled={!!busy} onClick={() => void answer('retry').then(done)}>
                             {tr.models.tryAgain}
-                        </button>
+                        </Button>
                     )}
                 </>
             }
         >
-            <div class="flex flex-col gap-8">
-                <WaitingText waiting={waiting} pending={pending} />
-                {!admin && <span class="t-caption">{tr.voiceHome.waitAdminOnly}</span>}
-                {error && (
-                    <p class="win-callout m-0" role="alert">
-                        {error}
-                    </p>
-                )}
-            </div>
+            <WaitingText waiting={waiting} pending={pending} />
+            {!admin && <p class="k-sub">{tr.voiceHome.waitAdminOnly}</p>}
+            {error && <Note tone="danger">{error}</Note>}
         </Sheet>
     );
 }
 
-/** Карточка вверху «Голоса»: тот же вопрос, что в окне, и всё, что ставится, — пока голос ждёт. */
+/** The card on top of «Голос и слух»: the same question as in the window, and all that installs, while a voice waits. */
 export function WaitingCard() {
     const waiting = useVoiceWaiting();
     const { busy, error, answer } = useAnswer();
@@ -323,29 +311,27 @@ export function WaitingCard() {
     if (!waiting || !pending) return null;
     const admin = can('models.manage');
     return (
-        <section class="card glass card-list" aria-labelledby="voice-wait-h">
-            <div class="card-head">
-                <h2 id="voice-wait-h" class="t-title-xs m-0">
-                    {tr.voiceHome.waitTitle}
-                </h2>
-                <span class="t-meta">{waitingChip(pending)}</span>
-            </div>
-            <div class="pending-row">
-                <WaitingText waiting={waiting} pending={pending} />
-                {error && (
-                    <span class="t-caption c-dot-offline" role="alert">
-                        {error}
-                    </span>
-                )}
-                {admin && (
-                    <div class="flex flex-wrap items-center gap-8">
-                        {pending.state === 'tight' && <Action tone="on" label={tr.models.enableAnyway} busy={busy === 'anyway'} disabled={!!busy} onClick={() => void answer('anyway')} />}
-                        {pending.state === 'failed' && <Action tone="on" label={tr.models.tryAgain} busy={busy === 'retry'} disabled={!!busy} onClick={() => void answer('retry')} />}
-                        <Action label={tr.models.cancelUpper} busy={busy === 'cancel'} disabled={!!busy} onClick={() => void answer('cancel')} />
-                    </div>
-                )}
-            </div>
-        </section>
+        <Section title={tr.voiceHome.waitTitle} aside={waitingChip(pending)}>
+            <WaitingText waiting={waiting} pending={pending} />
+            {error && <Note tone="danger">{error}</Note>}
+            {admin && (
+                <div class="k-chips">
+                    {pending.state === 'tight' && (
+                        <Button kind="dark" busy={busy === 'anyway'} disabled={!!busy} onClick={() => void answer('anyway')}>
+                            {tr.models.enableAnyway}
+                        </Button>
+                    )}
+                    {pending.state === 'failed' && (
+                        <Button kind="dark" busy={busy === 'retry'} disabled={!!busy} onClick={() => void answer('retry')}>
+                            {tr.models.tryAgain}
+                        </Button>
+                    )}
+                    <Button busy={busy === 'cancel'} disabled={!!busy} onClick={() => void answer('cancel')}>
+                        {tr.models.cancelUpper}
+                    </Button>
+                </div>
+            )}
+        </Section>
     );
 }
 

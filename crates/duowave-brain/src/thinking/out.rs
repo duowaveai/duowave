@@ -234,10 +234,10 @@ pub async fn forward(parts: &Parts, device: &str, mut talk: Talk, out: &Out, can
                 let outcome = ask_and_end(out, why, Expects::Free, said.clone());
                 return Ended { outcome, said, work, error: None };
             }
-            TalkEvent::Error { message } => {
+            TalkEvent::Error { message, spoken } => {
                 tracing::info!(target: "thinking", "an answer on {device} broke off: {message}");
                 let pack = crate::talk::pack::of(parts.talk.lang(device));
-                out.say(pack.failed);
+                out.say(&crate::talk::pack::failed_words(pack, spoken.as_deref()));
                 out.end_said(Outcome::Failed, Some(Failure::Error), String::new(), Some(message.clone()));
                 return Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(message) };
             }

@@ -74,6 +74,10 @@ impl Voice for ShopVoice {
         });
         self.0.restore(provider, own);
     }
+
+    fn cloud_speaks(&self) -> bool {
+        self.0.cloud_speaks()
+    }
 }
 
 /// The shop's `OwnVoices` over the voice lab: the cards, a chosen voice's server and route, their memory given back.

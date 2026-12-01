@@ -4,7 +4,8 @@
 //! gateway's own road, then Yandex where it applies. In use is the first that passes; `why` says what stopped the
 //! first. The model's row is «Мозг»'s own answer (stage 4). On a computer that takes its own parts from itself, its
 //! built-in helper («Этот компьютер») is the first road of hearing and voice (stage 6); the clouds' roads go under the
-//! regulator on every gateway.
+//! regulator on every gateway. A device the person chose for hearing or voice («Где работает») is the first road while
+//! it gives it.
 
 use std::sync::Arc;
 
@@ -160,6 +161,13 @@ pub fn rows(parts: &Parts) -> Vec<NowRow> {
                     }
                 }
                 _ => roads.push(Road::of(By::Here, None, Some(Reach::Home), None)),
+            }
+            // «Где работает» (docs/plans/one-interface.md, stage 10): the device chosen for it first while it gives it.
+            if let Some(id) = helpers.chosen_now(ability) {
+                if let Some(at) = roads.iter().position(|road| road.helper.as_deref() == Some(id.as_str())) {
+                    let road = roads.remove(at);
+                    roads.insert(0, road);
+                }
             }
             row(ability, roads)
         })

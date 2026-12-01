@@ -8,6 +8,8 @@ use chrono::{DateTime, Datelike, Local, TimeZone, Timelike, Utc};
 use chrono_tz::{Tz, TZ_VARIANTS};
 use serde::Serialize;
 
+use crate::memory::text::Lang;
+
 /// Карточка характера в пульте: что на ней написано и какой текст она применяет.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct PersonaPreset {
@@ -87,22 +89,40 @@ pub fn build_computer_prompt(persona: &str) -> String {
     format!("{}\n{}\n{}", persona.trim(), pack.voice_rules.join("\n"), pack.here)
 }
 
-/// The built-in character on a computer: the same regulators, the name and the place of a talk without a station.
-pub fn computer_text(positions: Option<&BTreeMap<String, usize>>) -> String {
-    let pack = crate::talk::pack::of(crate::memory::text::Lang::Ru);
-    crate::characters::contributes::compose(pack.persona, &alice_tones(), &alice_positions(positions))
+/// The built-in character's language on a computer: the household's. An English home got the Russian prompt and
+/// answered in Russian through its English voice (28.11). A home of another language takes English, the language of
+/// last resort; a home without a language set (an older one) stays Russian, as it always was.
+pub fn computer_lang(settings: &crate::settings::SettingsService) -> Lang {
+    match crate::locale::household(settings).as_deref() {
+        None => Lang::Ru,
+        Some(code) if code.starts_with("ru") => Lang::Ru,
+        Some(_) => Lang::En,
+    }
+}
+
+/// The built-in character on a computer, in its language: the same regulators, the name and the place of a talk
+/// without a station.
+pub fn computer_text(lang: Lang, positions: Option<&BTreeMap<String, usize>>) -> String {
+    let pack = crate::talk::pack::of(lang);
+    crate::characters::contributes::compose(pack.persona, &computer_tones(lang), &alice_positions(positions))
 }
 
 /// The built-in character's card as the panel shows it while the household talks by the computer's microphone.
-pub fn computer_preset() -> PersonaPreset {
-    let pack = crate::talk::pack::of(crate::memory::text::Lang::Ru);
+pub fn computer_preset(lang: Lang) -> PersonaPreset {
+    let pack = crate::talk::pack::of(lang);
     PersonaPreset {
         id: ALICE.to_string(),
         title: pack.name.to_string(),
         description: pack.description.to_string(),
-        badge: Some("встроенная".to_string()),
-        text: computer_text(None),
+        badge: Some(crate::tr!("встроенная")),
+        text: computer_text(lang, None),
     }
+}
+
+/// The built-in character's regulators on a computer, in its language (the panel's «Ирония», «Теплота», «Подробность»
+/// and the lines they add).
+pub fn computer_tones(lang: Lang) -> Vec<crate::characters::Tone> {
+    tones_of(if lang == Lang::En { &ALICE_TONES_EN } else { &ALICE_TONES })
 }
 
 /// Whether a card's id is a package's character (`<package>:<character>`): the built-in ones have no colon.
@@ -172,9 +192,64 @@ const ALICE_TONES: [BuiltInTone; 3] = [
     ),
 ];
 
+/// The same regulators in English, for the built-in character of an English home: the same ids, positions and
+/// defaults, so a choice made in one language holds in the other.
+const ALICE_TONES_EN: [BuiltInTone; 3] = [
+    (
+        "irony",
+        "Irony",
+        1,
+        [
+            ("no jokes", "You speak seriously and calmly, without jokes."),
+            ("a little", ""),
+            (
+                "playful",
+                "You have a light irony: you notice what is funny, answer with a spark and like a joke, but to the \
+                 point, never caustic, and you never mock the person.",
+            ),
+        ],
+    ),
+    (
+        "warmth",
+        "Warmth",
+        1,
+        [
+            ("reserved", "You stay reserved and even, without extra emotions or exclamations."),
+            ("friendly", ""),
+            (
+                "like a friend",
+                "You are warm and caring, like a close friend: you are truly glad for the person, cheer them up when \
+                 the day went wrong, and talk so that it is pleasant to listen to you.",
+            ),
+        ],
+    ),
+    (
+        "detail",
+        "Detail",
+        1,
+        [
+            (
+                "brief",
+                "You are clear and businesslike, like a good secretary: straight to the point, no introductions or \
+                 extra words; if it can be said shorter, you say it shorter.",
+            ),
+            ("usual", ""),
+            (
+                "detailed",
+                "When the question deserves it, you answer more fully than usual, with an explanation or an example, \
+                 but in no more than four or five sentences.",
+            ),
+        ],
+    ),
+];
+
 /// Alisa's regulators, as a character's tones.
 pub fn alice_tones() -> Vec<crate::characters::Tone> {
-    ALICE_TONES
+    tones_of(&ALICE_TONES)
+}
+
+fn tones_of(tones: &[BuiltInTone; 3]) -> Vec<crate::characters::Tone> {
+    tones
         .iter()
         .map(|(id, title, default, options)| crate::characters::Tone {
             id: id.to_string(),
@@ -355,19 +430,39 @@ pub mod tests {
     fn a_computers_prompt_has_no_word_of_a_station() {
         let ironic = BTreeMap::from([("irony".to_string(), 2), ("warmth".to_string(), 0), ("detail".to_string(), 2)]);
         for positions in [None, Some(&ironic)] {
-            let prompt = build_computer_prompt(&computer_text(positions));
+            let prompt = build_computer_prompt(&computer_text(Lang::Ru, positions));
             assert!(prompt.starts_with("Ты — ДиВи, голосовой помощник на компьютере"), "{prompt}");
             assert!(prompt.contains("микрофон несколько секунд слушает сам") && prompt.contains("Ты на компьютере:"));
             for word in ["Алис", "колонк", "Яндекс"] {
                 assert!(!prompt.contains(word), "{word} in {prompt}");
             }
         }
-        assert_eq!(computer_text(Some(&ironic)).lines().count(), alice_text(Some(&ironic)).lines().count());
+        assert_eq!(computer_text(Lang::Ru, Some(&ironic)).lines().count(), alice_text(Some(&ironic)).lines().count());
         // A character in English speaks by the English rules.
         let english = build_computer_prompt("You are Marvin, a gloomy robot.");
         assert!(english.contains("Every answer will be said aloud") && english.ends_with("on this computer yet."));
-        let card = computer_preset();
+        let card = computer_preset(Lang::Ru);
         assert_eq!((card.id.as_str(), card.title.as_str()), (ALICE, "ДиВи"));
+    }
+
+    #[test]
+    fn an_english_home_gets_the_built_in_character_in_english() {
+        // 28.11: an English home got the Russian prompt and answered in Russian through its English voice.
+        let ironic = BTreeMap::from([("irony".to_string(), 2), ("warmth".to_string(), 0), ("detail".to_string(), 2)]);
+        let prompt = build_computer_prompt(&computer_text(Lang::En, Some(&ironic)));
+        assert!(prompt.starts_with("You are Deevi, a voice assistant on a computer"), "{prompt}");
+        assert!(prompt.contains("answer in the language you were asked in") && prompt.contains("light irony"));
+        assert!(!prompt.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c)), "Cyrillic in {prompt}");
+        let card = computer_preset(Lang::En);
+        assert_eq!(card.title, "Deevi");
+        let tones = computer_tones(Lang::En);
+        let labels: Vec<&str> = tones.iter().map(|tone| tone.title.as_str()).collect();
+        assert_eq!(labels, ["Irony", "Warmth", "Detail"]);
+        // The same ids and defaults as the Russian ones: a choice holds across the languages.
+        let ids = |tones: &[crate::characters::Tone]| {
+            tones.iter().map(|tone| (tone.id.clone(), tone.default)).collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&tones), ids(&computer_tones(Lang::Ru)));
         // The station's prompt is what it was, word for word.
         assert!(default_system_prompt().contains("например «Алиса, стоп»"));
         assert!(build_character_prompt("Ты — Артур.").contains(&wake_word_line()));

@@ -1,0 +1,111 @@
+/* The windows of the home's devices (docs/plans/one-interface-devices.md; boards `DevHub`, `DevTurbo`, `DevSpeaker`,
+   `DevSub`, `DevThis`, `DevAddSpeaker`, `SetDevices`, `TurboScreen`, `TurboAway`, `PhSpeaker`). Kit tokens only. */
+
+/* The state line at the top of a window: one sentence, what it means, one dark button. */
+.k-dev-state {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 12px 12px 12px 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-card);
+}
+.k-dev-state > .k-dot { flex: none; width: 8px; height: 8px; }
+.k-dev-state-main { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; }
+.k-dev-state-t { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+.k-dev-state-s { font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-dev-state > .k-btn { flex: none; }
+
+/* «Дому можно добавить сил» at the end of the hub's window while it is alone. */
+.k-dev-more {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px 14px 14px 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-card);
+}
+.k-dev-more-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-dev-more-t { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); }
+.k-dev-more-s { font-size: 13px; line-height: 19px; color: var(--k-sub); }
+
+/* The face on top with the line about a device under it: the top bar grows by the line. */
+.k-face-box { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.k-shell:has(.k-dev-line) { --k-top-h: 136px; }
+.k-dev-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 24px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.k-dev-line:hover { background: var(--k-hover, var(--k-card)); }
+.k-dev-line:focus-visible { outline: none; box-shadow: var(--k-ring-strong); }
+.k-dev-line > .k-dot { width: 7px; height: 7px; }
+.k-dev-line-act { font-weight: 500; color: var(--k-text); }
+
+/* The marks of a row in the list: «хаб», «Турбо», «слышит» and the state. */
+.k-dev-marks { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
+/* «Просится в дом»: the code big enough to compare, the two buttons. */
+.k-dev-ask .k-row-end { align-self: center; }
+.k-dev-ask-end { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.k-dev-code { font-size: 15px; letter-spacing: 0.06em; color: var(--k-text); font-variant-numeric: tabular-nums; }
+
+/* The code a speaker says: six boxes. */
+.k-dev-code-box { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px 16px; }
+.k-dev-digits { display: flex; gap: 8px; }
+.k-input.k-dev-digit { flex: 0 0 48px; width: 48px; height: 56px; padding: 0; text-align: center; font-size: 22px; line-height: 26px; font-variant-numeric: tabular-nums; box-shadow: var(--k-ring); }
+.k-dev-code-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
+/* A second computer: the mark of this computer at the top right, the hub away, the chat on the hub. */
+.k-dev-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.k-dev-mark:focus-visible { outline: none; box-shadow: var(--k-ring-strong); }
+.k-dev-mark-role { font-weight: 400; color: var(--k-sub); }
+.k-dev-away { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 16px 24px 0; }
+.k-dev-hubchat { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; max-width: 560px; margin: 0 auto; padding: 48px 24px; }
+
+/* The speaker's own page on a phone (board `PhSpeaker`). */
+.k-speaker-page { min-height: 100vh; min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; background: var(--k-ground); color: var(--k-text); }
+.k-speaker-head { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 40px 16px 20px; text-align: center; }
+.k-speaker-head .k-tile { width: 56px; height: 56px; border-radius: 999px; }
+.k-speaker-title { margin: 4px 0 0; font-family: var(--k-display, inherit); font-weight: 300; font-size: 28px; line-height: 1.16; letter-spacing: -0.02em; }
+.k-speaker-main { flex: 1 1 auto; display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 480px; margin: 0 auto; box-sizing: border-box; padding: 0 16px; }
+.k-speaker-open { display: flex; flex-direction: column; gap: 8px; }
+.k-speaker-open .k-btn { width: 100%; height: 48px; }
+.k-speaker-foot { padding: 12px 16px 24px; text-align: center; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+
+@media (max-width: 759px) {
+    .k-shell:has(.k-dev-line) { --k-top-h: 124px; }
+    .k-input.k-dev-digit { flex-basis: 40px; width: 40px; height: 52px; }
+    .k-dev-mark { padding: 0 12px; }
+    .k-dev-mark-name { display: none; }
+}

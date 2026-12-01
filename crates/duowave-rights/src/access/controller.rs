@@ -5,14 +5,14 @@
 use std::sync::Arc;
 
 use axum::extract::{DefaultBodyLimit, Path};
-use axum::http::StatusCode;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::api_keys_service::{ApiKeyView, CreatedKey};
-use super::auth_service::{LoginResult, SetupRefused, SignedIn};
+use super::auth_service::{LoginResult, SetupRefused, SignedIn, WindowSignedIn};
 use super::passwords::password_problem;
 use super::users_repository::PersonView;
 use super::users_service::MAX_NAME;
@@ -35,6 +35,7 @@ where
         .route("/api/v1/auth/state", get(state))
         .route("/api/v1/auth/setup", post(setup))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/window", post(window))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/password", put(password))
         .route("/api/v1/auth/logout-everywhere", post(logout_everywhere))
@@ -70,6 +71,46 @@ struct PanelState {
     /// The gateway on a speaker: the panel's hint for the first-run code says where it is there — the installer showed
     /// it at its end (test 19.11, remark 19), not «logs/duowave.log» of a Mac.
     station: bool,
+    /// Only the desktop app's window gets in for now: nobody has a password yet (docs/plans/onboarding-computer.md,
+    /// part K). A browser says to open the app; the password is set there, when the phone or a device comes.
+    window_only: bool,
+}
+
+/// The header the desktop app's window sends its key in: a header no page of another origin may send without a
+/// preflight, and the gateway answers no preflight.
+pub const WINDOW_HEADER: &str = "x-duowave-window";
+
+/// A sign-in route takes JSON only: a page of another origin can post a «simple» body (text/plain, a form) to
+/// 127.0.0.1 without asking, but JSON needs a preflight the gateway never answers (the gap found in stage 0 of
+/// docs/plans/onboarding-computer.md: a page could set the first admin's password, or fill the sign-in throttle).
+fn json_only(headers: &HeaderMap) -> Result<(), ApiError> {
+    let json = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("application/json"));
+    if json {
+        Ok(())
+    } else {
+        Err(ApiError::new(StatusCode::UNSUPPORTED_MEDIA_TYPE, crate::tr!("Нужно тело в JSON.")))
+    }
+}
+
+/// An `Origin` that is this computer's own address (the panel of the app window sends one with its POST); none — not
+/// a browser's cross-site request at all.
+fn own_origin(headers: &HeaderMap) -> bool {
+    let Some(origin) = headers.get(header::ORIGIN).and_then(|value| value.to_str().ok()) else { return true };
+    let Some(rest) = origin.strip_prefix("http://") else { return false };
+    let host = rest.rsplit_once(':').map_or(
+        rest,
+        |(host, port)| {
+            if port.chars().all(|c| c.is_ascii_digit()) {
+                host
+            } else {
+                rest
+            }
+        },
+    );
+    matches!(host, "127.0.0.1" | "localhost" | "[::1]")
 }
 
 /// Show the wizard, the login screen, or straight in.
@@ -81,13 +122,42 @@ async fn state(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiRes
         accounts: auth.accounts()?,
         needs_code: !configured && caller.zone != Zone::Local,
         station: cfg!(feature = "station"),
+        window_only: auth.window_only()?,
     }))
+}
+
+/// The desktop app's own window signs in as this computer's owner, without a password (docs/plans/onboarding-computer.md,
+/// part K; the 11.11 review in docs/plans/panel-rebuild.md): only from this computer itself (a loopback caller with no
+/// forwarding header — `Zone::Local`), with no foreign origin, and with the key the app made at its start and gave
+/// only its window. Without a window (a server, Docker, the speaker) there is no such route: 404.
+async fn window(
+    Uses(access): Uses<Arc<AccessService>>,
+    caller: Caller,
+    headers: HeaderMap,
+) -> ApiResult<WindowSignedIn> {
+    if caller.zone != Zone::Local || !own_origin(&headers) {
+        return Err(ApiError::forbidden(crate::tr!("Это только для окна приложения на этом компьютере.")));
+    }
+    let given = headers.get(WINDOW_HEADER).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    if given.is_empty() {
+        return Err(ApiError::forbidden(crate::tr!("Это только для окна приложения на этом компьютере.")));
+    }
+    match access.auth.window_session(given, &caller.source).await? {
+        Some(signed_in) => Ok(ok(signed_in)),
+        None => Err(ApiError::forbidden(crate::tr!("Это только для окна приложения на этом компьютере."))),
+    }
 }
 
 /// The wizard: the first password makes the admin. Only while nobody exists, only from home; from another device
 /// than this computer, with the code from the gateway's log — wrong codes counted per source as passwords are.
-async fn setup(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Body(body): Input) -> ApiResult<SignedIn> {
+async fn setup(
+    Uses(access): Uses<Arc<AccessService>>,
+    caller: Caller,
+    headers: HeaderMap,
+    Body(body): Input,
+) -> ApiResult<SignedIn> {
     caller.zone_at_least(Zone::Home)?;
+    json_only(&headers)?;
     let auth = &access.auth;
     if caller.zone != Zone::Local {
         match auth.check_setup_code(body.get("code"), &caller.source) {
@@ -120,8 +190,10 @@ async fn login(
     Uses(access): Uses<Arc<AccessService>>,
     Uses(config): Uses<Arc<Config>>,
     caller: Caller,
+    headers: HeaderMap,
     Body(body): Input,
 ) -> ApiResult<SignedIn> {
+    json_only(&headers)?;
     if caller.zone == Zone::Remote && !config.gateway.panel_remote {
         return Err(ApiError::forbidden(crate::tr!("Вход вне дома выключен (PANEL_REMOTE).")));
     }

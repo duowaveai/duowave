@@ -1,36 +1,39 @@
-// MagicPlace — встроенный магазин DuoWave (docs/plans/magicplace.md), как магазин приложений на телефоне: всё из лент
-// каталога — приложения, персонажи, темы, — поиск по загруженному списку на всех языках пакета, витрина
-// («Обновления», «Рекомендуем», «Новое») и весь список с фильтрами: вид, лицо приложения, где работает, состояние.
-// «Установить», «Обновить» и «Открыть» — прямо здесь; окно пакета — по ссылке `#/magicplace/store/<id>` (`?install` —
-// так ведут сайт каталога и голос). Свои источники и выключатель каталога — в настройках (шестерёнка).
+// «Приложения» → «Каталог» (docs/plans/one-interface.md, stage 5; board `PcCatalog`): the store of DuoWave
+// (docs/plans/magicplace.md), like an app store on a phone. The name MagicPlace stays with the catalog's site; in the
+// panel it is «Каталог». Everything of the catalog's feeds: apps, characters, themes, agents; a search over the loaded
+// list in every language of a package (by its kind, face and place words too); «Подобрано для вас» (what we recommend,
+// then what is new) and the rest by kind. «Установить», «Обновить», «Включить» right here; a package's window by the
+// address `#/apps/catalog/<id>` (`#/magicplace/store/<id>` of the site and the voice leads here, `?install` too). A
+// link may ask for a filter (`?kind=word`, `?face=widget`): it shows as one line with «Сбросить». Own sources and the
+// switch of the catalog are in its settings (the gear next to the search).
 //
-// MagicPlace — не пакет, а часть пульта и шлюза: его не выключить и не удалить, своих прав ставить у него нет — он
-// ходит в те же ручки, что кнопки каталога, с правами вошедшего (шлюз проверяет каждое действие сам).
+// The catalog is not a package but a part of the panel and the gateway: it cannot be turned off or removed, it has no
+// rights of its own — it calls the same routes as the buttons with the rights of who is signed in (the gateway checks
+// every action itself).
 
-import { WinRow, WinSection } from '../ui/sheet';
 import { useEffect, useState } from 'preact/hooks';
 
-import type { AgentCard, CatalogEntry, CatalogFace, CatalogPlace, SystemBlock, VoiceLabEngine } from '../api';
+import type { AgentCard, CatalogEntry, SystemBlock, VoiceLabEngine } from '../api';
+import { useHomeDevices } from '../home-devices';
+import { placeDevice } from '../home-model';
 import { tr } from '../i18n';
-import { IconClose, IconGear, IconSearch } from '../icons';
+import { KCheck, KSearch, KSettings } from '../kit/icons';
+import { Button, Chip, IconButton, Note, SkeletonRows } from '../kit/parts';
 import { useLinkedItem, usePanel } from '../shell/context';
 import type { PanelState } from '../shell/context';
 import { registeredPlugins } from '../shell/registry';
-import { Action } from '../ui/cards';
-import { Dropdown } from '../ui/dropdown';
+import { WinRow, WinSection } from '../ui/sheet';
+import { AppTile } from '../screens/apps-list';
 import {
     CatalogEntrySheet,
     NoteLine,
     PackageActions,
-    PackageThumb,
     canManage,
     catalogOpen,
     catalogStatus,
-    entryPills,
     feedLines,
     isBlocked,
     isInstalled,
-    onStationOnly,
     placeOf,
     useCatalog,
     useEngines,
@@ -40,51 +43,46 @@ import {
     Filters,
     KindFilter,
     NO_FILTERS,
-    StateFilter,
-    faceFilters,
     faceTitle,
     filterWords,
     filtering,
     filtersFrom,
     goesHere,
     isNew,
-    kindFilters,
     kindOf,
     kindTitle,
     passes,
-    placeFilters,
-    recommendedHere,
-    shownAlone,
-    wordOfEntry,
     placeOfEntry,
     placeTitle,
-    stateFilters,
-    stateOf,
+    recommendedHere,
+    shownAlone,
+    speaksHere,
     stateTitle,
+    wordOfEntry,
 } from './filters';
-import { MagicPlaceMark } from './icon';
-import { PlacePill } from '../screens/home-apps';
-import { AppsTabs } from '../screens/apps-tabs';
 import { matchesQuery } from './search';
 import { StoreSettings } from './settings';
 import { noteStoreChange } from './state';
-import './magicplace.css';
+import '../kit/areas/apps.css';
 
-/** Вкладка раздела — одна, магазин: пакет открыт — `#/magicplace/store/<id>`. */
+/** Вкладка раздела — одна, магазин: пакет открыт — `#/magicplace/store/<id>` (в одном интерфейсе `#/apps/catalog/<id>`). */
 export const STORE_TAB = 'store';
 
 type Engines = Record<string, VoiceLabEngine['status']> | null;
 
+/** How many cards «Подобрано для вас» holds: one row of three on a computer (board `PcCatalog`). */
+const PICKED = 3;
+
 /**
  * «Открыть» поставленное: окно приложения (его раздел в пульте), карточку персонажа, «Оформление» у темы; приложение без
- * своего окна — его лист в «Приложения» → «Установлено». Не поставлено — открывать нечего.
+ * своего окна — его окно в «Приложения» → «Список». Не поставлено — открывать нечего.
  */
 export function openTarget(entry: CatalogEntry, go: PanelState['go']): (() => void) | null {
     if (!isInstalled(entry)) return null;
     if (entry.kind === 'character') return () => go('character', 'characters', entry.id);
     if (entry.kind === 'theme') return () => go('settings', 'look');
-    // Агент выбирается в рабочих папках: там видно, найдена ли его программа и вошли ли вы.
-    if (entry.kind === 'agent') return () => go('works', 'folders');
+    // An AI tool from the catalog is one of «Подключения»: its window says whether its program is found and signed in.
+    if (entry.kind === 'agent') return () => go('settings', 'connections', `tool:${entry.id}`);
     const plugin = registeredPlugins().find((plugin) => plugin.id === entry.id || plugin.id === `package.${entry.id}`);
     const section = plugin?.sections?.find((section) => section.nav !== 'link') ?? plugin?.sections?.[0];
     if (section) return () => go(section.id);
@@ -96,27 +94,26 @@ export function openTarget(entry: CatalogEntry, go: PanelState['go']): (() => vo
  * в неё сами; ссылка на его условия; агент без вопросов перед командами помечен.
  */
 export function AgentFacts({ card, title }: { card: AgentCard; title: string }) {
+    const verbs = card.system ? systemVerbs(card.system) : [];
     return (
-        <div class="mp-agent flex flex-col gap-4">
-            <p class="t-caption m-0">{tr.magicplace.agentCardOnly}</p>
+        <WinSection title={tr.apps.agentTitle}>
+            <p class="k-text">{tr.magicplace.agentCardOnly}</p>
             {card.program.install && (
                 <>
-                    <p class="t-caption m-0">{tr.magicplace.agentInstall(card.program.name)}</p>
-                    <code class="mp-agent-code">{card.program.install}</code>
+                    <p class="k-sub">{tr.magicplace.agentInstall(card.program.name)}</p>
+                    <code class="k-apps-command">{card.program.install}</code>
                 </>
             )}
-            <p class="t-caption m-0">{card.signin.hint ?? tr.magicplace.agentSignin(title)}</p>
-            {card.asks === false && <p class="t-caption m-0 mp-agent-warn">{tr.magicplace.agentNoQuestions}</p>}
-            {card.model.via === 'duowave' && <p class="t-caption m-0">{tr.magicplace.agentViaDuowave}</p>}
-            {card.system && systemVerbs(card.system).length > 0 && (
-                <p class="t-caption m-0">{tr.magicplace.systemCan(systemVerbs(card.system).join(', '))}</p>
-            )}
+            <p class="k-sub">{card.signin.hint ?? tr.magicplace.agentSignin(title)}</p>
+            {card.asks === false && <Note tone="warn">{tr.magicplace.agentNoQuestions}</Note>}
+            {card.model.via === 'duowave' && <p class="k-sub">{tr.magicplace.agentViaDuowave}</p>}
+            {verbs.length > 0 && <p class="k-sub">{tr.magicplace.systemCan(verbs.join(', '))}</p>}
             {card.terms && (
-                <a class="t-caption c-accent-text" href={card.terms} target="_blank" rel="noopener noreferrer">
+                <a class="k-link k-sub" href={card.terms} target="_blank" rel="noopener noreferrer">
                     {tr.magicplace.agentTerms(title)}
                 </a>
             )}
-        </div>
+        </WinSection>
     );
 }
 
@@ -142,228 +139,180 @@ export function downloadLines(entry: CatalogEntry): string[] {
     );
 }
 
-/** Главная кнопка пакета: обновить, установить или открыть — по состоянию и праву на его вид. */
-export function PrimaryButton({ entry, actions, open }: { entry: CatalogEntry; actions: PackageActions; open: (() => void) | null }) {
-    const busy = actions.busy[entry.id];
-    const manage = canManage(entry.kind);
-    if (manage && entry.state === 'update') {
-        return <Action tone="on" label={tr.magicplace.update} busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)} />;
-    }
-    // Поставлено, но выключено: окна и виджета у него ещё нет — сначала включить.
-    if (isInstalled(entry) && entry.on === false && manage) {
-        return <Action tone="on" label={tr.magicplace.switchOn} busy={busy === 'on'} disabled={!!busy} onClick={() => void actions.switchOn(entry)} />;
-    }
-    if (isInstalled(entry)) return open ? <Action label={tr.magicplace.open} onClick={open} /> : null;
-    if (!manage || isBlocked(entry)) return null;
-    return <Action tone="on" label={tr.magicplace.install} busy={busy === 'install'} disabled={!!busy} onClick={() => void actions.install(entry)} />;
+/** The word on a card of «Подобрано для вас»: «приложение», «навык», «виджет», «персонаж». */
+function kindWord(entry: CatalogEntry): string {
+    const t = tr.apps;
+    const kind = kindOf(entry);
+    if (kind === 'character') return t.wordCharacter;
+    if (kind === 'theme') return t.wordTheme;
+    if (kind === 'agent') return t.wordAgent;
+    if (kind === 'word') return t.wordWord;
+    const faces = entry.faces ?? [];
+    if (faces.includes('widget')) return t.wordWidget;
+    if (faces.includes('skill') && !faces.includes('window')) return t.wordSkill;
+    return t.wordApp;
+}
+
+/** The parts of the catalog by kind (board `PcCatalog`): widgets, the other apps, characters, themes, agents, words. */
+type Part = 'widgets' | KindFilter;
+
+const PARTS: Part[] = ['widgets', 'app', 'character', 'theme', 'agent', 'word'];
+
+const partOf = (entry: CatalogEntry): Part => {
+    const kind = kindOf(entry);
+    return kind === 'app' && (entry.faces ?? []).includes('widget') ? 'widgets' : kind;
+};
+
+const partTitle = (part: Part): string => (part === 'widgets' ? tr.apps.partWidgets : kindTitle(part));
+
+/** What a link's filter shows, in words: «Слова», «Виджет · На компьютере». */
+function filterLine(filters: Filters): string {
+    return [
+        filters.kind ? kindTitle(filters.kind) : null,
+        filters.face ? faceTitle(filters.face) : null,
+        filters.place ? placeTitle(filters.place) : null,
+        filters.state ? stateTitle(filters.state) : null,
+    ]
+        .filter(Boolean)
+        .join(' · ');
 }
 
 /**
- * Цвет метки места — по той же примете, что её слова (`placeOf`): приложение только для колонки — обводкой, приложение
- * компьютера (Турбо) — фиолетом, как Турбо на столе; сеть, персонаж, тема — серым.
+ * The action of a package in the catalog: «Обновить», «Включить» (installed but off), «Установить»; what is installed
+ * says so with a check (board `PcCatalog`), its window has «Открыть».
  */
-function placePill(entry: CatalogEntry): string {
-    if (entry.runtime === 'mcp' || (entry.runtime !== 'process' && entry.kind !== 'app')) return 'pill-off';
-    return onStationOnly(entry.runs) ? 'pill-station' : 'pill-agent';
-}
-
-/** Метки пакета в списке: рекомендуем, новое и прежние метки каталога (источник, подпись, состояние). */
-function Pills({ entry, engines }: { entry: CatalogEntry; engines: Engines }) {
+function Action({ entry, actions, kind = 'plain', open }: { entry: CatalogEntry; actions: PackageActions; kind?: 'plain' | 'dark' | 'outline'; open?: (() => void) | null }) {
+    const busy = actions.busy[entry.id];
+    const manage = canManage(entry.kind);
+    const t = tr.apps;
+    if (manage && entry.state === 'update')
+        return (
+            <Button kind={kind} busy={busy === 'update'} disabled={!!busy} onClick={() => void actions.update(entry.id, entry.title)}>
+                {tr.magicplace.update}
+            </Button>
+        );
+    // Поставлено, но выключено: окна и виджета у него ещё нет — сначала включить.
+    if (isInstalled(entry) && entry.on === false && manage)
+        return (
+            <Button kind={kind} busy={busy === 'on'} disabled={!!busy} onClick={() => void actions.switchOn(entry)}>
+                {tr.magicplace.switchOn}
+            </Button>
+        );
+    if (isInstalled(entry))
+        return open ? (
+            <Button kind={kind} onClick={open}>
+                {tr.magicplace.open}
+            </Button>
+        ) : (
+            <span class="k-apps-done">
+                <KCheck size={14} />
+                {tr.magicplace.installed}
+            </span>
+        );
+    if (!manage || isBlocked(entry)) return null;
     return (
-        <>
-            <span class={`pill ${placePill(entry)}`}>{placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
-            <PlacePill entry={entry} />
-            {recommendedHere(entry) && !isInstalled(entry) && <span class="pill pill-own">{tr.magicplace.recommendedPill}</span>}
-            {isNew(entry) && !isInstalled(entry) && <span class="pill pill-agent">{tr.magicplace.newPill}</span>}
-            {entry.unlisted && <span class="pill pill-off">{tr.magicplace.hiddenPill}</span>}
-            {entryPills(entry, engines).map((pill) => (
-                <span key={pill.text} class={`pill ${pill.cls}`}>
-                    {pill.text}
-                </span>
-            ))}
-        </>
+        <Button kind={kind} busy={busy === 'install'} disabled={!!busy} aria-label={entry.kind === 'character' ? t.installCharacter(entry.title) : t.installNamed(entry.title)} onClick={() => void actions.install(entry)}>
+            {tr.magicplace.install}
+        </Button>
     );
 }
 
-/** Строка списка: картинка, название с метками, строка описания; нажатие — окно пакета. */
-function StoreRow({
-    entry,
-    actions,
-    engines,
-    onOpen,
-    word,
-}: {
-    entry: CatalogEntry;
-    actions: PackageActions;
-    engines: Engines;
-    onOpen: (id: string) => void;
-    /** Своё слово персонажа (п. 65): ставится с ним, отдельно в «Приложениях» его нет. */
-    word?: string | null;
-}) {
+/** A card of «Подобрано для вас»: the tile and the kind, the name, a line, the button. The first one's button is dark. */
+function Pick({ entry, actions, first, onOpen }: { entry: CatalogEntry; actions: PackageActions; first: boolean; onOpen: (id: string) => void }) {
     const panel = usePanel();
     return (
-        <div class={`pkg-row${isBlocked(entry) && !isInstalled(entry) ? ' is-dim' : ''}`}>
-            <div class="pkg-main">
-                <PackageThumb url={entry.preview?.image} />
-                <button class="pkg-text text-left cursor-pointer" onClick={() => onOpen(entry.id)}>
-                    <span class="pkg-title">
-                        {entry.title}
-                        <Pills entry={entry} engines={engines} />
-                    </span>
-                    {entry.description && <span class="t-caption mp-line">{entry.description}</span>}
-                    {word && <span class="t-caption">{tr.magicplace.wordLine(word)}</span>}
-                    {entry.reason && !isInstalled(entry) && <span class="t-caption">{entry.reason}</span>}
-                </button>
-                <div class="pkg-actions">
-                    <PrimaryButton entry={entry} actions={actions} open={openTarget(entry, panel.go)} />
-                </div>
+        <article class="k-apps-pick">
+            <button type="button" class="k-apps-pick-open" onClick={() => onOpen(entry.id)}>
+                <span class="k-apps-pick-top">
+                    <AppTile id={entry.id} title={entry.title} image={entry.preview?.image} kind={entry.kind} large />
+                    <span class="k-apps-pick-kind">{kindWord(entry)}</span>
+                </span>
+                <span class="k-apps-pick-title">{entry.title}</span>
+                <span class="k-apps-pick-text">{entry.description || placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
+            </button>
+            <div class="k-apps-pick-foot">
+                <Action entry={entry} actions={actions} kind={first ? 'dark' : 'outline'} open={openTarget(entry, panel.go)} />
+                <NoteLine note={actions.notes[entry.id]} />
             </div>
-            <NoteLine note={actions.notes[entry.id]} />
+        </article>
+    );
+}
+
+/** A package in a part of the catalog: the tile, the name and a line (a press opens its window), the action. */
+function Cell({ entry, actions, onOpen, word }: { entry: CatalogEntry; actions: PackageActions; onOpen: (id: string) => void; word?: string | null }) {
+    const dim = isBlocked(entry) && !isInstalled(entry);
+    return (
+        <div class={`k-apps-cell${dim ? ' is-dim' : ''}`}>
+            <button type="button" class="k-apps-cell-open" onClick={() => onOpen(entry.id)}>
+                <AppTile id={entry.id} title={entry.title} image={entry.preview?.image} kind={entry.kind} />
+                <span class="k-row-main">
+                    <span class="k-row-t">{entry.title}</span>
+                    {/* No line of its own: where it runs, by the gateway's word (the place the home gives it). */}
+                    <span class="k-row-s k-apps-clamp">{entry.description || placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
+                    {word && <span class="k-row-s">{tr.apps.wordWith(word)}</span>}
+                    {entry.reason && !isInstalled(entry) && <span class="k-row-s">{entry.reason}</span>}
+                    <NoteLine note={actions.notes[entry.id]} />
+                </span>
+            </button>
+            <span class="k-apps-cell-end">
+                <Action entry={entry} actions={actions} />
+            </span>
         </div>
     );
 }
 
-/** Ряд витрины — плитки: «Рекомендуем», «Новое». */
-function Shelf({ id, title, entries, actions, onOpen }: { id: string; title: string; entries: CatalogEntry[]; actions: PackageActions; onOpen: (id: string) => void }) {
-    const panel = usePanel();
-    return (
-        <section class="card glass card-list" aria-labelledby={`mp-${id}-h`}>
-            <div class="card-head">
-                <h2 id={`mp-${id}-h`} class="t-title-xs m-0">
-                    {title}
-                </h2>
-            </div>
-            <div class="mp-tiles">
-                {entries.map((entry) => (
-                    <div key={entry.id} class="mp-tile">
-                        <button class="mp-tile-open" onClick={() => onOpen(entry.id)}>
-                            <PackageThumb url={entry.preview?.image} />
-                            <span class="mp-tile-title">{entry.title}</span>
-                            {/* Где работает — наверху, меткой (замечание 17 теста 19.11), а не строкой под описанием. */}
-                            <span class={`pill ${placePill(entry)} self-start`}>{placeOf(entry.kind, entry.runtime, entry.runs, entry.place)}</span>
-                            {entry.description && <span class="mp-tile-line">{entry.description}</span>}
-                        </button>
-                        <div class="mp-tile-actions">
-                            <PrimaryButton entry={entry} actions={actions} open={openTarget(entry, panel.go)} />
-                        </div>
-                        <NoteLine note={actions.notes[entry.id]} />
-                    </div>
-                ))}
-            </div>
-        </section>
-    );
+/**
+ * Where the package will run in this home (docs/plans/home-and-devices.md, этап 5а): on a device of the home, or which
+ * device it still needs. An app that prefers the home runs at its Turbo on a speaker with one (этап 5б).
+ */
+function HomePlace({ entry }: { entry: CatalogEntry }) {
+    const { view } = useHomeDevices();
+    const atHome = entry.preferHome && placeDevice('computer', view).device;
+    const at = placeDevice(atHome ? 'computer' : placeOfEntry(entry), view);
+    if (at.device) return <Chip tone="ok">{tr.devices.runsOn(at.device.name)}</Chip>;
+    if (at.missing) return <Chip tone="warn">{at.missing === 'computer' ? tr.devices.needsComputer : tr.devices.needsStation}</Chip>;
+    return null;
 }
 
-/**
- * Каталог ещё читается (в первый раз шлюз скачивает ленты, это бывает и полминуты): заготовки плиток и строка, что
- * идёт загрузка, — а не пустое окно, из которого уходят (тест 26.11).
- */
-function LoadingShelf() {
+/** The catalog is read for the first time (the gateway fetches the feeds, it may take half a minute): cards to come. */
+function Loading() {
     return (
-        <section class="card glass card-list" aria-busy="true" aria-labelledby="mp-loading-h">
-            <div class="card-head">
-                <h2 id="mp-loading-h" class="t-title-xs m-0">
-                    {tr.magicplace.reading}
-                </h2>
-            </div>
-            <p class="t-caption m-0" role="status">
+        <section class="k-section" aria-busy="true" aria-label={tr.apps.reading}>
+            <h2 class="k-apps-h2">{tr.apps.reading}</h2>
+            <p class="k-sub" role="status">
                 {tr.magicplace.readingNote}
             </p>
-            <div class="mp-tiles">
-                {[70, 55, 80, 62].map((width) => (
-                    <div key={width} class="mp-tile mp-ghost" aria-hidden="true">
-                        <span class="mp-ghost-icon" />
-                        <span class="mp-ghost-bar" style={{ width: `${width}%` }} />
-                        <span class="mp-ghost-bar is-thin" style={{ width: '45%' }} />
-                        <span class="mp-ghost-bar is-thin" style={{ width: '85%' }} />
+            <div class="k-apps-picks" aria-hidden="true">
+                {[0, 1, 2].map((at) => (
+                    <div key={at} class="k-apps-pick is-ghost">
+                        <span class="k-skel is-tile" />
+                        <span class="k-skel is-line" style={{ width: `${[60, 48, 70][at]}%` }} />
+                        <span class="k-skel is-thin" style={{ width: '85%' }} />
                     </div>
                 ))}
             </div>
+            <SkeletonRows rows={3} icon label={tr.apps.reading} />
         </section>
-    );
-}
-
-/** Фильтры над списком: вид — капсулами с числом, лицо, место и состояние — списками; пустой фильтр не рисуется. */
-function FiltersBar({ entries, filters, onFilters }: { entries: CatalogEntry[]; filters: Filters; onFilters: (next: Filters) => void }) {
-    const set = (change: Partial<Filters>) => onFilters({ ...filters, ...change });
-    const count = (test: (entry: CatalogEntry) => boolean) => entries.filter(test).length;
-    const kinds = kindFilters().filter((kind) => entries.some((entry) => kindOf(entry) === kind));
-    const apps = entries.filter((entry) => kindOf(entry) === 'app');
-    const forApps = !filters.kind || filters.kind === 'app';
-    const faces = faceFilters().filter((face) => apps.some((entry) => (entry.faces ?? []).includes(face)));
-    const places = placeFilters().filter((place) => apps.some((entry) => placeOfEntry(entry) === place));
-    const states = stateFilters().filter((state) => entries.some((entry) => stateOf(entry) === state));
-    const chip = (active: boolean) => `pill ${active ? 'pill-pick' : 'pill-off'} cursor-pointer min-h-32`;
-    const pickKind = (kind: KindFilter | null) => onFilters({ ...filters, kind, ...(kind && kind !== 'app' ? { face: null, place: null } : {}) });
-    return (
-        <>
-            {kinds.length > 1 && (
-                <div class="pkg-chips" role="group" aria-label={tr.magicplace.kindGroup}>
-                    <button class={chip(!filters.kind)} aria-pressed={!filters.kind} onClick={() => pickKind(null)}>
-                        {tr.magicplace.kindAny} <span class="opacity-70">{entries.length}</span>
-                    </button>
-                    {kinds.map((kind) => (
-                        <button key={kind} class={chip(filters.kind === kind)} aria-pressed={filters.kind === kind} onClick={() => pickKind(filters.kind === kind ? null : kind)}>
-                            {kindTitle(kind)} <span class="opacity-70">{count((entry) => kindOf(entry) === kind)}</span>
-                        </button>
-                    ))}
-                </div>
-            )}
-            {(faces.length > 0 || places.length > 1 || states.length > 1 || filtering(filters)) && (
-                <div class="pkg-filters">
-                    {forApps && faces.length > 0 && (
-                        <Dropdown
-                            label={tr.magicplace.faceLabel}
-                            anyLabel={tr.magicplace.faceAny}
-                            value={filters.face}
-                            options={faces.map((face) => ({ id: face, label: faceTitle(face), hint: String(count((entry) => (entry.faces ?? []).includes(face))) }))}
-                            onPick={(id) => set({ face: id as CatalogFace | null })}
-                        />
-                    )}
-                    {forApps && places.length > 1 && (
-                        <Dropdown
-                            label={tr.magicplace.placeLabel}
-                            anyLabel={tr.magicplace.placeAny}
-                            value={filters.place}
-                            options={places.map((place) => ({ id: place, label: placeTitle(place), hint: String(count((entry) => placeOfEntry(entry) === place)) }))}
-                            onPick={(id) => set({ place: id as CatalogPlace | null })}
-                        />
-                    )}
-                    {states.length > 1 && (
-                        <Dropdown
-                            label={tr.magicplace.stateLabel}
-                            anyLabel={tr.magicplace.stateAny}
-                            value={filters.state}
-                            options={states.map((state) => ({ id: state, label: stateTitle(state), hint: String(count((entry) => stateOf(entry) === state)) }))}
-                            onPick={(id) => set({ state: id as StateFilter | null })}
-                        />
-                    )}
-                    {filtering(filters) && (
-                        <button class="t-caption underline cursor-pointer min-h-36" onClick={() => onFilters(NO_FILTERS)}>
-                            {tr.magicplace.resetFilters}
-                        </button>
-                    )}
-                </div>
-            )}
-        </>
     );
 }
 
 export function MagicPlaceSection() {
     const panel = usePanel();
+    const t = tr.apps;
     const catalog = useCatalog();
     const engines = useEngines();
+    // `#/apps/catalog/<id>` in the one interface, `#/magicplace/store/<id>` in the former shell: the same item.
     const linked = useLinkedItem('magicplace', STORE_TAB);
     const actions = usePackageActions(() => void catalog.reload());
     const [query, setQuery] = useState('');
-    const [filters, setFilters] = useState<Filters>(() => filtersFrom(panel.link.section === 'magicplace' ? panel.link.query : {}));
+    const [filters, setFilters] = useState<Filters>(() => filtersFrom(linked.query));
     const [settings, setSettings] = useState(false);
     const [showBlocked, setShowBlocked] = useState(false);
-    const [updatingAll, setUpdatingAll] = useState(false);
+    const [otherShown, setOtherShown] = useState(false);
 
-    // Ссылка с фильтром («Персонажи» → «Каталог в MagicPlace», «Новый виджет» → «Каталог»): фильтр — её, и когда окно
-    // уже открыто.
-    const asked = filtersFrom(panel.link.section === 'magicplace' ? panel.link.query : {});
+    // Ссылка с фильтром («Персонажи» → «Каталог», «Новый виджет» → «Каталог», «Найти слово»): фильтр — её, и когда
+    // каталог уже открыт.
+    const asked = filtersFrom(linked.query);
     const askedKey = `${asked.kind}|${asked.face}|${asked.place}|${asked.state}`;
     useEffect(() => {
         if (filtering(asked)) setFilters(asked);
@@ -377,141 +326,114 @@ export function MagicPlaceSection() {
     const open = catalogOpen(view);
     // Слова-активаторы — не отдельные приложения (п. 65): их ставит мастер вместе с персонажем. По фильтру «Слова» — видны
     // (замечание 11 теста 19.11: «Найти слово» в «Слухе» и у персонажа без слова ведёт сюда).
-    const all = (view?.packages ?? []).filter((entry) => (open || isInstalled(entry)) && (shownAlone(entry) || filters.kind === 'word'));
+    const listable = (view?.packages ?? []).filter((entry) => (open || isInstalled(entry)) && (shownAlone(entry) || filters.kind === 'word'));
+    // Characters in other languages stand behind «На других языках»; a search by name finds them all the same.
+    const otherCount = listable.filter((entry) => !speaksHere(entry)).length;
+    const all = otherShown || query.trim() ? listable : listable.filter(speaksHere);
     const wordOf = (entry: CatalogEntry): string | null => (entry.kind === 'character' ? wordOfEntry(entry, view?.packages ?? []) : null);
     const searched = all.filter((entry) => matchesQuery(entry, query, filterWords(entry)));
     const found = searched.filter((entry) => passes(entry, filters));
     const here = found.filter(goesHere);
     const blocked = found.filter((entry) => !goesHere(entry));
     const browsing = !query.trim() && !filtering(filters);
-    const updates = all.filter((entry) => entry.state === 'update');
-    const waiting = all.filter((entry) => !!entry.waits && isInstalled(entry));
-    // Поставленное остаётся в «Рекомендуем» и «Новое» — с «Открыть» на своём месте, а не пропадает из ряда (владелец,
-    // проверка начисто 18.11, п. 11): только что поставил — тут же и открыл.
+    // «Подобрано для вас»: what we recommend, then what is new. Installed stays there with «Открыть» in its place
+    // (владелец, проверка начисто 18.11, п. 11): just installed, opened at once.
     const recommended = all.filter((entry) => recommendedHere(entry) && goesHere(entry));
     const fresh = all
-        .filter((entry) => isNew(entry) && goesHere(entry))
+        .filter((entry) => isNew(entry) && goesHere(entry) && !recommendedHere(entry))
         .sort((a, b) => (b.addedAt ?? '').localeCompare(a.addedAt ?? ''));
+    const picked = browsing ? [...recommended, ...fresh].slice(0, PICKED) : [];
+    const pickedIds = new Set(picked.map((entry) => entry.id));
+    const listed = here.filter((entry) => !pickedIds.has(entry.id));
     const linkedEntry = linked.item ? view?.packages.find((entry) => entry.id === linked.item) : undefined;
     const status = catalogStatus(catalog);
     const loading = !view && !catalog.error && !catalog.absent;
-    const manageable = updates.filter((entry) => canManage(entry.kind));
-
-    const updateAll = async () => {
-        setUpdatingAll(true);
-        try {
-            for (const entry of manageable) await actions.update(entry.id, entry.title);
-        } finally {
-            setUpdatingAll(false);
-        }
-    };
+    const parts = PARTS.map((part) => ({ part, entries: listed.filter((entry) => partOf(entry) === part) })).filter((group) => group.entries.length > 0);
 
     return (
-        <div class="mp">
-            {/* Магазин — вкладка окна «Приложения» (docs/plans/menu-scheme.md): та же шапка, что у «Моих». */}
-            <AppsTabs active="magicplace" />
-            <div class="mp-top">
-                <MagicPlaceMark size={36} />
-                <label class="mp-search">
-                    <IconSearch size={16} />
-                    <input
-                        class="mp-search-input"
-                        type="search"
-                        autocomplete="off"
-                        aria-label={tr.magicplace.searchLabel}
-                        placeholder={tr.magicplace.searchPlaceholder}
-                        value={query}
-                        onInput={(event) => setQuery((event.target as HTMLInputElement).value)}
-                    />
-                    {query && (
-                        <button class="mp-search-clear" aria-label={tr.magicplace.clearSearch} onClick={() => setQuery('')}>
-                            <IconClose size={14} />
-                        </button>
-                    )}
+        <>
+            <div class="k-apps-catalog-top">
+                <label class="k-apps-search">
+                    <KSearch size={18} />
+                    <span class="k-hide">{t.searchCatalog}</span>
+                    <input type="search" autocomplete="off" placeholder={t.searchCatalog} value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
                 </label>
-                <button class="mp-gear" aria-label={tr.magicplace.settings} title={tr.magicplace.settings} onClick={() => setSettings(true)}>
-                    <IconGear size={18} />
-                </button>
+                <IconButton icon={KSettings} label={t.catalogSettings} onClick={() => setSettings(true)} />
             </div>
 
-            {status && (
-                <p class={`t-caption m-0 ${status.tone === 'warning' ? 'c-pill-yandex-fg' : ''}`} role="status">
-                    {status.text}
-                </p>
-            )}
+            {status && <Note tone={status.tone === 'warning' ? 'warn' : undefined}>{status.text}</Note>}
             {feedLines(view).map((line) => (
-                <p key={line} class="t-caption m-0 c-pill-yandex-fg" role="status">
+                <Note key={line} tone="warn">
                     {line}
-                </p>
+                </Note>
+            ))}
+            {filtering(filters) && (
+                <div class="k-apps-filtered" role="status">
+                    <span>{t.filtered(filterLine(filters))}</span>
+                    <Button size="sm" onClick={() => setFilters(NO_FILTERS)}>
+                        {tr.magicplace.resetFilters}
+                    </Button>
+                </div>
+            )}
+
+            {loading && <Loading />}
+
+            {picked.length > 0 && (
+                <section class="k-section k-apps-picked" aria-labelledby="k-apps-picked">
+                    <h2 id="k-apps-picked" class="k-apps-h2">
+                        {t.picked}
+                    </h2>
+                    <div class="k-apps-picks">
+                        {picked.map((entry, at) => (
+                            <Pick key={entry.id} entry={entry} actions={actions} first={at === 0} onOpen={linked.open} />
+                        ))}
+                    </div>
+                </section>
+            )}
+
+            {parts.map(({ part, entries }) => (
+                <section key={part} class="k-section" aria-labelledby={`k-apps-part-${part}`}>
+                    <h2 id={`k-apps-part-${part}`} class="k-apps-part">
+                        {partTitle(part)}
+                    </h2>
+                    <div class="k-apps-cells">
+                        {entries.map((entry) => (
+                            <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} word={wordOf(entry)} />
+                        ))}
+                    </div>
+                </section>
             ))}
 
-            {browsing && (updates.length > 0 || waiting.length > 0) && (
-                <section class="card glass card-list" aria-labelledby="mp-updates-h">
-                    <div class="card-head">
-                        <h2 id="mp-updates-h" class="t-title-xs m-0">
-                            {tr.magicplace.rowUpdates}
-                        </h2>
-                        {manageable.length > 1 && (
-                            <Action tone="on" label={tr.magicplace.updateAll} busy={updatingAll} disabled={updatingAll || Object.keys(actions.busy).length > 0} onClick={() => void updateAll()} />
-                        )}
-                    </div>
-                    {updates.map((entry) => (
-                        <div key={entry.id} class="pkg-row">
-                            <div class="pkg-main">
-                                <PackageThumb url={entry.preview?.image} />
-                                <button class="pkg-text text-left cursor-pointer" onClick={() => linked.open(entry.id)}>
-                                    <span class="pkg-title">{entry.title}</span>
-                                    <span class="t-caption">{tr.magicplace.versionTo(typeof entry.installed === 'string' ? entry.installed : '', entry.version)}</span>
-                                </button>
-                                <div class="pkg-actions">
-                                    <PrimaryButton entry={entry} actions={actions} open={null} />
-                                </div>
-                            </div>
-                            <NoteLine note={actions.notes[entry.id]} />
+            {blocked.length > 0 &&
+                (showBlocked ? (
+                    <section class="k-section" aria-label={t.blockedTitle}>
+                        <h2 class="k-apps-part">{t.blockedTitle}</h2>
+                        <div class="k-apps-cells">
+                            {blocked.map((entry) => (
+                                <Cell key={entry.id} entry={entry} actions={actions} onOpen={linked.open} word={wordOf(entry)} />
+                            ))}
                         </div>
-                    ))}
-                    {waiting.map((entry) => (
-                        <p key={entry.id} class="t-caption m-0 py-8">
-                            {tr.magicplace.waitsGateway(entry.title, entry.waits ?? '')}
-                        </p>
-                    ))}
-                </section>
-            )}
-            {browsing && recommended.length > 0 && <Shelf id="recommended" title={tr.magicplace.rowRecommended} entries={recommended} actions={actions} onOpen={linked.open} />}
-            {browsing && fresh.length > 0 && <Shelf id="new" title={tr.magicplace.rowNew} entries={fresh} actions={actions} onOpen={linked.open} />}
-
-            {loading && <LoadingShelf />}
-            {!loading && (
-                <section class="card glass card-list" aria-labelledby="mp-all-h">
-                    <div class="card-head">
-                        <h2 id="mp-all-h" class="t-title-xs m-0">
-                            {tr.magicplace.rowAll}
-                        </h2>
+                        <div>
+                            <Button kind="ghost" onClick={() => setShowBlocked(false)}>
+                                {tr.magicplace.blockedHide}
+                            </Button>
+                        </div>
+                    </section>
+                ) : (
+                    <div>
+                        <Button kind="ghost" onClick={() => setShowBlocked(true)}>
+                            {t.blockedMore(blocked.length)}
+                        </Button>
                     </div>
-                    <FiltersBar entries={searched} filters={filters} onFilters={setFilters} />
-                    {here.map((entry) => (
-                        <StoreRow key={entry.id} entry={entry} actions={actions} engines={engines} onOpen={linked.open} word={wordOf(entry)} />
-                    ))}
-                    {blocked.length > 0 &&
-                        (showBlocked ? (
-                            <>
-                                {blocked.map((entry) => (
-                                    <StoreRow key={entry.id} entry={entry} actions={actions} engines={engines} onOpen={linked.open} word={wordOf(entry)} />
-                                ))}
-                                <button class="mp-more" onClick={() => setShowBlocked(false)}>
-                                    {tr.magicplace.blockedHide}
-                                </button>
-                            </>
-                        ) : (
-                            <button class="mp-more" onClick={() => setShowBlocked(true)}>
-                                {tr.magicplace.blockedMore(blocked.length)}
-                            </button>
-                        ))}
-                    {view && here.length === 0 && blocked.length === 0 && !status && (
-                        <p class="t-caption m-0 py-8">{browsing ? tr.magicplace.emptyCatalog : tr.magicplace.nothingFound}</p>
-                    )}
-                </section>
+                ))}
+            {otherCount > 0 && !query.trim() && (
+                <div>
+                    <Button kind="ghost" onClick={() => setOtherShown(!otherShown)}>
+                        {otherShown ? tr.characters.otherLanguagesHide : tr.characters.otherLanguages(otherCount)}
+                    </Button>
+                </div>
             )}
+            {view && here.length === 0 && blocked.length === 0 && !status && <p class="k-sub k-apps-pad">{browsing ? t.emptyCatalog : tr.magicplace.nothingFound}</p>}
 
             {settings && <StoreSettings catalog={catalog} onClose={() => setSettings(false)} />}
 
@@ -523,6 +445,7 @@ export function MagicPlaceSection() {
                     all={view?.packages}
                     onClose={linked.close}
                     open={openTarget(linkedEntry, panel.go) ? { label: tr.magicplace.open, go: () => openTarget(linkedEntry, panel.go)?.() } : null}
+                    place={<HomePlace entry={linkedEntry} />}
                 >
                     {linkedEntry.agent && <AgentFacts card={linkedEntry.agent} title={linkedEntry.title} />}
                     {downloadLines(linkedEntry).length > 0 && (
@@ -534,6 +457,6 @@ export function MagicPlaceSection() {
                     )}
                 </CatalogEntrySheet>
             )}
-        </div>
+        </>
     );
 }

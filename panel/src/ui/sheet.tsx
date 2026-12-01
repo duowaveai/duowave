@@ -2,7 +2,9 @@ import { Component, ComponentChildren, RefObject } from 'preact';
 import { createPortal } from 'preact/compat';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { IconClose, IconDots } from '../icons';
+import { IconChevronLeft, IconClose } from '../icons';
+import { KDots } from '../kit/icons';
+import { Segments } from '../kit/parts';
 import { VIA } from '../via';
 import { tr } from '../i18n';
 
@@ -178,35 +180,89 @@ class OverlayBoundary extends Component<FailedProps, { failed: boolean; closed: 
                     if (event.target === event.currentTarget) close();
                 }}
             >
-                <section role="alertdialog" aria-modal="true" aria-label={tr.ui.sheetFailedTitle} class="sheet glass-strong dash-sheet">
-                    <h2 class="t-title m-0">{tr.ui.sheetFailedTitle}</h2>
-                    <p class="t-meta m-0">{tr.ui.sheetFailedAbout}</p>
-                    <button
-                        ref={(node) => {
-                            this.button = node;
-                        }}
-                        class="dash-done"
-                        onClick={close}
-                    >
-                        {tr.ui.close}
-                    </button>
+                <section role="alertdialog" aria-modal="true" aria-label={tr.ui.sheetFailedTitle} class="k-win is-dialog">
+                    <h2 class="k-confirm-title">{tr.ui.sheetFailedTitle}</h2>
+                    <p class="k-confirm-text">{tr.ui.sheetFailedAbout}</p>
+                    <div class="k-confirm-actions">
+                        <button
+                            ref={(node) => {
+                                this.button = node;
+                            }}
+                            type="button"
+                            class="k-btn k-btn-dark"
+                            onClick={close}
+                        >
+                            {tr.ui.close}
+                        </button>
+                    </div>
                 </section>
             </div>
         );
     }
 }
 
+// ─── One window at a time ────────────────────────────────────
+// A window opened from a window takes its place and shows «‹ Назад» with the name of the one below (docs/plans/
+// one-interface.md, stage 9; boards `PcWindow`, `PcWindowBack`). Only a short confirm lies over a window.
+
+interface Stacked {
+    id: number;
+    title: string;
+    close: { current: () => void };
+}
+const stack: Stacked[] = [];
+const stackListeners = new Set<() => void>();
+let stackIds = 0;
+
+function stackChanged(): void {
+    for (const listener of [...stackListeners]) listener();
+}
+
+/** This window's place in the stack: hidden under a newer one, and the title of the one below it. */
+function useStacked(on: boolean, title: string, onClose: () => void): { hidden: boolean; below: string | null; closeAll: () => void } {
+    const id = useRef(0);
+    if (!id.current) id.current = ++stackIds;
+    const close = useRef(onClose);
+    close.current = onClose;
+    const [, setTick] = useState(0);
+    useLayoutEffect(() => {
+        if (!on) return;
+        const entry: Stacked = { id: id.current, title, close };
+        stack.push(entry);
+        const listener = () => setTick((tick) => tick + 1);
+        stackListeners.add(listener);
+        stackChanged();
+        return () => {
+            stackListeners.delete(listener);
+            const at = stack.indexOf(entry);
+            if (at >= 0) stack.splice(at, 1);
+            stackChanged();
+        };
+    }, [on]);
+    const at = on ? stack.findIndex((entry) => entry.id === id.current) : -1;
+    if (at >= 0) stack[at].title = title;
+    return {
+        hidden: at >= 0 && at < stack.length - 1,
+        below: at > 0 ? stack[at - 1].title : null,
+        // «Закрыть» in a window opened from a window closes them all, the newest first.
+        closeAll: () => {
+            for (const entry of [...stack].reverse()) entry.close.current();
+        },
+    };
+}
+
 /**
  * Затемнение и окно поверх пульта. Рисуется в конце <body>, а не там, где его открыли: у свободного стола и у окон
- * разделов бывает transform, у стекла — backdrop-filter, и position: fixed внутри них держался бы за них, а не за
- * экран. Контекст пульта (Preact) проходит и сюда. Нажатие на само затемнение — onDismiss. Окно упало — вместо него
- * короткое «не открылось» с «Закрыть» (onClose, без него — onDismiss). В окне колонки у помощника (фрейм) затемнение
- * закрывает только фрейм: страница помощника узнаёт о нём (SHEET_MESSAGE) и затемняет остальное, а нажатие на её
- * затемнение приходит сюда тем же onDismiss.
+ * разделов бывает transform, и position: fixed внутри них держался бы за них, а не за экран. Контекст пульта (Preact)
+ * проходит и сюда. Нажатие на само затемнение — onDismiss. Окно упало — вместо него короткое «не открылось» с
+ * «Закрыть» (onClose, без него — onDismiss). В окне колонки у помощника (фрейм) затемнение закрывает только фрейм:
+ * страница помощника узнаёт о нём (SHEET_MESSAGE) и затемняет остальное, а нажатие на её затемнение приходит сюда тем
+ * же onDismiss.
  */
 export function Overlay({
     layer = 'sheet',
     scrim,
+    hidden,
     onDismiss,
     onClose,
     children,
@@ -214,17 +270,20 @@ export function Overlay({
     layer?: Layer;
     /** Дополнительный класс затемнения. */
     scrim?: string;
+    /** Under a newer window: kept, not shown. */
+    hidden?: boolean;
     onDismiss?: () => void;
     /** Закрыть окно совсем: у упавшего — его «Закрыть», даже когда нажатие мимо окно не закрывает. */
     onClose?: () => void;
     children: ComponentChildren;
 }) {
-    const backdrop = `sheet-backdrop${layer === 'confirm' ? ' confirm-layer' : ''}${scrim ? ` ${scrim}` : ''}`;
+    const backdrop = `k-scrim${layer === 'confirm' ? ' is-confirm' : ''}${hidden ? ' is-hidden' : ''}${scrim ? ` ${scrim}` : ''}`;
     useHelperSees(layer, onDismiss);
     return createPortal(
         <OverlayBoundary backdrop={backdrop} onClose={onClose ?? onDismiss}>
             <div
                 class={backdrop}
+                aria-hidden={hidden || undefined}
                 onClick={(event) => {
                     if (onDismiss && event.target === event.currentTarget) onDismiss();
                 }}
@@ -262,8 +321,8 @@ interface Props<T extends string = string> {
     children: ComponentChildren;
     /**
      * Нижняя полоса — только когда есть дело: «Есть изменения · Отменить · Сохранить» (SaveBar), «Установить», шаг
-     * мастера. Главная кнопка одна, справа. «Готово» и «Закрыть» сюда не ставят: окно закрывают крестик, Esc и нажатие
-     * мимо.
+     * мастера. Главная кнопка одна, справа, тёмная. «Готово» и «Закрыть» сюда не ставят: окно закрывают крестик, Esc и
+     * нажатие мимо.
      */
     footer?: ComponentChildren;
     /** Редкие действия за «⋯» в шапке: перезагрузить, версии, своя копия. */
@@ -278,6 +337,8 @@ interface Props<T extends string = string> {
     layer?: Layer;
     /** Вид: обычное окно (посередине, на телефоне — лист снизу) или маленькое окно для вопроса. */
     shape?: 'window' | 'dialog';
+    /** A wide window (760 points): a code editor, a table. */
+    wide?: boolean;
 }
 
 /** «⋯» в шапке окна и в строке списка: меню редких действий; закрывается нажатием мимо и Esc (Esc не закрывает окно). */
@@ -307,8 +368,9 @@ export function MoreMenu({ title, items }: { title: string; items: SheetMenuItem
     const row = (item: SheetMenuItem) => (
         <button
             key={item.label}
+            type="button"
             role="menuitem"
-            class={`tab-more-item${item.danger ? ' is-danger' : ''}`}
+            class={`k-menu-item${item.danger ? ' is-danger' : ''}`}
             disabled={item.disabled}
             onClick={() => {
                 setOpen(false);
@@ -319,14 +381,14 @@ export function MoreMenu({ title, items }: { title: string; items: SheetMenuItem
         </button>
     );
     return (
-        <div class="win-menu-box" ref={box}>
-            <button class="win-icon-btn" aria-label={tr.ui.moreOf(title)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-                <IconDots size={18} />
+        <div class="k-menu-box" ref={box}>
+            <button type="button" class="k-icon-btn" aria-label={tr.ui.moreOf(title)} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+                <KDots size={18} />
             </button>
             {open && (
-                <div class="win-menu menu" role="menu" aria-label={tr.ui.moreOf(title)}>
+                <div class="k-menu" role="menu" aria-label={tr.ui.moreOf(title)}>
                     {calm.map(row)}
-                    {danger.length > 0 && calm.length > 0 && <span class="win-menu-line" aria-hidden="true" />}
+                    {danger.length > 0 && calm.length > 0 && <span class="k-menu-line" aria-hidden="true" />}
                     {danger.map(row)}
                 </div>
             )}
@@ -335,9 +397,9 @@ export function MoreMenu({ title, items }: { title: string; items: SheetMenuItem
 }
 
 /**
- * Окно пульта — одна анатомия на все (холст «Окна DuoWave: один подход», владелец 17.11): шапка (значок, имя, метки,
- * «⋯», крестик), вкладки, прокручиваемое тело, нижняя полоса только когда есть дело. На экране шире 760 точек — окно
- * посередине, окно раздела под ним прячется; на телефоне — лист снизу с ручкой. Вопрос ask() —
+ * Окно пульта — одна анатомия на все (доски `PcWindow`, `PcWindowBack`, `PcAsk`, `PhWindow`): шапка (значок, имя,
+ * метки, «⋯», крестик), вкладки, прокручиваемое тело, нижняя полоса только когда есть дело. На экране шире 760 точек
+ * — окно посередине; на телефоне — лист снизу с ручкой. Окно из окна встаёт на его место с «‹ Назад». Вопрос ask() —
  * маленькое окно посередине (`shape: 'dialog'`). Нажатие мимо, Esc и крестик закрывают.
  */
 export function Sheet<T extends string = string>({
@@ -355,45 +417,53 @@ export function Sheet<T extends string = string>({
     dismissable = true,
     layer = 'sheet',
     shape = 'window',
+    wide,
 }: Props<T>) {
     const panel = useRef<HTMLElement>(null);
     const labelId = useId();
     useDialogFocus(panel, dismissable ? onClose : () => undefined);
     const dialog = shape === 'dialog';
-    const step = (event: KeyboardEvent, at: number) => {
-        if (!tabs || !onTab) return;
-        const next = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : null;
-        if (next === null) return;
-        event.preventDefault();
-        const entry = tabs[(next + tabs.length) % tabs.length];
-        onTab(entry.id);
-        (event.currentTarget as HTMLElement).parentElement?.querySelector<HTMLButtonElement>(`[data-tab="${entry.id}"]`)?.focus();
-    };
+    const stacked = useStacked(!dialog && layer === 'sheet', title, onClose);
+
+    if (dialog)
+        return (
+            <Overlay layer={layer} onDismiss={dismissable ? onClose : undefined} onClose={onClose}>
+                <section ref={panel} role="alertdialog" aria-modal="true" aria-labelledby={labelId} class="k-win is-dialog">
+                    <h2 id={labelId} class="k-confirm-title">
+                        {title}
+                    </h2>
+                    {about && <p class="k-confirm-text">{about}</p>}
+                    {children}
+                    {footer && <div class="k-confirm-actions">{footer}</div>}
+                </section>
+            </Overlay>
+        );
 
     return (
-        <Overlay layer={layer} scrim="dash-scrim" onDismiss={dismissable ? onClose : undefined} onClose={onClose}>
-            <section
-                ref={panel}
-                role={dialog ? 'alertdialog' : 'dialog'}
-                aria-modal="true"
-                aria-labelledby={labelId}
-                class={`sheet glass-strong dash-sheet win ${dialog ? 'is-dialog' : 'is-window'}`}
-            >
-                {!dialog && <span class="dash-grabber" aria-hidden="true" />}
-                <header class="win-head">
-                    {icon}
-                    <div class="win-head-main">
-                        <h2 id={labelId} class="t-title win-title m-0">
+        <Overlay layer={layer} hidden={stacked.hidden} onDismiss={dismissable ? onClose : undefined} onClose={onClose}>
+            <section ref={panel} role="dialog" aria-modal="true" aria-labelledby={labelId} class={`k-win${wide ? ' is-wide' : ''}`}>
+                <span class="k-win-grabber" aria-hidden="true" />
+                <header class={`k-win-head${stacked.below ? ' is-back' : ''}`}>
+                    {stacked.below ? (
+                        <button type="button" class="k-back" aria-label={tr.kit.backTo(stacked.below)} onClick={onClose}>
+                            <IconChevronLeft size={18} />
+                            <span>{stacked.below}</span>
+                        </button>
+                    ) : (
+                        icon && <span class="k-win-icon">{icon}</span>
+                    )}
+                    <div class="k-win-head-main">
+                        <h2 id={labelId} class="k-win-title">
                             {title}
                         </h2>
-                        {about && <span class="win-about">{about}</span>}
-                        {meta && <div class="win-meta">{meta}</div>}
+                        {about && <span class="k-win-about">{about}</span>}
+                        {meta && <div class="k-win-meta">{meta}</div>}
                     </div>
-                    {!dialog && (menu?.length || dismissable) && (
-                        <div class="win-tools">
+                    {(menu?.length || dismissable) && (
+                        <div class="k-win-tools">
                             {menu && <MoreMenu title={title} items={menu} />}
                             {dismissable && (
-                                <button class="win-icon-btn" aria-label={tr.ui.close} onClick={onClose}>
+                                <button type="button" class="k-icon-btn" aria-label={tr.ui.close} onClick={stacked.below ? stacked.closeAll : onClose}>
                                     <IconClose size={18} />
                                 </button>
                             )}
@@ -401,27 +471,12 @@ export function Sheet<T extends string = string>({
                     )}
                 </header>
                 {tabs && tabs.length > 1 && (
-                    <div class="win-tabs">
-                        <div class="win-tabs-row" role="tablist" aria-label={title}>
-                            {tabs.map((entry, at) => (
-                                <button
-                                    key={entry.id}
-                                    data-tab={entry.id}
-                                    role="tab"
-                                    aria-selected={entry.id === tab}
-                                    tabIndex={entry.id === tab ? 0 : -1}
-                                    class="win-tab"
-                                    onClick={() => onTab?.(entry.id)}
-                                    onKeyDown={(event) => step(event, at)}
-                                >
-                                    {entry.label}
-                                </button>
-                            ))}
-                        </div>
+                    <div class="k-win-tabs">
+                        <Segments<T> fill label={title} value={tab ?? tabs[0].id} onChange={(id) => onTab?.(id)} items={tabs.map((entry) => ({ id: entry.id, label: entry.label }))} />
                     </div>
                 )}
-                <div class="win-body">{children}</div>
-                {footer && <div class="win-foot">{footer}</div>}
+                <div class="k-win-body">{children}</div>
+                {footer && <div class="k-win-foot">{footer}</div>}
             </section>
         </Overlay>
     );
@@ -452,15 +507,14 @@ export function SaveBar({
     if (!dirty && !busy) return null;
     return (
         <>
-            <span class="win-dirty">{what ?? tr.ui.unsaved}</span>
-            <span class="win-grow" />
+            <span class="k-win-dirty">{what ?? tr.ui.unsaved}</span>
             {onRevert && (
-                <button class="btn btn-plain" disabled={busy} onClick={onRevert}>
+                <button type="button" class="k-btn" disabled={busy} onClick={onRevert}>
                     {tr.ui.revert}
                 </button>
             )}
-            <button class="btn btn-main" disabled={busy || !canSave} aria-busy={busy || undefined} onClick={onSave}>
-                {busy && <span class="spinner spinner-sm" aria-hidden="true" />}
+            <button type="button" class="k-btn k-btn-dark" disabled={busy || !canSave} aria-busy={busy || undefined} onClick={onSave}>
+                {busy && <span class="k-spinner" aria-hidden="true" />}
                 {busy ? tr.ui.saving : saveLabel}
             </button>
         </>
@@ -470,14 +524,14 @@ export function SaveBar({
 /** Раздел окна: подпись сверху (и короткая справа), содержимое — строками в одной рамке (`group`) или как есть. */
 export function WinSection({ title, aside, group = false, children }: { title?: string; aside?: ComponentChildren; group?: boolean; children: ComponentChildren }) {
     return (
-        <section class="win-sec">
+        <section class="k-section">
             {(title || aside) && (
-                <div class="win-sec-h">
-                    {title && <h3 class="win-sec-title">{title}</h3>}
-                    {aside && <span class="win-sec-aside">{aside}</span>}
+                <div class="k-section-head">
+                    {title && <h3 class="k-section-title">{title}</h3>}
+                    {aside && <span class="k-section-aside">{aside}</span>}
                 </div>
             )}
-            {group ? <div class="win-group">{children}</div> : children}
+            {group ? <div class="k-group">{children}</div> : children}
         </section>
     );
 }
@@ -485,11 +539,11 @@ export function WinSection({ title, aside, group = false, children }: { title?: 
 /** Строка в рамке раздела: значок, имя и подпись слева, управление справа. */
 export function WinRow({ icon, title, sub, children }: { icon?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; children?: ComponentChildren }) {
     return (
-        <div class="win-row">
-            {icon && <span class="win-row-ico">{icon}</span>}
-            <div class="win-row-main">
-                <span class="win-row-t">{title}</span>
-                {sub && <span class="win-row-s">{sub}</span>}
+        <div class="k-row">
+            {icon && <span class="k-tile">{icon}</span>}
+            <div class="k-row-main">
+                <span class="k-row-t">{title}</span>
+                {sub && <span class="k-row-s">{sub}</span>}
             </div>
             {children}
         </div>
@@ -499,13 +553,13 @@ export function WinRow({ icon, title, sub, children }: { icon?: ComponentChildre
 /** Место под данными, пока они идут: серые строки той же высоты, что и настоящие, — пришло, ничего не сдвинулось. */
 export function SkeletonRows({ rows = 3, icon = false, label = tr.ui.loading }: { rows?: number; icon?: boolean; label?: string }) {
     return (
-        <div class="win-group" role="status" aria-label={label} aria-busy="true">
+        <div class="k-group" role="status" aria-label={label} aria-busy="true">
             {Array.from({ length: rows }, (_, at) => (
-                <div key={at} class="win-row" aria-hidden="true">
-                    {icon && <span class="sk sk-ico" />}
-                    <div class="win-row-main sk-lines">
-                        <span class="sk sk-line" style={{ width: `${[46, 34, 52, 40][at % 4]}%` }} />
-                        <span class="sk sk-line sk-thin" style={{ width: `${[68, 58, 74, 62][at % 4]}%` }} />
+                <div key={at} class="k-row" aria-hidden="true">
+                    {icon && <span class="k-skel is-tile" />}
+                    <div class="k-row-main">
+                        <span class="k-skel is-line" style={{ width: `${[46, 34, 52, 40][at % 4]}%` }} />
+                        <span class="k-skel is-thin" style={{ width: `${[68, 58, 74, 62][at % 4]}%` }} />
                     </div>
                 </div>
             ))}

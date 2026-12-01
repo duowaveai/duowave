@@ -51,6 +51,11 @@ const WHISPER: &[&str] = &[
 /// household whose language no model here knows yet — until the person fetches one that does.
 pub const DEFAULT_MODEL: &str = "v3_e2e_rnnt";
 
+/// The first model of a household that does not speak Russian (docs/plans/onboarding-computer.md, owner decision 10):
+/// a small one, so that the first spoken exchange comes soon. The better model for the language ([`default_for`]) is
+/// offered beside it, never fetched by itself.
+pub const FIRST_OTHER_MODEL: &str = "whisper-small";
+
 /// In the order we advise them: a language's own model is the first one that knows it.
 pub const MODELS: &[GgufModel] = &[
     GgufModel {
@@ -159,9 +164,16 @@ pub fn find(model: &str) -> Option<&'static GgufModel> {
     MODELS.iter().find(|entry| entry.model == model)
 }
 
-/// The model a language starts with: the first in [`MODELS`] that knows it; None — no model here knows it.
+/// The language's own model, the one we advise: the first in [`MODELS`] that knows it; None — no model here knows it.
 pub fn default_for(language: &str) -> Option<&'static GgufModel> {
     MODELS.iter().find(|entry| entry.knows(language))
+}
+
+/// The model a fresh computer fetches first, once the household's language is known: GigaAM v3 for Russian, Whisper
+/// small for every other language (it also hears a language no model lists, by itself).
+pub fn first_for(language: &str) -> &'static GgufModel {
+    let model = if language == "ru" { DEFAULT_MODEL } else { FIRST_OTHER_MODEL };
+    find(model).expect("the first models are in the catalog")
 }
 
 /// What serves, and what is missing for the household's language.
@@ -174,28 +186,54 @@ pub struct Pick {
     pub needs: Option<&'static str>,
 }
 
-/// The model to serve for a choice and a language.
+/// The model to serve for a choice and a language; None — nothing to serve yet.
 ///
-/// - The person's choice (`asked`; none or not a model of ours — [`DEFAULT_MODEL`]) serves when it knows the
-///   language, or when no language is wanted. It is fetched if it is not here: the person chose it.
-/// - It does not know the language: a model that is here and knows it serves instead — the language's own model
-///   first, then the others in the catalog's order. Nothing is fetched for that.
-/// - None here knows it: the choice serves still, and `needs` names the model to fetch.
-pub fn pick(asked: Option<&str>, language: Option<&str>, here: impl Fn(&GgufModel) -> bool) -> Pick {
-    let chosen = asked.and_then(find).or_else(|| find(DEFAULT_MODEL)).expect("the default model is in the catalog");
-    let Some(language) = language.filter(|language| !chosen.knows(language)) else {
-        return Pick { model: chosen.model, needs: None };
+/// - The person's choice (`asked`) serves when it knows the language, or when no language is wanted. It is fetched
+///   if it is not here: the person chose it.
+/// - No choice (none, or not a model of ours): the model that is here serves — the default first, then the others
+///   in the catalog's order. Nothing is here: a fresh computer. It fetches nothing until the household's language is
+///   known, then the language's first model ([`first_for`]).
+/// - The model does not know the language: a model that is here and knows it serves instead — the language's own
+///   model first, then the others in the catalog's order. Nothing is fetched for that.
+/// - None here knows it: the model serves still, and `needs` names the model to fetch.
+pub fn pick(asked: Option<&str>, language: Option<&str>, here: impl Fn(&GgufModel) -> bool) -> Option<Pick> {
+    let chosen = match asked.and_then(find) {
+        Some(asked) => asked,
+        None => match find(DEFAULT_MODEL)
+            .filter(|default| here(default))
+            .or_else(|| MODELS.iter().find(|entry| here(entry)))
+        {
+            Some(present) => present,
+            None => return language.map(|language| Pick { model: first_for(language).model, needs: None }),
+        },
     };
-    let own = default_for(language);
-    let present =
-        own.filter(|own| here(own)).or_else(|| MODELS.iter().find(|entry| entry.knows(language) && here(entry)));
-    match present {
+    let Some(language) = language.filter(|language| !chosen.knows(language)) else {
+        return Some(Pick { model: chosen.model, needs: None });
+    };
+    // Instead of a model that does not know the language: the language's first model, then a Whisper that is here
+    // (it writes in the language it is told), then any that knows it. Parakeet picks the language by itself and wrote
+    // an English «Turn on» with a Russian accent as «Терн он» (owner's hand check 01.12).
+    let own = if language == "ru" {
+        default_for(language)
+    } else {
+        Some(first_for(language)).filter(|first| first.knows(language))
+    };
+    let present = own
+        .filter(|own| here(own))
+        .or_else(|| MODELS.iter().find(|entry| entry.knows(language) && entry.told_the_language() && here(entry)))
+        .or_else(|| MODELS.iter().find(|entry| entry.knows(language) && here(entry)));
+    Some(match present {
         Some(entry) => Pick { model: entry.model, needs: None },
         None => Pick { model: chosen.model, needs: own.map(|own| own.model) },
-    }
+    })
 }
 
 impl GgufModel {
+    /// It writes in the language it is told (Whisper), not in the one it guesses from the sound (Parakeet).
+    pub fn told_the_language(&self) -> bool {
+        std::ptr::eq(self.languages, WHISPER)
+    }
+
     pub fn knows(&self, language: &str) -> bool {
         self.languages.contains(&language)
     }
@@ -275,13 +313,37 @@ mod tests {
     #[test]
     fn the_choice_serves_when_it_knows_the_language() {
         let nothing = |_: &GgufModel| false;
-        assert_eq!(pick(None, None, nothing), Pick { model: DEFAULT_MODEL, needs: None });
-        assert_eq!(pick(None, Some("ru"), nothing), Pick { model: DEFAULT_MODEL, needs: None });
-        assert_eq!(pick(Some("v3_ctc"), Some("ru"), nothing), Pick { model: "v3_ctc", needs: None });
+        assert_eq!(pick(None, Some("ru"), nothing), Some(Pick { model: DEFAULT_MODEL, needs: None }));
+        assert_eq!(pick(Some("v3_ctc"), Some("ru"), nothing), Some(Pick { model: "v3_ctc", needs: None }));
         // Chosen and not here yet: fetched, the person chose it.
-        assert_eq!(pick(Some("whisper-small"), Some("en"), nothing), Pick { model: "whisper-small", needs: None });
-        // A server's model is not ours: the default serves.
-        assert_eq!(pick(Some("multilingual_ctc"), Some("ru"), nothing), Pick { model: DEFAULT_MODEL, needs: None });
+        assert_eq!(
+            pick(Some("whisper-small"), Some("en"), nothing),
+            Some(Pick { model: "whisper-small", needs: None })
+        );
+        // A server's model is not ours: the language's first model serves.
+        assert_eq!(
+            pick(Some("multilingual_ctc"), Some("ru"), nothing),
+            Some(Pick { model: DEFAULT_MODEL, needs: None })
+        );
+    }
+
+    #[test]
+    fn a_fresh_computer_fetches_nothing_before_the_language_and_then_a_small_first_model() {
+        let nothing = |_: &GgufModel| false;
+        assert_eq!(pick(None, None, nothing), None, "no language yet: nothing is fetched");
+        assert_eq!(pick(None, Some("ru"), nothing), Some(Pick { model: "v3_e2e_rnnt", needs: None }));
+        assert_eq!(pick(None, Some("en"), nothing), Some(Pick { model: "whisper-small", needs: None }));
+        assert_eq!(pick(None, Some("de"), nothing), Some(Pick { model: "whisper-small", needs: None }));
+        assert_eq!(pick(None, Some("ja"), nothing), Some(Pick { model: "whisper-small", needs: None }));
+        // A language no model lists: Whisper hears which it is by itself.
+        assert_eq!(pick(None, Some("xx"), nothing), Some(Pick { model: "whisper-small", needs: None }));
+        assert_eq!(first_for("en").size, 269_751_136, "the first model of English is the small one");
+        // What came first stays: no GigaAM is fetched behind a small Whisper, with or without a language.
+        let small = |entry: &GgufModel| entry.model == "whisper-small";
+        assert_eq!(pick(None, None, small), Some(Pick { model: "whisper-small", needs: None }));
+        assert_eq!(pick(None, Some("en"), small), Some(Pick { model: "whisper-small", needs: None }));
+        // The better model for English is offered by the panel (default_for), not fetched.
+        assert_eq!(default_for("en").unwrap().model, "parakeet-0.6b-v3");
     }
 
     #[test]
@@ -290,30 +352,39 @@ mod tests {
         // English at home, GigaAM chosen: a Whisper that is here hears instead.
         assert_eq!(
             pick(Some("v3_e2e_rnnt"), Some("en"), here(&["v3_e2e_rnnt", "whisper-small"])),
-            Pick { model: "whisper-small", needs: None }
+            Some(Pick { model: "whisper-small", needs: None })
+        );
+        // Parakeet and Whisper both here: Whisper, which writes in the language it is told.
+        assert_eq!(
+            pick(Some("v3_e2e_rnnt"), Some("en"), here(&["v3_e2e_rnnt", "parakeet-0.6b-v3", "whisper-small"])),
+            Some(Pick { model: "whisper-small", needs: None })
         );
         // The language's own model first, whatever else is here.
         assert_eq!(
             pick(None, Some("en"), here(&["whisper-tiny", "parakeet-0.6b-v3"])),
-            Pick { model: "parakeet-0.6b-v3", needs: None }
+            Some(Pick { model: "parakeet-0.6b-v3", needs: None })
         );
         // Russian again: GigaAM, chosen, comes back.
         assert_eq!(
             pick(Some("v3_e2e_rnnt"), Some("ru"), here(&["v3_e2e_rnnt", "parakeet-0.6b-v3"])),
-            Pick { model: "v3_e2e_rnnt", needs: None }
+            Some(Pick { model: "v3_e2e_rnnt", needs: None })
         );
     }
 
     #[test]
     fn no_model_here_knows_the_language_the_default_serves_and_the_needed_one_is_named_not_fetched() {
+        // An install that already has its model keeps it: nothing is fetched for a new language by itself.
         let gigaam_only = |entry: &GgufModel| entry.model == DEFAULT_MODEL;
-        assert_eq!(pick(None, Some("en"), gigaam_only), Pick { model: DEFAULT_MODEL, needs: Some("parakeet-0.6b-v3") });
+        assert_eq!(
+            pick(None, Some("en"), gigaam_only),
+            Some(Pick { model: DEFAULT_MODEL, needs: Some("whisper-small") })
+        );
         assert_eq!(
             pick(Some("v3_ctc"), Some("de"), gigaam_only),
-            Pick { model: "v3_ctc", needs: Some("parakeet-0.6b-v3") }
+            Some(Pick { model: "v3_ctc", needs: Some("whisper-small") })
         );
         // A language no model knows: nothing to name.
-        assert_eq!(pick(None, Some("xx"), gigaam_only), Pick { model: DEFAULT_MODEL, needs: None });
+        assert_eq!(pick(None, Some("xx"), gigaam_only), Some(Pick { model: DEFAULT_MODEL, needs: None }));
     }
 
     #[test]

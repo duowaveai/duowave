@@ -21,6 +21,7 @@ fn good() -> Facts {
         voice_failed: None,
         mode: PanelMode::Gateway,
         wifi: None,
+        computer_only: false,
     }
 }
 

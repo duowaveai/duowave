@@ -85,13 +85,13 @@ export function DraftCardPreview({
             .catch((e) => setError(e instanceof Error ? e.message : problemOf(e)))
             .finally(() => setBusy(false));
     };
-    if (spec === undefined) return <p class="t-caption m-0">{tr.cards.loadingCard}</p>;
+    if (spec === undefined) return <p class="k-small">{tr.cards.loadingCard}</p>;
     if (spec === null) return <>{fallback ?? null}</>;
     return (
-        <div class="flex flex-col gap-8">
-            {card ? <CardView app={id} card={card} tap={tap} busy={busy} /> : !error && <p class="t-caption m-0">{tr.cards.loading}</p>}
+        <div class="k-cards-app">
+            {card ? <CardView app={id} card={card} tap={tap} busy={busy} /> : !error && <p class="k-small">{tr.cards.loading}</p>}
             {error && (
-                <p class="t-caption m-0 c-dot-offline" role="alert">
+                <p class="k-small k-cards-error" role="alert">
                     {error}
                 </p>
             )}

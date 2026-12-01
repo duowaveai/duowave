@@ -116,6 +116,21 @@ pub enum Heard {
     Store {
         heard: super::store::StoreHeard,
     },
+    /// «Заведи проект „Переезд“» (chat.rs): a project of whoever said it; none — the name is missing.
+    ProjectNew {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
+    /// «Что в проекте „Переезд“?» (chat.rs): what waits and what goes on in it.
+    ProjectWhat {
+        name: String,
+    },
+    /// «Что там у меня?» (chat.rs): the top row of «Сейчас» aloud, its question open for «да» or «нет».
+    Now,
+    /// «Открой проекты» (chat.rs): the open panels go to a place — `chat`, `projects` or `desk`.
+    Place {
+        place: String,
+    },
 }
 
 /// A pack's rules, compiled once.
@@ -292,6 +307,10 @@ impl TalkRules {
                 _ => Heard::Status { thing },
             });
         }
+        // Projects (chat.rs): «заведи проект …», «что в проекте …» — before the works' «сделай …» and «как там …».
+        if let Some(heard) = layer.chat().and_then(|chat| chat.hear(pack, text)) {
+            return Some(heard);
+        }
         // MagicPlace before «покажи …» and «поставь …» of the works: those let go of what is not theirs, and «покажи
         // магазин», «поставь ленту» would end there. A thing of the layer in play named after «поставь» stays the
         // desk's.
@@ -449,6 +468,30 @@ impl TalkRules {
                     layer.asked.answered(&device);
                 }
                 return Some(said);
+            }
+            Heard::ProjectNew { name } => {
+                return Some(match layer.chat() {
+                    Some(chat) => chat.create_by_voice(&origin, name.as_deref(), pack),
+                    None => pack.chat.say.failed.to_string(),
+                });
+            }
+            Heard::ProjectWhat { name } => {
+                return Some(match layer.chat() {
+                    Some(chat) => chat.what_in(&name, pack),
+                    None => pack::fill(pack.chat.say.unknown, &[("title", &name)]),
+                });
+            }
+            Heard::Now => {
+                return Some(match layer.chat() {
+                    Some(chat) => chat.what_now(&device, pack),
+                    None => pack.chat.say.nothing.to_string(),
+                });
+            }
+            Heard::Place { place } => {
+                return Some(match layer.chat() {
+                    Some(chat) => chat.open_place(&device, &place, pack),
+                    None => pack.chat.say.no_panel.to_string(),
+                });
             }
             Heard::Status { thing } => layer.act(&origin, "status", thing.as_deref()).await,
             Heard::Add { text, thing } => layer.add(origin, &text, thing.as_deref(), false).await,

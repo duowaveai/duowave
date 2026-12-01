@@ -2,14 +2,12 @@ import { useEffect, useState } from 'preact/hooks';
 
 import { ConnectorSettings, FeedPreview, NewsCatalog, NewsFeedEntry, api, problemOf } from '../api';
 import { tr } from '../i18n';
-import { BrandIconCircle } from '../ui/brand';
+import { Button, Chip, ChipButton, Chips, Input, Note, Row, Select, StatusDot, Toggle } from '../kit/parts';
+import { BrandMark } from '../ui/brand';
 import { CheckLine, EnvNote } from '../ui/fields';
-import { Sheet, SkeletonRows, WinRow, WinSection } from '../ui/sheet';
-import { Switch } from '../ui/switch';
+import { Sheet, SkeletonRows, WinSection } from '../ui/sheet';
 import { byMode } from '../words';
-
-/** Слово с большой буквы — для кнопок окна (строки словаря строчные). */
-const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+import '../kit/areas/windows.css';
 
 /** Ленты в том виде, что ждёт шлюз: адрес, имя, тема и включена ли. */
 const asInput = (feeds: NewsFeedEntry[]) => feeds.map(({ url, title, topic, enabled }) => ({ url, title, topic, enabled }));
@@ -124,25 +122,25 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
     };
 
     const shown = catalog?.feeds.filter((feed) => feed.topic === topic) ?? [];
-    const spin = (on: boolean) => on && <span class="spinner spinner-sm" aria-hidden="true" />;
+    // The kit's window (docs/plans/one-interface.md, stage 9): sections with grey captions, framed rows with a switch on
+    // the right, topic chips, the field with the dark ring on focus. Each change applies at once; «Проверить» is the one
+    // dark button at the bottom.
     return (
         <Sheet
             title={tr.news.title}
             about={view?.status.detail || undefined}
-            icon={<BrandIconCircle id="rss" />}
+            icon={<BrandMark id="rss" size={20} />}
             onClose={onClose}
             footer={
-                <button
-                    class="btn btn-plain"
-                    disabled={busy !== null || feeds.length === 0}
-                    aria-busy={busy === 'check' || undefined}
-                    onClick={() => void act('check', () => api.checkConnector('news'))}
-                >
-                    {busy === 'check' ? tr.news.checkBusy : tr.news.check}
-                </button>
+                <>
+                    <span class="k-win-grow" />
+                    <Button kind="dark" disabled={busy !== null || feeds.length === 0} busy={busy === 'check'} onClick={() => void act('check', () => api.checkConnector('news'))}>
+                        {busy === 'check' ? tr.news.checkBusy : tr.news.check}
+                    </Button>
+                </>
             }
         >
-            <p class="win-lead">{byMode(tr.news.aboutSpeaker, tr.news.aboutOwn)}</p>
+            <p class="k-lead">{byMode(tr.news.aboutSpeaker, tr.news.aboutOwn)}</p>
             {view && <EnvNote fromEnv={view.fromEnv} envLeft={view.envLeft} />}
             <CheckLine check={view?.check} />
 
@@ -150,39 +148,40 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
                 {!view ? (
                     <SkeletonRows rows={2} />
                 ) : (
-                    <div class="win-group">
-                        {!feeds.length && (
-                            <div class="win-row">
-                                <span class="win-row-s">{tr.news.noFeeds}</span>
-                            </div>
-                        )}
+                    <div class="k-group">
+                        {!feeds.length && <Row compact title={tr.news.noFeeds} />}
                         {feeds.map((feed) => {
                             const item = itemOf(feed.url);
+                            const name = feed.title ?? hostOf(feed.url);
                             return (
-                                <WinRow
+                                <Row
                                     key={feed.url}
-                                    title={feed.title ?? hostOf(feed.url)}
+                                    title={name}
                                     sub={
                                         <>
                                             {[topicTitle(feed.topic), hostOf(feed.url)].filter(Boolean).join(' · ')}
-                                            {item && <span class={`ml-6 ${item.ok ? 'c-accent-text' : 'c-dot-offline'}`}>· {item.text}</span>}
+                                            {item && (
+                                                <span class={`k-win-x-line${item.ok ? '' : ' is-error'}`}>
+                                                    <StatusDot tone={item.ok ? 'ok' : 'danger'} />
+                                                    {item.text}
+                                                </span>
+                                            )}
                                         </>
                                     }
-                                >
-                                    <button
-                                        class="btn btn-quiet btn-sm"
-                                        disabled={busy !== null}
-                                        onClick={() => save(`off:${feed.url}`, feeds.filter((other) => other.url !== feed.url))}
-                                    >
-                                        {cap(tr.news.remove)}
-                                    </button>
-                                    <Switch
-                                        on={feed.enabled}
-                                        label={tr.news.feedLabel(feed.title ?? hostOf(feed.url))}
-                                        disabled={busy !== null}
-                                        onChange={(on) => save(`on:${feed.url}`, feeds.map((other) => (other.url === feed.url ? { ...other, enabled: on } : other)))}
-                                    />
-                                </WinRow>
+                                    end={
+                                        <>
+                                            <Button kind="ghost" size="sm" disabled={busy !== null} onClick={() => save(`off:${feed.url}`, feeds.filter((other) => other.url !== feed.url))}>
+                                                {tr.news.remove}
+                                            </Button>
+                                            <Toggle
+                                                checked={feed.enabled}
+                                                label={tr.news.feedLabel(name)}
+                                                disabled={busy !== null}
+                                                onChange={(on) => save(`on:${feed.url}`, feeds.map((other) => (other.url === feed.url ? { ...other, enabled: on } : other)))}
+                                            />
+                                        </>
+                                    }
+                                />
                             );
                         })}
                     </div>
@@ -194,59 +193,52 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
                     <SkeletonRows rows={3} label={tr.news.readingCatalog} />
                 ) : (
                     <>
-                        <div role="group" aria-label={tr.news.topics} class="win-tags">
+                        <Chips label={tr.news.topics}>
                             {catalog.topics.map((entry) => (
-                                <button
-                                    key={entry.id}
-                                    class={`pill ${entry.id === topic ? 'pill-pick' : 'pill-off'} pill-btn-sm`}
-                                    aria-pressed={entry.id === topic}
-                                    onClick={() => setTopic(entry.id)}
-                                >
+                                <ChipButton key={entry.id} filter selected={entry.id === topic} onClick={() => setTopic(entry.id)}>
                                     {entry.title}
-                                </button>
+                                </ChipButton>
                             ))}
-                        </div>
+                        </Chips>
                         {shown.length > 0 && (
-                            <div class="win-group">
-                                {shown.map((feed) => {
-                                    const added = has(feed.url);
-                                    return (
-                                        <WinRow key={feed.id} title={feed.title} sub={feed.site}>
-                                            {added ? (
-                                                <span class="pill pill-own">{tr.news.added}</span>
+                            <div class="k-group">
+                                {shown.map((feed) => (
+                                    <Row
+                                        key={feed.id}
+                                        title={feed.title}
+                                        sub={feed.site}
+                                        end={
+                                            has(feed.url) ? (
+                                                <Chip tone="ok">{tr.news.added}</Chip>
                                             ) : (
-                                                <button
-                                                    class="btn btn-plain btn-sm"
-                                                    disabled={busy !== null}
-                                                    aria-busy={busy === `add:${feed.id}` || undefined}
-                                                    onClick={() =>
-                                                        save(`add:${feed.id}`, [...feeds, { url: feed.url, title: feed.title, topic: feed.topic, catalog: feed.id, enabled: true }])
-                                                    }
+                                                <Button
+                                                    disabled={busy !== null && busy !== `add:${feed.id}`}
+                                                    busy={busy === `add:${feed.id}`}
+                                                    onClick={() => save(`add:${feed.id}`, [...feeds, { url: feed.url, title: feed.title, topic: feed.topic, catalog: feed.id, enabled: true }])}
                                                 >
-                                                    {spin(busy === `add:${feed.id}`)}
-                                                    {cap(tr.news.add)}
-                                                </button>
-                                            )}
-                                        </WinRow>
-                                    );
-                                })}
+                                                    {tr.news.add}
+                                                </Button>
+                                            )
+                                        }
+                                    />
+                                ))}
                             </div>
                         )}
                     </>
                 )}
-                <p class="win-note">{tr.news.catalogNote}</p>
+                <p class="k-small">{tr.news.catalogNote}</p>
             </WinSection>
 
             <WinSection title={tr.news.ownFeed}>
                 <form
-                    class="flex gap-8 items-center"
+                    class="k-win-x-form"
                     onSubmit={(e) => {
                         e.preventDefault();
                         if (address.trim()) look();
                     }}
                 >
-                    <input
-                        class="field flex-1 min-w-0"
+                    <Input
+                        class="k-win-x-grow"
                         type="url"
                         inputMode="url"
                         autocomplete="off"
@@ -258,34 +250,27 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
                             setPreview(null);
                         }}
                     />
-                    <button type="submit" class="btn btn-plain" disabled={!address.trim() || busy !== null} aria-busy={busy === 'look' || undefined}>
-                        {spin(busy === 'look')}
-                        {cap(tr.news.look)}
-                    </button>
+                    <Button type="submit" disabled={!address.trim() || (busy !== null && busy !== 'look')} busy={busy === 'look'}>
+                        {tr.news.look}
+                    </Button>
                 </form>
                 {preview && (
-                    <div class="win-group">
-                        <div class="win-row is-col">
-                            <div class="win-row-main">
-                                <span class="win-row-t">{preview.title ?? hostOf(preview.url)}</span>
-                                <span class="win-row-s">{tr.news.headlines(preview.count, preview.headlines.slice(0, 3).join(' · '))}</span>
+                    <div class="k-group">
+                        <div class="k-win-x-stack">
+                            <div class="k-row-main">
+                                <span class="k-row-t">{preview.title ?? hostOf(preview.url)}</span>
+                                <span class="k-row-s">{tr.news.headlines(preview.count, preview.headlines.slice(0, 3).join(' · '))}</span>
                             </div>
-                            <div class="flex gap-8 items-center flex-wrap">
-                                <select
-                                    class="field flex-1-1-160"
-                                    aria-label={tr.news.topicLabel}
-                                    value={previewTopic}
-                                    onChange={(e) => setPreviewTopic((e.target as HTMLSelectElement).value)}
-                                >
+                            <div class="k-win-x-form">
+                                <Select class="k-win-x-grow" aria-label={tr.news.topicLabel} value={previewTopic} onChange={(e) => setPreviewTopic((e.target as HTMLSelectElement).value)}>
                                     <option value="">{tr.news.noTopic}</option>
                                     {catalog?.topics.map((entry) => (
                                         <option key={entry.id} value={entry.id}>
                                             {entry.title}
                                         </option>
                                     ))}
-                                </select>
-                                <button
-                                    class="btn btn-plain btn-sm"
+                                </Select>
+                                <Button
                                     disabled={has(preview.url) || busy !== null}
                                     onClick={() => {
                                         save('own', [...feeds, { url: preview.url, title: preview.title, topic: previewTopic || undefined, enabled: true }]);
@@ -293,25 +278,25 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
                                         setAddress('');
                                     }}
                                 >
-                                    {has(preview.url) ? cap(tr.news.alreadyHave) : cap(tr.news.add)}
-                                </button>
+                                    {has(preview.url) ? tr.news.alreadyHave : tr.news.add}
+                                </Button>
                             </div>
                         </div>
                     </div>
                 )}
             </WinSection>
 
-            <WinSection group>
-                <div class="win-row is-col">
-                    <span class="win-row-s">{tr.news.opmlNote}</span>
-                    <div class="flex gap-8 flex-wrap">
-                        <label class="btn btn-plain btn-sm" aria-busy={busy === 'opml' || undefined}>
-                            {spin(busy === 'opml')}
-                            {busy === 'opml' ? tr.news.opmlReading : cap(tr.news.opmlImport)}
+            <WinSection title={tr.news.opmlTitle} group>
+                <div class="k-win-x-stack">
+                    <span class="k-row-s">{tr.news.opmlNote}</span>
+                    <div class="k-win-x-actions">
+                        <label class="k-btn k-win-x-filebtn" aria-busy={busy === 'opml' || undefined}>
+                            {busy === 'opml' && <span class="k-spinner" aria-hidden="true" />}
+                            {busy === 'opml' ? tr.news.opmlReading : tr.news.opmlImport}
                             <input
                                 type="file"
                                 accept=".opml,.xml,text/xml,text/x-opml"
-                                class="hidden"
+                                class="k-win-x-file"
                                 onChange={(e) => {
                                     const file = (e.target as HTMLInputElement).files?.[0];
                                     if (file) void importOpml(file);
@@ -319,17 +304,17 @@ export function NewsSheet({ onClose, onChanged }: { onClose: () => void; onChang
                                 }}
                             />
                         </label>
-                        <button class="btn btn-plain btn-sm" disabled={!feeds.length} onClick={exportOpml}>
-                            {cap(tr.news.opmlExport)}
-                        </button>
+                        <Button disabled={!feeds.length} onClick={exportOpml}>
+                            {tr.news.opmlExport}
+                        </Button>
                     </div>
                 </div>
             </WinSection>
 
             {error && (
-                <p role="alert" class="win-callout m-0">
-                    {error}
-                </p>
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
             )}
         </Sheet>
     );

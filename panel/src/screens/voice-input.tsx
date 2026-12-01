@@ -1,26 +1,31 @@
 // «Как говорить с DuoWave» (docs/plans/mic-mode.md, «Выбор»): через колонку с Алисой или микрофоном этого компьютера.
-// Выбор — один, и он шлюза на компьютере: первый запуск спрашивает его после пароля, пустой стол предлагает рядом с
-// «Подключите колонку», «Настройки» держат карточкой сверху страницы. Выбран микрофон — список готовности: слух
-// (распознавание на компьютере), голос (свой голос выбран, его сервер готов), мозг (модель выбрана); чего нет — кнопка
-// на нужный экран. Переход на колонку спрашивает «Вернуть Алису и колонку?», на микрофон — говорит, что уйдёт.
+// The choice is the computer gateway's: the device page keeps it (TalkChoice), and with the microphone chosen a list of
+// readiness says what is still missing (Readiness). «Голос и слух» (docs/plans/one-interface.md, stage 6; board
+// `SetVoice`) holds the part «Микрофон и клавиша»: which microphone listens, its check, the sound's output and the
+// talk key with its modes (MicKeySection and its two windows). Everything here is laid out with the kit.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { KeyActivation, ModelsView, TalkVoiceChange, TalkVoiceView, VoiceInput, api, can, problemOf } from '../api';
-import { IconCheck, IconLaptop, IconMic, IconSpeaker } from '../icons';
+import { IconMic } from '../icons';
+import { tr } from '../i18n';
+import { KCheck, KComputer, KMic, KSpeaker } from '../kit/icons';
+import { Button, ChoiceCard, Choices, Field, Note, Row, RowGroup, Section, Select, Tile, Toggle } from '../kit/parts';
 import { Recorder, recordingSupport } from '../recorder';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
-import { Sheet } from '../ui/sheet';
-import { Switch } from '../ui/switch';
+import { Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, useOnComputer } from '../voice-input';
 import { startRecorder } from '../voice/mic';
 import { AudioDevice, audioDevices, chosenInput, chosenOutput, outputChoosable, setChosenInput, setChosenOutput } from '../voice/devices';
 import { micSounds, playTone, rerouteTones, setMicSounds } from '../voice/tones';
 import { DEFAULT_TALK_KEY, TalkKey, keyLabel, keyOf, same, setChoosingTalkKey, setTalkKey, useTalkKeyChoice } from '../voice/talk-key';
 import { keyName, readAppVoice, useAppVoice } from '../voice/app-voice';
-import { tr } from '../i18n';
+import { VIA } from '../via';
 import { languageName, localAsrNeedsCard, useLocalAsr } from './local-asr';
+import { KKeyboard } from './voice-icons';
+import { setStripSpeaker, useStripSpeaker } from '../voice/strip-speaker';
+import '../kit/areas/set-voice.css';
 
 /** Выбор есть только у шлюза на компьютере: у шлюза на самой колонке и у её помощника — колонка. */
 export function useTalkChoiceHere(): boolean {
@@ -45,59 +50,16 @@ const toStation = () => ({
     ok: tr.voiceInput.toStationOk,
 });
 
-interface Option {
-    input: VoiceInput;
-    title: string;
-    sub: string;
-    icon: typeof IconMic;
-}
-
-const options = (): Option[] => [
-    { input: 'computer', title: tr.voiceInput.optionComputerTitle, sub: tr.voiceInput.optionComputerSub, icon: IconLaptop },
-    { input: 'station', title: tr.voiceInput.optionStationTitle, sub: tr.voiceInput.optionStationSub, icon: IconSpeaker },
-];
-
-/** Два варианта выбора; `current` отмечен. */
-function Options({ current, busy, onPick }: { current: VoiceInput | null; busy: boolean; onPick: (input: VoiceInput) => void }) {
-    return (
-        <div class="first-run-options" role="radiogroup" aria-label={tr.voiceInput.howToTalk}>
-            {options().map((option) => {
-                const on = current === option.input;
-                const { icon: OptionIcon } = option;
-                return (
-                    <button
-                        key={option.input}
-                        role="radio"
-                        aria-checked={on}
-                        class={`first-run-option talk-option${on ? ' is-on' : ''}`}
-                        disabled={busy}
-                        onClick={() => onPick(option.input)}
-                    >
-                        <span class="talk-option-icon" aria-hidden="true">
-                            <OptionIcon size={20} />
-                        </span>
-                        <b>{option.title}</b>
-                        <span class="w-cap">{option.sub}</span>
-                        {on && (
-                            <span class="talk-option-on">
-                                <IconCheck size={12} /> {tr.voiceInput.chosen}
-                            </span>
-                        )}
-                    </button>
-                );
-            })}
-        </div>
-    );
-}
-
-/** Карточка «Настроек»: выбор с вопросом перед переменой. Без права на режим — только что выбрано. */
+/** The choice of the device page: two cards, the chosen one ringed; a change asks first. Without the right, only what is chosen. */
 export function TalkChoice() {
+    const t = tr.voiceInput;
     const computer = useOnComputer();
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     const may = can('station.mode');
+    const current: VoiceInput = computer ? 'computer' : 'station';
     const pick = async (input: VoiceInput) => {
-        if (input === (computer ? 'computer' : 'station')) return;
+        if (input === current) return;
         if (!(await ask(input === 'computer' ? toComputer() : toStation()))) return;
         setBusy(true);
         setProblem(null);
@@ -109,15 +71,28 @@ export function TalkChoice() {
             setBusy(false);
         }
     };
+    const options = [
+        { input: 'computer' as const, title: t.optionComputerTitle, sub: t.optionComputerSub, icon: <KComputer size={18} /> },
+        { input: 'station' as const, title: t.optionStationTitle, sub: t.optionStationSub, icon: <KSpeaker size={18} /> },
+    ];
     return (
         <>
-            <Options current={computer ? 'computer' : 'station'} busy={busy || !may} onPick={(input) => void pick(input)} />
-            {!may && <p class="w-cap m-0">{tr.voiceInput.adminChooses}</p>}
-            {problem && (
-                <p role="alert" class="w-cap m-0 c-dot-offline">
-                    {problem}
-                </p>
-            )}
+            <Choices label={t.howToTalk}>
+                {options.map((option) => (
+                    <ChoiceCard
+                        key={option.input}
+                        selected={current === option.input}
+                        disabled={busy || !may}
+                        onClick={() => void pick(option.input)}
+                        title={option.title}
+                        sub={option.sub}
+                    >
+                        <Tile>{option.icon}</Tile>
+                    </ChoiceCard>
+                ))}
+            </Choices>
+            {!may && <p class="k-sub">{t.adminChooses}</p>}
+            {problem && <Note tone="danger">{problem}</Note>}
         </>
     );
 }
@@ -126,17 +101,23 @@ interface Ready {
     key: string;
     title: string;
     ok: boolean;
-    /** Что сейчас: «распознаёт этот компьютер», «голос не выбран». */
+    /** What is there now: «Распознаёт этот компьютер», «Свой голос не выбран». */
     state: string;
-    /** Куда идти, если не готово. */
+    /** Where to go when it is not ready. */
     fix?: { label: string; go: () => void };
 }
 
+/** Ready or not: a filled round mark with a tick, or an empty ring. */
+function ReadyMark({ ok }: { ok: boolean }) {
+    return <span class={`k-set-voice-mark${ok ? ' is-on' : ''}`}>{ok && <KCheck size={12} />}</span>;
+}
+
 /**
- * Список готовности режима «Микрофон»: слух, голос, мозг. Перечитывает голос, пока открыт: сервер своего голоса
- * запускается не сразу. `win` — строками окна (ui/window.css), а не карточки страницы.
+ * Readiness of the mode «Микрофон»: hearing, voice, thinking. It reads the voice again while it is shown: the server of
+ * an own voice does not start at once. `onGo` closes what holds it before a fix leads elsewhere.
  */
-export function Readiness({ onGo, win = false }: { onGo?: () => void; win?: boolean }) {
+export function Readiness({ onGo }: { onGo?: () => void }) {
+    const t = tr.voiceInput;
     const panel = usePanel();
     const [models, setModels] = useState<ModelsView | null>(null);
     const [local] = useLocalAsr();
@@ -163,7 +144,7 @@ export function Readiness({ onGo, win = false }: { onGo?: () => void; win?: bool
     const health = panel.health;
     const hears = !!health?.speech && health.speech.asr !== 'off';
     const preparing = localAsrNeedsCard(local);
-    // Язык дома, которого не знает ни одна модель здесь: слух работает, но этот язык не поймёт.
+    // A language of the home no model here knows: hearing works, but it will not understand this language.
     const neededFor = local?.language && local.needs ? local.language : null;
     const needed = local?.needs && neededFor ? (models?.asr.find((card) => card.model === local.needs)?.title ?? local.needs) : null;
     const brain = health?.brain;
@@ -172,87 +153,178 @@ export function Readiness({ onGo, win = false }: { onGo?: () => void; win?: bool
     const items: Ready[] = [
         {
             key: 'hear',
-            title: tr.voiceInput.hearTitle,
+            title: t.hearTitle,
             ok: hears && !preparing && !needed,
-            state: preparing
-                ? tr.voiceInput.hearPreparing
-                : !hears
-                  ? tr.voiceInput.hearOff
-                  : needed && neededFor
-                    ? tr.voiceInput.hearNeeds(languageName(neededFor), needed)
-                    : tr.voiceInput.hearOk,
-            fix: preparing ? undefined : !hears ? { label: tr.voiceInput.hearFix, go: go('settings', 'station') } : needed ? { label: tr.voiceInput.hearNeedsFix, go: go('settings', 'station') } : undefined,
+            state: preparing ? t.hearPreparing : !hears ? t.hearOff : needed && neededFor ? t.hearNeeds(languageName(neededFor), needed) : t.hearOk,
+            fix: preparing ? undefined : !hears ? { label: t.hearFix, go: go('settings', 'hearing') } : needed ? { label: t.hearNeedsFix, go: go('settings', 'hearing') } : undefined,
         },
         {
             key: 'voice',
-            title: tr.voiceInput.voiceTitle,
+            title: t.voiceTitle,
             ok: ownVoice && !!models?.ttsUp,
-            state: !models ? tr.voiceInput.voiceChecking : !ownVoice ? tr.voiceInput.voiceNotChosen : models.ttsUp ? tr.voiceInput.voiceReady : tr.voiceInput.voiceStarting,
-            fix: models && !ownVoice ? { label: tr.voiceInput.voiceFix, go: go('character', 'voice') } : undefined,
+            state: !models ? t.voiceChecking : !ownVoice ? t.voiceNotChosen : models.ttsUp ? t.voiceReady : t.voiceStarting,
+            fix: models && !ownVoice ? { label: t.voiceFix, go: go('character', 'voice') } : undefined,
         },
         {
             key: 'brain',
-            title: tr.voiceInput.brainTitle,
+            title: t.brainTitle,
             ok: thinks,
-            state: thinks ? (brain.profiles?.fast?.model ?? brain.models.fast) || tr.voiceInput.brainChosen : tr.voiceInput.brainNone,
-            fix: thinks ? undefined : { label: tr.voiceInput.brainFix, go: go('character', 'brain') },
+            state: thinks ? (brain.profiles?.fast?.model ?? brain.models.fast) || t.brainChosen : t.brainNone,
+            fix: thinks ? undefined : { label: t.brainFix, go: go('character', 'brain') },
         },
     ];
     const ready = items.every((item) => item.ok);
-    if (win)
-        return (
-            <>
-                <ul class="win-group m-0 p-0" aria-label={tr.voiceInput.readinessLabel}>
-                    {items.map((item) => (
-                        <li key={item.key} class="win-row">
-                            <span class={`ready-mark${item.ok ? ' is-ok' : ''}`} aria-hidden="true">
-                                {item.ok && <IconCheck size={12} />}
-                            </span>
-                            <span class="win-row-main">
-                                <span class="win-row-t">{item.title}</span>
-                                <span class="win-row-s">{item.state}</span>
-                            </span>
-                            {item.fix && (
-                                <button class="btn btn-plain btn-sm" onClick={item.fix.go}>
-                                    {item.fix.label}
-                                </button>
-                            )}
-                        </li>
-                    ))}
-                </ul>
-                <p class="win-note">{ready ? tr.voiceInput.allReady : tr.voiceInput.whenReady}</p>
-            </>
-        );
     return (
-        <div class="flex flex-col gap-10">
-            <ul class="w-rows ready-list" aria-label={tr.voiceInput.readinessLabel}>
+        <>
+            <RowGroup label={t.readinessLabel}>
                 {items.map((item) => (
-                    <li key={item.key} class="w-row">
-                        <span class={`ready-mark${item.ok ? ' is-ok' : ''}`} aria-hidden="true">
-                            {item.ok && <IconCheck size={12} />}
-                        </span>
-                        <span class="flex-1 min-w-0 flex flex-col">
-                            <span class="w-strong">{item.title}</span>
-                            <span class="w-cap">{item.state}</span>
-                        </span>
-                        {item.fix && (
-                            <button class="w-btn" onClick={item.fix.go}>
-                                {item.fix.label}
-                            </button>
-                        )}
-                    </li>
+                    <Row
+                        key={item.key}
+                        icon={<ReadyMark ok={item.ok} />}
+                        title={item.title}
+                        sub={item.state}
+                        end={
+                            item.fix && (
+                                <Button size="sm" onClick={item.fix.go}>
+                                    {item.fix.label}
+                                </Button>
+                            )
+                        }
+                    />
                 ))}
-            </ul>
-            <p class="w-cap m-0">{ready ? tr.voiceInput.allReady : tr.voiceInput.whenReady}</p>
-        </div>
+            </RowGroup>
+            <p class="k-sub">{ready ? t.allReady : t.whenReady}</p>
+        </>
     );
 }
 
-/** Проверка микрофона разрешила его: выбор устройств перечитывает их названия. */
+/** The microphone check allowed the microphone: the choice of devices reads their names again. */
 const MIC_ALLOWED = 'duowave:mic-allowed';
 
-/** Проверка микрофона: пять секунд показывает уровень звука — слышит ли пульт. Ничего не пишет и никуда не шлёт. */
-export function MicCheck() {
+/** Inputs and outputs of sound by name; they come with names once the microphone was allowed. */
+function useAudioDevices(): { inputs: AudioDevice[]; outputs: AudioDevice[] } {
+    const [devices, setDevices] = useState<{ inputs: AudioDevice[]; outputs: AudioDevice[] }>({ inputs: [], outputs: [] });
+    useEffect(() => {
+        if (!recordingSupport().ok) return;
+        const load = () => void audioDevices().then(setDevices).catch(() => undefined);
+        load();
+        navigator.mediaDevices.addEventListener?.('devicechange', load);
+        window.addEventListener(MIC_ALLOWED, load);
+        return () => {
+            navigator.mediaDevices.removeEventListener?.('devicechange', load);
+            window.removeEventListener(MIC_ALLOWED, load);
+        };
+    }, []);
+    return devices;
+}
+
+/**
+ * Which microphone listens (the owner, 28.11: another one can be chosen right on the step «Микрофон»): «как в системе»
+ * or a chosen one. With the app's ear the choice is the app's: it listens with it even with the window closed, and the
+ * window's check takes the same microphone by its name. Without the ear it is this window's microphone.
+ */
+function useMicChoice(onPick?: () => void) {
+    const voice = useAppVoice();
+    const inApp = !!voice?.port && !!voice.here && (voice.inputs?.length ?? 0) > 0;
+    const { inputs: devices } = useAudioDevices();
+    const [input, setInput] = useState(chosenInput());
+    const [problem, setProblem] = useState<string | null>(null);
+    // The window checks the microphone the app listens with: the browser knows it by the same name.
+    const windowTo = (name: string) => {
+        const same = devices.find((device) => device.label === name);
+        setChosenInput(same?.id ?? '');
+        setInput(same?.id ?? '');
+    };
+    const pickApp = (name: string) => {
+        setProblem(null);
+        onPick?.();
+        windowTo(name);
+        void api
+            .setTalkVoice({ input: name || null })
+            .then(() => readAppVoice())
+            .catch((error) => setProblem(problemOf(error)));
+    };
+    const pickHere = (id: string) => {
+        onPick?.();
+        setChosenInput(id);
+        setInput(id);
+    };
+    const named = devices.some((device) => !device.label.startsWith('🎙'));
+    return {
+        inApp,
+        appChosen: voice?.input ?? '',
+        appInputs: voice?.inputs ?? [],
+        devices,
+        input,
+        named,
+        problem,
+        pickApp,
+        pickHere,
+        /** The name of the microphone that listens now; empty — as the system says. */
+        current: inApp ? (voice?.input ?? '') : (devices.find((device) => device.id === input)?.label ?? ''),
+    };
+}
+
+/**
+ * The microphone choice. `look` — the colours of the first steps (`onb`, their own canvas) or the kit's field (`panel`).
+ */
+export function MicPicker({ look = 'panel', onPick }: { look?: 'panel' | 'onb'; onPick?: () => void }) {
+    const t = tr.voiceInput;
+    const mic = useMicChoice(onPick);
+    const select = (
+        id: string | undefined,
+        cls: string,
+        disabled = false,
+    ): preact.JSX.Element => (
+        <select
+            id={id}
+            class={cls}
+            value={mic.inApp ? mic.appChosen : mic.input}
+            disabled={disabled}
+            onChange={(event) => {
+                const value = (event.target as HTMLSelectElement).value;
+                if (mic.inApp) mic.pickApp(value);
+                else mic.pickHere(value);
+            }}
+        >
+            <option value="">{t.deviceAuto}</option>
+            {mic.inApp
+                ? mic.appInputs.map((name) => (
+                      <option key={name} value={name}>
+                          {name}
+                      </option>
+                  ))
+                : mic.devices.map((device) => (
+                      <option key={device.id} value={device.id}>
+                          {device.label}
+                      </option>
+                  ))}
+        </select>
+    );
+    const note = mic.inApp ? (mic.appChosen ? t.micChosenPlain : null) : !mic.named && mic.devices.length > 0 ? t.namesAfterCheck : null;
+    if (look === 'onb')
+        return (
+            <label class="flex flex-col gap-4">
+                <span class="oc-mic-pick-title">{t.inputTitle}</span>
+                {select(undefined, 'oc-mic-select', mic.inApp && !can('station.mode'))}
+                {note && <span class="small oc-note">{note}</span>}
+                {mic.problem && (
+                    <span role="alert" class="small onb-problem">
+                        {mic.problem}
+                    </span>
+                )}
+            </label>
+        );
+    return (
+        <Field label={t.inputTitle} note={note} error={mic.problem}>
+            {(id) => select(id, 'k-select', mic.inApp && !can('station.mode'))}
+        </Field>
+    );
+}
+
+/** The level check: five seconds of the microphone's level, as heard by the panel. Nothing is kept or sent. */
+function MicLevel() {
+    const t = tr.voiceInput;
     const [level, setLevel] = useState<number | null>(null);
     const [heard, setHeard] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
@@ -267,19 +339,19 @@ export function MicCheck() {
     useEffect(() => stop, []);
     const start = async () => {
         const support = recordingSupport();
-        if (!support.ok) return setProblem(support.reason ?? tr.voiceInput.micUnavailable);
+        if (!support.ok) return setProblem(support.reason ?? t.micUnavailable);
         setProblem(null);
         setHeard(false);
         setLevel(0);
         try {
-            // Тот микрофон, что выбран ниже: проверяют его.
+            // The microphone chosen above is the one checked.
             recorder.current = await startRecorder((db) => {
                 const value = Math.max(0, Math.min(1, (db + 55) / 45));
                 setLevel(value);
                 if (value > 0.35) setHeard(true);
             });
             timer.current = window.setTimeout(stop, 5000);
-            // Микрофон разрешён: теперь у устройств есть названия.
+            // The microphone is allowed: the devices have names now.
             window.dispatchEvent(new Event(MIC_ALLOWED));
         } catch (error) {
             setLevel(null);
@@ -287,138 +359,110 @@ export function MicCheck() {
         }
     };
     const on = level !== null;
+    const share = Math.round((level ?? 0) * 100);
     return (
-        <div class="flex flex-col gap-10">
-            <div class="w-row">
-                <span class="flex-1 min-w-0 flex flex-col">
-                    <span class="w-strong">{tr.voiceInput.micCheckTitle}</span>
-                    <span class="w-cap">
-                        {on ? tr.voiceInput.micCheckOn : heard ? tr.voiceInput.micHeard : tr.voiceInput.micCheckIdle}
-                    </span>
-                </span>
-                <button class="w-btn" onClick={() => (on ? stop() : void start())}>
-                    {on ? tr.voiceInput.stop : tr.voiceInput.check}
-                </button>
+        <WinSection group>
+            <div>
+                <Row
+                    title={on ? t.micCheckOn : heard ? t.micHeard : t.micCheckTitle}
+                    sub={on ? undefined : t.micCheckIdle}
+                    end={<Button onClick={() => (on ? stop() : void start())}>{on ? t.stop : t.check}</Button>}
+                />
+                <div class="k-set-voice-under is-flat">
+                    <div class={`k-set-voice-meter${share > 92 ? ' is-loud' : ''}`} role="meter" aria-label={t.micLevel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={share}>
+                        <span style={{ width: `${share}%` }} />
+                    </div>
+                    {problem && (
+                        <p class="k-set-voice-note is-error" role="alert">
+                            {problem}
+                        </p>
+                    )}
+                </div>
             </div>
-            <div class="mic-check" role="meter" aria-label={tr.voiceInput.micLevel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((level ?? 0) * 100)}>
-                <span style={{ width: `${Math.round((level ?? 0) * 100)}%` }} />
-            </div>
-            {problem && (
-                <p role="alert" class="w-cap m-0 c-dot-offline">
-                    {problem}
-                </p>
-            )}
-            <AudioDeviceChoice />
-            <MicSoundsChoice />
-        </div>
+        </WinSection>
     );
 }
 
-/**
- * Откуда слушать и куда говорить (voice/devices.ts): «Автоматически» — что даёт система, или выбранное устройство.
- * Названия устройств браузер показывает после первого разрешения микрофона; выход — там, где браузер даёт его выбрать.
- */
-function AudioDeviceChoice() {
-    const [devices, setDevices] = useState<{ inputs: AudioDevice[]; outputs: AudioDevice[] }>({ inputs: [], outputs: [] });
-    const [input, setInput] = useState(chosenInput());
+/** Where the sound goes, where the browser lets it be chosen; elsewhere the system says it. */
+function OutputChoice() {
+    const t = tr.voiceInput;
+    const { outputs } = useAudioDevices();
     const [output, setOutput] = useState(chosenOutput());
-    useEffect(() => {
-        if (!recordingSupport().ok) return;
-        const load = () => void audioDevices().then(setDevices).catch(() => undefined);
-        load();
-        navigator.mediaDevices.addEventListener?.('devicechange', load);
-        window.addEventListener(MIC_ALLOWED, load);
-        return () => {
-            navigator.mediaDevices.removeEventListener?.('devicechange', load);
-            window.removeEventListener(MIC_ALLOWED, load);
-        };
-    }, []);
-    const named = devices.inputs.some((device) => !device.label.startsWith('🎙'));
+    if (!outputChoosable() || outputs.length === 0)
+        return (
+            <WinSection title={t.outputTitle}>
+                <p class="k-set-voice-note">{t.outputBySystem}</p>
+            </WinSection>
+        );
     return (
-        <div class="flex flex-col gap-10">
-            <label class="flex flex-col gap-4">
-                <span class="w-strong">{tr.voiceInput.inputTitle}</span>
-                <select
-                    class="field"
-                    value={input}
-                    onChange={(e) => {
-                        const id = (e.target as HTMLSelectElement).value;
-                        setChosenInput(id);
-                        setInput(id);
+        <Field label={t.outputTitle}>
+            {(id) => (
+                <Select
+                    id={id}
+                    value={output}
+                    onChange={(event) => {
+                        const next = (event.target as HTMLSelectElement).value;
+                        setChosenOutput(next);
+                        setOutput(next);
+                        rerouteTones();
+                        playTone('heard');
                     }}
                 >
-                    <option value="">{tr.voiceInput.deviceAuto}</option>
-                    {devices.inputs.map((device) => (
+                    <option value="">{t.deviceAuto}</option>
+                    {outputs.map((device) => (
                         <option key={device.id} value={device.id}>
                             {device.label}
                         </option>
                     ))}
-                </select>
-                {!named && devices.inputs.length > 0 && <span class="w-cap">{tr.voiceInput.namesAfterCheck}</span>}
-            </label>
-            {outputChoosable() && devices.outputs.length > 0 ? (
-                <label class="flex flex-col gap-4">
-                    <span class="w-strong">{tr.voiceInput.outputTitle}</span>
-                    <select
-                        class="field"
-                        value={output}
-                        onChange={(e) => {
-                            const id = (e.target as HTMLSelectElement).value;
-                            setChosenOutput(id);
-                            setOutput(id);
-                            rerouteTones();
-                            playTone('heard');
-                        }}
-                    >
-                        <option value="">{tr.voiceInput.deviceAuto}</option>
-                        {devices.outputs.map((device) => (
-                            <option key={device.id} value={device.id}>
-                                {device.label}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-            ) : (
-                <span class="w-cap">{tr.voiceInput.outputBySystem}</span>
+                </Select>
             )}
-        </div>
+        </Field>
     );
 }
 
-/** Звуки микрофона (voice/tones.ts): «слушаю» и «услышала». Хранятся в этом браузере. */
-function MicSoundsChoice() {
+/** The two short sounds of the microphone (voice/tones.ts): kept in this browser. */
+function MicSoundsRow() {
+    const t = tr.voiceInput;
     const [on, setOn] = useState(micSounds());
     const change = (value: boolean) => {
         setMicSounds(value);
         setOn(value);
         if (value) playTone('listen');
     };
+    return <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={on} onChange={change} />;
+}
+
+/** The window «Микрофон»: which one listens, its check, where the sound goes, its two sounds. */
+export function MicWindow({ onClose }: { onClose: () => void }) {
+    const t = tr.voiceInput;
     return (
-        <div class="w-row">
-            <span class="flex-1 min-w-0 flex flex-col">
-                <span class="w-strong">{tr.voiceInput.micSoundsTitle}</span>
-                <span class="w-cap">{tr.voiceInput.micSoundsText}</span>
-            </span>
-            <Switch on={on} label={tr.voiceInput.micSoundsTitle} onChange={change} />
-        </div>
+        <Sheet title={t.micWindowTitle} about={t.micWindowAbout} icon={<KMic size={20} />} onClose={onClose}>
+            <MicPicker />
+            <MicLevel />
+            <OutputChoice />
+            <WinSection group>
+                <MicSoundsRow />
+            </WinSection>
+        </Sheet>
     );
 }
 
 /**
- * Клавиша «Сказать» (voice/talk-key.ts): какая сейчас и смена нажатием. Пока ждём нажатия, прежняя клавиша не слушает;
- * Esc — отмена.
+ * The talk key (voice/talk-key.ts): which one now and a change by pressing. While it waits for the press the former key
+ * does not listen; Esc cancels. With the app's ear the key works in every program: it is kept by the gateway and the
+ * app sets it in the system (К4). `listen` — the window was opened by «Изменить»: it waits for the press at once.
  */
-export function TalkKeyChoice() {
+export function TalkKeyChoice({ listen = false }: { listen?: boolean } = {}) {
+    const t = tr.voiceInput;
     const key = useTalkKeyChoice();
-    const [waiting, setWaiting] = useState(false);
+    const [waiting, setWaiting] = useState(listen);
     const [problem, setProblem] = useState<string | null>(null);
-    // С ухом приложения клавиша — для всех программ: она хранится в шлюзе, приложение ставит её в системе (К4).
     const voice = useAppVoice();
     const everywhere = !!voice?.port && voice.here;
-    const choose = (next: TalkKey) => {
+    const pick = (next: TalkKey) => {
         if (everywhere) {
             const name = keyName(next);
-            if (!name) return setProblem(tr.voiceInput.keyNotGlobal);
+            if (!name) return setProblem(t.keyNotGlobal);
             void api
                 .setTalkVoice({ key: name })
                 .then(() => readAppVoice())
@@ -437,7 +481,7 @@ export function TalkKeyChoice() {
             const next = keyOf(event);
             if (!next) return;
             if ('problem' in next) return setProblem(next.problem);
-            choose(next);
+            pick(next);
             setWaiting(false);
         };
         window.addEventListener('keydown', onKey, true);
@@ -448,41 +492,31 @@ export function TalkKeyChoice() {
     }, [waiting]);
     const label = keyLabel(key);
     return (
-        <div class="flex flex-col gap-10">
-            <div class="w-row">
-                <span class="flex-1 min-w-0 flex flex-col">
-                    <span class="w-strong">{waiting ? tr.voiceInput.keyPress : label}</span>
-                    <span class="w-cap">
-                        {waiting ? tr.voiceInput.keyPressSub : everywhere ? tr.voiceInput.keyEverywhere(label) : tr.voiceInput.keyAbout(label)}
+        <>
+            <WinSection group>
+                <div class="k-row k-set-voice-wrap">
+                    <span class="k-row-main">
+                        <span class="k-row-t">{waiting ? t.keyPress : t.keyNow}</span>
+                        <span class="k-row-s">{waiting ? t.keyPressSub : everywhere ? t.keyEverywhere(label) : t.keyAbout(label)}</span>
                     </span>
-                </span>
-                {!waiting && !same(key, DEFAULT_TALK_KEY) && (
-                    <button class="w-btn" onClick={() => choose(DEFAULT_TALK_KEY)}>
-                        {tr.voiceInput.keyDefault(keyLabel(DEFAULT_TALK_KEY))}
-                    </button>
-                )}
-                <button
-                    class="w-btn"
-                    onClick={() => {
-                        setProblem(null);
-                        setWaiting(!waiting);
-                    }}
-                >
-                    {waiting ? tr.voiceInput.keyCancel : tr.voiceInput.keyChange}
-                </button>
-            </div>
-            {problem && (
-                <p role="alert" class="w-cap m-0 c-dot-offline">
-                    {problem}
-                </p>
-            )}
-            {everywhere && voice?.keyTaken && (
-                <p role="alert" class="w-cap m-0 c-dot-offline">
-                    {tr.voiceInput.keyTaken}
-                </p>
-            )}
+                    <span class="k-row-end">
+                        <kbd class={`k-set-voice-key${waiting ? ' is-waiting' : ''}`}>{label}</kbd>
+                        {!waiting && !same(key, DEFAULT_TALK_KEY) && <Button onClick={() => pick(DEFAULT_TALK_KEY)}>{t.keyDefault(keyLabel(DEFAULT_TALK_KEY))}</Button>}
+                        <Button
+                            onClick={() => {
+                                setProblem(null);
+                                setWaiting(!waiting);
+                            }}
+                        >
+                            {waiting ? t.keyCancel : t.keyChange}
+                        </Button>
+                    </span>
+                </div>
+            </WinSection>
+            {problem && <Note tone="danger">{problem}</Note>}
+            {everywhere && voice?.keyTaken && <Note tone="danger">{t.keyTaken}</Note>}
             {everywhere && voice && <KeyActivationChoice voice={voice} onProblem={setProblem} />}
-        </div>
+        </>
     );
 }
 
@@ -490,63 +524,119 @@ const ACTIVATIONS: KeyActivation[] = ['hold_or_toggle', 'push_to_talk', 'toggle'
 
 /** How the key drives a thought: Handy's three modes, taken as they are (the owner, 27.11). */
 function KeyActivationChoice({ voice, onProblem }: { voice: TalkVoiceView; onProblem: (problem: string) => void }) {
+    const t = tr.voiceInput;
     const now = voice.activation ?? 'hold_or_toggle';
-    const title = (mode: KeyActivation) =>
-        mode === 'push_to_talk' ? tr.voiceInput.activationPushToTalk : mode === 'toggle' ? tr.voiceInput.activationToggle : tr.voiceInput.activationHoldOrToggle;
-    const about =
-        now === 'push_to_talk' ? tr.voiceInput.activationPushToTalkAbout : now === 'toggle' ? tr.voiceInput.activationToggleAbout : tr.voiceInput.activationHoldOrToggleAbout;
-    const pick = (mode: KeyActivation) =>
+    const may = can('station.mode');
+    const title = (mode: KeyActivation) => (mode === 'push_to_talk' ? t.activationPushToTalk : mode === 'toggle' ? t.activationToggle : t.activationHoldOrToggle);
+    const about = (mode: KeyActivation) =>
+        mode === 'push_to_talk' ? t.activationPushToTalkAbout : mode === 'toggle' ? t.activationToggleAbout : t.activationHoldOrToggleAbout;
+    const change = (patch: TalkVoiceChange) =>
         void api
-            .setTalkVoice({ activation: mode })
+            .setTalkVoice(patch)
             .then(() => readAppVoice())
             .catch((error) => onProblem(problemOf(error)));
     return (
-        <div class="flex flex-col gap-6">
-            <span class="w-strong">{tr.voiceInput.activationTitle}</span>
-            <div role="radiogroup" aria-label={tr.voiceInput.activationTitle} class="look-seg glass">
-                {ACTIVATIONS.map((mode) => (
-                    <button key={mode} role="radio" aria-checked={now === mode} disabled={!can('station.mode')} onClick={() => pick(mode)}>
-                        {title(mode)}
-                    </button>
-                ))}
-            </div>
-            <span class="w-cap">{about}</span>
-            <ToggleRow
-                title={tr.voiceInput.autoEndTitle}
-                text={tr.voiceInput.autoEndText}
-                on={voice.autoEnd ?? true}
-                disabled={!can('station.mode')}
-                onChange={(autoEnd) =>
-                    void api
-                        .setTalkVoice({ autoEnd })
-                        .then(() => readAppVoice())
-                        .catch((error) => onProblem(problemOf(error)))
-                }
-            />
-        </div>
-    );
-}
-
-/** Строка с выключателем: заголовок, пояснение и сам выключатель. */
-function ToggleRow({ title, text, on, disabled = false, onChange }: { title: string; text: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
-    return (
-        <div class="w-row">
-            <span class="flex-1 min-w-0 flex flex-col">
-                <span class="w-strong">{title}</span>
-                <span class="w-cap">{text}</span>
-            </span>
-            <Switch on={on} label={title} disabled={disabled} onChange={onChange} />
-        </div>
+        <>
+            <WinSection title={t.activationTitle}>
+                <RadioRows
+                    label={t.activationTitle}
+                    value={now}
+                    disabled={!may}
+                    onPick={(mode) => change({ activation: mode })}
+                    items={ACTIVATIONS.map((mode) => ({ id: mode, title: title(mode), sub: about(mode) }))}
+                />
+            </WinSection>
+            <WinSection group>
+                <ToggleRow title={t.autoEndTitle} text={t.autoEndText} on={voice.autoEnd ?? true} disabled={!may} onChange={(autoEnd) => change({ autoEnd })} />
+            </WinSection>
+        </>
     );
 }
 
 /**
- * Голос компьютера (docs/plans/audio-interface-3.md, «К5»): приложение DuoWave на этом Mac слышит и говорит само —
- * при закрытом окне, по клавише из любой программы; «Готово» говорит сам компьютер. Здесь — готов ли он, звуки,
- * перебивание голосом после проверки эха, полоса поверх окон и слово.
+ * Rows to pick one of a few, each with its line under it: the key's modes, a voice's model. Arrows move between them;
+ * the chosen one has a dark mark and a dark edge.
+ */
+export function RadioRows<T extends string>({
+    items,
+    value,
+    onPick,
+    label,
+    disabled,
+}: {
+    items: Array<{ id: T; title: preact.ComponentChildren; sub?: preact.ComponentChildren; disabled?: boolean; under?: preact.ComponentChildren }>;
+    value: T | null;
+    onPick: (id: T) => void;
+    label: string;
+    disabled?: boolean;
+}) {
+    const step = (event: KeyboardEvent, at: number) => {
+        // A button inside a row (install, stop) keeps its own keys.
+        if (event.target !== event.currentTarget) return;
+        const delta = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
+        if (event.key === ' ' || event.key === 'Enter') {
+            event.preventDefault();
+            const item = items[at];
+            if (!disabled && !item.disabled) onPick(item.id);
+            return;
+        }
+        if (!delta) return;
+        event.preventDefault();
+        const next = (event.currentTarget as HTMLElement).parentElement?.children[(at + delta + items.length) % items.length] as HTMLElement | undefined;
+        next?.focus();
+    };
+    return (
+        <div class="k-group k-set-voice-group" role="radiogroup" aria-label={label} aria-disabled={disabled || undefined}>
+            {items.map((item, at) => {
+                const on = item.id === value;
+                const off = disabled || item.disabled;
+                return (
+                    <div
+                        key={item.id}
+                        role="radio"
+                        aria-checked={on}
+                        aria-disabled={off || undefined}
+                        tabIndex={on || (value === null && at === 0) ? 0 : -1}
+                        class="k-row is-top k-set-voice-choice"
+                        onClick={() => !off && onPick(item.id)}
+                        onKeyDown={(event) => step(event, at)}
+                    >
+                        <span class={`k-set-voice-mark${on ? ' is-on' : ''}`}>{on && <KCheck size={12} />}</span>
+                        <div class="k-row-main">
+                            <span class="k-row-t">{item.title}</span>
+                            {item.sub && <span class="k-row-s">{item.sub}</span>}
+                            {item.under}
+                        </div>
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+/** A row with a switch: its title, a line under it, the switch. */
+function ToggleRow({ title, text, on, disabled = false, onChange }: { title: string; text: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+    return <Row title={title} sub={text} end={<Toggle checked={on} label={title} disabled={disabled} onChange={onChange} />} />;
+}
+
+/** The window «Клавиша разговора»: the key and, with the app's ear, how it works. Opened by «Изменить», it listens at once. */
+export function KeyWindow({ onClose }: { onClose: () => void }) {
+    return (
+        <Sheet title={tr.voiceInput.keyTitle} icon={<KKeyboard size={20} />} onClose={onClose}>
+            <TalkKeyChoice listen />
+        </Sheet>
+    );
+}
+
+/**
+ * Голос компьютера (docs/plans/audio-interface-3.md, «К5»): the DuoWave app on this Mac hears and speaks itself — with
+ * the window closed, by the key from any program; «Готово» is said by the computer. Here: whether it is ready, the
+ * sounds, cutting in by voice after the echo check, the strip over the windows and the word.
  */
 export function AppVoiceCard() {
+    const t = tr.voiceInput;
     const voice = useAppVoice();
+    const speakerOnStrip = useStripSpeaker();
     const [checking, setChecking] = useState(false);
     const [checked, setChecked] = useState<string | null>(null);
     if (!voice?.port) return null;
@@ -556,15 +646,15 @@ export function AppVoiceCard() {
             .setTalkVoice(patch)
             .then(() => readAppVoice())
             .catch(() => undefined);
-    const status = voice.access === 'denied' ? tr.voiceInput.appNoAccess : voice.busy ? tr.voiceInput.appBusy : tr.voiceInput.appReady;
+    const status = voice.access === 'denied' ? t.appNoAccess : voice.busy ? t.appBusy : t.appReady;
     const echoOk = !!voice.echo?.ok;
-    const echoText = checked ?? (voice.echo ? (voice.echo.ok ? tr.voiceInput.echoOk : tr.voiceInput.echoHeard) : tr.voiceInput.echoText);
+    const echoText = checked ?? (voice.echo ? (voice.echo.ok ? t.echoOk : t.echoHeard) : t.echoText);
     const check = async () => {
         setChecking(true);
         setChecked(null);
         try {
             const result = await api.voiceCheck();
-            setChecked(result.ok ? tr.voiceInput.echoOk : tr.voiceInput.echoHeard);
+            setChecked(result.ok ? t.echoOk : t.echoHeard);
         } catch (error) {
             setChecked(problemOf(error));
         } finally {
@@ -573,82 +663,84 @@ export function AppVoiceCard() {
         }
     };
     return (
-        <div class="flex flex-col gap-10">
-            <div class="w-row">
-                <span class="flex-1 min-w-0 flex flex-col">
-                    <span class="w-strong">{tr.voiceInput.appTitle}</span>
-                    <span class="w-cap">{status}</span>
-                </span>
-            </div>
-            <ToggleRow title={tr.voiceInput.micSoundsTitle} text={tr.voiceInput.micSoundsText} on={voice.sounds} disabled={!admin} onChange={(sounds) => change({ sounds })} />
-            <div class="w-row">
-                <span class="flex-1 min-w-0 flex flex-col">
-                    <span class="w-strong">{tr.voiceInput.echoTitle}</span>
-                    <span class="w-cap">{echoText}</span>
-                </span>
-                <button class="w-btn" disabled={checking || !admin || !voice.here} onClick={() => void check()}>
-                    {checking ? tr.voiceInput.echoChecking : tr.voiceInput.echoButton}
-                </button>
-            </div>
+        <RowGroup>
+            <Row icon={<Tile><KComputer size={16} /></Tile>} title={t.appTitle} sub={status} />
+            <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={voice.sounds} disabled={!admin} onChange={(sounds) => change({ sounds })} />
+            <Row
+                title={t.echoTitle}
+                sub={echoText}
+                end={
+                    <Button busy={checking} disabled={!admin || !voice.here} onClick={() => void check()}>
+                        {checking ? t.echoChecking : t.echoButton}
+                    </Button>
+                }
+            />
             <ToggleRow
-                title={tr.voiceInput.bargeTitle}
-                text={echoOk ? tr.voiceInput.bargeText : tr.voiceInput.bargeNeedsCheck}
+                title={t.bargeTitle}
+                text={echoOk ? t.bargeText : t.bargeNeedsCheck}
                 on={voice.bargeIn && echoOk}
                 disabled={!admin || !echoOk}
                 onChange={(bargeIn) => change({ bargeIn })}
             />
-            <ToggleRow title={tr.voiceInput.stripTitle} text={tr.voiceInput.stripText} on={voice.strip} disabled={!admin} onChange={(strip) => change({ strip })} />
+            <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(strip) => change({ strip })} />
+            {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (
-                <ToggleRow title={tr.voiceInput.wordTitle} text={voice.word ? tr.voiceInput.wordOnText : tr.voiceInput.wordText} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
+                <ToggleRow title={t.wordTitle} text={voice.word ? t.wordOnText : t.wordText} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
             )}
-        </div>
+        </RowGroup>
     );
 }
 
 /**
- * Первый запуск на компьютере: после пароля — «Как будете говорить с DuoWave?». Колонка — дальше её подключение
- * (`onStation`); микрофон — выбор записывается, и лист показывает готовность.
+ * «Микрофон и клавиша» of «Голос и слух» (board `SetVoice`): the microphone that listens (its window holds the choice,
+ * the check, the sound's output and its sounds) and the talk key (its window: the key and how it works). Only where this
+ * window can listen: not through the station's window, not in a browser without a microphone.
  */
-export function TalkChoiceSheet({ onClose, onStation }: { onClose: () => void; onStation: () => void }) {
-    const computer = useOnComputer();
-    const [busy, setBusy] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
-    const pick = async (input: VoiceInput) => {
-        if (input === 'station') return onStation();
-        setBusy(true);
-        setProblem(null);
-        try {
-            await choose('computer');
-        } catch (error) {
-            setProblem(problemOf(error));
-        } finally {
-            setBusy(false);
-        }
-    };
-    if (computer)
-        return (
-            <Sheet title={tr.voiceInput.sheetComputerTitle} about={tr.voiceInput.sheetComputerAbout} onClose={onClose}>
-                <Readiness onGo={onClose} win />
-            </Sheet>
-        );
+export function MicKeySection() {
+    const t = tr.voiceInput;
+    const [open, setOpen] = useState<'mic' | 'key' | 'app' | null>(null);
+    const mic = useMicChoice();
+    const key = useTalkKeyChoice();
+    const voice = useAppVoice();
+    const everywhere = !!voice?.port && voice.here;
+    if (VIA || !recordingSupport().ok) return null;
     return (
-        <Sheet
-            title={tr.voiceInput.sheetTitle}
-            about={tr.voiceInput.sheetAbout}
-            onClose={onClose}
-            footer={
-                <button class="btn btn-plain" onClick={onClose}>
-                    {tr.voiceInput.later}
-                </button>
-            }
-        >
-            <Options current={null} busy={busy} onPick={(input) => void pick(input)} />
-            {problem && (
-                <p role="alert" class="win-callout m-0">
-                    {problem}
-                </p>
+        <Section title={t.sectionTitle} group>
+            <Row
+                compact
+                icon={
+                    <Tile>
+                        <KMic size={16} />
+                    </Tile>
+                }
+                title={t.inputTitle}
+                value={mic.current || t.micAuto}
+                onClick={() => setOpen('mic')}
+            />
+            <div class="k-row k-set-voice-wrap">
+                <Tile>
+                    <KKeyboard size={16} />
+                </Tile>
+                <span class="k-row-main">
+                    <span class="k-row-t">{t.keyTitle}</span>
+                    <span class="k-row-s">{everywhere ? t.keyRowEverywhere : t.keyRowWindow}</span>
+                </span>
+                <span class="k-row-end">
+                    <kbd class="k-set-voice-key">{keyLabel(key)}</kbd>
+                    <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
+                </span>
+            </div>
+            {/* The strip over the windows, cutting in by voice, the word, the speaker on the island: before only a Turbo's
+                «Этот компьютер» had them, the hub's «Голос и слух» had no way there (owner's hand check 01.12). */}
+            {everywhere && <Row compact title={t.appCardTitle} sub={t.appRowSub} onClick={() => setOpen('app')} />}
+            {open === 'mic' && <MicWindow onClose={() => setOpen(null)} />}
+            {open === 'key' && <KeyWindow onClose={() => setOpen(null)} />}
+            {open === 'app' && (
+                <Sheet title={t.appCardTitle} icon={<KMic size={20} />} onClose={() => setOpen(null)}>
+                    <AppVoiceCard />
+                </Sheet>
             )}
-        </Sheet>
+        </Section>
     );
 }
 

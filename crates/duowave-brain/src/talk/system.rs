@@ -91,6 +91,11 @@ pub struct Can {
     pub ceiling: bool,
     pub open: bool,
     pub actions: bool,
+    /// It takes a work with no work folder: an agent of its own, by its address (docs/plans/own-agent/first-version.md),
+    /// not a coding agent in a folder. «Попроси Гермеса …» goes to it with no folder asked. A peer that does not know
+    /// the flag sends none: no.
+    #[serde(default)]
+    pub anywhere: bool,
 }
 
 /// A system as people and the journal know it: its title, the names it is said by, its plug and the protocol agreed.
@@ -102,6 +107,9 @@ pub struct About {
     /// The names a person says it by, in the household's languages («бэбэ», «bb»).
     #[serde(default)]
     pub names: Vec<String>,
+    /// Its title after «Передала …» when the title declines: «агенту». None — the title as it is («Claude Code»).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
     /// `runner` (ours), `acp`, `command`, `mcp`, `hooks`.
     pub plug: String,
     /// The protocol and its version agreed, when it has one: `ACP 2`.
@@ -168,6 +176,10 @@ pub struct Start {
     /// Who asked: the home's admin may, a guest may not (the layer checks it before).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub who: Option<String>,
+    /// The work it follows: the system's id of an ended work whose talk this one goes on («вдогонку» after the end,
+    /// for a system that can `tell_after` and works `anywhere`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
 }
 
 /// A work as a system shows it: its id there, title, place, state and one line, when it last changed, and whether it
@@ -517,6 +529,8 @@ pub mod stand_in {
         pub id: String,
         pub can: Can,
         pub ready: bool,
+        /// Its title after «Передала …» (About::to).
+        pub to: Option<String>,
         works: Mutex<HashMap<String, (Seen, Vec<String>)>>,
         listeners: Mutex<Vec<SystemListener>>,
         next: Mutex<u32>,
@@ -529,6 +543,7 @@ pub mod stand_in {
                 id: id.into(),
                 can,
                 ready: true,
+                to: None,
                 works: Mutex::new(HashMap::new()),
                 listeners: Mutex::new(Vec::new()),
                 next: Mutex::new(0),
@@ -624,6 +639,7 @@ pub mod stand_in {
                 id: self.id.clone(),
                 title: format!("Stand-in {}", self.id),
                 names: vec![self.id.clone()],
+                to: self.to.clone(),
                 plug: "stand-in".into(),
                 protocol: None,
                 version: Some("1.0.0".into()),

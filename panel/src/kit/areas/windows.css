@@ -1,0 +1,290 @@
+/* The windows and the small screens of stage 9 (docs/plans/one-interface.md; boards `PcWindow`, `PcWindowBack`, `PcAsk`,
+   `PhWindow`): what their inside needs and the kit has no part for. Only `--k-*` tokens, so the dark mode and a
+   person's own colours work without extra rules. Prefix `k-win-x-`. A rule that changes a kit part on the same element
+   names the kit's class too (`.k-select.k-win-x-level`): this sheet may load before kit.css. */
+
+/* ─── Lines of words under a row or in a window ───────────────── */
+.k-win-x-line { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-win-x-line > .k-dot { flex: none; align-self: center; }
+.k-win-x-line.is-ok { color: var(--k-accent-text); }
+.k-win-x-line.is-error { color: var(--k-danger); }
+.k-win-x-line.is-text { color: var(--k-text); }
+.k-win-x-lines { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.k-win-x-column { display: flex; flex-direction: column; gap: 10px; min-width: 0; margin: 0; }
+.k-win-x-time { flex: none; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-win-x-pre { white-space: pre-line; overflow-wrap: anywhere; }
+.k-win-x-strike { text-decoration: line-through; color: var(--k-sub); }
+.k-textarea.k-win-x-mono, .k-input.k-win-x-mono { font-family: var(--k-font-mono); font-size: 13px; line-height: 20px; }
+
+/* ─── Chips the kit has no tone for ───────────────────────────── */
+.k-chip.k-win-x-chip-danger { background: color-mix(in srgb, var(--k-danger) 12%, var(--k-surface)); color: var(--k-danger); }
+.k-chip.k-win-x-chip-agent { background: color-mix(in srgb, var(--k-agent) 14%, var(--k-surface)); }
+.k-win-x-code {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 8px;
+    box-sizing: border-box;
+    border-radius: var(--k-r-tile);
+    background: var(--k-card);
+    font-family: var(--k-font-mono);
+    font-size: 12px;
+    color: var(--k-text);
+    white-space: nowrap;
+}
+
+/* ─── Rows that hold more than one line of controls ───────────── */
+.k-win-x-stack { display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 12px 16px; box-sizing: border-box; color: var(--k-text); }
+.k-win-x-wrap { flex-wrap: wrap; }
+.k-win-x-wrap > .k-row-main { flex: 1 1 200px; }
+.k-win-x-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.k-win-x-form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; margin: 0; }
+.k-win-x-grow { flex: 1 1 220px; min-width: 0; }
+.k-select.k-win-x-level { width: auto; min-width: 136px; }
+.k-win-x-filebtn { position: relative; overflow: hidden; }
+.k-win-x-filebtn:focus-within { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-win-x-file { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+
+/* ─── An item of a list (ui/cards.tsx `Card`) ─────────────────── */
+.k-win-x-item { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px 10px 16px; box-sizing: border-box; color: var(--k-text); }
+:not(.k-group) > .k-win-x-item + .k-win-x-item { border-top: 1px solid var(--k-line-soft); }
+.k-win-x-item-row { display: flex; align-items: center; gap: 12px; min-height: 40px; min-width: 0; }
+.k-win-x-item-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.k-win-x-meta { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--k-sub); }
+@media (max-width: 520px) {
+    .k-win-x-item-row { flex-wrap: wrap; }
+    .k-win-x-item-row > .k-row-main { flex: 1 1 200px; }
+}
+
+/* ─── A field whose control is a switch (ui/settings-fields.tsx) ─ */
+.k-win-x-switch-field { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.k-win-x-switch-field > .k-row-main { flex: 1 1 0; }
+
+/* ─── Contacts (ui/fields.tsx) ────────────────────────────────── */
+.k-win-x-contact { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; align-items: center; gap: 8px; }
+
+/* ─── Progress with its share in words (ui/needs.tsx) ─────────── */
+.k-win-x-progress { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.k-win-x-progress > .k-progress { flex: 1 1 auto; }
+.k-win-x-progress > span { flex: none; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+
+/* ─── The level of the microphone while recording (frame/share.tsx) */
+.k-win-x-meter { height: 6px; border-radius: var(--k-r-pill); background: var(--k-tabs); overflow: hidden; }
+.k-win-x-meter > span { display: block; height: 6px; border-radius: var(--k-r-pill); background: var(--k-ink); transition: width 0.08s linear; }
+
+/* ─── A list of journal lines (bus, workshop) ─────────────────── */
+.k-win-x-log { list-style: none; margin: 0; padding: 0; }
+.k-win-x-log > li { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 10px 16px; box-sizing: border-box; }
+.k-win-x-log-t { font-size: 14px; line-height: 20px; color: var(--k-text); overflow-wrap: anywhere; }
+.k-win-x-log-s { font-size: 12px; line-height: 18px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-win-x-log-t.is-error, .k-win-x-log-s.is-error { color: var(--k-danger); }
+.k-win-x-log-t.is-warn { color: var(--k-text); }
+.k-win-x-log-t.is-warn::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 999px; background: var(--k-warn); vertical-align: 1px; }
+
+/* ─── Dropdown of a filter (ui/dropdown.tsx) ──────────────────── */
+.k-chip-btn.k-win-x-dd-trigger { gap: 6px; padding-right: 12px; }
+.k-chip-btn.k-win-x-dd-trigger.is-set { background: var(--k-surface); box-shadow: var(--k-ring-strong); }
+.k-win-x-dd-label { color: var(--k-sub); }
+.k-menu.k-win-x-dd-menu { left: 0; right: auto; max-height: min(360px, 60vh); overflow-y: auto; }
+.k-win-x-dd-menu .k-menu-item { justify-content: space-between; }
+.k-win-x-dd-menu .k-menu-item > span:first-child { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.k-win-x-dd-hint { flex: none; font-size: 12px; color: var(--k-sub); }
+
+/* ─── Avatar and «Послушать» (ui/media.tsx) ───────────────────── */
+.k-win-x-avatar {
+    flex: none;
+    width: 56px;
+    height: 56px;
+    border-radius: var(--k-r-pill);
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--char-color, var(--k-text));
+    font-size: 22px;
+    line-height: 1;
+    font-weight: 600;
+}
+.k-win-x-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.k-win-x-avatar.is-sm { width: 40px; height: 40px; font-size: 15px; }
+.k-win-x-avatar.is-lg { width: 96px; height: 96px; font-size: 34px; }
+.k-win-x-avatar.is-mark { background: none; box-shadow: none; }
+.k-win-x-mark { display: block; width: 100%; height: 100%; }
+.k-win-x-play {
+    width: 36px;
+    height: 36px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: var(--k-chip);
+    color: var(--k-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.k-win-x-play:hover { background: color-mix(in srgb, var(--k-chip) 88%, var(--k-text)); }
+.k-win-x-play[aria-pressed='true'] { background: var(--k-ink); color: var(--k-on-ink); }
+.k-win-x-play:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+
+/* ─── The sign-in screen (screens/auth.tsx) ───────────────────── */
+.k-win-x-auth {
+    min-height: 100dvh;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
+    background: var(--k-ground);
+    color: var(--k-text);
+    font-family: var(--k-font);
+}
+.k-win-x-auth-box {
+    width: 100%;
+    max-width: 420px;
+    box-sizing: border-box;
+    padding: 24px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-shadow-widget);
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+}
+.k-win-x-auth-top { display: flex; justify-content: center; }
+.k-win-x-auth-hero { display: flex; justify-content: center; }
+/* Deevi's box (ui/mascot.tsx): the body takes ~43 % of its height, the rest is room for hops, dots and waves. */
+.k-win-x-auth-mascot { width: 190px; height: 168px; }
+.k-win-x-auth-head { display: flex; flex-direction: column; gap: 6px; text-align: center; }
+@media (max-width: 420px) {
+    .k-win-x-auth-box { padding: 20px 16px; box-shadow: var(--k-ring); }
+    .k-win-x-auth-mascot { width: 150px; height: 132px; }
+}
+
+/* ─── The workshop (screens/workshop.tsx) ─────────────────────── */
+.k-win-x-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.k-win-x-head > .k-page-head { flex: 1 1 280px; min-width: 0; }
+.k-win-x-block { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.k-win-x-block + .k-win-x-block { padding-top: 12px; border-top: 1px solid var(--k-line-soft); }
+.k-win-x-files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.k-win-x-files > .k-seg { flex: 0 1 auto; }
+.k-win-x-out {
+    margin: 0;
+    padding: 12px 14px;
+    max-height: 320px;
+    overflow: auto;
+    border-radius: var(--k-r-inner);
+    background: var(--k-card);
+    font-family: var(--k-font-mono);
+    font-size: 12px;
+    line-height: 18px;
+    color: var(--k-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.k-win-x-results { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.k-win-x-results > li { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.k-win-x-results > li > .k-dot { margin-top: 7px; }
+.k-win-x-agentlog { max-height: 360px; overflow-y: auto; overscroll-behavior: contain; }
+.k-win-x-agentlog:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-win-x-step { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 10px; padding: 8px 16px; font-size: 14px; line-height: 20px; color: var(--k-text); }
+.k-win-x-step + .k-win-x-step { border-top: 1px solid var(--k-line-soft); }
+.k-win-x-step.is-tool, .k-win-x-step.is-result { color: var(--k-sub); }
+.k-win-x-step.is-failed { color: var(--k-danger); }
+.k-win-x-step-who { font-weight: 500; }
+.k-win-x-step-mark { margin-left: 6px; color: var(--k-sub); }
+.k-win-x-seen { margin-top: 4px; }
+.k-win-x-seen > summary { cursor: pointer; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-win-x-seen > pre { margin: 6px 0 0; max-height: 200px; overflow: auto; font-family: var(--k-font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-win-x-now { display: flex; align-items: center; gap: 10px; min-width: 0; font-size: 14px; line-height: 20px; }
+.k-win-x-now > span:nth-child(2) { flex: 1 1 auto; min-width: 0; }
+.k-win-x-chat { display: flex; flex-direction: column; gap: 8px; max-height: 420px; overflow-y: auto; }
+.k-win-x-chat:empty { display: none; }
+.k-win-x-msg { margin: 0; max-width: 86%; padding: 10px 14px; border-radius: var(--k-r-card); font-size: 14px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-win-x-msg.is-me { align-self: flex-end; background: var(--k-chip); }
+.k-win-x-msg.is-agent { align-self: flex-start; background: var(--k-surface); box-shadow: var(--k-ring); }
+.k-win-x-msg.is-tool { align-self: flex-start; padding: 0 4px; font-size: 13px; color: var(--k-sub); }
+.k-win-x-msg.is-error { align-self: flex-start; padding: 0 4px; font-size: 13px; color: var(--k-danger); }
+@media (max-width: 520px) {
+    .k-win-x-step { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+/* ─── The media viewer (media/viewer.tsx, media/stage.tsx) ────── */
+/* Photos and videos stand on black in any theme: so they look as they were shot. The buttons are light. A stage in the
+   window of the computer's screen (screen/page.tsx) stands on its theme: its buttons take the text colour. */
+.k-win-x-media {
+    position: fixed;
+    inset: 0;
+    z-index: 48;
+    display: flex;
+    flex-direction: column;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: rgb(8 8 10 / 0.985);
+    color: #f4f4f5;
+    font-family: var(--k-font);
+    -webkit-user-select: none;
+    user-select: none;
+}
+.k-win-x-media.is-aside { visibility: hidden; }
+.k-win-x-media-bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 10px 12px; box-sizing: border-box; }
+.k-win-x-media-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 500; }
+.k-win-x-media-count { font-size: 13px; font-variant-numeric: tabular-nums; opacity: 0.7; }
+.k-win-x-media-btn {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: 44px;
+    height: 44px;
+    box-sizing: border-box;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: color-mix(in srgb, currentColor 12%, transparent);
+    color: inherit;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+}
+.k-win-x-media-btn:hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+.k-win-x-media-btn.is-text { width: auto; padding: 0 18px; }
+.k-win-x-media-btn:focus-visible, .k-win-x-media-nav:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.k-win-x-media-stage { position: relative; display: flex; flex: 1 1 auto; align-items: center; justify-content: center; min-height: 0; padding: 0 12px 12px; touch-action: pan-y pinch-zoom; }
+.k-win-x-media-photo, .k-win-x-media-video { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+.k-win-x-media-video { width: 100%; height: 100%; background: #000000; }
+.k-win-x-media-nav {
+    position: absolute;
+    top: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 48px;
+    height: 48px;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: rgb(255 255 255 / 0.1);
+    color: #ffffff;
+    transform: translateY(-50%);
+    cursor: pointer;
+}
+.k-win-x-media-nav:hover { background: rgb(255 255 255 / 0.2); }
+.k-win-x-media-nav.is-prev { left: max(12px, env(safe-area-inset-left)); }
+.k-win-x-media-nav.is-next { right: max(12px, env(safe-area-inset-right)); }
+.k-win-x-media-note { margin: 0; padding: 16px; font-size: 14px; text-align: center; opacity: 0.75; }
+.k-win-x-media-audio { display: flex; flex-direction: column; align-items: center; gap: 16px; width: min(520px, 100%); padding: 16px; box-sizing: border-box; }
+.k-win-x-media-art { display: grid; place-items: center; width: 168px; height: 168px; border-radius: var(--k-r-dock); background: color-mix(in srgb, currentColor 10%, transparent); }
+.k-win-x-media-art-title { margin: 0; font-size: 18px; font-weight: 500; text-align: center; overflow-wrap: anywhere; }
+.k-win-x-media-player { width: 100%; }
+.k-win-x-media-none { display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 420px; padding: 24px; box-sizing: border-box; text-align: center; }
+.k-win-x-media-none > p { margin: 0; }
+@media (max-width: 640px) {
+    .k-win-x-media-nav { width: 40px; height: 40px; }
+    .k-win-x-media-nav.is-prev { left: max(6px, env(safe-area-inset-left)); }
+    .k-win-x-media-nav.is-next { right: max(6px, env(safe-area-inset-right)); }
+    .k-win-x-media-art { width: 132px; height: 132px; }
+}

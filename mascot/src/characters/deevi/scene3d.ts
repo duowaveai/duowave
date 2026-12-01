@@ -15,10 +15,11 @@
 //   Deevi on a phone doesn't trap the scroll.
 // - A lost WebGL context hands over to the flat body (BodyHost.lost).
 // - The bubble (handoff 1.2.0, 24.11.2026): a clear shell, back and front layer, with an iridescent rim and a window
-//   glare, and three balls of light inside; the eyes and the mouth are opaque and sit on the shell. The shell's shader
-//   patch is the handoff's, put where three 0.187 has the same values (before tone mapping and the sRGB output). The
-//   balls' colours and drift are shared with the flat body (bubble.ts, rig.ts `innerOf`). Draw order: back wall, the
-//   light, front wall, cheeks.
+//   glare, and light inside; the eyes and the mouth are opaque and sit on the shell. The shell's shader patch is the
+//   handoff's, put where three 0.187 has the same values (before tone mapping and the sRGB output). The light (the
+//   handoff of 28.11.2026) is a core in the body's own shape, filling the shell, and two soft balls over it; its colours
+//   and drift are shared with the flat body (bubble.ts, rig.ts `innerOf`). Draw order: back wall, the core, the balls,
+//   front wall, cheeks.
 // - The canvas reaches past the box (`resize`): the waves are wider than a narrow box, and a canvas the size of the
 //   box cut them at its edges, where the flat body's SVG simply overflows. The camera renders a wider view around
 //   the same frustum, so Deevi stays exactly where he was in the box.
@@ -55,7 +56,7 @@ import {
 } from 'three';
 
 import type { Body, BodyHost } from '../../engine/types.ts';
-import { type RGB, bubbleOf, mixLinear } from './bubble.ts';
+import { INNER, type RGB, bubbleOf, mixLinear } from './bubble.ts';
 import { CHEEK, DEEVI_COLORS } from './looks.ts';
 import { type DeeviState, dotRadius, eyeOf, innerOf, mouthOf, ringOf, shadowOf } from './rig.ts';
 
@@ -107,12 +108,13 @@ const shellMaterial = (back: boolean): MeshPhysicalMaterial => {
     return m;
 };
 
-/** A ball of light: brightest in the middle, fading to nothing at its edge. It writes its colour as given (the sRGB
- * numbers, as the handoff's r128 shader did), premultiplied. */
+/** The light inside: brightest where it faces the viewer, fading to nothing at its edge, as fast as `uPow` says
+ * (bubble.ts `falloff`). It writes its colour as given (the sRGB numbers, as the handoff's r128 shader did),
+ * premultiplied. */
 const INNER_VERTEX =
     'varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalMatrix * normal; vV = -mv.xyz; gl_Position = projectionMatrix * mv; }';
 const INNER_FRAGMENT =
-    'uniform vec3 uColor; uniform float uAlpha; varying vec3 vN; varying vec3 vV; void main() { float d = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0); float a = pow(d, 1.1) * uAlpha; gl_FragColor = vec4(uColor * a, a); }';
+    'uniform vec3 uColor; uniform float uAlpha; uniform float uPow; varying vec3 vN; varying vec3 vV; void main() { float d = clamp(dot(normalize(vN), normalize(vV)), 0.0, 1.0); float a = pow(d, uPow) * uAlpha; gl_FragColor = vec4(uColor * a, a); }';
 
 /** Throws when WebGL is not available: the engine keeps the flat body then. */
 export function create3d(host: BodyHost): Body<DeeviState> {
@@ -174,12 +176,12 @@ export function create3d(host: BodyHost): Body<DeeviState> {
     front.renderOrder = 3;
     head.add(back, front);
 
-    // The light inside: three soft balls (bubble.ts), drawn between the walls.
+    // The light inside (bubble.ts), drawn between the walls: the core in the body's shape, then the two balls over it.
     const innerGeo = new SphereGeometry(1, 48, 32);
-    const inner = [0, 1, 2].map(() => {
-        const uniforms = { uColor: { value: new Color(0xffffff) }, uAlpha: { value: 1 } };
+    const inner = INNER.map((light) => {
+        const uniforms = { uColor: { value: new Color(0xffffff) }, uAlpha: { value: 1 }, uPow: { value: light.falloff } };
         const m = new Mesh(
-            innerGeo,
+            light.shape === 'body' ? bodyGeo : innerGeo,
             new ShaderMaterial({
                 uniforms,
                 vertexShader: INNER_VERTEX,
@@ -189,7 +191,7 @@ export function create3d(host: BodyHost): Body<DeeviState> {
                 depthWrite: false,
             }),
         );
-        m.renderOrder = 2;
+        m.renderOrder = light.shape === 'body' ? 2 : 2.5; // the balls float over the core
         head.add(m);
         return { m, uniforms };
     });

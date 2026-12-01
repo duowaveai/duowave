@@ -189,6 +189,16 @@ interface Props {
      * 19.11): на свободном столе, когда на нём свои виджеты, — им нужно место. Нажали — раскрываются поверх стола.
      */
     notesFolded?: boolean;
+    /** The one interface (docs/plans/one-interface.md, stage 5): a node of the ring opens its settings page, not its sheet. */
+    orbit?: OrbitWays;
+    /** The one interface: a press on the DiVi opens the short setup of the character instead of the question's path. */
+    figure?: { open: () => void; label: string };
+}
+
+/** Where the nodes of the ring lead in the one interface, and how a screen reader names each. */
+export interface OrbitWays {
+    open: (key: OrbitKey) => void;
+    label: (key: OrbitKey, title: string, value: string, where: string) => string;
 }
 
 let probe: HTMLDivElement | null = null;
@@ -253,7 +263,7 @@ function useTalkStage(): 'listen' | 'speak' | null {
     return listening ? 'listen' : speaking ? 'speak' : null;
 }
 
-export function Dashboard({ health, session, drawing, online, trip, skew = 0, version = 0, onOpenSettings, onOpenHouse, whoOpen, onToggleWho, room, onOpenHome, onOpenTurbo, notesFolded }: Props) {
+export function Dashboard({ health, session, drawing, online, trip, skew = 0, version = 0, onOpenSettings, onOpenHouse, whoOpen, onToggleWho, room, onOpenHome, onOpenTurbo, notesFolded, orbit, figure }: Props) {
     const mode: PanelMode = health?.panelMode ?? (health?.mode === 'relay' ? 'relay' : 'gateway');
     /** Свободный стол: карточка Турбо висит над ним, а не стоит рядом с колонкой. */
     const floatHost = useDeskFloat();
@@ -587,8 +597,8 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
                             height: `${hit.h * k}px`,
                             borderRadius: `${hit.r * k}px`,
                         }}
-                        aria-label={live ? tr.dashboard.showTripExample(live.label) : tr.dashboard.showTrip}
-                        onClick={play}
+                        aria-label={figure ? figure.label : live ? tr.dashboard.showTripExample(live.label) : tr.dashboard.showTrip}
+                        onClick={figure ? figure.open : play}
                     />
                     {/* Карточка ответа во всех темах: точка — кто работает, что делает и что услышал или ответил; пока
                         колонка говорит — волна голоса. */}
@@ -662,7 +672,8 @@ export function Dashboard({ health, session, drawing, online, trip, skew = 0, ve
                             node={nodes[key]}
                             at={scene.nodes[key]}
                             lit={lit.includes(key)}
-                            onOpen={() => setSheet(key)}
+                            onOpen={orbit ? () => orbit.open(key) : () => setSheet(key)}
+                            label={orbit && ((title, value, where) => orbit.label(key, title, value, where))}
                         />
                     ))}
                     {wordsShown && (
@@ -750,7 +761,22 @@ function Comet({ d, tone, blur }: { d: string; tone: Tone; blur: string }) {
     );
 }
 
-function OrbitNode({ spot, node, at, lit, onOpen }: { spot: OrbitKey; node: NodeView; at: Point; lit: boolean; onOpen: () => void }) {
+function OrbitNode({
+    spot,
+    node,
+    at,
+    lit,
+    onOpen,
+    label: said,
+}: {
+    spot: OrbitKey;
+    node: NodeView;
+    at: Point;
+    lit: boolean;
+    onOpen: () => void;
+    /** The one interface names where the node leads («Открыть настройки модели»), not «Изменить». */
+    label?: (title: string, value: string, where: string) => string;
+}) {
     const width = NODE_W[spot];
     const below = BELOW.has(spot);
     const NodeIcon = NODE_ICONS[spot];
@@ -779,7 +805,7 @@ function OrbitNode({ spot, node, at, lit, onOpen }: { spot: OrbitKey; node: Node
                 width: `${width}px`,
                 transform: below ? undefined : 'translateY(-100%)',
             }}
-            aria-label={tr.dashboard.nodeAria(NODE_LABELS[spot], node.value, where)}
+            aria-label={said ? said(NODE_LABELS[spot], node.value, where) : tr.dashboard.nodeAria(NODE_LABELS[spot], node.value, where)}
             onClick={onOpen}
         >
             {below ? (

@@ -90,6 +90,10 @@ pub struct Facts {
     pub mode: crate::settings::definitions::PanelMode,
     /// A station's Wi-Fi drops of the last day; None — none, or not a station.
     pub wifi: Option<WifiFact>,
+    /// A home of one computer: it talks by this computer's microphone and no speaker is let in. The speaker's row and,
+    /// with no Turbo, the Turbos' row would speak of what the home never had (the owner, 01.12: a home whose first
+    /// steps were closed without a choice is one computer).
+    pub computer_only: bool,
 }
 
 /// The Turbo's voice did not speak: Windows' application control kept its engine from starting (WinError 4551, Smart
@@ -192,11 +196,9 @@ fn wifi_fact() -> Option<WifiFact> {
     Some(WifiFact { drops, minutes, hint: wifi_hint(alicebridge.as_deref(), dbm, memory.as_ref()) })
 }
 
-/// The rows, in the order the household fixes them: the voice first — without it nothing else is heard.
-pub fn rows(facts: &Facts) -> Vec<Row> {
-    use crate::settings::definitions::PanelMode;
-    let mut rows = Vec::new();
-    rows.push(match (facts.voice, facts.on_station) {
+/// The speaker's voice: through DuoWave, past it, away, or no speaker yet.
+fn voice_row(facts: &Facts) -> Row {
+    match (facts.voice, facts.on_station) {
         (Some(true), _) => row("voice", RowState::Ok, crate::tr!("Голос колонки идёт через DuoWave."), None),
         (Some(false), true) => row(
             "voice",
@@ -208,7 +210,16 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             row("voice", RowState::Warn, crate::tr!("Колонка сейчас не на связи с этим хабом."), Some("station"))
         }
         (None, _) => row("voice", RowState::Warn, crate::tr!("Колонки в доме пока нет."), Some("station")),
-    });
+    }
+}
+
+/// The rows, in the order the household fixes them: the voice first — without it nothing else is heard.
+pub fn rows(facts: &Facts) -> Vec<Row> {
+    use crate::settings::definitions::PanelMode;
+    let mut rows = Vec::new();
+    if !facts.computer_only {
+        rows.push(voice_row(facts));
+    }
     // A station that lost its Wi-Fi in the last day: what else fails may well be that.
     if let Some(wifi) = &facts.wifi {
         let said = crate::tr!(
@@ -245,7 +256,9 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             Some("brain"),
         ),
     });
-    rows.push(turbo_row(&facts.turbos));
+    if !(facts.computer_only && facts.turbos.is_empty()) {
+        rows.push(turbo_row(&facts.turbos));
+    }
     rows.push(if let Some(failed) = &facts.voice_failed {
         voice_failed_row(failed)
     } else if facts.own_voice {
@@ -411,7 +424,14 @@ pub fn facts(parts: &Parts) -> Facts {
         voice_failed: voice_failed(parts),
         mode: parts.modes.current(),
         wifi: if on_station { wifi_fact() } else { None },
+        computer_only: !on_station && talks_by_this_computer(parts) && !parts.stations.any_approved(),
     }
+}
+
+/// «Как говорить с DuoWave» is this computer's microphone (the first steps' «Начать»).
+fn talks_by_this_computer(parts: &Parts) -> bool {
+    use crate::settings::definitions::{TalkInput, VOICE_INPUT};
+    parts.settings.get(&VOICE_INPUT, None).map(|voice| voice.input) == Some(TalkInput::Computer)
 }
 
 /// The Turbo's voice failed lately, with the computer that gives the voice now (the first on the list).
@@ -486,4 +506,36 @@ async fn status(Uses(parts): Uses<Parts>, caller: Caller) -> ApiResult<Value> {
     let rows = rows(&facts(&parts));
     let green = rows.iter().all(|row| row.state == RowState::Ok);
     Ok(ok(json!({ "rows": rows, "green": green })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::definitions::PanelMode;
+
+    fn facts(computer_only: bool) -> Facts {
+        Facts {
+            on_station: false,
+            voice: Some(false),
+            brain: Way::Ready,
+            brain_title: Some("Модель".into()),
+            brain_reason: None,
+            turbos: Vec::new(),
+            own_voice: true,
+            voice_failed: None,
+            mode: PanelMode::Own,
+            wifi: None,
+            computer_only,
+        }
+    }
+
+    #[test]
+    fn a_home_of_one_computer_hears_nothing_of_a_speaker_or_a_turbo() {
+        let ids = |facts: &Facts| rows(facts).into_iter().map(|row| row.id).collect::<Vec<_>>();
+        let with_a_speaker = ids(&facts(false));
+        assert!(with_a_speaker.contains(&"voice") && with_a_speaker.contains(&"turbo"), "{with_a_speaker:?}");
+        let one_computer = ids(&facts(true));
+        assert!(!one_computer.contains(&"voice") && !one_computer.contains(&"turbo"), "{one_computer:?}");
+        assert!(one_computer.contains(&"brain"), "{one_computer:?}");
+    }
 }

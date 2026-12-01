@@ -445,7 +445,7 @@ pub async fn set_agent_model(
                 return Err(ApiError::field("model", crate::tr!("выберите модель")));
             }
             if !brain.view().providers.iter().any(|provider| provider.id == pick.provider) {
-                return Err(ApiError::field("provider", crate::tr!("такого провайдера нет в «Мышлении»")));
+                return Err(ApiError::field("provider", crate::tr!("такого провайдера нет среди аккаунтов ИИ")));
             }
             settings.set(&WORKSHOP_AGENT, &pick, actor)?;
         }
@@ -489,9 +489,7 @@ async fn chat(
         return Err(ApiError::bad_request(crate::tr!("Напишите, что сделать.")));
     }
     if !dialog.enabled() {
-        return Err(ApiError::conflict(crate::tr!(
-            "Модель не выбрана: добавьте провайдера в «Персонаж» → «Мышление»."
-        )));
+        return Err(ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».")));
     }
     let key = format!("workshop:{principal}:{id}");
     if body.fresh {

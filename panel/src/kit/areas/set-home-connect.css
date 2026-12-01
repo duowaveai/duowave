@@ -1,0 +1,77 @@
+/* Connecting a speaker (screens/connect.tsx): the parts the kit has no part for. Only `--k-*` tokens; the prefix is
+   `k-set-home-connect-`. This sheet loads before kit.css (it comes with the screen's module), so a rule that changes a
+   kit part names both classes. */
+
+/* A command, a path or an address inside a sentence: mono, and it breaks anywhere instead of leaving the window. */
+.k-set-home-connect-code { font-family: var(--k-font-mono); font-size: 0.9em; overflow-wrap: anywhere; }
+
+/* Parts stacked with the kit's small gap inside a note: the question of «Выключить», the phrase to say to the speaker. */
+.k-set-home-connect-stack { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+
+/* A found speaker is a row of the kit with a round mark on the right: empty, or dark with a tick when chosen. */
+.k-set-home-connect-radio {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    box-shadow: inset 0 0 0 2px var(--k-switch-off);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--k-on-ink);
+}
+[aria-checked='true'] > .k-set-home-connect-radio { background: var(--k-ink); box-shadow: none; }
+
+/* The steps of a job on the speaker, drawn as the steps of the board `SetAdd`: a round mark with a number, a tick
+   when done, a spinner while it runs. */
+.k-set-home-connect-steps { margin: 0; padding: 0; list-style: none; }
+.k-set-home-connect-mark {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--k-chip);
+    color: var(--k-text);
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+}
+.k-set-home-connect-mark.is-done { background: color-mix(in srgb, var(--k-ok) 14%, var(--k-surface)); color: var(--k-accent-text); }
+.k-set-home-connect-mark.is-running { background: var(--k-ink); color: var(--k-on-ink); }
+.k-set-home-connect-mark.is-failed { background: color-mix(in srgb, var(--k-danger) 12%, var(--k-surface)); color: var(--k-danger); }
+.k-set-home-connect-mark.is-skipped { color: var(--k-sub); }
+.k-set-home-connect-mark .k-spinner { width: 14px; height: 14px; }
+.k-set-home-connect-step.is-pending .k-row-t,
+.k-set-home-connect-step.is-skipped .k-row-t { color: var(--k-sub); }
+.k-set-home-connect-step.is-failed .k-row-t { color: var(--k-danger); }
+.k-set-home-connect-step.is-done .k-row-value { color: var(--k-accent-text); }
+
+/* «Что на колонке может помешать»: each thing is a row of the kit that opens in place. */
+.k-set-home-connect-fold > summary { list-style: none; }
+.k-set-home-connect-fold > summary::-webkit-details-marker { display: none; }
+.k-set-home-connect-fold > summary > .k-row-chev { transition: transform 0.15s ease; }
+.k-set-home-connect-fold[open] > summary > .k-row-chev { transform: rotate(90deg); }
+.k-set-home-connect-fold:first-child > summary { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
+.k-set-home-connect-fold:last-child:not([open]) > summary {
+    border-bottom-left-radius: var(--k-r-card);
+    border-bottom-right-radius: var(--k-r-card);
+}
+.k-set-home-connect-fold-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 16px 14px; }
+@media (prefers-reduced-motion: reduce) { .k-set-home-connect-fold > summary > .k-row-chev { transition: none; } }
+
+/* Deevi in the window: glad when the speaker came, sad when it did not. */
+.k-set-home-connect-hero { display: flex; justify-content: center; }
+.k-set-home-connect-mascot { width: 150px; height: 132px; }
+
+/* A command to copy: the field the width of the place, the button under it. */
+.k-set-home-connect-command { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.k-textarea.k-set-home-connect-cmd { min-height: 0; resize: none; font-family: var(--k-font-mono); font-size: 13px; line-height: 20px; }
+
+/* A form of another part inside a framed group: the first password before the phone's address. */
+.k-set-home-connect-box { padding: 12px 16px 16px; }

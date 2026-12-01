@@ -1013,10 +1013,14 @@ pub fn entry_state_at(
         && !entry.platforms.is_empty()
         && !entry.platforms.contains_key(&super::manifest::platform())
     {
-        return (
-            EntryState::Incompatible,
-            Some(crate::tr!("нет сборки под эту платформу ({platform})", platform = super::manifest::platform())),
-        );
+        // A word of its own is heard by the speaker itself: on a computer the honest reason is the speaker's, not the
+        // platform's (owner's hand check 01.12, the hub on a Mac: «нет сборки под эту платформу (darwin-arm64)»).
+        let why = if entry.permissions.iter().any(|right| right == "call:system/activator") {
+            crate::tr!("Слово слышит сама колонка. Для этого на ней нужен DuoWave.")
+        } else {
+            crate::tr!("нет сборки под эту платформу ({platform})", platform = super::manifest::platform())
+        };
+        return (EntryState::Incompatible, Some(why));
     }
     if placement.on_station() && !face && matches!(entry.kind, PackageKind::Plugin | PackageKind::App) {
         if let (Some(need), Some(free)) = (entry.memory_mb, free_mb) {
@@ -1099,6 +1103,10 @@ pub struct CatalogEntryView {
     pub version: String,
     pub title: String,
     pub description: Option<String>,
+    /// The languages it speaks, its own first; a package that names none speaks the gateway's source language. The
+    /// panel offers characters in the interface's language and the others behind a link (owner, 01.12). A character
+    /// that speaks several names them all here, so one package may later hold a kit per language.
+    pub languages: Vec<String>,
     pub license: Option<String>,
     pub verified: bool,
     pub runs: Vec<&'static str>,
@@ -2451,6 +2459,11 @@ impl PackageCatalog {
                             version: entry.version.to_string(),
                             title,
                             description,
+                            languages: if entry.languages.is_empty() {
+                                vec![crate::locale::SOURCE.to_string()]
+                            } else {
+                                entry.languages.clone()
+                            },
                             license: entry.license.clone(),
                             verified: entry.verified,
                             runs: entry.runs.iter().map(|runs| runs.as_str()).collect(),
@@ -4104,6 +4117,27 @@ pub mod tests {
             }
         }
         assert_eq!(seen, ["installed", "catalog: arthur 1.3.0", "updated", "rolledBack", "removed"]);
+    }
+
+    /// The panel learns the languages of each package, its own first: one that names none speaks the source language
+    /// (the panel offers characters in the interface's language).
+    #[tokio::test]
+    async fn tells_the_languages_of_each_package_and_russian_when_it_names_none() {
+        let site = site().await;
+        let mut butler = arthur("1.0.0");
+        butler["languages"] = json!(["en", "ru"]);
+        let mut granddad = arthur("1.0.0");
+        granddad["id"] = json!("granddad");
+        site.publish(&[
+            (butler, vgp(&character_manifest("arthur", "1.0.0"))),
+            (granddad, vgp(&character_manifest("granddad", "1.0.0"))),
+        ]);
+        let fixture = fixture(FeedSource::Url(site.url.clone()), Placement::Pc);
+        let view = fixture.catalog.view(false).await;
+        let languages =
+            |id: &str| view.packages.iter().find(|entry| entry.id == id).map(|entry| entry.languages.clone());
+        assert_eq!(languages("arthur"), Some(vec!["en".to_string(), "ru".to_string()]));
+        assert_eq!(languages("granddad"), Some(vec!["ru".to_string()]));
     }
 
     /// The voice names a package of the catalog's copy (src/talk/store.rs): by its title in any of its languages, in

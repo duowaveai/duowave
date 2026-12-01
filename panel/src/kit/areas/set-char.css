@@ -1,0 +1,570 @@
+/* «Персонаж» and «Память» (docs/plans/one-interface.md, stage 6): what these pages need beyond the kit's parts. They are
+   not drawn on the canvas: they take the shape of the drawn settings pages (`Settings`, `SetModel`, `SetVoice`,
+   `SetDevice`, `PcPersona`). Every rule uses the kit's tokens only, so the dark theme and a person's own colours work
+   without rules of their own. Prefix `k-set-char-`. */
+
+/* ─── The head of an inner page: the path «Персонаж › Все персонажи» (board `SetDevice`) ─── */
+.k-set-char-head {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.k-set-char-path {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: -12px;
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--k-sub);
+}
+.k-set-char-path > button {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--k-sub);
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    cursor: pointer;
+}
+.k-set-char-path > button:hover {
+    color: var(--k-text);
+}
+.k-set-char-path > button:focus-visible {
+    outline: 2px solid var(--k-ink);
+    outline-offset: 2px;
+    border-radius: 6px;
+}
+.k-set-char-path > svg {
+    flex: none;
+}
+.k-set-char-path > [aria-current] {
+    font-weight: 500;
+    color: var(--k-text);
+}
+
+/* ─── A character's face: its picture, or its first letter (board `PcPersona`: 28–44, white with a ring) ─── */
+.k-set-char-ava {
+    width: 32px;
+    height: 32px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 600;
+}
+.k-set-char-ava.is-lg {
+    width: 44px;
+    height: 44px;
+    font-size: 17px;
+}
+/* A package gives its character a colour: the letter stands on it. */
+.k-set-char-ava.is-tinted {
+    background: var(--k-set-char-tint);
+    box-shadow: none;
+    color: #ffffff;
+}
+.k-set-char-ava img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.k-set-char-letter {
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 600;
+}
+
+/* ─── Rows ──────────────────────────────────────────────────────── */
+
+/* The words of a row under its line: «нужна модель · 4 ГБ», «новая версия». */
+.k-set-char-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 6px;
+}
+
+/* A row whose control may not fit next to its title (the regulators, a model's choice, the time): on a narrow
+   screen the control goes under the title (boards `SetVoice`, `SetAgent`: flex-wrap). The title gives way down to
+   120 points: a regulator of three steps still stands next to «Подробность» in a window. */
+.k-row.k-set-char-wrap {
+    flex-wrap: wrap;
+}
+.k-set-char-wrap > .k-row-main {
+    flex: 1 1 120px;
+}
+.k-set-char-wrap > .k-seg {
+    flex: none;
+}
+/* On a phone a regulator under its title takes the whole width, its steps share it equally. */
+@media (max-width: 560px) {
+    .k-set-char-wrap > .k-seg {
+        flex: 1 1 100%;
+        display: flex;
+    }
+    .k-set-char-wrap > .k-seg > .k-seg-item {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 0 6px;
+    }
+}
+
+/* A row of a few lines in a group: a title with its value on one line, a bar under it. */
+.k-set-char-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 12px 16px 14px;
+}
+.k-set-char-line {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.k-set-char-line > .k-row-t {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+/* A row that holds a row and the words of its last press under it. */
+.k-set-char-item {
+    display: flex;
+    flex-direction: column;
+}
+.k-set-char-item-note {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 0 16px 12px;
+}
+
+/* «Тонкая настройка» and a fact open and close: the arrow turns. */
+.k-set-char-disc {
+    transition: transform 0.15s ease;
+}
+[aria-expanded='true'] > .k-set-char-disc {
+    transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-set-char-disc {
+        transition: none;
+    }
+}
+
+/* A grey line under a group or chips (board `PcPersona`: «Меняется со следующего вопроса.»). */
+.k-set-char-hint {
+    margin: 0 4px;
+}
+.k-set-char-progress {
+    display: block;
+    padding-top: 8px;
+}
+
+/* What the last press said: amber when something needs a look, red when it failed. */
+.k-set-char-warn {
+    color: var(--k-warn);
+}
+.k-set-char-error {
+    color: var(--k-danger);
+}
+.k-set-char-red {
+    color: var(--k-danger);
+}
+
+/* Words that are no longer true: closed facts, undone changes. */
+.k-set-char-closed {
+    text-decoration: line-through;
+    text-decoration-color: var(--k-sub);
+    color: var(--k-sub);
+}
+
+/* A quiet link in a section's caption: «Весь дом», «Выбрать модель памяти». */
+.k-set-char-link {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: inherit;
+    line-height: inherit;
+    font-weight: 500;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    text-decoration-color: var(--k-line);
+    cursor: pointer;
+}
+.k-set-char-link:hover {
+    text-decoration-color: currentColor;
+}
+.k-set-char-link:focus-visible {
+    outline: 2px solid var(--k-ink);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+
+/* A red row alone in its frame: «Удалить». */
+.k-set-char-danger > .k-row-danger {
+    border-radius: var(--k-r-card);
+}
+
+/* A buttons line in a note: «Поставить Артура». */
+.k-set-char-note-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+}
+
+/* ─── The character's card ──────────────────────────────────────── */
+.k-set-char-greeting {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.k-set-char-greeting > .k-text {
+    flex: 1 1 0;
+    min-width: 0;
+    font-weight: 500;
+}
+
+/* The editor of a character's text. */
+.k-set-char-editor {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.k-set-char-editor > .k-textarea {
+    min-height: 140px;
+}
+.k-set-char-editor-foot {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+.k-set-char-editor-foot > .k-small {
+    flex: 1 1 220px;
+    margin: 0 4px;
+}
+
+/* The text of a character only to read. */
+.k-set-char-pre {
+    margin: 0;
+    max-height: 32vh;
+    overflow-y: auto;
+    padding: 12px 16px;
+    border-radius: var(--k-r-inner);
+    background: var(--k-card);
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* What changes in the character: the old struck out in red, the new in the text's colour, the same in grey. */
+.k-set-char-diff {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 40vh;
+    overflow-y: auto;
+    padding: 12px 16px;
+    border-radius: var(--k-r-inner);
+    background: var(--k-card);
+    font-size: 13px;
+    line-height: 19px;
+}
+.k-set-char-diff > .is-same {
+    color: var(--k-sub);
+}
+.k-set-char-diff > .is-del {
+    color: var(--k-danger);
+    text-decoration: line-through;
+}
+.k-set-char-diff > .is-add {
+    color: var(--k-text);
+    font-weight: 600;
+}
+
+/* ─── Memory ────────────────────────────────────────────────────── */
+
+/* A dot in the tile of a record that is not pinned. */
+.k-set-char-mark {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--k-r-pill);
+    background: var(--k-sub);
+}
+.k-set-char-pin {
+    flex: none;
+    margin-right: 6px;
+    vertical-align: -2px;
+}
+
+/* A small form in a page or a window: add a person, a fact, another name. */
+.k-set-char-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-set-char-form.is-flat {
+    border-radius: 0;
+    box-shadow: none;
+    background: transparent;
+}
+.k-set-char-fields {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.k-set-char-fields > .k-input {
+    flex: 1 1 220px;
+}
+.k-set-char-kind {
+    flex: 0 1 200px;
+}
+.k-set-char-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.k-set-char-toggle-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.k-set-char-inline {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.k-set-char-inline > .k-input {
+    flex: 1 1 200px;
+}
+
+/* Another name of a person: a chip with «×». */
+.k-set-char-alias {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 4px 0 14px;
+    border-radius: var(--k-r-pill);
+    background: var(--k-chip);
+    color: var(--k-text);
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+}
+.k-set-char-alias > button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: transparent;
+    color: var(--k-sub);
+    font-family: inherit;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+}
+.k-set-char-alias > button:hover {
+    background: var(--k-surface);
+    color: var(--k-text);
+}
+.k-set-char-alias > button:focus-visible {
+    outline: 2px solid var(--k-ink);
+    outline-offset: 1px;
+}
+
+/* A fact opens in place: where it came from, who knows it, and what to do with it. */
+.k-set-char-fact {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+.k-group > .k-set-char-fact:first-child > .k-row-link {
+    border-top-left-radius: var(--k-r-card);
+    border-top-right-radius: var(--k-r-card);
+}
+.k-group > .k-set-char-fact:last-child > .k-row-link:last-child {
+    border-bottom-left-radius: var(--k-r-card);
+    border-bottom-right-radius: var(--k-r-card);
+}
+.k-set-char-more {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 0 16px 14px;
+}
+.k-set-char-kv {
+    display: grid;
+    grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+    gap: 4px 12px;
+    margin: 0;
+    font-size: 13px;
+    line-height: 19px;
+}
+.k-set-char-kv dt {
+    color: var(--k-sub);
+}
+.k-set-char-kv dd {
+    margin: 0;
+    color: var(--k-text);
+    overflow-wrap: anywhere;
+}
+
+/* «Кто с кем»: the person in the middle, the linked ones around. */
+.k-set-char-graph {
+    display: block;
+    width: 100%;
+    max-width: 460px;
+    height: auto;
+    margin: 0 auto;
+}
+.k-set-char-graph .is-line {
+    stroke: var(--k-line);
+    stroke-width: 1.5;
+}
+.k-set-char-graph .is-closed {
+    stroke-dasharray: 4 4;
+    opacity: 0.6;
+}
+.k-set-char-graph .is-rel {
+    font-size: 11px;
+    fill: var(--k-sub);
+    paint-order: stroke;
+    stroke: var(--k-surface);
+    stroke-width: 4px;
+}
+.k-set-char-graph .is-node {
+    cursor: pointer;
+}
+.k-set-char-graph .is-node rect {
+    fill: var(--k-surface);
+    stroke: var(--k-line);
+}
+.k-set-char-graph .is-node text {
+    font-size: 11px;
+    fill: var(--k-text);
+}
+.k-set-char-graph .is-node:hover rect {
+    stroke: var(--k-sub);
+}
+.k-set-char-graph .is-center {
+    fill: var(--k-ink);
+}
+.k-set-char-graph .is-center-text {
+    font-size: 12px;
+    font-weight: 600;
+    fill: var(--k-on-ink);
+}
+
+/* What a part of the night said, line by line. */
+.k-set-char-lines {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--k-sub);
+}
+
+/* The time of the sleep and the model of memory: controls of a fixed width that go under the title on a phone. */
+.k-input.k-set-char-time {
+    width: 132px;
+    flex: none;
+}
+.k-select.k-set-char-select {
+    flex: 1 1 220px;
+    max-width: 340px;
+}
+@media (max-width: 560px) {
+    .k-select.k-set-char-select {
+        max-width: none;
+    }
+}
+
+/* ─── The speaker's resources (screens/memory.tsx) ──────────────── */
+.k-set-char-res {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-set-char-bar {
+    display: flex;
+    height: 12px;
+    border-radius: var(--k-r-pill);
+    overflow: hidden;
+    background: var(--k-tabs);
+}
+.k-set-char-bar > span {
+    display: block;
+    height: 100%;
+    min-width: 2px;
+}
+.k-set-char-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--k-text);
+}
+.k-set-char-legend > li {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+.k-set-char-legend > li > span {
+    width: 10px;
+    height: 10px;
+    border-radius: var(--k-r-pill);
+}
+.k-set-char-res .is-system {
+    background: var(--k-off);
+}
+.k-set-char-res .is-gateway {
+    background: var(--k-out);
+}
+.k-set-char-res .is-plugins {
+    background: var(--k-agent);
+}
+.k-set-char-res .is-free {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--k-line);
+}

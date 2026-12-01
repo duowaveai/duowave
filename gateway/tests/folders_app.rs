@@ -27,6 +27,8 @@ struct Host {
     /// The computer's screen as `device/screen` (src/screen).
     devices: Arc<Devices>,
     kv: Mutex<Map<String, Value>>,
+    /// `host.i18n.locale`: the household's language the app speaks.
+    locale: &'static str,
 }
 
 impl Host {
@@ -68,6 +70,9 @@ impl HostApi for Host {
         Map::new()
     }
     fn log(&self, _level: &str, _message: &str) {}
+    fn locale(&self) -> String {
+        self.locale.into()
+    }
 
     /// `folders.*` and `bus.*` as the gateway's bus resolves them (src/bus/mod.rs, `letter`), straight to the
     /// folders' provider: the rights are the bus's and are tested there.
@@ -130,8 +135,13 @@ struct Home {
     host: Arc<Host>,
 }
 
-/// A home folder with photos, recipes and music; the voice is ours (`speak`) unless `yandex`.
+/// A home folder with photos, recipes and music; the voice is ours (`speak`) unless `yandex`; the household speaks
+/// Russian.
 async fn home(yandex: bool) -> Home {
+    home_in(yandex, "ru").await
+}
+
+async fn home_in(yandex: bool, locale: &'static str) -> Home {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("DuoWave");
     let places =
@@ -161,7 +171,7 @@ async fn home(yandex: bool) -> Home {
     screen.set_available(true);
     let devices = Arc::new(Devices::new());
     devices.add(Arc::new(ScreenDevice::new(screen.clone())));
-    let host = Arc::new(Host { files: files.clone(), devices, kv: Mutex::new(Map::new()) });
+    let host = Arc::new(Host { files: files.clone(), devices, kv: Mutex::new(Map::new()), locale });
     let manifest: Value = serde_json::from_str(&package_file("manifest.json")).unwrap();
     let code = PluginCode {
         id: "folders".into(),
@@ -385,4 +395,38 @@ async fn a_drive_offered_is_opened_by_yes() {
     assert!(home.drives.offers().is_empty());
     assert_eq!(home.folders.attached().len(), 1);
     let _ = &home.host;
+}
+
+/// An English-speaking household: the app answers in English and understands the walk's words in English.
+#[tokio::test]
+async fn an_english_household_walks_in_english() {
+    let home = home_in(false, "en").await;
+    std::fs::create_dir_all(home.root.join("Holiday")).unwrap();
+    for n in 1..=3 {
+        image::RgbImage::from_pixel(16, 16, image::Rgb([n * 40, 90, 120]))
+            .save(home.root.join(format!("Holiday/{n}.png")))
+            .unwrap();
+    }
+    std::fs::create_dir_all(home.root.join("Notes")).unwrap();
+    std::fs::write(home.root.join("Notes/Soup.txt"), "Beets, cabbage, potatoes.").unwrap();
+    let listed = phrase(&home, "folders", json!({})).await;
+    assert!(
+        speech(&listed).starts_with("Folders: ") && speech(&listed).ends_with("Which one should I open?"),
+        "{listed}"
+    );
+    let opened = said(&home, "Open the Holiday folder.").await;
+    assert_eq!(speech(&opened), "“Holiday” has 3 files: 1, 2, 3. Which one should I open?");
+    assert_eq!(speech(&said(&home, "number two").await), "Showing “2”.");
+    assert_eq!(speech(&said(&home, "next").await), "Showing “3”.");
+    assert_eq!(speech(&said(&home, "next").await), "That’s the last one.");
+    assert_eq!(speech(&said(&home, "previous").await), "Showing “2”.");
+    assert_eq!(speech(&said(&home, "the first one").await), "Showing “1”.");
+    assert_eq!(card(&home).await["cap"], "Holiday › 1.png · 1 of 3");
+    assert!(speech(&said(&home, "back").await).starts_with("“Holiday” has 3 files"));
+    let photos = said(&home, "Show me photos from the holiday").await;
+    assert_eq!(speech(&photos), "“Holiday” has 3 photos. Showing the first one.");
+    assert!(speech(&said(&home, "what's in the folder notes").await).starts_with("“Notes” has 1 file: Soup."));
+    assert_eq!(speech(&said(&home, "read soup").await), "Beets, cabbage, potatoes.");
+    assert_eq!(speech(&said(&home, "blah blah").await), "I didn’t get that. Say a name, “next”, “back” or “stop”.");
+    assert_eq!(said(&home, "stop").await, json!("OK."));
 }

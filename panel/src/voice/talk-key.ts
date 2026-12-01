@@ -130,7 +130,8 @@ export function keyOf(event: KeyboardEvent): TalkKey | { problem: string } | nul
 /** Название клавиши, как на Mac: «⌥Пробел», «⌃⇧D», «F5». */
 export function keyLabel(key: TalkKey): string {
     const marks = `${key.ctrl ? '⌃' : ''}${key.alt ? '⌥' : ''}${key.shift ? '⇧' : ''}${key.meta ? '⌘' : ''}`;
-    return marks + codeName(key.code);
+    // The boards write «⌥ Пробел»: the marks, a space, the key.
+    return marks ? `${marks} ${codeName(key.code)}` : codeName(key.code);
 }
 
 function codeName(code: string): string {

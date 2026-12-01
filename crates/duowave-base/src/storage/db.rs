@@ -264,6 +264,8 @@ mod tests {
             "sleep_runs",
             "state",
             "stations",
+            "talk_messages",
+            "talk_threads",
             "user_settings",
             "users",
             "voice_models",

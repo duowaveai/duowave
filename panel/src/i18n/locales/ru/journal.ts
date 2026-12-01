@@ -7,7 +7,7 @@ export default {
     keepMonth: 'Месяц',
     keepYear: 'Год',
     keepDays: (days: number) => `${days} дн.`,
-    noSessions: 'Хаб не отдал сессии — попробуйте позже.',
+    noSessions: 'Хаб не отдал сессии. Попробуйте позже.',
 
     stationTitle: 'Колонка',
     disconnected: (ago: string) => `отключилась ${ago}`,
@@ -29,13 +29,12 @@ export default {
     deleteAllNow: 'Весь журнал запросов удалится сейчас.',
     deleteOlderNow: (days: number) => `Запросы старше ${days} дн. удалятся сейчас.`,
     delete: 'Удалить',
-    cancel: 'Отмена',
 
     requests: 'Запросы',
     notKept: 'не хранятся',
     keptFor: (days: number) => `хранятся ${days} дн.`,
-    emptyStation: 'Пока пусто: спросите колонку — запрос появится здесь, пока она отвечает.',
-    emptyComputer: 'Пока пусто: нажмите «Сказать» и спросите — запрос появится здесь, пока DuoWave отвечает.',
+    emptyStation: 'Пока пусто. Спросите колонку, и запрос появится здесь, пока она отвечает.',
+    emptyComputer: 'Пока пусто. Нажмите «Сказать» и спросите, и запрос появится здесь, пока DuoWave отвечает.',
     loading: 'Загружаю…',
     more: 'Ещё',
 

@@ -162,12 +162,11 @@ impl ModeService {
     }
 
     /// The mode in a device's room (docs/plans/home-and-devices.md, «Комнаты»): its own when its room has one, else
-    /// the home's. Under the computer's microphone lock («Свой» only) a room's own does not count.
+    /// the home's. The computer's microphone lock holds the home at «Свой», not a speaker's room: a speaker set to
+    /// «Алиса» answers as Alice even while the computer listens by its microphone (owner's hand check 01.12: the room
+    /// said «Сохранено», and the character still answered).
     pub fn current_for(&self, device: Option<&str>) -> PanelMode {
         let home = self.current();
-        if self.locked() {
-            return home;
-        }
         let room = device.and_then(|device| self.settings.get(&ROOMS, None)?.remove(device)?.mode);
         room.filter(|mode| self.gate.check(*mode).is_ok()).unwrap_or(home)
     }
@@ -368,6 +367,23 @@ mod tests {
         assert_eq!(modes.current_for(Some("kitchen")), PanelMode::Gateway, "the home's elsewhere");
         assert_eq!(modes.current_for(None), PanelMode::Gateway);
         assert!(modes.yandex_allowed_for(Some("nursery")) && modes.yandex_allowed_for(Some("kitchen")));
+    }
+
+    #[test]
+    fn a_rooms_own_mode_counts_under_the_microphone_lock() {
+        let (modes, _voice, _events) = build("yandex", true);
+        super::super::input::choose(&modes, &modes.settings, false, Some(&serde_json::json!("computer")), None)
+            .unwrap();
+        assert!(modes.locked());
+        let mut rooms = BTreeMap::new();
+        rooms.insert(
+            "nursery".to_string(),
+            crate::settings::definitions::RoomSetting { mode: Some(PanelMode::Relay), ..Default::default() },
+        );
+        modes.settings.set(&ROOMS, &rooms, None).unwrap();
+        assert_eq!(modes.session_kind_for(Some("nursery")), SessionKind::Relay, "the speaker's room is «Алиса»");
+        assert_eq!(modes.current_for(Some("kitchen")), PanelMode::Own, "elsewhere the home's «Свой»");
+        assert_eq!(modes.current_for(None), PanelMode::Own, "the computer's microphone keeps «Свой»");
     }
 
     #[tokio::test]

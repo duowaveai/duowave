@@ -1,44 +1,55 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+// «Что умеет колонка» (docs/plans/one-interface.md, stage 8: it moved to the speaker's page, «Что уходит в Яндекс»):
+// every capability, who answers it (our code, Yandex, both in turn, nobody) and how many it served. A row opens the
+// choice; the change goes to the gateway at «Применить». The routes come from the speaker's API (it answers in the
+// mode «Алиса» too, to set them up beforehand), the counts from /health.
+
+import { useEffect, useState } from 'preact/hooks';
 import { devMode } from '../shell/dev';
 
 import { AccessCatalog, Health, RoutesSetting, api, can, problemOf } from '../api';
 import { CAPABILITIES, CapabilityMeta, capabilityIcon } from '../capabilities';
 import { capabilityIconComponent } from '../icons';
+import { ChoiceGroup, ChoiceRow } from '../kit/areas/set-home';
+import { Chip, Note, Row, SearchField, Section, Tile } from '../kit/parts';
 import { SaveBar, Sheet } from '../ui/sheet';
 import { tr } from '../i18n';
 
-function routePill(route: string | undefined): { cls: string; label: string } {
+type Tone = 'ok' | 'warn' | undefined;
+
+function routeChip(route: string | undefined): { tone: Tone; label: string } {
     const t = tr.routes;
     switch (route) {
         case 'own':
-            return { cls: 'pill-own', label: t.pillOwn };
+            return { tone: 'ok', label: t.pillOwn };
         case 'own,yandex':
-            return { cls: 'pill-own', label: t.pillOwnYandex };
+            return { tone: 'ok', label: t.pillOwnYandex };
         case 'yandex':
-            return { cls: 'pill-yandex', label: t.pillYandex };
+            return { tone: 'warn', label: t.pillYandex };
         case 'yandex,own':
-            return { cls: 'pill-yandex', label: t.pillYandexOwn };
+            return { tone: 'warn', label: t.pillYandexOwn };
         default:
-            return { cls: 'pill-off', label: route === 'off' ? t.pillOff : '—' };
+            return { tone: undefined, label: route === 'off' ? t.pillOff : '—' };
     }
 }
 
-/** Что можно выбрать в шите: значения те же, что понимает ROUTES. */
-const options = (): Array<{ value: string; label: string; cls: string; note: string }> => [
-    { value: 'own', label: tr.routes.pillOwn, cls: 'pill-own', note: tr.routes.noteOwn },
-    { value: 'own,yandex', label: tr.routes.pillOwnYandex, cls: 'pill-own', note: tr.routes.noteOwnYandex },
-    { value: 'yandex', label: tr.routes.pillYandex, cls: 'pill-yandex', note: tr.routes.noteYandex },
-    { value: 'off', label: tr.routes.pillOff, cls: 'pill-off', note: tr.routes.noteOff },
+/** What the window offers: the values ROUTES understands. */
+const options = (): Array<{ value: string; note: string }> => [
+    { value: 'own', note: tr.routes.noteOwn },
+    { value: 'own,yandex', note: tr.routes.noteOwnYandex },
+    { value: 'yandex', note: tr.routes.noteYandex },
+    { value: 'off', note: tr.routes.noteOff },
 ];
 
 interface Props {
     health: Health | null;
     catalog: AccessCatalog | null;
-    /** Заголовок списка: в «Навыках» — «Что умеет колонка»; кто отвечает — у каждой строки. */
+    /** The list's caption («Что умеет колонка»); who answers is said at each row. */
     title?: string;
+    /** Inside a window that names it already: no caption of its own. */
+    bare?: boolean;
 }
 
-/** Возможности — из каталога шлюза (новая видна сразу), иконки — пульта. */
+/** Capabilities come from the gateway's catalog (a new one shows at once), the icons are the panel's. */
 function capabilitiesOf(catalog: AccessCatalog | null): CapabilityMeta[] {
     if (!catalog) return CAPABILITIES;
     return catalog.capabilities.map((capability) => ({
@@ -48,66 +59,34 @@ function capabilitiesOf(catalog: AccessCatalog | null): CapabilityMeta[] {
     }));
 }
 
-export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers }: Props) {
+export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers, bare = false }: Props) {
     const served = health?.skills?.served;
     const implemented = health?.skills?.implemented;
     const mayEdit = can('routes.edit');
-
     const [filter, setFilter] = useState('');
     const [sheet, setSheet] = useState<CapabilityMeta | null>(null);
-    /** Выбранное, но не применённое: «станет … вместо …» ждёт «Применить». */
+    /** Chosen and not applied yet: «станет … вместо …» waits for «Применить». */
     const [pending, setPending] = useState<string | null>(null);
     const [setting, setSetting] = useState<RoutesSetting | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [saving, setSaving] = useState(false);
-    const firstOption = useRef<HTMLButtonElement>(null);
-
     const close = (): void => {
         setSheet(null);
         setPending(null);
     };
-
-    // Маршруты — из API колонки (он отвечает и в режиме «Яндекс», чтобы настроить заранее); счётчики — из /health.
+    // The routes from the speaker's API; the counts from /health.
     useEffect(() => {
         api.routes()
             .then(setSetting)
             .catch(() => setSetting(null));
     }, [health]);
-
-    // Шит: фокус внутрь, Esc закрывает.
-    useEffect(() => {
-        if (!sheet) return;
-        firstOption.current?.focus();
-        const onKey = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape' || event.defaultPrevented) return;
-            event.preventDefault();
-            close();
-        };
-        window.addEventListener('keydown', onKey);
-        return () => window.removeEventListener('keydown', onKey);
-    }, [sheet]);
-
     const routes = setting?.routes ?? health?.skills?.routes;
     const isDefault = setting?.isDefault ?? null;
     const own = health?.panelMode === 'own';
-
-    if (!routes) {
-        return (
-            <section class="card glass flex flex-col gap-12">
-                <h2 class="t-title-xs m-0">
-                    {title}
-                </h2>
-                <p class="t-meta m-0">
-                    {tr.routes.waitingGateway}
-                </p>
-            </section>
-        );
-    }
-
+    if (!routes) return <Section title={bare ? undefined : title} label={title}>{<Note>{tr.routes.waitingGateway}</Note>}</Section>;
     const needle = filter.trim().toLowerCase();
-    const rows = capabilitiesOf(catalog).filter((c) => !needle || c.title.toLowerCase().includes(needle));
-
-    /** Переключение уходит на шлюз; пилюля обновится сама, из опроса /health (≤3 с). */
+    const rows = capabilitiesOf(catalog).filter((capability) => !needle || capability.title.toLowerCase().includes(needle));
+    /** The change goes to the gateway; the chip follows from the /health poll (≤3 s). */
     const apply = async (capability: CapabilityMeta, value: string) => {
         setSaving(true);
         setError(null);
@@ -115,99 +94,67 @@ export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers }: 
             const result = await api.setRoutes({ ...routes, [capability.name]: value });
             setSetting({ routes: result.routes, isDefault: false });
             close();
-            if (result.problems.length) setError(result.problems.join('; '));
+            if (result.problems.length) setError(result.problems.join(' '));
         } catch (e) {
             setError(problemOf(e));
         } finally {
             setSaving(false);
         }
     };
-
+    const notes = [
+        health?.mode === 'relay' ? tr.routes.relayNote : '',
+        own ? tr.routes.ownNote : '',
+        mayEdit ? tr.routes.mayEditNote : tr.routes.adminOnlyNote,
+        // `.env` and the default are the system's words: only in the developer layer (docs/plans/panel-rebuild.md).
+        devMode() ? `${tr.routes.envDefault}${isDefault === false ? tr.routes.envChanged : isDefault === true ? tr.routes.envIsDefault : ' '}` : '',
+        tr.routes.count(rows.length),
+    ].join('');
     return (
-        <>
-            <section class="card glass card-list card-list-tight" aria-labelledby="routes-h">
-                <div class="flex items-center gap-12">
-                    <h2 id="routes-h" class="t-title-xs m-0 flex-1">
-                        {title}
-                    </h2>
-                    <input
-                        value={filter}
-                        onInput={(e) => setFilter((e.target as HTMLInputElement).value)}
-                        placeholder={tr.routes.search}
-                        aria-label={tr.routes.searchLabel}
-                        class="field flex-none w-132"
-                    />
-                </div>
-                {rows.map((capability) => {
-                    const route = routes[capability.name];
-                    const pill = routePill(route);
-                    const counts = served?.[capability.name];
-                    const mine = counts?.own ?? 0;
-                    const yandex = counts?.yandex ?? 0;
-                    const hasOwn = implemented?.[capability.name] === true;
-                    const Icon = capabilityIconComponent(capability.icon);
-                    return (
-                        <button
-                            key={capability.name}
-                            class="route-row w-full text-left flex"
-                            onClick={() => setSheet(capability)}
-                            aria-label={`${capability.title}: ${pill.label}${mayEdit ? tr.routes.changeSuffix : ''}`}
-                        >
-                            <span class="route-icon" aria-hidden="true">
-                                <Icon size={18} />
-                            </span>
-                            <div class="flex-1 min-w-0 flex flex-col">
-                                <span class="fw-700">{capability.title}</span>
-                                <span class="t-caption overflow-hidden text-ellipsis nowrap">
-                                    {!served
-                                        ? '—'
-                                        : mine + yandex > 0
-                                          ? tr.routes.served(mine, yandex)
-                                          : hasOwn
-                                            ? tr.routes.noRequests
-                                            : tr.routes.noOwnImplementation}
-                                </span>
-                            </div>
-                            <span class={`pill ${pill.cls}`}>{pill.label}</span>
-                        </button>
-                    );
-                })}
-                {rows.length === 0 && (
-                    <p class="t-meta m-0 py-12 px-0">
-                        {tr.routes.nothingFound}
-                    </p>
-                )}
-            </section>
-            <p class="t-caption my-0 mx-6">
-                {health?.mode === 'relay' && tr.routes.relayNote}
-                {own && tr.routes.ownNote}
-                {mayEdit ? tr.routes.mayEditNote : tr.routes.adminOnlyNote}
-                {/* `.env` и дефолт — слова системы: только в слое разработчика (docs/plans/panel-rebuild.md, «Три слоя»). */}
-                {devMode() && (
-                    <>
-                        {tr.routes.envDefault}
-                        {isDefault === false ? tr.routes.envChanged : isDefault === true ? tr.routes.envIsDefault : '.'}{' '}
-                    </>
-                )}
-                {tr.routes.count(rows.length)}
-            </p>
-            {error && (
-                <div class="banner-offline my-0 mx-6" role="alert">
-                    {error}
+        <Section title={bare ? undefined : title} label={title}>
+            <SearchField value={filter} onInput={setFilter} placeholder={tr.routes.search} label={tr.routes.searchLabel} />
+            {rows.length === 0 ? (
+                <Note>{tr.routes.nothingFound}</Note>
+            ) : (
+                <div class="k-group">
+                    {rows.map((capability) => {
+                        const route = routes[capability.name];
+                        const chip = routeChip(route);
+                        const counts = served?.[capability.name];
+                        const mine = counts?.own ?? 0;
+                        const yandex = counts?.yandex ?? 0;
+                        const hasOwn = implemented?.[capability.name] === true;
+                        const Icon = capabilityIconComponent(capability.icon);
+                        return (
+                            <Row
+                                key={capability.name}
+                                icon={
+                                    <Tile>
+                                        <Icon size={16} />
+                                    </Tile>
+                                }
+                                title={capability.title}
+                                sub={!served ? '—' : mine + yandex > 0 ? tr.routes.served(mine, yandex) : hasOwn ? tr.routes.noRequests : tr.routes.noOwnImplementation}
+                                value={<Chip tone={chip.tone}>{chip.label}</Chip>}
+                                label={`${capability.title}: ${chip.label}${mayEdit ? tr.routes.changeSuffix : ''}`}
+                                onClick={() => setSheet(capability)}
+                            />
+                        );
+                    })}
                 </div>
             )}
-
+            <p class="k-sub">{notes}</p>
+            {error && <Note tone="danger">{error}</Note>}
             {sheet && (
                 <Sheet
                     title={sheet.title}
-                    meta={<span class={`pill ${routePill(routes[sheet.name]).cls}`}>{routePill(routes[sheet.name]).label}</span>}
+                    meta={<Chip tone={routeChip(routes[sheet.name]).tone}>{routeChip(routes[sheet.name]).label}</Chip>}
                     onClose={close}
                     footer={
                         pending ? (
                             <SaveBar
                                 dirty
                                 busy={saving}
-                                what={tr.routes.willBecome(routePill(pending).label, routePill(routes[sheet.name]).label)}
+                                what={tr.routes.willBecome(routeChip(pending).label, routeChip(routes[sheet.name]).label)}
                                 saveLabel={tr.routes.apply}
                                 onRevert={() => setPending(null)}
                                 onSave={() => void apply(sheet, pending)}
@@ -215,31 +162,34 @@ export function RoutesScreen({ health, catalog, title = tr.routes.whoAnswers }: 
                         ) : undefined
                     }
                 >
-                    <div class="win-group">
-                        {options().map((option, index) => {
+                    <ChoiceGroup label={tr.routes.sheetLabel(sheet.title)}>
+                        {options().map((option) => {
                             const current = routes[sheet.name] === option.value;
                             const marked = pending === option.value || (current && !pending);
                             return (
-                                <button
+                                <ChoiceRow
                                     key={option.value}
-                                    ref={index === 0 ? firstOption : undefined}
+                                    checked={marked}
                                     disabled={saving || !mayEdit}
-                                    onClick={() => setPending(current ? null : option.value)}
-                                    aria-pressed={marked}
-                                    class={`win-row win-choice text-left${marked ? ' is-on' : ''}${mayEdit ? '' : ' opacity-70'}`}
-                                >
-                                    <span class={`pill ${option.cls}`}>{option.label}</span>
-                                    <span class="win-row-s flex-1">
-                                        {option.note}
-                                        {own && option.value.includes('yandex') ? tr.routes.withoutYandexInOwn : ''}
-                                    </span>
-                                </button>
+                                    title={routeChip(option.value).label}
+                                    sub={
+                                        own && option.value.includes('yandex') ? (
+                                            <span class="k-set-home-lines">
+                                                <span>{option.note}</span>
+                                                <span>{tr.routes.withoutYandexInOwn}</span>
+                                            </span>
+                                        ) : (
+                                            option.note
+                                        )
+                                    }
+                                    onPick={() => setPending(current ? null : option.value)}
+                                />
                             );
                         })}
-                    </div>
-                    {!mayEdit && <p class="win-note">{tr.routes.adminOnly}</p>}
+                    </ChoiceGroup>
+                    {!mayEdit && <p class="k-sub">{tr.routes.adminOnly}</p>}
                 </Sheet>
             )}
-        </>
+        </Section>
     );
 }

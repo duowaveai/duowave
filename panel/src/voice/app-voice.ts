@@ -66,24 +66,27 @@ export function heardAppVoice(message: LiveVoice): void {
     tell();
     if (!appVoiceHere()) return;
     const chip = { text: tr.voice.heardHere, tone: 'own' as const };
+    // What is heard so far: the hanging thought it goes on with and the pieces recognized while the person speaks.
+    const heard = message.heard ?? message.parked;
     switch (message.state) {
         case 'listening':
         case 'window': {
             const head = message.state === 'window' ? tr.voice.listeningAnswer : tr.voice.listening;
             const shown = stripNow();
-            if (shown?.kind === 'listen') updateStrip('listen', { head, level: message.level ?? shown.level, wait: message.wait });
-            else showStrip({ kind: 'listen', head, chip, level: message.level ?? 0, wait: message.wait, caps: message.parked });
+            if (shown?.kind === 'listen') updateStrip('listen', { head, level: message.level ?? shown.level, wait: message.wait, caps: heard });
+            else showStrip({ kind: 'listen', head, chip, level: message.level ?? 0, wait: message.wait, caps: heard });
             return;
         }
         case 'recognizing':
-            showStrip({ kind: 'listen', head: tr.voice.appRecognizing, chip });
+            showStrip({ kind: 'listen', head: tr.voice.appRecognizing, chip, caps: heard });
             return;
         case 'thinking':
-            showStrip({ kind: 'note', head: tr.voice.thinking, chip });
+            showStrip({ kind: 'answer', head: tr.voice.thinking, chip });
             return;
         case 'speaking':
-            // 27.11: «Думаю…» stayed here under the answer while the strip over the windows said «Отвечаю».
-            showStrip({ kind: 'note', head: tr.voice.appSpeaking, chip });
+            // 27.11: «Думаю…» stayed here under the answer while the strip over the windows said «Отвечаю». The pill
+            // shows the phrase that sounds now.
+            showStrip({ kind: 'answer', head: tr.voice.answering, chip, text: message.saying });
             return;
         case 'quiet': {
             if (message.parked) {

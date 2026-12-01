@@ -615,7 +615,11 @@ impl Workshop {
         let parsed = text.as_deref().map(manifest::parse);
         let read = parsed.as_ref().and_then(|parsed| parsed.as_ref().ok());
         let card = self.kept_card(id).unwrap_or_else(|| self.known_card(id, read));
-        let needs = read.map(meta::needs_of).unwrap_or_default();
+        let mut needs = read.map(meta::needs_of).unwrap_or_default();
+        // A key saved already (the chat's key card, docs/plans/own-agent/home-agent.md) is not awaited any more.
+        for need in needs.iter_mut().filter(|need| need.secret && need.required) {
+            need.required = !self.host.private_set(id, &need.key);
+        }
         let ready_line = read.map(|manifest| meta::ready_line(card.kind, &manifest.title, &needs));
         let (kind, title, version, problems) = match parsed {
             Some(Ok(manifest)) => {

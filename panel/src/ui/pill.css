@@ -1,0 +1,752 @@
+/* Пилюля голоса (voice/pill.tsx, docs/plans/voice-pill.md). Классы — «vpill»: у пульта есть свои плашки «.pill»
+   (glass.css: inline-flex, отступы, жирный), и в окне полосы они делали остров строкой, а содержимое узкой колонкой
+   (28.11, владелец: «иконка и диктовка не разнесены», «кнопки криво ставятся»). */
+/* Пилюля голоса (voice/pill.tsx, docs/plans/voice-pill.md). Остров чёрный в любой теме: у выреза он продолжает сам
+   вырез экрана, над доком в окне DuoWave он та же пилюля. Лайм только у знака DuoWave, у звука голоса и у главной
+   кнопки. Когда ничего не идёт, остров у выреза — тонкая линия с глазами ДиВи чертами. */
+
+.vpill {
+    --pill-bg: #000000;
+    --pill-text: #f5f3f1;
+    --pill-sub: rgba(245, 243, 241, 0.66);
+    --pill-mute: rgba(245, 243, 241, 0.45);
+    --pill-chip: #262422;
+    --pill-code: #1a1918;
+    --pill-lime: #b6f36a;
+    --pill-own: #84cc16;
+    --pill-out: #d97706;
+    --pill-ease: cubic-bezier(0.2, 0.9, 0.25, 1);
+    /* A new state's mark lands with a small pop, as drip lands one: a spring of 0.4 s with a bounce of 0.35 (it settles
+       in 0.66 s), as linear() (voice/spring.ts, POP). */
+    --pill-pop: linear(0, 0.0299, 0.1063, 0.2116, 0.3314, 0.4549, 0.5739, 0.6831, 0.779, 0.86, 0.9258, 0.977,
+        1.0148, 1.041, 1.0574, 1.0658, 1.0681, 1.0658, 1.0605, 1.0533, 1.0451, 1.0367, 1.0286, 1.0212, 1.0147,
+        1.0093, 1.0049, 1.0014, 0.9989, 0.9971, 0.9961, 0.9955, 0.9954, 0.9955, 0.9959, 0.9964, 0.997, 0.9975,
+        0.9981, 0.9986, 1);
+    position: relative;
+    box-sizing: border-box;
+    background: var(--pill-bg);
+    color: var(--pill-text);
+    font-family: var(--font, Inter, system-ui, sans-serif);
+    font-size: 14px;
+    line-height: 20px;
+    /* Строки переносятся всегда: ни одна не уходит за край (28.11, ответ уезжал вправо). */
+    white-space: normal;
+    text-align: left;
+    overflow: hidden;
+    /* Its size, place and corners spring in voice/pill.tsx (useShape, springs that add up, after drip): nothing here
+       transitions them, so a change mid-move goes on from where the box is instead of starting again. Its layout
+       stays its own: the page around it is not laid out again each frame. */
+    contain: layout style;
+}
+
+/* Окно поверх других, посередине верхнего края. Открытый остров висит от края экрана, углы скруглены только снизу: у
+   выреза он вбирает вырез, без выреза выглядит так же (владелец, 01.12). Капсула в покое без выреза висит посреди строки
+   меню, все углы скруглены (28.11). Где именно верх и какие углы, решает voice/pill.tsx (useShape): islandTop, lineBox. */
+.vpill.is-notch {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    border-radius: 0 0 18px 18px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+}
+.vpill.is-notch.is-open {
+    border-radius: 0 0 24px 24px;
+    /* Раскрытый остров книзу чуть уходит в прозрачность, как у Vorssaint: верх чёрный, низ пропускает фон. */
+    background: linear-gradient(180deg, #000000 0%, #000000 58%, rgba(14, 14, 16, 0.88) 100%);
+}
+.vpill.is-notch.is-float {
+    border-radius: 18px;
+}
+/* Open, it hangs from the top edge as at a notch: its top is the screen's edge (the owner, 01.12). */
+.vpill.is-notch.is-float.is-open {
+    border-radius: 0 0 24px 24px;
+}
+/* Содержимое стоит в своей итоговой ширине по середине, форма только открывает его, как маска: текст не
+   перестраивается, пока остров растёт или уходит в капсулу. */
+.vpill.is-notch .vpill-in {
+    box-sizing: border-box;
+    margin-left: 50%;
+    translate: -50% 0;
+}
+
+/* Над доком в окне DuoWave. */
+.vpill.is-dock {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: calc(var(--dock-gap, 16px) + var(--dock-h, 64px) + 16px + env(safe-area-inset-bottom));
+    z-index: 19;
+    margin-inline: auto;
+    width: min(520px, calc(100vw - 32px));
+    border-radius: 22px;
+    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.18);
+    animation: vpill-in 0.3s var(--pill-ease);
+}
+.side-shell .vpill.is-dock {
+    bottom: calc(16px + env(safe-area-inset-bottom));
+}
+@media (max-width: 640px) {
+    .vpill.is-dock {
+        width: calc(100vw - 24px);
+        bottom: calc(var(--dock-gap, 16px) + var(--dock-h, 64px) + 10px + env(safe-area-inset-bottom));
+    }
+}
+
+.vpill-in {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding: 0 14px;
+    transform-origin: 50% 0;
+}
+/* Появление держит только начало (backwards): после него у содержимого нет ни масштаба, ни прозрачности, и WebKit рисует
+   текст заново, чётко (28.11, владелец: «размыто, когда уже зафиксировано»). Уход держит конец: старое гаснет до подмены.
+   Only opacity and transform move, which the compositor draws: no blur (01.12, the owner: the island flickered; a
+   blur filter over the whole content is drawn again on every frame, and it once left the text soft). As drip shows a
+   card: the shape opens first, the content fades in as it spreads, each row a moment after the one above. */
+.vpill-in.enter-open {
+    animation: vpill-enter-open 0.26s cubic-bezier(0.22, 1, 0.36, 1) 0.08s backwards;
+}
+.vpill-in.enter-rest {
+    animation: vpill-enter-rest 0.14s ease-out 0.06s backwards;
+}
+.vpill-in.enter-swap {
+    animation: vpill-enter-rest 0.18s ease-out backwards;
+}
+/* В капсулу: старое гаснет, пока форма уже сжимается. */
+.vpill.is-leaving .vpill-in {
+    animation: vpill-leave 0.12s ease-in both;
+}
+.vpill.is-open .vpill-in {
+    padding-bottom: 16px;
+}
+
+.vpill-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    height: var(--pill-top, 36px);
+    flex: none;
+}
+/* У выреза верхняя строка — три части: знак слева, камера ровно посередине, то, что идёт, справа. Ничто не заходит
+   под камеру (правила Dynamic Island: содержимое обнимает камеру, но не под ней). */
+.vpill.has-camera .vpill-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--camera-w, 0px) minmax(0, 1fr);
+    gap: 0;
+}
+.vpill.has-camera .vpill-left {
+    justify-self: start;
+}
+.vpill.has-camera .vpill-right {
+    justify-self: end;
+}
+.vpill-camera {
+    height: 100%;
+}
+.vpill-left,
+.vpill-right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.vpill-left {
+    flex: 0 1 auto;
+}
+/* Справа то, что идёт, и крестик: их не выдавливает ничто слева. */
+.vpill-right {
+    flex: none;
+    justify-content: flex-end;
+}
+/* Живой знак DuoWave (mascot/src/characters/deevi/mark.ts): 20 px, как в макете; в кольце окна ответа — 16. */
+.vpill-face {
+    position: relative;
+    flex: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+}
+.vpill-face.has-ring {
+    width: 28px;
+    height: 28px;
+}
+.vpill-face.is-link {
+    cursor: pointer;
+}
+.vpill-mark {
+    display: block;
+    width: 20px;
+    height: 20px;
+}
+.vpill-face.has-ring .vpill-mark {
+    width: 16px;
+    height: 16px;
+}
+.vpill-ring {
+    position: absolute;
+    inset: 0;
+    width: 28px;
+    height: 28px;
+    transform: rotate(-90deg);
+}
+.vpill-ring circle {
+    fill: none;
+    stroke-width: 2;
+}
+.vpill-ring-track {
+    stroke: var(--pill-chip);
+}
+.vpill-ring-left {
+    stroke: var(--pill-lime);
+    stroke-linecap: round;
+    stroke-dasharray: 78.5;
+    stroke-dashoffset: 0;
+    animation: vpill-ring linear forwards;
+}
+
+.vpill-agent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+.vpill-agent-mark {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    border-radius: 999px;
+    background: #ffffff;
+    color: #0b0f0a;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    font-weight: 600;
+}
+.vpill-agent-name {
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vpill-level,
+.vpill-wave {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 16px;
+}
+/* То, что идёт, справа появляется само по себе: уровень сменился точками, точки — волной, «готово». As drip lands a
+   new state: it fades in over 0.18 s and lands from 0.86 with a small bounce. */
+.vpill-right > * {
+    animation:
+        vpill-fade-in 0.18s ease-out backwards,
+        vpill-pop 0.66s var(--pill-pop) backwards;
+}
+.vpill-level > span,
+.vpill-wave > span {
+    display: block;
+    width: 2.5px;
+    height: 16px;
+    border-radius: 2px;
+    background: var(--pill-text);
+    transition: transform 0.12s linear;
+}
+.vpill-wave > span {
+    height: 14px;
+    background: var(--pill-lime);
+    animation: vpill-bar 0.5s ease-in-out infinite;
+}
+.vpill-wave > span:nth-child(2) { animation-duration: 0.42s; animation-delay: -0.3s; }
+.vpill-wave > span:nth-child(3) { animation-duration: 0.55s; animation-delay: -0.2s; }
+.vpill-wave > span:nth-child(4) { animation-duration: 0.46s; animation-delay: -0.4s; }
+.vpill-wave > span:nth-child(5) { animation-duration: 0.52s; }
+
+.vpill-dots {
+    display: flex;
+    gap: 4px;
+}
+.vpill-dots > span {
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--pill-text);
+    animation: vpill-dot 1.2s ease-in-out infinite;
+}
+.vpill-dots > span:nth-child(2) { animation-delay: 0.2s; }
+.vpill-dots > span:nth-child(3) { animation-delay: 0.4s; }
+
+.vpill-key,
+.vpill-lang {
+    display: inline-flex;
+    align-items: center;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 8px;
+    background: var(--pill-chip);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.vpill-lang {
+    height: 18px;
+    padding: 0 6px;
+    margin-right: 8px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    vertical-align: 2px;
+}
+.vpill-alert {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--pill-out);
+}
+.vpill-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12px;
+    color: #b5e37a;
+    white-space: nowrap;
+}
+.vpill-check svg {
+    fill: none;
+    stroke: var(--pill-own);
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.vpill-note {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--pill-sub);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+.vpill-close {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pill-chip);
+    color: rgba(245, 243, 241, 0.75);
+    font-size: 14px;
+    line-height: 24px;
+    cursor: pointer;
+}
+.vpill-close:hover {
+    color: var(--pill-text);
+}
+
+.vpill-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 2px;
+}
+/* A row that comes inside the same view (your words began, the answer came) fades in where it stands, the height
+   springs after it; rows that stay do not move (their keys hold, voice/pill.tsx rowKeys). A view's rows come one after
+   another, 30 ms apart (drip's line stagger). */
+.vpill-rows > * {
+    animation: vpill-row-in 0.22s ease-out 0.04s backwards;
+}
+.vpill-rows > :nth-child(2) { animation-delay: 0.07s; }
+.vpill-rows > :nth-child(3) { animation-delay: 0.1s; }
+.vpill-rows > :nth-child(4) { animation-delay: 0.13s; }
+.vpill-rows > :nth-child(n + 5) { animation-delay: 0.16s; }
+.vpill-rows.is-link {
+    cursor: pointer;
+}
+
+.vpill-hint {
+    font-size: 13px;
+    line-height: 18px;
+    color: rgba(245, 243, 241, 0.72);
+    text-align: center;
+}
+.vpill-you {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--pill-sub);
+}
+.vpill-you-text {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.vpill-words,
+.vpill-text,
+.vpill-title {
+    min-width: 0;
+    font-size: 15px;
+    line-height: 22px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.vpill-text {
+    max-height: 132px;
+    overflow-y: auto;
+}
+.vpill-title {
+    font-weight: 500;
+}
+.vpill-sub {
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--pill-sub);
+}
+.vpill-caret {
+    display: inline-block;
+    width: 2px;
+    height: 16px;
+    margin-left: 3px;
+    vertical-align: -3px;
+    background: var(--pill-lime);
+    animation: vpill-caret 1s steps(1) infinite;
+}
+.vpill-now {
+    text-decoration: underline;
+    text-decoration-color: var(--pill-lime);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 4px;
+}
+.vpill-next {
+    color: rgba(245, 243, 241, 0.4);
+}
+.vpill-chip {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.vpill-chip.is-out {
+    background: rgba(217, 119, 6, 0.2);
+    color: #f6b26b;
+}
+.vpill-chip.is-own {
+    background: rgba(132, 204, 22, 0.16);
+    color: #b5e37a;
+}
+.vpill-chip-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: currentColor;
+}
+.vpill-code {
+    align-self: flex-start;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--pill-code);
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 18px;
+    color: rgba(245, 243, 241, 0.85);
+}
+
+.vpill-buttons {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.vpill-buttons .vpill-note {
+    margin-left: auto;
+}
+.vpill-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 999px;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: transform 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
+}
+.vpill-button:active:not(:disabled) {
+    transform: scale(0.97);
+}
+.vpill-button:disabled {
+    cursor: default;
+    opacity: 0.6;
+}
+.vpill-button.is-lime {
+    background: var(--pill-lime);
+    color: #0b0f0a;
+}
+.vpill-button.is-lime:hover:not(:disabled) {
+    background: #a3e635;
+}
+.vpill-button.is-dark,
+.vpill-button.is-stop {
+    background: var(--pill-chip);
+    color: var(--pill-text);
+}
+.vpill-button.is-dark:hover:not(:disabled),
+.vpill-button.is-stop:hover:not(:disabled) {
+    background: #33302d;
+}
+.vpill-stop {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: currentColor;
+}
+.vpill-say {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.vpill-say-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    box-shadow: inset 0 0 0 1px var(--pill-chip);
+    font-size: 12px;
+    color: var(--pill-sub);
+}
+
+/* Ещё дела: чёрный кружок справа от острова (left ставит пилюля по своей ширине). */
+.vpill-more {
+    position: absolute;
+    top: 2px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: var(--pill-bg);
+    color: var(--pill-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+.vpill-more-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--pill-own);
+}
+
+/* Капсула в покое: остров, когда ничего не идёт. Чёрная, висит отдельно: у выреза чуть ниже него, без выреза посреди
+   строки меню, края экрана не касается. Внутри живой знак DuoWave; под мышью капсула чуть подрастает и показывает
+   клавишу; работа ждёт ответа — лаймовый огонёк. */
+.vpill.is-notch.is-line {
+    /* Ровно половина высоты, а не 999px: иначе по пути в остров форма долго остаётся круглой капсулой и потом
+       вдруг становится прямоугольником. */
+    border-radius: var(--line-r, 13px);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    cursor: pointer;
+    outline: none;
+}
+.vpill-line-in {
+    position: relative;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 12px;
+}
+.vpill-line-in .vpill-face,
+.vpill-line-in .vpill-mark {
+    width: 16px;
+    height: 16px;
+}
+/* The mark sits in the capsule's middle by a transform, not by the layout: the capsule's width springs in fractions of
+   a pixel, and a mark laid out in its middle snapped from pixel to pixel and shook (owner 01.12). Under the mouse it
+   slides aside for the key by the same transform. */
+.vpill-line-in > .vpill-face {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    will-change: transform;
+}
+.vpill.is-notch .vpill-line-in {
+    /* It fills the capsule: no centering by a translate of a fractional width. */
+    margin-left: 0;
+    translate: none;
+}
+.vpill-line-in.has-key > .vpill-face {
+    transform: translate(calc(-50% - var(--key-half, 16px) + 8px), -50%);
+}
+.vpill-line-hint {
+    position: absolute;
+    left: calc(50% - var(--key-half, 16px) + 24px);
+    top: 50%;
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--pill-sub);
+    white-space: nowrap;
+    opacity: 0;
+    transform: translate(-6px, -50%);
+    transition:
+        transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.16s ease-out;
+    will-change: transform, opacity;
+}
+.vpill-line-hint.is-shown {
+    opacity: 1;
+    transform: translate(0, -50%);
+    transition:
+        transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.2s ease-out 0.06s;
+}
+.vpill-line-dot {
+    position: absolute;
+    right: 10px;
+    top: calc(50% - 3px);
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--pill-lime);
+}
+/* The work waiting for you, as drip marks a card that waits: a soft halo starts as the dot and grows to 2.1 times
+   its size as it fades from 0.4, over the first 0.75 of every 2.4 s. Only transform and opacity: before, a box-shadow
+   pulsed for ever and the capsule was drawn again on every frame. */
+.vpill-line-dot::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--pill-lime);
+    opacity: 0;
+    animation: vpill-ping 2.4s infinite;
+}
+
+@keyframes vpill-in {
+    from {
+        opacity: 0;
+        transform: translateY(8px);
+    }
+}
+@keyframes vpill-enter-open {
+    from {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+}
+@keyframes vpill-enter-rest {
+    from {
+        opacity: 0;
+    }
+}
+@keyframes vpill-leave {
+    to {
+        opacity: 0;
+    }
+}
+@keyframes vpill-row-in {
+    from {
+        opacity: 0;
+        transform: translateY(3px);
+    }
+}
+@keyframes vpill-fade-in {
+    from {
+        opacity: 0;
+    }
+}
+@keyframes vpill-pop {
+    from {
+        transform: scale(0.86);
+    }
+}
+@keyframes vpill-ping {
+    0% {
+        opacity: 0.4;
+        transform: scale(1);
+        animation-timing-function: cubic-bezier(0, 0, 0.2, 1);
+    }
+    31.25% {
+        opacity: 0;
+        transform: scale(2.1);
+    }
+    100% {
+        opacity: 0;
+        transform: scale(2.1);
+    }
+}
+@keyframes vpill-bar {
+    0%,
+    100% {
+        transform: scaleY(0.3);
+    }
+    50% {
+        transform: scaleY(1);
+    }
+}
+@keyframes vpill-dot {
+    0%,
+    100% {
+        opacity: 0.22;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+@keyframes vpill-caret {
+    50% {
+        opacity: 0;
+    }
+}
+@keyframes vpill-ring {
+    to {
+        stroke-dashoffset: 78.5;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    .vpill,
+    .vpill-rows,
+    .vpill-wave > span,
+    .vpill-dots > span,
+    .vpill-caret,
+    .vpill-ring-left,
+    .vpill-in,
+    .vpill-rows,
+    .vpill-right > *,
+    .vpill-line-hint,
+    .vpill-rows > *,
+    .vpill-line-dot::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}

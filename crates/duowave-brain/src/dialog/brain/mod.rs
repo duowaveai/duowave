@@ -4,6 +4,7 @@
 pub mod brain_controller;
 pub mod brain_service;
 pub mod helper_models;
+pub mod local;
 pub mod presets;
 
 pub use brain_service::{BrainService, BrainView, ProviderCheck, ProviderInput, ProviderView};

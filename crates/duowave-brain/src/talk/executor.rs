@@ -207,8 +207,27 @@ pub trait Executor: Send + Sync {
     fn answer_question(&self, _work: &Work, _yes: bool, _by_voice: bool) -> Result<(), NotAnswered> {
         Err(NotAnswered::Gone)
     }
+    /// The person's reply to that question as it is (docs/plans/onboarding-computer.md, part I): an option of a
+    /// choice, words. Yes and no go to `answer_question`; an executor whose questions are only yes or no takes nothing
+    /// else.
+    fn answer_reply(&self, work: &Work, reply: super::system::Reply, by_voice: bool) -> Result<(), NotAnswered> {
+        match reply {
+            super::system::Reply::Yes => self.answer_question(work, true, by_voice),
+            super::system::Reply::No => self.answer_question(work, false, by_voice),
+            _ => Err(NotAnswered::Gone),
+        }
+    }
     /// Who leads the work, as people hear it: a work system's title («Claude Code»); None — the executor itself.
     fn who(&self, _work: &Work) -> Option<String> {
+        None
+    }
+    /// The same after «Передала …»: a system's own form when its title declines («агенту»), else its title.
+    fn who_to(&self, work: &Work) -> Option<String> {
+        self.who(work)
+    }
+    /// Who shows the work in its own window, by title: a work system that opens its works. None — nobody, and a card
+    /// offers no «Открыть в …».
+    fn opens(&self, _work: &Work) -> Option<String> {
         None
     }
 }

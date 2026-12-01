@@ -1,3 +1,6 @@
+// Ключ окна приложения — первым, до любого другого модуля (window-key.ts).
+import './window-key';
+import './return-to';
 import { Fragment, render } from 'preact';
 
 // «Минимал»: заголовки — Inter Tight 300, код — JetBrains Mono 400, текст — Inter 400/500 (ui/fonts-minimal.css).
@@ -24,6 +27,8 @@ import './ui/onboarding.css';
 import './ui/piano-keys.css';
 // Окна пульта — одна анатомия (ui/sheet.tsx): поверх всех правил окон и кнопок выше.
 import './ui/window.css';
+// The kit of the one interface (docs/plans/one-interface.md): last, its own prefix `k-`.
+import './kit/kit.css';
 import { registerPlugin } from './shell/registry';
 import { applyTheme } from './shell/theme';
 import { ThemeBackdrop } from './shell/backdrop';

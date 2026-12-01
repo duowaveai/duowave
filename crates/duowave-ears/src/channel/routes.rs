@@ -5,10 +5,15 @@
 //!   check's result, the microphone's access and whether a call holds it.
 //! - `PUT /api/v1/talk/voice` — the switches (`sounds`, `bargeIn`, `strip`, `word`) and the key (`key`); the admin's
 //!   (`station.mode`), as the choice of «Как говорить».
-//! - `POST /api/v1/talk/voice/press`, `…/release` (`{heldMs}`), `…/stop` — only from this computer (zone `Local`) and
-//!   with the panel's microphone right (`station.say`): a phone cannot open the computer's microphone.
+//! - `POST /api/v1/talk/voice/press`, `…/release` (`{heldMs}`), `…/stop`, `…/hush` (the pill's «Хватит»: the talk
+//!   stops, the strip stays) — only from this computer (zone `Local`) and with the panel's microphone right
+//!   (`station.say`): a phone cannot open the computer's microphone.
 //! - `POST /api/v1/talk/voice/check` — the echo check: from this computer, the admin's.
 //! - `POST /api/v1/talk/voice/panel` — the strip asks for the panel's window (from this computer).
+//! - `POST /api/v1/talk/voice/strip` (`{width, height, shown}`) — the strip's page says how big its pill is and whether
+//!   it shows anything (from this computer); the app sizes and hides the strip's window by it (docs/plans/voice-pill.md).
+//!   This, `…/panel` and `…/stop` work without the ear too: works' questions and results come over the windows of a
+//!   computer that has no ear of its own.
 //!
 //! The person who presses «Сказать» on this computer's panel, or opens its settings, is who speaks into its microphone
 //! from then on (decision 3): their talk and their memory. Nobody — the household's voice.
@@ -40,8 +45,10 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/voice/press", post(press))
         .route("/api/v1/talk/voice/release", post(release))
         .route("/api/v1/talk/voice/stop", post(stop))
+        .route("/api/v1/talk/voice/hush", post(hush))
         .route("/api/v1/talk/voice/check", post(check))
         .route("/api/v1/talk/voice/panel", post(panel))
+        .route("/api/v1/talk/voice/strip", post(strip))
 }
 
 #[derive(Debug, Serialize)]
@@ -73,6 +80,11 @@ pub struct VoiceView {
     pub activation: KeyActivation,
     /// A thought the key does not hold ends when the person is done.
     pub auto_end: bool,
+    /// This computer's microphones by name, as the port lists them; empty without an ear.
+    pub inputs: Vec<String>,
+    /// The microphone chosen to listen with; none — the system's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input: Option<String>,
 }
 
 fn no_ear() -> ApiError {
@@ -114,6 +126,8 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             word_app: channel.word_app(),
             activation: voice.activation,
             auto_end: voice.auto_end,
+            inputs: channel.port().inputs(),
+            input: voice.input,
         },
         None => VoiceView {
             port: false,
@@ -132,6 +146,8 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             word_app: false,
             activation: voice.activation,
             auto_end: voice.auto_end,
+            inputs: Vec::new(),
+            input: voice.input,
         },
     }
 }
@@ -145,7 +161,13 @@ async fn view(
     if let Some(channel) = &handle.0 {
         note_person(channel, &caller);
     }
-    Ok(ok(view_of(&handle, &settings, &caller)))
+    let mut view = view_of(&handle, &settings, &caller);
+    if caller.zone != Zone::Local {
+        // What is being said is for this computer's own panel and strip.
+        view.state.heard = None;
+        view.state.saying = None;
+    }
+    Ok(ok(view))
 }
 
 /// What a key may be called: a modifier or more and a key, `+` between (`Alt+Space`, `Control+Alt+K`).
@@ -188,7 +210,15 @@ async fn set(
         voice.activation = serde_json::from_value(activation.clone())
             .map_err(|_| ApiError::bad_request(crate::tr!("Нет такого способа держать клавишу.")))?;
     }
+    // The microphone: a name from the port's list, or null / "" for the system's.
+    let input_given = body.get("input").is_some();
+    if let Some(input) = body.get("input") {
+        voice.input = input.as_str().map(str::trim).filter(|name| !name.is_empty()).map(str::to_string);
+    }
     settings.set(&TALK_VOICE, &voice, caller.actor())?;
+    if let Some(channel) = handle.0.as_ref().filter(|_| input_given) {
+        channel.port().set_input(voice.input.as_deref());
+    }
     if let Some(key) = body.get("key").and_then(Value::as_str).map(str::trim) {
         if !valid_key(key) {
             return Err(ApiError::bad_request(crate::tr!(
@@ -233,8 +263,21 @@ async fn release(Uses(handle): Uses<VoiceHandle>, caller: Caller, Body(body): Bo
 }
 
 async fn stop(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done> {
+    if handle.0.is_none() {
+        // No ear: nothing to silence (the strip's page folds its pill itself).
+        caller.zone_at_least(Zone::Local)?;
+        caller.permitted(STATION_VIEW)?;
+        return Ok(ok(Done { state: View::default() }));
+    }
     let channel = local_say(&handle, &caller)?;
     channel.stop();
+    Ok(ok(Done { state: channel.view() }))
+}
+
+/// The pill's «Хватит»: silence, the pill stays.
+async fn hush(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done> {
+    let channel = local_say(&handle, &caller)?;
+    channel.hush();
     Ok(ok(Done { state: channel.view() }))
 }
 
@@ -248,9 +291,16 @@ async fn check(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<sup
 
 async fn panel(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done> {
     caller.zone_at_least(Zone::Local)?;
-    let channel = channel_of(&handle)?;
-    channel.open_panel();
-    Ok(ok(Done { state: channel.view() }))
+    super::strip::bus().open_panel();
+    Ok(ok(Done { state: handle.0.as_ref().map(|channel| channel.view()).unwrap_or_default() }))
+}
+
+/// The strip's page: its pill's size and whether it shows anything; the app follows it.
+async fn strip(caller: Caller, Body(fit): Body<super::strip::Fit>) -> ApiResult<super::strip::Fit> {
+    caller.zone_at_least(Zone::Local)?;
+    caller.permitted(STATION_VIEW)?;
+    super::strip::bus().fit(fit);
+    Ok(ok(fit.bounded()))
 }
 
 #[cfg(test)]

@@ -38,6 +38,11 @@ mod tests;
 /// Nothing to say: the computer's floor is not in this program.
 pub fn install() {}
 
+/// No boxes: the station has no agent on it.
+pub fn box_hosts() -> Vec<(String, String)> {
+    Vec::new()
+}
+
 /// The computer's services: none.
 pub struct Computer;
 
@@ -142,6 +147,15 @@ impl Building {
     }
 
     pub fn publishers(&self, _publishers: &crate::capabilities::publish::Publishers) {}
+
+    /// No built-in agent: the station runs no machine.
+    pub fn own_agent(
+        &mut self,
+        _base: &Base<'_>,
+        _access: &Arc<AccessService>,
+        _links: &Arc<crate::mcp::agent_link::AgentLinks>,
+    ) {
+    }
 
     pub fn done(self, _events: &crate::core::events::EventBus) -> Computer {
         Computer

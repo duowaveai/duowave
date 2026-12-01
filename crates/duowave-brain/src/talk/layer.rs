@@ -92,6 +92,8 @@ pub struct TalkLayer {
     folders: OnceLock<Weak<super::folder::FolderExecutor>>,
     /// The executor of the work systems' works (talk/systems.rs), for a work given to a system.
     systems: OnceLock<Weak<super::systems::SystemExecutor>>,
+    /// The chat (chat.rs): projects by voice, once it stands.
+    chat: OnceLock<Weak<super::chat::Chat>>,
 }
 
 /// A device's conversation is remembered this long after its work last changed.
@@ -132,6 +134,7 @@ impl TalkLayer {
             background: OnceLock::new(),
             folders: OnceLock::new(),
             systems: OnceLock::new(),
+            chat: OnceLock::new(),
         });
         // A question nobody answered in its time ends silent: the work's question says so, and waits.
         let me = Arc::downgrade(&layer);
@@ -228,6 +231,16 @@ impl TalkLayer {
     }
 
     /// The work a device's phrase began or added to since `since` (ms since the epoch), if any.
+    /// The chat this layer's rules make projects in (chat.rs sets itself here).
+    pub fn set_chat(&self, chat: Weak<super::chat::Chat>) {
+        let _ = self.chat.set(chat);
+    }
+
+    /// The chat, once it stands.
+    pub fn chat(&self) -> Option<Arc<super::chat::Chat>> {
+        self.chat.get().and_then(Weak::upgrade)
+    }
+
     pub fn touched_since(&self, device: &str, since: u64) -> Option<String> {
         let touched = self.touched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         touched.get(device).filter(|(_, at)| *at >= since).map(|(work, _)| work.clone())
@@ -619,6 +632,18 @@ impl TalkLayer {
             device: work.device().to_string(),
             change: change.to_string(),
         });
+        // The clients' feed «Сейчас» is made of the works (src/client): it changed with this one.
+        self.events.emit(GatewayEvent::ClientNow { why: "work".into() });
+    }
+
+    /// What the clients' «Сейчас» shows of a work beside its record (docs/plans/onboarding-computer.md, part I): the
+    /// executor's own words of where a going work is, and the work system that shows it in its own window (its title),
+    /// when there is one.
+    pub fn work_notes(&self, work: &Work) -> (Option<String>, Option<String>) {
+        let executor = self.executor(&work.executor);
+        let step = executor.as_ref().filter(|_| work.going()).and_then(|executor| executor.details(work));
+        let opens = executor.as_ref().and_then(|executor| executor.opens(work));
+        (step, opens)
     }
 
     /// An executor's message.

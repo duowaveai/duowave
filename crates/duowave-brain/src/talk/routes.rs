@@ -8,9 +8,11 @@
 //!   phrase (`button`, `answer`, `text`); `heard` says where it was recognized (`home`, `cloud`, or
 //!   `{by, ms?, what?}`); `voice` — the computer will say the answer aloud; `fresh` — the talk starts over. The right
 //!   is the one a conversation by voice needs (`use:chat`).
-//! - `POST /api/v1/talk/speech {text}` → `audio/wav`, 16-bit mono: one phrase of the answer in the household's own
-//!   voice, for the computer's speakers. Alice's voice cannot speak here — 409 in words; so does a voice server
-//!   that is not up yet. A phrase of up to 600 characters; the same right.
+//! - `POST /api/v1/talk/speech {text, voice?}` → `audio/wav`, 16-bit mono: one phrase of the answer in the household's
+//!   own voice, for the computer's speakers. Alice's voice cannot speak here — 409 in words; so does a voice server
+//!   that is not up yet. A phrase of up to 600 characters; the same right. `voice` asks another voice for the phrase
+//!   («Послушать», docs/plans/one-interface.md, stage 10): `{modelId, voiceId?}` of the computer's catalog, or
+//!   `{cloud}` — one of the cloud's voices; the household's choice stays.
 //! - `GET /api/v1/talk/now?device=` → `{device, text}`: what the brain knows now on a device (the computer without
 //!   one) — the block «Сейчас» as the model gets it; empty when nothing goes on. The right to talk (`use:chat`).
 //! - `GET /api/v1/works?device=&state=&group=` → the works, the newest first; `GET /api/v1/works/{id}` → one;
@@ -64,6 +66,7 @@ use crate::router::deals::DealsQuery;
 use crate::settings::definitions::VoiceInput;
 use crate::settings::SettingsService;
 use crate::skills::capabilities::CapabilityName;
+use crate::speech::voice_service::{AskedVoice, NotHere, Sampler};
 use crate::talk::TalkLayer;
 use crate::utils::time::now_ms;
 
@@ -130,6 +133,31 @@ async fn work_do(
     let action = body.get("action").and_then(Value::as_str).unwrap_or_default();
     let pack = super::pack::of(talk.lang(COMPUTER));
     if action == "answer" {
+        // A system's question that expects a choice or words (docs/plans/onboarding-computer.md, part I).
+        let reply = match body.get("answer").and_then(Value::as_str).unwrap_or_default() {
+            "choice" => {
+                let index = body
+                    .get("choice")
+                    .and_then(Value::as_u64)
+                    .ok_or_else(|| ApiError::field("choice", crate::tr!("choice — номер варианта, с нуля")))?;
+                Some(super::system::Reply::Choice(index as usize))
+            }
+            "free" => {
+                let text = body.get("text").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+                if text.is_empty() {
+                    return Err(ApiError::field("text", crate::tr!("text — слова ответа")));
+                }
+                Some(super::system::Reply::Free(text.chars().take(2000).collect()))
+            }
+            _ => None,
+        };
+        if let Some(reply) = reply {
+            let said = talk
+                .reply_work(typed(&caller), &id, reply)
+                .await
+                .ok_or_else(|| ApiError::conflict(crate::tr!("Работа ничего не спрашивает.")))?;
+            return Ok(ok(WorkSaid { said }));
+        }
         let answer = match body.get("answer").and_then(Value::as_str).unwrap_or_default() {
             "yes" => Answer::Yes,
             "fit" => Answer::Fit,
@@ -142,7 +170,7 @@ async fn work_do(
             _ => {
                 return Err(ApiError::field(
                     "answer",
-                    crate::tr!("ответ — yes, fit, no, park, details, switch или hand"),
+                    crate::tr!("ответ — yes, fit, no, park, details, switch, hand, choice или free"),
                 ))
             }
         };
@@ -423,10 +451,46 @@ fn doing_name(doing: Doing) -> &'static str {
 /// One phrase at most this long: the panel asks for an answer phrase by phrase.
 pub const MAX_PHRASE: usize = 600;
 
-pub const NO_VOICE: &str = "Голос не выбран: выберите свой — «Персонаж» → «Голос».";
+pub const NO_VOICE: &str = "Голос не выбран: выберите его в «Настройки» → «Голос и слух».";
 pub const VOICE_STARTING: &str = "Голос запускается: попробуйте через несколько секунд.";
 
-/// A phrase said by the household's own voice, as a WAV the panel plays.
+/// The voice a phrase is asked in (`voice` of `POST /api/v1/talk/speech`, «Послушать»): none — the household's own;
+/// `{modelId, voiceId?}` — a card of the computer's catalog, as the panel lists it; `{cloud}` — a voice of the cloud.
+fn asked_voice(value: Option<&Value>) -> Result<Option<AskedVoice>, ApiError> {
+    let wrong = || ApiError::field("voice", crate::tr!("voice — объект с modelId и voiceId или с cloud"));
+    let text = |value: &Value, field: &str| {
+        value.get(field).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
+    };
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value @ Value::Object(_)) => {
+            if let Some(model_id) = text(value, "modelId") {
+                return Ok(Some(AskedVoice::Catalog { model_id, voice_id: text(value, "voiceId") }));
+            }
+            text(value, "cloud").map(|voice| Some(AskedVoice::Cloud(voice))).ok_or_else(wrong)
+        }
+        Some(_) => Err(wrong()),
+    }
+}
+
+/// Why the asked voice says nothing here, in words.
+fn not_here(why: NotHere) -> ApiError {
+    match why {
+        NotHere::Alice => ApiError::conflict(crate::tr!("Голос Алисы звучит только на колонке.")),
+        NotHere::Unknown => ApiError::not_found(crate::tr!("Такого голоса нет.")),
+        NotHere::OwnNotChosen => {
+            ApiError::conflict(crate::tr!("Свой голос звучит здесь, когда он выбран. Послушайте его образец."))
+        }
+        NotHere::NoServer => ApiError::conflict(crate::tr!("На этом компьютере нет сервера голосов.")),
+        NotHere::NoCloud => ApiError::conflict(crate::tr!("Голос в облаке не настроен.")),
+        NotHere::Shut => ApiError::conflict(crate::tr!(
+            "Облака закрыты регулятором «Что может уходить из дома»: этот голос сейчас не звучит."
+        )),
+    }
+}
+
+/// A phrase said by the household's own voice, as a WAV the panel plays; with `voice`, by that voice
+/// (docs/plans/one-interface.md, stage 10: «Послушать» at a voice without a sample).
 async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) -> Result<Response, ApiError> {
     caller.permitted(&use_of(CapabilityName::Chat))?;
     let text = body.get("text").and_then(Value::as_str).map(str::trim).unwrap_or_default();
@@ -436,11 +500,14 @@ async fn speech(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value
     if text.chars().count() > MAX_PHRASE {
         return Err(ApiError::bad_request(crate::tr!("Фраза длиннее {max} знаков.", max = MAX_PHRASE)));
     }
-    let voice = parts.voice.for_computer().ok_or_else(|| ApiError::conflict(NO_VOICE))?;
+    let voice = match asked_voice(body.get("voice"))? {
+        Some(asked) => parts.voice.sampler(&asked).map_err(not_here)?,
+        None => Sampler::Chosen(parts.voice.for_computer().ok_or_else(|| ApiError::conflict(NO_VOICE))?),
+    };
     // The panel going away (a new «Сказать», the × of the strip) drops the request, and that stops the synthesis.
     let cancel = tokio_util::sync::CancellationToken::new();
     let _guard = cancel.clone().drop_guard();
-    let wav = voice.synthesize_wav(text, &cancel).await.map_err(|error| {
+    let wav = voice.wav(text, &cancel).await.map_err(|error| {
         if crate::speech::tts::own_speech::is_unreachable(&error) {
             return ApiError::conflict(VOICE_STARTING);
         }
@@ -530,12 +597,19 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
 async fn talk(
     Uses(parts): Uses<Parts>,
     Uses(thinking): Uses<Arc<crate::thinking::OurThinking>>,
+    Uses(chat): Uses<Arc<super::chat::Chat>>,
     caller: Caller,
     headers: HeaderMap,
     Body(body): Body<Value>,
 ) -> Result<Response, ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Chat))?.clone();
-    let turn = turn_of(&body)?;
+    let mut turn = turn_of(&body)?;
+    // The chat it is said in (docs/plans/own-agent/home-agent.md): the project the panel has open, else the person's
+    // general chat. The works it begins report there.
+    let thread = chat.thread_for(&principal, body.get("thread").and_then(Value::as_str))?;
+    turn.origin.thread = Some(thread.id);
+    // The panel on a phone says so: the chat signs the phrase «Телефон».
+    let from_phone = body.get("from").and_then(Value::as_str) == Some(super::chat::PHONE);
     // Through the door to ours when the setting says so for the panel's computer (docs/plans/thinking.md, M4).
     let place = crate::thinking::settings::Where::of(crate::door::Kind::Computer, turn.voice);
     let ours = thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
@@ -552,11 +626,14 @@ async fn talk(
         // The caller going away drops the guard, and that stops the answer.
         let _guard = talk.cancel.clone().drop_guard();
         while let Some(event) = talk.events.recv().await {
+            if let (TalkEvent::Start { request, .. }, true) = (&event, from_phone) {
+                chat.note_phone(request);
+            }
             match event {
                 TalkEvent::Done { said, by, work, asks, remind, dropped, .. } => {
                     return Ok(ok(Said { said, by, work, asks, remind, dropped }).into_response())
                 }
-                TalkEvent::Error { message } => return Err(ApiError::bad_gateway(message)),
+                TalkEvent::Error { message, .. } => return Err(ApiError::bad_gateway(message)),
                 _ => {}
             }
         }
@@ -565,6 +642,9 @@ async fn talk(
     let guard = talk.cancel.drop_guard();
     let body = UnboundedReceiverStream::new(talk.events).map(move |event| {
         let _ = &guard;
+        if let (TalkEvent::Start { request, .. }, true) = (&event, from_phone) {
+            chat.note_phone(request);
+        }
         let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
         Ok::<_, Infallible>(format!("data: {data}\n\n"))
     });
@@ -610,5 +690,30 @@ mod tests {
             let refused = turn_of(&empty).unwrap_err();
             assert_eq!((refused.status.as_u16(), refused.message.as_str()), (400, "Скажите или напишите что-нибудь."));
         }
+    }
+
+    /// «Послушать» (docs/plans/one-interface.md, stage 10): the voice a phrase is asked in, by the ids the panel lists.
+    #[test]
+    fn reads_the_voice_a_phrase_is_asked_in() {
+        assert_eq!(asked_voice(None).unwrap(), None);
+        assert_eq!(asked_voice(Some(&Value::Null)).unwrap(), None);
+        let catalog = json!({ "modelId": "piper-ru_RU-denis-medium", "voiceId": "piper-ru_RU-denis-medium/denis" });
+        assert_eq!(
+            asked_voice(Some(&catalog)).unwrap(),
+            Some(AskedVoice::Catalog {
+                model_id: "piper-ru_RU-denis-medium".into(),
+                voice_id: Some("piper-ru_RU-denis-medium/denis".into())
+            })
+        );
+        assert_eq!(
+            asked_voice(Some(&json!({ "modelId": "silero-v5-ru", "voiceId": " " }))).unwrap(),
+            Some(AskedVoice::Catalog { model_id: "silero-v5-ru".into(), voice_id: None })
+        );
+        assert_eq!(asked_voice(Some(&json!({ "cloud": "coral" }))).unwrap(), Some(AskedVoice::Cloud("coral".into())));
+        for wrong in [json!("denis"), json!({}), json!({ "modelId": "" }), json!({ "cloud": 1 })] {
+            assert_eq!(asked_voice(Some(&wrong)).unwrap_err().status.as_u16(), 400, "{wrong}");
+        }
+        assert_eq!(not_here(NotHere::Unknown).status.as_u16(), 404);
+        assert_eq!(not_here(NotHere::Alice).status.as_u16(), 409);
     }
 }

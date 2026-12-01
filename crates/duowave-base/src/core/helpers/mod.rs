@@ -131,8 +131,9 @@ pub fn sorted(abilities: impl IntoIterator<Item = Ability>) -> Vec<Ability> {
     abilities.into_iter().collect::<Abilities>().iter().collect()
 }
 
-/// Words of `/api/v1/helpers/<word>` beside `{id}`: never an id. `self` is the built-in helper's row (stage 6).
-pub const RESERVED: [&str; 5] = ["order", "away", "key", "clients", "self"];
+/// Words of `/api/v1/helpers/<word>` beside `{id}`: never an id. `self` is the built-in helper's row (stage 6);
+/// `chosen` — «Где работает» (docs/plans/one-interface.md, stage 10).
+pub const RESERVED: [&str; 6] = ["order", "away", "key", "clients", "self", "chosen"];
 /// An entry's id: `[a-z0-9-]{1,40}`, not a route word.
 pub fn valid_id(id: &str) -> bool {
     (1..=40).contains(&id.len())

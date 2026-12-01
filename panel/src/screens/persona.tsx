@@ -1,14 +1,50 @@
+// The text of a character (docs/plans/one-interface.md, stage 6): the editor that the character's card and «Собрать
+// своего» open (screens/characters.tsx), and the former choice of a manner for a gateway without characters. Laid out
+// with the kit; the gateway adds the rules of speech (short, no lists, no emoji) to any text itself.
+
 import type { Ref } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { PersonaInfo, api, problemOf } from '../api';
 import { tr } from '../i18n';
-import { Action, Card, CardNote } from '../ui/cards';
+import { Button, Row, Section, SkeletonRows, State } from '../kit/parts';
 import { assistant, byMode } from '../words';
+import '../kit/areas/set-char.css';
+
+/** What one press said: a quiet line, a warning or an error. */
+export interface CharNote {
+    notice?: string;
+    warning?: string;
+    error?: string;
+}
+
+/** The line under an action: what it did, or what went wrong. */
+export function NoteLine({ note }: { note?: CharNote | null }) {
+    if (!note) return null;
+    return (
+        <>
+            {note.notice && (
+                <p class="k-small k-set-char-hint" role="status">
+                    {note.notice}
+                </p>
+            )}
+            {note.warning && (
+                <p class="k-small k-set-char-hint k-set-char-warn" role="status">
+                    {note.warning}
+                </p>
+            )}
+            {note.error && (
+                <p class="k-small k-set-char-hint k-set-char-error" role="alert">
+                    {note.error}
+                </p>
+            )}
+        </>
+    );
+}
 
 /**
- * Редактор текста характера: поле, подсказка про правила речи и «сохранить». Его же открывает «Тонкая настройка»
- * персонажа и «Собрать своего» (characters.tsx); сохраняет вызывающий — PUT /api/v1/persona.
+ * The editor of a character's text: the field, a line about the rules of speech and «Сохранить». The card of a
+ * character and «Собрать своего» open it; the caller saves (PUT /api/v1/persona).
  */
 export function PersonaEditor({
     draft,
@@ -26,47 +62,52 @@ export function PersonaEditor({
     onDraft: (text: string) => void;
     onSave: () => void;
     busy?: boolean;
-    /** Чей текст взят за основу — подпись под полем. */
+    /** Whose text it started from: said under the field. */
     basis?: string;
     editorRef?: Ref<HTMLTextAreaElement>;
     label?: string;
     placeholder?: string;
     saveLabel?: string;
-    /** Только посмотреть: без «сохранить». */
+    /** Only to read: no «Сохранить». */
     readOnly?: boolean;
 }) {
     return (
-        <>
+        <div class="k-set-char-editor">
             <textarea
                 ref={editorRef}
+                class="k-textarea"
+                rows={6}
                 value={draft}
                 readOnly={readOnly}
-                onInput={(e) => onDraft((e.target as HTMLTextAreaElement).value)}
+                onInput={(event) => onDraft((event.currentTarget as HTMLTextAreaElement).value)}
                 placeholder={placeholder}
                 aria-label={label}
-                class="w-full min-h-96 py-10 px-12 r-12 border-glass bg-icon-bg resize-y"
             />
-            <div class="flex items-center gap-10">
-                <span class="t-caption flex-1">
-                    {basis ? tr.characters.basisLine(basis) : ''}{tr.characters.speechRules}
+            <div class="k-set-char-editor-foot">
+                <span class="k-small">
+                    {basis ? tr.characters.basisLine(basis) : ''}
+                    {tr.characters.speechRules}
                 </span>
-                {!readOnly && <Action label={saveLabel} tone="on" busy={busy} onClick={onSave} />}
+                {!readOnly && (
+                    <Button size="sm" busy={busy} onClick={onSave}>
+                        {saveLabel}
+                    </Button>
+                )}
             </div>
-        </>
+        </div>
     );
 }
 
 /**
- * Характер Алисы: готовые карточки применяются сразу (промт читается на каждый вопрос), свой — пишется в
- * редакторе и сохраняется. Правила речи (коротко, без списков и эмодзи) шлюз добавляет к любому тексту сам.
- * Шлюз с персонажами показывает «Мозг» → «Персонажи» (characters.tsx); этот вид — для шлюза постарше.
+ * The manner of a gateway without characters (an older one): ready texts apply at once (the text is read for every
+ * question), an own one is written in the editor and saved. The rules of speech the gateway adds to any text itself.
  */
 export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
     const [info, setInfo] = useState<PersonaInfo | null>(null);
     const [draft, setDraft] = useState('');
     const [edited, setEdited] = useState(false);
     const [basis, setBasis] = useState('');
-    const [notes, setNotes] = useState<Record<string, CardNote>>({});
+    const [notes, setNotes] = useState<Record<string, CharNote>>({});
     const [busy, setBusy] = useState<Record<string, boolean>>({});
     const editor = useRef<HTMLTextAreaElement | null>(null);
 
@@ -79,16 +120,16 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
                 setInfo(fresh);
                 if (!edited) setDraft(fresh.persona);
             })
-            .catch(() => {});
+            .catch(() => undefined);
         return () => {
             alive = false;
         };
     }, []);
 
-    const say = (id: string, note: CardNote) => setNotes((all) => ({ ...all, [id]: note }));
+    const say = (id: string, note: CharNote) => setNotes((all) => ({ ...all, [id]: note }));
     const mark = (id: string, on: boolean) => setBusy((all) => ({ ...all, [id]: on }));
 
-    /** Обновили и почистили редактор: он снова показывает то, что говорит сейчас. */
+    /** Fresh from the gateway: the editor shows again what speaks now. */
     const accepted = (fresh: PersonaInfo): void => {
         setInfo(fresh);
         setDraft(fresh.persona);
@@ -96,14 +137,14 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
         setBasis('');
     };
 
-    /** Применить характер с карточки — Алиса говорит им со следующего вопроса. */
+    /** Apply a ready text: it speaks from the next question. */
     const apply = async (preset: { id: string; title: string }) => {
         if (!isAdmin) return;
-        setNotes({}); // подтверждение живёт только на последней нажатой карточке
+        // The confirmation stands under the last pressed text only.
+        setNotes({});
         mark(preset.id, true);
         try {
-            const fresh = await api.setPreset(preset.id);
-            accepted(fresh);
+            accepted(await api.setPreset(preset.id));
             say(preset.id, { notice: preset.id === 'standard' ? tr.characters.returnedToStandard : tr.characters.spokenThis });
         } catch (e) {
             say(preset.id, { error: problemOf(e) });
@@ -112,7 +153,7 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
         }
     };
 
-    /** Взять характер в редактор: изменить и сохранить своим. */
+    /** Take a ready text into the editor: change it and save as one's own. */
     const toEditor = (title: string, text: string): void => {
         setDraft(text);
         setEdited(true);
@@ -120,14 +161,13 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
         editor.current?.focus();
     };
 
-    /** Сохранить свой характер; пустой текст — вернуться к стандартному. */
+    /** Save one's own text; an empty one returns to the standard. */
     const save = async () => {
         if (!isAdmin) return;
-        setNotes({}); // подтверждение живёт только на последней нажатой карточке
+        setNotes({});
         mark('custom', true);
         try {
-            const fresh = await api.setPersonaText(draft.trim());
-            accepted(fresh);
+            accepted(await api.setPersonaText(draft.trim()));
             say('custom', { notice: draft.trim() ? tr.characters.spokenYours : tr.characters.returnedToStandard });
         } catch (e) {
             say('custom', { error: problemOf(e) });
@@ -136,49 +176,54 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
         }
     };
 
-    if (!info) {
-        return (
-            <section class="card glass">
-                <p class="t-meta m-0">{tr.characters.readingPersona}</p>
-            </section>
-        );
-    }
+    if (!info) return <SkeletonRows rows={3} label={tr.characters.readingPersona} />;
 
     return (
-        <section class="card glass card-list" aria-label={tr.characters.manner}>
-            <div class="card-head">
-                <h2 class="t-title-xs m-0">{tr.characters.manner}</h2>
-                <span class="t-meta">{tr.characters.appliesNext}</span>
-            </div>
-            {info.presets.map((preset) => {
-                const active = info.activePreset === preset.id;
-                return (
-                    <Card
-                        key={preset.id}
-                        title={preset.title}
-                        badge={preset.badge}
-                        description={preset.description}
-                        note={notes[preset.id]}
-                        action={
-                            active ? (
-                                <span class="pill pill-own">{tr.characters.speaks}</span>
-                            ) : isAdmin ? (
-                                <div class="flex items-center gap-6">
-                                    <Action label={tr.characters.apply} tone="on" busy={busy[preset.id]} onClick={() => void apply(preset)} />
-                                    <Action label={tr.characters.edit} busy={busy[preset.id]} onClick={() => toEditor(preset.title, preset.text)} />
-                                </div>
-                            ) : null
-                        }
-                    />
-                );
-            })}
-            {isAdmin && (
-                <Card
+        <>
+            <Section title={tr.characters.manner} aside={tr.characters.appliesNext}>
+                <div class="k-group">
+                    {info.presets.map((preset) => {
+                        const speaking = info.activePreset === preset.id;
+                        return (
+                            <div key={preset.id} class="k-set-char-item">
+                                <Row
+                                    title={preset.title}
+                                    sub={preset.description}
+                                    value={speaking ? <State tone="ok">{tr.characters.speaks}</State> : undefined}
+                                    end={
+                                        !speaking && isAdmin ? (
+                                            <>
+                                                <Button size="sm" busy={busy[preset.id]} onClick={() => void apply(preset)}>
+                                                    {tr.characters.apply}
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    kind="ghost"
+                                                    disabled={busy[preset.id]}
+                                                    onClick={() => toEditor(preset.title, preset.text)}
+                                                >
+                                                    {tr.characters.edit}
+                                                </Button>
+                                            </>
+                                        ) : undefined
+                                    }
+                                />
+                                {notes[preset.id] && (
+                                    <div class="k-set-char-item-note">
+                                        <NoteLine note={notes[preset.id]} />
+                                    </div>
+                                )}
+                            </div>
+                        );
+                    })}
+                </div>
+            </Section>
+            {isAdmin ? (
+                <Section
                     title={tr.characters.ownCharacter}
-                    description={byMode(tr.characters.ownDescriptionStation, tr.characters.ownDescriptionDevice)}
-                    note={notes['custom']}
-                    action={info.activePreset === null ? <span class="pill pill-own">{tr.characters.speaks}</span> : null}
+                    aside={info.activePreset === null ? <State tone="ok">{tr.characters.speaks}</State> : undefined}
                 >
+                    <p class="k-sub">{byMode(tr.characters.ownDescriptionStation, tr.characters.ownDescriptionDevice)}</p>
                     <PersonaEditor
                         editorRef={editor}
                         draft={draft}
@@ -191,9 +236,11 @@ export function PersonaTab({ isAdmin }: { isAdmin: boolean }) {
                         busy={busy['custom']}
                         onSave={() => void save()}
                     />
-                </Card>
+                    <NoteLine note={notes['custom']} />
+                </Section>
+            ) : (
+                <p class="k-small">{tr.characters.adminChangesCharacter}</p>
             )}
-            {!isAdmin && <p class="t-caption mx-6 mt-8 mb-0">{tr.characters.adminChangesCharacter}</p>}
-        </section>
+        </>
     );
 }

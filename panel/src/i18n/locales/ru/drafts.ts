@@ -1,4 +1,4 @@
-// Тексты: screens/draft-tile.tsx, draft-preview.tsx, widget-agent.tsx, add-widget.tsx.
+// Тексты: screens/draft-tile.tsx, draft-preview.tsx, widget-agent.tsx.
 export default {
     // draft-tile
     faceGame: 'игра',
@@ -69,19 +69,4 @@ export default {
     handingToAgent: 'Отдаю агенту…',
     draw: 'Нарисовать',
     appearsAsTile: 'Вещь появится на столе плиткой — там видно, как агент её делает, и пример данных.',
-
-    // add-widget
-    close: 'Закрыть',
-    addTitle: 'Новый виджет',
-    addCap: 'голосом или текстом — или готовый',
-    readyHeading: 'Готовые',
-    readyAllOnDesk: 'Готовые — все уже на столе',
-    builtIn: 'встроенный',
-    app: 'приложение',
-    sizeLarge: 'большой',
-    sizeSmall: 'маленький',
-    put: 'Поставить',
-    catalog: 'MagicPlace',
-    catalogCap: 'приложения с виджетами: погода, радио, курсы, список покупок…',
-    dragHint: 'Виджет на столе можно двигать за его шапку и растягивать за угол.',
 };

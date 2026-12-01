@@ -30,3 +30,13 @@ export function timeAgo(iso: string): string {
     if (yesterday.toDateString() === new Date(iso).toDateString()) return tr.core.yesterdayAt(at);
     return new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'short' });
 }
+
+/** A day as a heading: «Сегодня», «Вчера», «28 ноября» (with the year when it is not this one). */
+export function dayTitle(at: number): string {
+    const day = new Date(at);
+    const today = new Date();
+    const yesterday = new Date(Date.now() - 86_400_000);
+    if (day.toDateString() === today.toDateString()) return tr.chat.today;
+    if (day.toDateString() === yesterday.toDateString()) return tr.chat.yesterday;
+    return day.toLocaleDateString(locale(), { day: 'numeric', month: 'long', ...(day.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) });
+}

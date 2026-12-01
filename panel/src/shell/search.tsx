@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { can, sessionStore } from '../api';
-import { IconSearch } from '../icons';
+import { KSearch } from '../kit/icons';
 import { useDialogFocus } from '../ui/sheet';
 import { devMode } from './dev';
 import type { Place } from './links';
@@ -35,6 +35,12 @@ const admin = (): boolean => can('plugins.manage') && sessionStore.get()?.role =
 export function searchPlaces(helper: boolean, onStation: boolean): SearchPlace[] {
     const s = tr.shell.search;
     return [
+        // The one interface (docs/plans/one-interface.md): the chat and the projects are places of the dock.
+        { title: s.chat.title, path: s.chat.path, words: s.chat.words, place: { section: 'chat' }, when: () => !helper },
+        { title: s.projects.title, path: s.projects.path, words: s.projects.words, place: { section: 'projects' }, when: () => !helper },
+        { title: s.overview.title, path: s.overview.path, words: s.overview.words, place: { section: 'settings', tab: 'overview' }, when: () => !helper },
+        { title: s.agent.title, path: s.agent.path, words: s.agent.words, place: { section: 'settings', tab: 'agent' }, when: () => !helper && can('connectors.view') },
+        { title: s.privacy.title, path: s.privacy.path, words: s.privacy.words, place: { section: 'settings', tab: 'privacy' }, when: () => !helper && (can('connectors.view') || can('journal.view')) },
         { title: s.home.title, path: s.home.path, words: s.home.words, place: { section: 'home' } },
         { title: s.shortcuts.title, path: s.shortcuts.path, words: s.shortcuts.words, place: { section: 'settings', tab: 'look' } },
         // «Работы» (docs/plans/router-and-works.md, решение 17): ячейки в доке нет — виджет на столе, плашка и поиск.
@@ -170,11 +176,10 @@ export function SearchPalette({
         }
     };
     return (
-        <div class="search-layer">
-            <button class="search-scrim" aria-label={tr.shell.closeSearch} tabIndex={-1} onClick={onClose} />
-            <div ref={box} class="search-box glass-strong" role="dialog" aria-modal="true" aria-label={tr.shell.searchPanel}>
-                <label class="search-field">
-                    <IconSearch size={18} />
+        <div class="k-scrim k-palette-layer" onClick={(event) => event.target === event.currentTarget && onClose()}>
+            <div ref={box} class="k-palette" role="dialog" aria-modal="true" aria-label={tr.shell.searchPanel}>
+                <label class="k-palette-field">
+                    <KSearch size={18} />
                     <input
                         type="search"
                         value={query}
@@ -186,24 +191,24 @@ export function SearchPalette({
                         onInput={(event) => setQuery((event.currentTarget as HTMLInputElement).value)}
                         onKeyDown={key}
                     />
-                    <kbd class="search-kbd">esc</kbd>
+                    <kbd class="k-kbd">esc</kbd>
                 </label>
-                <ul id="search-results" class="search-results" role="listbox" aria-label={tr.shell.searchFound}>
+                <ul id="search-results" class="k-palette-list" role="listbox" aria-label={tr.shell.searchFound}>
                     {found.map((entry, index) => (
                         <li
                             key={`${entry.title}-${entry.path}`}
                             id={`search-hit-${index}`}
                             role="option"
                             aria-selected={index === at}
-                            class={`search-hit${index === at ? ' on' : ''}`}
+                            class={`k-palette-hit${index === at ? ' is-on' : ''}`}
                             onMouseEnter={() => setAt(index)}
                             onClick={() => onPick(entry)}
                         >
-                            <b>{entry.title}</b>
-                            {entry.path && <span class="w-cap">{entry.path}</span>}
+                            <span class="k-palette-title">{entry.title}</span>
+                            {entry.path && <span class="k-palette-path">{entry.path}</span>}
                         </li>
                     ))}
-                    {found.length === 0 && <li class="search-none w-cap">{tr.shell.searchNone}</li>}
+                    {found.length === 0 && <li class="k-palette-none">{tr.shell.searchNone}</li>}
                 </ul>
             </div>
         </div>

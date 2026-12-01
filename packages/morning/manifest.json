@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-53cd409ecea7",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "title": "Утреннее шоу",
   "description": "Утреннее шоу из приложений: погода, пара главных новостей и музыка — своя из папки, а без неё радио. «Алиса, доброе утро» или «включи утреннее шоу».",
   "api": "^2",
@@ -54,6 +54,15 @@
         "music": {
           "title": "What to play afterwards"
         }
+      },
+      "intents": {
+        "show": [
+          "morning show",
+          "start the morning show",
+          "turn on the morning show",
+          "play the morning show",
+          "good morning"
+        ]
       }
     }
   },

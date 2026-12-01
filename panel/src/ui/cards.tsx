@@ -1,4 +1,10 @@
+// An item of a list and its button, with the kit's look (docs/plans/one-interface.md, stage 9). The exports and their
+// props stay as they were: screens not yet rebuilt and apps' windows (frame/sdk.tsx) use them.
+
 import type { ComponentChildren } from 'preact';
+
+import { Button, Chip, ChipButton, StatusDot } from '../kit/parts';
+import '../kit/areas/windows.css';
 
 /** Что у карточки сказать о себе: подсказка, предупреждение (можно пройти) или ошибка последнего нажатия. */
 export interface CardNote {
@@ -7,7 +13,19 @@ export interface CardNote {
     error?: string;
 }
 
-/** Одна карточка: слева кто это, справа чем управлять, под ним — её собственные слова. Наведение — только рамка. */
+/** A label of an item, as its callers name it (`pill-own`, `pill-yandex`…), in the kit's tones. */
+function Label({ text, cls }: { text: string; cls: string }) {
+    if (/\bpill-own\b|\bchip-lime\b/.test(cls)) return <Chip tone="ok">{text}</Chip>;
+    if (/\bpill-yandex\b/.test(cls)) return <Chip tone="warn">{text}</Chip>;
+    if (/\bpill-error\b/.test(cls)) return <span class="k-chip k-win-x-chip-danger">{text}</span>;
+    if (/\bpill-agent\b|\bchip-agent\b/.test(cls)) return <span class="k-chip k-win-x-chip-agent">{text}</span>;
+    return <Chip>{text}</Chip>;
+}
+
+/**
+ * Одна строка списка: слева кто это (значок, имя, метки, строка под ним), справа чем управлять, под ней — её
+ * собственные слова. В рамке группы (`RowGroup`) черты между строками рисует группа, вне её — сами строки.
+ */
 export function Card({
     title,
     badge,
@@ -32,45 +50,41 @@ export function Card({
     pills?: Array<{ text: string; cls: string }>;
 }) {
     return (
-        <div class="voice-card flex flex-col gap-8 bt-divider py-12 px-0 r-12 my-0 mx-n8 pl-8 pr-8">
-            <div class="flex items-center gap-12">
+        <div class="k-win-x-item">
+            <div class="k-win-x-item-row">
                 {icon}
-                <div class="flex-1 min-w-0 flex flex-col gap-2">
-                    <span class="fw-700 flex gap-8 items-center flex-wrap">
+                <div class="k-row-main">
+                    <span class="k-row-t k-win-x-item-title">
                         {title}
-                        {badge && <span class="pill pill-agent">{badge}</span>}
-                        {pills?.map((pill) => (
-                            <span key={pill.text} class={`pill ${pill.cls}`}>
-                                {pill.text}
-                            </span>
-                        ))}
-                        {meta && <span class="t-caption">{meta}</span>}
+                        {badge && <span class="k-chip k-win-x-chip-agent">{badge}</span>}
+                        {pills?.map((pill) => <Label key={pill.text} text={pill.text} cls={pill.cls} />)}
+                        {meta && <span class="k-win-x-meta">{meta}</span>}
                     </span>
-                    <span class="t-caption">{description}</span>
+                    <span class="k-row-s">{description}</span>
                 </div>
-                <div class="flex-none flex items-center gap-8">{action}</div>
+                {action && <div class="k-row-end">{action}</div>}
             </div>
-            {note?.notice && (
-                <span class="t-caption c-accent-text">
-                    {note.notice}
-                </span>
-            )}
+            {note?.notice && <p class="k-win-x-line is-ok">{note.notice}</p>}
             {note?.warning && (
-                <span class="t-caption c-pill-yandex-fg" role="status">
+                <p class="k-win-x-line is-text" role="status">
+                    <StatusDot tone="warn" />
                     {note.warning}
-                </span>
+                </p>
             )}
             {note?.error && (
-                <span class="t-caption c-dot-offline" role="alert">
+                <p class="k-win-x-line is-error" role="alert">
                     {note.error}
-                </span>
+                </p>
             )}
             {children}
         </div>
     );
 }
 
-/** Кнопка-пилюля справа: управляет карточкой. */
+/**
+ * Кнопка справа: управляет строкой. `on` — выбранный вариант из нескольких (кольцо, как у чипа); `tone: 'on'` — главное
+ * действие (тёмная: лайм у одного микрофона); `tone: 'yandex'` — действие, что уходит из дома (янтарная точка).
+ */
 export function Action({
     on,
     label,
@@ -88,18 +102,21 @@ export function Action({
     disabled?: boolean;
     onClick: () => void;
 }) {
-    // `on` — выбранный вариант (обводка, не лайм); `tone: 'on'` — главное действие (лайм).
-    const cls = on ? 'pill pill-pick' : tone === 'on' ? 'pill pill-own' : tone === 'yandex' ? 'pill pill-yandex' : 'pill pill-off';
-    const resting = disabled && !busy;
+    if (on !== undefined)
+        return (
+            <ChipButton selected={on} disabled={busy || disabled} icon={busy ? <span class="k-spinner" aria-hidden="true" /> : undefined} onClick={onClick}>
+                {label}
+            </ChipButton>
+        );
     return (
-        <button
-            class={`${cls} py-8 px-14 min-h-36 inline-flex items-center gap-6 ${busy || disabled ? 'cursor-default' : 'cursor-pointer'}${resting ? ' opacity-45' : ''}`}
-            disabled={busy || disabled}
-            aria-pressed={on === undefined ? undefined : on}
+        <Button
+            kind={tone === 'on' ? 'dark' : 'plain'}
+            busy={busy}
+            disabled={disabled}
+            icon={tone === 'yandex' ? <StatusDot tone="warn" /> : undefined}
             onClick={onClick}
         >
-            {busy && <span class="spinner spinner-sm" aria-hidden="true" />}
             {label}
-        </button>
+        </Button>
     );
 }

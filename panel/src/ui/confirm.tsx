@@ -77,16 +77,16 @@ export function ConfirmHost() {
             footer={
                 <>
                     {/* Удаление не случается по Enter: фокус сначала на «Отмена». */}
-                    <button class="btn btn-plain" data-autofocus={current.danger ? true : undefined} onClick={() => current.answer(false)}>
+                    <button type="button" class="k-btn" data-autofocus={current.danger ? true : undefined} onClick={() => current.answer(false)}>
                         {current.cancel ?? tr.ui.cancel}
                     </button>
-                    <button class={`btn ${current.danger ? 'btn-danger-fill' : 'btn-main'}`} onClick={() => current.answer(true)}>
+                    <button type="button" class={`k-btn ${current.danger ? 'k-btn-danger' : 'k-btn-dark'}`} onClick={() => current.answer(true)}>
                         {current.ok ?? tr.ui.yes}
                     </button>
                 </>
             }
         >
-            {current.text && <p class="win-text m-0 pre-line max-h-52vh overflow-auto">{current.text}</p>}
+            {current.text && <p class="k-confirm-text k-confirm-scroll">{current.text}</p>}
         </Sheet>
     );
 }

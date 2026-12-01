@@ -40,10 +40,11 @@ function trouble(text, lasting = false, key = null, params = undefined) {
   return error;
 }
 
+// Беда календаря — на языке дома: по-русски тот же текст, что в trouble, по-английски — из словаря T.
 function message(error) {
-  if (error?.calendar) return error.message;
-  console.warn(`календарь: ${error?.message ?? error}`);
-  return "Не получилось прочитать календарь.";
+  if (!error?.calendar) console.warn(`календарь: ${error?.message ?? error}`);
+  const { key, params } = troubleKey(error);
+  return t(key, params);
 }
 
 // The dictionary key (and params) of a trouble, for the card's own wording; "unreadable" for anything else.
@@ -690,7 +691,8 @@ function collect(event, { zoneOf, instantOf, fallback }, from, to, out) {
   const start = event.start;
   const allDay = start.date;
   const zone = allDay ? null : zoneOf(start);
-  const title = shorten(event.title || "Без названия", TITLE).trim();
+  // Без названия — пустое: слова для него — на языке дома, при чтении (occurrences).
+  const title = shorten(event.title || "", TITLE).trim();
   const place = event.place ? shorten(event.place, PLACE).trim() : "";
   let days = 1;
   let length = 0;
@@ -778,9 +780,9 @@ function occurrences(cache, zone, from, to) {
   for (const one of cache.events ?? []) {
     const event =
       one.d === undefined
-        ? { title: one.t, place: one.p ?? null, start: one.s, end: one.e, allDay: false }
+        ? { title: one.t || t("untitled"), place: one.p ?? null, start: one.s, end: one.e, allDay: false }
         : {
-            title: one.t,
+            title: one.t || t("untitled"),
             place: one.p ?? null,
             start: toUtc(zone, one.d * DAY_MS),
             end: toUtc(zone, (one.d + one.n) * DAY_MS),
@@ -795,9 +797,12 @@ function occurrences(cache, zone, from, to) {
 
 const two = (value) => String(value).padStart(2, "0");
 
+// Часы: «18:30» по-русски, «6:30 PM» по-английски (в QuickJS нет Intl).
 function clockOf(zone, at) {
   const wall = new Date(toWall(zone, at));
-  return `${two(wall.getUTCHours())}:${two(wall.getUTCMinutes())}`;
+  const hours = wall.getUTCHours();
+  if (english()) return `${hours % 12 || 12}:${two(wall.getUTCMinutes())} ${hours < 12 ? "AM" : "PM"}`;
+  return `${two(hours)}:${two(wall.getUTCMinutes())}`;
 }
 
 const isoDate = (wall) => new Date(wall).toISOString().slice(0, 10);
@@ -810,11 +815,17 @@ function isoLocal(zone, at) {
   return `${wall}${offset < 0 ? "-" : "+"}${two(Math.floor(total / 60))}:${two(total % 60)}`;
 }
 
-const WEEKDAY_NAMES = ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"];
-const WEEKDAY_ON = ["в воскресенье", "в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу"];
+const WEEKDAY_NAMES = {
+  ru: ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"],
+  en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
+};
+const WEEKDAY_ON = {
+  ru: ["в воскресенье", "в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу"],
+  en: ["on Sunday", "on Monday", "on Tuesday", "on Wednesday", "on Thursday", "on Friday", "on Saturday"],
+};
 
 function joined(words) {
-  return words.length > 1 ? `${words.slice(0, -1).join(", ")} и ${words[words.length - 1]}` : words[0];
+  return words.length > 1 ? `${words.slice(0, -1).join(", ")} ${t("and")} ${words[words.length - 1]}` : words[0];
 }
 
 // Неделя: одинаковые повторы — одной строкой («каждый день в 10:00 — Планёрка»), у остальных — день и время.
@@ -829,17 +840,18 @@ function weekSaid(events, zone, today) {
     if (!group.days.includes(index)) group.days.push(index);
     groups.set(key, group);
   }
-  const dayWord = (index) => (index === 0 ? "сегодня" : index === 1 ? "завтра" : WEEKDAY_ON[new Date(today + index * DAY_MS).getUTCDay()]);
+  const dayWord = (index) =>
+    index === 0 ? t("today") : index === 1 ? t("tomorrow") : host.i18n.pick(WEEKDAY_ON)[new Date(today + index * DAY_MS).getUTCDay()];
   return [...groups.values()].map(({ title, time, days }) => {
     const weekdays = days.map((index) => new Date(today + index * DAY_MS).getUTCDay());
     const span = days[days.length - 1] - days[0] + 1;
     // Сегодняшнее могло уже пройти: «каждый день» и «по будням» считаются и с завтрашнего.
     const from = Math.min(days[0], 1);
     let when;
-    if (days.length >= 3 && from === days[0] && span === days.length && days[days.length - 1] === 6) when = "каждый день";
-    else if (days.length >= 3 && weekdays.every((day) => day >= 1 && day <= 5) && days.length === countWeekdays(today, from)) when = "по будням";
+    if (days.length >= 3 && from === days[0] && span === days.length && days[days.length - 1] === 6) when = t("everyDay");
+    else if (days.length >= 3 && weekdays.every((day) => day >= 1 && day <= 5) && days.length === countWeekdays(today, from)) when = t("weekdays");
     else when = joined(days.map(dayWord));
-    return time ? `${when} в ${time} — ${title}` : `${when} — ${title}`;
+    return time ? t("whenAt", { when, time, title }) : t("whenOnly", { when, title });
   });
 }
 
@@ -853,39 +865,46 @@ function countWeekdays(today, index) {
   return count;
 }
 
-// Фраза: «что у меня сегодня», «что у меня завтра», «на неделе».
+// Фраза: «что у меня сегодня», «что у меня завтра», «на неделе»; «what do i have tomorrow», «this week», «next week».
+// Слова — обоих языков: голос узнаёт фразу на любом языке приложения.
 export async function agendaSay({ request }) {
   const text = String(request?.text ?? "").toLowerCase();
-  const tomorrow = text.includes("завтра");
-  const week = text.includes("недел");
+  const tomorrow = text.includes("завтра") || /\btomorrow\b/.test(text);
+  const week = text.includes("недел") || /\bweek\b/.test(text);
   let cache;
   try {
     cache = await source(TIMEOUT);
   } catch (error) {
     return message(error);
   }
-  if (!cache) return "Календарь не подключён: добавьте ссылку iCal в настройках приложения «Календарь» в пульте.";
+  if (!cache) return t("notConnected");
   const { zone } = listener(cache, request?.timezone);
   const now = Date.now();
   const today = todayOf(zone);
-  const when = week ? "на неделе" : tomorrow ? "завтра" : "сегодня";
+  const when = t(week ? "onWeek" : tomorrow ? "tomorrow" : "today");
   if (week) {
     const events = occurrences(cache, zone, Math.max(now - HOUR_MS, toUtc(zone, today)), toUtc(zone, today + 7 * DAY_MS));
-    if (events.length === 0) return `В календаре ${when} ничего нет.`;
+    if (events.length === 0) return t("nothing", { when });
     const said = weekSaid(events, zone, today);
-    return `В календаре ${when}: ${said.slice(0, 6).join("; ")}${said.length > 6 ? ` и ещё ${said.length - 6}` : ""}.`;
+    return listed(when, said);
   }
   const dayStart = toUtc(zone, today + (tomorrow ? DAY_MS : 0));
   const dayEnd = toUtc(zone, today + (tomorrow ? 2 : 1) * DAY_MS);
   const events = occurrences(cache, zone, tomorrow ? dayStart : Math.max(now - HOUR_MS, dayStart), dayEnd);
-  if (events.length === 0) return `В календаре ${when} ничего нет.`;
+  if (events.length === 0) return t("nothing", { when });
   const said = events.map((one) => {
     if (one.allDay) return one.title;
     // Началось раньше этого дня — когда кончится или весь день.
-    if (one.start < dayStart) return one.end <= dayEnd ? `до ${clockOf(zone, one.end)} — ${one.title}` : one.title;
-    return `в ${clockOf(zone, one.start)} — ${one.title}`;
+    if (one.start < dayStart) return one.end <= dayEnd ? t("until", { time: clockOf(zone, one.end), title: one.title }) : one.title;
+    return t("at", { time: clockOf(zone, one.start), title: one.title });
   });
-  return `В календаре ${when}: ${said.slice(0, 6).join("; ")}${said.length > 6 ? ` и ещё ${said.length - 6}` : ""}.`;
+  return listed(when, said);
+}
+
+// «В календаре сегодня: …; … и ещё 3.» — не больше шести.
+function listed(when, said) {
+  const more = said.length > 6 ? t("more", { count: said.length - 6 }) : "";
+  return t("list", { when, items: said.slice(0, 6).join("; "), more });
 }
 
 // Инструмент calendar_events: события на весь день — датой, остальные — местным временем со сдвигом пояса.
@@ -897,7 +916,7 @@ export async function calendarEvents({ days, timezone }) {
   } catch (error) {
     return { configured: true, error: message(error) };
   }
-  if (!cache) return { configured: false, note: "Календарь не подключён: нужна ссылка iCal в настройках приложения." };
+  if (!cache) return { configured: false, note: t("noteNotConnected") };
   const { zone, name } = listener(cache, timezone);
   const today = todayOf(zone);
   const events = occurrences(cache, zone, toUtc(zone, today), toUtc(zone, today + span * DAY_MS));
@@ -905,14 +924,14 @@ export async function calendarEvents({ days, timezone }) {
     const base = one.place ? { title: one.title, place: one.place } : { title: one.title };
     if (one.allDay) {
       const last = one.days > 1 ? { lastDate: isoDate(one.day + (one.days - 1) * DAY_MS) } : {};
-      return { ...base, allDay: true, date: isoDate(one.day), ...last, weekday: WEEKDAY_NAMES[new Date(one.day).getUTCDay()] };
+      return { ...base, allDay: true, date: isoDate(one.day), ...last, weekday: host.i18n.pick(WEEKDAY_NAMES)[new Date(one.day).getUTCDay()] };
     }
-    const weekday = WEEKDAY_NAMES[new Date(toWall(zone, one.start)).getUTCDay()];
+    const weekday = host.i18n.pick(WEEKDAY_NAMES)[new Date(toWall(zone, one.start)).getUTCDay()];
     return { ...base, allDay: false, start: isoLocal(zone, one.start), end: isoLocal(zone, one.end), weekday };
   });
   return {
     configured: true,
-    timezone: name ?? "пояс шлюза",
+    timezone: name ?? t("gatewayZone"),
     today: isoDate(today),
     events: shown,
     ...(events.length > shown.length ? { more: events.length - shown.length } : {}),
@@ -973,6 +992,24 @@ const T = {
     linkDead: "Ссылка на календарь не работает (ответ {status}) — проверьте её в настройках приложения «Календарь».",
     serverError: "Сервер календаря ответил ошибкой {status} — попробуйте позже.",
     notIcs: "По ссылке не календарь iCal (.ics) — проверьте её в настройках приложения «Календарь».",
+    untitled: "Без названия",
+    notConnected: "Календарь не подключён: добавьте ссылку iCal в настройках приложения «Календарь» в пульте.",
+    noteNotConnected: "Календарь не подключён: нужна ссылка iCal в настройках приложения.",
+    gatewayZone: "пояс шлюза",
+    today: "сегодня",
+    tomorrow: "завтра",
+    onWeek: "на неделе",
+    nothing: "В календаре {when} ничего нет.",
+    list: "В календаре {when}: {items}{more}.",
+    more: " и ещё {count}",
+    at: "в {time} — {title}",
+    until: "до {time} — {title}",
+    whenAt: "{when} в {time} — {title}",
+    whenOnly: "{when} — {title}",
+    everyDay: "каждый день",
+    weekdays: "по будням",
+    and: "и",
+    next: "Ближайшее: {title}.",
   },
   en: {
     notSet: "Add your calendar's iCal link in the app settings: Google, Yandex and iCloud all provide one.",
@@ -985,8 +1022,29 @@ const T = {
     linkDead: "The calendar link isn't working (response {status}). Check it in the Calendar app settings.",
     serverError: "The calendar server answered with error {status}. Try again later.",
     notIcs: "That link isn't an iCal (.ics) calendar. Check it in the Calendar app settings.",
+    untitled: "Untitled",
+    notConnected: "The calendar isn't connected: add an iCal link in the Calendar app settings in the panel.",
+    noteNotConnected: "The calendar isn't connected: it needs an iCal link in the app settings.",
+    gatewayZone: "the gateway's time zone",
+    today: "today",
+    tomorrow: "tomorrow",
+    onWeek: "this week",
+    nothing: "Nothing on your calendar {when}.",
+    list: "On your calendar {when}: {items}{more}.",
+    more: { one: ", and {count} more", other: ", and {count} more" },
+    at: "at {time}, {title}",
+    until: "until {time}, {title}",
+    whenAt: "{when} at {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "every day",
+    weekdays: "on weekdays",
+    and: "and",
+    next: "Next up: {title}.",
   },
 };
+const t = (key, params) => host.i18n.t(T, key, params);
+// Язык дома без русского словаря — английский (host.i18n: русский только последним).
+const english = () => host.i18n.pick({ ru: false, en: true });
 
 // Карточка на столе пульта (docs/plugins/cards.md): ближайшие события недели. Время — в строке, пульт пишет его
 // по-людски. Рисует пульт.
@@ -1004,6 +1062,6 @@ export async function eventsCard() {
       text: event.place ? `${event.title} · ${event.place}` : event.title,
       ...(event.allDay ? { value: host.i18n.t(T, "allDay"), time: `${event.date}T12:00:00` } : { time: new Date(event.start).toISOString() }),
     })),
-    say: `Ближайшее: ${data.events[0].title}.`,
+    say: t("next", { title: data.events[0].title }),
   };
 }

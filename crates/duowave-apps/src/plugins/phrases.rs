@@ -18,6 +18,8 @@ pub const REQUEST: &str = "request";
 pub struct Phrase {
     /// As the manifest wrote it: for people.
     pub template: String,
+    /// The language it is in, when it came from `locales.<code>`; None — the manifest's own language.
+    pub language: Option<String>,
     pattern: Regex,
     slots: Vec<String>,
 }
@@ -111,7 +113,7 @@ impl Phrase {
             .collect();
         let pattern = Regex::new(&format!("^{}$", pattern.join(" ")))
             .map_err(|error| crate::tr!("фраза «{template}»: {error}", template = template, error = error))?;
-        Ok(Phrase { template: template.to_string(), pattern, slots })
+        Ok(Phrase { template: template.to_string(), language: None, pattern, slots })
     }
 
     /// The slots' words when the phrase takes the whole of this normalized text.

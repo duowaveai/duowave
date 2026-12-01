@@ -16,7 +16,9 @@ import { landingsOf, repairedLayout } from '../src/shell/desk-repair.ts';
 import { helpsSomeone, homeWindowKey, roleOf } from '../src/shell/role.ts';
 import { chosenDevice, dotOf, placeDevice, thisDeviceOf, viewsOf } from '../src/home-model.ts';
 import { endedStillShown } from '../src/shell/plaque-model.ts';
+import { hashOf, lastPlace, parsePlace, rememberPlace } from '../src/shell/links.ts';
 import { waitPage, waitShownOn } from '../src/voice/waiting-model.ts';
+import { speakerTurn } from '../src/voice/pill-model.ts';
 import type { WorkView } from '../src/api.ts';
 import type { PlacementHealth } from '../src/api.ts';
 import { awayBackup, awayBehind } from '../src/screens/onb/brain-home.ts';
@@ -27,11 +29,30 @@ import { type Laid, type Rect, arrange, overlaps, pushApart, underTop } from '..
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
 import type { StationUpdatePlan } from '../src/api.ts';
 import { bannerOffer } from '../src/update-offer.ts';
+import { COMPUTER_STEPS, computerSteps, passwordStep, scansOf, stepsOf } from '../src/screens/onb/steps.ts';
+import { connectedApart, ownAgentEvery, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../src/screens/own-agent-model.ts';
+import type { AgentLinkView, OwnAgentStatus } from '../src/api.ts';
 import { inviteCode } from '../src/invite-code.ts';
 import { blockedOf, sameFeed } from '../src/magicplace/pending-feed.ts';
 import type { CatalogSource } from '../src/api.ts';
 import { tripOfHome } from '../src/screens/trip-of-home.ts';
 import type { RequestView } from '../src/api.ts';
+import {
+    ASK_FOR_MS,
+    DONE_FOR_MS,
+    DONE_FRESH_MS,
+    HOVER_HOLD_MS,
+    cardButtons,
+    islandTop,
+    lineBox,
+    readMs,
+    rowKeys,
+    splitAnswer,
+    stripShown,
+    thinkPlace,
+} from '../src/voice/pill-model.ts';
+import type { StripInput } from '../src/voice/pill-model.ts';
+import { ISLAND_SPRINGS, SpringValue, settlingTime, springProgress } from '../src/voice/spring.ts';
 
 const checks: Array<[string, () => void]> = [];
 const check = (name: string, run: () => void): void => void checks.push([name, run]);
@@ -161,19 +182,14 @@ check('a_cloud_smart_model_takes_the_hard_questions_out_and_is_no_backup', () =>
 
 // ─── Places on screen ────────────────────────────────────────────────────────────────────────────────────────────────
 
-check('every_tab_of_the_settings_screen_has_its_page_in_settings', () => {
-    const settings = source('src/screens/settings.tsx');
-    const places = source('src/screens/places.tsx');
-    const union = /export type SettingsSectionTab = ([^;]+);/.exec(settings)?.[1] ?? '';
-    const tabs = [...union.matchAll(/'([a-z]+)'/g)].map((match) => match[1]);
-    expect(tabs.length >= 2, 'SettingsSectionTab is not found in settings.tsx');
-    for (const tab of tabs) {
-        const page = new RegExp(`\\{\\s*id: '${tab}',[^}]*?Page: (\\w+)`).exec(places)?.[1];
-        expect(page, `«Настройки» have no page '${tab}' (places.tsx)`);
-        const body = new RegExp(`function ${page}\\(\\)[^]*?\\n\\}`).exec(places)?.[0] ?? '';
-        // «Оформление» once showed ThemeCard alone: the language, «Лента ярлыков», «Пройти первые шаги» had no place.
-        expect(new RegExp(`<SettingsScreen[^>]*\\btab="${tab}"`).test(body), `the page '${tab}' (${page}) does not show the tab "${tab}"`);
-    }
+check('the_look_page_holds_the_language_the_desk_and_the_first_steps', () => {
+    // «Оформление» once showed ThemeCard alone: the language, «Лента ярлыков», «Пройти первые шаги» had no place.
+    // Since the one interface (docs/plans/one-interface.md, stage 8) its parts are LookSections, and «Люди и доступ»
+    // AccessSections; the former settings of a Turbo's own panel show the same.
+    const look = textOf('src/screens/settings.tsx', 'LookSections');
+    for (const part of ['<Language />', '<ThemeCard />', '<Desk />', 'openOnboarding']) expect(look.includes(part), `«Оформление» has no ${part}`);
+    expect(/<LookSections \/>/.test(textOf('src/screens/places.tsx', 'LookPage')), 'the former settings show another «Оформление»');
+    expect(/<AccessSections \/>/.test(textOf('src/screens/places.tsx', 'AccessPage')), 'the former settings show another «Люди и доступ»');
 });
 
 check('only_the_panels_own_sign_in_marks_a_field_as_this_sites_password', () => {
@@ -198,16 +214,13 @@ function textOf(path: string, name: string): string {
 
 check('this_computer_stays_on_the_helpers_page_whatever_the_station_answers', () => {
     // In the station's window a 0.13.0 station answers the list with 404 and one away with an error: the page stopped
-    // before «Этот компьютер», and «Подключить шлюз» was on no page of the window. Now the gateway's «Дом» (GatewayHome)
-    // keeps the card leading to the computer's own «Дом».
-    const page = textOf('src/screens/helpers.tsx', 'GatewayHome');
-    for (const [why, path] of [
-        ['an older station', /if \(older\)\s*return\s*\(([^]*?)\);/],
-        ['a station away or still read', /if \(!view\)\s*return\s*\(([^]*?)\);/],
-    ] as const) {
-        expect(path.exec(page)?.[1].includes('<ThisComputerCard'), `${why}: «Дом» shows no «Этот компьютер — Турбо»`);
-    }
-    expect(/\?local#\/settings\/helpers/.test(textOf('src/screens/helpers.tsx', 'ThisComputerCard')), 'the card leads to the computer’s own «Дом»');
+    // before «Этот компьютер», and «Подключить шлюз» was on no page of the window. Now «Устройства» (DevicesPage) keep
+    // the row to this computer's own window whether the home is older, away or still read (one-interface-devices.md,
+    // D7: the window «Этот компьютер» opens even before the home's list is read).
+    const page = textOf('src/screens/devices.tsx', 'DevicesPage');
+    expect(/if \(older \|\| !view\)[^]*?<ThisComputerRow \/>/.test(page), 'an older or silent station: «Устройства» show no «Этот компьютер»');
+    expect(/openDevice\(THIS\)/.test(textOf('src/screens/devices.tsx', 'ThisComputerRow')), 'the row leads to the computer’s own window');
+    expect(/id === THIS\) return <ThisWindow/.test(source('src/screens/device-window.tsx')), 'the window of this computer waits for the home’s list');
     // Its «Открыть пульт компьютера ↗» led from the station's window to the computer's /panel, which sends a helper
     // straight back to that window.
     const card = textOf('src/screens/desk-widgets.tsx', 'HelperCardWidget');
@@ -238,8 +251,9 @@ check('keep_awake_shows_only_while_this_computer_helps_someone', () => {
     expect(!helpsSomeone([{ placement: 'station' }], 0), 'a speaker that works alone leans on nobody');
     expect(helpsSomeone([{ placement: 'station' }, { placement: 'stationServer' }], 0), 'a speaker it helps');
     expect(helpsSomeone([], 1), 'a gateway connected by a key');
-    const side = textOf('src/screens/helper-pc.tsx', 'HelperSide');
-    expect(/helpsSomeone\([^)]*\) && (\(\s*<section[^>]*>\s*)?<KeepAwake/.test(side), '«Этот компьютер» shows the switch by another rule');
+    // The window «Этот компьютер» of a second computer (one-interface-devices.md, D7) is a Turbo's: it helps its home by
+    // being there, so the switch stands there, read and set at the computer's own gateway past the pass.
+    expect(/useKeepAwake\(true\)/.test(textOf('src/screens/device-this.tsx', 'ThisWindow')), '«Этот компьютер» reads keep-awake at the hub');
 });
 
 // ─── The Turbo of a computer centre over the link (stage 7 of home-setup-flow) ───────────────────────────────────────
@@ -542,8 +556,8 @@ check('the_home_bar_lights_the_device_whose_page_is_open_and_else_this_one', () 
     expect(chosenDevice(at('home'), ids, 'mac') === 'mac', 'elsewhere: this device');
     expect(chosenDevice(at('settings', 'devices', 'gone'), ids, 'mac') === 'mac', 'a device not in the home: this device');
     expect(chosenDevice(at('skills', 'devices', 'hall'), ids, undefined) === undefined, 'another section with the same tab is not the page');
-    const bar = source('src/shell/home-bar.tsx');
-    expect(/chosenDevice\(panel\.link/.test(bar) && !/mine\?\.id === device\.id/.test(bar), 'the bar lights the chosen device, not only this one');
+    // The home bar went with the former shell (one-interface-devices.md, D7): a second computer's mark opens its window.
+    expect(/openDevice\(THIS\)/.test(textOf('src/shell/device-mark.tsx', 'DeviceMark')), 'the mark of this computer opens its window');
 });
 
 check('a_work_waiting_is_shown_on_the_strip_only_when_the_strip_can_and_else_its_page_opens', () => {
@@ -626,8 +640,8 @@ check('the_panel_shows_the_computers_way_not_only_its_own_build', () => {
     expect(/!VIA && status\.canInstallAlone/.test(house), '«Поставить без компьютера» — only in the station’s own panel');
     const places = source('src/screens/places.tsx');
     expect(/\{VIA && <Updates own title=\{tr\.core\.tabThisComputer\} \/>\}/.test(places), 'the window of the home shows the computer’s own updates');
-    const devices = source('src/screens/devices.tsx');
-    expect(/mine && VIA && !centre \? <Updates own \/>/.test(devices), 'the computer’s tab shows its own version, not the station’s');
+    // The computer's own device in the station's window shows its own version, not the station's.
+    expect(/<Updates own \/>/.test(textOf('src/screens/device-this.tsx', 'ThisWindow')), 'the computer’s own window shows its own version, not the home’s');
     for (const screen of ['src/screens/placement.tsx', 'src/screens/desk-widgets.tsx']) {
         expect(/stationUpdateStep\(station\)/.test(source(screen)), `${screen}: the computer’s plan, not only its own build`);
     }
@@ -687,6 +701,107 @@ check('an_invitation_code_reaches_the_gateway_as_the_site_takes_it_whatever_was_
         expect(!/setInvite\([^)]*\.trim\(\)/.test(text), `${path} hands the gateway the cleaned code`);
         expect(text.includes('inviteCode('), `${path} cleans the code`);
     }
+});
+
+check('the_computer_path_has_its_four_steps_and_the_speaker_path_keeps_its_own', () => {
+    const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+    expect(same(COMPUTER_STEPS, ['mic', 'ai', 'hello', 'tools']), 'the computer path: microphone, your AI, first phrase, tools');
+    expect(same(stepsOf('computer', false, false, 'start'), COMPUTER_STEPS), '«Начать» opens the four steps');
+    expect(same(stepsOf('computer', false, true, 'start'), COMPUTER_STEPS), 'no permissions step (local network) on the computer path');
+    expect(
+        same(stepsOf('stationPc', false, false, 'speaker'), ['where', 'speaker', 'answer', 'character', 'try', 'store', 'status']),
+        'the speaker path is unchanged',
+    );
+    expect(same(stepsOf('stationPc', false, true, 'speaker').slice(0, 2), ['allow', 'where']), 'the speaker path asks its permissions first');
+    expect(same(stepsOf('computer', false, false, 'speaker'), ['where', ...COMPUTER_STEPS]), '«Хаб — этот компьютер» leads into the computer steps');
+    expect(same(stepsOf('computer', true, false, 'start'), ['character', 'try', 'store', 'status']), 'on the station itself nothing changes');
+    expect(!scansOf('start', false) && !scansOf(undefined, false) && scansOf('speaker', false), 'the LAN search runs only behind the second door');
+    expect(!scansOf('speaker', true), 'no search on the station itself');
+    expect(!passwordStep('start', false) && passwordStep('speaker', false) && passwordStep(undefined, true), 'the password step only on the speaker path');
+    expect(same(stepsOf('stationPc', false, true, 'speaker', true).slice(0, 3), ['password', 'allow', 'where']), 'without a password the speaker path starts with it');
+    expect(same(stepsOf('computer', false, false, 'start', true), COMPUTER_STEPS), 'the computer path asks no password');
+    const frame = source('src/screens/onboarding.tsx');
+    expect(frame.includes('useScan(scansOf(door, onStation)'), 'onboarding.tsx starts the LAN search by scansOf only');
+    expect(frame.includes('<StartScreen'), 'the first screen with the two doors');
+});
+
+// 29.11, the owner (docs/plans/own-agent/home-agent.md, decision 12): on a Mac the built-in agent is the default, so the
+// computer path offers it as a step of its own, before «Инструменты». Elsewhere, and with an older gateway, the steps
+// stay as they were.
+check('a_mac_with_the_built_in_agent_offers_it_before_the_tools_and_nothing_else_changes', () => {
+    const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+    const withAgent = ['mic', 'ai', 'hello', 'agent', 'tools'];
+    expect(same(computerSteps(true), withAgent), 'the agent comes after the first phrase, before the tools');
+    expect(same(computerSteps(), COMPUTER_STEPS) && computerSteps() !== COMPUTER_STEPS, 'without it, a copy of the four steps');
+    expect(same(stepsOf('computer', false, false, 'start', false, true), withAgent), '«Начать» on such a Mac');
+    expect(same(stepsOf('computer', false, true, 'start', true, true), withAgent), 'no permissions and no password there either');
+    expect(same(stepsOf('computer', false, false, 'speaker', false, true), ['where', ...withAgent]), '«Хаб — этот компьютер» gets it too');
+    expect(
+        same(stepsOf('stationPc', false, false, 'speaker', false, true), ['where', 'speaker', 'answer', 'character', 'try', 'store', 'status']),
+        'the speaker path never has it',
+    );
+    expect(same(stepsOf('computer', true, false, 'start', false, true), ['character', 'try', 'store', 'status']), 'nor the station itself');
+    const frame = source('src/screens/onboarding.tsx');
+    // Each call to its closing bracket: the arguments hold brackets of their own.
+    const calls = [...frame.matchAll(/\bstepsOf\(/g)].map((found) => {
+        let depth = 0;
+        for (let at = found.index; at < frame.length; at++) {
+            if (frame[at] === '(') depth++;
+            if (frame[at] === ')' && --depth === 0) return frame.slice(found.index, at + 1).replace(/\s+/g, ' ');
+        }
+        return '';
+    });
+    expect(calls.length === 4 && calls.every((call) => /,\s*(agent|resumedAgent),?\s*\)$/.test(call)), 'every stepsOf call of the frame passes the agent flag');
+    expect(frame.includes("step === 'agent' ? (") && frame.includes('<AgentStep />'), 'the frame draws the step');
+    expect(frame.includes('api.ownAgent(abort.signal)') && frame.includes('setAgentHere(status.supported)'), 'the step only where the gateway says supported');
+    const step = source('src/screens/onb/agent.tsx');
+    expect(step.includes('useState(true)'), '«Включить агента» is chosen already');
+    expect(step.includes('if (chosen && !already) await api.ownAgentOn();'), '«Дальше» turns it on only when chosen and not on yet, then the frame goes on');
+    for (const lang of ['ru', 'en']) {
+        expect(/\bagent: '/.test(source(`src/i18n/locales/${lang}/onboarding.ts`)), `${lang}: the step's name in the bar`);
+        expect(source(`src/i18n/locales/${lang}/onbComputer.ts`).includes('agent: {'), `${lang}: the step's words`);
+    }
+});
+
+check('the_built_in_agent_is_read_often_only_while_it_moves_and_shows_once_in_its_card', () => {
+    const same = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+    const status = (extra: Partial<OwnAgentStatus> = {}): OwnAgentStatus => ({
+        supported: true,
+        on: false,
+        phase: 'off',
+        bytes: 0,
+        total: 0,
+        paused: false,
+        diskMb: 6000,
+        ramMb: 4096,
+        hermes: '0.23.5',
+        ...extra,
+    });
+    for (const phase of ['downloading', 'unpacking', 'starting', 'stopping'] as const) {
+        expect(ownAgentMoving(status({ on: true, phase })) && ownAgentEvery(status({ on: true, phase })) === 1500, `${phase}: read every 1.5 s`);
+    }
+    expect(ownAgentMoving(status({ on: true })), 'just turned on, before the machine starts');
+    expect(ownAgentMoving(status({ phase: 'running' })), 'just turned off, before it stops');
+    expect(ownAgentMoving(status({ on: true, phase: 'failed' })), 'a failure it retries by itself in 2 or 10 s');
+    expect(!ownAgentMoving(status({ on: true, phase: 'failed', paused: true })), 'three failures wait for «Повторить»');
+    expect(ownAgentEvery(status({ on: true, phase: 'running' })) === 30_000 && ownAgentEvery(status()) === 30_000, 'running or off: every 30 s');
+    expect(!ownAgentMoving(status({ supported: false, phase: 'unsupported' })) && ownAgentEvery(null) === 30_000, 'nothing to hurry elsewhere');
+
+    expect(!ownAgentShown(status()) && !ownAgentShown(status({ link: 'k1' })), 'off, installed or not: the main button again');
+    expect(ownAgentShown(status({ on: true })) && ownAgentShown(status({ on: true, phase: 'running', link: 'k1' })), 'on: its own line in the card');
+    expect(ownAgentShown(status({ phase: 'stopping' })), 'stopping: its line until it is off');
+    expect(!ownAgentShown(status({ supported: false, phase: 'unsupported', on: true })), 'not on this computer: only «Подключить своего»');
+
+    expect(ownAgentPercent(status({ on: true, phase: 'downloading', bytes: 603, total: 1206 })) === 50, 'the download in per cent');
+    expect(ownAgentPercent(status({ on: true, phase: 'unpacking', bytes: 1, total: 4 })) === 25, 'the unpacking has its own bar');
+    expect(ownAgentPercent(status({ on: true, phase: 'downloading', bytes: 5 })) === null, 'size unknown: no bar');
+    expect(ownAgentPercent(status({ on: true, phase: 'starting', bytes: 5, total: 10 })) === null, 'no bar once the machine starts');
+
+    const links = [{ id: 'k1' }, { id: 'k2' }] as AgentLinkView[];
+    expect(same(connectedApart(links, status({ link: 'k1' })).map((link) => link.id), ['k2']), 'the built-in connection is not among the connected');
+    expect(connectedApart(links, null) === links && connectedApart(links, status()) === links, 'an older gateway or none built in: the list as before');
+    const api = source('src/screens/agent-connect.tsx');
+    expect(api.includes('error.status === 404') && api.includes('on: may && !gone'), 'a 404 stops asking: the old «Агент» row stays');
 });
 
 check('the_first_steps_wait_for_the_hub_and_never_take_a_queued_change_for_its_answer', () => {
@@ -753,8 +868,8 @@ check('the_stations_window_on_a_turbo_asks_this_computers_ear_not_the_station', 
 check('a_turbo_computer_page_shows_the_app_ear_s_card_and_its_key', () => {
     // 27.11 (the trial of main): on a Турбо of a station hub the key «Сказать», «слышит ли себя» and the strip's switch
     // were only on «Микрофон», the hub-computer's page — nowhere to change them.
-    const pc = source('src/screens/helper-pc.tsx');
-    expect(/export function ThisComputer\(\) \{[\s\S]*?<ComputerEar \/>/.test(pc), 'the Турбо page shows the ear');
+    // Since the devices round: the window «Этот компьютер», «Микрофон и клавиша» (one-interface-devices.md, D7).
+    expect(/open === 'mic'[\s\S]*?<ComputerEar \/>/.test(textOf('src/screens/device-this.tsx', 'ThisWindow')), 'the Турбо page shows the ear');
     const places = source('src/screens/places.tsx');
     expect(/export function ComputerEar\(\)[\s\S]*?<AppVoiceCard \/>[\s\S]*?<TalkKeyChoice \/>/.test(places), 'the ear: its card and its key');
 });
@@ -762,9 +877,282 @@ check('a_turbo_computer_page_shows_the_app_ear_s_card_and_its_key', () => {
 check('the_key_card_offers_handy_s_three_modes', () => {
     // 27.11, the owner: the key «Сказать» works as Handy's does — hold or tap, while held, two presses.
     const choice = source('src/screens/voice-input.tsx');
-    expect(/export function TalkKeyChoice\(\)[\s\S]*?<KeyActivationChoice /.test(choice), 'the key card holds the choice');
+    expect(/export function TalkKeyChoice\([^)]*\)[\s\S]*?<KeyActivationChoice /.test(choice), 'the key card holds the choice');
     expect(/'hold_or_toggle', 'push_to_talk', 'toggle'/.test(choice), 'the three modes');
     expect(/activation\?: KeyActivation;/.test(source('src/api.ts')), 'the gateway’s field');
+});
+
+// ─── The voice pill (docs/plans/voice-pill.md) ──────────────────────────────────────────────────────────────────────
+
+// 28.11, the owner: the pill said «Answering» over a line of the question and a line of the answer, both cut. Now the
+// answer reads whole, and the phrase the voice says is underlined.
+check('the_pill_underlines_the_phrase_that_sounds_now', () => {
+    const answer = 'Завтра на Пхукете +31. К вечеру ливень, лучше взять зонт.';
+    const parts = splitAnswer(answer, 'К вечеру ливень, лучше взять зонт.');
+    expect(parts.said === 'Завтра на Пхукете +31. ' && parts.now === 'К вечеру ливень, лучше взять зонт.' && parts.next === '', JSON.stringify(parts));
+    const first = splitAnswer(answer, 'Завтра на Пхукете +31.');
+    expect(first.said === '' && first.next === ' К вечеру ливень, лучше взять зонт.', 'the rest is still to be said');
+    expect(splitAnswer('', 'Курс валют: готово.').now === 'Курс валют: готово.', 'a «Готово» without an answer in the journal');
+    expect(splitAnswer(answer, 'чего нет в ответе').said === answer, 'a phrase not found: the answer as it is');
+    expect(splitAnswer(answer).said === answer, 'nothing sounds: the answer as it is');
+});
+
+check('an_answer_stays_on_the_pill_long_enough_to_read', () => {
+    expect(readMs('Да.') === 4_000, 'a short one: 4 s');
+    expect(readMs('а'.repeat(90)) === 6_000, '90 letters: 6 s');
+    expect(readMs('а'.repeat(1000)) === 12_000, 'a long one: 12 s at most');
+});
+
+check('the_strip_shows_the_talk_first_then_the_answer_then_a_work_and_folds_a_question_into_the_line', () => {
+    const now = 10_000_000;
+    const base: StripInput = {
+        now,
+        voice: 'quiet',
+        answeredUntil: 0,
+        problemUntil: 0,
+        readyUntil: 0,
+        parked: false,
+        questions: [],
+        results: [],
+        hover: false,
+        index: 0,
+    };
+    const question = { id: 'work:q', seenAt: now - 1000, dotted: false };
+    const result = { id: 'work:r', updatedAt: now - 2000, seenAt: now - 1000 };
+    const line = stripShown(base);
+    expect(line.kind === 'line' && !line.waiting, 'nothing goes on: the line, always there (28.11, the owner)');
+    expect(stripShown({ ...base, voice: 'listening', questions: [question] }).kind === 'voice', 'a talk comes first');
+    expect(stripShown({ ...base, answeredUntil: now + 1, questions: [question] }).kind === 'answered', 'then the answer is read');
+    expect(stripShown({ ...base, problemUntil: now + 1, questions: [question] }).kind === 'problem', 'then the ear’s problem');
+    expect(stripShown({ ...base, parked: true, questions: [question] }).kind === 'parked', 'a hanging thought is the talk’s');
+    const both = stripShown({ ...base, questions: [question], results: [result] });
+    expect(both.kind === 'question' && both.more === 1, 'a decision before a result, one more beside');
+    const next = stripShown({ ...base, questions: [question], results: [result], index: 1 });
+    expect(next.kind === 'result' && next.id === 'work:r', 'the circle «ещё» goes to the next');
+    const late = { ...question, seenAt: now - ASK_FOR_MS - 1 };
+    const folded = stripShown({ ...base, questions: [late] });
+    expect(folded.kind === 'line' && folded.waiting === 'work:q', 'after 2 minutes the question is a light on the line');
+    expect(stripShown({ ...base, questions: [{ ...question, dotted: true }] }).kind === 'line', 'its × folds it into the line');
+    expect(stripShown({ ...base, questions: [late], hover: true }).kind === 'question', 'the mouse on the pill holds it');
+    expect(stripShown({ ...base, results: [{ ...result, seenAt: now - DONE_FOR_MS - 1 }] }).kind === 'line', 'a result goes after 15 s');
+    expect(stripShown({ ...base, results: [{ ...result, updatedAt: now - DONE_FRESH_MS - 1 }] }).kind === 'line', 'an old result never comes');
+    expect(stripShown({ ...base, readyUntil: now + 1, questions: [question] }).kind === 'ready', 'a tap on the line: ready to listen');
+});
+
+// 28.11, the owner: the answer stayed and did not go («бесит»). The mouse holds the pill, but not for ever: a window
+// without the focus never hears that the mouse left, and the pill folds back into the line anyway.
+check('the_mouse_holds_the_pill_but_not_for_ever', () => {
+    const now = 10_000_000;
+    const base: StripInput = {
+        now,
+        voice: 'quiet',
+        answeredUntil: now - 1000,
+        problemUntil: 0,
+        readyUntil: 0,
+        parked: false,
+        questions: [],
+        results: [],
+        hover: false,
+        index: 0,
+    };
+    expect(stripShown(base).kind === 'line', 'read out: the answer folds into the line');
+    expect(stripShown({ ...base, hover: true }).kind === 'answered', 'the mouse on it: it stays a little');
+    expect(stripShown({ ...base, hover: true, answeredUntil: now - HOVER_HOLD_MS - 1 }).kind === 'line', 'but not for ever');
+    const asked = { id: 'work:q', seenAt: now - ASK_FOR_MS - HOVER_HOLD_MS - 1, dotted: false };
+    expect(stripShown({ ...base, answeredUntil: 0, hover: true, questions: [asked] }).kind === 'line', 'a question too');
+});
+
+// 28.11, the owner: on a Mac with a notch the line merged into it and could not be seen; on other screens it should
+// hang in the air. The island at the notch swallows it; elsewhere it floats too.
+check('the_line_floats_under_the_notch_or_in_the_menu_bar', () => {
+    const notch = { width: 185, height: 32, bar: 32 };
+    const under = lineBox(notch, false);
+    expect(under.top > notch.height && under.top - notch.height <= 8, `just under the notch: ${under.top}`);
+    const plain = lineBox({ width: 0, height: 0, bar: 30 }, false);
+    expect(plain.top > 0 && plain.top + plain.height <= 30, `inside the menu bar, off the edge: ${JSON.stringify(plain)}`);
+    expect(lineBox({ width: 0, height: 0 }, false).top > 0, 'the menu bar unknown: still off the edge');
+    expect(lineBox(notch, true).width > under.width, 'a waiting work widens it for its light');
+    // The same evening: bigger, as Vorssaint's capsules, and a little bigger again under the mouse.
+    const hovered = lineBox(notch, false, true);
+    expect(under.height >= 24 && hovered.width > under.width && hovered.height > under.height, 'the mouse grows it a little');
+    expect(islandTop(notch) === 0 && islandTop({ width: 0, height: 0, bar: 24 }) === 0, 'the island hangs from the top edge, with a notch or without (01.12)');
+    // As in the design (board «Chosen»): the talk has no × — on the right is what goes on, fixed there.
+    const page = source('src/screens/voice-strip.tsx');
+    const talk = page.slice(page.indexOf('function voiceView('), page.indexOf('function problemView('));
+    expect(talk.length > 0 && !/close:/.test(talk), 'no × while listening, thinking or speaking');
+    expect(!/headOnTop|pill-top-head/.test(source('src/voice/pill.tsx')), 'the top row keeps only the mark and what goes on');
+});
+
+check('a_question_s_yes_is_the_lime_button_and_its_choices_stop_at_three', () => {
+    const asked = cardButtons({
+        cap: 'Разрешить команду?',
+        buttons: [
+            { text: 'Разрешить', tap: 'answer', with: { answer: 'yes' } },
+            { text: 'Не разрешать', tap: 'answer', with: { answer: 'no' } },
+        ],
+    });
+    expect(asked.buttons.length === 2 && asked.buttons[0].main && !asked.buttons[1].main, 'only «yes» is lime');
+    const choice = cardButtons({
+        choice: { tap: 'answer', options: ['а', 'б', 'в', 'г'].map((text, id) => ({ id: String(id), text })) },
+    });
+    expect(choice.buttons.length === 3 && choice.moreChoices, 'three choices, the rest in DuoWave');
+    expect(JSON.stringify(choice.buttons[1].with) === '{"id":"1"}', 'a choice taps with its id');
+    const dangerous = cardButtons({ buttons: [{ text: 'Подтвердить на компьютере', tap: 'panel' }] });
+    expect(!dangerous.buttons[0].main, 'a dangerous «yes» is never the lime button here');
+});
+
+check('the_pill_says_where_the_ai_thinks_and_which_app_it_called', () => {
+    expect(thinkPlace([]) === null, 'not thinking yet');
+    const out = thinkPlace([
+        { phase: 'recognize', at: 0, by: 'own' },
+        { phase: 'think', at: 400, by: 'cloud', what: 'duowave-fast' },
+        { phase: 'tool', at: 900, app: 'Погода' },
+    ]);
+    expect(out?.out === true && out.model === 'duowave-fast' && out.app === 'Погода', JSON.stringify(out));
+    expect(thinkPlace([{ phase: 'think', at: 0, by: 'own', what: 'qwen' }])?.out === false, 'at home');
+});
+
+check('the_strip_window_page_is_see_through_and_posts_its_pill_s_box', () => {
+    const page = source('src/screens/voice-strip.tsx');
+    expect(/api\.voiceStrip\(/.test(page), 'the page tells the app its pill’s box');
+    expect(/background: transparent !important/.test(source('src/ui/voice-strip.css')), 'nothing but the pill is painted');
+    expect(/addEventListener\('duowave-strip'/.test(page), 'the app tells the page where the mouse is and what is in front');
+    const pill = source('src/voice/pill.tsx');
+    // 28.11, the owner: the 3D Deevi looked poor this small; the simple live mark has states of its own.
+    expect(/mountDivi\(/.test(pill) && !/<Mascot/.test(pill), 'the pill shows the live DuoWave mark, not the 3D Deevi');
+    // 28.11: the answer ran off the right edge. WebKit does not wrap text inside a <button>: rows are never in one.
+    expect(!/<button[^>]*class="vpill-rows/.test(pill), 'the rows are not inside a button');
+    // 28.11, the owner, in the app: the content stood in a narrow column, the icon and the level were not at the edges,
+    // the buttons wrapped. The panel's own small chips are «.pill» (glass.css: inline-flex, padding, bold): the island
+    // took them on. Its classes are its own now.
+    expect(!/class=(?:"|\{`)pill[\s"`-]/.test(pill), 'no «pill» class of the panel’s chips on the island');
+    // And «размыто, когда уже зафиксировано»: an entrance that kept its end (both) left the text on a layer rastered
+    // mid-move. Entrances keep only their start.
+    const css = source('src/ui/pill.css');
+    const enters = css.match(/\.vpill-in\.enter-[a-z]+ \{[^}]*\}/g) ?? [];
+    expect(enters.length === 3 && enters.every((rule) => /backwards/.test(rule)), 'entrances leave no blur or scale behind');
+    // 28.11, the owner: Escape or a click elsewhere folds the open island. The app catches both while the page says
+    // the island is open, and tells the page.
+    expect(/open: true/.test(page) && /addEventListener\('duowave-strip-close'/.test(page), 'the page says when it is open and folds on close');
+    expect(/white-space: normal/.test(source('src/ui/pill.css')), 'the pill wraps its lines');
+});
+
+// 01.12, the owner: the island lagged on a press and sometimes flickered. After drip (github.com/jrnxf/drip): springs
+// that add up, so a change mid-move goes on from where the island is, as fast as it was going.
+check('the_island_s_springs_go_on_from_where_they_are_when_the_target_changes', () => {
+    const grow = ISLAND_SPRINGS.grow.height;
+    expect(Math.abs(1 - springProgress(grow, settlingTime(grow))) <= 0.001, 'a spring has settled by its settling time');
+    expect(springProgress(grow, 0.2) > 0.5 && springProgress(ISLAND_SPRINGS.shrink.height, 10) === 1 - 0, 'it moves and ends');
+    const value = new SpringValue(26);
+    value.animate(110, grow, 0);
+    const turn = 0.12;
+    const step = 1e-5;
+    const before = value.value(turn);
+    const speedBefore = (value.value(turn) - value.value(turn - step)) / step;
+    value.animate(60, ISLAND_SPRINGS.shrink.height, turn);
+    const after = value.value(turn);
+    const speedAfter = (value.value(turn + step) - value.value(turn)) / step;
+    expect(Math.abs(after - before) < 1e-9, `no jump at the new target: ${before} → ${after}`);
+    expect(Math.abs(speedAfter - speedBefore) / Math.abs(speedBefore) < 0.05, `the same speed: ${speedBefore} → ${speedAfter}`);
+    expect(Math.abs(value.target - 60) < 1e-9 && Math.abs(value.value(5) - 60) < 0.01, 'it ends at the new target');
+    expect(value.settled(5) && value.end === null, 'and rests there');
+});
+
+check('the_island_keeps_its_rows_and_shows_the_talk_at_once', () => {
+    // A row that comes or goes above another does not mount the other again.
+    const keys = (rows: Array<{ t: string }>) => rowKeys(rows).map(([key]) => key).join(' ');
+    expect(keys([{ t: 'sub' }, { t: 'buttons' }]) === 'sub-0 buttons-0', 'kind and count');
+    expect(keys([{ t: 'you' }, { t: 'sub' }, { t: 'chip' }]) === 'you-0 sub-0 chip-0', 'the place is not in the key');
+    expect(keys([{ t: 'sub' }, { t: 'sub' }]) === 'sub-0 sub-1', 'two of a kind');
+    // «Говорить» on the island: it shows the talk before the ear answers, instead of folding into the capsule.
+    const base: StripInput = {
+        now: 1_000_000,
+        voice: 'quiet',
+        answeredUntil: 0,
+        problemUntil: 0,
+        readyUntil: 0,
+        parked: false,
+        questions: [],
+        results: [],
+        hover: false,
+        index: 0,
+    };
+    expect(stripShown(base).kind === 'line', 'nothing goes on: the line');
+    expect(stripShown({ ...base, pressed: true }).kind === 'voice', 'pressed: the talk at once');
+    const strip = source('src/screens/voice-strip.tsx');
+    expect(!/SHRINK_AFTER_MS/.test(strip), 'the window is not resized after the island: it has one size (strip.rs)');
+    const css = source('src/ui/pill.css');
+    expect(!/filter: blur/.test(css), 'nothing blurs: a blur is drawn again on every frame');
+    expect(!/transition:\s*width/.test(css), 'the box is not a CSS transition: it springs from where it is');
+});
+
+check('the_panel_opens_where_it_was_left_without_a_link_s_one_off_words', () => {
+    // 29.11, the owner: the app closed and opened again comes back to the section and tab it was on.
+    const kept = new Map<string, string>();
+    const box = globalThis as { localStorage?: unknown };
+    box.localStorage = {
+        getItem: (key: string) => kept.get(key) ?? null,
+        setItem: (key: string, value: string) => void kept.set(key, value),
+        removeItem: (key: string) => void kept.delete(key),
+    };
+    try {
+        expect(lastPlace() === null, 'nothing is kept before the first move');
+        rememberPlace({ section: 'skills', tab: 'works', item: 'w-1', query: { install: '', on: 'station' } });
+        const expected = parsePlace(hashOf({ section: 'skills', tab: 'works', item: 'w-1', query: { on: 'station' } }));
+        const back = lastPlace();
+        expect(JSON.stringify(back) === JSON.stringify(expected), `the section, its tab and item, no «install»: ${JSON.stringify(back)}`);
+    } finally {
+        delete box.localStorage;
+    }
+});
+
+check('every_former_address_leads_to_its_new_place', () => {
+    // docs/plans/one-interface.md, stage 2: the site, notices, the search and old bookmarks open the panel by address.
+    const table: Array<[string, string]> = [
+        ['#/home', '#/apps/desk'],
+        ['#/character', '#/settings/character'],
+        ['#/character/brain', '#/settings/model'],
+        ['#/character/voice', '#/settings/voice'],
+        ['#/character/memory/house', '#/settings/memory/house'],
+        ['#/character/characters/p-6dbdfc39330b', '#/settings/character/p-6dbdfc39330b'],
+        ['#/mind/characters/p-6dbdfc39330b?install', '#/apps/catalog/p-6dbdfc39330b?install'],
+        ['#/brain', '#/settings/character'],
+        ['#/voice/recognition', '#/settings/voice/hearing'],
+        ['#/skills', '#/apps/list'],
+        ['#/skills/installed/p-1', '#/apps/list/p-1'],
+        ['#/skills/connectors/telegram', '#/settings/connections/telegram'],
+        ['#/skills/workshop/d-1', '#/apps/workshop/d-1'],
+        ['#/skills/catalog', '#/apps/catalog'],
+        ['#/magicplace/store/p-2', '#/apps/catalog/p-2'],
+        ['#/house/packages/p-3?install', '#/apps/catalog/p-3?install'],
+        ['#/workshop/drafts/d-2', '#/apps/workshop/d-2'],
+        ['#/journal', '#/settings/privacy/history'],
+        ['#/egress', '#/settings/privacy/egress'],
+        ['#/settings/station', '#/settings/devices'],
+        ['#/settings/hearing', '#/settings/voice/hearing'],
+        ['#/settings/dev', '#/settings/developer'],
+        ['#/settings/updates', '#/settings/updates'],
+        ['#/settings/folders', '#/folders'],
+        ['#/chat', '#/chat'],
+        ['#/projects/t-1', '#/projects/t-1'],
+        ['#/works/w-1', '#/works/w-1'],
+    ];
+    for (const [old, now] of table) {
+        const place = parsePlace(old);
+        expect(!!place && hashOf(place) === now, `${old} leads to ${now}, not ${place ? hashOf(place) : 'nowhere'}`);
+    }
+    // Since the devices round a second computer shows the one shell too (one-interface-devices.md, D7): no former moves.
+});
+
+check('the_island_shows_a_speaker_s_question_and_keeps_its_answer_to_read', () => {
+    const at = Date.parse('2026-12-01T09:00:00Z');
+    const trip = (over: Partial<RequestView>): RequestView => ({ id: 'r', device: 'h:1', kind: 'voice', mode: 'own', status: 'active', startedAt: '2026-12-01T09:00:00Z', steps: [], ...over });
+    expect(speakerTurn([trip({ phase: 'listen', partial: 'как дела' })], at)?.phase === 'listen', 'a speaker that listens');
+    expect(speakerTurn([trip({ phase: 'think', text: 'как дела' })], at)?.phase === 'think', 'a speaker that thinks');
+    expect(speakerTurn([trip({ device: 'computer', phase: 'listen' })], at) === null, 'the computer\'s own ear is not the speaker');
+    const ended = trip({ status: 'answered', ms: 3000, text: 'как дела', answer: 'Хорошо.' });
+    expect(speakerTurn([ended], at + 4000)?.phase === 'answered', 'the answer stays to read');
+    expect(speakerTurn([ended], at + 60_000) === null, 'and goes');
 });
 
 let failed = 0;

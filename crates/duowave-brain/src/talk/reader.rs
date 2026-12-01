@@ -41,6 +41,8 @@ pub enum Act {
     New,
     /// A work for an agent in a work folder (router-and-works, stage 5).
     Folder,
+    /// A task for an agent of its own, connected by its address (docs/plans/own-agent/first-version.md).
+    Agent,
     Add,
     Status,
     Show,
@@ -86,12 +88,12 @@ pub fn read_tool() -> LlmTool {
             "properties": {
                 "act": {
                     "type": "string",
-                    "enum": ["new", "folder", "add", "status", "show", "desk", "details", "stop", "open", "close", "answer", "noise", "talk"]
+                    "enum": ["new", "folder", "agent", "add", "status", "show", "desk", "details", "stop", "open", "close", "answer", "noise", "talk"]
                 },
                 "thing": { "type": "string", "description": "The thing it is about, by its id as «Сейчас» shows it: a work's label ([р3]) or the id of an app that is on ([weather]); its name only when it has neither; leave it out for the thing talked about last." },
-                "text": { "type": "string", "description": "new: the whole wish in the person's words, with what the conversation added; folder: the task for the agent; add: what to add or change." },
+                "text": { "type": "string", "description": "new: the whole wish in the person's words, with what the conversation added; folder and agent: the task for the agent; add: what to add or change." },
                 "folder": { "type": "string", "description": "folder: the work folder's name as the person said it; leave it out when they named none." },
-                "agent": { "type": "string", "description": "folder: the agent they asked for, by the program's name; leave it out for the folder's own." },
+                "agent": { "type": "string", "description": "folder: the agent they asked for, by the program's name; leave it out for the folder's own. agent: the agent's name as said." },
                 "title": { "type": "string", "description": "new: the thing's short name, one to four words, a noun phrase («Курс доллара», «Часы с секундами») — never the request itself." },
                 "face": { "type": "string", "enum": ["widget", "skill", "game", "theme"], "description": "new: what it becomes; a widget when the person did not say." },
                 "answer": { "type": "string", "enum": ["yes", "fit", "no", "park", "details", "redo", "drop", "new", "edit", "first", "second", "third", "last", "wait", "stop", "raise"], "description": "answer: the person's answer to the question waiting; to «change it, or make a new one?» — edit or new; to «which one?» — first, second, third or last as they were named; to «wait or stop?» — wait or stop; to «the budget is used up: add more or stop?» — raise or stop." }
@@ -235,6 +237,10 @@ impl TalkLayer {
         if !wanted.is_empty() && works.iter().any(|work| alike(&stems(&work.title), &wanted)) {
             return true;
         }
+        // An agent of its own by its name («попроси Гермеса …», docs/plans/own-agent/first-version.md).
+        if self.systems().is_some_and(|systems| systems.anywhere_in(text).is_some()) {
+            return true;
+        }
         // A work folder by its word («в папке…») or by its name, while there are folders to work in.
         let cues = pack::of(self.lang(device)).work.folder.cues;
         let folders = self.folder_names();
@@ -253,6 +259,21 @@ impl TalkLayer {
                 "\n- folder — they want a coding agent to do a task in a work folder (code, a site, a repository): \
                  «в папке Сайт поправь опечатку». `text`: the task; `folder`: the folder's name as said; `agent`: \
                  the agent if they named one. The work folders: {}.",
+                names.join(", ")
+            ));
+        }
+        let agents = self.systems().map(|systems| systems.anywhere()).unwrap_or_default();
+        if !agents.is_empty() {
+            let names: Vec<String> = agents
+                .iter()
+                .map(|(title, names)| match names.iter().find(|name| *name != title) {
+                    Some(name) => format!("«{title}» ({name})"),
+                    None => format!("«{title}»"),
+                })
+                .collect();
+            text.push_str(&format!(
+                "\n- agent — they ask a connected agent to do something: «попроси Гермеса сравнить три ноутбука». \
+                 `text`: the task; `agent`: its name as said. The agents: {}.",
                 names.join(", ")
             ));
         }
@@ -309,6 +330,8 @@ impl TalkLayer {
                 title: filled(reading.title),
             },
             Act::Folder => Heard::Folder { ask: text, folder: filled(reading.folder), agent: filled(reading.agent) },
+            // An agent of its own takes the task with no folder (folder.rs, `start_folder_said`).
+            Act::Agent => Heard::Folder { ask: text, folder: None, agent: filled(reading.agent) },
             Act::Add => Heard::Add { text, thing },
             Act::Status => Heard::Status { thing },
             Act::Show => Heard::Show { thing },

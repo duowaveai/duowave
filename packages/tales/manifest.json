@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-f6139e89b6b5",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "title": "Сказки",
   "description": "Сказки и аудиокниги из папки дома (content/tales), а без готовой — сказка, которую сочинит модель шлюза. Встроенное приложение: если оно выключено, сказки рассказывает встроенный навык.",
   "api": "^2",
@@ -26,7 +26,25 @@
   "locales": {
     "en": {
       "title": "Fairy tales",
-      "description": "Fairy tales and audiobooks from the home folder (content/tales), and without a ready one — a tale the gateway’s model makes up. A built-in app: when it is off, the built-in skill tells the tales."
+      "description": "Fairy tales and audiobooks from the home folder (content/tales), and without a ready one — a tale the gateway’s model makes up. A built-in app: when it is off, the built-in skill tells the tales.",
+      "intents": {
+        "playTale": [
+          "play a fairy tale",
+          "play a fairy tale {query}",
+          "play the fairy tale {query}",
+          "put on a fairy tale",
+          "play a bedtime story",
+          "play the audiobook {query}"
+        ],
+        "composeTale": [
+          "make up a fairy tale",
+          "make up a fairy tale {topic}",
+          "tell me a fairy tale",
+          "tell me a fairy tale {topic}",
+          "make up a bedtime story",
+          "make up a story {topic}"
+        ]
+      }
     }
   },
   "contributes": {

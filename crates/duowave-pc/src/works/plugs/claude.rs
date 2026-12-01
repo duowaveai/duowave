@@ -338,6 +338,7 @@ impl WorkSystem for ClaudeByHand {
             id: CLAUDE_BY_HAND.into(),
             title: "Claude Code".into(),
             names: vec!["Claude Code".into(), "клод код".into(), "клод".into()],
+            to: None,
             plug: "hooks".into(),
             protocol: None,
             version: None,

@@ -9,6 +9,8 @@ pub use duowave_home::placement::*;
 pub mod carry;
 pub mod cli;
 pub mod computer;
+/// «Запускать при входе»: the desktop app's login item through its port (docs/plans/one-interface.md, stage 10).
+pub mod login;
 pub mod messages;
 pub mod moves;
 pub mod proxy;

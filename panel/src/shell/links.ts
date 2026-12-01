@@ -25,50 +25,89 @@ const TAB_ALIASES: Record<string, Record<string, string>> = {
 };
 
 /**
- * Переехавшее (docs/plans/panel-rebuild.md, «Карта»). Разделов пять прежних — «Мозг», «Голос», «Дом», «Плагины»,
- * «Журнал» — и место у каждой их вкладки новое: в «Персонаже» (персонажи, голос, мозг), в «Навыках» (установленное,
- * подключения, мастерская, кто отвечает) или в «Настройках» (колонка, обновления, история). Ещё раньше «Дом» →
- * «Пакеты» и раздел «Мастерская» стали вкладками «Плагинов»; пакет по старой ссылке с `?install` — из каталога, без
- * него — из установленного. Каталог теперь — магазин MagicPlace (`#/magicplace/store/<id>`): туда ведут все его
- * прежние адреса.
+ * Moved places (docs/plans/one-interface.md, stage 2). The panel has four places in the dock — «Чат», «Проекты»,
+ * «Приложения» (`#/apps/desk`, `#/apps/list`, `#/apps/catalog/<id>`) and «Настройки» (`#/settings/<page>/<item>`) —
+ * and link-only sections (`#/works/<id>`, `#/folders`, `#/fitting/<id>`). Every address the panel ever had keeps
+ * leading somewhere: the site of the catalog, notices, the search and old bookmarks open the panel by address.
  */
 function moved(section: string, tab: string | undefined, item: string | undefined, query: Record<string, string>): [string, string | undefined, string | undefined] {
     switch (section) {
+        case 'home':
+        case 'desk':
+            return ['apps', 'desk', undefined];
         case 'mind':
-            // «Кто отвечает» — таблица «Что умеет колонка» во вкладке «Мои» (docs/plans/menu-scheme.md).
-            if (tab === 'routes') return ['skills', 'installed', undefined];
-            // «Установить в свой шлюз» сайта каталога (`#/mind/characters/<id>?install`) — в MagicPlace, на этого персонажа.
-            if (tab === 'characters' && item && 'install' in query) return ['magicplace', 'store', item];
-            return ['character', tab === 'characters' || tab === 'brain' ? tab : undefined, tab ? item : undefined];
+            // «Кто отвечает»: the table «Что умеет колонка» stands on the speaker's page.
+            if (tab === 'routes') return ['settings', 'devices', undefined];
+            // «Установить в свой шлюз» on the catalog's site (`#/mind/characters/<id>?install`): the catalog, at this character.
+            if (tab === 'characters' && item && 'install' in query) return ['apps', 'catalog', item];
+            if (tab === 'brain') return ['settings', 'model', item];
+            if (tab === 'voice') return ['settings', 'voice', item];
+            if (tab === 'memory') return ['settings', 'memory', item];
+            return ['settings', 'character', tab === 'characters' ? item : undefined];
         case 'models':
-            // Распознавание — это слух: «Настройки» → «Слух» (проверка начисто 19.11).
-            if (tab === 'recognition') return ['settings', 'hearing', undefined];
-            return ['character', 'voice', tab ? item : undefined];
+            // Recognition is hearing: «Голос и слух».
+            if (tab === 'recognition') return ['settings', 'voice', 'hearing'];
+            return ['settings', 'voice', tab ? item : undefined];
+        case 'character':
+            if (tab === 'brain') return ['settings', 'model', item];
+            if (tab === 'voice') return ['settings', 'voice', item];
+            if (tab === 'memory') return ['settings', 'memory', item];
+            if (tab === 'characters') return ['settings', 'character', item];
+            return ['settings', 'character', undefined];
         case 'house':
-            // Каталог стал магазином MagicPlace (docs/plans/magicplace.md); пакет с `?install` — тоже оттуда.
-            if (tab === 'catalog' || (tab === 'packages' && 'install' in query)) return ['magicplace', 'store', item];
-            if (tab === 'packages') return ['skills', 'installed', item];
-            if (tab === 'gateway') return ['settings', 'station', undefined];
-            // «Коннекторы» и вкладки плагинов из слота house.tabs — в «Навыках».
-            return ['skills', tab ?? 'connectors', tab ? item : undefined];
+            if (tab === 'catalog' || (tab === 'packages' && 'install' in query)) return ['apps', 'catalog', item];
+            if (tab === 'packages') return ['apps', 'list', item];
+            if (tab === 'gateway') return ['settings', 'devices', undefined];
+            if (!tab || tab === 'connectors') return ['settings', 'connections', tab ? item : undefined];
+            return ['apps', 'ext', tab];
         case 'plugins':
         case 'packages':
-            if (tab === 'catalog') return ['magicplace', 'store', item];
-            return ['skills', tab ?? 'installed', tab ? item : undefined];
+            if (tab === 'catalog') return ['apps', 'catalog', item];
+            return ['apps', 'list', tab ? item : undefined];
         case 'skills':
-            // «Приложения» → «Каталог» — теперь MagicPlace.
-            if (tab === 'catalog') return ['magicplace', 'store', item];
-            // Меню пульта (docs/plans/menu-scheme.md): память — в «Персонаже», таблица «Кто отвечает» — во вкладке «Мои».
-            if (tab === 'memory') return ['character', 'memory', item];
-            if (tab === 'routes' || tab === 'list') return ['skills', 'installed', undefined];
-            return [section, tab, item];
+            if (tab === 'catalog') return ['apps', 'catalog', item];
+            if (tab === 'memory') return ['settings', 'memory', item];
+            if (tab === 'connectors' || tab === 'mcp') return ['settings', 'connections', item];
+            if (tab === 'workshop') return ['apps', 'workshop', item];
+            if (!tab || tab === 'installed' || tab === 'routes' || tab === 'list') return ['apps', 'list', tab === 'installed' ? item : undefined];
+            // A tab an app put into «Приложения» (slot `house.tabs`).
+            return ['apps', 'ext', tab];
+        case 'magicplace':
+            // `#/magicplace/store/<id>`: the catalog, at this package.
+            return ['apps', 'catalog', tab === 'store' || !tab ? item : (item ?? tab)];
         case 'workshop': {
-            // `#/workshop/drafts/<id>` — черновик; `#/workshop/<id>` тоже понимаем.
+            // `#/workshop/drafts/<id>` is a draft; `#/workshop/<id>` too.
             const draft = tab === 'drafts' ? item : (tab ?? item);
-            return ['skills', 'workshop', draft];
+            return ['apps', 'workshop', draft];
         }
         case 'journal':
-            return ['settings', 'history', undefined];
+            return ['settings', 'privacy', 'history'];
+        case 'egress':
+            return ['settings', 'privacy', 'egress'];
+        case 'settings':
+            switch (tab) {
+                case 'station':
+                case 'helpers':
+                case 'helper':
+                case 'placement':
+                    return ['settings', 'devices', item];
+                case 'hearing':
+                    return ['settings', 'voice', 'hearing'];
+                case 'away':
+                    return ['settings', 'privacy', 'away'];
+                case 'egress':
+                    return ['settings', 'privacy', 'egress'];
+                case 'history':
+                    return ['settings', 'privacy', 'history'];
+                case 'dev':
+                    return ['settings', 'developer', item];
+                case 'brain':
+                    return ['settings', 'model', item];
+                case 'folders':
+                    return ['folders', undefined, undefined];
+                default:
+                    return ['settings', tab, item];
+            }
         default:
             return [section, tab, item];
     }
@@ -125,6 +164,33 @@ export function hashOf(place: Place): string {
         .map(([key, value]) => (value ? `${encode(key)}=${encode(value)}` : encode(key)))
         .join('&');
     return `#/${parts.map(encode).join('/')}${query ? `?${query}` : ''}`;
+}
+
+const LAST_PLACE = 'panel-last-place';
+/** Параметры адреса, которые у места всегда: свой раздел или раздел колонки. Остальные разовые (`?install`). */
+const LASTING = ['on'];
+
+/**
+ * Где пульт был: раздел, вкладка и открытое в ней, без разовых параметров ссылки. Окно приложения, закрытое и
+ * открытое снова, открывается там же (владелец 29.11). Помнится в этом браузере.
+ */
+export function rememberPlace(place: Place): void {
+    const query = Object.fromEntries(Object.entries(place.query).filter(([key]) => LASTING.includes(key)));
+    try {
+        localStorage.setItem(LAST_PLACE, hashOf({ ...place, query }));
+    } catch {
+        // приватное окно: место не помнится
+    }
+}
+
+/** Место, где пульт был в прошлый раз; null — не помнится. */
+export function lastPlace(): Place | null {
+    try {
+        const saved = localStorage.getItem(LAST_PLACE);
+        return saved ? parsePlace(saved) : null;
+    } catch {
+        return null;
+    }
 }
 
 /** Записать место в адрес: новый шаг истории (назад вернёт прежнее) или замена текущего. */

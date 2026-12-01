@@ -328,6 +328,39 @@ async fn a_held_key_keeps_the_thought_through_a_pause_until_it_is_let_go() {
     assert!(text.contains("чтобы") && text.contains("доллара"), "{text}");
 }
 
+/// The pill shows the words while the person still speaks (docs/plans/voice-pill.md).
+#[tokio::test(start_paused = true)]
+async fn the_words_heard_so_far_show_while_the_person_still_speaks() {
+    let rig = rig(Script::saying("Делаю."), &["сделай виджет чтобы", "показывал курс доллара"]);
+    rig.channel.press_held();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&[silence(400), voice(1200), silence(2500)].concat());
+    until_in(&rig, "the first piece is shown", || rig.channel.view().heard.as_deref() == Some("сделай виджет чтобы"))
+        .await;
+    assert_eq!(rig.channel.view().state, State::Listening, "the key is still down");
+    rig.port.hear(&[voice(1000), silence(600)].concat());
+    // The rest of the thought reaches the ear before the key goes up.
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    rig.channel.release(6_000);
+    until_in(&rig, "the whole thought reaches Thinking", || rig.script.phrases().len() == 1).await;
+    assert_eq!(rig.channel.view().heard, None, "the words go with the thought");
+}
+
+/// The pill underlines the answer's phrase that sounds now.
+#[tokio::test(start_paused = true)]
+async fn the_phrase_that_sounds_now_is_in_the_view() {
+    let script = Script::answering(|_| vec![Does::say("Раз."), Does::say("Два."), Does::end(Outcome::Answered)]);
+    let rig = rig(script, &["посчитай"]);
+    *rig.port.speed.lock().unwrap() = 50.0;
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(700));
+    until_in(&rig, "the first phrase sounds", || rig.channel.view().saying.as_deref() == Some("Раз.")).await;
+    until_in(&rig, "the second phrase sounds", || rig.channel.view().saying.as_deref() == Some("Два.")).await;
+    until("the channel is quiet again", || rig.channel.view().state == State::Quiet).await;
+    assert_eq!(rig.channel.view().saying, None);
+}
+
 fn with_key(rig: &Rig, activation: KeyActivation, auto_end: bool) {
     let voice_settings = TalkVoice { activation, auto_end, ..TalkVoice::default() };
     rig.settings.set(&TALK_VOICE, &voice_settings, None).unwrap();
@@ -445,6 +478,10 @@ async fn a_microphone_that_gives_nothing_stops_the_listening() {
     tokio::time::sleep(Duration::from_secs(31)).await;
     assert_eq!(rig.channel.view().state, State::Quiet, "a minute without sound: it stops");
     assert!(rig.script.phrases().is_empty());
+    assert_eq!(rig.channel.view().problem.as_deref(), Some("silent"), "the pill says why it stopped");
+    rig.channel.press();
+    until("it listens again", || rig.channel.view().state == State::Listening).await;
+    assert_eq!(rig.channel.view().problem, None, "a new try forgets the old problem");
 }
 
 fn ready_notice() -> Outside {

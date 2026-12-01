@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-d31a99a7e5b1",
-  "version": "2.1.2",
+  "version": "2.1.4",
   "title": "Список покупок",
-  "description": "Свой список покупок: «добавь молоко в список покупок», «что в списке покупок», «вычеркни хлеб из списка покупок», «очисти список покупок» — и виджет на столе пульта, где список пополняют и вычёркивают. Хранится у шлюза, без Яндекса. Поставляется выключенным: включённый, забирает фразы о списке покупок у Яндекса при маршруте «Сервисы аккаунта» «свой + Яндекс» (по умолчанию) или «свой». Оставить список Яндекса — маршрут «Яндекс» («Мозг» → «Маршруты») или выключить приложение.",
+  "description": "Свой список покупок голосом: «добавь молоко в список покупок», «что в списке покупок», «вычеркни хлеб из списка покупок», «очисти список покупок». На столе есть виджет, где список пополняют и вычёркивают. Список хранится в DuoWave, Яндекс его не видит. Приложение приходит выключенным. Когда его включают, фразы о списке покупок слышит оно, а не Яндекс. Чтобы оставить список Яндекса, выключите приложение или выберите «Яндекс» в строке «Сервисы аккаунта»: «Настройки» → «Устройства» → колонка → «Что умеет колонка».",
   "api": "^2",
   "runs": [
     "pc",
@@ -23,9 +23,41 @@
   "locales": {
     "en": {
       "title": "Shopping list",
-      "description": "Your own shopping list: “add milk to the shopping list”, “what is on the shopping list”, “cross bread off the shopping list”, “clear the shopping list” — and a widget on the panel desk where the list is filled and crossed off. Kept by the gateway, without Yandex. Ships switched off: once on, it takes the shopping-list phrases from Yandex when the “Account services” route is “own + Yandex” (the default) or “own”.",
+      "description": "Your own shopping list by voice: “add milk to the shopping list”, “what is on the shopping list”, “cross bread off the shopping list”, “clear the shopping list”. A widget on the desk lets you add to the list and cross items off. The list is kept in DuoWave, Yandex does not see it. The app comes switched off. Once it is on, it hears the shopping-list phrases instead of Yandex. To keep Yandex’s list, switch the app off or pick “Yandex” in the “Account services” row: Settings → Devices → the speaker → What the speaker can do.",
       "cards": {
         "list": "Shopping list"
+      },
+      "intents": {
+        "addSay": [
+          "add {item} to the shopping list",
+          "add {item} to my shopping list",
+          "put {item} on the shopping list",
+          "put {item} on my shopping list",
+          "we need to buy {item}",
+          "i need to buy {item}"
+        ],
+        "listSay": [
+          "what is on the shopping list",
+          "what's on the shopping list",
+          "what's on my shopping list",
+          "read the shopping list",
+          "read my shopping list",
+          "what do i need to buy",
+          "what do we need to buy"
+        ],
+        "removeSay": [
+          "remove {item} from the shopping list",
+          "remove {item} from my shopping list",
+          "cross {item} off the shopping list",
+          "cross {item} off my shopping list",
+          "delete {item} from the shopping list"
+        ],
+        "clearSay": [
+          "clear the shopping list",
+          "clear my shopping list",
+          "delete the shopping list",
+          "we bought everything"
+        ]
       }
     }
   },

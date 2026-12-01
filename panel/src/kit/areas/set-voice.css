@@ -1,0 +1,90 @@
+/* «Голос и слух» (docs/plans/one-interface.md, stage 6; board `SetVoice`): what the kit has no part for. Rows that wrap
+   their controls under the title on a narrow page, the talk key's chip, the microphone's level, the voice lab's
+   passage and takes. Tokens only (`--k-*`), so the dark theme and a person's own colours come for free. */
+
+/* A row whose controls go under the title when the page is narrow (the board's «Клавиша разговора», «Где
+   распознавать»): the title keeps at least 160 or 200 points, the rest wraps. */
+.k-set-voice-wrap { flex-wrap: wrap; }
+.k-set-voice-wrap > .k-row-main { flex: 1 1 200px; }
+.k-set-voice-wrap.is-seg > .k-row-main { flex-basis: 160px; }
+.k-set-voice-wrap > .k-row-end { flex-wrap: wrap; }
+.k-set-voice-wrap > .k-row-main + .k-row-value { flex: none; }
+
+/* The talk key as the board draws it: a small mono key on the card colour. */
+.k-set-voice-key {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    padding: 0 12px;
+    box-sizing: border-box;
+    border-radius: var(--k-r-tile);
+    background: var(--k-card);
+    box-shadow: var(--k-ring);
+    font-family: var(--k-font-mono);
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--k-text);
+    white-space: nowrap;
+}
+.k-set-voice-key.is-waiting { box-shadow: var(--k-ring-strong); }
+
+/* «#/settings/voice/hearing» scrolls here: the section stops under the top bar, not behind it. */
+.k-set-voice-anchor { scroll-margin-top: 16px; }
+
+/* The microphone's level while it is checked. */
+.k-set-voice-meter { height: 6px; border-radius: var(--k-r-pill); background: var(--k-tabs); overflow: hidden; }
+.k-set-voice-meter > span { display: block; height: 6px; border-radius: var(--k-r-pill); background: var(--k-ink); transition: width 0.1s linear; }
+.k-set-voice-meter.is-loud > span { background: var(--k-danger); }
+
+/* A row's own line under it: a progress, a problem, the buttons of a voice. */
+.k-set-voice-under { display: flex; flex-direction: column; gap: 8px; padding: 0 16px 12px 60px; min-width: 0; }
+.k-set-voice-under.is-flat { padding-left: 16px; }
+.k-set-voice-under.is-inner { padding: 8px 0 0; }
+.k-set-voice-under .k-chips { gap: 6px; }
+.k-set-voice-note { margin: 0; font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-set-voice-note.is-ok { color: var(--k-accent-text); }
+.k-set-voice-note.is-warn { color: var(--k-warn); }
+.k-set-voice-note.is-error { color: var(--k-danger); }
+
+/* A form inside a window: its fields stand as far apart as the window's sections. */
+.k-set-voice-form { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+
+/* Filters of the voices' catalog: language, quality, a search. */
+.k-set-voice-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.k-set-voice-filters > .k-select { flex: 1 1 160px; width: auto; }
+.k-set-voice-filters > .k-search { flex: 2 1 220px; }
+.k-set-voice-filters > .k-input { flex: 1 1 200px; width: auto; }
+
+/* The voice lab: the passage to read and the take's buttons. */
+.k-set-voice-passage { margin: 0; padding: 16px; border-radius: var(--k-r-card); background: var(--k-card); font-size: 17px; line-height: 26px; color: var(--k-text); }
+.k-set-voice-log { margin: 0; font-family: var(--k-font-mono); font-size: 12px; line-height: 18px; color: var(--k-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-set-voice-choice { cursor: pointer; }
+.k-set-voice-choice[aria-checked='true'] { box-shadow: inset 0 0 0 2px var(--k-ink); }
+.k-set-voice-choice[aria-disabled='true'] { opacity: 0.5; cursor: default; }
+.k-set-voice-choice:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-set-voice-group > .k-set-voice-choice:first-child { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
+.k-set-voice-group > .k-set-voice-choice:last-child { border-bottom-left-radius: var(--k-r-card); border-bottom-right-radius: var(--k-r-card); }
+.k-set-voice-mark {
+    width: 20px;
+    height: 20px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    box-shadow: inset 0 0 0 1.5px var(--k-line);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--k-on-ink);
+}
+.k-set-voice-mark.is-on { background: var(--k-ink); box-shadow: none; }
+
+@media (max-width: 760px) {
+    .k-set-voice-under { padding-left: 16px; }
+    .k-set-voice-under.is-inner { padding-left: 0; }
+    /* On a phone the controls of a wrapping row stand on their own line, under the title, not under the tile. */
+    .k-set-voice-wrap > .k-row-end { flex-basis: 100%; }
+    .k-set-voice-wrap > .k-tile ~ .k-row-end { padding-left: 44px; }
+}
+
+/* A voice chip with its «Послушать» next to it (stage 10, item 4). */
+.k-set-voice-pair { display: inline-flex; align-items: center; gap: 2px; }

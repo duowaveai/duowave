@@ -44,4 +44,9 @@ pub trait ModelHelpers: Send + Sync {
     fn model_helpers(&self) -> Vec<ModelHelper>;
     /// Whether the regulator lets a question go this far.
     fn lets(&self, reach: Reach) -> bool;
+    /// The device the person chose for thinking («Где работает», docs/plans/one-interface.md, stage 10): an entry's id,
+    /// or `self` for this computer's model servers. A model of the home goes there while it gives a model.
+    fn chosen_device(&self) -> Option<String> {
+        None
+    }
 }

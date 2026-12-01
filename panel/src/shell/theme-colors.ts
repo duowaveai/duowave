@@ -103,6 +103,7 @@ export function paletteFromAnchors(anchors: Anchors, base: Palette): Palette {
         sub: alpha(text, light ? 0.58 : 0.62),
         mute: alpha(text, light ? 0.4 : 0.42),
         'glass-bg': step(0.035),
+        card: step(0.045),
         'glass-border': line,
         'strong-bg': raised,
         'strong-border': line,

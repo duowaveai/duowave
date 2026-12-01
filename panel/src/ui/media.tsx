@@ -6,6 +6,8 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import { api } from '../api';
 import { useAudio } from '../audio';
 import { tr } from '../i18n';
+import { KPlay, KStop } from '../kit/icons';
+import '../kit/areas/windows.css';
 
 const cache = new Map<string, Promise<string | null>>();
 
@@ -49,7 +51,7 @@ export const safeColor = (color?: string | null): string | undefined => (color &
 export function VoiceMark() {
     const id = useId();
     return (
-        <svg class="char-mark" viewBox="0 0 96 96" aria-hidden="true">
+        <svg class="k-win-x-mark" viewBox="0 0 96 96" aria-hidden="true">
             <defs>
                 <linearGradient id={id} x1="0.15" y1="0.95" x2="0.85" y2="0.1">
                     <stop offset="0" stop-color="#D02CF2" />
@@ -73,7 +75,10 @@ export function VoiceMark() {
 export const markOf = (character?: { id: string; builtin: boolean } | null): 'voice' | undefined =>
     character?.builtin && character.id === 'alice' ? 'voice' : undefined;
 
-/** Аватар: картинка пакета, а без неё — свой знак (mark) или первая буква имени на цвете персонажа. */
+/**
+ * Аватар: картинка пакета, а без неё — свой знак (mark) или первая буква имени в цвете персонажа, в белом круге с
+ * тонким кольцом, как значок в шапке окна на досках (docs/plans/one-interface.md, stage 9).
+ */
 export function Avatar({
     src,
     title,
@@ -89,7 +94,7 @@ export function Avatar({
 }) {
     const url = useMediaUrl(src);
     const tint = safeColor(color);
-    const cls = `${size === 'sm' ? 'char-avatar char-avatar-sm' : size === 'lg' ? 'char-avatar char-avatar-lg' : 'char-avatar'}${!url && mark ? ' char-avatar-mark' : ''}`;
+    const cls = `k-win-x-avatar${size === 'sm' ? ' is-sm' : size === 'lg' ? ' is-lg' : ''}${!url && mark ? ' is-mark' : ''}`;
     return (
         <span class={cls} style={tint ? { '--char-color': tint } : undefined} aria-hidden="true">
             {url ? <img src={url} alt="" /> : mark === 'voice' ? <VoiceMark /> : (title.trim()[0] ?? '?').toUpperCase()}
@@ -97,8 +102,9 @@ export function Avatar({
     );
 }
 
-/** ▶ послушать фразу-пробник: слышно до установки и без модели. Звучит одно за раз. */
-export function PlayButton({ id, url, label, className = 'char-play' }: { id: string; url?: string | null; label: string; className?: string }) {
+/** ▶ послушать фразу-пробник: слышно до установки и без модели. Звучит одно за раз. `className` — для экранов, что
+ *  ещё ставят свой вид. */
+export function PlayButton({ id, url, label, className = 'k-win-x-play' }: { id: string; url?: string | null; label: string; className?: string }) {
     const audio = useAudio();
     if (!url) return null;
     const key = `media:${id}:${url}`;
@@ -109,12 +115,13 @@ export function PlayButton({ id, url, label, className = 'char-play' }: { id: st
             class={className}
             aria-pressed={playing}
             aria-label={playing ? tr.ui.stop : tr.ui.listen(label)}
+            title={playing ? tr.ui.stop : tr.ui.listen(label)}
             onClick={(event) => {
                 event.stopPropagation();
                 void audio.toggle(key, () => api.media(url));
             }}
         >
-            {playing ? '■' : '▶'}
+            {playing ? <KStop size={16} /> : <KPlay size={16} />}
         </button>
     );
 }

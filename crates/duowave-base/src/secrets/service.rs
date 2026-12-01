@@ -10,7 +10,7 @@ use std::sync::{Arc, RwLock};
 use rusqlite::params;
 use serde::Serialize;
 
-use super::secret_box::{hint, load_key, open, seal, Key, Sealed};
+use super::secret_box::{hint, load_key_in, open, seal, Key, KeyPlace, LoadedKey, Sealed};
 use crate::platform::http::ApiError;
 use crate::storage::db::Db;
 use crate::utils::time::now_iso;
@@ -55,7 +55,19 @@ pub struct SecretsService {
 impl SecretsService {
     /// The secrets of the database, opened with the key in `state_dir` (made when there is none).
     pub fn new(db: Arc<Db>, state_dir: Option<&Path>) -> std::io::Result<SecretsService> {
-        let loaded = load_key(state_dir)?;
+        SecretsService::opened(db, state_dir, KeyPlace::File)
+    }
+
+    /// The secrets of the database, opened with the key `place` keeps for `state_dir`: the desktop app on a Mac keeps
+    /// it in the Keychain.
+    pub fn opened(db: Arc<Db>, state_dir: Option<&Path>, place: KeyPlace) -> std::io::Result<SecretsService> {
+        let loaded = load_key_in(state_dir, place)?;
+        Ok(SecretsService::with_key(db, loaded))
+    }
+
+    /// The secrets opened with a loaded key. Those that open only with the other key found beside it (an older build
+    /// made one while the key was in the Keychain, hand check 30.11) are sealed again with this key, so they stay.
+    fn with_key(db: Arc<Db>, loaded: LoadedKey) -> SecretsService {
         let rows: Vec<(String, Sealed)> = db
             .with(|c| {
                 let mut statement = c.prepare("SELECT id, ciphertext, iv, tag FROM secrets")?;
@@ -65,24 +77,42 @@ impl SecretsService {
                 rows.collect()
             })
             .unwrap_or_default();
+        let place = match (&loaded.file, loaded.keychain) {
+            (Some(file), _) => file.display().to_string(),
+            (None, true) => "the key in the Keychain".into(),
+            (None, false) => "this key".into(),
+        };
         let mut values = BTreeMap::new();
         let mut unreadable = 0;
+        let mut again = Vec::new();
         for (id, sealed) in rows {
-            match open(&loaded.key, &id, &sealed) {
-                Some(value) => {
-                    values.insert(id, value);
-                }
-                None => unreadable += 1,
+            if let Some(value) = open(&loaded.key, &id, &sealed) {
+                values.insert(id, value);
+            } else if let Some(value) = loaded.other.as_ref().and_then(|other| open(other, &id, &sealed)) {
+                again.push(id.clone());
+                values.insert(id, value);
+            } else {
+                unreadable += 1;
             }
+        }
+        let created = loaded.created;
+        let service = SecretsService { db, key: loaded.key, values: RwLock::new(values) };
+        let sealed_again = again
+            .iter()
+            .filter(|id| service.get(id).is_some_and(|value| service.set(id, Some(&value)).is_ok()))
+            .count();
+        if sealed_again > 0 {
+            tracing::info!(
+                "{sealed_again} secret(s) sealed with another key by an older build: sealed again with {place}"
+            );
         }
         if unreadable > 0 {
             tracing::warn!(
-                "{unreadable} secret(s) do not open with {}{}: enter them again in the panel",
-                loaded.file.as_ref().map(|f| f.display().to_string()).unwrap_or_else(|| "this key".into()),
-                if loaded.created { " (made just now)" } else { "" }
+                "{unreadable} secret(s) do not open with {place}{}: enter them again in the panel",
+                if created { " (made just now)" } else { "" }
             );
         }
-        Ok(SecretsService { db, key: loaded.key, values: RwLock::new(values) })
+        service
     }
 
     pub fn get(&self, id: &str) -> Option<String> {
@@ -185,6 +215,45 @@ mod tests {
         assert!(again.ids("mcp:").is_empty());
         again.set("llm:claude:key", Some("")).unwrap();
         assert!(!again.has("llm:claude:key"));
+    }
+
+    /// Hand check 30.11: an older build ran while the key was in the Keychain, made a key file of its own and sealed
+    /// three secrets with it. The Keychain's key opens the rest, and those three are sealed again with it.
+    #[test]
+    fn secrets_an_older_build_sealed_with_its_own_key_are_sealed_again() {
+        let db = Arc::new(Db::memory());
+        let (keychain, older) = (super::super::secret_box::fresh(), super::super::secret_box::fresh());
+        let loaded =
+            |key: &Key, other: Option<Key>| LoadedKey { key: *key, created: false, file: None, keychain: true, other };
+        SecretsService::with_key(db.clone(), loaded(&keychain, None))
+            .set("llm:duowave:key", Some("dw-0123456789"))
+            .unwrap();
+        SecretsService::with_key(db.clone(), loaded(&older, None)).set("panel:secret", Some("panel-abcdefgh")).unwrap();
+        let secrets = SecretsService::with_key(db.clone(), loaded(&keychain, Some(older)));
+        assert_eq!(secrets.get("llm:duowave:key").as_deref(), Some("dw-0123456789"));
+        assert_eq!(secrets.get("panel:secret").as_deref(), Some("panel-abcdefgh"));
+        let again = SecretsService::with_key(db, loaded(&keychain, None));
+        assert_eq!(again.get("panel:secret").as_deref(), Some("panel-abcdefgh"), "sealed with the Keychain's key now");
+    }
+
+    /// A copy of a live data folder after an older build ran on it: SECRETS_COPY_DIR holds `duowave.sqlite`, `main.key`
+    /// (the Keychain's key as a key file) and `other.key` (the older build's). Every secret opens, and opens with the main
+    /// key alone after. Run by hand: `SECRETS_COPY_DIR=… cargo test -p duowave-base --lib live_copy -- --ignored`.
+    #[test]
+    #[ignore]
+    fn a_live_copy_with_an_older_builds_key_keeps_every_secret() {
+        let dir = std::path::PathBuf::from(std::env::var("SECRETS_COPY_DIR").expect("SECRETS_COPY_DIR"));
+        let key = |name: &str| super::super::secret_box::file_key(&dir.join(name)).unwrap().expect(name);
+        let db = Arc::new(Db::open(Some(&dir)).unwrap());
+        let rows: usize =
+            db.with(|c| c.query_row("SELECT COUNT(*) FROM secrets", [], |r| r.get::<_, i64>(0))).unwrap() as usize;
+        let loaded =
+            |other: Option<Key>| LoadedKey { key: key("main.key"), created: false, file: None, keychain: true, other };
+        let secrets = SecretsService::with_key(db.clone(), loaded(Some(key("other.key"))));
+        assert_eq!(secrets.ids("").len(), rows, "every secret opens");
+        let again = SecretsService::with_key(db, loaded(None));
+        assert_eq!(again.ids("").len(), rows, "and with the main key alone after");
+        println!("{rows} secret(s) open");
     }
 
     #[test]

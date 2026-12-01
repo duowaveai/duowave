@@ -48,7 +48,7 @@ crate::route_needs!(
 /// The pair's door's words (the station's old panel, a 0.11 computer): «Модель» off while «Мозг» on the station answers
 /// with the computer's model — its row cannot leave while a choice answers with it, so the switch is refused.
 pub fn model_answers() -> String {
-    crate::tr!("Модель компьютера сейчас отвечает в «Мышлении» колонки — сначала выберите там другую модель.")
+    crate::tr!("Модель компьютера сейчас отвечает колонке. Сначала выберите в «Модели» колонки другую.")
 }
 
 /// The connection and its state, for both panels.
@@ -233,7 +233,7 @@ pub fn check_model_kept(
     if model_kept(helpers, brain, id, without) {
         let name = helpers.entry(id).map(|entry| entry.name).unwrap_or_default();
         return Err(ApiError::conflict(crate::tr!(
-            "Модель Турбо «{name}» сейчас отвечает в «Мышлении» — сначала выберите там другую модель.",
+            "Модель Турбо «{name}» сейчас отвечает дому. Сначала выберите в «Модели» другую.",
             name = name
         )));
     }
@@ -405,7 +405,7 @@ mod tests {
         let page = check_model_kept(&station.helpers, &brain, HOME_COMPUTER, &[Ability::Model]).unwrap_err();
         assert_eq!(
             (page.status.as_u16(), page.message.as_str()),
-            (409, "Модель Турбо «Турбо a» сейчас отвечает в «Мышлении» — сначала выберите там другую модель."),
+            (409, "Модель Турбо «Турбо a» сейчас отвечает дому. Сначала выберите в «Модели» другую."),
             "the new page's «Не брать у него: модель» too, naming the helper (as it names itself, item 48)"
         );
         assert!(check_model_kept(&station.helpers, &brain, "home-b", &[Ability::Model]).is_ok(), "another helper's");

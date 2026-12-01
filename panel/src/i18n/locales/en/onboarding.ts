@@ -22,8 +22,13 @@ const en: Translation<typeof ru> = {
         move: 'Move',
         character: 'Character',
         try: 'Try it',
-        store: 'MagicPlace',
+        store: 'Catalog',
         status: 'Your home',
+        mic: 'Microphone',
+        ai: 'Your AI',
+        hello: 'First phrase',
+        agent: 'Agent',
+        tools: 'Tools',
     },
 
     whereTitle: 'Your home',
@@ -44,10 +49,10 @@ const en: Translation<typeof ru> = {
     choiceComputerSub: 'For when there is no speaker. To say something, hold ⌥ Space or press “Say”. When a speaker appears, the hub moves to it.',
     choiceStationPc: 'Hub: the speaker, the computer is Turbo',
     choiceStationPcSub:
-        'Talk to the speaker: “Alice, …”. While the computer is on, it helps: speaks the answers, recognises speech, takes heavy tasks.',
+        'Talk to the speaker as usual. While the computer is on, it helps: speaks the answers, recognises speech, takes heavy tasks.',
     choiceStation: 'Hub: the speaker',
     choiceStationSub:
-        'Everything runs on the speaker, so the computer can be turned off. A cloud model answers; the voice is Alice’s or a cloud one.',
+        'Everything runs on the speaker, so the computer can be turned off. A cloud model answers. The voice is the speaker’s or a cloud one.',
     schemeModel: 'a model you pick',
     map: {
         home: 'Home',
@@ -64,7 +69,7 @@ const en: Translation<typeof ru> = {
         computerOff: 'can be turned off',
         models: 'Models',
         modelsSub: 'ChatGPT, Claude…',
-        alice: 'Alice',
+        alice: 'Speaker',
         aliceMusic: 'music, alarms',
         aliceVoice: 'recognises and speaks',
         stationNamed: (name: string) => `Speaker “${name}”`,
@@ -80,16 +85,16 @@ const en: Translation<typeof ru> = {
     linesComputer: [
         'Talk into the computer’s microphone: hold ⌥ Space or press “Say”.',
         'Character, memory, apps and games are all here, on the computer.',
-        'No music, alarms or Alice: that is the speaker’s job. You can connect it later.',
+        'No music, alarms or the speaker’s assistant: that is the speaker’s job. You can connect it later.',
     ],
     linesStationPc: [
-        'Talk to the speaker as usual: “Alice, …”. It always answers.',
+        'Talk to the speaker as usual. It always answers.',
         'While the computer is on, it helps: speaks the answers in the character’s voice, recognises speech, takes heavy tasks.',
-        'Computer off: the speaker still answers, through the cloud or as Alice.',
+        'Computer off: the speaker still answers, through the cloud or on its own.',
     ],
     linesStation: [
         'Works even when the computer is off.',
-        'A cloud model answers; the voice is Alice’s or a cloud one.',
+        'A cloud model answers. The voice is the speaker’s or a cloud one.',
         'Without the computer there is no help from it: answers in the character’s voice, speech recognised at home, heavy tasks. You can call it in later.',
     ],
     rootNote:
@@ -129,7 +134,7 @@ const en: Translation<typeof ru> = {
     helperComputerDone: (name: string) => `Done: this computer is the Turbo of the home “${name}”.`,
     helperCodeWindow: 'The connection code is on the home hub’s screen — type it here.',
     helperCodeSilent: (name: string) =>
-        `In the “Alice” mode the speaker “${name}” won’t say the code aloud. Open the home’s panel on your phone: this request is there with its code and an “Allow” button.`,
+        `In the “Speaker” mode the speaker “${name}” won’t say the code aloud. Open the home’s panel on your phone: this request is there with its code and an “Allow” button.`,
     helperCodeLabel: 'Connection code',
     helperCodeTries: (left) => `the code works for 5 minutes · ${left === 1 ? '1 try left' : `${left} tries left`}`,
     helperCodeEmpty: 'Enter the connection code — 6 digits.',
@@ -150,7 +155,7 @@ const en: Translation<typeof ru> = {
     // “What this computer gives” (onb/turbo.tsx)
     turboTitle: (name: string) => `What this computer gives the home “${name}”`,
     turboAbout:
-        'While the computer is on, it recognizes speech for the speaker, speaks in the character’s voice and runs the model. Switch off what you don’t need. The speaker will use the cloud or Alice’s voice instead.',
+        'While the computer is on, it recognizes speech for the speaker, speaks in the character’s voice and runs the model. Switch off what you don’t need. The speaker will use the cloud or its own voice instead.',
     turboLink: (name: string) => `Link with the speaker “${name}”`,
     turboLinkUp: 'The speaker can see the computer, helping works.',
     turboLinkDown: 'The speaker can’t see the computer. Allow DuoWave in the firewall and check that both are on the same network.',
@@ -185,22 +190,22 @@ const en: Translation<typeof ru> = {
     statusKeepUndo: 'Undo',
     statusFirewallThere: 'On the Turbo computer: Settings → This computer → “Allow in the firewall”.',
     statusWindowsVoice:
-        "You can leave it as it is: answers use Alice's voice. To bring the character's voice back, turn off Smart App Control: Windows Security → App & browser control → Smart App Control. This weakens Windows protection against unknown programs, so it is your call.",
+        "You can leave it as it is: answers use the speaker's voice. To bring the character's voice back, turn off Smart App Control: Windows Security → App & browser control → Smart App Control. This weakens Windows protection against unknown programs, so it is your call.",
     statusWindowsVoiceThere:
-        "On the computer with the character's voice: Windows Security → App & browser control → Smart App Control. Whether to turn it off is your call: it weakens Windows protection. Answers use Alice's voice meanwhile.",
+        "On the computer with the character's voice: Windows Security → App & browser control → Smart App Control. Whether to turn it off is your call: it weakens Windows protection. Answers use the speaker's voice meanwhile.",
     statusWindowsVoiceOpen: 'Open Windows settings',
     statusFound: (count: number) => (count === 1 ? 'Found one more speaker that isn’t in the home yet.' : `Found ${count} more speakers that aren’t in the home yet.`),
 
     brainTitle: 'Who will think about the answers?',
     brainAbout:
         'Choose which AI model will answer. You pay its service directly. OpenRouter is the easiest start: one sign-in, many models.',
-    brainLater: 'Without a model DuoWave can’t answer. You can pick one later in “Character” → “Thinking”.',
+    brainLater: 'Without a model DuoWave can’t answer. You can pick one later in “Settings” → “Model”.',
 
     speakerTitle: 'Let’s connect the speaker',
     speakerAbout: 'I’ll look at the speaker over SSH, show what I’ll change, and change it only after “Connect”. One button puts it back.',
     speakerConnect: 'Connect the speaker',
     speakerDone: (name: string) => `Speaker “${name}” is connected`,
-    speakerDoneSub: 'Alice answers for now, as before. Your own AI turns on with “Alice + your AI” on the desk.',
+    speakerDoneSub: 'The speaker answers for now, as before. Your own AI turns on with “Speaker + your AI” on the desk.',
     speakerLater: 'You can connect the speaker later: “Connect a speaker” on the desk.',
 
     moveTitleStation: 'Moving DuoWave onto the speaker',
@@ -217,14 +222,14 @@ const en: Translation<typeof ru> = {
 
     characterTitle: 'Who will talk to you?',
     characterAbout: 'A character is a manner and a voice. The model stays the same. Change it any time: “Character” in the dock.',
-    characterMore: 'More characters in MagicPlace: one tap to add, one to remove.',
+    characterMore: 'More characters are in the catalog: one tap to add, one to remove.',
 
     tryTitle: 'Try saying',
-    tryAboutStation: 'Say “Alice, …” to the speaker as usual. What gets made shows up on the desk. Tap a phrase to see how it goes.',
+    tryAboutStation: 'Talk to the speaker as usual. What gets made shows up on the desk. Tap a phrase to see how it goes.',
     tryAboutComputer:
         'Hold ⌥ Space and talk; let go and DuoWave thinks. Or the lime “Say” button in the dock. Tap a phrase to see how it goes.',
     tryAgain: 'Again',
-    wake: { station: 'Alice', computer: 'Deevi' },
+    wake: { station: 'the speaker’s word', computer: 'Deevi' },
     demos: {
         widget: { say: 'make a dollar rate widget', kind: 'a widget in a minute' },
         game: { say: 'make a game, a neon snake', kind: 'a game from a description' },
@@ -277,7 +282,7 @@ const en: Translation<typeof ru> = {
     sleepGrey: 'Sleep is off until you turn it on: “Memory” → “Settings”.',
 
     storeTitle: 'Everything you can add to DuoWave',
-    storeAbout: 'MagicPlace is the store inside DuoWave: characters, voices, manners and apps. One tap to add, one to remove.',
+    storeAbout: 'The DuoWave catalog has characters, voices, manners and apps. One tap to add, one to remove.',
     storeKinds: [
         { title: 'Apps', items: 'for the speaker and the computer, from the catalog' },
         { title: 'Characters', items: 'with their own voice and word, from the catalog and by invitation' },
@@ -287,7 +292,7 @@ const en: Translation<typeof ru> = {
     storeSigned: 'The catalog is signed: only checked things install. Every app says what it may do and where it runs.',
     storeOwn: 'Not in the catalog? Say what you need, and DuoWave makes the app itself, like the snake on the last step.',
     storeRecommended: 'Recommended here',
-    storeOpen: 'Open MagicPlace',
+    storeOpen: 'Open the catalog',
 
     againTitle: 'First steps',
     againAbout: 'Go through again: where DuoWave runs, which model answers, the character and example phrases.',

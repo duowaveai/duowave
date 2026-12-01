@@ -9,7 +9,9 @@
 //! - Read on every use: a change in the panel or a new key speaks from the next request, without a restart. The
 //!   recognizer and the voice are built again only when what they are built from changed.
 //!
-//! Only the station's gateway uses it: a computer hears and speaks with its own models.
+//! The station's gateway goes to the cloud after its helpers. A computer (docs/plans/onboarding-computer.md, parts D
+//! and E) hears and speaks with its own models unless the person chose the cloud for a part (`ComputerSpeech`, the
+//! setting `computer_speech`): then the cloud goes first, and the computer's model is not kept in memory.
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -24,7 +26,7 @@ use crate::core::identity::permissions::{CONNECTORS_VIEW, MODELS_MANAGE};
 use crate::operations::networks::is_local_url;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::secrets::SecretsService;
-use crate::settings::definitions::CLOUD_SPEECH;
+use crate::settings::definitions::{CLOUD_SPEECH, COMPUTER_SPEECH};
 use crate::settings::SettingsService;
 use crate::speech::asr::speech_recognizer::{create_recognizer, SpeechRecognizer};
 use crate::speech::tts::own_speech::OwnSpeech;
@@ -117,6 +119,57 @@ impl Stored {
     }
 }
 
+/// Where a part runs on a computer: its own models, or the cloud set up above.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    #[default]
+    Here,
+    Cloud,
+}
+
+/// The setting `computer_speech`: where a computer hears and speaks, and the variant that set it
+/// (docs/plans/onboarding-computer.md, part F). Thinking is the brain's own setting. The station never reads it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ComputerSpeech {
+    #[serde(default)]
+    pub hearing: Side,
+    #[serde(default)]
+    pub voice: Side,
+    /// «Слушать через интернет, пока скачивается»: the cloud hears while the computer's model is not ready yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub bridge: bool,
+    /// The variant that made these choices (`advised`, `local`, `cloud`); None — set part by part («Свой»).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    /// The household language whose default voice the gateway installed by itself: nobody chose it, so a new
+    /// language brings its own default. None — a person chose the voice, or none was installed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_voice: Option<String>,
+}
+
+impl ComputerSpeech {
+    pub fn read(settings: &SettingsService) -> ComputerSpeech {
+        settings.get(&COMPUTER_SPEECH, None).and_then(|value| serde_json::from_value(value).ok()).unwrap_or_default()
+    }
+
+    pub fn write(&self, settings: &SettingsService, actor: Option<crate::core::events::Actor>) -> Result<(), ApiError> {
+        let value = serde_json::to_value(self).map_err(ApiError::internal)?;
+        settings.set(&COMPUTER_SPEECH, &value, actor)
+    }
+
+    /// The cloud hears first: chosen for the hearing.
+    pub fn cloud_hears_first(&self) -> bool {
+        self.hearing == Side::Cloud
+    }
+
+    /// The cloud may hear at all: chosen, or as the bridge while the model downloads.
+    pub fn cloud_may_hear(&self) -> bool {
+        self.hearing == Side::Cloud || self.bridge
+    }
+}
+
 /// Where a service's key lives in the safe. OpenAI's and Groq's are the brain's.
 pub fn key_id(service: Service, part: Part) -> Option<String> {
     match service {
@@ -164,7 +217,7 @@ pub struct CloudSpeech {
     /// The .env's recognition and voice: the way when the panel set nothing, and what a cloud's config starts from.
     env_asr: AsrConfig,
     env_voice: Option<OwnSpeechConfig>,
-    /// Only the station's gateway hears and speaks through it.
+    /// It may hear and speak here: every gateway now (a computer only as its person chose, `ComputerSpeech`).
     active: bool,
     hearing: Mutex<Option<(AsrKey, Arc<dyn SpeechRecognizer>)>>,
     voice: Mutex<Option<(VoiceKey, Arc<OwnSpeech>)>>,
@@ -297,6 +350,20 @@ impl CloudSpeech {
         Some(speech)
     }
 
+    /// The cloud's voice in another of its voices, for one phrase («Послушать», docs/plans/one-interface.md, stage 10):
+    /// built for it, the kept one stays. None: no voice in the cloud is set up, or the name is no voice's name.
+    pub fn speech_in(&self, voice: &str) -> Option<OwnSpeech> {
+        let named = !voice.is_empty()
+            && voice.len() <= 64
+            && voice.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
+        if !self.active || !named {
+            return None;
+        }
+        let mut config = self.voice_config()?;
+        config.voice = voice.to_string();
+        Some(OwnSpeech::new(config))
+    }
+
     pub fn hears(&self) -> bool {
         self.active && self.hearing_config().is_some()
     }
@@ -407,10 +474,7 @@ impl CloudSpeech {
         match self.stored().part(part) {
             None | Some(Choice { service: Service::Off, .. }) => crate::tr!("Не настроено."),
             Some(choice) if choice.service != Service::Custom => {
-                crate::tr!(
-                    "Нет ключа {service}: вставьте его здесь или в «Мышлении».",
-                    service = choice.service.title()
-                )
+                crate::tr!("Нет ключа {service}: вставьте его здесь или в «Модели».", service = choice.service.title())
             }
             Some(_) => crate::tr!("Нет адреса сервиса."),
         }
@@ -485,7 +549,7 @@ pub struct Defaults {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CloudSpeechView {
-    /// This gateway hears and speaks through it (the station's); a computer's has its own models.
+    /// This gateway may hear and speak through it: the station after its helpers, a computer as its person chose.
     pub active: bool,
     pub hearing: PartView,
     pub voice: PartView,

@@ -31,11 +31,6 @@ type Icon = FunctionComponent<{ size?: number }>;
 
 /** Every ability of contracts 1 and 3 (the computer's devices and folders), in the order people see them. */
 export const ABILITIES: Ability[] = ['hearing', 'voice', 'model', 'messages', 'apps', 'devices', 'files', 'works', 'history', 'catalog'];
-/**
- * «Где сейчас» on the page, the rows the gateway sends; the widget shows the first three. A catalog row only in the
- * developer layer, and only when the gateway sends one (block 1's gateway does not).
- */
-export const WHERE_ROWS: Ability[] = ['hearing', 'model', 'voice', 'messages', 'apps', 'history'];
 
 export const ABILITY_ICONS: Record<Ability, Icon> = {
     hearing: IconEar,

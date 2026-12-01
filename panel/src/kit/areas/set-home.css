@@ -1,0 +1,189 @@
+/* «Устройства» and the rest of the settings (docs/plans/one-interface.md, stage 8; boards `SetDevices`, `SetDevice`,
+   `SetAdd`): the parts the kit has no part for. Only `--k-*` tokens, prefix `k-set-home-`. This sheet comes with the
+   screens' modules, so it loads before kit.css: a rule that changes a kit part names more classes than the kit's own. */
+
+/* ─── A device's page (board `SetDevice`) ─────────────────────── */
+.k-set-home-dev .k-section { gap: 6px; }
+.k-set-home-dev .k-group > .k-row { min-height: 48px; }
+
+.k-set-home-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.k-set-home-head-main > .k-state { white-space: normal; line-height: 19px; }
+
+/* Who does a thing now: a dot of where it happens (at home, a Turbo out of home, a cloud or Yandex) and the words. */
+.k-set-home-where { display: inline-flex; align-items: center; gap: 6px; }
+.k-set-home-where::before { content: ''; width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--k-off); }
+.k-set-home-where.is-own::before { background: var(--k-ok); }
+.k-set-home-where.is-agent::before { background: var(--k-agent); }
+.k-set-home-where.is-out::before { background: var(--k-out); }
+.k-set-home-where.is-bad::before { background: var(--k-danger); }
+
+/* Several lines under a row's title: facts plain, warnings in the warning colour. */
+.k-set-home-lines { display: flex; flex-direction: column; }
+.k-set-home-warn { color: color-mix(in srgb, var(--k-warn) 70%, var(--k-text)); }
+
+/* A row whose control (segments, a field) goes under the title when the place is narrow (board: «Кто отвечает»). */
+.k-group > .k-row.k-set-home-wrap { flex-wrap: wrap; gap: 6px 12px; padding-top: 8px; padding-bottom: 8px; }
+.k-set-home-wrap > .k-row-main { flex: 1 1 140px; }
+.k-set-home-control { flex: 0 1 auto; min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; }
+.k-set-home-control > .k-select { width: auto; min-width: 200px; max-width: 100%; height: 44px; }
+
+/* The list of devices: on a phone the state keeps its dot and drops its words, the row stays one line high. */
+@media (max-width: 480px) {
+    .k-set-home-narrow-hide { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+
+/* ─── «Добавить устройство» (board `SetAdd`) ───────────────────── */
+.k-set-home-kinds { display: flex; flex-wrap: wrap; gap: 12px; }
+.k-set-home-kind {
+    flex: 1 1 150px;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 16px;
+    border: 0;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font-family: inherit;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    cursor: pointer;
+}
+.k-set-home-kind[aria-pressed='true'] { box-shadow: var(--k-ring-strong); }
+.k-set-home-kind:disabled { background: var(--k-card); box-shadow: none; cursor: default; }
+.k-set-home-kind:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-set-home-kind-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.k-set-home-kind .k-tile { width: 36px; height: 36px; }
+.k-set-home-kind:disabled .k-tile, .k-set-home-kind:disabled .k-chip { background: var(--k-surface); }
+.k-set-home-kind-t { font-size: 15px; line-height: 22px; font-weight: 500; }
+.k-set-home-kind-s { font-size: 13px; line-height: 19px; color: var(--k-sub); }
+
+.k-set-home-steps { border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); display: flex; flex-direction: column; min-width: 0; }
+.k-set-home-steps-title { margin: 0; padding: 14px 20px 10px; font-size: 13px; line-height: 18px; font-weight: 400; color: var(--k-sub); }
+.k-set-home-steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.k-set-home-step { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 10px 12px 10px 20px; border-top: 1px solid var(--k-line-soft); }
+.k-set-home-step.is-top { align-items: flex-start; padding-top: 12px; padding-bottom: 12px; }
+.k-set-home-step-mark {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: 999px;
+    background: var(--k-chip);
+    color: var(--k-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 500;
+}
+.k-set-home-step-mark.is-now { background: var(--k-ink); color: var(--k-on-ink); }
+.k-set-home-step-mark.is-done { background: color-mix(in srgb, var(--k-ok) 14%, var(--k-surface)); color: var(--k-accent-text); }
+.k-set-home-step-main { flex: 1 1 240px; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.k-set-home-step-head { display: flex; flex-direction: column; }
+.k-set-home-step.is-top .k-set-home-step-head { padding-top: 3px; }
+.k-set-home-step-t { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); }
+.k-set-home-step-s { font-size: 13px; line-height: 19px; color: var(--k-sub); }
+.k-set-home-step-done { font-size: 13px; line-height: 18px; color: var(--k-accent-text); }
+.k-set-home-step-form { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+
+/* A code of six digits, a box each (board `SetAdd`), and the same code big in the line over every place. */
+.k-set-home-code { display: flex; flex-wrap: wrap; gap: 6px; }
+.k-set-home-code > span {
+    width: 40px;
+    height: 52px;
+    border-radius: 10px;
+    background: var(--k-card);
+    color: var(--k-text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--k-font-mono);
+    font-size: 22px;
+}
+.k-set-home-figure { font-family: var(--k-font-head); font-weight: 300; font-size: 40px; line-height: 44px; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--k-text); }
+
+.k-set-home-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* ─── A row one picks from a few (kit/areas/set-home.tsx, `ChoiceRow`) ─── */
+.k-set-home-radio {
+    width: 22px;
+    height: 22px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    box-shadow: inset 0 0 0 2px var(--k-switch-off);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--k-on-ink);
+}
+[aria-checked='true'] > .k-set-home-radio { background: var(--k-ink); box-shadow: none; }
+.k-row-link.k-set-home-choice:disabled { cursor: default; }
+.k-row-link.k-set-home-choice:disabled:hover { background: transparent; }
+.k-row-link.k-set-home-choice:disabled:not([aria-checked='true']) { opacity: 0.55; }
+
+/* ─── A speaker's look (stations.tsx, `LookEditor`) ───────────── */
+.k-set-home-look { display: flex; align-items: center; gap: 16px; min-width: 0; }
+.k-set-home-look-art { flex: none; width: clamp(84px, 30%, 116px); }
+.k-set-home-look-side { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.k-set-home-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
+.k-set-home-swatch {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #ffffff;
+    box-shadow: inset 0 0 0 1px var(--k-line);
+    cursor: pointer;
+}
+.k-set-home-swatch[aria-checked='true'] { box-shadow: 0 0 0 2px var(--k-surface), 0 0 0 4px var(--k-ink); }
+.k-set-home-swatch:disabled { cursor: default; }
+.k-set-home-swatch:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 4px; }
+
+/* ─── Small parts of the pages and windows ────────────────────── */
+/* A block inside a group of rows that is not a row: a slider, a list chosen elsewhere, notes of a choice. */
+.k-set-home-block { padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* «Выше» in the order of the Turbos: the kit's «down» turned over. */
+.k-set-home-up { transform: rotate(180deg); }
+/* A slider: the answer's volume of a room. */
+.k-set-home-range { width: 100%; height: 44px; margin: 0; accent-color: var(--k-ink); cursor: pointer; }
+.k-set-home-range:disabled { opacity: 0.4; cursor: default; }
+/* A text that is code: a JSON setting, a key, a report. */
+.k-textarea.k-set-home-code-field { font-family: var(--k-font-mono); font-size: 13px; line-height: 19px; }
+/* A key shown once: mono, it breaks anywhere instead of leaving the place. */
+.k-set-home-secret { font-family: var(--k-font-mono); font-size: 13px; line-height: 19px; overflow-wrap: anywhere; color: var(--k-text); }
+/* Numbers of a row of facts (the thinking's numbers, a session). */
+.k-set-home-num { font-variant-numeric: tabular-nums; }
+/* Release notes keep their lines. */
+.k-set-home-notes { white-space: pre-line; }
+
+/* ─── «История разговоров» (journal.tsx) ──────────────────────── */
+.k-set-home-req-time { flex: none; width: 44px; padding-top: 2px; font-size: 13px; line-height: 19px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-set-home-req .k-row-main { gap: 2px; }
+.k-set-home-clamp { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+/* The trip of a request: its steps by length, in the colour of who did each; a going step blinks. */
+.k-set-home-trip { display: flex; gap: 2px; height: 4px; margin: 4px 0 2px; border-radius: 2px; overflow: hidden; }
+.k-set-home-trip > span { flex: 1 1 0; min-width: 4px; background: var(--k-off); }
+.k-set-home-trip > .is-own { background: var(--k-ok); }
+.k-set-home-trip > .is-out { background: var(--k-out); }
+.k-set-home-trip > .is-agent { background: var(--k-agent); }
+.k-set-home-trip > .is-going { animation: k-blink 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .k-set-home-trip > .is-going { animation: none; } }
+.k-set-home-steps-of { margin: 0; padding: 0 16px 12px 72px; list-style: none; display: flex; flex-direction: column; gap: 3px; font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-set-home-step-of { color: var(--k-text); font-weight: 500; }
+@media (max-width: 480px) { .k-set-home-steps-of { padding-left: 16px; } }
+.k-group > .k-set-home-req:first-child > .k-row { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
+.k-group > .k-set-home-req:last-child > .k-row:last-child { border-bottom-left-radius: var(--k-r-card); border-bottom-right-radius: var(--k-r-card); }
+
+/* ─── «Люди и доступ» (settings.tsx) ──────────────────────────── */
+/* A person: its row and, opened, what may not be done by voice. */
+.k-group > .k-set-home-person:first-child > .k-row { border-top-left-radius: var(--k-r-card); border-top-right-radius: var(--k-r-card); }
+/* Fields side by side where there is room: the current and the new password. */
+.k-set-home-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }

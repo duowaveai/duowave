@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-8c4a0cef4bae",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "title": "Календарь",
   "description": "Ваш календарь голосом и виджетом на столе пульта: что сегодня, завтра и на неделе. Календарь — по ссылке iCal (.ics), её дают Google, Яндекс и iCloud; без входа в аккаунт, только чтение. Ссылка — в настройках приложения. Время — по поясу календаря, «сегодня» голосом — по поясу колонки.",
   "api": "^2",
@@ -47,6 +47,21 @@
       },
       "cards": {
         "events": "Calendar"
+      },
+      "intents": {
+        "agendaSay": [
+          "what do i have today",
+          "what do i have tomorrow",
+          "what do i have this week",
+          "what's on my calendar",
+          "what's on my calendar today",
+          "what's on my calendar tomorrow",
+          "what's on my calendar this week",
+          "what are my plans for today",
+          "what are my plans for tomorrow",
+          "what's on today",
+          "what's on tomorrow"
+        ]
       }
     }
   },

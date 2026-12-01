@@ -129,6 +129,10 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "voice_pending",
     // The station's cloud hearing and voice (src/speech/cloud_speech.rs): the station's own.
     "cloud_speech",
+    // Where a computer hears and speaks, and the variant that set it (src/speech/cloud_speech.rs): the computer's own.
+    "computer_speech",
+    // Who this computer's app window signs in as without a password (src/access): the computer's own.
+    "panel_window_owner",
     // The station's own name and device as the computer knows them: a move brings them (`MOVE_SETS`).
     "station_self",
     // The apps' history: where each gateway keeps its own and how much (plugins/history/gc.rs).

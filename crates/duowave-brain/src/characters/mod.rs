@@ -28,9 +28,7 @@ use serde_json::Value;
 
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::dialog::persona_service::PersonaSource;
-use crate::dialog::system_prompt::{
-    alice_positions, alice_text, alice_tones, is_package_character, persona_presets, ALICE,
-};
+use crate::dialog::system_prompt::{alice_positions, alice_text, is_package_character, persona_presets, ALICE};
 use crate::dialog::PersonaService;
 use crate::platform::http::ApiError;
 use crate::settings::definitions::Persona;
@@ -515,7 +513,7 @@ impl CharactersService {
             .map(|preset| self.personas.shown(preset))
             .map(|preset| CharacterView {
                 gender: (preset.id == ALICE).then_some(Gender::Female),
-                tones: if preset.id == ALICE { alice_tones() } else { Vec::new() },
+                tones: if preset.id == ALICE { self.personas.builtin_tones() } else { Vec::new() },
                 id: preset.id,
                 title: preset.title,
                 description: Some(preset.description),

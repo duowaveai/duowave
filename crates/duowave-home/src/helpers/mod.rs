@@ -68,7 +68,7 @@ use crate::ear::mode::ModeService;
 use crate::operations::networks::is_local_url;
 use crate::platform::http::ApiError;
 use crate::secrets::{SecretMask, SecretsService};
-use crate::settings::definitions::{HelperPin, PanelMode, AWAY as AWAY_SETTING, HELPERS, HELPER_PINS};
+use crate::settings::definitions::{HelperPin, PanelMode, AWAY as AWAY_SETTING, HELPERS, HELPERS_CHOSEN, HELPER_PINS};
 use crate::settings::SettingsService;
 use crate::speech::asr::speech_recognizer::SpeechRecognizer;
 use crate::speech::tts::own_speech::OwnSpeech;
@@ -148,6 +148,17 @@ pub fn key_secret(id: &str) -> String {
 pub enum Giver {
     Itself,
     Helper(Arc<RemoteHelper>),
+}
+
+impl Giver {
+    /// The same giver: itself, or the same entry.
+    fn same(&self, other: &Giver) -> bool {
+        match (self, other) {
+            (Giver::Itself, Giver::Itself) => true,
+            (Giver::Helper(one), Giver::Helper(other)) => one.id() == other.id(),
+            _ => false,
+        }
+    }
 }
 
 /// This gateway's own parts seen as a helper — the built-in helper of a computer that is not in the station role
@@ -238,13 +249,19 @@ pub struct DoorHelper {
     pub name: Option<String>,
 }
 
-/// The list, the regulator and the linked helpers' pins as last read: no choice of road reads the settings table.
+/// The list, the regulator, the linked helpers' pins and the devices chosen for abilities as last read: no choice of
+/// road reads the settings table.
 #[derive(Debug, Default)]
 pub struct Snapshot {
     list: Vec<HelperSetting>,
     away: Away,
     pins: BTreeMap<String, HelperPin>,
+    /// «Где работает»: an ability's name → the device chosen for it (an entry's id, or `self`).
+    chosen: BTreeMap<String, String>,
 }
+
+/// The abilities a device may be chosen for («Где работает», docs/plans/one-interface.md, stage 10).
+pub const CHOSEN_ABILITIES: [Ability; 3] = [Ability::Hearing, Ability::Voice, Ability::Model];
 
 /// The helpers together, for the registry and «Свой»: undecided until the first decided look.
 #[derive(Debug, Default)]
@@ -307,7 +324,12 @@ impl Helpers {
         let local = Arc::new(Local { port: AtomicU16::new(config.app.port), token: crate::utils::ids::random_hex(32) });
         let helpers = Arc::new(Helpers {
             // Until the list and the regulator are read: no helper, and nothing leaves the home.
-            snapshot: RwLock::new(Arc::new(Snapshot { list: Vec::new(), away: Away::Home, pins: BTreeMap::new() })),
+            snapshot: RwLock::new(Arc::new(Snapshot {
+                list: Vec::new(),
+                away: Away::Home,
+                pins: BTreeMap::new(),
+                chosen: BTreeMap::new(),
+            })),
             config,
             settings,
             secrets,
@@ -410,7 +432,7 @@ impl Helpers {
         let me = Arc::downgrade(self);
         let follower = self.events.on("helpers", move |event| {
             let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event else { return };
-            if key != HELPERS.key && key != AWAY_SETTING.key && key != HELPER_PINS.key {
+            if key != HELPERS.key && key != AWAY_SETTING.key && key != HELPER_PINS.key && key != HELPERS_CHOSEN.key {
                 return;
             }
             if let Some(helpers) = me.upgrade() {
@@ -444,11 +466,13 @@ impl Helpers {
         let list = list.map(Option::unwrap_or_default).unwrap_or_else(|_| snap.list.clone());
         let away = away.map(Option::unwrap_or_default).unwrap_or(snap.away);
         let pins = pins.map(Option::unwrap_or_default).unwrap_or_else(|_| snap.pins.clone());
-        if snap.list == list && snap.away == away && snap.pins == pins {
+        // A choice that does not read is none: the list's order, as before it.
+        let chosen = self.settings.peek(&HELPERS_CHOSEN).ok().flatten().unwrap_or_default();
+        if snap.list == list && snap.away == away && snap.pins == pins && snap.chosen == chosen {
             return None;
         }
         *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            Arc::new(Snapshot { list, away, pins });
+            Arc::new(Snapshot { list, away, pins, chosen });
         Some(snap)
     }
 
@@ -970,6 +994,8 @@ impl Helpers {
 
     /// Who gives the ability now, in order: this gateway's own parts first (stage 6), then the helpers that are on the
     /// line, have declared it and are ready.
+    /// The device the person chose for this ability goes first while it gives it now («Где работает»); the order as
+    /// before otherwise.
     pub fn pick_all(&self, ability: Ability) -> Vec<Giver> {
         let snap = self.snap();
         let mut givers = Vec::new();
@@ -987,7 +1013,96 @@ impl Helpers {
                 givers.push(Giver::Helper(remote));
             }
         }
+        if let Some(chosen) = self.chosen_giver(ability, &snap) {
+            givers.retain(|giver| !giver.same(&chosen));
+            givers.insert(0, chosen);
+        }
         givers
+    }
+
+    /// The device chosen for an ability («Где работает», docs/plans/one-interface.md, stage 10), while it gives it now:
+    /// this computer itself with its part there and answering, or a helper that may give (switched on, keyed, let out,
+    /// not kept from it), is on the line and ready. None — none chosen, or it does not give it now.
+    fn chosen_giver(&self, ability: Ability, snap: &Snapshot) -> Option<Giver> {
+        if !CHOSEN_ABILITIES.contains(&ability) {
+            return None;
+        }
+        let id = snap.chosen.get(ability.as_str())?;
+        if id == SELF {
+            let own = self.own.get()?;
+            return (own.gives_here(ability) && !own.silent(ability)).then_some(Giver::Itself);
+        }
+        let entry = snap.list.iter().find(|entry| entry.id == *id)?;
+        if !self.eligible(entry, snap, Some(ability)) {
+            return None;
+        }
+        self.remote(entry).filter(|remote| remote.up() && remote.gives(ability)).map(Giver::Helper)
+    }
+
+    /// The device chosen for an ability, whether it gives it now or not.
+    pub fn chosen(&self, ability: Ability) -> Option<String> {
+        self.snap().chosen.get(ability.as_str()).cloned()
+    }
+
+    /// Every ability's chosen device, by the ability's name.
+    pub fn chosen_all(&self) -> BTreeMap<String, String> {
+        self.snap().chosen.clone()
+    }
+
+    /// The chosen device's id while it gives the ability now: «Где сейчас» puts its road first.
+    pub fn chosen_now(&self, ability: Ability) -> Option<String> {
+        match self.chosen_giver(ability, &self.snap())? {
+            Giver::Itself => Some(SELF.to_string()),
+            Giver::Helper(remote) => Some(remote.id().to_string()),
+        }
+    }
+
+    /// «Где работает»: a device for one ability — hearing, voice, the model —, or none (`device` None: the list's order
+    /// alone). The device is this computer (`self`, where it has its own parts) or an entry of the list that does not
+    /// refuse it: it may be away now — the home takes it again once it gives the ability.
+    pub fn choose_device(&self, ability: Ability, device: Option<&str>, actor: Option<Actor>) -> Result<(), ApiError> {
+        if !CHOSEN_ABILITIES.contains(&ability) {
+            return Err(ApiError::bad_request(crate::tr!("ability: hearing, voice или model.")));
+        }
+        if let Some(id) = device {
+            if id == SELF {
+                if self.own.get().is_none() {
+                    return Err(ApiError::bad_request(crate::tr!(
+                        "Это устройство само этого не делает: выберите Турбо."
+                    )));
+                }
+            } else {
+                let entry = self.entry(id).ok_or_else(no_such_helper)?;
+                if entry.without.contains(&ability) {
+                    return Err(ApiError::conflict(crate::tr!(
+                        "у {name} это не берётся («Не брать у него…»)",
+                        name = entry.name
+                    )));
+                }
+                let read = self.remote(&entry).filter(|remote| remote.status().is_some());
+                if read.is_some_and(|remote| !remote.declares(ability)) {
+                    return Err(ApiError::conflict(crate::tr!("{name} не даёт этого вашему дому", name = entry.name)));
+                }
+            }
+        }
+        {
+            let _writing = locked(&self.writing);
+            let mut chosen = self.settings.peek(&HELPERS_CHOSEN)?.unwrap_or_default();
+            let before = chosen.clone();
+            match device {
+                Some(id) => chosen.insert(ability.as_str().to_string(), id.to_string()),
+                None => chosen.remove(ability.as_str()),
+            };
+            if chosen != before {
+                self.settings.set(&HELPERS_CHOSEN, &chosen, actor.clone())?;
+            }
+            let snap = self.snap();
+            *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                Arc::new(Snapshot { list: snap.list.clone(), away: snap.away, pins: snap.pins.clone(), chosen });
+        }
+        tracing::info!("helpers: {} goes to {}", ability.as_str(), device.unwrap_or("the list's order"));
+        self.changed(None, "chosen", actor);
+        Ok(())
     }
 
     /// The first who gives the ability now.
@@ -998,6 +1113,9 @@ impl Helpers {
     /// The first who would give it, on the line or not: the first eligible helper that declares it, or that is not
     /// read yet.
     pub fn offer(&self, ability: Ability) -> Option<Giver> {
+        if let Some(chosen) = self.chosen_giver(ability, &self.snap()) {
+            return Some(chosen);
+        }
         if self.own.get().is_some_and(|own| own.gives_here(ability)) {
             return Some(Giver::Itself);
         }
@@ -1171,7 +1289,7 @@ impl Helpers {
         self.settings.set(&HELPERS, &list, actor)?;
         let snap = self.snap();
         *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-            Arc::new(Snapshot { list, away: snap.away, pins: snap.pins.clone() });
+            Arc::new(Snapshot { list, away: snap.away, pins: snap.pins.clone(), chosen: snap.chosen.clone() });
         Ok(Some(done))
     }
 
@@ -1200,7 +1318,7 @@ impl Helpers {
         let snap = self.snap();
         if snap.pins != pins {
             *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                Arc::new(Snapshot { list: snap.list.clone(), away: snap.away, pins });
+                Arc::new(Snapshot { list: snap.list.clone(), away: snap.away, pins, chosen: snap.chosen.clone() });
         }
         Ok(())
     }
@@ -1599,9 +1717,28 @@ impl Helpers {
         self.say_bye(id);
         self.set_pin(id, None)?;
         self.secrets.delete(&key_secret(id))?;
+        self.forget_chosen(id);
         tracing::info!("helpers: «{id}» removed");
         self.changed(Some(id), "removed", actor);
         Ok(())
+    }
+
+    /// A device chosen for abilities («Где работает») goes with its entry: those abilities go by the order again.
+    fn forget_chosen(&self, id: &str) {
+        let _writing = locked(&self.writing);
+        let Ok(Some(mut chosen)) = self.settings.peek(&HELPERS_CHOSEN) else { return };
+        let before = chosen.len();
+        chosen.retain(|_, device| device != id);
+        if chosen.len() == before {
+            return;
+        }
+        if let Err(error) = self.settings.set(&HELPERS_CHOSEN, &chosen, None) {
+            tracing::warn!("helpers: the devices chosen for «{id}» are kept: {}", error.message);
+            return;
+        }
+        let snap = self.snap();
+        *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            Arc::new(Snapshot { list: snap.list.clone(), away: snap.away, pins: snap.pins.clone(), chosen });
     }
 
     /// The regulator.
@@ -1610,9 +1747,9 @@ impl Helpers {
             let _writing = locked(&self.writing);
             self.settings.set(&AWAY_SETTING, &away, actor.clone())?;
             let before = self.snap();
-            let (list, pins) = (before.list.clone(), before.pins.clone());
+            let (list, pins, chosen) = (before.list.clone(), before.pins.clone(), before.chosen.clone());
             *self.snapshot.write().unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                Arc::new(Snapshot { list, away, pins });
+                Arc::new(Snapshot { list, away, pins, chosen });
             before
         };
         self.forget_crossed(&before);

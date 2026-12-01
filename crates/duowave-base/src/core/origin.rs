@@ -106,6 +106,11 @@ pub struct Origin {
     /// Why the microphone opened by itself, for an answer: the window's reason.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<Why>,
+    /// The chat it was said in (docs/plans/own-agent/home-agent.md, stages 6 and 8): a project's, when the panel had
+    /// it open or the phrase named it. None — the general chat of whoever said it. A work keeps its origin, so it
+    /// reports back in the same chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
     /// The role of who said it, as the phrase came (`of`): a work in a folder begins only an admin's (router-and-works,
     /// stage 5). Not kept in the records: read back, it is unknown.
     #[serde(skip)]
@@ -124,6 +129,7 @@ impl Origin {
             device: COMPUTER.into(),
             via,
             why: None,
+            thread: None,
             role: None,
         }
     }
@@ -139,6 +145,7 @@ impl Origin {
             device: device.to_string(),
             via: Via::Voice,
             why: None,
+            thread: None,
             role: None,
         }
     }
@@ -156,6 +163,7 @@ impl Origin {
             device: device.to_string(),
             via: Via::Voice,
             why: None,
+            thread: None,
             role: None,
         }
     }
@@ -163,6 +171,12 @@ impl Origin {
     /// Who said it.
     pub fn by(mut self, who: Option<String>) -> Origin {
         self.who = who.filter(|who| !who.is_empty());
+        self
+    }
+
+    /// Said in a chat: a project's. None or empty — the general chat.
+    pub fn in_thread(mut self, thread: Option<String>) -> Origin {
+        self.thread = thread.filter(|thread| !thread.is_empty());
         self
     }
 

@@ -13,11 +13,11 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import type { HomeDevice } from '../api';
-import { deviceDot, deviceStateWords, useHomeDevices } from '../home-devices';
+import { deviceDot, deviceStateWords, deviceTitle, useHomeDevices } from '../home-devices';
 import { tr } from '../i18n';
 import { IconClose, IconCloud, IconEar, IconPackage, IconSpeaker } from '../icons';
 import { usePanel } from '../shell/context';
-import { openDevice } from '../shell/home-bar';
+import { openDevice } from './device-window';
 import { remember } from '../shell/memory';
 
 /** Память пульта: `true` — подписи свёрнуты руками, `false` — «Не сворачивать», нет — сами (свои виджеты на столе). */
@@ -27,13 +27,14 @@ export function HomeStrip({ alice, clouds, onFold }: { alice: boolean; clouds: b
     const panel = usePanel();
     const { view } = useHomeDevices();
     const ears: HomeDevice[] = (view?.devices ?? []).filter((device) => device.kind === 'station' && !device.roles.includes('centre'));
+    const withStation = (view?.devices ?? []).some((device) => device.kind === 'station');
     return (
         <div class="home-strip">
             {ears.map((ear) => (
-                <button key={ear.id} type="button" class={`home-ear${ear.state === 'online' ? '' : ' is-off'}`} onClick={() => openDevice(panel.go, ear)}>
+                <button key={ear.id} type="button" class={`home-ear${ear.state === 'online' ? '' : ' is-off'}`} onClick={() => openDevice(ear.id)}>
                     <IconSpeaker size={16} />
                     <span class="home-ear-text">
-                        <b>{tr.devices.stationNamed(ear.name)}</b>
+                        <b>{deviceTitle(ear)}</b>
                         <span>
                             <IconEar size={12} /> {tr.devices.hears}
                             {ear.copy ? ` · ${tr.devices.copy}` : ''} · {deviceStateWords(ear)}
@@ -69,7 +70,8 @@ export function HomeStrip({ alice, clouds, onFold }: { alice: boolean; clouds: b
                 </span>
                 <span>
                     <i class="is-out" aria-hidden="true" />
-                    {tr.devices.legendCloud}
+                    {/* Яндекс — только в доме с колонкой (владелец, 28.11): у компьютера без неё — просто облака. */}
+                    {withStation ? tr.devices.legendCloud : tr.devices.legendCloudOnly}
                 </span>
                 <span>
                     <i class="is-asleep" aria-hidden="true" />

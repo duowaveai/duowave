@@ -3,7 +3,7 @@
 // «приложение»: плагин и приложение со своей программой — одно «Приложения», место говорит, где оно работает.
 
 import type { CatalogEntry, CatalogFace, CatalogPlace } from '../api';
-import { tr } from '../i18n';
+import { SOURCE_LANGUAGE, language, tr } from '../i18n';
 import { isBlocked, isInstalled, onStationOnly } from '../screens/catalog';
 
 export type KindFilter = 'character' | 'app' | 'theme' | 'agent' | 'word';
@@ -36,6 +36,17 @@ export const ACTIVATOR = 'call:system/activator';
  */
 export function isCallWord(entry: Pick<CatalogEntry, 'permissions'>): boolean {
     return (entry.permissions ?? []).includes(ACTIVATOR);
+}
+
+/**
+ * A character speaks the interface's language, or is installed here already: it is offered in the list. Characters in
+ * other languages stand behind «На других языках» (owner, 01.12: Russian demos for a Russian home, others for English).
+ * A package that names no language is Russian. One package may later speak several: then it names them all.
+ */
+export function speaksHere(entry: Pick<CatalogEntry, 'kind' | 'languages' | 'installed'>): boolean {
+    if (entry.kind !== 'character' || entry.installed) return true;
+    const spoken = entry.languages?.length ? entry.languages : [SOURCE_LANGUAGE];
+    return spoken.includes(language());
 }
 
 /** Показывать пакет в магазине отдельно: всё, кроме слов-активаторов. */

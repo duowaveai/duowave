@@ -934,6 +934,13 @@ impl TalkLayer {
         if task.is_empty() {
             return Err(Refusal::NoBrief);
         }
+        // An agent of its own (docs/plans/own-agent/first-version.md): a task with no folder goes to it, on a hub with
+        // folders or without — «попроси Гермеса сравнить три ноутбука».
+        if folder.is_none() {
+            if let Some((system, task)) = self.anywhere_said(&origin.device, task, agent) {
+                return self.start_anywhere(origin, &system, &task);
+            }
+        }
         let Some(port) = self.folders().and_then(|executor| executor.giving()) else {
             // A station as the hub (stage 9): the folders are a Турбо's, its works led by its own systems over the
             // home link.
@@ -1385,6 +1392,7 @@ mod tests {
                 id: crate::talk::system::DUOWAVE.into(),
                 title: "DuoWave".into(),
                 names: Vec::new(),
+                to: None,
                 plug: "ours".into(),
                 protocol: None,
                 version: None,

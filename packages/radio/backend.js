@@ -39,6 +39,39 @@ const OWN = [
   { id: "dorozhnoe", title: "Дорожное радио", aliases: ["дорожное"], tags: ["ретро", "русская музыка"], url: "https://dorognoe.hostingradio.ru:8000/radio" },
 ];
 
+// The own list of an English home: international stations, all MP3 over https, each answered with audio/mpeg on
+// 01.12.2026. Tags are English genre words, the ones EN_GENRES knows, so a genre finds them.
+const OWN_EN = [
+  { id: "en-bbcws", title: "BBC World Service", aliases: ["world service", "bbc", "bbc radio"], tags: ["news", "talk"], url: "https://stream.live.vc.bbcmedia.co.uk/bbc_world_service" },
+  { id: "en-npr", title: "NPR News", aliases: ["npr", "national public radio"], tags: ["news", "talk"], url: "https://npr-ice.streamguys1.com/live.mp3" },
+  { id: "en-wnyc", title: "WNYC", aliases: ["wnyc fm", "new york public radio"], tags: ["news", "talk"], url: "https://fm939.wnyc.org/wnycfm" },
+  { id: "en-kexp", title: "KEXP", aliases: ["kexp seattle"], tags: ["indie", "rock", "alternative"], url: "https://kexp-mp3-128.streamguys1.com/kexp128.mp3" },
+  { id: "en-kcrw", title: "KCRW Eclectic 24", aliases: ["kcrw", "eclectic 24"], tags: ["indie", "eclectic"], url: "https://streams.kcrw.com/e24_mp3" },
+  { id: "en-paradise", title: "Radio Paradise", aliases: ["paradise"], tags: ["rock", "eclectic", "pop"], url: "https://stream.radioparadise.com/mp3-192" },
+  { id: "en-paradise-mellow", title: "Radio Paradise Mellow", aliases: ["paradise mellow", "mellow"], tags: ["chillout", "relax", "calm"], url: "https://stream.radioparadise.com/mellow-192" },
+  { id: "en-paradise-rock", title: "Radio Paradise Rock", aliases: ["paradise rock"], tags: ["rock"], url: "https://stream.radioparadise.com/rock-192" },
+  { id: "en-jazz24", title: "Jazz24", aliases: ["jazz 24"], tags: ["jazz"], url: "https://knkx-live-a.edge.audiocdn.com/6285_128k" },
+  { id: "en-wbgo", title: "WBGO Jazz 88.3", aliases: ["wbgo"], tags: ["jazz", "blues"], url: "https://ais-sa8.cdnstream1.com/3629_128.mp3" },
+  { id: "en-wqxr", title: "WQXR", aliases: ["wqxr new york"], tags: ["classical"], url: "https://stream.wqxr.org/wqxr" },
+  { id: "en-classicfm", title: "Classic FM", aliases: ["classic fm uk"], tags: ["classical"], url: "https://media-ice.musicradio.com/ClassicFMMP3" },
+  { id: "en-heart", title: "Heart London", aliases: ["heart", "heart fm"], tags: ["pop", "hits"], url: "https://media-ssl.musicradio.com/HeartLondonMP3" },
+  { id: "en-groovesalad", title: "SomaFM Groove Salad", aliases: ["groove salad", "somafm"], tags: ["chillout", "ambient", "downtempo", "relax"], url: "https://ice1.somafm.com/groovesalad-128-mp3" },
+  { id: "en-dronezone", title: "SomaFM Drone Zone", aliases: ["drone zone"], tags: ["ambient", "calm", "sleep"], url: "https://ice1.somafm.com/dronezone-128-mp3" },
+  { id: "en-secretagent", title: "SomaFM Secret Agent", aliases: ["secret agent"], tags: ["lounge"], url: "https://ice1.somafm.com/secretagent-128-mp3" },
+  { id: "en-beatblender", title: "SomaFM Beat Blender", aliases: ["beat blender"], tags: ["electronic", "dance", "house"], url: "https://ice1.somafm.com/beatblender-128-mp3" },
+  { id: "en-thetrip", title: "SomaFM The Trip", aliases: ["the trip"], tags: ["electronic", "dance", "trance"], url: "https://ice1.somafm.com/thetrip-128-mp3" },
+  { id: "en-fluid", title: "SomaFM Fluid", aliases: ["fluid"], tags: ["hip hop", "instrumental"], url: "https://ice1.somafm.com/fluid-128-mp3" },
+  { id: "en-sonicuniverse", title: "SomaFM Sonic Universe", aliases: ["sonic universe"], tags: ["jazz"], url: "https://ice1.somafm.com/sonicuniverse-128-mp3" },
+  { id: "en-indiepop", title: "SomaFM Indie Pop Rocks", aliases: ["indie pop rocks"], tags: ["indie", "pop"], url: "https://ice1.somafm.com/indiepop-128-mp3" },
+  { id: "en-u80s", title: "SomaFM Underground 80s", aliases: ["underground 80s", "80s"], tags: ["oldies", "retro", "80s"], url: "https://ice1.somafm.com/u80s-128-mp3" },
+  { id: "en-seventies", title: "SomaFM Left Coast 70s", aliases: ["left coast 70s", "70s"], tags: ["oldies", "retro", "70s"], url: "https://ice1.somafm.com/seventies-128-mp3" },
+  { id: "en-bootliquor", title: "SomaFM Boot Liquor", aliases: ["boot liquor"], tags: ["country", "americana"], url: "https://ice1.somafm.com/bootliquor-128-mp3" },
+  { id: "en-folkfwd", title: "SomaFM Folk Forward", aliases: ["folk forward"], tags: ["folk"], url: "https://ice1.somafm.com/folkfwd-128-mp3" },
+  { id: "en-7soul", title: "SomaFM Seven Inch Soul", aliases: ["seven inch soul"], tags: ["soul", "funk"], url: "https://ice1.somafm.com/7soul-128-mp3" },
+  { id: "en-reggae", title: "SomaFM Heavyweight Reggae", aliases: ["heavyweight reggae"], tags: ["reggae"], url: "https://ice1.somafm.com/reggae-128-mp3" },
+  { id: "en-metal", title: "SomaFM Metal Detector", aliases: ["metal detector"], tags: ["metal"], url: "https://ice1.somafm.com/metal-128-mp3" },
+];
+
 // Жанры по-русски — теги каталога, он помечает станции по-английски.
 const GENRES = {
   "джаз": "jazz", "рок": "rock", "поп": "pop", "классика": "classical", "классическая": "classical",
@@ -48,6 +81,36 @@ const GENRES = {
   "детское": "kids", "детская": "kids", "фолк": "folk", "соул": "soul", "диско": "disco", "техно": "techno",
   "лоу фай": "lofi", "лофай": "lofi", "лоуфай": "lofi", "lo fi": "lofi", "lofi": "lofi", "чилаут": "chillout",
 };
+
+// The same genres in English (the household speaks English): catalog tags, and words for the own list's Russian tags.
+const EN_GENRES = {
+  "jazz": "jazz", "rock": "rock", "pop": "pop", "classical": "classical", "classic": "classical",
+  "electronic": "electronic", "dance": "dance", "chanson": "chanson", "news": "news", "talk": "talk",
+  "hip hop": "hip hop", "rap": "rap", "blues": "blues", "metal": "metal", "country": "country", "reggae": "reggae",
+  "oldies": "oldies", "retro": "oldies", "chillout": "chillout", "chill": "chillout", "relax": "chillout",
+  "relaxing": "chillout", "calm": "chillout", "lounge": "lounge", "kids": "kids", "children": "kids", "folk": "folk",
+  "soul": "soul", "disco": "disco", "techno": "techno", "lofi": "lofi", "lo fi": "lofi",
+};
+const EN_WORDS = {
+  jazz: "джаз", rock: "рок", pop: "поп", classical: "классика", classic: "классика", electronic: "электроника",
+  dance: "танцевальная", chanson: "шансон", news: "новости", talk: "разговорное", hip: "хип", hop: "хоп", rap: "рэп",
+  blues: "блюз", retro: "ретро", oldies: "ретро", disco: "диско", chillout: "чилаут", chill: "спокойное",
+  relax: "спокойное", relaxing: "спокойное", calm: "спокойное", lounge: "лаунж", hits: "хиты", hit: "хиты",
+};
+// Words around the name in English phrases: «play some jazz radio station».
+const EN_SKIP = new Set(["radio", "station", "stations", "channel", "music", "the", "a", "some", "something", "me", "please", "play"]);
+
+const english = () => host.i18n.locale === "en";
+
+// The own list in the home's language: an English home gets the international one.
+const own = () => (english() ? OWN_EN : OWN);
+
+// The name or genre without the English filler words; in Russian the query stays as it is.
+function asked(query) {
+  if (!english()) return query;
+  const words = normalize(query).split(" ").filter((word) => word && !EN_SKIP.has(word));
+  return words.length > 0 ? words.join(" ") : String(query ?? "");
+}
 
 const SERVERS = ["de1.api.radio-browser.info", "de2.api.radio-browser.info", "fi1.api.radio-browser.info"];
 // Голосовой вызов ограничен 2 с: каталог должен ответить раньше.
@@ -67,10 +130,13 @@ function stem(word) {
 const SKIP = new Set(["радио", "радиостанцию", "станцию", "музыка", "музыку", "музыки", "песни", "что", "нибудь", "какое", "какую", "мне", "по", "на", "в", "и"]);
 
 function score(query, station) {
-  const words = normalize(query).split(" ").filter((word) => word.length > 1 && !SKIP.has(word));
+  const en = english();
+  const words = normalize(query).split(" ").filter((word) => word.length > 1 && !SKIP.has(word) && !(en && EN_SKIP.has(word)));
   if (words.length === 0) return 0;
   const haystack = normalize([station.title, ...station.aliases, ...station.tags].join(" "));
-  return words.filter((word) => haystack.includes(stem(word))).length / words.length;
+  // In English a genre word also finds the station's Russian tag: «jazz» — «джаз».
+  const found = (word) => haystack.includes(stem(word)) || (en && EN_WORDS[word] && haystack.includes(stem(EN_WORDS[word])));
+  return words.filter(found).length / words.length;
 }
 
 function item(station) {
@@ -84,8 +150,8 @@ function item(station) {
 }
 
 function ownFind(query, limit) {
-  if (!normalize(query)) return OWN.slice(0, limit).map(item);
-  return OWN.map((station) => [score(query, station), station])
+  if (!normalize(query)) return own().slice(0, limit).map(item);
+  return own().map((station) => [score(query, station), station])
     .filter(([found]) => found >= 0.5)
     .sort((a, b) => b[0] - a[0])
     .slice(0, limit)
@@ -127,22 +193,29 @@ function fromCatalog(station) {
   };
 }
 
+// The country to search the catalog in: the one the person set; none set — Russia in a Russian home, and the whole
+// world in an English one (English is spoken in many countries, so no one of them comes first).
+function countryOf() {
+  const set = String(host.settings.get("country") ?? "").trim().toUpperCase();
+  return set || (english() ? "" : "RU");
+}
+
 async function catalogFind(query, limit, until) {
   const key = normalize(query);
   if (!key || host.settings.get("catalog") === false) return [];
   const missed = misses.get(key);
   if (missed && Date.now() - missed < 30_000) return [];
-  const country = String(host.settings.get("country") ?? "RU").toUpperCase();
+  const country = countryOf();
   const common = `hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=${limit}`;
-  const tag = GENRES[key];
+  const tag = GENRES[key] ?? (english() ? EN_GENRES[key] : undefined);
   const path = tag
-    ? `/json/stations/search?tag=${encodeURIComponent(tag)}&countrycode=${country}&${common}`
+    ? `/json/stations/search?tag=${encodeURIComponent(tag)}${country ? `&countrycode=${country}` : ""}&${common}`
     : `/json/stations/search?name=${encodeURIComponent(query)}&${common}`;
   const found = (await browse(path, until))
     .filter((station) => station.lastcheckok === 1 && /^https:\/\//.test(station.url_resolved ?? ""))
     .filter((station) => CODECS.includes(String(station.codec).toUpperCase()) || station.hls)
     // The country's stations first, then the rest of the world.
-    .sort((a, b) => (b.countrycode === country) - (a.countrycode === country))
+    .sort((a, b) => (country ? (b.countrycode === country) - (a.countrycode === country) : 0))
     .map(fromCatalog);
   if (found.length === 0) misses.set(key, Date.now());
   return found;
@@ -183,7 +256,8 @@ function playing(now, at) {
 }
 
 // Свой список, потом каталог; каталог не ответил — что нашлось у себя.
-async function find(query, limit) {
+async function find(said, limit) {
+  const query = asked(said);
   const own = ownFind(query, limit);
   if (own.length > 0 || !normalize(query)) return own;
   try {
@@ -202,7 +276,7 @@ export async function playStation({ station }) {
   host.kv.set("last", found[0].title);
   // «Дальше» переключает на следующую: остальное найденное, потом свой список; нерабочие — в конце.
   const seen = new Set(found.map((one) => one.url));
-  const rest = workingFirst(OWN.map(item).filter((one) => !seen.has(one.url)));
+  const rest = workingFirst(own().map(item).filter((one) => !seen.has(one.url)));
   return { play: [...found, ...rest] };
 }
 
@@ -210,8 +284,8 @@ export async function playStation({ station }) {
 // `play` в ответе колонки, а «Мозг» читает, что включено.
 export async function radioPlay({ station }) {
   const answer = await playStation({ station: String(station ?? "") });
-  if (!answer) return { found: false, note: "Такой станции не нашлось — предложи другое название или жанр" };
-  return { ...answer, say: `Включаю ${answer.play[0].title}` };
+  if (!answer) return { found: false, note: host.i18n.t(T, "noStation") };
+  return { ...answer, say: host.i18n.t(T, "nowOn", { title: answer.play[0].title }) };
 }
 
 // Что колонка сказала о станции. Молчит и шлюз пробует свой путь — ждём; молчит и через шлюз или не смогла —
@@ -236,9 +310,9 @@ export async function onPlayer({ name, payload }) {
   }
   if (name !== "player.silent" && name !== "player.failed") return null;
   host.kv.set(`broken:${id}`, Date.now());
-  const silent = OWN.find((station) => station.id === id);
+  const silent = own().find((station) => station.id === id);
   const near = (station) => (silent ? station.tags.filter((tag) => silent.tags.includes(tag)).length : 0);
-  const next = OWN.filter((station) => station.id !== id && !brokenAt(station.id))
+  const next = own().filter((station) => station.id !== id && !brokenAt(station.id))
     .sort((a, b) => near(b) - near(a))
     .map(item);
   console.warn(`«${payload.item.title}» не играет на колонке${payload.viaGateway ? " и через шлюз" : ""} — дальше ${next[0]?.title ?? "нечего"}`);
@@ -282,7 +356,7 @@ export function panelStations({ device } = {}) {
   return {
     now: now?.away ? { ...now, until: goneAt(now) } : now,
     last: host.kv.get("last") ?? null,
-    stations: OWN.map((station) => ({ id: station.id, title: station.title, tags: station.tags, broken: brokenAt(station.id) !== null })),
+    stations: own().map((station) => ({ id: station.id, title: station.title, tags: station.tags, broken: brokenAt(station.id) !== null })),
   };
 }
 
@@ -290,11 +364,11 @@ export function panelStations({ device } = {}) {
 export async function radioSearch({ query, limit = 8 }) {
   const count = Math.min(Math.max(Number(limit) || 8, 1), 20);
   const found = await find(String(query ?? ""), count);
-  if (found.length === 0) return { query, stations: [], note: "Ничего не нашлось" };
+  if (found.length === 0) return { query, stations: [], note: host.i18n.t(T, "nothing") };
   return {
     query,
     stations: workingFirst(found).map((one) => ({ title: one.title, about: one.subtitle ?? "", works: !brokenAt(one.id) })),
-    next: "Чтобы включить, вызови radio_play с названием станции",
+    next: host.i18n.t(T, "next"),
   };
 }
 
@@ -310,6 +384,12 @@ const T = {
     playing: "Играет",
     idleLast: "Сейчас не играет. Последнее: {last}.",
     hint: "Скажите: «Алиса, включи радио» — и название станции или жанр.",
+    nowOn: "Включаю {title}",
+    noStation: "Такой станции не нашлось — предложи другое название или жанр",
+    nothing: "Ничего не нашлось",
+    next: "Чтобы включить, вызови radio_play с названием станции",
+    sayPlaying: "Играет {title}.",
+    sayIdle: "Радио сейчас не играет.",
   },
   en: {
     justNow: "just now",
@@ -317,6 +397,12 @@ const T = {
     playing: "Playing",
     idleLast: "Not playing now. Last one: {last}.",
     hint: "Say «Алиса, включи радио» and a station name or genre.",
+    nowOn: "Playing {title}",
+    noStation: "No such station found — suggest another name or genre",
+    nothing: "Nothing found",
+    next: "To play one, call radio_play with the station's name",
+    sayPlaying: "Playing {title}.",
+    sayIdle: "The radio is not playing now.",
   },
 };
 
@@ -339,6 +425,6 @@ export function radioCard() {
     look: now
       ? { scene: "waves", colors: ["#3d1a78", "#7b2ff7", "#e0479e"] }
       : { scene: "aurora", colors: ["#0b1030", "#24124d"] },
-    say: now ? `Играет ${now.title}.` : "Радио сейчас не играет.",
+    say: now ? host.i18n.t(T, "sayPlaying", { title: now.title }) : host.i18n.t(T, "sayIdle"),
   };
 }

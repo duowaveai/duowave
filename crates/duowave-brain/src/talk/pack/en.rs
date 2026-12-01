@@ -1,8 +1,8 @@
 //! The English pack.
 
 use super::{
-    AnswerWords, BackgroundWords, DoingWords, EndWords, FolderWords, Pack, RuleWords, SayWords, SpokenUnits, StoreSay,
-    StoreWords, SystemWords, Words, WorkWords,
+    AnswerWords, BackgroundWords, ChatSay, ChatWords, DoingWords, EndWords, FolderWords, Pack, RuleWords, SayWords,
+    SpokenUnits, StoreSay, StoreWords, SystemWords, Words, WorkWords,
 };
 
 pub(super) const PACK: Pack = Pack {
@@ -32,10 +32,40 @@ pub(super) const PACK: Pack = Pack {
            cannot do this on this computer yet.",
     work: &WORK,
     store: &STORE,
+    chat: &CHAT,
     failed: "I could not answer. The details are in the panel.",
 };
 
 /// MagicPlace by voice. Other stores' names live here only, for the voice: the screen never shows them.
+/// Projects by voice (talk/chat.rs): make one, ask what is in it, say a phrase into it.
+const CHAT: ChatWords = ChatWords {
+    create: &["^(?:create|start|make|open|set up|begin)(?: (?:me|us))?(?: a)?(?: new)? project(?: (?:called|named))?(?: (?P<name>.+))?$"],
+    what: &["^(?:what s|what is|whats|how s|how is|what s new|what is new|what s going on) (?:in|with) (?:the )?project (?P<name>.+)$"],
+    into: &["in the project", "in project", "for the project", "for project", "for"],
+    now: &["^(?:what s up|what is up|what s new|what is new|what s waiting|what is waiting|what s waiting for me|what is waiting for me|anything for me)$"],
+    places: &[
+        ("chat", "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the )?chat$"),
+        ("projects", "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the |my )?projects$"),
+        ("desk", "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the |my )?desk$"),
+    ],
+    say: ChatSay {
+        created: "The project «{title}» is made: its own chat, folder and regular tasks.",
+        exists: "There is a project «{title}» already.",
+        unnamed: "It needs a name, for example: «Create a project Moving».",
+        unknown: "There is no project «{title}».",
+        quiet: "Nothing waits for you or goes on in the project «{title}» now.",
+        waiting: "In the project «{title}», waiting for you: {list}.",
+        going: "In the project «{title}», going on: {list}.",
+        failed: "The project was not made.",
+        top: "{title}. {line}",
+        only_going: "Nothing waits for you. Going on: {list}.",
+        nothing: "Nothing goes on and nothing waits for you now.",
+        opened: "Opened {place}.",
+        places: &[("chat", "the chat"), ("projects", "your projects"), ("desk", "the desk")],
+        no_panel: "The panel is not open now.",
+    },
+};
+
 const STORE: StoreWords = StoreWords {
     open: &["^(?:(?:open|launch|start|show(?: me)?|go to) )?(?:the )?(?:magic[ -]?place|apps?[ -]?store|play[ -]?store|play[ -]?market|google[ -]?play|app[ -]?gallery|galaxy[ -]?store|store|market|app[ -]?market|catalog|app catalog)$"],
     install: &[
@@ -397,6 +427,7 @@ const WORK: WorkWords = WorkWords {
         asks_q: "{system} asks: {what}",
         allowed: "Allowing it.",
         denied: "Not allowing it.",
+        answered: "Passed the answer on.",
         tap_only: "Only a tap in the panel allows this.",
         admin_only: "Only the home's admin can allow it.",
         gone: "That question is no longer waiting.",
@@ -408,6 +439,9 @@ const WORK: WorkWords = WorkWords {
         started: "Started in the folder «{folder}», with {system}: «{title}». I'll tell you when it's done.",
         no_place: "{system} has no project for the folder «{folder}».",
         add_or_new: "Add it to «{title}» or start a new one?",
+        given: "Gave it to {system}: «{title}». I'll tell you when it's done.",
+        follows: "Passed it on to {system} for «{title}». I'll tell you when it answers.",
+        agent_admin_only: "Only the home's admin can give an agent a task.",
     },
 };
 

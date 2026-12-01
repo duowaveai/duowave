@@ -7,9 +7,11 @@ import { useRef, useState } from 'preact/hooks';
 
 import type { CharacterVoice, HomeVoicePlan, TtsCard, VoiceNeeds } from '../api';
 import { api, isTight, problemOf } from '../api';
+import { Button, Chip, Note, Progress as Bar } from '../kit/parts';
 import { Sheet } from './sheet';
 import { EnginePicker, defaultEngine, fitsDisk, usableEngines } from './voice-plan';
 import { formatNumber, tr } from '../i18n';
+import '../kit/areas/windows.css';
 
 /** «60 МБ», «3,1 ГБ», «10 ГБ». */
 export function sizeText(mb: number): string {
@@ -43,15 +45,13 @@ export function voicePill(voice: Pick<TtsCard, 'state' | 'progress' | 'needs'> |
     return null;
 }
 
-/** Полоса хода: установка модели, скачивание файла. Ширина — данные, поэтому инлайн (как у progress-fill везде). */
+/** Полоса хода: установка модели, скачивание файла. The kit's bar with the share in words next to it. */
 export function Progress({ percent, label }: { percent: number; label: string }) {
     const value = Math.max(0, Math.min(100, Math.round(percent)));
     return (
-        <div class="flex items-center gap-10">
-            <div role="progressbar" aria-label={label} aria-valuenow={value} class="flex-1 h-8 r-pill bg-track overflow-hidden">
-                <div class="progress-fill" style={{ width: `${Math.max(3, value)}%` }} />
-            </div>
-            <span class="t-caption fw-700 flex-none">{value} %</span>
+        <div class="k-win-x-progress">
+            <Bar value={Math.max(3, value)} label={label} />
+            <span aria-hidden="true">{value} %</span>
         </div>
     );
 }
@@ -87,13 +87,12 @@ export interface NeedsProps {
     blocked?: boolean;
 }
 
-/** «Скачать и включить» (памяти впритык — «Включить всё равно»): главное действие; `main` — лайм, в нижней полосе окна. */
+/** «Скачать и включить» (памяти впритык — «Включить всё равно»): главное действие; `main` — тёмная, в нижней полосе окна. */
 function InstallButton({ busy = null, tight, onInstall, main, blocked }: Pick<NeedsProps, 'busy' | 'tight' | 'onInstall' | 'blocked'> & { main: boolean }) {
     return (
-        <button type="button" class={`btn ${main ? 'btn-main' : 'btn-plain'}`} disabled={busy !== null || !!blocked} aria-busy={busy === 'install' || undefined} onClick={onInstall}>
-            {busy === 'install' && <span class="spinner spinner-sm" aria-hidden="true" />}
+        <Button kind={main ? 'dark' : 'plain'} disabled={(busy !== null && busy !== 'install') || !!blocked} busy={busy === 'install'} onClick={onInstall}>
             {tight ? tr.ui.enableAnyway : tr.ui.downloadAndEnable}
-        </button>
+        </Button>
     );
 }
 
@@ -104,47 +103,29 @@ function InstallButton({ busy = null, tight, onInstall, main, blocked }: Pick<Ne
 export function NeedsBody({ needs, fallback, busy = null, error, tight, onInstall, onFallback, onReimprint, picker, blocked, inline = true }: NeedsProps & { inline?: boolean }) {
     const alternatives = onReimprint ? (needs.alternatives ?? []).filter((entry) => entry.kind === 'reimprint') : [];
     const waiting = busy !== null;
-    const spin = (what: NeedsBusy) => busy === what && <span class="spinner spinner-sm" aria-hidden="true" />;
     const others = alternatives.length > 0 || !!(fallback && onFallback);
     return (
         <>
-            <p class="win-lead">{facts(needs)}</p>
-            <p class="win-text m-0">
+            <p class="k-lead">{facts(needs)}</p>
+            <p class="k-text">
                 {needs.kind === 'file' ? tr.ui.willEnableFile : tr.ui.willEnableModel}
                 {fallback ? ` ${tr.ui.meanwhileSpeaks(fallback)}` : ''}
             </p>
             {picker}
-            {tight && (
-                <p class="win-callout m-0" role="status">
-                    {tight}
-                </p>
-            )}
-            {error && (
-                <p class="win-callout m-0" role="alert">
-                    {error}
-                </p>
-            )}
+            {tight && <Note tone="warn">{tight}</Note>}
+            {error && <Note tone="danger">{error}</Note>}
             {(inline || others) && (
-                <div class="flex flex-wrap gap-8">
+                <div class="k-win-x-actions">
                     {inline && <InstallButton busy={busy} tight={tight} onInstall={onInstall} main={false} blocked={blocked} />}
                     {alternatives.map((entry) => (
-                        <button
-                            key={entry.engine}
-                            type="button"
-                            class="btn btn-plain"
-                            disabled={waiting}
-                            aria-busy={busy === 'reimprint' || undefined}
-                            onClick={() => onReimprint?.(entry.engine)}
-                        >
-                            {spin('reimprint')}
+                        <Button key={entry.engine} disabled={waiting && busy !== 'reimprint'} busy={busy === 'reimprint'} onClick={() => onReimprint?.(entry.engine)}>
                             {tr.ui.reimprintFor(entry.title ?? entry.engine)}
-                        </button>
+                        </Button>
                     ))}
                     {fallback && onFallback && (
-                        <button type="button" class="btn btn-plain" disabled={waiting} aria-busy={busy === 'fallback' || undefined} onClick={onFallback}>
-                            {spin('fallback')}
+                        <Button disabled={waiting && busy !== 'fallback'} busy={busy === 'fallback'} onClick={onFallback}>
                             {tr.ui.speakWithFallback(fallback)}
-                        </button>
+                        </Button>
                     )}
                 </div>
             )}
@@ -158,13 +139,14 @@ export function NeedsDialog({ who, onClose, ...props }: NeedsProps & { who: stri
     return (
         <Sheet
             title={tr.ui.needsTitle(props.needs.kind === 'file', what)}
-            meta={<span class="win-chip">{who}</span>}
+            meta={<Chip>{who}</Chip>}
             onClose={onClose}
             footer={
                 <>
-                    <button type="button" class="btn btn-plain" onClick={onClose}>
+                    <span class="k-win-grow" />
+                    <Button kind="ghost" onClick={onClose}>
                         {tr.ui.notNow}
-                    </button>
+                    </Button>
                     <InstallButton busy={props.busy} tight={props.tight} onInstall={props.onInstall} main blocked={props.blocked} />
                 </>
             }

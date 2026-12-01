@@ -1,28 +1,57 @@
-// «VPN» (docs/plans/own-server.md, этап 3; образец владельца 16.11 — телефонный VPN: «Главная · Локации · Настройки»).
-// Одно место для всего VPN: шлюз решает, кто ходит через сервер (src/egress), приложение «VPN» держит подписки и
-// серверы (его функции зовутся через api.callPackage). Вкладки:
-// - «Главная» — большой переключатель «Выкл / Вкл», строка, кто сейчас идёт через сервер, выбранная локация,
+// «Выход в интернет», the VPN (docs/plans/own-server.md, stage 3; the owner's sample of 16.11 is a phone VPN: «Главная ·
+// Локации · Настройки»), laid out with the kit of the one interface (docs/plans/one-interface.md, stage 8). One place
+// for the whole VPN: the gateway decides who goes through a server (src/egress), the «VPN» app keeps the
+// subscriptions and the servers (its functions are called through api.callPackage). Tabs (`?tab=` in the address picks
+// one):
+// - «Главная»: the big state with «Выкл · Вкл», the line of who goes through the server now, the chosen location and
 //   «Автолокация», «Недавние»;
-// - «Локации» — поиск, сортировка, все серверы всех подписок: флаг, страна и город, полоски из задержки, галочка;
-// - «Настройки» — «напрямую то, что работает из страны дома», «Режим VPN для DuoWave» (все / все, кроме выбранных /
-//   только выбранные — со списком тех, кто в DuoWave ходит в интернет), «Если VPN не отвечает» одной настройкой на
-//   всех, страна дома, свои адреса;
-// - «Подписки» — подписки и ссылки: добавить, проверить, обновить, переименовать, удалить; протоколы.
-// Страны — `Intl.DisplayNames`, флаги — эмодзи. Ссылки и ключи пульт не видит: приложение отдаёт только имена,
-// страны, задержку и хост подписки.
+// - «Локации»: search, the order, every server of every subscription with its flag, country and city, signal bars
+//   from the delay and a tick on the chosen one;
+// - «Настройки»: «Открывать напрямую то, что работает из страны дома», «Режим VPN для DuoWave» (a window: all, all but
+//   the chosen, only the chosen, with the list of those who go online in DuoWave), «Если VPN не отвечает» for all, the
+//   home country (a window), own addresses;
+// - «Подписки»: the subscriptions and links, each opens its window (check, refresh, rename, remove), «Добавить
+//   подписку» is a window too; the protocols.
+// The page head and «‹ Приватность» are drawn by the settings page (screens/set/privacy.tsx): the screen starts with
+// its tabs. The former shell (a Turbo's own panel) shows the same screen in its section window. Countries come from
+// `Intl.DisplayNames`, flags are emoji. The panel never sees links and keys: the app gives only names, countries, the
+// delay and the subscription's host. What the kit has no part for is in kit/areas/set-home-vpn.css.
 
-import { ComponentChildren } from 'preact';
-import { useCallback, useEffect, useMemo, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useCallback, useEffect, useId, useMemo, useState } from 'preact/hooks';
 
 import { EgressConnection, EgressOnDownAll, EgressPick, EgressRow, EgressView, api, can, problemOf } from '../api';
+import { useNarrow } from '../chat/state';
 import { countryName, flagOf } from '../country';
 import { formatList, tr, useLanguage } from '../i18n';
+import { KCheck, KChevron, KPlus, KShield, KSparkle } from '../kit/icons';
+import {
+    Button,
+    CardActions,
+    Chip,
+    Chips,
+    DangerRow,
+    Empty,
+    Field,
+    Input,
+    Note,
+    Row,
+    RowGroup,
+    SearchField,
+    Section,
+    Segments,
+    Select,
+    SkeletonRows,
+    State,
+    StatusDot,
+    TextArea,
+    Toggle,
+    type Tone,
+} from '../kit/parts';
 import { usePanel } from '../shell/context';
-import { Action } from '../ui/cards';
 import { ask } from '../ui/confirm';
-import { Switch } from '../ui/switch';
-import { SectionTabs } from '../ui/tabs';
-import './egress.css';
+import { SaveBar, Sheet, WinSection } from '../ui/sheet';
+import '../kit/areas/set-home-vpn.css';
 
 type Tab = 'home' | 'places' | 'settings' | 'subs';
 
@@ -99,6 +128,11 @@ function placeOf(server: VpnServer, connection: VpnConnection | undefined, local
     return { code, country, city };
 }
 
+/** The country and the city in one line: «Нидерланды, Амстердам». */
+function placeLine(place: { country: string; city: string }): string {
+    return place.city ? `${place.country}, ${place.city}` : place.country;
+}
+
 /** Полоски сигнала по задержке: 3 — до 120 мс, 2 — до 250, 1 — дольше, 0 — не мерили; null — не отвечает. */
 function barsOf(server: VpnServer): number | null {
     if (server.up === false) return null;
@@ -155,90 +189,130 @@ function isChosen(view: EgressView, row: EgressRow): boolean {
     return false;
 }
 
-// ─── Значки ─────────────────────────────────────────────────────────────────────────
+/** A subscription's words for its row and its window: the facts in one line, the state and its dot. */
+function connectionFacts(connection: VpnConnection, locale: string): { meta: string; state: string; tone: Tone } {
+    const sub = connection.subscription;
+    const when = sub?.updatedAt ? new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(sub.updatedAt * 1000)) : null;
+    const reading = !!sub?.reading && connection.servers.length === 0;
+    const state = reading ? 'starting' : connection.state;
+    return {
+        meta: [tr.egress.servers(connection.servers.length), sub ? tr.egress.subHost(sub.host) : null, when ? tr.egress.updated(when) : null].filter(Boolean).join(' · '),
+        state: reading ? tr.egress.connReading : state === 'up' ? tr.egress.connUp : state === 'down' ? tr.egress.connDown : tr.egress.connStarting,
+        tone: state === 'up' ? 'ok' : state === 'down' ? 'danger' : 'run',
+    };
+}
 
-const ICON = { width: 18, height: 18, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' } as const;
-const IconPower = () => (
-    <svg {...ICON} aria-hidden="true">
-        <path d="M12 3v8" />
-        <path d="M6.3 7.3a8 8 0 1 0 11.4 0" />
-    </svg>
-);
-const IconChevron = () => (
-    <svg {...ICON} width={16} height={16} aria-hidden="true">
-        <path d="m9 6 6 6-6 6" />
-    </svg>
-);
-const IconBack = () => (
-    <svg {...ICON} width={16} height={16} aria-hidden="true">
-        <path d="m15 6-6 6 6 6" />
-    </svg>
-);
-const IconSpark = () => (
-    <svg {...ICON} aria-hidden="true">
-        <path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" />
-        <path d="M19 15l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z" />
-    </svg>
-);
-const IconShield = () => (
-    <svg {...ICON} width={16} height={16} aria-hidden="true">
-        <path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6z" />
-    </svg>
-);
-const IconCheck = () => (
-    <svg {...ICON} width={16} height={16} aria-hidden="true">
-        <path d="M20 6 9 17l-5-5" />
-    </svg>
-);
-const IconSort = () => (
-    <svg {...ICON} aria-hidden="true">
-        <path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4" />
-    </svg>
-);
+// ─── Parts of this screen (kit/areas/set-home-vpn.css) ───────────────────────────────
 
+/** The power mark of the chosen half of «Выкл · Вкл», drawn as the kit's icons (24 × 24, stroke 1.75). */
+function PowerIcon() {
+    return (
+        <svg aria-hidden="true" width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v8" />
+            <path d="M6.3 7.3a8 8 0 1 0 11.4 0" />
+        </svg>
+    );
+}
+
+/** A small tick for a cell of the mode's mark. */
+function CellTick() {
+    return (
+        <svg aria-hidden="true" width={10} height={10} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M5 12.5l4.5 4.5L19 7.5" />
+        </svg>
+    );
+}
+
+/** Signal bars: how many count, or null when the server does not answer. */
 function Bars({ level }: { level: number | null }) {
     return (
-        <span class={`vpn-bars${level === null ? ' vpn-bars-dead' : ''}`} aria-hidden="true">
+        <span class={`k-set-home-vpn-bars${level === null ? ' is-dead' : ''}`} aria-hidden="true">
             {[1, 2, 3].map((step) => (
-                <i key={step} class={level !== null && level >= step ? 'on' : ''} style={{ height: `${4 + step * 4}px` }} />
+                <span key={step} class={`k-set-home-vpn-bar${level !== null && level >= step ? ' is-on' : ''}`} />
             ))}
         </span>
     );
 }
 
-function Flag({ code }: { code: string | null }) {
+/** A flag in the round place of a row's icon; without a country, a shield. `large` fills a window's head. */
+function Flag({ code, large }: { code: string | null; large?: boolean }) {
     return (
-        <span class="vpn-flag" aria-hidden="true">
-            {code ? flagOf(code) : <IconShield />}
+        <span class={`k-set-home-vpn-flag${large ? ' is-lg' : ''}`} aria-hidden="true">
+            {code ? flagOf(code) : <KShield size={16} />}
         </span>
     );
 }
 
-/** Строка-кнопка списка: значок, две строки текста, что-то справа, шеврон. */
-function LineButton({ icon, title, sub, aside, chevron = true, onClick, disabled }: { icon?: ComponentChildren; title: ComponentChildren; sub?: ComponentChildren; aside?: ComponentChildren; chevron?: boolean; onClick: () => void; disabled?: boolean }) {
+/** «Автолокация»: a spark in the same round place as a flag. */
+function AutoMark() {
     return (
-        <button type="button" class="vpn-line" onClick={onClick} disabled={disabled}>
+        <span class="k-set-home-vpn-flag" aria-hidden="true">
+            <KSparkle size={16} />
+        </span>
+    );
+}
+
+/** The chosen one of a list: a tick, and the word for screen readers. */
+function Picked() {
+    return (
+        <>
+            <KCheck size={18} />
+            <span class="k-hide">{tr.egress.chosenMark}</span>
+        </>
+    );
+}
+
+/** One of a few choices as a row of the kit, with a round mark on the right: the kit's rows have no radio. */
+function ChoiceRow({
+    checked,
+    onPick,
+    disabled,
+    icon,
+    title,
+    sub,
+    badge,
+    compact,
+}: {
+    checked: boolean;
+    onPick: () => void;
+    disabled?: boolean;
+    icon?: ComponentChildren;
+    title: ComponentChildren;
+    sub?: ComponentChildren;
+    badge?: ComponentChildren;
+    compact?: boolean;
+}) {
+    return (
+        <button
+            type="button"
+            role="radio"
+            aria-checked={checked}
+            class={`k-row k-row-link k-set-home-vpn-choice${compact ? ' is-compact' : ''}`}
+            disabled={disabled}
+            onClick={onPick}
+        >
             {icon}
-            <span class="vpn-line-text">
-                <span class="vpn-line-title">{title}</span>
-                {sub && <span class="vpn-line-sub">{sub}</span>}
+            <span class="k-row-main">
+                <span class="k-row-t">{title}</span>
+                {sub && <span class="k-row-s">{sub}</span>}
             </span>
-            {aside}
-            {chevron && (
-                <span class="vpn-chevron">
-                    <IconChevron />
-                </span>
-            )}
+            {badge && <span class="k-row-value">{badge}</span>}
+            <span class="k-set-home-vpn-radio" aria-hidden="true">
+                {checked && <KCheck size={14} />}
+            </span>
         </button>
     );
 }
 
-function Group({ title, children }: { title?: string; children: ComponentChildren }) {
+/** A note with its words and a button under them: no app, no yes, the home country. */
+function ActionNote({ tone, action, children }: { tone?: 'warn'; action: ComponentChildren; children: ComponentChildren }) {
     return (
-        <section class="vpn-group">
-            {title && <h3 class="vpn-group-title">{title}</h3>}
-            <div class="card glass vpn-card">{children}</div>
-        </section>
+        <Note tone={tone}>
+            <div class="k-set-home-vpn-note">
+                <p>{children}</p>
+                {action}
+            </div>
+        </Note>
     );
 }
 
@@ -339,6 +413,7 @@ function mainConnection(vpn: Vpn): VpnConnection | undefined {
 function HomeTab({ vpn, go }: { vpn: Vpn; go: (tab: Tab) => void }) {
     const locale = useLanguage();
     const panel = usePanel();
+    const heading = useId();
     const { view } = vpn;
     const connections = vpn.status?.connections ?? [];
     const main = mainConnection(vpn);
@@ -376,147 +451,134 @@ function HomeTab({ vpn, go }: { vpn: Vpn; go: (tab: Tab) => void }) {
             for (const one of connections) if (one.mode !== 'auto') await vpn.call('select', { connection: one.id, name: 'auto' });
             if (view.preferred) return api.setEgress({ preferred: null });
         });
+    const tone: Tone = state === 'on' ? 'ok' : state === 'down' ? 'danger' : 'off';
+    const line =
+        view.pick === 'only'
+            ? tr.egress.onlyLine(chosenCount)
+            : view.pick === 'except'
+              ? tr.egress.exceptLine(chosenCount)
+              : view.homeDirect
+                ? home && view.home
+                    ? tr.egress.homeDirectLine(`${flagOf(view.home)} ${home}`)
+                    : tr.egress.homeDirectLineNoCountry
+                : tr.egress.pickAllSub;
+    const recentRows = connections.length
+        ? recent.flatMap((entry) => {
+              const connection = connections.find((one) => one.id === entry.connection);
+              const server = connection?.servers.find((one) => one.name === entry.name);
+              return connection && server ? [{ entry, connection, server }] : [];
+          })
+        : [];
     return (
-        <div class="vpn-tab">
+        <>
             {!view.app && (
-                <div class="vpn-notice">
-                    <p class="m-0">{tr.egress.noApp}</p>
-                    <Action label={tr.egress.openMagicPlace} onClick={() => panel.go('magicplace', 'store', VPN_APP)} />
-                </div>
+                <ActionNote action={<Button onClick={() => panel.go('magicplace', 'store', VPN_APP)}>{tr.egress.openCatalog}</Button>}>{tr.egress.noApp}</ActionNote>
             )}
             {view.app && !view.anyReported && connections.length > 0 && (
-                <div class="vpn-notice">
-                    <p class="m-0">{tr.egress.noYes}</p>
-                    <Action label={tr.egress.openLinks} onClick={() => panel.go('skills', 'installed', view.app ?? undefined)} />
-                </div>
+                <ActionNote tone="warn" action={<Button onClick={() => panel.go('skills', 'installed', view.app ?? undefined)}>{tr.egress.openApp}</Button>}>
+                    {tr.egress.noYes}
+                </ActionNote>
             )}
             {view.app && connections.length > 0 && !view.home && view.homeDirect && view.pick !== 'only' && (
-                <div class="vpn-notice">
-                    <p class="m-0">
-                        <b>{tr.egress.homeAsk}</b> {tr.egress.homeAskAbout}
-                    </p>
-                    <Action label={tr.egress.homeAskAction} tone="on" onClick={() => go('settings')} />
-                </div>
+                <ActionNote tone="warn" action={<Button onClick={() => go('settings')}>{tr.egress.homeAskAction}</Button>}>
+                    <strong>{tr.egress.homeAsk}</strong> {tr.egress.homeAskAbout}
+                </ActionNote>
             )}
-            <section class={`card glass vpn-hero vpn-hero-${state}`}>
-                <p class="vpn-hint">
-                    <IconShield />
-                    <span>{hint}</span>
+            <section class="k-set-home-vpn-hero" aria-labelledby={heading}>
+                <h2 class="k-set-home-vpn-state" id={heading}>
+                    {state === 'none' ? tr.egress.stateNone : state === 'off' ? tr.egress.stateOff : state === 'down' ? tr.egress.stateDown : tr.egress.stateOn}
+                </h2>
+                <p class="k-set-home-vpn-hint">
+                    <StatusDot tone={tone} />
+                    <span class="k-set-home-vpn-hint-text">{hint}</span>
                 </p>
-                {connections.length === 0 ? (
-                    <LineButton icon={<Flag code={null} />} title={tr.egress.placeNone} sub={tr.egress.placeNoneSub} onClick={() => go('subs')} disabled={!view.app} />
-                ) : (
-                    <LineButton
+                <div class="k-set-home-vpn-power" role="radiogroup" aria-label={tr.egress.switchLabel} aria-busy={vpn.busy}>
+                    <button
+                        type="button"
+                        role="radio"
+                        class="k-set-home-vpn-power-item"
+                        aria-checked={!view.on}
+                        disabled={!vpn.mayEdit || vpn.busy}
+                        onClick={() => view.on && void vpn.change(() => api.setEgress({ on: false }))}
+                    >
+                        {!view.on && <PowerIcon />}
+                        {tr.egress.switchOff}
+                    </button>
+                    <button
+                        type="button"
+                        role="radio"
+                        class="k-set-home-vpn-power-item is-on"
+                        aria-checked={view.on}
+                        disabled={!vpn.mayEdit || vpn.busy || (!view.on && connections.length === 0)}
+                        onClick={() => !view.on && void vpn.change(() => api.setEgress({ on: true }))}
+                    >
+                        {view.on && <PowerIcon />}
+                        {tr.egress.switchOn}
+                    </button>
+                </div>
+                {view.on && (
+                    <button type="button" class="k-set-home-vpn-link" onClick={() => go('settings')}>
+                        <span>{line}</span>
+                        <KChevron size={16} />
+                    </button>
+                )}
+            </section>
+            {connections.length === 0 ? (
+                <Section label={tr.egress.placeNone} group>
+                    <Row icon={<Flag code={null} />} title={tr.egress.placeNone} sub={tr.egress.placeNoneSub} onClick={() => go('subs')} disabled={!view.app} />
+                </Section>
+            ) : (
+                <Section title={state === 'on' ? tr.egress.placeConnected : tr.egress.placeChosen} group>
+                    <Row
                         icon={<Flag code={place?.code ?? null} />}
-                        title={
-                            <>
-                                <span class="vpn-line-label">{state === 'on' ? tr.egress.placeConnected : tr.egress.placeChosen}</span>
-                                {auto ? (
-                                    <span>
-                                        {tr.egress.placeAuto}
-                                        {place && <span class="vpn-city"> · {tr.egress.placeAutoNow(place.city ? `${place.country} — ${place.city}` : place.country)}</span>}
-                                    </span>
-                                ) : (
-                                    <span>
-                                        {place?.country}
-                                        {place?.city && <span class="vpn-city"> — {place.city}</span>}
-                                    </span>
-                                )}
-                            </>
-                        }
+                        title={auto ? tr.egress.placeAuto : place?.country || (main?.choice ? withoutFlag(main.choice) : tr.egress.placeChosen)}
+                        sub={auto ? (place ? tr.egress.placeAutoNow(placeLine(place)) : undefined) : place?.city || undefined}
                         onClick={() => go('places')}
                     />
-                )}
-                <div class="vpn-state">
-                    <p class="vpn-state-title">{state === 'none' ? tr.egress.stateNone : state === 'off' ? tr.egress.stateOff : state === 'down' ? tr.egress.stateDown : tr.egress.stateOn}</p>
-                    <div class="vpn-power" role="radiogroup" aria-label={tr.egress.switchLabel} aria-busy={vpn.busy}>
-                        <button type="button" role="radio" aria-checked={!view.on} disabled={!vpn.mayEdit || vpn.busy} onClick={() => view.on && void vpn.change(() => api.setEgress({ on: false }))}>
-                            {!view.on && <IconPower />}
-                            {tr.egress.switchOff}
-                        </button>
-                        <button
-                            type="button"
-                            role="radio"
-                            aria-checked={view.on}
-                            disabled={!vpn.mayEdit || vpn.busy || (!view.on && connections.length === 0)}
-                            onClick={() => !view.on && void vpn.change(() => api.setEgress({ on: true }))}
-                        >
-                            {view.on && <IconPower />}
-                            {tr.egress.switchOn}
-                        </button>
-                    </div>
-                    {view.on && (
-                        <button type="button" class="vpn-link" onClick={() => go('settings')}>
-                            {view.pick === 'only'
-                                ? tr.egress.onlyLine(chosenCount)
-                                : view.pick === 'except'
-                                  ? tr.egress.exceptLine(chosenCount)
-                                  : view.homeDirect
-                                    ? home && view.home
-                                        ? tr.egress.homeDirectLine(`${flagOf(view.home)} ${home}`)
-                                        : tr.egress.homeDirectLineNoCountry
-                                    : tr.egress.pickAllSub}
-                            <IconChevron />
-                        </button>
+                    {!auto && (
+                        <Row
+                            icon={<AutoMark />}
+                            title={tr.egress.autoTitle}
+                            sub={tr.egress.autoSub}
+                            value={<Chip>{tr.egress.autoBadge}</Chip>}
+                            chevron={false}
+                            disabled={!vpn.mayEdit || vpn.busy}
+                            onClick={() => void pickAuto()}
+                        />
                     )}
-                </div>
-            </section>
-            {connections.length > 0 && !auto && (
-                <section class="card glass vpn-card">
-                    <LineButton
-                        icon={
-                            <span class="vpn-spark">
-                                <IconSpark />
-                            </span>
-                        }
-                        title={
-                            <span class="vpn-accent">
-                                {tr.egress.autoTitle} <span class="vpn-badge">{tr.egress.autoBadge}</span>
-                            </span>
-                        }
-                        sub={tr.egress.autoSub}
-                        chevron={false}
-                        disabled={!vpn.mayEdit || vpn.busy}
-                        onClick={() => void pickAuto()}
-                    />
-                </section>
+                </Section>
             )}
-            {recent.length > 0 && connections.length > 0 && (
-                <Group title={tr.egress.recent}>
-                    {recent.map((entry) => {
-                        const connection = connections.find((one) => one.id === entry.connection);
-                        const server = connection?.servers.find((one) => one.name === entry.name);
-                        if (!connection || !server) return null;
+            {recentRows.length > 0 && (
+                <Section title={tr.egress.recent} group>
+                    {recentRows.map(({ entry, connection, server }) => {
                         const where = placeOf(server, connection, locale);
                         return (
-                            <LineButton
+                            <Row
                                 key={`${entry.connection}/${entry.name}`}
                                 icon={<Flag code={where.code} />}
-                                title={
-                                    <span>
-                                        {where.country}
-                                        {where.city && <span class="vpn-city"> — {where.city}</span>}
-                                    </span>
-                                }
-                                aside={<Bars level={barsOf(server)} />}
+                                title={where.country}
+                                sub={where.city || undefined}
+                                end={<Bars level={barsOf(server)} />}
                                 chevron={false}
                                 disabled={!vpn.mayEdit || vpn.busy}
                                 onClick={() => void pickServer(entry)}
                             />
                         );
                     })}
-                </Group>
+                </Section>
             )}
-        </div>
+        </>
     );
 }
 
 // ─── Локации ─────────────────────────────────────────────────────────────────────
 
-function PlacesTab({ vpn }: { vpn: Vpn }) {
+type Order = 'speed' | 'name';
+
+function PlacesTab({ vpn, go }: { vpn: Vpn; go: (tab: Tab) => void }) {
     const locale = useLanguage();
     const [query, setQuery] = useState('');
-    const [sort, setSort] = useState<'speed' | 'name'>('speed');
+    const [sort, setSort] = useState<Order>('speed');
     const connections = vpn.status?.connections ?? [];
     const main = mainConnection(vpn);
     const auto = !main || main.mode === 'auto';
@@ -548,195 +610,222 @@ function PlacesTab({ vpn }: { vpn: Vpn }) {
             for (const one of connections) if (one.mode !== 'auto') await vpn.call('select', { connection: one.id, name: 'auto' });
             if (vpn.view.preferred) return api.setEgress({ preferred: null });
         });
-    if (connections.length === 0) return <p class="vpn-empty">{tr.egress.placesEmpty}</p>;
+    if (connections.length === 0)
+        return (
+            <Empty
+                title={tr.egress.placesEmpty}
+                text={tr.egress.placesEmptyAbout}
+                action={vpn.view.app && vpn.mayEdit ? <Button onClick={() => go('subs')}>{tr.egress.add}</Button> : undefined}
+            />
+        );
     return (
-        <div class="vpn-tab">
-            <div class="vpn-search">
-                <input class="field vpn-search-field" type="search" placeholder={tr.egress.search} aria-label={tr.egress.search} value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
-                <button type="button" class="vpn-icon-btn" title={sort === 'speed' ? tr.egress.sortName : tr.egress.sortSpeed} aria-label={sort === 'speed' ? tr.egress.sortName : tr.egress.sortSpeed} onClick={() => setSort(sort === 'speed' ? 'name' : 'speed')}>
-                    <IconSort />
-                </button>
+        <>
+            <div class="k-set-home-vpn-tools">
+                <div class="k-set-home-vpn-grow">
+                    <SearchField value={query} onInput={setQuery} placeholder={tr.egress.placesSearch} />
+                </div>
+                <Segments<Order>
+                    role="group"
+                    size="sm"
+                    label={tr.egress.sortLabel}
+                    value={sort}
+                    onChange={setSort}
+                    items={[
+                        { id: 'speed', label: tr.egress.sortSpeed },
+                        { id: 'name', label: tr.egress.sortName },
+                    ]}
+                />
             </div>
-            <section class="card glass vpn-card">
-                {!needle && (
-                    <LineButton
-                        icon={
-                            <span class="vpn-spark vpn-spark-filled">
-                                <IconSpark />
-                            </span>
-                        }
-                        title={
-                            <span>
-                                {tr.egress.autoTitle} <span class="vpn-badge">{tr.egress.autoBadge}</span>
-                            </span>
-                        }
-                        sub={tr.egress.autoSub}
-                        aside={
-                            <>
-                                {auto && (
-                                    <span class="vpn-check">
-                                        <IconCheck />
-                                    </span>
-                                )}
-                                <Bars level={best ? barsOf(best.server) : 0} />
-                            </>
-                        }
-                        chevron={false}
-                        disabled={!vpn.mayEdit || vpn.busy}
-                        onClick={() => void pickAuto()}
-                    />
-                )}
-                {shown.length === 0 && <p class="vpn-empty">{tr.egress.nothingFound}</p>}
-                {shown.map(({ connection, server, place }) => {
-                    const chosen = !auto && connection.id === main?.id && connection.mode === 'manual' && connection.choice === server.name;
-                    const dead = server.up === false;
-                    return (
-                        <LineButton
-                            key={`${connection.id}/${server.name}`}
-                            icon={<Flag code={place.code} />}
+            {needle && shown.length === 0 ? (
+                <p class="k-sub k-set-home-vpn-about" role="status">
+                    {tr.egress.nothingFound}
+                </p>
+            ) : (
+                <RowGroup label={tr.egress.tabPlaces}>
+                    {!needle && (
+                        <Row
+                            icon={<AutoMark />}
                             title={
-                                <span class={chosen ? 'vpn-accent' : dead ? 'vpn-dead' : ''}>
-                                    {place.country}
-                                    {place.city && <span class="vpn-city"> — {place.city}</span>}
-                                </span>
-                            }
-                            sub={[many ? connection.name : null, dead ? tr.egress.deadServer : typeof server.delayMs === 'number' ? tr.egress.ms(server.delayMs) : null].filter(Boolean).join(' · ') || undefined}
-                            aside={
                                 <>
-                                    {chosen && (
-                                        <span class="vpn-check">
-                                            <IconCheck />
-                                        </span>
-                                    )}
-                                    <Bars level={barsOf(server)} />
+                                    {tr.egress.autoTitle}
+                                    {auto && <span class="k-hide"> {tr.egress.chosenMark}</span>}
+                                </>
+                            }
+                            sub={tr.egress.autoSub}
+                            value={<Chip>{tr.egress.autoBadge}</Chip>}
+                            end={
+                                <>
+                                    {auto && <KCheck size={18} />}
+                                    <Bars level={best ? barsOf(best.server) : 0} />
                                 </>
                             }
                             chevron={false}
                             disabled={!vpn.mayEdit || vpn.busy}
-                            onClick={() => void pick(connection, server)}
+                            onClick={() => void pickAuto()}
                         />
-                    );
-                })}
-            </section>
-        </div>
+                    )}
+                    {shown.map(({ connection, server, place }) => {
+                        const chosen = !auto && connection.id === main?.id && connection.mode === 'manual' && connection.choice === server.name;
+                        const dead = server.up === false;
+                        return (
+                            <Row
+                                key={`${connection.id}/${server.name}`}
+                                icon={<Flag code={place.code} />}
+                                title={
+                                    <>
+                                        <span class={dead ? 'k-set-home-vpn-dead' : undefined}>{place.country}</span>
+                                        {chosen && <span class="k-hide"> {tr.egress.chosenMark}</span>}
+                                    </>
+                                }
+                                sub={
+                                    [place.city || null, many ? connection.name : null, dead ? tr.egress.deadServer : typeof server.delayMs === 'number' ? tr.egress.ms(server.delayMs) : null]
+                                        .filter(Boolean)
+                                        .join(' · ') || undefined
+                                }
+                                end={
+                                    <>
+                                        {chosen && <KCheck size={18} />}
+                                        <Bars level={barsOf(server)} />
+                                    </>
+                                }
+                                chevron={false}
+                                disabled={!vpn.mayEdit || vpn.busy}
+                                onClick={() => void pick(connection, server)}
+                            />
+                        );
+                    })}
+                </RowGroup>
+            )}
+        </>
     );
 }
 
 // ─── Настройки ───────────────────────────────────────────────────────────────────
 
-const PICKS: Array<{ id: EgressPick; title: () => string; sub: () => string; cells: boolean[] }> = [
-    { id: 'all', title: () => tr.egress.pickAll, sub: () => tr.egress.pickAllSub, cells: [true, true, true, true] },
-    { id: 'except', title: () => tr.egress.pickExcept, sub: () => tr.egress.pickExceptSub, cells: [false, true, true, true] },
-    { id: 'only', title: () => tr.egress.pickOnly, sub: () => tr.egress.pickOnlySub, cells: [true, true, false, false] },
+const PICKS: Array<{ id: EgressPick; title: () => string; sub: () => string }> = [
+    { id: 'all', title: () => tr.egress.pickAll, sub: () => tr.egress.pickAllSub },
+    { id: 'except', title: () => tr.egress.pickExcept, sub: () => tr.egress.pickExceptSub },
+    { id: 'only', title: () => tr.egress.pickOnly, sub: () => tr.egress.pickOnlySub },
 ];
 
 /** Значок режима: четыре клетки — залитые идут через VPN, с галочкой — выбранные. */
 function PickIcon({ id }: { id: EgressPick }) {
-    const cell = (index: number) => {
+    const cell = (index: number): 'fill' | 'tick' | 'empty' => {
         if (id === 'all') return 'fill';
         if (id === 'except') return index === 0 ? 'tick' : 'fill';
         return index < 2 ? 'tick' : 'empty';
     };
     return (
-        <span class="vpn-pick-icon" aria-hidden="true">
+        <span class="k-set-home-vpn-cells" aria-hidden="true">
             {[0, 1, 2, 3].map((index) => (
-                <i key={index} class={cell(index)}>
-                    {cell(index) === 'tick' && <IconCheck />}
-                </i>
+                <span key={index} class={`k-set-home-vpn-cell is-${cell(index)}`}>
+                    {cell(index) === 'tick' && <CellTick />}
+                </span>
             ))}
         </span>
     );
 }
 
-function PickPage({ vpn, onBack }: { vpn: Vpn; onBack: () => void }) {
+/** «Режим VPN для DuoWave»: a window over the settings, with the three modes and the rows one ticks. */
+function PickSheet({ vpn, problem, onClose }: { vpn: Vpn; problem: string | null; onClose: () => void }) {
     const locale = useLanguage();
     const { view } = vpn;
     const [query, setQuery] = useState('');
     const many = view.connections.length > 1;
     const rows = view.rows;
     const chosen = rows.filter((row) => isChosen(view, row));
-    const needle = query.trim().toLocaleLowerCase(locale);
-    const shown = rows.filter((row) => !needle || `${row.name} ${tr.egress.sections[row.section] ?? ''} ${row.hosts.join(' ')}`.toLocaleLowerCase(locale).includes(needle));
     const listOff = view.pick === 'all';
+    const needle = listOff ? '' : query.trim().toLocaleLowerCase(locale);
+    const shown = rows.filter((row) => !needle || `${row.name} ${tr.egress.sections[row.section] ?? ''} ${row.hosts.join(' ')}`.toLocaleLowerCase(locale).includes(needle));
     const tick = (row: EgressRow) => {
         const on = isChosen(view, row);
         const route = on ? 'auto' : view.pick === 'except' ? 'direct' : 'server';
         void vpn.change(() => api.setEgressRow(row.id, { route }));
     };
     return (
-        <div class="vpn-tab">
-            <button type="button" class="vpn-back" onClick={onBack}>
-                <IconBack />
-                {tr.egress.back}
-            </button>
-            <h3 class="vpn-page-title">{tr.egress.pickTitle}</h3>
-            <section class="card glass vpn-card" role="radiogroup" aria-label={tr.egress.pickTitle}>
+        <Sheet title={tr.egress.pickTitle} onClose={onClose}>
+            {problem && <Note tone="danger">{problem}</Note>}
+            <div class="k-group" role="radiogroup" aria-label={tr.egress.pickTitle}>
                 {PICKS.map((pick) => (
-                    <button
+                    <ChoiceRow
                         key={pick.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={view.pick === pick.id}
-                        class="vpn-line vpn-radio-line"
+                        checked={view.pick === pick.id}
                         disabled={!vpn.mayEdit || vpn.busy}
-                        onClick={() => view.pick !== pick.id && void vpn.change(() => api.setEgress({ pick: pick.id }))}
-                    >
-                        <PickIcon id={pick.id} />
-                        <span class="vpn-line-text">
-                            <span class="vpn-line-title">{pick.title()}</span>
-                            <span class="vpn-line-sub">{pick.sub()}</span>
-                        </span>
-                        <span class="vpn-radio" aria-hidden="true" />
-                    </button>
+                        icon={<PickIcon id={pick.id} />}
+                        title={pick.title()}
+                        sub={pick.sub()}
+                        onPick={() => view.pick !== pick.id && void vpn.change(() => api.setEgress({ pick: pick.id }))}
+                    />
                 ))}
-            </section>
-            <section class={`vpn-group${listOff ? ' vpn-off' : ''}`} aria-disabled={listOff}>
-                <h3 class="vpn-group-title">{tr.egress.chosenHead(listOff ? 0 : chosen.length, rows.length)}</h3>
-                <div class="card glass vpn-card">
-                    <div class="vpn-card-pad">
-                        <input class="field vpn-search-field" type="search" placeholder={tr.egress.search} aria-label={tr.egress.search} value={query} disabled={listOff} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
-                    </div>
-                    {shown.map((row) => {
-                        const on = !listOff && isChosen(view, row);
-                        const goesVia = view.pick === 'only' && on;
-                        return (
-                            <div key={row.id} class="vpn-check-line">
-                                <label class="vpn-check-label">
-                                    <span class="vpn-line-text">
-                                        <span class="vpn-line-title">
-                                            {row.name}
-                                            {row.new && <span class="vpn-badge vpn-badge-new">{tr.egress.isNew}</span>}
+            </div>
+            <WinSection title={tr.egress.chosenHead(listOff ? 0 : chosen.length, rows.length)}>
+                {listOff ? (
+                    <p class="k-sub k-set-home-vpn-about">{tr.egress.pickAllNote}</p>
+                ) : (
+                    <SearchField value={query} onInput={setQuery} placeholder={tr.egress.rowsSearch} />
+                )}
+                {shown.length === 0 ? (
+                    <p class="k-sub k-set-home-vpn-about" role="status">
+                        {tr.egress.nothingFound}
+                    </p>
+                ) : (
+                    <RowGroup label={tr.egress.pickTitle}>
+                        {shown.map((row) => {
+                            const on = !listOff && isChosen(view, row);
+                            const goesVia = view.pick === 'only' && on;
+                            const section = tr.egress.sections[row.section];
+                            return (
+                                <div key={row.id} class={`k-set-home-vpn-pick${listOff ? ' is-off' : ''}`}>
+                                    <label class="k-row k-set-home-vpn-check">
+                                        <span class="k-row-main">
+                                            <span class="k-row-t">
+                                                {row.name}
+                                                {row.new && (
+                                                    <>
+                                                        {' '}
+                                                        <Chip>{tr.egress.isNew}</Chip>
+                                                    </>
+                                                )}
+                                            </span>
+                                            {section && section !== row.name && <span class="k-row-s">{section}</span>}
                                         </span>
-                                        {tr.egress.sections[row.section] !== row.name && <span class="vpn-line-sub">{tr.egress.sections[row.section]}</span>}
-                                    </span>
-                                    <input type="checkbox" class="vpn-checkbox" checked={on} disabled={listOff || !vpn.mayEdit || vpn.busy} onChange={() => tick(row)} />
-                                </label>
-                                {goesVia && many && (
-                                    <select
-                                        class="vpn-select"
-                                        value={row.route === 'server' ? 'server' : row.route}
-                                        disabled={!vpn.mayEdit || vpn.busy}
-                                        aria-label={row.name}
-                                        onChange={(event) => void vpn.change(() => api.setEgressRow(row.id, { route: (event.target as HTMLSelectElement).value }))}
-                                    >
-                                        <option value="server">{tr.egress.viaChosen}</option>
-                                        {view.connections.map((connection) => (
-                                            <option key={connection.id} value={connection.id}>
-                                                {tr.egress.viaConnection(connectionLabel(connection, connection.id))}
-                                            </option>
-                                        ))}
-                                    </select>
-                                )}
-                            </div>
-                        );
-                    })}
-                </div>
-            </section>
-        </div>
+                                        <input
+                                            type="checkbox"
+                                            class="k-set-home-vpn-box"
+                                            checked={on}
+                                            disabled={listOff || !vpn.mayEdit || vpn.busy}
+                                            onChange={() => tick(row)}
+                                        />
+                                    </label>
+                                    {goesVia && many && (
+                                        <div class="k-set-home-vpn-via">
+                                            <Select
+                                                value={row.route === 'server' ? 'server' : row.route}
+                                                disabled={!vpn.mayEdit || vpn.busy}
+                                                aria-label={row.name}
+                                                onChange={(event) => void vpn.change(() => api.setEgressRow(row.id, { route: event.currentTarget.value }))}
+                                            >
+                                                <option value="server">{tr.egress.viaChosen}</option>
+                                                {view.connections.map((connection) => (
+                                                    <option key={connection.id} value={connection.id}>
+                                                        {tr.egress.viaConnection(connectionLabel(connection, connection.id))}
+                                                    </option>
+                                                ))}
+                                            </Select>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </RowGroup>
+                )}
+            </WinSection>
+        </Sheet>
     );
 }
 
-function HomeCountry({ vpn }: { vpn: Vpn }) {
+/** «Страна дома»: the row with the country and «Сменить», which opens the list of countries in a window. */
+function HomeCountry({ vpn, problem }: { vpn: Vpn; problem: string | null }) {
     const locale = useLanguage();
     const [picking, setPicking] = useState(false);
     const [query, setQuery] = useState('');
@@ -745,40 +834,61 @@ function HomeCountry({ vpn }: { vpn: Vpn }) {
     const needle = query.trim().toLocaleLowerCase(locale);
     const shown = needle ? all.filter((one) => one.name.toLocaleLowerCase(locale).includes(needle) || one.code.toLowerCase() === needle) : all;
     const home = vpn.view.home;
+    const close = () => {
+        setPicking(false);
+        setQuery('');
+    };
     const save = (code: string) =>
         vpn.change(async () => {
             await api.setPackageSettings(vpn.view.app ?? VPN_APP, { homeCountry: code });
-            setPicking(false);
-            setQuery('');
+            close();
         });
     return (
         <>
-            <div class="vpn-set-row">
-                <span class="vpn-line-text">
-                    <span class="vpn-line-title">{home && home !== 'none' ? `${flagOf(home)} ${countryName(home, locale)}` : home === 'none' ? tr.egress.homeWontSay : tr.egress.homeNone}</span>
-                    <span class="vpn-line-sub">{tr.egress.homeAbout}</span>
-                </span>
-                {may && <Action label={picking ? tr.egress.homeCancel : tr.egress.homeChange} onClick={() => setPicking(!picking)} />}
-            </div>
+            <Section title={tr.egress.homeGroup} group>
+                <Row
+                    icon={<Flag code={home && home !== 'none' ? home : null} />}
+                    title={home && home !== 'none' ? countryName(home, locale) : home === 'none' ? tr.egress.homeWontSay : tr.egress.homeNone}
+                    sub={tr.egress.homeAbout}
+                    end={may ? <Button onClick={() => setPicking(true)}>{tr.egress.homeChange}</Button> : undefined}
+                />
+            </Section>
             {picking && (
-                <div class="vpn-card-pad vpn-countries-wrap">
-                    <input class="field vpn-search-field" type="search" placeholder={tr.egress.homeSearch} aria-label={tr.egress.homeSearch} value={query} onInput={(event) => setQuery((event.target as HTMLInputElement).value)} />
-                    <div class="vpn-countries" role="listbox" aria-label={tr.egress.homeGroup}>
-                        {!needle && (
-                            <button type="button" role="option" class="vpn-country" onClick={() => void save('none')}>
-                                <span class="vpn-country-flag" />
-                                {tr.egress.homeWontSay}
-                            </button>
-                        )}
-                        {shown.length === 0 && <p class="vpn-empty">{tr.egress.homeNothing}</p>}
-                        {shown.map((one) => (
-                            <button key={one.code} type="button" role="option" aria-selected={home === one.code} class="vpn-country" onClick={() => void save(one.code)}>
-                                <span class="vpn-country-flag">{flagOf(one.code)}</span>
-                                {one.name}
-                            </button>
-                        ))}
-                    </div>
-                </div>
+                <Sheet title={tr.egress.homeGroup} onClose={close}>
+                    <SearchField value={query} onInput={setQuery} placeholder={tr.egress.homeSearch} autoFocus />
+                    {problem && <Note tone="danger">{problem}</Note>}
+                    {needle && shown.length === 0 ? (
+                        <p class="k-sub k-set-home-vpn-about" role="status">
+                            {tr.egress.homeNothing}
+                        </p>
+                    ) : (
+                        <RowGroup label={tr.egress.homeGroup}>
+                            {!needle && (
+                                <Row
+                                    compact
+                                    icon={<Flag code={null} />}
+                                    title={tr.egress.homeWontSay}
+                                    end={home === 'none' ? <Picked /> : undefined}
+                                    chevron={false}
+                                    disabled={vpn.busy}
+                                    onClick={() => void save('none')}
+                                />
+                            )}
+                            {shown.map((one) => (
+                                <Row
+                                    key={one.code}
+                                    compact
+                                    icon={<Flag code={one.code} />}
+                                    title={one.name}
+                                    end={home === one.code ? <Picked /> : undefined}
+                                    chevron={false}
+                                    disabled={vpn.busy}
+                                    onClick={() => void save(one.code)}
+                                />
+                            ))}
+                        </RowGroup>
+                    )}
+                </Sheet>
             )}
         </>
     );
@@ -794,26 +904,51 @@ function CustomHosts({ vpn }: { vpn: Vpn }) {
         setText('');
     };
     return (
-        <div class="vpn-card-pad vpn-custom">
-            <p class="vpn-note">{tr.egress.customAbout}</p>
+        <Section title={tr.egress.ownGroup}>
+            <p class="k-sub k-set-home-vpn-about">{tr.egress.customAbout}</p>
             {vpn.mayEdit && (
-                <div class="vpn-custom-add">
-                    <input class="field vpn-search-field" placeholder={tr.egress.customLabel} aria-label={tr.egress.customLabel} value={text} onInput={(event) => setText((event.target as HTMLInputElement).value)} onKeyDown={(event) => event.key === 'Enter' && add()} />
-                    <Action label={tr.egress.customAdd} disabled={!text.trim()} onClick={add} />
+                <div class="k-set-home-vpn-add">
+                    <div class="k-set-home-vpn-grow">
+                        <Field label={tr.egress.customLabel}>
+                            {(id) => (
+                                <Input
+                                    id={id}
+                                    value={text}
+                                    placeholder={tr.egress.customPlaceholder}
+                                    autocomplete="off"
+                                    spellcheck={false}
+                                    onInput={(event) => setText(event.currentTarget.value)}
+                                    onKeyDown={(event) => event.key === 'Enter' && add()}
+                                />
+                            )}
+                        </Field>
+                    </div>
+                    <Button disabled={!text.trim()} onClick={add}>
+                        {tr.egress.customAdd}
+                    </Button>
                 </div>
             )}
-            {view.custom.length === 0 && <p class="vpn-note">{tr.egress.customEmpty}</p>}
-            {view.custom.map((host) => (
-                <div key={host} class="vpn-host">
-                    <span>{host}</span>
-                    {vpn.mayEdit && (
-                        <button type="button" class="vpn-text-btn" onClick={() => void vpn.change(() => api.setEgressCustom(view.custom.filter((one) => one !== host)))}>
-                            {tr.egress.customRemove}
-                        </button>
-                    )}
-                </div>
-            ))}
-        </div>
+            {view.custom.length === 0 ? (
+                <p class="k-sub k-set-home-vpn-about">{tr.egress.customEmpty}</p>
+            ) : (
+                <RowGroup label={tr.egress.ownGroup}>
+                    {view.custom.map((host) => (
+                        <Row
+                            key={host}
+                            compact
+                            title={host}
+                            end={
+                                vpn.mayEdit ? (
+                                    <Button size="sm" aria-label={tr.egress.customRemoveOf(host)} onClick={() => void vpn.change(() => api.setEgressCustom(view.custom.filter((one) => one !== host)))}>
+                                        {tr.egress.customRemove}
+                                    </Button>
+                                ) : undefined
+                            }
+                        />
+                    ))}
+                </RowGroup>
+            )}
+        </Section>
     );
 }
 
@@ -823,58 +958,59 @@ const ON_DOWN: Array<{ id: EgressOnDownAll; label: () => string; about: () => st
     { id: 'direct', label: () => tr.egress.onDownDirect, about: () => tr.egress.onDownDirectAbout },
 ];
 
-function SettingsTab({ vpn }: { vpn: Vpn }) {
+function SettingsTab({ vpn, problem }: { vpn: Vpn; problem: string | null }) {
     const locale = useLanguage();
-    const [page, setPage] = useState<'main' | 'pick'>('main');
+    const [picking, setPicking] = useState(false);
     const { view } = vpn;
-    if (page === 'pick') return <PickPage vpn={vpn} onBack={() => setPage('main')} />;
     const home = view.home && view.home !== 'none' ? `${flagOf(view.home)} ${countryName(view.home, locale)}` : null;
     const chosen = view.rows.filter((row) => isChosen(view, row)).length;
     const pickName = view.pick === 'all' ? tr.egress.pickAll : view.pick === 'except' ? tr.egress.pickExcept : tr.egress.pickOnly;
     const onDown = ON_DOWN.find((one) => one.id === view.onDownAll) ?? ON_DOWN[0];
     return (
-        <div class="vpn-tab">
-            <Group title={tr.egress.whoGroup}>
-                <div class={`vpn-set-row${view.pick === 'only' ? ' vpn-off' : ''}`}>
-                    <span class="vpn-line-text">
-                        <span class="vpn-line-title">{tr.egress.homeDirect}</span>
-                        <span class="vpn-line-sub">{view.pick === 'only' ? tr.egress.homeDirectOnly : home ? tr.egress.homeDirectSub(home) : tr.egress.homeDirectNoCountry}</span>
-                    </span>
-                    <Switch on={view.homeDirect} label={tr.egress.homeDirect} disabled={!vpn.mayEdit || vpn.busy || view.pick === 'only'} onChange={(on) => void vpn.change(() => api.setEgress({ homeDirect: on }))} />
-                </div>
-                <LineButton
-                    title={tr.egress.pickTitle}
-                    sub={<span class="vpn-accent">{pickName}</span>}
-                    aside={view.pick !== 'all' ? <span class="vpn-count">{chosen}</span> : undefined}
-                    onClick={() => setPage('pick')}
+        <>
+            <Section title={tr.egress.whoGroup} group>
+                <Row
+                    title={tr.egress.homeDirect}
+                    sub={view.pick === 'only' ? tr.egress.homeDirectOnly : home ? tr.egress.homeDirectSub(home) : tr.egress.homeDirectNoCountry}
+                    end={
+                        <Toggle
+                            checked={view.homeDirect}
+                            label={tr.egress.homeDirect}
+                            disabled={!vpn.mayEdit || vpn.busy || view.pick === 'only'}
+                            onChange={(on) => void vpn.change(() => api.setEgress({ homeDirect: on }))}
+                        />
+                    }
                 />
-            </Group>
-            <Group title={tr.egress.onDownGroup}>
-                <div class="vpn-card-pad vpn-ondown">
-                    <select class="field vpn-select-wide" value={view.onDownAll} disabled={!vpn.mayEdit || vpn.busy} aria-label={tr.egress.onDownGroup} onChange={(event) => void vpn.change(() => api.setEgress({ onDownAll: (event.target as HTMLSelectElement).value as EgressOnDownAll }))}>
-                        {ON_DOWN.map((one) => (
-                            <option key={one.id} value={one.id}>
-                                {one.label()}
-                            </option>
-                        ))}
-                    </select>
-                    <p class={`vpn-note${onDown.id === 'direct' ? ' vpn-warn' : ''}`}>{onDown.about()}</p>
+                <Row title={tr.egress.pickTitle} sub={pickName} value={view.pick !== 'all' ? tr.egress.chosenCount(chosen) : undefined} onClick={() => setPicking(true)} />
+            </Section>
+            <Section title={tr.egress.onDownGroup}>
+                <div class="k-group" role="radiogroup" aria-label={tr.egress.onDownGroup}>
+                    {ON_DOWN.map((one) => (
+                        <ChoiceRow
+                            key={one.id}
+                            compact
+                            checked={view.onDownAll === one.id}
+                            disabled={!vpn.mayEdit || vpn.busy}
+                            title={one.label()}
+                            badge={one.id === 'safe' ? <Chip>{tr.egress.autoBadge}</Chip> : undefined}
+                            onPick={() => view.onDownAll !== one.id && void vpn.change(() => api.setEgress({ onDownAll: one.id }))}
+                        />
+                    ))}
                 </div>
-            </Group>
-            <Group title={tr.egress.homeGroup}>
-                <HomeCountry vpn={vpn} />
-            </Group>
-            <Group title={tr.egress.ownGroup}>
-                <CustomHosts vpn={vpn} />
-            </Group>
-            <p class="vpn-note vpn-foot">{tr.egress.always}</p>
-        </div>
+                <Note tone={onDown.id === 'direct' ? 'warn' : undefined}>{onDown.about()}</Note>
+            </Section>
+            <HomeCountry vpn={vpn} problem={problem} />
+            <CustomHosts vpn={vpn} />
+            <p class="k-sub k-set-home-vpn-about">{tr.egress.always}</p>
+            {picking && <PickSheet vpn={vpn} problem={problem} onClose={() => setPicking(false)} />}
+        </>
     );
 }
 
 // ─── Подписки ────────────────────────────────────────────────────────────────────
 
-function AddForm({ vpn, onClose }: { vpn: Vpn; onClose: () => void }) {
+/** «Новая подписка»: a window with the name, what to paste, and «Добавить». */
+function AddSheet({ vpn, onClose }: { vpn: Vpn; onClose: () => void }) {
     const [name, setName] = useState('');
     const [source, setSource] = useState('');
     const [busy, setBusy] = useState(false);
@@ -893,45 +1029,59 @@ function AddForm({ vpn, onClose }: { vpn: Vpn; onClose: () => void }) {
         }
     };
     return (
-        <Group title={tr.egress.addTitle}>
-            <div class="vpn-card-pad vpn-form">
-                <label class="vpn-field">
-                    <span class="vpn-label">{tr.egress.name}</span>
-                    <input class="field" type="text" value={name} placeholder={tr.egress.namePlaceholder} maxLength={60} onInput={(event) => setName((event.target as HTMLInputElement).value)} />
-                </label>
-                <label class="vpn-field">
-                    <span class="vpn-label">{tr.egress.source}</span>
-                    <textarea class="field vpn-source" rows={5} value={source} spellcheck={false} autocomplete="off" placeholder={tr.egress.sourcePlaceholder} onInput={(event) => setSource((event.target as HTMLTextAreaElement).value)} />
-                </label>
-                <div class="vpn-help">
-                    <p class="vpn-note">{tr.egress.addWhat}</p>
-                    <ul>
+        <Sheet
+            title={tr.egress.addTitle}
+            onClose={onClose}
+            dismissable={!busy}
+            footer={
+                <Button kind="dark" busy={busy} disabled={!source.trim()} onClick={() => void save()}>
+                    {tr.egress.save}
+                </Button>
+            }
+        >
+            <Field label={tr.egress.name}>
+                {(id) => (
+                    <Input id={id} type="text" value={name} placeholder={tr.egress.namePlaceholder} maxLength={60} data-autofocus onInput={(event) => setName(event.currentTarget.value)} />
+                )}
+            </Field>
+            <Field label={tr.egress.source}>
+                {(id) => (
+                    <TextArea
+                        id={id}
+                        class="k-set-home-vpn-mono"
+                        rows={5}
+                        value={source}
+                        spellcheck={false}
+                        autocomplete="off"
+                        placeholder={tr.egress.sourcePlaceholder}
+                        onInput={(event) => setSource(event.currentTarget.value)}
+                    />
+                )}
+            </Field>
+            <Note>
+                <div class="k-set-home-vpn-note">
+                    <p>{tr.egress.addWhat}</p>
+                    <ul class="k-set-home-vpn-list">
                         <li>{tr.egress.addSub}</li>
                         <li>{tr.egress.addLinks}</li>
                         <li>{tr.egress.addWg}</li>
                     </ul>
-                    <p class="vpn-note">{tr.egress.addPrivate}</p>
+                    <p class="k-sub">{tr.egress.addPrivate}</p>
                 </div>
-                {error && (
-                    <p class="vpn-note c-dot-offline" role="alert">
-                        {error}
-                    </p>
-                )}
-                <div class="vpn-actions">
-                    <Action label={tr.egress.save} tone="on" busy={busy} disabled={!source.trim()} onClick={() => void save()} />
-                    <Action label={tr.egress.cancel} disabled={busy} onClick={onClose} />
-                </div>
-            </div>
-        </Group>
+            </Note>
+            {error && <Note tone="danger">{error}</Note>}
+        </Sheet>
     );
 }
 
-function ConnectionCard({ vpn, connection }: { vpn: Vpn; connection: VpnConnection }) {
+/** A subscription's window: what it is, «Проверить», «Обновить подписку», its name, «Удалить подписку». */
+function ConnectionSheet({ vpn, connection, onClose }: { vpn: Vpn; connection: VpnConnection; onClose: () => void }) {
     const locale = useLanguage();
     const [note, setNote] = useState<{ error: boolean; text: string } | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
-    const [renaming, setRenaming] = useState(false);
     const [newName, setNewName] = useState(connection.name);
+    // The name just saved: the save bar does not come back while the next status still has the old one.
+    const [saved, setSaved] = useState<string | null>(null);
     const run = async (what: string, work: () => Promise<void>) => {
         setBusy(what);
         setNote(null);
@@ -945,151 +1095,175 @@ function ConnectionCard({ vpn, connection }: { vpn: Vpn; connection: VpnConnecti
         }
     };
     const sub = connection.subscription;
-    const when = sub?.updatedAt ? new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' }).format(new Date(sub.updatedAt * 1000)) : null;
-    const reading = !!sub?.reading && connection.servers.length === 0;
-    const state = reading ? 'starting' : connection.state;
-    const stateText = reading ? tr.egress.connReading : state === 'up' ? tr.egress.connUp : state === 'down' ? tr.egress.connDown : tr.egress.connStarting;
-    const meta = [tr.egress.servers(connection.servers.length), sub ? tr.egress.subHost(sub.host) : null, when ? tr.egress.updated(when) : null].filter(Boolean).join(' · ');
+    const facts = connectionFacts(connection, locale);
+    const renamed = newName.trim();
+    const dirty = newName !== connection.name && newName !== saved;
+    const rename = () => {
+        if (!renamed || renamed === connection.name || busy !== null) return;
+        void run('rename', () =>
+            vpn.call('rename', { connection: connection.id, name: renamed }).then(() => {
+                setNewName(renamed);
+                setSaved(renamed);
+            }),
+        );
+    };
+    const check = () =>
+        void run('check', async () => {
+            const answer = await vpn.call<{ pending?: boolean; country?: string; delayMs?: number }>('check', { connection: connection.id });
+            if (answer?.pending) setNote({ error: false, text: tr.egress.checkPending });
+            else if (answer?.country) setNote({ error: false, text: tr.egress.checked(`${flagOf(answer.country)} ${countryName(answer.country, locale)}`, answer.delayMs ?? 0) });
+        });
+    const remove = () =>
+        void ask({ title: tr.egress.removeAsk(connection.name), text: tr.egress.removeText, ok: tr.egress.remove, danger: true }).then((yes) => {
+            if (yes) void run('remove', () => vpn.call('remove', { connection: connection.id }).then(() => onClose()));
+        });
     return (
-        <section class="card glass vpn-card vpn-conn">
-            <div class="vpn-conn-head">
-                {renaming ? (
-                    <div class="vpn-rename">
-                        <input
-                            class="field"
-                            type="text"
-                            value={newName}
-                            maxLength={60}
-                            aria-label={tr.egress.rename}
-                            onInput={(event) => setNewName((event.target as HTMLInputElement).value)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' && newName.trim()) void run('rename', () => vpn.call('rename', { connection: connection.id, name: newName.trim() }).then(() => setRenaming(false)));
-                                if (event.key === 'Escape') setRenaming(false);
-                            }}
-                        />
-                        <Action label={tr.egress.renameSave} tone="on" busy={busy === 'rename'} disabled={!newName.trim()} onClick={() => void run('rename', () => vpn.call('rename', { connection: connection.id, name: newName.trim() }).then(() => setRenaming(false)))} />
-                        <Action label={tr.egress.cancel} onClick={() => setRenaming(false)} />
-                    </div>
-                ) : (
-                    <>
-                        <span class="vpn-line-text">
-                            <span class="vpn-conn-name">{connectionLabel(connection, connection.id)}</span>
-                            <span class="vpn-line-sub">{meta}</span>
-                        </span>
-                        <span class={`vpn-status vpn-status-${state}`}>
-                            <i />
-                            {stateText}
-                        </span>
-                    </>
-                )}
-            </div>
-            {sub?.error && <p class="vpn-note vpn-warn">{`${tr.egress.subHost(sub.host)} — ${sub.error}`}</p>}
+        <Sheet
+            title={connection.name || connection.id}
+            icon={<Flag code={connection.country ?? null} large />}
+            about={facts.meta}
+            meta={<State tone={facts.tone}>{facts.state}</State>}
+            onClose={onClose}
+            footer={
+                vpn.mayEdit && (dirty || busy === 'rename') ? (
+                    <SaveBar
+                        dirty={dirty}
+                        busy={busy === 'rename'}
+                        what={tr.egress.renameWhat}
+                        canSave={!!renamed && renamed !== connection.name && busy === null}
+                        onRevert={() => setNewName(connection.name)}
+                        onSave={rename}
+                    />
+                ) : undefined
+            }
+        >
+            {sub?.error && <Note tone="warn">{`${tr.egress.subHost(sub.host)}: ${sub.error}`}</Note>}
             {connection.skipped.length > 0 && (
-                <p class="vpn-note vpn-warn">
-                    {tr.egress.skipped(connection.skipped.length)} {connection.skipped.slice(0, 5).map((one) => `${one.scheme} — ${one.reason}`).join('; ')}
-                </p>
+                <Note tone="warn">
+                    <div class="k-set-home-vpn-note">
+                        <p>{tr.egress.skipped(connection.skipped.length)}</p>
+                        <ul class="k-set-home-vpn-list">
+                            {connection.skipped.slice(0, 5).map((one, at) => (
+                                <li key={at}>{`${one.scheme}: ${one.reason}`}</li>
+                            ))}
+                        </ul>
+                    </div>
+                </Note>
             )}
-            {note && <p class={`vpn-note${note.error ? ' c-dot-offline' : ''}`}>{note.text}</p>}
+            {note &&
+                (note.error ? (
+                    <Note tone="danger">{note.text}</Note>
+                ) : (
+                    <p class="k-sub" role="status">
+                        {note.text}
+                    </p>
+                ))}
             {vpn.mayEdit && (
-                <div class="vpn-actions vpn-actions-split">
-                    <div class="vpn-actions">
-                        <Action
-                            label={tr.egress.check}
-                            busy={busy === 'check'}
-                            disabled={busy !== null || connection.servers.length === 0}
-                            onClick={() =>
-                                void run('check', async () => {
-                                    const answer = await vpn.call<{ pending?: boolean; country?: string; delayMs?: number }>('check', { connection: connection.id });
-                                    if (answer?.pending) setNote({ error: false, text: tr.egress.checkPending });
-                                    else if (answer?.country) setNote({ error: false, text: tr.egress.checked(`${flagOf(answer.country)} ${countryName(answer.country, locale)}`, answer.delayMs ?? 0) });
-                                })
-                            }
-                        />
-                        {sub && <Action label={tr.egress.refresh} busy={busy === 'refresh' || !!sub.reading} disabled={busy !== null} onClick={() => void run('refresh', () => vpn.call('refresh', { connection: connection.id }))} />}
-                        {!renaming && (
-                            <Action
-                                label={tr.egress.rename}
+                <>
+                    <CardActions>
+                        <Button busy={busy === 'check'} disabled={busy !== null || connection.servers.length === 0} onClick={check}>
+                            {tr.egress.check}
+                        </Button>
+                        {sub && (
+                            <Button
+                                busy={busy === 'refresh' || !!sub.reading}
                                 disabled={busy !== null}
-                                onClick={() => {
-                                    setNewName(connection.name);
-                                    setRenaming(true);
-                                }}
+                                onClick={() => void run('refresh', () => vpn.call('refresh', { connection: connection.id }))}
+                            >
+                                {tr.egress.refresh}
+                            </Button>
+                        )}
+                    </CardActions>
+                    <Field label={tr.egress.name}>
+                        {(id) => (
+                            <Input
+                                id={id}
+                                type="text"
+                                value={newName}
+                                maxLength={60}
+                                onInput={(event) => setNewName(event.currentTarget.value)}
+                                onKeyDown={(event) => event.key === 'Enter' && rename()}
                             />
                         )}
-                    </div>
-                    <button
-                        type="button"
-                        class="vpn-text-btn vpn-danger"
-                        disabled={busy !== null}
-                        onClick={() =>
-                            void ask({ title: tr.egress.removeAsk(connection.name), text: tr.egress.removeText, ok: tr.egress.remove, danger: true }).then(
-                                (yes) => {
-                                    if (yes) void run('remove', () => vpn.call('remove', { connection: connection.id }));
-                                },
-                            )
-                        }
-                    >
-                        {tr.egress.remove}
-                    </button>
-                </div>
+                    </Field>
+                    <WinSection title={tr.ui.danger} group>
+                        <DangerRow disabled={busy !== null} onClick={remove}>
+                            {tr.egress.removeTitle}
+                        </DangerRow>
+                    </WinSection>
+                </>
             )}
-        </section>
+        </Sheet>
     );
 }
 
 function SubsTab({ vpn }: { vpn: Vpn }) {
+    const locale = useLanguage();
     const panel = usePanel();
     const [adding, setAdding] = useState(false);
+    const [open, setOpen] = useState<string | null>(null);
     const connections = vpn.status?.connections ?? [];
     const full = connections.length >= (vpn.status?.max ?? 8);
+    const opened = open ? connections.find((one) => one.id === open) : undefined;
+    // A removed subscription's window goes with it.
+    useEffect(() => {
+        if (open && vpn.status && !opened) setOpen(null);
+    }, [open, vpn.status, opened]);
     if (!vpn.view.app)
-        return (
-            <div class="vpn-notice">
-                <p class="m-0">{tr.egress.noApp}</p>
-                <Action label={tr.egress.openMagicPlace} onClick={() => panel.go('magicplace', 'store', VPN_APP)} />
-            </div>
-        );
+        return <ActionNote action={<Button onClick={() => panel.go('magicplace', 'store', VPN_APP)}>{tr.egress.openCatalog}</Button>}>{tr.egress.noApp}</ActionNote>;
     return (
-        <div class="vpn-tab">
-            {vpn.statusProblem && <p class="vpn-note c-dot-offline">{vpn.statusProblem}</p>}
-            {connections.map((connection) => (
-                <ConnectionCard key={connection.id} vpn={vpn} connection={connection} />
-            ))}
-            {adding ? (
-                <AddForm vpn={vpn} onClose={() => setAdding(false)} />
-            ) : (
-                vpn.mayEdit && (
-                    <div>
-                        <Action label={tr.egress.add} tone="on" disabled={!vpn.status || full} onClick={() => setAdding(true)} />
-                    </div>
-                )
+        <>
+            {vpn.statusProblem && <Note tone="danger">{vpn.statusProblem}</Note>}
+            {connections.length > 0 && (
+                <Section title={tr.egress.subscriptions} group>
+                    {connections.map((connection) => {
+                        const facts = connectionFacts(connection, locale);
+                        return (
+                            <Row
+                                key={connection.id}
+                                icon={<Flag code={connection.country ?? null} />}
+                                title={connection.name || connection.id}
+                                sub={facts.meta}
+                                value={<State tone={facts.tone}>{facts.state}</State>}
+                                onClick={() => setOpen(connection.id)}
+                            />
+                        );
+                    })}
+                </Section>
             )}
-            <Group>
-                <div class="vpn-card-pad vpn-about">
-                    <p class="m-0">{tr.egress.subsIntro}</p>
-                    <dl class="vpn-facts">
-                        <dt>{tr.egress.protocols}</dt>
-                        <dd>
-                            <ul class="vpn-chips">
-                                {PROTOCOLS.map((name) => (
-                                    <li key={name}>{name}</li>
-                                ))}
-                            </ul>
-                        </dd>
-                        <dt>{tr.egress.subscriptions}</dt>
-                        <dd class="vpn-note">{tr.egress.subscriptionsAbout}</dd>
-                    </dl>
+            {vpn.mayEdit && (
+                <div>
+                    <Button kind="dark" icon={<KPlus size={18} />} disabled={!vpn.status || full} onClick={() => setAdding(true)}>
+                        {tr.egress.add}
+                    </Button>
                 </div>
-            </Group>
-        </div>
+            )}
+            <Section title={tr.egress.aboutTitle}>
+                <p class="k-sub k-set-home-vpn-about">{tr.egress.subsIntro}</p>
+                <Chips label={tr.egress.protocols}>
+                    {PROTOCOLS.map((name) => (
+                        <Chip key={name} tone="outline">
+                            {name}
+                        </Chip>
+                    ))}
+                </Chips>
+                <p class="k-sub k-set-home-vpn-about">{tr.egress.subscriptionsAbout}</p>
+            </Section>
+            {opened && <ConnectionSheet key={opened.id} vpn={vpn} connection={opened} onClose={() => setOpen(null)} />}
+            {adding && <AddSheet vpn={vpn} onClose={() => setAdding(false)} />}
+        </>
     );
 }
 
 // ─── Экран ───────────────────────────────────────────────────────────────────────
 
-/** «VPN» — раздел «Настроек» и окно, куда ведут приложение «VPN» и его виджет. */
+/**
+ * «Выход в интернет»: the page «Настройки» → «Приватность» → «Выход в интернет» under its head, a section of the
+ * former shell, and the place the «VPN» app and its widget lead to. It starts with its tabs.
+ */
 export function EgressScreen() {
     const { vpn, problem } = useVpn();
+    const small = useNarrow();
     const [tab, setTab] = useState<Tab>(() => {
         const asked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('tab');
         return asked === 'places' || asked === 'settings' || asked === 'subs' ? asked : 'home';
@@ -1099,30 +1273,26 @@ export function EgressScreen() {
         // Один раз за открытие: «новое» увидено.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [!!vpn]);
-    if (!vpn)
-        return (
-            <section class="card glass vpn-card">
-                <p class="vpn-note vpn-card-pad">{problem ?? tr.egress.loading}</p>
-            </section>
-        );
+    if (!vpn) return problem ? <Note tone="danger">{problem}</Note> : <SkeletonRows rows={3} label={tr.egress.loading} />;
     if (vpn.appOff) return <AppOff vpn={vpn} problem={problem} />;
-    const tabs = [
-        { id: 'home' as const, label: tr.egress.tabHome, icon: <IconPower /> },
-        { id: 'places' as const, label: tr.egress.tabPlaces, icon: <IconSpark /> },
-        { id: 'settings' as const, label: tr.egress.tabSettings, icon: <IconShield /> },
-        { id: 'subs' as const, label: tr.egress.tabSubs, icon: <IconCheck /> },
-    ];
     return (
-        <div class="vpn-screen">
-            <SectionTabs label={tr.egress.tabs} tabs={tabs} tab={tab} onPick={setTab} />
-            {problem && (
-                <p class="vpn-note c-dot-offline" role="alert">
-                    {problem}
-                </p>
-            )}
+        <div class="k-page">
+            <Segments<Tab>
+                fill={small}
+                label={tr.egress.tabs}
+                value={tab}
+                onChange={setTab}
+                items={[
+                    { id: 'home', label: tr.egress.tabHome },
+                    { id: 'places', label: tr.egress.tabPlaces },
+                    { id: 'settings', label: tr.egress.tabSettings },
+                    { id: 'subs', label: tr.egress.tabSubs },
+                ]}
+            />
+            {problem && <Note tone="danger">{problem}</Note>}
             {tab === 'home' && <HomeTab vpn={vpn} go={setTab} />}
-            {tab === 'places' && <PlacesTab vpn={vpn} />}
-            {tab === 'settings' && <SettingsTab vpn={vpn} />}
+            {tab === 'places' && <PlacesTab vpn={vpn} go={setTab} />}
+            {tab === 'settings' && <SettingsTab vpn={vpn} problem={problem} />}
             {tab === 'subs' && <SubsTab vpn={vpn} />}
         </div>
     );
@@ -1133,6 +1303,7 @@ export function EgressScreen() {
  * вкладок: без программы ни места, ни подписки не поменять, а «Нет подписки» пугало, будто подписка пропала.
  */
 function AppOff({ vpn, problem }: { vpn: Vpn; problem: string | null }) {
+    const heading = useId();
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const may = can('plugins.manage');
@@ -1150,19 +1321,19 @@ function AppOff({ vpn, problem }: { vpn: Vpn; problem: string | null }) {
         }
     };
     return (
-        <section class="card glass vpn-hero vpn-hero-off vpn-off-card" aria-live="polite">
-            <p class="vpn-state-title">{tr.egress.appOffTitle}</p>
-            <p class="vpn-note m-0">{tr.egress.appOffAbout}</p>
+        <section class="k-set-home-vpn-hero" aria-labelledby={heading} aria-live="polite">
+            <h2 class="k-set-home-vpn-state" id={heading}>
+                {tr.egress.appOffTitle}
+            </h2>
+            <p class="k-set-home-vpn-hint">{tr.egress.appOffAbout}</p>
             {may ? (
-                <Action label={tr.egress.appOffTurnOn} tone="on" busy={busy} onClick={() => void on()} />
+                <Button kind="dark" busy={busy} onClick={() => void on()}>
+                    {tr.egress.appOffTurnOn}
+                </Button>
             ) : (
-                <p class="vpn-note m-0">{tr.egress.appOffAdmin}</p>
+                <p class="k-set-home-vpn-hint">{tr.egress.appOffAdmin}</p>
             )}
-            {(error ?? problem) && (
-                <p class="vpn-note c-dot-offline m-0" role="alert">
-                    {error ?? problem}
-                </p>
-            )}
+            {(error ?? problem) && <Note tone="danger">{error ?? problem}</Note>}
         </section>
     );
 }

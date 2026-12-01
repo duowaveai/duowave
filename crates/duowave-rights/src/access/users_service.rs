@@ -231,10 +231,14 @@ impl UsersService {
             return Err(ApiError::forbidden(crate::tr!("Пароль меняет человек, а не ключ.")));
         }
         let user = self.found(&principal.id)?;
-        let right = match current.and_then(Value::as_str) {
-            Some(current) => verify_password(current, user.password_hash.as_deref()).await,
-            None => false,
-        };
+        // The computer's owner signed in by the app window has no password yet: their first one needs no current
+        // (docs/plans/onboarding-computer.md, part K). Nobody else without a password ever has a session.
+        let first = user.password_hash.is_none();
+        let right = first
+            || match current.and_then(Value::as_str) {
+                Some(current) => verify_password(current, user.password_hash.as_deref()).await,
+                None => false,
+            };
         if !right {
             return Err(ApiError::bad_request(crate::tr!("Текущий пароль не тот.")));
         }

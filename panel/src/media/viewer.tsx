@@ -12,7 +12,7 @@ import { tr } from '../i18n';
 import { IconChevronLeft, IconChevronRight, IconClose, IconDownload, IconExpand, IconShare } from '../icons';
 import { forgetLink, mediaLink, mediaSrc } from './links';
 import { MediaStage, fileName } from './stage';
-import './media.css';
+import '../kit/areas/windows.css';
 
 /** Что показать: файл по адресу шины (ключ берётся при показе, за приложение — если `app`) или готовая ссылка;
  *  `title` — своё название в шапке вместо имени файла. */
@@ -193,33 +193,33 @@ function Viewer({ opened }: { opened: Opened }) {
     const title = items[index]?.title ?? link?.title ?? items[index]?.address?.split('/').pop() ?? '';
     const many = items.length > 1;
     return (
-        <div class={`media-viewer${aside ? ' is-aside' : ''}`} ref={root} role="dialog" aria-modal="true" aria-label={tr.media.viewerLabel} aria-hidden={aside}>
-            <header class="media-bar">
-                <span class="media-title" title={title}>
+        <div class={`k-win-x-media${aside ? ' is-aside' : ''}`} ref={root} role="dialog" aria-modal="true" aria-label={tr.media.viewerLabel} aria-hidden={aside}>
+            <header class="k-win-x-media-bar">
+                <span class="k-win-x-media-title" title={title}>
                     {title}
                 </span>
-                {many && <span class="media-count">{tr.media.counter(index + 1, items.length)}</span>}
+                {many && <span class="k-win-x-media-count">{tr.media.counter(index + 1, items.length)}</span>}
                 {link && options.onShare && (
-                    <button class="media-button" onClick={() => share(link)} aria-label={tr.media.share} title={tr.media.share}>
+                    <button type="button" class="k-win-x-media-btn" onClick={() => share(link)} aria-label={tr.media.share} title={tr.media.share}>
                         <IconShare size={18} />
                     </button>
                 )}
                 {link && (
-                    <a class="media-button" href={mediaSrc(link)} download={fileName(link)} aria-label={tr.media.original} title={tr.media.original}>
+                    <a class="k-win-x-media-btn" href={mediaSrc(link)} download={fileName(link)} aria-label={tr.media.original} title={tr.media.original}>
                         <IconDownload size={18} />
                     </a>
                 )}
                 {canFullscreen() && (
-                    <button class="media-button" onClick={fullscreen} aria-label={tr.media.fullscreen} title={tr.media.fullscreen}>
+                    <button type="button" class="k-win-x-media-btn" onClick={fullscreen} aria-label={tr.media.fullscreen} title={tr.media.fullscreen}>
                         <IconExpand size={18} />
                     </button>
                 )}
-                <button ref={closeButton} class="media-button" onClick={close} aria-label={tr.media.close} title={tr.media.close}>
+                <button ref={closeButton} type="button" class="k-win-x-media-btn" onClick={close} aria-label={tr.media.close} title={tr.media.close}>
                     <IconClose size={18} />
                 </button>
             </header>
             <main
-                class="media-stage"
+                class="k-win-x-media-stage"
                 onPointerDown={(event) => {
                     swipe.current = event.target instanceof HTMLMediaElement ? null : { x: event.clientX, y: event.clientY, swiped: false };
                 }}
@@ -255,18 +255,18 @@ function Viewer({ opened }: { opened: Opened }) {
                         }}
                     />
                 ) : (
-                    <p class="media-note" role="status">
+                    <p class="k-win-x-media-note" role="status">
                         {typeof slot === 'string' ? slot : tr.media.opening}
                     </p>
                 )}
             </main>
             {many && index > 0 && (
-                <button class="media-nav media-prev" onClick={() => go(-1)} aria-label={tr.media.previous} title={tr.media.previous}>
+                <button type="button" class="k-win-x-media-nav is-prev" onClick={() => go(-1)} aria-label={tr.media.previous} title={tr.media.previous}>
                     <IconChevronLeft size={26} />
                 </button>
             )}
             {many && index < items.length - 1 && (
-                <button class="media-nav media-next" onClick={() => go(1)} aria-label={tr.media.next} title={tr.media.next}>
+                <button type="button" class="k-win-x-media-nav is-next" onClick={() => go(1)} aria-label={tr.media.next} title={tr.media.next}>
                     <IconChevronRight size={26} />
                 </button>
             )}

@@ -1,0 +1,223 @@
+/* The cards of apps and works (cards/card.tsx, cards/look.tsx; docs/plans/one-interface.md, stage 3): a widget is
+   data, the panel draws it with these parts in the chat, in the character's panel, in the workshop and on the desk.
+   Drawn as the widgets of the boards `Main` and `PcDesk`: a dark line on the ground, rings and bars in the dark ink,
+   quiet tiles on the card's grey. The kit's tokens only: a painted card (`look`) gives them light or dark values of its
+   own, so its words read on any picture whatever the panel's theme. */
+
+.k-cards {
+    /* The colours of the data: the line and the bars in the ink, up and down in green and red, six colours for
+       shares (they are not the theme's: a pie needs colours that differ). */
+    --k-cards-line: var(--k-ink);
+    --k-cards-area: color-mix(in srgb, var(--k-ink) 8%, transparent);
+    --k-cards-up: color-mix(in srgb, var(--k-ok) 72%, var(--k-text));
+    --k-cards-down: var(--k-danger);
+    --k-cards-share-1: #2a78d6;
+    --k-cards-share-2: #eb6834;
+    --k-cards-share-3: #1baf7a;
+    --k-cards-share-4: #eda100;
+    --k-cards-share-5: #e87ba4;
+    --k-cards-share-6: #008300;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    color: var(--k-text);
+}
+html[data-theme='dark'] .k-cards {
+    --k-cards-share-1: #3987e5;
+    --k-cards-share-2: #d95926;
+    --k-cards-share-3: #199e70;
+    --k-cards-share-4: #c98500;
+    --k-cards-share-5: #d55181;
+}
+
+.k-cards-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
+.k-cards-big {
+    font-family: var(--k-font-head);
+    font-weight: 400;
+    font-size: 34px;
+    line-height: 40px;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--k-text);
+    overflow-wrap: anywhere;
+}
+.k-cards-delta {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    border-radius: var(--k-r-pill);
+    background: var(--k-chip);
+    color: var(--k-sub);
+    font-size: 12px;
+    line-height: 18px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+.k-cards-delta[data-tone='up'] { color: var(--k-cards-up); }
+.k-cards-delta[data-tone='down'] { color: var(--k-cards-down); }
+
+/* Line and bars: a hint with the value follows the finger or the pointer. */
+.k-cards-chart { position: relative; width: 100%; height: 72px; touch-action: none; }
+.k-cards-chart > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.k-cards-bars { display: flex; align-items: flex-end; gap: 2px; }
+.k-cards-bar { flex: 1 1 0; min-width: 0; border-radius: 4px 4px 0 0; background: var(--k-cards-line); transition: opacity 0.15s ease; }
+.k-cards-bar.is-dim { opacity: 0.45; }
+.k-cards-tip {
+    position: absolute;
+    top: -6px;
+    transform: translate(-50%, -100%);
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--k-ink);
+    color: var(--k-on-ink);
+    font-size: 12px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.k-cards-labels { display: flex; gap: 2px; margin-top: 4px; }
+.k-cards-labels > span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 11px; line-height: 14px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.k-cards-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; }
+.k-cards-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px; border-radius: var(--k-r-inner); background: var(--k-card); }
+.k-cards-tile > b { font-size: 17px; line-height: 22px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+
+.k-cards-picture { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.k-cards-picture > img { display: block; width: 100%; max-height: 240px; object-fit: cover; border-radius: var(--k-r-inner); }
+.k-cards-missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 96px;
+    padding: 12px;
+    box-sizing: border-box;
+    border: 1px dashed var(--k-line);
+    border-radius: var(--k-r-inner);
+    text-align: center;
+}
+
+.k-cards-clocks,
+.k-cards-rings { display: grid; grid-template-columns: repeat(auto-fit, minmax(84px, 1fr)); gap: 8px; }
+.k-cards-clock > b { display: block; font-size: 22px; line-height: 28px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
+.k-cards-ring { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; }
+.k-cards-ring > svg { width: 64px; height: 64px; }
+.k-cards-ring-track { stroke: var(--k-tabs); }
+.k-cards-ring-left { stroke: var(--k-cards-line); transition: stroke-dashoffset 0.4s linear; }
+.k-cards-ring > b { font-size: 15px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
+
+.k-cards-shares { display: flex; height: 12px; gap: 2px; border-radius: 4px; overflow: hidden; }
+.k-cards-shares > span { display: block; height: 100%; min-width: 2px; }
+.k-cards-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
+.k-cards-legend > li { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-cards-legend i { width: 8px; height: 8px; flex: none; border-radius: 2px; }
+
+.k-cards-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.k-cards-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 0; border-top: 1px solid var(--k-line-soft); }
+.k-cards-row:first-child { border-top: 0; }
+.k-cards-row-tap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: var(--k-r-tile);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.k-cards-row-tap:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-cards-row-tap:disabled { cursor: default; opacity: 0.6; }
+.k-cards-row-text { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); overflow-wrap: anywhere; }
+.k-cards-row-time { font-size: 12px; color: var(--k-sub); }
+.k-cards-row-value { flex: none; font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
+.k-cards-mark { width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: 999px; background: var(--k-ok); }
+.k-cards-mark[data-mark='off'] { background: var(--k-off); }
+.k-cards-mark[data-mark='warn'] { background: var(--k-warn); }
+.k-cards-mark[data-mark='done'] { background: transparent; border: 2px solid var(--k-ok); }
+
+.k-cards-progress { display: flex; flex-direction: column; gap: 6px; }
+.k-cards-input { display: flex; align-items: center; gap: 8px; }
+.k-cards-input > .k-input { flex: 1 1 0; }
+.k-cards-toggle { display: flex; align-items: center; gap: 12px; }
+.k-cards-toggle > span { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); }
+
+/* A card of an app, read by the panel: the card and, under it, what went wrong. */
+.k-cards-app { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.k-cards-error { color: var(--k-danger); }
+
+/* The look of a card (look.tsx, scenes.ts): a gradient, a picture and a live scene behind the content. Without the
+   desk's frame (the chat, the workshop) the card paints its own box. The layers clip themselves. */
+.k-cards-painted { position: relative; isolation: isolate; overflow: hidden; border-radius: var(--k-r-card); padding: 12px 14px; }
+.k-cards-painted-body { position: relative; z-index: 1; }
+.k-cards-look { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.k-cards-look-picture { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.k-cards-look-scene { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.k-cards-look-shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0) 38%, rgba(0, 0, 0, 0.16)); }
+.k-cards-look-picture ~ .k-cards-look-shade { background: linear-gradient(180deg, rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.12) 45%, rgba(0, 0, 0, 0.42)); }
+.k-cards-look-shade[data-ink='dark'] { background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 45%); }
+/* An edge of the gradient that fights the words (white on light, dark on dark) is dimmed evenly: the words read. */
+.k-cards-look-shade[data-ink='light'][data-shade='strong'] { background: linear-gradient(180deg, rgba(0, 0, 0, 0.3), rgba(0, 0, 0, 0.22) 50%, rgba(0, 0, 0, 0.36)); }
+.k-cards-look-shade[data-ink='dark'][data-shade='strong'] { background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.38)); }
+
+/* The words of a painted card: light on a dark look, dark on a light one, whatever the panel's theme. The kit's parts
+   inside (buttons, fields, switches) take these values too. */
+.k-cards.is-ink-light {
+    --k-text: #ffffff;
+    --k-sub: rgba(255, 255, 255, 0.8);
+    --k-chip: rgba(255, 255, 255, 0.2);
+    --k-card: rgba(255, 255, 255, 0.16);
+    --k-tabs: rgba(255, 255, 255, 0.28);
+    --k-surface: rgba(255, 255, 255, 0.2);
+    --k-hover: rgba(255, 255, 255, 0.3);
+    --k-line: rgba(255, 255, 255, 0.34);
+    --k-line-soft: rgba(255, 255, 255, 0.22);
+    --k-ring: 0 0 0 1px rgba(255, 255, 255, 0.34);
+    --k-ring-strong: 0 0 0 2px #ffffff;
+    --k-ink: #ffffff;
+    --k-ink-hi: rgba(255, 255, 255, 0.86);
+    --k-on-ink: #10131a;
+    --k-off: rgba(255, 255, 255, 0.45);
+    --k-warn: #ffd166;
+    --k-switch-off: rgba(255, 255, 255, 0.3);
+    --k-cards-line: rgba(255, 255, 255, 0.95);
+    --k-cards-area: rgba(255, 255, 255, 0.2);
+    --k-cards-up: #dcffc6;
+    --k-cards-down: #ffd9d2;
+    color: #ffffff;
+}
+.k-cards.is-ink-dark {
+    --k-text: #10131a;
+    --k-sub: rgba(16, 19, 26, 0.68);
+    --k-chip: rgba(255, 255, 255, 0.55);
+    --k-card: rgba(255, 255, 255, 0.45);
+    --k-tabs: rgba(16, 19, 26, 0.18);
+    --k-surface: rgba(255, 255, 255, 0.62);
+    --k-hover: rgba(255, 255, 255, 0.8);
+    --k-line: rgba(16, 19, 26, 0.16);
+    --k-line-soft: rgba(16, 19, 26, 0.14);
+    --k-ring: 0 0 0 1px rgba(16, 19, 26, 0.16);
+    --k-ring-strong: 0 0 0 2px #10131a;
+    --k-ink: #10131a;
+    --k-ink-hi: #2a2f3a;
+    --k-on-ink: #ffffff;
+    --k-off: rgba(16, 19, 26, 0.4);
+    --k-switch-off: rgba(16, 19, 26, 0.2);
+    --k-cards-line: rgba(16, 19, 26, 0.85);
+    --k-cards-area: rgba(16, 19, 26, 0.12);
+    --k-cards-up: #1d5c12;
+    --k-cards-down: #a11c12;
+    color: #10131a;
+}
+.k-cards.is-ink-light .k-cards-big { font-size: 40px; line-height: 46px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.22); }
+.k-cards.is-ink-light .k-cards-tile,
+.k-cards.is-ink-dark .k-cards-tile,
+.k-cards.is-ink-light .k-btn:not(.k-btn-dark),
+.k-cards.is-ink-dark .k-btn:not(.k-btn-dark) { -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }

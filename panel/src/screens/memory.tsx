@@ -1,20 +1,23 @@
-// Память и место плагинов (docs/plans/plugins.md, «Память и место на колонке»). «Настройки» → «Колонка» → «Ресурсы
-// колонки» (так названа с 12.11, чтобы «память» в пульте значила только память персонажей, screens/recall.tsx) —
-// только когда шлюз на колонке: там памяти мало и свопа нет. Полоса — система и Алиса, сам шлюз, плагины, свободно; под
-// ней — сколько занято сейчас и сколько ещё можно загрузить, и давление памяти. Бюджет занимают только загруженные
-// плагины; включённый, но не загруженный — ничего. Плагин в списке «Пакетов» показывает свою долю — `pluginMemoryLine`.
+// RAM and space of the apps (docs/plans/plugins.md, «Память и место на колонке»): «Ресурсы колонки» on the speaker's
+// page (named so on 12.11, so that «память» in the panel means only the characters' memory, screens/recall.tsx). Shown
+// only when the gateway runs on the speaker: little RAM there and no swap. The bar shows the system with Alice, the
+// gateway itself, the apps and the free part; under it, how much is taken now and how much more can load, and the
+// pressure. Only loaded apps take the budget; an app turned on and not loaded takes nothing. An app in the list shows
+// its share (`pluginMemoryLine`). Laid out with the kit (docs/plans/one-interface.md, stage 6).
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { PackageView, PackagesResources, PluginFilesSummary, api, can, problemOf, sessionStore } from '../api';
 import { formatNumber, tr } from '../i18n';
+import { Section, State, type Tone } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { HistoryRoomLine } from './history';
+import '../kit/areas/set-char.css';
 
-/** История приложений и её место — администратору (её API — его). */
+/** The apps' history and its space are the administrator's (its API is theirs). */
 const isAdminHere = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
 
-/** Память и место плагинов; перечитывается, когда шлюз говорит о переменах (plugins.resources, packages.changed). */
+/** RAM and space of the apps; read again when the gateway says something changed (plugins.resources, packages.changed). */
 export function useResources(): { resources: PackagesResources | null; error: string | null } {
     const panel = usePanel();
     const [resources, setResources] = useState<PackagesResources | null>(null);
@@ -36,13 +39,13 @@ export function useResources(): { resources: PackagesResources | null; error: st
     return { resources, error };
 }
 
-const pressureOf = (): Record<PackagesResources['pressure'], { text: string; cls: string }> => ({
-    normal: { text: tr.memory.pressureNormal, cls: 'pill-own' },
-    warn: { text: tr.memory.pressureWarn, cls: 'pill-yandex' },
-    critical: { text: tr.memory.pressureCritical, cls: 'pill-error' },
+const pressureOf = (): Record<PackagesResources['pressure'], { text: string; tone: Tone }> => ({
+    normal: { text: tr.memory.pressureNormal, tone: 'ok' },
+    warn: { text: tr.memory.pressureWarn, tone: 'warn' },
+    critical: { text: tr.memory.pressureCritical, tone: 'danger' },
 });
 
-/** Сегменты полосы: система и Алиса, шлюз, плагины, свободно — в мегабайтах. */
+/** The parts of the bar: the system with Alice, the gateway, the apps, free, in megabytes. */
 export function memorySegments(r: PackagesResources): Array<{ id: string; label: string; mb: number }> {
     const gateway = Math.max(0, (r.gatewayMb ?? 0) - r.pluginsMb);
     const system = Math.max(0, r.totalMb - r.availableMb - gateway - r.pluginsMb);
@@ -54,7 +57,7 @@ export function memorySegments(r: PackagesResources): Array<{ id: string; label:
     ];
 }
 
-/** «Дом» → «Шлюз»: память колонки. На компьютере её не показываем — там памяти хватает. */
+/** «Ресурсы колонки» on the speaker's page. On a computer it is not shown: there is RAM enough. */
 export function StationMemoryCard() {
     const { resources, error } = useResources();
     if (error && !resources) return null;
@@ -63,52 +66,44 @@ export function StationMemoryCard() {
     const segments = memorySegments(resources);
     const pressure = pressureOf()[resources.pressure];
     return (
-        <section class="card glass card-list" aria-labelledby="memory-h">
-            <div class="section-head">
-                <h2 id="memory-h" class="t-title-xs m-0">
-                    {tr.memory.title}
-                </h2>
-                {resources.measured && <span class={`pill ${pressure.cls}`}>{pressure.text}</span>}
-            </div>
+        <Section title={tr.memory.title} aside={resources.measured ? <State tone={pressure.tone}>{pressure.text}</State> : undefined}>
             {resources.measured ? (
-                <>
-                    <div class="mem-bar" role="img" aria-label={segments.map((s) => `${s.label}: ${tr.memory.mb(s.mb)}`).join(', ')}>
+                <div class="k-set-char-res">
+                    <div class="k-set-char-bar" role="img" aria-label={segments.map((s) => tr.memory.segLine(s.label, s.mb)).join(', ')}>
                         {segments
                             .filter((segment) => segment.mb > 0)
                             .map((segment) => (
-                                <span key={segment.id} class={`mem-seg mem-${segment.id}`} style={{ width: `${(segment.mb / total) * 100}%` }} />
+                                <span key={segment.id} class={`is-${segment.id}`} style={{ width: `${(segment.mb / total) * 100}%` }} />
                             ))}
                     </div>
-                    <ul class="mem-legend">
+                    <ul class="k-set-char-legend">
                         {segments.map((segment) => (
                             <li key={segment.id}>
-                                <span class={`mem-dot mem-${segment.id}`} />
-                                {segment.label} · {tr.memory.mb(segment.mb)}
+                                <span class={`is-${segment.id}`} aria-hidden="true" />
+                                {tr.memory.segLine(segment.label, segment.mb)}
                             </li>
                         ))}
                     </ul>
-                    {/* Шлюз пишет сам: «Загружено приложений: 2, под них занято 8 МБ. Можно загрузить ещё 70 МБ.» */}
-                    <p class="t-body-sm m-0">{resources.note}</p>
-                    <p class="t-caption m-0">
+                    {/* The gateway says it itself: «Загружено приложений: 2, под них занято 8 МБ. Можно загрузить ещё 70 МБ.» */}
+                    <p class="k-text">{resources.note}</p>
+                    <p class="k-small">
                         {tr.memory.budget(resources.budgetMb, resources.reserveMb)}
                         {resources.action === 'warn' ? tr.memory.actionWarn : tr.memory.actionOff}
                     </p>
                     {resources.disk.freeMb != null && (
-                        <p class="t-caption m-0">
-                            {tr.memory.disk(resources.disk.freeMb, resources.disk.packagesMb, resources.disk.reserveMb)}
-                        </p>
+                        <p class="k-small">{tr.memory.disk(resources.disk.freeMb, resources.disk.packagesMb, resources.disk.reserveMb)}</p>
                     )}
                     <PicturesLine />
                     {isAdminHere() && <HistoryRoomLine />}
-                </>
+                </div>
             ) : (
-                <p class="t-caption m-0">{resources.note}</p>
+                <p class="k-small">{resources.note}</p>
             )}
-        </section>
+        </Section>
     );
 }
 
-/** Картинки плагинов на колонке (этап 10): сколько их вместе и из скольких можно. Нет картинок — строки нет. */
+/** The apps' pictures on the speaker (stage 10): how much they take together and of how much. No pictures, no line. */
 function PicturesLine() {
     const panel = usePanel();
     const [summary, setSummary] = useState<PluginFilesSummary | null>(null);
@@ -119,18 +114,16 @@ function PicturesLine() {
     }, [panel.version]);
     if (!summary || summary.bytes === 0) return null;
     const mb = (bytes: number) => formatNumber(bytes / (1024 * 1024), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-    return (
-        <p class="t-caption m-0">
-            {tr.memory.pictures(mb(summary.bytes), summary.limitBytes ? mb(summary.limitBytes) : null)}
-        </p>
-    );
+    return <p class="k-small">{tr.memory.pictures(mb(summary.bytes), summary.limitBytes ? mb(summary.limitBytes) : null)}</p>;
 }
 
-/** Доля плагина одной строкой: «память 0,4 из 4 МБ · вызовов 12». */
+/** An app's share in one line: «ОЗУ 0,4 из 4 МБ · вызовов 12». */
 export function pluginMemoryLine(entry: PackageView): string | null {
     const kind = entry.kind ?? 'plugin';
     if ((kind !== 'plugin' && kind !== 'app') || !entry.budget) return null;
-    const used = entry.memory ? formatNumber(entry.memory.allocated / 1_048_576, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : null;
+    const used = entry.memory
+        ? formatNumber(entry.memory.allocated / 1_048_576, { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+        : null;
     const parts = [used ? tr.memory.lineMemory(used, entry.budget.memoryMb) : tr.memory.lineBudget(entry.budget.memoryMb)];
     if (entry.calls > 0) parts.push(tr.memory.lineCalls(entry.calls));
     if (entry.errors > 0) parts.push(tr.memory.lineErrors(entry.errors));

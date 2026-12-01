@@ -1,0 +1,17 @@
+/* What is left of the old chat stylesheet (docs/plans/one-interface.md, stage 3): the chat and the projects are drawn
+   with the kit now (kit/areas/chat.css). These rules style classes other files still use: the places of the former
+   shell (shell/places.tsx, shell/desk-shell.tsx, kept for a Turbo's own panel until stage 11) and the dark button of
+   «Сейчас» (screens/now.tsx, rebuilt in stage 4). They go with those files. */
+
+/* ─── Три места наверху (shell/places.tsx) ─────────────────────── */
+.place-switch-item.is-on { background: var(--seg-on-bg, var(--strong-bg)); color: var(--text); box-shadow: var(--seg-shadow, 0 1px 3px rgba(0, 0, 0, 0.08)); }
+/* В чате и проектах место дока — строка разговора; разделы окнами встают над ней. */
+.desk-shell.is-talking .desk-main { padding: 0; background-image: none; }
+@media (max-width: 720px) {
+            .desk-top.is-talking .search-btn { display: none; }
+            /* Телефон: на столе наверху — знак, три места и кнопки (холст, доска PhDesk); капсула дома уступает им место. */
+    }
+
+/* Вторая кнопка — чёрная (DESIGN.md, «The One-Lime Rule»): лайм на экране один — у микрофона. */
+html[data-look] .w-btn.chat-ink { background: var(--ink-bg, #0b0f0a); color: var(--ink-fg, #fff); box-shadow: none; }
+html[data-look] .w-btn.chat-ink:hover:not(:disabled) { background: var(--ink-hi, #262626); box-shadow: none; }

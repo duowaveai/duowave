@@ -33,16 +33,36 @@ use objc2_avf_audio::{
     AVAudioVoiceProcessingOtherAudioDuckingLevel,
 };
 use objc2_core_audio::{
-    kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioHardwarePropertyDefaultInputDevice,
-    kAudioObjectPropertyElementMain, kAudioObjectPropertyScopeGlobal, kAudioObjectSystemObject,
-    AudioObjectGetPropertyData, AudioObjectID, AudioObjectPropertyAddress,
+    kAudioDevicePropertyDeviceIsRunningSomewhere, kAudioDevicePropertyStreams,
+    kAudioHardwarePropertyDefaultInputDevice, kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain,
+    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
+    kAudioObjectSystemObject, AudioObjectGetPropertyData, AudioObjectGetPropertyDataSize, AudioObjectID,
+    AudioObjectPropertyAddress,
 };
+use objc2_foundation::NSString;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::{mpsc, oneshot};
 
 /// What the player plays: everything is brought to this rate first, so the player keeps one connection.
 const PLAY_RATE: f64 = 48_000.0;
+
+/// Audio Toolbox's `kAudioOutputUnitProperty_CurrentDevice` and `kAudioUnitScope_Global`: which device an I/O unit
+/// hears with.
+const CURRENT_DEVICE: u32 = 2000;
+const SCOPE_GLOBAL: u32 = 0;
+
+#[link(name = "AudioToolbox", kind = "framework")]
+unsafe extern "C" {
+    fn AudioUnitSetProperty(
+        unit: *mut std::ffi::c_void,
+        id: u32,
+        scope: u32,
+        element: u32,
+        data: *const std::ffi::c_void,
+        size: u32,
+    ) -> i32;
+}
 /// The engine stops this long after nothing is heard or played — counted from the end of the last sound.
 const IDLE: Duration = Duration::from_secs(3);
 /// A capture that has given no sound at all this long starts over (and again after as long, until sound comes).
@@ -86,6 +106,12 @@ pub struct MacPort {
     /// When a silent capture was last started over, and whether the log has said so for this capture.
     revived_at: Mutex<Option<Instant>>,
     revived_told: AtomicBool,
+    /// The microphone chosen to listen with, by name (the first steps, «Слух»); None — the system's. Another one is
+    /// heard without voice processing: Apple's echo cancelling takes the system's devices, and set on another one it
+    /// may move the sound out too (28.11).
+    input: Mutex<Option<String>>,
+    /// The chosen microphone changed while the engine ran: it is built anew once it rests.
+    stale: AtomicBool,
     app: AppHandle,
 }
 
@@ -104,6 +130,8 @@ impl MacPort {
             capture_at: Mutex::new(None),
             revived_at: Mutex::new(None),
             revived_told: AtomicBool::new(false),
+            input: Mutex::new(None),
+            stale: AtomicBool::new(false),
             app,
         });
         let watched = Arc::downgrade(&port);
@@ -233,6 +261,16 @@ impl MacPort {
 
     /// The engine, made the first time: the player attached and connected to the main mixer at PLAY_RATE.
     fn engine<'a>(&self, slot: &'a mut Option<Engine>) -> Result<&'a mut Engine, String> {
+        // Another microphone was chosen: a resting engine is built anew with it (a running one finishes first).
+        // SAFETY: the engine's read-only call, under the lock.
+        if self.stale.load(Ordering::SeqCst)
+            && slot
+                .as_ref()
+                .is_some_and(|engine| unsafe { !engine.engine.isRunning() })
+        {
+            *slot = None;
+            self.stale.store(false, Ordering::SeqCst);
+        }
         if slot.is_none() {
             // SAFETY: plain Objective-C object creation and graph building, under the lock.
             let made = unsafe {
@@ -260,6 +298,13 @@ impl MacPort {
     /// started now: the player is reset then (after the engine stopped, a player kept its old timeline: a buffer given
     /// to it did not sound, or sounded «from the middle», and its end never came — 27.11, the trial of main).
     fn run(&self, engine: &mut Engine, voice: bool) -> Result<bool, String> {
+        let chosen = self.chosen_device();
+        // A chosen microphone is heard plainly: no voice processing, so no echo cancelling (speaking over the
+        // computer is by the key then).
+        let voice = voice && chosen.is_none();
+        if chosen.is_some() {
+            self.cancels.store(false, Ordering::Relaxed);
+        }
         let mut started = false;
         // SAFETY: the engine's calls, under the lock.
         unsafe {
@@ -294,6 +339,22 @@ impl MacPort {
                 }
             }
             if !engine.engine.isRunning() {
+                if let Some((device, name)) = &chosen {
+                    let unit = engine.engine.inputNode().audioUnit();
+                    let status = AudioUnitSetProperty(
+                        unit.cast(),
+                        CURRENT_DEVICE,
+                        SCOPE_GLOBAL,
+                        0,
+                        NonNull::from(device).cast().as_ptr(),
+                        std::mem::size_of::<AudioObjectID>() as u32,
+                    );
+                    if status != 0 {
+                        self.note(&format!(
+                            "the microphone «{name}» was not taken ({status}): the system's one listens"
+                        ));
+                    }
+                }
                 engine.engine.prepare();
                 engine
                     .engine
@@ -382,6 +443,17 @@ impl MacPort {
         }
     }
 
+    /// The chosen microphone if it is here now, with its name; None — the system's one, or the chosen one is gone
+    /// (unplugged): the system's one listens then, with voice processing again.
+    fn chosen_device(&self) -> Option<(AudioObjectID, String)> {
+        let name = self
+            .input
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        input_devices().into_iter().find(|(_, found)| *found == name)
+    }
+
     /// The default input device: whether it runs somewhere — a call, a recorder.
     fn input_runs_somewhere() -> bool {
         let mut device: AudioObjectID = 0;
@@ -423,6 +495,100 @@ impl MacPort {
     }
 }
 
+/// The microphones: Core Audio's devices that have an input stream, with their names.
+fn input_devices() -> Vec<(AudioObjectID, String)> {
+    let mut address = AudioObjectPropertyAddress {
+        mSelector: kAudioHardwarePropertyDevices,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut size: u32 = 0;
+    // SAFETY: Core Audio's size read into a local.
+    let sized = unsafe {
+        AudioObjectGetPropertyDataSize(
+            kAudioObjectSystemObject as AudioObjectID,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+        )
+    };
+    let count = size as usize / std::mem::size_of::<AudioObjectID>();
+    if sized != 0 || count == 0 {
+        return Vec::new();
+    }
+    let mut devices: Vec<AudioObjectID> = vec![0; count];
+    // SAFETY: the read fills the vector, of the size given.
+    let read = unsafe {
+        AudioObjectGetPropertyData(
+            kAudioObjectSystemObject as AudioObjectID,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(devices.as_mut_slice()).cast(),
+        )
+    };
+    if read != 0 {
+        return Vec::new();
+    }
+    devices.truncate(size as usize / std::mem::size_of::<AudioObjectID>());
+    devices
+        .into_iter()
+        .filter(|device| has_input(*device))
+        .filter_map(|device| device_name(device).map(|name| (device, name)))
+        .collect()
+}
+
+/// Whether a device has an input stream: a microphone, not only speakers.
+fn has_input(device: AudioObjectID) -> bool {
+    let mut address = AudioObjectPropertyAddress {
+        mSelector: kAudioDevicePropertyStreams,
+        mScope: kAudioObjectPropertyScopeInput,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut size: u32 = 0;
+    // SAFETY: Core Audio's size read into a local.
+    let read = unsafe {
+        AudioObjectGetPropertyDataSize(
+            device,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+        )
+    };
+    read == 0 && size > 0
+}
+
+/// A device's name, as macOS shows it in «Звук» (the browser gives the same name to the panel's microphone list).
+fn device_name(device: AudioObjectID) -> Option<String> {
+    let mut address = AudioObjectPropertyAddress {
+        mSelector: kAudioObjectPropertyName,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain,
+    };
+    let mut name: *mut NSString = std::ptr::null_mut();
+    let mut size = std::mem::size_of::<*mut NSString>() as u32;
+    // SAFETY: Core Audio writes a CFString reference the caller owns into a local of the size given.
+    let read = unsafe {
+        AudioObjectGetPropertyData(
+            device,
+            NonNull::from(&mut address),
+            0,
+            std::ptr::null(),
+            NonNull::from(&mut size),
+            NonNull::from(&mut name).cast(),
+        )
+    };
+    if read != 0 || name.is_null() {
+        return None;
+    }
+    // SAFETY: the CFString is the same object as an NSString (toll-free bridged) and is ours to release.
+    let name = unsafe { Retained::from_raw(name) }?;
+    Some(name.to_string())
+}
+
 /// The first channel of a capture, from its rate to 16 kHz, as 16-bit samples.
 fn to_16k(samples: &[f32], rate: f64) -> Vec<i16> {
     let step = rate / f64::from(RATE);
@@ -458,7 +624,27 @@ fn to_play(samples: &[i16], rate: u32) -> Vec<f32> {
 }
 
 impl AudioPort for MacPort {
+    fn inputs(&self) -> Vec<String> {
+        input_devices().into_iter().map(|(_, name)| name).collect()
+    }
+
+    fn set_input(&self, name: Option<&str>) {
+        let name = name.map(str::to_string);
+        {
+            let mut chosen = self.input.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if *chosen == name {
+                return;
+            }
+            *chosen = name;
+        }
+        // The engine is built anew with it: at its next use if it rests, after it stops if it runs.
+        self.stale.store(true, Ordering::SeqCst);
+        self.note("another microphone was chosen: the next capture takes it");
+    }
+
     fn start_capture(&self, voice: bool) -> Result<Frames, String> {
+        // A chosen microphone is heard plainly (`run`): the tap is not moved for a voice processing that stays off.
+        let voice = voice && self.chosen_device().is_none();
         if self.asking_access() {
             self.awaiting_access.store(true, Ordering::SeqCst);
         }

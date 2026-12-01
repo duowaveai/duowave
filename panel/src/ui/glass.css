@@ -75,10 +75,7 @@ textarea.field {
     resize: vertical;
 }
 
-.talk-btn:disabled { opacity: 0.45; cursor: default; }
-
 /* ─── Типографика ─────────────────────────────────────────────── */
-.t-display { font-size: 34px; line-height: 40px; font-weight: 800; letter-spacing: -0.03em; }
 .t-title { font-size: 20px; line-height: 26px; font-weight: 800; letter-spacing: -0.01em; }
 .t-title-xs { font-size: 15px; line-height: 20px; font-weight: 800; }
 .t-body-sm { font-size: 14px; line-height: 20px; }
@@ -92,14 +89,6 @@ textarea.field {
     box-shadow: inset 0 1px 0 var(--glass-hi), var(--glass-shadow);
     backdrop-filter: blur(var(--glass-blur)) saturate(160%);
     -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(160%);
-}
-
-.glass-strong {
-    background: var(--strong-bg);
-    border: 1px solid var(--strong-border);
-    box-shadow: inset 0 1px 0 var(--strong-hi), var(--strong-shadow);
-    backdrop-filter: blur(var(--strong-blur)) saturate(160%);
-    -webkit-backdrop-filter: blur(var(--strong-blur)) saturate(160%);
 }
 
 /* Выпадающее окно списков: как сильное стекло, но плотнее — текст под ним не читается. */
@@ -139,27 +128,6 @@ textarea.field {
 .pill-error { background: rgba(255, 138, 128, 0.16); color: var(--dot-offline); }
 
 /* ─── Кнопки ──────────────────────────────────────────────────── */
-.icon-btn {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    flex: none;
-}
-
-.talk-btn {
-    width: 56px;
-    height: 56px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--accent);
-    color: var(--on-accent);
-    box-shadow: var(--talk-shadow); /* One-Glow: единственное сияние на экране */
-}
 
 /* ─── Каркас экрана ───────────────────────────────────────────── */
 .screen {
@@ -172,13 +140,6 @@ textarea.field {
     display: flex;
     flex-direction: column;
     gap: var(--s-md);
-}
-
-.top-head {
-    display: flex;
-    align-items: center;
-    gap: calc(12px * var(--density, 1));
-    min-height: 48px;
 }
 
 .tabbar {
@@ -223,25 +184,6 @@ textarea.field {
 }
 
 /* Меню «Ещё» над панелью вкладок: разделы, которые в неё не поместились (журнал, мастерская, разделы плагинов). */
-.tab-more-scrim {
-    position: fixed;
-    inset: 0;
-    z-index: 10;
-}
-
-.tab-more {
-    position: fixed;
-    right: max(16px, calc(50vw - 224px));
-    bottom: calc(18px + 68px + 10px + env(safe-area-inset-bottom));
-    min-width: 200px;
-    max-height: 60vh;
-    overflow-y: auto;
-    border-radius: var(--r-panel);
-    padding: 6px;
-    display: flex;
-    flex-direction: column;
-    z-index: 11;
-}
 
 .tab-more-item {
     display: flex;
@@ -268,115 +210,14 @@ textarea.field {
 /* ─── Боковая панель (SidebarShell) ───────────────────────────── */
 /* Широкий экран: панель плотного стекла плавает слева (DESIGN.md: The Strong-Glass-Floats Rule), содержимое — справа
    колонкой до 720 точек. Узкий: сверху полоса с меню, колонкой и кругом «Сказать», разделы выезжают слева. */
-.side-shell {
-    --pad-x: calc(16px * var(--density, 1));
-    min-height: 100dvh;
-}
-.side-panel {
-    display: flex;
-    flex-direction: column;
-    gap: calc(14px * var(--density, 1));
-    padding: calc(14px * var(--density, 1));
-    border-radius: var(--r-panel-desk);
-}
-@media (min-width: 900px) {
-    .side-shell {
-        display: grid;
-        grid-template-columns: 280px minmax(0, 1fr);
-        gap: 24px;
-        padding: 16px 24px 16px 16px;
-    }
-    .side-shell > .side-panel {
-        position: sticky;
-        top: 16px;
-        height: calc(100dvh - 32px);
-        overflow-y: auto;
-    }
-}
-.side-station { display: flex; min-height: 48px; }
-/* Капсула разговора компьютера (DESIGN.md, button-talk-desk): 44 точки, иконка 18, единственное лаймовое свечение. */
-.side-talk {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 44px;
-    padding: 0 18px 0 14px;
-    border-radius: var(--r-pill);
-    background: var(--accent);
-    color: var(--on-accent);
-    font-size: 14px;
-    font-weight: 800;
-    box-shadow: var(--talk-shadow);
-}
-.side-talk:disabled { opacity: 0.45; cursor: default; }
-.side-nav { display: flex; flex-direction: column; gap: 4px; }
-/* Раздел — капсула; открытый — выбранный сегмент: лайм в тёмном режиме, чернила в светлом (The Ink-Selection Rule). */
-.side-item {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    min-height: 44px;
-    padding: 0 14px;
-    border-radius: var(--r-pill);
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--sub);
-    text-align: left;
-}
-.side-item:hover { color: var(--text); background: var(--icon-bg); }
-.side-item[aria-current='page'] { font-weight: 800; color: var(--seg-on-fg); background: var(--seg-on-bg); }
-.side-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-sep { height: 1px; margin: 6px 14px; background: var(--divider); }
-.side-foot { margin-top: auto; display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 
-.side-main {
-    min-width: 0;
-    width: 100%;
-    max-width: 720px;
-    margin: 0 auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--s-md);
-    padding: calc(18px * var(--density, 1)) var(--pad-x) calc(40px + env(safe-area-inset-bottom));
-}
-@media (min-width: 900px) {
-    .side-main { padding-top: 6px; }
-}
+/* Капсула разговора компьютера (DESIGN.md, button-talk-desk): 44 точки, иконка 18, единственное лаймовое свечение. */
+/* Раздел — капсула; открытый — выбранный сегмент: лайм в тёмном режиме, чернила в светлом (The Ink-Selection Rule). */
 
 /* Узкий экран: полоса сверху плавает над прокруткой. */
-.side-top {
-    position: sticky;
-    top: calc(10px + env(safe-area-inset-top));
-    z-index: 10;
-    margin: 10px 12px 0;
-    min-height: 60px;
-    padding: 8px;
-    border-radius: var(--r-bar);
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
-.side-talk-round { width: 44px; height: 44px; }
 
 /* Разделы на узком экране: панель выезжает слева поверх затемнения. */
-.side-layer { position: fixed; inset: 0; z-index: 30; }
-.side-scrim { position: absolute; inset: 0; width: 100%; height: 100%; background: var(--scrim); }
-.side-drawer {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 0;
-    width: min(300px, 84vw);
-    border-radius: 0 var(--r-panel-desk) var(--r-panel-desk) 0;
-    padding-top: calc(16px + env(safe-area-inset-top));
-    overflow-y: auto;
-    animation: side-in 0.22s ease-out;
-}
 @keyframes side-in { from { transform: translateX(-24px); opacity: 0; } to { transform: none; opacity: 1; } }
-@media (prefers-reduced-motion: reduce) {
-    .side-drawer { animation: none; }
-}
 
 /* Окно колонок выпадает под переключателем в боковой панели, шиты встают над содержимым, а не над панелью. */
 @media (min-width: 900px) {
@@ -386,19 +227,8 @@ textarea.field {
 
 /* Вид пульта (Дом → Доступ): схема раскладки темы её цветами, режим — сегментом под списком тем. */
 .theme-glyph { flex: none; display: block; }
-.theme-modes { margin: 4px 0 4px; }
-.look-seg.theme-modes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 
 /* ─── Список маршрутов ────────────────────────────────────────── */
-.route-row {
-    display: flex;
-    align-items: center;
-    gap: var(--s-sm);
-    min-height: 58px;
-    border-top: 1px solid var(--divider);
-}
-
-.route-row:first-of-type { border-top-color: transparent; }
 
 .route-icon {
     flex: none;
@@ -448,12 +278,6 @@ textarea.field {
 
 /* ─── Прочее ──────────────────────────────────────────────────── */
 .divider { border-top: 1px solid var(--divider); }
-
-/* Карточка голоса: наведение мышью подсвечивает рамкой, как в Handy */
-.voice-card:hover {
-    border-color: var(--accent);
-    background: var(--icon-bg);
-}
 
 /* Маленький лоадер: спокойное кольцо в цвет акцента */
 .spinner {
@@ -530,41 +354,8 @@ textarea.field {
 .side-main > .station-frame.is-lifted { border-color: transparent; background-clip: padding-box; }
 .desk-window.is-lifted { z-index: 41; }
 .desk-window.is-lifted > .desk-window-body { position: relative; z-index: 2; }
-.desk-window-veil { position: absolute; inset: -1px; z-index: 1; border-radius: inherit; background: var(--scrim); cursor: default; }
-
-.banner-offline {
-    border-radius: var(--r-pill);
-    padding: 8px 16px;
-    font-size: 13px;
-    line-height: 18px;
-    font-weight: 700;
-    background: rgba(255, 138, 128, 0.16);
-    color: var(--dot-offline);
-    border: 1px solid rgba(255, 138, 128, 0.25);
-}
 
 /* Мета-пилюля статуса (VAD/ASR/…) */
-.stat-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    max-width: 100%;
-    padding: 4px 12px;
-    border-radius: var(--r-pill);
-    background: var(--icon-bg);
-    font-size: 13px;
-    line-height: 18px;
-}
-
-.stat-chip b { font-weight: 800; }
-
-.stat-chip .val {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--sub);
-}
 
 /* Заголовок раздела с подписью справа: на узком экране подпись уходит под заголовок, не наезжая на него. */
 .section-head {
@@ -577,46 +368,6 @@ textarea.field {
     padding-top: 10px;
 }
 .section-head > h2 { margin: 0; }
-
-/* Вкладки внутри раздела («Мозг», «Голос», «Дом»): капсула во всю ширину, выбранная залита лаймом. */
-.section-tabs {
-    display: grid;
-    gap: 4px;
-    padding: 4px;
-    border-radius: var(--r-pill);
-}
-.section-tab {
-    min-height: 40px;
-    min-width: 0;
-    padding: 0 6px;
-    border-radius: var(--r-pill);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--sub);
-    background: transparent;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-}
-.section-tab[aria-selected='true'] {
-    font-weight: 800;
-    color: var(--on-accent);
-    background: var(--accent);
-}
-.section-tab-icon { display: inline-flex; flex: none; }
-.section-tab-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Три вкладки на телефоне: подписи важнее значков. */
-@media (max-width: 420px) {
-    .section-tabs[data-count='3'] .section-tab-icon,
-    .section-tabs-many .section-tab-icon { display: none; }
-}
-/* Больше трёх вкладок (вкладки плагинов): ряд по ширине подписей, лишнее прокручивается вбок. Прокрутка делает ряд
-   сжимаемым в колонке окна (min-height у него 0): под длинной страницей он схлопывался до полоски — не сжимается. */
-.section-tabs-many { display: flex; overflow-x: auto; scrollbar-width: none; flex-shrink: 0; }
-.section-tabs-many::-webkit-scrollbar { display: none; }
-.section-tabs-many > .section-tab { flex: 1 0 auto; padding: 0 12px; }
 
 /* ─── Дашборд колонки ─────────────────────────────────────────── */
 /* Сцена во всю ширину экрана, посчитанная под него (dash-scene.ts): орбита и колонка — по высоте до панели вкладок,
@@ -746,15 +497,6 @@ textarea.field {
 .dash-links > span:last-child { font-size: 13px; line-height: 18px; font-weight: 800; }
 
 /* Шит узла: выбор, «Станет … вместо …», заметки, «Готово». */
-.dash-scrim { background: var(--scrim); }
-.dash-sheet {
-    padding: 10px 16px calc(24px + env(safe-area-inset-bottom));
-    gap: 14px;
-    max-height: 88dvh;
-    overflow-y: auto;
-    animation: gd-sheet 0.28s ease-out;
-}
-.dash-grabber { flex: none; align-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--grabber); }
 .dash-option {
     display: flex;
     align-items: center;
@@ -781,13 +523,7 @@ textarea.field {
     border: 2px solid var(--radio-off);
 }
 .dash-radio.on { border: 0; background: var(--radio-on-bg); color: var(--radio-on-fg); }
-.dash-confirm { padding: 12px 14px; border-radius: 18px; background: var(--pill-yandex-bg); color: var(--pill-yandex-fg); }
-.dash-confirm p { margin: 0 0 10px; font-size: 13px; line-height: 18px; font-weight: 700; }
-.dash-confirm-btn { cursor: pointer; padding: 8px 14px; }
 /* Нажать пока нельзя — приглушена, как Action; занятая своим делом (aria-busy) остаётся яркой. */
-.dash-confirm-btn:disabled { cursor: default; }
-.dash-confirm-btn:disabled:not([aria-busy='true']) { opacity: 0.45; }
-.dash-sheet-link { align-self: flex-start; min-height: 44px; font-size: 14px; font-weight: 700; color: var(--accent-text); }
 .dash-done { flex: none; min-height: 48px; border-radius: var(--r-pill); font-size: 15px; font-weight: 800; background: var(--accent); color: var(--on-accent); }
 
 @keyframes gd-orbit { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -100; } }
@@ -797,26 +533,12 @@ textarea.field {
 
 @media (prefers-reduced-motion: reduce) {
     .dash-anim,
-    .dash-wave i,
-    .dash-sheet { animation: none !important; }
+    .dash-wave i { animation: none !important; }
     .dash-circle,
     .dash-sat { transition: none; }
 }
 
 /* ─── Колонки: переключатель в шапке, окно «Колонки», вид, первая настройка ── */
-.station-switch { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; text-align: left; color: var(--text); border-radius: 26px; }
-.station-switch-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.station-switch-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.station-switch-name > span {
-    font-size: 17px;
-    line-height: 22px;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-.station-switch-name > svg { flex: none; color: var(--sub); }
 
 /* Окно выпадает из шапки (макет: 12px от краёв, 74px сверху); на широком экране — по ширине колонки пульта. */
 .picker-layer { position: fixed; inset: 0; z-index: 30; }
@@ -861,62 +583,13 @@ textarea.field {
     border: 1.5px dashed var(--track);
     color: var(--accent-text);
 }
-.picker-hint { padding: 10px 12px; border-radius: 16px; background: var(--icon-bg); font-size: 13px; line-height: 18px; }
-.picker-hint code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 
-.look-row { display: flex; align-items: center; gap: 12px; }
 /* Рисунок 116 точек, как в макете; на узком телефоне уступает место сегменту модели. */
-.look-preview { flex: none; width: clamp(84px, 35%, 116px); }
-.look-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-.look-seg { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; padding: 3px; border-radius: var(--r-pill); }
-.look-seg button {
-    min-height: 34px;
-    border-radius: var(--r-pill);
-    padding: 0 3px;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    font-size: 13px;
-    font-weight: 600;
-    white-space: nowrap;
-    color: var(--seg-off-fg);
-    transition: background 0.2s;
-}
-.look-seg button[aria-checked='true'] { background: var(--seg-on-bg); color: var(--seg-on-fg); font-weight: 800; }
-.look-seg button:disabled { cursor: default; }
-.look-name { display: flex; flex-direction: column; }
-.look-name b { font-size: 13px; line-height: 18px; font-weight: 800; }
-.look-colors { display: flex; flex-direction: column; gap: 8px; }
-.look-sticker { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.look-swatches { display: flex; flex-wrap: wrap; gap: 10px; }
-.look-swatch {
-    width: 40px;
-    height: 40px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: #FFFFFF;
-    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
-}
 .look-swatch.on { box-shadow: 0 0 0 2px var(--menu-bg), 0 0 0 4px var(--text); }
-.look-swatch:disabled { cursor: default; }
-
-.setup-banner { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; }
-.setup-go { cursor: pointer; padding: 8px 14px; flex: none; }
-.banner-hide {
-    flex: none; width: 32px; height: 32px; margin-left: -4px; border-radius: var(--r-pill);
-    font-size: 20px; line-height: 1; color: var(--sub); background: transparent; cursor: pointer;
-}
-.banner-hide:hover { color: var(--text); background: var(--glass-hi); }
 
 /* Точка-метка: там ждёт новая версия шлюза. На вкладке «Дом» — у значка, на «Шлюз» — после подписи. */
 .badge-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--dot-offline); }
-.tab-icon { position: relative; display: inline-flex; }
 .tab-icon .badge-dot { position: absolute; top: -1px; right: -3px; }
-.name-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.dash-chip { cursor: pointer; padding: 6px 12px; font-size: 13px; }
-.dash-actions { display: flex; flex-direction: column; gap: 8px; }
 .dash-wide { justify-content: center; min-height: 44px; font-size: 14px; cursor: pointer; }
 
 @keyframes gd-drop { from { transform: translateY(-8px); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -931,7 +604,6 @@ textarea.field {
 .status-dot.dot-reconnecting { background: var(--bar-off); animation: gd-blink 1.2s ease-in-out infinite; }
 .status-dot.dot-offline { background: var(--dot-offline); }
 .status-dot.dot-unknown { background: var(--bar-off); }
-
 
 /* Журнал запросов: время, слова, итог; под ними полоска пути цветом исполнителей. */
 .req-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
@@ -959,10 +631,6 @@ textarea.field {
 .req-steps b { color: var(--text); font-weight: 700; }
 .req-error { color: var(--dot-offline); overflow-wrap: anywhere; }
 .req-going { animation: gd-blink 1.6s ease-in-out infinite; }
-.keep-choice { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--divider); }
-.keep-seg { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.keep-seg.keep-seg-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.keep-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 
 @keyframes gd-blink { 50% { opacity: 0.35; } }
 
@@ -972,98 +640,24 @@ textarea.field {
     .req-going { animation: none; }
 }
 
-/* ─── Переключатель (DESIGN.md): дорожка 46×28, ручка 22; включено — лайм с тёмной ручкой, в светлой — lime-deep-light с белой ─── */
-.switch {
-    position: relative;
-    width: 46px;
-    height: 28px;
-    flex: none;
-    border: none;
-    padding: 0;
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.16);
-    cursor: pointer;
-    transition: background 0.15s ease;
-}
-.switch::after {
-    content: '';
-    position: absolute;
-    top: 3px;
-    left: 3px;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: #FFFFFF;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
-    transition: transform 0.15s ease;
-}
-.switch[aria-checked='true'] { background: var(--accent); }
-.switch[aria-checked='true']::after { transform: translateX(18px); background: #0B0F0A; }
-.switch:disabled { cursor: default; background: rgba(255, 255, 255, 0.07); }
-.switch:disabled::after { opacity: 0.5; }
-html[data-theme='light'] .switch { background: rgba(13, 17, 23, 0.16); }
-html[data-theme='light'] .switch[aria-checked='true'] { background: #65A30D; }
-html[data-theme='light'] .switch[aria-checked='true']::after { background: #FFFFFF; }
-html[data-theme='light'] .switch:disabled { background: rgba(13, 17, 23, 0.07); }
-@media (prefers-reduced-motion: reduce) {
-    .switch, .switch::after { transition: none; }
-}
-
-/* Строки программы: моноширинно, переносами */
-.t-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; white-space: pre-wrap; }
-
 /* Мастер «Подключить колонку» (screens/connect.tsx): шаги галочками, что изменится, команда для «Сделаю сам» */
-.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.connect-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-.connect-step { display: flex; align-items: center; gap: 10px; font-size: 14px; line-height: 20px; color: var(--sub); }
 .connect-step.is-running, .connect-step.is-done { color: var(--text); }
 .connect-step.is-failed { color: var(--dot-offline); }
-.connect-mark { flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; background: var(--icon-bg); font-size: 13px; font-weight: 800; }
 .connect-step.is-done .connect-mark { background: var(--accent); color: var(--on-accent); }
 .connect-step.is-failed .connect-mark { background: var(--dot-offline); color: var(--on-accent); }
 .connect-step.is-running .connect-mark { box-shadow: inset 0 0 0 2px var(--accent); animation: connect-pulse 1.2s ease-in-out infinite; }
 @keyframes connect-pulse { 50% { opacity: 0.45; } }
 @media (prefers-reduced-motion: reduce) { .connect-step.is-running .connect-mark { animation: none; } }
-.connect-plan { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 18px; }
-.connect-plan code, .connect-command textarea, .sheet code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
-.connect-command { display: flex; flex-direction: column; gap: 8px; }
-.connect-command textarea { resize: none; min-height: 72px; }
-.connect-warning { color: var(--pill-yandex-fg); }
+ .sheet code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 /* Что мешает на колонке: список до плана, отдельным блоком. */
-.connect-neighbours { display: flex; flex-direction: column; gap: 8px; }
 /* Каждое — гармошкой: метка и имя в строке, подробности по нажатию. Важное — в тоне предупреждения, чтобы раскрыли. */
-.connect-neighbour { border: 1px solid var(--glass-border); border-radius: 14px; }
-.connect-neighbour > summary { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 9px 12px; cursor: pointer; list-style: none; font-size: 13px; line-height: 18px; }
-.connect-neighbour > summary::-webkit-details-marker { display: none; }
-.connect-neighbour > summary::after { content: '›'; margin-left: auto; opacity: 0.5; transition: transform 0.15s ease; }
-.connect-neighbour[open] > summary::after { transform: rotate(90deg); }
-.connect-neighbour-tag { font-size: 11px; line-height: 16px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--glass-border); opacity: 0.8; }
-.connect-neighbour-body { display: flex; flex-direction: column; gap: 6px; padding: 0 12px 10px; }
-.connect-neighbour-blocks { border-color: var(--pill-yandex-fg); background: var(--pill-yandex-bg); }
-.connect-neighbour-blocks .connect-neighbour-tag { border-color: var(--pill-yandex-fg); color: var(--pill-yandex-fg); font-weight: 700; opacity: 1; }
-.connect-neighbour-off > summary { opacity: 0.65; }
-.connect-neighbour-ask { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--strong-bg); }
 /* Длинный шаг переносится, а не уходит за край листа. */
-.connect-step > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 
-/* ДиВи ведёт вход и мастер подключения: крупный и по центру (screens/auth.tsx, screens/connect.tsx). */
-.auth-hero, .connect-hero { display: flex; justify-content: center; }
-.auth-hero { padding-top: 4px; }
+/* ДиВи ведёт мастер подключения: крупный и по центру (screens/connect.tsx). */
 /* Deevi's box (ui/mascot.tsx): the body takes ~43 % of its height, the rest is room for hops, dots and waves. */
-.auth-mascot { width: 190px; height: 168px; }
-.connect-mascot { width: 150px; height: 132px; }
-.auth-head { text-align: center; }
 
 /* «Колонка подключена»: кто отвечает сейчас и что дальше — карточками с примером фразы. */
-.connect-now { display: flex; align-items: flex-start; gap: 10px; }
 .connect-now .pill { flex: none; }
-.connect-next { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.connect-next li { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border-radius: 18px; background: var(--icon-bg); box-shadow: inset 0 0 0 1px var(--divider); }
-.connect-next-icon { flex: none; width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--on-accent); }
-.connect-next-body { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.connect-next-body b { font-size: 14px; line-height: 20px; font-weight: 800; color: var(--text); }
-.connect-say { padding: 5px 12px; border-radius: 14px 14px 14px 4px; background: var(--pill-own-bg); color: var(--pill-own-fg); font-size: 13px; line-height: 18px; font-weight: 600; }
-.connect-path { display: inline-block; margin-right: 4px; padding: 1px 8px; border-radius: var(--r-pill); background: var(--pill-off-bg); color: var(--pill-off-fg); font-size: 12px; font-weight: 700; white-space: nowrap; }
 
 /* «Подключите колонку» на главном, пока колонок нет (screens/connect.tsx, ConnectFirstCard) */
 .connect-first-steps { display: flex; flex-direction: column; gap: 6px; padding-left: 20px; }

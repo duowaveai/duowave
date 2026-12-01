@@ -8,15 +8,22 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, FoundStation, PairCodeAsked, PairCodeLook, StationGatewayView, api, can, problemOf, stationCall } from '../api';
 import { drawingOf } from '../stations';
-import { LANGUAGES, setLanguage, tr, useLanguage } from '../i18n';
+import { LANGUAGES, language, setLanguage, tr, useLanguage } from '../i18n';
 import { usePanel } from '../shell/context';
 import { flushPanelMemory, recalled, remember } from '../shell/memory';
 import { OnbRecord, RECORD, closeRecord, openRecord, patchRecord, readRecord } from './onb/record';
 import { Boundary } from '../shell/slot';
 import { noteVoiceInput } from '../voice-input';
+import { AgentStep } from './onb/agent';
 import { AnswerStep } from './onb/answer';
 import { BrainStep } from './onb/brain';
 import { CharacterStep } from './onb/character';
+import { HelloStep } from './onb/hello';
+import { MicStep } from './onb/mic';
+import { StartScreen } from './onb/start';
+import { type Door, type StepId, passwordStep, scansOf, stepsOf } from './onb/steps';
+import { ToolsStep } from './onb/tools';
+import { FirstPassword, useWindowOnly } from '../ui/first-password';
 import { Choice, OnboardingContext, StepNav, StepNavContext } from './onb/nav';
 import { SpeakerStep, avoidStations, resumeLink } from './onb/speaker';
 import { StoreStep } from './onb/store';
@@ -29,8 +36,6 @@ import { type Permissions, PermissionRows, actionable, needs, useGranted, usePer
 import { ONBOARDING, TOP_VIA, VIA } from '../via';
 import { InstallPill } from '../magicplace/wizard';
 import '../ui/onboarding-canvas.css';
-
-type StepId = 'allow' | 'where' | 'brain' | 'speaker' | 'answer' | 'character' | 'try' | 'store' | 'status';
 
 /**
  * Запись первых шагов (onb/record.ts): выбор, шаг, пройденные шаги и хвосты. Нет записи — шаги пройдены или закрыты.
@@ -51,24 +56,13 @@ const WIKI_ROOT = 'https://hackalice.me/start/';
  * компьютера — «колонка + Турбо», иначе «этот компьютер»), и отмечено, что уже сделано: место, колонка подключена,
  * мозг выбран. Данные дома не трогаются; каждый шаг показывает своё как есть, поменять можно, а можно «Дальше».
  */
-function againStart(panel: ReturnType<typeof usePanel>): { choice: Choice; done: StepId[]; picked: boolean } {
+function againStart(panel: ReturnType<typeof usePanel>): { choice: Choice; done: StepId[]; picked: boolean; door: Door } {
     const linked = panel.role.role === 'helper' || (panel.health?.placement?.stations ?? []).length > 0;
     const thinks = !!panel.health?.brain && panel.health.brain.provider !== 'none' && panel.health.brain.provider !== 'echo';
-    const done: StepId[] = ['where', ...(linked ? (['speaker', 'answer'] as StepId[]) : []), ...(thinks ? (['brain'] as StepId[]) : [])];
-    return { choice: linked ? 'stationPc' : 'computer', done, picked: true };
-}
-
-/**
- * Шаги по выбору. Шлюз на самой колонке (пульт открыт на ней): где жить — уже решено, поиска нет, разрешать нечего.
- * `allow` — шаг «Разрешения» перед поиском (docs/plans/permissions.md): только когда системе этого компьютера есть что
- * разрешить.
- */
-function stepsOf(choice: Choice, onStation: boolean, allow = false): StepId[] {
-    // «Ваш дом» (этап 4 плана home-setup-flow) — последним на каждом пути.
-    if (onStation) return ['character', 'try', 'store', 'status'];
-    const first: StepId[] = allow ? ['allow', 'where'] : ['where'];
-    if (choice === 'computer') return [...first, 'brain', 'character', 'try', 'store', 'status'];
-    return [...first, 'speaker', 'answer', 'character', 'try', 'store', 'status'];
+    // Дом без колонки проходит заново шаги компьютера (docs/plans/onboarding-computer.md, часть A).
+    if (!linked) return { choice: 'computer', done: thinks ? ['ai'] : [], picked: true, door: 'start' };
+    const done: StepId[] = ['where', 'speaker', 'answer', ...(thinks ? (['brain'] as StepId[]) : [])];
+    return { choice: 'stationPc', done, picked: true, door: 'speaker' };
 }
 
 /**
@@ -176,18 +170,32 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     const again = (saved?.again && !saved.choice) || (ONBOARDING && !saved) ? againStart(panel) : null;
     // По умолчанию — «Центр — колонка, компьютер — Турбо», найдена колонка или нет: дом задуман вокруг колонки, а без
     // найденной шаг «Колонка» даёт ввести её адрес. Держим только выбор человека.
+    // Дверь первого экрана (docs/plans/onboarding-computer.md, часть A): «Начать» — компьютер без колонки, вторая —
+    // шаги колонки. Нет двери — первый экран. На самой колонке двери нет: её шаги свои.
+    const [door, setDoorNow] = useState<Door | undefined>(onStation ? undefined : again ? again.door : (saved?.door as Door | undefined));
     const [choice, setChoice] = useState<Choice>(
-        again ? again.choice : saved?.choice && saved.picked !== false ? saved.choice : 'stationPc',
+        again ? again.choice : saved?.choice && saved.picked !== false ? saved.choice : saved?.door === 'speaker' ? 'stationPc' : 'computer',
     );
     const [done, setDone] = useState<string[]>(again?.done ?? saved?.done ?? []);
     // «Разрешения» (docs/plans/permissions.md): решается один раз, по первому прочтению списка этого компьютера. Пока
     // не решено, поиск колонки не начинается: на Mac он сам вызвал бы окно macOS до объяснения.
     const resumedAllow = saved?.step === 'allow' || (saved?.done ?? []).includes('allow');
     const [allowItems, setAllowItems] = useState<PermissionItem[] | null>(onStation ? [] : null);
+    // «Агент» (docs/plans/own-agent/home-agent.md, этап 1): шаг есть, только когда шлюз этого компьютера запускает
+    // встроенного агента — Mac в приложении DuoWave. Шлюз постарше (404), другой компьютер, нет прав — шага нет. Пока
+    // не прочитано, шаг держит запись: продолжение на нём или после него.
+    const resumedAgent = saved?.step === 'agent' || (saved?.done ?? []).includes('agent');
+    const [agentHere, setAgentHere] = useState<boolean | null>(null);
+    const agent = agentHere === true || (agentHere === null && resumedAgent);
     // «Где» и «Разрешения» ждут решения о шаге «Разрешения»: продолжение с «Где», когда разрешения ещё нужны, начинается с
     // них (запись прошлых шагов осталась в памяти пульта — проверка 27.11: поиск на «Где» сразу спросил сеть).
     const [step, setStepNow] = useState<StepId | null>(
-        saved && saved.step !== 'allow' && saved.step !== 'where' && stepsOf(choice, onStation).includes(saved.step) ? saved.step : null,
+        saved &&
+            saved.step !== 'allow' &&
+            saved.step !== 'where' &&
+            stepsOf(choice, onStation, false, door ?? 'speaker', false, resumedAgent).includes(saved.step)
+            ? saved.step
+            : null,
     );
     const perms = usePermissions(!onStation && (allowItems === null || step === 'allow' || step === 'where' || step === null));
     useEffect(() => {
@@ -201,19 +209,47 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
         const timer = window.setTimeout(() => setAllowItems((now) => now ?? []), 3000);
         return () => window.clearTimeout(timer);
     }, []);
+    // Может ли шлюз запустить встроенного агента: читается один раз. Включить его — право давать ключи доступа, как и
+    // подключить агента.
+    useEffect(() => {
+        if (onStation || !can('connectors.manage') || !can('users.manage')) {
+            setAgentHere(false);
+            return;
+        }
+        const abort = new AbortController();
+        api.ownAgent(abort.signal)
+            .then((status) => setAgentHere(status.supported))
+            .catch(() => {
+                if (!abort.signal.aborted) setAgentHere(false);
+            });
+        return () => abort.abort();
+    }, []);
     const allow = !!allowItems && allowItems.length > 0;
-    const steps = stepsOf(choice, onStation, allow || (resumedAllow && allowItems === null));
+    // Пароля ещё нет ни у кого (вошли окном приложения): путь колонки начинается с него (часть K).
+    const windowOnly = useWindowOnly();
+    const needsPassword = windowOnly.windowOnly === true;
+    const steps = stepsOf(
+        choice,
+        onStation,
+        allow || (resumedAllow && allowItems === null),
+        door ?? 'speaker',
+        needsPassword || done.includes('password'),
+        agent,
+    );
     // Первый шаг — когда решено, нужен ли шаг «Разрешения»; продолжение — с того же шага.
     // Запись, какой она была при открытии: первая запись ниже кладёт шаг-заглушку, по ней решать нельзя.
     const [start] = useState(() => saved);
     useEffect(() => {
-        if (step !== null || allowItems === null) return;
-        const all = stepsOf(choice, onStation, allow);
+        // И пока не прочитано, есть ли пароль: путь колонки без пароля начинается с него (часть K).
+        if (step !== null || allowItems === null || windowOnly.windowOnly === null) return;
+        const all = stepsOf(choice, onStation, allow, door ?? 'speaker', needsPassword, agent);
         const skipsAllow = allow && start?.step === 'where' && !(start.done ?? []).includes('allow');
-        const first = start && all.includes(start.step) && !skipsAllow ? start.step : all[0];
+        // Пароля нет, а запись — дальше него: сначала пароль.
+        const skipsPassword = needsPassword && all.includes('password') && start?.step !== 'password';
+        const first = start && all.includes(start.step) && !skipsAllow && !skipsPassword ? start.step : all[0];
         setStepNow(first);
         patchRecord({ step: first });
-    }, [allowItems]);
+    }, [allowItems, windowOnly.windowOnly]);
     const setStep = (next: StepId) => setStepNow(next);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
@@ -238,7 +274,8 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     }, []);
 
     // Колонки дома: поиск начинается сразу; выбор он не меняет (см. выше).
-    const scan = useScan(!onStation && step !== null && step !== 'allow');
+    // Поиск колонки — только за второй дверью: у компьютера без колонки macOS не спрашивает про локальную сеть.
+    const scan = useScan(scansOf(door, onStation) && step !== null && step !== 'allow');
 
     // Компьютер уже в доме, а шаги ещё на «Где живёт» (дом настроили в пульте колонки, потом вошли сюда по паролю или
     // коду — замечание 5 после 0.18.1): шаги колонки — её, пройдены там. Сразу последний шаг — «Ваш дом: что работает», с
@@ -279,6 +316,26 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
         onClose();
     };
     const forward = () => (index === steps.length - 1 ? finish() : go(steps[index + 1]));
+    /**
+     * × before a door is chosen, with no speaker let in: the home is this computer, as «Начать» makes it (the owner,
+     * 01.12: such a home spoke of a speaker, a hub and a Turbo it never had). Otherwise the steps just close.
+     */
+    const closeSteps = async (): Promise<void> => {
+        const speaker = (panel.stations ?? []).some((station) => station.status === 'approved');
+        if (atDoors && !speaker && can('station.mode')) {
+            await api.setLanguage(language()).catch(() => undefined);
+            await api
+                .setTalkInput('computer')
+                .then((answer) => noteVoiceInput(answer.input))
+                .catch(() => undefined);
+        }
+        finish();
+    };
+    // Продолжение на шаге «Агент», а шлюз этого компьютера его теперь не запускает: шага в полосе больше нет — дальше, к
+    // «Инструментам», что шли за ним.
+    useEffect(() => {
+        if (agentHere === false && step === 'agent') go('tools');
+    }, [agentHere]);
 
     /** «Дальше»: сначала своё у шага; выбор места записывается сразу («только компьютер» — режим «Микрофон»). */
     const next = async () => {
@@ -303,13 +360,43 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     const back = () => {
         if (nav?.onBack && nav.onBack() === false) return;
         if (index > 0) go(steps[index - 1]);
+        else if (door && !again && !onStation) {
+            // С первого шага — снова к дверям.
+            setDoorNow(undefined);
+            patchRecord({ door: undefined });
+        }
     };
+    /** Дверь первого экрана: «Начать» — режим «Микрофон», компьютер слушает сам; вторая — шаги колонки. */
+    const enter = async (next: Door) => {
+        setBusy(true);
+        setProblem(null);
+        try {
+            const nextChoice: Choice = next === 'start' ? 'computer' : 'stationPc';
+            // The home's language is the panel's on the first screen: the hearing model and the voice follow it, the
+            // gateway speaks it. At both doors: a second computer joining a home spoke its default Russian otherwise (the
+            // owner, 01.12: the panel in English, its gateway's answer in Russian).
+            await api.setLanguage(language()).catch(() => undefined);
+            if (next === 'start' && can('station.mode')) noteVoiceInput((await api.setTalkInput('computer')).input);
+            const first = stepsOf(nextChoice, onStation, allow, next, needsPassword, agent)[0];
+            setChoice(nextChoice);
+            setDoorNow(next);
+            setStep(first);
+            patchRecord({ door: next, choice: nextChoice, step: first, picked: undefined });
+        } catch (error) {
+            setProblem(problemOf(error));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const atDoors = !door && !onStation && !turbo;
 
     const helper = scan.withGateway[0];
     const helperShown = step === 'where' && !!helper && !scan.helperDeclined;
     const wake = choice === 'computer' && !onStation ? 'computer' : 'station';
     // Полоса шагов холста: «Пароль» уже пройден, дальше шаги этого пути.
-    const labels = [tr.onboarding.steps.password, ...steps.map((id) => tr.onboarding.steps[id])];
+    const withPassword = passwordStep(door, onStation) && !steps.includes('password');
+    const offset = withPassword ? 1 : 0;
+    const labels = [...(withPassword ? [tr.onboarding.steps.password] : []), ...steps.map((id) => tr.onboarding.steps[id])];
     const where = onStation ? tr.onboarding.whereStation : choice === 'computer' && step !== 'where' ? tr.onboarding.whereComputer : '';
     return (
         <OnboardingContext.Provider
@@ -338,7 +425,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                 </button>
                             ))}
                         </div>
-                        <button type="button" class="round-btn onb-x" aria-label={tr.onboarding.close} title={tr.onboarding.close} onClick={finish}>
+                        <button type="button" class="round-btn onb-x" aria-label={tr.onboarding.close} title={tr.onboarding.close} onClick={() => void closeSteps()}>
                             <Ico name="close" size="sm" />
                         </button>
                     </header>
@@ -351,7 +438,9 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                         )}
                         {/* Встроенная часть упала (нет поля в ответе шлюза) — шаг говорит об этом, «Дальше» работает. */}
                         <Boundary key={step} name={`onboarding.${step}`} fallback={<p class="card small">{tr.onboarding.stepFailed}</p>}>
-                            {turbo?.status ? (
+                            {atDoors ? (
+                                <StartScreen busy={busy} onStart={() => void enter('start')} onSpeaker={() => void enter('speaker')} />
+                            ) : turbo?.status ? (
                                 <StatusStep
                                     centre={turbo.key}
                                     onDone={() => {
@@ -401,6 +490,29 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                 />
                             ) : step === 'brain' ? (
                                 <BrainStep />
+                            ) : step === 'password' ? (
+                                <section class="onb-col oc-col">
+                                    <h1 class="h2">{tr.onboarding.steps.password}</h1>
+                                    <FirstPassword
+                                        lead={tr.auth.firstPasswordSpeaker}
+                                        onDone={() => {
+                                            windowOnly.reread();
+                                            forward();
+                                            // Шлюз сейчас переподключится к домашней сети: шаг уже записан.
+                                            void flushPanelMemory();
+                                        }}
+                                    />
+                                </section>
+                            ) : step === 'mic' ? (
+                                <MicStep />
+                            ) : step === 'ai' ? (
+                                <BrainStep computer />
+                            ) : step === 'hello' ? (
+                                <HelloStep />
+                            ) : step === 'agent' ? (
+                                <AgentStep />
+                            ) : step === 'tools' ? (
+                                <ToolsStep />
                             ) : step === 'speaker' ? (
                                 <SpeakerStep />
                             ) : step === 'answer' ? (
@@ -417,13 +529,18 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                         </Boundary>
                     </main>
 
-                    {!helperShown && !turbo && (
+                    {atDoors && problem && (
+                        <p class="small onb-problem oc-door-problem" role="alert">
+                            {problem}
+                        </p>
+                    )}
+                    {!helperShown && !turbo && !atDoors && (
                         <footer class={`onb-foot${nav?.secondary ? ' crowded' : ''}`}>
                             <div class="steps" aria-label={tr.onboarding.title}>
                                 {labels.map((label, at) => {
-                                    const n = at - 1;
+                                    const n = at - offset;
                                     // Пройденный — до текущего или отмеченный в записи (после перезапуска, «Пройти заново»).
-                                    const passed = at === 0 || n < index || (n >= 0 && done.includes(steps[n]));
+                                    const passed = (withPassword && at === 0) || n < index || (n >= 0 && done.includes(steps[n]));
                                     const now = n === index;
                                     return (
                                         <span key={label} class="onb-step-wrap">
@@ -450,7 +567,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                         {problem}
                                     </span>
                                 )}
-                                {(index > 0 || nav?.onBack) && !nav?.hideBack && (
+                                {(index > 0 || nav?.onBack || (!!door && !again && !onStation)) && !nav?.hideBack && (
                                     <button type="button" class="btn-ghost" onClick={back}>
                                         {tr.onboarding.back}
                                     </button>

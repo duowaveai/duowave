@@ -131,10 +131,14 @@ pub struct App {
     pub workshop: Arc<crate::plugins::workshop::Workshop>,
     /// The talk layer (src/talk): the records of works, what the brain knows now.
     pub talk: Arc<crate::talk::TalkLayer>,
+    /// The chat (src/talk/chat.rs, docs/plans/own-agent/home-agent.md): a person's general chat and their projects.
+    pub chat: Arc<crate::talk::chat::Chat>,
     /// The work systems (talk/systems.rs, docs/plans/work-systems.md): ours and those of the installed cards.
     pub systems: Arc<crate::talk::systems::Systems>,
     /// `/mcp/home` (docs/plans/own-agent.md, stage 1): DuoWave's MCP server for an agent on this computer.
     pub home_line: Arc<crate::mcp::home_line::HomeLine>,
+    /// «Свой агент» by its address and key (docs/plans/own-agent/first-version.md): the connections and their tasks.
+    pub agent_links: Arc<crate::mcp::agent_link::AgentLinks>,
     /// Our Thinking behind the door (docs/plans/thinking.md): the doors of the audio side stand on its switch.
     pub thinking: Arc<crate::thinking::OurThinking>,
     /// The apps' history (src/plugins/history): every step and version kept by hash; None when its folder cannot be
@@ -230,6 +234,16 @@ impl App {
         }
         // The reminders' scheduler and the routes' listener.
         self.skills.start();
+        // The chat writes the talk and the works' lines as they happen, and folds old days (src/talk/chat.rs).
+        self.chat.start();
+        // A new chat (the update made its tables) starts with the last week of the journal: the talk is not empty.
+        let query = crate::requests::HistoryQuery { limit: Some(200.0), ..Default::default() };
+        if let Ok(views) = self.requests.history(&query) {
+            let brought = self.chat.import_journal(&views, crate::utils::time::now_ms());
+            if brought > 0 {
+                tracing::info!(target: "chat", "the chat begins with {brought} requests of the journal's last week");
+            }
+        }
         // The plugins' idle unloading and the events they follow; their schedules' tick.
         self.plugins.start();
         // The apps' long tasks: a cancel nobody answered, an app that fell silent, results kept long enough.
@@ -359,7 +373,13 @@ impl App {
             tracing::info!("database copied before the migrations: {}", backup.display());
         }
         let events = EventBus::new();
-        let secrets = Arc::new(SecretsService::new(db.clone(), state_dir.as_deref())?);
+        // The secrets' key: in this Mac's Keychain for the desktop app on a Mac, else in its file beside the database.
+        let key_place = if config.app.secrets_in_keychain {
+            crate::secrets::KeyPlace::Keychain
+        } else {
+            crate::secrets::KeyPlace::File
+        };
+        let secrets = Arc::new(SecretsService::opened(db.clone(), state_dir.as_deref(), key_place)?);
         // Settings the other gateway of the pair sent (src/placement/transfer.rs): applied before anything reads them.
         if let Some(dir) = state_dir.as_deref() {
             let station = crate::core::build::Profile::for_role(config.placement.role.as_deref()).station;
@@ -415,6 +435,11 @@ impl App {
             },
         });
         let access = Arc::new(AccessService::new(db.clone(), events.clone(), settings.clone(), &secrets)?);
+        // The desktop app's own window signs in by its key, as this computer's owner (docs/plans/onboarding-computer.md,
+        // part K); without the key (a server, Docker, the speaker) the first setup asks for a password as before.
+        if let Some(key) = config.app.window_key.clone() {
+            access.set_window_key(key);
+        }
         access.start();
         // The connectors the panel sets up (src/connectors/settings.rs): .env seeds the ones never stored, once.
         let connector_settings = Arc::new(ConnectorSettings::new(
@@ -445,17 +470,21 @@ impl App {
         ));
         let availability = AvailabilityService::new(&config, profile, events.clone());
         availability.set_placement(placement.clone());
-        // The station's cloud hearing and voice as the panel sets them (src/speech/cloud_speech.rs): read on every use.
+        // The cloud hearing and voice as the panel sets them (src/speech/cloud_speech.rs): read on every use. The
+        // station goes to them after its helpers; a computer only as its person chose (docs/plans/onboarding-computer.md,
+        // parts D and E, the setting `computer_speech`).
         let cloud_speech = Arc::new(crate::speech::cloud_speech::CloudSpeech::new(
             settings.clone(),
             secrets.clone(),
             config.speech.asr.clone(),
             config.gateway.tts.own.clone(),
-            profile.station,
+            true,
         ));
+        voice.set_cloud(cloud_speech.clone());
         if profile.station {
             availability.set_cloud(cloud_speech.clone());
-            voice.set_cloud(cloud_speech.clone());
+        } else {
+            voice.set_computer(settings.clone());
         }
         // The helpers: their state feeds what works where and /health; a station's voice goes through them first.
         let helpers = crate::helpers::Helpers::new(
@@ -619,7 +648,7 @@ impl App {
                 let follows = match &*event {
                     GatewayEvent::HelpersChanged { .. } | GatewayEvent::HelperUp { .. } => true,
                     GatewayEvent::HelperDown { .. } => true,
-                    GatewayEvent::BrainChanged { change, .. } => change == "choice",
+                    GatewayEvent::BrainChanged { change, .. } => change == "choice" || change == "choice.auto",
                     _ => false,
                 };
                 if let Some(brain) = models.upgrade().filter(|_| follows) {
@@ -671,11 +700,17 @@ impl App {
         pc.heavy(&base, profile, &identity, &voice, &helpers, &brain);
         // Recognition goes the helpers' way (src/home_server/chain.rs): this computer's own parts first, then the helpers
         // of the list, then the cloud while the regulator lets it out — else Yandex.
-        // On the station the cloud is the panel's (src/speech/cloud_speech.rs), read on every request; elsewhere the .env's.
+        // On the station the cloud is the panel's (src/speech/cloud_speech.rs), read on every request; on a computer
+        // the .env's, or the panel's as its person chose it (first, or while the model downloads).
         let chain = if profile.station {
             crate::home_server::chain::station_chain(cloud_speech.clone(), helpers.clone())
         } else {
-            crate::home_server::chain::hearing_chain(&config.speech.asr, helpers.clone())
+            crate::home_server::chain::computer_chain(
+                cloud_speech.clone(),
+                &config.speech.asr,
+                settings.clone(),
+                helpers.clone(),
+            )
         };
         let speech = SpeechService::with_recognizer(config.speech.clone(), Some(Arc::new(chain)));
         // The gains the stations' wake words picked outlive a restart: a request without one starts from them.
@@ -983,6 +1018,14 @@ impl App {
         workshop.after_restart();
         // The talk layer (docs/plans/audio-interface.md): the works the workshop does, what the brain knows now.
         let talk = crate::talk::TalkLayer::new(Some(db.clone()), events.clone());
+        // The chat (docs/plans/own-agent/home-agent.md, stages 6 and 8): the talk and the works' cards, by threads; a
+        // project's folder is made in the home folder.
+        let chat = crate::talk::chat::Chat::new(db.clone(), events.clone(), talk.clone(), Some(memory.clone()));
+        chat.set_folders(Arc::new(crate::client::chat::HomeProjects(bus.clone())));
+        {
+            let live = live.clone();
+            chat.set_panels(Arc::new(move || live.size() > 0));
+        }
         // A sleeping Турбо is woken on a «да» (docs/plans/turbo-devices.md, owner 20.11, 5): «…а Mac спит. Разбудить?» —
         // asked where an app's code at the Турбо could not be reached; the answer read by sense (talk/reader.rs).
         {
@@ -1536,6 +1579,18 @@ impl App {
                 Arc::new(crate::skills::own::do_not_disturb_skill::is_on),
             )
         };
+        // «Свой агент» by its address (docs/plans/own-agent/first-version.md): every connection kept is bound now, so
+        // its agent is in «Работы» before it first calls home.
+        let agent_links = crate::mcp::agent_link::AgentLinks::new(
+            home_line.clone(),
+            settings.clone(),
+            secrets.clone(),
+            config.app.public_port.unwrap_or(config.app.port),
+        );
+        agent_links.set_box_hosts(Arc::new(crate::computer::box_hosts));
+        agent_links.bind_all();
+        // The built-in agent on a Mac (src/computer, own_agent): one of these connections, made by DuoWave itself.
+        pc.own_agent(&base, &access, &agent_links);
         let retention = Arc::new(RetentionService::new(
             config.gateway.recorder.dir.clone(),
             config.operations.retention_days,
@@ -1640,8 +1695,10 @@ impl App {
             skills,
             workshop,
             talk,
+            chat,
             systems,
             home_line,
+            agent_links,
             thinking,
             history,
             plugins,
@@ -1765,9 +1822,14 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::helpers::home_voice::routes())
         .merge(crate::mcp::routes())
         .merge(crate::mcp::home_line::routes())
+        .merge(crate::mcp::agent_link::routes())
+        // The model door for agents (crates/duowave-apps/src/mcp/agent_model.rs): «Мозг» with DuoWave's own key.
+        .merge(crate::mcp::agent_model::routes())
         .merge(crate::oauth::routes())
         .merge(crate::plugins::routes())
         .merge(crate::bus::routes::routes())
+        .merge(crate::client::routes())
+        .merge(crate::client::chat::routes())
         .merge(crate::bus::providers::files::routes::routes())
         .merge(crate::screen::routes::routes())
         .merge(crate::midi::routes::routes())

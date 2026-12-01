@@ -1,5 +1,4 @@
 // Тексты: cards/*.
-import { plural } from '../../format';
 
 export default {
     lineLabel: (from: string, to: string, min: string, max: string) => `Линия: от ${from} до ${to}, наименьшее ${min}, наибольшее ${max}`,
@@ -8,6 +7,7 @@ export default {
     pictureMissing: (name?: string) => `Картинка не найдена${name ? `: ${name}` : ''}`,
     fieldLabel: 'Поле карточки',
     send: 'Отправить',
+    progress: 'Сколько сделано',
     nothingYet: 'Пока показывать нечего.',
     notACard: (fn: string) => `Функция ${fn} вернула не карточку.`,
     loading: 'Загружаю…',

@@ -1,21 +1,25 @@
+// «Свой голос»: a print of the owner's voice (zero-shot, no training): a wizard of three steps and the rows of the own
+// voices. The model is installed by a button, takes are recorded by the microphone or added as a file. The gateway
+// watches the memory: tight, it warns (one may go «anyway»), and a run that crowds the talk stops. There is no limit
+// of its own. Choosing a voice is as for any voice: activateTts with the id `own:<voice>`. Laid out with the kit
+// (docs/plans/one-interface.md, stage 6): the rows stand in the window «Свой голос» of «Голос и слух» and in the
+// character's window, the wizard is a window of its own.
+
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { api, CloneEngineId, isTight, needsOf, problemOf, TtsCard, VoiceLabEngine, VoiceLabTake, VoiceLabView } from '../api';
 import { useAudio } from '../audio';
-import { IconMic, IconPlus, IconVoice } from '../icons';
-import { fileToWav, MAX_TAKE_SECONDS, microphones, Recorder, recordingSupport } from '../recorder';
-import { Action, Card, CardNote } from '../ui/cards';
-import { Progress, useNeedsFlow, voicePill } from '../ui/needs';
-import { EngineRow, JobBar } from '../ui/voice-plan';
-import { Sheet, SkeletonRows, WinSection } from '../ui/sheet';
-import { ask } from '../ui/confirm';
 import { formatNumber, tr } from '../i18n';
+import { KBackIcon, KChevron, KMic, KPause, KPlay, KTrash, KUser } from '../kit/icons';
+import { Button, Chip, Chips, Field, IconButton, Input, Note, Progress, Row, RowGroup, Select, Tile } from '../kit/parts';
+import { fileToWav, MAX_TAKE_SECONDS, microphones, Recorder, recordingSupport } from '../recorder';
+import type { CardNote } from '../ui/cards';
+import { ask } from '../ui/confirm';
+import { useNeedsFlow, voicePill } from '../ui/needs';
+import { MoreMenu, Sheet, SkeletonRows, WinSection } from '../ui/sheet';
 import { byMode } from '../words';
-
-// «Свой голос»: отпечаток голоса владельца (zero-shot, без обучения) — мастер из трёх шагов и блок своих голосов
-// на экране «Голос». Модель ставится кнопкой, дубли пишутся микрофоном или добавляются файлом. За памятью следит шлюз:
-// впритык — предупреждает (можно «всё равно»), расчёт, который теснит колонку, останавливает. Своего лимита нет.
-// Выбор голоса — как у любого: activateTts с id `own:<голос>`.
+import { RadioRows } from './voice-input';
+import '../kit/areas/set-voice.css';
 
 const fixed1 = (value: number): string => formatNumber(value, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const gb = (mb: number): string => fixed1(mb / 1024);
@@ -27,80 +31,61 @@ const devices = (): Record<string, string> => ({
     cpu: tr.voiceLab.deviceCpu,
 });
 
-const verdicts = (): Record<VoiceLabTake['verdict'], { text: string; tone: 'pill-own' | 'pill-off' | 'pill-yandex'; hint?: string }> => ({
-    good: { text: tr.voiceLab.verdictGood, tone: 'pill-own' },
-    short: { text: tr.voiceLab.verdictShort, tone: 'pill-off', hint: tr.voiceLab.hintShort },
-    quiet: { text: tr.voiceLab.verdictQuiet, tone: 'pill-yandex', hint: tr.voiceLab.hintQuiet },
-    noisy: { text: tr.voiceLab.verdictNoisy, tone: 'pill-yandex', hint: tr.voiceLab.hintNoisy },
-    clipped: { text: tr.voiceLab.verdictClipped, tone: 'pill-yandex', hint: tr.voiceLab.hintClipped },
+const verdicts = (): Record<VoiceLabTake['verdict'], { text: string; ok: boolean; hint?: string }> => ({
+    good: { text: tr.voiceLab.verdictGood, ok: true },
+    short: { text: tr.voiceLab.verdictShort, ok: false, hint: tr.voiceLab.hintShort },
+    quiet: { text: tr.voiceLab.verdictQuiet, ok: false, hint: tr.voiceLab.hintQuiet },
+    noisy: { text: tr.voiceLab.verdictNoisy, ok: false, hint: tr.voiceLab.hintNoisy },
+    clipped: { text: tr.voiceLab.verdictClipped, ok: false, hint: tr.voiceLab.hintClipped },
 });
 
-function Problem({ text }: { text?: string | null }) {
-    if (!text) return null;
-    return (
-        <p class="win-callout m-0 wrap-anywhere" role="alert">
-            {text}
-        </p>
-    );
-}
-
-/** Предупреждение, которое можно пройти: памяти впритык. */
-function Warning({ text }: { text?: string | null }) {
-    if (!text) return null;
-    return (
-        <p class="win-callout m-0" role="status">
-            {text}
-        </p>
-    );
-}
-
-/**
- * Шапка панели «Свой голос»: что это, и «Создать» — мастер отпечатка. Под ней — снятые здесь голоса. `hero` — в пункте
- * «Голос» (проверка начисто 19.11: «свой голос — фишка мощная»): крупно, с большой кнопкой, а не плашкой сбоку.
- */
-export function OwnVoicesHeader({ isAdmin, hasOwn, onAdd, hero = false }: { isAdmin: boolean; hasOwn: boolean; onAdd: () => void; hero?: boolean }) {
-    if (hero)
-        return (
-            <div class="flex flex-col gap-10 pb-6">
-                <h2 class="t-title-xs m-0 inline-flex items-center gap-8">
-                    <IconVoice size={18} />
-                    {tr.voiceLab.ownVoice}
-                </h2>
-                <p class="t-body m-0">{hasOwn ? tr.voiceLab.hasOwnAbout : byMode(tr.voiceLab.noOwnAboutSpeaker, tr.voiceLab.noOwnAboutVoice)}</p>
-                {isAdmin && (
-                    <div>
-                        <button class="w-btn w-btn-ink inline-flex items-center gap-6" onClick={onAdd}>
-                            <IconPlus size={14} />
-                            {tr.voiceHome.onbOwnCreate}
-                        </button>
-                    </div>
-                )}
-            </div>
-        );
+/** A note of a voice under its row: a hint, a warning one may pass, or the last press's error. */
+function Said({ note }: { note?: CardNote | null }) {
+    if (!note) return null;
     return (
         <>
-            <div class="flex items-center justify-between min-h-44 gap-8">
-                <h2 class="t-title-xs m-0 inline-flex items-center gap-8">
-                    <IconVoice size={18} />
-                    {tr.voiceLab.ownVoice}
-                </h2>
-                {isAdmin && (
-                    <button class="pill pill-own cursor-pointer py-8 px-14 min-h-36 inline-flex items-center gap-6" onClick={onAdd}>
-                        <IconPlus size={14} />
-                        {tr.voiceLab.create}
-                    </button>
-                )}
-            </div>
-            <p class="t-caption m-0 mb-6">
-                {hasOwn
-                    ? tr.voiceLab.hasOwnAbout
-                    : byMode(tr.voiceLab.noOwnAboutSpeaker, tr.voiceLab.noOwnAboutVoice)}
-            </p>
+            {note.notice && (
+                <p class="k-set-voice-note is-ok" role="status">
+                    {note.notice}
+                </p>
+            )}
+            {note.warning && (
+                <p class="k-set-voice-note is-warn" role="status">
+                    {note.warning}
+                </p>
+            )}
+            {note.error && (
+                <p class="k-set-voice-note is-error" role="alert">
+                    {note.error}
+                </p>
+            )}
         </>
     );
 }
 
-/** Свои голоса строками в панели «Свой голос»: проба, выбор, имя, удаление. */
+/** The voice's state as a chip: needs a model, downloads, will not go here. A ready voice needs none. */
+export function VoiceStateChip({ voice }: { voice: Parameters<typeof voicePill>[0] }) {
+    const pill = voicePill(voice);
+    if (!pill) return null;
+    return <Chip tone={pill.cls === 'pill-yandex' ? 'warn' : 'outline'}>{pill.text}</Chip>;
+}
+
+/** Play a voice's sample, or stop it: one sound at a time in the whole panel. */
+export function ListenButton({ id, load, label, size }: { id: string; load: () => Promise<Blob>; label: string; size?: 'sm' }) {
+    const audio = useAudio();
+    const playing = audio.playing === id;
+    return (
+        <Button size={size} aria-pressed={playing} aria-label={playing ? tr.voiceLab.stop : tr.voiceLab.listenTo(label)} onClick={() => void audio.toggle(id, load).catch(() => undefined)}>
+            {playing ? tr.voiceLab.stop : tr.voiceLab.play}
+        </Button>
+    );
+}
+
+/**
+ * The own voices as rows of one group: listen, choose, rename, delete, take again for another model. In the window
+ * «Свой голос» and in the character's window («Собрать своего»). `fixed` — the characters' voices: they come and go
+ * with the character, nothing to rename or delete here.
+ */
 export function OwnVoiceRows({
     cards,
     isAdmin,
@@ -111,23 +96,29 @@ export function OwnVoiceRows({
     onChanged,
     fixed = false,
     onRecord,
+    sampleOf,
 }: {
     cards: TtsCard[];
     isAdmin: boolean;
     notes: Record<string, CardNote>;
     busy: Record<string, boolean>;
     onActivate: (cardId: string) => void;
-    /** Голос, которому шлюз ответил «памяти впритык»: его кнопка — «включить всё равно». */
+    /** A voice the gateway answered «памяти впритык» for: its button is «включить всё равно». */
     tightFor?: string | null;
     onChanged: () => void;
-    /** Голоса персонажей: ставятся и убираются вместе с персонажем — ни переименовать, ни удалить здесь. */
+    /** The characters' voices: installed and removed with the character, never renamed or deleted here. */
     fixed?: boolean;
-    /** «Записать заново»: открыть мастер своего голоса. */
+    /** «Записать заново»: open the wizard of the own voice. */
     onRecord?: () => void;
+    /** A voice that is not an own one but has a sample (a character's greeting): how to load it for «Послушать». */
+    sampleOf?: (card: TtsCard) => (() => Promise<Blob>) | null;
 }) {
-    const audio = useAudio();
+    const t = tr.voiceLab;
     const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
     const [problems, setProblems] = useState<Record<string, string>>({});
+    /** «Переснять для <модель> из ваших записей» (finding 11 of the 19.11 test): a new voice beside it, from the same takes. */
+    const [retaking, setRetaking] = useState<string | null>(null);
+    const [retaken, setRetaken] = useState<Record<string, string>>({});
 
     const rename = async (card: TtsCard) => {
         if (!renaming || !card.own) return;
@@ -139,9 +130,6 @@ export function OwnVoiceRows({
             setProblems((all) => ({ ...all, [card.id]: problemOf(error) }));
         }
     };
-    /** «Переснять для <модель> из ваших записей» (замечание 11 теста 19.11): новый голос рядом, из тех же записей. */
-    const [retaking, setRetaking] = useState<string | null>(null);
-    const [retaken, setRetaken] = useState<Record<string, string>>({});
     const retake = async (card: TtsCard, engine: string) => {
         if (!card.own) return;
         setRetaking(`${card.id}:${engine}`);
@@ -157,7 +145,7 @@ export function OwnVoiceRows({
     };
     const remove = async (card: TtsCard) => {
         if (!card.own) return;
-        const yes = await ask({ title: tr.voiceLab.removeTitle(card.title), text: tr.voiceLab.removeText, ok: tr.voiceLab.removeOk, danger: true });
+        const yes = await ask({ title: t.removeTitle(card.title), text: t.removeText, ok: t.removeOk, danger: true });
         if (!yes) return;
         try {
             await api.deleteVoice(card.own.id);
@@ -167,111 +155,118 @@ export function OwnVoiceRows({
         }
     };
 
+    if (cards.length === 0) return null;
     return (
-        <>
+        <RowGroup>
             {cards.map((card) => {
                 const own = card.own;
-                const playing = audio.playing === `sample:${card.id}`;
-                const editing = renaming && own && renaming.id === own.id;
-                // Голос сам знает, чего ему не хватает: модель другой записи, ставится, не пойдёт здесь.
-                const state = voicePill(card);
+                const editing = !!renaming && !!own && renaming.id === own.id;
+                const retakes = isAdmin && own && !fixed && (own.retake?.length || own.retakeNone);
+                const sub = [card.description?.replace(/\.\s*$/, ''), own?.refSeconds ? t.sampleSeconds(fixed1(own.refSeconds)) : null].filter(Boolean).join(' · ');
+                const note = problems[card.id] ? { error: problems[card.id] } : notes[card.id];
+                const sample = sampleOf?.(card) ?? null;
+                const under =
+                    !!voicePill(card) ||
+                    (card.state === 'installing' && card.progress !== undefined) ||
+                    (!!card.reason && card.state !== 'ready') ||
+                    !!retakes ||
+                    !!retaken[card.id] ||
+                    !!(note?.notice || note?.warning || note?.error) ||
+                    editing;
                 return (
-                    <Card
-                        key={card.id}
-                        title={card.title}
-                        badge={card.badge}
-                        description={card.description}
-                        meta={own?.refSeconds ? tr.voiceLab.sampleSeconds(fixed1(own.refSeconds)) : undefined}
-                        note={problems[card.id] ? { error: problems[card.id] } : notes[card.id]}
-                        pills={state ? [state] : undefined}
-                        action={
-                            <div class="flex items-center gap-6 flex-wrap justify-end">
-                                {own && own.samples > 0 && (
-                                    <Action
-                                        label={playing ? tr.voiceLab.stop : tr.voiceLab.play}
-                                        onClick={() => void audio.toggle(`sample:${card.id}`, () => api.sampleAudio(own.id, 1))}
-                                    />
-                                )}
-                                {card.active ? (
-                                    <span class="pill pill-own">{tr.voiceLab.speaksNow}</span>
-                                ) : (
-                                    isAdmin &&
-                                    card.state !== 'unsupported' && (
-                                        <Action
-                                            tone="on"
-                                            label={tightFor === card.id ? tr.voiceLab.activateAnyway : tr.voiceLab.choose}
-                                            busy={busy[card.id]}
-                                            onClick={() => onActivate(card.id)}
+                    <div key={card.id}>
+                        <Row
+                            icon={
+                                <Tile>
+                                    <KUser size={16} />
+                                </Tile>
+                            }
+                            title={card.title}
+                            sub={sub || undefined}
+                            value={card.active ? <Chip tone="ok">{t.speaksNow}</Chip> : undefined}
+                            end={
+                                <>
+                                    {own && own.samples > 0 && <ListenButton size="sm" id={`sample:${card.id}`} label={card.title} load={() => api.sampleAudio(own.id, 1)} />}
+                                    {!own && sample && <ListenButton size="sm" id={`media:${card.id}`} label={card.title} load={sample} />}
+                                    {!card.active && isAdmin && card.state !== 'unsupported' && (
+                                        <Button size="sm" busy={busy[card.id]} onClick={() => onActivate(card.id)}>
+                                            {tightFor === card.id ? t.activateAnyway : t.choose}
+                                        </Button>
+                                    )}
+                                    {isAdmin && own && !fixed && (
+                                        <MoreMenu
+                                            title={card.title}
+                                            items={[
+                                                { label: t.rename, act: () => setRenaming({ id: own.id, name: card.title }) },
+                                                ...(card.active ? [] : [{ label: t.remove, act: () => void remove(card), danger: true }]),
+                                            ]}
                                         />
-                                    )
-                                )}
-                            </div>
-                        }
-                    >
-                        {card.state === 'installing' && card.progress !== undefined && <Progress percent={card.progress} label={tr.voiceLab.installing(card.title)} />}
-                        {card.reason && card.state !== 'ready' && <span class="t-caption">{card.reason}</span>}
-                        {isAdmin && own && !fixed && (own.retake?.length || own.retakeNone) && (
-                            <div class="flex gap-8 flex-wrap items-center">
-                                {(own.retake ?? []).map((other) => (
-                                    <Action
-                                        key={other.engine}
-                                        label={tr.voiceLab.retakeFor(other.title)}
-                                        busy={retaking === `${card.id}:${other.engine}`}
-                                        onClick={() => void retake(card, other.engine)}
+                                    )}
+                                </>
+                            }
+                        />
+                        {under && (
+                        <div class="k-set-voice-under">
+                            <Chips>
+                                <VoiceStateChip voice={card} />
+                            </Chips>
+                            {card.state === 'installing' && card.progress !== undefined && <Progress value={card.progress} label={t.installing(card.title)} />}
+                            {card.reason && card.state !== 'ready' && <p class="k-set-voice-note">{card.reason}</p>}
+                            {retakes && (
+                                <Chips>
+                                    {(own.retake ?? []).map((other) => (
+                                        <Button key={other.engine} size="sm" busy={retaking === `${card.id}:${other.engine}`} onClick={() => void retake(card, other.engine)}>
+                                            {t.retakeFor(other.title)}
+                                        </Button>
+                                    ))}
+                                    {own.retakeNone && onRecord && (
+                                        <Button size="sm" onClick={onRecord}>
+                                            {t.recordAgain}
+                                        </Button>
+                                    )}
+                                </Chips>
+                            )}
+                            {retakes && own.retakeNone && <p class="k-set-voice-note">{own.retakeNone}</p>}
+                            {retaken[card.id] && <p class="k-set-voice-note">{retaken[card.id]}</p>}
+                            <Said note={note} />
+                            {editing && (
+                                <div class="k-set-voice-filters">
+                                    <Input
+                                        aria-label={t.voiceNameLabel}
+                                        maxLength={60}
+                                        value={renaming!.name}
+                                        onInput={(event) => setRenaming({ id: own!.id, name: (event.target as HTMLInputElement).value })}
+                                        onKeyDown={(event) => {
+                                            if (event.key === 'Enter') void rename(card);
+                                            if (event.key === 'Escape') {
+                                                // Esc drops the name, not the window around it.
+                                                event.preventDefault();
+                                                setRenaming(null);
+                                            }
+                                        }}
                                     />
-                                ))}
-                                {own.retakeNone && <span class="t-caption">{own.retakeNone}</span>}
-                                {own.retakeNone && onRecord && <Action label={tr.voiceLab.recordAgain} onClick={onRecord} />}
-                            </div>
+                                    <Button kind="dark" onClick={() => void rename(card)}>
+                                        {t.save}
+                                    </Button>
+                                    <Button onClick={() => setRenaming(null)}>{t.cancel}</Button>
+                                </div>
+                            )}
+                        </div>
                         )}
-                        {retaken[card.id] && <span class="t-caption">{retaken[card.id]}</span>}
-                        {isAdmin && own && !fixed && !editing && (
-                            <div class="flex gap-12">
-                                <button class="t-caption cursor-pointer underline" onClick={() => setRenaming({ id: own.id, name: card.title })}>
-                                    {tr.voiceLab.rename}
-                                </button>
-                                {!card.active && (
-                                    <button class="t-caption cursor-pointer underline" onClick={() => void remove(card)}>
-                                        {tr.voiceLab.remove}
-                                    </button>
-                                )}
-                            </div>
-                        )}
-                        {editing && (
-                            <div class="flex gap-8 items-center">
-                                <input
-                                    class="field flex-1 min-w-0"
-                                    aria-label={tr.voiceLab.voiceNameLabel}
-                                    maxLength={60}
-                                    value={renaming.name}
-                                    onInput={(event) => setRenaming({ id: own.id, name: (event.target as HTMLInputElement).value })}
-                                    onKeyDown={(event) => {
-                                        if (event.key === 'Enter') void rename(card);
-                                        if (event.key === 'Escape') {
-                                            // Esc отменяет имя, а не закрывает окно «Голос».
-                                            event.preventDefault();
-                                            setRenaming(null);
-                                        }
-                                    }}
-                                />
-                                <Action tone="on" label={tr.voiceLab.save} onClick={() => void rename(card)} />
-                                <Action label={tr.voiceLab.cancel} onClick={() => setRenaming(null)} />
-                            </div>
-                        )}
-                    </Card>
+                    </div>
                 );
             })}
-        </>
+        </RowGroup>
     );
 }
 
 type Step = 1 | 2 | 3;
 
-/** Мастер «Свой голос»: модель → запись → отпечаток. */
 /**
- * Мастер «Свой голос» открыт и его шаг — в памяти вкладки: страница вокруг пересобралась (фрейм страницы компьютера,
- * перечитанный раздел) — мастер открывается снова на том же шаге, а не пропадает посреди (проверка начисто 18.11,
- * п. 36: после «Дальше» окно исчезло, голос не начал создаваться). Дубли и движок — на компьютере, они и так целы.
+ * The wizard «Свой голос» is open, and its step is kept by the tab: when the page around it is drawn again (the frame of
+ * the computer's page, a section read again), the wizard opens again on the same step instead of vanishing midway (the
+ * 18.11 check, item 36: after «Дальше» the window was gone and the voice never started). Takes and the engine live on
+ * the computer: they are whole anyway.
  */
 const WIZARD_KEY = 'voice-wizard-step';
 
@@ -288,7 +283,7 @@ function rememberStep(step: Step | null): void {
         if (step === null) sessionStorage.removeItem(WIZARD_KEY);
         else sessionStorage.setItem(WIZARD_KEY, String(step));
     } catch {
-        // приватное окно: мастер живёт, пока открыт
+        // a private window: the wizard lives while it is open
     }
 }
 
@@ -301,7 +296,9 @@ function rememberedStep(): Step {
     }
 }
 
+/** The wizard «Свой голос»: the model, the takes, the print. */
 export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
+    const t = tr.voiceLab;
     const [lab, setLab] = useState<VoiceLabView | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [step, setStepNow] = useState<Step>(rememberedStep);
@@ -317,7 +314,7 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
     const [engine, setEngine] = useState<CloneEngineId | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [working, setWorking] = useState<string | null>(null);
-    /** Главное действие шага 3 — внизу окна: снять отпечаток, включить голос, «Готово» (п. 37). */
+    /** The main action of step 3 stands at the bottom of the window: take the print, turn the voice on, «Готово» (item 37). */
     const [primary, setPrimary] = useState<Primary | null>(null);
 
     const refresh = async () => {
@@ -348,7 +345,7 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
         };
     }, []);
 
-    // Модель по умолчанию — рекомендованная, если она здесь работает.
+    // The default model is the recommended one, if it works here.
     useEffect(() => {
         if (!lab || engine) return;
         const fits = lab.engines.filter((entry) => entry.status !== 'unsupported');
@@ -372,7 +369,7 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
     const chosen = lab?.engines.find((entry) => entry.id === engine);
     const job = lab?.job;
     const imprintRunning = job?.kind === 'imprint' && job.state === 'running';
-    const titles: Record<Step, string> = { 1: tr.voiceLab.stepModel, 2: tr.voiceLab.stepRecord, 3: tr.voiceLab.stepImprint };
+    const titles: Record<Step, string> = { 1: t.stepModel, 2: t.stepRecord, 3: t.stepImprint };
     const step1Blocked = chosen?.status !== 'ready';
     const step2Blocked = !lab || lab.draft.seconds < 15;
 
@@ -381,64 +378,52 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
     const footer = (
         <>
             {step === 1 ? (
-                <button class="btn btn-plain" onClick={onClose}>
-                    {tr.voiceLab.close}
-                </button>
+                <Button onClick={onClose}>{t.close}</Button>
             ) : (
-                <button class="btn btn-plain" disabled={imprintRunning} onClick={() => setStep((step - 1) as Step)}>
-                    {tr.voiceLab.back}
-                </button>
+                <Button icon={<KBackIcon size={16} />} disabled={imprintRunning} onClick={() => setStep((step - 1) as Step)}>
+                    {t.back}
+                </Button>
             )}
+            <span class="k-win-grow" />
             {step === 1 && (
-                <button class="btn btn-main" disabled={step1Blocked} onClick={() => setStep(2)}>
-                    {tr.voiceLab.next}
-                </button>
+                <Button kind="dark" disabled={step1Blocked} onClick={() => setStep(2)}>
+                    {t.next}
+                    <KChevron size={16} />
+                </Button>
             )}
             {step === 2 && (
-                <button class="btn btn-main" disabled={step2Blocked} onClick={() => setStep(3)}>
-                    {tr.voiceLab.next}
-                </button>
+                <Button kind="dark" disabled={step2Blocked} onClick={() => setStep(3)}>
+                    {t.next}
+                    <KChevron size={16} />
+                </Button>
             )}
             {step === 3 && primary && !primary.done && (
-                <button class="btn btn-main" disabled={primary.disabled || primary.busy} aria-busy={primary.busy || undefined} onClick={primary.run}>
-                    {primary.busy && <span class="spinner spinner-sm" aria-hidden="true" />}
+                <Button kind="dark" disabled={primary.disabled} busy={primary.busy} onClick={primary.run}>
                     {primary.label}
-                </button>
+                </Button>
             )}
-            {/* «Готово» — только когда голос снят и включён (или шагу нечего снимать: лаборатория не здесь). */}
+            {/* «Готово» only when the voice is taken and on (or the step has nothing to take: the lab is not here). */}
             {step === 3 && (primary ? primary.done : !lab?.available) && (
-                <button class="btn btn-main" onClick={onClose}>
-                    {tr.voiceLab.done}
-                </button>
+                <Button kind="dark" onClick={onClose}>
+                    {t.done}
+                </Button>
             )}
         </>
     );
 
     return (
         <Sheet
-            title={tr.voiceLab.ownVoice}
-            meta={<span class="win-chip">{tr.voiceLab.stepAbout(step, titles[step])}</span>}
-            icon={
-                <span class="dash-sheet-icon dash-circle inline-flex items-center justify-center">
-                    <IconMic size={22} />
-                </span>
-            }
+            title={t.ownVoice}
+            meta={<Chip tone="outline">{t.stepAbout(step, titles[step])}</Chip>}
+            icon={<KMic size={20} />}
             onClose={onClose}
             footer={footer}
             dismissable={false}
         >
             {!lab ? (
-                loadError ? (
-                    <p class="win-callout m-0" role="alert">
-                        {loadError}
-                    </p>
-                ) : (
-                    <SkeletonRows rows={3} label={tr.voiceLab.checkingComputer} />
-                )
+                loadError ? <Note tone="danger">{loadError}</Note> : <SkeletonRows rows={3} label={t.checkingComputer} />
             ) : !lab.available ? (
-                <p class="win-callout m-0" role="alert">
-                    {lab.reason}
-                </p>
+                <Note tone="danger">{lab.reason}</Note>
             ) : step === 1 ? (
                 <EngineStep lab={lab} engine={engine} setEngine={setEngine} working={working} act={act} />
             ) : step === 2 ? (
@@ -446,7 +431,7 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
             ) : (
                 <ImprintStep lab={lab} engine={engine!} working={working} act={act} setPrimary={setPrimary} />
             )}
-            <Problem text={problem} />
+            {problem && <Note tone="danger">{problem}</Note>}
         </Sheet>
     );
 }
@@ -454,9 +439,9 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
 type Act = (what: string, run: () => Promise<unknown>) => Promise<void>;
 
 /**
- * Главная кнопка внизу шага 3 (проверка начисто 18.11, п. 37: зелёная «Готово» закрывала окно, а отпечаток снимала
- * только кнопка в теле): пока голоса нет — «Снять отпечаток» («Снять всё равно» при тесной памяти), пока снимается —
- * ход, снят — «Включить этот голос», включён — `done`, и тогда «Готово».
+ * The main button at the bottom of step 3 (the 18.11 check, item 37: a green «Готово» closed the window while only a
+ * button in the body took the print): while there is no voice, «Снять отпечаток» («Снять всё равно» when memory is
+ * tight); while it is taken, its progress; taken, «Включить этот голос»; on, `done`, and then «Готово».
  */
 interface Primary {
     label: string;
@@ -466,10 +451,22 @@ interface Primary {
     done?: boolean;
 }
 
-/** Чего ждёт кнопка, пока идёт другая задача: одна тяжёлая задача за раз. */
+/** What a button waits for while another task runs: one heavy task at a time. */
 function waitFor(lab: VoiceLabView, job: NonNullable<VoiceLabView['job']>): string {
     const title = lab.engines.find((entry) => entry.id === job.engine)?.title ?? job.engine;
-    return job.kind === 'install' ? tr.voiceLab.waitInstall(title) : tr.voiceLab.waitImprint
+    return job.kind === 'install' ? tr.voiceLab.waitInstall(title) : tr.voiceLab.waitImprint;
+}
+
+/** A task's progress: its stage and share, and the memory it takes. */
+function JobLine({ label, percent, memoryMb }: { label: string; percent: number; memoryMb?: number }) {
+    return (
+        <>
+            <Progress value={Math.max(3, percent)} label={label} />
+            <p class="k-set-voice-note">
+                {label} · {Math.round(percent)} %{memoryMb !== undefined ? tr.voiceLab.jobMemory(fixed1(memoryMb / 1024)) : ''}
+            </p>
+        </>
+    );
 }
 
 function EngineStep({
@@ -485,76 +482,90 @@ function EngineStep({
     working: string | null;
     act: Act;
 }) {
+    const t = tr.voiceLab;
     const job = lab.job;
     const status = (entry: VoiceLabEngine) => {
         if (entry.status === 'unsupported') return entry.reason;
-        if (entry.status === 'ready') return tr.voiceLab.engineReady(devices()[entry.device ?? 'cpu']);
+        if (entry.status === 'ready') return t.engineReady(devices()[entry.device ?? 'cpu']);
         if (entry.status === 'installing') return undefined;
-        return entry.device ? tr.voiceLab.engineMissingDevice(entry.diskGb, devices()[entry.device]) : tr.voiceLab.engineMissing(entry.diskGb);
+        return entry.device ? t.engineMissingDevice(entry.diskGb, devices()[entry.device]) : t.engineMissing(entry.diskGb);
     };
     return (
         <>
-            {lab.platform?.summary && <p class="win-text m-0">{lab.platform.summary}.</p>}
+            {lab.platform?.summary && <p class="k-set-voice-note">{lab.platform.summary}.</p>}
             <WinSection
-                title={tr.voiceLab.engineGroupLabel}
+                title={t.engineGroupLabel}
                 aside={
-                    <button class="btn btn-quiet btn-sm" onClick={() => void act('recheck', () => api.voiceLabRecheck())}>
-                        {tr.voiceLab.recheck}
-                    </button>
+                    <Button size="sm" kind="ghost" onClick={() => void act('recheck', () => api.voiceLabRecheck())}>
+                        {t.recheck}
+                    </Button>
                 }
             >
-                {/* The chosen model — the row filled and edged in the text's colour, not lime (lime is the window's action). */}
-                <div role="radiogroup" aria-label={tr.voiceLab.engineGroupLabel} class="win-group">
-                    {lab.engines.map((entry) => {
-                        const selected = engine === entry.id;
+                <RadioRows<CloneEngineId>
+                    label={t.engineGroupLabel}
+                    value={engine}
+                    onPick={setEngine}
+                    items={lab.engines.map((entry) => {
                         const installing = job?.kind === 'install' && job.engine === entry.id && job.state === 'running';
                         const failed = job?.kind === 'install' && job.engine === entry.id && job.state !== 'running' && job.state !== 'done';
-                        return (
-                            <EngineRow
-                                key={entry.id}
-                                title={entry.title}
-                                recommended={entry.recommended}
-                                license={entry.license}
-                                about={entry.about}
-                                status={status(entry)}
-                                selected={selected}
-                                disabled={entry.status === 'unsupported'}
-                                onSelect={() => setEngine(entry.id)}
-                                progress={installing && job ? { label: job.label, percent: job.percent } : undefined}
-                            >
-                                {installing && job?.log.length ? (
-                                    <code class="win-note opacity-70 nowrap overflow-hidden text-ellipsis">
-                                        {job.log[job.log.length - 1]}
-                                    </code>
-                                ) : null}
-                                {failed && job?.error && <Problem text={job.error} />}
-                                {entry.status === 'missing' && !installing && (
-                                    <div class="flex items-center gap-10 flex-wrap">
-                                        <Action
-                                            label={working === `install:${entry.id}` ? tr.voiceLab.starting : tr.voiceLab.install}
-                                            busy={working === `install:${entry.id}`}
-                                            disabled={job?.state === 'running'}
-                                            onClick={() => void act(`install:${entry.id}`, () => api.installEngine(entry.id))}
-                                        />
-                                        {job?.state === 'running' && <span class="win-row-s">{waitFor(lab, job)}</span>}
-                                    </div>
-                                )}
-                                {installing && (
-                                    <div>
-                                        <Action label={tr.voiceLab.stopJob} onClick={() => void act('stop', () => api.stopVoiceJob())} />
-                                    </div>
-                                )}
-                            </EngineRow>
-                        );
+                        const line = status(entry);
+                        return {
+                            id: entry.id,
+                            title: entry.title,
+                            sub: entry.about,
+                            disabled: entry.status === 'unsupported',
+                            under: (
+                                <div class="k-set-voice-under is-inner">
+                                    <Chips>
+                                        {entry.recommended && <Chip tone="ok">{t.recommended}</Chip>}
+                                        {entry.license && <Chip tone="outline">{entry.license}</Chip>}
+                                    </Chips>
+                                    {line && <span class="k-set-voice-note">{line}</span>}
+                                    {installing && job && <JobLine label={job.label} percent={job.percent} />}
+                                    {installing && job?.log.length ? <code class="k-set-voice-log">{job.log[job.log.length - 1]}</code> : null}
+                                    {failed && job?.error && <span class="k-set-voice-note is-error">{job.error}</span>}
+                                    {entry.status === 'missing' && !installing && (
+                                        <span class="k-chips">
+                                            <Button
+                                                size="sm"
+                                                busy={working === `install:${entry.id}`}
+                                                disabled={job?.state === 'running'}
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    void act(`install:${entry.id}`, () => api.installEngine(entry.id));
+                                                }}
+                                            >
+                                                {working === `install:${entry.id}` ? t.starting : t.install}
+                                            </Button>
+                                            {job?.state === 'running' && <span class="k-set-voice-note">{waitFor(lab, job)}</span>}
+                                        </span>
+                                    )}
+                                    {installing && (
+                                        <span class="k-chips">
+                                            <Button
+                                                size="sm"
+                                                onClick={(event) => {
+                                                    event.stopPropagation();
+                                                    void act('stop', () => api.stopVoiceJob());
+                                                }}
+                                            >
+                                                {t.stopJob}
+                                            </Button>
+                                        </span>
+                                    )}
+                                </div>
+                            ),
+                        };
                     })}
-                </div>
+                />
             </WinSection>
-            {!lab.platform?.uv && lab.engines.some((entry) => entry.status === 'missing') && <p class="win-note">{tr.voiceLab.needUv}</p>}
+            {!lab.platform?.uv && lab.engines.some((entry) => entry.status === 'missing') && <p class="k-set-voice-note">{t.needUv}</p>}
         </>
     );
 }
 
 function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promise<VoiceLabView | null> }) {
+    const t = tr.voiceLab;
     const audio = useAudio();
     const support = recordingSupport();
     const [passage, setPassage] = useState(() => Math.min(lab.draft.takes.length, lab.passages.length - 1));
@@ -570,7 +581,7 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
 
     useEffect(() => {
         if (support.ok) void microphones().then(setMics).catch(() => undefined);
-        // Закрыли мастер посреди записи — микрофон отпускается.
+        // The wizard closed in the middle of a take: the microphone is let go.
         return () => recorderRef.current?.cancel();
     }, []);
 
@@ -607,7 +618,7 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
             recorderRef.current = started;
             setRecorder(started);
             setSeconds(0);
-            void microphones().then(setMics).catch(() => undefined); // теперь с именами
+            void microphones().then(setMics).catch(() => undefined); // with names now
         } catch (error) {
             setProblem((error as Error).message);
         }
@@ -618,7 +629,7 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
         setProblem(null);
         try {
             const { wav, seconds: length } = await fileToWav(file);
-            if (length > 120) throw new Error(tr.voiceLab.fileTooLong);
+            if (length > 120) throw new Error(t.fileTooLong);
             await upload(wav);
         } catch (error) {
             setProblem(error instanceof Error && !('status' in error) ? error.message : problemOf(error));
@@ -629,93 +640,102 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
     const takes = lab.draft.takes;
     return (
         <>
-            <WinSection title={tr.voiceLab.howToRecord}>
-                <p class="win-callout is-calm m-0">{tr.voiceLab.howToRecordText}</p>
+            <WinSection title={t.howToRecord}>
+                <Note>{t.howToRecordText}</Note>
             </WinSection>
 
-            <div class="win-group">
-                <div class="win-row is-col">
-                    <div class="flex items-center justify-between gap-8">
-                        <span class="win-row-s">{tr.voiceLab.passageOf(passage + 1, lab.passages.length)}</span>
-                        <span class="flex gap-6">
-                            <Action label="←" onClick={() => setPassage((current) => Math.max(0, current - 1))} />
-                            <Action label="→" onClick={() => setPassage((current) => Math.min(lab.passages.length - 1, current + 1))} />
-                        </span>
-                    </div>
-                    <p class="win-lead">{lab.passages[passage]}</p>
-                </div>
-            </div>
+            <WinSection
+                title={t.passageOf(passage + 1, lab.passages.length)}
+                aside={
+                    <span class="k-chips">
+                        <IconButton label={t.passageBack} icon={KBackIcon} size={16} disabled={passage === 0} onClick={() => setPassage((current) => Math.max(0, current - 1))} />
+                        <IconButton
+                            label={t.passageNext}
+                            icon={KChevron}
+                            size={16}
+                            disabled={passage >= lab.passages.length - 1}
+                            onClick={() => setPassage((current) => Math.min(lab.passages.length - 1, current + 1))}
+                        />
+                    </span>
+                }
+            >
+                <p class="k-set-voice-passage">{lab.passages[passage]}</p>
+            </WinSection>
 
             {support.ok ? (
-                <div class="flex flex-col gap-8">
+                <>
                     {mics.length > 1 && !recorder && (
-                        <select class="field" aria-label={tr.voiceLab.micLabel} value={mic} onChange={(event) => setMic((event.target as HTMLSelectElement).value)}>
-                            <option value="">{tr.voiceLab.micDefault}</option>
-                            {mics.map((entry) => (
-                                <option key={entry.id} value={entry.id}>
-                                    {entry.label}
-                                </option>
-                            ))}
-                        </select>
+                        <Field label={t.micLabel}>
+                            {(id) => (
+                                <Select id={id} value={mic} onChange={(event) => setMic((event.target as HTMLSelectElement).value)}>
+                                    <option value="">{t.micDefault}</option>
+                                    {mics.map((entry) => (
+                                        <option key={entry.id} value={entry.id}>
+                                            {entry.label}
+                                        </option>
+                                    ))}
+                                </Select>
+                            )}
+                        </Field>
                     )}
-                    <div class="flex items-center gap-10">
-                        <button
-                            class={`btn ${recorder ? 'btn-danger' : 'btn-plain'}`}
-                            disabled={uploading}
-                            aria-busy={uploading || undefined}
-                            onClick={() => void (recorder ? stop() : start())}
-                        >
-                            {uploading ? <span class="spinner spinner-sm" aria-hidden="true" /> : <IconMic size={16} />}
-                            {recorder ? tr.voiceLab.stopRecording(clock(seconds)) : uploading ? tr.voiceLab.saving : tr.voiceLab.record}
-                        </button>
-                        {recorder && (
-                            <div aria-label={tr.voiceLab.levelLabel} class="flex-1 h-8 r-pill bg-track overflow-hidden">
-                                <div style={{ height: 8, width: `${loud}%`, background: level > -6 ? 'var(--dot-offline)' : 'var(--accent)', transition: 'width .1s' }} />
-                            </div>
-                        )}
+                    <div class="k-chips">
+                        <Button kind={recorder ? 'danger' : 'plain'} busy={uploading} icon={<KMic size={16} />} onClick={() => void (recorder ? stop() : start())}>
+                            {recorder ? t.stopRecording(clock(seconds)) : uploading ? t.saving : t.record}
+                        </Button>
+                        <input ref={fileInput} type="file" accept="audio/*" hidden onChange={(event) => void addFile((event.target as HTMLInputElement).files?.[0])} />
+                        <Button busy={uploading} disabled={!!recorder} onClick={() => fileInput.current?.click()}>
+                            {t.addFile}
+                        </Button>
                     </div>
-                    {recorder && seconds > 0 && seconds < 3 && <span class="win-note">{tr.voiceLab.speakMeter}</span>}
-                </div>
+                    {recorder && (
+                        <div class={`k-set-voice-meter${level > -6 ? ' is-loud' : ''}`} role="meter" aria-label={t.levelLabel} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(loud)}>
+                            <span style={{ width: `${loud}%` }} />
+                        </div>
+                    )}
+                    {recorder && seconds > 0 && seconds < 3 && <p class="k-set-voice-note">{t.speakMeter}</p>}
+                </>
             ) : (
-                <p class="win-callout is-calm m-0">{support.reason}</p>
+                <>
+                    <Note>{support.reason}</Note>
+                    <div class="k-chips">
+                        <input ref={fileInput} type="file" accept="audio/*" hidden onChange={(event) => void addFile((event.target as HTMLInputElement).files?.[0])} />
+                        <Button busy={uploading} onClick={() => fileInput.current?.click()}>
+                            {t.addFile}
+                        </Button>
+                    </div>
+                </>
             )}
-
-            <div>
-                <input ref={fileInput} type="file" accept="audio/*" hidden onChange={(event) => void addFile((event.target as HTMLInputElement).files?.[0])} />
-                <Action label={tr.voiceLab.addFile} busy={uploading} onClick={() => fileInput.current?.click()} />
-            </div>
-            <Problem text={problem} />
+            {problem && <Note tone="danger">{problem}</Note>}
 
             {takes.length > 0 && (
-                <WinSection title={tr.voiceLab.takes(clock(lab.draft.seconds))} group>
+                <WinSection title={t.takes(clock(lab.draft.seconds))} group>
                     {takes.map((take) => {
                         const verdict = verdicts()[take.verdict];
                         const key = `take:${take.n}`;
+                        const playing = audio.playing === key;
                         return (
-                            <div key={take.n} class="win-row is-col">
-                                <div class="flex items-center gap-8">
-                                    <span class="win-row-t flex-1">
-                                        {tr.voiceLab.take(take.n)}
-                                        <span class="win-row-s">
-                                            {' '}
-                                            · {clock(take.seconds)}
-                                            {take.passage ? tr.voiceLab.takePassage(take.passage) : ''}
-                                        </span>
-                                    </span>
-                                    <span class={`pill ${verdict.tone}`}>{verdict.text}</span>
-                                    <Action label={audio.playing === key ? '■' : '▶'} onClick={() => void audio.toggle(key, () => api.takeAudio(take.n))} />
-                                    <Action
-                                        label="✕"
-                                        onClick={() =>
-                                            void api
-                                                .removeTake(take.n)
-                                                .then(refresh)
-                                                .catch((error) => setProblem(problemOf(error)))
-                                        }
-                                    />
-                                </div>
-                                {verdict.hint && <span class="win-row-s">{verdict.hint}</span>}
-                            </div>
+                            <Row
+                                key={take.n}
+                                title={t.take(take.n)}
+                                sub={[`${clock(take.seconds)}${take.passage ? t.takePassage(take.passage) : ''}`, verdict.hint].filter(Boolean).join('. ')}
+                                value={<Chip tone={verdict.ok ? 'ok' : 'warn'}>{verdict.text}</Chip>}
+                                end={
+                                    <>
+                                        <IconButton label={playing ? t.stop : t.listenTo(t.take(take.n))} icon={playing ? KPause : KPlay} size={16} onClick={() => void audio.toggle(key, () => api.takeAudio(take.n))} />
+                                        <IconButton
+                                            label={t.removeTake(take.n)}
+                                            icon={KTrash}
+                                            size={16}
+                                            onClick={() =>
+                                                void api
+                                                    .removeTake(take.n)
+                                                    .then(refresh)
+                                                    .catch((error) => setProblem(problemOf(error)))
+                                            }
+                                        />
+                                    </>
+                                }
+                            />
                         );
                     })}
                 </WinSection>
@@ -737,23 +757,24 @@ function ImprintStep({
     act: Act;
     setPrimary: (primary: Primary | null) => void;
 }) {
+    const t = tr.voiceLab;
     const audio = useAudio();
-    const [name, setName] = useState(tr.voiceLab.defaultName);
+    const [name, setName] = useState(t.defaultName);
     const memory = lab.memory;
     const card = lab.engines.find((entry) => entry.id === engine);
     const title = card?.title ?? engine;
     const need = card?.needMb.imprint ?? 0;
-    /** Шлюз сам сказал «впритык» (пульт мог видеть память чуть раньше): следующее нажатие — «всё равно». */
+    /** The gateway itself said «tight» (the panel could see the memory a little earlier): the next press is «anyway». */
     const [warned, setWarned] = useState<string | null>(null);
     const [enabling, setEnabling] = useState<'busy' | 'done' | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    /** Голосу впритык по памяти: текст шлюза, следующее «Включить» — всё равно. */
+    /** The voice is tight on memory: the gateway's words; the next «Включить» goes anyway. */
     const [voiceTight, setVoiceTight] = useState<string | null>(null);
-    /** «Снять ещё один»: результат прошлого отпечатка уходит из мастера. */
+    /** «Снять ещё один»: the former print's result leaves the wizard. */
     const [putAside, setPutAside] = useState<string | null>(null);
-    /** Голос включится сам, когда встанет модель: что сказать вместо «говорит вашим голосом». */
+    /** The voice turns on by itself once its model is in: what to say instead of «говорит вашим голосом». */
     const [pendingNote, setPendingNote] = useState<string | null>(null);
-    /** Голосу не хватает модели (её убрали, пока снимался отпечаток): то же «нужна модель», внутри мастера. */
+    /** The voice lacks a model (it was removed while the print was taken): the same «нужна модель», inside the wizard. */
     const needs = useNeedsFlow((message) => {
         setEnabling('done');
         setProblem(null);
@@ -762,21 +783,21 @@ function ImprintStep({
     const job = lab.job?.kind === 'imprint' && lab.job.id !== putAside ? lab.job : undefined;
     const voiceId = job?.state === 'done' ? job.result?.voiceId : undefined;
     const voice = voiceId ? lab.voices.find((entry) => entry.id === voiceId) : undefined;
-    // Как решит шлюз: компьютеру уже не хватает памяти или отпечатку тесно рядом с запасом колонки — только предупредить,
-    // снять всё равно решает владелец.
+    // As the gateway decides: the computer is short of memory already, or the print is tight beside the talk's reserve.
+    // It only warns: the owner decides to take it anyway.
     const short = memory.pressure !== 'normal';
     const tight = !!card && memory.poolMb - memory.reserveMb < need;
     const anyway = short || tight || warned !== null;
     const tightText = short
-        ? tr.voiceLab.tightShort
+        ? t.tightShort
         : memory.poolMb >= need
-            ? byMode(tr.voiceLab.tightSpeaker, tr.voiceLab.tightVoice)(gb(memory.poolMb), gb(need), gb(memory.reserveMb))
-            : tr.voiceLab.tightLow(gb(memory.poolMb), gb(need));
+          ? byMode(t.tightSpeaker, t.tightVoice)(gb(memory.poolMb), gb(need), gb(memory.reserveMb))
+          : t.tightLow(gb(memory.poolMb), gb(need));
 
     const start = () =>
         act('imprint', async () => {
             try {
-                await api.imprint(engine, name.trim() || tr.voiceLab.defaultName, anyway);
+                await api.imprint(engine, name.trim() || t.defaultName, anyway);
                 setWarned(null);
             } catch (error) {
                 if (!isTight(error)) throw error;
@@ -812,22 +833,22 @@ function ImprintStep({
     const otherRunning = !running && lab.job?.state === 'running';
     const primary: Primary = voice
         ? enabling === 'done'
-            ? { label: tr.voiceLab.done, run: () => undefined, done: true }
+            ? { label: t.done, run: () => undefined, done: true }
             : {
-                  label: enabling === 'busy' ? tr.voiceLab.loadingModel : voiceTight ? tr.voiceLab.enableAnyway : tr.voiceLab.enableVoice,
+                  label: enabling === 'busy' ? t.loadingModel : voiceTight ? t.enableAnyway : t.enableVoice,
                   busy: enabling === 'busy',
                   disabled: !!needs.body,
                   run: () => void enable(),
               }
         : running
-          ? { label: tr.voiceLab.imprinting(job?.percent ?? null), run: () => undefined, busy: true }
+          ? { label: t.imprinting(job?.percent ?? null), run: () => undefined, busy: true }
           : {
-                label: working === 'imprint' ? tr.voiceLab.starting : anyway ? tr.voiceLab.imprintAnyway : tr.voiceLab.imprint,
+                label: working === 'imprint' ? t.starting : anyway ? t.imprintAnyway : t.imprint,
                 busy: working === 'imprint',
                 disabled: otherRunning,
                 run: () => void start(),
             };
-    // Кнопка внизу окна — та же, что решает здесь: по ключу её состояния, а не каждый кадр.
+    // The button at the bottom of the window is the one that decides here: by the key of its state, not every frame.
     const primaryKey = `${primary.label}|${primary.busy}|${primary.disabled}|${primary.done}|${name}|${anyway}|${voiceTight}`;
     const latest = useRef(primary);
     latest.current = primary;
@@ -839,35 +860,31 @@ function ImprintStep({
     if (voice)
         return (
             <>
-                <p class="win-lead">{tr.voiceLab.readyVoice(voice.name)}</p>
-                <p class="win-text m-0">{voice.refSeconds ? tr.voiceLab.voiceTakenFrom(fixed1(voice.refSeconds)) : tr.voiceLab.voiceTakenFromUnknown}</p>
+                <h3 class="k-h3">{t.readyVoice(voice.name)}</h3>
+                <p class="k-set-voice-note">{voice.refSeconds ? t.voiceTakenFrom(fixed1(voice.refSeconds)) : t.voiceTakenFromUnknown}</p>
                 {voice.samples.length > 0 && (
-                    <div class="win-group">
-                        {voice.samples.map((sample) => {
-                            const key = `sample:${voice.id}:${sample.n}`;
-                            return (
-                                <div key={sample.n} class="win-row">
-                                    <Action label={audio.playing === key ? '■' : '▶'} onClick={() => void audio.toggle(key, () => api.sampleAudio(voice.id, sample.n))} />
-                                    <span class="win-row-main win-row-s">{sample.text}</span>
-                                </div>
-                            );
-                        })}
-                    </div>
+                    <RowGroup>
+                        {voice.samples.map((sample) => (
+                            <Row
+                                key={sample.n}
+                                title={sample.text}
+                                end={<ListenButton size="sm" id={`sample:${voice.id}:${sample.n}`} label={sample.text} load={() => api.sampleAudio(voice.id, sample.n)} />}
+                            />
+                        ))}
+                    </RowGroup>
                 )}
                 {enabling === 'done' ? (
-                    <p class="win-text m-0 c-accent-text">
-                        {pendingNote ?? byMode(tr.voiceLab.speaksYourVoiceSpeaker, tr.voiceLab.speaksYourVoiceVoice)}
-                        {tr.voiceLab.restoreOld}
+                    <p class="k-set-voice-note is-ok" role="status">
+                        {pendingNote ?? byMode(t.speaksYourVoiceSpeaker, t.speaksYourVoiceVoice)} {t.restoreOld}
                     </p>
                 ) : needs.body ? (
-                    <div class="flex flex-col gap-12">{needs.body}</div>
+                    <div class="k-set-voice-form">{needs.body}</div>
                 ) : null}
-                {enabling === 'busy' && <p class="win-note">{tr.voiceLab.modelLoading}</p>}
-                <Warning text={voiceTight && enabling !== 'busy' ? tr.voiceLab.voiceNotEnabled(voiceTight) : null} />
-                <Problem text={problem} />
-                <div>
-                    <Action
-                        label={tr.voiceLab.another}
+                {enabling === 'busy' && <p class="k-set-voice-note">{t.modelLoading}</p>}
+                {voiceTight && enabling !== 'busy' && <Note tone="warn">{t.voiceNotEnabled(voiceTight)}</Note>}
+                {problem && <Note tone="danger">{problem}</Note>}
+                <div class="k-chips">
+                    <Button
                         onClick={() => {
                             setPutAside(lab.job?.id ?? null);
                             setEnabling(null);
@@ -875,43 +892,36 @@ function ImprintStep({
                             setPendingNote(null);
                             needs.close();
                         }}
-                    />
+                    >
+                        {t.another}
+                    </Button>
                 </div>
             </>
         );
 
     return (
         <>
-            <label class="flex flex-col gap-6">
-                <span class="win-label">{tr.voiceLab.nameLabel}</span>
-                <input class="field" maxLength={60} value={name} disabled={job?.state === 'running'} onInput={(event) => setName((event.target as HTMLInputElement).value)} />
-            </label>
+            <Field label={t.nameLabel}>
+                {(id) => <Input id={id} maxLength={60} value={name} disabled={job?.state === 'running'} onInput={(event) => setName((event.target as HTMLInputElement).value)} />}
+            </Field>
 
-            <div class="win-group">
-                <div class="win-row is-col">
-                    <div class="flex items-center justify-between gap-8">
-                        <span class="win-row-t">{tr.voiceLab.memory}</span>
-                        <span class="win-chip">{tr.voiceLab.memoryFree(gb(memory.poolMb), gb(memory.totalMb))}</span>
-                    </div>
-                    <span class="win-row-s">{byMode(tr.voiceLab.memoryNoteSpeaker, tr.voiceLab.memoryNoteVoice)(gb(need), gb(memory.reserveMb))}</span>
-                </div>
-            </div>
+            <RowGroup>
+                <Row title={t.memory} sub={byMode(t.memoryNoteSpeaker, t.memoryNoteVoice)(gb(need), gb(memory.reserveMb))} value={t.memoryFree(gb(memory.poolMb), gb(memory.totalMb))} />
+            </RowGroup>
 
             {job?.state === 'running' ? (
                 <>
-                    <JobBar label={job.label} percent={job.percent} memoryMb={job.memoryMb} />
-                    <div>
-                        <Action label={tr.voiceLab.stopJob} onClick={() => void act('stop', () => api.stopVoiceJob())} />
+                    <JobLine label={job.label} percent={job.percent} memoryMb={job.memoryMb} />
+                    <div class="k-chips">
+                        <Button onClick={() => void act('stop', () => api.stopVoiceJob())}>{t.stopJob}</Button>
                     </div>
                 </>
             ) : (
                 <>
-                    {job && job.state !== 'done' && <Problem text={job.error} />}
-                    {card && anyway && (
-                        <Warning text={tr.voiceLab.askAnyway(warned ?? tightText)} />
-                    )}
-                    <p class="win-text m-0">{tr.voiceLab.imprintAbout(title)}</p>
-                    {lab.job?.state === 'running' && <p class="win-note">{waitFor(lab, lab.job)}</p>}
+                    {job && job.state !== 'done' && job.error && <Note tone="danger">{job.error}</Note>}
+                    {card && anyway && <Note tone="warn">{t.askAnyway(warned ?? tightText)}</Note>}
+                    <p class="k-set-voice-note">{t.imprintAbout(title)}</p>
+                    {lab.job?.state === 'running' && <p class="k-set-voice-note">{waitFor(lab, lab.job)}</p>}
                 </>
             )}
         </>

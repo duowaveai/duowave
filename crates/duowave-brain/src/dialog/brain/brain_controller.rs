@@ -31,6 +31,14 @@ pub fn routes<S: crate::dialog::RouteNeeds>() -> Router<S> {
         .route("/api/v1/brain/providers/{id}/signin", post(sign_in))
         .route("/api/v1/brain/choice", put(choose))
         .route("/api/v1/brain/invite", put(invite))
+        .route("/api/v1/brain/local", get(local))
+}
+
+/// Ollama and LM Studio on this computer, asked only (docs/plans/onboarding-computer.md, part C): `{found: [{preset,
+/// title, baseUrl, models}]}`. Nothing is added or kept.
+pub async fn local(caller: Caller) -> ApiResult<Value> {
+    caller.permitted(CONNECTORS_VIEW)?;
+    Ok(ok(json!({ "found": super::local::probe().await })))
 }
 
 /// Keys are entered by people, never by a script's key.

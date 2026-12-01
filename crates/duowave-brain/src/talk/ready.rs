@@ -707,7 +707,7 @@ impl TalkLayer {
     /// same answer as one said aloud — «да», «примерить», «в черновики», «подробнее», «нет» — to the question its
     /// record waits on. None — the work asks nothing a button answers: the questions that wait for words (which one,
     /// a new one or this one) are answered aloud.
-    pub(super) async fn answer_work(&self, origin: Origin, id: &str, answer: Answer) -> Option<String> {
+    pub async fn answer_work(&self, origin: Origin, id: &str, answer: Answer) -> Option<String> {
         let work = self.works.get(id)?;
         let question = work.question.as_ref().filter(|question| question.waits())?;
         let kind = match question.kind? {
@@ -724,6 +724,36 @@ impl TalkLayer {
         };
         self.acted_on(&origin.device, id);
         Some(self.answer(origin, id, kind, false, answer).await)
+    }
+
+    /// A reply to a work system's question that expects a choice or words (docs/plans/onboarding-computer.md, part I):
+    /// it goes to the work's executor as it is. Only the home's admin answers; a dangerous «yes» only by a tap. None —
+    /// the work asks nothing of the kind now.
+    pub async fn reply_work(&self, origin: Origin, id: &str, reply: super::system::Reply) -> Option<String> {
+        let work = self.works.get(id)?;
+        let question = work.question.as_ref().filter(|question| question.waits())?;
+        if question.kind != Some(Kind::Permission) || !work.going() {
+            return None;
+        }
+        self.acted_on(&origin.device, id);
+        let pack = pack::of(self.lang(&origin.device));
+        let words = &pack.work.system;
+        if !origin.admin() {
+            return Some(words.admin_only.to_string());
+        }
+        let Some(executor) = self.executor(&work.executor) else { return Some(words.gone.to_string()) };
+        let by_voice = origin.via == super::origin::Via::Voice;
+        self.ended_asking(id, Outcome::Answered);
+        Some(match executor.answer_reply(&work, reply, by_voice) {
+            Ok(()) => {
+                if let Some(work) = self.works.update(id, |work| work.question = None) {
+                    self.told(&work, "answered");
+                }
+                words.answered.to_string()
+            }
+            Err(super::executor::NotAnswered::Dangerous) => words.tap_only.to_string(),
+            Err(super::executor::NotAnswered::Gone) => words.gone.to_string(),
+        })
     }
 
     /// Puts a work's thing where the person said, by the device's voice.

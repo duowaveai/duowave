@@ -7,7 +7,7 @@ import { useContext } from 'preact/hooks';
 import type { AccessCatalog, ApiError, Health, RequestView, SessionSnapshot, Station, UnsupportedEntry } from '../api';
 import type { LiveState } from '../live';
 import type { StationDrawing } from '../stations';
-import type { Place } from './links';
+import { normalizePlace, type Place } from './links';
 import type { RoleInfo } from './role';
 
 export interface DebugState {
@@ -96,8 +96,12 @@ export interface LinkedItem {
 }
 
 /** Что во вкладке раздела открыто по ссылке (`#/<раздел>/<вкладка>/<id>?…`) — и как открыть и закрыть своё. */
-export function useLinkedItem(section: string, tab: string): LinkedItem {
+export function useLinkedItem(asked: string, askedTab: string): LinkedItem {
     const panel = usePanel();
+    // Former names of a place lead to its new one (shell/links.ts): `('skills', 'workshop')` is `apps/workshop`.
+    const named = normalizePlace({ section: asked, tab: askedTab, query: {} });
+    const section = named.section;
+    const tab = named.tab ?? askedTab;
     const here = panel.link.section === section && panel.link.tab === tab;
     const item = here ? (panel.link.item ?? null) : null;
     return {

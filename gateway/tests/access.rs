@@ -55,7 +55,13 @@ async fn makes_the_first_password_the_admin_once_from_this_computer_without_a_co
     let gateway = Gateway::start(ENV).await;
     assert_eq!(
         message(gateway.get("/api/v1/auth/state"), StatusCode::OK).await,
-        json!({"configured": false, "accounts": 0, "needsCode": false, "station": cfg!(feature = "station")})
+        json!({
+            "configured": false,
+            "accounts": 0,
+            "needsCode": false,
+            "station": cfg!(feature = "station"),
+            "windowOnly": false
+        })
     );
     assert_eq!(
         status(gateway.post("/api/v1/auth/setup").json(&json!({"password": "short"}))).await,
@@ -80,7 +86,13 @@ async fn makes_the_first_password_the_admin_once_from_this_computer_without_a_co
     assert_eq!((me["kind"].as_str(), me["role"].as_str()), (Some("user"), Some("admin")));
     assert_eq!(
         message(gateway.get("/api/v1/auth/state"), StatusCode::OK).await,
-        json!({"configured": true, "accounts": 1, "needsCode": false, "station": cfg!(feature = "station")})
+        json!({
+            "configured": true,
+            "accounts": 1,
+            "needsCode": false,
+            "station": cfg!(feature = "station"),
+            "windowOnly": false
+        })
     );
 }
 
@@ -148,6 +160,9 @@ async fn closes_every_route_that_does_not_say_otherwise_and_opens_the_stations_o
     ];
     if duowave::core::build::computer() {
         closed.push("/calls/status");
+        // Stage 10 of docs/plans/one-interface.md: the app's login item, the agent's machine, its logs and its rights.
+        closed.extend(["/api/v1/desktop/autostart", "/api/v1/own-agent/machine", "/api/v1/own-agent/log"]);
+        closed.push("/api/v1/own-agent/rights");
     }
     for path in closed {
         let (code, body) = send(gateway.get(path)).await;
@@ -468,4 +483,100 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
     assert!(refused["result"]["content"][0]["text"].as_str().unwrap().starts_with("У этого ключа нет права"));
     let bare = gateway.post("/mcp/home").json(&json!({"jsonrpc": "2.0", "id": 6, "method": "ping"}));
     assert_eq!(status(bare).await, StatusCode::UNAUTHORIZED);
+}
+
+/// The desktop app's window key (docs/plans/onboarding-computer.md, part K): 64 hex digits, as the app makes it.
+const WINDOW_KEY: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+fn window_env() -> Vec<(&'static str, &'static str)> {
+    let mut env = ENV.to_vec();
+    env.push(("DUOWAVE_WINDOW_KEY", WINDOW_KEY));
+    env
+}
+
+#[tokio::test]
+async fn the_app_window_signs_in_as_the_owner_without_a_password_and_nothing_else_does() {
+    let gateway = Gateway::start(&window_env()).await;
+    let window = || gateway.post("/api/v1/auth/window").header("content-type", "application/json").body("{}");
+    // No key, a wrong key, a forwarded or tunnelled request, a foreign page's origin: refused.
+    assert_eq!(status(window()).await, StatusCode::FORBIDDEN);
+    assert_eq!(status(window().header("x-duowave-window", "0".repeat(64))).await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        status(window().header("x-duowave-window", WINDOW_KEY).header("x-forwarded-for", "192.168.1.20")).await,
+        StatusCode::FORBIDDEN,
+        "a proxy on this computer is not the app's window"
+    );
+    assert_eq!(status(through_tunnel(window().header("x-duowave-window", WINDOW_KEY))).await, StatusCode::FORBIDDEN);
+    assert_eq!(
+        status(window().header("x-duowave-window", WINDOW_KEY).header("origin", "http://evil.example.org")).await,
+        StatusCode::FORBIDDEN
+    );
+    // The window itself: the owner, made now — an admin without a password.
+    let first = message(window().header("x-duowave-window", WINDOW_KEY), StatusCode::OK).await;
+    assert_eq!(first["fresh"], true);
+    assert_eq!(first["user"]["role"], "admin");
+    assert_eq!(first["user"]["canSignIn"], false, "no password yet");
+    let owner = first["token"].as_str().unwrap().to_string();
+    let me = message(gateway.get("/api/v1/auth/me").signed(&owner), StatusCode::OK).await;
+    assert_eq!(me["role"], "admin");
+    let state = message(gateway.get("/api/v1/auth/state"), StatusCode::OK).await;
+    assert_eq!(
+        (state["configured"].clone(), state["accounts"].clone(), state["windowOnly"].clone()),
+        (json!(true), json!(0), json!(true))
+    );
+    // Again (a new start of the app): the same owner, not a new one; its own origin is fine.
+    let again = message(
+        window().header("x-duowave-window", WINDOW_KEY).header("origin", "http://127.0.0.1:7780"),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(again["fresh"], false);
+    assert_eq!(again["user"]["id"], first["user"]["id"]);
+    // Nobody signs in with a password, nor takes the first setup now.
+    assert_eq!(
+        status(gateway.post("/api/v1/auth/login").json(&json!({"password": "anything-at-all"}))).await,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        status(gateway.post("/api/v1/auth/setup").json(&json!({"password": "a-page-password-1"}))).await,
+        StatusCode::FORBIDDEN
+    );
+    // The first password later, without a current one: then the phone signs in with it.
+    let next = message(
+        gateway.put("/api/v1/auth/password").signed(&owner).json(&json!({"next": "owner-password-1"})),
+        StatusCode::OK,
+    )
+    .await;
+    assert!(next["token"].as_str().is_some_and(|token| !token.is_empty()));
+    let state = message(gateway.get("/api/v1/auth/state"), StatusCode::OK).await;
+    assert_eq!((state["accounts"].clone(), state["windowOnly"].clone()), (json!(1), json!(false)));
+    message(gateway.post("/api/v1/auth/login").json(&json!({"password": "owner-password-1"})), StatusCode::OK).await;
+    // A second change needs the current password, as always.
+    assert_eq!(
+        status(
+            gateway
+                .put("/api/v1/auth/password")
+                .signed(next["token"].as_str().unwrap())
+                .json(&json!({"next": "owner-password-2"}))
+        )
+        .await,
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[tokio::test]
+async fn without_the_apps_key_there_is_no_window_and_the_sign_in_takes_json_only() {
+    let gateway = Gateway::start(ENV).await;
+    let window = gateway.post("/api/v1/auth/window").header("content-type", "application/json").body("{}");
+    assert_eq!(status(window.header("x-duowave-window", WINDOW_KEY)).await, StatusCode::FORBIDDEN);
+    // A page of another site can post text/plain to 127.0.0.1 without asking: the first setup refuses it.
+    let page = gateway
+        .post("/api/v1/auth/setup")
+        .header("content-type", "text/plain")
+        .body(r#"{"password":"a-page-password-1"}"#);
+    assert_eq!(status(page).await, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+    let state = message(gateway.get("/api/v1/auth/state"), StatusCode::OK).await;
+    assert_eq!(state["configured"], false, "nobody was made");
+    let login = gateway.post("/api/v1/auth/login").header("content-type", "text/plain").body(r#"{"password":"x"}"#);
+    assert_eq!(status(login).await, StatusCode::UNSUPPORTED_MEDIA_TYPE);
 }
