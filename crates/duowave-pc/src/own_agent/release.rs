@@ -18,9 +18,20 @@ pub struct BoxFile {
     pub sha256: &'static str,
 }
 
-/// The files of `agent-box-<BOX_VERSION>`, once the release is built (agent-box/README.md, «Release»). Until then
-/// a machine comes only from a file named by AGENT_BOX_FILE.
-pub const FILES: &[BoxFile] = &[];
+/// The files of `agent-box-<BOX_VERSION>` (agent-box/README.md, «Release»; built 02.12.2026). AGENT_BOX_FILE still
+/// names a local file instead.
+pub const FILES: &[BoxFile] = &[
+    BoxFile {
+        arch: "aarch64",
+        size: 932_290_560,
+        sha256: "6ad6a9be194bfb18ac4a32295b63a8a8da3b2295e938c84cdee4252497f65d15",
+    },
+    BoxFile {
+        arch: "x86_64",
+        size: 941_025_280,
+        sha256: "bfac398394c19b302dd80d7749bf3147d4400cd4c22370b0ba8ffb2c78167e56",
+    },
+];
 
 /// This Mac's processor as the files name it.
 pub fn this_arch() -> &'static str {

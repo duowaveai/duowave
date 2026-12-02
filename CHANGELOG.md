@@ -3,6 +3,12 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.22.1 — 02.12.2026
+
+- **The built-in agent turns on for everyone on a Mac.** "Settings → Agent" now downloads the agent's machine (about
+  0.9 GB, for Apple Silicon or Intel) from DuoWave's release, checks it and starts it. Before, it said the machine was
+  not released yet.
+
 ## 0.22.0 — 01.12.2026
 
 - **The character finds what was at home before.** Ask "what did the agent find on Lazada yesterday?" or "when did I
