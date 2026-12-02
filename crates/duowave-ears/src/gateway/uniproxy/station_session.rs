@@ -516,8 +516,6 @@ fn describe_speech(speech: &SpeechReport, voice: &VoiceRequest) -> String {
     parts.join(", ")
 }
 
-/// A request's end from its answer's: spoken (or text alone, when nothing failed) is answered; so is a command
-/// without words (the radio's audio_play, «громче»: live 05.11 two radio requests were journaled as silence).
 /// The station closes the stream of an answer it gave up on, then says why: wait this long for its word.
 const STATION_REASON_WAIT_MS: u64 = 1000;
 /// A deferred answer is said once the station has been free this long (a follow-up's listening starts within it),
@@ -542,6 +540,9 @@ fn minutes(ms: u64) -> String {
     }
 }
 
+/// A request's end from its answer's: spoken is answered; text alone is silent — failed when a phrase failed;
+/// a command without words is answered (the radio's audio_play, «громче»: live 05.11 two radio requests were
+/// journaled as silence).
 pub fn status_of(outcome: SayOutcome, failed: bool, commanded: bool) -> RequestStatus {
     match outcome {
         SayOutcome::Answer(AnswerOutcome::Spoken) => RequestStatus::Answered,
@@ -549,7 +550,7 @@ pub fn status_of(outcome: SayOutcome, failed: bool, commanded: bool) -> RequestS
             if failed {
                 RequestStatus::Failed
             } else {
-                RequestStatus::Answered
+                RequestStatus::Silent
             }
         }
         SayOutcome::Answer(AnswerOutcome::Empty) => {
@@ -5806,4 +5807,40 @@ fn failing(reason: String) -> Synthesize {
         let reason = reason.clone();
         async move { Err(anyhow::anyhow!(reason)) }.boxed()
     })
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    /// Speech that went out: the request is answered.
+    #[test]
+    fn a_spoken_answer_is_answered() {
+        assert_eq!(status_of(SayOutcome::Answer(AnswerOutcome::Spoken), false, false), RequestStatus::Answered);
+    }
+
+    /// The words were there, the sound was not: the request is not answered just because its text was made.
+    #[test]
+    fn text_without_sound_is_silent() {
+        assert_eq!(status_of(SayOutcome::Answer(AnswerOutcome::Silent), false, false), RequestStatus::Silent);
+    }
+
+    /// A phrase that failed is the stronger word: the same silence is a failure.
+    #[test]
+    fn text_without_sound_and_a_failed_phrase_is_failed() {
+        assert_eq!(status_of(SayOutcome::Answer(AnswerOutcome::Silent), true, false), RequestStatus::Failed);
+    }
+
+    /// A command without words (the radio's audio_play) is answered; one that only has no words is silence.
+    #[test]
+    fn a_command_without_words_is_answered() {
+        assert_eq!(status_of(SayOutcome::Answer(AnswerOutcome::Empty), false, true), RequestStatus::Answered);
+        assert_eq!(status_of(SayOutcome::Answer(AnswerOutcome::Empty), false, false), RequestStatus::Silent);
+    }
+
+    /// An answer the station stopped waiting for is still going: its words follow.
+    #[test]
+    fn a_deferred_answer_is_active() {
+        assert_eq!(status_of(SayOutcome::Answer(AnswerOutcome::Deferred), false, false), RequestStatus::Active);
+    }
 }
