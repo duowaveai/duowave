@@ -631,7 +631,10 @@ mod tests {
         drop(gone);
         let state = OpenAiTranscriber::new(config(&format!("http://{address}/v1"))).probe().await;
         assert!(state.starts_with("unreachable ("), "{state}");
-        assert!(state.to_lowercase().contains("refused"), "{state}");
+        // The words inside the brackets come from the OS and are localized (a Russian Windows says
+        // «конечный компьютер отверг запрос на подключение», Linux has its own): the category above and the
+        // OS error code are what the test can hold on to, not the English word «refused».
+        assert!(state.contains("os error"), "{state}");
 
         let Setup { server, asr, .. } = setup().await;
         server.then(Reply::Answer { status: 404, content_type: "text/plain", body: "no route".into() });
