@@ -268,16 +268,94 @@ async function find(said, limit) {
   }
 }
 
-// «Включи радио джаз». Без названия — последняя станция, которую включали.
-export async function playStation({ station }) {
-  const query = station ?? host.kv.get("last") ?? "";
-  const found = workingFirst(await find(query, 20));
+// Станция для памяти и очереди: только то, что нужно плееру и виджету.
+const brief = (one) => ({
+  id: one.id,
+  title: one.title,
+  url: one.url,
+  format: one.format ?? (String(one.url).includes(".m3u8") ? "HLS" : "MP3"),
+});
+
+// Последняя станция — объектом. Раньше хранилось только название, и при включении её искали заново: каталог
+// выключен или не ответил — находилась не она (или ничего), хотя станция известна.
+function lastStation() {
+  const last = host.kv.get("last");
+  return last && typeof last === "object" && last.url && last.title ? brief(last) : null;
+}
+
+// Своя очередь: до 60 станций, по одной на колонку. Позицию в ней берём из «что играет сейчас» (now:<устройство>,
+// его пишет onPlayer), а не из своего индекса, — иначе «дальше» встроенного плеера и «переключи станцию» разойдутся.
+const QUEUE_MAX = 60;
+const queueKey = (device) => `queue:${device}`.slice(0, 100);
+
+function rememberQueue(device, items) {
+  const seen = new Set();
+  const queue = items
+    .filter((one) => one?.url && !seen.has(one.url) && seen.add(one.url))
+    .slice(0, QUEUE_MAX)
+    .map(brief);
+  host.kv.set(queueKey(device), queue);
+  return queue;
+}
+
+function queueOf(device) {
+  const own = host.kv.get(queueKey(device));
+  if (Array.isArray(own) && own.length > 0) return own.filter((one) => one?.url);
+  // «Мозг» включает станцию инструментом, без устройства: его очередь — общая, и «переключи станцию» её видит.
+  const shared = host.kv.get(queueKey(""));
+  return Array.isArray(shared) ? shared.filter((one) => one?.url) : [];
+}
+
+function stepStation(device, delta) {
+  const queue = queueOf(device);
+  if (queue.length === 0) return { say: host.i18n.t(T, "sayIdle") };
+  const now = host.kv.get(nowKey(device));
+  const current = now?.id ? queue.findIndex((one) => one.id === now.id) : -1;
+  let at = current < 0 ? (delta > 0 ? -1 : 0) : current;
+  for (let step = 0; step < queue.length; step += 1) {
+    at += delta;
+    if (at < 0) return { say: host.i18n.t(T, "first") };
+    if (at >= queue.length) return { say: host.i18n.t(T, "last") };
+    const one = queue[at];
+    if (brokenAt(one.id)) continue;
+    host.kv.set("last", one);
+    // Отдаём хвост очереди, а не одну станцию: тогда и «дальше» встроенного плеера идёт по тому же списку.
+    return { play: queue.slice(at).filter((next) => !brokenAt(next.id)), say: host.i18n.t(T, "nowOn", { title: one.title }) };
+  }
+  return { say: host.i18n.t(T, delta > 0 ? "last" : "first") };
+}
+
+// «Включи радио джаз». Без названия — последняя станция, которую включали, без повторного поиска: если её нет,
+// отдаём null, и встроенное радио включит первую из своего списка.
+export async function playStation({ station, request } = {}) {
+  const device = String(request?.device ?? "");
+  const asked = String(station ?? "").trim();
+  if (!asked) {
+    const last = lastStation();
+    if (!last) return null;
+    const rest = workingFirst(own().map(item).filter((one) => one.url !== last.url));
+    const queue = rememberQueue(device, [last, ...rest]);
+    return { play: queue };
+  }
+  const found = workingFirst(await find(asked, 20));
   if (found.length === 0) return null;
-  host.kv.set("last", found[0].title);
   // «Дальше» переключает на следующую: остальное найденное, потом свой список; нерабочие — в конце.
   const seen = new Set(found.map((one) => one.url));
   const rest = workingFirst(own().map(item).filter((one) => !seen.has(one.url)));
-  return { play: [...found, ...rest] };
+  const queue = rememberQueue(device, [...found, ...rest]);
+  host.kv.set("last", queue[0]);
+  return { play: queue };
+}
+
+// «Переключи станцию», «дальше по радио»: шаг по своей очереди от того, что играет сейчас.
+export function nextStation({ request } = {}) {
+  return stepStation(String(request?.device ?? ""), 1);
+}
+
+// «Переключи на предыдущую», «назад по радио». «Верни/включи предыдущую» сюда не попадают: их забирает
+// встроенное правило «назад», управление колонкой пакет не переопределяет.
+export function previousStation({ request } = {}) {
+  return stepStation(String(request?.device ?? ""), -1);
 }
 
 // Инструмент radio_play: «Мозг» нашёл станцию — и сразу включает её. Ответ того же вида, что на фразу: шлюз включает
@@ -355,7 +433,7 @@ export function panelStations({ device } = {}) {
   }
   return {
     now: now?.away ? { ...now, until: goneAt(now) } : now,
-    last: host.kv.get("last") ?? null,
+    last: lastStation()?.title ?? null,
     stations: own().map((station) => ({ id: station.id, title: station.title, tags: station.tags, broken: brokenAt(station.id) !== null })),
   };
 }
@@ -390,6 +468,8 @@ const T = {
     next: "Чтобы включить, вызови radio_play с названием станции",
     sayPlaying: "Играет {title}.",
     sayIdle: "Радио сейчас не играет.",
+    first: "Это первая станция.",
+    last: "Это была последняя станция.",
   },
   en: {
     justNow: "just now",
@@ -403,6 +483,8 @@ const T = {
     next: "To play one, call radio_play with the station's name",
     sayPlaying: "Playing {title}.",
     sayIdle: "The radio is not playing now.",
+    first: "This is the first station.",
+    last: "That was the last station.",
   },
 };
 
