@@ -639,7 +639,10 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
     position: relative;
     z-index: 18;
+    /* Полоса дока во всю ширину не ловит нажатия: за ней стол, и его ряд масштаба с замком стоит на линии дока. */
+    pointer-events: none;
 }
+.k-dock-wrap > * { pointer-events: auto; }
 .k-dock {
     display: flex;
     align-items: center;
