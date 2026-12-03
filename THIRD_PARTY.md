@@ -31,7 +31,7 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
   — имена в NFC и NFD (MIT или Apache-2.0); encoding_rs — буквы RTF в Windows-1251 ((Apache-2.0 или MIT) и
   BSD-3-Clause). В приложении — tauri-plugin-dialog (Apache-2.0 или MIT) с rfd (MIT): окно выбора папки.
 - Готовые библиотеки, которые скачиваются при сборке с возможностями для ПК: ONNX Runtime (`silero`, через ort; в
-  приложении — кроме Mac на Intel) — MIT, © Microsoft; libwebrtc для LiveKit (`livekit`) — BSD-3-Clause, © The WebRTC project authors, со своими
+  приложении — кроме Mac на Intel и Linux на x86_64) — MIT, © Microsoft; libwebrtc для LiveKit (`livekit`) — BSD-3-Clause, © The WebRTC project authors, со своими
   сторонними частями (их список — в архиве libwebrtc).
 
 ## Пульт

@@ -43,8 +43,10 @@ libc = "0.2"
 
 # Silero VAD (silero: ONNX Runtime through ort, a ready library downloaded at build time, linked in; the model is
 # assets/silero_vad.onnx in the app's resources, tauri.conf.json): the end of a phrase heard by a model, not by the
-# level. Every system the app ships for but a Mac on Intel, for which ort has no ready library: there the energy VAD.
-[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+# level. Every system the app ships for but a Mac on Intel, for which ort has no ready library, and Linux on x86_64,
+# whose ready library needs glibc 2.38 and a newer libstdc++ than the Ubuntu 22.04 the app is built on (CI 03.12.2026:
+# __isoc23_strtol undefined): there the energy VAD.
+[target.'cfg(not(any(all(target_os = "macos", target_arch = "x86_64"), all(target_os = "linux", target_arch = "x86_64"))))'.dependencies]
 duowave = { path = "../../gateway", features = ["local-asr", "midi", "silero"] }
 
 # The computer's own ear and voice (src/audio_port.rs; docs/plans/audio-interface-3.md, «К3»): AVAudioEngine with the

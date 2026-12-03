@@ -38,8 +38,8 @@ What a gateway user can see, release by release. The format follows
   played showed as delivered in "Requests"; now it shows "no sound" (#5, thanks @Silikin).
 - **The app hears the end of a phrase by a model, not by loudness.** The desktop app now has Silero VAD in it, as
   the gateway built from source on a computer had: it tells speech from a fan, music or a pause for breath, so a slow
-  speaker is not cut off and a noisy room does not hold the request open. A Mac on Intel keeps the loudness-based one:
-  ONNX Runtime has no ready build for it. The station's build does not change.
+  speaker is not cut off and a noisy room does not hold the request open. A Mac on Intel and Linux on x86_64 keep
+  the loudness-based one: ONNX Runtime has no ready build that runs there. The station's build does not change.
 - **The tests pass on a Windows in any language.** One test looked for an English word in the system's error text
   (#6, thanks @Silikin).
 
