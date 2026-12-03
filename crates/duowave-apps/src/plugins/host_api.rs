@@ -472,6 +472,14 @@ pub trait HostServices: Send + Sync {
         let _ = caller;
         Box::pin(async { Err("памяти здесь нет".to_string()) })
     }
+    /// The chat for an app (`system/chat`, docs/plans/day-offers.md): `context` — the picture of what the home's people
+    /// do (their own phrases, projects, works' titles and states, this app's last card), never the character's answers
+    /// or the works' results; `offer` — a card of things to do into a person's general chat. Nothing starts by itself:
+    /// the person's tap says the phrase.
+    fn chat(&self, caller: &str, action: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
+        let _ = (caller, action, input);
+        Box::pin(async { Err("чата здесь нет".to_string()) })
+    }
     /// Publishing an app's work without leaving DuoWave (`system/publish`, docs/plans/feed.md, stage 10): `telegram` —
     /// a video of its folder to a chat or channel by the gateway's bot; `watch` — a page «смотри и выбирай» on this
     /// gateway with the video and the fork, whose votes come back to the app.

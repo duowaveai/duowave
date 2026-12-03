@@ -12,7 +12,7 @@ import { usePluginVersion } from '../plugins/versions';
 import { useApi, useLive, useSettings, useStation } from '../sdk';
 import { channelOf } from '../sdk/midi';
 import { cancelTask, tasksOf, watchTasks } from '../tasks/state';
-import { appAddress, mediaUrl } from './media';
+import { appAddress, mediaUrl, modelBytes } from './media';
 import { MediaClosed, openMedia } from '../media/viewer';
 import { askRightsForApp, recordForApp, rightsOfApp, shareFromApp } from './share';
 import type { PanelPlugin } from '../shell/registry';
@@ -236,6 +236,10 @@ export function AppFrame({
                 case 'duowave:media':
                     // Видео и звук своей папки: ключ движка показа за это приложение, шлюз отдаёт с перемоткой.
                     answer(message.seq, draft ? Promise.reject(new Error(tr.media.draftNoFolder)) : mediaUrl(id, String(message.name)));
+                    break;
+                case 'duowave:model-bytes':
+                    // 3D-модель своей папки для `Model3D` окошка: байты целиком, сеть у окошка закрыта.
+                    answer(message.seq, draft ? Promise.reject(new Error(tr.media.draftNoFolder)) : modelBytes(id, String(message.name)));
                     break;
                 case 'duowave:open-media':
                     // Своё — в просмотрщике пульта, поверх всего пульта; ключи — за это приложение (его связи).

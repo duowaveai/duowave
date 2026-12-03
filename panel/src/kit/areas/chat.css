@@ -129,6 +129,15 @@
 .k-chat-key-row { display: flex; align-items: center; gap: 8px; }
 .k-chat-key-row > .k-input { flex: 1 1 0; }
 
+/* Things to do today (docs/plans/day-offers.md): a row each, its title and «chat · why» on the left, «Начать» on the right. */
+.k-chat-offers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.k-chat-offer { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid var(--k-line-soft); }
+.k-chat-offer:first-child { border-top: none; padding-top: 0; }
+.k-chat-offer-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-chat-offer-title { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
+.k-chat-offer > .k-btn, .k-chat-offer > .k-small { flex: none; }
+.k-chat-offer-note { margin: 0; color: var(--k-sub); }
+
 /* An earlier line of a work: one row with what the work was then. */
 .k-chat-folded {
     display: inline-flex;
@@ -161,6 +170,14 @@
 
 /* A word under the line: «Это похоже на ключ…». */
 .k-line-files > .k-chat-line-note { margin: 6px 0 0; }
+
+/* ─── Files at the line (docs/plans/chat-attach.md, 3.1): chips over it, thumbnails in the sent message ─ */
+.k-chat-chip { display: flex; flex-direction: column; gap: 4px; max-width: 100%; }
+.k-chat-chip.is-failed .k-file-size { color: var(--k-danger); }
+.k-chat-chip-x { flex: none; width: 24px; height: 24px; }
+.k-chat-chip-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--k-text); }
+.k-chat-line-cloud { flex-basis: 100%; margin: 0; color: var(--k-sub); }
+.k-chat-sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
 
 /* ─── «Проекты»: the list on the left, the talk in the middle, the folder on the right ─
    The talk is the chat's own column: 760 points in the middle of the place, its lines and its line as in the chat, so

@@ -1191,13 +1191,12 @@ impl DialogService {
                     let mut request = self.request(slot, key, &messages, context, offer.as_ref());
                     request.cache_history = toolbox.as_ref().is_some_and(|toolbox| toolbox.cache_history);
                     request.think_less = thought_cuts > 0;
-                    let timeout_ms =
-                        toolbox.as_ref().and_then(|toolbox| toolbox.round_ms).unwrap_or(self.config.timeout_ms);
+                    let round_ms = toolbox.as_ref().and_then(|toolbox| toolbox.round_ms);
                     let parts = steer.seen.as_ref().map(|_| parts_of(&request));
                     let asked_at = Instant::now();
                     let mut first_at: Option<u64> = None;
                     tally.asking();
-                    let mut events = self.round_within(slot, request, cancel.clone(), Until::Phrase, timeout_ms);
+                    let mut events = self.round_within(slot, request, cancel.clone(), Until::Phrase, round_ms);
                     // A round that writes nothing for a while says the filler, once, while nothing has been said.
                     let mut thinking = toolbox
                         .as_ref()
@@ -1667,13 +1666,21 @@ impl DialogService {
         }
     }
 
-    /// One model round. LLM_TIMEOUT_MS until the first phrase (`Phrase`: a sentence's worth of text or a tool call)
-    /// or the first event of any kind (`Event`); the timeout explains more than the client's abort error does.
+    /// One model round. The model's wait (its provider's, else LLM_TIMEOUT_MS) until the first phrase (`Phrase`: a
+    /// sentence's worth of text or a tool call) or the first event of any kind (`Event`); the timeout explains more
+    /// than the client's abort error does.
     fn round(&self, slot: &ModelSlot, request: LlmRequest, cancel: CancellationToken, until: Until) -> LlmStream {
-        self.round_within(slot, request, cancel, until, self.config.timeout_ms)
+        self.round_within(slot, request, cancel, until, None)
     }
 
-    /// A round that may write nothing for `timeout_ms` (a toolbox's `round_ms`) instead of LLM_TIMEOUT_MS. When the
+    /// How long a round waits for this model's first phrase: its provider's wait, else LLM_TIMEOUT_MS; a toolbox's
+    /// `round_ms` when that is longer (a model writing a whole file in one call).
+    fn wait_of(&self, slot: &ModelSlot, round_ms: Option<u64>) -> u64 {
+        let own = slot.first_word_ms.unwrap_or(self.config.timeout_ms);
+        round_ms.map_or(own, |round_ms| round_ms.max(own))
+    }
+
+    /// A round that may write nothing for longer (a toolbox's `round_ms`) than the model's own wait. When the
     /// slot's model fails before its first event — the ChatGPT plan's limit, no connection, a refusal, no answer in
     /// time — and the panel chose a backup, the backup answers the same request; it then keeps the rest of the answer.
     /// A model that said something and then failed is not replaced: part of the answer was heard.
@@ -1683,11 +1690,14 @@ impl DialogService {
         request: LlmRequest,
         cancel: CancellationToken,
         until: Until,
-        timeout_ms: u64,
+        round_ms: Option<u64>,
     ) -> LlmStream {
         let client = slot.client.clone();
         let model = slot.model.clone();
         let backup = slot.backup.clone();
+        let timeout_ms = self.wait_of(slot, round_ms);
+        // The backup waits as its own provider does.
+        let backup_ms = backup.as_deref().map(|backup| self.wait_of(&backup.slot, round_ms)).unwrap_or(timeout_ms);
         generate(move |y| async move {
             let on_backup = |backup: &Backup, request: LlmRequest| {
                 let request = LlmRequest { model: Some(backup.slot.model.clone()), ..request };
@@ -1697,7 +1707,7 @@ impl DialogService {
                     request,
                     &cancel,
                     until,
-                    timeout_ms,
+                    backup_ms,
                     false,
                     &y,
                 )
@@ -1772,12 +1782,21 @@ fn refused_length(error: &anyhow::Error) -> bool {
             .any(|field| text.contains(field))
 }
 
+/// «10», «0.1»: milliseconds as seconds for people.
+fn seconds_of(ms: u64) -> String {
+    if ms.is_multiple_of(1000) {
+        (ms / 1000).to_string()
+    } else {
+        format!("{}", ms as f64 / 1000.0)
+    }
+}
+
 /// The first `max` characters.
 fn head_of(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-/// One model's try at a round: its events out to the round, LLM_TIMEOUT_MS (or `timeout_ms`) until the first phrase or
+/// One model's try at a round: its events out to the round, `timeout_ms` (the model's wait) until the first phrase or
 /// event. `hand_over`: a failure before the first event is not sent but handed back (`Attempt::Early`), unless the
 /// round was cancelled.
 #[allow(clippy::too_many_arguments)]
@@ -1832,7 +1851,11 @@ async fn attempt(
             }
             Err(error) => {
                 let error = if timed_out && !cancel.is_cancelled() {
-                    anyhow!("no answer from {label} in {timeout_ms} ms")
+                    anyhow!(crate::tr!(
+                        "Модель {model} не начала отвечать за {seconds} с. Время ожидания меняется в карточке провайдера.",
+                        model = label,
+                        seconds = seconds_of(timeout_ms)
+                    ))
                 } else {
                     error
                 };
@@ -1965,7 +1988,8 @@ impl AgentTurn {
         request.cache_history = true;
         generate(move |y| async move {
             tally.asking();
-            let mut events = service.round_within(&slot, request, cancel.clone(), Until::Event, AGENT_FIRST_EVENT_MS);
+            let mut events =
+                service.round_within(&slot, request, cancel.clone(), Until::Event, Some(AGENT_FIRST_EVENT_MS));
             while let Some(event) = events.next().await {
                 match event {
                     Ok(LlmEvent::Turn(turn)) => {
@@ -2245,7 +2269,40 @@ pub mod tests {
                 .await;
         assert_eq!(said, vec![ERROR_PHRASE]);
         let errors = errors.lock().unwrap();
-        assert!(errors[0].contains("no answer from test-llm in 100 ms"), "{errors:?}");
+        assert!(errors[0].contains("Модель test-llm не начала отвечать за 0.1 с"), "{errors:?}");
+    }
+
+    /// The provider's own wait outlasts LLM_TIMEOUT_MS: an agent that answers whole, late, is heard (live 03.12,
+    /// duowaveai/duowave#7: Hermes answered in 14.4 s and was cut at 10 s).
+    #[tokio::test]
+    async fn waits_for_the_first_word_as_long_as_the_provider_says() {
+        let llm = chat().await;
+        let settings = crate::dialog::llm::openai_chat::tests::settings(&llm.url);
+        let mut quick = config(None);
+        quick.timeout_ms = 100;
+        let brain = Arc::new(Switching {
+            client: Arc::new(OpenAiChatLlm::new(settings)),
+            model: Arc::new(Mutex::new("agent".into())),
+            first_word_ms: Some(3000),
+        });
+        let service = Arc::new(DialogService {
+            config: quick,
+            personas: personas(),
+            brain,
+            history: Mutex::new(DialogHistory::new(2, 60_000)),
+            prompt_problem: Mutex::new(None),
+            memory: std::sync::OnceLock::new(),
+            now: std::sync::OnceLock::new(),
+            usage: std::sync::OnceLock::new(),
+            router: std::sync::OnceLock::new(),
+            catchphrases: std::sync::OnceLock::new(),
+            picker: Mutex::new(Picker::default()),
+        });
+        llm.reply("Поздний ответ.");
+        llm.delay_ms.store(400, Ordering::SeqCst);
+        let said =
+            collect(service.answer("device-31", "Вопрос", DialogContext::default(), CancellationToken::new(), None));
+        assert_eq!(said.await, vec!["Поздний ответ."]);
     }
 
     #[tokio::test]
@@ -2644,6 +2701,7 @@ pub mod tests {
     struct Switching {
         client: Arc<dyn LlmClient>,
         model: Arc<Mutex<String>>,
+        first_word_ms: Option<u64>,
     }
 
     impl BrainSource for Switching {
@@ -2656,6 +2714,7 @@ pub mod tests {
                 title: "Test".into(),
                 cloud: false,
                 backup: None,
+                first_word_ms: self.first_word_ms,
             })
         }
 
@@ -2718,6 +2777,7 @@ pub mod tests {
                 title: "Spare".into(),
                 cloud: false,
                 backup: None,
+                first_word_ms: None,
             };
             Some(ModelSlot {
                 client: self.primary.clone(),
@@ -2727,6 +2787,7 @@ pub mod tests {
                 title: "ChatGPT".into(),
                 cloud: true,
                 backup: Some(Arc::new(Backup::new(backup))),
+                first_word_ms: None,
             })
         }
 
@@ -2794,6 +2855,7 @@ pub mod tests {
                 title: "нет модели на связи".into(),
                 cloud: false,
                 backup: None,
+                first_word_ms: None,
             })
         }
 
@@ -2852,6 +2914,7 @@ pub mod tests {
                 title: "нет модели на связи".into(),
                 cloud: false,
                 backup: None,
+                first_word_ms: None,
             };
             Some(ModelSlot {
                 client: self.primary.clone(),
@@ -2861,6 +2924,7 @@ pub mod tests {
                 title: "Модель: Компьютер дома".into(),
                 cloud: false,
                 backup: Some(Arc::new(Backup::new(words))),
+                first_word_ms: None,
             })
         }
 
@@ -3067,7 +3131,11 @@ pub mod tests {
         settings.models = ModelPair { fast: "model-a".into(), smart: "model-a".into() };
         settings.max_tokens = 400;
         let model = Arc::new(Mutex::new("model-a".to_string()));
-        let brain = Arc::new(Switching { client: Arc::new(OpenAiChatLlm::new(settings)), model: model.clone() });
+        let brain = Arc::new(Switching {
+            client: Arc::new(OpenAiChatLlm::new(settings)),
+            model: model.clone(),
+            first_word_ms: None,
+        });
         let mut dialog_config = config(None);
         dialog_config.provider = DialogProvider::OpenAi;
         let service = Arc::new(DialogService {
@@ -3182,7 +3250,11 @@ pub mod tests {
 
     pub fn scripted(script: Script) -> (Arc<Scripted>, Arc<DialogService>) {
         let llm = Arc::new(Scripted { script, requests: Mutex::new(Vec::new()) });
-        let brain = Arc::new(Switching { client: llm.clone(), model: Arc::new(Mutex::new("test-llm".into())) });
+        let brain = Arc::new(Switching {
+            client: llm.clone(),
+            model: Arc::new(Mutex::new("test-llm".into())),
+            first_word_ms: None,
+        });
         let service = Arc::new(DialogService {
             config: config(None),
             personas: personas(),
@@ -3201,7 +3273,7 @@ pub mod tests {
 
     /// The dialog with a model of the test's own (one that waits, one that fails), as `scripted` builds it.
     pub fn with_client(client: Arc<dyn LlmClient>) -> Arc<DialogService> {
-        let brain = Arc::new(Switching { client, model: Arc::new(Mutex::new("test-llm".into())) });
+        let brain = Arc::new(Switching { client, model: Arc::new(Mutex::new("test-llm".into())), first_word_ms: None });
         Arc::new(DialogService {
             config: config(None),
             personas: personas(),

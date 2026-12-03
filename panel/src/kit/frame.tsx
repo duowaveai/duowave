@@ -3,7 +3,7 @@
 // boards `Main`, `Settings`, `PcFace` and `PcDesk`.
 
 import type { ComponentChildren, JSX } from 'preact';
-import { useRef } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 
 import { tr } from '../i18n';
 import { Overlay, useDialogFocus } from '../ui/sheet';
@@ -174,9 +174,44 @@ export function Dock({ items, mic, hint, label }: { items: DockItem[]; mic: Dock
 }
 
 /** The conversation line: «Напишите или скажите…» above the dock in the chat and in a project. */
-export function Line({ children, label, files }: { children: ComponentChildren; label: string; files?: ComponentChildren }) {
+export function Line({
+    children,
+    label,
+    files,
+    chips,
+    onDropFiles,
+}: {
+    children: ComponentChildren;
+    label: string;
+    /** Under the line: its note. */
+    files?: ComponentChildren;
+    /** Over the line: the files added to the message (docs/plans/chat-attach.md, 3.1). */
+    chips?: ComponentChildren;
+    /** Files dropped on the line's area in a browser; the desktop app's window gives them to the gateway instead. */
+    onDropFiles?: (files: File[]) => void;
+}) {
+    const [over, setOver] = useState(false);
+    const carries = (event: DragEvent) => !!onDropFiles && !!event.dataTransfer && [...event.dataTransfer.types].includes('Files');
     return (
-        <div class="k-line-wrap">
+        <div
+            class={`k-line-wrap${over ? ' is-drop' : ''}`}
+            onDragOver={(event) => {
+                if (!carries(event)) return;
+                event.preventDefault();
+                setOver(true);
+            }}
+            onDragLeave={(event) => {
+                if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) setOver(false);
+            }}
+            onDrop={(event) => {
+                if (!carries(event)) return;
+                event.preventDefault();
+                setOver(false);
+                const dropped = [...(event.dataTransfer?.files ?? [])];
+                if (dropped.length > 0) onDropFiles?.(dropped);
+            }}
+        >
+            {chips && <div class="k-line-chips">{chips}</div>}
             <div class="k-line" role="group" aria-label={label}>
                 {children}
             </div>
@@ -194,10 +229,13 @@ export function LineInput({
     label,
     disabled,
     inputRef,
+    onPasteFiles,
 }: {
     value: string;
     onInput: (value: string) => void;
     onEnter: () => void;
+    /** Files pasted from the clipboard; pasted text stays text. */
+    onPasteFiles?: (files: File[]) => void;
     placeholder: string;
     label: string;
     disabled?: boolean;
@@ -220,6 +258,12 @@ export function LineInput({
                 const node = event.currentTarget as HTMLTextAreaElement;
                 grow(node);
                 onInput(node.value);
+            }}
+            onPaste={(event) => {
+                const pasted = [...(event.clipboardData?.files ?? [])];
+                if (!onPasteFiles || pasted.length === 0) return;
+                event.preventDefault();
+                onPasteFiles(pasted);
             }}
             onKeyDown={(event: JSX.TargetedKeyboardEvent<HTMLTextAreaElement>) => {
                 if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;

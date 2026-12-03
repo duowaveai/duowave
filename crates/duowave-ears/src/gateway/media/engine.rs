@@ -229,6 +229,7 @@ pub fn picture_now(path: &Path, sniffed: Sniffed, side: u32, kept: &Path) -> Res
         Kind::Image => preview::preview(path, side, kept),
         Kind::Video => probe::cover(path, sniffed, side, kept),
         Kind::Audio => Err(crate::tr!("у звука нет картинки")),
+        Kind::Model => Err(crate::tr!("у 3D-модели нет картинки")),
     }
 }
 

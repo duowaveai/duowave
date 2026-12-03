@@ -1,8 +1,8 @@
 //! The English pack.
 
 use super::{
-    AnswerWords, BackgroundWords, ChatSay, ChatWords, DoingWords, EndWords, FolderWords, Pack, RuleWords, SayWords,
-    SpokenUnits, StoreSay, StoreWords, SystemWords, Words, WorkWords,
+    AnswerWords, BackgroundWords, ChatSay, ChatWords, DoingWords, EndWords, FileWords, FolderWords, Pack, RuleWords,
+    SayWords, SpokenUnits, StoreSay, StoreWords, SystemWords, Words, WorkWords,
 };
 
 pub(super) const PACK: Pack = Pack {
@@ -33,10 +33,26 @@ pub(super) const PACK: Pack = Pack {
     work: &WORK,
     store: &STORE,
     chat: &CHAT,
+    files: &FILES,
     failed: "I could not answer. The details are in the panel.",
 };
 
 /// MagicPlace by voice. Other stores' names live here only, for the voice: the screen never shows them.
+/// The files of a message in the model's question (talk/attach.rs).
+const FILES: FileWords = FileWords {
+    text: "File “{name}” ({place}):",
+    scan: "File “{name}” ({place}): the PDF has no text, it is a scan.",
+    picture: "File “{name}” ({place}): a picture, the model does not see pictures.",
+    other: "File “{name}” ({place}), {size}: its text is not read.",
+    unread: "File “{name}” ({place}): its text was not read — {why}.",
+    withheld: "File “{name}” ({place}): the person did not give it to the model in the cloud, its text is not here.",
+    cut: "… the rest is not shown: the whole file is in {place}",
+    only_files: "Say briefly what is in these files, and ask what to do with them.",
+    recent: "Attached in this chat: {list}.",
+    brief: "Files attached in the chat (read them whole):",
+    units: ("KB", "MB", '.'),
+};
+
 /// Projects by voice (talk/chat.rs): make one, ask what is in it, say a phrase into it.
 const CHAT: ChatWords = ChatWords {
     create: &["^(?:create|start|make|open|set up|begin)(?: (?:me|us))?(?: a)?(?: new)? project(?: (?:called|named))?(?: (?P<name>.+))?$"],

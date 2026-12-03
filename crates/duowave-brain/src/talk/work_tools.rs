@@ -261,6 +261,10 @@ impl TalkLayer {
     /// A new work of a kind, by its executor: the workshop's thing (`start`), or a work in a folder (folder.rs). The
     /// background tools and the apps' tasks begin by their own roads, as before.
     pub fn begin(&self, origin: Origin, brief: &str, what: Begin) -> Result<String, Refusal> {
+        // The files of the message it was begun from: their places, the agent reads them whole
+        // (docs/plans/chat-attach.md, 3.4).
+        let files = self.files_for_work(&origin.device);
+        let brief = &super::attach::brief_with(brief, &files, pack::of(self.lang(&origin.device)));
         match what {
             Begin::Thing { face, title, new } => self.start(origin, brief, face, title, new),
             Begin::Folder { folder, agent } => self.start_folder_said(origin, brief, folder, agent),

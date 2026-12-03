@@ -390,6 +390,8 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
     const [open, setOpen] = useState<{ kind: 'provider'; id: string } | { kind: 'fast' | 'smart' | 'backup' | 'effort' | 'add' | 'ask' | 'now' } | null>(null);
     const [keyDraft, setKeyDraft] = useState<string | null>(null);
     const [typed, setTyped] = useState<Record<string, string>>({});
+    /** «Ждать первого слова» as typed in an account's window, until it is saved. */
+    const [waitDraft, setWaitDraft] = useState<Record<string, string>>({});
     /**
      * DuoWave's invite code on its account before the first sign-in (the owner after 0.18.2: «на все настройки должны
      * вернуть это»; the code goes before the sign-in, the gift comes only at the very first sign-in on the site).
@@ -507,6 +509,23 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
             await api.updateProvider(provider.id, { key });
             setKeyDraft(null);
             say(provider.id, { notice: key ? t.keySavedNote : t.keyRemovedNote });
+            await load();
+        } catch (e) {
+            say(provider.id, { error: problemOf(e) });
+        } finally {
+            mark(provider.id, false);
+        }
+    };
+
+    /** «Ждать первого слова»: the account's own wait; empty, its default. Its other fields go as they are. */
+    const saveWait = async (provider: ProviderView) => {
+        const seconds = (waitDraft[provider.id] ?? '').trim();
+        mark(provider.id, true);
+        say(provider.id, {});
+        try {
+            await api.updateProvider(provider.id, { options: { ...provider.options, firstWordS: seconds } });
+            setWaitDraft(({ [provider.id]: _, ...rest }) => rest);
+            say(provider.id, { notice: t.waitSavedNote });
             await load();
         } catch (e) {
             say(provider.id, { error: problemOf(e) });
@@ -815,6 +834,34 @@ export function BrainTab({ spend, first = false }: { spend?: ComponentChildren; 
                     </Section>
                 )}
                 {provider.quota && <QuotaRows quota={provider.quota} />}
+                {mayManage && !f.managed && (
+                    <Section title={t.waitSection}>
+                        <form
+                            class="k-set-main-inline"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                void saveWait(provider);
+                            }}
+                        >
+                            <Field label={t.waitLabel}>
+                                {(id) => (
+                                    <Input
+                                        id={id}
+                                        inputMode="numeric"
+                                        autocomplete="off"
+                                        placeholder={String(provider.firstWordDefaultS)}
+                                        value={waitDraft[provider.id] ?? provider.options.firstWordS ?? ''}
+                                        onInput={(event) => setWaitDraft((all) => ({ ...all, [provider.id]: (event.target as HTMLInputElement).value }))}
+                                    />
+                                )}
+                            </Field>
+                            <Button type="submit" disabled={waitDraft[provider.id] === undefined || busy[provider.id]}>
+                                {t.waitSave}
+                            </Button>
+                        </form>
+                        <p class="k-small">{t.waitSub(provider.firstWordDefaultS)}</p>
+                    </Section>
+                )}
                 {mayChoose && f.models.length === 0 && (
                     <Section title={t.modelSection}>
                         <form

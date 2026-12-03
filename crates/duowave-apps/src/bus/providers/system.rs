@@ -32,6 +32,9 @@ pub const PUBLISH: &str = "system/publish";
 const HEARING: &str = "system/hearing";
 /// The household's memory, for an app: only its interests (docs/plans/feed.md, stage 10), each app by the owner's «да».
 const MEMORY: &str = "system/memory";
+/// The chat, for an app (docs/plans/day-offers.md): what the home's people do, and a card of things to do into a
+/// person's general chat. Personal: only a link made for it opens it (a built-in app's manifest, or the owner's «да»).
+pub const CHAT: &str = "system/chat";
 /// The gateway's way to the internet (src/egress, «Выход в интернет»): an app with its own servers («VPN») gives the
 /// gateway its connections here; the owner's «да» to «VPN → Сеть шлюза» first, and until then everything goes directly.
 pub const NETWORK: &str = "system/network";
@@ -97,6 +100,7 @@ impl Provider for System {
             (HOME, crate::tr!("Дом: место погоды, ленты новостей")),
             (BRAIN, crate::tr!("Модель дома")),
             (MEMORY, crate::tr!("Память: интересы дома")),
+            (CHAT, crate::tr!("Чат: ваши дела и карточки в чате")),
             (HEARING, crate::tr!("Слух: распознать речь в своём файле")),
             (PUBLISH, crate::tr!("Публикация: Telegram, страница «смотри и выбирай», страницы площадок")),
             (NETWORK, crate::tr!("Сеть хаба: выход в интернет через ваши серверы")),
@@ -148,6 +152,16 @@ impl Provider for System {
             MEMORY => {
                 vec![Handle::new("interests", Level::Call).titled(&crate::tr!("что дом любит смотреть и читать"))]
             }
+            CHAT => vec![
+                Handle::new("context", Level::See)
+                    .titled(&crate::tr!("что вы делали: свои фразы, проекты, дела и их состояние"))
+                    .private(true)
+                    .needs(Some("use:chat".into())),
+                Handle::new("offer", Level::Call)
+                    .titled(&crate::tr!("предложить дела карточкой в вашем чате"))
+                    .private(true)
+                    .needs(Some("use:chat".into())),
+            ],
             HEARING => vec![Handle::new("recognize", Level::Call)
                 .titled(&crate::tr!("распознать речь в своём файле: слова со временем"))],
             NETWORK => vec![Handle::new("connections", Level::Call)
@@ -208,6 +222,9 @@ impl Provider for System {
                 // Any publisher of the registry by its id: the gateway's own today, a new one tomorrow.
                 (PUBLISH, action) => services.publish(&id, action, input.clone()).await.map_err(failed),
                 (MEMORY, "interests") => services.interests(&id).await.map_err(failed),
+                (CHAT, action @ ("context" | "offer")) => {
+                    services.chat(&id, action, input.clone()).await.map_err(failed)
+                }
                 (HEARING, "recognize") => services.recognize(&id, input.clone()).await.map_err(failed),
                 (BRAIN, "write") => services.write(&id, input.clone()).await.map_err(failed),
                 (BRAIN, "models") => services.models().await.map_err(failed),
@@ -271,6 +288,7 @@ mod tests {
             "system/home",
             "system/brain",
             "system/memory",
+            "system/chat",
             "system/publish",
             "system/network",
             "system/mic",
@@ -281,6 +299,15 @@ mod tests {
         }
         let smart = system.handles(&Address::parse("system/smart-home").unwrap());
         assert!(smart.iter().all(|handle| handle.needs.as_deref() == Some("use:smart_home")));
+    }
+
+    #[test]
+    fn the_chat_is_personal_and_needs_the_persons_right_to_talk() {
+        let handles = System::new().handles(&Address::parse("system/chat").unwrap());
+        let names: Vec<(&str, Level)> = handles.iter().map(|handle| (handle.name.as_str(), handle.level)).collect();
+        assert_eq!(names, [("context", Level::See), ("offer", Level::Call)]);
+        assert!(handles.iter().all(|handle| handle.private), "never opened by «Свободно»");
+        assert!(handles.iter().all(|handle| handle.needs.as_deref() == Some("use:chat")));
     }
 
     #[test]

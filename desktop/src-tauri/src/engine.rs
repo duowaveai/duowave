@@ -433,6 +433,8 @@ impl Gateway {
                 },
             });
         }
+        // Which .env was read and the names it set: a change that did not apply is seen here (duowaveai/duowave#7).
+        self.note(&env.read_line());
         let mut config = match duowave::config::Config::load(&env) {
             Ok(config) => config,
             Err(error) => {

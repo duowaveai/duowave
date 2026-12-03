@@ -5,6 +5,7 @@
 //! ```text
 //! ~/DuoWave/
 //! ├── Photos/ Documents/ Videos/ Downloads/ Pictures/   files/home/<folder>
+//! ├── Chat/                                              files/home/Chat — the general chat's attached files
 //! ├── Music/ Stories/                                    files/home/Music — links to CONTENT_DIR's music and tales
 //! ├── Projects/<id>/                                     files/project/<id>
 //! └── Connected/<name>                                   files/home/Connected/<name> — a link to what a person attached
@@ -26,7 +27,7 @@ use crate::bus::address::{self, Address};
 use super::path;
 
 /// The household's folders made at the start.
-pub const HOME_FOLDERS: &[&str] = &["Photos", "Documents", "Videos", "Downloads", "Pictures"];
+pub const HOME_FOLDERS: &[&str] = &["Photos", "Documents", "Videos", "Downloads", "Pictures", "Chat"];
 /// The household's music and tales: CONTENT_DIR's folders, read only here.
 pub const CONTENT_FOLDERS: &[(&str, &str)] = &[("Music", "music"), ("Stories", "tales")];
 /// What a person attached: a drive, a folder dropped on the desk or picked.
@@ -49,6 +50,8 @@ pub fn label(name: &str) -> Option<String> {
         "Videos" => crate::tr!("Видео"),
         "Downloads" => crate::tr!("Загрузки"),
         "Pictures" => crate::tr!("Картинки"),
+        // The general chat's files (docs/plans/chat-attach.md): what was attached at its line.
+        "Chat" => crate::tr!("Чат"),
         "Music" => crate::tr!("Музыка"),
         "Stories" => crate::tr!("Сказки"),
         "Connected" => crate::tr!("Подключено"),
@@ -569,7 +572,8 @@ mod tests {
         let mut made: Vec<String> =
             std::fs::read_dir(&home).unwrap().flatten().map(|e| e.file_name().to_string_lossy().to_string()).collect();
         made.sort();
-        let mut wanted = vec!["Connected", "Documents", "Downloads", "Photos", "Pictures", "Projects", "Videos"];
+        let mut wanted =
+            vec!["Chat", "Connected", "Documents", "Downloads", "Photos", "Pictures", "Projects", "Videos"];
         // The links to the music and the tales: on Unix always; on Windows where a program may make links (developer
         // mode, or an administrator — CI's runner is one).
         let probe = dir.path().join("link-probe");
@@ -582,12 +586,13 @@ mod tests {
         assert_eq!(label("Photos").as_deref(), Some("Фото"));
         assert_eq!(label("Connected").as_deref(), Some("Подключено"));
         assert_eq!(label("Рецепты"), None, "a folder a person made keeps its own name");
-        let sources: [(&str, &'static str); 9] = [
+        let sources: [(&str, &'static str); 10] = [
             ("Photos", "Фото"),
             ("Documents", "Документы"),
             ("Videos", "Видео"),
             ("Downloads", "Загрузки"),
             ("Pictures", "Картинки"),
+            ("Chat", "Чат"),
             ("Music", "Музыка"),
             ("Stories", "Сказки"),
             ("Connected", "Подключено"),

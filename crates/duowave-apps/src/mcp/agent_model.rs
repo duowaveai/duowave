@@ -879,6 +879,7 @@ mod tests {
             title: provider.into(),
             cloud: true,
             backup: None,
+            first_word_ms: None,
         }
     }
 

@@ -1,5 +1,5 @@
 // Карточки приложений (docs/plans/bus.md, «Пульт»; детали — gateway/src/bus/cards.rs): функция приложения отдаёт
-// данные — число с изменением, подпись, линию, столбики, плитки, картинку, часы, кольца с отсчётом, доли, строки,
+// данные — число с изменением, подпись, линию, столбики, плитки, картинку, 3D-модель, часы, кольца с отсчётом, доли, строки,
 // полоску, поле, кнопки, выбор, переключатель, — а пульт рисует их своими деталями. Кода приложения в пульте нет:
 // карточка безопасна, легка и одинакова на столе, в телефоне и в чате. Нажатие зовёт функцию приложения (из его
 // contributes.panel.calls) и получает новую карточку — или карточка перечитывается.
@@ -13,6 +13,8 @@ import { CardSpec, problemOf } from '../api';
 import { locale, tr } from '../i18n';
 import { Button, CardActions, ChipButton, Chips, Input, Progress, Toggle } from '../kit/parts';
 import { useMediaSrc } from '../media/links';
+import { Model3D } from '../media/model3d';
+import { openMedia } from '../media/viewer';
 import { usePluginVersion } from '../plugins/versions';
 import { useApi } from '../sdk';
 import { useOnComputer } from '../voice-input';
@@ -31,6 +33,8 @@ export interface CardData {
     tiles?: Array<{ label: string; value: string; tap?: string; with?: unknown }>;
     /** Из своей папки (`name`) или из папки дома по связи приложения (`address: files/…`). */
     picture?: { name?: string; address?: string; caption?: string };
+    /** 3D-модель `.glb` (media/model3d.tsx): своя или из папки дома; `poster` — картинка, пока грузится и где 3D нет. */
+    model3d?: { name?: string; address?: string; poster?: { name?: string; address?: string }; caption?: string };
     clocks?: Array<{ label: string; offset: number }>;
     rings?: Array<{ label: string; endsAt: string; total?: number }>;
     shares?: { parts: Array<{ label: string; value: number }> };
@@ -46,7 +50,7 @@ export interface CardData {
     look?: unknown;
 }
 
-const PARTS = ['big', 'delta', 'cap', 'line', 'bars', 'tiles', 'picture', 'clocks', 'rings', 'shares', 'rows', 'progress', 'input', 'buttons', 'choice', 'toggle', 'empty', 'say', 'look'];
+const PARTS = ['big', 'delta', 'cap', 'line', 'bars', 'tiles', 'picture', 'model3d', 'clocks', 'rings', 'shares', 'rows', 'progress', 'input', 'buttons', 'choice', 'toggle', 'empty', 'say', 'look'];
 
 /** Ответ функции — карточка: сама или в поле `card`. Не карточка — null. */
 export function cardOf(answer: unknown): CardData | null {
@@ -70,7 +74,7 @@ function addressedCard(card: CardData): CardData {
     return walk(card) as CardData;
 }
 
-const KEEP = ['tap', 'with', 'submit', 'id', 'picture', 'look'];
+const KEEP = ['tap', 'with', 'submit', 'id', 'picture', 'model3d', 'look'];
 
 /** Кнопка карточки нажата: функция и что ей передать. */
 type Tap = (fn: string, input?: unknown) => void;
@@ -90,6 +94,8 @@ export function drawable(card: CardData): boolean {
             card.tiles?.length ||
             card.picture?.name ||
             card.picture?.address ||
+            card.model3d?.name ||
+            card.model3d?.address ||
             card.clocks?.length ||
             card.rings?.length ||
             card.shares ||
@@ -275,6 +281,17 @@ function Picture({ app, name, address, caption }: { app: string; name?: string; 
     );
 }
 
+/** Деталь `model3d`: модель крутится прямо в карточке, «⤢» — в просмотрщике пульта во весь экран. Ключи — как у
+ *  картинки: за приложение, для того, кто смотрит. */
+function Model3DPart({ app, part }: { app: string; part: NonNullable<CardData['model3d']> }) {
+    const target = part.address ?? (part.name ? `files/app/${app}/${part.name}` : null);
+    const posterTarget = part.poster?.address ?? (part.poster?.name ? `files/app/${app}/${part.poster.name}` : null);
+    const { src } = useMediaSrc(target, { app });
+    const { src: poster } = useMediaSrc(posterTarget, { app, size: part.poster?.address ? 960 : undefined });
+    const expand = target ? () => void openMedia([{ address: target, title: part.caption }], { app }).catch(() => {}) : undefined;
+    return <Model3D src={src} poster={poster} caption={part.caption} onExpand={expand} />;
+}
+
 /** Время строки: ISO — «14:05» сегодня или «12 нояб.», иначе как есть. */
 function timeWord(time: string): string {
     const at = Date.parse(time);
@@ -389,6 +406,7 @@ export function CardView({ app, card, tap, busy = false }: { app: string; card: 
                 </div>
             )}
             {(card.picture?.name || card.picture?.address) && <Picture app={app} name={card.picture.name} address={card.picture.address} caption={card.picture.caption} />}
+            {(card.model3d?.name || card.model3d?.address) && <Model3DPart app={app} part={card.model3d} />}
             {card.clocks && card.clocks.length > 0 && <Clocks clocks={card.clocks.slice(0, 6)} />}
             {card.rings && card.rings.length > 0 && <Rings rings={card.rings.slice(0, 6)} />}
             {card.shares && <Shares parts={card.shares.parts ?? []} />}

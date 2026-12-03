@@ -13,6 +13,8 @@
 //! (`X-DuoWave-Client: ios/1.0; parts=big,cap,rows,…`): a part it does not know is replaced by a caption and «Открыть в
 //! пульте», so an old app does not break when the hub grows. The panel sends no header and draws every part.
 
+/// Files attached at the chat's line, the files' side (docs/plans/chat-attach.md).
+pub mod attach;
 pub mod chat;
 
 use std::sync::Arc;

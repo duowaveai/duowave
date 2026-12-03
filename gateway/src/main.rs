@@ -119,6 +119,7 @@ fn serve(memory_was: MemoryWas) -> anyhow::Result<()> {
     // One process-wide TLS provider: ring, the same on the station and on a PC.
     let _ = rustls::crypto::ring::default_provider().install_default();
     let env = duowave::config::Env::from_process();
+    tracing::info!("{}", env.read_line());
     duowave::config::data_dir::prepare_data_dir(&env)?;
     let config = duowave::config::Config::load(&env)?;
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;

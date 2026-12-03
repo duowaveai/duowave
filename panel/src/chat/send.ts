@@ -5,6 +5,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { problemOf, talk } from '../api';
+import { letGoShown, type Taken } from './attach';
 import { noteTalkChange, onPhone } from './state';
 
 export interface Pending {
@@ -12,6 +13,8 @@ export interface Pending {
     /** Проект; нет — общий чат. */
     thread?: string;
     text: string;
+    /** Файлы сообщения: миниатюры под словами, пока шлюз не запишет строку. */
+    files?: Taken['shown'];
     answer: string;
     state: 'going' | 'done' | 'failed';
     error?: string;
@@ -31,12 +34,14 @@ const KEEP_MS = 6_000;
 
 function drop(item: Pending): void {
     pending = pending.filter((known) => known !== item);
+    if (item.files) letGoShown(item.files);
     tell();
 }
 
-/** Фраза из строки чата: в общий чат или в проект. */
-export function sendLine(text: string, thread?: string): void {
-    const item: Pending = { key: next++, thread, text, answer: '', state: 'going', at: Date.now() };
+/** Фраза из строки чата: в общий чат или в проект; с файлами, добавленными у строки (docs/plans/chat-attach.md). */
+export function sendLine(text: string, thread?: string, taken?: Taken): void {
+    const files = taken && taken.files.length > 0 ? taken : undefined;
+    const item: Pending = { key: next++, thread, text, files: files?.shown, answer: '', state: 'going', at: Date.now() };
     pending = [...pending, item];
     tell();
     const change = (apply: (item: Pending) => void) => {
@@ -44,7 +49,7 @@ export function sendLine(text: string, thread?: string): void {
         pending = [...pending];
         tell();
     };
-    talk({ text, via: 'text', thread, from: onPhone() ? 'phone' : undefined }, (event) => {
+    talk({ text, via: 'text', thread, from: onPhone() ? 'phone' : undefined, files: files?.files, given: files?.given.length ? files.given : undefined }, (event) => {
         if (event.type === 'phrase') change((item) => (item.answer = item.answer ? `${item.answer} ${event.text}` : event.text));
         if (event.type === 'done') {
             change((item) => {

@@ -1,0 +1,372 @@
+//! Files attached at the chat's line (docs/plans/chat-attach.md). A file is held first, then placed when its message
+//! is sent: a project's go into its folder `Projects/<name>/`, the general chat's into the home folder `Chat/`. The
+//! holding and the placing are the files' floor's (`TalkFiles`, made by crates/duowave-apps, client/attach.rs); this
+//! module is the talk's side of it:
+//!
+//! - the model's question: the person's words and a block per file, in the order of the chips. The text files share
+//!   `TEXT_BUDGET` evenly; a short one leaves its unused part to the others, and a cut one ends with where the whole
+//!   file lies. A picture, a scan, a file the person did not give to the cloud: its name and place only;
+//! - the person's line in the chat keeps the files in its card `{kind: "files", files: [{name, address, size, kind}]}`
+//!   (no migration: the card is JSON);
+//! - the chat's last files, for the block «Сейчас» and for a work's brief (TalkLayer).
+//!
+//! A message with files goes to the model itself: the talk's rules, the closed window and the reader do not take it.
+
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use super::pack::{fill, Pack};
+use super::threads::Thread;
+use crate::core::identity::Principal;
+use crate::platform::http::ApiError;
+
+/// A message carries this many files at most.
+pub const MOST_FILES: usize = 5;
+/// A file at most this big.
+pub const MOST_BYTES: u64 = 25 * 1024 * 1024;
+/// The model gets at most this many characters of the files' text per message, about 15 pages.
+pub const TEXT_BUDGET: usize = 30_000;
+/// The card kind of a person's line with files.
+pub const CARD: &str = "files";
+/// The chat's last files the block «Сейчас» names.
+pub const RECENT: usize = 5;
+
+/// What the model gets of a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Content {
+    /// A text or a document: its text.
+    Text(String),
+    /// A PDF without a text layer.
+    Scan,
+    /// A picture: kept, the model does not see it yet (section 6 of the plan).
+    Picture,
+    /// Any other file.
+    Other,
+    /// A text file whose text was not read: why.
+    Unread(String),
+    /// A file of a closed folder the person did not give to the model in the cloud.
+    Withheld,
+}
+
+/// A file's kind for the panel's thumbnail.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Picture,
+    Document,
+    Other,
+}
+
+/// A file of a message, placed and read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachedFile {
+    /// The id it was held by (`a-<12 hex>`).
+    pub id: String,
+    pub name: String,
+    /// Where it lies in the home folder, as people and the model read it: `Projects/Ремонт/смета.csv`.
+    pub place: String,
+    /// Its bus address: `files/project/Ремонт/смета.csv`, `files/home/Chat/кот.jpg`.
+    pub address: String,
+    /// Its path on this computer.
+    pub path: PathBuf,
+    pub size: u64,
+    pub kind: Kind,
+    pub content: Content,
+}
+
+/// A file held for a message not sent yet, as the panel's chip shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Held {
+    pub id: String,
+    pub name: String,
+    pub size: u64,
+    pub kind: Kind,
+    /// The model answering the chat is in the cloud now: the chip says «уйдёт модели в облаке».
+    pub cloud: bool,
+    /// A file of a home folder whose tick «модели в облаке можно читать» is off: the chip asks once.
+    pub ask: bool,
+    /// Where it lies, when it was dropped from inside the home folder: it is used there, not copied.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+}
+
+/// The files' floor: what is held, placed into a chat's folder and read for the model.
+pub trait TalkFiles: Send + Sync {
+    /// A file uploaded by the panel (`POST /api/v1/talk/files`), held under a new id.
+    fn hold(&self, principal: &Principal, name: &str, bytes: &[u8]) -> Result<Held, ApiError>;
+    /// Files dropped on the app's window, by their paths on this computer: the ones the home folder holds stay where
+    /// they lie, the rest are copied. What cannot be held is left out, said in the log.
+    fn hold_paths(&self, paths: &[PathBuf]) -> Vec<Held>;
+    /// The held files of these ids a person may use.
+    fn held(&self, principal: &Principal, ids: &[String]) -> Vec<Held>;
+    /// A chip's cross: the file leaves the holding place.
+    fn forget(&self, principal: &Principal, id: &str) -> Result<(), ApiError>;
+    /// A held picture made small, as a JPEG.
+    fn preview(&self, principal: &Principal, id: &str) -> Result<Vec<u8>, ApiError>;
+    /// The held files `ids` of a person's message in `thread`, placed into its folder and read, in the order given.
+    /// `given` — the files of a closed home folder the person gave to the model in the cloud (once, for this file).
+    fn take(
+        &self,
+        principal: &Principal,
+        thread: &Thread,
+        ids: &[String],
+        given: &[String],
+    ) -> Result<Vec<AttachedFile>, ApiError>;
+}
+
+/// A size as people read it: «340 КБ», «2,1 МБ».
+pub fn size_words(size: u64, pack: &Pack) -> String {
+    let (kb, mb, point) = pack.files.units;
+    if size < 1024 * 1024 {
+        return format!("{} {kb}", size.div_ceil(1024).max(1));
+    }
+    let tenths = (size * 10).div_ceil(1024 * 1024);
+    let number = if tenths.is_multiple_of(10) {
+        format!("{}", tenths / 10)
+    } else {
+        format!("{}{point}{}", tenths / 10, tenths % 10)
+    };
+    format!("{number} {mb}")
+}
+
+/// The shares of the text budget: evenly, a short text's unused part to the others.
+fn shares(lengths: &[usize], budget: usize) -> Vec<usize> {
+    let mut shares = vec![0; lengths.len()];
+    let mut left: Vec<usize> = (0..lengths.len()).collect();
+    let mut budget = budget;
+    while !left.is_empty() {
+        let even = budget / left.len();
+        let (short, long): (Vec<usize>, Vec<usize>) = left.iter().partition(|&&at| lengths[at] <= even);
+        if short.is_empty() {
+            for at in long {
+                shares[at] = even;
+            }
+            break;
+        }
+        for at in short {
+            shares[at] = lengths[at];
+            budget -= lengths[at];
+        }
+        left = long;
+    }
+    shares
+}
+
+/// The model's question: the words, then a block per file. With no words, the files and the ask to say what is in
+/// them.
+pub fn question(words: &str, files: &[AttachedFile], pack: &Pack) -> String {
+    let lengths: Vec<usize> = files
+        .iter()
+        .map(|file| match &file.content {
+            Content::Text(text) => text.chars().count(),
+            _ => 0,
+        })
+        .collect();
+    let shares = shares(&lengths, TEXT_BUDGET);
+    let mut blocks = Vec::new();
+    let words = words.trim();
+    if !words.is_empty() {
+        blocks.push(words.to_string());
+    }
+    for (at, file) in files.iter().enumerate() {
+        let named = [("name", file.name.as_str()), ("place", file.place.as_str())];
+        let block = match &file.content {
+            Content::Text(text) => {
+                let share = shares[at];
+                let whole = lengths[at] <= share;
+                let mut shown: String = text.chars().take(share).collect();
+                if !whole {
+                    shown = shown.trim_end().to_string();
+                    shown.push('\n');
+                    shown.push_str(&fill(pack.files.cut, &[("place", &file.place)]));
+                }
+                format!("{}\n{shown}", fill(pack.files.text, &named))
+            }
+            Content::Scan => fill(pack.files.scan, &named),
+            Content::Picture => fill(pack.files.picture, &named),
+            Content::Other => {
+                let size = size_words(file.size, pack);
+                fill(pack.files.other, &[named[0], named[1], ("size", &size)])
+            }
+            Content::Unread(why) => fill(pack.files.unread, &[named[0], named[1], ("why", why)]),
+            Content::Withheld => fill(pack.files.withheld, &named),
+        };
+        blocks.push(block);
+    }
+    if words.is_empty() && !files.is_empty() {
+        blocks.push(pack.files.only_files.to_string());
+    }
+    blocks.join("\n\n")
+}
+
+/// The card of the person's line: the files, without their text.
+pub fn card(files: &[AttachedFile]) -> Value {
+    let files: Vec<Value> = files
+        .iter()
+        .map(|file| json!({ "name": file.name, "address": file.address, "size": file.size, "kind": file.kind }))
+        .collect();
+    json!({ "kind": CARD, "files": files })
+}
+
+/// The files' names a line's card names: for the home's search.
+pub fn names_of(card: &Value) -> Vec<String> {
+    if card.get("kind").and_then(Value::as_str) != Some(CARD) {
+        return Vec::new();
+    }
+    card.get("files")
+        .and_then(Value::as_array)
+        .map(|files| {
+            files.iter().filter_map(|file| file.get("name").and_then(Value::as_str)).map(str::to_string).collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What the journal and the chat keep of a message without words: its files' names.
+pub fn said_of(words: &str, files: &[AttachedFile]) -> String {
+    if !words.trim().is_empty() || files.is_empty() {
+        return words.trim().to_string();
+    }
+    files.iter().map(|file| file.name.as_str()).collect::<Vec<_>>().join(", ")
+}
+
+/// A file the chat attached lately: what the brain and a work's brief name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChatFile {
+    pub name: String,
+    pub place: String,
+    pub path: PathBuf,
+    /// When it was attached (ms since the epoch).
+    pub at: u64,
+}
+
+impl ChatFile {
+    pub fn of(file: &AttachedFile, at: u64) -> ChatFile {
+        ChatFile { name: file.name.clone(), place: file.place.clone(), path: file.path.clone(), at }
+    }
+}
+
+/// The line of «Сейчас»: the chat's last files with their places; none when there are none.
+pub fn recent_line(files: &[ChatFile], pack: &Pack) -> Option<String> {
+    if files.is_empty() {
+        return None;
+    }
+    let list: Vec<String> =
+        files.iter().rev().take(RECENT).map(|file| format!("{} ({})", file.name, file.place)).collect();
+    Some(fill(pack.files.recent, &[("list", &list.join(", "))]))
+}
+
+/// A work's brief with the places of the files attached for it: the agent reads them whole.
+pub fn brief_with(brief: &str, files: &[ChatFile], pack: &Pack) -> String {
+    if files.is_empty() || brief.trim().is_empty() {
+        return brief.to_string();
+    }
+    let mut text = format!("{}\n\n{}", brief.trim_end(), pack.files.brief);
+    for file in files {
+        text.push_str(&format!("\n- {}", file.path.display()));
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::text::Lang;
+
+    fn file(name: &str, place: &str, content: Content) -> AttachedFile {
+        AttachedFile {
+            id: format!("a-{name}"),
+            name: name.into(),
+            place: place.into(),
+            address: format!("files/home/{place}"),
+            path: PathBuf::from(format!("/home/DuoWave/{place}")),
+            size: 2_200_000,
+            kind: Kind::Document,
+            content,
+        }
+    }
+
+    fn ru() -> &'static Pack {
+        super::super::pack::of(Lang::Ru)
+    }
+
+    #[test]
+    fn the_budget_is_shared_evenly_and_a_short_text_leaves_its_part_to_the_others() {
+        assert_eq!(shares(&[100, 100], 1000), vec![100, 100]);
+        assert_eq!(shares(&[100, 5000, 5000], 1000), vec![100, 450, 450]);
+        assert_eq!(shares(&[5000, 5000], 1000), vec![500, 500]);
+        assert_eq!(shares(&[0, 700, 200], 1000), vec![0, 700, 200]);
+        assert_eq!(shares(&[], 1000), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn the_question_carries_the_words_and_a_block_per_file() {
+        let files = [
+            file("смета.csv", "Projects/Ремонт/смета.csv", Content::Text("плитка;1200".into())),
+            file("кот.jpg", "Chat/кот.jpg", Content::Picture),
+            file("скан.pdf", "Chat/скан.pdf", Content::Scan),
+            file("архив.zip", "Chat/архив.zip", Content::Other),
+            file("договор.docx", "Documents/договор.docx", Content::Withheld),
+        ];
+        let asked = question("Что тут главное?", &files, ru());
+        assert!(asked.starts_with("Что тут главное?\n\nФайл «смета.csv» (Projects/Ремонт/смета.csv):\nплитка;1200"));
+        assert!(asked.contains("Файл «кот.jpg» (Chat/кот.jpg): это картинка, картинку модель не видит."));
+        assert!(asked.contains("в PDF нет текста — это скан"));
+        assert!(asked.contains("Файл «архив.zip» (Chat/архив.zip), 2,1 МБ: его текст не читается."));
+        assert!(asked.contains("человек не дал его модели в облаке"));
+        assert!(!asked.contains("Скажи коротко"), "with words, nothing is added");
+
+        let only = question("  ", &files[..1], ru());
+        assert!(only.starts_with("Файл «смета.csv»"));
+        assert!(only.ends_with("Скажи коротко, что в этих файлах, и спроси, что с ними сделать."));
+    }
+
+    #[test]
+    fn a_long_text_is_cut_and_says_where_the_whole_file_lies() {
+        let long = "щ".repeat(TEXT_BUDGET + 500);
+        let asked = question("", &[file("книга.txt", "Chat/книга.txt", Content::Text(long))], ru());
+        assert!(asked.contains("… дальше не показано: весь файл лежит в Chat/книга.txt"));
+        assert_eq!(asked.matches('щ').count(), TEXT_BUDGET);
+    }
+
+    #[test]
+    fn the_card_keeps_names_and_places_and_the_search_reads_the_names() {
+        let files = [file("Договор.docx", "Chat/Договор.docx", Content::Text("…".into()))];
+        let card = card(&files);
+        assert_eq!(card["kind"], "files");
+        assert_eq!(card["files"][0]["address"], "files/home/Chat/Договор.docx");
+        assert_eq!(card["files"][0]["kind"], "document");
+        assert!(card["files"][0].get("text").is_none(), "the text stays out of the chat");
+        assert_eq!(names_of(&card), vec!["Договор.docx".to_string()]);
+        assert!(names_of(&json!({ "kind": "work", "work": "1" })).is_empty());
+        assert_eq!(said_of("", &files), "Договор.docx");
+        assert_eq!(said_of(" вот ", &files), "вот");
+    }
+
+    #[test]
+    fn sizes_and_the_lines_of_now_and_of_a_brief() {
+        assert_eq!(size_words(340 * 1024, ru()), "340 КБ");
+        assert_eq!(size_words(2 * 1024 * 1024, ru()), "2 МБ");
+        assert_eq!(size_words(10, ru()), "1 КБ");
+        let chat = |name: &str, place: &str| ChatFile {
+            name: name.into(),
+            place: place.into(),
+            path: PathBuf::from(format!("/home/user/DuoWave/{place}")),
+            at: 1,
+        };
+        let files = [chat("смета.csv", "Projects/Ремонт/смета.csv"), chat("кот.jpg", "Chat/кот.jpg")];
+        assert_eq!(
+            recent_line(&files, ru()).as_deref(),
+            Some("В этом чате приложены: кот.jpg (Chat/кот.jpg), смета.csv (Projects/Ремонт/смета.csv).")
+        );
+        assert_eq!(recent_line(&[], ru()), None);
+        assert_eq!(
+            brief_with("сравни цены", &files, ru()),
+            "сравни цены\n\nFiles attached in the chat (read them whole):\n- /home/user/DuoWave/Projects/Ремонт/смета.csv\n- \
+             /home/user/DuoWave/Chat/кот.jpg"
+        );
+        assert_eq!(brief_with("сравни", &[], ru()), "сравни");
+    }
+}

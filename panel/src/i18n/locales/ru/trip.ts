@@ -40,6 +40,9 @@ export default {
     noAnswer: 'Без ответа',
     nothingToSay: 'сказать было нечего',
     labelNoAnswer: 'Ответа не было',
+    noSound: 'Ответ без звука',
+    textWithoutVoice: 'текст есть, голос не прозвучал',
+    labelNoSound: 'Ответ был, но без звука',
     cancelled: 'Прервано',
     labelCancelled: (why: string) => `Прервано: ${why}`,
     failed: 'Не получилось',
@@ -73,6 +76,7 @@ export default {
     going: 'идёт',
     answer: 'ответ',
     silence: 'тишина',
+    noSoundShort: 'без звука',
     cancelledShort: 'прервано',
     error: 'ошибка',
 };

@@ -48,7 +48,7 @@ export function ScreenPage({ id }: { id: string }) {
         const key = (event: KeyboardEvent): void => {
             if (!shown) return;
             if (event.key === 'Escape') act('close');
-            else if (event.key === ' ' && shown.kind !== 'image' && !(event.target instanceof HTMLMediaElement)) {
+            else if (event.key === ' ' && plays(shown.kind) && !(event.target instanceof HTMLMediaElement)) {
                 event.preventDefault();
                 act(shown.paused ? 'resume' : 'pause');
             }
@@ -71,7 +71,7 @@ export function ScreenPage({ id }: { id: string }) {
                 <span class="screen-title" title={shown.from ?? shown.title}>
                     {shown.title}
                 </span>
-                {shown.kind !== 'image' && (
+                {plays(shown.kind) && (
                     <button class="screen-button" aria-label={shown.paused ? tr.core.screenResume : tr.core.screenPause} onClick={() => act(shown.paused ? 'resume' : 'pause')}>
                         {shown.paused ? <IconPlay size={16} /> : <IconPause size={16} />}
                     </button>
@@ -94,7 +94,7 @@ export function ScreenPage({ id }: { id: string }) {
                     key={shown.url}
                     link={screenLink(shown)}
                     autoPlay
-                    paused={shown.kind === 'image' ? undefined : shown.paused}
+                    paused={plays(shown.kind) ? shown.paused : undefined}
                     onPause={() => !shown.paused && act('pause')}
                     onPlay={() => shown.paused && act('resume')}
                     onEnded={() => act('ended')}
@@ -104,6 +104,9 @@ export function ScreenPage({ id }: { id: string }) {
         </div>
     );
 }
+
+/** Видео и звук играют; фото и 3D-модель — нет. */
+const plays = (kind: ScreenWindow['kind']): boolean => kind === 'video' || kind === 'audio';
 
 /** Окно — ссылка движка показа: фото на весь экран идёт уменьшенным до 2048 (сцена так просит большие снимки). */
 function screenLink(shown: ScreenWindow): MediaLink {

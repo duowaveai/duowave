@@ -1,8 +1,8 @@
 //! Русский пакет.
 
 use super::{
-    AnswerWords, BackgroundWords, ChatSay, ChatWords, DoingWords, EndWords, FolderWords, Pack, RuleWords, SayWords,
-    SpokenUnits, StoreSay, StoreWords, SystemWords, Words, WorkWords,
+    AnswerWords, BackgroundWords, ChatSay, ChatWords, DoingWords, EndWords, FileWords, FolderWords, Pack, RuleWords,
+    SayWords, SpokenUnits, StoreSay, StoreWords, SystemWords, Words, WorkWords,
 };
 
 pub(super) const PACK: Pack = Pack {
@@ -33,7 +33,23 @@ pub(super) const PACK: Pack = Pack {
     work: &WORK,
     store: &STORE,
     chat: &CHAT,
+    files: &FILES,
     failed: "Не получилось ответить. Подробности в пульте.",
+};
+
+/// Файлы сообщения в вопросе модели (talk/attach.rs).
+const FILES: FileWords = FileWords {
+    text: "Файл «{name}» ({place}):",
+    scan: "Файл «{name}» ({place}): в PDF нет текста — это скан.",
+    picture: "Файл «{name}» ({place}): это картинка, картинку модель не видит.",
+    other: "Файл «{name}» ({place}), {size}: его текст не читается.",
+    unread: "Файл «{name}» ({place}): текст не прочитан — {why}.",
+    withheld: "Файл «{name}» ({place}): человек не дал его модели в облаке, его текста здесь нет.",
+    cut: "… дальше не показано: весь файл лежит в {place}",
+    only_files: "Скажи коротко, что в этих файлах, и спроси, что с ними сделать.",
+    recent: "В этом чате приложены: {list}.",
+    brief: "Files attached in the chat (read them whole):",
+    units: ("КБ", "МБ", ','),
 };
 
 /// Проекты голосом (talk/chat.rs): завести, спросить, что в проекте, сказать фразу в проект.

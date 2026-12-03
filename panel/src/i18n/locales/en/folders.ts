@@ -16,6 +16,7 @@ const en: Translation<typeof ru> = {
         Videos: 'Videos',
         Downloads: 'Downloads',
         Pictures: 'Pictures',
+        Chat: 'Chat',
         Music: 'Music',
         Stories: 'Stories',
         Connected: 'Connected',

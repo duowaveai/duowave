@@ -245,6 +245,7 @@ impl PlacementService {
                         | "workshop.changed"
                         | "talk.changed"
                         | "talk.place"
+                        | "talk.dropped"
                         | "works.run"
                         | "home.devices.changed"
                         | "router.deal"

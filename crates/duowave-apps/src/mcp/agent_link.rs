@@ -68,6 +68,11 @@ pub trait OwnRules: Send + Sync {
     fn approval(&self) -> Option<bool>;
     /// Words the task's note adds for the agent: what it may not do. None — the note as before.
     fn note(&self) -> Option<String>;
+    /// The task as the agent's machine reads it: the places of the chat's files where the machine sees them
+    /// (docs/plans/chat-attach.md, 3.4). As it is by default.
+    fn task(&self, task: &str) -> String {
+        task.to_string()
+    }
 }
 
 /// Where the built-in agent's rules are once its service is made: shared by every connection, read by the own one.
@@ -1040,6 +1045,11 @@ impl WorkSystem for LinkedAgent {
         if task.is_empty() {
             return Err(Refusal::because("no task"));
         }
+        // The built-in agent sees the chat's files at its machine's places (its rules know them).
+        let task = match self.rules() {
+            Some(rules) => rules.task(&task),
+            None => task,
+        };
         let me = self.me.upgrade().ok_or_else(|| Refusal::because("the agent is gone"))?;
         let id = format!("{OURS}{}", &crate::utils::ids::uuid().replace('-', "")[..8]);
         let title = start.title.filter(|title| !title.trim().is_empty()).unwrap_or_else(|| cut(&task, 60));

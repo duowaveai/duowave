@@ -79,6 +79,10 @@ const ACCESS_ENDS: &str = "access.endsAt";
 const DEFAULTS_PREFIX: &str = "defaults.";
 const DEFAULTS_FAST: &str = "defaults.fast";
 const DEFAULTS_SMART: &str = "defaults.smart";
+/// The provider's own wait for the first phrase, whole seconds, kept in its `options` (the panel's «Ждать первого
+/// слова»): unset — its preset's (`first_word_ms`), else LLM_TIMEOUT_MS.
+const FIRST_WORD: &str = "firstWordS";
+const FIRST_WORD_MAX_S: u64 = 600;
 
 /// A provider's access as its service told it (DuoWave's): active or not, its kind, the plan, until when, and what its
 /// last refusal asks of the owner. The panel words it by the kind and shows no date (the owner, 22.11): «Пробная
@@ -215,6 +219,8 @@ pub struct ProviderView {
     /// The helper whose model this is: a helper's row, or a model server of this computer (stage 6).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub helper: Option<ProviderHelper>,
+    /// How long it is waited for when its card sets nothing (`options.firstWordS`), in seconds.
+    pub first_word_default_s: u64,
 }
 
 /// The helper behind a provider, for its mark in «Мозг».
@@ -608,7 +614,10 @@ impl BrainService {
         }
         let base_url = address(preset, input.get("baseUrl"))?;
         let title = Some(text(input.get("title"), 60)).filter(|title| !title.is_empty()).unwrap_or(preset.title.into());
-        let options = fields(preset, input.get("options"));
+        let mut options = fields(preset, input.get("options"));
+        if let Some(Some(seconds)) = first_word(input.get("options"))? {
+            options.insert(FIRST_WORD.into(), seconds);
+        }
         let seen = self.seen();
         let (id, view) = {
             let _mutation = self.lock();
@@ -666,6 +675,14 @@ impl BrainService {
                             .filter(|(name, _)| name.starts_with(ACCESS_PREFIX) || name.starts_with(DEFAULTS_PREFIX))
                             .map(|(name, value)| (name.clone(), value.clone())),
                     );
+                    // Not named: the wait stays as it was; named empty: back to the default.
+                    let wait = match first_word(Some(value))? {
+                        None => row.options.get(FIRST_WORD).cloned(),
+                        Some(wait) => wait,
+                    };
+                    if let Some(seconds) = wait {
+                        given.insert(FIRST_WORD.into(), seconds);
+                    }
                     Some(json!(given).to_string())
                 }
                 _ => None,
@@ -1343,6 +1360,7 @@ impl BrainService {
             limit: self.limit_cell(row).and_then(|cell| cell.view()),
             quota: self.limit_cell(row).and_then(|cell| cell.quota()),
             helper,
+            first_word_default_s: self.first_word_default_ms(row).div_ceil(1000),
         }
     }
 
@@ -1466,7 +1484,25 @@ impl BrainService {
             title: title_of(row, seen),
             cloud: cloud_now(row, seen),
             backup: None,
+            first_word_ms: Some(self.first_word_ms(row)),
         }
+    }
+
+    /// How long a round waits for this provider's first phrase: its card's wait, else its default.
+    fn first_word_ms(&self, row: &ProviderRow) -> u64 {
+        row.options
+            .get(FIRST_WORD)
+            .and_then(|seconds| seconds.parse::<u64>().ok())
+            .filter(|seconds| (1..=FIRST_WORD_MAX_S).contains(seconds))
+            .map(|seconds| seconds * 1000)
+            .unwrap_or_else(|| self.first_word_default_ms(row))
+    }
+
+    /// The wait of a provider whose card sets none: its preset's (never shorter than LLM_TIMEOUT_MS), else
+    /// LLM_TIMEOUT_MS.
+    fn first_word_default_ms(&self, row: &ProviderRow) -> u64 {
+        let general = self.config.timeout_ms;
+        preset_of(&row.preset).and_then(|preset| preset.first_word_ms).map_or(general, |ms| ms.max(general))
     }
 
     /// The provider's client, rebuilt when the row (or the provider under its id), its key or the thinking depth
@@ -1727,6 +1763,29 @@ fn address(preset: &ProviderPreset, value: Option<&Value>) -> Result<Option<Stri
     }
 }
 
+/// The card's wait for the first phrase (`options.firstWordS`): not named — None (unchanged); empty — Some(None) (the
+/// default); whole seconds from 1 to FIRST_WORD_MAX_S, as a number or as text.
+fn first_word(options: Option<&Value>) -> Result<Option<Option<String>>, ApiError> {
+    let Some(value) = options.and_then(Value::as_object).and_then(|options| options.get(FIRST_WORD)) else {
+        return Ok(None);
+    };
+    let given = match value {
+        Value::Null => String::new(),
+        Value::Number(number) => number.to_string(),
+        other => text(Some(other), 10),
+    };
+    if given.is_empty() {
+        return Ok(Some(None));
+    }
+    match given.parse::<u64>() {
+        Ok(seconds) if (1..=FIRST_WORD_MAX_S).contains(&seconds) => Ok(Some(Some(seconds.to_string()))),
+        _ => Err(ApiError::bad_request(crate::tr!(
+            "Время ожидания первого слова задаётся целым числом секунд, от 1 до {max}.",
+            max = FIRST_WORD_MAX_S
+        ))),
+    }
+}
+
 fn fields(preset: &ProviderPreset, value: Option<&Value>) -> BTreeMap<String, String> {
     let given = value.and_then(Value::as_object);
     preset
@@ -1746,7 +1805,7 @@ fn fields(preset: &ProviderPreset, value: Option<&Value>) -> BTreeMap<String, St
 enum Where<'a> {
     Row(&'a ProviderRow),
     /// The .env model: its slot for the profile.
-    Env(ModelSlot),
+    Env(Box<ModelSlot>),
 }
 
 /// The helper whose model a pick is.
@@ -1883,7 +1942,7 @@ fn judge_env<'a>(slot: ModelSlot, seen: &Seen) -> Pick<'a> {
         reach,
         whose: None,
         judged: judged(seen, reach, true),
-        at: Where::Env(slot),
+        at: Where::Env(Box::new(slot)),
     }
 }
 
@@ -1959,6 +2018,7 @@ fn words_slot(phrase: String) -> ModelSlot {
         title: crate::tr!("нет модели на связи"),
         cloud: false,
         backup: None,
+        first_word_ms: None,
     }
 }
 
@@ -2314,7 +2374,7 @@ impl BrainService {
     fn slot_of_pick(&self, pick: &Pick, seen: &Seen) -> ModelSlot {
         match &pick.at {
             Where::Row(row) => self.slot_of_row(row, &pick.model, seen),
-            Where::Env(slot) => slot.clone(),
+            Where::Env(slot) => (**slot).clone(),
         }
     }
 
@@ -3052,6 +3112,41 @@ pub mod tests {
         assert!(slot.client.description().ends_with("api.openai.com/v1/responses"), "{}", slot.client.description());
         brain.remove("chatgpt", None).unwrap();
         assert!(secrets.get("oauth:llm:chatgpt").is_none() && secrets.ids("llm:").is_empty());
+    }
+
+    /// The wait for the first word is the provider's (duowaveai/duowave#7): a custom one, where agents are plugged, a
+    /// minute by default; its card's when set; kept by an edit that does not name it; the default again when emptied.
+    #[tokio::test]
+    async fn waits_for_the_first_word_as_the_provider_says() {
+        let (_service, url) = service().await;
+        let (brain, _) = brain();
+        let general = brain.config.timeout_ms;
+        let custom = brain.add(&input(json!({"preset": "custom-openai", "baseUrl": url})), None).unwrap();
+        assert_eq!(custom.first_word_default_s, 60);
+        brain.choose(&object(json!({"fast": {"provider": custom.id, "model": "agent"}})), None).unwrap();
+        let wait = || brain.slot(ModelProfile::Fast).unwrap().first_word_ms;
+        assert_eq!(wait(), Some(60_000));
+        brain.update(&custom.id, &input(json!({"options": {"firstWordS": "90"}})), None).unwrap();
+        assert_eq!(wait(), Some(90_000));
+        let renamed = brain.update(&custom.id, &input(json!({"title": "Агент", "options": {}})), None).unwrap();
+        assert_eq!(renamed.options.get("firstWordS").map(String::as_str), Some("90"));
+        brain.update(&custom.id, &input(json!({"options": {"firstWordS": 120}})), None).unwrap();
+        assert_eq!(wait(), Some(120_000));
+        brain.update(&custom.id, &input(json!({"options": {"firstWordS": ""}})), None).unwrap();
+        assert_eq!(wait(), Some(60_000));
+        for wrong in [json!(0), json!("601"), json!("долго"), json!(1.5)] {
+            assert!(
+                brain.update(&custom.id, &input(json!({"options": {"firstWordS": wrong}})), None).is_err(),
+                "{wrong}"
+            );
+        }
+        assert!(brain
+            .add(&input(json!({"preset": "custom-openai", "baseUrl": url, "options": {"firstWordS": -1}})), None)
+            .is_err());
+        // A service in the cloud waits LLM_TIMEOUT_MS: a backup takes over soon.
+        let cloud = brain.add(&input(json!({"preset": "mistral", "key": "k-test-1234"})), None).unwrap();
+        assert_eq!(cloud.first_word_default_s, general.div_ceil(1000));
+        assert_eq!(brain.slot_of(&cloud.id, "mistral-small-latest").unwrap().first_word_ms, Some(general));
     }
 
     #[tokio::test]

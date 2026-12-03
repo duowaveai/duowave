@@ -74,6 +74,7 @@ export type FromFrame =
     | { type: 'duowave:call'; seq: number; fn: string; input: unknown }
     | { type: 'duowave:file'; seq: number; name: string; address?: string; size?: number }
     | { type: 'duowave:media'; seq: number; name: string }
+    | { type: 'duowave:model-bytes'; seq: number; name: string }
     | { type: 'duowave:open-media'; seq: number; items: Array<{ name: string; title?: string }>; options?: { start?: number; at?: number } }
     | { type: 'duowave:rights'; seq: number; op: 'state' | 'ask' }
     | { type: 'duowave:settings-save'; seq: number; values: Record<string, unknown> }

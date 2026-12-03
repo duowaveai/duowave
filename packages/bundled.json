@@ -64,5 +64,10 @@
     "folder": "neon-snake",
     "origin": "bundled",
     "enabled": true
+  },
+  "p-e59ba6aee1e0": {
+    "folder": "whats-next",
+    "origin": "bundled",
+    "enabled": true
   }
 }

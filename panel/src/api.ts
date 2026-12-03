@@ -537,6 +537,8 @@ export interface ProviderView {
     quota?: ProviderQuota;
     /** Модель помощника: строку ведёт шлюз (адрес и ключ — в «Помощниках»); `builtin` — сервер моделей этого компьютера. */
     helper?: { id: string; name: string; kind: HelperKind; state: HelperState; builtin?: boolean };
+    /** Сколько ждать первого слова модели, если в карточке не задано (`options.firstWordS`), в секундах. */
+    firstWordDefaultS: number;
 }
 
 /** Готовый MCP-сервер из набора шлюза. */
@@ -2006,6 +2008,76 @@ export interface TalkTurn {
     heard?: { by: 'home' | 'cloud'; ms?: number; what?: string };
     voice?: boolean;
     fresh?: boolean;
+    /** Файлы, добавленные у строки (docs/plans/chat-attach.md): их id из `POST /api/v1/talk/files`, до 5. */
+    files?: string[];
+    /** Файлы закрытой папки дома, которые человек отдал модели в облаке: один раз, этот файл. */
+    given?: string[];
+}
+
+/** Вид файла для миниатюры: картинка, документ, другой файл. */
+export type FileKindView = 'picture' | 'document' | 'other';
+
+/** Файл, добавленный у строки и ещё не отправленный: значок над строкой. */
+export interface HeldFile {
+    id: string;
+    name: string;
+    size: number;
+    kind: FileKindView;
+    /** Модель чата в облаке: значок говорит «уйдёт модели в облаке». */
+    cloud: boolean;
+    /** Файл из папки дома, где модели в облаке читать нельзя: значок спрашивает один раз. */
+    ask: boolean;
+    /** Где он лежит, когда его бросили из папки дома. */
+    place?: string;
+}
+
+/** Файл отправленного сообщения: в чате миниатюрой под словами, нажатие открывает его в «Папках». */
+export interface ChatFileView {
+    name: string;
+    /** Адрес шины: `files/project/Ремонт/смета.csv`, `files/home/Chat/кот.jpg`. */
+    address: string;
+    size: number;
+    kind: FileKindView;
+}
+
+/**
+ * Файл у строки чата уходит шлюзу (`POST /api/v1/talk/files`, 25 МБ самое большее): XHR, чтобы значок показывал, сколько
+ * прошло. `onProgress` — доля от 0 до 1.
+ */
+export function uploadTalkFile(file: File, onProgress: (part: number) => void, signal?: AbortSignal): Promise<HeldFile> {
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open('POST', gw(`/api/v1/talk/files?${new URLSearchParams({ name: file.name })}`));
+        for (const [name, value] of Object.entries(authHeaders())) request.setRequestHeader(name, value);
+        request.setRequestHeader('Accept', 'application/json');
+        request.upload.onprogress = (event) => {
+            if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+        };
+        request.onload = () => {
+            if (request.status >= 200 && request.status < 300) {
+                try {
+                    resolve((JSON.parse(request.responseText) as { message: HeldFile }).message);
+                } catch (error) {
+                    reject(error);
+                }
+                return;
+            }
+            reject(new ApiError(request.status, request.responseText));
+        };
+        request.onerror = () => reject(new ApiError(0, ''));
+        signal?.addEventListener('abort', () => request.abort());
+        request.send(file);
+    });
+}
+
+/** Маленькая картинка файла, что ждёт отправки (`<img src>` ключ входа не передаёт). */
+export function fetchHeldPreview(id: string): Promise<Blob> {
+    return fetchAudio(`/api/v1/talk/files/${encodeURIComponent(id)}/preview`);
+}
+
+/** Маленькая картинка файла из папки дома: для миниатюр отправленных сообщений. */
+export function fetchFolderPreview(address: string, size = 160): Promise<Blob> {
+    return fetchAudio(`/api/v1/folders/preview?${new URLSearchParams({ address, size: String(size) })}`);
 }
 
 /**
@@ -2607,7 +2679,44 @@ export type ChatCardView =
           draft?: ChatDraft;
       }
     | { kind: 'day'; day: string }
-    | { kind: 'key'; title: string };
+    | { kind: 'key'; title: string }
+    /** Файлы сообщения человека (docs/plans/chat-attach.md): миниатюры под его словами. */
+    | { kind: 'files'; files: ChatFileView[] }
+    | {
+          /** Дела на сегодня от приложения (docs/plans/day-offers.md): «Начать» у каждого, «Не сегодня», «Настроить». */
+          kind: 'offers';
+          /** Приложение: «Настроить» открывает его страницу. */
+          app: string;
+          title: string;
+          day: string;
+          items: ChatOfferItem[];
+          note?: string;
+          /** `resume`: карточка тишины с одной кнопкой «Включить снова». */
+          ask?: 'resume';
+          /** Ответ, один раз; нет — карточка ждёт. */
+          answer?: ChatOfferAnswer;
+      };
+
+/** Одно дело карточки: «Начать» говорит фразу в его чат, как набранную. */
+export interface ChatOfferItem {
+    title: string;
+    why?: string;
+    phrase: string;
+    thread: string;
+    /** Название проекта; нет — общий чат. */
+    threadTitle?: string;
+    /** Чат закрыт: в архиве или удалён. Тогда «Начать» нет. */
+    closed?: 'archived' | 'gone';
+}
+
+export interface ChatOfferAnswer {
+    started?: number;
+    declined?: boolean;
+    resume?: boolean;
+    /** Пришла следующая карточка, а на эту не ответили. */
+    skipped?: boolean;
+    at?: number;
+}
 
 export interface ChatLineView {
     id: number;
@@ -3084,7 +3193,7 @@ export interface MediaLink {
     /** `/media/v/<ключ>` на шлюзе: `?size=<px>` — фото меньше или кадр видео. */
     url?: string;
     key?: string;
-    kind?: 'image' | 'video' | 'audio';
+    kind?: 'image' | 'video' | 'audio' | 'model';
     mime?: string;
     /** Браузеры показывают его как есть; HEIC и TIFF — только уменьшенными. */
     shown?: boolean;
@@ -3109,7 +3218,7 @@ export interface MediaLinksAsk {
 export interface ScreenWindow {
     id: string;
     title: string;
-    kind: 'image' | 'video' | 'audio';
+    kind: 'image' | 'video' | 'audio' | 'model';
     /** Ссылка шлюза: /media/v/<ключ> (один движок показа). */
     url: string;
     from?: string;
@@ -3147,7 +3256,7 @@ export interface FolderItem {
     name: string;
     address: string;
     folder: boolean;
-    kind: 'folder' | 'image' | 'text' | 'pdf' | 'doc' | 'audio' | 'video' | 'other';
+    kind: 'folder' | 'image' | 'text' | 'pdf' | 'doc' | 'audio' | 'video' | 'model' | 'other';
     size: number;
     modified?: string | null;
     /** Где лежит, когда папка дома есть и на Турбо: его имя для людей (`HouseFiles`). */
@@ -5162,6 +5271,13 @@ export const api = {
     /** Ключ вещи мастерской — сразу в хранилище секретов: в слова чата и в модель он не попадает. */
     saveChatKey: (thread: string, draft: string, key: string, value: string) =>
         post<{ saved: boolean }>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/key`, { draft, key, value }),
+    /** Ответ на карточку дел: один раз; второй раз приходит карточка как есть. */
+    answerOffer: (line: number, answer: { start: number } | { decline: true } | { resume: true }) =>
+        post<{ answer?: ChatOfferAnswer }>(`/api/v1/talk/offers/${line}`, answer),
+    /** Файлы, что ждут отправки, по id: брошенные на окно приложения (`talk.dropped`). */
+    heldFiles: (ids: string[]) => get<HeldFile[]>(`/api/v1/talk/files?${new URLSearchParams({ ids: ids.join(',') })}`),
+    /** Крестик значка: файл уходит из места ожидания. */
+    forgetHeldFile: (id: string) => del<{ removed: string }>(`/api/v1/talk/files/${encodeURIComponent(id)}`),
     /** Проект, который пульт показывает: ухо приложения говорит его фразы туда. */
     talkFocus: (thread: string | null) => put<{ ok: boolean }>('/api/v1/talk/focus', { thread }),
     clientTap: (card: string, tap: string, input?: unknown) => post<ClientTapped>('/api/v1/client/tap', { card, tap, with: input ?? {}, value: input ?? {} }),

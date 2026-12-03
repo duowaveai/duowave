@@ -1026,6 +1026,10 @@ impl App {
         // project's folder is made in the home folder.
         let chat = crate::talk::chat::Chat::new(db.clone(), events.clone(), talk.clone(), Some(memory.clone()));
         chat.set_folders(Arc::new(crate::client::chat::HomeProjects(bus.clone())));
+        // Files attached at the chat's line (docs/plans/chat-attach.md): a station's own gateway takes none.
+        if placement.role() != crate::placement::service::Role::Station {
+            chat.set_files(crate::client::attach::HomeTalkFiles::new(bus.clone()));
+        }
         // The home's search (docs/architecture/search.md): each floor's source of what was there — the works and the
         // chat of «Мозг», the journal of «Уши». The journal's words go to it while the memory keeps words, as the chat.
         let search = crate::search::Search::new(db.clone());
@@ -1849,6 +1853,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::bus::routes::routes())
         .merge(crate::client::routes())
         .merge(crate::client::chat::routes())
+        .merge(crate::client::attach::routes())
         .merge(crate::bus::providers::files::routes::routes())
         .merge(crate::screen::routes::routes())
         .merge(crate::midi::routes::routes())

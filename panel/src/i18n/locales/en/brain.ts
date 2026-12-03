@@ -176,6 +176,12 @@ const en: Translation<typeof ru> = {
     inviteNoCodeShort: 'Sign in without a code',
     inviteHere: 'The invite code is accepted. The gift comes when you sign in on the DuoWave site.',
     inviteGift: 'Get the gift',
+    waitSection: 'Waiting for an answer',
+    waitLabel: 'Wait for the first word, seconds',
+    waitSave: 'Save',
+    waitSub: (seconds) =>
+        `How long to wait for the model to start answering. With the field empty, ${seconds} s. An agent that works first and then sends its whole answer needs more.`,
+    waitSavedNote: 'The wait is saved.',
     modelSection: 'Model',
     modelTypedSub: 'The service did not name its models. Type a model’s name and it becomes the fast one.',
     modelLabel: 'Model name',

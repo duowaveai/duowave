@@ -369,6 +369,81 @@ pub fn last_line(db: &Db, thread: &str) -> rusqlite::Result<Option<Message>> {
     })
 }
 
+/// One line by its id.
+pub fn line(db: &Db, id: i64) -> rusqlite::Result<Option<Message>> {
+    db.with(|c| {
+        c.query_row(&format!("SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE id = ?1"), [id], message_of).optional()
+    })
+}
+
+/// A line's card changes in place (an answer to it); its words and its time stay. False — no such line.
+pub fn set_card(db: &Db, id: i64, card: &Value) -> rusqlite::Result<bool> {
+    db.with(|c| Ok(c.execute("UPDATE talk_messages SET card = ?2 WHERE id = ?1", params![id, card.to_string()])? > 0))
+}
+
+/// `?first, ?first+1, …` for a list of `count` values.
+fn marks(first: usize, count: usize) -> String {
+    (0..count).map(|at| format!("?{}", at + first)).collect::<Vec<_>>().join(", ")
+}
+
+/// The person's own phrases (`who = person`) in these threads since `since`, the newest `limit`, the newest first.
+pub fn own_lines(db: &Db, threads: &[String], since: u64, limit: usize) -> rusqlite::Result<Vec<Message>> {
+    if threads.is_empty() || limit == 0 {
+        return Ok(Vec::new());
+    }
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE thread_id IN ({}) AND who = 'person' AND at >= ?1 AND text != ''
+             ORDER BY at DESC, id DESC LIMIT ?2",
+            marks(3, threads.len())
+        ))?;
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Integer(since as i64), rusqlite::types::Value::Integer(limit as i64)];
+        values.extend(threads.iter().map(|thread| rusqlite::types::Value::Text(thread.clone())));
+        let rows = statement.query_map(rusqlite::params_from_iter(values), message_of)?;
+        rows.collect()
+    })
+}
+
+/// The newest own phrase's id in these threads (0 — none): a mark that something was said since.
+pub fn newest_own(db: &Db, threads: &[String]) -> rusqlite::Result<i64> {
+    if threads.is_empty() {
+        return Ok(0);
+    }
+    db.with(|c| {
+        c.query_row(
+            &format!(
+                "SELECT COALESCE(MAX(id), 0) FROM talk_messages WHERE thread_id IN ({}) AND who = 'person'",
+                marks(1, threads.len())
+            ),
+            rusqlite::params_from_iter(threads.iter()),
+            |row| row.get::<_, i64>(0),
+        )
+    })
+}
+
+/// The lines of a thread with a card of this kind from this app (`card.app`), at or after `since`, the newest first.
+pub fn app_cards(
+    db: &Db,
+    thread: &str,
+    kind: &str,
+    app: &str,
+    since: u64,
+    limit: usize,
+) -> rusqlite::Result<Vec<Message>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE thread_id = ?1 AND card IS NOT NULL AND json_extract(card, '$.kind') = ?2
+               AND json_extract(card, '$.app') = ?3 AND at >= ?4
+             ORDER BY at DESC, id DESC LIMIT ?5"
+        ))?;
+        let rows = statement.query_map(params![thread, kind, app, since as i64, limit as i64], message_of)?;
+        rows.collect()
+    })
+}
+
 /// The lines that carry a card of this work, in time order: the last one is drawn whole, the earlier ones fold.
 pub fn work_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
     db.with(|c| {

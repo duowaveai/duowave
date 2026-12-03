@@ -186,6 +186,21 @@ const LOGOS: Record<string, Logo> = {
             </>
         ),
     },
+    'p-e59ba6aee1e0': { // whats-next
+        bg: 'linear-gradient(150deg, #e6ff86 0%, #a8df3a 50%, #4c8f14 100%)',
+        glyph: () => (
+            <>
+                <path d="M15 13h34a6 6 0 0 1 6 6v21a6 6 0 0 1-6 6H28l-9 7.5V46h-4a6 6 0 0 1-6-6V19a6 6 0 0 1 6-6z" fill={W} />
+                <circle cx="19.5" cy="22" r="4.2" fill="#4c8f14" />
+                <path d="M18.2 19.6l3.9 2.4-3.9 2.4z" fill={W} />
+                <rect x="27" y="19.8" width="20" height="4.4" rx="2.2" fill="#3f7f0f" />
+                <circle cx="19.5" cy="31" r="2.4" fill="#cfeaa0" />
+                <rect x="27" y="29.2" width="16" height="3.6" rx="1.8" fill="#cfeaa0" />
+                <circle cx="19.5" cy="39" r="2.4" fill="#cfeaa0" />
+                <rect x="27" y="37.2" width="12" height="3.6" rx="1.8" fill="#cfeaa0" />
+            </>
+        ),
+    },
     'p-ad07a08e06e1': { // weather
         bg: 'linear-gradient(150deg, #9be3ff 0%, #44a8f0 50%, #1f68cf 100%)',
         glyph: () => (

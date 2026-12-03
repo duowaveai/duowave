@@ -133,6 +133,7 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         voice: phrase.budget.voice,
         fresh: phrase.context.fresh,
         tools: tools_kind(&phrase.hands),
+        files: Vec::new(),
     }
 }
 

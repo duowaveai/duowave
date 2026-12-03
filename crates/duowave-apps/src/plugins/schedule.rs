@@ -193,6 +193,10 @@ pub struct Job {
     /// not carried out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub warm: bool,
+    /// A rhythm `at: "{key}"`: the setting's value its next run was counted with. Another value now counts the next
+    /// run again, so a new time is in force at once, not after the old one ran (docs/plans/day-offers.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyed: Option<String>,
 }
 
 impl Job {
@@ -212,6 +216,7 @@ impl Job {
             pending: None,
             last: None,
             warm: false,
+            keyed: None,
         }
     }
 
@@ -226,6 +231,33 @@ impl Job {
 
     fn repeats(&self) -> bool {
         !matches!(self.when, When::Once { .. })
+    }
+
+    /// The setting a rhythm `at: "{key}"` reads its time from.
+    fn time_key(&self) -> Option<&str> {
+        match &self.when {
+            When::At { at, .. } => at.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')),
+            _ => None,
+        }
+    }
+
+    /// Its next run counted from `after`, with the setting's value the count read.
+    fn count(&mut self, after: i64, zone: Tz, setting: &dyn Fn(&str) -> Option<String>) {
+        self.next_ms = next_after(&self.when, after, zone, setting);
+        self.keyed = self.time_key().and_then(setting);
+    }
+
+    /// Its time setting changed since its next run was counted. A job counted before this was kept (`keyed` none)
+    /// takes the value as it is: a run due after a sleep is not lost to the change.
+    fn time_moved(&mut self, setting: &dyn Fn(&str) -> Option<String>) -> bool {
+        let Some(now) = self.time_key().map(setting) else { return false };
+        match &self.keyed {
+            Some(known) => now.as_ref() != Some(known),
+            None => {
+                self.keyed = now;
+                false
+            }
+        }
     }
 }
 
@@ -417,6 +449,7 @@ fn task_of(input: &Value, now: i64, zone: Tz, permissions: &[Permission]) -> Res
             pending: None,
             last: None,
             warm: false,
+            keyed: None,
         }),
         _ => Err(problems.join("; ")),
     }
@@ -774,7 +807,7 @@ impl Scheduler {
             if !paused {
                 (job.failures, job.problem) = (0, None);
                 if job.repeats() {
-                    job.next_ms = next_after(&job.when, now, zone, &|key| Scheduler::setting(&host, plugin, key));
+                    job.count(now, zone, &|key| Scheduler::setting(&host, plugin, key));
                 }
             }
             self.jobs.set(plugin, jobs);
@@ -806,7 +839,7 @@ impl Scheduler {
         let next = job.next_ms;
         (job.next_ms, job.paused) = (Some(now), false);
         let mut late = 0;
-        self.run(&host, plugin, &package.manifest.permissions, &mut job, now, zone, &mut late).await;
+        self.run(&host, plugin, &package.manifest.permissions, &mut job, now, zone, &mut late, true).await;
         let outcome = job.last.as_ref().map(|last| last.outcome.clone()).unwrap_or_default();
         {
             let _edit = locked(&self.edit);
@@ -862,7 +895,7 @@ impl Scheduler {
                 job.warm = false;
                 if job.repeats() {
                     if let Some(host) = &host {
-                        job.next_ms = next_after(&job.when, now, zone, &|key| Scheduler::setting(host, plugin, key));
+                        job.count(now, zone, &|key| Scheduler::setting(host, plugin, key));
                     }
                     Some(job)
                 } else {
@@ -948,7 +981,7 @@ impl Scheduler {
                 let before = jobs.clone();
                 let mut late = 0;
                 for job in jobs.iter_mut() {
-                    self.run(&host, &plugin, &package.manifest.permissions, job, now, zone, &mut late).await;
+                    self.run(&host, &plugin, &package.manifest.permissions, job, now, zone, &mut late, false).await;
                 }
                 if jobs != before {
                     // A task the code set while the job ran is not lost: only the jobs run are written back.
@@ -1002,12 +1035,13 @@ impl Scheduler {
                     None => jobs.push(Job::first(spec)),
                 }
             }
+            let setting = |key: &str| Scheduler::setting(&host, &plugin, key);
             for job in jobs.iter_mut().filter(|job| job.repeats()) {
                 if job.warm {
                     // Its first run is now, whatever its window: the app's data, as soon as it is in force.
                     job.next_ms.get_or_insert(now);
-                } else if woke || job.next_ms.is_none() {
-                    job.next_ms = next_after(&job.when, now, zone, &|key| Scheduler::setting(&host, &plugin, key));
+                } else if job.time_moved(&setting) || woke || job.next_ms.is_none() {
+                    job.count(now, zone, &setting);
                 }
             }
             if jobs != before {
@@ -1035,7 +1069,7 @@ impl Scheduler {
                     return Err(crate::tr!("больше {SETS_AN_HOUR} в час", SETS_AN_HOUR = SETS_AN_HOUR));
                 }
                 let mut job = task_of(&input, now, zone, &package.manifest.permissions)?;
-                job.next_ms = next_after(&job.when, now, zone, &|key| Scheduler::setting(&host, plugin, key));
+                job.count(now, zone, &|key| Scheduler::setting(&host, plugin, key));
                 let Some(next) = job.next_ms else {
                     return Err(crate::tr!("срок не наступит: нет такого времени"));
                 };
@@ -1116,6 +1150,7 @@ impl Scheduler {
         now: i64,
         zone: Tz,
         late_said: &mut u32,
+        hand: bool,
     ) {
         // Words still waiting for the station go first, while they are still wanted.
         if let Some((text, until)) = job.pending.clone() {
@@ -1145,11 +1180,11 @@ impl Scheduler {
         let warm = std::mem::take(&mut job.warm);
         let late = if warm { 0 } else { now - due };
         // A repeat counts on from now: a slow call or a stop never runs it twice, and what it missed is not caught up.
-        job.next_ms = if job.repeats() {
-            next_after(&job.when, now, zone, &|key| Scheduler::setting(host, plugin, key))
+        if job.repeats() {
+            job.count(now, zone, &|key| Scheduler::setting(host, plugin, key));
         } else {
-            None
-        };
+            job.next_ms = None;
+        }
         let done = |job: &mut Job, outcome: String, level: &str| {
             host.note_line(
                 plugin,
@@ -1170,10 +1205,12 @@ impl Scheduler {
         let began = Instant::now();
         let said = match job.then.handler.clone() {
             Some(handler) => {
-                let input = json!({
-                    "schedule": { "id": job.id, "title": job.title, "due": due, "late": late / 1000 },
-                    "data": job.data,
-                });
+                let mut schedule = json!({ "id": job.id, "title": job.title, "due": due, "late": late / 1000 });
+                if hand {
+                    // «Запустить сейчас» in the panel: a person asked for it, so an app may skip its own «not yet».
+                    schedule["hand"] = json!(true);
+                }
+                let input = json!({ "schedule": schedule, "data": job.data });
                 match host.call(plugin, &handler, input, CallKind::Background).await {
                     Ok(answer) => {
                         job.failures = 0;
@@ -1406,7 +1443,7 @@ mod tests {
     }
 
     const REPEAT: &str = r#"
-        export function brief({ schedule }) { return { say: `Сводка: ${schedule.id}` }; }
+        export function brief({ schedule }) { return { say: `Сводка: ${schedule.id}${schedule.hand ? " вручную" : ""}` }; }
         export function broken() { throw new Error("сломалось"); }
         export function both() { return { say: "Сводка готова", notify: "Сводка: всё спокойно" }; }
         export async function ping() { await host.bus.call("system/notify", "send", { text: "Привет из кода" }); return null; }
@@ -1502,13 +1539,6 @@ mod tests {
     }
 
     async fn with_owner(dir: &std::path::Path) -> (Arc<Scheduler>, Arc<Station>, Arc<PluginHost>, Arc<Owner>) {
-        use crate::config::PluginsConfig;
-        use crate::core::availability::Placement;
-        use crate::core::events::EventBus;
-        use crate::plugins::controller::PluginsDeps;
-        use crate::plugins::registry::tests::write_package;
-        use crate::settings::SettingsService;
-        use crate::skills::media::sources::MediaSources;
         let manifest = json!({
             "schema": 1, "id": "repeat", "version": "1.0.0", "title": "Повторы", "api": "^2", "runs": ["pc"],
             "permissions": ["call:system/schedule", "call:system/voice", "call:system/notify"],
@@ -1520,7 +1550,22 @@ mod tests {
                 { "id": "both", "at": "10:00", "handler": "both" }
             ] }
         });
-        write_package(&dir.join("packages"), &manifest, Some(REPEAT));
+        with_manifest(dir, &manifest).await
+    }
+
+    /// The scheduler with the app `repeat` of this manifest in force.
+    async fn with_manifest(
+        dir: &std::path::Path,
+        manifest: &Value,
+    ) -> (Arc<Scheduler>, Arc<Station>, Arc<PluginHost>, Arc<Owner>) {
+        use crate::config::PluginsConfig;
+        use crate::core::availability::Placement;
+        use crate::core::events::EventBus;
+        use crate::plugins::controller::PluginsDeps;
+        use crate::plugins::registry::tests::write_package;
+        use crate::settings::SettingsService;
+        use crate::skills::media::sources::MediaSources;
+        write_package(&dir.join("packages"), manifest, Some(REPEAT));
         let db = Arc::new(Db::memory());
         let events = EventBus::new();
         let services = Arc::new(Schedules::default());
@@ -1583,6 +1628,73 @@ mod tests {
 
     fn job(scheduler: &Scheduler, id: &str) -> Job {
         scheduler.jobs("repeat").into_iter().find(|job| job.id == id).unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_rhythm_at_a_settings_time_follows_a_new_time_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let manifest = json!({
+            "schema": 1, "id": "repeat", "version": "1.0.0", "title": "Повторы", "api": "^2", "runs": ["pc"],
+            "permissions": ["call:system/schedule"],
+            "settings": [{ "key": "time", "type": "string", "title": "Во сколько", "default": "09:00" }],
+            "contributes": { "schedules": [{ "id": "offer", "at": "{time}", "handler": "brief" }] }
+        });
+        let (scheduler, _station, host, _owner) = with_manifest(dir.path(), &manifest).await;
+        let (now, zone) = (now_ms() as i64, scheduler.zone_now());
+        let at_time = |time: &'static str| {
+            next_after(&job(&scheduler, "offer").when, now, zone, &|_: &str| Some(time.to_string()))
+        };
+        scheduler.reconcile(now, zone);
+        let first = job(&scheduler, "offer");
+        assert_eq!((first.keyed.as_deref(), first.next_ms), (Some("09:00"), at_time("09:00")));
+        let set = |time: &str| {
+            let checked = crate::plugins::controller::CheckedSettings {
+                plain: vec![("time".into(), Some(json!(time)))],
+                private: Vec::new(),
+            };
+            host.keep_settings("repeat", &checked, None).unwrap();
+        };
+        // A new time counts the next run again at the next tick, not after 9:00 came.
+        set("21:30");
+        scheduler.reconcile(now, zone);
+        let moved = job(&scheduler, "offer");
+        assert_eq!((moved.keyed.as_deref(), moved.next_ms), (Some("21:30"), at_time("21:30")));
+        // The same time: the run stays where it was, a run due after a sleep is not moved on.
+        due(&scheduler, &["offer"], 60_000);
+        let waiting = job(&scheduler, "offer").next_ms;
+        scheduler.reconcile(now, zone);
+        assert_eq!(job(&scheduler, "offer").next_ms, waiting);
+    }
+
+    #[test]
+    fn a_job_kept_before_its_time_was_noted_takes_the_time_as_it_is() {
+        let spec = ScheduleSpec {
+            id: "offer".into(),
+            title: "Что дальше".into(),
+            when: When::At { at: "{time}".into(), days: Days::Daily },
+            then: Then { handler: Some("offer".into()), say: None, notify: None },
+        };
+        let nine = |key: &str| (key == "time").then(|| "09:00".to_string());
+        let mut kept = Job { next_ms: Some(1_000), ..Job::of(&spec) };
+        assert!(!kept.time_moved(&nine), "no count: its due run stays");
+        assert_eq!((kept.keyed.as_deref(), kept.next_ms), (Some("09:00"), Some(1_000)));
+        assert!(kept.time_moved(&|_: &str| Some("08:30".to_string())));
+        assert!(kept.time_moved(&|_: &str| None), "the time taken away");
+        let mut fixed = Job::of(&ScheduleSpec { when: When::At { at: "07:30".into(), days: Days::Daily }, ..spec });
+        assert!(!fixed.time_moved(&nine) && fixed.keyed.is_none(), "a fixed time never moves");
+    }
+
+    #[tokio::test]
+    async fn a_hand_run_tells_the_function_a_person_asked_for_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (scheduler, station, _host) = scheduler(dir.path()).await;
+        scheduler.tick().await;
+        due(&scheduler, &["brief"], 1_000);
+        scheduler.tick().await;
+        let next = job(&scheduler, "brief").next_ms;
+        scheduler.run_now("repeat", "brief").await.unwrap();
+        assert_eq!(*station.said.lock().unwrap(), ["Сводка: brief", "Сводка: brief вручную"]);
+        assert_eq!(job(&scheduler, "brief").next_ms, next, "a hand run keeps the rhythm's time");
     }
 
     #[tokio::test]

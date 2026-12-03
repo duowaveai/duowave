@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.22.1"
+version = "0.23.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -40,6 +40,12 @@ tempfile = "3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# Silero VAD (silero: ONNX Runtime through ort, a ready library downloaded at build time, linked in; the model is
+# assets/silero_vad.onnx in the app's resources, tauri.conf.json): the end of a phrase heard by a model, not by the
+# level. Every system the app ships for but a Mac on Intel, for which ort has no ready library: there the energy VAD.
+[target.'cfg(not(all(target_os = "macos", target_arch = "x86_64")))'.dependencies]
+duowave = { path = "../../gateway", features = ["local-asr", "midi", "silero"] }
 
 # The computer's own ear and voice (src/audio_port.rs; docs/plans/audio-interface-3.md, «К3»): AVAudioEngine with the
 # system's voice processing — the echo cancelling FaceTime and Zoom use — and its player node, so the cancelling knows

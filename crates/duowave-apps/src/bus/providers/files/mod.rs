@@ -5,7 +5,8 @@
 //!
 //! - `files/app/<id>/…` — an app's own folder: free for it, unseen by others; `tmp/` in it is cleaned by itself.
 //! - `files/home/<папка>/…` — the household's, in the home folder (`~/DuoWave` in the app): Photos, Documents, Videos,
-//!   Downloads, Pictures; Music and Stories are the household's own music and tales (CONTENT_DIR), read only.
+//!   Downloads, Pictures, Chat (the general chat's attached files); Music and Stories are the household's own music
+//!   and tales (CONTENT_DIR), read only.
 //! - `files/home/Connected/<имя>/…` — what a person attached: a drive, a folder dropped on the desk or picked.
 //! - `files/person/<id>/…` — a person's: personal, open only to a link made for it.
 //! - `files/project/<id>/…` — a project's, in the home folder's Projects.
@@ -113,6 +114,7 @@ pub fn kind_of(name: &str, folder: bool) -> &'static str {
         "doc" | "docx" | "odt" | "pages" | "xls" | "xlsx" | "ppt" | "pptx" => "doc",
         "mp3" | "ogg" | "opus" | "m4a" | "aac" | "flac" | "wav" => "audio",
         "mp4" | "mov" | "m4v" | "mkv" | "avi" | "webm" => "video",
+        "glb" | "3mf" | "stl" | "step" | "stp" | "obj" => "model",
         _ => "other",
     }
 }

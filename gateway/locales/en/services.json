@@ -1198,5 +1198,7 @@
   "Поиск": "Search",
   "Что было дома: работы, чат, журнал запросов": "What was at home: works, the chat, the journal of requests",
   "включён": "on",
-  "не запущен": "not running"
+  "не запущен": "not running",
+  "Время ожидания первого слова задаётся целым числом секунд, от 1 до {max}.": "The wait for the first word is a whole number of seconds, from 1 to {max}.",
+  "Модель {model} не начала отвечать за {seconds} с. Время ожидания меняется в карточке провайдера.": "The model {model} did not start answering within {seconds} s. The wait is set in the provider's card."
 }

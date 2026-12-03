@@ -17,6 +17,9 @@
 //!
 //! - `PUT /api/v1/talk/focus {thread}` — the project the panel shows (null — none): the computer's own ear says its
 //!   phrases there for 10 minutes; the panel says it again while the project stays open.
+//! - `POST /api/v1/talk/offers/{line} {start: n | decline: true | resume: true}` — the person's answer to a card of
+//!   things to do an app put into their chat (docs/plans/day-offers.md, src/talk/offers.rs), once. «Начать» says the
+//!   item's phrase first, as typed, then answers here.
 //!
 //! A phrase is said into a chat by `POST /api/v1/talk` with `thread` (src/talk/routes.rs). The live channel's
 //! `talk.changed` says a chat changed. The right is the talk's (`use:chat`); a key is the admin's (`plugins.manage`).
@@ -55,6 +58,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/threads/{id}/messages", get(lines))
         .route("/api/v1/talk/threads/{id}/key", post(key))
         .route("/api/v1/talk/focus", axum::routing::put(focus))
+        .route("/api/v1/talk/offers/{line}", post(offer_answer))
 }
 
 /// A page of lines at most.
@@ -166,6 +170,45 @@ pub enum LineCard {
     Day { day: String },
     /// A key saved by the chat's card: its name only.
     Key { title: String },
+    /// The files a person's message carried (docs/plans/chat-attach.md): drawn as thumbnails under the words, a tap
+    /// opens one in «Папки».
+    Files { files: Vec<Value> },
+    /// Things to do today from an app (docs/plans/day-offers.md): a row each with «Начать», then «Не сегодня» and
+    /// «Настроить»; or, with `ask: "resume"`, the silence card with «Включить снова».
+    #[serde(rename_all = "camelCase")]
+    Offers {
+        /// The app's id: «Настроить» opens its page.
+        app: String,
+        title: String,
+        day: String,
+        items: Vec<OfferItem>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        ask: Option<String>,
+        /// The person's answer, once: `{started: n}`, `{declined: true}`, `{resume: true}`, or `{skipped: true}` when
+        /// the app's next card came first. None — it waits.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        answer: Option<Value>,
+    },
+}
+
+/// One thing to do on a card. Its chat is read when the line is drawn: a renamed project shows its new name.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OfferItem {
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// What «Начать» says into the chat, as if typed.
+    pub phrase: String,
+    pub thread: String,
+    /// The project's name; none — the general chat.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread_title: Option<String>,
+    /// The chat is closed now: `archived` or `gone`. No «Начать» then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closed: Option<&'static str>,
 }
 
 /// A draft of the workshop as the chat draws it.
@@ -394,6 +437,13 @@ fn draw(
                     .and_then(|card| card.get("title"))
                     .and_then(Value::as_str)
                     .map(|title| LineCard::Key { title: title.to_string() }),
+                Some(crate::talk::offers::KIND) => offers_of(chat, line),
+                Some(crate::talk::attach::CARD) => line
+                    .card
+                    .as_ref()
+                    .and_then(|card| card.get("files"))
+                    .and_then(Value::as_array)
+                    .map(|files| LineCard::Files { files: files.clone() }),
                 _ => None,
             };
             let place = (line.channel.as_deref() == Some("speaker"))
@@ -412,6 +462,61 @@ fn draw(
             }
         })
         .collect()
+}
+
+/// A card of things to do as the panel draws it: each item's chat as it is now.
+fn offers_of(chat: &Chat, line: &Message) -> Option<LineCard> {
+    let card = line.card.as_ref()?;
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_string);
+    let items = card
+        .get("items")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|item| {
+                    let thread = text(item, "thread").unwrap_or_default();
+                    let found = threads::thread(chat.db(), &thread).ok().flatten();
+                    let closed = match &found {
+                        None => Some("gone"),
+                        Some(found) if found.archived => Some("archived"),
+                        Some(_) => None,
+                    };
+                    OfferItem {
+                        title: text(item, "title").unwrap_or_default(),
+                        why: text(item, "why"),
+                        phrase: text(item, "phrase").unwrap_or_default(),
+                        thread_title: found.filter(|found| found.kind == ThreadKind::Project).map(|found| found.title),
+                        thread,
+                        closed,
+                    }
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Some(LineCard::Offers {
+        app: text(card, "app").unwrap_or_default(),
+        title: text(card, "title").unwrap_or_default(),
+        day: text(card, "day").unwrap_or_default(),
+        items,
+        note: text(card, "note"),
+        ask: text(card, "ask"),
+        answer: card.get("answer").filter(|answer| !answer.is_null()).cloned(),
+    })
+}
+
+/// The person's answer to a card of things to do: written into the card once; the card comes back.
+async fn offer_answer(
+    Uses(chat): Uses<Arc<Chat>>,
+    caller: Caller,
+    Path(line): Path<String>,
+    Body(body): Body<Value>,
+) -> ApiResult<Value> {
+    let principal = signed_in(&caller)?;
+    let line: i64 = line.parse().map_err(|_| ApiError::not_found(crate::tr!("Такой карточки нет.")))?;
+    let answer = crate::talk::offers::Answer::of(&body)
+        .ok_or_else(|| ApiError::bad_request(crate::tr!("Ответ карточки: start, decline или resume.")))?;
+    Ok(ok(crate::talk::offers::answer(&chat, &principal, line, answer, now_ms())?))
 }
 
 /// The work a line carries, and when it began (a work's id can come again after a month).

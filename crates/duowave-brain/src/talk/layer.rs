@@ -50,6 +50,9 @@ pub struct TalkLayer {
     /// Each device's last phrase as heard: a work system named in it, when the model did not pass it on (the hand
     /// check of 27.11).
     pub(super) last_heard: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// Each device's files attached at the chat's line lately, the newest last (attach.rs): «Сейчас» names them, a
+    /// work begun soon after gets their places.
+    files: std::sync::Mutex<std::collections::HashMap<String, Vec<super::attach::ChatFile>>>,
     pub(super) words_kept: OnceLock<Arc<crate::settings::SettingsService>>,
     /// The workshop's door of each device (door.rs).
     pub door: super::door::Door,
@@ -103,6 +106,9 @@ pub const REMEMBERED_MS: u64 = 30 * 60_000;
 /// time a run takes to show itself after its work began, with room to spare.
 pub const SETTLE_AFTER_MS: u64 = 60_000;
 
+/// A work begun this long after files were attached on its device gets their places in its brief.
+pub const FILES_FOR_WORK_MS: u64 = 30 * 60_000;
+
 impl TalkLayer {
     /// The layer over the works the table keeps: what went on when the gateway stopped is interrupted.
     pub fn new(db: Option<Arc<Db>>, events: EventBus) -> Arc<TalkLayer> {
@@ -111,6 +117,7 @@ impl TalkLayer {
             works: Works::open(db),
             own_words: RwLock::new(Vec::new()),
             last_heard: std::sync::Mutex::new(std::collections::HashMap::new()),
+            files: std::sync::Mutex::new(std::collections::HashMap::new()),
             words_kept: OnceLock::new(),
             door: super::door::Door::default(),
             asked: super::asked::Asked::default(),
@@ -835,7 +842,40 @@ impl TalkLayer {
             .collect();
         let door = self.door.is_open(device);
         let sources = Sources { works: &works, doing: &doing, desk: &desk, door, now: now_ms() };
-        now::block(pack::of(lang), &sources)
+        let block = now::block(pack::of(lang), &sources);
+        // The chat's last files: their names stay known after the history starts over (docs/plans/chat-attach.md).
+        let files = self.chat_files(device);
+        match super::attach::recent_line(&files, pack::of(lang)) {
+            Some(line) if block.is_empty() => line,
+            Some(line) => format!("{block}\n{line}"),
+            None => block,
+        }
+    }
+
+    /// Files attached at the chat's line on a device: kept for «Сейчас» and for a work begun soon after.
+    pub fn attached(&self, device: &str, files: &[super::attach::AttachedFile]) {
+        let at = now_ms();
+        let mut kept = self.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let list = kept.entry(device.to_string()).or_default();
+        list.retain(|known| files.iter().all(|file| file.path != known.path));
+        list.extend(files.iter().map(|file| super::attach::ChatFile::of(file, at)));
+        let over = list.len().saturating_sub(super::attach::RECENT);
+        list.drain(..over);
+    }
+
+    /// The device's files attached lately, the newest last.
+    pub fn chat_files(&self, device: &str) -> Vec<super::attach::ChatFile> {
+        self.files.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(device).cloned().unwrap_or_default()
+    }
+
+    /// The files a work begun now on a device gets: those of the last message with files, when it was lately.
+    pub fn files_for_work(&self, device: &str) -> Vec<super::attach::ChatFile> {
+        let files = self.chat_files(device);
+        let Some(last) = files.last().map(|file| file.at) else { return Vec::new() };
+        if now_ms().saturating_sub(last) > FILES_FOR_WORK_MS {
+            return Vec::new();
+        }
+        files.into_iter().filter(|file| file.at == last).collect()
     }
 
     /// The works of the whole home, this device's first, each side the newest first (docs/plans/audio-interface-3.md,

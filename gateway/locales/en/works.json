@@ -167,5 +167,22 @@
   "Такого ключа этой вещи не нужно.": "This thing needs no such key.",
   "Ключ «{title}» сохранён.": "Key «{title}» saved.",
   "Разрешено без вопроса: {what}": "Allowed without asking: {what}",
-  "Не разрешено настройкой «Что ему можно»: {what}": "Not allowed by “What it may do”: {what}"
+  "Не разрешено настройкой «Что ему можно»: {what}": "Not allowed by “What it may do”: {what}",
+  "offer: нужен thread, общий чат человека из context": "offer: thread is needed, the general chat of a person from context",
+  "offer: такого общего чата нет среди людей из context": "offer: no such general chat among the people from context",
+  "не больше {count} карточек в день в одном чате": "at most {count} cards a day in one chat",
+  "offer: ask «{ask}» не бывает, есть только resume": "offer: there is no ask “{ask}”, only resume",
+  "{n}: у карточки «Включить снова» дел нет": "{n}: the card “Turn on again” has no things to do",
+  "{n}: не больше {max} дел": "{n}: at most {max} things to do",
+  "нет ни одного дела": "not one thing to do",
+  "offer: карточка пустая ({why})": "offer: the card is empty ({why})",
+  "offer: у карточки «Включить снова» нужен text": "offer: the card “Turn on again” needs text",
+  "карточка не записалась": "the card was not saved",
+  "нет phrase": "no phrase",
+  "phrase длиннее {max} знаков": "phrase is longer than {max} characters",
+  "нет thread": "no thread",
+  "чата {thread} человек не видит": "the person does not see chat {thread}",
+  "проект «{title}» в архиве": "project “{title}” is archived",
+  "Такого ответа у этой карточки нет.": "This card has no such answer.",
+  "Ответ карточки: start, decline или resume.": "A card's answer: start, decline or resume."
 }

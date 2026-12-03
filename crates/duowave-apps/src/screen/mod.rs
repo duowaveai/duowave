@@ -32,6 +32,8 @@ pub enum Kind {
     Image,
     Video,
     Audio,
+    /// A 3D model (`.glb`, docs/plans/models-3d.md): turned with the mouse, nothing plays.
+    Model,
 }
 
 impl Kind {
@@ -40,6 +42,7 @@ impl Kind {
             "image" => Some(Kind::Image),
             "video" => Some(Kind::Video),
             "audio" => Some(Kind::Audio),
+            "model" => Some(Kind::Model),
             _ => None,
         }
     }
@@ -66,6 +69,7 @@ impl Kind {
             "звук" | "музыка" | "музыку" | "песня" | "песню" | "аудио" | "запись" | "audio" => {
                 Some(Kind::Audio)
             }
+            "модель" | "модельку" | "3d" | "model" => Some(Kind::Model),
             _ => None,
         }
     }
@@ -356,7 +360,7 @@ impl Screen {
                 let mut contents = Vec::new();
                 for item in items {
                     let kind = item.get("kind").and_then(Value::as_str).and_then(Kind::parse);
-                    let kind = kind.ok_or_else(|| crate::tr!("kind — image, video или audio"))?;
+                    let kind = kind.ok_or_else(|| crate::tr!("kind — image, video, audio или model"))?;
                     let text = |key: &str| item.get(key).and_then(Value::as_str).map(str::to_string);
                     contents.push(Content {
                         kind,

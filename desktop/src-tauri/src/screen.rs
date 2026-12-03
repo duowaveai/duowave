@@ -79,6 +79,8 @@ fn show(app: &AppHandle, windows: &[Window], port: u16) {
             Kind::Image => (900.0, 680.0),
             Kind::Video => (960.0, 600.0),
             Kind::Audio => (460.0, 240.0),
+            // A model turns in the window: room as for a picture.
+            Kind::Model => (900.0, 680.0),
         };
         let step = 36.0 * (at % 8) as f64;
         let built = WebviewWindowBuilder::new(app, &name, WebviewUrl::External(url))

@@ -147,6 +147,8 @@ export function liveTripOf(request: RequestView | undefined, now: number, nodes:
             return { stage: 'done', lit: [], caption: [title, sub], label: `${title}. ${sub}` };
         }
         case 'silent':
+            // Текст ответа был, а звука нет (голос не собрался): не «не расслышала».
+            if (request.answer?.trim()) return { stage: 'done', lit: [], caption: [tr.trip.noSound, tr.trip.textWithoutVoice], label: tr.trip.labelNoSound };
             return {
                 stage: 'done',
                 lit: [],
@@ -273,7 +275,7 @@ export function statusOf(request: RequestView): { cls: string; label: string } {
         case 'answered':
             return { cls: 'pill-off', label: request.ms !== undefined ? seconds(request.ms) : tr.trip.answer };
         case 'silent':
-            return { cls: 'pill-off', label: tr.trip.silence };
+            return { cls: 'pill-off', label: request.answer?.trim() ? tr.trip.noSoundShort : tr.trip.silence };
         case 'cancelled':
             return { cls: 'pill-off', label: tr.trip.cancelledShort };
         default:

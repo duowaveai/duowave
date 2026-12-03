@@ -42,6 +42,9 @@ const en: Translation<typeof ru> = {
     noAnswer: 'No answer',
     nothingToSay: 'nothing to say',
     labelNoAnswer: 'There was no answer',
+    noSound: 'Answer without sound',
+    textWithoutVoice: 'the text was there, the voice was not',
+    labelNoSound: 'There was an answer, but no sound',
     cancelled: 'Interrupted',
     labelCancelled: (why) => `Interrupted: ${why}`,
     failed: 'Failed',
@@ -75,6 +78,7 @@ const en: Translation<typeof ru> = {
     going: 'running',
     answer: 'answer',
     silence: 'silence',
+    noSoundShort: 'no sound',
     cancelledShort: 'interrupted',
     error: 'error',
 };

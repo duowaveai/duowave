@@ -782,6 +782,7 @@ async fn the_panel_s_chat_answers_on_the_card_and_without_it_from_the_next_phras
         voice: false,
         fresh: false,
         tools: crate::skills::tools::ToolsKind::Conversation,
+        files: Vec::new(),
     };
     let mut first = crate::thinking::panel::talk(&ours, &principal, &typed("Привет"));
     let mut seen = Vec::new();

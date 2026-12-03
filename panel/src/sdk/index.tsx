@@ -232,3 +232,6 @@ export function Pill({ tone = 'off', children }: { tone?: 'own' | 'yandex' | 'ag
 
 // Языки для приложений (docs/plans/i18n.md): язык пульта и тексты приложения по нему — те же, что в окошке.
 export { useLocale, useT, translate as t, pickText as pick } from '../i18n/app';
+// Общий 3D-просмотр (docs/plans/models-3d.md): встроенным — сам компонент (`src` — адрес движка показа или `load` —
+// байты); окну приложения — обёртка по пути своей папки (src/frame/sdk.tsx).
+export { Model3D } from '../media/model3d';

@@ -10,10 +10,12 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { ChatCardView, ChatDraft, ChatLineView, ChatPageView, ClientCardView, DraftView, ThreadView, api, problemOf } from '../api';
+import { ChatCardView, ChatDraft, ChatFileView, ChatLineView, ChatOfferItem, ChatPageView, ClientCardView, DraftView, ThreadView, api, fetchFolderPreview, fetchHeldPreview, problemOf } from '../api';
 import { CardView, drawable, type CardData } from '../cards/card';
 import { intoKeyField, noteTalkChange, offerKeyField, onPhone, talkThread, useNarrow, useTalkVersion } from '../chat/state';
 import { Pending, sendLine, usePending } from '../chat/send';
+import { addDropped, addFiles, answerChip, chipsReady, onDropped, removeChip, takeChips, useChips, waiting, type Chip as FileChipView } from '../chat/attach';
+import { FileThumb } from '../kit/file-thumb';
 import { closeFace } from '../face/state';
 import { locale, tr } from '../i18n';
 import { Aside, Line, LineInput } from '../kit/frame';
@@ -298,11 +300,12 @@ function whereOf(line: ChatLineView): { where: string; Icon: (props: KIconProps)
     }
 }
 
-/** The person's phrase: a grey bubble on the right, where and when it was said under it. */
-function Person({ text, from, pending }: { text: string; from: ComponentChildren; pending?: boolean }) {
+/** The person's phrase: a grey bubble on the right, the message's files under it, where and when it was said last. */
+function Person({ text, from, pending, files }: { text: string; from: ComponentChildren; pending?: boolean; files?: ComponentChildren }) {
     return (
         <div class={`k-chat-person${pending ? ' is-pending' : ''}`}>
-            <p class="k-chat-bubble">{text}</p>
+            {text && <p class="k-chat-bubble">{text}</p>}
+            {files && <div class="k-chat-sent-files">{files}</div>}
             <span class="k-chat-from">{from}</span>
         </div>
     );
@@ -319,6 +322,28 @@ function Character({ text, live, tone, children }: { text?: string; live?: boole
     );
 }
 
+/** «files/project/Ремонт/смета.csv» → «files/project/Ремонт»: «Папки» open the folder the file lies in. */
+const folderOfFile = (address: string) => address.slice(0, Math.max(address.lastIndexOf('/'), 0)) || undefined;
+
+/** A sent message's files: the same thumbnails as on the line; a tap opens the file's folder in «Папки». */
+function SentFiles({ files }: { files: ChatFileView[] }) {
+    const panel = usePanel();
+    return (
+        <>
+            {files.map((file) => (
+                <FileThumb
+                    key={file.address}
+                    name={file.name}
+                    size={file.size}
+                    kind={file.kind}
+                    picture={file.kind === 'picture' ? () => fetchFolderPreview(file.address) : undefined}
+                    onOpen={() => panel.go('folders', folderOfFile(file.address))}
+                />
+            ))}
+        </>
+    );
+}
+
 /** One line of the talk. */
 function Said({ line, thread, onFit }: { line: ChatLineView; thread: string; onFit?: (fitting: Fitting) => void }) {
     if (line.card?.kind === 'day') return <DayLine day={line.card.day} text={line.text} />;
@@ -331,6 +356,7 @@ function Said({ line, thread, onFit }: { line: ChatLineView; thread: string; onF
         return (
             <Person
                 text={line.text}
+                files={line.card?.kind === 'files' && line.card.files.length > 0 && <SentFiles files={line.card.files} />}
                 from={
                     <>
                         <Icon size={14} />
@@ -339,6 +365,14 @@ function Said({ line, thread, onFit }: { line: ChatLineView; thread: string; onF
                     </>
                 }
             />
+        );
+    }
+    if (line.card?.kind === 'offers') {
+        // An answered card is one line: the greeting above it has done its work.
+        return (
+            <Character text={line.card.answer ? undefined : line.text}>
+                <OffersCard line={line} card={line.card} />
+            </Character>
         );
     }
     return <Character text={line.text}>{line.card?.kind === 'work' && <WorkCard card={line.card} thread={thread} at={line.at} onFit={onFit} />}</Character>;
@@ -353,6 +387,18 @@ function PendingLines({ item }: { item: Pending }) {
             <Person
                 pending
                 text={item.text}
+                files={
+                    item.files &&
+                    item.files.map((file) => (
+                        <FileThumb
+                            key={file.id}
+                            name={file.name}
+                            size={file.size}
+                            kind={file.kind}
+                            picture={file.local ?? (file.kind === 'picture' ? () => fetchHeldPreview(file.id) : undefined)}
+                        />
+                    ))
+                }
                 from={
                     <>
                         <Icon size={14} />
@@ -393,6 +439,101 @@ function Folded({ title, label }: { title: string; label?: string }) {
             <span class="k-chat-folded-title">{title}</span>
             {label && <span class="k-small">{label}</span>}
         </div>
+    );
+}
+
+// ─── Дела на сегодня ─────────────────────────────────────────
+
+type OffersCardView = Extract<ChatCardView, { kind: 'offers' }>;
+
+/** An answered card in one line: what came of it. */
+function offerFolded(card: OffersCardView): string {
+    const t = tr.chat;
+    const answer = card.answer ?? {};
+    if (answer.started !== undefined) {
+        const item = card.items[answer.started];
+        return t.offerStarted(item?.threadTitle ?? null, item?.title ?? '');
+    }
+    if (answer.declined) return t.offerDeclined;
+    if (answer.resume) return t.offerResumed;
+    return t.offerSkipped;
+}
+
+/**
+ * Things to do today from an app (docs/plans/day-offers.md): up to three rows, each with its chat, why and «Начать»;
+ * under them «Не сегодня» and «Настроить». «Начать» says the item's phrase into its chat first, as if typed, then
+ * answers the card; a project's item opens the project. The silence card has «Включить снова». Answered, it folds.
+ */
+function OffersCard({ line, card }: { line: ChatLineView; card: OffersCardView }) {
+    const t = tr.chat;
+    const panel = usePanel();
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    if (card.answer) return <Folded title={offerFolded(card)} />;
+    const answer = (body: Parameters<typeof api.answerOffer>[1]) => {
+        setBusy(true);
+        setProblem(null);
+        api.answerOffer(line.id, body)
+            .then(() => noteTalkChange('talk.changed'))
+            .catch((error) => setProblem(problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    const start = (item: ChatOfferItem, at: number) => {
+        // The general chat is the line's own (no thread): the phrase shows at once where the card is.
+        sendLine(item.phrase, item.threadTitle ? item.thread : undefined);
+        answer({ start: at });
+        if (item.threadTitle) panel.go('projects', item.thread);
+    };
+    const settings = () => panel.go('apps', 'list', card.app);
+    const said = problem && (
+        <p class="k-small" role="status">
+            {problem}
+        </p>
+    );
+    if (card.ask === 'resume')
+        return (
+            <Card label={t.offersLabel(card.title)}>
+                <CardActions>
+                    <Button kind="dark" disabled={busy} onClick={() => answer({ resume: true })}>
+                        {t.offerResume}
+                    </Button>
+                    <Button kind="ghost" onClick={settings}>
+                        {t.offerSettings}
+                    </Button>
+                </CardActions>
+                {said}
+            </Card>
+        );
+    return (
+        <Card label={t.offersLabel(card.title)}>
+            <ul class="k-chat-offers">
+                {card.items.map((item, at) => (
+                    <li key={at} class="k-chat-offer">
+                        <div class="k-chat-offer-text">
+                            <span class="k-chat-offer-title">{item.title}</span>
+                            <span class="k-small">{[item.threadTitle ?? t.offerGeneral, item.why].filter(Boolean).join(' · ')}</span>
+                        </div>
+                        {item.closed ? (
+                            <span class="k-small">{item.closed === 'archived' ? t.offerArchived : t.offerGone}</span>
+                        ) : (
+                            <Button kind={at === 0 ? 'dark' : 'plain'} size="sm" disabled={busy} title={t.offerPhrase(item.phrase)} onClick={() => start(item, at)}>
+                                {t.offerStart}
+                            </Button>
+                        )}
+                    </li>
+                ))}
+            </ul>
+            {card.note && <p class="k-small k-chat-offer-note">{card.note}</p>}
+            <CardActions>
+                <Button disabled={busy} onClick={() => answer({ decline: true })}>
+                    {t.offerNotToday}
+                </Button>
+                <Button kind="ghost" onClick={settings}>
+                    {t.offerSettings}
+                </Button>
+            </CardActions>
+            {said}
+        </Card>
     );
 }
 
@@ -773,19 +914,31 @@ export function FittingPane({ fitting, onClose }: { fitting: Fitting; onClose: (
 const talkBox: { fill: ((text: string) => void) | null; ask: ((hint: string) => void) | null } = { fill: null, ask: null };
 
 /**
- * The line «Напишите или скажите…» (board `Main`): «+» opens the folder, the field, the dark «Отправить». What is typed
- * goes to the general chat or to the open project; a key typed here goes into the key field that waits for it. What is
- * said goes by the dock's microphone into the same chat (chat/state.ts `talkThread`, voice/speak.ts).
+ * The line «Напишите или скажите…» (board `Main`): «+» adds files (docs/plans/chat-attach.md), the field, the dark
+ * «Отправить». What is typed goes to the general chat or to the open project; a key typed here goes into the key field
+ * that waits for it. What is said goes by the dock's microphone into the same chat (chat/state.ts `talkThread`,
+ * voice/speak.ts). Files come by «+» (the system's window), a paste, or a drop; they stand as chips over the line.
  */
-export function TalkLine({ thread, title, folder }: { thread?: string; title?: string; folder?: string }) {
+export function TalkLine({ thread, title }: { thread?: string; title?: string; folder?: string }) {
     const t = tr.chat;
-    const panel = usePanel();
     // On a phone the field is narrow: the short words of the board `PhChat`, in a project too.
     const small = useNarrow();
     const [text, setText] = useState('');
     const [note, setNote] = useState<string | null>(null);
     const [hint, setHint] = useState<string | null>(null);
     const input = useRef<HTMLTextAreaElement>(null);
+    const picker = useRef<HTMLInputElement>(null);
+    const chips = useChips(thread);
+    const add = (files: File[]) => setNote(addFiles(thread, files));
+    useEffect(() => {
+        onDropped((ids) => {
+            addDropped(thread, ids)
+                .then(setNote)
+                .catch((error) => setNote(problemOf(error)));
+            input.current?.focus();
+        });
+        return () => onDropped(null);
+    }, [thread]);
     useEffect(() => {
         input.current?.setAttribute('enterkeyhint', 'send');
         talkBox.fill = (value) => {
@@ -808,23 +961,40 @@ export function TalkLine({ thread, title, folder }: { thread?: string; title?: s
         node.style.height = 'auto';
         node.style.height = `${Math.min(node.scrollHeight, 200)}px`;
     }, [text]);
-    const ready = text.trim().length > 0;
+    const held = chips.filter((chip) => chip.held);
+    const ready = (text.trim().length > 0 || held.length > 0) && chipsReady(thread);
     const send = () => {
         const value = text.trim();
-        if (!value) return;
-        setText('');
-        setHint(null);
-        if (intoKeyField(value)) {
+        if (!ready) {
+            if (chips.some(waiting)) setNote(chips.some((chip) => chip.part !== undefined) ? t.filesGoing : t.filesAsk);
+            return;
+        }
+        if (value && held.length === 0 && intoKeyField(value)) {
+            setText('');
+            setHint(null);
             setNote(t.keyInLine);
             return;
         }
+        setText('');
+        setHint(null);
         setNote(null);
-        sendLine(value, thread ?? talkThread());
+        sendLine(value, thread ?? talkThread(), takeChips(thread));
     };
-    const openFolder = () => panel.go('folders', folder ? `files/project/${folder}` : undefined);
+    const cloud = held.some((chip) => chip.held!.cloud);
     return (
         <Line
             label={title ? t.lineProjectLabel(title) : t.lineLabel}
+            onDropFiles={add}
+            chips={
+                chips.length > 0 && (
+                    <>
+                        {chips.map((chip) => (
+                            <FileChip key={chip.key} chip={chip} thread={thread} />
+                        ))}
+                        {cloud && <p class="k-small k-chat-line-cloud">{t.filesCloud}</p>}
+                    </>
+                )
+            }
             files={
                 note && (
                     <p class="k-small k-chat-line-note" role="status">
@@ -833,16 +1003,54 @@ export function TalkLine({ thread, title, folder }: { thread?: string; title?: s
                 )
             }
         >
-            <IconButton label={folder ? t.attachProject : t.attach} icon={KPlus} onClick={openFolder} />
+            <IconButton label={t.attach} icon={KPlus} onClick={() => picker.current?.click()} />
+            <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                onChange={(event) => {
+                    const node = event.currentTarget;
+                    add([...(node.files ?? [])]);
+                    node.value = '';
+                }}
+            />
             <LineInput
                 inputRef={input}
                 value={text}
                 onInput={setText}
                 onEnter={send}
+                onPasteFiles={add}
                 placeholder={hint ?? (title && !small ? t.projectPlaceholder : t.placeholder)}
                 label={title ? t.projectMessage(title) : t.message}
             />
             <IconButton label={t.send} icon={KSend} kind={ready ? 'dark' : 'chip'} aria-disabled={!ready || undefined} onClick={send} />
         </Line>
+    );
+}
+
+/** One file over the line: its thumbnail, a cross, and the question for a file of a closed home folder. */
+function FileChip({ chip, thread }: { chip: FileChipView; thread?: string }) {
+    const t = tr.chat;
+    const id = chip.held?.id;
+    const picture = chip.local ?? (id && chip.kind === 'picture' ? () => fetchHeldPreview(id) : undefined);
+    const note = chip.error ?? (chip.kind === 'picture' && chip.held ? t.pictureUnseen : chip.answer === 'keep' ? t.fileKept : undefined);
+    return (
+        <div class={`k-chat-chip${chip.error ? ' is-failed' : ''}`}>
+            <FileThumb name={chip.name} size={chip.size} kind={chip.kind} picture={picture} part={chip.part} note={note}>
+                <IconButton label={t.removeFile(chip.name)} icon={KClose} kind="plain" size={14} class="k-chat-chip-x" onClick={() => removeChip(thread, chip.key)} />
+            </FileThumb>
+            {chip.held?.ask && !chip.answer && (
+                <div class="k-chat-chip-ask" role="group" aria-label={t.giveFile}>
+                    <span>{t.giveFile}</span>
+                    <Button kind="dark" size="sm" onClick={() => answerChip(thread, chip.key, true)}>
+                        {t.giveYes}
+                    </Button>
+                    <Button size="sm" onClick={() => answerChip(thread, chip.key, false)}>
+                        {t.giveNo}
+                    </Button>
+                </div>
+            )}
+        </div>
     );
 }

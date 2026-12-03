@@ -169,6 +169,11 @@ pub struct ProviderPreset {
     pub brand: Option<&'static str>,
     /// The order on the panel: the owner's providers first (06.11: Claude, OpenAI/OpenRouter, local, Russian, custom).
     pub order: u32,
+    /// How long a round waits for the first phrase by default, when the provider's card sets nothing; None —
+    /// LLM_TIMEOUT_MS. The custom ones wait longer: an agent behind such an address (Hermes's API server) sends its
+    /// answer whole once it has worked — live 03.12 (duowaveai/duowave#7): 14.4 s, cut at 10 s.
+    #[serde(skip)]
+    pub first_word_ms: Option<u64>,
 }
 
 const BLANK: ProviderPreset = ProviderPreset {
@@ -191,7 +196,12 @@ const BLANK: ProviderPreset = ProviderPreset {
     local: false,
     brand: None,
     order: 0,
+    first_word_ms: None,
 };
+
+/// The first phrase's wait of the custom providers (`first_word_ms`): a minute. The station is kept waiting meanwhile
+/// (an early response at 10 s, then ANSWER_WAIT_MAX_MS before the answer is deferred).
+pub const CUSTOM_FIRST_WORD_MS: u64 = 60_000;
 
 /// The preset of a helper's model (docs/plans/home-and-helpers.md, stage 4): its row is the gateway's own, made and
 /// changed with the helper — never offered, added or edited in the panel.
@@ -365,6 +375,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         editable_url: true,
         needs_key: false,
         order: 12,
+        first_word_ms: Some(CUSTOM_FIRST_WORD_MS),
         ..BLANK
     },
     ProviderPreset {
@@ -374,6 +385,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         kind: ProviderKind::Anthropic,
         editable_url: true,
         order: 13,
+        first_word_ms: Some(CUSTOM_FIRST_WORD_MS),
         ..BLANK
     },
     // Hidden: a helper's model, at its `/home/v1/llm` (`BrainView.presets` leaves it out).

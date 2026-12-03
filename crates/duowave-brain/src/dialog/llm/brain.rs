@@ -39,6 +39,9 @@ pub struct ModelSlot {
     pub cloud: bool,
     /// The model that answers when this one gives no answer (the panel's «Запасная»), shared by the answer's rounds.
     pub backup: Option<Arc<Backup>>,
+    /// How long a round waits for this model's first phrase: its provider's own wait (the panel's «Ждать первого
+    /// слова»); None — LLM_TIMEOUT_MS. An agent behind an address (Hermes) answers whole, after it has worked.
+    pub first_word_ms: Option<u64>,
 }
 
 /// A backup for one answer: once it took over, the answer's later rounds go to it straight away — they do not wait
@@ -251,6 +254,7 @@ impl BrainSource for EnvBrain {
             title: self.title.clone(),
             cloud: self.cloud(),
             backup: None,
+            first_word_ms: None,
         })
     }
 

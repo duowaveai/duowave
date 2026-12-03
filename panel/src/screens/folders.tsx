@@ -352,8 +352,8 @@ function Tick({ label, on, disabled, amber, hint, onChange }: { label: string; o
     );
 }
 
-/** Фото, видео и звук — то, что открывает просмотрщик пульта. */
-const MEDIA = new Set(['image', 'video', 'audio']);
+/** Фото, видео, звук и 3D-модели — то, что открывает просмотрщик пульта. */
+const MEDIA = new Set(['image', 'video', 'audio', 'model']);
 
 /** Что в папке: страницами, папки первыми; фото и кадры видео — уменьшенными, у видео и звука — длительность. */
 function Browser({ root }: { root: string }) {
@@ -491,7 +491,7 @@ function Tile({ item, link }: { item: FolderItem; link?: MediaLink }) {
                 <img class="folders-thumb" src={mediaSrc(link!, 256)} alt="" loading="lazy" onError={() => setBroken(true)} />
             ) : (
                 <span class={`folders-kind folders-kind-${item.kind}`}>
-                    {item.kind === 'audio' ? <IconMusic size={26} /> : item.kind === 'video' ? <IconPlay size={22} /> : item.kind === 'image' ? tr.folders.photo : item.kind}
+                    {item.kind === 'audio' ? <IconMusic size={26} /> : item.kind === 'video' ? <IconPlay size={22} /> : item.kind === 'image' ? tr.folders.photo : item.kind === 'model' ? '3D' : item.kind}
                 </span>
             )}
             {link?.kind === 'video' && pictured && (

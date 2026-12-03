@@ -1,0 +1,45 @@
+/* The shared 3D view (model3d.tsx): the panel's and an app window's. Tokens with fallbacks — a window has only its
+   theme's (--text, --sub, --bg). */
+.k-model3d { margin: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.k-model3d-box {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    max-height: 420px;
+    overflow: hidden;
+    border-radius: var(--k-r-inner, 12px);
+    background: color-mix(in srgb, var(--text, #888) 6%, transparent);
+}
+.k-model3d-stage { position: absolute; inset: 0; cursor: grab; }
+.k-model3d-stage:active { cursor: grabbing; }
+.k-model3d-poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.k-model3d-note {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    margin: 0;
+    text-align: center;
+    color: var(--sub, inherit);
+    pointer-events: none;
+}
+.k-model3d[data-state='loading'] .k-model3d-note { opacity: 0.8; }
+.k-model3d-expand {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    color: var(--text, #222);
+    background: color-mix(in srgb, var(--bg, #fff) 80%, transparent);
+    cursor: pointer;
+}
+.k-model3d-expand:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
+/* In the viewer: the whole stage. */
+.k-win-x-media-model { width: min(92vw, 92vh); }
+.k-win-x-media-model .k-model3d-box { max-height: none; background: transparent; }

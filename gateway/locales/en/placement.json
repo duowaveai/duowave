@@ -344,7 +344,7 @@
  "какое окно? Скажите его номер или название": "Which window? Say its number or name.",
  "Окна «{name}» нет.": "There is no window “{name}”.",
  "на экране ничего не играет": "Nothing is playing on the screen.",
- "kind — image, video или audio": "kind is image, video or audio",
+ "kind — image, video, audio или model": "kind is image, video, audio or model",
  "Экран не умеет «{other}».": "The screen can't do “{other}”.",
  "окна уже нет": "The window is already gone.",
  "Окно не умеет «{other}».": "A window can't do “{other}”.",

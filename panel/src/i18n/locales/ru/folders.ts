@@ -14,6 +14,7 @@ export default {
         Videos: 'Видео',
         Downloads: 'Загрузки',
         Pictures: 'Картинки',
+        Chat: 'Чат',
         Music: 'Музыка',
         Stories: 'Сказки',
         Connected: 'Подключено',

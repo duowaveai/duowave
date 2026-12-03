@@ -3,6 +3,46 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.23.0 — 03.12.2026
+
+- **Files in the chat.** "+" at the chat's line now adds files: up to five at a time, each up to 25 MB, picked in the
+  system's window, pasted, or dropped on the line or on the app's window. Each file stands over the line with a small
+  picture, its name and its size, and a cross removes it. The model reads texts, documents, PDFs with text and Excel
+  `.xlsx` tables, up to about 15 pages per message; a picture is kept, and the model does not see pictures yet. A
+  message may be files alone: the model then says briefly what is in them and asks what to do. The files land in the
+  project's folder, or in the new home folder "Chat" for the general chat, and the message shows them as thumbnails
+  that open in "Folders". With a model in the cloud the line says so, and a file from a home folder closed to cloud
+  models asks first. The search finds a message by its files' names, and the built-in agent gets the files' places
+  to read them whole.
+- **"What's next" suggests what to do today.** A new built-in app looks once a day, at 09:00 by default, at what each
+  person at home was busy with: their own phrases, their projects and the works done for them. It puts a card with one
+  thing to do into their chat, with a line on why now. "Start" writes its phrase into its chat, as if typed, and opens
+  the project when it belongs to one. "Not today" folds the card away. The fifth card in a row with no answer says it
+  is the last one, and then the app goes quiet until "Turn on again". The time, weekdays only, a short message to the
+  phone and the number of skips are in the app's settings. The app is on from the start and runs on a computer hub.
+- **3D models turn in the panel.** A `.glb` model in a home folder, in the chat or in an app now opens like a photo:
+  it turns by itself, a finger or the mouse turns it, two fingers or the wheel zoom, and "⤢" opens it full screen. An
+  app's card can show one with the new part `model3d`, an app's window with the SDK's `Model3D`, and the computer's
+  screen windows show one too. Files for printing and other 3D programs (`.3mf`, `.stl`, `.step`, `.obj`) open in the
+  viewer to download. The 3D library loads only when a model is on screen. Apps' programs learn which card parts the
+  gateway draws from `DUOWAVE_CARD_PARTS`. First used by the store app "3D models".
+- **An app's daily time from its settings moves at once.** A rhythm at a time from the app's settings now follows a
+  new time right after the setting changes. Before, the next run still came at the old time.
+- **A slow agent's answer is no longer lost.** A model behind your own address (an agent such as Hermes, which sends
+  its whole answer once it has worked) now has a minute to start answering instead of 10 seconds, and every account in
+  "Brain" has "Wait for the first word" in its card. When a model does not start in time, the journal says so and how
+  long it waited, instead of a plain failure (#7).
+- **The log says which settings file was read.** At start the gateway writes which `.env` it read and the names it
+  took from it, never their values, so a change that needs a restart is easy to tell (#7).
+- **An answer that made no sound is "no sound", not "answered".** A request whose text was ready but whose voice never
+  played showed as delivered in "Requests"; now it shows "no sound" (#5, thanks @Silikin).
+- **The app hears the end of a phrase by a model, not by loudness.** The desktop app now has Silero VAD in it, as
+  the gateway built from source on a computer had: it tells speech from a fan, music or a pause for breath, so a slow
+  speaker is not cut off and a noisy room does not hold the request open. A Mac on Intel keeps the loudness-based one:
+  ONNX Runtime has no ready build for it. The station's build does not change.
+- **The tests pass on a Windows in any language.** One test looked for an English word in the system's error text
+  (#6, thanks @Silikin).
+
 ## 0.22.1 — 02.12.2026
 
 - **The built-in agent turns on for everyone on a Mac.** "Settings → Agent" now downloads the agent's machine (about

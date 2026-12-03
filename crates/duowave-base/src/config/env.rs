@@ -8,20 +8,18 @@ use std::path::Path;
 #[derive(Debug, Clone, Default)]
 pub struct Env {
     vars: HashMap<String, String>,
+    /// The `.env` files read, each with the names it set (not those a variable already set, or an earlier file, held):
+    /// the log says them at the start, so «not applied» is told from «applied, did not help» (duowaveai/duowave#7).
+    read: Vec<(String, Vec<String>)>,
 }
 
 impl Env {
     /// The process environment with the `.env` files under it: a variable already set wins over the files, and the
     /// first file that names a variable wins over the later ones (DATA_DIR/.env before the working copy's).
     pub fn from_process() -> Env {
-        let mut vars: HashMap<String, String> = process_vars();
-        let probe = Env { vars: vars.clone() };
-        for file in super::data_dir::env_files(&probe) {
-            for (key, value) in read_env_file(&file) {
-                vars.entry(key).or_insert(value);
-            }
-        }
-        Env { vars }
+        let vars: HashMap<String, String> = process_vars();
+        let probe = Env { vars: vars.clone(), read: Vec::new() };
+        Env::under(vars, &super::data_dir::env_files(&probe))
     }
 
     /// These variables with the given `.env` files under them, the first file winning: the desktop app passes its
@@ -32,13 +30,41 @@ impl Env {
         K: Into<String>,
         V: Into<String>,
     {
-        let mut vars: HashMap<String, String> = pairs.into_iter().map(|(k, v)| (k.into(), v.into())).collect();
-        for file in files {
+        Env::under(pairs.into_iter().map(|(k, v)| (k.into(), v.into())).collect(), files)
+    }
+
+    /// The variables with the files under them, the first file winning; the names each file set noted.
+    fn under(mut vars: HashMap<String, String>, files: &[std::path::PathBuf]) -> Env {
+        let mut read = Vec::new();
+        for file in files.iter().filter(|file| file.is_file()) {
+            let mut set: Vec<String> = Vec::new();
             for (key, value) in read_env_file(file) {
-                vars.entry(key).or_insert(value);
+                if let std::collections::hash_map::Entry::Vacant(entry) = vars.entry(key.clone()) {
+                    entry.insert(value);
+                    set.push(key);
+                }
             }
+            set.sort();
+            read.push((file.display().to_string(), set));
         }
-        Env { vars }
+        Env { vars, read }
+    }
+
+    /// For the log at the start: which `.env` files were read and the names each set — never their values (keys).
+    /// «config: read /…/.env: LLM_TIMEOUT_MS, TTS_OWN_URL»; «config: no .env file read».
+    pub fn read_line(&self) -> String {
+        if self.read.is_empty() {
+            return "config: no .env file read".into();
+        }
+        let files: Vec<String> = self
+            .read
+            .iter()
+            .map(|(file, set)| {
+                let set = if set.is_empty() { "nothing new".to_string() } else { set.join(", ") };
+                format!("{file}: {set}")
+            })
+            .collect();
+        format!("config: read {}", files.join("; "))
     }
 
     /// Only these variables: tests and tools.
@@ -48,7 +74,7 @@ impl Env {
         K: Into<String>,
         V: Into<String>,
     {
-        Env { vars: pairs.into_iter().map(|(k, v)| (k.into(), v.into())).collect() }
+        Env { vars: pairs.into_iter().map(|(k, v)| (k.into(), v.into())).collect(), read: Vec::new() }
     }
 
     pub fn with(mut self, key: &str, value: &str) -> Env {
@@ -160,5 +186,27 @@ mod tests {
         let vars = read_env_file(&dir.path().join(".env"));
         assert!(vars.contains(&("FROM_FILE".to_string(), "data".to_string())));
         assert!(read_env_file(&dir.path().join("missing.env")).is_empty());
+    }
+
+    /// The log line at the start names each file read and what it set, never a value (duowaveai/duowave#7).
+    #[test]
+    fn says_which_env_files_were_read_and_the_names_they_set() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (dir.path().join("first.env"), dir.path().join("second.env"));
+        std::fs::write(&first, "LLM_TIMEOUT_MS=60000\nLLM_API_KEY=sk-secret\n").unwrap();
+        std::fs::write(&second, "LLM_TIMEOUT_MS=1\nDIALOG_LISTEN=always\n").unwrap();
+        let env = Env::with_files(
+            [("DIALOG_LISTEN", "question")],
+            &[first.clone(), dir.path().join("none.env"), second.clone()],
+        );
+        assert_eq!(env.get("LLM_TIMEOUT_MS"), Some("60000"));
+        assert_eq!(env.get("DIALOG_LISTEN"), Some("question"), "the process wins");
+        let line = env.read_line();
+        assert_eq!(
+            line,
+            format!("config: read {}: LLM_API_KEY, LLM_TIMEOUT_MS; {}: nothing new", first.display(), second.display())
+        );
+        assert!(!line.contains("sk-secret") && !line.contains("60000"));
+        assert_eq!(Env::from_pairs([("A", "1")]).read_line(), "config: no .env file read");
     }
 }

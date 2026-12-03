@@ -1,7 +1,7 @@
 {
     "name": "panel",
     "private": true,
-    "version": "0.22.1",
+    "version": "0.23.0",
     "type": "module",
     "scripts": {
         "dev": "vite --port 5173 --strictPort",
@@ -15,7 +15,8 @@
     },
     "dependencies": {
         "@duowave/mascot": "workspace:*",
-        "preact": "^10.27.0"
+        "preact": "^10.27.0",
+        "three": "0.182.0"
     },
     "devDependencies": {
         "@fontsource/inter": "^5.3.0",
@@ -24,6 +25,7 @@
         "@fontsource/manrope": "^5.2.5",
         "@preact/preset-vite": "^2.10.2",
         "@types/node": "^20.3.1",
+        "@types/three": "0.182.0",
         "typescript": "^5.9.3",
         "vite": "^7.3.0"
     }

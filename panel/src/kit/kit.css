@@ -598,6 +598,36 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 }
 .k-line-input::placeholder { color: var(--k-sub); }
 .k-line-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 6px; }
+.k-line-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 8px; }
+.k-line-wrap.is-drop .k-line { outline: 2px dashed var(--k-line); outline-offset: 2px; }
+
+/* A file: the thumbnail, the name, the size (kit/file-thumb.tsx). */
+.k-file {
+    position: relative;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 260px;
+    min-width: 0;
+    padding: 4px 6px 4px 4px;
+    border-radius: 12px;
+    background: var(--k-card);
+    color: var(--k-text);
+    overflow: hidden;
+    font: inherit;
+    text-align: left;
+    border: 0;
+}
+.k-file.is-open { cursor: pointer; }
+.k-file.is-open:hover { background: var(--k-hover); }
+.k-file-pic { flex: none; width: 36px; height: 36px; border-radius: 8px; object-fit: cover; background: var(--k-surface); }
+.k-file-pic.is-sheet { display: inline-flex; align-items: flex-end; justify-content: center; box-sizing: border-box; padding-bottom: 5px; border: 1px solid var(--k-line); }
+.k-file-pic.is-sheet > b { font-size: 9px; line-height: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--k-sub); }
+.k-file-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.k-file-name { font-size: 13px; line-height: 18px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-file-size { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-file-progress { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--k-text); transition: width 0.2s ease; }
 
 /* ─── Dock ─────────────────────────────────────────────────────── */
 .k-dock-wrap {

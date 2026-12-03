@@ -79,3 +79,29 @@ impl VadStream for SileroVadStream {
         Ok(f64::from(probability))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn engine() -> SileroVadEngine {
+        let model = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/silero_vad.onnx");
+        SileroVadEngine::load(&model).expect("the model in assets/ loads")
+    }
+
+    #[test]
+    fn hears_no_speech_in_silence_window_after_window() {
+        let engine = engine();
+        let mut stream = engine.create_stream();
+        for _ in 0..30 {
+            let probability = stream.probability(&[0.0; WINDOW]).expect("a window runs");
+            assert!((0.0..0.1).contains(&probability), "silence heard as speech: {probability}");
+        }
+    }
+
+    #[test]
+    fn takes_only_whole_windows() {
+        let engine = engine();
+        assert!(engine.create_stream().probability(&[0.0; WINDOW - 1]).is_err());
+    }
+}

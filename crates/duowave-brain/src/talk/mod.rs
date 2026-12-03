@@ -11,6 +11,8 @@
 
 pub mod actions;
 pub mod asked;
+/// Files attached at the chat's line: the model's question, the line's card (docs/plans/chat-attach.md).
+pub mod attach;
 /// The chat: a person's general chat and their projects (docs/plans/own-agent/home-agent.md, stages 6 and 8).
 pub mod chat;
 pub mod door;
@@ -24,6 +26,7 @@ pub mod layer;
 /// The panel's microphone: a phrase heard, judged whole or not (was speech/listen.rs).
 pub mod listen;
 pub mod now;
+pub mod offers;
 /// Where a phrase came from is the base floor's (core/origin.rs): the request journal keeps it.
 pub use crate::core::origin;
 pub mod pack;
@@ -140,6 +143,9 @@ pub struct Turn {
     /// Which tools the brain is offered: what can be done where the phrase was said (the door's `hands`). A phrase
     /// of the computer has no hands: the conversation's tools.
     pub tools: crate::skills::tools::ToolsKind,
+    /// The files attached at the chat's line, placed and read (attach.rs). A message with files goes to the model
+    /// itself: the window, the rules and the reader leave it.
+    pub files: Vec<attach::AttachedFile>,
 }
 
 /// One event of a talk's answer.
@@ -239,9 +245,10 @@ pub struct Talk {
 /// the computer's question, the open door, the works' words — what they take never reaches the model. The rest goes
 /// to the brain; the answer comes as events. Refused in words when no model is chosen.
 pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, ApiError> {
+    let with_files = !turn.files.is_empty();
     // A phrase the microphone heard by itself goes through the closed window first: what it does not take, nothing
     // keeps (docs/plans/audio-interface-2.md, «К2»).
-    if let Some(talk) = window::begin(parts, principal, &turn) {
+    if let Some(talk) = (!with_files).then(|| window::begin(parts, principal, &turn)).flatten() {
         return Ok(talk);
     }
     // The brain's question is answered now — or the person went on with the button: it is not awaited any more.
@@ -249,7 +256,7 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
     if parts.talk.asked.open_any(device).is_some_and(|question| question.kind == asked::Kind::Talk) {
         parts.talk.asked.take(device);
     }
-    if let Some(talk) = by_rules(parts, principal, &turn) {
+    if let Some(talk) = (!with_files).then(|| by_rules(parts, principal, &turn)).flatten() {
         return Ok(talk);
     }
     if !parts.dialog.enabled() {
@@ -261,12 +268,20 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
     }
     let brain = Brain::of(parts);
     let kind = if turn.origin.via == Via::Voice { RequestKind::Voice } else { RequestKind::Text };
+    // The files' words and text are the model's: the journal and the chat keep the person's words (or the files'
+    // names), the line's card the files.
+    let said = attach::said_of(&turn.text, &turn.files);
+    let pack = pack::of(parts.talk.lang(&turn.origin.device));
+    let to_model = if with_files { attach::question(&turn.text, &turn.files, pack) } else { turn.text.clone() };
+    if with_files {
+        parts.talk.attached(&turn.origin.device, &turn.files);
+    }
     // «Своё» whatever the mode: a talk without a station never goes to Yandex.
     let trip = (parts.journal)(RequestStart {
         device: turn.origin.device.clone(),
         session: None,
         kind,
-        text: Some(turn.text.clone()),
+        text: Some(said.clone()),
         parent: None,
     });
     if let Some(heard) = &turn.heard {
@@ -283,7 +298,7 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
     let toolbox = tools::toolbox(tools::Deps {
         parts: parts.clone(),
         principal: principal.clone(),
-        text: turn.text.clone(),
+        text: said.clone(),
         origin: turn.origin.clone().of(principal),
         trip: trip.clone(),
         events: events.clone(),
@@ -301,7 +316,7 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
         ..DialogContext::default()
     };
     // A phrase about the works is read first: the layer does and says it (reader.rs).
-    let reader = parts.talk.reader().filter(|reader| reader.wants(&turn.origin.device, &turn.text));
+    let reader = parts.talk.reader().filter(|reader| !with_files && reader.wants(&turn.origin.device, &turn.text));
     let origin = turn.origin.clone().of(principal);
     let (parts, answering) = (parts.clone(), cancel.clone());
     tokio::spawn(async move {
@@ -337,7 +352,7 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
                 return;
             }
         }
-        let mut phrases = parts.dialog.answer(&key, &turn.text, context, answering.clone(), toolbox);
+        let mut phrases = parts.dialog.answer(&key, &to_model, context, answering.clone(), toolbox);
         let mut said: Vec<String> = Vec::new();
         loop {
             let next = tokio::select! {

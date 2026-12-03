@@ -1,5 +1,5 @@
-//! What a file is, by its first bytes — not by its name (docs/plans/feed.md, «Один движок показа»): a photo, a video
-//! or a sound, and its type for the browser. The name only tells which of two alike a container holds — an MP4 of
+//! What a file is, by its first bytes — not by its name (docs/plans/feed.md, «Один движок показа»): a photo, a video,
+//! a sound or a 3D model (glTF binary, docs/plans/models-3d.md), and its type for the browser. The name only tells which of two alike a container holds — an MP4 of
 //! sound alone (`.m4a`) is `audio/mp4`, a WebM of sound alone `audio/webm` — and never makes a page a picture.
 //! Anything a browser would run or draw as a page (HTML, SVG, XML, scripts) is never media, whatever its name says.
 //! A sound or a video whose first bytes say nothing — an MP3 with junk before its first frame — goes by its name, but
@@ -7,13 +7,16 @@
 
 use serde::Serialize;
 
-/// A photo, a video or a sound.
+/// A photo, a video, a sound or a 3D model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Image,
     Video,
     Audio,
+    /// A 3D file: a `.glb` the panel turns with three.js; a `.3mf`, `.stl`, `.step` or `.obj` it only gives to
+    /// download (to print, to open in another program). Nothing of them runs.
+    Model,
 }
 
 impl Kind {
@@ -22,6 +25,7 @@ impl Kind {
             Kind::Image => "image",
             Kind::Video => "video",
             Kind::Audio => "audio",
+            Kind::Model => "model",
         }
     }
 }
@@ -73,6 +77,9 @@ fn by_name(ext: &str) -> Option<Sniffed> {
         "mp4" | "m4v" => (Kind::Video, "video/mp4"),
         "mov" => (Kind::Video, "video/quicktime"),
         "webm" => (Kind::Video, "video/webm"),
+        // 3D files with no bytes to say what they are: a binary STL's header is free text, an OBJ is lines.
+        "stl" => (Kind::Model, "model/stl"),
+        "obj" => (Kind::Model, "model/obj"),
         _ => return None,
     };
     Some(Sniffed { kind, mime, shown: true })
@@ -119,6 +126,17 @@ fn by_bytes(head: &[u8], ext: &str) -> Option<Sniffed> {
             (false, true) => Sniffed { kind: Kind::Audio, mime: "audio/x-matroska", shown: false },
             (false, false) => Sniffed { kind: Kind::Video, mime: "video/x-matroska", shown: false },
         });
+    }
+    // glTF binary: «glTF», version 2 (little endian).
+    if at(0, b"glTF") && at(4, &[2, 0, 0, 0]) {
+        return media(Kind::Model, "model/gltf-binary");
+    }
+    // A 3MF is a zip; only by its name is a zip a model to print.
+    if at(0, b"PK\x03\x04") && ext == "3mf" {
+        return media(Kind::Model, "model/3mf");
+    }
+    if at(0, b"ISO-10303-21;") {
+        return media(Kind::Model, "model/step");
     }
     if at(0, b"OggS") {
         return if ext == "ogv" { media(Kind::Video, "video/ogg") } else { media(Kind::Audio, "audio/ogg") };
@@ -236,6 +254,14 @@ mod tests {
         assert_eq!(kind(&[0xFF, 0xF1, 0x50, 0x80], "a"), Some((Kind::Audio, "audio/aac")), "AAC's ADTS");
         assert_eq!(kind(b"<svg xmlns='http://www.w3.org/2000/svg'/>", "кот.jpg"), None, "a page named a photo");
         assert_eq!(kind(b"\x89PNG\r\n\x1a\n", "logo.svg"), None, "a photo named a page");
+        assert_eq!(kind(b"glTF\x02\0\0\0\x9c\x08\0\0", "подставка.glb"), Some((Kind::Model, "model/gltf-binary")));
+        assert_eq!(kind(b"glTF\x01\0\0\0", "old.glb"), None, "glTF 1 is not drawn");
+        assert_eq!(kind(b"PK\x03\x04\x14\0", "stand.3mf"), Some((Kind::Model, "model/3mf")));
+        assert_eq!(kind(b"PK\x03\x04\x14\0", "stand.zip"), None, "a zip is no model");
+        assert_eq!(kind(b"ISO-10303-21;\nHEADER;", "stand.step"), Some((Kind::Model, "model/step")));
+        assert_eq!(kind(b"forma binary stl header....", "stand.stl"), Some((Kind::Model, "model/stl")));
+        assert_eq!(kind(b"# Exported by forma\nv 0 0 0", "stand.obj"), Some((Kind::Model, "model/obj")));
+        assert_eq!(kind(b"<script>alert(1)</script>", "stand.stl"), None, "markup named a model");
         assert_eq!(kind(b"%PDF-1.7", "a.pdf"), None);
         assert_eq!(
             kind(b"\0\0\0\0\xff\xfb", "старая.mp3"),

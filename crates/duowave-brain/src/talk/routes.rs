@@ -552,14 +552,35 @@ struct Said {
     dropped: bool,
 }
 
-/// The phrase as the body gave it: what cannot be read is left out, never guessed.
+/// The ids of the held files a message carries (`files`), and those of a closed folder given to the model in the
+/// cloud (`given`): docs/plans/chat-attach.md, 3.3.
+fn files_of(body: &Value) -> Result<(Vec<String>, Vec<String>), ApiError> {
+    let ids = |key: &str| -> Vec<String> {
+        body.get(key)
+            .and_then(Value::as_array)
+            .map(|ids| ids.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default()
+    };
+    let files = ids("files");
+    if files.len() > super::attach::MOST_FILES {
+        return Err(ApiError::field(
+            "files",
+            crate::tr!("Не больше {most} файлов за раз.", most = super::attach::MOST_FILES),
+        ));
+    }
+    Ok((files, ids("given")))
+}
+
+/// The phrase as the body gave it: what cannot be read is left out, never guessed. A message with files may have no
+/// words.
 fn turn_of(body: &Value) -> Result<Turn, ApiError> {
     let text: String = body
         .get("text")
         .and_then(Value::as_str)
         .map(|text| text.trim().chars().take(MAX_TEXT).collect())
         .unwrap_or_default();
-    if text.is_empty() {
+    let with_files = body.get("files").and_then(Value::as_array).is_some_and(|files| !files.is_empty());
+    if text.is_empty() && !with_files {
         return Err(ApiError::bad_request(crate::tr!("Скажите или напишите что-нибудь.")));
     }
     let place = |value: &str| match value {
@@ -591,6 +612,7 @@ fn turn_of(body: &Value) -> Result<Turn, ApiError> {
         voice: body.get("voice").and_then(Value::as_bool) == Some(true),
         fresh: body.get("fresh").and_then(Value::as_bool) == Some(true),
         tools: crate::skills::tools::ToolsKind::Conversation,
+        files: Vec::new(),
     })
 }
 
@@ -607,12 +629,28 @@ async fn talk(
     // The chat it is said in (docs/plans/own-agent/home-agent.md): the project the panel has open, else the person's
     // general chat. The works it begins report there.
     let thread = chat.thread_for(&principal, body.get("thread").and_then(Value::as_str))?;
+    // The files held for this message go to the chat's folder now and are read for the model
+    // (docs/plans/chat-attach.md, 3.2): a guest may not attach, a station takes no files.
+    let (ids, given) = files_of(&body)?;
+    if !ids.is_empty() {
+        if principal.role == Some(crate::core::identity::Role::Guest) {
+            return Err(ApiError::forbidden(crate::tr!("Гость не может добавлять файлы в чат.")));
+        }
+        let files =
+            chat.files().ok_or_else(|| ApiError::conflict(crate::tr!("На колонке файлы в чат не добавить.")))?;
+        turn.files = files.take(&principal, &thread, &ids, &given)?;
+    }
     turn.origin.thread = Some(thread.id);
     // The panel on a phone says so: the chat signs the phrase «Телефон».
     let from_phone = body.get("from").and_then(Value::as_str) == Some(super::chat::PHONE);
-    // Through the door to ours when the setting says so for the panel's computer (docs/plans/thinking.md, M4).
+    // The line's card: the files it carries, without their text.
+    let card = (!turn.files.is_empty()).then(|| super::attach::card(&turn.files));
+    // Through the door to ours when the setting says so for the panel's computer (docs/plans/thinking.md, M4). A
+    // message with files goes to the talk's own chain: the door's phrase carries words only, and both keep one history
+    // (`panel:<person>`), so a follow-up through the door still sees the files' text.
     let place = crate::thinking::settings::Where::of(crate::door::Kind::Computer, turn.voice);
-    let ours = thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
+    let ours =
+        card.is_none() && thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
     let mut talk = if ours && parts.dialog.enabled() {
         crate::thinking::panel::talk(&thinking, &principal, &turn)
     } else {
@@ -626,8 +664,8 @@ async fn talk(
         // The caller going away drops the guard, and that stops the answer.
         let _guard = talk.cancel.clone().drop_guard();
         while let Some(event) = talk.events.recv().await {
-            if let (TalkEvent::Start { request, .. }, true) = (&event, from_phone) {
-                chat.note_phone(request);
+            if let TalkEvent::Start { request, .. } = &event {
+                chat.note_start(request, from_phone, card.clone());
             }
             match event {
                 TalkEvent::Done { said, by, work, asks, remind, dropped, .. } => {
@@ -642,8 +680,8 @@ async fn talk(
     let guard = talk.cancel.drop_guard();
     let body = UnboundedReceiverStream::new(talk.events).map(move |event| {
         let _ = &guard;
-        if let (TalkEvent::Start { request, .. }, true) = (&event, from_phone) {
-            chat.note_phone(request);
+        if let TalkEvent::Start { request, .. } = &event {
+            chat.note_start(request, from_phone, card.clone());
         }
         let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
         Ok::<_, Infallible>(format!("data: {data}\n\n"))

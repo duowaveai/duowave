@@ -128,6 +128,12 @@ fn as_title(name: &str) -> String {
     }
 }
 
+/// A request's phrase as its line keeps it: the words, and the card of its files.
+struct Phrase {
+    text: String,
+    files: Option<Value>,
+}
+
 /// What a work's change writes into its chat: a question, or how it ended.
 fn line_of_change(change: &str) -> bool {
     matches!(change, "asks" | "ready" | "done" | "failed" | "unfinished" | "stopped" | "interrupted")
@@ -146,6 +152,10 @@ pub struct Chat {
     alone: Mutex<HashMap<String, u64>>,
     /// Requests said on a phone's panel, until they end.
     phones: Mutex<Vec<String>>,
+    /// The files' card of a request's phrase, until it ends (docs/plans/chat-attach.md).
+    cards: Mutex<Vec<(String, Value)>>,
+    /// The files' floor: held files placed into a chat's folder and read (none on a station).
+    files: OnceLock<Arc<dyn super::attach::TalkFiles>>,
     /// The project the panel shows now, and until when: the computer's own ear says its phrases there (the focus of
     /// docs/plans/audio-interface.md, «Задел на несколько дел», rule 2).
     focus: Mutex<Option<(String, u64)>>,
@@ -217,6 +227,8 @@ impl Chat {
             panels: OnceLock::new(),
             alone: Mutex::new(HashMap::new()),
             phones: Mutex::new(Vec::new()),
+            cards: Mutex::new(Vec::new()),
+            files: OnceLock::new(),
             focus: Mutex::new(None),
         });
         chat.talk.set_chat(Arc::downgrade(&chat));
@@ -226,6 +238,28 @@ impl Chat {
     /// The files' floor gives the way to make a project's folder.
     pub fn set_folders(&self, folders: Arc<dyn ProjectFolders>) {
         let _ = self.folders.set(folders);
+    }
+
+    /// The files' floor gives the way to place and read the files attached at the line.
+    pub fn set_files(&self, files: Arc<dyn super::attach::TalkFiles>) {
+        let _ = self.files.set(files);
+    }
+
+    /// The files' floor, where files may be attached.
+    pub fn files(&self) -> Option<Arc<dyn super::attach::TalkFiles>> {
+        self.files.get().cloned()
+    }
+
+    /// Files dropped on the app's window: held, and the panels told (`talk.dropped`, the ids as its subject) — the chat
+    /// that is open shows them as chips (docs/plans/chat-attach.md, 3.1). Folders keep their own offer.
+    pub fn dropped(&self, paths: &[std::path::PathBuf]) -> Vec<super::attach::Held> {
+        let Some(files) = self.files() else { return Vec::new() };
+        let held = files.hold_paths(paths);
+        if !held.is_empty() {
+            let ids: Vec<&str> = held.iter().map(|file| file.id.as_str()).collect();
+            self.events.emit(GatewayEvent::TalkDropped { files: ids.join(",") });
+        }
+        held
     }
 
     /// The live channel says whether a panel listens.
@@ -263,6 +297,25 @@ impl Chat {
                 chat.fold_old_days(now_ms(), home_zone());
             }
         });
+    }
+
+    /// A request of the panel began: said on a phone (signed «Телефон»), with files (its line carries their card).
+    pub fn note_start(&self, request: &str, phone: bool, card: Option<Value>) {
+        if phone {
+            self.note_phone(request);
+        }
+        if let Some(card) = card {
+            let mut cards = locked(&self.cards);
+            cards.push((request.to_string(), card));
+            let over = cards.len().saturating_sub(PHONES_KEPT);
+            cards.drain(..over);
+        }
+    }
+
+    fn took_card(&self, request: &str) -> Option<Value> {
+        let mut cards = locked(&self.cards);
+        let at = cards.iter().position(|(known, _)| known == request)?;
+        Some(cards.remove(at).1)
     }
 
     /// A request said on a phone's panel: its phrase is signed «Телефон».
@@ -628,7 +681,14 @@ impl Chat {
         if !worth_a_line(view) {
             return;
         }
-        let Some(text) = view.text.as_deref().map(cut).filter(|text| !text.is_empty()) else { return };
+        // The files of the phrase ride on its line (docs/plans/chat-attach.md, 3.3).
+        let files = self.took_card(&view.id);
+        let Some(text) = view.text.as_deref().map(cut).filter(|text| !text.is_empty() || files.is_some()) else {
+            return;
+        };
+        // A message of files without words: the journal keeps their names, the line only its thumbnails.
+        let names = files.as_ref().map(|card| super::attach::names_of(card).join(", "));
+        let text = if names.as_deref() == Some(text.as_str()) { String::new() } else { text };
         let origin = view.origin.clone().unwrap_or_else(|| Origin::station(&view.device, true));
         let named = origin.thread.as_deref().and_then(|id| threads::thread(&self.db, id).ok().flatten());
         // A phrase said into the general chat may name a project («в проекте переезд …»); the computer's own ear says
@@ -658,7 +718,7 @@ impl Chat {
             .as_ref()
             .filter(|work| self.thread_of(&work.origin).is_some_and(|its| its.id == thread.id))
             .map(work_card);
-        if self.request_lines(view, &thread, text, channel, card) {
+        if self.request_lines(view, &thread, Phrase { text, files }, channel, card) {
             self.changed(&thread.id);
         }
     }
@@ -669,20 +729,24 @@ impl Chat {
         &self,
         view: &RequestView,
         thread: &Thread,
-        text: String,
+        phrase: Phrase,
         channel: String,
         card: Option<Value>,
     ) -> bool {
+        let Phrase { text, files } = phrase;
+        // While the words are not kept, a line of files keeps its card: the files are the person's, in their folder.
+        let with_files = files.is_some();
         let kept = self.words_kept();
         let started = ms_of(&view.started_at);
         let ended = started + view.ms.unwrap_or(0).max(1);
         let said_by = view.origin.as_ref().and_then(|origin| origin.who.clone());
-        let wrote_phrase = kept
+        let wrote_phrase = (kept || with_files)
             && self.keep(NewMessage {
                 thread: thread.id.clone(),
                 at: started,
                 who: Some(Who::Person),
-                text,
+                text: if kept { text } else { String::new() },
+                card: files,
                 channel: Some(channel.clone()),
                 device: Some(view.device.clone()),
                 said_by,
@@ -750,7 +814,7 @@ impl Chat {
                 self.household().ok()
             };
             let Some(thread) = thread else { continue };
-            if self.request_lines(view, &thread, text, channel_of(&origin).to_string(), None) {
+            if self.request_lines(view, &thread, Phrase { text, files: None }, channel_of(&origin).to_string(), None) {
                 written += 1;
                 if !threads_written.contains(&thread.id) {
                     threads_written.push(thread.id.clone());
@@ -1027,6 +1091,43 @@ mod tests {
         );
         let home = chat.household().unwrap();
         assert!(lines.iter().any(|line| line.thread == home.id), "a station's phrase is the home's shared chat's");
+    }
+
+    /// docs/plans/chat-attach.md, 3.3: the person's line keeps the files in its card; a message of files without
+    /// words keeps no words, and the search finds it by the files' names.
+    #[test]
+    fn a_line_with_files_keeps_their_card_and_files_alone_keep_no_words() {
+        let chat = chat();
+        let anna = person("u-1");
+        let mine = chat.main_of(&anna).unwrap();
+        let typed = || Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()));
+        let card = |name: &str| json!({ "kind": "files", "files": [{ "name": name, "address": format!("files/home/Chat/{name}"), "size": 10, "kind": "document" }] });
+        chat.note_start("r-1", false, Some(card("смета.csv")));
+        chat.on_request(&request("r-1", COMPUTER, typed(), "Что тут главное?", "Плитка."));
+        chat.note_start("r-2", false, Some(card("Договор.docx")));
+        chat.on_request(&request("r-2", COMPUTER, typed(), "Договор.docx", "Это договор."));
+
+        let lines = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
+        let person: Vec<(&str, Option<&str>)> = lines
+            .iter()
+            .filter(|line| line.who == Who::Person)
+            .map(|line| {
+                let name = line.card.as_ref().and_then(|card| card["files"][0]["name"].as_str());
+                (line.text.as_str(), name)
+            })
+            .collect();
+        assert_eq!(person, [("Что тут главное?", Some("смета.csv")), ("", Some("Договор.docx"))]);
+        let found = chat
+            .db()
+            .with(|c| {
+                c.query_row(
+                    "SELECT COUNT(*) FROM search_rows WHERE kind = 'chat' AND body = 'Договор.docx'",
+                    [],
+                    |row| row.get::<_, i64>(0),
+                )
+            })
+            .unwrap_or(-1);
+        assert_eq!(found, 1, "the line of files alone is found by their names");
     }
 
     #[test]

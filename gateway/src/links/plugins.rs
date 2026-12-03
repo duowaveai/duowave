@@ -685,6 +685,77 @@ impl HostServices for PluginServices {
         })
     }
 
+    fn chat(&self, caller: &str, action: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
+        let app = self.app.get().and_then(Weak::upgrade);
+        let plugins = self.plugins.get().and_then(Weak::upgrade);
+        let (caller, action) = (caller.to_string(), action.to_string());
+        Box::pin(async move {
+            use crate::talk::offers;
+            let app = app.ok_or_else(|| crate::tr!("чата здесь нет"))?;
+            // The people the offers are for: the home's active admins (docs/plans/day-offers.md; the others later,
+            // each with their own «да»).
+            let people: Vec<offers::Person> = app
+                .access
+                .users
+                .list()
+                .map_err(|error| error.message)?
+                .into_iter()
+                .filter(|person| {
+                    person.role == crate::core::identity::Role::Admin
+                        && person.status == crate::access::users_repository::UserStatus::Active
+                })
+                .map(|person| offers::Person { id: person.id, name: person.name })
+                .collect();
+            let (now, zone) = (crate::utils::time::now_ms(), crate::talk::chat::home_zone());
+            match action.as_str() {
+                "context" => {
+                    let days = input
+                        .get("days")
+                        .and_then(Value::as_u64)
+                        .map_or(offers::DAYS, |days| u32::try_from(days).unwrap_or(u32::MAX));
+                    let picture = offers::context(&app.chat, &caller, &people, days, now, zone);
+                    if let Some(plugins) = &plugins {
+                        plugins.note_line(
+                            &caller,
+                            "info",
+                            &crate::tr!("чат: прочитано, людей: {count}", count = people.len()),
+                        );
+                    }
+                    Ok(picture)
+                }
+                "offer" => {
+                    let title = plugins
+                        .as_ref()
+                        .and_then(|plugins| {
+                            let package = plugins.package(&caller)?;
+                            Some(package.manifest.title_in(&crate::locale::preferences(plugins.settings())))
+                        })
+                        .unwrap_or_else(|| caller.clone());
+                    let answer = offers::offer(&app.chat, &caller, &title, &people, &input, now, zone);
+                    if let Some(plugins) = &plugins {
+                        match &answer {
+                            Ok(answer) => plugins.note_line(
+                                &caller,
+                                "info",
+                                &crate::tr!(
+                                    "чат: карточка в чате, не вошло дел: {count}",
+                                    count = answer["dropped"].as_array().map_or(0, Vec::len)
+                                ),
+                            ),
+                            Err(error) => plugins.note_line(
+                                &caller,
+                                "warn",
+                                &crate::tr!("чат: карточка не принята: {error}", error = error),
+                            ),
+                        }
+                    }
+                    answer
+                }
+                other => Err(format!("system/chat: {other}")),
+            }
+        })
+    }
+
     fn synth(&self, caller: &str, action: &str, input: Value) -> BoxFuture<'static, Result<Value, String>> {
         let voices = self.voices.get().cloned();
         let files = self.files.get().cloned();

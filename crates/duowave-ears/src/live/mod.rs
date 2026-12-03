@@ -74,6 +74,8 @@ pub const RELAYED: &[&str] = &[
     "talk.changed",
     // A place of the panel asked for by voice (src/talk/chat.rs): the panel goes to it.
     "talk.place",
+    // Files dropped on the app's window (src/talk/chat.rs): the open chat shows them as chips.
+    "talk.dropped",
     // A deal closed (src/router): «Расход» reads the deals again.
     "router.deal",
     // A run of a work in a folder moved (src/works): its journal is read on.
@@ -221,6 +223,8 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         GatewayEvent::ClientNow { why } => (Some(why.clone()), None),
         // Which chat got a line, or which project changed (src/talk/chat.rs).
         GatewayEvent::TalkChanged { thread } => (Some(thread.clone()), None),
+        // Which files were dropped on the app's window: their held ids (src/talk/chat.rs).
+        GatewayEvent::TalkDropped { files } => (Some(files.clone()), None),
         // Which place of the panel the voice asked for: `chat`, `projects`, `desk`.
         GatewayEvent::TalkPlace { place, .. } => (Some(place.clone()), None),
         // Whose task moved and how (src/tasks): `started`, `progress`, `done`…

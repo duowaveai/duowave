@@ -221,7 +221,7 @@ function Viewer({ opened }: { opened: Opened }) {
             <main
                 class="k-win-x-media-stage"
                 onPointerDown={(event) => {
-                    swipe.current = event.target instanceof HTMLMediaElement ? null : { x: event.clientX, y: event.clientY, swiped: false };
+                    swipe.current = event.target instanceof HTMLMediaElement || event.target instanceof HTMLCanvasElement ? null : { x: event.clientX, y: event.clientY, swiped: false };
                 }}
                 onPointerUp={(event) => {
                     const from = swipe.current;

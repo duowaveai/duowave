@@ -1,0 +1,92 @@
+{
+  "schema": 1,
+  "kind": "plugin",
+  "id": "p-e59ba6aee1e0",
+  "version": "1.0.0",
+  "title": "Что дальше",
+  "description": "Раз в день смотрит, чем вы были заняты, и предлагает в чате одно дело на сегодня. «Начать» пишет фразу в нужный чат, как будто вы её набрали. Само приложение ничего не запускает.",
+  "api": "^2",
+  "runs": [
+    "pc"
+  ],
+  "budget": {
+    "memoryMb": 4,
+    "storageMb": 1
+  },
+  "permissions": [
+    "call:system/chat",
+    "call:system/brain",
+    "call:system/schedule",
+    "call:system/notify"
+  ],
+  "settings": [
+    {
+      "key": "time",
+      "type": "string",
+      "title": "Во сколько",
+      "description": "Время дня, например 09:00 или 18:30.",
+      "default": "09:00"
+    },
+    {
+      "key": "weekdays",
+      "type": "boolean",
+      "title": "Только по будням",
+      "default": false
+    },
+    {
+      "key": "phone",
+      "type": "boolean",
+      "title": "Ещё и на телефон",
+      "description": "Короткое сообщение туда, куда приходят оповещения. Не приходит в «Не беспокоить» и с 22:00 до 8:00.",
+      "default": false
+    },
+    {
+      "key": "stopAfter",
+      "type": "number",
+      "title": "Замолчать после пропусков",
+      "description": "Сколько предложений подряд можно оставить без ответа. Последнее придёт с предупреждением, потом приложение замолчит, пока вы не включите его снова. 0 значит никогда.",
+      "default": 5
+    }
+  ],
+  "languages": [
+    "ru",
+    "en"
+  ],
+  "locales": {
+    "en": {
+      "title": "What's next",
+      "description": "Once a day it looks at what you were busy with and suggests one thing to do today in the chat. “Start” writes the phrase into the right chat, as if you typed it. The app itself starts nothing.",
+      "settings": {
+        "time": {
+          "title": "At what time",
+          "description": "A time of day, for example 09:00 or 18:30."
+        },
+        "weekdays": {
+          "title": "Weekdays only"
+        },
+        "phone": {
+          "title": "To the phone too",
+          "description": "A short message where the notices come. Not sent in Do not disturb or from 22:00 to 8:00."
+        },
+        "stopAfter": {
+          "title": "Go quiet after skips",
+          "description": "How many suggestions in a row may stay unanswered. The last one comes with a warning, then the app goes quiet until you turn it on again. 0 means never."
+        }
+      },
+      "schedules": {
+        "offer": "Things to do today"
+      }
+    }
+  },
+  "contributes": {
+    "schedules": [
+      {
+        "id": "offer",
+        "title": "Дела на сегодня",
+        "at": "{time}",
+        "days": "daily",
+        "handler": "offer"
+      }
+    ]
+  }
+}

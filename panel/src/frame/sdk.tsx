@@ -19,6 +19,7 @@ import { Switch } from '../ui/switch';
 import type { FrameMidiState, FrameState, FrameTask, FromFrame } from './protocol';
 import { tr } from '../i18n';
 import { pickText, translate, useLocale, useT } from '../i18n/app';
+import { Model3D as Model3DView } from '../media/model3d';
 
 // ——— Состояние, что прислал пульт ———
 
@@ -158,6 +159,19 @@ function useMedia(name: string | null | undefined): string | null {
 /** То же без хука — для списка серий и смены ролика в плеере. */
 function mediaUrl(name: string): Promise<string> {
     return request<string>((id) => ({ type: 'duowave:media', seq: id, name }));
+}
+
+/**
+ * 3D-модель `.glb` своей папки (`models/stand/model.glb`) или папки дома по связи (`files/home/…`) — тот же просмотр, что
+ * у детали `model3d` карточки и у просмотрщика пульта: крутить, приближать, сама поворачивается, пока не тронули.
+ * `poster` — картинка своей папки, пока модель грузится и где 3D нет; `expand` — кнопка «⤢» во весь экран пульта.
+ */
+function Model3D({ name, poster, caption, expand = true, height }: { name: string; poster?: string; caption?: string; expand?: boolean; height?: string }) {
+    const posterUrl = useMedia(poster ?? null);
+    const version = useFrameState()?.version ?? 0;
+    const load = hooks.useMemo(() => (name ? () => request<ArrayBuffer>((id) => ({ type: 'duowave:model-bytes', seq: id, name })) : null), [name, version]);
+    const open = expand && name ? () => void openMedia({ path: name, title: caption }).catch(() => {}) : undefined;
+    return <Model3DView load={load} poster={posterUrl} caption={caption} onExpand={open} height={height} />;
 }
 
 type MediaWhat = string | { path: string; title?: string };
@@ -392,6 +406,7 @@ export const sdk = {
     useMedia,
     mediaUrl,
     openMedia,
+    Model3D,
     share,
     record,
     rights,

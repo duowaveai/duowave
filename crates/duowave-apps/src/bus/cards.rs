@@ -1,5 +1,6 @@
 //! Cards (docs/plans/bus.md, «Пульт»): a desk widget as data. An app's function returns a card — a number with its
-//! change, a caption, rows, a line, tiles, a picture, clocks, countdown rings, shares, buttons, a field — and the
+//! change, a caption, rows, a line, tiles, a picture, a 3D model, clocks, countdown rings, shares, buttons, a field —
+//! and the
 //! panel draws it with its own parts. No code of the app runs in the panel, so a card is safe, light, and the same
 //! card can be shown anywhere: the desk, a phone, a chat, or said aloud (`speech`).
 //!
@@ -19,6 +20,11 @@ pub const PARTS: &[(&str, &str)] = &[
     ("bars", "столбики: {points: [числа], labels?: [строки]} — до 60"),
     ("tiles", "плитки: [{label, value}] — до 8, как дни погоды"),
     ("picture", "картинка: из своей папки {name} или из папки дома по связи {address: files/…}, caption?"),
+    (
+        "model3d",
+        "3D-модель .glb, её крутят пальцем: из своей папки {name} или из папки дома {address: files/…}, poster?: \
+{name} — картинка, пока модель грузится и где 3D нет, caption?",
+    ),
     ("clocks", "часы: [{label, offset: минуты от UTC}] — до 6, тикают в пульте"),
     ("rings", "кольца с отсчётом: [{label, endsAt: время ISO, total?: секунды}] — до 6"),
     ("shares", "полоса долей: {parts: [{label, value}]} — до 6"),
@@ -140,6 +146,17 @@ fn picture_ok(value: &Value) -> bool {
     named || addressed
 }
 
+/// A 3D model (`model3d`): a `.glb` (glTF binary, the one format every 3D tool writes) found as a picture is, a
+/// poster picture to show before it loads and where 3D cannot run, a caption. The size (up to 20 MB) is the panel's
+/// to keep: a card names its file, it does not carry it.
+fn model3d_ok(value: &Value) -> bool {
+    let file = value.get("address").or_else(|| value.get("name")).and_then(Value::as_str).unwrap_or_default();
+    let glb = file.rsplit_once('.').is_some_and(|(_, extension)| extension.eq_ignore_ascii_case("glb"));
+    let poster = value.get("poster").is_none_or(picture_ok);
+    let caption = value.get("caption").is_none_or(|caption| text_ok(caption, 300));
+    picture_ok(value) && glb && poster && caption
+}
+
 fn text_ok(value: &Value, max: usize) -> bool {
     value.as_str().is_some_and(|text| text.chars().count() <= max)
 }
@@ -201,6 +218,13 @@ pub fn check(card: &Value) -> Vec<String> {
             "picture" => {
                 if !picture_ok(value) {
                     problem(crate::tr!("picture: {name: имя файла в своей папке} или {address: files/…}, caption?"));
+                }
+            }
+            "model3d" => {
+                if !model3d_ok(value) {
+                    problem(crate::tr!(
+                        "model3d: {name: файл .glb в своей папке} или {address: files/….glb}, poster?: {name}, caption?"
+                    ));
                 }
             }
             "look" => {
@@ -427,6 +451,28 @@ mod tests {
             .iter()
             .any(|problem| problem.contains("нет такой детали: «canvas»") && problem.contains("окошко")));
         assert_eq!(functions(&card), vec!["remove", "refresh", "add", "sound"]);
+    }
+
+    /// «3D-модели» (docs/plans/models-3d.md): a model of its own folder or of the home's, with a poster; a file that is
+    /// no `.glb`, a poster without a file or a caption too long are named.
+    #[test]
+    fn a_3d_model_is_a_glb_with_a_poster_to_show_meanwhile() {
+        for good in [
+            json!({"name": "models/stand/model.glb", "poster": {"name": "models/stand/views.png"}, "caption": "Подставка"}),
+            json!({"address": "files/home/Models/кружка.GLB"}),
+        ] {
+            assert_eq!(check(&json!({"model3d": good})), Vec::<String>::new(), "{good}");
+        }
+        for bad in [
+            json!({"name": "stand.stl"}),
+            json!({"name": "stand.glb", "poster": {}}),
+            json!({"name": "stand.glb", "caption": "x".repeat(301)}),
+            json!({"address": "https://example.com/a.glb"}),
+            json!({}),
+        ] {
+            let problems = check(&json!({"model3d": bad}));
+            assert!(problems.len() == 1 && problems[0].starts_with("model3d:"), "{bad}: {problems:?}");
+        }
     }
 
     #[test]

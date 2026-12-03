@@ -335,6 +335,9 @@ fn spawn(launch: &Launch, host: &Arc<dyn HostApi>) -> Result<tokio::process::Chi
         .env("DUOWAVE_APP_TOKEN", &launch.token)
         .env("DUOWAVE_APP_ID", &launch.id)
         .env("DUOWAVE_APP_DATA", &launch.data)
+        // The card parts this gateway's panel draws: an app sends a newer part only where it is known, and an older
+        // one in its place elsewhere («3D-модели»: `model3d`, else its poster as `picture`).
+        .env("DUOWAVE_CARD_PARTS", card_parts())
         .current_dir(&launch.data)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
@@ -861,6 +864,11 @@ impl PluginRuntime for ProcessRuntime {
             Ok(Arc::new(Instance { shared, tokens }) as Arc<dyn PluginInstance>)
         })
     }
+}
+
+/// The names of the card parts, comma-separated (`DUOWAVE_CARD_PARTS`).
+fn card_parts() -> String {
+    crate::bus::cards::PARTS.iter().map(|(name, _)| *name).collect::<Vec<_>>().join(",")
 }
 
 #[cfg(test)]

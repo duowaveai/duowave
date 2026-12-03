@@ -209,6 +209,11 @@ events! {
     TalkChanged = "talk.changed" {
         thread: String,
     }
+    /// Files were dropped on the app's window (src/talk/chat.rs, docs/plans/chat-attach.md): held, their ids joined by
+    /// commas. The panel of the open chat reads them (`GET /api/v1/talk/files?ids=`) and shows them as chips.
+    TalkDropped = "talk.dropped" {
+        files: String,
+    }
     /// A place of the panel was asked for by voice (src/talk/chat.rs): «открой проекты» heard by the computer's own
     /// ear or a station. The open panels go there: `chat`, `projects` or `desk`; a phone's panel stays, its own voice
     /// is matched by the panel itself. `device` — where it was said.

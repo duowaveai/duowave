@@ -382,14 +382,20 @@ fn build_window(app: &AppHandle) -> tauri::Result<()> {
             let _ = hide.hide();
         }
         // A folder dropped on the window: an offer on the desk «Подключить «Отпуск»?» — the admin's press attaches it
-        // to the home folder's Connected (docs/plans/shared-folders.md). Files are not attached.
+        // to the home folder's Connected (docs/plans/shared-folders.md). Files go to the chat: held by the gateway, the
+        // open chat shows them as chips (`talk.dropped`, docs/plans/chat-attach.md, 3.1).
         WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
             let gateway = dropping.state::<Arc<Gateway>>();
-            let Some(drives) = gateway
-                .app()
-                .and_then(|app| duowave::bus::BusFolders::files(&*app.bus))
-                .and_then(|files| files.drives())
-            else {
+            let Some(app) = gateway.app() else { return };
+            let files: Vec<PathBuf> = paths.iter().filter(|path| path.is_file()).cloned().collect();
+            if !files.is_empty() {
+                let chat = app.chat.clone();
+                // Copying a dropped file may take a moment: off the window's thread.
+                std::thread::spawn(move || {
+                    chat.dropped(&files);
+                });
+            }
+            let Some(drives) = duowave::bus::BusFolders::files(&*app.bus).and_then(|files| files.drives()) else {
                 return;
             };
             for path in paths.iter().filter(|path| path.is_dir()) {

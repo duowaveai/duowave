@@ -269,6 +269,9 @@ mod tests {
         let radio = built.iter().find(|package| package.id == "p-a2fd1d7eb8a4").expect("radio is built in");
         assert_eq!((radio.source, radio.enabled), (SOURCE_BUNDLED, true));
         assert!(radio.files.iter().any(|(path, _)| path == "backend.js"));
+        // «Что дальше» (docs/plans/day-offers.md) is built in and on.
+        let next = built.iter().find(|package| package.id == "p-e59ba6aee1e0").expect("whats-next is built in");
+        assert_eq!((next.source, next.enabled), (SOURCE_BUNDLED, true));
     }
 
     /// The built-in apps' tools go to the model with every question: English and short, as ours

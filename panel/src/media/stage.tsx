@@ -1,4 +1,4 @@
-// Одна вещь движка показа (gateway/media): фото, видео или звук — то, что показывает просмотрщик пульта (viewer.tsx) и
+// Одна вещь движка показа (gateway/media): фото, видео, звук или 3D-модель (model3d.tsx) — то, что показывает просмотрщик пульта (viewer.tsx) и
 // окно экрана компьютера (screen/page.tsx). Видео и звук — с кнопками браузера: перемотка, громкость, во весь экран.
 // Не загрузилось — сначала новая ссылка (шлюз мог перезапуститься и забыть ключ), потом «браузер это не показывает» и
 // «Скачать оригинал».
@@ -9,6 +9,7 @@ import { MediaLink } from '../api';
 import { tr } from '../i18n';
 import { IconDownload, IconMusic } from '../icons';
 import { mediaSrc, photoSide } from './links';
+import { Model3D } from './model3d';
 import '../kit/areas/windows.css';
 
 export interface StageProps {
@@ -42,6 +43,14 @@ export function MediaStage(props: StageProps) {
     };
     if (failed) return <Unplayable link={link} />;
     if (link.kind === 'image') return <Photo link={link} onError={broke} />;
+    // A 3D file: a `.glb` turns; a file to print (3MF, STL, STEP, OBJ) is only downloaded.
+    if (link.kind === 'model' && link.mime && link.mime !== 'model/gltf-binary') return <Unplayable link={link} />;
+    if (link.kind === 'model')
+        return (
+            <div class="k-win-x-media-model">
+                <Model3D src={mediaSrc(link)} caption={link.title} height="min(92vw, 80vh)" />
+            </div>
+        );
     return <Player {...props} onError={broke} />;
 }
 
@@ -93,7 +102,7 @@ function Player({ link, autoPlay, at, paused, onPause, onPlay, onEnded, onTime, 
 function Unplayable({ link }: { link: MediaLink }) {
     return (
         <div class="k-win-x-media-none" role="status">
-            <p>{link.kind === 'image' ? tr.media.notShown : tr.media.notPlayed}</p>
+            <p>{link.kind === 'image' ? tr.media.notShown : link.kind === 'model' ? tr.media.model3dFile : tr.media.notPlayed}</p>
             <a class="k-win-x-media-btn is-text" href={mediaSrc(link)} download={fileName(link)}>
                 <IconDownload size={18} />
                 <span>{tr.media.original}</span>

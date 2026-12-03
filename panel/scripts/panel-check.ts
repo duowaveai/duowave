@@ -133,6 +133,7 @@ const row = (id: string, title: string, cloud: boolean): ProviderView => ({
     check: null,
     cloud,
     local: !cloud,
+    firstWordDefaultS: 10,
 });
 
 function brain(choice: Partial<BrainView['choice']>, envCloud = true): Pick<BrainView, 'choice' | 'providers' | 'env'> {

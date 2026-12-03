@@ -149,8 +149,11 @@ impl SearchSource for WorksSource {
 
 // ───────── The chat ─────────
 
-const LINE: &str = "SELECT m.id, m.at, m.text, t.owner, t.kind, t.title, m.thread_id, m.who
+const LINE: &str = "SELECT m.id, m.at, m.text, t.owner, t.kind, t.title, m.thread_id, m.who, m.card
                     FROM talk_messages m JOIN talk_threads t ON t.id = m.thread_id";
+/// The lines the search keeps: those with words, and those with files (their names are found:
+/// docs/plans/chat-attach.md, 3.3).
+const FOUND_LINES: &str = "m.text != '' OR m.card LIKE '%\"kind\":\"files\"%'";
 
 /// A line of the chat as kept: its thread's owner, kind and title with it.
 struct Line {
@@ -161,6 +164,8 @@ struct Line {
     project: Option<String>,
     thread: String,
     who: String,
+    /// The names of its files: «найди договор, что я присылал» finds the line with `Договор.docx`.
+    files: Vec<String>,
 }
 
 fn line_of(row: &rusqlite::Row) -> rusqlite::Result<Line> {
@@ -174,18 +179,36 @@ fn line_of(row: &rusqlite::Row) -> rusqlite::Result<Line> {
         project: (kind == "project").then_some(title),
         thread: row.get(6)?,
         who: row.get(7)?,
+        files: row
+            .get::<_, Option<String>>(8)?
+            .and_then(|card| serde_json::from_str::<serde_json::Value>(&card).ok())
+            .map(|card| super::attach::names_of(&card))
+            .unwrap_or_default(),
     })
+}
+
+/// A line's words and its files' names, as the search reads them.
+fn words_of(line: &Line) -> String {
+    let mut words = line.text.trim().to_string();
+    for name in &line.files {
+        if !words.is_empty() {
+            words.push('\n');
+        }
+        words.push_str(name);
+    }
+    words
 }
 
 /// A line as the index keeps it: its words, whose its chat is, a project's name for its title.
 fn line_row(line: Line) -> Row {
+    let body = words_of(&line);
     Row {
         kind: CHAT.into(),
         id: line.id.to_string(),
         owner: line.owner,
         at: line.at,
+        body,
         title: line.project.unwrap_or_default(),
-        body: line.text,
         state: None,
     }
 }
@@ -196,7 +219,7 @@ pub fn index_line(conn: &Connection, id: i64) {
     let indexed = (|| {
         let line = conn.query_row(&format!("{LINE} WHERE m.id = ?1"), [id], line_of).optional()?;
         match line {
-            Some(line) if !line.text.trim().is_empty() => index::put(conn, &line_row(line)),
+            Some(line) if !words_of(&line).is_empty() => index::put(conn, &line_row(line)),
             _ => index::remove(conn, CHAT, &id.to_string()),
         }
     })();
@@ -218,7 +241,8 @@ pub fn index_thread(conn: &Connection, thread: &str) {
 
 /// The rows of lines that are gone or lost their words: out with them.
 pub fn prune_lines(conn: &Connection) {
-    if let Err(error) = index::keep_only(conn, CHAT, "SELECT CAST(id AS TEXT) FROM talk_messages WHERE text != ''") {
+    let kept = format!("SELECT CAST(m.id AS TEXT) FROM talk_messages m WHERE {FOUND_LINES}");
+    if let Err(error) = index::keep_only(conn, CHAT, &kept) {
         tracing::warn!(target: "search", "the search keeps chat lines that are gone: {error}");
     }
 }
@@ -281,11 +305,12 @@ impl SearchSource for ChatSource {
         };
         let mut text = vec![place];
         for (index, each) in all.iter().enumerate() {
-            if each.text.trim().is_empty() {
+            let words = words_of(each);
+            if words.is_empty() {
                 continue;
             }
             let mark = if index == at { "» " } else { "" };
-            text.push(format!("{mark}{} {}: {}", when(each.at), each.who, each.text));
+            text.push(format!("{mark}{} {}: {}", when(each.at), each.who, words.replace('\n', " · ")));
         }
         Some(Found {
             kind: CHAT.into(),
@@ -298,7 +323,7 @@ impl SearchSource for ChatSource {
 
     fn rows(&self, from: usize, count: usize) -> Vec<Row> {
         let read = self.db.with(|c| {
-            let mut statement = c.prepare(&format!("{LINE} WHERE m.text != '' ORDER BY m.id LIMIT ?1 OFFSET ?2"))?;
+            let mut statement = c.prepare(&format!("{LINE} WHERE {FOUND_LINES} ORDER BY m.id LIMIT ?1 OFFSET ?2"))?;
             let rows = statement.query_map(params![count as i64, from as i64], line_of)?;
             rows.collect::<rusqlite::Result<Vec<Line>>>()
         });

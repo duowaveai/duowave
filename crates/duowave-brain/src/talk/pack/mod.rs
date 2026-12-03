@@ -28,9 +28,38 @@ pub struct Pack {
     pub store: &'static StoreWords,
     /// The chat by voice: projects made, named and asked about (talk/chat.rs).
     pub chat: &'static ChatWords,
+    /// The files attached at the chat's line, as the model's question carries them (talk/attach.rs).
+    pub files: &'static FileWords,
     /// Said when an answer broke off on an error, before the door's `end` (talk/thinking.rs): the details are the
     /// panel's.
     pub failed: &'static str,
+}
+
+/// The files of a message in the model's question (talk/attach.rs, docs/plans/chat-attach.md, 3.3). `{name}` — the
+/// file's name, `{place}` — where it lies in the home folder (`Projects/Ремонт/смета.csv`).
+pub struct FileWords {
+    /// The head of a file's text: `{name} {place}`.
+    pub text: &'static str,
+    /// A PDF without a text layer: `{name} {place}`.
+    pub scan: &'static str,
+    /// A picture: the model does not see it yet. `{name} {place}`.
+    pub picture: &'static str,
+    /// Any other file: `{name} {place} {size}`.
+    pub other: &'static str,
+    /// A file whose text was not read: `{name} {place} {why}`.
+    pub unread: &'static str,
+    /// A file of a closed folder the person did not give to the model in the cloud: `{name} {place}`.
+    pub withheld: &'static str,
+    /// The end of a text cut by the limit: `{place}`.
+    pub cut: &'static str,
+    /// The question of a message of files without words.
+    pub only_files: &'static str,
+    /// The line of «Сейчас»: the chat's last files, `{list}` of «name (place)».
+    pub recent: &'static str,
+    /// The line of a work's brief before the files' places (in English: for the agents).
+    pub brief: &'static str,
+    /// A size's units and the mark of its fraction: («КБ», «МБ», ',').
+    pub units: (&'static str, &'static str, char),
 }
 
 /// The chat by voice (talk/chat.rs, docs/plans/own-agent/home-agent.md, stage 8): regular expressions over the

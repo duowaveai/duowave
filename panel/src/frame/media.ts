@@ -6,6 +6,7 @@
 
 import { tr } from '../i18n';
 import { mediaLink, mediaSrc } from '../media/links';
+import { MODEL3D_MOST } from '../media/model3d';
 
 /** Путь внутри своей папки: части без точки впереди, без «..». */
 export function mediaPath(name: string): string {
@@ -27,4 +28,17 @@ export function appAddress(app: string, name: string): string {
 /** Адрес файла папки приложения `app` для его окошка (и для «Поделиться»). */
 export async function mediaUrl(app: string, name: string): Promise<string> {
     return mediaSrc(await mediaLink(`files/app/${app}/${mediaPath(name)}`, { app }));
+}
+
+/**
+ * Байты 3D-модели (`.glb`) своей папки или папки дома по связи — окошку (`Model3D` SDK окна): у окошка своей сети нет,
+ * файл берёт пульт тем же ключом движка показа и отдаёт целиком; больше 20 МБ — отказ.
+ */
+export async function modelBytes(app: string, name: string): Promise<ArrayBuffer> {
+    const link = await mediaLink(appAddress(app, name), { app });
+    if (link.kind !== 'model') throw new Error(tr.media.model3dFailed);
+    if ((link.size ?? 0) > MODEL3D_MOST) throw new Error(tr.media.model3dTooBig);
+    const answer = await fetch(mediaSrc(link));
+    if (!answer.ok) throw new Error(tr.media.model3dFailed);
+    return answer.arrayBuffer();
 }

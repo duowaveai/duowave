@@ -68,6 +68,7 @@ import { ViaRefused } from './shell/station-window';
 import { leaving, mayLeave } from './shell/leave';
 import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, WINDOW } from './via';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
+import { noteDropped } from './chat/attach';
 import { goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
 import { windowKey as appWindowKey } from './window-key';
 
@@ -275,6 +276,8 @@ export function App() {
         noteTalkChange(name);
         // «Открой проекты» по клавише «Сказать» или колонке: пульт идёт в это место (shell/places.tsx).
         noteTalkPlace(name, subject);
+        // Файлы, брошенные на окно приложения: значки над строкой открытого чата (chat/attach.ts).
+        noteDropped(name, subject);
         // MagicPlace: снимок каталога для точки в доке и виджета; колонка попросила открыть магазин (magicplace/*).
         noteStoreChange(name);
         noteMagicPlaceOpen(name, subject, change);
