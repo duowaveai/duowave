@@ -34,6 +34,10 @@ What a gateway user can see, release by release. The format follows
   long it waited, instead of a plain failure (#7).
 - **The log says which settings file was read.** At start the gateway writes which `.env` it read and the names it
   took from it, never their values, so a change that needs a restart is easy to tell (#7).
+- **The radio switches stations by voice.** "Switch the station", "switch to the next one" or "radio forward" plays
+  the next station after the one playing, and "switch to the previous one" or "radio back" the one before; "next" and
+  "back" of the player go along the same list. "Play the radio" with no name plays the very station that played last,
+  even when the station catalog is off or does not answer (#9, thanks @Silikin).
 - **An answer that made no sound is "no sound", not "answered".** A request whose text was ready but whose voice never
   played showed as delivered in "Requests"; now it shows "no sound" (#5, thanks @Silikin).
 - **The app hears the end of a phrase by a model, not by loudness.** The desktop app now has Silero VAD in it, as
