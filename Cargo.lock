@@ -1452,6 +1452,7 @@ dependencies = [
  "duowave-voice",
  "futures",
  "http-body-util",
+ "iana-time-zone",
  "libc",
  "rand 0.10.3",
  "regex",
@@ -1680,9 +1681,12 @@ dependencies = [
 name = "duowave-sense"
 version = "0.24.0"
 dependencies = [
+ "async-trait",
  "duowave-base",
+ "rusqlite",
  "serde",
  "serde_json",
+ "tokio",
  "tracing",
 ]
 

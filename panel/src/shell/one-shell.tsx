@@ -81,7 +81,8 @@ export function OneShell({ start, face, extras, search, account, notice, dock, o
                 {children}
             </div>
             {floating}
-            <VoiceStrip />
+            {/* In the chat and a project the answers stand in the talk already: the pill shows only the rest. */}
+            <VoiceStrip chatOpen={panel.section === 'chat' || panel.section === 'projects'} />
             {dock}
         </div>
     );
@@ -212,7 +213,7 @@ export function TopFace() {
                 open={face.open}
                 listening={listening}
                 onClick={toggleFace}
-                icon={<CharacterMark size={44} live listening={listening} />}
+                icon={<CharacterMark size={32} live listening={listening} />}
             />
             {/* «Мак в кабинете спит»: a device of the home that needs a look (docs/plans/one-interface-devices.md, D3). */}
             <DeviceLine />

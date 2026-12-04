@@ -14,12 +14,17 @@
 //! - PLUGINS_SCHEDULES=off (and the panel's switch) stops them all, the jobs kept;
 //! - only the gateway that keeps the station's session runs them: a computer that only helps a station does not, or
 //!   they would run twice.
+//!
+//! The jobs are rows of the clock (docs/plans/always-on.md, stage 5: clock/rows.rs): «Расписание» lists them with the
+//! agents' timers and the delayed commands, and the clock's one tick runs them by these rules (`Rider`). The jobs kept
+//! in the `state` table before move there once. A plugin's message to the owner goes through the outbox when there is
+//! one: quiet hours hold it, «Журнал» shows it, its 20 an hour are the outbox's rule for its source too.
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration as StdDuration, Instant};
 
-use chrono::{Datelike, Duration, NaiveDateTime, TimeZone, Utc, Weekday};
+use chrono::{NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
@@ -30,6 +35,10 @@ use super::controller::PluginHost;
 use super::manifest::{asks, identifier, valid_id, Permission, ScheduleSpec};
 use super::runtime::CallKind;
 use crate::bus::Level;
+use crate::clock::rhythm::{moment, when_of};
+pub use crate::clock::rhythm::{next_after, Days, When};
+use crate::clock::rows::{self, Face, OnClock, TimerRows};
+use crate::clock::{Nudge, Rider, Timer as ClockTimer, TimerKind};
 use crate::skills::own::alarms_skill::DEFAULT_TIMEZONE;
 use crate::storage::{Db, StateStore};
 use crate::utils::time::now_ms;
@@ -49,11 +58,6 @@ const SPEECHES_AN_HOUR: usize = 12;
 const FAILURES: u32 = 5;
 /// Rhythms in a manifest, at most.
 pub const MAX_RHYTHMS: usize = 10;
-/// `every`: from 5 minutes to a day.
-const EVERY_MIN: u32 = 5;
-const EVERY_MAX: u32 = 1440;
-/// `every`'s window of the day when the manifest names none (the owner's decision 1).
-const WINDOW: (&str, &str) = ("08:00", "22:00");
 const TITLE_MAX: usize = 40;
 /// Tasks the code sets, at most, per plugin.
 const MAX_TASKS: usize = 50;
@@ -64,74 +68,6 @@ const DATA_MAX: usize = 4 * 1024;
 /// A once at most a year ahead, and not sooner than a minute: shorter is the turn timer's, in a conversation.
 const YEAR_MS: i64 = 366 * 86_400_000;
 const MINUTE_MS: i64 = 60_000;
-const WEEK: [&str; 7] = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-
-/// The days a time of day holds on.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Days {
-    Daily,
-    Weekdays,
-    Weekends,
-    /// Days of the week, Monday 0.
-    On(Vec<u8>),
-}
-
-impl Days {
-    fn holds(&self, day: Weekday) -> bool {
-        let index = day.num_days_from_monday() as u8;
-        match self {
-            Days::Daily => true,
-            Days::Weekdays => index < 5,
-            Days::Weekends => index >= 5,
-            Days::On(days) => days.contains(&index),
-        }
-    }
-
-    fn parse(value: Option<&Value>) -> Result<Days, String> {
-        match value {
-            None => Ok(Days::Daily),
-            Some(Value::String(text)) => match text.as_str() {
-                "daily" => Ok(Days::Daily),
-                "weekdays" => Ok(Days::Weekdays),
-                "weekends" => Ok(Days::Weekends),
-                other => Err(crate::tr!("days «{other}» — daily, weekdays, weekends или список дней", other = other)),
-            },
-            Some(Value::Array(days)) => {
-                let mut on = Vec::new();
-                for day in days {
-                    let name = day.as_str().unwrap_or_default();
-                    let index = WEEK
-                        .iter()
-                        .position(|known| *known == name)
-                        .ok_or_else(|| crate::tr!("день «{name}» — mon … sun", name = name))?;
-                    if !on.contains(&(index as u8)) {
-                        on.push(index as u8);
-                    }
-                }
-                if on.is_empty() {
-                    return Err(crate::tr!("days — пустой список"));
-                }
-                on.sort_unstable();
-                Ok(Days::On(on))
-            }
-            Some(_) => Err(crate::tr!("days — строка или список дней")),
-        }
-    }
-}
-
-/// When a job comes due.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", tag = "type")]
-pub enum When {
-    /// A time of day where the station is — `HH:MM`, or `{key}`: a string setting of the plugin, read at each count —
-    /// on some days.
-    At { at: String, days: Days },
-    /// Every so many minutes within a window of the day (`HH:MM`–`HH:MM`, `24:00` the day's end).
-    Every { minutes: u32, from: String, to: String },
-    /// Once, at a moment (ms since the epoch).
-    Once { at_ms: i64 },
-}
 
 /// What a job does when it comes due: the plugin's function, or a ready answer.
 ///
@@ -261,35 +197,6 @@ impl Job {
     }
 }
 
-/// `HH:MM` (or `H:MM`) as hours and minutes; 24:00 is not a time of day.
-fn clock(text: &str) -> Option<(u32, u32)> {
-    let (hours, minutes) = text.trim().split_once(':')?;
-    let two = minutes.len() == 2 && (1..=2).contains(&hours.len());
-    let (hours, minutes): (u32, u32) = (hours.parse().ok()?, minutes.parse().ok()?);
-    (two && hours < 24 && minutes < 60).then_some((hours, minutes))
-}
-
-/// The end of a window in minutes of the day: `HH:MM`, or `24:00` — the day's end.
-fn day_end(text: &str) -> Option<u32> {
-    if text.trim() == "24:00" {
-        return Some(1440);
-    }
-    clock(text).map(|(hours, minutes)| hours * 60 + minutes)
-}
-
-/// `5m`, `2h`, `1d` as minutes.
-fn minutes_of(text: &str) -> Option<u32> {
-    let text = text.trim();
-    let unit = text.chars().last()?;
-    let number: u32 = text[..text.len() - unit.len_utf8()].parse().ok()?;
-    match unit {
-        'm' => Some(number),
-        'h' => number.checked_mul(60),
-        'd' => number.checked_mul(1440),
-        _ => None,
-    }
-}
-
 /// A rhythm of `contributes.schedules`, checked; None (and the problems said) when it does not read.
 pub fn rhythm(item: &Value, at: &str, permissions: &[Permission], problems: &mut Vec<String>) -> Option<ScheduleSpec> {
     let before = problems.len();
@@ -311,51 +218,6 @@ pub fn rhythm(item: &Value, at: &str, permissions: &[Permission], problems: &mut
         return None;
     }
     Some(ScheduleSpec { id, title, when: when?, then: then? })
-}
-
-/// A repeat: `at` (+ `days`) or `every` (+ `from`, `to`) — exactly one.
-fn when_of(item: &Value, at: &str, problems: &mut Vec<String>) -> Option<When> {
-    match (item.get("at"), item.get("every")) {
-        (Some(time), None) => {
-            let time = time.as_str().unwrap_or_default().trim().to_string();
-            let setting = time.strip_prefix('{').and_then(|rest| rest.strip_suffix('}'));
-            if setting.is_none_or(|key| key.is_empty()) && clock(&time).is_none() {
-                problems.push(crate::tr!(
-                    "{at}: at «{time}» — ЧЧ:ММ или {key} строковой настройки",
-                    at = at,
-                    time = time
-                ));
-            }
-            match Days::parse(item.get("days")) {
-                Ok(days) => Some(When::At { at: time, days }),
-                Err(why) => {
-                    problems.push(format!("{at}: {why}"));
-                    None
-                }
-            }
-        }
-        (None, Some(every)) => {
-            let minutes =
-                every.as_str().and_then(minutes_of).filter(|minutes| (EVERY_MIN..=EVERY_MAX).contains(minutes));
-            if minutes.is_none() {
-                problems.push(crate::tr!("{at}: every — от 5m до 1d: не чаще раза в 5 минут", at = at));
-            }
-            let from = item.get("from").and_then(Value::as_str).unwrap_or(WINDOW.0).trim().to_string();
-            let to = item.get("to").and_then(Value::as_str).unwrap_or(WINDOW.1).trim().to_string();
-            let start = clock(&from).map(|(hours, minutes)| hours * 60 + minutes);
-            if !start.zip(day_end(&to)).is_some_and(|(start, end)| start < end) {
-                problems.push(crate::tr!("{at}: from и to — ЧЧ:ММ, from раньше to (24:00 — конец дня)", at = at));
-            }
-            if item.get("days").is_some() {
-                problems.push(crate::tr!("{at}: days — только у at", at = at));
-            }
-            minutes.map(|minutes| When::Every { minutes, from, to })
-        }
-        _ => {
-            problems.push(crate::tr!("{at}: ровно одно из at и every", at = at));
-            None
-        }
-    }
 }
 
 fn default_zone() -> Tz {
@@ -542,49 +404,6 @@ pub fn then_of(item: &Value, at: &str, permissions: &[Permission], problems: &mu
     }
 }
 
-/// A wall-clock time where the station is, as a moment: a time the clock skips (spring) moves on to the first that
-/// exists, a time it repeats (autumn) is the first of the two.
-fn moment(zone: Tz, wall: NaiveDateTime) -> Option<i64> {
-    (0..=180).find_map(|minutes| {
-        zone.from_local_datetime(&(wall + Duration::minutes(minutes)))
-            .earliest()
-            .map(|moment| moment.timestamp_millis())
-    })
-}
-
-/// When a job comes due next after `after` (ms since the epoch), where the station is; None — never again.
-/// `setting` reads a string setting of the plugin for `at: "{key}"`.
-pub fn next_after(when: &When, after: i64, zone: Tz, setting: &dyn Fn(&str) -> Option<String>) -> Option<i64> {
-    let today = Utc.timestamp_millis_opt(after).single()?.with_timezone(&zone).date_naive();
-    match when {
-        When::Once { at_ms } => (*at_ms > after).then_some(*at_ms),
-        When::At { at, days } => {
-            let text = match at.strip_prefix('{').and_then(|rest| rest.strip_suffix('}')) {
-                Some(key) => setting(key)?,
-                None => at.clone(),
-            };
-            let (hours, minutes) = clock(&text)?;
-            (0..=8).find_map(|shift| {
-                let day = today + Duration::days(shift);
-                if !days.holds(day.weekday()) {
-                    return None;
-                }
-                moment(zone, day.and_hms_opt(hours, minutes, 0)?).filter(|due| *due > after)
-            })
-        }
-        When::Every { minutes, from, to } => {
-            let (hours, start) = clock(from)?;
-            let (start, end, step) = (hours * 60 + start, day_end(to)?.min(1439), (*minutes).max(EVERY_MIN));
-            (0..=2).find_map(|shift| {
-                let day = today + Duration::days(shift);
-                (start..=end).step_by(step as usize).find_map(|minute| {
-                    moment(zone, day.and_hms_opt(minute / 60, minute % 60, 0)?).filter(|due| *due > after)
-                })
-            })
-        }
-    }
-}
-
 /// What a job's function answered, as the gateway carries it out: its speech (a message and music come with stages 4
 /// and 5).
 fn speech_of(answer: &Value) -> Option<String> {
@@ -616,8 +435,29 @@ const NOTICES_AN_HOUR: usize = 20;
 /// The station side of the schedules: the ear contract's (src/ear).
 pub use crate::ear::ScheduleStation;
 
+impl OnClock for Job {
+    fn clock_id(&self) -> &str {
+        &self.id
+    }
+
+    fn face(&self) -> Face {
+        let task = [&self.then.say, &self.then.notify, &self.then.handler].into_iter().flatten().next().cloned();
+        Face {
+            kind: if self.repeats() { TimerKind::Every } else { TimerKind::Once },
+            rhythm: Some(self.when.clone()),
+            title: self.title.clone(),
+            task: task.unwrap_or_default(),
+            next_at: self.next_ms.map(|next| next.max(0) as u64),
+            enabled: !self.paused,
+            failures: self.failures,
+            last_at: self.last.as_ref().map(|last| last.at_ms.max(0) as u64),
+            last: self.last.as_ref().map(|last| last.outcome.clone()),
+        }
+    }
+}
+
 pub struct Scheduler {
-    jobs: StateStore<Job>,
+    jobs: TimerRows<Job>,
     /// This side's own: the station's last known zone under `station`, the panel's switch under `switch`.
     own: StateStore<String>,
     host: Weak<PluginHost>,
@@ -645,6 +485,10 @@ pub struct Scheduler {
     /// A tick before its time: an app came into force (`soon`), its first data rhythm should not wait.
     soon: Arc<tokio::sync::Notify>,
     stop: CancellationToken,
+    /// The clock ticks it (`Rider`): its own loop stays off, and `soon` asks the clock.
+    nudge: OnceLock<Nudge>,
+    /// The way to a person with rules A (docs/plans/always-on.md, section 5): the messages to the owner go there.
+    outbox: OnceLock<Weak<crate::outbox::Outbox>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -684,7 +528,7 @@ pub fn job_view(job: &Job, zone: Tz) -> Value {
 impl Scheduler {
     pub fn new(db: Arc<Db>, host: Weak<PluginHost>, leads: Arc<dyn Fn() -> bool + Send + Sync>, on: bool) -> Scheduler {
         Scheduler {
-            jobs: StateStore::open(db.clone(), STORE),
+            jobs: TimerRows::moving(db.clone(), rows::APPS, rows::APP_PREFIX, &StateStore::open(db.clone(), STORE)),
             own: StateStore::open(db, "plugin_schedules_own"),
             host,
             station: OnceLock::new(),
@@ -700,6 +544,8 @@ impl Scheduler {
             ticking: AtomicBool::new(false),
             soon: Arc::new(tokio::sync::Notify::new()),
             stop: CancellationToken::new(),
+            nudge: OnceLock::new(),
+            outbox: OnceLock::new(),
         }
         .switched()
     }
@@ -731,6 +577,11 @@ impl Scheduler {
         let _ = self.notice.set(notice);
     }
 
+    /// The outbox the messages to the owner go through.
+    pub fn set_outbox(&self, outbox: &Arc<crate::outbox::Outbox>) {
+        let _ = self.outbox.set(Arc::downgrade(outbox));
+    }
+
     /// A plugin's message to the owner (`host.notify`, `{notify}`, a ready `notify`): the plugin's name first, never
     /// anyone else, 20 an hour at most per plugin.
     pub async fn notify(&self, plugin: &str, text: &str) -> Result<(), String> {
@@ -747,7 +598,11 @@ impl Scheduler {
         let title = self.host.upgrade().and_then(|host| {
             host.package(plugin).map(|package| package.manifest.title_in(&crate::locale::preferences(host.settings())))
         });
-        notice.tell(format!("{}: {text}", title.as_deref().unwrap_or(plugin))).await;
+        let text = format!("{}: {text}", title.as_deref().unwrap_or(plugin));
+        if let Some(outbox) = self.outbox.get().and_then(Weak::upgrade) {
+            return outbox_notice(&outbox, plugin, text).await;
+        }
+        notice.tell(text).await;
         Ok(())
     }
 
@@ -913,11 +768,15 @@ impl Scheduler {
         Ok(())
     }
 
-    /// The tick every 15 s until `stop`; inside the runtime.
+    /// The tick every 15 s until `stop`; inside the runtime. Ridden by the clock, it has no loop of its own.
     pub fn start(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let me = Arc::downgrade(self);
         let (stop, soon) = (self.stop.clone(), self.soon.clone());
+        let ridden = self.nudge.get().is_some();
         tokio::spawn(async move {
+            if ridden {
+                return;
+            }
             let mut ticks = tokio::time::interval(TICK);
             loop {
                 tokio::select! {
@@ -938,7 +797,10 @@ impl Scheduler {
     /// An app was installed, switched on or updated: the next tick now, not in up to 15 s — its first data rhythm
     /// (`Job::first`) fills what its card shows while the person still looks at the desk.
     pub fn soon(&self) {
-        self.soon.notify_one();
+        match self.nudge.get() {
+            Some(nudge) => nudge(),
+            None => self.soon.notify_one(),
+        }
     }
 
     /// The package news that bring an app into force: after them, a tick at once (`soon`).
@@ -946,8 +808,13 @@ impl Scheduler {
         matches!(change, "installed" | "enabled" | "reloaded")
     }
 
-    /// The station's zone: as it says it now, else the last it said, else the gateway's default.
+    /// The home's zone: a computer's own clock's, else the station's as it says it now, else the last it said, else
+    /// the gateway's default.
     fn zone_now(&self) -> Tz {
+        let own = if cfg!(test) { None } else { crate::dialog::llm::limits::system_zone() };
+        if let Some(zone) = own.and_then(|zone| zone.parse().ok()) {
+            return zone;
+        }
         let said = self.station.get().and_then(|station| station.timezone()).filter(|zone| zone.parse::<Tz>().is_ok());
         if let Some(zone) = &said {
             if self.own.get("station").first() != Some(zone) {
@@ -1281,6 +1148,55 @@ impl Scheduler {
         }
         done(job, outcome.join(", "), if warn { "warn" } else { "info" });
     }
+}
+
+/// A plugin's message to the owner through the outbox: news for the phone, held in quiet hours and under «Не
+/// беспокоить», within the source's fuse. Err — why it did not go, in words.
+async fn outbox_notice(outbox: &Arc<crate::outbox::Outbox>, plugin: &str, text: String) -> Result<(), String> {
+    use crate::outbox::{fuses, sources, Channel, NewItem, Outcome, Why};
+    let source = sources::app(plugin);
+    let item = NewItem::new(&crate::inbox::keys::app(plugin), &source, Why::News, crate::door::Urgency::Now, &text)
+        .channel(Channel::Phone)
+        .fuse(fuses::notify(plugin));
+    match outbox.send(item).await {
+        Outcome::Dropped(reason) => Err(reason.words()),
+        _ => Ok(()),
+    }
+}
+
+/// The clock's one tick runs the jobs by the rules above; «Расписание» pauses and removes them through here.
+impl Rider for Scheduler {
+    fn source(&self) -> &'static str {
+        rows::APPS
+    }
+
+    fn ride(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.tick())
+    }
+
+    fn on_the_clock(&self, nudge: Nudge) {
+        let _ = self.nudge.set(nudge);
+    }
+
+    fn switch(&self, timer: &ClockTimer, on: bool) -> Result<(), String> {
+        let (plugin, id) = job_of(timer)?;
+        self.pause(plugin, id, !on)
+    }
+
+    fn remove(&self, timer: &ClockTimer) -> Result<bool, String> {
+        let (plugin, id) = job_of(timer)?;
+        if self.jobs(plugin).iter().any(|job| job.id == id && job.manifest) {
+            return Err(crate::tr!("Ритм самого приложения не удаляется: его можно выключить."));
+        }
+        self.remove(plugin, id)
+    }
+}
+
+/// The app and the job a row of the clock is.
+fn job_of(timer: &ClockTimer) -> Result<(&str, &str), String> {
+    let plugin = timer.key.strip_prefix(rows::APP_PREFIX);
+    let id = timer.data.get("id").and_then(Value::as_str);
+    plugin.zip(id).ok_or_else(|| crate::tr!("Такого таймера нет."))
 }
 
 #[cfg(test)]
@@ -1869,6 +1785,42 @@ mod tests {
             then: Then { handler: None, say: Some("Пора попить воды".into()), notify: None },
         });
         assert!(!ready.warm, "a ready answer has no data to fill");
+    }
+
+    /// Stage 5 of docs/plans/always-on.md: the jobs are rows of the clock. Its list shows them with who set them, its
+    /// tick writes no event for them (their own rules run them), and «Выключить», «Удалить» go through the scheduler: a
+    /// rhythm of the manifest only pauses, a task of the code goes.
+    #[tokio::test]
+    async fn the_jobs_are_rows_of_the_clock_and_its_list_pauses_them_through_the_scheduler() {
+        let dir = tempfile::tempdir().unwrap();
+        let (scheduler, _station, _host) = scheduler(dir.path()).await;
+        scheduler.tick().await;
+        let db = scheduler.jobs.db().clone();
+        let inbox = crate::inbox::Inbox::new(db.clone(), false);
+        let clock = crate::clock::Clock::new(db, inbox.clone(), Arc::new(moscow), Arc::new(|| true));
+        let rider: Arc<dyn Rider> = scheduler.clone();
+        clock.ride(&rider);
+        let views = clock.views();
+        assert_eq!(views.len(), 5, "{views:?}");
+        assert!(views.iter().all(|view| view.by == "app" && view.owner == "app-repeat"));
+        let water = views.iter().find(|view| view.task == "Пора попить воды").unwrap().id.clone();
+        // Due by the clock's own reading: still not its to run.
+        due(&scheduler, &["water", "brief"], 1_000);
+        assert_eq!(clock.tick(now_ms()), 0);
+        assert!(inbox.ready_keys(now_ms()).is_empty(), "no event for an app's rhythm");
+        // «Выключить»: paused in the scheduler, and the row says so.
+        assert!(!clock.switch_any(&water, false).unwrap().enabled);
+        assert!(job(&scheduler, "water").paused);
+        assert!(clock.switch_any(&water, true).unwrap().enabled && !job(&scheduler, "water").paused);
+        assert!(clock.remove_any(&water).unwrap_err().contains("можно выключить"));
+        // A task the code set goes.
+        scheduler.code("repeat", "set", json!({ "id": "vitamins", "at": "09:00", "say": "Таблетки" })).unwrap();
+        let vitamins = clock.views().into_iter().find(|view| view.task == "Таблетки").unwrap().id;
+        assert_eq!(clock.remove_any(&vitamins), Ok(true));
+        assert!(scheduler.jobs("repeat").iter().all(|job| job.id != "vitamins"));
+        // Ridden, it has no loop of its own, and `soon` asks the clock.
+        scheduler.soon();
+        assert!(scheduler.start().await.is_ok());
     }
 
     #[tokio::test]

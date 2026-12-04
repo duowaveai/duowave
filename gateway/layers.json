@@ -7,7 +7,7 @@
     { "name": "rights", "title": "Права", "modules": ["rights", "access"] },
     { "name": "search", "title": "Поиск", "modules": ["search"] },
     { "name": "voice", "title": "Голос", "modules": ["speech", "voice_lab", "models", "ear"] },
-    { "name": "brain", "title": "Мозг", "modules": ["dialog", "router", "oauth", "talk", "thinking", "memory", "characters", "skills", "tasks", "sleep"] },
+    { "name": "brain", "title": "Мозг", "modules": ["dialog", "router", "oauth", "talk", "thinking", "memory", "characters", "skills", "tasks", "sleep", "inbox", "clock", "outbox", "dispatch"] },
     { "name": "ears", "title": "Уши", "modules": ["gateway", "stations", "activator", "live", "requests", "channel"] },
     { "name": "apps", "title": "Приложения", "modules": ["plugins", "apps", "bus", "capabilities", "client", "connectors", "mcp", "screen", "midi"] },
     { "name": "home", "title": "Дом", "modules": ["placement", "helpers", "home", "home_server", "egress", "updates", "health_status"] },

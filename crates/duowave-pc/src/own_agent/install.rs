@@ -12,17 +12,47 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio_util::sync::CancellationToken;
 
-use super::release::{self, BoxFile, BOX_VERSION};
+use super::boxes::BoxKind;
+use super::release::{self, BoxFile};
 use crate::speech::asr::local::download::{self, DownloadError, Expected};
 
-/// What `box.json` says of the machine (agent-box/build.sh).
+/// What `box.json` says of the machine (agent-box/build.sh). Hermes's first box said only `hermes`; every box since
+/// says `box` and `agent`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BoxInfo {
+    #[serde(rename = "box", default = "hermes_box")]
+    pub kind: String,
     pub version: String,
     pub arch: String,
-    pub hermes: HermesInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<AgentInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hermes: Option<HermesInfo>,
     pub kernel: PartInfo,
     pub disk: PartInfo,
+}
+
+fn hermes_box() -> String {
+    super::boxes::HERMES.id.to_string()
+}
+
+impl BoxInfo {
+    /// The agent's version inside.
+    pub fn agent_version(&self) -> Option<&str> {
+        match (&self.agent, &self.hermes) {
+            (Some(agent), _) => Some(&agent.version),
+            (None, Some(hermes)) => Some(&hermes.version),
+            (None, None) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentInfo {
+    pub name: String,
+    #[serde(default)]
+    pub source: String,
+    pub version: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -73,30 +103,97 @@ const INFO_MAX: u64 = 64 * 1024;
 /// Free space the unpacked disk needs beside the download, besides its own bytes: the agent writes into it.
 const SPARE: u64 = 2 * 1024 * 1024 * 1024;
 
-/// The folder of this build's machine: `<agent dir>/box/<number>`.
-pub fn box_dir(agent_dir: &Path) -> PathBuf {
-    agent_dir.join("box").join(BOX_VERSION)
+/// The box this build runs, when it is unpacked whole in `boxes` (its folder of numbers, boxes.rs).
+pub fn ready_here(boxes: &Path, kind: &BoxKind) -> Option<BoxFiles> {
+    ready(&boxes.join(kind.number), kind.id, kind.number)
 }
 
-/// The machine in `dir`, when it was unpacked whole for this build's number.
-pub fn ready(dir: &Path) -> Option<BoxFiles> {
+/// The box in `dir`, when it was unpacked whole as box `id` number `number`.
+pub fn ready(dir: &Path, id: &str, number: &str) -> Option<BoxFiles> {
     let text = std::fs::read_to_string(dir.join(READY)).ok()?;
     let info: BoxInfo = serde_json::from_str(&text).ok()?;
-    if info.version != BOX_VERSION || info.arch != release::this_arch() {
+    if info.kind != id || info.version != number || info.arch != release::this_arch() {
         return None;
     }
     let files = BoxFiles { dir: dir.to_path_buf(), kernel: dir.join("kernel"), disk: dir.join("disk.img"), info };
     (files.kernel.is_file() && files.disk.is_file()).then_some(files)
 }
 
-/// The machine for this build: downloaded and unpacked when it is not here yet. `step` hears the progress.
+/// The box, downloaded and unpacked into `boxes/<number>` when it is not there yet: the number this build runs for the
+/// release's file, the file's own for a file built here. The other numbers of the box go once it is ready. `step` hears
+/// the progress.
 pub async fn prepare(
-    dir: &Path,
+    boxes: &Path,
+    kind: &BoxKind,
     source: Source,
     step: &(dyn Fn(Step) + Send + Sync),
     cancel: &CancellationToken,
 ) -> Result<BoxFiles, String> {
-    if let Some(files) = ready(dir) {
+    let number = match &source {
+        Source::Release(_) => kind.number.to_string(),
+        Source::Local(path) => match info_of(path) {
+            Ok(info) if info.kind == kind.id => info.version,
+            Ok(info) => return Err(format!("{} is the box {}, not {}", path.display(), info.kind, kind.id)),
+            // Gone since: a box unpacked from it before still runs.
+            Err(_) => match ready_local(boxes, kind.id) {
+                Some(number) => number,
+                None => return Err(format!("{}: no box.json", path.display())),
+            },
+        },
+    };
+    let dir = boxes.join(&number);
+    let files = settle(&dir, kind.id, &number, source, step, cancel).await?;
+    forget_others(boxes, &number);
+    Ok(files)
+}
+
+/// The box a file is, by its `box.json`; none when it is not a box file.
+pub fn box_of(archive: &Path) -> Option<String> {
+    info_of(archive).ok().map(|info| info.kind)
+}
+
+/// The box unpacked here: the number this build runs, or (`local`, a file built here) any number of it.
+pub fn downloaded(boxes: &Path, kind: &BoxKind, local: bool) -> Option<BoxFiles> {
+    if local {
+        let number = ready_local(boxes, kind.id)?;
+        ready(&boxes.join(&number), kind.id, &number)
+    } else {
+        ready_here(boxes, kind)
+    }
+}
+
+/// The number of a box unpacked from a file built here, when there is one.
+fn ready_local(boxes: &Path, id: &str) -> Option<String> {
+    let entries = std::fs::read_dir(boxes).ok()?;
+    entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .find(|number| ready(&boxes.join(number), id, number).is_some())
+}
+
+/// The box's other numbers: an older release's 4 GB stay no longer. Only folders named by a number go.
+fn forget_others(boxes: &Path, number: &str) {
+    let Ok(entries) = std::fs::read_dir(boxes) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name != number && !name.is_empty() && name.bytes().all(|b| b.is_ascii_digit()) && entry.path().is_dir() {
+            match std::fs::remove_dir_all(entry.path()) {
+                Ok(()) => tracing::info!(target: "own_agent", "the box's older number {name} is removed"),
+                Err(error) => tracing::warn!(target: "own_agent", "the box's older number {name} stays: {error}"),
+            }
+        }
+    }
+}
+
+async fn settle(
+    dir: &Path,
+    id: &str,
+    number: &str,
+    source: Source,
+    step: &(dyn Fn(Step) + Send + Sync),
+    cancel: &CancellationToken,
+) -> Result<BoxFiles, String> {
+    if let Some(files) = ready(dir, id, number) {
         match &source {
             // A file built here may be built again under the same number: the machine unpacked must be that file.
             Source::Local(path) if info_of(path).is_ok_and(|info| info != files.info) => {
@@ -123,10 +220,11 @@ pub async fn prepare(
                     need = &gigabytes(need)
                 ));
             }
-            let target = dir.join(release::file_name(file.arch));
+            let kind = super::boxes::by_id(id).ok_or("no such box")?;
+            let target = dir.join(release::file_name(kind, file.arch));
             let progress = |bytes: u64, total: u64| step(Step::Download { bytes, total });
             download::fetch(
-                &[release::url(file)],
+                &[release::url(kind, file)],
                 &target,
                 Expected { size: file.size, sha256: file.sha256 },
                 &progress,
@@ -143,11 +241,13 @@ pub async fn prepare(
     let into = dir.to_path_buf();
     let from = archive.clone();
     let stop = cancel.clone();
+    let wanted = (id.to_string(), number.to_string());
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<(u64, u64)>();
     let unpacking = tokio::task::spawn_blocking(move || {
         unpack(
             &from,
             &into,
+            (&wanted.0, &wanted.1),
             &|bytes, total| {
                 let _ = tx.send((bytes, total));
             },
@@ -166,7 +266,7 @@ pub async fn prepare(
     if downloaded {
         let _ = std::fs::remove_file(&archive);
     }
-    ready(dir).ok_or_else(|| crate::tr!("Машина распаковалась не целиком."))
+    ready(dir, id, number).ok_or_else(|| crate::tr!("Машина распаковалась не целиком."))
 }
 
 fn gigabytes(bytes: u64) -> String {
@@ -243,11 +343,13 @@ fn info_of(archive: &Path) -> Result<BoxInfo, String> {
     Err("box.json must come first".into())
 }
 
-/// The archive's three parts into `dir`: `box.json` first, then the kernel and the disk, each into `.part` and named
-/// only after its sha256 matched. Blocks of zeros become holes: an 8 GB disk takes only what it holds.
+/// The archive's three parts into `dir`: `box.json` first (box `wanted.0`, number `wanted.1`), then the kernel and the
+/// disk, each into `.part` and named only after its sha256 matched. Blocks of zeros become holes: an 8 GB disk takes
+/// only what it holds.
 pub fn unpack(
     archive: &Path,
     dir: &Path,
+    wanted: (&str, &str),
     progress: &dyn Fn(u64, u64),
     cancel: &CancellationToken,
 ) -> Result<BoxInfo, String> {
@@ -264,8 +366,11 @@ pub fn unpack(
                 let mut text = String::new();
                 entry.take(INFO_MAX).read_to_string(&mut text).map_err(|error| error.to_string())?;
                 let read: BoxInfo = serde_json::from_str(&text).map_err(|error| format!("box.json: {error}"))?;
-                if read.version != BOX_VERSION {
-                    return Err(format!("the file is machine {}, this DuoWave runs {BOX_VERSION}", read.version));
+                if read.kind != wanted.0 {
+                    return Err(format!("the file is the box {}, not {}", read.kind, wanted.0));
+                }
+                if read.version != wanted.1 {
+                    return Err(format!("the file is machine {}, this DuoWave runs {}", read.version, wanted.1));
                 }
                 if read.arch != release::this_arch() {
                     return Err(format!("the file is for {}, this Mac is {}", read.arch, release::this_arch()));
@@ -364,7 +469,10 @@ pub fn root_disk(machine_dir: &Path, files: &BoxFiles) -> Result<PathBuf, String
 
 #[cfg(test)]
 mod tests {
+    use super::super::boxes::{HERMES, LIGHT};
     use super::*;
+
+    const N: &str = HERMES.number;
 
     fn sha(bytes: &[u8]) -> String {
         let mut hash = Sha256::new();
@@ -374,11 +482,17 @@ mod tests {
 
     /// A small machine file as agent-box/build.sh packs one: a kernel, and a disk of zeros with data in the middle.
     fn archive(dir: &Path, kernel: &[u8], disk: &[u8], tamper: bool) -> PathBuf {
+        archive_of(dir, "hermes", N, kernel, disk, tamper)
+    }
+
+    fn archive_of(dir: &Path, id: &str, number: &str, kernel: &[u8], disk: &[u8], tamper: bool) -> PathBuf {
         let zst = zstd::stream::encode_all(disk, 3).unwrap();
         let info = BoxInfo {
-            version: BOX_VERSION.into(),
+            kind: id.into(),
+            version: number.into(),
             arch: release::this_arch().into(),
-            hermes: HermesInfo { image: "nousresearch/hermes-agent@sha256:00".into(), version: "0.23.5".into() },
+            agent: Some(AgentInfo { name: id.into(), source: String::new(), version: "1.0".into() }),
+            hermes: None,
             kernel: PartInfo {
                 version: "6.18.65".into(),
                 file: "kernel".into(),
@@ -392,7 +506,7 @@ mod tests {
                 size: format!("{}", disk.len()),
             },
         };
-        let path = dir.join("box.tar");
+        let path = dir.join(format!("{id}-{number}.tar"));
         let mut builder = tar::Builder::new(File::create(&path).unwrap());
         for (name, bytes) in
             [("box.json", serde_json::to_vec(&info).unwrap()), ("kernel", kernel.to_vec()), ("disk.img.zst", zst)]
@@ -421,10 +535,15 @@ mod tests {
         let into = dir.path().join("box");
         std::fs::create_dir_all(&into).unwrap();
         let seen = std::sync::Mutex::new(Vec::new());
-        let info =
-            unpack(&path, &into, &|bytes, total| seen.lock().unwrap().push((bytes, total)), &CancellationToken::new())
-                .unwrap();
-        assert_eq!(info.version, BOX_VERSION);
+        let info = unpack(
+            &path,
+            &into,
+            ("hermes", N),
+            &|bytes, total| seen.lock().unwrap().push((bytes, total)),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+        assert_eq!(info.version, N);
         assert_eq!(std::fs::read(into.join("kernel")).unwrap(), b"Image");
         assert_eq!(std::fs::read(into.join("disk.img")).unwrap(), disk, "the same bytes, holes read as zeros");
         assert_eq!(seen.lock().unwrap().last().copied(), Some((disk.len() as u64, disk.len() as u64)));
@@ -437,7 +556,7 @@ mod tests {
         let path = archive(dir.path(), b"Image", &disk_bytes(), true);
         let into = dir.path().join("box");
         std::fs::create_dir_all(&into).unwrap();
-        let error = unpack(&path, &into, &|_, _| {}, &CancellationToken::new()).unwrap_err();
+        let error = unpack(&path, &into, ("hermes", N), &|_, _| {}, &CancellationToken::new()).unwrap_err();
         assert!(error.contains("sha256"), "{error}");
         assert!(!into.join("disk.img").exists() && !into.join("disk.img.part").exists());
     }
@@ -446,13 +565,13 @@ mod tests {
     async fn a_local_file_becomes_a_ready_machine_and_its_root_disk() {
         let dir = tempfile::tempdir().unwrap();
         let path = archive(dir.path(), b"Image", &disk_bytes(), false);
-        let boxes = box_dir(&dir.path().join("agent"));
-        let files = prepare(&boxes, Source::Local(path.clone()), &|_| {}, &CancellationToken::new()).await.unwrap();
-        assert_eq!(ready(&boxes), Some(files.clone()));
+        let boxes = HERMES.boxes_in(&dir.path().join("agent"));
+        let files =
+            prepare(&boxes, &HERMES, Source::Local(path.clone()), &|_| {}, &CancellationToken::new()).await.unwrap();
+        assert_eq!(ready_here(&boxes, &HERMES), Some(files.clone()));
         assert!(path.exists(), "a local file stays where it was");
-        let again = prepare(&boxes, Source::Local(dir.path().join("gone.tar")), &|_| {}, &CancellationToken::new())
-            .await
-            .unwrap();
+        let gone = Source::Local(dir.path().join("gone.tar"));
+        let again = prepare(&boxes, &HERMES, gone, &|_| {}, &CancellationToken::new()).await.unwrap();
         assert_eq!(again, files, "a ready machine is not unpacked again");
         let machine = dir.path().join("agent").join("machine");
         let root = root_disk(&machine, &files).unwrap();
@@ -467,7 +586,7 @@ mod tests {
         let rebuilt = dir.path().join("rebuilt");
         std::fs::create_dir_all(&rebuilt).unwrap();
         let rebuilt = archive(&rebuilt, b"Image", &other, false);
-        let fresh = prepare(&boxes, Source::Local(rebuilt), &|_| {}, &CancellationToken::new()).await.unwrap();
+        let fresh = prepare(&boxes, &HERMES, Source::Local(rebuilt), &|_| {}, &CancellationToken::new()).await.unwrap();
         assert_eq!(fresh.info.version, files.info.version);
         assert_ne!(fresh.info.disk.sha256, files.info.disk.sha256);
         assert_eq!(std::fs::read(&fresh.disk).unwrap(), other);
@@ -500,7 +619,48 @@ mod tests {
         assert_eq!(info_of(&mac).unwrap(), info);
         let into = dir.path().join("box");
         std::fs::create_dir_all(&into).unwrap();
-        assert_eq!(unpack(&mac, &into, &|_, _| {}, &CancellationToken::new()).unwrap(), info);
+        assert_eq!(unpack(&mac, &into, ("hermes", N), &|_, _| {}, &CancellationToken::new()).unwrap(), info);
+    }
+
+    #[tokio::test]
+    async fn each_box_takes_only_its_own_file_and_keeps_one_number() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = dir.path().join("agent");
+        let light = archive_of(dir.path(), "light", "7", b"Image", &disk_bytes(), false);
+        let boxes = LIGHT.boxes_in(&agent);
+        let error = prepare(
+            &HERMES.boxes_in(&agent),
+            &HERMES,
+            Source::Local(light.clone()),
+            &|_| {},
+            &CancellationToken::new(),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("the box light, not hermes"), "{error}");
+        let error = unpack(&light, dir.path(), ("hermes", "7"), &|_, _| {}, &CancellationToken::new()).unwrap_err();
+        assert!(error.contains("the box light"), "{error}");
+
+        // An older number of the same box goes once the new one is ready; a folder not named by a number stays.
+        std::fs::create_dir_all(boxes.join("6")).unwrap();
+        std::fs::create_dir_all(boxes.join("keep")).unwrap();
+        let files = prepare(&boxes, &LIGHT, Source::Local(light), &|_| {}, &CancellationToken::new()).await.unwrap();
+        assert_eq!((files.info.kind.as_str(), files.info.version.as_str()), ("light", "7"));
+        assert_eq!(files.dir, boxes.join("7"));
+        assert!(!boxes.join("6").exists() && boxes.join("keep").exists());
+        assert_eq!(files.info.agent_version(), Some("1.0"));
+    }
+
+    #[test]
+    fn hermes_first_box_json_still_reads() {
+        let first = r#"{"version": "1", "arch": "aarch64",
+            "hermes": {"image": "nousresearch/hermes-agent@sha256:00", "version": "0.23.5"},
+            "kernel": {"version": "6.18.65", "file": "kernel", "sha256": "aa"},
+            "disk": {"file": "disk.img.zst", "sha256": "bb", "size": "8G"}}"#;
+        let info: BoxInfo = serde_json::from_str(first).unwrap();
+        assert_eq!((info.kind.as_str(), info.agent_version()), ("hermes", Some("0.23.5")));
+        let again: BoxInfo = serde_json::from_str(&serde_json::to_string(&info).unwrap()).unwrap();
+        assert_eq!(again, info, "ready.json written from it reads back the same");
     }
 
     #[test]

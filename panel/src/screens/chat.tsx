@@ -10,7 +10,7 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { ChatCardView, ChatDraft, ChatFileView, ChatLineView, ChatOfferItem, ChatPageView, ClientCardView, DraftView, ShownCardView, ThreadView, api, fetchFolderPreview, fetchHeldPreview, problemOf } from '../api';
+import { ChatCardView, ChatDraft, ChatFileView, ChatLineView, ChatOfferItem, ChatPageView, ClientCardView, DispatchAnswer, DraftView, ShownCardView, ThreadView, api, can, fetchFolderPreview, fetchHeldPreview, problemOf } from '../api';
 import { CardView, drawable, type CardData } from '../cards/card';
 import { intoKeyField, noteTalkChange, offerKeyField, onPhone, talkThread, useNarrow, useTalkVersion } from '../chat/state';
 import { Pending, sendLine, usePending } from '../chat/send';
@@ -392,6 +392,11 @@ function Said({ line, thread, project, onFit }: { line: ChatLineView; thread: st
             </Character>
         );
     }
+    if (line.card?.kind === 'outbox') {
+        const card = line.card;
+        const marked = card.quiet || !!card.card?.wish || !!card.card?.ask;
+        return <Character text={line.text}>{marked && <OutboxMarks card={card} />}</Character>;
+    }
     if (line.card?.kind === 'offers') {
         // An answered card is one line: the greeting above it has done its work.
         return (
@@ -467,6 +472,90 @@ function Folded({ title, label }: { title: string; label?: string }) {
             </span>
             <span class="k-chat-folded-title">{title}</span>
             {label && <span class="k-small">{label}</span>}
+        </div>
+    );
+}
+
+// ─── What the outbox said ────────────────────────────────────
+
+type OutboxCardView = Extract<ChatCardView, { kind: 'outbox' }>;
+
+/**
+ * Under a line of the outbox (docs/plans/always-on.md, section 5): a line «Чутьё» kept quiet is marked «Промолчал»,
+ * with «Это надо было сказать», which says it now and tells the judge. A suggested wish has «Да», which keeps it in
+ * «Пожелания». «Распределитель»'s question (section 6) has «Да», «Нет», «Всегда так». The answer stays on the line,
+ * and the buttons do not come back.
+ */
+function OutboxMarks({ card }: { card: OutboxCardView }) {
+    const t = tr.chat;
+    const [reaction, setReaction] = useState(card.reaction ?? null);
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => setReaction(card.reaction ?? null), [card.reaction]);
+    const wish = card.card?.wish;
+    const run = (work: () => Promise<unknown>, after: string) => {
+        setBusy(true);
+        setProblem(null);
+        work()
+            .then(() => setReaction(after))
+            .catch((error) => setProblem(problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    const said = problem && (
+        <p class="k-small" role="status">
+            {problem}
+        </p>
+    );
+    const ask = card.card?.ask;
+    if (ask) {
+        if (reaction?.startsWith('answer:')) {
+            const answer = reaction.slice('answer:'.length);
+            return <Folded title={answer === 'yes' ? t.askGiven : answer === 'always' ? t.askAlwaysGiven : t.askKept} />;
+        }
+        const answer = (given: DispatchAnswer) => () => run(() => api.answerDispatch(ask, given), `answer:${given}`);
+        return (
+            <>
+                <CardActions>
+                    <Button kind="dark" size="sm" busy={busy} disabled={busy} onClick={answer('yes')}>
+                        {t.askYes}
+                    </Button>
+                    <Button kind="plain" size="sm" disabled={busy} onClick={answer('no')}>
+                        {t.askNo}
+                    </Button>
+                    <Button kind="plain" size="sm" disabled={busy} onClick={answer('always')}>
+                        {t.askAlways}
+                    </Button>
+                </CardActions>
+                {said}
+            </>
+        );
+    }
+    if (wish) {
+        if (reaction) return <Folded title={t.wishKept} />;
+        if (!can('memory.manage')) return null;
+        // The wish is kept first; the line's mark is second, and an older gateway without it changes nothing.
+        const keep = () => api.addMemoryWish(wish).then(() => api.outboxReaction(card.id, 'heard').catch(() => undefined));
+        return (
+            <>
+                <CardActions>
+                    <Button kind="dark" size="sm" busy={busy} disabled={busy} onClick={() => run(keep, 'heard')}>
+                        {t.wishYes}
+                    </Button>
+                </CardActions>
+                {said}
+            </>
+        );
+    }
+    if (reaction === 'should_have_said') return <p class="k-small k-chat-outbox-mark">{t.outboxNoted}</p>;
+    return (
+        <div class="k-chat-outbox">
+            <span class="k-small k-chat-outbox-mark">{t.outboxQuiet}</span>
+            {can('journal.view') && (
+                <Button kind="plain" size="sm" busy={busy} disabled={busy} onClick={() => run(() => api.outboxReaction(card.id, 'should_have_said'), 'should_have_said')}>
+                    {t.outboxSayIt}
+                </Button>
+            )}
+            {said}
         </div>
     );
 }
@@ -686,7 +775,9 @@ function WorkCard({
     const all = parts.buttons ?? [];
     // «Стоп» of a running work stands in the card's head (the row's verb says it short).
     const stop = going ? (item.verb?.tap === 'stop' ? (item.verb as CardButton) : all.find((button) => button.tap === 'stop')) : undefined;
-    const buttons = all.filter((button) => !(stop && button.tap === 'stop'));
+    // «Весь ответ» opens the work's page: a small underlined line under the card, not a button (hand check 05.12).
+    const links = all.filter((button) => button.tap === 'panel');
+    const buttons = all.filter((button) => !(stop && button.tap === 'stop') && button.tap !== 'panel');
     // A widget ready on the try-on: the board's three, in the board's words.
     const ready = !!draft && state === 'asking' && buttons.some((button) => answerOf(button) === 'fit');
     // The answers of a question stand in one row with «Ответить голосом», as on the board `PcQuestions`.
@@ -731,7 +822,7 @@ function WorkCard({
     const voice = state === 'asking' && !draft && recordingSupport().ok;
     return (
         <Card label={t.cardLabel(item.title, stateWords(state))} class={ready ? 'k-chat-ready' : undefined}>
-            <CardHead title={item.title} sub={going ? parts.cap : undefined} end={head} />
+            <CardHead title={item.title} sub={going && parts.cap ? <span class="k-chat-step">{parts.cap}</span> : undefined} end={head} />
             {state === 'going' && (
                 <Progress value={parts.progress ? Math.min(1, Math.max(0, parts.progress.value)) * 100 : undefined} busy={!parts.progress} label={t.progressLabel(item.title)} />
             )}
@@ -797,6 +888,11 @@ function WorkCard({
                     </CardActions>
                 )
             )}
+            {links.map((link) => (
+                <button key={link.text} type="button" class="k-link k-small k-link-button" disabled={busy} onClick={() => press(link)}>
+                    {link.text}
+                </button>
+            ))}
             {said && (
                 <p class="k-small" role="status">
                     {said}

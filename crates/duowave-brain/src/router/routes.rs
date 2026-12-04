@@ -9,8 +9,10 @@
 //!   the agent's own. The answer is `GET`'s.
 //! - `PUT /api/v1/router/table` — `{schema: 1, rules: [{id, seat, when?: {budget?, agent?, tools?}, model}]}`;
 //!   `{}` — back to the default. It holds from the next ask. The answer is `GET`'s.
-//! - `GET /api/v1/router/budgets` → `{works}`; `PUT` the same — `{works: {measure, limit, steps}}`, `{}` — back to the
-//!   default (five dollars a work).
+//! - `GET /api/v1/router/budgets` → `{works, agent, watch}`; `PUT` the same, each `{measure, limit, steps}`, `{}` —
+//!   back to the defaults (five dollars a work, three an agent's day, thirty cents a watch's day).
+//! - `GET /api/v1/router/day?key=agent:<key id>` → `{key, spent, limit, measure, step}`: what an agent spent today
+//!   through DuoWave's model door, against the budget «Агент» (docs/plans/always-on.md, section 11).
 //! - `PUT /api/v1/works/{id}/budget` — a work's own budget `{measure?, limit, steps?}`; `{}` or `null` takes it away.
 //!   → `{work, budget, scope}`: its own budget, or none.
 //!
@@ -35,7 +37,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-use super::budgets::{Budget, Budgets};
+use super::budgets::{Act, Budget, Budgets, Measure};
 use super::deals::{day_of, By, Deal, DealsQuery, StatsQuery, Sums};
 use super::policy::Table;
 use super::pool::{Price, PriceSource, Written};
@@ -62,6 +64,7 @@ where
         .route("/api/v1/router/seats", put(set_seats))
         .route("/api/v1/router/table", put(set_table))
         .route("/api/v1/router/budgets", get(budgets).put(set_budgets))
+        .route("/api/v1/router/day", get(day))
         .route("/api/v1/work-sets", get(work_sets).put(set_work_sets))
         .route("/api/v1/works/{id}/budget", put(set_work_budget))
         .route("/api/v1/router/deals", get(deals))
@@ -223,13 +226,51 @@ async fn set_budgets(
         None => settings.forget(&BUDGETS)?,
         Some(body) => {
             let budgets: Budgets = serde_json::from_value(body.clone()).map_err(|_| {
-                ApiError::bad_request(crate::tr!("Общий бюджет — поле works с measure, limit и steps."))
+                ApiError::bad_request(crate::tr!(
+                    "Бюджеты задают поля works, agent и watch, у каждого measure, limit и steps."
+                ))
             })?;
-            budgets.works.check().map_err(|why| ApiError::field("works", why))?;
+            budgets.check().map_err(|(field, why)| ApiError::field(field, why))?;
             settings.set(&BUDGETS, &budgets, caller.actor())?;
         }
     }
     Ok(ok(router.general()))
+}
+
+/// What an agent spent today against «Агент».
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Day {
+    key: String,
+    /// In the budget's measure: dollars or tokens.
+    spent: f64,
+    limit: f64,
+    measure: Measure,
+    /// The step the day reached: `cheaper` at 80%, `ask` at 100% (no turn till tomorrow).
+    step: Option<Act>,
+}
+
+async fn day(
+    Uses(router): Uses<Arc<super::Router>>,
+    caller: Caller,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Day> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let key = query
+        .get("key")
+        .map(|key| key.trim())
+        .filter(|key| key.strip_prefix("agent:").is_some_and(|id| !id.is_empty()))
+        .ok_or_else(|| ApiError::field("key", "agent:<key id>"))?;
+    let budget = router.general().agent;
+    let since = crate::clock::day_start(crate::utils::time::now_ms(), crate::talk::chat::home_zone());
+    let spent = router.spent_by_key(key, since);
+    Ok(ok(Day {
+        key: key.to_string(),
+        spent: budget.used(&spent),
+        limit: budget.limit,
+        measure: budget.measure,
+        step: budget.step(&spent).map(|step| step.act),
+    }))
 }
 
 #[derive(Debug, Serialize)]

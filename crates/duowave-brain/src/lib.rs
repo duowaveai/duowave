@@ -15,9 +15,17 @@ pub use duowave_sense::sense;
 pub use duowave_voice::{ear, models, speech, voice_lab};
 
 pub mod characters;
+/// The one clock for everything that wakes by time, and its tools (docs/plans/always-on.md, section 4).
+pub mod clock;
 pub mod dialog;
+/// «Распределитель»: who takes a task and how (docs/plans/always-on.md, section 6).
+pub mod dispatch;
+/// The inbox of events that want a turn and its worker (docs/plans/always-on.md, sections 1–3).
+pub mod inbox;
 pub mod memory;
 pub mod oauth;
+/// Everything that wants to reach a person, rules A and the judge (docs/plans/always-on.md, section 5).
+pub mod outbox;
 pub mod router;
 pub mod skills;
 pub mod sleep;

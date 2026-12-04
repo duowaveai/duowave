@@ -162,8 +162,9 @@ pub struct AppConfig {
     /// (DUOWAVE_MANAGED=desktop), a file beside the database elsewhere. SECRETS_KEY_PLACE=file brings the key back
     /// into its file, for a build that knows no Keychain; `keychain` asks for the Keychain on any Mac.
     pub secrets_in_keychain: bool,
-    /// AGENT_BOX_FILE: the built-in agent's machine from a file built here (agent-box/build.sh), instead of the
-    /// release's: for a hand check before the release. DATA_DIR/.env may name it.
+    /// AGENT_BOX_FILE: the built-in agent's boxes from files built here (agent-box/build.sh), instead of the
+    /// releases': for a hand check before a release. Several files with `:` between them; each says its box.
+    /// DATA_DIR/.env may name it.
     pub agent_box_file: Option<PathBuf>,
     /// NODE_ENV (kept for the name): development, production.
     pub env: String,

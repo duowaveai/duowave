@@ -17,6 +17,8 @@
 //!   (docs/plans/plugins.md, stage 7: a plugin with `prefer: home` runs on the computer while it is up).
 //! - `/home/v1/messenger/contacts`, `/home/v1/messenger/send` — this computer's Telegram bot for the station's
 //!   «передай …» (messenger.rs): its contacts by name only, their chats stay here; a text to one of them.
+//! - `/home/v1/messenger/inbox` — the home's bot's messages for a station centre, which reads them every few seconds
+//!   into its inbox (docs/plans/always-on.md, section 12).
 //! - `/home/v1/history/have`, `…/objects`, `…/lines`, `…/fetch` — the station's apps' history kept here too
 //!   (plugins/history/sync.rs): which objects are missing, the objects, its lines and marks, objects back.
 use std::sync::{Arc, Mutex};
@@ -79,6 +81,7 @@ pub fn router<S: crate::home_server::RouteNeeds>() -> Router<S> {
         .route("/home/v1/plugins/{id}/call", post(plugin_call))
         .route("/home/v1/messenger/contacts", get(messenger_contacts))
         .route("/home/v1/messenger/send", post(messenger_send))
+        .route("/home/v1/messenger/inbox", get(messenger_inbox))
         .route("/home/v1/history/have", post(history_have))
         .route("/home/v1/history/objects", post(history_objects))
         .route("/home/v1/history/lines", post(history_lines))
@@ -634,6 +637,60 @@ async fn messenger_contacts(
         return Err(ApiError::unavailable(no_bot()));
     }
     Ok(axum::Json(json!({ "contacts": bot.contact_names() })).into_response())
+}
+
+#[derive(serde::Deserialize)]
+struct InboxQuery {
+    #[serde(default)]
+    after: u64,
+}
+
+/// The home's bot's messages for the centre (docs/plans/always-on.md, section 12): a station centre reads them every
+/// few seconds, `after` the last it has, and puts them into its inbox. Only this computer's own home reads them. A
+/// voice message comes as its sound, base64; one over 2 MB stays here, said in the log.
+async fn messenger_inbox(
+    Uses(door): Uses<Door>,
+    caller: Caller,
+    axum::extract::Query(query): axum::extract::Query<InboxQuery>,
+) -> Result<Response, ApiError> {
+    allowed(&door, &caller, Needs::Ability(Ability::Messages))?;
+    if caller.link().is_some_and(|link| !link.own_home) {
+        return Err(ApiError::forbidden(crate::tr!("Сообщения бота этого компьютера читает только его свой дом.")));
+    }
+    let kept = crate::talk::messages::for_centre().read(query.after, crate::utils::time::now_ms());
+    let mut messages = Vec::new();
+    for kept in kept {
+        let message = &kept.message;
+        let voice = match &message.file {
+            Some(file) => match tokio::fs::read(file).await {
+                Ok(audio) if audio.len() <= crate::home_server::messenger::VOICE_LIMIT => {
+                    use base64::Engine as _;
+                    Some(base64::engine::general_purpose::STANDARD.encode(audio))
+                }
+                Ok(_) => {
+                    tracing::warn!("home server: a voice message from «{}» is over 2 MB: it stays here", message.from);
+                    None
+                }
+                Err(error) => {
+                    tracing::warn!("home server: a voice message from «{}» not read: {error}", message.from);
+                    None
+                }
+            },
+            None => None,
+        };
+        if voice.is_none() && message.text.is_none() {
+            continue;
+        }
+        messages.push(json!({
+            "id": kept.id,
+            "at": kept.at,
+            "from": message.from,
+            "chatId": message.chat_id,
+            "text": message.text,
+            "voice": voice,
+        }));
+    }
+    Ok(axum::Json(json!({ "messages": messages })).into_response())
 }
 
 /// The station's «передай маме, что …»: a text to a contact of this computer's bot.

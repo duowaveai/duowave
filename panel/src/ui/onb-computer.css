@@ -77,6 +77,8 @@
 
 /* ─── Агент (screens/onb/agent.tsx) ─────────────────────── */
 .onb .oc-agent { display: flex; flex-direction: column; gap: 8px; }
+/* The four points under the light agent (screens/onb/agent.tsx): said before «Дальше». */
+.onb .oc-box-points { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; color: var(--sub); font-size: 14px; line-height: 20px; }
 
 /* ─── Инструменты ───────────────────────────────────────── */
 .onb .oc-tool-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }

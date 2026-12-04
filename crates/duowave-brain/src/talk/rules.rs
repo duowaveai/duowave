@@ -213,6 +213,14 @@ pub fn names_a_thing(word: &str, rest: &str) -> bool {
     })
 }
 
+/// Whether a thing a phrase names is one work going on or waiting on the device: what «следи за …» can follow.
+fn one_going(layer: &TalkLayer, device: &str, thing: &str) -> bool {
+    match layer.find(device, Some(thing)) {
+        Found::One(work) => work.going() || work.state.queued() || work.awaiting(),
+        _ => false,
+    }
+}
+
 /// The layer's rules over the layer.
 pub struct TalkRules {
     layer: Weak<TalkLayer>,
@@ -357,6 +365,12 @@ impl TalkRules {
             return self.ours(&layer, pack, device, thing).map(|thing| Heard::Unwatch { thing });
         }
         if let Some(thing) = first(&rules.watch, text, "thing") {
+            // «Следи за …» a work names one work going on, and DuoWave says when it ends. Anything else is a watch on
+            // the world, the clock's (the hand check of 05.12: «следи за ценой биткоина» got «Какую: …» over six
+            // works about bitcoin).
+            if thing.is_some_and(|thing| !one_going(&layer, device, thing)) {
+                return None;
+            }
             return self.ours(&layer, pack, device, thing).map(|thing| Heard::Watch { thing });
         }
         if let Some(thing) = first(&rules.status, text, "thing") {
@@ -623,6 +637,27 @@ mod tests {
             });
         }
         (layer, rules)
+    }
+
+    /// Hand check 05.12: «следи за ценой биткоина» with several bitcoin works got «Какую: …» over them. «Следи за …» a
+    /// work follows one work going on; anything else is a watch on the world, the clock's, and the rules let it go.
+    #[test]
+    fn a_watch_on_the_world_never_picks_among_works() {
+        let (layer, rules) = layer_with("Курс биткоина");
+        layer.works.create(NewWork {
+            kind: APP,
+            face: Some(Face::Widget),
+            executor: "workshop".into(),
+            target: Some("bitcoin-2".into()),
+            title: "Биткоин сегодня".into(),
+            brief: "цена биткоина".into(),
+            origin: Origin::station("kitchen", true),
+            again: false,
+        });
+        assert_eq!(rules.hear("следи за биткоином", "kitchen"), None);
+        let (_layer, rules) = layer_with("Испанский: слова дня");
+        let heard = rules.hear("следи за испанским", "kitchen");
+        assert!(matches!(heard, Some(Heard::Watch { thing: Some(_) })), "{heard:?}");
     }
 
     /// The apps' own words stay theirs: an app on the desk no work in play is about is not the layer's thing —

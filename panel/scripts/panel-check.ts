@@ -760,8 +760,14 @@ check('a_mac_with_the_built_in_agent_offers_it_before_the_tools_and_nothing_else
     expect(frame.includes("step === 'agent' ? (") && frame.includes('<AgentStep />'), 'the frame draws the step');
     expect(frame.includes('api.ownAgent(abort.signal)') && frame.includes('setAgentHere(status.supported)'), 'the step only where the gateway says supported');
     const step = source('src/screens/onb/agent.tsx');
-    expect(step.includes('useState(true)'), '«Включить агента» is chosen already');
-    expect(step.includes('if (chosen && !already) await api.ownAgentOn();'), '«Дальше» turns it on only when chosen and not on yet, then the frame goes on');
+    expect(step.includes('touched ? picked : chosenBox(status)'), 'the machine chosen in the gateway (Hermes by default) is chosen already');
+    expect(
+        step.includes('if (!chosen || already) return;') &&
+            step.includes('await api.ownAgentChoose(chosen);') &&
+            step.includes('await api.ownAgentOn();'),
+        '«Дальше» chooses the machine and turns it on only when chosen and not on yet, then the frame goes on',
+    );
+    expect(step.includes('box.needsStrongModel') && step.includes('lightPoints(smart)'), 'the light agent’s points under it, before «Дальше»');
     for (const lang of ['ru', 'en']) {
         expect(/\bagent: '/.test(source(`src/i18n/locales/${lang}/onboarding.ts`)), `${lang}: the step's name in the bar`);
         expect(source(`src/i18n/locales/${lang}/onbComputer.ts`).includes('agent: {'), `${lang}: the step's words`);
@@ -779,7 +785,8 @@ check('the_built_in_agent_is_read_often_only_while_it_moves_and_shows_once_in_it
         paused: false,
         diskMb: 6000,
         ramMb: 4096,
-        hermes: '0.23.5',
+        box: 'hermes',
+        version: '0.23.5',
         ...extra,
     });
     for (const phase of ['downloading', 'unpacking', 'starting', 'stopping'] as const) {

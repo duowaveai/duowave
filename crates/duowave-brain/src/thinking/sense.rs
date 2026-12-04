@@ -17,7 +17,7 @@ use std::sync::{Arc, Weak};
 use serde_json::{json, Value};
 
 use crate::sense::{Answer, By, Kind, Question, Sense, State, Step, WordsStep};
-use crate::skills::router::{Decision, RouteInput};
+use crate::skills::router::{Decision, Resolution, RouteInput};
 use crate::skills::SkillsService;
 use crate::talk::rules::TalkRules;
 use crate::talk::TalkLayer;
@@ -29,11 +29,11 @@ pub struct Words {
 }
 
 fn sure(pick: &str) -> Option<Answer> {
-    Some(Answer { pick: Some(pick.to_string()), p: vec![(pick.to_string(), 1.0)], by: By::Words, ms: 0 })
+    Some(Answer { pick: Some(pick.to_string()), p: vec![(pick.to_string(), 1.0)], ..Answer::default() })
 }
 
 fn none() -> Option<Answer> {
-    Some(Answer { pick: None, p: Vec::new(), by: By::Words, ms: 0 })
+    Some(Answer::default())
 }
 
 impl Step for Words {
@@ -68,8 +68,7 @@ impl Step for Words {
                 Some(Answer {
                     pick: Some(first),
                     p: groups.into_iter().map(|group| (group, 1.0)).collect(),
-                    by: By::Words,
-                    ms: 0,
+                    ..Answer::default()
                 })
             }
             Kind::Profile => {
@@ -111,6 +110,12 @@ impl Step for Words {
                     ..RouteInput::default()
                 };
                 match skills.router.decide(&super::hands::filled(&skills, None, input)) {
+                    // An app that waits for its key is no hand for the phrase (the hand check of 05.12: the Seoul
+                    // hotels app with no Amadeus key took «подбери недорогой отель в Сеуле на январь» from the agent
+                    // and answered «настройте ключ»).
+                    Decision::Intent { intent, resolution: Resolution::Own(skill), .. } if !skill.ready(&intent) => {
+                        none()
+                    }
                     Decision::Intent { intent, .. } => sure(intent.capability.as_str()),
                     _ => none(),
                 }
@@ -137,21 +142,13 @@ pub fn question(kind: Kind, text: &str, lang: Option<&str>, data: Value) -> Ques
         state: State { data, ..State::default() },
         options: Vec::new(),
         deadline_ms: None,
+        about: None,
     }
 }
 
 /// A kind's name, as the setting and the line write it.
 pub fn kind_name(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Answer => "answer",
-        Kind::Work => "work",
-        Kind::Quick => "quick",
-        Kind::Groups => "groups",
-        Kind::Profile => "profile",
-        Kind::Finished => "finished",
-        Kind::ForUs => "for_us",
-        Kind::Window => "window",
-    }
+    kind.as_str()
 }
 
 /// An answer as the line keeps it.

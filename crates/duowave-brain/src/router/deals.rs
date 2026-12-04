@@ -53,6 +53,10 @@ pub struct Deal {
     pub outcome: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check: Option<String>,
+    /// The conversation it was in (`Spent::key`): a watch's runs (`bg:timer-<id>`) and an agent's turns
+    /// (`agent:<key>`) are summed by it for the budgets «Слежка» and «Агент» (docs/plans/always-on.md, section 11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
 }
 
 /// Which deals: from and to (ms since the epoch, `to` not included), on a seat, of a work; the newest first.
@@ -155,8 +159,9 @@ impl Deals {
             t.execute(
                 "INSERT INTO model_deals (at, seat, via, provider, model, place, reason, request, work, part, tokens_in,
                     tokens_out, tokens_cache_read, tokens_cache_write, rounds, ms, usd_micro, price, billing, outcome,
-                    checked)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21)",
+                    checked, key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
+                    ?22)",
                 params![
                     deal.at as i64,
                     deal.seat,
@@ -179,6 +184,7 @@ impl Deals {
                     deal.billing,
                     deal.outcome,
                     deal.check,
+                    deal.key,
                 ],
             )?;
             let id = t.last_insert_rowid();
@@ -223,7 +229,8 @@ impl Deals {
         self.db.with(|c| {
             let mut statement = c.prepare(
                 "SELECT id, at, seat, via, provider, model, place, reason, request, work, part, tokens_in, tokens_out,
-                        tokens_cache_read, tokens_cache_write, rounds, ms, usd_micro, price, billing, outcome, checked
+                        tokens_cache_read, tokens_cache_write, rounds, ms, usd_micro, price, billing, outcome, checked,
+                        key
                  FROM model_deals
                  WHERE (?1 IS NULL OR at >= ?1) AND (?2 IS NULL OR at < ?2) AND (?3 IS NULL OR seat = ?3)
                    AND (?4 IS NULL OR work = ?4)
@@ -325,6 +332,33 @@ impl Deals {
         })
     }
 
+    /// What the deals of one conversation came to since `since` (ms): a watch's day, an agent's day (the budgets
+    /// «Слежка» and «Агент»). The dollars of the priced ones, every token, and how many had no price.
+    pub fn of_key(&self, key: &str, since: u64) -> rusqlite::Result<Sums> {
+        self.db.with(|c| {
+            c.query_row(
+                "SELECT COUNT(*), SUM(tokens_in), SUM(tokens_out), SUM(tokens_cache_read), SUM(tokens_cache_write),
+                        SUM(rounds), SUM(ms), SUM(usd_micro), SUM(usd_micro IS NULL)
+                 FROM model_deals WHERE key = ?1 AND at >= ?2",
+                params![key, since as i64],
+                |row| {
+                    let sum = |index: usize| -> rusqlite::Result<u64> {
+                        Ok(row.get::<_, Option<i64>>(index)?.unwrap_or(0).max(0) as u64)
+                    };
+                    Ok(Sums {
+                        of: Default::default(),
+                        deals: sum(0)?,
+                        tokens: Tokens { input: sum(1)?, output: sum(2)?, cache_read: sum(3)?, cache_write: sum(4)? },
+                        rounds: sum(5)?,
+                        ms: sum(6)?,
+                        usd_micro: sum(7)?,
+                        unpriced: sum(8)?,
+                    })
+                },
+            )
+        })
+    }
+
     /// The old ones go: deals older than 90 days, days older than a year. How many of each went.
     pub fn prune(&self, now: u64) -> rusqlite::Result<(usize, usize)> {
         let deals_before = now.saturating_sub(KEEP_DEALS_DAYS * DAY_MS) as i64;
@@ -365,6 +399,7 @@ fn deal_of(row: &Row<'_>) -> rusqlite::Result<Deal> {
         billing: row.get(19)?,
         outcome: row.get(20)?,
         check: row.get(21)?,
+        key: row.get(22)?,
     })
 }
 
@@ -400,6 +435,7 @@ mod tests {
             billing: "key".into(),
             outcome: "ok".into(),
             check: None,
+            key: None,
         }
     }
 
@@ -495,6 +531,24 @@ mod tests {
         assert_eq!((last.model.as_str(), last.seat.as_str(), last.place.as_deref()), ("b", "fast", Some("cloud")));
         let none = deals.of_work("9", NOV_15).unwrap();
         assert_eq!((none.sums.deals, none.sums.usd_micro, none.last), (0, 0, None));
+    }
+
+    /// A watch's day and an agent's day are summed by the conversation's key (always-on.md, section 11).
+    #[test]
+    fn a_conversations_deals_add_up_by_its_key_from_the_day_start() {
+        let deals = Deals::new(Arc::new(Db::memory()));
+        let t = |input| Tokens { input, output: 2, cache_read: 0, cache_write: 0 };
+        let keyed = |key: &str, deal: Deal| Deal { key: Some(key.into()), ..deal };
+        deals.write(&keyed("bg:timer-t1", deal(NOV_15 - 10, "background", "a", Some(5_000), t(9)))).unwrap();
+        deals.write(&keyed("bg:timer-t1", deal(NOV_15 + 10, "background", "a", Some(100_000), t(10)))).unwrap();
+        deals.write(&keyed("bg:timer-t1", deal(NOV_15 + 20, "background", "a", None, t(5)))).unwrap();
+        deals.write(&keyed("agent:k1", deal(NOV_15 + 30, "agent", "b", Some(7), t(1)))).unwrap();
+        let watch = deals.of_key("bg:timer-t1", NOV_15).unwrap();
+        assert_eq!((watch.deals, watch.usd_micro, watch.unpriced, watch.tokens.input), (2, 100_000, 1, 15));
+        assert_eq!(deals.of_key("agent:k1", NOV_15).unwrap().usd_micro, 7);
+        assert_eq!(deals.of_key("agent:k2", NOV_15).unwrap().deals, 0);
+        let listed = deals.list(&DealsQuery::default()).unwrap();
+        assert_eq!(listed[0].key.as_deref(), Some("agent:k1"));
     }
 
     #[test]

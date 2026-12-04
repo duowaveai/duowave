@@ -564,7 +564,22 @@ fn timezone() -> Option<String> {
 /// last named. 27.11, the trial of main: on a station hub «Который час?» from its Турбо was answered by the station's
 /// own clock, UTC — «9» at 16:00 in the home. None — the computer's own clock is the home's (the computer is the hub).
 pub fn home_timezone() -> Option<String> {
-    timezone()
+    system_zone().or_else(timezone)
+}
+
+/// The zone this machine's own clock is set to, when it knows one: a computer's. A station's system says none (UTC),
+/// and its zone is the one it names in its answers. 05.12, the trial of always-on: a Mac hub in Thailand took the
+/// station's Moscow and the agent said Moscow time.
+pub fn system_zone() -> Option<String> {
+    // Tests keep to the zones they name, whatever the machine running them is set to.
+    if cfg!(test) {
+        return None;
+    }
+    let zone = std::env::var("TZ").ok().filter(|zone| zone.parse::<chrono_tz::Tz>().is_ok());
+    let zone = zone.or_else(|| iana_time_zone::get_timezone().ok());
+    zone.filter(|zone| {
+        zone.parse::<chrono_tz::Tz>().is_ok() && !matches!(zone.as_str(), "UTC" | "Etc/UTC" | "GMT" | "Etc/GMT")
+    })
 }
 
 // The words.

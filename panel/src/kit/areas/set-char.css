@@ -496,11 +496,7 @@
     color: var(--k-sub);
 }
 
-/* The time of the sleep and the model of memory: controls of a fixed width that go under the title on a phone. */
-.k-input.k-set-char-time {
-    width: 132px;
-    flex: none;
-}
+/* The model of memory: a control of a fixed width that goes under the title on a phone. */
 .k-select.k-set-char-select {
     flex: 1 1 220px;
     max-width: 340px;

@@ -104,9 +104,16 @@ impl MemorySkill {
                 let said = Self::said(intent, context);
                 let character = memory.answering().id;
                 let origin = Origin::station_voice(Some(&context.device_tag), Some(&character));
-                match memory.remember(Remember { fact: said, ..Remember::default() }, origin, Source::Voice, None) {
+                // «Запомни, что я хочу …» is a wish: read at the background wakes (docs/plans/always-on.md, 9).
+                let wish = commands::is_wish(&said);
+                let wanted = Remember { fact: said, wish, ..Remember::default() };
+                match memory.remember(wanted, origin, Source::Voice, None) {
                     Ok(Remembered::Added { fact, .. } | Remembered::Known(fact)) => Ok(Outcome {
-                        speech: Some(replies::remembered(speaker)),
+                        speech: Some(if wish {
+                            replies::wish_remembered(speaker)
+                        } else {
+                            replies::remembered(speaker)
+                        }),
                         done: Some(format!("запомнено: {}", fact.text)),
                         ..Outcome::default()
                     }),

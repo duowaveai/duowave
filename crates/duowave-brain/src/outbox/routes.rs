@@ -1,0 +1,143 @@
+//! «Журнал» and the agents' freedom: `/api/v1/outbox/…` (docs/plans/always-on.md, section 13). Reading takes
+//! `journal.view`, as the requests' journal; changing the freedom or the judge takes `settings.edit`.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use axum::extract::{Path, Query};
+use axum::routing::{get, post};
+use axum::Router;
+use serde::{Deserialize, Serialize};
+
+use super::{reason_words, state_words, Freedom, Item, JudgeMode, Outbox, Outcome, AGENT_FREEDOM, OUTBOX_JUDGE};
+use crate::core::identity::permissions::{JOURNAL_VIEW, SETTINGS_EDIT};
+use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
+use crate::settings::definitions::{QuietHours, QUIET_HOURS};
+
+crate::route_needs!(Arc<Outbox>);
+
+pub fn routes<S: RouteNeeds>() -> Router<S> {
+    Router::new()
+        .route("/api/v1/outbox", get(journal))
+        .route("/api/v1/outbox/settings", get(settings).put(set_settings))
+        .route("/api/v1/outbox/{id}/reaction", post(react))
+}
+
+/// A line of «Журнал»: the item, what was done with it, and why, in plain words.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct JournalLine {
+    #[serde(flatten)]
+    pub item: Item,
+    pub words: String,
+    pub reason_words: Option<String>,
+}
+
+impl JournalLine {
+    pub fn of(item: Item) -> JournalLine {
+        JournalLine { words: state_words(&item), reason_words: reason_words(&item), item }
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct JournalQuery {
+    source: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn journal(
+    Uses(outbox): Uses<Arc<Outbox>>,
+    caller: Caller,
+    Query(query): Query<JournalQuery>,
+) -> ApiResult<Vec<JournalLine>> {
+    caller.permitted(JOURNAL_VIEW)?;
+    let source = query.source.filter(|source| !source.is_empty());
+    let lines = outbox.journal(source.as_deref(), query.limit.unwrap_or(100)).into_iter().map(JournalLine::of);
+    Ok(ok(lines.collect()))
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsView {
+    judge: JudgeMode,
+    /// The agent's id → its freedom; an agent not here has «Когда важно».
+    freedom: BTreeMap<String, Freedom>,
+    /// The home's quiet hours, minutes after midnight: nothing speaks first then, news wait for their end.
+    quiet: QuietHours,
+}
+
+fn view(outbox: &Outbox) -> SettingsView {
+    SettingsView {
+        judge: outbox.judge_mode(),
+        freedom: outbox.settings().get(&AGENT_FREEDOM, None).unwrap_or_default(),
+        quiet: outbox.settings().get(&QUIET_HOURS, None).unwrap_or_default(),
+    }
+}
+
+async fn settings(Uses(outbox): Uses<Arc<Outbox>>, caller: Caller) -> ApiResult<SettingsView> {
+    caller.permitted(JOURNAL_VIEW)?;
+    Ok(ok(view(&outbox)))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SettingsChange {
+    judge: Option<JudgeMode>,
+    /// One agent's freedom: `{"agent": "...", "freedom": "asked"}`.
+    agent: Option<String>,
+    freedom: Option<Freedom>,
+    /// The quiet hours: `{"from": 1380, "to": 480}`; from = to — none.
+    quiet: Option<QuietHours>,
+}
+
+async fn set_settings(
+    Uses(outbox): Uses<Arc<Outbox>>,
+    caller: Caller,
+    Body(change): Body<SettingsChange>,
+) -> ApiResult<SettingsView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    if let Some(judge) = change.judge {
+        outbox.settings().set(&OUTBOX_JUDGE, &judge, caller.actor())?;
+    }
+    if let (Some(agent), Some(freedom)) = (change.agent.filter(|agent| !agent.trim().is_empty()), change.freedom) {
+        let mut all = outbox.settings().get(&AGENT_FREEDOM, None).unwrap_or_default();
+        all.insert(agent.trim().to_string(), freedom);
+        outbox.settings().set(&AGENT_FREEDOM, &all, caller.actor())?;
+    }
+    if let Some(quiet) = change.quiet {
+        if quiet.from >= 24 * 60 || quiet.to >= 24 * 60 {
+            return Err(ApiError::bad_request(crate::tr!("Тихие часы: время от 00:00 до 23:59.")));
+        }
+        outbox.settings().set(&QUIET_HOURS, &quiet, caller.actor())?;
+    }
+    Ok(ok(view(&outbox)))
+}
+
+#[derive(Debug, Deserialize)]
+struct ReactionBody {
+    /// `skipped`, `heard`, `should_have_said` («Это надо было сказать»).
+    reaction: String,
+}
+
+#[derive(Debug, Serialize)]
+struct Reacted {
+    /// «Это надо было сказать»: whether it was said now.
+    said: bool,
+}
+
+async fn react(
+    Uses(outbox): Uses<Arc<Outbox>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ReactionBody>,
+) -> ApiResult<Reacted> {
+    caller.permitted(JOURNAL_VIEW)?;
+    if body.reaction == super::reactions::SHOULD_HAVE_SAID {
+        let said = matches!(outbox.should_have_said(&id).await, Outcome::Sent(_));
+        return Ok(ok(Reacted { said }));
+    }
+    if !outbox.react(&id, &body.reaction) {
+        return Err(ApiError::not_found(crate::tr!("Такой записи нет.")));
+    }
+    Ok(ok(Reacted { said: false }))
+}

@@ -34,6 +34,29 @@ pub enum Command {
     PanelOnly,
 }
 
+/// Whether what «запомни» was given is a wish of the person's (docs/plans/always-on.md, section 9): «запомни, что я
+/// хочу, чтобы ты писал только про важное», «remember that I want …». Matched on the normalized words.
+pub fn is_wish(said: &str) -> bool {
+    let text = normalize(said);
+    [
+        "я хочу ",
+        "хочу чтобы ",
+        "я бы хотел ",
+        "я бы хотела ",
+        "мне хочется ",
+        "пожелание ",
+        "моё пожелание ",
+        "мое пожелание ",
+        "i want ",
+        "i would like ",
+        "i d like ",
+        "id like ",
+        "my wish ",
+    ]
+    .iter()
+    .any(|head| text.starts_with(head))
+}
+
 /// The command in an utterance, if it is one. The utterance is matched whole, from its start: «я сказала ему,
 /// запомни» is not a command.
 pub fn parse(utterance: &str) -> Option<Command> {
@@ -276,6 +299,15 @@ mod tests {
         assert_eq!(parse("Forget everything"), Some(Command::PanelOnly));
         // «Забудь про всё, что я говорил про орехи» is a normal forget.
         assert_eq!(parse("Забудь про орехи"), Some(Command::Forget("орехи".into())));
+    }
+
+    #[test]
+    fn tells_a_wish_from_a_fact() {
+        assert!(is_wish("я хочу, чтобы ты писал только про важное"));
+        assert!(is_wish("Хочу, чтобы по выходным ты не трогал рабочее"));
+        assert!(is_wish("I want short answers in the morning"));
+        assert!(!is_wish("Петя ходит на шахматы"));
+        assert!(!is_wish("у Маши аллергия на орехи"));
     }
 
     #[test]

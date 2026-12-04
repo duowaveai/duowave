@@ -230,6 +230,12 @@ pub trait Executor: Send + Sync {
     fn opens(&self, _work: &Work) -> Option<String> {
         None
     }
+    /// After a stop cut the work (docs/plans/always-on.md, section 10): whether it goes on by itself in its own session,
+    /// where it was, so nothing it did is done twice: an agent in a folder by `--resume`, an agent of its own by its
+    /// session. False: it does not, and the layer asks the person or leaves it interrupted.
+    fn resumes(&self, _work: &Work) -> bool {
+        false
+    }
 }
 
 /// Why an answer to a system's question was not taken.

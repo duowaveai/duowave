@@ -36,6 +36,7 @@ const en: Translation<typeof ru> = {
     logEmpty: 'Nothing yet.',
     rightSites: 'Open sites',
     rightCommands: 'Run commands in its machine',
+    rightCommandsFixed: 'The light agent works by commands only.',
     rightPurchases: 'Send messages and buy',
     rightPurchasesSub: 'The agent cannot tell a purchase from another dangerous command: “Never” forbids them all.',
     rightHome: 'Enter the home network',

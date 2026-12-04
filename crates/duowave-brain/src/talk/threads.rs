@@ -456,6 +456,19 @@ pub fn work_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
     })
 }
 
+/// The lines that carry an outbox item's card (`card.kind` `outbox`, `card.id`). A person's tap is rare: no index.
+pub fn outbox_lines(db: &Db, item: &str) -> rusqlite::Result<Vec<Message>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE card IS NOT NULL AND json_extract(card, '$.kind') = 'outbox' AND json_extract(card, '$.id') = ?1
+             ORDER BY at, id"
+        ))?;
+        let rows = statement.query_map([item], message_of)?;
+        rows.collect()
+    })
+}
+
 /// A line moves to another thread («перенеси в „Переезд“»).
 pub fn move_line(db: &Db, id: i64, thread: &str) -> rusqlite::Result<bool> {
     db.with(|c| {

@@ -50,6 +50,9 @@ text_enum!(
         Insight => "insight",
         Lesson => "lesson",
         Todo => "todo",
+        /// What the person wants of the home's helpers: «Пиши только про важное», «По выходным не трогай рабочее»
+        /// (docs/plans/always-on.md, section 9). Pinned for background wakes and the judge, not in a talk's wake-up.
+        Wish => "wish",
     }
 );
 

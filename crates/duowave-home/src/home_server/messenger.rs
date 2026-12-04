@@ -187,6 +187,25 @@ impl MessengerAccess for HomeMessenger {
     }
 }
 
+/// A voice message the computer hands on, base64, kept in the waiting room to be played: its file.
+pub async fn keep_voice(config: &Arc<Config>, voice: &str) -> Result<PathBuf, ApiError> {
+    use base64::Engine as _;
+    let audio = base64::engine::general_purpose::STANDARD
+        .decode(voice)
+        .map_err(|_| ApiError::bad_request(crate::tr!("voice: base64 голосового сообщения")))?;
+    if audio.len() > VOICE_LIMIT {
+        return Err(ApiError::new(StatusCode::PAYLOAD_TOO_LARGE, crate::tr!("Голосовое сообщение больше 2 МБ.")));
+    }
+    let dir = waiting_room(config);
+    if waiting(&dir) >= WAITING {
+        return Err(ApiError::unavailable(busy()));
+    }
+    let file = dir.join(format!("{}.ogg", hex::encode(crate::utils::ids::random_bytes(8))));
+    tokio::fs::create_dir_all(&dir).await.map_err(ApiError::internal)?;
+    tokio::fs::write(&file, &audio).await.map_err(ApiError::internal)?;
+    Ok(file)
+}
+
 /// Where the voice messages from the computer wait to be played: under the gateway's data folder, not in memory.
 fn waiting_room(config: &Arc<Config>) -> PathBuf {
     config
@@ -244,26 +263,7 @@ pub async fn receive(
     let at = field("at").unwrap_or("-").to_string();
     let file = match field("voice") {
         None => None,
-        Some(voice) => {
-            use base64::Engine as _;
-            let audio = base64::engine::general_purpose::STANDARD
-                .decode(voice)
-                .map_err(|_| ApiError::bad_request(crate::tr!("voice: base64 голосового сообщения")))?;
-            if audio.len() > VOICE_LIMIT {
-                return Err(ApiError::new(
-                    StatusCode::PAYLOAD_TOO_LARGE,
-                    crate::tr!("Голосовое сообщение больше 2 МБ."),
-                ));
-            }
-            let dir = waiting_room(&config);
-            if waiting(&dir) >= WAITING {
-                return Err(ApiError::unavailable(busy()));
-            }
-            let file = dir.join(format!("{}.ogg", hex::encode(crate::utils::ids::random_bytes(8))));
-            tokio::fs::create_dir_all(&dir).await.map_err(ApiError::internal)?;
-            tokio::fs::write(&file, &audio).await.map_err(ApiError::internal)?;
-            Some(file)
-        }
+        Some(voice) => Some(keep_voice(&config, voice).await?),
     };
     if file.is_none() && text.is_none() {
         return Err(ApiError::bad_request(crate::tr!("text или voice: что сказать")));

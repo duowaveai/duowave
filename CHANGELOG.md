@@ -3,6 +3,71 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+- **A task card folded in the chat says "handed over"** in place of a cut "was going on".
+- **Times of day follow the panel's language.** "Quiet hours" and the sleep's time are picked from lists of hours and
+  minutes: 23:00 in Russian, 11:00 PM in English, whatever the system's clock shows.
+- **No second copy of an answer over the open chat.** In the chat or a project, the dark card over the dock no longer
+  repeats an answer or a finished work: the same words already stand in the talk. It still shows while the microphone
+  listens or waits for your answer, and on every other page.
+- **More room for the page in the app's window.** The top bar is one row: the character's face with its name beside
+  it, and "1 waits · 1 runs" right of the name. The dock is smaller, and "Hold ⌥ L in any program" moved into the
+  microphone's tooltip. Both float over the page: a long page scrolls under them and fades out at their edges, with no
+  cut line across the window. The dock stands at the same spot on every page.
+- **"Hide the showcase" on the desk works again.** The strip you drag a widget by lay over the showcase's header, so
+  pressing the button started a drag instead. The button now takes the press, and the empty part of the header still
+  moves the widget. (#13, thanks @Silikin)
+- **Messages that come during an answer wait for it.** Telegram messages written while DuoWave answers the same chat
+  go together in the next answer, and none is lost. A turn cut by a hard stop runs again after the start, and its
+  answer is said once. When the stop cut something DuoWave was doing outside, the chat says once that it was not
+  repeated.
+- **Watches and regular tasks.** "Watch the price of … and tell me when it is below 3000" in the chat sets a watch,
+  and "stop watching" ends it. "Every morning at 8 …" sets a regular task. Asking to watch the same thing again changes
+  the watch you have instead of setting a second one. An agent sets them too, with the new right
+  "For an agent: set itself reminders and watch things on a schedule". Each run lands in the chat it was set in, under
+  the timer's own title, and the timers survive a restart and a move to another computer.
+- **One schedule.** "Apps → What runs by itself → Open the schedule" lists, besides the apps' rhythms and the delayed
+  commands, "Tasks and watches": who set each, its rhythm, the next and the last run, "Turn off" and "Remove".
+  "Morning summary" is offered there and runs only after "Turn on".
+- **A day budget for agents and watches.** An agent may spend $3 a day through DuoWave's model, a watch $0.30. At 80%
+  they go on a cheaper model. At the limit the agent waits for tomorrow, and the watch stops for the day. The agent's
+  sheet shows what it spent today and has "Limit a day, $".
+- **What DuoWave says by itself goes one way.** News, results and offers of agents, watches and apps wait through the
+  quiet hours (23:00–8:00, changed on the agent's sheet under "Quiet hours") and come in the morning as one summary. Their "done" does not pop up over the windows at night either.
+  The agent's sheet has "When to speak by itself" ("Only when I ask", "When it matters", "More often") and "What the
+  agent said by itself": what was said, held and dropped, and why.
+- **DuoWave keeps quiet about news that can wait.** Before it speaks by itself, the fast model decides: say it now,
+  later, together with other news, or keep quiet. A line kept quiet is in the chat with no sound, marked "Kept quiet",
+  with "This should have been said". News of several agents within 10 minutes come as one message. After the third
+  "This should have been said" for one source DuoWave offers a wish to say its news at once. These questions are
+  counted under "Sense" in "Spending".
+- **Wishes, and the home's memory for agents.** "Memory → Wishes" keeps how and when to speak to you ("don't write
+  about work on weekends"), added there or by voice ("Remember that I want you to…"). Timers, watches and agents read
+  them before each background turn. With the new right "For an agent: read and add to the home's memory" an agent
+  finds what you told DuoWave, adds to it, and forgets on request.
+- **"The agent can work on this in the background and write when it is done. Hand it over?"** When an agent is set up, a long task said to DuoWave gets this
+  question in the chat with "Yes", "No" and "Always" as its whole answer, and nothing starts before you answer: no
+  advice under it, no widget, no timer. "Always" gives tasks like it to the agent at once from then on, and "agent,
+  find …" goes to the agent directly. "Watch …", "remind me …" and other tasks on a rhythm stay with DuoWave's own
+  clock and are never asked about. The agent's card shows your words only. When the agent takes a task, DuoWave says
+  once that it handed it over. An app still waiting for its key does not take such a task from the agent.
+- **A sleeping Mac with the agent is woken** for a message to the agent. When it does not wake in 3 minutes, the chat
+  says once a day that it will be done when the computer wakes.
+- **Telegram with a speaker as the home's centre.** A message to the bot reaches the chat within a few seconds.
+- **Numbers for developers.** The hidden developer options show, for the last 30 days, how often each kind of
+  executor was picked and how the questions were answered, the judge's verdicts and what was pulled back, and the
+  models' times. Switches there let an agent take a task it is sure of with no question, and let the judge drop the
+  news it keeps quiet (the agent's "What the agent said by itself" still shows them).
+- **A light agent beside Hermes.** "First steps → Agent" and "Agent → Which machine" offer two machines: Hermes, as
+  before, and "Light agent" (FreeHand): a smaller download and 700 MB of RAM instead of 2 GB, commands only, and it
+  needs a strong model. Before it is chosen, it says what that means and names the smart model of "Brain". Switching
+  stops the running machine and starts the other one under the same "Agent" connection; a task going at that moment
+  ends with "The agent's machine was changed during the task". A machine not chosen can be removed there. With the
+  light agent, "Run commands in its machine" is always "Allow".
+- **The agent's works show their tokens.** A work of the built-in agent counts what its model spent, as other works do.
+- **Hermes's machine takes 2 GB of RAM** and its download is a quarter of a gigabyte smaller.
+
 ## 0.24.0 — 04.12.2026
 
 - **A speaker installed again is linked again by its panel's password.** When a speaker's DuoWave was installed again

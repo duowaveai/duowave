@@ -218,6 +218,16 @@ struct Known {
 }
 
 /// The executor of the works of every system but ours.
+/// A system that takes works with no folder, as «Распределитель»'s card of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentCard {
+    pub id: String,
+    pub title: String,
+    pub names: Vec<String>,
+    /// There now: a system on a Турбо that sleeps is not.
+    pub present: bool,
+}
+
 pub struct SystemExecutor {
     systems: Arc<Systems>,
     me: Weak<SystemExecutor>,
@@ -394,6 +404,20 @@ impl SystemExecutor {
     /// The ended work `after` (its id in the system) that the work `work` goes on.
     pub fn follow(&self, work: &str, after: &str) {
         locked(&self.after).insert(work.to_string(), after.to_string());
+    }
+
+    /// The systems that take works with no folder, as «Распределитель» offers them (docs/plans/always-on.md, section
+    /// 6): their ids, titles, names, and whether they are there now.
+    pub fn agents(&self) -> Vec<AgentCard> {
+        self.systems
+            .all()
+            .into_iter()
+            .filter(|system| system.id() != DUOWAVE && system.can().anywhere && system.can().start)
+            .map(|system| {
+                let about = system.about();
+                AgentCard { id: about.id, title: about.title, names: about.names, present: system.present() }
+            })
+            .collect()
     }
 
     /// The systems that take works with no folder (agents of their own, docs/plans/own-agent/first-version.md): their
@@ -599,6 +623,14 @@ impl Executor for SystemExecutor {
 
     fn listen(&self, reports: Reporter) {
         let _ = self.reports.set(reports);
+    }
+
+    /// A work a stop cut goes on by itself where its system is an agent of its own that takes words after a work
+    /// ended: in the same session (`follow_up`). A work its system never answered for has no id there to go on with.
+    fn resumes(&self, work: &Work) -> bool {
+        let Some((system, _)) = work.target.as_deref().and_then(|target| self.resolve(target)) else { return false };
+        let can = system.can();
+        can.anywhere && can.tell_after
     }
 
     /// Asks the work's system to begin it: the record's system, its brief and title.
@@ -982,6 +1014,50 @@ impl super::TalkLayer {
         if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, pack.work.system.agent_admin_only) {
             return Err(Refusal::Said(refused));
         }
+        let work = self.begin_anywhere(origin, system, task, None)?;
+        let who = executor.who_to(&work).unwrap_or_else(|| system.to_string());
+        Ok(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
+    }
+
+    /// The words for a work «Распределитель» began beside the phrase (R1): Thinking's `work_start` says it was given,
+    /// and begins no second one. None: the work is gone.
+    pub(super) fn begun_said(&self, origin: &Origin, work: &str) -> Option<String> {
+        self.given_said(&origin.device, work)
+    }
+
+    /// «Передала агенту: «…». Скажу, когда закончит.» for a work begun beside a phrase on `device`: what Thinking's
+    /// turn says in place of its own answer. None: the work is gone.
+    pub fn given_said(&self, device: &str, work: &str) -> Option<String> {
+        let work = self.works.get(work)?;
+        let system = work.system.clone().unwrap_or_default();
+        let who = self.systems().and_then(|executor| executor.who_to(&work)).unwrap_or(system);
+        let pack = pack::of(self.lang(device));
+        Some(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
+    }
+
+    /// A task an agent of its own gives itself (docs/plans/always-on.md, section 4): a timer it set came. A work of
+    /// its system with no folder, begun at once as `start_anywhere` begins one, with no person's word asked: the agent
+    /// set the timer with its own key's grant (`agent.timers`), and the origin is whoever stands at the chain's root.
+    /// `title`: the work's title in place of the task's first sentence (a timer's own title).
+    pub fn start_own(
+        &self,
+        origin: Origin,
+        system: &str,
+        task: &str,
+        title: Option<&str>,
+    ) -> Result<Work, super::work_tools::Refusal> {
+        self.begin_anywhere(origin, system, task, title)
+    }
+
+    fn begin_anywhere(
+        &self,
+        origin: Origin,
+        system: &str,
+        task: &str,
+        title: Option<&str>,
+    ) -> Result<Work, super::work_tools::Refusal> {
+        use super::work_tools::Refusal;
+        let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
         let task = task.trim();
         if task.is_empty() {
             return Err(Refusal::NoBrief);
@@ -994,7 +1070,7 @@ impl super::TalkLayer {
             face: None,
             executor: SYSTEM_EXECUTOR.into(),
             target: None,
-            title: super::folder::title_of(task),
+            title: title.map(super::folder::title_of).unwrap_or_else(|| super::folder::title_of(task)),
             brief: task.to_string(),
             origin,
             again: false,
@@ -1003,8 +1079,7 @@ impl super::TalkLayer {
         let started = Executor::start(executor.as_ref(), &work).map_err(Refusal::Failed)?;
         let work = self.works.update(&work.id, |work| work.target = Some(started.target.clone())).unwrap_or(work);
         self.told(&work, "started");
-        let who = executor.who_to(&work).unwrap_or_else(|| system.to_string());
-        Ok(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
+        Ok(work)
     }
 
     /// A tap on a button of an agent's card (docs/plans/own-agent/result-cards.md, «Taps and replies»): the button's

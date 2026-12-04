@@ -9,6 +9,8 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
 
 import {
+    AgentDay,
+    AgentFreedom,
     AgentLinkView,
     AssignMode,
     ClaudePluginView,
@@ -16,7 +18,10 @@ import {
     ConnectorState,
     ContactView,
     HarnessView,
+    OutboxLine,
+    QuietHours,
     ProviderView,
+    RouterBudgets,
     TelegramStranger,
     WorkSystemView,
     WorkSystemsSetup,
@@ -28,6 +33,7 @@ import { BRANDS, type BrandId } from '../brand-icons';
 import { tr } from '../i18n';
 import { KClose, KPlus } from '../kit/icons';
 import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
+import { TimeField } from '../kit/time-field';
 import { timeAgo } from '../time';
 import { BrandMark } from '../ui/brand';
 import { ask } from '../ui/confirm';
@@ -919,6 +925,7 @@ export function AgentLinkWindow({
                 </WinSection>
             )}
             {system && <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />}
+            <AgentSpeaks link={link} />
             {!link.own && mayLink && (
                 <WinSection title={tr.ui.danger} group>
                     <DangerRow disabled={busy} onClick={() => void disconnect()}>
@@ -928,6 +935,205 @@ export function AgentLinkWindow({
             )}
             <Problem text={error} />
         </Sheet>
+    );
+}
+
+// ─── What an agent says by itself ─────────────────────────────
+
+/** «Журнал» shows this many lines at first, and reads at most this many. */
+const JOURNAL_FIRST = 8;
+const JOURNAL_MAX = 50;
+
+/** A line of «Журнал» under its text: what was done and why, «Отложил. Тихие часы». */
+function journalSub(line: OutboxLine): string {
+    return [line.words, line.reasonWords].filter(Boolean).join('. ');
+}
+
+/**
+ * How freely an agent speaks by itself, what it spent today through DuoWave's model against the day budget «Агент»,
+ * and «Журнал»: what the outbox did with what it wanted to say (docs/plans/always-on.md, sections 5, 11 and 13). An
+ * older gateway has none of it, and nothing shows.
+ */
+/** Minutes from midnight as «23:00». */
+const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+function AgentSpeaks({ link }: { link: AgentLinkView }) {
+    const t = tr.connectors;
+    const mayEdit = can('settings.edit');
+    const mayRead = can('journal.view');
+    const [freedom, setFreedom] = useState<AgentFreedom | null>(null);
+    const [quiet, setQuiet] = useState<QuietHours | null>(null);
+    const [day, setDay] = useState<AgentDay | null>(null);
+    const [budgets, setBudgets] = useState<RouterBudgets | null>(null);
+    const [limit, setLimit] = useState('');
+    const [lines, setLines] = useState<OutboxLine[] | null>(null);
+    const [shown, setShown] = useState(JOURNAL_FIRST);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        const abort = new AbortController();
+        if (mayRead) {
+            api.outboxSettings(abort.signal)
+                .then((settings) => {
+                    setFreedom(settings.freedom[link.id] ?? 'important');
+                    setQuiet(settings.quiet);
+                })
+                .catch(() => setFreedom(null));
+            api.outboxJournal(`agent-${link.id}`, JOURNAL_MAX, abort.signal)
+                .then(setLines)
+                .catch(() => setLines(null));
+        }
+        if (mayEdit) {
+            api.agentDay(link.id, abort.signal)
+                .then(setDay)
+                .catch(() => setDay(null));
+            api.routerBudgets(abort.signal)
+                .then((all) => {
+                    setBudgets(all);
+                    setLimit(String(all.agent.limit));
+                })
+                .catch(() => setBudgets(null));
+        }
+        return () => abort.abort();
+    }, [link.id, mayRead, mayEdit]);
+    const choose = (value: string) => {
+        setBusy(true);
+        setError(null);
+        api.setAgentFreedom(link.id, value as AgentFreedom)
+            .then((settings) => setFreedom(settings.freedom[link.id] ?? 'important'))
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    // «Тихие часы»: the whole home's, here because they say when the agent may speak by itself.
+    const setQuietEnd = (end: keyof QuietHours, time: string) => {
+        const [hours, minutes] = time.split(':').map(Number);
+        if (!quiet || !Number.isFinite(hours) || !Number.isFinite(minutes)) return;
+        const next = { ...quiet, [end]: hours * 60 + minutes };
+        if (next.from === quiet.from && next.to === quiet.to) return;
+        setBusy(true);
+        setError(null);
+        api.setQuietHours(next)
+            .then((settings) => setQuiet(settings.quiet))
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    const saveLimit = () => {
+        if (!budgets) return;
+        const value = Number(limit.trim().replace(',', '.'));
+        if (!Number.isFinite(value) || value <= 0) {
+            setError(t.dayLimitWrong);
+            return;
+        }
+        setBusy(true);
+        setError(null);
+        api.setRouterBudgets({ ...budgets, agent: { ...budgets.agent, limit: value } })
+            .then((all) => {
+                setBudgets(all);
+                setLimit(String(all.agent.limit));
+                return api.agentDay(link.id);
+            })
+            .then(setDay)
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    // «Это надо было сказать» on a line kept quiet: said now when it may be, and the judge is told.
+    const sayIt = (line: OutboxLine) => {
+        setBusy(true);
+        setError(null);
+        api.outboxReaction(line.id, 'should_have_said')
+            .then(() => setLines((all) => all && all.map((one) => (one.id === line.id ? { ...one, reaction: 'should_have_said' } : one))))
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    const options: RadioOption[] = [
+        { value: 'asked', title: t.freedomAsked, sub: t.freedomAskedSub },
+        { value: 'important', title: t.freedomImportant, sub: t.freedomImportantSub },
+        { value: 'more', title: t.freedomMore, sub: t.freedomMoreSub },
+    ];
+    const money = (n: number) => n.toFixed(2);
+    const spent = day
+        ? day.measure === 'usd'
+            ? t.daySpent(money(day.spent), money(day.limit))
+            : t.daySpentTokens(String(Math.round(day.spent)), String(Math.round(day.limit)))
+        : null;
+    const step = day?.step === 'cheaper' ? t.dayCheaper : day?.step === 'ask' || day?.step === 'stop' ? t.dayStopped : t.dayFresh;
+    const changed = budgets !== null && limit.trim() !== String(budgets.agent.limit);
+    return (
+        <>
+            {freedom && <RadioRows legend={t.freedomLegend} value={freedom} options={options} disabled={busy || !mayEdit} onChange={choose} />}
+            {quiet && (
+                <WinSection title={t.quietTitle}>
+                    <p class="k-sub">{t.quietAbout}</p>
+                    <div class="k-group">
+                    {(['from', 'to'] as const).map((end) => (
+                        <div class="k-row" key={end}>
+                            <span class="k-row-main">
+                                <span class="k-row-t">{end === 'from' ? t.quietFrom : t.quietTo}</span>
+                            </span>
+                            <TimeField
+                                label={end === 'from' ? t.quietFrom : t.quietTo}
+                                value={clockOf(quiet[end])}
+                                disabled={busy || !mayEdit}
+                                onChange={(time) => setQuietEnd(end, time)}
+                            />
+                        </div>
+                    ))}
+                    </div>
+                </WinSection>
+            )}
+            {spent && (
+                <WinSection title={t.dayTitle} group>
+                    <Row title={spent} sub={step} compact />
+                </WinSection>
+            )}
+            {budgets?.agent.measure === 'usd' && (
+                <>
+                    <Field label={t.dayLimit} note={t.dayLimitNote}>
+                        {(id) => (
+                            <Input
+                                id={id}
+                                inputMode="decimal"
+                                autocomplete="off"
+                                spellcheck={false}
+                                value={limit}
+                                disabled={busy}
+                                onInput={(event) => setLimit(event.currentTarget.value)}
+                            />
+                        )}
+                    </Field>
+                    {changed && (
+                        <Button size="sm" busy={busy} disabled={busy} onClick={saveLimit}>
+                            {tr.ui.save}
+                        </Button>
+                    )}
+                </>
+            )}
+            {lines && (
+                <WinSection title={t.journalTitle} group>
+                    {lines.length === 0 && <Row title={t.journalEmpty} compact />}
+                    {lines.slice(0, shown).map((line) => (
+                        <Row
+                            key={line.id}
+                            title={line.text}
+                            sub={journalSub(line)}
+                            value={timeAgo(new Date(line.createdAt).toISOString())}
+                            end={
+                                line.state !== 'quiet' ? undefined : line.reaction === 'should_have_said' ? (
+                                    <span class="k-small">{t.journalNoted}</span>
+                                ) : (
+                                    <Button size="sm" busy={busy} disabled={busy} onClick={() => sayIt(line)}>
+                                        {t.journalSayIt}
+                                    </Button>
+                                )
+                            }
+                            compact
+                        />
+                    ))}
+                    {lines.length > shown && <Row title={t.journalMore} onClick={() => setShown(lines.length)} compact />}
+                </WinSection>
+            )}
+            <Problem text={error} />
+        </>
     );
 }
 

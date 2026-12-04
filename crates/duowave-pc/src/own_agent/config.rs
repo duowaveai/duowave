@@ -46,9 +46,6 @@ pub fn env_file(api_key: &str) -> String {
     )
 }
 
-/// Where Hermes keeps DuoWave's skill in its home (`skills/<group>/<name>/SKILL.md`).
-pub const CARDS_SKILL_PATH: &str = "skills/duowave/duowave-cards/SKILL.md";
-
 /// The skill with the cards' examples. Hermes's model sees a skill's name and the start of its description, and
 /// opens it only when it decides to: so the rules stay in the tools' descriptions and the task line, and the skill
 /// only adds examples. The same file can be given to any Hermes or OpenClaw.
@@ -60,7 +57,8 @@ description: DuoWave cards: show_card and ask_choice, with examples
 # Results as DuoWave cards
 
 DuoWave, the voice hub of this home, gives you tasks with an id `dw-…` in the task line. Its MCP server is
-`duowave` (the tools are `mcp__duowave__show_card` and `mcp__duowave__ask_choice` here).
+`duowave`: its tools `show_card` and `ask_choice` (Hermes names them `mcp__duowave__show_card` and
+`mcp__duowave__ask_choice`).
 
 - **show_card** shows what you found as a card in the person's chat, before your final answer. It shows and does
   not wait. Each call replaces the task's card, so a card sent while you work can show progress («нашёл 2 из 5»).
@@ -107,9 +105,10 @@ One number is drawn big; two to four are tiles. A trend with labels and up to 12
 ```
 "#;
 
-/// DuoWave's skill into Hermes's home, written anew before each start: a change by the agent does not stay.
-pub fn write_skills(hermes_home: &Path) -> std::io::Result<()> {
-    let skill = hermes_home.join(CARDS_SKILL_PATH);
+/// DuoWave's skill into the agent's home at `path` (its box's place: boxes.rs, `skill`), written anew before each
+/// start: a change by the agent does not stay.
+pub fn write_skills(home: &Path, path: &str) -> std::io::Result<()> {
+    let skill = home.join(path);
     if let Some(folder) = skill.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -157,10 +156,11 @@ mod tests {
     #[test]
     fn the_cards_skill_is_written_anew_before_each_start() {
         let dir = tempfile::tempdir().unwrap();
-        let skill = dir.path().join(CARDS_SKILL_PATH);
+        let place = super::super::boxes::HERMES.skill;
+        let skill = dir.path().join(place);
         std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
         std::fs::write(&skill, "changed by the agent").unwrap();
-        write_skills(dir.path()).unwrap();
+        write_skills(dir.path(), place).unwrap();
         let written = std::fs::read_to_string(&skill).unwrap();
         assert!(written.starts_with("---\nname: duowave-cards\n"), "{written}");
         let description = written.lines().find_map(|line| line.strip_prefix("description: ")).unwrap();

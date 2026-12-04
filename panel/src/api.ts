@@ -2790,7 +2790,17 @@ export type ChatCardView =
      * Окно вызова инструмента под ответом (docs/plans/mcp-apps.md, этап 2): пока `alive`, пульт открывает его
      * (`/mcp-view/<view>`); ушло — слова инструмента и «Окно закрыто».
      */
-    | { kind: 'view'; view: string; server: string; tool: string; text: string; alive: boolean };
+    | { kind: 'view'; view: string; server: string; tool: string; text: string; alive: boolean }
+    /**
+     * A line of the outbox (docs/plans/always-on.md, section 5): what an agent, an app or a watch said. `quiet`:
+     * «Чутьё» kept it quiet, in the chat with no sound, with «Это надо было сказать». With `card.wish`, a suggested wish
+     * and «Да». With `card.ask`, «Распределитель»'s question (section 6) and «Да», «Нет», «Всегда так». `reaction`: the
+     * person's answer, once (`answer:yes` for the question).
+     */
+    | { kind: 'outbox'; id: string; source: string; quiet: boolean; card?: { wish?: string; ask?: string } | null; reaction?: string };
+
+/** The answers to «Распределитель»'s question. */
+export type DispatchAnswer = 'yes' | 'no' | 'always';
 
 /** Одно дело карточки: «Начать» говорит фразу в его чат, как набранную. */
 export interface ChatOfferItem {
@@ -3990,6 +4000,44 @@ export interface LaterCommandView {
     at: number;
 }
 
+/** A line of «Расписание» (clock/mod.rs, `TimerView`; docs/plans/always-on.md, section 13): who set it, when it runs
+ * next, what it did last. */
+export interface ClockTimerView {
+    id: string;
+    title: string;
+    task: string;
+    kind: 'once' | 'every' | 'watch';
+    /** Who set it: `agent`, `thinking` (in a chat), `person` (a regular task), `app`, `device` (a station's delayed
+     * command), `system`. */
+    by: string;
+    owner: string;
+    key: string;
+    /** The rhythm in words: «по будням в 07:30», «каждые 15 мин с 08:00 до 22:00», «один раз». */
+    rhythm: string;
+    nextAt: number | null;
+    /** The next run on the home's clock: `2026-12-04 07:30`. */
+    next: string | null;
+    last: string | null;
+    lastAt: number | null;
+    untilAt: number | null;
+    enabled: boolean;
+    failures: number;
+}
+
+/** A task offered and not yet taken («Утренняя сводка»): «Включить» writes it, on. */
+export interface ClockOffer {
+    id: string;
+    title: string;
+    task: string;
+    rhythm: string;
+}
+
+/** «Расписание» as one list: the lines the caller sees, and the tasks offered to them. */
+export interface ClockSchedule {
+    timers: ClockTimerView[];
+    offers: ClockOffer[];
+}
+
 /** Выключатель «Расписания плагинов»: включён ли и пускает ли его PLUGINS_SCHEDULES. */
 export interface SchedulesSwitch {
     on: boolean;
@@ -4418,6 +4466,150 @@ export interface AgentLinkView {
     own?: boolean;
 }
 
+/** An item of the outbox as «Журнал» shows it (docs/plans/always-on.md, section 13): what an agent, Thinking or an app
+ * wanted to tell, and what was done with it. */
+export interface OutboxLine {
+    id: string;
+    key: string;
+    /** `agent-<key id>`, `thinking`, `app-<id>`, `work-<id>`, `telegram`, `system`. */
+    source: string;
+    person: string | null;
+    device: string | null;
+    why: 'asked' | 'question' | 'result' | 'news' | 'offer';
+    urgency: 'now' | 'next_talk' | 'whenever';
+    text: string;
+    state: string;
+    via: string | null;
+    reason: string | null;
+    reaction: string | null;
+    deliverAt: number | null;
+    sentAt: number | null;
+    createdAt: number;
+    /** What was done, in words: «Сказал», «Отложил», «Промолчал». */
+    words: string;
+    /** Why, in words: «Тихие часы», «Только когда прошу», «Уже говорил». */
+    reasonWords: string | null;
+}
+
+/** How freely an agent speaks by itself: «Только когда прошу», «Когда важно» (the default), «Чаще». */
+export type AgentFreedom = 'asked' | 'important' | 'more';
+
+export interface OutboxSettings {
+    judge: OutboxJudge;
+    /** An agent's key id → its freedom. One not here has «Когда важно». */
+    freedom: Record<string, AgentFreedom>;
+    /** The home's quiet hours, minutes from midnight: nothing but answers is said aloud from `from` to `to`. */
+    quiet: QuietHours;
+}
+
+/** Quiet hours in minutes from midnight; `from` after `to` goes over midnight (the default is 23:00 to 8:00). */
+export interface QuietHours {
+    from: number;
+    to: number;
+}
+
+/** The judge (D8): `off` leaves rules A alone, `shadow` only writes, `careful` takes the sound away, `full` the item. */
+export type OutboxJudge = 'off' | 'shadow' | 'careful' | 'full';
+
+/** «Распределитель»'s kinds of pick (docs/plans/always-on.md, section 6). */
+export type DispatchKind = 'hands' | 'thinking' | 'agent' | 'system' | 'app' | 'workshop';
+
+/** The careful mode asks «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» before a noticeable pick, the full one gives it away when sure. */
+export type DispatchMode = 'careful' | 'full';
+
+export interface DispatchKindMode {
+    kind: DispatchKind;
+    mode: DispatchMode;
+}
+
+/** What «Распределитель» did with the picks of one kind, in one language, and what the person said. */
+export interface DispatchPicks {
+    lang: string;
+    kind: DispatchKind;
+    picked: number;
+    byWords: number;
+    byModel: number;
+    acted: number;
+    asked: number;
+    hint: number;
+    default: number;
+    yes: number;
+    always: number;
+    no: number;
+    unanswered: number;
+    stopped: number;
+    /** «Да» and «Всегда так» among the answers; null with no answers. */
+    yesShare: number | null;
+}
+
+/** The judge in one language: its verdicts, what the outbox did, the quiet items pulled back. */
+export interface JudgeNumbers {
+    lang: string;
+    judged: number;
+    say: number;
+    later: number;
+    merge: number;
+    quiet: number;
+    none: number;
+    said: number;
+    held: number;
+    merged: number;
+    keptQuiet: number;
+    dropped: number;
+    pulledBack: number;
+    /** Of the quiet and dropped ones; null when none was kept quiet. */
+    pulledBackShare: number | null;
+}
+
+/** A model step of «Чутьё» in one language, for one kind of question. */
+export interface SenseStepNumbers {
+    question: 'route' | 'speak';
+    lang: string;
+    by: 'small' | 'model';
+    shadow: boolean;
+    answers: number;
+    medianMs: number | null;
+    p95Ms: number | null;
+    late: number;
+    unsure: number;
+    passed: number;
+    compared: number;
+    agreed: number;
+}
+
+/** `GET /api/v1/dispatch/numbers`: the journal's numbers since `from` and the kinds of pick with their modes. */
+export interface DispatchNumbers {
+    from: number;
+    route: DispatchPicks[];
+    speak: JudgeNumbers[];
+    steps: SenseStepNumbers[];
+    kinds: DispatchKindMode[];
+}
+
+/** A budget of the router: dollars or tokens, its limit, its steps. */
+export interface RouterBudget {
+    measure: 'usd' | 'tokens';
+    limit: number;
+    steps: Array<{ at: number; do: 'cheaper' | 'ask' | 'stop' }>;
+}
+
+/** The general budgets: a work, an agent's day («Агент»), a watch's day («Слежка»). */
+export interface RouterBudgets {
+    works: RouterBudget;
+    agent: RouterBudget;
+    watch: RouterBudget;
+}
+
+/** What an agent spent today through DuoWave's model door, against «Агент». */
+export interface AgentDay {
+    key: string;
+    spent: number;
+    limit: number;
+    measure: 'usd' | 'tokens';
+    /** `cheaper` from 80%, `ask` at 100%: no turn till tomorrow. */
+    step: 'cheaper' | 'ask' | 'stop' | null;
+}
+
 /** Итог проверки агента: что показать (`line`), а прошла — кто он и его модели. */
 export interface AgentCheck {
     ok: boolean;
@@ -4463,7 +4655,28 @@ export interface AgentConnected {
  */
 export type OwnAgentPhase = 'unsupported' | 'off' | 'downloading' | 'unpacking' | 'starting' | 'running' | 'stopping' | 'failed';
 
-/** Встроенный агент на Mac: Hermes в своей машине с Linux, одно из подключений «Свой агент». */
+/**
+ * Одна из машин встроенного агента (crates/duowave-pc/src/own_agent/boxes.rs, docs/plans/own-agent/light-box-build.md):
+ * `hermes` — Hermes, по умолчанию; `light` — лёгкий агент (FreeHand), только командами.
+ */
+export interface OwnAgentBox {
+    id: 'hermes' | 'light' | string;
+    /** Агент внутри: Hermes, FreeHand. */
+    agent: string;
+    version: string;
+    /** Скачать, МБ; 0 — для этого Mac файла нет. */
+    downloadMb: number;
+    diskMb: number;
+    ramMb: number;
+    /** Уже на этом Mac: переход на неё ничего не скачивает. */
+    downloaded: boolean;
+    /** Есть файл: выпущена для этого Mac или собрана здесь. */
+    available: boolean;
+    /** Хорошо работает только с сильной облачной моделью. */
+    needsStrongModel: boolean;
+}
+
+/** Встроенный агент на Mac: агент в своей машине с Linux, одно из подключений «Свой агент». */
 export interface OwnAgentStatus {
     /** Здесь он может работать: Mac в приложении DuoWave. */
     supported: boolean;
@@ -4483,8 +4696,11 @@ export interface OwnAgentStatus {
     ramMb: number;
     /** Id его подключения среди своих агентов (`GET /api/v1/agent-links`): в карточке он один раз, не в списке. */
     link?: string;
-    /** Версия Hermes в машине. */
-    hermes: string;
+    /** Выбранная машина и версия агента в ней; шлюз постарше их не присылает (тогда это Hermes). */
+    box?: string;
+    version?: string;
+    /** Все машины, для выбора. */
+    boxes?: OwnAgentBox[];
 }
 
 /**
@@ -4518,6 +4734,8 @@ export interface OwnAgentRights {
     homeNetwork: AgentRight;
     hosts: string[];
     asked: string[];
+    /** У выбранной машины нет вопросов о командах (лёгкий агент): строка команд — «Разрешать», не меняется. */
+    commandsFixed?: boolean;
 }
 
 /** A part of the rights to change; `hosts` replaces the whole list. */
@@ -4734,7 +4952,8 @@ export interface MemoryFact {
     value: string | null;
     text: string;
     lang: string;
-    kind: 'fact' | 'opinion' | 'insight' | 'lesson' | 'todo';
+    /** `wish`: what the person wants of the home's helpers («Пожелания»), read at every background wake. */
+    kind: 'fact' | 'opinion' | 'insight' | 'lesson' | 'todo' | 'wish';
     viewpoint: string | null;
     validFrom: string | null;
     /** Закрыт («больше не так», «забудь», заменён): с этого времени. */
@@ -5302,6 +5521,27 @@ export const api = {
     disconnectAgent: (id: string) => del<void>(`/api/v1/agent-links/${encodeURIComponent(id)}`),
     /** Поручить агенту задание: что сказать в ответ («Передала Hermes: …»). */
     agentTask: (id: string, task: string) => post<{ said: string }>(`/api/v1/agent-links/${encodeURIComponent(id)}/task`, { task }),
+    // The outbox (docs/plans/always-on.md, section 13): «Журнал» and how freely an agent speaks. An older gateway
+    // answers 404: the agent's sheet shows neither.
+    /** What the outbox did with the items of a source, the newest first. */
+    outboxJournal: (source?: string, limit = 50, signal?: AbortSignal) =>
+        get<OutboxLine[]>(`/api/v1/outbox?${new URLSearchParams({ ...(source ? { source } : {}), limit: String(limit) }).toString()}`, signal),
+    outboxSettings: (signal?: AbortSignal) => get<OutboxSettings>('/api/v1/outbox/settings', signal),
+    setAgentFreedom: (agent: string, freedom: AgentFreedom) => put<OutboxSettings>('/api/v1/outbox/settings', { agent, freedom }),
+    setOutboxJudge: (judge: OutboxJudge) => put<OutboxSettings>('/api/v1/outbox/settings', { judge }),
+    setQuietHours: (quiet: QuietHours) => put<OutboxSettings>('/api/v1/outbox/settings', { quiet }),
+    dispatchNumbers: (signal?: AbortSignal) => get<DispatchNumbers>('/api/v1/dispatch/numbers', signal),
+    setDispatchMode: (kind: DispatchKind, mode: DispatchMode) => put<DispatchKindMode>('/api/v1/dispatch/mode', { kind, mode }),
+    /** «Это надо было сказать» (`should_have_said`): said now when it may be. */
+    outboxReaction: (id: string, reaction: 'skipped' | 'heard' | 'should_have_said') =>
+        post<{ said: boolean }>(`/api/v1/outbox/${encodeURIComponent(id)}/reaction`, { reaction }),
+    /** The answer to «Распределитель»'s question «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» (docs/plans/always-on.md, section 6). */
+    answerDispatch: (ask: string, answer: DispatchAnswer) =>
+        post<{ answer: DispatchAnswer }>(`/api/v1/dispatch/asks/${encodeURIComponent(ask)}`, { answer }),
+    routerBudgets: (signal?: AbortSignal) => get<RouterBudgets>('/api/v1/router/budgets', signal),
+    setRouterBudgets: (budgets: RouterBudgets) => put<RouterBudgets>('/api/v1/router/budgets', budgets),
+    /** What an agent spent today against «Агент». */
+    agentDay: (id: string, signal?: AbortSignal) => get<AgentDay>(`/api/v1/router/day?key=${encodeURIComponent(`agent:${id}`)}`, signal),
     // Встроенный агент на Mac (docs/plans/own-agent/home-agent.md, этап 1). Читать — право настраивать подключения;
     // включить, выключить, повторить и удалить — ещё и давать ключи доступа, как подключить агента. Шлюз постарше
     // отвечает 404: тогда «Подключения» прежние.
@@ -5314,7 +5554,12 @@ export const api = {
     /** «Повторить» после трёх сбоев. */
     ownAgentRetry: () => post<OwnAgentStatus>('/api/v1/own-agent/retry'),
     /** «Удалить»: машина, её файлы и подключение; заметки Hermes — тоже, если не `keepNotes`. */
-    ownAgentRemove: (keepNotes: boolean) => del<OwnAgentStatus>(`/api/v1/own-agent${keepNotes ? '?notes=keep' : ''}`),
+    ownAgentRemove: (keepNotes: boolean, box?: string) => {
+        const query = new URLSearchParams({ ...(keepNotes ? { notes: 'keep' } : {}), ...(box ? { box } : {}) }).toString();
+        return del<OwnAgentStatus>(`/api/v1/own-agent${query ? `?${query}` : ''}`);
+    },
+    /** «Какая машина»: выбранная работает дальше, прежняя останавливается, её файлы остаются. */
+    ownAgentChoose: (box: string) => put<OwnAgentStatus>('/api/v1/own-agent/box', { box }),
     /** «Память и диск машины» (stage 10): the same right as reading the agent. */
     ownAgentMachine: (signal?: AbortSignal) => get<OwnAgentMachine>('/api/v1/own-agent/machine', signal),
     /** The last `lines` lines of its log, oldest first (200 when not given, 1000 at most); no log yet — none. */
@@ -5754,6 +5999,11 @@ export const api = {
     schedulesSwitch: () => get<SchedulesSwitch>('/api/v1/packages/schedules'),
     setSchedulesSwitch: (on: boolean) => put<SchedulesSwitch>('/api/v1/packages/schedules', { on }),
     laterCommands: () => get<LaterCommandView[]>('/api/v1/later'),
+    /** «Расписание» as one list (docs/plans/always-on.md, section 13). */
+    clockSchedule: (signal?: AbortSignal) => get<ClockSchedule>('/api/v1/clock/timers', signal),
+    switchClockTimer: (id: string, on: boolean) => post<ClockTimerView>(`/api/v1/clock/timers/${encodeURIComponent(id)}`, { on }),
+    removeClockTimer: (id: string) => del<boolean>(`/api/v1/clock/timers/${encodeURIComponent(id)}`),
+    takeClockOffer: (id: string) => post<ClockTimerView>(`/api/v1/clock/offers/${encodeURIComponent(id)}`),
     packageFiles: (id: string) => get<PluginFilesView>(`/api/v1/packages/${encodeURIComponent(id)}/files`),
     pluginFilesSummary: () => get<PluginFilesSummary>('/api/v1/packages/files'),
     midi: () => get<MidiView>('/api/v1/midi'),
@@ -5830,6 +6080,9 @@ export const api = {
     mergeMemoryEntity: (id: string, into: string) => post<MemoryEntity>(`/api/v1/memory/entities/${encodeURIComponent(id)}/merge`, { into }),
     deleteMemoryEntity: (id: string) => del<{ done: boolean }>(`/api/v1/memory/entities/${encodeURIComponent(id)}`),
     addMemoryFact: (subjectId: string, text: string, pinned = false) => post<MemoryFact>('/api/v1/memory/facts', { subjectId, text, pinned }),
+    /** «Пожелания» (docs/plans/always-on.md, section 9): the home's wishes and the caller's own, the newest first. */
+    memoryWishes: (signal?: AbortSignal) => get<MemoryFact[]>('/api/v1/memory/wishes', signal),
+    addMemoryWish: (text: string) => post<MemoryFact>('/api/v1/memory/wishes', { text }),
     updateMemoryFact: (id: string, change: { text?: string; pinned?: boolean }) =>
         patch<MemoryFact>(`/api/v1/memory/facts/${encodeURIComponent(id)}`, change),
     closeMemoryFact: (id: string, reason?: string) => post<{ done: boolean }>(`/api/v1/memory/facts/${encodeURIComponent(id)}/close`, reason ? { reason } : {}),

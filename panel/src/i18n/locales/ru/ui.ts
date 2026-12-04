@@ -89,6 +89,10 @@ export default {
     loading: 'Загружается',
     loadFailed: 'Не прочиталось — попробуйте ещё раз',
     retry: 'Ещё раз',
+    // time-field.tsx: своё поле времени
+    timeHours: (label: string) => `${label}: часы`,
+    timeMinutes: (label: string) => `${label}: минуты`,
+    timePeriod: (label: string) => `${label}: до или после полудня`,
     // sign-in, tabs, update-banner, widget
     signInSayHere: (service: string) => `Войдите на странице ${service}. DuoWave получит доступ сам, и пульт это увидит.`,
     signInSayCode: (service: string) => `Войдите на странице ${service}. Она покажет код: скопируйте его и вставьте сюда.`,

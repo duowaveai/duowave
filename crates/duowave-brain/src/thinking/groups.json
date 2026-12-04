@@ -6,6 +6,7 @@
     {"id": "news", "line": "today's headlines", "tools": ["get_news", "news_headlines"]},
     {"id": "smart_home", "line": "lights, plugs and other devices of the home", "tools": ["smart_home"]},
     {"id": "reminders", "line": "a reminder at a time", "tools": ["set_reminder"]},
+    {"id": "wake", "line": "come back to a task later, do a task regularly, watch something on a schedule, list or cancel such timers", "tools": ["follow_up", "watch", "every", "timers", "cancel_timer"]},
     {"id": "games", "line": "Alice's games", "tools": ["start_game"]},
     {"id": "yandex", "line": "Yandex skills and the person's Yandex account", "tools": ["yandex_skill", "yandex_account"]},
     {"id": "memory", "line": "remember or forget something about the person", "tools": ["remember", "forget"]},

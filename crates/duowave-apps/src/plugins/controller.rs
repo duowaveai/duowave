@@ -852,6 +852,16 @@ impl PluginHost {
         self.plugin(id).is_some_and(|plugin| plugin.state().enabled)
     }
 
+    /// Whether a plugin that is on still waits for a key of its own: a secret setting, not optional, with no default and
+    /// no value (`SettingSpec::waited`). Its phrases are not served until it has one.
+    pub fn waits_for_key(&self, id: &str) -> bool {
+        let Some(package) = self.package(id) else { return false };
+        let stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
+        let values = package.manifest.stored_with_secrets(stored.get(id), &self.secrets);
+        let set = |key: &str| values.get(key).is_some_and(|value| value.as_str() != Some(""));
+        package.manifest.settings.iter().any(|spec| spec.waited(set(&spec.key)))
+    }
+
     /// Whether any plugin that is on takes phrases.
     pub fn has_phrases(&self) -> bool {
         !self.rules.read().unwrap_or_else(|poisoned| poisoned.into_inner()).is_empty()
@@ -4337,6 +4347,27 @@ mod tests {
         host.set_settings("echo", json!({ "ics": null }).as_object().unwrap(), None).await.unwrap();
         assert!(!host.secrets().has("plugin:echo:ics"));
         assert_eq!(host.view_one("echo").await.unwrap().settings[0].value, None, "not set: nothing shown");
+    }
+
+    /// The hand check of 05.12: an app with no key of its own yet does not take a phrase from the agent.
+    #[tokio::test]
+    async fn an_app_waits_for_its_key_until_it_has_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut hotels = echo("1.0.0");
+        hotels["settings"] = json!([
+            { "key": "clientId", "type": "string", "title": "Ключ", "secret": true },
+            { "key": "extra", "type": "string", "title": "Доп. ключ", "secret": true, "optional": true },
+            { "key": "nights", "type": "number", "title": "Ночей", "default": 3 }
+        ]);
+        write_package(dir.path(), &hotels, Some(CODE));
+        let host = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc).host;
+        assert!(!host.waits_for_key("echo"), "an app that is off waits for nothing");
+        host.enable("echo", None).await.unwrap();
+        assert!(host.waits_for_key("echo"));
+        host.set_settings("echo", json!({ "clientId": "" }).as_object().unwrap(), None).await.unwrap();
+        assert!(host.waits_for_key("echo"), "an empty key is no key");
+        host.set_settings("echo", json!({ "clientId": "k-1" }).as_object().unwrap(), None).await.unwrap();
+        assert!(!host.waits_for_key("echo"), "the optional one is not waited for");
     }
 
     /// Stage 1 of docs/plans/voice-creation.md: a key stored among the settings before the safe kept them moves into

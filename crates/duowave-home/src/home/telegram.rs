@@ -3,6 +3,11 @@
 //! build) hands it to the Турбо that gives the messages (`POST /home/v1/messenger/bot`, src/home_server/serve.rs),
 //! whenever it changes and whenever that Турбо comes back; the bot runs there, and «передай маме…» goes through it as
 //! before (src/home_server/messenger.rs).
+//!
+//! The bot's messages come back the other way (`read_messages`, docs/plans/always-on.md, section 12): the centre reads
+//! them from that Турбо every 5 s, with the key it calls it with, and puts each text into its own inbox, where it
+//! waits like any message (quiet hours, «Не беспокоить») and a sender's texts in a row go together. A voice message is
+//! played at once, as one a computer hands on.
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -70,6 +75,102 @@ pub async fn hand(
     }
     tracing::info!(target: "home", "the home's Telegram is with the Турбо");
     Ok(())
+}
+
+/// How often the centre reads its bot's messages from the Турбо that runs it.
+const READ_EVERY: Duration = Duration::from_secs(5);
+
+/// The bot's messages from the Турбо that runs it, into this centre's inbox, every 5 s, while the centre has no bot of
+/// its own (the station's build).
+pub fn read_messages(
+    parts: impl Fn() -> Option<Parts> + Send + Sync + 'static,
+    inbox: &Arc<crate::inbox::Inbox>,
+    skills: &Arc<crate::skills::SkillsService>,
+) {
+    let (inbox, skills) = (Arc::downgrade(inbox), Arc::downgrade(skills));
+    tokio::spawn(async move {
+        let mut last: std::collections::HashMap<String, u64> = std::collections::HashMap::new();
+        loop {
+            tokio::time::sleep(READ_EVERY).await;
+            let (Some(home), Some(inbox), Some(skills)) = (parts(), inbox.upgrade(), skills.upgrade()) else { return };
+            // A computer runs a bot of its own (crates/duowave-pc): nothing to read.
+            if home.computer.is_some() {
+                return;
+            }
+            let Some(remote) = home.helpers.pick_remote(Ability::Messages) else { continue };
+            let after = last.get(remote.id()).copied().unwrap_or(0);
+            let read = read_from(&remote, after).await;
+            let messages = match read {
+                Ok(messages) => messages,
+                Err(error) => {
+                    tracing::debug!(target: "home", "the bot's messages from {}: {error}", remote.id());
+                    continue;
+                }
+            };
+            for message in messages {
+                let id = message.get("id").and_then(serde_json::Value::as_u64).unwrap_or(0);
+                last.insert(remote.id().to_string(), id.max(after));
+                take(&home, &inbox, &skills, remote.id(), id, &message).await;
+            }
+        }
+    });
+}
+
+async fn read_from(
+    remote: &crate::helpers::remote::RemoteHelper,
+    after: u64,
+) -> Result<Vec<serde_json::Value>, String> {
+    let response = crate::utils::http::client()
+        .get(format!("{}/home/v1/messenger/inbox?after={after}", remote.base().trim_end_matches('/')))
+        .bearer_auth(remote.credential())
+        .timeout(Duration::from_secs(20))
+        .send()
+        .await
+        .map_err(|error| error.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("HTTP {}", response.status()));
+    }
+    let body: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
+    Ok(body.get("messages").and_then(serde_json::Value::as_array).cloned().unwrap_or_default())
+}
+
+/// One message read: a text into the inbox, a voice message played at once.
+async fn take(
+    home: &Parts,
+    inbox: &crate::inbox::Inbox,
+    skills: &crate::skills::SkillsService,
+    turbo: &str,
+    id: u64,
+    message: &serde_json::Value,
+) {
+    use crate::skills::own::calls_skill::IncomingMessage;
+    let field = |name: &str| {
+        message.get(name).and_then(serde_json::Value::as_str).map(str::trim).filter(|value| !value.is_empty())
+    };
+    let Some(from) = field("from").map(str::to_string) else { return };
+    let mut said = IncomingMessage {
+        from,
+        chat_id: field("chatId").unwrap_or_default().to_string(),
+        file: None,
+        text: field("text").map(str::to_string),
+        discard: false,
+    };
+    if let Some(voice) = field("voice") {
+        match crate::home_server::messenger::keep_voice(&home.config, voice).await {
+            Ok(file) => {
+                said.file = Some(file);
+                said.discard = true;
+                skills.calls.on_message(said);
+            }
+            Err(error) => tracing::warn!(target: "home", "a voice message from {turbo} not kept: {}", error.message),
+        }
+        return;
+    }
+    if said.text.is_some() {
+        if let crate::inbox::Put::Dropped(why) = crate::talk::messages::from_turbo(inbox, turbo, id, &said) {
+            tracing::info!(target: "home", "a message from {turbo} not written: {why}");
+        }
+    }
 }
 
 /// The routes: a copy holder's bot the home takes when it has none (`adopt`).

@@ -238,6 +238,9 @@ mod tests {
             })
             .unwrap();
         for table in [
+            "agent_inbox",
+            "agent_outbox",
+            "agent_timers",
             "api_keys",
             "app_settings",
             "asr_models",
@@ -260,6 +263,7 @@ mod tests {
             "requests",
             "schema_migrations",
             "secrets",
+            "sense_journal",
             "settings",
             "sleep_runs",
             "state",

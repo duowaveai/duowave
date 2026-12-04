@@ -13,12 +13,17 @@
 //! - the task's note tells the agent what it may not do, so it does not try (agent_link.rs, `OwnRules::note`).
 //!
 //! The defaults are today's behaviour exactly: sites allowed, commands and sending asked, the home network refused.
+//!
+//! A box without approvals (the light box, boxes.rs; docs/plans/own-agent/light-box-build.md, D1) works by commands
+//! only: for it the commands right reads «Разрешать» whatever is stored (the stored one stays for Hermes), and its
+//! tasks' note adds the box's own words.
 
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::boxes::BoxKind;
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::mcp::agent_link::OwnRules;
 use crate::platform::http::ApiError;
@@ -180,6 +185,14 @@ pub fn changed(mut rights: Rights, body: &Value) -> Result<Rights, ApiError> {
     Ok(rights)
 }
 
+/// The rights as the chosen box applies them: commands allowed for a box without approvals.
+pub fn effective(mut rights: Rights, kind: &BoxKind) -> Rights {
+    if !kind.approvals {
+        rights.commands = Right::Allow;
+    }
+    rights
+}
+
 /// Hermes's approval answered without the person: refused while commands or sending are «Никогда», allowed while both
 /// are «Разрешать»; else the person is asked, as before the rights.
 pub fn approval_by(rights: &Rights) -> Option<bool> {
@@ -218,16 +231,27 @@ pub fn note_by(rights: &Rights) -> Option<String> {
     (!said.is_empty()).then(|| said.join(" "))
 }
 
-/// The rights as Hermes's connection reads them (agent_link.rs): from the settings at each question and each task.
+/// The note's words for a box: what its rights differ in, then the box's own.
+pub fn note_for(rights: &Rights, kind: &BoxKind) -> Option<String> {
+    let said: Vec<String> = note_by(&effective(rights.clone(), kind))
+        .into_iter()
+        .chain(Some(kind.note.to_string()))
+        .filter(|words| !words.is_empty())
+        .collect();
+    (!said.is_empty()).then(|| said.join(" "))
+}
+
+/// The rights as the built-in agent's connection reads them (agent_link.rs): from the settings at each question and
+/// each task, with the box chosen then.
 pub struct StoredRules(pub Arc<SettingsService>);
 
 impl OwnRules for StoredRules {
     fn approval(&self) -> Option<bool> {
-        approval_by(&read(&self.0))
+        approval_by(&effective(read(&self.0), super::boxes::chosen(&self.0)))
     }
 
     fn note(&self) -> Option<String> {
-        note_by(&read(&self.0))
+        note_for(&read(&self.0), super::boxes::chosen(&self.0))
     }
 }
 
@@ -307,5 +331,20 @@ mod tests {
         assert!(note_by(&Rights { home_network: Right::Allow, ..Rights::default() })
             .unwrap()
             .contains("never this computer"));
+    }
+
+    #[test]
+    fn the_light_box_runs_commands_whatever_is_stored_and_its_note_says_how_to_install() {
+        use super::super::boxes::{HERMES, LIGHT};
+        let stored = Rights { commands: Right::Never, ..Rights::default() };
+        assert_eq!(effective(stored.clone(), &HERMES), stored, "Hermes keeps the stored right");
+        assert_eq!(effective(stored.clone(), &LIGHT).commands, Right::Allow);
+        assert_eq!(note_for(&Rights::default(), &HERMES), None, "nothing new for Hermes by default");
+        let hermes = note_for(&stored, &HERMES).unwrap();
+        assert!(hermes.contains("Do not run commands"), "{hermes}");
+        let light = note_for(&stored, &LIGHT).unwrap();
+        assert!(!light.contains("Do not run commands") && light.contains("~/.local"), "{light}");
+        let sites = note_for(&Rights { sites: Right::Never, ..Rights::default() }, &LIGHT).unwrap();
+        assert!(sites.starts_with("Web sites are closed") && sites.contains("apt-get"), "{sites}");
     }
 }

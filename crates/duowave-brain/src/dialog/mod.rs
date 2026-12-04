@@ -10,6 +10,7 @@ pub mod llm;
 pub mod persona_controller;
 pub mod persona_service;
 pub mod phrase_splitter;
+pub mod sense_models;
 pub mod system_prompt;
 
 use std::sync::Arc;

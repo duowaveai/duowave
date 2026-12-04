@@ -1,12 +1,17 @@
-# The agent's machine for a Mac (agent-box/, docs/plans/own-agent/home-agent.md, stage 1): a Linux kernel of our own
-# and a disk made from Hermes's pinned image, for Apple Silicon (arm64) and Intel (amd64), each built on its own
-# processor. Run by hand for a look at the files, or by a tag `agent-box-<n>` (the number in agent-box/VERSION): then
-# the files go to that tag's release, where the desktop app downloads them and checks their sha256 against
+# The agent's machines for a Mac (agent-box/, docs/plans/own-agent/home-agent.md, stage 1): a Linux kernel of our own
+# and a box's disk (Hermes's pinned image, or the light box with FreeHand), for Apple Silicon (arm64) and Intel (amd64),
+# each built on its own processor. Run by hand for a look at the files, or by a tag: `agent-box-<n>` builds the box
+# «hermes» (the number in agent-box/hermes/VERSION), `agent-box-<box>-<n>` the box named (agent-box/<box>/VERSION).
+# Then the files go to that tag's release, where the desktop app downloads them and checks their sha256 against
 # crates/duowave-pc/src/own_agent/release.rs.
 name: agent-box
 
 on:
   workflow_dispatch:
+    inputs:
+      box:
+        description: The box to build (a folder of agent-box/ with a VERSION)
+        default: hermes
   push:
     tags: ['agent-box-*']
 
@@ -32,8 +37,22 @@ jobs:
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL || true
           df -h /
+      # The box: named by hand, or by the tag (`agent-box-<n>`: hermes; `agent-box-<box>-<n>`: that box).
       - name: The machine
-        run: agent-box/build.sh ${{ matrix.platform }} dist
+        env:
+          ASKED: ${{ inputs.box }}
+        run: |
+          set -euo pipefail
+          box="${ASKED:-hermes}"
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then
+            rest="${GITHUB_REF_NAME#agent-box-}"
+            case "$rest" in
+              *-*) box="${rest%-*}" ;;
+              *) box=hermes ;;
+            esac
+            [ "$(tr -d '[:space:]' < "agent-box/$box/VERSION")" = "${rest##*-}" ] || { echo "the tag's number is not agent-box/$box/VERSION" >&2; exit 1; }
+          fi
+          agent-box/build.sh "$box" ${{ matrix.platform }} dist
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: agent-box-${{ matrix.arch }}
@@ -63,7 +82,7 @@ jobs:
           if ! gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --prerelease \
               --title "Agent machine ${GITHUB_REF_NAME#agent-box-}" \
-              --notes "The built-in agent's Linux machine for a Mac: Hermes in its own virtual machine. Downloaded by the DuoWave app, which checks each file's sha256."
+              --notes "A built-in agent's Linux machine for a Mac (agent-box/ in the repository). Downloaded by the DuoWave app, which checks each file's sha256."
           fi
           gh release upload "$GITHUB_REF_NAME" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           cat dist/*.sha256

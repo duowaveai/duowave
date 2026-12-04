@@ -43,6 +43,11 @@ export interface StripMessage {
      * устройства — снимает вопрос с полосы (замечание 5 теста 19.11).
      */
     work?: string;
+    /**
+     * The same words stand in the chat as a line or a card: the answer of the conversation, the result of a work. The
+     * open chat or project does not show them a second time over itself (owner 05.12).
+     */
+    inChat?: boolean;
 }
 
 type Listener = (message: StripMessage | null) => void;
@@ -219,8 +224,10 @@ export function pillOf(message: StripMessage): PillView {
 }
 
 /** Полоса над доком: пилюля. Пусто — её нет. */
-export function VoiceStrip() {
+export function VoiceStrip({ chatOpen = false }: { chatOpen?: boolean }) {
     const message = useStrip();
     if (!message) return null;
+    // The chat already shows these words. The pill still comes while the microphone waits for an answer (`wait`).
+    if (chatOpen && message.inChat && !message.wait) return null;
     return <Pill view={pillOf(message)} place="dock" />;
 }

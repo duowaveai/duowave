@@ -342,7 +342,8 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
         }
         "going" => {
             card.insert("cap".into(), Value::String(step.clone().unwrap_or_else(|| crate::tr!("Работает"))));
-            let brief = work.brief.trim();
+            // The person's words only: DuoWave's notes for the agent under them are not theirs (the hand check of 05.12).
+            let brief = crate::talk::works::brief_of_person(&work.brief).trim();
             if !brief.is_empty() && brief != work.title.trim() {
                 card.insert("rows".into(), json!([{ "text": brief.chars().take(200).collect::<String>() }]));
             }
@@ -425,6 +426,9 @@ pub fn drawn_for(card: Value, client: &Client) -> Value {
 pub fn feed(talk: &TalkLayer, client: &Client) -> NowView {
     talk.settle();
     let asking: Vec<String> = talk.waiting().into_iter().map(|work| work.id).collect();
+    // Over the windows, a «Готово» whose line waits (the quiet hours) waits with it: the morning's summary brings it
+    // (the hand check of 05.12: «готово · только что» at 05:56 while the line was held till 08:00).
+    let held = if client.strip() { talk.held_works() } else { Default::default() };
     let mut waiting = Vec::new();
     let mut going = Vec::new();
     let mut done = Vec::new();
@@ -436,6 +440,7 @@ pub fn feed(talk: &TalkLayer, client: &Client) -> NowView {
         match card.state {
             "asking" => waiting.push(card),
             "going" | "queued" => going.push(card),
+            _ if held.contains(&work.id) => {}
             _ => done.push((work.ended_at.unwrap_or(work.updated_at), card)),
         }
     }

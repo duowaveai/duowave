@@ -142,22 +142,48 @@ impl Budget {
     }
 }
 
-/// The setting `budgets`: the general one, on every work. More scopes — a seat, a person, an app, a month — come in
-/// block Г as new fields of the same setting.
+/// The setting `budgets`: the general one, on every work, and two of a day (docs/plans/always-on.md, section 11):
+/// «Агент» — what one agent may spend a day through DuoWave's model door, «Слежка» — what one watch may spend a day.
+/// At 80% a cheaper model, at 100% the question: an agent's turns wait for tomorrow or a higher limit, a watch pauses
+/// till tomorrow with a line to the person. More scopes — a seat, a person, an app, a month — come in block Г as new
+/// fields of the same setting.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Budgets {
     #[serde(default = "default_works")]
     pub works: Budget,
+    #[serde(default = "default_agent")]
+    pub agent: Budget,
+    #[serde(default = "default_watch")]
+    pub watch: Budget,
 }
 
 impl Default for Budgets {
     fn default() -> Self {
-        Budgets { works: default_works() }
+        Budgets { works: default_works(), agent: default_agent(), watch: default_watch() }
+    }
+}
+
+impl Budgets {
+    /// Each makes sense; which does not, and why, in words.
+    pub fn check(&self) -> Result<(), (&'static str, String)> {
+        self.works.check().map_err(|why| ("works", why))?;
+        self.agent.check().map_err(|why| ("agent", why))?;
+        self.watch.check().map_err(|why| ("watch", why))
     }
 }
 
 fn default_works() -> Budget {
     Budget::usd(5.0)
+}
+
+/// «Агент»: three dollars a day per agent.
+fn default_agent() -> Budget {
+    Budget::usd(3.0)
+}
+
+/// «Слежка»: thirty cents a day per watch.
+fn default_watch() -> Budget {
+    Budget::usd(0.3)
 }
 
 /// Which budget holds.
@@ -321,6 +347,10 @@ mod tests {
     fn a_budget_reads_from_the_setting_and_says_what_is_wrong() {
         let read: Budgets = serde_json::from_value(serde_json::json!({})).unwrap();
         assert_eq!(read, Budgets::default());
+        // A setting kept before «Агент» and «Слежка» reads with their defaults.
+        let read: Budgets = serde_json::from_value(serde_json::json!({"works": {"limit": 7}})).unwrap();
+        assert_eq!((read.works.limit, read.agent.limit, read.watch.limit), (7.0, 3.0, 0.3));
+        assert!(read.check().is_ok());
         let read: Budget = serde_json::from_value(serde_json::json!({"limit": 2})).unwrap();
         assert_eq!(read, Budget::usd(2.0));
         let read: Budget = serde_json::from_value(serde_json::json!({

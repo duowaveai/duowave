@@ -61,7 +61,7 @@ export function Face({
     const busy = waiting > 0 || running > 0;
     return (
         <button type="button" class="k-face" aria-label={said} aria-expanded={open ?? false} onClick={onClick}>
-            {icon ?? <Mark size={44} live listening={listening} />}
+            {icon ?? <Mark size={32} live listening={listening} />}
             <span class="k-face-name">{name}</span>
             {busy ? (
                 <span class="k-face-line" aria-hidden="true">
@@ -91,7 +91,7 @@ export function TopBar({ start, center, end }: { start?: ComponentChildren; cent
     return (
         <header class="k-top">
             <div class="k-top-start">{start}</div>
-            <div>{center}</div>
+            <div class="k-top-mid">{center}</div>
             <div class="k-top-end">{end}</div>
         </header>
     );
@@ -131,7 +131,7 @@ function Cell({ item }: { item: DockItem }) {
     return (
         <button type="button" class="k-dock-cell" aria-current={item.current ? 'page' : undefined} onClick={item.onClick}>
             <span class="k-dock-icon">
-                <Icon size={20} />
+                <Icon size={18} />
                 <Badge count={item.count} dot={item.dot && !item.count} label={item.badgeLabel} />
             </span>
             {item.title}
@@ -143,7 +143,7 @@ function Cell({ item }: { item: DockItem }) {
  * The dock: «Чат · Проекты · [микрофон] · Приложения · Настройки» on every screen (the owner's decision 1). The first
  * two cells stand left of the microphone, the rest right of it.
  */
-export function Dock({ items, mic, hint, label }: { items: DockItem[]; mic: DockMic; hint?: ComponentChildren; label: string }) {
+export function Dock({ items, mic, hint, label }: { items: DockItem[]; mic: DockMic; hint?: string; label: string }) {
     const left = items.slice(0, 2);
     const right = items.slice(2);
     const off = mic.unavailable || mic.held;
@@ -158,17 +158,18 @@ export function Dock({ items, mic, hint, label }: { items: DockItem[]; mic: Dock
                     class={`k-mic${mic.listening ? ' is-listening' : ''}${off ? ' is-off' : ''}`}
                     aria-label={mic.label}
                     aria-pressed={mic.listening}
-                    title={mic.hint}
+                    // «Держите ⌥ L в любой программе…» is the microphone's tooltip: a line under the dock took its height
+                    // from every page (owner 05.12).
+                    title={mic.hint ?? hint}
                     disabled={mic.disabled}
                     onClick={mic.onClick}
                 >
-                    {off ? <KMicOff size={24} /> : <KMic size={24} />}
+                    {off ? <KMicOff size={22} /> : <KMic size={22} />}
                 </button>
                 {right.map((item) => (
                     <Cell key={item.id} item={item} />
                 ))}
             </nav>
-            {hint && <span class="k-dock-hint">{hint}</span>}
         </div>
     );
 }

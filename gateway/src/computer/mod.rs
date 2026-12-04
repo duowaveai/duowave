@@ -539,7 +539,7 @@ impl Building {
     }
 
     /// The built-in agent (own_agent): on a Mac in the desktop app, Hermes in its own Linux machine, connected as one
-    /// of «Свой агент»'s connections. AGENT_BOX_FILE runs a machine built here (agent-box/build.sh).
+    /// of «Свой агент»'s connections. AGENT_BOX_FILE runs boxes built here (agent-box/build.sh), `:` between files.
     pub fn own_agent(
         &mut self,
         base: &Base<'_>,
@@ -549,12 +549,18 @@ impl Building {
         let config = base.config;
         let data_dir = config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
         let paths = own_agent::paths_of(&data_dir, config.files.home.as_deref());
-        let local_box = config.app.agent_box_file.clone().filter(|path| path.is_file());
+        // One file or several, `:` between them (each says its box).
+        let local_boxes: Vec<std::path::PathBuf> = config
+            .app
+            .agent_box_file
+            .as_ref()
+            .map(|paths| std::env::split_paths(paths.as_os_str()).filter(|path| path.is_file()).collect())
+            .unwrap_or_default();
         self.own_agent = Some(own_agent::OwnAgent::new(
             paths,
             config.app.port,
             config.placement.managed_by.as_deref() == Some("desktop"),
-            local_box,
+            local_boxes,
             base.settings.clone(),
             base.secrets.clone(),
             access.clone(),

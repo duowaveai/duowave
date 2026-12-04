@@ -72,7 +72,7 @@ export default {
     ranMinutes: (minutes: number) => (minutes < 1 ? 'меньше минуты' : `${minutes} мин`),
     ranHours: (hours: number, minutes: number) => (minutes > 0 ? `${hours} ч ${minutes} мин` : `${hours} ч`),
     progressLabel: (title: string) => `Ход работы «${title}»`,
-    foldedWorking: 'шло',
+    foldedWorking: 'передано',
     foldedOld: 'прежний вид',
     foldedDone: 'готово',
     foldedFailed: 'не получилось',
@@ -105,6 +105,20 @@ export default {
     offerDeclined: 'Не сегодня',
     offerSkipped: 'Пропущено',
     offerResumed: 'Предложения снова включены',
+
+    // Строки исходящих (docs/plans/always-on.md, раздел 5).
+    outboxQuiet: 'Промолчал',
+    outboxSayIt: 'Это надо было сказать',
+    outboxNoted: 'Отметил',
+    wishYes: 'Да',
+    wishKept: 'Записал в пожелания',
+    // Вопрос «Распределителя» (раздел 6).
+    askYes: 'Да',
+    askNo: 'Нет',
+    askAlways: 'Всегда так',
+    askGiven: 'Поручено',
+    askKept: 'Не поручено',
+    askAlwaysGiven: 'Поручено. Такие задачи теперь поручаю сразу',
 
     // Примерка справа.
     fitting: 'Примерка',

@@ -144,3 +144,4 @@ dist-station/
 /.claude/review-snapshot/
 # The agent's machine built here (agent-box/build.sh): a release carries it, git does not.
 /agent-box/dist
+/agent-box/light/dist

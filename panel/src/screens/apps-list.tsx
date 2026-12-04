@@ -22,7 +22,7 @@ import { useMediaUrl } from '../ui/media';
 import { Sheet } from '../ui/sheet';
 import { onComputer } from '../voice-input';
 import { CatalogEntrySheet, canManage, isInstalled, placeOf, useCatalog, useEngines, usePackageActions } from './catalog';
-import { InstalledPackageSheet, LaterLine, ScheduleBlock, SchedulesSwitchLine, appSectionOf, keepsSchedule, laterWhen, scheduleWords, useLaterCommands } from './plugins';
+import { ClockLines, InstalledPackageSheet, LaterLine, ScheduleBlock, SchedulesSwitchLine, appSectionOf, keepsSchedule, laterWhen, scheduleWords, useClockSchedule, useLaterCommands } from './plugins';
 import '../kit/areas/apps.css';
 
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
@@ -84,6 +84,7 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const widgets = useWidgets(role, panel.health);
     const [layout, deskDo] = useDeskLayout(role);
     const later = useLaterCommands();
+    const clock = useClockSchedule();
     const [installed, setInstalled] = useState<PackagesView | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
@@ -247,9 +248,14 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                 </Section>
             )}
 
-            {browsing && (timed.length > 0 || later.commands.length > 0) && (
+            {browsing && (timed.length > 0 || later.commands.length > 0 || clock.lines.length > 0 || clock.offers.length > 0) && (
                 <Section title={t.selfTitle} group>
-                    <Row title={t.schedules} sub={<SchedulesLine apps={timed} later={later.commands.length} />} onClick={() => setSchedules(true)} label={t.schedulesOpen} />
+                    <Row
+                        title={t.schedules}
+                        sub={<SchedulesLine apps={timed} later={later.commands.length} timers={clock.lines.length} offer={clock.offers[0]?.title} />}
+                        onClick={() => setSchedules(true)}
+                        label={t.schedulesOpen}
+                    />
                 </Section>
             )}
 
@@ -284,7 +290,8 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
 
             {schedules && (
                 <Sheet title={t.schedules} about={t.schedulesAbout} onClose={() => setSchedules(false)}>
-                    <SchedulesSwitchLine />
+                    <ClockLines clock={clock} />
+                    {timed.length > 0 && <SchedulesSwitchLine />}
                     {timed.map((entry) => (
                         <ScheduleBlock key={entry.id} id={entry.id} admin={admin} title={entry.title} />
                     ))}
@@ -325,9 +332,9 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
 
 /**
  * The line under «Расписания»: what the first timed app does and when («Погода: прогноз на день, каждый день в 07:30»),
- * how many apps keep schedules, and the delayed commands.
+ * how many apps keep schedules, the delayed commands, the clock's own tasks and a task offered.
  */
-function SchedulesLine({ apps, later }: { apps: PackageView[]; later: number }) {
+function SchedulesLine({ apps, later, timers, offer }: { apps: PackageView[]; later: number; timers: number; offer?: string }) {
     const t = tr.apps;
     const panel = usePanel();
     const first = apps[0];
@@ -349,6 +356,8 @@ function SchedulesLine({ apps, later }: { apps: PackageView[]; later: number }) 
     const parts = [
         apps.length > 1 ? t.schedulesApps(apps.length) : apps.length === 1 ? (line ?? t.schedulesApps(1)) : null,
         later > 0 ? t.laterCount(later) : null,
+        timers > 0 ? t.clockCount(timers) : null,
+        offer && apps.length === 0 && later === 0 && timers === 0 ? t.offerOne(offer) : null,
     ].filter(Boolean);
     return <>{parts.join(' ')}</>;
 }

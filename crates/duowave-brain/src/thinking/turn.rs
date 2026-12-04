@@ -88,6 +88,8 @@ pub struct Brainwork<'a> {
     pub agent: &'a super::agent::Agent,
     /// «Чутьё», asked Thinking's kinds (sense.rs).
     pub sense: &'a (dyn Fn(crate::sense::Kind, &str, serde_json::Value) -> crate::sense::Answer + Send + Sync),
+    /// «Распределитель»'s line for the next round (docs/plans/always-on.md, R3).
+    pub nudge: super::Nudge,
 }
 
 /// The brain answers the turn: the request, the reader, the model. Its events go through `out`, to `end`.
@@ -107,6 +109,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         expected,
         agent,
         sense,
+        nudge,
     } = work;
     let device = turn.origin.device.clone();
     if !parts.dialog.enabled() {
@@ -164,6 +167,16 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         .then(|| parts.talk.reader())
         .flatten()
         .filter(|reader| reader.wants(&device, &turn.text));
+    // «Распределитель» on the same phrase (R3): asking the person, its question is the answer; with the task given to
+    // an agent, the reader begins nothing of its own (the hand check of 05.12: a widget began beside the question).
+    let reader = match reader {
+        Some(reader) => match parts.talk.beside(&device).await {
+            crate::talk::Beside::Asked(question) => return asked_end(&trip, out, turn.voice, question),
+            crate::talk::Beside::Begun(_) => None,
+            crate::talk::Beside::Free => Some(reader),
+        },
+        None => None,
+    };
     if let Some(reader) = reader {
         let read = tokio::select! {
             _ = cancel.cancelled() => {
@@ -260,6 +273,13 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     // A turn's later rounds cached too, where the setting says so for this provider.
     if let Some(toolbox) = toolbox.as_mut() {
         toolbox.cache_history = settings.card.cache_rounds.at(on_provider, &false);
+        // «Распределитель»'s line (R3) at a round's border, as words added on the way are.
+        let before = toolbox.inbox.take();
+        toolbox.inbox =
+            Some(std::sync::Arc::new(move || match (before.as_ref().and_then(|inbox| inbox()), nudge.take()) {
+                (Some(added), Some(nudged)) => Some(format!("{added}\n\n{nudged}")),
+                (added, nudged) => added.or(nudged),
+            }));
     }
     let actual = if made.variant == super::settings::CardVariant::All {
         super::settings::Delivery::Append
@@ -277,8 +297,11 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     }
     let steer =
         crate::dialog::Steer { before: steered.before, slow: steered.slow, slow_ms: steered.slow_ms, ..record.steer() };
-    let mut phrases = parts.dialog.answer_steered(&key, &turn.text, context, cancel.clone(), toolbox, steer);
+    // The model's own stop: «Распределитель»'s question takes its place before its first word.
+    let answering = cancel.child_token();
+    let mut phrases = parts.dialog.answer_steered(&key, &turn.text, context, answering.clone(), toolbox, steer);
     let mut said: Vec<String> = Vec::new();
+    let mut gated = false;
     let ended = loop {
         let next = tokio::select! {
             _ = cancel.cancelled() => {
@@ -289,6 +312,27 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         };
         match next {
             Some(Ok(text)) => {
+                // One answer to a phrase: while «Распределитель» asks about it, the model says nothing below the
+                // question (the hand check of 05.12).
+                if !gated {
+                    gated = true;
+                    match parts.talk.beside(&device).await {
+                        crate::talk::Beside::Asked(question) => {
+                            answering.cancel();
+                            break asked_end(&trip, out, turn.voice, question);
+                        }
+                        // The task is an agent's work already. The model began before it knew and promises the task
+                        // in DuoWave's own name (the hand check of 05.12: «Принято: через две минуты проверю…» before
+                        // «Агент взял задачу…»): the hand-off's own line is the answer.
+                        crate::talk::Beside::Begun(work) => {
+                            if let Some(given) = parts.talk.given_said(&device, &work) {
+                                answering.cancel();
+                                break begun_end(parts, &trip, out, turn.voice, given, work);
+                            }
+                        }
+                        crate::talk::Beside::Free => {}
+                    }
+                }
                 if said.is_empty() {
                     speaking(parts, &trip, turn.voice);
                 }
@@ -351,6 +395,29 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     }
     tracing::debug!(target: "thinking", "the brain answered on {device} in {} ms", started.elapsed().as_millis());
     ended
+}
+
+/// The end of a turn «Распределитель» asks about: its question in the chat is the answer, with its buttons, so the
+/// chat keeps the phrase and no answer of the turn's own. Aloud, the question's words.
+fn asked_end(trip: &RequestHandle, out: &Out, voice: bool, question: String) -> Ended {
+    trip.finish_unclaimed(RequestStatus::Answered, None);
+    let said = if voice {
+        out.say(&question);
+        question
+    } else {
+        String::new()
+    };
+    out.end_said(Outcome::Answered, None, String::new(), None);
+    Ended { outcome: Outcome::Answered, said, work: None, error: None }
+}
+
+/// The end of a turn whose task «Распределитель» gave to an agent beside it: the hand-off's line, and the work's card.
+fn begun_end(parts: &Parts, trip: &RequestHandle, out: &Out, voice: bool, given: String, work: String) -> Ended {
+    speaking(parts, trip, voice);
+    trip.answered(&given);
+    trip.finish_unclaimed(RequestStatus::Answered, None);
+    out.say(&given);
+    end_of_answer(parts, out, given, Some(work), false, None)
 }
 
 /// The end of an answer: the work it touched, the reminder of a question nobody answered, the question it asks.

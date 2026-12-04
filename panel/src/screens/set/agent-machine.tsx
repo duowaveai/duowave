@@ -2,15 +2,104 @@
 // board `SetAgent`): how much of its RAM and its disk is taken, what it opened in the internet, its machine's log, and
 // what it may do as a choice «Разрешать · Спрашивать · Никогда». A gateway without these routes answers 404: then the
 // rows are not shown and the rights stay facts, as before.
+//
+// «Какая машина» (docs/plans/own-agent/light-box-build.md, stage 6): Hermes or the light agent. A tap on the other one
+// opens what the switch means (the download, the four points of the light one) above its button; a machine downloaded
+// but not chosen can be removed. With the light agent the commands row is «Разрешать», fixed, with its line (D1).
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
 
-import { AgentRight, OwnAgentLogKind, OwnAgentMachine, OwnAgentRights, OwnAgentRightsChange, api, can, problemOf } from '../../api';
+import {
+    AgentRight,
+    OwnAgentLogKind,
+    OwnAgentMachine,
+    OwnAgentRights,
+    OwnAgentRightsChange,
+    OwnAgentStatus,
+    api,
+    can,
+    problemOf,
+} from '../../api';
 import { formatNumber, tr } from '../../i18n';
-import { KGlobe } from '../../kit/icons';
+import { KAgent, KGlobe } from '../../kit/icons';
 import { Button, Note, Row, Section, Segments, SkeletonRows, Tile } from '../../kit/parts';
+import { ask } from '../../ui/confirm';
 import { Sheet } from '../../ui/sheet';
+import { boxName, boxSize, boxSub, boxesOf, chosenBox, lightPoints, switchLines, useSmartModel } from '../agent-boxes';
+
+/** «Какая машина»: the machines, the chosen one marked; the other one's switch with what it means before the button. */
+export function BoxesSection({ status, onStatus }: { status: OwnAgentStatus; onStatus: (next: OwnAgentStatus) => void }) {
+    const t = tr.agentConnect.boxes;
+    const boxes = boxesOf(status);
+    const chosen = chosenBox(status);
+    // Choosing the machine and removing one take the right to give keys, as turning the agent on does.
+    const mayChange = can('connectors.manage') && can('users.manage');
+    const [want, setWant] = useState<string | null>(null);
+    const [busy, setBusy] = useState<string | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const smart = useSmartModel(boxes.some((box) => box.needsStrongModel));
+    if (boxes.length < 2) return null;
+    const act = (key: string, work: () => Promise<OwnAgentStatus>) => {
+        setBusy(key);
+        setProblem(null);
+        void work()
+            .then((next) => {
+                onStatus(next);
+                setWant(null);
+            })
+            .catch((error) => setProblem(problemOf(error)))
+            .finally(() => setBusy(null));
+    };
+    const removeBox = async (id: string) => {
+        if (!(await ask({ title: t.removeBoxTitle(boxName(id)), text: t.removeBoxText, ok: tr.agentConnect.own.remove, danger: true }))) return;
+        act(`remove-${id}`, () => api.ownAgentRemove(true, id));
+    };
+    const wanted = boxes.find((box) => box.id === want && box.id !== chosen);
+    return (
+        <Section title={t.title} group>
+            {boxes.map((box) => {
+                const isChosen = box.id === chosen;
+                const canPick = mayChange && !isChosen && box.available && busy === null;
+                return (
+                    <Row
+                        key={box.id}
+                        icon={
+                            <Tile>
+                                <KAgent size={16} />
+                            </Tile>
+                        }
+                        title={boxName(box.id)}
+                        sub={boxSub(box.id)}
+                        value={isChosen ? t.chosen : box.available ? boxSize(box) : t.notReleased}
+                        onClick={canPick ? () => setWant(want === box.id ? null : box.id) : undefined}
+                        chevron={false}
+                    />
+                );
+            })}
+            {wanted && (
+                <div class="k-set-agent-switch">
+                    <ul class="k-set-agent-points">
+                        {(wanted.needsStrongModel ? lightPoints(smart) : []).concat(switchLines(wanted)).map((line) => (
+                            <li key={line}>{line}</li>
+                        ))}
+                    </ul>
+                    <div class="k-set-agent-switch-tools">
+                        <Button kind="dark" busy={busy === 'choose'} disabled={busy !== null} onClick={() => act('choose', () => api.ownAgentChoose(wanted.id))}>
+                            {t.switchTo(boxName(wanted.id))}
+                        </Button>
+                        {wanted.downloaded && (
+                            <Button kind="ghost" busy={busy === `remove-${wanted.id}`} disabled={busy !== null} onClick={() => void removeBox(wanted.id)}>
+                                {t.removeBox(boxName(wanted.id))}
+                            </Button>
+                        )}
+                    </div>
+                </div>
+            )}
+            {problem && <Note tone="danger">{problem}</Note>}
+        </Section>
+    );
+}
 
 /** The machine's RAM and disk, read every 30 s while the page is open; null — not known (an older gateway). */
 export function useAgentMachine(on: boolean): OwnAgentMachine | null {
@@ -169,25 +258,30 @@ export function RightsSection({
     return (
         <>
             <Section title={t.mayTitle} group>
-            {rows.map((row) => (
-                <div key={row.key} class="k-row is-top k-set-agent-right">
-                    <Tile>{icons[row.key]}</Tile>
-                    <span class="k-row-main">
-                        <span class="k-row-t">{row.title}</span>
-                        {row.sub && <span class="k-row-s">{row.sub}</span>}
-                    </span>
-                    <span class="k-row-end">
-                        <Segments<AgentRight>
-                            role="group"
-                            size="sm"
-                            label={t.rightLabel(row.title)}
-                            value={rights[row.key]}
-                            onChange={(value) => mayChange && !busy && value !== rights[row.key] && change(row.key, { [row.key]: value })}
-                            items={choices().map((choice) => ({ ...choice, disabled: !mayChange || busy !== null }))}
-                        />
-                    </span>
-                </div>
-            ))}
+            {rows.map((row) => {
+                // The light agent works by commands only (D1): its commands row stays «Разрешать».
+                const fixed = row.key === 'commands' && !!rights.commandsFixed;
+                const sub = fixed ? t.rightCommandsFixed : row.sub;
+                return (
+                    <div key={row.key} class="k-row is-top k-set-agent-right">
+                        <Tile>{icons[row.key]}</Tile>
+                        <span class="k-row-main">
+                            <span class="k-row-t">{row.title}</span>
+                            {sub && <span class="k-row-s">{sub}</span>}
+                        </span>
+                        <span class="k-row-end">
+                            <Segments<AgentRight>
+                                role="group"
+                                size="sm"
+                                label={t.rightLabel(row.title)}
+                                value={rights[row.key]}
+                                onChange={(value) => mayChange && !fixed && !busy && value !== rights[row.key] && change(row.key, { [row.key]: value })}
+                                items={choices().map((choice) => ({ ...choice, disabled: !mayChange || fixed || busy !== null }))}
+                            />
+                        </span>
+                    </div>
+                );
+            })}
             {extra}
             </Section>
             {(rights.sites === 'ask' || rights.homeNetwork === 'ask') && asked.length > 0 && (

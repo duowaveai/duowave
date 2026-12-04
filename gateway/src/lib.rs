@@ -8,7 +8,9 @@
 pub use duowave_apps::{apps, bus, client, connectors, midi, plugins, screen};
 pub use duowave_base::{config, core, locale, operations, secrets, storage, utils};
 pub use duowave_base::{init_logging, log_file, route_needs, tr, VERSION};
-pub use duowave_brain::{dialog, door, memory, oauth, router, skills, sleep, talk, tasks};
+pub use duowave_brain::{
+    clock, dialog, dispatch, door, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks,
+};
 // Thinking behind the door (docs/plans/thinking.md).
 pub use duowave_brain::thinking;
 #[cfg(feature = "yandex-station")]

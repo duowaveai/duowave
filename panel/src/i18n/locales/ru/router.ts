@@ -122,6 +122,7 @@ export default {
     seatApp: 'Приложение',
     seatBackground: 'Фон',
     seatAgent: 'Агент',
+    seatSense: 'Чутьё',
     reasonSeat: 'модель места',
     reasonBackup: 'подхватила «Запасная»',
     reasonCommand: 'правило: команда',

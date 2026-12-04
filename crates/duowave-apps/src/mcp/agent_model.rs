@@ -11,6 +11,8 @@
 //! - Which model: `duowave/fast` — the fast profile's, `duowave/smart` — the smart one's, `<provider>/<model>` — that
 //!   model of «Мышление» while its provider is there; anything else — the smart profile's.
 //! - Each answer is a deal of the router on the seat «Агент», under `agent:<key id>`: «Расход» shows it.
+//! - The agent's day has a budget, «Агент» (docs/plans/always-on.md, section 11): at 80% the router's table may name a
+//!   cheaper model, at 100% the door refuses with 429 until tomorrow, and the person gets one line a day.
 //! - The key needs the grant `agent.model`, and the call comes from this computer or the home network.
 //! - Errors are in OpenAI's shape: before the stream with their status — the honest words when no model may be asked
 //!   (503, a limit 429) —, in it as `data: {"error": …}`.
@@ -44,10 +46,14 @@ use crate::dialog::llm::{
     ToolCallCut, ToolChoice, ToolResult,
 };
 use crate::dialog::{BrainProfile, DialogContext, DialogService};
+use crate::door::Urgency;
+use crate::outbox::{sources, NewItem, Outbox, Why};
 use crate::platform::http::{ApiError, Caller, Provides, RouteState, Uses, Zone};
+use crate::router::budgets::Act;
 use crate::router::{Outcome, Seat, Tokens};
 use crate::secrets::SecretsService;
 use crate::settings::definitions::BrainPick;
+use crate::utils::time::now_ms;
 
 /// The chat: OpenAI's path under the door's own.
 pub const COMPLETIONS: &str = "/agent/v1/chat/completions";
@@ -72,7 +78,11 @@ const ERROR_MAX: usize = 500;
 /// The door's routes, for the gateway's router: `POST /agent/v1/chat/completions` and `GET /agent/v1/models`.
 pub fn routes<S>() -> Router<S>
 where
-    S: RouteState + Provides<Arc<DialogService>> + Provides<Arc<crate::router::Router>> + Provides<Arc<SecretsService>>,
+    S: RouteState
+        + Provides<Arc<DialogService>>
+        + Provides<Arc<crate::router::Router>>
+        + Provides<Arc<SecretsService>>
+        + Provides<Arc<Outbox>>,
 {
     Router::new().route(COMPLETIONS, post(completions)).route(MODELS, get(models))
 }
@@ -87,6 +97,8 @@ fn allowed(caller: &Caller) -> Result<Principal, Refusal> {
 async fn completions(
     Uses(dialog): Uses<Arc<DialogService>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
+    Uses(router): Uses<Arc<crate::router::Router>>,
+    Uses(outbox): Uses<Arc<Outbox>>,
     caller: Caller,
     body: axum::body::Body,
 ) -> Response {
@@ -98,8 +110,16 @@ async fn completions(
         Ok(asked) => asked,
         Err(refusal) => return refusal.response(),
     };
-    let context = context_of(&asked.model);
+    let mut context = context_of(&asked.model);
     let key = format!("agent:{}", principal.id);
+    // The agent's day against «Агент»: a cheaper model at 80%, no turn at 100%.
+    let (step, spent, budget) = day_of_agent(&router, &key);
+    if matches!(step, Some(Act::Ask | Act::Stop)) {
+        spent_line(&outbox, &principal, spent, budget);
+        let words = crate::tr!("Дневной бюджет агента потрачен. Продолжу завтра или когда предел поднимут.");
+        return Refusal::new(StatusCode::TOO_MANY_REQUESTS, "insufficient_quota", "budget_spent", words).response();
+    }
+    context.step = step;
     let Some(turn) = dialog.agent_turn(&key, &context, !asked.request.tools.is_empty()) else {
         let words = crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».");
         let refusal = Refusal::new(StatusCode::SERVICE_UNAVAILABLE, "server_error", "model_not_chosen", words);
@@ -326,6 +346,28 @@ fn tools_of(tools: Option<&Value>) -> Vec<LlmTool> {
 /// The dialog's context for a model as the agent named it, on the seat «Агент»: the aliases first (DuoWave's cloud is
 /// the row `duowave` of «Мышление» too), then `<provider>/<model>` of «Мышление» — split at the first `/`, a model's
 /// own name may have more — with the smart profile behind it; anything else is the smart profile.
+/// An agent's day against its budget «Агент»: the step reached, the dollars spent and the limit.
+fn day_of_agent(router: &crate::router::Router, key: &str) -> (Option<Act>, f64, f64) {
+    let budget = router.general().agent;
+    let since = crate::clock::day_start(now_ms(), crate::talk::chat::home_zone());
+    let spent = router.spent_by_key(key, since);
+    (budget.step(&spent).map(|step| step.act), budget.used(&spent), budget.limit)
+}
+
+/// One line a day to the person when an agent's day is spent: in the chat, with no sound.
+fn spent_line(outbox: &Arc<Outbox>, principal: &Principal, spent: f64, limit: f64) {
+    let day = crate::talk::chat::day_of(now_ms(), crate::talk::chat::home_zone());
+    let text = crate::tr!(
+        "{name} потратил за день ${spent} из ${limit}. Его ходы подождут до завтра. Предел меняется в карточке агента.",
+        name = &principal.name,
+        spent = format!("{spent:.2}"),
+        limit = format!("{limit:.2}")
+    );
+    let item = NewItem::new(&format!("agent-{}", principal.id), sources::SYSTEM, Why::Asked, Urgency::Whenever, &text)
+        .idem(&format!("budget:agent-{}:{day}", principal.id));
+    let _ = outbox.put(item);
+}
+
 fn context_of(model: &str) -> DialogContext {
     let mut context =
         DialogContext { profile: Some(ModelProfile::Smart), seat: Some(Seat::Agent), ..DialogContext::default() };
@@ -926,6 +968,7 @@ mod tests {
         dialog: Arc<DialogService>,
         router: Arc<crate::router::Router>,
         secrets: Arc<SecretsService>,
+        outbox: Arc<Outbox>,
         deals: Arc<Mutex<Vec<Spent>>>,
     }
 
@@ -986,6 +1029,12 @@ mod tests {
         }
     }
 
+    impl Provides<Arc<Outbox>> for Stand {
+        fn provide(&self) -> Arc<Outbox> {
+            self.outbox.clone()
+        }
+    }
+
     fn stand(brain: Brain) -> Arc<Stand> {
         let db = Arc::new(Db::memory());
         let events = EventBus::new();
@@ -996,6 +1045,8 @@ mod tests {
         let brain: Arc<dyn BrainSource> = Arc::new(brain);
         let dialog = Arc::new(DialogService::new(config, Arc::new(personas.unwrap()), Some(brain)));
         let model = crate::router::pool::EnvModel { kind: DialogProvider::None, base_url: None };
+        let zone = Arc::new(|| -> chrono_tz::Tz { "Europe/Moscow".parse().unwrap() });
+        let outbox = Outbox::new(db.clone(), settings.clone(), false, zone, Arc::new(|| None));
         let router = crate::router::Router::new(db.clone(), settings, events, model);
         dialog.attach_router(router.clone());
         let deals = Arc::new(Mutex::new(Vec::new()));
@@ -1006,7 +1057,7 @@ mod tests {
             }
         }));
         let secrets = Arc::new(SecretsService::new(db, None).unwrap());
-        Arc::new(Stand { dialog, router, secrets, deals })
+        Arc::new(Stand { dialog, router, secrets, outbox, deals })
     }
 
     fn brain(fast: Arc<Model>, smart: Arc<Model>) -> Brain {
@@ -1253,6 +1304,51 @@ mod tests {
             ("claude", "smart-model", Outcome::Ok)
         );
         assert_eq!(deals[0].tokens.cache_write, 500);
+    }
+
+    /// The budget «Агент» (docs/plans/always-on.md, section 11): an agent that spent its day's three dollars gets 429
+    /// until tomorrow, the model is not asked, and the person gets one line a day.
+    #[tokio::test]
+    async fn an_agent_whose_day_is_spent_waits_till_tomorrow_and_the_person_gets_one_line() {
+        let smart = Model::new(Box::new(|_, _| vec![Ok(LlmEvent::Turn(AssistantTurn::default()))]));
+        let stand = stand(brain(quiet(), smart.clone()));
+        let spent = crate::router::Deal {
+            id: 0,
+            at: crate::utils::time::now_ms(),
+            seat: "agent".into(),
+            via: "brain".into(),
+            provider: "claude".into(),
+            model: "smart-model".into(),
+            place: "cloud".into(),
+            reason: "seat".into(),
+            request: None,
+            work: None,
+            part: None,
+            tokens: Tokens::default(),
+            rounds: 1,
+            ms: 10,
+            usd_micro: Some(3_100_000),
+            price: None,
+            billing: "key".into(),
+            outcome: "ok".into(),
+            check: None,
+            key: Some("agent:k1".into()),
+        };
+        stand.router.deals.write(&spent).unwrap();
+        let body = json!({ "model": "duowave/smart", "messages": [{ "role": "user", "content": "Hi" }] });
+        for _ in 0..2 {
+            let (status, text) = chat(&stand, body.clone()).await;
+            assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{text}");
+            let error: Value = serde_json::from_str(&text).unwrap();
+            assert_eq!(error["error"]["code"], "budget_spent");
+        }
+        assert_eq!(smart.count(), 0, "the model is not asked");
+        let lines = stand.outbox.journal(Some(crate::outbox::sources::SYSTEM), 10);
+        assert_eq!(lines.len(), 1, "one line a day");
+        assert!(lines[0].text.contains("3.10") && lines[0].text.contains("3.00"), "{}", lines[0].text);
+        // Another agent's day is its own.
+        let (status, text) = call(&stand, "POST", COMPLETIONS, Some("vgw_other"), HERE, body).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
     }
 
     /// Why a turn ended: its output limit (`length`), a call the limit cut (`length`, nothing of the call), or done.

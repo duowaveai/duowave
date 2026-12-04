@@ -209,6 +209,10 @@ fn text_of(input: &Value, key: &str) -> Option<String> {
     input.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(str::to_string)
 }
 
+/// What lets a checked card through before it is written: its chat and its words. The hub's outbox
+/// (docs/plans/always-on.md, section 5): the app's fuse, the quiet hours, «Журнал». Err: not now, and why.
+pub type Gate<'a> = &'a dyn Fn(&str, &str) -> Result<(), String>;
+
 /// A card into a person's general chat (`system/chat` → `offer`): checked, the same app's unanswered card before it
 /// skipped, the line kept and the chat told. The answer: `{line, dropped}` — the items left out and why.
 pub fn offer(
@@ -219,6 +223,21 @@ pub fn offer(
     input: &Value,
     now: u64,
     zone: Tz,
+) -> Result<Value, String> {
+    offer_through(chat, app, title, people, input, now, zone, &|_, _| Ok(()))
+}
+
+/// `offer`, the card let through by `gate` once it is checked.
+#[allow(clippy::too_many_arguments)]
+pub fn offer_through(
+    chat: &Chat,
+    app: &str,
+    title: &str,
+    people: &[Person],
+    input: &Value,
+    now: u64,
+    zone: Tz,
+    gate: Gate,
 ) -> Result<Value, String> {
     let wanted =
         text_of(input, "thread").ok_or_else(|| crate::tr!("offer: нужен thread, общий чат человека из context"))?;
@@ -264,6 +283,13 @@ pub fn offer(
     if ask.is_some() && text.is_empty() {
         return Err(crate::tr!("offer: у карточки «Включить снова» нужен text"));
     }
+    let words = if text.is_empty() {
+        let titles: Vec<&str> = items.iter().filter_map(|item| item.get("title").and_then(Value::as_str)).collect();
+        format!("{}: {}", cut(title, TITLE_MAX), titles.join(", "))
+    } else {
+        text.clone()
+    };
+    gate(&own.id, &words)?;
     // The same app's cards still waiting become «Пропущено»: a new one has come.
     for waiting in threads::app_cards(db, &own.id, KIND, app, 0, 5).map_err(|error| error.to_string())? {
         let Some(mut card) = waiting.card.clone() else { continue };

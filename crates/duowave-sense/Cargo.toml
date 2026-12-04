@@ -1,6 +1,6 @@
 [package]
 name = "duowave-sense"
-description = "DuoWave's «Чутьё»: one judge of phrases for both sides of the door to Thinking — is the thought over, is it ours, what a phrase in the window is — with steps behind one interface: the language pack's words today, a small model and the big one later (docs/plans/audio-thinking-contract.md)"
+description = "DuoWave's «Чутьё»: one judge of phrases for both sides of the door to Thinking — is the thought over, is it ours, what a phrase in the window is — with steps behind one interface: the language pack's words, a small decision model and the router seat «Чутьё» given from above (docs/plans/audio-thinking-contract.md)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,9 +12,14 @@ testing = ["duowave-base/testing"]
 [dependencies]
 # The languages: the home's language and the codes' normal form (locale).
 duowave-base = { path = "../duowave-base" }
+# The model steps from above (`ModelStep`) and the cascade's deadline (`ask_async`), the journal in the database.
+async-trait.workspace = true
+rusqlite.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
 duowave-base = { path = "../duowave-base", features = ["testing"] }
+tokio = { workspace = true, features = ["test-util"] }

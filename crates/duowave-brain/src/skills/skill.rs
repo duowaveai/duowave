@@ -145,6 +145,11 @@ pub trait OwnSkill: Send + Sync {
     fn available(&self) -> bool {
         true
     }
+    /// Whether this intent can be served as it is now: an app that waits for its own key cannot, and its phrase is
+    /// not taken from whoever could do the task («Распределитель», the hand check of 05.12).
+    fn ready(&self, _intent: &Intent) -> bool {
+        true
+    }
     fn execute<'a>(
         &'a self,
         intent: &'a Intent,

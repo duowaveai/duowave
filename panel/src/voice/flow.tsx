@@ -151,9 +151,9 @@ export function CreationFlow() {
             const chips = shown
                 ? [{ label: tr.voice.resultChip, act: () => void ask({ title: work.title, text: shown, ok: tr.voice.resultClose }) }]
                 : undefined;
-            showStrip({ kind: work.state === 'failed' ? 'note' : 'done', head: workHead(work), text: line, chips }, 20_000);
+            showStrip({ kind: work.state === 'failed' ? 'note' : 'done', head: workHead(work), text: line, chips, inChat: true }, 20_000);
         } else if (work.state === 'failed' || work.state === 'done' || !draft) {
-            showStrip({ kind: work.state === 'done' ? 'done' : 'note', head: workHead(work), text: line }, 10_000);
+            showStrip({ kind: work.state === 'done' ? 'done' : 'note', head: workHead(work), text: line, inChat: true }, 10_000);
         } else {
             // Черновика уже нет (удалили, его вещь поставили и убрали): показывать нечего.
             const view = await api.workshopDraft(draft).catch(() => null);

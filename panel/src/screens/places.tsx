@@ -6,7 +6,17 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { api, can, problemOf, type CatalogView, type ThinkingSettingsView, type ThinkingStats } from '../api';
+import {
+    api,
+    can,
+    problemOf,
+    type CatalogView,
+    type DispatchKind,
+    type DispatchNumbers,
+    type OutboxJudge,
+    type ThinkingSettingsView,
+    type ThinkingStats,
+} from '../api';
 import { formatNumber, tr } from '../i18n';
 import { Done } from '../kit/areas/set-home';
 import { Button, Note, Row, Section, TextArea, Toggle } from '../kit/parts';
@@ -115,6 +125,7 @@ export function DevPage() {
             </Section>
             {hidden && <HiddenDevOptions />}
             {hidden && <ThinkingOptions />}
+            {hidden && <DispatchOptions />}
         </>
     );
 }
@@ -297,3 +308,189 @@ function ThinkingOptions() {
     );
 }
 
+/** A kind of pick by its name. */
+function kindName(kind: DispatchKind): string {
+    const t = tr.places;
+    switch (kind) {
+        case 'hands':
+            return t.kindHands;
+        case 'thinking':
+            return t.kindThinking;
+        case 'agent':
+            return t.kindAgent;
+        case 'system':
+            return t.kindSystem;
+        case 'app':
+            return t.kindApp;
+        default:
+            return t.kindWorkshop;
+    }
+}
+
+/** The counts that are not zero, in words: «сам 4, спросил 5». */
+const counted = (pairs: Array<[string, number]>): string =>
+    pairs
+        .filter(([, count]) => count > 0)
+        .map(([label, count]) => `${label} ${formatNumber(count)}`)
+        .join(', ');
+
+const countCell = (count: number) => <span class="k-set-home-num">{formatNumber(count)}</span>;
+
+/**
+ * «Распределитель» and the judge among the hidden options (docs/plans/always-on.md, stage 10): the numbers of «Чутьё»'s
+ * journal for the last 30 days, per language, and the switches to the full mode. «Распределитель»'s full mode is per
+ * kind of pick: a noticeable pick sure enough is given away without the question «Агент может заняться этим в фоне и написать, когда закончит. Поручить?». The
+ * judge's full mode drops what it keeps quiet, and «Журнал» still shows it. The numbers are for whoever has the right
+ * to the journal, the switches for whoever may change the gateway's settings.
+ */
+function DispatchOptions() {
+    const t = tr.places;
+    const numbersSeen = can('journal.view');
+    const editable = can('settings.edit');
+    const [numbers, setNumbers] = useState<DispatchNumbers | null>(null);
+    const [judge, setJudge] = useState<OutboxJudge | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        if (!numbersSeen) return;
+        let alive = true;
+        api.dispatchNumbers()
+            .then((next) => alive && setNumbers(next))
+            .catch((error) => alive && setProblem(problemOf(error)));
+        api.outboxSettings()
+            .then((next) => alive && setJudge(next.judge))
+            .catch((error) => alive && setProblem(problemOf(error)));
+        return () => {
+            alive = false;
+        };
+    }, []);
+    const change = async (work: () => Promise<void>) => {
+        setBusy(true);
+        setProblem(null);
+        try {
+            await work();
+        } catch (error) {
+            setProblem(problemOf(error));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const setMode = (kind: DispatchKind, full: boolean) =>
+        change(async () => {
+            const changed = await api.setDispatchMode(kind, full ? 'full' : 'careful');
+            setNumbers((now) => (now ? { ...now, kinds: now.kinds.map((entry) => (entry.kind === changed.kind ? changed : entry)) } : now));
+        });
+    const setJudgeFull = (full: boolean) => change(async () => setJudge((await api.setOutboxJudge(full ? 'full' : 'careful')).judge));
+    if (!numbersSeen) return null;
+    // The language goes into a row's title only when the journal has more than one.
+    const languages = new Set([...(numbers?.route ?? []), ...(numbers?.speak ?? []), ...(numbers?.steps ?? [])].map((row) => row.lang));
+    const titled = (title: string, lang: string) => (languages.size > 1 ? `${title} (${lang})` : title);
+    const answered = (kind: DispatchKind) => {
+        const rows = numbers?.route.filter((row) => row.kind === kind) ?? [];
+        const yes = rows.reduce((sum, row) => sum + row.yes + row.always, 0);
+        const of = yes + rows.reduce((sum, row) => sum + row.no, 0);
+        return of ? t.dispatchYes(yes, of, percent(yes / of)) : t.dispatchNoAnswers;
+    };
+    const judgeNow = judge === 'off' ? t.judgeOff : judge === 'shadow' ? t.judgeShadow : judge === 'full' ? t.judgeFullNow : t.judgeCareful;
+    const loading = !numbers && !problem && <p class="k-sub">{tr.common.loading}</p>;
+    return (
+        <>
+            <Section title={t.dispatchTitle}>
+                <p class="k-sub">{t.dispatchAbout}</p>
+                {problem && <Note tone="danger">{problem}</Note>}
+                {loading}
+                {numbers && (
+                    <div class="k-group">
+                        {numbers.kinds.map(({ kind, mode }) => (
+                            <Row
+                                key={kind}
+                                title={kindName(kind)}
+                                sub={answered(kind)}
+                                end={<Toggle checked={mode === 'full'} label={t.dispatchFull(kindName(kind))} disabled={!editable || busy} onChange={(on) => void setMode(kind, on)} />}
+                            />
+                        ))}
+                    </div>
+                )}
+                {numbers && numbers.route.length > 0 && (
+                    <div class="k-group">
+                        {numbers.route.map((row) => (
+                            <Row
+                                key={`${row.lang}-${row.kind}`}
+                                title={titled(kindName(row.kind), row.lang)}
+                                value={countCell(row.picked)}
+                                sub={counted([
+                                    [t.pickActed, row.acted],
+                                    [t.pickAsked, row.asked],
+                                    [t.pickHint, row.hint],
+                                    [t.pickDefault, row.default],
+                                    [t.pickByWords, row.byWords],
+                                    [t.pickByModel, row.byModel],
+                                    [t.pickYes, row.yes],
+                                    [t.pickAlways, row.always],
+                                    [t.pickNo, row.no],
+                                    [t.pickUnanswered, row.unanswered],
+                                    [t.pickStopped, row.stopped],
+                                ])}
+                            />
+                        ))}
+                    </div>
+                )}
+            </Section>
+            <Section title={t.judgeTitle}>
+                <p class="k-sub">{t.judgeAbout}</p>
+                <div class="k-group">
+                    <Row
+                        title={t.judgeFull}
+                        sub={judge ? judgeNow : undefined}
+                        end={<Toggle checked={judge === 'full'} label={t.judgeFull} disabled={!editable || busy || !judge} onChange={(on) => void setJudgeFull(on)} />}
+                    />
+                </div>
+                {numbers?.speak.map((row) => (
+                    <div class="k-group" key={row.lang}>
+                        <Row
+                            title={titled(t.judgeJudged, row.lang)}
+                            value={countCell(row.judged)}
+                            sub={counted([
+                                [t.verdictSay, row.say],
+                                [t.verdictLater, row.later],
+                                [t.verdictMerge, row.merge],
+                                [t.verdictQuiet, row.quiet],
+                                [t.verdictNone, row.none],
+                            ])}
+                        />
+                        <Row title={t.judgeQuiet} value={countCell(row.keptQuiet + row.dropped)} sub={t.judgeQuietSub(row.keptQuiet, row.dropped)} />
+                        <Row title={t.judgePulledBack} value={countCell(row.pulledBack)} sub={row.pulledBackShare === null ? undefined : percent(row.pulledBackShare)} />
+                        <Row title={t.judgeLater} value={countCell(row.held + row.merged)} />
+                    </div>
+                ))}
+            </Section>
+            {numbers && (
+                <Section title={t.stepsTitle}>
+                    <p class="k-sub">{t.stepsAbout}</p>
+                    {numbers.steps.length ? (
+                        <div class="k-group">
+                            {numbers.steps.map((step) => {
+                                const name = [step.question === 'route' ? t.stepRoute : t.stepSpeak, step.by === 'small' ? t.stepSmall : t.stepModel];
+                                if (step.shadow) name.push(t.stepShadow);
+                                const time = (ms: number | null) => (ms === null ? '—' : ms < 1000 ? t.msShort(formatNumber(ms)) : seconds(ms));
+                                const sub = [t.stepTimes(time(step.medianMs), time(step.p95Ms), step.answers)];
+                                if (step.shadow) {
+                                    if (step.compared) sub.push(t.stepCompared(step.agreed, step.compared));
+                                    const missed = counted([
+                                        [t.stepLate, step.late],
+                                        [t.stepUnsure, step.unsure],
+                                        [t.stepPassed, step.passed],
+                                    ]);
+                                    if (missed) sub.push(missed);
+                                }
+                                return <Row key={`${step.question}-${step.lang}-${step.by}-${step.shadow}`} title={titled(name.join(', '), step.lang)} sub={sub.join(', ')} />;
+                            })}
+                        </div>
+                    ) : (
+                        <p class="k-sub">{t.stepsNone}</p>
+                    )}
+                </Section>
+            )}
+        </>
+    );
+}

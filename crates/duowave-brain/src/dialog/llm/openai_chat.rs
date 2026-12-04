@@ -250,11 +250,9 @@ async fn run(
         body.insert("reasoning_effort".into(), json!("low"));
     }
     body.insert("messages".into(), Value::Array(messages));
-    // OpenAI's own API tells what a streamed answer spent only when asked; the compatible servers that tell it do so
-    // anyway, and a strict one might refuse the field.
-    if settings.tokens_field == TokensField::MaxCompletionTokens {
-        body.insert("stream_options".into(), json!({ "include_usage": true }));
-    }
+    // A streamed answer tells what it spent only when asked: OpenAI's own API, DuoWave's and most compatible servers.
+    // A strict one that refuses the field is asked again without it (below).
+    body.insert("stream_options".into(), json!({ "include_usage": true }));
     if !tools.is_empty() {
         body.insert("tools".into(), Value::Array(tools));
         if request.tool_choice == ToolChoice::None {
@@ -271,30 +269,42 @@ async fn run(
     if let Some(cell) = settings.limits.as_ref().filter(|cell| cell.take_caps_turn(chrono::Utc::now())) {
         tokio::spawn(read_output_caps(settings.clone(), headers.clone(), cell.clone()));
     }
-    let send = client().post(url).headers(headers).body(Value::Object(body).to_string()).send();
-    let response = tokio::select! {
-        _ = cancel.cancelled() => return Err(aborted()),
-        response = send => response.map_err(|error| interrupted(format!("cannot reach {url}: {}", describe(&error))))?,
-    };
-    // What DuoWave's gateway says is spent: in answers and refusals alike (limits.rs).
-    if let Some(cell) = &settings.limits {
-        cell.quota_seen(response.headers());
-    }
-    if !response.status().is_success() {
+    let mut body = Value::Object(body);
+    let response = loop {
+        let send = client().post(url).headers(headers.clone()).body(body.to_string()).send();
+        let response = tokio::select! {
+            _ = cancel.cancelled() => return Err(aborted()),
+            response = send => response.map_err(|error| interrupted(format!("cannot reach {url}: {}", describe(&error))))?,
+        };
+        // What DuoWave's gateway says is spent: in answers and refusals alike (limits.rs).
+        if let Some(cell) = &settings.limits {
+            cell.quota_seen(response.headers());
+        }
+        if response.status().is_success() {
+            break response;
+        }
         let status = response.status().as_u16();
-        let headers = response.headers().clone();
+        let refused_headers = response.headers().clone();
         let text = tokio::select! {
             _ = cancel.cancelled() => return Err(aborted()),
             text = response.text() => text.unwrap_or_default(),
         };
+        // A server that does not take `stream_options` is asked once more without it: no tokens, but an answer.
+        if status == 400 && text.contains("stream_options") {
+            if let Some(fields) = body.as_object_mut().filter(|fields| fields.contains_key("stream_options")) {
+                tracing::debug!(target: "dialog", "{url} refused stream_options: asked again without it");
+                fields.remove("stream_options");
+                continue;
+            }
+        }
         // A limit, or DuoWave's word on the access: words the owner can act on, kept for «Мозг» and the card.
         if let Some(cell) = &settings.limits {
-            if let Some(refused) = super::llm_client::refusal(cell, status, &headers, &text) {
+            if let Some(refused) = super::llm_client::refusal(cell, status, &refused_headers, &text) {
                 return Err(refused);
             }
         }
         bail!("HTTP {status}: {}", head(&text, 300));
-    }
+    };
 
     // Server-sent events: `data: {json}` lines, then `data: [DONE]`.
     let mut chunks = response.bytes_stream();
@@ -442,6 +452,8 @@ pub mod tests {
         /// The answer of `GET /models`, and the headers it was asked with.
         models: Arc<Mutex<Value>>,
         listed: Arc<Mutex<Vec<Headers>>>,
+        /// A strict server: `stream_options` in a request is refused with 400.
+        strict: Arc<std::sync::atomic::AtomicBool>,
     }
 
     async fn models(State(stub): State<Stub>, headers: Headers) -> axum::Json<Value> {
@@ -450,7 +462,13 @@ pub mod tests {
     }
 
     async fn chat(State(stub): State<Stub>, headers: Headers, body: String) -> axum::response::Response {
-        stub.requests.lock().unwrap().push((serde_json::from_str(&body).unwrap(), headers));
+        let sent: Value = serde_json::from_str(&body).unwrap();
+        let refused = stub.strict.load(Ordering::SeqCst) && sent.get("stream_options").is_some();
+        stub.requests.lock().unwrap().push((sent, headers));
+        if refused {
+            let error = json!({"error": {"message": "Unrecognized request argument supplied: stream_options"}});
+            return (axum::http::StatusCode::BAD_REQUEST, axum::Json(error)).into_response();
+        }
         let mut out = String::new();
         for chunk in stub.chunks.lock().unwrap().iter() {
             out.push_str(&format!("data: {chunk}\n\n"));
@@ -651,6 +669,35 @@ pub mod tests {
         assert_eq!(tokens_field_for("https://api.openai.com/v1"), TokensField::MaxCompletionTokens);
         assert_eq!(tokens_field_for("https://openrouter.ai/api/v1"), TokensField::MaxTokens);
         assert_eq!(tokens_field_for("not a url"), TokensField::MaxTokens);
+    }
+
+    /// Every compatible server is asked for the tokens of a streamed answer (DuoWave's tells them only when asked); one
+    /// that refuses `stream_options` is asked once more without it, and the answer comes with no tokens.
+    #[tokio::test]
+    async fn asks_every_server_for_the_tokens_and_asks_a_strict_one_again_without_the_field() {
+        let (server, url) = stub().await;
+        let usage = json!({"choices": [], "usage": {"prompt_tokens": 40, "completion_tokens": 7}});
+        *server.chunks.lock().unwrap() = vec![delta(json!({"content": "Да."})), usage];
+        let llm = OpenAiChatLlm::new(settings(&url));
+        let turn = |out: Vec<LlmEvent>| {
+            out.into_iter().find_map(|event| if let LlmEvent::Turn(turn) = event { Some(turn) } else { None }).unwrap()
+        };
+        let asked = || LlmRequest { system: "s".into(), messages: question(), ..LlmRequest::default() };
+
+        let answered = turn(events(&llm, asked()).await);
+        let (sent, _) = server.requests.lock().unwrap().last().cloned().unwrap();
+        assert_eq!(sent["stream_options"], json!({"include_usage": true}));
+        assert_eq!(answered.usage.map(|usage| (usage.input, usage.output)), Some((40, 7)));
+
+        server.strict.store(true, Ordering::SeqCst);
+        *server.chunks.lock().unwrap() = vec![delta(json!({"content": "Да."}))];
+        let before = server.requests.lock().unwrap().len();
+        let answered = turn(events(&llm, asked()).await);
+        let requests = server.requests.lock().unwrap();
+        assert_eq!(requests.len(), before + 2, "refused once, then asked without the field");
+        assert!(requests.last().unwrap().0.get("stream_options").is_none());
+        assert_eq!(answered.content, "Да.");
+        assert!(answered.usage.is_none());
     }
 
     /// DuoWave's advice (27.11): a turn whose whole answer went to thinking is asked again with

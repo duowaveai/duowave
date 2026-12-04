@@ -102,22 +102,25 @@ pub fn render(lang: Lang, items: &[PromptItem], writing: Writing) -> String {
              where, habits, dates, likes), call remember, even if not asked; if it replaces an old fact, say which in \
              `replaces`. Sensitive things (health, money, relationships, politics, faith) only when asked to remember. \
              forget closes a fact when asked; recall looks deeper when the lines above are not enough. Don't announce \
-             that you remembered something unless you were asked to remember it.",
+             that you remembered something unless you were asked to remember it. Never the time or the time zone: you \
+             know them. A wish of how or when to speak («I want you to…») goes with wish: true.",
         ),
         (Lang::En, true, false) => Some(
-            "Memory tools: call remember only when someone asks you to remember something; forget closes a fact when \
-             asked; recall looks deeper when the lines above are not enough.",
+            "Memory tools: call remember only when someone asks you to remember something, a wish of how or when to \
+             speak with wish: true; forget closes a fact when asked; recall looks deeper when the lines above are not \
+             enough.",
         ),
         (_, true, true) => Some(
             "Инструменты памяти: если человек сообщает что-то, что стоит помнить о доме и людях (кто кем кому \
              приходится, кто где, привычки, даты, вкусы), вызови remember, даже без просьбы; если это заменяет старый \
              факт, укажи его в replaces. Чувствительное (здоровье, деньги, отношения, политика, вера) — только когда \
              просят запомнить. forget закрывает факт по просьбе; recall ищет глубже, когда строк выше мало. Не говори, \
-             что запомнила, если тебя об этом не просили.",
+             что запомнила, если тебя об этом не просили. Время и часовой пояс не запоминай: они тебе и так известны. \
+             Пожелание, как и когда говорить («хочу, чтобы ты…»), — с wish: true.",
         ),
         (_, true, false) => Some(
-            "Инструменты памяти: remember — только когда человек просит что-то запомнить; forget закрывает факт по \
-             просьбе; recall ищет глубже, когда строк выше мало.",
+            "Инструменты памяти: remember — только когда человек просит что-то запомнить, пожелание, как и когда \
+             говорить, — с wish: true; forget закрывает факт по просьбе; recall ищет глубже, когда строк выше мало.",
         ),
     };
     if let Some(rules) = rules {

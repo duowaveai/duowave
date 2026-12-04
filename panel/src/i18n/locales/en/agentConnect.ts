@@ -49,6 +49,30 @@ const en: Translation<typeof ru> = {
         notesDrop: 'Delete the notes',
         notesKeep: 'Keep the notes',
     },
+    boxes: {
+        title: 'Which machine',
+        hermes: 'Hermes',
+        hermesSub: 'The full agent with a browser. It runs dangerous commands only after your “yes”.',
+        light: 'Light agent',
+        lightSub: 'Takes less storage and memory. Works by commands only.',
+        ram: (size: string) => `RAM ${size}`,
+        chosen: 'Chosen',
+        notReleased: 'Not released for this Mac yet',
+        pointApps: 'The light agent installs the programs it needs from the internet by itself. That is other people’s code, and it runs only inside the agent’s machine.',
+        pointFolders: 'The agent sees two folders on this Mac: “Agent” and “Projects”. An installed program can change the files in them.',
+        pointUpdate: 'Installed programs go when the machine is updated. The agent’s notes and files stay.',
+        pointModel: 'It works well only with a strong cloud model.',
+        pointModelNow: (model: string) => `It works well only with a strong cloud model. Chosen now: ${model}.`,
+        pointModelHome: (model: string) =>
+            `It works well only with a strong cloud model. Chosen now is ${model}, which runs at home, and it may not be enough for the light agent.`,
+        switchTo: (name: string) => `Switch to “${name}”`,
+        switchDownload: (size: string) => `The machine will be downloaded: ${size}. The current one stops, its files stay.`,
+        switchReady: 'The machine is already downloaded. The current one stops, its files stay.',
+        switchBusy: 'If the agent is busy with a task now, the task stops.',
+        removeBox: (name: string) => `Remove “${name}”`,
+        removeBoxTitle: (name: string) => `Remove the machine “${name}” from this Mac?`,
+        removeBoxText: 'Its files will be deleted. To choose it again, the machine is downloaded again.',
+    },
 };
 
 export default en;

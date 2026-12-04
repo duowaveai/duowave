@@ -47,5 +47,8 @@
   "options: от 2 до 6 коротких строк": "options: 2 to 6 short strings",
   "options: каждый вариант до {max} знаков": "options: each option up to {max} characters",
   "вызвать «{tool}» у сервера «{server}» с данными {request}": "call “{tool}” of the server “{server}” with {request}",
-  "{name} спрашивает: {question}. Разрешить? Ответьте в «Работах».": "{name} asks: {question}. Allow? Answer in «Works»."
+  "{name} спрашивает: {question}. Разрешить? Ответьте в «Работах».": "{name} asks: {question}. Allow? Answer in «Works».",
+  "Машину агента сменили во время задачи.": "The agent's machine was changed during the task.",
+  "Такой машины нет.": "There is no such machine.",
+  "Эта машина ещё не выпущена для этого Mac.": "This machine is not released for this Mac yet."
 }

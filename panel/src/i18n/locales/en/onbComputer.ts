@@ -63,9 +63,10 @@ const en: Translation<typeof ru> = {
         lead: 'The agent does big tasks on its own: it searches, compares and writes. Give them by voice.',
         option: 'Run the agent',
         optionSub: 'DuoWave downloads its machine in the background. No need to wait.',
+        choose: 'Choose the agent’s machine. DuoWave downloads it in the background, no need to wait.',
         already: 'The agent is already on.',
         later: 'Later',
-        changeLater: 'You can run the agent or turn it off later in Apps, on the Connections tab.',
+        changeLater: 'You can run the agent, turn it off or change its machine later on the Agent page.',
     },
     tools: {
         title: 'What you already have',

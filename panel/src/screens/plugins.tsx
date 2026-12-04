@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { LaterCommandView, PackageOrigin, PackageView, MidiView, PluginFilesView, ScheduleJob, ScheduleSpec, ScheduleView, api, problemOf, sessionStore, can } from '../api';
+import { ClockOffer, ClockSchedule, ClockTimerView, LaterCommandView, PackageOrigin, PackageView, MidiView, PluginFilesView, ScheduleJob, ScheduleSpec, ScheduleView, api, problemOf, sessionStore, can } from '../api';
 import { formatNumber, language, locale, tr } from '../i18n';
 import { Button, Chip, ChipButton, Chips, DangerRow, Note, State, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
@@ -375,6 +375,96 @@ export function LaterLine({ later }: { later: { commands: LaterCommandView[]; re
             </div>
             {error && <SaidLine said={{ ok: false, text: error }} />}
         </WinSection>
+    );
+}
+
+/** «Расписание» as one list (docs/plans/always-on.md, section 13): the clock's lines the caller sees and the tasks
+ *  offered to them. The apps' rhythms and the delayed commands keep their own blocks, with their own buttons. */
+export function useClockSchedule(): { lines: ClockTimerView[]; offers: ClockOffer[]; reload: () => Promise<void> } {
+    const panel = usePanel();
+    const [schedule, setSchedule] = useState<ClockSchedule>({ timers: [], offers: [] });
+    const reload = () =>
+        api.clockSchedule()
+            .then(setSchedule)
+            .catch(() => setSchedule({ timers: [], offers: [] }));
+    useEffect(() => {
+        void reload();
+    }, [panel.version]);
+    const lines = schedule.timers.filter((timer) => timer.by !== 'app' && timer.by !== 'device');
+    return { lines, offers: schedule.offers, reload };
+}
+
+/** Who set a line, in words. */
+const setBy = (by: string): string =>
+    by === 'agent' ? tr.plugins.byAgent : by === 'thinking' ? tr.plugins.byThinking : by === 'person' ? tr.plugins.byPerson : tr.plugins.bySystem;
+
+/** The clock's own lines: who set it, its rhythm, its next run, its last; «Выключить» and «Удалить». The offered
+ *  tasks below them, with «Включить». */
+export function ClockLines({ clock }: { clock: { lines: ClockTimerView[]; offers: ClockOffer[]; reload: () => Promise<void> } }) {
+    const [busy, setBusy] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
+    if (clock.lines.length === 0 && clock.offers.length === 0) return null;
+    const act = async (what: string, action: () => Promise<unknown>) => {
+        setBusy(what);
+        setError(null);
+        try {
+            await action();
+            await clock.reload();
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(null);
+        }
+    };
+    const line = (timer: ClockTimerView): string =>
+        [
+            setBy(timer.by),
+            timer.kind === 'watch' ? tr.plugins.watch : null,
+            timer.rhythm,
+            !timer.enabled ? tr.plugins.off : timer.next ? tr.plugins.nextAt(stationTime(timer.next)) : null,
+            timer.last ? tr.plugins.lastTime(timer.last) : null,
+        ]
+            .filter(Boolean)
+            .join(' · ');
+    return (
+        <>
+            {clock.lines.length > 0 && (
+                <WinSection title={tr.plugins.clockTitle}>
+                    <div class="k-group">
+                        {clock.lines.map((timer) => (
+                            <div key={timer.id} class="k-row is-top">
+                                <span class="k-row-main">
+                                    <span class="k-row-t">{timer.title || timer.task}</span>
+                                    <span class="k-row-s">{line(timer)}</span>
+                                    <span class="k-apps-row-actions">
+                                        <Button size="sm" disabled={!!busy} busy={busy === `switch:${timer.id}`} onClick={() => void act(`switch:${timer.id}`, () => api.switchClockTimer(timer.id, !timer.enabled))}>
+                                            {timer.enabled ? tr.plugins.turnOff : tr.plugins.turnOn}
+                                        </Button>
+                                        <Button size="sm" kind="ghost" disabled={!!busy} busy={busy === `remove:${timer.id}`} onClick={() => void act(`remove:${timer.id}`, () => api.removeClockTimer(timer.id))}>
+                                            {tr.plugins.remove}
+                                        </Button>
+                                    </span>
+                                </span>
+                            </div>
+                        ))}
+                    </div>
+                </WinSection>
+            )}
+            {clock.offers.length > 0 && (
+                <WinSection title={tr.plugins.offersTitle}>
+                    <div class="k-group">
+                        {clock.offers.map((offer) => (
+                            <WinRow key={offer.id} title={offer.title} sub={`${offer.rhythm}. ${offer.task}`}>
+                                <Button size="sm" disabled={!!busy} busy={busy === `take:${offer.id}`} onClick={() => void act(`take:${offer.id}`, () => api.takeClockOffer(offer.id))}>
+                                    {tr.plugins.turnOn}
+                                </Button>
+                            </WinRow>
+                        ))}
+                    </div>
+                </WinSection>
+            )}
+            {error && <SaidLine said={{ ok: false, text: error }} />}
+        </>
     );
 }
 

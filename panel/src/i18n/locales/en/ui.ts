@@ -91,6 +91,10 @@ const en: Translation<typeof ru> = {
     loading: 'Loading',
     loadFailed: 'Could not read it — try again',
     retry: 'Try again',
+    // time-field.tsx: our own time field
+    timeHours: (label: string) => `${label}: hours`,
+    timeMinutes: (label: string) => `${label}: minutes`,
+    timePeriod: (label: string) => `${label}: AM or PM`,
     // sign-in, tabs, update-banner, widget
     signInSayHere: (service: string) => `Sign in on the ${service} page. DuoWave gets access by itself, and the panel will see it.`,
     signInSayCode: (service: string) => `Sign in on the ${service} page. It will show a code: copy it and paste it here.`,

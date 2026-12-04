@@ -704,6 +704,12 @@ impl HouseDevices {
             .map(|turbo| (turbo.id, turbo.name))
     }
 
+    /// Whether this Турбо sleeps and can be woken: known here, not on the line, with its wake addresses.
+    pub fn sleeps(&self, helper: &str) -> bool {
+        self.turbos().into_iter().any(|turbo| turbo.id == helper && !turbo.up && !turbo.cloud)
+            && !self.macs_of(helper).is_empty()
+    }
+
     /// Wakes a sleeping Турбо over the home network and waits for it up to `wait` (owner 20.11, 5): true once it is on
     /// the line.
     pub async fn wake(&self, helper: &str, wait: Duration) -> Result<bool, String> {

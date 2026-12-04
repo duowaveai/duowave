@@ -11,7 +11,7 @@
 pub use duowave_apps::{apps, bus, client, connectors, midi, plugins, screen};
 pub use duowave_base::{config, core, locale, operations, secrets, storage, utils};
 pub use duowave_base::{log_file, route_needs, tr, ApiError, VERSION};
-pub use duowave_brain::{dialog, memory, oauth, router, skills, sleep, talk, tasks};
+pub use duowave_brain::{clock, dialog, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks};
 #[cfg(feature = "yandex-station")]
 pub use duowave_ears::activator;
 pub use duowave_ears::{gateway, live, requests};

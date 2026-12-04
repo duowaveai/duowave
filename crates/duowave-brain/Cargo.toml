@@ -29,6 +29,7 @@ base64.workspace = true
 bytes.workspace = true
 chrono.workspace = true
 chrono-tz.workspace = true
+iana-time-zone = "0.1.65"
 futures.workspace = true
 rand.workspace = true
 regex.workspace = true

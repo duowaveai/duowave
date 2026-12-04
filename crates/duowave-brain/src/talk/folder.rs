@@ -606,7 +606,8 @@ fn set_title<'a>(words: &'a FolderWords, set: &'a str) -> &'a str {
 
 /// A work's title from its task: its first sentence, short, with a capital.
 pub fn title_of(task: &str) -> String {
-    let first = task.trim().lines().next().unwrap_or_default();
+    let first = without_marks(task.trim().lines().next().unwrap_or_default());
+    let first = first.as_str();
     // A sentence ends at a stop followed by a space or the end: «poems2.md» is a word (the hand check of 27.11).
     let chars: Vec<(usize, char)> = first.char_indices().collect();
     let end = chars
@@ -626,6 +627,25 @@ pub fn title_of(task: &str) -> String {
         Some(first) => first.to_uppercase().chain(chars).collect(),
         None => "Работа".into(),
     }
+}
+
+/// A task's words without the marks an agent leaves for itself: «(задача DuoWave dw-18c3…)», «[dw-18c3]» (the hand
+/// check of 05.12: an agent's timer task «Проверь курс биткоина (задача DuoWave …» stood in «Какую» and the journal).
+pub fn without_marks(text: &str) -> String {
+    let mut kept = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find(['(', '[']) {
+        let close = if rest[open..].starts_with('(') { ')' } else { ']' };
+        let end = rest[open..].find(close).map_or(rest.len(), |at| open + at + 1);
+        let inside = &rest[open..end];
+        kept.push_str(&rest[..open]);
+        if !(inside.contains("dw-") || inside.contains("DuoWave")) {
+            kept.push_str(inside);
+        }
+        rest = &rest[end..];
+    }
+    kept.push_str(rest);
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Words as a phrase compares them: lower case, «ё» as «е», letters and digits only.
@@ -778,6 +798,12 @@ impl Executor for FolderExecutor {
 
     fn thing(&self, _name: &str) -> Option<Started> {
         None
+    }
+
+    /// A work a stop cut goes on in the agent's session (`--resume`) while its folder is there.
+    fn resumes(&self, work: &Work) -> bool {
+        let (Some(target), Some(port)) = (work.target.as_deref(), self.port()) else { return false };
+        port.can_again(target).is_ok()
     }
 
     /// A work that ended goes on in its session: a new record of the same work.
@@ -937,8 +963,22 @@ impl TalkLayer {
         // An agent of its own (docs/plans/own-agent/first-version.md): a task with no folder goes to it, on a hub with
         // folders or without — «попроси Гермеса сравнить три ноутбука».
         if folder.is_none() {
+            // «Распределитель» (docs/plans/always-on.md, R1): the work it began beside this phrase is the one, never a
+            // second; an agent named goes before the home's own words.
+            let handed = self.handed(&origin, task);
+            if let Some(super::Handed::Asked) = &handed {
+                return Ok(super::NOT_STARTED.to_string());
+            }
+            if let Some(super::Handed::Begun(work)) = &handed {
+                if let Some(said) = self.begun_said(&origin, work) {
+                    return Ok(said);
+                }
+            }
             if let Some((system, task)) = self.anywhere_said(&origin.device, task, agent) {
                 return self.start_anywhere(origin, &system, &task);
+            }
+            if let (Some(super::Handed::To(system)), None) = (&handed, agent) {
+                return self.start_anywhere(origin, system, task);
             }
         }
         let Some(port) = self.folders().and_then(|executor| executor.giving()) else {
@@ -1291,9 +1331,8 @@ impl TalkLayer {
             return;
         };
         self.told(&work, state.as_str());
-        if work.device() != super::COMPUTER {
-            self.say_on_station(work.id.clone(), true);
-        }
+        // Through the outbox, as every work's «Готово»: quiet hours keep it off the speaker.
+        self.ready_aloud(&work);
     }
 }
 
@@ -1324,6 +1363,9 @@ mod tests {
         /// The cheaper set a limit may offer (stage 5), and the switches asked.
         cheaper: Mutex<Option<String>>,
         switched: Mutex<Vec<(String, String)>>,
+        /// Whether an ended work can go on in its session, and the works asked to (their ids and words).
+        resumable: std::sync::atomic::AtomicBool,
+        again: Mutex<Vec<(String, String)>>,
     }
 
     impl WorksPort for Port {
@@ -1345,9 +1387,13 @@ mod tests {
             true
         }
         fn can_again(&self, _id: &str) -> Result<String, String> {
+            if self.resumable.load(std::sync::atomic::Ordering::Relaxed) {
+                return Ok("Опечатка в README".into());
+            }
             Err("no".into())
         }
-        fn again(&self, _id: &str, _text: &str, _resume: &str) -> Result<(), String> {
+        fn again(&self, id: &str, text: &str, _resume: &str) -> Result<(), String> {
+            locked(&self.again).push((id.to_string(), text.to_string()));
             Ok(())
         }
         fn doing(&self, _id: &str) -> Option<FolderDoing> {
@@ -1443,6 +1489,50 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("never: {what}");
+    }
+
+    /// Section 10 of docs/plans/always-on.md: a work in a folder a stop cut goes on by itself in its agent's session
+    /// (`--resume`), as «продолжай» goes on with it. Where it cannot go on (no folder there) it stays interrupted.
+    #[tokio::test]
+    async fn a_work_in_a_folder_a_stop_cut_goes_on_in_its_session_by_itself() {
+        let db = Arc::new(crate::storage::Db::memory());
+        let begin = |db: &Arc<crate::storage::Db>, resumable: bool| {
+            let layer = TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new());
+            let executor = FolderExecutor::new(&layer);
+            let port = Arc::new(Port::default());
+            port.resumable.store(resumable, std::sync::atomic::Ordering::Relaxed);
+            executor.attach(port.clone());
+            let giver = port.clone();
+            executor.set_giver(Arc::new(move || Some(giver.clone() as Arc<dyn WorksPort>)));
+            (layer, executor, port)
+        };
+        let (layer, executor, _) = begin(&db, false);
+        layer.start_folder_said(admin(), "поправь опечатку в README", Some("сайт"), None).expect("begun");
+        let work = layer.works.of_target(FOLDER_EXECUTOR, "w1").expect("the work");
+        assert!(work.going());
+        drop((layer, executor));
+
+        // The gateway stopped in the middle and started again.
+        let (layer, _executor, port) = begin(&db, true);
+        assert_eq!(layer.works.get(&work.id).map(|work| work.state), Some(WorkState::Interrupted));
+        layer.restarted().await;
+        let words = pack::of(Lang::Ru).work.folder.resume_prompt;
+        assert_eq!(*locked(&port.again), [("w1".to_string(), words.to_string())], "on in its session");
+        let next = layer.works.going_on(FOLDER_EXECUTOR, "w1").expect("goes on");
+        assert!(next.again && next.id != work.id, "a new record of the same work");
+        layer.restarted().await;
+        assert_eq!(locked(&port.again).len(), 1, "once");
+
+        // A folder that is not there: the work stays interrupted, nothing asked.
+        let db = Arc::new(crate::storage::Db::memory());
+        let (layer, executor, _) = begin(&db, false);
+        layer.start_folder_said(admin(), "поправь опечатку в README", Some("сайт"), None).expect("begun");
+        drop((layer, executor));
+        let (layer, _executor, port) = begin(&db, false);
+        layer.restarted().await;
+        assert!(locked(&port.again).is_empty());
+        let cut = layer.works.of_target(FOLDER_EXECUTOR, "w1").expect("the work");
+        assert_eq!((cut.state, cut.question.is_none()), (WorkState::Interrupted, true));
     }
 
     /// Stage 5: a phrase begins a work in a folder found by its name — only the admin's, only while a helper gives
@@ -1838,6 +1928,12 @@ mod tests {
         assert!(doing_line(words, &FolderDoing::Waits(Some(0))).starts_with("ждёт лимита до "));
         assert_eq!(title_of("страница контактов с формой. И ещё валидация."), "Страница контактов с формой");
         assert_eq!(title_of("напиши в файл poems2.md пять стихов"), "Напиши в файл poems2.md пять стихов");
+        // The marks an agent leaves for itself are not the task's words (the hand check of 05.12).
+        assert_eq!(
+            title_of("Проверь курс биткоина и сообщи его человеку (задача DuoWave dw-18c3a2f0)"),
+            "Проверь курс биткоина и сообщи его человеку"
+        );
+        assert_eq!(title_of("[dw-1a2b] сравни (дешёвые) отели"), "Сравни (дешёвые) отели");
     }
 
     #[test]

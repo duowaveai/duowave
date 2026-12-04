@@ -265,9 +265,15 @@ pub struct CallsSkill {
     telegram: Arc<dyn MessengerAccess>,
     speaker: RwLock<Option<Arc<dyn Speaker>>>,
     relay: RwLock<Option<Arc<dyn MessageRelay>>>,
+    /// The inbox's entry (docs/plans/always-on.md, stage 1): a contact's message is written down first and told by a
+    /// turn of its own, so two messages in a row make one. None (a test, the start): told at once, as before.
+    entry: RwLock<Option<MessageEntry>>,
     /// By the identity the link lets into the room.
     invites: Mutex<HashMap<String, Invite>>,
 }
+
+/// Writes a contact's message into the inbox: whether it was taken.
+pub type MessageEntry = Arc<dyn Fn(&IncomingMessage) -> bool + Send + Sync>;
 
 impl CallsSkill {
     pub fn new(
@@ -282,8 +288,14 @@ impl CallsSkill {
             telegram,
             speaker: RwLock::new(None),
             relay: RwLock::new(None),
+            entry: RwLock::new(None),
             invites: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// From now on a contact's message goes into the inbox first.
+    pub fn set_entry(&self, entry: MessageEntry) {
+        *self.entry.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(entry);
     }
 
     pub fn attach_speaker(&self, speaker: Arc<dyn Speaker>) {
@@ -549,12 +561,24 @@ impl CallsSkill {
 
     /// A contact's message in Telegram: its text said, its voice played after a word of who sent it.
     pub fn on_message(&self, message: IncomingMessage) {
+        let entry = self.entry.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if entry.is_some_and(|entry| entry(&message)) {
+            return;
+        }
         let me = self.me.clone();
         tokio::spawn(async move {
             if let Some(me) = me.upgrade() {
                 me.deliver(message).await;
             }
         });
+    }
+
+    /// A message the inbox's turn tells (docs/plans/always-on.md): relayed and said as an untold one is. Whether it
+    /// reached a station here or one this computer helps.
+    pub async fn tell(&self, message: IncomingMessage) -> bool {
+        let passed = self.relay().map_or(0, |relay| relay.pass_on(&message));
+        let played = self.play(&message).await;
+        played || passed > 0
     }
 
     /// Said or played on the stations at this gateway, and handed on to the stations this computer helps. Live 11.11:

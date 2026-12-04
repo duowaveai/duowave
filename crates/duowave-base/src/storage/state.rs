@@ -61,6 +61,11 @@ impl<T: Serialize + DeserializeOwned + Clone + Send + Sync> StateStore<T> {
         &self.kind
     }
 
+    /// The database it keeps its records in: a source moving them elsewhere once (clock/rows.rs).
+    pub fn db(&self) -> &Arc<Db> {
+        &self.db
+    }
+
     /// The device's records (a copy).
     pub fn get(&self, device: &str) -> Vec<T> {
         self.data.read().unwrap().get(device).cloned().unwrap_or_default()

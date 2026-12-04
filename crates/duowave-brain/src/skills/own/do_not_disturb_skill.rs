@@ -33,6 +33,12 @@ pub fn is_on() -> bool {
     on_at(ON_SINCE.load(Ordering::SeqCst), now_ms())
 }
 
+/// Until when the mode holds as far as the gateway knows: its lapse; none — off.
+pub fn until() -> Option<u64> {
+    let since = ON_SINCE.load(Ordering::SeqCst);
+    on_at(since, now_ms()).then_some(since + LAPSE_MS)
+}
+
 fn on_at(since: u64, now: u64) -> bool {
     since != 0 && now.saturating_sub(since) < LAPSE_MS
 }

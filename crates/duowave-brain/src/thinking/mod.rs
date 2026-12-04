@@ -125,6 +125,39 @@ struct Inner {
     sense: crate::sense::Sense,
     /// The agents that spoke last on each device: a reply in the window is theirs.
     talks: agent::Talks,
+    /// A phrase came: the background turn of its conversation gives way (docs/plans/always-on.md, section 1).
+    live: OnceLock<Live>,
+    /// «Распределитель» beside the turn (docs/plans/always-on.md, R3).
+    beside: OnceLock<Beside>,
+}
+
+/// What a phrase tells the background lane as it comes: its conversation's turn stops at its next step.
+pub type Live = Arc<dyn Fn(&Phrase) + Send + Sync>;
+
+/// «Распределитель» beside Thinking in the live lane (docs/plans/always-on.md, R3): the phrase, who said it, and where
+/// its line for the turn's next round goes.
+pub type Beside = Arc<dyn Fn(&Phrase, &crate::core::identity::Principal, Nudge) + Send + Sync>;
+
+/// «Распределитель»'s line for a turn's next round: put beside the turn, taken once at a round's border, as words
+/// added on the way. Put after the turn ended, it is never read.
+#[derive(Clone, Default)]
+pub struct Nudge(Arc<Mutex<Option<String>>>);
+
+impl Nudge {
+    pub fn put(&self, text: String) {
+        *lock(&self.0) = Some(text);
+    }
+
+    pub fn take(&self) -> Option<String> {
+        lock(&self.0).take()
+    }
+}
+
+/// A phrase «Распределитель» looks at beside the turn: not an answer to our own question.
+fn for_beside(phrase: &Phrase) -> bool {
+    !matches!(phrase.opened, door::Opened::Window | door::Opened::Tap)
+        && phrase.context.answer_to.is_none()
+        && !phrase.text.trim().is_empty()
 }
 
 /// How often the expected round times are counted again from the lines.
@@ -153,8 +186,20 @@ impl OurThinking {
                 dialogs: Arc::new(hands::Dialogs::default()),
                 spoken: hands::Spoken::default(),
                 expected: Mutex::new(None),
+                live: OnceLock::new(),
+                beside: OnceLock::new(),
             }),
         }
+    }
+
+    /// The live lane's right of way over the background one.
+    pub fn set_live(&self, live: Live) {
+        let _ = self.inner.live.set(live);
+    }
+
+    /// «Распределитель» beside each turn (R3).
+    pub fn set_beside(&self, beside: Beside) {
+        let _ = self.inner.beside.set(beside);
     }
 
     /// The setting `thinking` as it stands now.
@@ -439,7 +484,10 @@ impl Inner {
                     continue;
                 }
                 if let Some(notice) = notice_of(&found, home_speaker(&inner.deps.personas)) {
-                    inner.send(Outside::new(Unasked::Notice(notice)));
+                    // Through the outbox: its rules decide whether the window says it (always-on.md, section 5).
+                    if inner.deps.parts.talk.door_says(&found, &notice.text, notice.question.is_some()) {
+                        inner.send(Outside::new(Unasked::Notice(notice)));
+                    }
                 }
             }
         });
@@ -450,12 +498,16 @@ impl Inner {
         let pending = lock(&self.unsaid).remove(device);
         let Some(id) = pending else { return };
         let Some(work) = self.deps.parts.talk.works.get(&id).filter(|work| work.said_at.is_none()) else { return };
+        if self.deps.parts.talk.hushed() {
+            return;
+        }
         if let Some(notice) = notice_of(&work, home_speaker(&self.deps.personas)) {
             self.send(Outside::new(Unasked::Notice(notice)));
         }
     }
 
     /// One turn, from the phrase to `end`.
+    #[allow(clippy::too_many_arguments)]
     async fn run(
         self: Arc<Self>,
         phrase: Phrase,
@@ -464,6 +516,7 @@ impl Inner {
         cancel: CancellationToken,
         record: line::Record,
         agent: agent::Agent,
+        nudge: Nudge,
     ) -> Ended {
         let parts = &self.deps.parts;
         let principal = (self.deps.people)(phrase.who.person.as_deref());
@@ -523,6 +576,7 @@ impl Inner {
             expected: OurThinking { inner: self.clone() }.expected(&settings),
             agent: &agent,
             sense: &|kind, text, data| self.ask(&record, kind, text, phrase.lang.as_deref(), data),
+            nudge,
             place: (!phrase.hands.is_empty()).then(|| {
                 Arc::new(hands::Place {
                     parts: parts.clone(),
@@ -699,6 +753,17 @@ impl door::Thinking for OurThinking {
             &inner.talks,
         );
         let speaker = agent.id.clone().or_else(|| home_speaker(&inner.deps.personas));
+        // The live lane has the right of way: a background turn of the same conversation stops at its next step.
+        if let Some(live) = inner.live.get() {
+            live(&phrase);
+        }
+        // «Распределитель» beside the turn (docs/plans/always-on.md, R3): the same phrase at the same time; what it did
+        // reaches the turn's next round.
+        let nudge = Nudge::default();
+        if let Some(beside) = inner.beside.get().filter(|_| for_beside(&phrase)) {
+            let principal = (inner.deps.people)(phrase.who.person.as_deref());
+            beside(&phrase, &principal, nudge.clone());
+        }
         let (sender, receiver) = mpsc::unbounded();
         let cancel = CancellationToken::new();
         let out = Out::new(sender, &phrase.turn, speaker, cancel.clone());
@@ -710,8 +775,10 @@ impl door::Thinking for OurThinking {
         let watch_ms = settings.line.next.watch_ms;
         tokio::spawn(async move {
             let named = matches!(agent.by, "to" | "window");
-            let ended =
-                inner.clone().run(phrase.clone(), settings, out.clone(), cancel, record.clone(), agent.clone()).await;
+            let ended = inner
+                .clone()
+                .run(phrase.clone(), settings, out.clone(), cancel, record.clone(), agent.clone(), nudge)
+                .await;
             // A word's agent keeps the device's talk for its window; anyone else lets it go.
             if named {
                 inner.talks.spoke(&device, &agent);

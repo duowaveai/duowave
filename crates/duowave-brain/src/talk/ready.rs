@@ -306,9 +306,50 @@ impl TalkLayer {
             return;
         };
         self.told(&work, if end.is_some() { "done" } else { state.as_str() });
-        if touched_on(&work) != COMPUTER {
-            self.say_on_station(work.id.clone(), true);
+        self.ready_aloud(&work);
+    }
+
+    /// After a start (docs/plans/always-on.md, section 10): the works the stop cut. One whose executor resumes its own
+    /// session goes on by itself, where it was, as «продолжай» goes on with it: an agent in a folder by `--resume`, an
+    /// agent of its own by its session. A thing of the workshop is asked about once, as a work not finished is:
+    /// «…: работа прервалась. Продолжить?», and «да» finishes it. The rest stay `interrupted`: a background tool's paid
+    /// run, an app's task, a work with no thing yet are not run again unasked.
+    pub async fn restarted(self: &Arc<Self>) {
+        for work in self.works.cut_at_start() {
+            let Some(executor) = self.executor(&work.executor) else { continue };
+            if executor.resumes(&work) {
+                let pack = pack::of(self.lang(work.device()));
+                let label = format!("{}{}", pack.work.label, work.id);
+                match self.add(work.origin.clone(), pack.work.folder.resume_prompt, Some(&label), false).await {
+                    Ok(_) => {
+                        tracing::info!(target: "talk", "work {}: cut by the stop, goes on in its session", work.id)
+                    }
+                    Err(refusal) => {
+                        tracing::info!(target: "talk", "work {}: cut by the stop, did not go on: {refusal:?}", work.id)
+                    }
+                }
+            } else if work.kind == super::works::APP && work.target.is_some() {
+                self.ask_after_cut(work);
+            }
         }
+    }
+
+    /// «…: работа прервалась. Продолжить?»: the cut work waits as one not finished, and its line goes as «Готово» does.
+    fn ask_after_cut(self: &Arc<Self>, work: Work) {
+        let say = &pack::of(self.lang(work.device())).work.say;
+        let line = fill(say.cut_line, &[("title", &work.title)]);
+        let question = Question::new(line.clone(), now_ms() + ANSWER_FOR.as_millis() as u64, Kind::Unfinished);
+        let Some(work) = self.works.update(&work.id, |work| {
+            work.state = WorkState::Unfinished;
+            work.result = Some(WorkResult { line: line.clone(), ..WorkResult::default() });
+            work.question = Some(question);
+            work.said_at = None;
+        }) else {
+            return;
+        };
+        tracing::info!(target: "talk", "work {}: cut by the stop, the person is asked to go on", work.id);
+        self.told(&work, "unfinished");
+        self.ready_aloud(&work);
     }
 
     /// A background work's «Готово» (docs/plans/long-tools.md, point 3): the frame is the pack's — the title, «готово»
@@ -333,6 +374,9 @@ impl TalkLayer {
                     .unwrap_or_else(|| words.waiting_answer.trim_end_matches('.').to_lowercase());
                 (fill(words.failed, &[("title", &title), ("why", &why)]), None)
             }
+            // An agent's own timer's news is its result alone: the task's words are the agent's own note, not the
+            // person's (the hand check of 05.12: «Проверь курс биткоина и сообщи его человеку…» in the journal).
+            (_, Some(summary)) if agent_source(&work).is_some() => (capitalized(summary.trim()), None),
             (_, Some(summary)) if told.more.is_some() => {
                 let ready = fill(words.ready, &[("title", &title), ("summary", summary)]);
                 (format!("{ready} {}", words.more_q), Some(Kind::More))
@@ -363,10 +407,86 @@ impl TalkLayer {
             self.told(&work, "quiet");
             return;
         }
-        self.told(&work, if failed { "failed" } else { "ready" });
-        if touched_on(&work) != COMPUTER {
-            self.say_on_station(work.id.clone(), true);
+        if self.agent_news(&work, &line) {
+            return;
         }
+        self.told(&work, if failed { "failed" } else { "ready" });
+        self.ready_aloud(&work);
+    }
+
+    /// An agent's own timer's work (a watch, a rhythm it set itself) is its news (docs/plans/always-on.md, section 5):
+    /// it goes to the chat only through the outbox, as the agent's (`agent-<id>`), so its freedom, the quiet hours and
+    /// the judge decide and «Журнал» on its sheet shows it. «Рассказать подробнее?» does not make it a question. True:
+    /// the outbox took it, and the work's own line is not written.
+    fn agent_news(self: &Arc<Self>, work: &Work, line: &str) -> bool {
+        let Some(source) = agent_source(work) else { return false };
+        let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else { return false };
+        use crate::outbox::{NewItem, Why};
+        let why = if asks_for_real(work) { Why::Question } else { Why::News };
+        let item = NewItem::new(&crate::inbox::keys::work(&work.id), &source, why, crate::door::Urgency::Now, line)
+            .device(Some(work.device()))
+            .card(serde_json::json!({ "work": work.id }));
+        self.told(work, "quiet");
+        if let Err(outcome) = outbox.put(item) {
+            tracing::info!(target: "talk", "work {}: the agent's news not put in the outbox ({outcome:?})", work.id);
+        }
+        true
+    }
+
+    /// «Готово» on the station where the work was touched last (docs/plans/always-on.md, section 5): through the
+    /// outbox when there is one, so rules A keep it off the speaker in quiet hours and under «Не беспокоить», and
+    /// «Журнал» shows it; else said at once. Its card is in the chat already. The computer's panel says its own.
+    pub(super) fn ready_aloud(self: &Arc<Self>, work: &Work) {
+        let device = touched_on(work).to_string();
+        if device == COMPUTER {
+            return;
+        }
+        let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else {
+            self.say_on_station(work.id.clone(), true);
+            return;
+        };
+        use crate::outbox::{sources, NewItem, Why};
+        let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
+        // A person's work answers them; one an agent's own timer began is its news.
+        let own = work.origin.name.as_deref() == Some(super::agent_events::TIMER);
+        let why = if own { Why::News } else { Why::Asked };
+        let key = crate::inbox::keys::work(&work.id);
+        let item = NewItem::new(&key, &sources::work(&work.id), why, crate::door::Urgency::Now, &line)
+            .device(Some(&device))
+            .card(serde_json::json!({ "work": work.id }))
+            .no_chat();
+        if let Err(outcome) = outbox.put(item) {
+            tracing::info!(target: "talk", "work {}: «готово» not put in the outbox ({outcome:?})", work.id);
+        }
+    }
+
+    /// A work's line the computer's voice window says itself (the door's notice, docs/plans/always-on.md, section 5):
+    /// rules A decide at once and «Журнал» shows it. In quiet hours and under «Не беспокоить» it is not said: the work's
+    /// card is in the chat. An agent's own timer's work is its news, under its freedom. True: say it.
+    pub fn door_says(&self, work: &Work, line: &str, asks: bool) -> bool {
+        let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else { return true };
+        use crate::outbox::{sources, NewItem, Why};
+        let own = work.origin.name.as_deref() == Some(super::agent_events::TIMER);
+        let asks = asks && asks_for_real(work);
+        let why = if asks {
+            Why::Question
+        } else if own {
+            Why::News
+        } else {
+            Why::Asked
+        };
+        let key = crate::inbox::keys::work(&work.id);
+        let item = NewItem::new(&key, &sources::work(&work.id), why, crate::door::Urgency::Now, line)
+            .device(Some(COMPUTER))
+            .card(serde_json::json!({ "work": work.id }))
+            .idem("door")
+            .no_chat();
+        outbox.said_by(item, crate::outbox::Channel::Aloud, "door:computer").is_ok()
+    }
+
+    /// Whether nothing goes aloud now (the outbox's quiet hours, «Не беспокоить»): a line said again waits.
+    pub fn hushed(&self) -> bool {
+        self.outbox.get().and_then(std::sync::Weak::upgrade).is_some_and(|outbox| outbox.hushed())
     }
 
     /// «Верни как было» may undo this one: the device's voice put a new version of `target` on the desk now.
@@ -772,4 +892,72 @@ pub fn touched_on(work: &Work) -> &str {
         .chain([(work.device(), work.started_at)])
         .max_by_key(|(_, at)| *at)
         .map_or(work.device(), |(device, _)| device)
+}
+
+/// The first letter in upper case.
+fn capitalized(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// The agent whose own timer began the work: `agent-<id>`, the source its freedom and «Журнал» go by.
+pub(crate) fn agent_source(work: &Work) -> Option<String> {
+    let own = work.origin.name.as_deref() == Some(super::agent_events::TIMER);
+    work.system.clone().filter(|system| own && crate::outbox::sources::agent_of(system).is_some())
+}
+
+/// Whether the work's question waits for an answer: «Рассказать подробнее?» (`More`) only offers more, it is no
+/// question that may pass the quiet hours or an agent's freedom.
+fn asks_for_real(work: &Work) -> bool {
+    work.question.as_ref().and_then(|question| question.kind).is_some_and(|kind| kind != Kind::More)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::events::EventBus;
+    use crate::talk::origin::Activator;
+    use crate::talk::works::{NewWork, FOLDER};
+
+    fn work(timer: bool, system: Option<&str>, kind: Option<Kind>) -> Work {
+        let layer = TalkLayer::new(Some(Arc::new(crate::storage::Db::memory())), EventBus::new());
+        let mut origin = Origin::computer(Activator::Text);
+        if timer {
+            origin.name = Some(super::super::agent_events::TIMER.to_string());
+        }
+        let mut work = layer.works.create(NewWork {
+            kind: FOLDER,
+            face: None,
+            executor: "folder".into(),
+            target: None,
+            title: "Курс биткоина".into(),
+            brief: "Проверь курс биткоина".into(),
+            origin,
+            again: false,
+        });
+        work.system = system.map(str::to_string);
+        work.question = kind.map(|kind| {
+            serde_json::from_value::<Question>(serde_json::json!({ "text": "Рассказать подробнее?", "until": 0 }))
+                .map(|question| Question { kind: Some(kind), ..question })
+                .unwrap()
+        });
+        work
+    }
+
+    /// Hand check 05.12: what an agent's own timer brought is the agent's news, under its freedom, the quiet hours and
+    /// its «Журнал»; a person's task given to the agent is not.
+    #[test]
+    fn an_agents_timer_work_is_its_own_news() {
+        assert_eq!(agent_source(&work(true, Some("agent-k1"), None)).as_deref(), Some("agent-k1"));
+        assert_eq!(agent_source(&work(false, Some("agent-k1"), None)), None, "a person's task");
+        assert_eq!(agent_source(&work(true, None, None)), None, "no agent");
+    }
+
+    /// «Рассказать подробнее?» only offers more: it passes no quiet hours and no freedom as a question would.
+    #[test]
+    fn tell_more_is_no_real_question() {
+        assert!(!asks_for_real(&work(true, Some("agent-k1"), Some(Kind::More))));
+        assert!(asks_for_real(&work(true, Some("agent-k1"), Some(Kind::Unfinished))));
+        assert!(!asks_for_real(&work(true, Some("agent-k1"), None)));
+    }
 }

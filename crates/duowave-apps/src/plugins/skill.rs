@@ -597,6 +597,11 @@ impl OwnSkill for PluginSkill {
         self.talk.get().is_some() || self.host.upgrade().is_some_and(|host| host.has_phrases())
     }
 
+    fn ready(&self, intent: &Intent) -> bool {
+        let plugin = intent.params.get("plugin").and_then(Value::as_str).unwrap_or_default();
+        plugin.is_empty() || self.host.upgrade().is_none_or(|host| !host.waits_for_key(plugin))
+    }
+
     fn execute<'a>(
         &'a self,
         intent: &'a Intent,

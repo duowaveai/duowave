@@ -4,6 +4,10 @@
 //! `show_card`, each by a grant of the caller's `vgw_` key (`agent.say`, `agent.ask`, `agent.notify`, `agent.desk`),
 //! checked in the gateway on every call; a refusal comes back in words.
 //!
+//! The clock's tools (docs/plans/always-on.md, section 4): `follow_up`, `watch`, `timers`, `cancel_timer` by
+//! `agent.timers`, for an agent that takes tasks (connected by its address): a timer that comes is its task
+//! (talk/agent_events.rs). It sees and cancels only its own timers.
+//!
 //! An agent's results come as cards (docs/plans/own-agent/result-cards.md): `show_card` takes what it found in a fixed
 //! format (agent_cards.rs), its pictures and file are taken into the work's folder (agent_media.rs), and the card is
 //! kept with the work. `ask_choice` is the work's question with options. The format is in the tools' descriptions,
@@ -32,8 +36,14 @@ use futures::future::BoxFuture;
 use serde_json::{json, Map, Value};
 use tokio::sync::oneshot;
 
-use crate::core::identity::permissions::{title_of, AGENT_ASK, AGENT_DESK, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS};
+use crate::clock::tools::Asker;
+use crate::clock::Clock;
+use crate::core::identity::permissions::{
+    title_of, AGENT_ASK, AGENT_DESK, AGENT_MEMORY, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS, AGENT_TIMERS,
+};
 use crate::core::identity::Principal;
+use crate::door::Urgency;
+use crate::outbox::{sources, Channel, NewItem, Outbox, Why};
 use crate::platform::http::{ApiError, Body, Caller, Provides, RouteState, Uses};
 use crate::talk::system::{
     About, Can, Expects, Outcome, Question, Refusal, Reply, Seen, Status, SystemEvent, SystemListener, SystemReady,
@@ -53,6 +63,8 @@ const ASK_MAX: Duration = Duration::from_secs(300);
 const ALLOW_WAIT: Duration = Duration::from_secs(300);
 /// The most of a line said or written.
 const TEXT_MAX: usize = 500;
+/// How long `say` and `notify` wait for the outbox: a busy device keeps the line longer, and the call answers sooner.
+const SAY_WAIT: Duration = Duration::from_secs(20);
 /// The options of `ask_choice`: how many, and the most of one.
 const OPTIONS: std::ops::RangeInclusive<usize> = 2..=6;
 const OPTION_MAX: usize = 60;
@@ -88,6 +100,14 @@ pub struct HomeLine {
     media: OnceLock<Arc<dyn Media>>,
     /// The outside servers agents may use (agent_servers.rs). None: none are passed.
     servers: OnceLock<Arc<dyn Servers>>,
+    /// The one clock (docs/plans/always-on.md, section 4): an agent's own timers and watches by `agent.timers`.
+    clock: OnceLock<Weak<Clock>>,
+    /// The outbox (docs/plans/always-on.md, section 5): `say`, `notify` and the questions' phone notes go through
+    /// rules A. None: straight to the speaker and the phone, as before.
+    outbox: OnceLock<Weak<Outbox>>,
+    /// The home's memory (docs/plans/always-on.md, section 9): `recall`, `remember`, `forget` by `agent.memory`, with
+    /// the key's own viewer, so other people's private records never reach the agent.
+    memory: OnceLock<Weak<crate::memory::MemoryService>>,
 }
 
 /// A tool's grant.
@@ -98,8 +118,15 @@ fn grant_of(tool: &str) -> Option<&'static str> {
         "notify" => Some(AGENT_NOTIFY),
         // A card is a desk card's kin: the agents connected before get it without connecting again.
         "desk_card" | "task_step" | "show_card" => Some(AGENT_DESK),
+        "follow_up" | "watch" | "every" | "timers" | "cancel_timer" => Some(AGENT_TIMERS),
+        "recall" | "remember" | "forget" => Some(AGENT_MEMORY),
         _ => None,
     }
+}
+
+/// The clock's tools: a timer that comes wakes the agent with its task.
+fn timed(tool: &str) -> bool {
+    crate::clock::tools::NAMES.contains(&tool)
 }
 
 impl HomeLine {
@@ -113,7 +140,79 @@ impl HomeLine {
             talk: OnceLock::new(),
             media: OnceLock::new(),
             servers: OnceLock::new(),
+            clock: OnceLock::new(),
+            outbox: OnceLock::new(),
+            memory: OnceLock::new(),
         })
+    }
+
+    /// The memory the agents' `recall`, `remember` and `forget` use.
+    pub fn set_memory(&self, memory: &Arc<crate::memory::MemoryService>) {
+        let _ = self.memory.set(Arc::downgrade(memory));
+    }
+
+    /// The memory's own tools (memory/tools.rs), as they are offered now: none while it is off, no `remember` while it
+    /// is paused.
+    fn memory_tools(&self) -> Vec<crate::dialog::connectors::ToolContribution> {
+        use crate::dialog::connectors::Connector;
+        let Some(memory) = self.memory.get().and_then(Weak::upgrade) else { return Vec::new() };
+        crate::memory::tools::MemoryConnector::new(&memory).tools()
+    }
+
+    /// The outbox the agents' lines go through.
+    pub fn set_outbox(&self, outbox: &Arc<Outbox>) {
+        let _ = self.outbox.set(Arc::downgrade(outbox));
+    }
+
+    fn outbox(&self) -> Option<Arc<Outbox>> {
+        self.outbox.get().and_then(Weak::upgrade)
+    }
+
+    /// Nothing goes aloud now: the quiet hours or «Не беспокоить» by the outbox, else «Не беспокоить».
+    fn hushed(&self) -> bool {
+        match self.outbox() {
+            Some(outbox) => outbox.hushed(),
+            None => (self.quiet)(),
+        }
+    }
+
+    /// The key and the `why` of what an agent says, from the path, never from its words: during a task a person gave
+    /// it through DuoWave it is that work's answer (`asked`); anything it begins by itself, its own timers' tasks too,
+    /// is `news`.
+    fn path_of(&self, principal: &Principal, task: Option<&str>) -> (String, Why) {
+        let line = self.line_of(principal);
+        let task = task.filter(|task| line.knows(task)).map(str::to_string).or_else(|| line.only_going());
+        let work = task
+            .filter(|task| ours(task))
+            .and_then(|task| {
+                let talk = self.talk()?;
+                let id = talk.work_of(crate::talk::systems::SYSTEM_EXECUTOR, &task)?;
+                talk.works().get(&id)
+            })
+            .filter(|work| work.origin.name.as_deref() != Some(crate::talk::agent_events::TIMER));
+        match work {
+            Some(work) => (crate::inbox::keys::work(&work.id), Why::Asked),
+            None => (crate::inbox::keys::agent(&principal.id), Why::News),
+        }
+    }
+
+    /// The clock the agents' timers are kept on.
+    pub fn set_clock(&self, clock: &Arc<Clock>) {
+        let _ = self.clock.set(Arc::downgrade(clock));
+    }
+
+    /// The clock, when this caller's timers can wake it: its agent takes tasks (connected by its address), so a timer
+    /// that comes becomes its task (talk/agent_events.rs). An agent that only calls the line has nothing to wake.
+    fn clock_for(&self, principal: &Principal) -> Option<Arc<Clock>> {
+        let clock = self.clock.get().and_then(Weak::upgrade)?;
+        let system = self.systems.get(&crate::inbox::keys::agent(&principal.id))?;
+        system.can().anywhere.then_some(clock)
+    }
+
+    /// Who asks the clock: the agent, under its own name, waking itself.
+    fn asker_of(principal: &Principal) -> Asker {
+        let own = crate::inbox::keys::agent(&principal.id);
+        Asker { owner: own.clone(), key: own.clone(), root: own.clone(), executor: Some(own), keys: Vec::new() }
     }
 
     /// The talk whose works keep the agents' cards.
@@ -221,7 +320,13 @@ impl HomeLine {
             show_card_tool(),
             ask_choice_tool(),
         ];
-        let own = all.into_iter().filter(|tool| {
+        let clock = self.clock_for(principal).is_some();
+        let timers = crate::clock::tools::specs().into_iter().filter(|_| clock);
+        let memory = self.memory_tools().into_iter().map(|contribution| {
+            let tool = contribution.tool;
+            json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.parameters })
+        });
+        let own = all.into_iter().chain(timers).chain(memory).filter(|tool| {
             let name = tool["name"].as_str().unwrap_or_default();
             grant_of(name).is_some_and(|grant| crate::core::identity::can(Some(principal), grant))
         });
@@ -239,6 +344,25 @@ impl HomeLine {
         if !crate::core::identity::can(Some(principal), grant) {
             return Err(crate::tr!("У этого ключа нет права «{right}».", right = title_of(grant)));
         }
+        if grant == AGENT_MEMORY {
+            let offered = self.memory_tools().into_iter().find(|contribution| contribution.tool.name == tool);
+            let contribution = offered.ok_or_else(|| crate::tr!("Память сейчас выключена или на паузе."))?;
+            let context = crate::dialog::connectors::ToolContext {
+                principal: principal.clone(),
+                cancel: tokio_util::sync::CancellationToken::new(),
+                ear: None,
+                origin: None,
+            };
+            return (contribution.run)(args.clone(), context).await.map_err(|error| error.to_string());
+        }
+        if timed(tool) {
+            let clock = self
+                .clock_for(principal)
+                .ok_or_else(|| crate::tr!("Таймеры есть только у агента, которого DuoWave может разбудить задачей."))?;
+            let input = Value::Object(args.clone());
+            let answer = crate::clock::tools::call(&clock, &Self::asker_of(principal), tool, &input)?;
+            return Ok(answer.to_string());
+        }
         let text = |key: &str| {
             args.get(key)
                 .and_then(Value::as_str)
@@ -250,6 +374,13 @@ impl HomeLine {
         match tool {
             "say" => {
                 let line = needed("text")?;
+                if let Some(outbox) = self.outbox() {
+                    let (key, why) = self.path_of(principal, text("task").as_deref());
+                    let device = Some(room.as_str()).filter(|room| *room != "*");
+                    let item =
+                        NewItem::new(&key, &sources::agent(&principal.id), why, Urgency::Now, &line).device(device);
+                    return Ok(outcome_words(&outbox.send_within(item, SAY_WAIT).await));
+                }
                 if (self.quiet)() {
                     return Ok("not said: do not disturb is on".into());
                 }
@@ -258,7 +389,14 @@ impl HomeLine {
             }
             "notify" => {
                 let message = needed("text")?;
-                (self.notify)(format!("{}: {message}", principal.name)).await.map(|()| "sent".into())
+                let message = format!("{}: {message}", principal.name);
+                if let Some(outbox) = self.outbox() {
+                    let (key, why) = self.path_of(principal, text("task").as_deref());
+                    let item = NewItem::new(&key, &sources::agent(&principal.id), why, Urgency::Now, &message)
+                        .channel(Channel::Phone);
+                    return Ok(outcome_words(&outbox.send_within(item, SAY_WAIT).await));
+                }
+                (self.notify)(message).await.map(|()| "sent".into())
             }
             "desk_card" => {
                 self.line_of(principal).card(&needed("task")?, &needed("title")?, text("line"));
@@ -282,18 +420,36 @@ impl HomeLine {
                     .map(|seconds| Duration::from_secs(seconds.clamp(5, ASK_MAX.as_secs())))
                     .unwrap_or(ASK_WAIT);
                 let options = if tool == "ask_choice" { Some(options_of(args)?) } else { None };
+                let asked = match &options {
+                    Some(options) => format!("{question} ({})", options.join(" / ")),
+                    None => question.clone(),
+                };
+                let (key, _) = self.path_of(principal, text("task").as_deref());
+                let source = sources::agent(&principal.id);
+                let until = crate::utils::time::now_ms() + wait.as_millis() as u64;
                 // Quiet: the question goes to the phone too, and waits for its answer in «Работы».
-                if (self.quiet)() {
-                    let asked = match &options {
-                        Some(options) => format!("{question} ({})", options.join(" / ")),
-                        None => question.clone(),
-                    };
+                if self.hushed() {
                     let line = crate::tr!(
                         "{name} спрашивает: {question} Ответьте в «Работах».",
                         name = &principal.name,
                         question = &asked
                     );
-                    let _ = (self.notify)(line).await;
+                    match self.outbox() {
+                        Some(outbox) => {
+                            let item = NewItem::new(&key, &source, Why::Question, Urgency::Now, &line)
+                                .channel(Channel::Phone)
+                                .until(until)
+                                .no_chat();
+                            let _ = outbox.send_within(item, SAY_WAIT).await;
+                        }
+                        None => {
+                            let _ = (self.notify)(line).await;
+                        }
+                    }
+                } else if let Some(outbox) = self.outbox() {
+                    // Asked by voice as the work's question: «Журнал» still shows it.
+                    let item = NewItem::new(&key, &source, Why::Question, Urgency::Now, &asked).until(until).no_chat();
+                    let _ = outbox.record(item, "voice");
                 }
                 let line = self.line_of(principal);
                 let task = text("task");
@@ -305,6 +461,41 @@ impl HomeLine {
             "show_card" => self.show_card(principal, args).await,
             _ => Err(crate::tr!("Такого инструмента нет: {tool}.", tool = tool)),
         }
+    }
+}
+
+/// What became of an agent's line, in words for its model (docs/plans/always-on.md, section 5).
+fn outcome_words(outcome: &crate::outbox::Outcome) -> String {
+    use crate::outbox::{Outcome, Reason};
+    let at = |until: u64| {
+        chrono::DateTime::from_timestamp_millis(until as i64)
+            .map(|at| at.with_timezone(&crate::talk::chat::home_zone()).format("%H:%M").to_string())
+            .unwrap_or_default()
+    };
+    let why = |reason: &Reason| match reason {
+        Reason::Freedom => "the person asked to hear from you only when they ask",
+        Reason::Offers => "the person asked to hear from you only when it matters, with no offers",
+        Reason::DayLimit => "your news for today reached its limit",
+        Reason::QuietHours => "quiet hours",
+        Reason::Dnd => "do not disturb is on",
+        Reason::Fuse => "too many lines from you lately",
+        Reason::Same => "it was said already",
+        Reason::Skipped => "the person skipped your last lines",
+        Reason::Late => "too late",
+        Reason::At => "waits for its time",
+        Reason::Judge => "kept for later",
+    };
+    match outcome {
+        Outcome::Sent(via) if via.starts_with("speaker") => "said".into(),
+        Outcome::Sent(via) if via == "phone" => "sent".into(),
+        Outcome::Sent(_) => "written to the chat".into(),
+        Outcome::NextTalk => "written to the chat; said at the person's next talk".into(),
+        Outcome::Going => "on its way: the device near the person is busy".into(),
+        Outcome::Quiet => "kept quiet: written to the chat with no sound".into(),
+        Outcome::Held { until, reason } => format!("held till {}: {}", at(*until), why(reason)),
+        Outcome::Dropped(reason) => format!("not said: {}", why(reason)),
+        Outcome::Same(_) => "not said again: it was said already".into(),
+        Outcome::Gone => "not said: nothing can deliver it now".into(),
     }
 }
 
@@ -326,7 +517,7 @@ impl HomeLine {
         let task = passed.take_task(&mut arguments).filter(|task| line.knows(task)).or_else(|| line.only_going());
         if passed.asks {
             let request = passed.request(&arguments);
-            if (self.quiet)() {
+            if self.hushed() {
                 let note = crate::tr!(
                     "{name} спрашивает: {question}. Разрешить? Ответьте в «Работах».",
                     name = &principal.name,
@@ -979,6 +1170,131 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         panic!("never: {what}");
+    }
+
+    /// Memory for agents (docs/plans/always-on.md, section 9): a fact said in a voice talk is found by `recall` with
+    /// `agent.memory`, never without it, and once forgotten it is no longer found.
+    #[tokio::test]
+    async fn an_agent_recalls_by_agent_memory_and_a_forgotten_fact_is_gone() {
+        use crate::memory::model::{Origin as Said, Source};
+        use crate::memory::{MemoryService, Remember};
+        let config = crate::config::Config::for_tests(&crate::config::Env::default()).dialog;
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = EventBus::new();
+        let settings = Arc::new(crate::settings::SettingsService::new(db.clone(), events.clone()));
+        let personas = Arc::new(
+            crate::dialog::PersonaService::new(&config, db.clone(), settings.clone(), events.clone()).unwrap(),
+        );
+        let memory = Arc::new(MemoryService::new(db, settings, events, personas));
+        let bench = bench();
+        bench.line.set_memory(&memory);
+        let voice = Said::station_voice(Some("kitchen"), Some("alice"));
+        let fact = Remember { fact: "У Маши аллергия на орехи".into(), ..Remember::default() };
+        memory.remember(fact, voice, Source::Voice, None).unwrap();
+        let without = key(&[AGENT_SAY]);
+        let listed = |principal: &Principal| -> Vec<String> {
+            bench.line.tools(principal).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert!(!listed(&without).contains(&"recall".to_string()));
+        assert!(bench.line.call(&without, "recall", &args(json!({"query": "Маша"}))).await.is_err());
+        let agent = key(&[AGENT_MEMORY]);
+        assert!(["recall", "remember", "forget"].iter().all(|name| listed(&agent).contains(&name.to_string())));
+        let found = bench.line.call(&agent, "recall", &args(json!({"query": "Маша орехи"}))).await.unwrap();
+        assert!(found.contains("аллергия на орехи"), "{found}");
+        let wrote = bench.line.call(&agent, "remember", &args(json!({"fact": "Маша любит груши"}))).await.unwrap();
+        assert!(wrote.starts_with("Remembered"), "{wrote}");
+        // «Забудь про орехи» by voice.
+        memory.forget("орехи", &memory.viewer(), None).unwrap();
+        let after = bench.line.call(&agent, "recall", &args(json!({"query": "Маша орехи"}))).await.unwrap();
+        assert!(!after.contains("орехи"), "{after}");
+    }
+
+    /// The outbox (docs/plans/always-on.md, section 5): an agent's `say` goes by rules A, and with «Только когда
+    /// прошу» its own news is refused in words and written down; `notify` goes to the phone.
+    #[tokio::test]
+    async fn an_agents_lines_go_by_rules_a_and_only_when_asked_refuses_its_own_news() {
+        use crate::outbox::{states, Freedom, AGENT_FREEDOM};
+        use crate::settings::definitions::{QuietHours, QUIET_HOURS};
+        struct Seen(Mutex<Vec<String>>);
+        #[async_trait]
+        impl crate::outbox::Channels for Seen {
+            async fn aloud(&self, item: &crate::outbox::Item) -> Option<String> {
+                self.0.lock().unwrap().push(format!("aloud:{}", item.text));
+                Some("speaker:*".into())
+            }
+            async fn chat(&self, _item: &crate::outbox::Item, _quiet: bool) -> bool {
+                true
+            }
+            async fn phone(&self, item: &crate::outbox::Item) -> bool {
+                self.0.lock().unwrap().push(format!("phone:{}", item.text));
+                true
+            }
+        }
+        let bench = bench();
+        let db = Arc::new(crate::storage::Db::memory());
+        let settings = Arc::new(crate::settings::SettingsService::new(db.clone(), EventBus::new()));
+        settings.set(&QUIET_HOURS, &QuietHours { from: 0, to: 0 }, None).unwrap();
+        let zone = Arc::new(|| -> chrono_tz::Tz { "Europe/Moscow".parse().unwrap() });
+        let outbox = Outbox::new(db, settings.clone(), false, zone, Arc::new(|| None));
+        let seen = Arc::new(Seen(Mutex::new(Vec::new())));
+        outbox.set_channels(seen.clone());
+        bench.line.set_outbox(&outbox);
+        let agent = key(&[AGENT_SAY, AGENT_NOTIFY]);
+        let said = bench.line.call(&agent, "say", &args(json!({"text": "Билет подешевел"}))).await.unwrap();
+        assert_eq!(said, "said");
+        let sent = bench.line.call(&agent, "notify", &args(json!({"text": "Отчёт готов"}))).await.unwrap();
+        assert_eq!(sent, "sent");
+        assert_eq!(*seen.0.lock().unwrap(), ["aloud:Билет подешевел", "phone:Hermes: Отчёт готов"]);
+        assert!(bench.said.lock().unwrap().is_empty(), "nothing straight to the speaker");
+        // «Только когда прошу»: the agent's own news is refused in words and written down.
+        let freedom = std::collections::BTreeMap::from([("a1b2c3d4e5f6".to_string(), Freedom::Asked)]);
+        settings.set(&AGENT_FREEDOM, &freedom, None).unwrap();
+        let refused = bench.line.call(&agent, "say", &args(json!({"text": "Я тут подумал"}))).await.unwrap();
+        assert!(refused.starts_with("not said: the person asked"), "{refused}");
+        let written = outbox.journal(Some("agent-a1b2c3d4e5f6"), 10);
+        assert_eq!((written[0].state.as_str(), written[0].reason.as_deref()), (states::DROPPED, Some("freedom")));
+    }
+
+    /// The clock's tools (docs/plans/always-on.md, section 4): only for an agent DuoWave can wake with a task, each sees
+    /// and cancels only its own timers, and a timer wakes the agent itself.
+    #[tokio::test]
+    async fn an_agent_that_takes_tasks_sets_its_own_timers_by_agent_timers() {
+        use crate::clock::Clock;
+        use crate::talk::system::stand_in::StandIn;
+        let bench = bench();
+        let db = Arc::new(crate::storage::Db::memory());
+        let inbox = crate::inbox::Inbox::new(db.clone(), false);
+        let clock = Clock::new(db, inbox, Arc::new(|| "Europe/Moscow".parse().unwrap()), Arc::new(|| true));
+        bench.line.set_clock(&clock);
+        let agent = key(&[AGENT_TIMERS]);
+        let names = |principal: &Principal| -> Vec<String> {
+            bench.line.tools(principal).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+        };
+        // An agent that only calls the line: nothing would wake it.
+        assert!(names(&agent).is_empty());
+        let watch = args(json!({"what": "Проверь цену билета", "every": "1h"}));
+        assert!(bench.line.call(&agent, "watch", &watch).await.unwrap_err().contains("разбудить"));
+        // Connected by its address: its system takes tasks.
+        let can = Can { start: true, anywhere: true, ..Can::default() };
+        bench.line.systems.add(Arc::new(StandIn::new("agent-a1b2c3d4e5f6", can.clone())));
+        assert_eq!(names(&agent), ["follow_up", "watch", "every", "timers", "cancel_timer"]);
+        let set: Value = serde_json::from_str(&bench.line.call(&agent, "watch", &watch).await.unwrap()).unwrap();
+        let id = set["id"].as_str().unwrap().to_string();
+        let timer = clock.get(&id).unwrap();
+        assert_eq!((timer.owner.as_str(), timer.key.as_str()), ("agent-a1b2c3d4e5f6", "agent-a1b2c3d4e5f6"));
+        assert_eq!(timer.executor.as_deref(), Some("agent-a1b2c3d4e5f6"));
+        let listed = bench.line.call(&agent, "timers", &Map::new()).await.unwrap();
+        assert!(listed.contains(&id), "{listed}");
+        // Another key with the same grant sees none of it and cancels nothing.
+        let other = Principal { id: "ffffffffffff".into(), ..key(&[AGENT_TIMERS]) };
+        bench.line.systems.add(Arc::new(StandIn::new("agent-ffffffffffff", can)));
+        assert!(!bench.line.call(&other, "timers", &Map::new()).await.unwrap().contains(&id));
+        assert!(bench.line.call(&other, "cancel_timer", &args(json!({"id": id}))).await.is_err());
+        assert!(clock.get(&id).is_some());
+        // Without the grant: refused in words.
+        assert!(bench.line.call(&key(&[AGENT_SAY]), "timers", &Map::new()).await.is_err());
+        bench.line.call(&agent, "cancel_timer", &args(json!({"id": id}))).await.unwrap();
+        assert!(clock.get(&id).is_none());
     }
 
     /// Each tool by its grant: a key sees and calls only what it was given, and a refusal says why in words.

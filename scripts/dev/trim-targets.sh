@@ -9,6 +9,8 @@
 #     dependency no build has read that long: an old version, a build with other flags;
 #   - our own crates' build units and incremental state go after TRIM_OWN_DAYS days unread (default 2): each worktree
 #     builds its own, they are the bulk of what removed worktrees leave behind, and a minute builds them again.
+#   - loose object files (`*.o`) in each `deps` folder that belong to no unit any more or are left over from a rebuild of
+#     one that is still in use — see `sweep_objects` below;
 # If all the folders together still take more than TRIM_LIMIT_GB (default 80), next go, in this order: profile and
 # platform folders no build used within a day (least recently used first), incremental state, our own crates' units
 # unread for 12 hours, and only last a folder some build used today — which then builds from scratch.
@@ -120,6 +122,48 @@ sweep() {
     }
 }
 
+# Loose object files. A macOS dev build keeps each code unit's object file (`<crate>-<hash>.<cgu>.rcgu.o`) beside the
+# unit's outputs in `deps`: the debuginfo (`debug = "line-tables-only"`) lives in those objects, the linked binary only
+# points at them. A rebuild of the same unit writes a new set and leaves the old one (7.7 GB in one worktree on
+# 05.12.2026), and a test binary deleted by hand leaves its objects with no binary (another 8.3 GB). Cargo does not
+# track these files: it checks the fingerprint and the outputs, so a test build stays fresh after they go (the next
+# `cargo test --no-run` took 0.75 s), and they are not needed to run anything. Two kinds go:
+#   - orphans: the unit hash has no `.rlib`, `.rmeta`, `.dylib` or executable (`<name>-<hash>`) left in `deps`;
+#   - stale: older than the unit's newest output by more than 15 minutes AND with a link count of 1. The incremental
+#     cache keeps a second hard link to the objects the last build reused: a count above 1 means "still current".
+# sh has no locals: the variables below carry an `obj_` prefix so they cannot clash with the callers'.
+sweep_objects() {
+    obj_deps=$1
+    find "$obj_deps" -maxdepth 1 -type f -exec stat -f '%m %l %N' {} + 2>/dev/null |
+        awk -v slack=900 '
+            {
+                time = $1; links = $2
+                name = $0; sub(/^[0-9]+ [0-9]+ /, "", name)
+                path = name; sub(/^.*\//, "", name)
+                if (name ~ /-[0-9a-f]{16}\..*\.rcgu\.o$/) {
+                    match(name, /-[0-9a-f]{16}\./); hash = substr(name, RSTART + 1, 16)
+                    objs[++n] = path; otime[n] = time; olinks[n] = links; ohash[n] = hash
+                } else if (name ~ /-[0-9a-f]{16}(\.(rlib|rmeta|dylib|so))?$/) {
+                    match(name, /-[0-9a-f]{16}(\.|$)/); hash = substr(name, RSTART + 1, 16)
+                    if (time > newest[hash]) newest[hash] = time
+                    has[hash] = 1
+                }
+            }
+            END {
+                for (i = 1; i <= n; i++) {
+                    h = ohash[i]
+                    if (!(h in has)) print objs[i]
+                    else if (olinks[i] == 1 && otime[i] < newest[h] - slack) print objs[i]
+                }
+            }' | tr '\n' '\0' >"$WORK/objects"
+    [ -s "$WORK/objects" ] || return 0
+    obj_size=$(xargs -0 du -sk <"$WORK/objects" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+    obj_count=$(tr -cd '\0' <"$WORK/objects" | wc -c | tr -d ' ')
+    echo "$obj_size" >>"$WORK/tally"
+    [ -n "$DRY" ] || xargs -0 rm -f <"$WORK/objects"
+    say "$obj_deps: $obj_count loose object file(s) (orphans, or older than their unit's newest output), $(gb "$obj_size") GB: $GONE"
+}
+
 # A build running now would lose files under it: wait for it to end.
 if [ -z "$DRY" ]; then
     waited=0
@@ -167,6 +211,15 @@ while IFS= read -r target; do
         done
         [ "$states" -eq 0 ] ||
             say "$profile: incremental state of $states crate(s) unread for $OWN_DAYS+ days, $(gb "$freed") GB: $GONE"
+    done
+done <"$WORK/targets"
+
+# Loose object files of every deps folder (also the platform folders' ones), after the unit passes above.
+while IFS= read -r target; do
+    for deps in "$target"/*/deps "$target"/*/*/deps; do
+        [ -d "$deps" ] || continue
+        ! dropped "$deps" || continue
+        sweep_objects "$deps"
     done
 done <"$WORK/targets"
 

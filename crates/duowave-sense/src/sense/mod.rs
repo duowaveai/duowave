@@ -1,34 +1,45 @@
 //! «Чутьё» (docs/plans/audio-thinking-contract.md, «Чутьё»): one service with one way to ask, used by both sides of
 //! the door. A kind of question and its state go in; a pick among the options, with how sure, comes out.
 //!
-//! Each kind runs a cascade of steps: the words of the language pack first, then (stage 4) a small decision model at
-//! home, then the big model through the router. A step that is not sure passes the question on. Today there is the
-//! words step alone — the word lists (words.rs) and the thought's numbers (thought.rs), which were the talk layer's —, so
-//! every answer is `by: words`. The model steps come from above: the gateway gives them, so «Чутьё» stands right above
-//! the base floor and knows nothing of the brain.
+//! Each kind runs a cascade of steps: the words of the language pack first — the word lists (words.rs) and the
+//! thought's numbers (thought.rs), which were the talk layer's —, then the steps that wait for a model (models.rs): a
+//! small decision model, then the router seat «Чутьё». A step that is not sure passes the question on. The model steps
+//! come from above: the gateway gives them, so «Чутьё» stands right above the base floor and knows nothing of the
+//! brain.
+//!
+//! Two ways to ask. `ask` is synchronous and asks the words steps alone: the audio side's kinds keep it, so their speed
+//! does not change. `ask_async` runs the whole cascade, the model steps too, within the question's deadline
+//! (docs/plans/always-on.md, section 7).
 //!
 //! | Kind | Asked by | Question | Words step |
 //! |---|---|---|---|
 //! | `finished` | audio | is the thought over, or wait longer? | thought.rs |
 //! | `window` | audio | a phrase in the window: `close` it, or a phrase for Thinking | words.rs, `window.close` |
 //! | `for_us` | audio | is it ours, or the device's own assistant's (said with a station's word)? | the station's words |
-//! | `answer`, `work`, `quick`, `groups`, `profile` | Thinking | — | none yet: Thinking's own plan |
+//! | `answer`, `work`, `quick`, `groups`, `profile` | Thinking | — | Thinking's own (thinking/sense.rs) |
+//! | `route` | «Распределитель» | who takes this: the hands, Thinking, an agent, a work's system | the cards' names |
+//! | `speak` | the outbox's judge | an item rules A let through: `say`, `later`, `merge`, `quiet` | none |
 //!
-//! Every question goes to «Чутьё»'s journal (the log's target `sense`): the kind, the answer, the step, the time.
+//! Every question goes to the log (target `sense`): the kind, the answer, the step, the time. The kinds that opt in
+//! (`route`, `speak`) and any kind with a step in shadow go to the journal in the database too (journal.rs).
 
+pub mod journal;
+pub mod models;
 pub mod thought;
 pub mod words;
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::time::Instant;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
+pub use journal::Journal;
+pub use models::{Mode, ModelStep};
 pub use thought::{End, Thought};
 pub use words::Words;
 
 /// A kind of question.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
     Finished,
@@ -39,6 +50,58 @@ pub enum Kind {
     Quick,
     Groups,
     Profile,
+    /// «Распределитель»: who takes a request or an event (docs/plans/always-on.md, section 6).
+    Route,
+    /// The outbox's judge: whether an item goes now, later, merged or quiet (D8).
+    Speak,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 10] = [
+        Kind::Finished,
+        Kind::ForUs,
+        Kind::Window,
+        Kind::Answer,
+        Kind::Work,
+        Kind::Quick,
+        Kind::Groups,
+        Kind::Profile,
+        Kind::Route,
+        Kind::Speak,
+    ];
+
+    /// Its name, as the settings, the line and the journal write it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Kind::Finished => "finished",
+            Kind::ForUs => "for_us",
+            Kind::Window => "window",
+            Kind::Answer => "answer",
+            Kind::Work => "work",
+            Kind::Quick => "quick",
+            Kind::Groups => "groups",
+            Kind::Profile => "profile",
+            Kind::Route => "route",
+            Kind::Speak => "speak",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+
+    /// It writes every answer to the journal in the database, not only when a step of it is in shadow.
+    pub fn journals(self) -> bool {
+        matches!(self, Kind::Route | Kind::Speak)
+    }
+
+    /// Its own options, when a question gives none.
+    pub fn options(self) -> &'static [&'static str] {
+        match self {
+            Kind::Speak => &["say", "later", "merge", "quiet"],
+            _ => &[],
+        }
+    }
 }
 
 /// What the question is asked about: a piece's place in its thought, the words that belong to another assistant.
@@ -64,7 +127,11 @@ pub struct Question {
     pub state: State,
     /// What may be picked; empty — the kind's own options.
     pub options: Vec<String>,
+    /// How long the whole cascade may take (`ask_async`); None — `models::DEADLINE_MS`.
     pub deadline_ms: Option<u64>,
+    /// What it is about, as the journal keeps it (`ref`): an inbox batch, an outbox item, a thread. What the policy
+    /// did with the answer and what the person did next are written to its row by it.
+    pub about: Option<String>,
 }
 
 impl Question {
@@ -76,26 +143,70 @@ impl Question {
             state: State::default(),
             options: Vec::new(),
             deadline_ms: None,
+            about: None,
         }
+    }
+
+    /// What may be picked: the question's options, else its kind's own.
+    pub fn choices(&self) -> Vec<String> {
+        if self.options.is_empty() {
+            self.kind.options().iter().map(|option| option.to_string()).collect()
+        } else {
+            self.options.clone()
+        }
+    }
+
+    /// The phrase's language as a base code (`ru`, `en`): its own, else the household's, else the gateway's.
+    pub fn language(&self) -> String {
+        self.lang
+            .as_deref()
+            .and_then(crate::locale::normalize)
+            .or_else(|| crate::locale::text::household_now().as_deref().and_then(crate::locale::normalize))
+            .unwrap_or_else(|| crate::locale::SOURCE.to_string())
     }
 }
 
-/// Which step answered.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// Which step answered: the words, the small decision model, the router seat. In the order they are asked.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum By {
+    #[default]
     Words,
     Small,
     Model,
 }
 
+impl By {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            By::Words => "words",
+            By::Small => "small",
+            By::Model => "model",
+        }
+    }
+}
+
 /// An answer: the pick (None — nobody was sure), how sure of each option, the step and the time it took.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Answer {
     pub pick: Option<String>,
     pub p: Vec<(String, f32)>,
     pub by: By,
     pub ms: u64,
+    /// What else a model step said, as its kind asks: `why` in a few words, and for `speak`'s `later` the `until`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<serde_json::Value>,
+}
+
+impl Answer {
+    /// How sure of the pick: its own `p`, else 1 (a step that names a pick with no number is sure of it); no pick — the
+    /// highest `p`, if any.
+    pub fn sureness(&self) -> Option<f32> {
+        match &self.pick {
+            Some(pick) => Some(self.p.iter().find(|(option, _)| option == pick).map_or(1.0, |(_, p)| *p)),
+            None => self.p.iter().map(|(_, p)| *p).reduce(f32::max),
+        }
+    }
 }
 
 /// One step of the cascade: it answers the kinds it knows, or passes (None).
@@ -116,7 +227,7 @@ impl WordsStep {
     }
 
     fn sure(pick: &str) -> Option<Answer> {
-        Some(Answer { pick: Some(pick.to_string()), p: vec![(pick.to_string(), 1.0)], by: By::Words, ms: 0 })
+        Some(Answer { pick: Some(pick.to_string()), p: vec![(pick.to_string(), 1.0)], ..Answer::default() })
     }
 }
 
@@ -168,29 +279,50 @@ pub enum ForUs {
     Station,
 }
 
-/// «Чутьё»: its steps, asked in order.
+/// «Чутьё»: its words steps, asked in order, then its model steps (models.rs), and its journal.
 pub struct Sense {
     steps: Vec<Box<dyn Step>>,
+    models: Vec<Arc<dyn ModelStep>>,
+    journal: Option<Arc<Journal>>,
 }
 
 impl Sense {
     /// «Чутьё» with these steps, the first asked first.
     pub fn new(steps: Vec<Box<dyn Step>>) -> Sense {
-        Sense { steps }
+        Sense { steps, models: Vec::new(), journal: None }
     }
 
-    /// The cascade: the first step that is sure answers. Nobody sure — no pick, by the last step asked.
+    /// With the steps that wait for a model, from above: the small decision model is asked before the seat, whatever
+    /// the order given.
+    pub fn with_models(mut self, mut models: Vec<Arc<dyn ModelStep>>) -> Sense {
+        models.sort_by_key(|step| step.by());
+        self.models = models;
+        self
+    }
+
+    /// With the journal in the database.
+    pub fn with_journal(mut self, journal: Arc<Journal>) -> Sense {
+        self.journal = Some(journal);
+        self
+    }
+
+    /// The journal, when it has one: the policies write what they did with an answer, and what the person did next.
+    pub fn journal(&self) -> Option<&Arc<Journal>> {
+        self.journal.as_ref()
+    }
+
+    /// The words steps: the first that answers. An answer with no pick — they know the kind and nobody is sure.
+    fn words(&self, question: &Question) -> Option<Answer> {
+        self.steps.iter().find_map(|step| step.ask(question))
+    }
+
+    /// The cascade of the words steps: the first step that answers stands. Nobody — no pick, by the last step asked.
+    /// The model steps are never asked here (`ask_async`): the audio side's kinds keep this way, and their speed.
     pub fn ask(&self, question: &Question) -> Answer {
         let started = Instant::now();
-        let mut answer = None;
-        for step in &self.steps {
-            if let Some(found) = step.ask(question) {
-                answer = Some(found);
-                break;
-            }
-        }
+        let answer = self.words(question);
         let by = self.steps.last().map_or(By::Words, |step| step.by());
-        let mut answer = answer.unwrap_or(Answer { pick: None, p: Vec::new(), by, ms: 0 });
+        let mut answer = answer.unwrap_or(Answer { by, ..Answer::default() });
         answer.ms = started.elapsed().as_millis() as u64;
         tracing::debug!(target: "sense", kind = ?question.kind, pick = ?answer.pick, by = ?answer.by, ms = answer.ms, "asked");
         answer
@@ -229,17 +361,18 @@ impl Sense {
 }
 
 static HOME: LazyLock<Sense> = LazyLock::new(|| Sense::new(vec![Box::new(WordsStep)]));
-static SET: std::sync::OnceLock<Sense> = std::sync::OnceLock::new();
+static SET: std::sync::OnceLock<Arc<Sense>> = std::sync::OnceLock::new();
 
 /// The home's «Чутьё» as the gateway builds it, once at its start: its steps with the ones from above (Thinking's
-/// kinds by the talk layer's rules; the model steps later). False — it was set already.
-pub fn set_home(sense: Sense) -> bool {
+/// kinds by the talk layer's rules, the model steps) and its journal. The parts the gateway builds that ask it
+/// (the outbox's judge, «Распределитель») are given the same one. False — it was set already.
+pub fn set_home(sense: Arc<Sense>) -> bool {
     SET.set(sense).is_ok()
 }
 
 /// The home's «Чутьё»: as it was set, else its words step alone.
 pub fn home() -> &'static Sense {
-    SET.get().unwrap_or(&HOME)
+    SET.get().map_or(&HOME, |sense| sense.as_ref())
 }
 
 #[cfg(test)]

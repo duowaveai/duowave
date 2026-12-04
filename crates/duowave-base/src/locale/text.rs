@@ -22,6 +22,7 @@ use std::sync::{OnceLock, RwLock};
 const CATALOGS: &[(&str, &[&str])] = &[(
     "en",
     &[
+        include_str!("../../../../gateway/locales/en/always_on.json"),
         include_str!("../../../../gateway/locales/en/devices.json"),
         include_str!("../../../../gateway/locales/en/models.json"),
         include_str!("../../../../gateway/locales/en/own_agent.json"),

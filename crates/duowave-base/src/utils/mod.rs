@@ -160,6 +160,9 @@ pub mod test_stub {
     pub fn put_at(program: &Path) -> PathBuf {
         let built = built();
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+        // A new file, not the old one written over: macOS kills (signal 9) a program run before and then rewritten in
+        // place, as a test that puts the stub again after a «restart» does.
+        let _ = std::fs::remove_file(program);
         std::fs::copy(&built, program).unwrap();
         if cfg!(windows) && program.extension().is_none() {
             std::fs::copy(&built, program.with_extension("exe")).unwrap();

@@ -12,6 +12,8 @@
 //!
 //! The `*.module.ts` named in src/links are the Node gateway's, removed from the tree: git tag `node-gateway-last`.
 
+/// The always-on spine's channels and executors (docs/plans/always-on.md).
+pub mod always_on;
 pub mod app_player;
 pub mod bus_words;
 pub mod connectors;

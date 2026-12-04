@@ -35,6 +35,8 @@ pub struct Sources<'a> {
     pub desk: &'a [String],
     /// The workshop's door is open on this device.
     pub door: bool,
+    /// What went to the chat without a sound lately (`Outbox::now_lines`), newest first.
+    pub written: &'a [String],
     pub now: u64,
 }
 
@@ -176,6 +178,10 @@ pub fn block(pack: &Pack, sources: &Sources) -> String {
             lines.push(Line { text: base(words.recent, &[("end", end_words(pack, work))]), rank: 4 + recent as u8 });
         }
     }
+    // What went to the chat without a sound: the brain may mention it when asked what happened.
+    for text in sources.written {
+        lines.push(Line { text: fill(words.written, &[("text", text)]), rank: 3 });
+    }
     if lines.is_empty() && !sources.door {
         return String::new();
     }
@@ -316,7 +322,7 @@ mod tests {
         let works = vec![spanish, teacher, watering];
         let doing = |_: &Work| Some(Doing::Writing);
         let desk = vec!["Погода".to_string(), "Дела".to_string(), "Курс валют".to_string()];
-        let sources = Sources { works: &works, doing: &doing, desk: &desk, door: true, now };
+        let sources = Sources { works: &works, doing: &doing, desk: &desk, door: true, written: &[], now };
         let text = block(pack::of(Lang::Ru), &sources);
         assert_eq!(
             text,
@@ -334,9 +340,24 @@ mod tests {
 
         // Nothing goes on, the door is shut: no block — the desk alone is not news.
         let old = vec![work("1", "Полив", WorkState::Done, 0, Some(MIN))];
-        let quiet = Sources { works: &old, doing: &doing, desk: &desk, door: false, now: now + 2 * RECENT_MS };
+        let quiet =
+            Sources { works: &old, doing: &doing, desk: &desk, door: false, written: &[], now: now + 2 * RECENT_MS };
         assert_eq!(block(pack::of(Lang::Ru), &quiet), "");
-        assert_eq!(block(pack::of(Lang::Ru), &Sources { works: &[], doing: &doing, desk: &[], door: false, now }), "");
+        assert_eq!(
+            block(
+                pack::of(Lang::Ru),
+                &Sources { works: &[], doing: &doing, desk: &[], door: false, written: &[], now }
+            ),
+            ""
+        );
+
+        // What went to the chat without a sound makes a block of its own.
+        let written = vec!["Цена билета упала до 2900".to_string()];
+        let alone = Sources { works: &[], doing: &doing, desk: &[], door: false, written: &written, now };
+        assert_eq!(
+            block(pack::of(Lang::Ru), &alone),
+            "Сейчас (знай, не пересказывай без вопроса):\n- Написано в чат без звука: «Цена билета упала до 2900»."
+        );
     }
 
     #[test]
@@ -356,7 +377,10 @@ mod tests {
             .collect();
         let doing = |_: &Work| None;
         let desk: Vec<String> = (1..=30).map(|n| format!("Приложение {n}")).collect();
-        let text = block(pack::of(Lang::Ru), &Sources { works: &works, doing: &doing, desk: &desk, door: true, now });
+        let text = block(
+            pack::of(Lang::Ru),
+            &Sources { works: &works, doing: &doing, desk: &desk, door: true, written: &[], now },
+        );
         assert!(tokens(&text) <= BUDGET, "{} tokens: {text}", tokens(&text));
         assert!(text.contains("[р45]") && text.contains("[р41]"), "the works going on stay: {text}");
     }

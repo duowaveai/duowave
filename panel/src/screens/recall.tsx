@@ -51,7 +51,7 @@ import { KBox, KDoor, KHome, KPaw } from './char-icons';
 import { MemoryModelSetting, NightTab, SleepSettings } from './sleep';
 import '../kit/areas/set-char.css';
 
-export type MemoryTab = 'overview' | 'house' | 'night' | 'settings';
+export type MemoryTab = 'overview' | 'house' | 'wishes' | 'night' | 'settings';
 
 const kindTitles = (): Record<MemoryEntityKind, string> => ({
     household: tr.recall.kindHousehold,
@@ -200,7 +200,8 @@ function useMemoryPlace(): {
     openNight: (id?: string) => void;
 } {
     const linked = useLinkedItem('character', 'memory');
-    const tab: MemoryTab = linked.item === 'house' || linked.item === 'night' || linked.item === 'settings' ? linked.item : 'overview';
+    const tab: MemoryTab =
+        linked.item === 'house' || linked.item === 'wishes' || linked.item === 'night' || linked.item === 'settings' ? linked.item : 'overview';
     return {
         tab,
         entity: linked.query.e || null,
@@ -243,6 +244,7 @@ export function MemoryScreen() {
                 items={[
                     { id: 'overview', label: t.tabOverview },
                     { id: 'house', label: t.tabHouse },
+                    { id: 'wishes', label: t.tabWishes },
                     { id: 'night', label: t.tabNight },
                     { id: 'settings', label: t.tabSettings },
                 ]}
@@ -261,6 +263,7 @@ export function MemoryScreen() {
                     )}
                 </>
             )}
+            {place.tab === 'wishes' && <WishesTab />}
             {place.tab === 'night' && (
                 <NightTab
                     night={place.night}
@@ -982,6 +985,88 @@ function AddFact({ subjectId, onDone }: { subjectId: string; onDone: () => void 
                 </p>
             )}
         </form>
+    );
+}
+
+/**
+ * «Пожелания» (docs/plans/always-on.md, section 9): what the person wants of the home's helpers, how and when to tell
+ * them things. Read at every background wake: a timer, a watch, an agent's own task. Said by voice («Запомни, что я
+ * хочу, чтобы…») or written here. A wish is a record of memory like any other: a press shows where it came from.
+ */
+function WishesTab() {
+    const t = tr.recall;
+    const manage = can('memory.manage');
+    const [wishes, setWishes] = useState<MemoryFact[] | null>(null);
+    const [adding, setAdding] = useState(false);
+    const [text, setText] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const reread = () => {
+        api.memoryWishes()
+            .then(setWishes)
+            .catch((e) => setError(problemOf(e)));
+    };
+    useEffect(reread, []);
+    const act = (job: () => Promise<unknown>) => {
+        setError(null);
+        job()
+            .then(reread)
+            .catch((e) => setError(problemOf(e)));
+    };
+    const add = (event: Event) => {
+        event.preventDefault();
+        if (!text.trim()) return;
+        setBusy(true);
+        setError(null);
+        api.addMemoryWish(text.trim())
+            .then(() => {
+                setText('');
+                setAdding(false);
+                reread();
+            })
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <Section
+            aside={
+                manage &&
+                !adding && (
+                    <Button size="sm" kind="ghost" icon={<KPlus size={16} />} onClick={() => setAdding(true)}>
+                        {t.wish}
+                    </Button>
+                )
+            }
+        >
+            <p class="k-lead">{t.wishesLead}</p>
+            {adding && (
+                <form class="k-set-char-form" onSubmit={add}>
+                    <Input placeholder={t.wishPlaceholder} aria-label={t.wish} value={text} autoFocus onInput={(event) => setText(event.currentTarget.value)} />
+                    <div class="k-set-char-actions">
+                        <Button kind="dark" type="submit" busy={busy} disabled={!text.trim()}>
+                            {t.wishAdd}
+                        </Button>
+                        <Button kind="ghost" onClick={() => setAdding(false)}>
+                            {t.cancel}
+                        </Button>
+                    </div>
+                </form>
+            )}
+            {wishes === null && !error && <SkeletonRows rows={2} label={t.reading} />}
+            {wishes !== null && wishes.length === 0 && <Note>{t.wishesEmpty}</Note>}
+            {wishes !== null && wishes.length > 0 && (
+                <div class="k-group">
+                    {wishes.map((wish) => (
+                        <FactRow key={wish.id} fact={wish} manage={manage} onAct={act} />
+                    ))}
+                </div>
+            )}
+            {error && (
+                <p class="k-small k-set-char-error" role="alert">
+                    {error}
+                </p>
+            )}
+        </Section>
     );
 }
 

@@ -726,6 +726,18 @@ impl Connector for TalkConnector {
         vec![
             tool(start_tool(), |layer, input, origin| {
                 async move {
+                    // «Распределитель» on the same phrase first (R3): the work it began is the one, in a folder or
+                    // not, and while the person is asked nothing begins (the hand check of 05.12: a widget began
+                    // beside the question, and «Рабочих папок пока нет» beside the agent's work).
+                    match layer.beside(&origin.device).await {
+                        super::Beside::Asked(_) => return Ok(super::NOT_STARTED.to_string()),
+                        super::Beside::Begun(work) => {
+                            if let Some(said) = layer.begun_said(&origin, &work) {
+                                return Ok(said);
+                            }
+                        }
+                        super::Beside::Free => {}
+                    }
                     let brief = text(&input, "brief").unwrap_or_default();
                     let (folder, agent) = (text(&input, "folder"), text(&input, "agent"));
                     let what = if text(&input, "kind") == Some("folder") || folder.is_some() || agent.is_some() {
@@ -918,6 +930,55 @@ mod tests {
         let made = layer.answer(origin, &asked.work, Kind::Remake, false, Answer::Yes).await;
         assert!(made.starts_with("Делаю: испанский: слова дня."), "{made}");
         assert_eq!(shelf.started.lock().unwrap().last().map(String::as_str), Some("испанские слова дня"));
+    }
+
+    /// Section 10 of docs/plans/always-on.md: a thing of the workshop a stop cut is asked about once, as a work not
+    /// finished is, and «да» finishes it as a new version. A wish cut before its thing was made stays interrupted.
+    #[tokio::test]
+    async fn a_thing_of_the_workshop_a_stop_cut_is_asked_about_once_and_yes_finishes_it() {
+        use crate::talk::asked::Kind;
+        use crate::talk::executor::{fake::Shelf, Presence};
+        use crate::talk::ready::Answer;
+        use crate::talk::works::WorkState;
+        let db = Arc::new(crate::storage::Db::memory());
+        let origin = Origin::computer(Activator::Text);
+        let wish = |target: Option<&str>, title: &str| crate::talk::works::NewWork {
+            kind: crate::talk::works::APP,
+            face: Some(Face::Widget),
+            executor: WORKSHOP.into(),
+            target: target.map(str::to_string),
+            title: title.into(),
+            brief: title.to_lowercase(),
+            origin: origin.clone(),
+            again: false,
+        };
+        let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
+        let spanish = layer.works.create(wish(Some("widget-1"), "Испанский"));
+        let clock = layer.works.create(wish(None, "Часы"));
+        for work in [&spanish, &clock] {
+            layer.works.update(&work.id, |work| work.state = WorkState::Working);
+        }
+        drop(layer);
+
+        // The gateway stopped in the middle and started again.
+        let layer = TalkLayer::new(Some(db), EventBus::new());
+        let shelf = Shelf::with(&[("widget-1", "Испанский", Presence::Draft)]);
+        layer.add_executor(shelf.clone());
+        layer.restarted().await;
+        let asked = layer.works.get(&spanish.id).expect("the work");
+        assert_eq!(asked.state, WorkState::Unfinished);
+        assert_eq!(
+            asked.result.map(|result| result.line).as_deref(),
+            Some("Испанский: работа прервалась. Продолжить?")
+        );
+        assert_eq!(asked.question.and_then(|question| question.kind), Some(Kind::Unfinished));
+        let cut = layer.works.get(&clock.id).expect("the work");
+        assert_eq!((cut.state, cut.question.is_none()), (WorkState::Interrupted, true), "no thing to go on with");
+        assert!(shelf.started.lock().unwrap().is_empty(), "nothing went on unasked");
+
+        layer.answer_work(origin, &spanish.id, Answer::Yes).await.expect("answered");
+        let finish = pack::of(crate::memory::text::Lang::Ru).work.say.finish_brief;
+        assert_eq!(*shelf.started.lock().unwrap(), [finish], "«да»: finished as a new version");
     }
 
     #[test]

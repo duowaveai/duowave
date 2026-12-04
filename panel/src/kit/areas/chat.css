@@ -15,8 +15,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px);
-    mask-image: linear-gradient(to bottom, transparent 0, #000 24px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 12px), transparent);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 12px), transparent);
 }
 .k-chat-lines {
     box-sizing: border-box;
@@ -24,7 +24,7 @@
     max-width: 760px;
     min-height: 100%;
     margin: 0 auto;
-    padding: 16px 24px 4px;
+    padding: 16px 24px 12px;
     display: flex;
     flex-direction: column;
     justify-content: flex-end;
@@ -137,6 +137,10 @@
 .k-chat-offer-title { font-size: 14px; line-height: 20px; font-weight: 500; overflow-wrap: anywhere; }
 .k-chat-offer > .k-btn, .k-chat-offer > .k-small { flex: none; }
 .k-chat-offer-note { margin: 0; color: var(--k-sub); }
+
+/* Under a line the outbox kept quiet (docs/plans/always-on.md, section 5): «Промолчал» and «Это надо было сказать». */
+.k-chat-outbox { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.k-chat-outbox-mark { margin: 0; color: var(--k-sub); }
 
 /* An earlier line of a work: one row with what the work was then. */
 .k-chat-folded {
@@ -300,4 +304,13 @@
     .k-chat-project-head { margin: 0 12px; }
     .k-chat-project-back { padding: 0 12px 10px; }
     .k-chat-project-title { font-size: 20px; line-height: 26px; }
+}
+
+/* A work's step («bash: cd /tmp; …») stays inside its card: two lines at most, a long word broken, the rest «…». */
+.k-chat-step {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
 }

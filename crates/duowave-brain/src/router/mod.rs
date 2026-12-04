@@ -58,8 +58,9 @@ const CLEAN_EVERY: Duration = Duration::from_secs(24 * 3600);
 /// The seat a model answers on: the conversation's two (by the rule of the phrase), «Запасная» once it took over, the
 /// workshop's agent, the memory's night, an app, a background work's round (`DialogService::background_round`), the
 /// agent of a work in a folder («Исполнитель», stage 3), an agent that thinks with «Мозг»'s model through the model
-/// door (`DialogService::agent_turn`, docs/plans/own-agent/home-agent.md, stage 1). The planner's and the validator's
-/// come with the work by parts (set aside, decision 18).
+/// door (`DialogService::agent_turn`, docs/plans/own-agent/home-agent.md, stage 1), «Чутьё»'s model step
+/// (`DialogService::sense`, docs/plans/always-on.md, section 7). The planner's and the validator's come with the work
+/// by parts (set aside, decision 18).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Seat {
@@ -72,10 +73,13 @@ pub enum Seat {
     Background,
     Worker,
     Agent,
+    /// «Чутьё»'s model step (docs/plans/always-on.md, section 7): the kinds `route` and `speak`. The fast seat's model
+    /// stands there until the router's table names another (R2).
+    Sense,
 }
 
 impl Seat {
-    pub const ALL: [Seat; 9] = [
+    pub const ALL: [Seat; 10] = [
         Seat::Fast,
         Seat::Smart,
         Seat::Backup,
@@ -85,8 +89,9 @@ impl Seat {
         Seat::Background,
         Seat::Worker,
         Seat::Agent,
+        Seat::Sense,
     ];
-    /// The five a model is put on: «Разговор» (fast), «Умная», «Запасная», «Мастерская», «Исполнитель». The other four
+    /// The five a model is put on: «Разговор» (fast), «Умная», «Запасная», «Мастерская», «Исполнитель». The other five
     /// take what «Мозг» or their own settings have (the agent names «Быстрая» or «Умная» itself); people see them only
     /// in «Расход».
     pub const PLACED: [Seat; 5] = [Seat::Fast, Seat::Smart, Seat::Backup, Seat::Workshop, Seat::Worker];
@@ -102,6 +107,7 @@ impl Seat {
             Seat::Background => "background",
             Seat::Worker => "worker",
             Seat::Agent => "agent",
+            Seat::Sense => "sense",
         }
     }
 
@@ -494,6 +500,11 @@ impl Drop for Tally {
     }
 }
 
+/// A deal's conversation: none when the answer had none.
+fn key_of(spent: &Spent) -> Option<String> {
+    Some(spent.key.clone()).filter(|key| !key.is_empty())
+}
+
 /// What a deal belongs to: the journal's request, the work and its part.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Links {
@@ -782,6 +793,18 @@ impl Router {
         }
     }
 
+    /// What one conversation spent since `since` (ms), by its deals: a watch's day (`bg:timer-<id>`), an agent's day
+    /// (`agent:<key>`) for the budgets «Слежка» and «Агент» (docs/plans/always-on.md, section 11).
+    pub fn spent_by_key(&self, key: &str, since: u64) -> Spending {
+        match self.deals.of_key(key, since) {
+            Ok(sums) => Spending { usd_micro: sums.usd_micro, tokens: sums.tokens, unpriced: sums.unpriced },
+            Err(error) => {
+                tracing::warn!(target: "router", "the deals of {key} not read: {error}");
+                Spending::default()
+            }
+        }
+    }
+
     /// A round of a work ended: who answered it (the usage sink, app.rs).
     pub fn heard(&self, work: &str, provider: &str, model: &str, seat: Seat) {
         let mut heard = self.heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -854,6 +877,7 @@ impl Router {
                 billing: bill.billing.as_str().to_string(),
                 outcome: spent.outcome.as_str().to_string(),
                 check: None,
+                key: key_of(spent),
             };
         }
         let (place, billing, price) = if by.cloud {
@@ -886,6 +910,7 @@ impl Router {
             billing: billing.as_str().to_string(),
             outcome: spent.outcome.as_str().to_string(),
             check: None,
+            key: key_of(spent),
         }
     }
 
@@ -1079,8 +1104,9 @@ mod tests {
     fn names_the_seats_and_the_reasons() {
         assert_eq!(
             Seat::ALL.map(Seat::as_str),
-            ["fast", "smart", "backup", "workshop", "memory", "app", "background", "worker", "agent"]
+            ["fast", "smart", "backup", "workshop", "memory", "app", "background", "worker", "agent", "sense"]
         );
+        assert_eq!(Seat::parse("sense"), Some(Seat::Sense));
         assert_eq!(Seat::parse("memory"), Some(Seat::Memory));
         assert_eq!(Seat::parse("agent"), Some(Seat::Agent));
         assert_eq!(serde_json::to_value(Seat::Agent).unwrap(), serde_json::json!("agent"));
@@ -1160,6 +1186,7 @@ mod tests {
             (Seat::App, Reason::Seat),
             (Seat::Background, Reason::Seat),
             (Seat::Agent, Reason::Seat),
+            (Seat::Sense, Reason::Seat),
         ] {
             let ask = policy::Ask::of(seat, reason.clone());
             let (slot, answerer) = router.slot(&ask, model("openrouter", "m", true), &resolve);
@@ -1242,7 +1269,9 @@ mod tests {
     #[test]
     fn the_narrowest_budget_holds() {
         let (router, settings) = door();
-        settings.set(&crate::router::settings::BUDGETS, &Budgets { works: Budget::usd(10.0) }, None).unwrap();
+        settings
+            .set(&crate::router::settings::BUDGETS, &Budgets { works: Budget::usd(10.0), ..Budgets::default() }, None)
+            .unwrap();
         let general = router.worker(&claude(None, 4.2));
         assert_eq!((general.scope, general.step), (Scope::Works, None));
         let folder = WorkerAsk { folder: Some(Budget::usd(5.0)), ..claude(None, 4.2) };

@@ -36,7 +36,8 @@ use super::home_line::{AgentLine, HomeLine, Notify, OURS, PATH as HOME_PATH};
 use crate::access::AccessService;
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{
-    AGENT_ASK, AGENT_DESK, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS, CONNECTORS_MANAGE, USERS_MANAGE,
+    AGENT_ASK, AGENT_DESK, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS, AGENT_TIMERS,
+    CONNECTORS_MANAGE, USERS_MANAGE,
 };
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
@@ -99,7 +100,8 @@ const TEXT_MAX: usize = 1 << 20;
 const ENDED_KEPT: usize = 50;
 /// The grants of an agent's key: the home line's tools, the model door (agent_model.rs) and the servers the person
 /// allowed it (agent_servers.rs), nothing else.
-const GRANTS: [&str; 6] = [AGENT_SAY, AGENT_ASK, AGENT_NOTIFY, AGENT_DESK, AGENT_MODEL, AGENT_SERVERS];
+const GRANTS: [&str; 8] =
+    [AGENT_SAY, AGENT_ASK, AGENT_NOTIFY, AGENT_DESK, AGENT_MODEL, AGENT_SERVERS, AGENT_TIMERS, AGENT_MEMORY];
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -648,6 +650,8 @@ struct Turn {
     later: Vec<String>,
     /// «Стоп»: the stream is closed, and both agents stop a run whose client left (checked 28.11).
     stop: CancellationToken,
+    /// Why it was stopped, when not by the person («Стоп») or a disconnection: the built-in agent's machine changed.
+    stopped: Option<String>,
 }
 
 /// An agent connected by its address: its system in the registry, in front of its key's line.
@@ -715,6 +719,18 @@ impl LinkedAgent {
     /// Disconnected: its going works end now.
     pub fn off(&self) {
         self.off.cancel();
+    }
+
+    /// Its going works end now, each with `why` in «Работы»; the connection stays. How many ended.
+    pub fn interrupt(&self, why: &str) -> usize {
+        let mut turns = locked(&self.turns);
+        let mut ended = 0;
+        for turn in turns.values_mut().filter(|turn| turn.going && !turn.stop.is_cancelled()) {
+            turn.stopped = Some(why.to_string());
+            turn.stop.cancel();
+            ended += 1;
+        }
+        ended
     }
 
     /// The built-in agent's rights, on its own connection only.
@@ -806,7 +822,11 @@ impl LinkedAgent {
             let answered = tokio::select! {
                 () = stop.cancelled() => Err(Unanswered {
                     state: SystemState::Stopped,
-                    why: if self.off.is_cancelled() { crate::tr!("Агента отключили.") } else { crate::tr!("Остановлено.") },
+                    why: match locked(&self.turns).get(&work).and_then(|turn| turn.stopped.clone()) {
+                        Some(why) => why,
+                        None if self.off.is_cancelled() => crate::tr!("Агента отключили."),
+                        None => crate::tr!("Остановлено."),
+                    },
                     text: String::new(),
                 }),
                 answered = tokio::time::timeout(ALL_TIME, self.turn(&work, messages)) => answered.unwrap_or_else(|_| {
@@ -1076,6 +1096,7 @@ impl WorkSystem for LinkedAgent {
             outcome: None,
             later: Vec::new(),
             stop: self.off.child_token(),
+            stopped: None,
         };
         locked(&self.turns).insert(id.clone(), turn);
         let seen = Seen {
@@ -1234,6 +1255,12 @@ impl AgentLinks {
 
     pub fn views(&self) -> Vec<LinkView> {
         self.links().iter().map(LinkView::from).collect()
+    }
+
+    /// A connection's going works end, each with `why` (the built-in agent's machine changed); the connection stays.
+    pub fn interrupt(&self, id: &str, why: &str) -> usize {
+        let agent = locked(&self.linked).get(id).cloned();
+        agent.map(|agent| agent.interrupt(why)).unwrap_or(0)
     }
 
     /// Whether a connection's agent has a task going now (a restart would cut it).
@@ -1958,6 +1985,24 @@ mod tests {
         assert!(bench.sent.lock().unwrap().is_empty(), "no news for the phone");
     }
 
+    /// The built-in agent's machine changed mid-task: the work ends as stopped with that line, the connection stays.
+    #[tokio::test]
+    async fn an_interrupted_work_ends_with_its_reason() {
+        let bench = bench().await;
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        let seen = bench.agent.start(Start { task: "найди билеты".into(), ..Start::default() }).await.unwrap();
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+        assert_eq!(bench.agent.interrupt("Машину агента сменили во время задачи."), 1);
+        until("stopped", || bench.agent.result(&seen.id).now_or_never().flatten().is_some()).await;
+        let status = bench.agent.status(&seen.id).await.unwrap();
+        assert_eq!(
+            (status.state, status.line.as_deref()),
+            (SystemState::Stopped, Some("Машину агента сменили во время задачи."))
+        );
+        assert_eq!(bench.agent.interrupt("again"), 0, "nothing going");
+        assert!(!bench.agent.off.is_cancelled(), "still connected");
+    }
+
     /// Hermes keeps its stream alive: this long with not a byte, it is gone, and the work ends in words.
     #[tokio::test]
     async fn a_silent_hermes_ends_its_work_in_words() {
@@ -2016,7 +2061,16 @@ mod tests {
         let made = keys.list().unwrap().into_iter().find(|key| key.id == id).unwrap();
         assert_eq!(
             made.grants,
-            ["agent.say", "agent.ask", "agent.notify", "agent.desk", "agent.model", "agent.servers"]
+            [
+                "agent.say",
+                "agent.ask",
+                "agent.notify",
+                "agent.desk",
+                "agent.model",
+                "agent.servers",
+                "agent.timers",
+                "agent.memory"
+            ]
         );
         assert_eq!(secrets.get(&secret_id(&id)).as_deref(), Some("k-1"));
         assert_eq!(links.links().len(), 1);

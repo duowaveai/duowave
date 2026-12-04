@@ -165,7 +165,7 @@ export function answerTo(turn: TalkTurn, after?: (why: WindowWhy) => void, voice
     const answer: Answer = { abort: new AbortController(), phrases: [], spoken: 0, written: false, mute: !voice, speaking: false, after };
     current = answer;
     tell();
-    showStrip({ kind: 'answer', head: tr.voice.thinking, caps: turn.why ? undefined : turn.text });
+    showStrip({ kind: 'answer', head: tr.voice.thinking, caps: turn.why ? undefined : turn.text, inChat: true });
     const fail = (message: string): void => {
         if (current !== answer) return;
         stopAnswer();

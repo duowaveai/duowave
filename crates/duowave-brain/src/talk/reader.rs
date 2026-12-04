@@ -110,8 +110,10 @@ pub fn read_tool() -> LlmTool {
 const INSTRUCTIONS: &str = "Read the person's last phrase first. Do not answer it in words: call `read` once.
 - new — they want a new thing made: a widget for the desk, a skill, a game, a theme. `text`: the whole wish; `title`: \
 its short name.
-- add — they add to a thing or want it changed. Words for a thing being made go into that same work; a thing that is \
-ready or already on the desk gets a new version. Size, colours, beauty, layout are changes of the thing too.
+- add — they add to a thing or want it changed, and the phrase is about that thing: it names it or goes on with \
+what was just said of it. Words for a thing being made go into that same work; a thing that is ready or already on \
+the desk gets a new version. Size, colours, beauty, layout are changes of the thing too. A new command with its own \
+verb («поставь…», «следи…», «напомни…», «запомни…», «забудь…», «вспомни…») is never add, whatever goes on.
 - status — how a thing goes, whether it is ready («как там виджет?», «делаешь?»). show — open it to try on. desk — put \
 it on the desk. details — what was done, what it found, how it ended, its result. stop — stop its work: only when they ask in so many words to stop, cancel or not make it («останови», «отмени», «не делай»); a «нет» or «не надо» alone is never stop.
 - open — open the workshop. close — leave the workshop, in any words («выйди из режима мастерской», «хватит \
@@ -119,9 +121,12 @@ it on the desk. details — what was done, what it found, how it ended, its resu
 - answer — the answer to the question waiting for one (below), in `answer`.
 - noise — a scrap of speech, a lone word or a sound that says nothing to do («Ос», «Виджут»).
 - talk — anything else: a question about the world, chat, thanks, a command for the home not about the things being \
-made (music, timers, the weather). A question about something done or said before that «Сейчас» does not list \
+made (music, timers, the weather), watching or checking something on a schedule («следи за ценой», «проверяй каждый \
+час», «скажи, когда подешевеет»), the home's memory («запомни», «забудь», «вспомни»). A question about something done or said before that «Сейчас» does not list \
 (yesterday's search, an agent's work that ended) is talk too: the conversation looks in the home's past.
-Never read words that only ask, thank or leave as `new`.";
+Never read words that only ask, thank or leave as `new`. A watch or a reminder is never `new`: it is no widget. A \
+search for something to buy, book or find in the world («подбери отель», «найди билеты», «сравни ноутбуки») is never \
+`new` either: it is talk, an agent's task, not a thing to make.";
 
 /// The apps the reader names at most: the line stays short whatever is installed.
 const READER_APPS: usize = 24;
@@ -504,6 +509,7 @@ mod tests {
         assert!(text.contains("«3D-модели» (model_3d_order, model_3d_show)"), "{text}");
         assert!(!text.contains("«Часы»"), "{text}");
         assert!(text.contains("never `new`"), "{text}");
+        assert!(text.contains("«подбери отель»"), "{text}");
         assert!(text.contains("unless an app above does it"), "{text}");
     }
 

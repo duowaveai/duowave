@@ -37,15 +37,22 @@ for word in $(cat /proc/cmdline); do
     esac
 done
 
-# DuoWave's settings for Hermes (Hermes's managed scope, crates/duowave-pc/src/own_agent/config.rs): read-only from
-# the Mac, then copied into /etc/hermes, owned by root, so the agent cannot change them.
-mkdir -p /duowave/policy /etc/hermes
+# DuoWave's settings for the agent (crates/duowave-pc/src/own_agent/config.rs): read-only from the Mac, then copied into
+# /etc/duowave for every box, and for Hermes into /etc/hermes too (its managed scope), owned by root, so the agent cannot
+# change them. A box with its own agent names it in /duowave/start (docs/plans/own-agent/light-box.md); else it is Hermes.
+[ -f /duowave/box.json ] && echo "[duowave] box: $(cat /duowave/box.json)" >&2
+mkdir -p /duowave/policy /etc/duowave
 if mount -t virtiofs -o ro duowave-policy /duowave/policy; then
-    cp /duowave/policy/config.yaml /duowave/policy/.env /etc/hermes/ 2>/dev/null || true
-    chown -R root:root /etc/hermes
-    chmod 0755 /etc/hermes
-    # Named one by one: `*` leaves out `.env`, which Hermes (its own user) must read.
-    chmod 0644 /etc/hermes/config.yaml /etc/hermes/.env 2>/dev/null || true
+    targets=/etc/duowave
+    [ -x /duowave/start ] || targets="$targets /etc/hermes"
+    for target in $targets; do
+        mkdir -p "$target"
+        cp /duowave/policy/config.yaml /duowave/policy/.env "$target/" 2>/dev/null || true
+        chown -R root:root "$target"
+        chmod 0755 "$target"
+        # Named one by one: `*` leaves out `.env`, which the agent (its own user) must read.
+        chmod 0644 "$target/config.yaml" "$target/.env" 2>/dev/null || true
+    done
     umount /duowave/policy
 else
     echo "[duowave] no duowave-policy share" >&2
@@ -69,11 +76,11 @@ relay socat TCP-LISTEN:3128,bind=127.0.0.1,fork,reuseaddr VSOCK-CONNECT:2:3128
 relay socat VSOCK-LISTEN:8642,fork,reuseaddr TCP:127.0.0.1:8642
 relay socat VSOCK-LISTEN:1024,fork,reuseaddr EXEC:/duowave/control
 
-# Hermes's environment, as its image sets it, DuoWave's API server settings, and the way out through DuoWave.
+# The agent's environment, as its image sets it, DuoWave's API server settings, and the way out through DuoWave.
 . /duowave/image.env
-if [ -f /etc/hermes/.env ]; then
+if [ -f /etc/duowave/.env ]; then
     set -a
-    . /etc/hermes/.env
+    . /etc/duowave/.env
     set +a
 fi
 export HTTPS_PROXY=http://127.0.0.1:3128 HTTP_PROXY=http://127.0.0.1:3128
@@ -96,9 +103,15 @@ end_hermes() {
 }
 trap 'stopping=1; end_hermes' TERM
 trap 'end_hermes' USR1
+# The box's agent: its own /duowave/start, else Hermes.
+if [ -x /duowave/start ]; then
+    set -- /duowave/start
+else
+    set -- /opt/hermes/docker/entrypoint-dispatch.sh gateway run
+fi
 while [ "$stopping" = 0 ]; do
     # Not PID 1, the image's entrypoint runs its own bootstrap (stage2-hook) and then Hermes as its user.
-    setsid /opt/hermes/docker/entrypoint-dispatch.sh gateway run &
+    setsid "$@" &
     hermes=$!
     # A signal's trap ends `wait` early: it goes on until this Hermes has ended, unless the machine is stopping.
     while [ "$stopping" = 0 ] && kill -0 "$hermes" 2>/dev/null; do

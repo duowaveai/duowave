@@ -5,12 +5,15 @@
 //! Its page «Агент» (docs/plans/one-interface.md, stage 10) reads, with the same right: its machine's memory and disk
 //! (`GET /api/v1/own-agent/machine`), the end of its logs (`GET /api/v1/own-agent/log?kind=net|console&lines=N`) and
 //! what it may do (`GET /api/v1/own-agent/rights`); changing that (`PUT`) takes the right to change the agent.
+//!
+//! Its box (docs/plans/own-agent/light-box-build.md, stage 3): `PUT /api/v1/own-agent/box {"box": "light"}` changes the
+//! machine, `DELETE /api/v1/own-agent?box=<id>` removes one box's files (without `box`, the whole agent).
 
 use std::sync::Arc;
 
 use axum::extract::Query;
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::Router;
 use serde::{Deserialize, Serialize};
 
@@ -28,6 +31,7 @@ where
 {
     Router::new()
         .route("/api/v1/own-agent", get(status).delete(remove))
+        .route("/api/v1/own-agent/box", put(choose))
         .route("/api/v1/own-agent/on", post(turn_on))
         .route("/api/v1/own-agent/off", post(turn_off))
         .route("/api/v1/own-agent/retry", post(retry))
@@ -126,10 +130,30 @@ async fn retry(Uses(agent): Uses<Arc<OwnAgent>>, caller: Caller) -> ApiResult<Ow
 }
 
 #[derive(Debug, Deserialize)]
+struct Chosen {
+    #[serde(rename = "box")]
+    id: String,
+}
+
+/// «Какая машина»: the chosen box runs from now on (`OwnAgent::choose`).
+async fn choose(
+    Uses(agent): Uses<Arc<OwnAgent>>,
+    caller: Caller,
+    Body(chosen): Body<Chosen>,
+) -> ApiResult<OwnAgentStatus> {
+    may_change(&caller)?;
+    agent.choose(chosen.id.trim(), caller.actor())?;
+    Ok(ok(agent.status()))
+}
+
+#[derive(Debug, Deserialize)]
 struct Removal {
-    /// `keep`: Hermes's notes, skills and sessions stay for the next time.
+    /// `keep`: the agent's notes, skills and sessions stay for the next time.
     #[serde(default)]
     notes: Option<String>,
+    /// One box only (boxes.rs); none — the whole agent.
+    #[serde(default, rename = "box")]
+    one: Option<String>,
 }
 
 async fn remove(
@@ -139,7 +163,14 @@ async fn remove(
 ) -> ApiResult<OwnAgentStatus> {
     may_change(&caller)?;
     let keep = removal.notes.as_deref() == Some("keep");
-    agent.remove(keep).await.map_err(|why| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why))?;
+    let failed = |why| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, why);
+    match removal.one.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
+        Some(id) => {
+            let kind = super::boxes::by_id(id).ok_or_else(|| ApiError::bad_request(crate::tr!("Такой машины нет.")))?;
+            agent.remove_box(kind, keep).await.map_err(failed)?;
+        }
+        None => agent.remove(keep).await.map_err(failed)?,
+    }
     Ok(ok(agent.status()))
 }
 

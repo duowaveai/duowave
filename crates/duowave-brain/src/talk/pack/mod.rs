@@ -275,6 +275,9 @@ pub struct WorkWords {
     /// `{n}`: how many are on the desk when the list is cut.
     pub more: &'static str,
     pub door: &'static str,
+    /// `{text}`: what went to the chat without a sound lately (the outbox, docs/plans/always-on.md, section 5): the
+    /// brain may mention it when asked what happened.
+    pub written: &'static str,
     /// `{n}`: a duration.
     pub seconds: &'static str,
     pub minutes: &'static str,
@@ -719,6 +722,8 @@ pub struct SayWords {
     pub theme_or_fit: &'static str,
     /// `{title}`: the run ended half-way.
     pub unfinished_line: &'static str,
+    /// `{title}`: a stop of DuoWave cut the work (docs/plans/always-on.md, section 10).
+    pub cut_line: &'static str,
     /// `{title}`: the run ended half-way because the model's thinking took its whole answer again.
     pub overthought_line: &'static str,
     /// `{title}`: it did not work out.
@@ -902,6 +907,7 @@ mod tests {
                 ("say.ready_line", work.say.ready_line, &["title"]),
                 ("say.hosts", work.say.hosts, &["hosts"]),
                 ("say.unfinished_line", work.say.unfinished_line, &["title"]),
+                ("say.cut_line", work.say.cut_line, &["title"]),
                 ("say.overthought_line", work.say.overthought_line, &["title"]),
                 ("say.unchanged_line", work.say.unchanged_line, &["title"]),
                 ("say.queued_next", work.say.queued_next, &["title"]),

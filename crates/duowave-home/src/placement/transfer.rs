@@ -248,6 +248,12 @@ pub struct Bundle {
     /// them by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub carried: Option<super::carry::Carried>,
+    /// The clock's timers (docs/plans/always-on.md, stage 5; clock/mod.rs, `carried_out`): only a move carries them,
+    /// both ways — the regular tasks, the watches, the agents' follow-ups and the delayed commands run where the
+    /// gateway is, and replace the other side's there. An app's rhythms go with its plugin's state (`PluginState.jobs`).
+    /// No new schema: a build before it passes them by, as it has no clock to run them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timers: Option<Vec<Value>>,
 }
 
 /// One plugin's picture on its way: its bytes in base64.
@@ -358,6 +364,8 @@ pub struct Imported {
     pub skipped: usize,
     /// The plugins whose state came with the package (both sides have them).
     pub plugins: usize,
+    /// The clock's timers that came with a move.
+    pub timers: usize,
 }
 
 fn sql_to_json(value: SqlValue) -> Value {
@@ -513,7 +521,13 @@ pub fn export(db: &Db, secrets: &SecretsService, from: &str) -> rusqlite::Result
         plugins: None,
         pictures: None,
         carried: None,
+        timers: None,
     })
+}
+
+/// The clock's timers here, for a move (`Bundle.timers`).
+pub fn timers(db: &Db) -> rusqlite::Result<Vec<Value>> {
+    db.with(crate::clock::carried_out)
 }
 
 /// The plugins' schedules in the `state` table (plugins/schedule.rs): they travel with a move as the plugins' data.
@@ -546,6 +560,21 @@ pub fn plugins(db: &Db) -> rusqlite::Result<BTreeMap<String, PluginState>> {
             let (id, entry) = row?;
             if let Some(state) = found.get_mut(&id) {
                 state.kv.push(entry);
+            }
+        }
+        // Its rhythms and the tasks its code set are rows of the clock (clock/rows.rs); what a move staged in `state`
+        // and no start has taken yet wins, as the scheduler's start would take it (`TimerRows::moving`).
+        let mut statement = connection.prepare(
+            "SELECT key, data FROM agent_timers WHERE executor = ?1 AND data IS NOT NULL ORDER BY key, seq, rowid",
+        )?;
+        let rows = statement.query_map(params![crate::clock::rows::APPS], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        for row in rows {
+            let (key, data) = row?;
+            let Some(id) = key.strip_prefix(crate::clock::rows::APP_PREFIX) else { continue };
+            if let (Some(state), Ok(job)) = (found.get_mut(id), serde_json::from_str::<Value>(&data)) {
+                state.jobs.push(job);
             }
         }
         let mut statement = connection.prepare("SELECT device, items FROM state WHERE kind = ?1")?;
@@ -595,6 +624,12 @@ fn apply_plugins(
                 source,
                 built_in.contains_key(id) as i64
             ],
+        )?;
+        // Its jobs are staged in `state`, the way a build before the clock kept them: the scheduler's start puts them
+        // on the clock in place of the ones it had (clock/rows.rs, `TimerRows::moving`).
+        connection.execute(
+            "DELETE FROM agent_timers WHERE executor = ?1 AND key = ?2",
+            params![crate::clock::rows::APPS, format!("{}{id}", crate::clock::rows::APP_PREFIX)],
         )?;
         connection.execute("DELETE FROM state WHERE kind = ?1 AND device = ?2", params![SCHEDULES, id])?;
         if !state.jobs.is_empty() {
@@ -1104,6 +1139,9 @@ pub fn import_keeping(
         if let Some(plugins) = &bundle.plugins {
             imported.plugins = apply_plugins(transaction, plugins)?;
         }
+        if let Some(timers) = &bundle.timers {
+            imported.timers = crate::clock::carried_in(transaction, timers)?;
+        }
         Ok(())
     })
     .map_err(|error| crate::tr!("База DuoWave: {error}", error = error))?;
@@ -1149,12 +1187,25 @@ pub struct PluginsPackage {
     /// The plugins' pictures that came with it (plugins/files.rs).
     #[serde(default)]
     pub pictures: Vec<Picture>,
+    /// The clock's timers, as a move carries them (`Bundle.timers`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timers: Option<Vec<Value>>,
 }
 
-/// The plugins' state of a package alone, applied in a transaction of its own.
-pub fn import_plugins(db: &Db, plugins: &BTreeMap<String, PluginState>) -> Result<usize, String> {
-    db.transaction(|transaction| apply_plugins(transaction, plugins))
-        .map_err(|error| crate::tr!("База DuoWave: {error}", error = error))
+/// The plugins' state of a package alone, with the timers that came with it, applied in a transaction of its own.
+pub fn import_plugins(
+    db: &Db,
+    plugins: &BTreeMap<String, PluginState>,
+    timers: Option<&[Value]>,
+) -> Result<usize, String> {
+    db.transaction(|transaction| {
+        let carried = apply_plugins(transaction, plugins)?;
+        if let Some(timers) = timers {
+            crate::clock::carried_in(transaction, timers)?;
+        }
+        Ok(carried)
+    })
+    .map_err(|error| crate::tr!("База DuoWave: {error}", error = error))
 }
 
 /// What the other gateway of the pair left for this one's start (a package of settings, the plugins' state of a move
@@ -1213,12 +1264,13 @@ fn apply_settings(file: &Path, db: &Db, secrets: &SecretsService, station: bool)
         Ok((imported, bundle)) => {
             let _ = std::fs::remove_file(file);
             tracing::info!(
-                "settings: the package from the {} ({}) applied: {} settings, {} secrets, {} plugins, rows {:?}",
+                "settings: the package from the {} ({}) applied: {} settings, {} secrets, {} plugins, {} timers, rows {:?}",
                 bundle.from,
                 bundle.at,
                 imported.settings,
                 imported.secrets,
                 imported.plugins,
+                imported.timers,
                 imported.rows
             );
             Some(imported)
@@ -1233,9 +1285,10 @@ fn apply_settings(file: &Path, db: &Db, secrets: &SecretsService, station: bool)
 
 fn apply_plugins_file(file: &Path, db: &Db) {
     let Ok(text) = std::fs::read(file) else { return };
-    let outcome = serde_json::from_slice::<PluginsPackage>(&text)
-        .map_err(|error| format!("не читается: {error}"))
-        .and_then(|package| import_plugins(db, &package.plugins).map(|count| (count, package)));
+    let outcome =
+        serde_json::from_slice::<PluginsPackage>(&text).map_err(|error| format!("не читается: {error}")).and_then(
+            |package| import_plugins(db, &package.plugins, package.timers.as_deref()).map(|count| (count, package)),
+        );
     match outcome {
         Ok((count, package)) => {
             let _ = std::fs::remove_file(file);
@@ -2320,6 +2373,79 @@ mod tests {
         assert_eq!(jobs(&pc, "repeat"), None);
     }
 
+    /// The clock's timers run where the gateway is (docs/plans/always-on.md, stage 5): a move carries them both ways
+    /// and they replace the other side's; an app's rhythms go with its plugin's state and wait in `state` for the
+    /// scheduler's start, which puts them on the clock in place of the ones it had.
+    #[test]
+    fn a_move_carries_the_clocks_timers_and_the_apps_rhythms_go_with_their_plugins() {
+        let row = |db: &Db, id: &str, owner: &str, executor: Option<&str>, data: Option<&str>| {
+            db.with(|c| {
+                c.execute(
+                    "INSERT INTO agent_timers (id, owner, key, kind, task, executor, data, root, created_at, updated_at)
+                     VALUES (?1, ?2, ?2, 'every', 'x', ?3, ?4, ?2, 1, 1)",
+                    params![id, owner, executor, data],
+                )
+            })
+            .unwrap();
+        };
+        let ids = |db: &Db, apps: bool| -> Vec<String> {
+            db.with(|c| {
+                c.prepare("SELECT id FROM agent_timers WHERE (owner LIKE 'app-%') = ?1 ORDER BY id")?
+                    .query_map(params![apps], |row| row.get(0))?
+                    .collect()
+            })
+            .unwrap()
+        };
+        let staged = |db: &Db, id: &str| -> Option<String> {
+            db.with(|c| {
+                c.query_row("SELECT items FROM state WHERE kind = ?1 AND device = ?2", params![SCHEDULES, id], |row| {
+                    row.get(0)
+                })
+                .optional()
+            })
+            .unwrap()
+        };
+        let pills = r#"{"id":"pills","title":"Таблетки","manifest":false,"when":{"type":"at","at":"09:00","days":"daily"},"then":{"say":"Таблетки"}}"#;
+        let (pc, pc_secrets, _) = gateway();
+        plugin(&pc, "repeat", true, &[]);
+        row(&pc, "tm-apps", "app-repeat", Some(crate::clock::rows::APPS), Some(pills));
+        row(&pc, "tm-person", "person-u1", None, None);
+        row(&pc, "tm-later", "device-k1", Some(crate::clock::rows::LATER), Some(r#"{"id":"l1"}"#));
+        let (station, station_secrets, _) = gateway();
+        plugin(&station, "repeat", false, &[]);
+        row(&station, "tm-old-apps", "app-repeat", Some(crate::clock::rows::APPS), Some(r#"{"id":"old"}"#));
+        row(&station, "tm-stale", "person-u1", None, None);
+
+        let mut moved = export(&pc, &pc_secrets, "pc").unwrap();
+        assert!(moved.timers.is_none(), "only a move carries them");
+        moved.plugins = Some(plugins(&pc).unwrap());
+        moved.timers = Some(timers(&pc).unwrap());
+        assert_eq!(
+            moved.plugins.as_ref().unwrap()["repeat"].jobs[0]["id"],
+            "pills",
+            "the app's rhythm, with its plugin"
+        );
+        assert_eq!(moved.timers.as_ref().unwrap().len(), 2, "the person's and the delayed command, not the app's");
+        let imported = import(&station, &station_secrets, &moved, true).unwrap();
+        assert_eq!(imported.timers, 2);
+        assert_eq!(ids(&station, false), ["tm-later", "tm-person"], "the computer's replace the station's");
+        assert!(ids(&station, true).is_empty(), "the app's old rows go");
+        let waiting: Value = serde_json::from_str(&staged(&station, "repeat").unwrap()).unwrap();
+        assert_eq!(waiting[0]["id"], "pills", "waiting for the scheduler's start");
+
+        // Back alone, as a move back takes the plugins' state while the settings live on the computer: the station's
+        // timers replace the computer's.
+        station.with(|c| c.execute("DELETE FROM agent_timers WHERE id = 'tm-later'", [])).unwrap();
+        let theirs = plugins(&station).unwrap();
+        assert_eq!(theirs["repeat"].jobs[0]["id"], "pills", "what waits in `state` goes on");
+        import_plugins(&pc, &theirs, Some(&timers(&station).unwrap())).unwrap();
+        assert_eq!(ids(&pc, false), ["tm-person"]);
+        assert!(ids(&pc, true).is_empty() && staged(&pc, "repeat").is_some());
+        // A package of a build before the timers: the plugins' state alone, the timers here stay.
+        import_plugins(&pc, &theirs, None).unwrap();
+        assert_eq!(ids(&pc, false), ["tm-person"]);
+    }
+
     /// The choice of voice and the station's own name are each side's own; only a move to the station sets them there.
     #[test]
     fn a_move_sets_the_computers_voice_and_the_stations_name_and_nothing_else_carries_them() {
@@ -2696,6 +2822,7 @@ mod tests {
             at: now_iso(),
             plugins: plugins(&station).unwrap(),
             pictures: Vec::new(),
+            timers: None,
         };
         std::fs::write(incoming_plugins_file(dir.path()), serde_json::to_vec(&package).unwrap()).unwrap();
         assert!(apply_incoming(dir.path(), &pc, &pc_secrets, false, None).is_none(), "no settings came");

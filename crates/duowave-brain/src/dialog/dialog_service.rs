@@ -434,6 +434,9 @@ pub struct DialogContext {
     pub persona: Option<String>,
     pub viewer: Option<String>,
     pub note: Option<String>,
+    /// The step a day's budget reached (docs/plans/always-on.md, section 11: «Агент», «Слежка»): `cheaper` lets the
+    /// router's table name a cheaper model for the answer.
+    pub step: Option<crate::router::budgets::Act>,
 }
 
 /// Who answered an exchange that is remembered without the model's words.
@@ -885,9 +888,23 @@ impl DialogService {
         tools: Vec<LlmTool>,
         cancel: CancellationToken,
     ) -> anyhow::Result<AssistantTurn> {
+        self.background_round_at(key, None, system, messages, tools, cancel).await
+    }
+
+    /// A background round at a day budget's step (a watch's «Слежка»): `cheaper` lets the router's table name a
+    /// cheaper model for it.
+    pub async fn background_round_at(
+        &self,
+        key: &str,
+        step: Option<crate::router::budgets::Act>,
+        system: String,
+        messages: Vec<LlmMessage>,
+        tools: Vec<LlmTool>,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<AssistantTurn> {
         let slot = self.brain.slot(ModelProfile::Fast).ok_or_else(|| anyhow!("модель не выбрана"))?;
         // A background round is a deal of its own, on its own seat through the router's door: «Быстрая» stands there.
-        let ask = Ask { tools: !tools.is_empty(), ..Ask::of(Seat::Background, Reason::Seat) };
+        let ask = Ask { tools: !tools.is_empty(), step, ..Ask::of(Seat::Background, Reason::Seat) };
         let (slot, asked) = self.door(ask, slot);
         let tally = Tally::new(self.usage.get().cloned(), key, asked);
         let tools = if slot.client.tools() { tools } else { Vec::new() };
@@ -923,6 +940,65 @@ impl DialogService {
             turn.content = text;
         }
         Ok(turn)
+    }
+
+    /// One short answer for «Чутьё»'s model step (docs/plans/always-on.md, section 7): its instructions and the
+    /// question, with no persona, no history and no tools, thinking little. `small`: the decision model named in
+    /// «Чутьё»'s setting, asked as it is. None: the seat «Чутьё», where the fast model stands until the router's table
+    /// names another (R2). The deal goes under `key` (`sense:<kind>`), so «Расход» shows what the judge and
+    /// «Распределитель» cost.
+    pub async fn sense(
+        &self,
+        small: Option<&crate::settings::definitions::BrainPick>,
+        key: &str,
+        system: String,
+        prompt: String,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<String> {
+        let (slot, asked) = match small {
+            Some(pick) => {
+                let slot = self
+                    .brain
+                    .slot_of(&pick.provider, &pick.model)
+                    .ok_or_else(|| anyhow!("no model {} at {}", pick.model, pick.provider))?;
+                let asked = Answerer::of(&slot, Seat::Sense, Reason::Seat);
+                (slot, asked)
+            }
+            None => {
+                let slot = self.brain.slot(ModelProfile::Fast).ok_or_else(|| anyhow!("модель не выбрана"))?;
+                self.door(Ask::of(Seat::Sense, Reason::Seat), slot)
+            }
+        };
+        let tally = Tally::new(self.usage.get().cloned(), key, asked);
+        let request = LlmRequest {
+            system,
+            messages: vec![LlmMessage::User(prompt)],
+            model: Some(slot.model.clone()),
+            tool_choice: ToolChoice::None,
+            think_less: true,
+            ..LlmRequest::default()
+        };
+        tally.asking();
+        let mut events = slot.client.stream(request, cancel.clone());
+        let mut text = String::new();
+        while let Some(event) = events.next().await {
+            match event {
+                Ok(LlmEvent::Text(piece)) => text.push_str(&piece),
+                Ok(LlmEvent::Turn(turn)) => {
+                    tally.round(tally.asked(), turn.usage.as_ref());
+                    if !turn.content.trim().is_empty() {
+                        text = turn.content;
+                    }
+                }
+                Ok(LlmEvent::Tool(_)) => {}
+                Err(error) => {
+                    tally.failed(&error, Some(&cancel));
+                    return Err(error);
+                }
+            }
+        }
+        tally.end(Outcome::Ok);
+        Ok(text)
     }
 
     /// A turn of a conversation an agent keeps itself (the model door, mcp/agent_model.rs, in «Приложения»;
@@ -1101,7 +1177,7 @@ impl DialogService {
     /// stands on the seat).
     fn opened(&self, context: &DialogContext, slot: ModelSlot, seat: Seat, tools: bool) -> (ModelSlot, Answerer) {
         let reason = context.reason.clone().unwrap_or(Reason::Seat);
-        let ask = Ask { tools, ..Ask::of(context.seat.unwrap_or(seat), reason) };
+        let ask = Ask { tools, step: context.step, ..Ask::of(context.seat.unwrap_or(seat), reason) };
         self.door(ask, slot)
     }
 

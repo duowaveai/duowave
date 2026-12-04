@@ -1,0 +1,8 @@
+#!/bin/bash
+# The light box's agent (docs/plans/own-agent/light-box.md): FreeHand behind its door (door.py) on 127.0.0.1:8642.
+# agent-box/init runs this in place of Hermes: SIGTERM ends it, a restart starts it again.
+set -u
+export HOME=/opt/data
+export FREEHAND_HOME=/opt/data/.freehand
+cd /opt/data || exit 2
+exec python3 /duowave/door.py

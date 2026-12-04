@@ -1,17 +1,23 @@
-//! The built-in agent (docs/plans/own-agent/home-agent.md, decisions 12–14, stage 1). On a Mac DuoWave runs Hermes in
+//! The built-in agent (docs/plans/own-agent/home-agent.md, decisions 12–14, stage 1). On a Mac DuoWave runs an agent in
 //! its own Linux machine and connects it as one of «Свой агент»'s connections (crates/duowave-apps/src/mcp/
 //! agent_link.rs), so the chat, works, questions and «Стоп» do not tell it from an agent the person connected. On
 //! Windows and Linux the person connects their own for now.
 //!
-//! - the machine: `machine_macos.rs`; its files: `install.rs`; which machine: `release.rs`;
-//! - Hermes's settings: `config.rs`;
+//! The machine is one of the boxes (`boxes.rs`, docs/plans/own-agent/light-box-build.md): Hermes by default, or the
+//! light box with FreeHand. One runs at a time, under the same connection «Агент», key and loopback port.
+//!
+//! - the boxes: `boxes.rs`; the machine: `machine_macos.rs`; its files: `install.rs`; where they come from:
+//!   `release.rs`;
+//! - DuoWave's settings for the agent: `config.rs`;
 //! - the door to the model and the home line: `door.rs`; the internet: `proxy.rs`;
 //! - the panel's routes: `routes.rs`.
 //!
-//! Folders, under `DATA_DIR/agent`: `box/<number>` (the release's kernel and disk), `machine` (the disk it runs on),
-//! `hermes/home` (Hermes's home: its notes, skills, sessions), `policy` (DuoWave's settings for Hermes), `logs`
-//! (the console, the hosts it opened). In the home folder: `Agent` and `Projects`, shared with the machine.
+//! Folders, under `DATA_DIR/agent`, each box's own as `boxes.rs` names them (Hermes's: `box/<number>` the release's
+//! kernel and disk, `machine` the disk it runs on, `hermes/home` its home: notes, skills, sessions), and shared:
+//! `policy` (DuoWave's settings for the agent), `logs` (the console, the hosts it opened). In the home folder: `Agent`
+//! and `Projects`, shared with the machine.
 
+pub mod boxes;
 pub mod config;
 pub mod door;
 #[cfg(target_os = "macos")]
@@ -97,7 +103,12 @@ pub struct OwnAgentStatus {
     /// Its connection in «Свой агент»: the panel shows it as the built-in one, not among the connected.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<String>,
-    pub hermes: &'static str,
+    /// The chosen box (boxes.rs), and its agent's version.
+    #[serde(rename = "box")]
+    pub box_id: &'static str,
+    pub version: String,
+    /// Every box, for the choice.
+    pub boxes: Vec<boxes::BoxView>,
 }
 
 /// «Что ему можно» as the panel reads it (`GET /api/v1/own-agent/rights`): the rights, and the hosts refused while their
@@ -108,6 +119,8 @@ pub struct RightsView {
     #[serde(flatten)]
     pub rights: rights::Rights,
     pub asked: Vec<String>,
+    /// The chosen box has no approvals (the light box, D1): its commands row is «Разрешать», fixed.
+    pub commands_fixed: bool,
 }
 
 /// The machine as the panel's «Его компьютер» shows it (docs/plans/one-interface.md, stage 10): running, and its memory
@@ -285,20 +298,22 @@ pub struct Paths {
 }
 
 impl Paths {
-    pub fn hermes_home(&self) -> PathBuf {
-        self.agent.join("hermes").join("home")
+    /// The box's agent's home, shared with its machine as /opt/data.
+    pub fn home(&self, kind: &boxes::BoxKind) -> PathBuf {
+        kind.home_in(&self.agent)
     }
     pub fn policy(&self) -> PathBuf {
         self.agent.join("policy")
     }
-    pub fn machine(&self) -> PathBuf {
-        self.agent.join("machine")
+    pub fn machine(&self, kind: &boxes::BoxKind) -> PathBuf {
+        kind.machine_in(&self.agent)
     }
     pub fn logs(&self) -> PathBuf {
         self.agent.join("logs")
     }
-    pub fn boxes(&self) -> PathBuf {
-        self.agent.join("box").join(release::BOX_VERSION)
+    /// The box's unpacked numbers.
+    pub fn boxes(&self, kind: &boxes::BoxKind) -> PathBuf {
+        kind.boxes_in(&self.agent)
     }
     pub fn agent_folder(&self) -> PathBuf {
         self.home_files.join(AGENT_FOLDER)
@@ -317,14 +332,18 @@ const HOME_KEY: &str = "own-agent:home-key";
 const FAILURES: usize = 3;
 #[cfg(target_os = "macos")]
 const FAILURE_WINDOW: Duration = Duration::from_secs(300);
-/// How long Hermes may take to answer after the machine started (its first start seeds its home).
+/// How long the agent may take to answer after the machine started (Hermes's first start seeds its home).
 #[cfg(target_os = "macos")]
-const HERMES_READY: Duration = Duration::from_secs(240);
+const AGENT_READY: Duration = Duration::from_secs(240);
 /// The supervisor looks this often.
 const LOOK_EVERY: Duration = Duration::from_secs(30);
 /// The machine's clock is set again this often (a Mac's sleep stops it).
 #[cfg(target_os = "macos")]
 const CLOCK_EVERY: Duration = Duration::from_secs(300);
+/// A work going when the person changed the machine ends with this line in «Работы».
+fn switched_line() -> String {
+    crate::tr!("Машину агента сменили во время задачи.")
+}
 /// vsock ports (agent-box/README.md).
 pub const DOOR_PORT: u32 = 7781;
 pub const PROXY_PORT: u32 = 3128;
@@ -342,9 +361,9 @@ pub struct OwnAgent {
     net: Arc<proxy::NetLog>,
     /// Why it cannot run here; Ok when it can.
     supported: Result<(), String>,
-    /// AGENT_BOX_FILE: a machine built here, instead of the release's.
+    /// AGENT_BOX_FILE: boxes built here, instead of the releases' (each file says its box).
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    local_box: Option<PathBuf>,
+    local_boxes: Vec<PathBuf>,
     state: Mutex<State>,
     wake: Notify,
     stop: CancellationToken,
@@ -372,13 +391,13 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl OwnAgent {
     /// The service for this computer. `managed` — the desktop app runs this gateway (its signature may run machines);
-    /// `local_box` — AGENT_BOX_FILE.
+    /// `local_boxes` — AGENT_BOX_FILE.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         paths: Paths,
         gateway_port: u16,
         managed: bool,
-        local_box: Option<PathBuf>,
+        local_boxes: Vec<PathBuf>,
         settings: Arc<SettingsService>,
         secrets: Arc<SecretsService>,
         access: Arc<AccessService>,
@@ -386,7 +405,7 @@ impl OwnAgent {
     ) -> Arc<OwnAgent> {
         let supported = if !cfg!(target_os = "macos") {
             Err(crate::tr!("Встроенный агент пока есть только на Mac. Здесь подключите своего."))
-        } else if !managed && local_box.is_none() {
+        } else if !managed && local_boxes.is_empty() {
             Err(crate::tr!("Встроенный агент работает в приложении DuoWave для Mac."))
         } else {
             Ok(())
@@ -405,7 +424,7 @@ impl OwnAgent {
             door: door::Door::new(gateway_port),
             net,
             supported,
-            local_box,
+            local_boxes,
             state: Mutex::new(State::default()),
             wake: Notify::new(),
             stop: CancellationToken::new(),
@@ -426,23 +445,59 @@ impl OwnAgent {
         }
     }
 
-    /// RAM given to the machine: 4 GB on a Mac with 16 GB or more, else 2 GB.
-    fn ram_mb(&self) -> u64 {
-        let total = crate::operations::system_memory::read_counters().map(|counters| counters.total_mb).unwrap_or(0);
-        if total >= 16 * 1024 {
-            4096
-        } else {
-            2048
-        }
+    /// The box the person chose (`own_agent_box`): Hermes's unless another is chosen.
+    pub fn chosen(&self) -> &'static boxes::BoxKind {
+        boxes::chosen(&self.settings)
     }
 
-    /// What it takes on the disk: the release's file, unpacked.
-    fn disk_mb(&self) -> u64 {
-        release::file_here().map(|file| file.size * 4 / (1024 * 1024)).unwrap_or(6000)
+    /// The file built here for a box (AGENT_BOX_FILE), when one of them is that box.
+    #[cfg(target_os = "macos")]
+    fn local_for(&self, kind: &boxes::BoxKind) -> Option<PathBuf> {
+        self.local_boxes.iter().find(|path| install::box_of(path).as_deref() == Some(kind.id)).cloned()
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn local_for(&self, _kind: &boxes::BoxKind) -> Option<PathBuf> {
+        None
+    }
+
+    /// The box unpacked on this Mac, for its source: the release's number, or the file built here.
+    #[cfg(target_os = "macos")]
+    fn unpacked(&self, kind: &boxes::BoxKind, local: bool) -> Option<install::BoxInfo> {
+        install::downloaded(&self.paths.boxes(kind), kind, local).map(|files| files.info)
+    }
+
+    /// A box as the panel shows it for the choice.
+    fn view(&self, kind: &boxes::BoxKind) -> boxes::BoxView {
+        let local = self.local_for(kind).is_some();
+        #[cfg(target_os = "macos")]
+        let unpacked = self.unpacked(kind, local);
+        #[cfg(not(target_os = "macos"))]
+        let unpacked: Option<()> = None;
+        #[cfg(target_os = "macos")]
+        let version = unpacked.as_ref().and_then(|info| info.agent_version()).unwrap_or(kind.agent_version);
+        #[cfg(not(target_os = "macos"))]
+        let version = kind.agent_version;
+        let file = kind.file_here();
+        boxes::BoxView {
+            id: kind.id.into(),
+            agent: kind.agent.into(),
+            version: version.into(),
+            // A file built here downloads nothing.
+            download_mb: file.filter(|_| !local).map(|file| file.size.div_ceil(1024 * 1024)).unwrap_or(0),
+            disk_mb: kind.disk_mb_here(),
+            ram_mb: kind.ram_mb,
+            downloaded: unpacked.is_some(),
+            available: file.is_some() || local,
+            needs_strong_model: kind.needs_strong_model,
+        }
     }
 
     pub fn status(&self) -> OwnAgentStatus {
         let setting = self.setting();
+        let kind = self.chosen();
+        let boxes: Vec<boxes::BoxView> = boxes::ALL.iter().map(|kind| self.view(kind)).collect();
+        let version = boxes.iter().find(|view| view.id == kind.id).map(|view| view.version.clone()).unwrap_or_default();
         let state = locked(&self.state);
         let phase = match (&self.supported, state.phase) {
             (Err(_), _) => Phase::Unsupported,
@@ -458,10 +513,12 @@ impl OwnAgent {
             total: state.total,
             error: state.error.clone(),
             paused: state.paused,
-            disk_mb: self.disk_mb(),
-            ram_mb: self.ram_mb(),
+            disk_mb: kind.disk_mb_here(),
+            ram_mb: kind.ram_mb,
             link: setting.link,
-            hermes: release::HERMES_VERSION,
+            box_id: kind.id,
+            version,
+            boxes,
         }
     }
 
@@ -520,7 +577,92 @@ impl OwnAgent {
         self.wake.notify_one();
     }
 
-    /// «Удалить»: the machine, its files and its connection go; Hermes's notes too unless `keep_notes`.
+    /// The person chose another box (`PUT /api/v1/own-agent/box`): the running machine stops and its files stay (D5);
+    /// the chosen one is downloaded when it is not here and started, under the same connection. A work going ends with
+    /// its line in «Работы».
+    pub fn choose(
+        &self,
+        id: &str,
+        actor: Option<crate::core::events::Actor>,
+    ) -> Result<(), crate::platform::http::ApiError> {
+        let kind = boxes::by_id(id)
+            .ok_or_else(|| crate::platform::http::ApiError::bad_request(crate::tr!("Такой машины нет.")))?;
+        if kind.id == self.chosen().id {
+            return Ok(());
+        }
+        if self.local_for(kind).is_none() && kind.file_here().is_none() {
+            return Err(crate::platform::http::ApiError::new(
+                axum::http::StatusCode::CONFLICT,
+                crate::tr!("Эта машина ещё не выпущена для этого Mac."),
+            ));
+        }
+        self.settings.set(&boxes::OWN_AGENT_BOX, &kind.id.to_string(), actor)?;
+        tracing::info!(target: "own_agent", "the box chosen: {} ({})", kind.id, kind.agent);
+        if let Some(link) = self.setting().link {
+            let ended = self.links.interrupt(&link, &switched_line());
+            if ended > 0 {
+                tracing::info!(target: "own_agent", "{ended} works ended: the machine changed");
+            }
+        }
+        self.cut_short();
+        {
+            let mut state = locked(&self.state);
+            state.paused = false;
+            state.failures.clear();
+            state.error = None;
+            state.next_try = None;
+            // The panel's answer is at once: the machine that ran is said as stopping, not as the chosen one running.
+            if matches!(state.phase, Some(Phase::Running | Phase::Starting | Phase::Downloading | Phase::Unpacking)) {
+                state.phase = Some(Phase::Stopping);
+            }
+        }
+        self.wake.notify_one();
+        Ok(())
+    }
+
+    /// One box's files go (`DELETE /api/v1/own-agent?box=<id>`): its unpacked box and its machine's disk, its agent's
+    /// notes too unless `keep_notes`. The chosen box stops first and the agent is turned off; its connection stays.
+    pub async fn remove_box(&self, kind: &'static boxes::BoxKind, keep_notes: bool) -> Result<(), String> {
+        if kind.id == self.chosen().id {
+            let mut setting = self.setting();
+            setting.on = false;
+            self.keep(&setting);
+            self.cut_short();
+            self.halt(Duration::from_secs(8)).await;
+            *locked(&self.state) = State::default();
+        }
+        self.remove_files(kind, keep_notes)?;
+        tracing::info!(target: "own_agent", "the box {} is removed{}", kind.id, if keep_notes { ", its notes kept" } else { "" });
+        Ok(())
+    }
+
+    /// A box's own folders, and what is left empty of them.
+    fn remove_files(&self, kind: &boxes::BoxKind, keep_notes: bool) -> Result<(), String> {
+        let mut gone = vec![self.paths.boxes(kind), self.paths.machine(kind)];
+        if !keep_notes {
+            gone.push(self.paths.agent.join(kind.notes));
+        }
+        for folder in &gone {
+            if folder.exists() {
+                std::fs::remove_dir_all(folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+            }
+        }
+        // `light/box` and `light/machine` gone: `light` too when nothing of it is left.
+        for folder in &gone {
+            let mut up = folder.parent();
+            while let Some(parent) =
+                up.filter(|parent| parent.starts_with(&self.paths.agent) && *parent != self.paths.agent)
+            {
+                if std::fs::remove_dir(parent).is_err() {
+                    break;
+                }
+                up = parent.parent();
+            }
+        }
+        Ok(())
+    }
+
+    /// «Удалить»: the machine, every box's files and its connection go; the agents' notes too unless `keep_notes`.
     pub async fn remove(&self, keep_notes: bool) -> Result<(), String> {
         let mut setting = self.setting();
         setting.on = false;
@@ -537,11 +679,10 @@ impl OwnAgent {
         self.door.set_key(None);
         let _ = self.secrets.delete(HOME_KEY);
         let _ = self.secrets.delete(API_KEY);
-        let mut gone = vec![self.paths.agent.join("box"), self.paths.machine(), self.paths.policy(), self.paths.logs()];
-        if !keep_notes {
-            gone.push(self.paths.agent.join("hermes"));
+        for kind in boxes::ALL {
+            self.remove_files(kind, keep_notes)?;
         }
-        for folder in gone {
+        for folder in [self.paths.policy(), self.paths.logs()] {
             if folder.exists() {
                 std::fs::remove_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
             }
@@ -624,6 +765,12 @@ impl OwnAgent {
             self.phase(Phase::Off);
             return;
         }
+        let kind = self.chosen();
+        let other = self.running.lock().await.as_ref().is_some_and(|run| run.kind.id != kind.id);
+        if other {
+            // The person chose another box: this one stops, its files stay, the chosen one comes up below.
+            self.halt(Duration::from_secs(8)).await;
+        }
         {
             let mut running = self.running.lock().await;
             if let Some(run) = running.as_mut() {
@@ -651,10 +798,14 @@ impl OwnAgent {
             return;
         }
         locked(&self.state).next_try = None;
-        if let Err(why) = self.bring_up().await {
+        if let Err(why) = self.bring_up(kind).await {
             self.halt(Duration::from_secs(2)).await;
             *locked(&self.bringing) = None;
-            if self.setting().on && !self.stop.is_cancelled() {
+            if self.chosen().id != kind.id {
+                // Another box was chosen while this one came up: not a failure, the chosen one comes up next.
+                self.phase(Phase::Off);
+                self.wake.notify_one();
+            } else if self.setting().on && !self.stop.is_cancelled() {
                 self.failed(why);
             } else {
                 // Turned off while it came up: not a failure.
@@ -665,9 +816,13 @@ impl OwnAgent {
 
     /// The outside servers it may use changed (agent_servers.rs): Hermes reads DuoWave's tools only at its start, so
     /// it restarts once the new list is the same at two looks in a row (a server that drops and comes back changes
-    /// nothing) and no task of it is going.
+    /// nothing) and no task of it is going. An agent that reads them at each call (the light box) is left as it is.
     #[cfg(target_os = "macos")]
     async fn follow_servers(&self) {
+        let restarts = self.running.lock().await.as_ref().is_some_and(|run| run.kind.restarts_for_servers);
+        if !restarts {
+            return;
+        }
         let now = self.links.servers_signature();
         let (started, seen) = {
             let mut servers = locked(&self.servers);
@@ -683,11 +838,11 @@ impl OwnAgent {
         if self.links.busy(&link) {
             return;
         }
-        tracing::info!(target: "own_agent", "the servers passed to it changed: Hermes restarts to read them");
+        tracing::info!(target: "own_agent", "the servers passed to it changed: the agent restarts to read them");
         let address = format!("http://127.0.0.1:{port}");
-        match self.restart_hermes(&address, &api_key, &self.stop.clone()).await {
+        match self.restart_agent(&address, &api_key, &self.stop.clone()).await {
             Ok(()) => locked(&self.servers).started = Some(now),
-            Err(why) => tracing::warn!(target: "own_agent", "Hermes did not restart for the servers: {why}"),
+            Err(why) => tracing::warn!(target: "own_agent", "the agent did not restart for the servers: {why}"),
         }
     }
 
@@ -702,11 +857,11 @@ impl OwnAgent {
         tracing::info!(target: "own_agent", "the agent's machine stopped");
     }
 
-    /// The machine ready, started, Hermes answering, the connection made.
+    /// The chosen box's machine ready, started, its agent answering, the connection made.
     #[cfg(target_os = "macos")]
-    async fn bring_up(self: &Arc<Self>) -> Result<(), String> {
-        let source = match (&self.local_box, release::file_here()) {
-            (Some(path), _) => install::Source::Local(path.clone()),
+    async fn bring_up(self: &Arc<Self>, kind: &'static boxes::BoxKind) -> Result<(), String> {
+        let source = match (self.local_for(kind), kind.file_here()) {
+            (Some(path), _) => install::Source::Local(path),
             (None, Some(file)) => install::Source::Release(*file),
             (None, None) => {
                 return Err(crate::tr!("Машина для агента ещё не выпущена для этой версии DuoWave."));
@@ -728,7 +883,7 @@ impl OwnAgent {
         };
         let cancel = self.stop.child_token();
         *locked(&self.bringing) = Some(cancel.clone());
-        let files = install::prepare(&self.paths.boxes(), source, &step, &cancel).await?;
+        let files = install::prepare(&self.paths.boxes(kind), kind, source, &step, &cancel).await?;
         if cancel.is_cancelled() {
             return Err(crate::tr!("Остановлено."));
         }
@@ -741,15 +896,14 @@ impl OwnAgent {
                 key
             }
         };
-        config::write(&self.paths.policy(), &api_key).map_err(|error| format!("Hermes's settings: {error}"))?;
-        for folder in
-            [self.paths.hermes_home(), self.paths.agent_folder(), self.paths.projects_folder(), self.paths.logs()]
-        {
+        config::write(&self.paths.policy(), &api_key).map_err(|error| format!("the agent's settings: {error}"))?;
+        let home = self.paths.home(kind);
+        for folder in [home.clone(), self.paths.agent_folder(), self.paths.projects_folder(), self.paths.logs()] {
             std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
         // The cards' examples (docs/plans/own-agent/result-cards.md): anew before each start.
-        config::write_skills(&self.paths.hermes_home()).map_err(|error| format!("Hermes's skill: {error}"))?;
-        let root = install::root_disk(&self.paths.machine(), &files)?;
+        config::write_skills(&home, kind.skill).map_err(|error| format!("the agent's skill: {error}"))?;
+        let root = install::root_disk(&self.paths.machine(kind), &files)?;
         let mut setting = self.setting();
         // A connection kept from an earlier start: its key is on the door before Hermes starts, so Hermes finds
         // DuoWave's tools at its start (a server it could not reach then, it tries again only after 5 minutes).
@@ -759,10 +913,12 @@ impl OwnAgent {
             }
         }
         let run = run::Running::start(run::Start {
+            kind,
             files: &files,
             root: &root,
+            home: &home,
             paths: &self.paths,
-            ram_mb: self.ram_mb(),
+            ram_mb: kind.ram_mb,
             port: setting.port,
             door: self.door.clone(),
             net: self.net.clone(),
@@ -781,10 +937,10 @@ impl OwnAgent {
         let mut running = self.running.lock().await;
         *running = Some(run);
         drop(running);
-        self.wait_for_hermes(&address, &api_key, &cancel).await?;
-        if self.connect(&address, &api_key).await? {
+        self.wait_for_agent(&address, &api_key, &cancel).await?;
+        if self.connect(&address, &api_key).await? && kind.restarts_for_servers {
             // A new connection: Hermes looked for DuoWave's tools before the door had the key, so it starts again.
-            self.restart_hermes(&address, &api_key, &cancel).await?;
+            self.restart_agent(&address, &api_key, &cancel).await?;
         }
         // The outside servers' tools it read at its start (follow_servers).
         let now = self.links.servers_signature();
@@ -794,19 +950,20 @@ impl OwnAgent {
         state.phase = Some(Phase::Running);
         state.error = None;
         state.failures.clear();
-        tracing::info!(target: "own_agent", "the built-in agent runs: Hermes {} at {address}", release::HERMES_VERSION);
+        let version = files.info.agent_version().unwrap_or(kind.agent_version);
+        tracing::info!(target: "own_agent", "the built-in agent runs: {} {version} (box {} {}) at {address}", kind.agent, kind.id, files.info.version);
         Ok(())
     }
 
-    /// Hermes's API answers with its key.
+    /// The agent's API answers with its key.
     #[cfg(target_os = "macos")]
-    async fn wait_for_hermes(&self, address: &str, key: &str, cancel: &CancellationToken) -> Result<(), String> {
+    async fn wait_for_agent(&self, address: &str, key: &str, cancel: &CancellationToken) -> Result<(), String> {
         let client = crate::utils::http::client_builder()
             .no_proxy()
             .timeout(Duration::from_secs(5))
             .build()
             .map_err(|error| error.to_string())?;
-        let until = Instant::now() + HERMES_READY;
+        let until = Instant::now() + AGENT_READY;
         loop {
             if cancel.is_cancelled() {
                 return Err(crate::tr!("Остановлено."));
@@ -833,18 +990,18 @@ impl OwnAgent {
         }
     }
 
-    /// Hermes in the machine stops and starts again (agent-box/control `restart`); its API answers again after.
+    /// The agent in the machine stops and starts again (agent-box/control `restart`); its API answers again after.
     #[cfg(target_os = "macos")]
-    async fn restart_hermes(&self, address: &str, key: &str, cancel: &CancellationToken) -> Result<(), String> {
+    async fn restart_agent(&self, address: &str, key: &str, cancel: &CancellationToken) -> Result<(), String> {
         let asked = match self.running.lock().await.as_ref() {
             Some(run) => run.tell("restart").await,
             None => None,
         };
         if asked.as_deref() != Some("restarting") {
-            tracing::warn!(target: "own_agent", "Hermes was not restarted ({asked:?}): DuoWave's tools come within 5 minutes");
+            tracing::warn!(target: "own_agent", "the agent was not restarted ({asked:?}): DuoWave's tools come within 5 minutes");
             return Ok(());
         }
-        // The old Hermes answers until it has stopped: the wait is for the new one.
+        // The old agent answers until it has stopped: the wait is for the new one.
         let client = crate::utils::http::client_builder()
             .no_proxy()
             .timeout(Duration::from_secs(2))
@@ -858,8 +1015,8 @@ impl OwnAgent {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
-        tracing::info!(target: "own_agent", "Hermes restarted with the home line's key");
-        self.wait_for_hermes(address, key, cancel).await
+        tracing::info!(target: "own_agent", "the agent restarted with the home line's key");
+        self.wait_for_agent(address, key, cancel).await
     }
 
     /// The connection kept from an earlier start, when it is still there and still at `address`.
@@ -918,9 +1075,10 @@ impl OwnAgent {
 
     /// «Что ему можно» (rights.rs): the rights as stored, and the hosts refused while asking.
     pub fn rights(&self) -> RightsView {
-        let rights = rights::read(&self.settings);
+        let kind = self.chosen();
+        let rights = rights::effective(rights::read(&self.settings), kind);
         let asked = self.net.asked(&rights.hosts);
-        RightsView { rights, asked }
+        RightsView { rights, asked, commands_fixed: !kind.approvals }
     }
 
     /// A part of the rights from the panel over the stored ones: the proxy takes them at its next connection, Hermes's
@@ -981,11 +1139,14 @@ mod run {
     use tokio::task::JoinHandle;
 
     use super::machine_macos::{Machine, MachineSpec, MachineState, RawConnection};
-    use super::{door, install, proxy, Paths, API_PORT, CONTROL_PORT, DOOR_PORT, PROXY_PORT};
+    use super::{boxes, door, install, proxy, Paths, API_PORT, CONTROL_PORT, DOOR_PORT, PROXY_PORT};
 
     pub struct Start<'a> {
+        pub kind: &'static boxes::BoxKind,
         pub files: &'a install::BoxFiles,
         pub root: &'a Path,
+        /// The agent's home, shared as `hermes-home` (/opt/data inside, agent-box/init).
+        pub home: &'a Path,
         pub paths: &'a Paths,
         pub ram_mb: u64,
         /// The loopback port kept from before.
@@ -1007,6 +1168,8 @@ mod run {
     }
 
     pub struct Running {
+        /// The box it runs.
+        pub kind: &'static boxes::BoxKind,
         pub machine: Arc<Machine>,
         /// Hermes's API on this computer's loopback.
         pub port: u16,
@@ -1026,7 +1189,7 @@ mod run {
                 console: paths.logs().join("console.log"),
                 shares: vec![
                     ("duowave-policy".into(), paths.policy(), true),
-                    ("hermes-home".into(), paths.hermes_home(), false),
+                    ("hermes-home".into(), start.home.to_path_buf(), false),
                     ("agent-folder".into(), paths.agent_folder(), false),
                     ("projects-folder".into(), paths.projects_folder(), false),
                 ],
@@ -1085,7 +1248,7 @@ mod run {
                 }
             }));
 
-            // Hermes's API, on this computer's loopback only.
+            // The agent's API, on this computer's loopback only.
             let to = machine.clone();
             tasks.push(tokio::spawn(async move {
                 loop {
@@ -1099,7 +1262,7 @@ mod run {
                         {
                             Ok(stream) => stream,
                             Err(why) => {
-                                tracing::debug!(target: "own_agent", "Hermes's API is not there: {why}");
+                                tracing::debug!(target: "own_agent", "the agent's API is not there: {why}");
                                 return;
                             }
                         };
@@ -1108,7 +1271,8 @@ mod run {
                     });
                 }
             }));
-            let running = Running { machine, port, tasks, clock: Instant::now() - Duration::from_secs(3600) };
+            let running =
+                Running { kind: start.kind, machine, port, tasks, clock: Instant::now() - Duration::from_secs(3600) };
             running.say_time().await;
             Ok(running)
         }
@@ -1258,6 +1422,90 @@ pub fn paths_of(data_dir: &Path, home_files: Option<&Path>) -> Paths {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The service with its stores in memory: a gateway without the desktop app, the files built here named.
+    fn service(agent: &Path, local_boxes: Vec<PathBuf>) -> Arc<OwnAgent> {
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = crate::core::events::EventBus::new();
+        let settings = Arc::new(SettingsService::new(db.clone(), events.clone()));
+        let secrets = Arc::new(SecretsService::new(db.clone(), None).unwrap());
+        let access = Arc::new(AccessService::new(db, events, settings.clone(), &secrets).unwrap());
+        let home = crate::mcp::home_line::HomeLine::new(
+            crate::talk::systems::Systems::new(),
+            Arc::new(|_, _| Box::pin(async { true })),
+            Arc::new(|_| Box::pin(async { Ok(()) })),
+            Arc::new(|| false),
+        );
+        let links = AgentLinks::new(home, settings.clone(), secrets.clone(), 7780);
+        let paths = Paths { agent: agent.to_path_buf(), home_files: agent.join("home") };
+        OwnAgent::new(paths, 7780, false, local_boxes, settings, secrets, access, links)
+    }
+
+    #[tokio::test]
+    async fn hermes_is_the_default_and_a_box_without_a_file_is_not_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = service(dir.path(), Vec::new());
+        assert_eq!(agent.chosen().id, "hermes");
+        let status = agent.status();
+        assert_eq!((status.box_id, status.ram_mb), ("hermes", boxes::HERMES.ram_mb));
+        let ids: Vec<&str> = status.boxes.iter().map(|view| view.id.as_str()).collect();
+        assert_eq!(ids, ["hermes", "light"]);
+        let light = &status.boxes[1];
+        assert!(!light.available && !light.downloaded && light.needs_strong_model, "{light:?}");
+        assert_eq!(light.ram_mb, 700);
+
+        assert_eq!(agent.choose("nope", None).unwrap_err().status, axum::http::StatusCode::BAD_REQUEST);
+        assert_eq!(agent.choose("light", None).unwrap_err().status, axum::http::StatusCode::CONFLICT);
+        assert_eq!(agent.chosen().id, "hermes", "unchanged");
+        agent.choose("hermes", None).unwrap();
+    }
+
+    #[tokio::test]
+    async fn removing_one_box_leaves_the_other_and_the_shared_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let agent = service(dir.path(), Vec::new());
+        for folder in ["box/1", "machine", "hermes/home/notes", "light/box/1", "light/machine", "light/home", "policy"]
+        {
+            std::fs::create_dir_all(dir.path().join(folder)).unwrap();
+        }
+        agent.remove_box(&boxes::LIGHT, false).await.unwrap();
+        assert!(!dir.path().join("light").exists(), "nothing of it left");
+        for kept in ["box/1", "machine", "hermes/home/notes", "policy"] {
+            assert!(dir.path().join(kept).exists(), "{kept}");
+        }
+        agent.remove_box(&boxes::HERMES, true).await.unwrap();
+        assert!(!dir.path().join("box").exists() && !dir.path().join("machine").exists());
+        assert!(dir.path().join("hermes/home/notes").exists(), "notes kept");
+        assert!(!agent.setting().on);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_box_built_here_can_be_chosen_and_says_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("light.tar");
+        let info = serde_json::json!({
+            "box": "light", "version": "1", "arch": release::this_arch(),
+            "agent": {"name": "freehand", "source": "", "version": "freehand-test"},
+            "kernel": {"file": "kernel", "sha256": "00"}, "disk": {"file": "disk.img.zst", "sha256": "00"}
+        });
+        let bytes = serde_json::to_vec(&info).unwrap();
+        let mut builder = tar::Builder::new(std::fs::File::create(&file).unwrap());
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder.append_data(&mut header, "box.json", bytes.as_slice()).unwrap();
+        builder.finish().unwrap();
+        drop(builder);
+
+        let agent = service(&dir.path().join("agent"), vec![file]);
+        assert!(agent.status().boxes[1].available);
+        agent.choose("light", None).unwrap();
+        let status = agent.status();
+        assert_eq!((status.box_id, status.ram_mb), ("light", 700));
+        assert_eq!(status.version, boxes::LIGHT.agent_version, "not unpacked yet: the descriptor's");
+    }
 
     #[test]
     fn a_tasks_files_are_given_where_the_machine_sees_them() {

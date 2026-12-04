@@ -279,6 +279,8 @@ async fn export(
     bundle.revision = placement.settings_revision().unwrap_or(0);
     if asked.plugins.as_deref().is_some_and(|value| matches!(value, "1" | "true")) {
         bundle.plugins = Some(transfer::plugins(&db)?);
+        // The clock's timers run where the gateway is: they go back with it (docs/plans/always-on.md, stage 5).
+        bundle.timers = Some(transfer::timers(&db)?);
         // A move to the computer: every picture of the plugins goes along (plugins/files.rs).
         bundle.pictures = Some(transfer::pictures(files.root(), None));
     }

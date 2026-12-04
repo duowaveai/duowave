@@ -33,7 +33,7 @@
 
 /* The face on top with the line about a device under it: the top bar grows by the line. */
 .k-face-box { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.k-shell:has(.k-dev-line) { --k-top-h: 136px; }
+.k-shell:has(.k-dev-line) { --k-top-h: 88px; }
 .k-dev-line {
     display: inline-flex;
     align-items: center;
@@ -104,7 +104,7 @@
 .k-speaker-foot { padding: 12px 16px 24px; text-align: center; font-size: 12px; line-height: 18px; color: var(--k-sub); }
 
 @media (max-width: 759px) {
-    .k-shell:has(.k-dev-line) { --k-top-h: 124px; }
+    .k-shell:has(.k-dev-line) { --k-top-h: calc(84px + env(safe-area-inset-top)); }
     .k-input.k-dev-digit { flex-basis: 40px; width: 40px; height: 52px; }
     .k-dev-mark { padding: 0 12px; }
     .k-dev-mark-name { display: none; }

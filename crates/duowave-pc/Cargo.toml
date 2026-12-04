@@ -111,7 +111,7 @@ objc2-foundation = "0.3.2"
 objc2-virtualization = "0.3.2"
 block2 = "0.6.2"
 dispatch2 = "0.3.1"
-# The machine's disk comes compressed (agent-box/Dockerfile, own_agent/install.rs).
+# The machine's disk comes compressed (agent-box/<box>/Dockerfile, own_agent/install.rs).
 zstd = "0.14.5"
 
 [target."cfg(windows)".dependencies]

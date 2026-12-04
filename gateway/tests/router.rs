@@ -320,6 +320,7 @@ async fn old_deals_go_their_days_stay_and_only_the_admin_reads_them() {
         billing: "key".into(),
         outcome: "ok".into(),
         check: None,
+        key: None,
     };
     for (age, model) in [(1, "fresh"), (100, "old"), (400, "older")] {
         gateway.app.router.deals.write(&old(age, model)).unwrap();
@@ -409,4 +410,43 @@ async fn the_stations_answers_carry_the_reason_of_the_rule_that_chose_their_mode
     assert_eq!(reasons, [("smart", "rule:hard"), ("fast", "rule:short")], "{listed:?}");
     station.close();
     gateway.stop().await;
+}
+
+#[tokio::test]
+async fn an_agents_day_is_summed_by_its_key_against_the_budget_agent() {
+    let gateway = Gateway::start(&[]).await;
+    let admin = setup(&gateway).await;
+    let now = duowave::utils::time::now_ms();
+    let deal = |key: Option<&str>, usd_micro: u64| Deal {
+        id: 0,
+        at: now,
+        seat: "agent".into(),
+        via: VIA_BRAIN.into(),
+        provider: "env".into(),
+        model: "m".into(),
+        place: "cloud".into(),
+        reason: "seat".into(),
+        request: None,
+        work: None,
+        part: None,
+        tokens: Tokens { input: 10, ..Tokens::default() },
+        rounds: 1,
+        ms: 100,
+        usd_micro: Some(usd_micro),
+        price: None,
+        billing: "key".into(),
+        outcome: "ok".into(),
+        check: None,
+        key: key.map(str::to_string),
+    };
+    for (key, usd_micro) in [(Some("agent:k1"), 2_500_000), (Some("agent:k2"), 900_000), (None, 7_000_000)] {
+        gateway.app.router.deals.write(&deal(key, usd_micro)).unwrap();
+    }
+    let day = message(gateway.get("/api/v1/router/day?key=agent:k1").signed(&admin), StatusCode::OK).await;
+    assert_eq!((day["spent"].as_f64(), day["limit"].as_f64()), (Some(2.5), Some(3.0)), "{day}");
+    assert_eq!((day["measure"].as_str(), day["step"].as_str()), (Some("usd"), Some("cheaper")), "80% of $3 is spent");
+    let other = message(gateway.get("/api/v1/router/day?key=agent:k2").signed(&admin), StatusCode::OK).await;
+    assert!(other["step"].is_null(), "{other}");
+    // Only an agent's key.
+    assert_eq!(status(gateway.get("/api/v1/router/day?key=thread-1").signed(&admin)).await, StatusCode::BAD_REQUEST);
 }

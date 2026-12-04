@@ -632,6 +632,8 @@ impl MovesService {
         // The plugins' switches and their data go with the gateway: they live where it runs (transfer.rs), and the
         // station takes them for the packages it has too (live, 10.11: «Список покупок» was off there, its list here).
         bundle.plugins = Some(transfer::plugins(&self.deps.db)?);
+        // The clock's timers too: the regular tasks, the watches, the delayed commands run where the gateway is.
+        bundle.timers = Some(transfer::timers(&self.deps.db)?);
         // Their pictures too, as many as the station has room for (5 MB, the newest first, the owner's decision 11);
         // the rest stay here, and the plugins download again what they miss.
         let root = crate::plugins::files::root_of(&self.deps.config.data_dir);
@@ -798,7 +800,7 @@ impl MovesService {
                 // Sealed with the key the station opens with now, as its other copies are. A copy is the settings':
                 // its restore leaves the plugins' data as it is then.
                 let key = watch.pair_key().ok_or_else(|| anyhow::anyhow!(crate::tr!("нет ключа пары")))?;
-                let copy = transfer::Bundle { plugins: None, ..bundle.clone() };
+                let copy = transfer::Bundle { plugins: None, timers: None, ..bundle.clone() };
                 let _ = watch.backups.save(&transfer::seal(&copy, &key), bundle.revision);
                 let dir =
                     self.deps.config.skills.state_dir.clone().ok_or_else(|| anyhow::anyhow!("no state folder"))?;
@@ -995,15 +997,20 @@ impl MovesService {
         matches!(provider, TtsProvider::Own | TtsProvider::Mixed).then_some(provider)
     }
 
-    /// The station's plugins' state, left for this gateway's restart when it carries any: true then.
+    /// The station's plugins' state and its clock's timers, left for this gateway's restart when it carries any: true
+    /// then.
     fn take_plugins(&self, bundle: transfer::Bundle) -> anyhow::Result<bool> {
-        let Some(plugins) = bundle.plugins.filter(|plugins| !plugins.is_empty()) else { return Ok(false) };
+        let plugins = bundle.plugins.unwrap_or_default();
+        if plugins.is_empty() && bundle.timers.is_none() {
+            return Ok(false);
+        }
         let dir = self.deps.config.skills.state_dir.clone().ok_or_else(|| anyhow::anyhow!("no state folder"))?;
         let package = transfer::PluginsPackage {
             from: bundle.from,
             at: bundle.at,
             plugins,
             pictures: bundle.pictures.unwrap_or_default(),
+            timers: bundle.timers,
         };
         super::station_fs::write_atomic(&transfer::incoming_plugins_file(&dir), &serde_json::to_vec(&package)?)
             .map_err(|error| anyhow::anyhow!(error))?;

@@ -51,9 +51,16 @@ const en: Translation<typeof ru> = {
 
     tabOverview: 'Overview',
     tabHouse: 'Home',
+    tabWishes: 'Wishes',
     tabNight: 'Overnight',
     tabSettings: 'Settings',
     tabsLabel: 'Parts of memory',
+    // «Пожелания» (docs/plans/always-on.md, section 9)
+    wishesLead: 'How and when to tell you things. Timers, watches and agents read your wishes before each job. By voice: "Remember that I want…"',
+    wishesEmpty: 'No wishes yet. For example: "Only tell me what matters" or "Leave work alone at weekends".',
+    wish: 'Wish',
+    wishPlaceholder: 'For example: only tell me what matters',
+    wishAdd: 'Add',
 
     headLabel: 'State of memory',
     turnOffTitle: 'Turn memory off?',

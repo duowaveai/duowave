@@ -28,6 +28,7 @@ pub fn routes<S: crate::memory::RouteNeeds>() -> Router<S> {
         .route("/api/v1/memory/entities/{id}", get(entity).patch(update_entity).delete(delete_entity))
         .route("/api/v1/memory/entities/{id}/merge", post(merge_entity))
         .route("/api/v1/memory/facts", post(add_fact))
+        .route("/api/v1/memory/wishes", get(wishes).post(add_wish))
         .route("/api/v1/memory/facts/{id}", axum::routing::patch(update_fact).delete(erase_fact))
         .route("/api/v1/memory/facts/{id}/close", post(close_fact))
         .route("/api/v1/memory/facts/{id}/reopen", post(reopen_fact))
@@ -195,6 +196,26 @@ async fn add_fact(
 ) -> ApiResult<FactView> {
     let principal = caller.permitted(MEMORY_MANAGE)?;
     Ok(created(memory.add_fact(&body.subject_id, &body.text, body.pinned, principal)?))
+}
+
+/// «Пожелания» (docs/plans/always-on.md, section 9): the wishes the caller sees, the newest first.
+async fn wishes(Uses(memory): Uses<Arc<MemoryService>>, caller: Caller) -> ApiResult<Vec<FactView>> {
+    let principal = caller.permitted(MEMORY_VIEW)?;
+    Ok(ok(memory.wishes(&memory.viewer_for(principal))))
+}
+
+#[derive(Debug, Deserialize)]
+struct WishBody {
+    text: String,
+}
+
+async fn add_wish(
+    Uses(memory): Uses<Arc<MemoryService>>,
+    caller: Caller,
+    Body(body): Body<WishBody>,
+) -> ApiResult<FactView> {
+    let principal = caller.permitted(MEMORY_MANAGE)?;
+    Ok(created(memory.add_wish(&body.text, principal)?))
 }
 
 #[derive(Debug, Default, Deserialize)]

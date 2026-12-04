@@ -45,7 +45,7 @@ Docker или на самой колонке — тогда без тяжёлы�
 | Права | ядро «Связей» — адреса, ступени, правило, цепочка вызова, согласие, журнал, договор поставщика, сохранённые связи; люди, роли и ключи API | `rights` `access` |
 | Поиск | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources — «Мозг» the works and the chat, «Уши» the journal ([contract](architecture/search.md), plan) | `search` |
 | Голос | VAD, распознавание, синтез, конец фразы; заглушки своих голосов и магазина моделей¹; договор «уха» — что ухо говорит о себе, что умеет (громкость, плеер, таймеры…), режимы дома и выбор «колонка или микрофон» | `speech` `voice_lab` `models` `ear` |
-| Мозг | модели и дороги к ним, вход к поставщикам, разговор без колонки, память, характеры, навыки и маршруты, долгие задачи, ночная работа | `dialog` `router` `oauth` `talk` `memory` `characters` `skills` `tasks` `sleep` |
+| Мозг | модели и дороги к ним, вход к поставщикам, разговор без колонки, память, характеры, навыки и маршруты, долгие задачи, ночная работа; the inbox, the clock, the outbox and «Распределитель» | `dialog` `router` `oauth` `talk` `thinking` `memory` `characters` `skills` `tasks` `sleep` `inbox` `clock` `outbox` `dispatch` |
 | Уши | переходники ушей к договору — сейчас один, Станция Яндекса: её протокол, сессии и команды, связь с Яндексом (за фичей `yandex-station`), медиа, журнал и отладка; колонки и их одобрение; слово-активатор; живой канал пульта; журнал запросов; the computer's own voice channel (feature `computer-ear`, the computer's build only) | `gateway` `stations` `activator` `live` `requests` `channel` |
 | Приложения | движок пакетов (QuickJS, WASM), приложения-программы, «Связи» наверху — карточки, маршруты пульта, поставщики, возможности, подключения, MCP, экран, MIDI, протокол клиента (лента «Сейчас» для пульта и телефона) | `plugins` `apps` `bus` `capabilities` `client` `connectors` `mcp` `screen` `midi` |
 | Дом | где работает шлюз, помощники, дом и устройства, домашний сервер, выход в интернет, обновления, `/health` | `placement` `helpers` `home` `home_server` `egress` `updates` `health_status` |
@@ -71,6 +71,14 @@ The door and «Чутьё» (27.11.2026, the contract): the door is a crate belo
 floor, so either side can move to a repository of its own and take the door by its version; «Чутьё» stands right above
 «Основание» and gets its model steps from above. The audio side — the station's session, the computer's channel —
 holds `Arc<dyn Thinking>` and talks to Thinking only through the door.
+
+Always-on (05.12.2026, the plan): what comes to the home from outside (a Telegram message, a
+timer's run, a work's result) is an event in one inbox (`inbox`, table `agent_inbox`), and one worker runs a
+conversation's events as one turn, so a stop loses nothing and nothing is said twice. The clock (`clock`,
+`agent_timers`) keeps every timer: an agent's watch and regular task, an app's rhythm, a delayed command. What the home
+says first goes through the outbox (`outbox`, `agent_outbox`): rules A (quiet hours, the agent's freedom, limits per
+source), then «Чутьё»'s judge `speak`. «Распределитель» (`dispatch`) picks who takes a task: the hands, Thinking or an
+agent. «Чутьё» keeps its journal in `sense_journal`.
 
 Этажи записаны в [`gateway/layers.json`](../gateway/layers.json), CI проверяет их скриптом `scripts/check-layers.mjs`
 (меньше секунды, без сборки). С 24.11 исключений в нём нет: каждый этаж ходит только вниз, и новая связь вверх роняет

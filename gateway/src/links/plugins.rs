@@ -731,7 +731,25 @@ impl HostServices for PluginServices {
                             Some(package.manifest.title_in(&crate::locale::preferences(plugins.settings())))
                         })
                         .unwrap_or_else(|| caller.clone());
-                    let answer = offers::offer(&app.chat, &caller, &title, &people, &input, now, zone);
+                    // Through the outbox (docs/plans/always-on.md, section 5): the app's cards count under its fuse,
+                    // 3 a day, and wait out the quiet hours and «Не беспокоить»; «Журнал» shows them.
+                    let gate = |thread: &str, words: &str| -> Result<(), String> {
+                        use crate::outbox::{fuses, sources, Channel, NewItem, Why};
+                        let key = crate::inbox::keys::thread(thread);
+                        let item = NewItem::new(
+                            &key,
+                            &sources::app(&caller),
+                            Why::Offer,
+                            crate::door::Urgency::Whenever,
+                            words,
+                        )
+                        .fuse(fuses::offers(&caller))
+                        .no_chat();
+                        app.outbox
+                            .said_by(item, Channel::Chat, "chat:card")
+                            .map_err(|reason| crate::tr!("не сейчас: {why}", why = reason.words()))
+                    };
+                    let answer = offers::offer_through(&app.chat, &caller, &title, &people, &input, now, zone, &gate);
                     if let Some(plugins) = &plugins {
                         match &answer {
                             Ok(answer) => plugins.note_line(

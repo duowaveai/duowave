@@ -97,17 +97,17 @@ pub fn remember_tool() -> LlmTool {
         name: "remember".into(),
         // When to remember is the memory block's rule in the prompt (memory/context.rs): here only what it takes —
         // every word of a tool goes with every question (docs/plans/fast-tools.md).
-        description: "Keep a fact about the home or its people, one short sentence in the conversation's language."
-            .into(),
+        description: "Keep a fact about the home or its people, one short sentence in the talk's language.".into(),
         parameters: object(
             json!({
                 "fact": { "type": "string", "description": "«У Маши аллергия на орехи»." },
                 "about": { "type": "string", "description": "Whom or what it is about, by name; none for the home." },
                 "about_kind": { "type": "string", "enum": ["person", "pet", "room", "thing", "place", "org"] },
                 "relation": { "type": "string", "description": "A short label: «сестра», «аллергия»." },
-                "other": { "type": "string", "description": "Whom it links to: «Петя» in «Маша — сестра Пети»." },
+                "other": { "type": "string", "description": "Whom it links to: «Петя» for «сестра Пети»." },
                 "other_kind": { "type": "string", "enum": ["person", "pet", "room", "thing", "place", "org"] },
-                "replaces": { "type": "string", "description": "The old fact it replaces." }
+                "replaces": { "type": "string", "description": "The old fact it replaces." },
+                "wish": { "type": "boolean" }
             }),
             &["fact"],
         ),
@@ -162,6 +162,10 @@ fn run_remember(memory: &Arc<MemoryService>) -> ToolRun {
                 other_kind: kind_of(&input, "other_kind"),
                 replaces: text_of(&input, "replaces"),
                 pinned: false,
+                // A wish (docs/plans/always-on.md, section 9): the model says so, or the fact keeps the person's words
+                // «я хочу, чтобы…». It goes to «Пожелания», which the background wakes read.
+                wish: input.get("wish").and_then(Value::as_bool).unwrap_or(false)
+                    || super::commands::is_wish(&text_of(&input, "fact").unwrap_or_default()),
             };
             Ok(match memory.remember(wanted, origin, Source::Model, Some(&context.principal)) {
                 Ok(Remembered::Added { fact, closed: Some(old) }) => {
@@ -273,6 +277,24 @@ mod tests {
             "Closed: Маша — сестра Пети."
         );
         assert_eq!(call(&tools, "recall", json!({"query": "Маша"})).await.unwrap(), "Nothing remembered about that.");
+    }
+
+    /// Hand check 05.12: «Запомни, что я хочу…» was kept as a plain fact. A wish is kept as a wish, told by the model
+    /// or by the words themselves.
+    #[tokio::test]
+    async fn remembers_a_wish_as_a_wish() {
+        let memory = memory();
+        let tools = MemoryConnector::new(&memory).tools();
+        call(&tools, "remember", json!({"fact": "Утром коротко про погоду", "wish": true})).await.unwrap();
+        call(&tools, "remember", json!({"fact": "Я хочу, чтобы ты будил меня в семь"})).await.unwrap();
+        call(&tools, "remember", json!({"fact": "Любимый сыр — бри"})).await.unwrap();
+        let mut wishes: Vec<String> =
+            memory.wishes(&crate::memory::model::Viewer::default()).into_iter().map(|wish| wish.fact.text).collect();
+        wishes.sort();
+        assert_eq!(
+            wishes,
+            vec!["Утром коротко про погоду".to_string(), "Я хочу, чтобы ты будил меня в семь".to_string()]
+        );
     }
 
     #[tokio::test]

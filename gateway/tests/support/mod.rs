@@ -124,6 +124,10 @@ impl Gateway {
         prepare_data_dir(&env).expect("DATA_DIR ready");
         let config = Config::load(&env).unwrap_or_else(|error| panic!("{error}"));
         let app = App::build(config).expect("the gateway builds");
+        // No quiet hours: a station's «Готово» and a watch's news wait through them (docs/plans/always-on.md, section
+        // 5), and a check must not depend on the hour it runs at (they failed at night, 05.12).
+        let quiet = duowave::settings::definitions::QuietHours { from: 0, to: 0 };
+        app.settings.set(&duowave::settings::definitions::QUIET_HOURS, &quiet, None).expect("quiet hours off");
         let restarts = Arc::new(AtomicUsize::new(0));
         let counted = restarts.clone();
         app.placement.set_restarter(Arc::new(move || {

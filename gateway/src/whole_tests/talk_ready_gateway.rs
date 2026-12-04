@@ -99,6 +99,13 @@ async fn phrase(app: &Arc<App>, text: &str, wake_word: bool) -> (Option<&'static
     }
 }
 
+/// The station's «Готово» waits through the quiet hours (docs/plans/always-on.md, section 5): these checks must not
+/// depend on the hour they run at (they failed at night, 05.12).
+fn no_quiet_hours(app: &App) {
+    use crate::settings::definitions::{QuietHours, QUIET_HOURS};
+    app.settings.set(&QUIET_HOURS, &QuietHours { from: 0, to: 0 }, None).unwrap();
+}
+
 async fn heard(station: &Station, count: usize) -> String {
     for _ in 0..400 {
         if let Some(said) = station.said.lock().unwrap().get(count - 1).cloned() {
@@ -106,11 +113,9 @@ async fn heard(station: &Station, count: usize) -> String {
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    panic!(
-        "the station said {} line(s), not {count}: {:?}",
-        station.said.lock().unwrap().len(),
-        station.said.lock().unwrap()
-    );
+    // One lock: the message's arguments live to its end, and a second lock of the same mutex would never return.
+    let said = station.said.lock().unwrap().clone();
+    panic!("the station said {} line(s), not {count}: {said:?}", said.len());
 }
 
 async fn until(what: &str, check: impl Fn() -> bool) {
@@ -127,6 +132,7 @@ async fn until(what: &str, check: impl Fn() -> bool) {
 async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
     let dir = tempfile::tempdir().unwrap();
     let app = App::build(Config::for_tests(&env(dir.path()))).unwrap();
+    no_quiet_hours(&app);
     let station =
         Arc::new(Station { app: OnceLock::new(), said: Arc::default(), to_the_end: Arc::new(AtomicBool::new(true)) });
     let _ = station.app.set(Arc::downgrade(&app));
@@ -219,6 +225,7 @@ async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
 async fn a_key_nobody_filled_in_leaves_it_on_the_desk_waiting_and_the_panel_opens_its_fields() {
     let dir = tempfile::tempdir().unwrap();
     let app = App::build(Config::for_tests(&env(dir.path()))).unwrap();
+    no_quiet_hours(&app);
     let station =
         Arc::new(Station { app: OnceLock::new(), said: Arc::default(), to_the_end: Arc::new(AtomicBool::new(true)) });
     let _ = station.app.set(Arc::downgrade(&app));

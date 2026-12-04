@@ -735,6 +735,70 @@ impl Chat {
         threads::thread(&self.db, &focus.0).ok().flatten()
     }
 
+    /// An outbox item in its chat (docs/plans/always-on.md, section 5), with no sound: the thread its key names (a
+    /// work's: the chat it began in), else the person's general chat, else the home's. Its card carries the item's id,
+    /// so the line shows «Промолчал» and «Это надо было сказать» for a quiet one. Whether it was written.
+    pub fn outbox_line(&self, item: &crate::outbox::Item, quiet: bool) -> bool {
+        let now = now_ms();
+        let named = item.thread().and_then(|id| threads::thread(&self.db, id).ok().flatten());
+        let of_work = || {
+            let work = item.key.strip_prefix("work-").and_then(|id| self.talk.works().get(id))?;
+            self.thread_of(&work.origin)
+        };
+        let of_person = || {
+            let person = item.person.as_deref()?;
+            threads::main_of(&self.db, person, now).ok()
+        };
+        let Some(thread) = named.or_else(of_work).or_else(of_person).or_else(|| self.household().ok()) else {
+            return false;
+        };
+        let text = if self.words_kept() { item.text.clone() } else { String::new() };
+        // An agent's own timer's work said: its card, as any work's end (its line is written only here).
+        let own_work = item
+            .key
+            .strip_prefix("work-")
+            .and_then(|id| self.talk.works().get(id))
+            .filter(|work| !quiet && super::ready::agent_source(work).is_some());
+        let card = if let Some(work) = own_work {
+            work_card(&work)
+        } else {
+            json!({
+            "kind": "outbox",
+            "id": item.id,
+            "source": item.source,
+            "quiet": quiet,
+            "card": item.card.clone().filter(|card| card.get("telegram").is_none()),
+            })
+        };
+        let written = self.keep(NewMessage {
+            thread: thread.id.clone(),
+            at: now,
+            who: Some(Who::Character),
+            text,
+            card: Some(card),
+            ..NewMessage::default()
+        });
+        if written {
+            self.changed(&thread.id);
+        }
+        written
+    }
+
+    /// The person reacted to an outbox item: its lines keep the reaction (`card.reaction`), and the panel offers
+    /// «Это надо было сказать» or «Да» no more. False: no line of it.
+    pub fn outbox_reacted(&self, item: &str, reaction: &str) -> bool {
+        let mut kept = false;
+        for line in threads::outbox_lines(&self.db, item).unwrap_or_default() {
+            let Some(mut card) = line.card else { continue };
+            card["reaction"] = json!(reaction);
+            if threads::set_card(&self.db, line.id, &card).unwrap_or(false) {
+                self.changed(&line.thread);
+                kept = true;
+            }
+        }
+        kept
+    }
+
     /// The thread a line of this origin goes to: the one it names, else the home's shared general chat.
     fn thread_of(&self, origin: &Origin) -> Option<Thread> {
         if let Some(id) = &origin.thread {
@@ -939,8 +1003,9 @@ impl Chat {
         }
         let Some(work) = self.talk.works().get(id) else { return };
         self.claimed(id);
-        // A work begun outside DuoWave, in its system by hand, is quiet unless watched (work-systems D1).
-        if work.outside && !work.watched {
+        // A work begun outside DuoWave, in its system by hand, is quiet unless watched (work-systems D1). An agent's own
+        // timer's work is its news: only the outbox writes its line, when the agent may speak (hand check 05.12).
+        if (work.outside && !work.watched) || super::ready::agent_source(&work).is_some() {
             return;
         }
         let Some(thread) = self.thread_of(&work.origin) else { return };
@@ -1011,7 +1076,7 @@ impl Chat {
                 return;
             }
             let Some(work) = chat.talk.works().get(&id) else { return };
-            if work.outside && !work.watched {
+            if (work.outside && !work.watched) || super::ready::agent_source(&work).is_some() {
                 return;
             }
             if threads::work_lines(&chat.db, &id).map(|lines| !lines.is_empty()).unwrap_or(true) {
@@ -1205,6 +1270,21 @@ mod tests {
         }
     }
 
+    /// docs/plans/always-on.md, stage 8: a line the judge kept quiet is in the chat marked quiet, and keeps what the
+    /// person answered on it, so that «Это надо было сказать» is not offered again.
+    #[test]
+    fn an_outbox_line_keeps_the_persons_reaction() {
+        let chat = chat();
+        let item = crate::outbox::Item::for_tests("o-1", "Цена 3190");
+        assert!(chat.outbox_line(&item, true));
+        assert!(chat.outbox_reacted("o-1", "should_have_said"));
+        assert!(!chat.outbox_reacted("o-2", "heard"), "no line of it");
+        let line = threads::outbox_lines(&chat.db, "o-1").unwrap().remove(0);
+        let card = line.card.unwrap();
+        assert_eq!((card["quiet"].as_bool(), card["reaction"].as_str()), (Some(true), Some("should_have_said")));
+        assert_eq!(line.text, "Цена 3190");
+    }
+
     /// docs/plans/mcp-apps.md, stage 2: the window a call made while a request ran is a line of its own under the
     /// answer, in the same chat, with the tool's text for when the window is gone.
     #[test]
@@ -1343,6 +1423,43 @@ mod tests {
             lines[0].card.as_ref().and_then(|card| card.get("work")).and_then(Value::as_str),
             Some(work.id.as_str())
         );
+    }
+
+    /// Hand check 05.12: an agent's own timer's work showed its card in the chat though the agent was to speak only
+    /// when asked. Its line is the outbox's: none from the work's end, the work's card once the outbox says it.
+    #[test]
+    fn an_agents_own_timer_work_gets_its_line_only_from_the_outbox() {
+        let chat = chat();
+        let anna = person("p1");
+        let project = chat.create_project(&anna, "Курс").unwrap();
+        let mut origin = Origin::computer(Activator::Text).of(&anna).in_thread(Some(project.id.clone()));
+        origin.name = Some(super::super::agent_events::TIMER.to_string());
+        let work = chat.talk.works().create(NewWork {
+            kind: crate::talk::works::APP,
+            face: None,
+            executor: "folder".into(),
+            target: None,
+            title: "Курс биткоина".into(),
+            brief: "Проверь курс".into(),
+            origin,
+            again: false,
+        });
+        chat.talk.works().update(&work.id, |work| {
+            work.state = WorkState::Done;
+            work.system = Some("agent-k1".into());
+        });
+        chat.on_work(&work.id, "done");
+        assert!(chat.lines(std::slice::from_ref(&project.id), None, 50).unwrap().is_empty());
+        let item = |quiet: bool| crate::outbox::Item {
+            key: format!("work-{}", work.id),
+            source: "agent-k1".into(),
+            ..crate::outbox::Item::for_tests(&format!("o-{quiet}"), "Биткоин стоит 48 тысяч.")
+        };
+        assert!(chat.outbox_line(&item(true), true));
+        assert!(chat.outbox_line(&item(false), false));
+        let lines = chat.lines(std::slice::from_ref(&project.id), None, 50).unwrap();
+        let kinds: Vec<&str> = lines.iter().filter_map(|line| line.card.as_ref()?.get("kind")?.as_str()).collect();
+        assert_eq!(kinds, ["outbox", "work"], "kept quiet: the outbox's line; said: the work's card");
     }
 
     #[test]

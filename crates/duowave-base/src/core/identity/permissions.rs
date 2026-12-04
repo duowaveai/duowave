@@ -44,6 +44,10 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     // Outside MCP servers through DuoWave (docs/plans/own-agent/result-cards.md, stage 7): the servers the person
     // allowed with «Агенту можно», called by DuoWave with its own keys.
     ("agent.servers", "Агенту: пользоваться серверами из «Подключений»"),
+    // Always-on (docs/plans/always-on.md, sections 4 and 9): the agent's own timers and watches, and the home's memory
+    // with the key's own view.
+    ("agent.timers", "Агенту: ставить себе напоминания и следить за чем-то по расписанию"),
+    ("agent.memory", "Агенту: читать и пополнять память дома"),
 ];
 
 pub const STATION_VIEW: &str = "station.view";
@@ -72,6 +76,8 @@ pub const AGENT_NOTIFY: &str = "agent.notify";
 pub const AGENT_DESK: &str = "agent.desk";
 pub const AGENT_MODEL: &str = "agent.model";
 pub const AGENT_SERVERS: &str = "agent.servers";
+pub const AGENT_TIMERS: &str = "agent.timers";
+pub const AGENT_MEMORY: &str = "agent.memory";
 
 /// The use of a capability: by voice through the router, or as the model's tool.
 pub fn use_of(capability: CapabilityName) -> String {

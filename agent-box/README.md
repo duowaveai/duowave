@@ -1,25 +1,33 @@
-# The agent's machine
+# The agent's machines
 
 The built-in agent on a Mac runs in its own Linux machine (docs/plans/own-agent/home-agent.md, decisions 12–14 and
-stage 1). This folder builds that machine: a Linux kernel of our own and a disk made from Hermes's own image, both
-pinned. The desktop app downloads the file, checks it and starts the machine with Virtualization.framework
-(crates/duowave-pc/src/own_agent).
+stage 1). This folder builds the machines, the boxes: a Linux kernel of our own, shared, and each box's disk, pinned.
+The desktop app downloads the chosen box's file, checks it and starts the machine with Virtualization.framework
+(crates/duowave-pc/src/own_agent). Two boxes today: `hermes`, the default, and `light`, FreeHand behind a small door
+(docs/plans/own-agent/light-box.md).
 
 ## What is in it
 
-- `Dockerfile`: three stages.
-  - `kernel`: Linux 6.18 LTS from kernel.org (checked by its sha256), the architecture's defconfig and
-    `kernel.config` over it, all built in: no modules, no initramfs.
-  - `machine`: Hermes's image (`nousresearch/hermes-agent`, pinned by its digest) with `socat` and `iproute2`, our
-    `init` and `control`, and the image's environment written down (`/duowave/image.env`).
+- `kernel/`: Linux 6.18 LTS from kernel.org (checked by its sha256), the architecture's defconfig and
+  `kernel.config` over it, all built in: no modules, no initramfs. One kernel for every box.
+- `<box>/`: one folder per box, each with its `Dockerfile`, `VERSION` and `box.json` (`{"box", "agent"}`, also in the
+  machine as `/duowave/box.json`). The Dockerfile has three stages:
+  - `machine`: the agent's files with `socat` and `iproute2`, our `init` and `control`, and the image's environment
+    written down (`/duowave/image.env`). `ARG AGENT_SOURCE` and `ARG AGENT_VERSION` name the agent.
   - `disk`: the machine's files in one ext4 image of 8 GB (sparse), compressed with zstd.
-- `init`: the machine's first process. It mounts what Linux needs and the folders DuoWave shares, opens the line to
-  DuoWave over vsock and keeps Hermes running.
+  - `box`: the kernel (the build context `kernel`) and the disk.
+- `hermes/`: Hermes's image (`nousresearch/hermes-agent`, pinned by its digest), without what the machine never uses
+  (docs/plans/own-agent/hermes-slim.md).
+- `light/`: Debian with Python and FreeHand, `door.py` (FreeHand behind an OpenAI-compatible chat) and `start`.
+- `init`: the machine's first process. It mounts what Linux needs and the folders DuoWave shares, copies DuoWave's
+  settings into `/etc/duowave` (and `/etc/hermes` for Hermes), opens the line to DuoWave over vsock and keeps the
+  agent running: the box's `/duowave/start`, else Hermes.
 - `control`: DuoWave's word to the machine: `stop`, `restart`, `time <unix seconds>`, `ping`, `stats` (its memory and
   its own disk, for the panel's «Память и диск машины»).
-- `build.sh`: builds for this processor (or the one named) and packs
-  `duowave-agent-box-<version>-<aarch64|x86_64>.tar` (`box.json`, `kernel`, `disk.img.zst`) with its `.sha256`.
-- `VERSION`: the machine's own number. A new Hermes, kernel or init is a new number.
+- `build.sh <box>`: builds the kernel and the box for this processor (or the one named) and packs
+  `duowave-agent-box-<version>-<arch>.tar` for `hermes`, `duowave-agent-box-<box>-<version>-<arch>.tar` for another
+  (`box.json`, `kernel`, `disk.img.zst`) with its `.sha256`.
+- `<box>/VERSION`: the box's own number. A new agent, kernel or init is a new number of every box it is in.
 
 ## The machine's line
 
@@ -29,7 +37,7 @@ The machine has no network card. Everything goes over vsock (the Mac is CID 2):
 | --- | --- | --- |
 | 7781 | machine → DuoWave | the model door (`/v1/chat/completions`, `/v1/models`) and the home line (`/mcp/home`) |
 | 3128 | machine → DuoWave | the internet, as an HTTP proxy; the home network, the stations and the gateway are refused |
-| 8642 | DuoWave → machine | Hermes's API server |
+| 8642 | DuoWave → machine | the agent's API server (Hermes's own, or the light box's door) |
 | 1024 | DuoWave → machine | `stop`, `restart`, `time`, `ping`, `stats` |
 
 Inside the machine the relays listen on 127.0.0.1, so Hermes's settings name plain local addresses. No key of an
@@ -39,26 +47,31 @@ outside service is in the machine: DuoWave puts the key on each request on its w
 
 | Tag | On the Mac | In the machine |
 | --- | --- | --- |
-| `hermes-home` | `DATA_DIR/agent/hermes/home` | `/opt/data` (Hermes's home) |
+| `hermes-home` | the box's home folder (`DATA_DIR/agent/hermes/home` for Hermes) | `/opt/data` (the agent's home) |
 | `agent-folder` | `~/DuoWave/Agent` | `/opt/data/DuoWave/Agent` |
 | `projects-folder` | `~/DuoWave/Projects` | `/opt/data/DuoWave/Projects` |
-| `duowave-policy` | `DATA_DIR/agent/policy` | read-only, copied into `/etc/hermes` (Hermes's managed scope) |
+| `duowave-policy` | `DATA_DIR/agent/policy` | read-only, copied into `/etc/duowave` (and `/etc/hermes`, Hermes's managed scope) |
 
 ## Build here
 
 Needs Docker with BuildKit, about 15 GB free, and some time: the kernel builds from source.
 
 ```bash
-agent-box/build.sh
+agent-box/build.sh hermes
+```
+
+```bash
+agent-box/build.sh light
 ```
 
 ## Release
 
-1. Raise `VERSION` when anything here changed.
-2. The owner pushes a tag `agent-box-<VERSION>`. The workflow `.github/workflows/agent-box.yml` builds both
-   processors and puts the files into that tag's release.
-3. The sha256 of both files go into `crates/duowave-pc/src/own_agent/release.rs`, with the release's address.
+1. Raise the box's `VERSION` when anything in it changed (the kernel, `init` or `control`: every box's).
+2. The owner pushes a tag: `agent-box-<n>` for `hermes`, `agent-box-<box>-<n>` for another. The workflow
+   `.github/workflows/agent-box.yml` checks the number against the box's `VERSION`, builds both processors and puts
+   the files into that tag's release.
+3. The sizes and sha256 of both files go into `crates/duowave-pc/src/own_agent/release.rs`, under the box.
 
 A release carries the Linux kernel (GPL-2.0): its source is the kernel.org tarball named in the `Dockerfile`, and the
 config is `kernel.config` over the defconfig (`kernel.config` from the build is in the `raw-<arch>` folder). Hermes is
-MIT, © Nous Research.
+MIT, © Nous Research; FreeHand is MIT, © Microsoft.

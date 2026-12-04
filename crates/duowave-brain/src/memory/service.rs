@@ -124,6 +124,8 @@ pub struct Remember {
     /// An old fact this one replaces: it is closed today.
     pub replaces: Option<String>,
     pub pinned: bool,
+    /// A wish of the person (`FactKind::Wish`): kept pinned, read at background wakes.
+    pub wish: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -549,12 +551,12 @@ impl MemoryService {
                     object_id: object,
                     value: None,
                     text: said.clone(),
-                    kind: FactKind::Fact,
+                    kind: if input.wish { FactKind::Wish } else { FactKind::Fact },
                     viewpoint: None,
                     valid_from: None,
                     confidence: 1.0,
                     importance: 0,
-                    pinned: input.pinned,
+                    pinned: input.pinned || input.wish,
                     source,
                     episode_id: None,
                     origin: origin.clone(),
@@ -696,6 +698,29 @@ impl MemoryService {
             Ok(picked.into_iter().map(|fact| view_of(&entities, fact)).collect())
         })?;
         Ok(found)
+    }
+
+    /// The wishes the viewer may see, current ones, the newest first (docs/plans/always-on.md, section 9): the home's
+    /// and the viewer's own.
+    pub fn wishes(&self, viewer: &Viewer) -> Vec<FactView> {
+        if !self.enabled() {
+            return Vec::new();
+        }
+        self.db
+            .with(|c| {
+                let entities = store::entities(c)?;
+                let facts = store::visible_facts(c, viewer, true)?;
+                let wishes = facts.into_iter().filter(|fact| fact.kind == FactKind::Wish);
+                Ok(wishes.map(|fact| view_of(&entities, fact)).collect())
+            })
+            .unwrap_or_default()
+    }
+
+    /// «Пожелания» in the panel: a wish of the home, written by a person.
+    pub fn add_wish(&self, said: &str, actor: &Principal) -> Result<FactView, MemoryError> {
+        let home_name = if text::lang_of(said) == Lang::En { "Home" } else { "Дом" };
+        let home = self.db.with(|c| store::household(c, home_name))?;
+        self.add_fact_of(&home, said, true, FactKind::Wish, actor)
     }
 
     /// «Что ты помнишь про Машу?»: the entity's current facts, or the best matches when no entity has that name.
@@ -952,6 +977,17 @@ impl MemoryService {
         pinned: bool,
         actor: &Principal,
     ) -> Result<FactView, MemoryError> {
+        self.add_fact_of(subject_id, said, pinned, FactKind::Fact, actor)
+    }
+
+    fn add_fact_of(
+        &self,
+        subject_id: &str,
+        said: &str,
+        pinned: bool,
+        kind: FactKind,
+        actor: &Principal,
+    ) -> Result<FactView, MemoryError> {
         if !self.enabled() {
             return Err(MemoryError::Off);
         }
@@ -975,7 +1011,7 @@ impl MemoryService {
                     object_id: None,
                     value: None,
                     text: said.to_string(),
-                    kind: FactKind::Fact,
+                    kind,
                     viewpoint: None,
                     valid_from: None,
                     confidence: 1.0,
@@ -1452,6 +1488,26 @@ mod tests {
         let again = memory.remember(said("у маши аллергия на орехи."), voice(), Source::Voice, None).unwrap();
         assert!(matches!(again, Remembered::Known(_)));
         assert_eq!(memory.overview(&Viewer::default()).unwrap().counts.home, 2);
+    }
+
+    #[tokio::test]
+    async fn a_wish_is_pinned_kept_out_of_a_talks_wake_up_and_read_by_wishes() {
+        let memory = service();
+        let admin = user_principal("u1", "Админ", Role::Admin, None);
+        let wish =
+            Remember {
+                fact: "Я хочу, чтобы ты писал только про важное".into(), wish: true, ..Remember::default()
+            };
+        let added = memory.remember(wish, voice(), Source::Voice, None).unwrap();
+        assert_eq!((added.fact().kind, added.fact().pinned), (FactKind::Wish, true));
+        memory.remember(said("По пятницам заказываем пиццу"), voice(), Source::Voice, None).unwrap();
+        let written = memory.add_wish("По выходным не трогай рабочее", &admin).unwrap();
+        assert_eq!(written.fact.kind, FactKind::Wish);
+        let wishes: Vec<String> = memory.wishes(&memory.viewer()).into_iter().map(|view| view.fact.text).collect();
+        assert_eq!(wishes.len(), 2, "{wishes:?}");
+        assert!(wishes.iter().all(|text| !text.contains("пиццу")));
+        let woken: Vec<String> = memory.wake_up(&memory.viewer()).into_iter().map(|item| item.text).collect();
+        assert!(woken.iter().any(|text| text.contains("пиццу")) && woken.iter().all(|text| !text.contains("важное")));
     }
 
     #[tokio::test]

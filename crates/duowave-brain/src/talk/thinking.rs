@@ -277,7 +277,10 @@ impl Inner {
                     continue;
                 }
                 if let Some(notice) = notice_of(&found, speaker(&inner.personas)) {
-                    inner.send(Outside::new(Unasked::Notice(notice)));
+                    // Through the outbox: its rules decide whether the window says it (always-on.md, section 5).
+                    if inner.parts.talk.door_says(&found, &notice.text, notice.question.is_some()) {
+                        inner.send(Outside::new(Unasked::Notice(notice)));
+                    }
                 }
             }
         });
@@ -288,6 +291,9 @@ impl Inner {
         let pending = self.unsaid.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(device);
         let Some(id) = pending else { return };
         let Some(work) = self.parts.talk.works.get(&id).filter(|work| work.said_at.is_none()) else { return };
+        if self.parts.talk.hushed() {
+            return;
+        }
         if let Some(notice) = notice_of(&work, speaker(&self.personas)) {
             self.send(Outside::new(Unasked::Notice(notice)));
         }

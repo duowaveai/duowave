@@ -23,6 +23,7 @@ import {
 import { formatDate, tr } from '../i18n';
 import { KClock, KClose, KEdit, KFile, KLink, KMemory, KSparkle, KUser } from '../kit/icons';
 import { Button, Chip, Note, Row, RowGroup, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
+import { TimeField } from '../kit/time-field';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
@@ -569,15 +570,12 @@ export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
                         <span class="k-row-t">{t.sleepLabel}</span>
                         <span class="k-row-s">{t.sleepAbout(clockOwner(), sleep ? sleep.zone : null)}</span>
                     </span>
-                    <input
-                        class="k-input k-set-char-time"
-                        type="time"
-                        aria-label={t.sleepTimeLabel}
+                    <TimeField
+                        label={t.sleepTimeLabel}
                         value={sleep?.time ?? '04:00'}
                         disabled={off || !sleep}
-                        onChange={(event) => {
-                            const time = (event.currentTarget as HTMLInputElement).value;
-                            if (time && time !== sleep?.time) act(() => api.setSleepTime(time));
+                        onChange={(time) => {
+                            if (time !== sleep?.time) act(() => api.setSleepTime(time));
                         }}
                     />
                 </div>

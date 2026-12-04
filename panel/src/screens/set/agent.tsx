@@ -3,7 +3,8 @@
 // on top turns it on and off and says where it is; «Повторить» after three failures; «Удалить агента» asks twice (the
 // machine, then its notes). What it may do is a choice where the gateway has the rights (stage 10, item 3), else facts
 // (the owner's answer 3); the machine's RAM, disk, what it opened and its log show where the gateway gives them (item 2).
-// On Windows and Linux, and with an older gateway, the page offers to connect an own agent.
+// On Windows and Linux, and with an older gateway, the page offers to connect an own agent. «Какая машина» — Hermes or the
+// light agent (docs/plans/own-agent/light-box-build.md, stage 6) — sits above «Его компьютер».
 
 import type { JSX } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -19,7 +20,7 @@ import { AgentConnectSheet, ownAgentLine, ownAgentNeeds, useAgentLinks, useOwnAg
 import { AgentLinkWindow, ConnectionTile, Problem } from '../connectors';
 import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../own-agent-model';
 import { useWorkSystems } from '../work-folders';
-import { MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
+import { BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
 import '../../kit/areas/set-agent.css';
 
 // Two icons of the board the kit has no part for: the terminal and the house.
@@ -201,6 +202,17 @@ export function AgentPage() {
 
             {mayManage && read.known && here && (
                 <>
+                    {status && (
+                        <BoxesSection
+                            status={status}
+                            onStatus={(next) => {
+                                read.set(next);
+                                agents.reread();
+                                // The rights row of commands follows the machine.
+                                void api.ownAgentRights().then(setRights).catch(() => undefined);
+                            }}
+                        />
+                    )}
                     <Section title={t.computerTitle} group>
                         <Row
                             icon={

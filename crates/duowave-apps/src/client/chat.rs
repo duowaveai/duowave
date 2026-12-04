@@ -195,6 +195,18 @@ pub enum LineCard {
     /// (`/mcp-view/<view>`) while it is `alive`; once it is gone (closed, an hour passed) the line shows the tool's
     /// text and «Окно закрыто».
     View { view: String, server: String, tool: String, text: String, alive: bool },
+    /// A line of the outbox (docs/plans/always-on.md, section 5): «Промолчал» with «Это надо было сказать», a
+    /// suggested wish with «Да», «Распределитель»'s question with «Да», «Нет», «Всегда так» (`card.ask`). The tap's
+    /// answer stays in `reaction`, so the buttons do not come back.
+    Outbox {
+        id: String,
+        source: String,
+        quiet: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        card: Option<Value>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        reaction: Option<String>,
+    },
 }
 
 /// One thing to do on a card. Its chat is read when the line is drawn: a renamed project shows its new name.
@@ -443,6 +455,7 @@ fn draw(
                     .map(|title| LineCard::Key { title: title.to_string() }),
                 Some(crate::talk::offers::KIND) => offers_of(chat, line),
                 Some(crate::talk::chat::VIEW) => view_of_line(chat, line),
+                Some("outbox") => outbox_of_line(line),
                 Some(crate::talk::attach::CARD) => line
                     .card
                     .as_ref()
@@ -538,6 +551,19 @@ fn view_of_line(chat: &Chat, line: &Message) -> Option<LineCard> {
         server: text("server"),
         tool: text("tool"),
         text: text("text"),
+    })
+}
+
+/// An outbox line as the panel draws it: its item, whether it was kept quiet, its card and the person's answer.
+fn outbox_of_line(line: &Message) -> Option<LineCard> {
+    let card = line.card.as_ref()?;
+    let text = |key: &str| card.get(key).and_then(Value::as_str).map(str::to_string);
+    Some(LineCard::Outbox {
+        id: text("id")?,
+        source: text("source").unwrap_or_default(),
+        quiet: card.get("quiet").and_then(Value::as_bool).unwrap_or(false),
+        card: card.get("card").filter(|inner| !inner.is_null()).cloned(),
+        reaction: text("reaction"),
     })
 }
 
@@ -663,5 +689,37 @@ mod tests {
         assert_eq!(drawn(&chat), gone);
         chat.set_view_alive(Arc::new(|id: &str| id == "v1"));
         assert_eq!(drawn(&chat)["alive"], json!(true));
+    }
+
+    /// Hand check 05.12: the outbox's line «Это надолго. Поручить агенту?» came without its buttons, because the
+    /// panel got no card of kind `outbox`. Its parts reach the panel as they are.
+    #[test]
+    fn an_outbox_line_keeps_its_card_for_the_buttons() {
+        let line = |card: Value| Message {
+            id: 2,
+            thread: "t".into(),
+            at: 1,
+            who: Who::Character,
+            text: "Агент может заняться этим в фоне и написать, когда закончит. Поручить?".into(),
+            card: Some(card),
+            channel: None,
+            device: None,
+            said_by: None,
+            request: None,
+            episode_id: None,
+        };
+        let asked = line(json!({ "kind": "outbox", "id": "o1", "source": "dispatch", "card": { "ask": "dispatch" } }));
+        assert_eq!(
+            serde_json::to_value(outbox_of_line(&asked)).unwrap(),
+            json!({ "kind": "outbox", "id": "o1", "source": "dispatch", "quiet": false, "card": { "ask": "dispatch" } })
+        );
+        let quiet = line(
+            json!({ "kind": "outbox", "id": "o2", "source": "agent-k1", "quiet": true, "card": null, "reaction": "should_have_said" }),
+        );
+        assert_eq!(
+            serde_json::to_value(outbox_of_line(&quiet)).unwrap(),
+            json!({ "kind": "outbox", "id": "o2", "source": "agent-k1", "quiet": true, "reaction": "should_have_said" })
+        );
+        assert!(outbox_of_line(&line(json!({ "kind": "outbox" }))).is_none(), "no id, no card");
     }
 }

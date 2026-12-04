@@ -36,6 +36,15 @@ pub fn remembered(s: Speaker) -> String {
     }
 }
 
+/// «Запомни, что я хочу …»: kept as a wish.
+pub fn wish_remembered(s: Speaker) -> String {
+    if s.en() {
+        "Got it, I'll keep to that.".into()
+    } else {
+        format!("{}. Буду так делать.", capitalize(&s.past("запомнил")))
+    }
+}
+
 /// «Запомни …» while the memory is paused.
 pub fn paused_now(s: Speaker, until: Option<NaiveTime>) -> String {
     match (s.en(), until) {

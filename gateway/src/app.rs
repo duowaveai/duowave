@@ -143,6 +143,13 @@ pub struct App {
     pub agent_links: Arc<crate::mcp::agent_link::AgentLinks>,
     /// Our Thinking behind the door (docs/plans/thinking.md): the doors of the audio side stand on its switch.
     pub thinking: Arc<crate::thinking::OurThinking>,
+    /// The always-on spine (docs/plans/always-on.md): the inbox of events and its worker, the one clock, the outbox.
+    pub inbox: Arc<crate::inbox::Inbox>,
+    pub worker: Arc<crate::inbox::worker::Worker>,
+    pub clock: Arc<crate::clock::Clock>,
+    pub outbox: Arc<crate::outbox::Outbox>,
+    /// «Распределитель» (docs/plans/always-on.md, section 6): who takes a task and how.
+    pub dispatch: Arc<crate::dispatch::Dispatch>,
     /// The apps' history (src/plugins/history): every step and version kept by hash; None when its folder cannot be
     /// made — the gateway goes on without it.
     pub history: Option<Arc<crate::plugins::history::History>>,
@@ -198,6 +205,7 @@ impl App {
             weak.upgrade().map(|app| crate::platform::http::Provides::provide(&app))
         });
         crate::home::telegram::watch(&self.events, crate::links::http::home_parts(self));
+        crate::home::telegram::read_messages(crate::links::http::home_parts(self), &self.inbox, &self.skills);
         crate::home::copy::watch(&self.events, crate::links::http::home_parts(self));
         // «Поиск дома» (docs/plans/home-setup-flow.md, stage 6): a computer or a server says what it is on the home
         // network (src/computer).
@@ -253,6 +261,32 @@ impl App {
         // The apps' long tasks: a cancel nobody answered, an app that fell silent, results kept long enough.
         self.tasks.watch();
         self.schedules.start();
+        // The always-on spine (docs/plans/always-on.md): the outbox first, so what turns say goes out; the inbox's
+        // turns cut by the stop go again; the worker and the clock; then a contact's message goes into the inbox.
+        self.outbox.start();
+        let given_up = self.inbox.restart(crate::utils::time::now_ms());
+        if !given_up.is_empty() {
+            tracing::info!(target: "inbox", "{} event(s) that must not run twice were cut by the stop", given_up.len());
+            // A line to the person each: it may have acted already (section 10).
+            crate::talk::messages::cut_by_restart(&self.outbox, &given_up);
+        }
+        self.worker.start();
+        self.clock.start();
+        // The works the stop cut (section 10), once the helpers and the speakers had their minute: one that resumes its
+        // own session goes on, a thing of the workshop is asked about.
+        {
+            let talk = Arc::downgrade(&self.talk);
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                if let Some(talk) = talk.upgrade() {
+                    talk.restarted().await;
+                }
+            });
+        }
+        // The bot's messages: into the inbox, or, on a computer running the home's bot for a station centre, kept for
+        // the centre while it reads them (section 12).
+        let entry = crate::talk::messages::entry(&self.inbox);
+        self.skills.calls.set_entry(crate::talk::messages::entry_for_home(entry, crate::talk::messages::for_centre()));
         // An app came into force: its first data rhythm runs now, not at the next tick (plugins/schedule.rs, `soon`).
         let schedules = Arc::downgrade(&self.schedules);
         self.events.on("plugins.schedules", move |event| {
@@ -1174,7 +1208,8 @@ impl App {
                     None => key
                         .strip_prefix("work:")
                         .and_then(|rest| rest.split_once(':'))
-                        .and_then(|(executor, target)| layer.upgrade()?.work_of(executor, target)),
+                        .and_then(|(executor, target)| layer.upgrade()?.work_of(executor, target))
+                        .or_else(|| layer.upgrade()?.agent_work(key.strip_prefix("agent:")?).map(|work| work.id)),
                 };
                 match heard {
                     crate::router::Usage::Round { provider, model, seat, usage, .. } => {
@@ -1189,7 +1224,16 @@ impl App {
                                     journal.spent(device, model, usage);
                                 }
                             }
-                            (None, None) => {}
+                            (None, None) => {
+                                // An agent's round through the model door: summed into the task it is on («Работы»).
+                                let layer = layer.upgrade();
+                                let task = key.strip_prefix("agent:").and_then(|id| layer.as_ref()?.agent_work(id));
+                                if let (Some(layer), Some(task)) = (layer.as_ref(), task) {
+                                    if let Some(target) = task.target.as_deref() {
+                                        layer.spent(&task.executor, target, usage);
+                                    }
+                                }
+                            }
                         }
                         // Who answers a work going on, before its deal is written (the page «Работы»).
                         if let (Some(work), Some(router)) = (work(), deals.upgrade()) {
@@ -1380,6 +1424,32 @@ impl App {
         {
             tracing::error!("{error}");
         }
+        // The always-on spine (docs/plans/always-on.md): the inbox and its worker, the one clock, the outbox. The clock
+        // ticks only at the home's centre: not on an ear of another's, not on a Турбо of a station's.
+        let computer_home: Arc<std::sync::OnceLock<Arc<dyn crate::home::computer::ComputerHome>>> =
+            Arc::new(std::sync::OnceLock::new());
+        let spine = {
+            let (kept, secrets, home) = (settings.clone(), secrets.clone(), computer_home.clone());
+            let leads = Arc::new(move || {
+                crate::ear::centre::centre(&kept, &secrets).is_none()
+                    && home.get().is_none_or(|home| home.centre_address().is_none())
+            });
+            let station = placement.role() == crate::placement::service::Role::Station;
+            links::always_on::spine(&db, &settings, station, leads)
+        };
+        // A watch's day against its budget «Слежка»: a cheaper model at 80%, a pause till tomorrow at 100%.
+        spine.clock.set_spend(links::always_on::watch_spend(&router));
+        // The clock's tools for the model: `follow_up`, `watch`, `timers`, `cancel_timer` (src/clock/connector.rs).
+        {
+            let chat = Arc::downgrade(&chat);
+            let thread_of: crate::clock::connector::ThreadOf = Arc::new(move |principal| {
+                chat.upgrade().and_then(|chat| chat.main_of(principal).ok()).map(|thread| thread.id)
+            });
+            let clock = crate::clock::connector::ClockConnector::new(&spine.clock, thread_of).with_talk(&talk);
+            if let Err(error) = connectors.register(Arc::new(clock)) {
+                tracing::error!("{error}");
+            }
+        }
         // The memory's tools for the model: `remember`, `forget`, `recall` (src/memory/tools.rs).
         if let Err(error) = connectors.register(Arc::new(crate::memory::tools::MemoryConnector::new(&memory))) {
             tracing::error!("{error}");
@@ -1409,8 +1479,24 @@ impl App {
         }
 
         // The home's «Чутьё» with Thinking's words steps first (docs/plans/thinking.md, §13): the computer's channel
-        // and the stations ask the same one.
-        duowave_brain::sense::set_home(crate::thinking::sense::sense(&talk, &skills));
+        // and the stations ask the same one. Its model steps and its journal (docs/plans/always-on.md, section 7): the
+        // seat «Чутьё», and the small decision model on a computer only.
+        let sense = {
+            use duowave_brain::dialog::sense_models::SenseStep;
+            use duowave_brain::sense::journal::{Journal, COMPUTER_ROWS, STATION_ROWS};
+            let mut models: Vec<Arc<dyn duowave_brain::sense::ModelStep>> =
+                vec![Arc::new(SenseStep::seat(&dialog, &settings))];
+            if !profile.station {
+                models.push(Arc::new(SenseStep::small(&dialog, &settings)));
+            }
+            let rows = if profile.station { STATION_ROWS } else { COMPUTER_ROWS };
+            Arc::new(
+                crate::thinking::sense::sense(&talk, &skills)
+                    .with_models(models)
+                    .with_journal(Arc::new(Journal::new(db.clone(), rows))),
+            )
+        };
+        duowave_brain::sense::set_home(sense.clone());
         // The home's devices as Thinking asks them: the stations on the line with their rooms, this computer.
         let home_devices = crate::links::thinking::HomeDevices::new(
             stations.clone(),
@@ -1548,7 +1634,9 @@ impl App {
             schedules.set_station(station_sessions.schedule_station());
             // The nights keep to the station's clock.
             let clock = station_sessions.schedule_station();
-            sleep.set_zone(Arc::new(move || crate::ear::ScheduleStation::timezone(&*clock)));
+            sleep.set_zone(Arc::new(move || {
+                crate::dialog::llm::limits::system_zone().or_else(|| crate::ear::ScheduleStation::timezone(&*clock))
+            }));
         }
         // The station watch alerts through the calls' Telegram bot on a PC; the station's build has no bot.
         #[cfg(feature = "yandex-station")]
@@ -1602,6 +1690,125 @@ impl App {
                 Arc::new(crate::skills::own::do_not_disturb_skill::is_on),
             )
         };
+        // The outbox's ways to a person: the chat, the speaker near them, the phone the alerts' way.
+        let outbox_channels = links::always_on::HomeChannels::new(
+            &chat,
+            &talk,
+            &skills,
+            Arc::new(links::plugins::OwnerAlerts(station_watch.clone())),
+        );
+        spine.outbox.set_channels(outbox_channels.clone());
+        // The judge (D8): «Чутьё»'s `speak` on what rules A let through, with the person's wishes. Careful by default.
+        spine.outbox.set_judge(links::always_on::SenseJudge::new(
+            sense.clone(),
+            &memory,
+            crate::links::thinking::people(&access),
+        ));
+        // The background lane's executors: our Thinking for timers and events, the contacts' messages.
+        {
+            let tools = connectors.clone();
+            let background = crate::talk::background::BackgroundThinking::new(
+                dialog.clone(),
+                crate::links::thinking::people(&access),
+                Arc::new(move |principal| tools.tools(principal)),
+                &spine.clock,
+                &spine.outbox,
+            );
+            // The wake card: wishes, the timer's last run, «Сейчас», what memory knows, the thread's tail.
+            let card = links::always_on::HomeWakeCard::new(&memory, &spine.clock, &talk, &chat);
+            background.set_card(card.clone());
+            spine.worker.register(crate::inbox::worker::THINKING, background);
+            spine
+                .worker
+                .register(crate::talk::messages::EXECUTOR, crate::talk::messages::MessageTurns::new(&spine.outbox));
+            // An agent's own timers: each that comes is a task of its system.
+            let agents = crate::talk::agent_events::AgentEvents::new(&talk, crate::links::thinking::people(&access));
+            agents.set_card(card);
+            spine.worker.register(crate::talk::agent_events::AGENT, agents);
+            // A turn whose system lives on a Турбо that sleeps wakes it first (section 12).
+            spine.worker.set_sleeper(links::always_on::TurboSleeper::new(&house, &talk, &spine.outbox));
+        }
+        // The agents' timers on the home line, by `agent.timers`; their lines and the works' «Готово» through the
+        // outbox's rules A.
+        home_line.set_clock(&spine.clock);
+        home_line.set_outbox(&spine.outbox);
+        home_line.set_memory(&memory);
+        talk.set_outbox(&spine.outbox);
+        spine.outbox.follow_requests(&events);
+        links::always_on::record_results(&events, &spine.inbox, &talk);
+        // One clock for everything (stage 5): the apps' rhythms and the delayed commands are its rows, run by their own
+        // rules on its tick; the plugins' messages to the owner go through the outbox.
+        {
+            let apps: Arc<dyn crate::clock::Rider> = schedules.clone();
+            spine.clock.ride(&apps);
+            let later: Arc<dyn crate::clock::Rider> = skills.later.clone();
+            spine.clock.ride(&later);
+            schedules.set_outbox(&spine.outbox);
+        }
+        // The live lane's right of way: a phrase stops the background turn of its conversation at its next step.
+        {
+            let (worker, chats, people) =
+                (Arc::downgrade(&spine.worker), Arc::downgrade(&chat), crate::links::thinking::people(&access));
+            thinking.set_live(Arc::new(move |phrase: &crate::door::Phrase| {
+                let Some(worker) = worker.upgrade() else { return };
+                let thread = phrase.context.thread.clone().or_else(|| {
+                    let principal = people(phrase.who.person.as_deref());
+                    chats.upgrade()?.main_of(&principal).ok().map(|thread| thread.id)
+                });
+                if let Some(thread) = thread {
+                    if worker.live(&crate::inbox::keys::thread(&thread)) {
+                        tracing::info!(target: "inbox", "the background turn of {thread} gave way to a phrase");
+                    }
+                }
+            }));
+        }
+        // «Распределитель» (docs/plans/always-on.md, section 6): the worker's picker for a batch that names nobody,
+        // beside Thinking in the live lane (R3), at Thinking's `work_start` with no folder (R1).
+        let dispatch = crate::dispatch::Dispatch::new(
+            &settings,
+            &sense,
+            &talk,
+            &spine.inbox,
+            &spine.outbox,
+            crate::links::thinking::people(&access),
+        );
+        spine.worker.set_picker(dispatch.clone());
+        spine.worker.register(crate::dispatch::ANSWERED, Arc::new(crate::dispatch::Answered));
+        {
+            let (beside, chats) = (Arc::downgrade(&dispatch), Arc::downgrade(&chat));
+            thinking.set_beside(Arc::new(move |phrase: &crate::door::Phrase, principal, nudge| {
+                let Some(dispatch) = beside.upgrade() else { return };
+                let thread = phrase
+                    .context
+                    .thread
+                    .clone()
+                    .or_else(|| chats.upgrade()?.main_of(principal).ok().map(|thread| thread.id));
+                let task = crate::dispatch::Task::of_phrase(phrase, principal);
+                dispatch.beside(task, thread, Arc::new(move |line| nudge.put(line)));
+            }));
+            let handing = Arc::downgrade(&dispatch);
+            talk.set_hand_off(Arc::new(move |origin, task| handing.upgrade()?.hand_off(origin, task)));
+            // Thinking's first word and the tools that begin something wait for its decision on the phrase (R3).
+            let gating = Arc::downgrade(&dispatch);
+            talk.set_beside(Arc::new(move |device: &str| {
+                let (gating, device) = (gating.clone(), device.to_string());
+                Box::pin(async move {
+                    match gating.upgrade() {
+                        Some(dispatch) => dispatch.gate(&device).await,
+                        None => crate::talk::Beside::Free,
+                    }
+                })
+            }));
+            // A work stopped: what the person did next with the decision it began from.
+            let stopping = Arc::downgrade(&dispatch);
+            events.on("dispatch.works", move |event| {
+                if let crate::core::events::GatewayEvent::WorkChanged { work, change, .. } = event.as_ref() {
+                    if let Some(dispatch) = stopping.upgrade() {
+                        dispatch.work_changed(work, change);
+                    }
+                }
+            });
+        }
         // An agent's cards are kept with its works (docs/plans/own-agent/result-cards.md).
         home_line.set_talk(&talk);
         // Their pictures and files: copies in the work's folder (`files/work/<id>`), taken from https addresses outside
@@ -1630,6 +1837,8 @@ impl App {
         );
         agent_links.set_box_hosts(Arc::new(crate::computer::box_hosts));
         agent_links.bind_all();
+        // The names of what speaks, for the wishes «Чутьё» suggests after «Это надо было сказать».
+        outbox_channels.set_titles(links::always_on::titles(&agent_links, &spine.clock));
         // The built-in agent on a Mac (src/computer, own_agent): one of these connections, made by DuoWave itself.
         pc.own_agent(&base, &access, &agent_links);
         let retention = Arc::new(RetentionService::new(
@@ -1704,6 +1913,9 @@ impl App {
         publishers.register_upload_pages();
         plugin_services.set_publishers(&publishers);
         let pc = pc.done(&events);
+        if let Some(home) = pc.home() {
+            let _ = computer_home.set(home);
+        }
 
         let app = Arc::new(App {
             config,
@@ -1742,6 +1954,11 @@ impl App {
             home_line,
             agent_links,
             thinking,
+            inbox: spine.inbox,
+            worker: spine.worker,
+            clock: spine.clock,
+            outbox: spine.outbox,
+            dispatch,
             history,
             plugins,
             tasks,
@@ -1801,6 +2018,10 @@ impl App {
         // Their programs end with the gateway: asked to stop above, the ones left after their grace are killed.
         self.plugins.programs_ended(APPS_STOP_LIMIT).await;
         self.schedules.stop();
+        // The background turns stop at their next step; their events wait in the inbox for the next start.
+        self.worker.stop();
+        self.clock.stop();
+        self.outbox.stop();
         self.sleep.stop();
         // Every page's notes let go: no note sounds on after the gateway.
         self.midi.stop();
@@ -1860,6 +2081,9 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::thinking::routes::routes())
         .merge(crate::memory::routes())
         .merge(crate::sleep::routes())
+        .merge(crate::outbox::routes::routes())
+        .merge(crate::dispatch::routes::routes())
+        .merge(crate::clock::routes::routes())
         .merge(crate::models::router())
         .merge(crate::helpers::home_voice::routes())
         .merge(crate::mcp::routes())

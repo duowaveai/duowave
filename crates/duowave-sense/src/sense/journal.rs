@@ -1,0 +1,197 @@
+//! «Чутьё»'s journal in the database (`sense_journal`, docs/plans/always-on.md, section 7). The kinds that opt in
+//! (`route`, `speak`) and any kind with a step in shadow write each answer: the question cut, the pick, how sure, the
+//! step, the time. The policy that asked writes later what it did with the answer (`acted`), and what the person did
+//! next (`outcome`), by what the question was about (`ref`). The words-only kinds keep the log line: `finished` is asked
+//! on every piece of speech.
+//!
+//! - A row of a step in shadow (`shadow` 1) changed nothing. Its `acted` says what would have been of it: `late` past
+//!   the deadline, `unsure` short of its threshold, `passed` with no answer; none when it would have stood.
+//! - The numbers are per language (`lang`): thresholds fitted on one do not hold for another.
+//! - At most 5000 rows on a computer and 500 on a station: the oldest go.
+
+use std::sync::Arc;
+
+use rusqlite::{params, OptionalExtension};
+use serde::Serialize;
+use serde_json::{json, Value};
+
+use duowave_base::storage::db::Db;
+use duowave_base::utils::time::now_ms;
+
+use super::{Answer, Kind, Question};
+
+/// The rows kept on a computer.
+pub const COMPUTER_ROWS: u64 = 5000;
+/// The rows kept on a station: its /data is small.
+pub const STATION_ROWS: u64 = 500;
+/// The characters of a question's text kept.
+const TEXT_CHARS: usize = 500;
+
+/// A row of the journal.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Row {
+    pub id: i64,
+    pub at: u64,
+    pub kind: String,
+    pub lang: String,
+    /// `{text, options}`, the text cut.
+    pub question: Value,
+    pub pick: Option<String>,
+    pub p: Option<f64>,
+    pub by: Option<String>,
+    pub ms: Option<u64>,
+    pub shadow: bool,
+    pub acted: Option<String>,
+    pub outcome: Option<String>,
+    #[serde(rename = "ref")]
+    pub about: Option<String>,
+}
+
+pub struct Journal {
+    db: Arc<Db>,
+    cap: u64,
+}
+
+impl Journal {
+    /// The journal in this database, keeping at most `cap` rows.
+    pub fn new(db: Arc<Db>, cap: u64) -> Journal {
+        Journal { db, cap: cap.max(1) }
+    }
+
+    /// Writes an answer, and lets the oldest rows go past the cap. The row's id; None — the database refused it.
+    pub fn write(
+        &self,
+        question: &Question,
+        lang: &str,
+        answer: &Answer,
+        shadow: bool,
+        acted: Option<&str>,
+    ) -> Option<i64> {
+        let text: String = question.text.chars().take(TEXT_CHARS).collect();
+        let asked = json!({"text": text, "options": question.choices()});
+        let written = self.db.with(|conn| {
+            conn.execute(
+                "INSERT INTO sense_journal (at, kind, lang, question, pick, p, by, ms, shadow, acted, ref) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    now_ms() as i64,
+                    question.kind.as_str(),
+                    lang,
+                    asked.to_string(),
+                    answer.pick,
+                    answer.sureness().map(f64::from),
+                    answer.by.as_str(),
+                    answer.ms as i64,
+                    shadow,
+                    acted,
+                    question.about,
+                ],
+            )?;
+            let id = conn.last_insert_rowid();
+            conn.execute("DELETE FROM sense_journal WHERE id <= ?1", params![id - self.cap as i64])?;
+            Ok(id)
+        });
+        match written {
+            Ok(id) => Some(id),
+            Err(error) => {
+                tracing::warn!(target: "sense", "the journal: {error}");
+                None
+            }
+        }
+    }
+
+    /// What the policy did with the last answer of a kind about `about`: `acted`, `asked`, `hint`, `default`, `said`,
+    /// `held`, `merged`, `quiet`. False — no such answer.
+    pub fn acted(&self, kind: Kind, about: &str, acted: &str) -> bool {
+        self.mark(kind, about, "acted", acted)
+    }
+
+    /// What the person did next: `yes`, `no`, `always`, `stopped`, `not_that`, `again`, `should_have_said`.
+    pub fn outcome(&self, kind: Kind, about: &str, outcome: &str) -> bool {
+        self.mark(kind, about, "outcome", outcome)
+    }
+
+    fn mark(&self, kind: Kind, about: &str, column: &str, value: &str) -> bool {
+        let sql = format!(
+            "UPDATE sense_journal SET {column} = ?1 WHERE id = (SELECT id FROM sense_journal \
+             WHERE kind = ?2 AND ref = ?3 AND shadow = 0 ORDER BY id DESC LIMIT 1)"
+        );
+        self.db.with(|conn| conn.execute(&sql, params![value, kind.as_str(), about])).unwrap_or(0) > 0
+    }
+
+    /// The newest rows of a kind, newest first.
+    pub fn rows(&self, kind: Kind, limit: usize) -> Vec<Row> {
+        self.db
+            .with(|conn| {
+                let mut statement = conn.prepare(
+                    "SELECT id, at, kind, lang, question, pick, p, by, ms, shadow, acted, outcome, ref \
+                     FROM sense_journal WHERE kind = ?1 ORDER BY id DESC LIMIT ?2",
+                )?;
+                let rows = statement.query_map(params![kind.as_str(), limit as i64], |row| {
+                    let question: String = row.get(4)?;
+                    Ok(Row {
+                        id: row.get(0)?,
+                        at: row.get::<_, i64>(1)?.max(0) as u64,
+                        kind: row.get(2)?,
+                        lang: row.get(3)?,
+                        question: serde_json::from_str(&question).unwrap_or(Value::Null),
+                        pick: row.get(5)?,
+                        p: row.get(6)?,
+                        by: row.get(7)?,
+                        ms: row.get::<_, Option<i64>>(8)?.map(|ms| ms.max(0) as u64),
+                        shadow: row.get(9)?,
+                        acted: row.get(10)?,
+                        outcome: row.get(11)?,
+                        about: row.get(12)?,
+                    })
+                })?;
+                rows.collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// How many rows it keeps now.
+    pub fn count(&self) -> u64 {
+        self.db
+            .with(|conn| {
+                conn.query_row("SELECT COUNT(*) FROM sense_journal", [], |row| row.get::<_, i64>(0)).optional()
+            })
+            .ok()
+            .flatten()
+            .map_or(0, |count| count.max(0) as u64)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sense::By;
+
+    fn answer(pick: &str) -> Answer {
+        Answer { pick: Some(pick.into()), p: vec![(pick.into(), 0.75)], by: By::Model, ms: 12, detail: None }
+    }
+
+    #[test]
+    fn keeps_at_most_its_cap_and_the_oldest_go() {
+        let journal = Journal::new(Arc::new(Db::memory()), 5);
+        for n in 0..8 {
+            let question =
+                Question { about: Some(format!("batch-{n}")), ..Question::new(Kind::Route, "найди билеты") };
+            journal.write(&question, "ru", &answer("agent"), false, None);
+        }
+        assert_eq!(journal.count(), 5);
+        let rows = journal.rows(Kind::Route, 10);
+        assert_eq!(rows.first().and_then(|row| row.about.as_deref()), Some("batch-7"));
+        assert_eq!(rows.last().and_then(|row| row.about.as_deref()), Some("batch-3"));
+        assert_eq!((rows[0].p, rows[0].ms, rows[0].by.as_deref()), (Some(0.75), Some(12), Some("model")));
+    }
+
+    #[test]
+    fn cuts_the_question_s_text() {
+        let journal = Journal::new(Arc::new(Db::memory()), 5);
+        let long = "я".repeat(2000);
+        journal.write(&Question::new(Kind::Speak, &long), "ru", &answer("say"), false, None);
+        let rows = journal.rows(Kind::Speak, 1);
+        assert_eq!(rows[0].question["text"].as_str().unwrap().chars().count(), TEXT_CHARS);
+    }
+}

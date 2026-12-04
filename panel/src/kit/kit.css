@@ -69,7 +69,7 @@ html[data-theme='dark'] {
 }
 
 /* ─── Type ─────────────────────────────────────────────────────── */
-.k-h1 { margin: 0; font-family: var(--k-font-head); font-weight: 300; font-size: 32px; line-height: 1.16; letter-spacing: -0.02em; color: var(--k-text); }
+.k-h1 { margin: 0; font-family: var(--k-font-head); font-weight: 300; font-size: 26px; line-height: 1.16; letter-spacing: -0.02em; color: var(--k-text); }
 .k-h2 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 500; color: var(--k-text); }
 .k-h3 { margin: 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); }
 .k-text { margin: 0; font-size: 15px; line-height: 22px; color: var(--k-text); }
@@ -81,6 +81,7 @@ html[data-theme='dark'] {
 .k-hide { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .k-link { color: var(--k-text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--k-line); }
 .k-link:hover { text-decoration-color: currentColor; }
+.k-link-button { background: none; border: 0; padding: 0; cursor: pointer; align-self: flex-start; font-family: inherit; }
 
 /* ─── Buttons ──────────────────────────────────────────────────── */
 .k-btn {
@@ -516,11 +517,13 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 @keyframes k-breathe { 50% { transform: scale(0.94); } }
 
 .k-face {
+    position: relative;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     align-items: center;
-    gap: 4px;
-    padding: 0 12px;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 8px;
     border: 0;
     background: transparent;
     color: var(--k-text);
@@ -529,12 +532,17 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     cursor: pointer;
     border-radius: var(--k-r-card);
 }
-.k-face-name { font-size: 13px; line-height: 18px; font-weight: 500; }
+.k-face-name { font-size: 14px; line-height: 20px; font-weight: 500; white-space: nowrap; }
+/* The pill hangs right of the name, out of the flow: the mark and the name stay in the middle when it comes and goes. */
 .k-face-line {
+    position: absolute;
+    left: 100%;
+    top: 50%;
+    translate: 0 -50%;
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    height: 28px;
+    height: 26px;
     padding: 0 12px 0 8px;
     box-sizing: border-box;
     border-radius: 999px;
@@ -545,7 +553,7 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     white-space: nowrap;
 }
 .k-face-line.is-calm { padding: 0 12px; color: var(--k-sub); }
-.k-face-line.is-empty { visibility: hidden; padding: 0; }
+.k-face-line.is-empty { display: none; }
 .k-face-wait { font-weight: 500; }
 .k-face-sep { width: 1px; height: 14px; background: var(--k-line); }
 .k-face-run { color: var(--k-sub); }
@@ -556,20 +564,21 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     flex: none;
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: start;
+    align-items: center;
     gap: 16px;
-    padding: calc(14px + env(safe-area-inset-top)) 24px 0;
+    padding: calc(10px + env(safe-area-inset-top)) 20px 0;
     position: relative;
     z-index: 20;
 }
 .k-top-start { justify-self: start; display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; }
 .k-top-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k-top-end { justify-self: end; display: flex; align-items: center; gap: 8px; min-height: 44px; }
+.k-top-mid { display: flex; justify-content: center; }
 .k-desk-only { display: contents; }
 .k-phone-only { display: none; }
 
 /* ─── Conversation line ────────────────────────────────────────── */
-.k-line-wrap { flex: none; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 16px 24px 8px; }
+.k-line-wrap { flex: none; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 8px 24px 0; }
 .k-line {
     box-sizing: border-box;
     display: flex;
@@ -635,9 +644,11 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 8px;
-    padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
-    position: relative;
+    padding: 0 16px calc(var(--dock-gap) + env(safe-area-inset-bottom));
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
     z-index: 18;
     /* Полоса дока во всю ширину не ловит нажатия: за ней стол, и его ряд масштаба с замком стоит на линии дока. */
     pointer-events: none;
@@ -647,8 +658,9 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    padding: 8px;
+    gap: 2px;
+    height: var(--dock-h);
+    padding: 6px;
     border-radius: var(--k-r-dock);
     background: var(--k-surface);
     box-shadow: var(--k-shadow-dock);
@@ -661,18 +673,20 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 4px;
-    min-width: 92px;
-    min-height: 56px;
+    gap: 2px;
+    /* One width for every cell: the bold label of the current page does not widen the dock, so it does not move. */
+    width: 96px;
+    min-height: 48px;
+    white-space: nowrap;
     box-sizing: border-box;
-    padding: 6px 10px;
+    padding: 4px 10px;
     border: 0;
     border-radius: var(--k-r-card);
     background: transparent;
     color: var(--k-text);
     font-family: inherit;
     font-size: 12px;
-    line-height: 16px;
+    line-height: 14px;
     text-decoration: none;
     cursor: pointer;
 }
@@ -682,10 +696,10 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 .k-dock-icon .k-badge { position: absolute; top: -6px; right: -12px; }
 .k-dock-icon .k-badge.is-dot { top: -2px; right: -4px; }
 .k-mic {
-    width: 60px;
-    height: 60px;
+    width: 48px;
+    height: 48px;
     flex: none;
-    margin: 0 8px;
+    margin: 0 6px;
     padding: 0;
     border: 0;
     border-radius: 999px;
@@ -713,16 +727,19 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 @media (prefers-reduced-motion: reduce) { .k-mic.is-listening::after { animation: none; opacity: 0.6; } }
 .k-mic.is-off { background: var(--k-chip); color: var(--k-sub); box-shadow: none; }
 .k-mic:disabled { opacity: 0.5; cursor: default; }
-.k-dock-hint { font-size: 12px; line-height: 18px; color: var(--k-sub); text-align: center; }
 
 /* ─── Shell ────────────────────────────────────────────────────── */
-/* One column the height of the screen: the top bar, the place (it scrolls itself), the dock. The desk keeps its own
-   fixed canvas: the shell tells it the height of the top bar and of the dock through the desk's own variables. */
+/* One column the height of the screen. The top bar and the dock float over the place, as on the desk: no bands of
+   ground across the window (owner 05.12). A page scrolls under them and fades out at their edges; the room it keeps
+   free is --k-top-h on top and --k-dock-zone at the bottom. The dock stands at the same spot on every page. The desk
+   keeps its own fixed canvas: the shell tells it the height of the top bar and of the dock through its variables. */
 .k-shell {
-    --k-top-h: 112px;
+    --k-top-h: 64px;
     --top-h: var(--k-top-h);
-    --dock-h: 72px;
-    --dock-gap: 44px;
+    --dock-h: 60px;
+    --dock-gap: 12px;
+    --k-dock-zone: calc(var(--dock-gap) + var(--dock-h) + 12px + env(safe-area-inset-bottom));
+    position: relative;
     height: 100dvh;
     overflow: hidden;
     box-sizing: border-box;
@@ -733,17 +750,33 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     font-family: var(--k-font);
 }
 html[data-backdrop='on'] .k-shell { background: transparent; }
-.k-shell > .k-top { height: var(--k-top-h); box-sizing: border-box; }
+.k-shell > .k-top { position: absolute; top: 0; left: 0; right: 0; height: var(--k-top-h); box-sizing: border-box; pointer-events: none; }
+.k-shell > .k-top :is(.k-top-start, .k-top-mid, .k-top-end) > * { pointer-events: auto; }
 /* The desk: its field runs under the top bar, with no band of ground over it (owner 01.12). The bar floats over the
    field and lets a drag through between its buttons; the field's centre stays where it was, under the bar's height. */
 .k-shell:has(.desk-canvas) .desk-canvas { top: env(safe-area-inset-top); }
 .k-shell:has(.desk-canvas) .desk-plane { top: calc(50% + var(--k-top-h) / 2); }
 .k-shell:has(.desk-canvas) .desk-canvas-banner { top: calc(var(--k-top-h) + 16px); }
 .k-shell:has(.desk-canvas) .desk-float { top: calc(var(--k-top-h) + 16px); }
-.k-shell:has(.desk-canvas) > .k-top { pointer-events: none; }
-.k-shell:has(.desk-canvas) > .k-top > * { pointer-events: auto; }
 .k-phone-title { display: none; }
-.k-shell-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; position: relative; }
+.k-shell-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: var(--k-top-h) 0 var(--k-dock-zone);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+}
+/* A page that scrolls in the body fades out under the top bar and beside the dock: no hard edge across the window. */
+.k-shell-body:not(.is-own-scroll) {
+    -webkit-mask-image: linear-gradient(to bottom, transparent calc(var(--k-top-h) - 8px), #000 calc(var(--k-top-h) + 12px), #000 calc(100% - var(--k-dock-zone) + 4px), transparent calc(100% - var(--dock-gap) - var(--dock-h) / 2));
+    mask-image: linear-gradient(to bottom, transparent calc(var(--k-top-h) - 8px), #000 calc(var(--k-top-h) + 12px), #000 calc(100% - var(--k-dock-zone) + 4px), transparent calc(100% - var(--dock-gap) - var(--dock-h) / 2));
+}
+/* A footer that sticks to the bottom of a page stops above the dock. */
+.k-shell-body .k-apps-foot { bottom: var(--k-dock-zone); }
 .k-shell-body.is-own-scroll { overflow: hidden; }
 /* A page that scrolls shows a scrollbar (a Mac with a mouse), a short one does not: the centred page moved by half the
    bar from page to page, and the settings' menu jumped (owner 01.12). The bar's room is kept on both sides always. A
@@ -798,7 +831,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 
 /* ─── Settings frame ───────────────────────────────────────────── */
 .k-frame { flex: 1 1 auto; width: 100%; max-width: 1080px; margin: 0 auto; box-sizing: border-box; padding: 24px 24px 0; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
-.k-frame-nav { flex: 1 1 240px; max-width: 280px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: 16px; }
+.k-frame-nav { flex: 1 1 240px; max-width: 280px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--k-top-h) + 8px); }
 .k-frame-page { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px; padding-bottom: 24px; }
 .k-nav-item {
     display: flex;
@@ -947,29 +980,29 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 @media (max-width: 760px) {
     .k-desk-only { display: none; }
     .k-phone-only { display: contents; }
-    .k-top { padding: calc(8px + env(safe-area-inset-top)) 12px 8px; gap: 8px; grid-template-columns: 44px auto 44px; justify-content: space-between; }
-    .k-face { padding: 0; gap: 2px; }
-    .k-face .k-mark { width: 36px; height: 36px; }
-    .k-face-name { font-size: 12px; line-height: 16px; }
-    .k-face-line { height: 26px; padding: 0 10px 0 6px; gap: 6px; }
+    .k-top { padding: calc(8px + env(safe-area-inset-top)) 12px 0; gap: 8px; grid-template-columns: 44px auto 44px; justify-content: space-between; }
+    .k-face { padding: 0 4px; gap: 6px; }
+    .k-face .k-mark { width: 28px; height: 28px; }
+    .k-face-name { font-size: 13px; line-height: 18px; }
+    /* No room right of the name on a phone: the pill hangs under the face. */
+    .k-face-line { left: 50%; top: calc(100% + 2px); translate: -50% 0; height: 24px; padding: 0 10px 0 6px; gap: 6px; }
     .k-top-end { gap: 6px; }
     .k-phone-title { display: block; padding: 4px 4px 8px; font-size: 28px; }
-    .k-line-wrap { padding: 10px 12px 4px; }
-    .k-dock-wrap { padding: 10px 8px calc(10px + env(safe-area-inset-bottom)); }
+    .k-line-wrap { padding: 6px 12px 0; }
+    .k-dock-wrap { padding: 0 8px calc(var(--dock-gap) + env(safe-area-inset-bottom)); }
     .k-dock { gap: 2px; padding: 6px; width: 100%; justify-content: space-between; }
-    .k-dock-cell { min-width: 0; flex: 1 1 0; padding: 6px 2px; font-size: 11px; }
-    .k-mic { width: 56px; height: 56px; margin: 0 4px; }
-    .k-dock-hint { display: none; }
+    .k-dock-cell { width: auto; min-width: 0; flex: 1 1 0; padding: 4px 2px; font-size: 11px; }
+    .k-mic { width: 48px; height: 48px; margin: 0 4px; }
     .k-with-aside { padding: 10px 12px 0; gap: 12px; }
-    .k-shell { --k-top-h: calc(98px + env(safe-area-inset-top)); --dock-h: 68px; --dock-gap: 10px; }
+    .k-shell { --k-top-h: calc(60px + env(safe-area-inset-top)); --dock-h: 60px; --dock-gap: 8px; }
     .k-place { padding: 12px; gap: 16px; }
     .k-with-aside > .k-aside { display: none; }
     /* On a phone the panel stands between the face and the dock, as before; it rises instead of sliding. */
     .k-drawer {
-        top: calc(102px + env(safe-area-inset-top));
+        top: calc(64px + env(safe-area-inset-top));
         left: 12px;
         right: 12px;
-        bottom: calc(92px + env(safe-area-inset-bottom));
+        bottom: calc(80px + env(safe-area-inset-bottom));
         width: auto;
         max-width: none;
         animation-name: k-rise;
@@ -984,7 +1017,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
     .k-nav-set > .k-nav-item:last-child { border-bottom-left-radius: var(--k-r-card); border-bottom-right-radius: var(--k-r-card); }
     .k-nav-chev { display: block; }
     .k-nav-group { margin: 6px 4px 0; }
-    .k-h1 { font-size: 26px; }
+    .k-h1 { font-size: 24px; }
     .k-scrim { padding: 0; align-items: flex-end; }
     .k-win { max-width: none; max-height: calc(100dvh - 24px - env(safe-area-inset-top)); border-radius: var(--k-r-dock) var(--k-r-dock) 0 0; padding-bottom: env(safe-area-inset-bottom); animation-name: k-sheet; }
     @keyframes k-sheet { from { transform: translateY(24px); opacity: 0; } }
@@ -1050,3 +1083,8 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-banner.is-warn { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-warn) 45%, var(--k-line)); }
 .k-banner.is-danger { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-danger) 45%, var(--k-line)); }
 .k-banner.is-danger .k-row-t { color: var(--k-danger); }
+
+/* Our own time of day (kit/time-field.tsx): hours, minutes and, in a 12-hour language, AM or PM, side by side. */
+.k-time-field { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.k-time-field .k-select.k-time-part { width: auto; min-width: 64px; }
+.k-time-colon { color: var(--k-sub); }

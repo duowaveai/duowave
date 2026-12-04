@@ -101,7 +101,47 @@ pub struct TalkLayer {
     systems: OnceLock<Weak<super::systems::SystemExecutor>>,
     /// The chat (chat.rs): projects by voice, once it stands.
     chat: OnceLock<Weak<super::chat::Chat>>,
+    /// The outbox (docs/plans/always-on.md, section 5): a work's «Готово» on a station goes through rules A.
+    pub(super) outbox: OnceLock<Weak<crate::outbox::Outbox>>,
+    /// «Распределитель» at Thinking's `work_start` with no folder (docs/plans/always-on.md, R1).
+    hand_off: OnceLock<HandOff>,
+    /// What «Распределитель» did with a device's last phrase, once it decided (R3).
+    beside: OnceLock<BesideOf>,
 }
+
+/// What «Распределитель» says of Thinking's `work_start` with no folder (docs/plans/always-on.md, R1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Handed {
+    /// The work it began beside the phrase: that one, never a second.
+    Begun(String),
+    /// The agent the home's own words give the task to («Всегда так»).
+    To(String),
+    /// The person is asked in the chat whether to give it away: nothing begins now.
+    Asked,
+}
+
+/// The hook «Распределитель» gives the layer: the phrase's origin and the task.
+pub type HandOff = Arc<dyn Fn(&super::Origin, &str) -> Option<Handed> + Send + Sync>;
+
+/// What «Распределитель» did with the phrase a device said last (docs/plans/always-on.md, R3). Thinking's turn waits
+/// for it before its first word, and the tools that begin something (a work, a timer, a watch) before they begin it:
+/// one phrase gets one answer, never a question above and the model's advice below it (the hand check of 05.12).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Beside {
+    /// Nothing of its own: Thinking answers.
+    Free,
+    /// It gave the task to an agent as this work: the agent keeps it, its time too.
+    Begun(String),
+    /// It asks the person in the chat «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» (these words): the question is the answer.
+    Asked(String),
+}
+
+/// The hook «Распределитель» gives the layer: what it did with a device's last phrase, waited for while it decides.
+pub type BesideOf = Arc<dyn Fn(&str) -> futures::future::BoxFuture<'static, Beside> + Send + Sync>;
+
+/// A tool's answer while the person is asked whether to give the phrase's task away: the model's words, never said.
+pub const NOT_STARTED: &str = "Not started: the person is asked in the chat whether to give this task to the agent. \
+                               Answer what you can now, briefly, and do not start it.";
 
 /// How far a phrase reaches into an agent's work (docs/plans/improvements.md, item 1): a task with no folder (and words
 /// to it, from its card or window), a work in a folder, an answer to an agent's question of rights.
@@ -155,6 +195,9 @@ impl TalkLayer {
             folders: OnceLock::new(),
             systems: OnceLock::new(),
             chat: OnceLock::new(),
+            outbox: OnceLock::new(),
+            hand_off: OnceLock::new(),
+            beside: OnceLock::new(),
         });
         // A question nobody answered in its time ends silent: the work's question says so, and waits.
         let me = Arc::downgrade(&layer);
@@ -164,6 +207,16 @@ impl TalkLayer {
             }
         }));
         layer
+    }
+
+    /// The outbox «Готово» goes through.
+    pub fn set_outbox(&self, outbox: &Arc<crate::outbox::Outbox>) {
+        let _ = self.outbox.set(Arc::downgrade(outbox));
+    }
+
+    /// The works whose lines the outbox holds now (`Outbox::held_works`). None without an outbox.
+    pub fn held_works(&self) -> std::collections::HashSet<String> {
+        self.outbox.get().and_then(Weak::upgrade).map(|outbox| outbox.held_works()).unwrap_or_default()
     }
 
     pub fn works(&self) -> &Works {
@@ -271,6 +324,39 @@ impl TalkLayer {
         }
     }
 
+    /// Whether this origin may give an agent a task with no folder: «Распределитель» offers the agents only then.
+    pub fn may_give_anywhere(&self, origin: &super::Origin) -> bool {
+        self.agent_refused(origin, AgentReach::NoFolder, "").is_none()
+    }
+
+    /// The agents a task with no folder can go to, as «Распределитель»'s cards (talk/systems.rs).
+    pub fn agents(&self) -> Vec<super::systems::AgentCard> {
+        self.systems().map(|executor| executor.agents()).unwrap_or_default()
+    }
+
+    /// «Распределитель» at Thinking's `work_start` with no folder (R1).
+    pub fn set_hand_off(&self, hand_off: HandOff) {
+        let _ = self.hand_off.set(hand_off);
+    }
+
+    pub(super) fn handed(&self, origin: &super::Origin, task: &str) -> Option<Handed> {
+        self.hand_off.get().and_then(|hand_off| hand_off(origin, task))
+    }
+
+    /// «Распределитель» beside each phrase (R3).
+    pub fn set_beside(&self, beside: BesideOf) {
+        let _ = self.beside.set(beside);
+    }
+
+    /// What «Распределитель» did with the device's last phrase: waited for while it still decides, at most its own
+    /// deadline. With no «Распределитель», nothing.
+    pub async fn beside(&self, device: &str) -> Beside {
+        match self.beside.get() {
+            Some(beside) => beside(device).await,
+            None => Beside::Free,
+        }
+    }
+
     /// The admin's «Поручать агенту» for the household's voice. A setting that cannot be read gives nothing: a
     /// database that fails must not widen anyone's rights.
     fn agent_by_voice(&self) -> crate::settings::definitions::AgentByVoice {
@@ -292,6 +378,12 @@ impl TalkLayer {
     }
 
     /// The chat, once it stands.
+    /// Someone is with the device or it rings: a line that wants to be said there waits.
+    pub fn device_busy(&self, device: &str) -> bool {
+        let turns = self.turns.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        turns.is_some_and(|turns| turns.busy(device))
+    }
+
     pub fn chat(&self) -> Option<Arc<super::chat::Chat>> {
         self.chat.get().and_then(Weak::upgrade)
     }
@@ -876,6 +968,13 @@ impl TalkLayer {
         });
     }
 
+    /// The task an agent connected by its address is on now, by its key's id (the model door's deals go by
+    /// `agent:<id>`, mcp/agent_model.rs): the one work going on in its system `agent-<id>`. Two at once: none, and the
+    /// deal stays the agent's alone.
+    pub fn agent_work(&self, key_id: &str) -> Option<super::works::Work> {
+        self.works.going_in_system(&format!("agent-{key_id}"))
+    }
+
     /// The work of an executor's thing (the workshop's agent on its draft), going or just ended: what a deal belongs
     /// to — the run's answer may end after its work did.
     pub fn work_of(&self, executor: &str, target: &str) -> Option<String> {
@@ -904,7 +1003,9 @@ impl TalkLayer {
             })
             .collect();
         let door = self.door.is_open(device);
-        let sources = Sources { works: &works, doing: &doing, desk: &desk, door, now: now_ms() };
+        let now = now_ms();
+        let written = self.outbox.get().and_then(Weak::upgrade).map(|outbox| outbox.now_lines(now)).unwrap_or_default();
+        let sources = Sources { works: &works, doing: &doing, desk: &desk, door, written: &written, now };
         let block = now::block(pack::of(lang), &sources);
         // The chat's last files: their names stay known after the history starts over (docs/plans/chat-attach.md).
         let files = self.chat_files(device);

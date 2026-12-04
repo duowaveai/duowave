@@ -10,9 +10,13 @@
 //! workshop.rs) and tells the brain what goes on (now.rs).
 
 pub mod actions;
+/// Events for an agent of its own: its timers become tasks of its system (docs/plans/always-on.md).
+pub mod agent_events;
 pub mod asked;
 /// Files attached at the chat's line: the model's question, the line's card (docs/plans/chat-attach.md).
 pub mod attach;
+/// Our Thinking in the background lane: a turn nobody waits for (docs/plans/always-on.md, sections 1, 3 and 9).
+pub mod background;
 /// The chat: a person's general chat and their projects (docs/plans/own-agent/home-agent.md, stages 6 and 8).
 pub mod chat;
 pub mod door;
@@ -25,6 +29,8 @@ pub use crate::ear::input;
 pub mod layer;
 /// The panel's microphone: a phrase heard, judged whole or not (was speech/listen.rs).
 pub mod listen;
+/// A contact's messages from Telegram through the inbox (docs/plans/always-on.md, stage 1).
+pub mod messages;
 pub mod now;
 pub mod offers;
 /// Where a phrase came from is the base floor's (core/origin.rs): the request journal keeps it.
@@ -59,7 +65,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-pub use layer::TalkLayer;
+pub use layer::{Beside, BesideOf, HandOff, Handed, TalkLayer, NOT_STARTED};
 
 /// Whether this gateway runs on the station itself — the voice input is chosen there differently (ear/input.rs): the
 /// gateway gives it per request from its placement (src/links/http.rs).

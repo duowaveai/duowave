@@ -12,7 +12,9 @@
 //! 5. the numbers are here, in one place.
 //!
 //! The table is `works` (migration 0012). A work that was going on when the gateway stopped becomes `interrupted` at
-//! the next start: nothing restarts by itself. Each record written writes its row of the home's search too
+//! the next start. Then the layer decides (docs/plans/always-on.md, section 10, `TalkLayer::restarted`): one whose
+//! executor resumes its own session goes on where it was, a thing of the workshop is asked about once, the rest stay
+//! interrupted. Each record written writes its row of the home's search too
 //! (search_sources.rs), and a work dropped after a month leaves it. An agent's card of a work is kept with it (`card`,
 //! migration 0023, docs/plans/own-agent/result-cards.md).
 
@@ -341,6 +343,21 @@ pub struct Tokens {
     pub rounds: u64,
 }
 
+/// The line under a task where DuoWave's notes for the agent begin (the wake card, docs/plans/always-on.md, section
+/// 9): the agent reads them, a person sees only the words above.
+pub const NOTES_MARK: &str = "DuoWave's notes for you, not the person's words:";
+
+/// What a person sees of a work's brief: its words, without DuoWave's notes for the agent under them (the hand check of
+/// 05.12: the card showed «Сейчас (знай, не пересказывай без вопроса): …»).
+pub fn brief_of_person(brief: &str) -> &str {
+    brief.split(NOTES_MARK).next().unwrap_or_default().trim_end()
+}
+
+#[allow(clippy::ptr_arg)] // serde's `serialize_with` hands the field as it is.
+fn brief_shown<S: serde::Serializer>(brief: &String, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(brief_of_person(brief))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Work {
@@ -356,6 +373,7 @@ pub struct Work {
     pub target: Option<String>,
     pub title: String,
     pub state: WorkState,
+    #[serde(serialize_with = "brief_shown")]
     pub brief: String,
     /// A new version of a thing there is already (an edit, «доделай»), not a new thing.
     pub again: bool,
@@ -451,6 +469,8 @@ pub struct Works {
     next: AtomicU64,
     /// Started at once: a test raises it (the fifth rule).
     at_once: AtomicU64,
+    /// The works the last stop cut, by id: the layer takes them once (`cut_at_start`).
+    cut: Mutex<Vec<String>>,
 }
 
 fn short(text: &str, max: usize) -> String {
@@ -496,7 +516,15 @@ impl Works {
             tracing::info!(target: "talk", "{} work(s) were going on when the gateway stopped: interrupted", cut.len());
         }
         let next = list.iter().filter_map(|work| work.id.parse::<u64>().ok()).max().unwrap_or(0) + 1;
-        Works { db, list: Mutex::new(list), next: AtomicU64::new(next), at_once: AtomicU64::new(AT_ONCE as u64) }
+        let cut = Mutex::new(cut.into_iter().map(|work| work.id).collect());
+        Works { db, list: Mutex::new(list), next: AtomicU64::new(next), at_once: AtomicU64::new(AT_ONCE as u64), cut }
+    }
+
+    /// The works the last stop cut (docs/plans/always-on.md, section 10), as they are now: once, for the layer that
+    /// decides whether each goes on by itself or is asked about.
+    pub fn cut_at_start(&self) -> Vec<Work> {
+        let ids = std::mem::take(&mut *self.cut.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
+        ids.iter().filter_map(|id| self.get(id)).collect()
     }
 
     fn list(&self) -> MutexGuard<'_, Vec<Work>> {
@@ -650,6 +678,19 @@ impl Works {
     /// would hide an older one still going, and the run's end would never reach it (live 19.11).
     pub fn going_on(&self, executor: &str, target: &str) -> Option<Work> {
         self.of_thing(executor, target).into_iter().find(Work::going)
+    }
+
+    /// The one work going on in a work system (`<system>/…` targets); none when no work or more than one goes on.
+    pub fn going_in_system(&self, system: &str) -> Option<Work> {
+        let prefix = format!("{system}/");
+        let list = self.list();
+        let mut going = list.iter().filter(|work| {
+            work.going()
+                && work.executor == crate::talk::systems::SYSTEM_EXECUTOR
+                && work.target.as_deref().is_some_and(|target| target.starts_with(&prefix))
+        });
+        let work = going.next()?;
+        going.next().is_none().then(|| work.clone())
     }
 
     /// How many go on now.
@@ -946,6 +987,27 @@ mod tests {
         }
     }
 
+    /// An agent's rounds through the model door are summed into the task it is on: the one work going on in its
+    /// system; two at once leave the deal the agent's alone.
+    #[test]
+    fn finds_the_one_work_going_on_in_a_system() {
+        let works = Works::open(None);
+        let task = |target: &str| NewWork {
+            kind: SYSTEM,
+            executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+            target: Some(target.into()),
+            ..new("pc", "Задача", Via::Text)
+        };
+        assert!(works.going_in_system("agent-a1").is_none());
+        let one = works.create(task("agent-a1/dw-1"));
+        works.create(task("agent-b2/dw-1"));
+        assert_eq!(works.going_in_system("agent-a1").map(|work| work.id), Some(one.id.clone()));
+        let two = works.create(task("agent-a1/dw-2"));
+        assert!(works.going_in_system("agent-a1").is_none(), "two at once: none");
+        works.update(&two.id, |work| work.state = WorkState::Ready);
+        assert_eq!(works.going_in_system("agent-a1").map(|work| work.id), Some(one.id));
+    }
+
     #[test]
     fn keeps_a_work_from_the_wish_to_its_end_and_a_restart_interrupts_what_went_on() {
         let dir = tempfile::tempdir().unwrap();
@@ -984,6 +1046,10 @@ mod tests {
         assert_eq!(works.of_target("workshop", "golos-vidzhet-1").unwrap().id, "1");
         assert_eq!(works.all(Some("hall"), None).len(), 1);
         assert_eq!(works.all(None, Some(WorkState::Interrupted)).len(), 1);
+        // The layer takes the works the stop cut once (always-on.md, section 10).
+        let cut: Vec<String> = works.cut_at_start().into_iter().map(|work| work.id).collect();
+        assert_eq!(cut, ["1"]);
+        assert!(works.cut_at_start().is_empty(), "once");
     }
 
     #[test]

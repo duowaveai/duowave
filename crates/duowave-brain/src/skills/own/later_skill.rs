@@ -10,6 +10,9 @@
 //!   what was asked — and the owner is told.
 //! - It waits while the station rings or someone talks to it.
 //! - «отмени отложенное» (the last), «отмени все отложенные», «что отложено».
+//! - They are rows of the clock (docs/plans/always-on.md, stage 5: clock/rows.rs), run on its one tick by these rules,
+//!   so «Расписание» lists them with the rest and a move carries them. The ones kept in the `state` table before move
+//!   there once.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, RwLock};
@@ -25,6 +28,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::alarms_skill::DEFAULT_TIMEZONE;
 use super::reminders_skill::{CLOCK_WORD, DURATION_WORD};
+use crate::clock::rows::{self, Face, OnClock, TimerRows};
+use crate::clock::{Nudge, Rider, Timer, TimerKind};
 use crate::platform::http::Uses;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::quick_commands::match_quick_command;
@@ -59,6 +64,26 @@ pub struct LaterCommand {
     /// When (ms since the epoch).
     pub at: i64,
     pub set_at: i64,
+}
+
+impl OnClock for LaterCommand {
+    fn clock_id(&self) -> &str {
+        &self.id
+    }
+
+    fn face(&self) -> Face {
+        Face {
+            kind: TimerKind::Once,
+            rhythm: None,
+            title: crate::clock::title_of(&format!("«{}»", self.command)),
+            task: self.command.clone(),
+            next_at: Some(self.at.max(0) as u64),
+            enabled: true,
+            failures: 0,
+            last_at: None,
+            last: None,
+        }
+    }
 }
 
 /// The station side (the session registry): the words run as a new request on the device's live station.
@@ -115,7 +140,7 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub struct LaterSkill {
-    store: StateStore<LaterCommand>,
+    store: TimerRows<LaterCommand>,
     runner: RwLock<Option<Arc<dyn CommandRunner>>>,
     /// The owner told of a command not run (operations/station_watch.rs), once the app wires it.
     notice: OnceLock<Arc<dyn Fn(String) + Send + Sync>>,
@@ -125,18 +150,22 @@ pub struct LaterSkill {
     edit: Mutex<()>,
     delivering: AtomicBool,
     stop: CancellationToken,
+    /// The clock ticks it (`Rider`): its own loop stays off.
+    ridden: AtomicBool,
 }
 
 impl LaterSkill {
+    /// The delayed commands, on the clock: what `store` kept in the `state` table moves there once.
     pub fn new(store: StateStore<LaterCommand>) -> LaterSkill {
         LaterSkill {
-            store,
+            store: TimerRows::moving(store.db().clone(), rows::LATER, rows::DEVICE_PREFIX, &store),
             runner: RwLock::new(None),
             notice: OnceLock::new(),
             asked: Mutex::new(std::collections::HashMap::new()),
             edit: Mutex::new(()),
             delivering: AtomicBool::new(false),
             stop: CancellationToken::new(),
+            ridden: AtomicBool::new(false),
         }
     }
 
@@ -175,11 +204,16 @@ impl LaterSkill {
         false
     }
 
-    /// Checks for due commands every 15 s until `stop`; inside the runtime.
+    /// Checks for due commands every 15 s until `stop`; inside the runtime. Ridden by the clock, it has no loop of
+    /// its own.
     pub fn start(self: &Arc<Self>) -> tokio::task::JoinHandle<()> {
         let me = Arc::downgrade(self);
         let stop = self.stop.clone();
+        let ridden = self.ridden.load(Ordering::SeqCst);
         tokio::spawn(async move {
+            if ridden {
+                return;
+            }
             let mut ticks = tokio::time::interval(TICK);
             ticks.tick().await;
             loop {
@@ -360,6 +394,30 @@ impl LaterSkill {
             .map(|command| format!("«{}» {}", command.command, LaterSkill::said_at(command.at, now, zone)))
             .collect();
         Outcome::speech(format!("Отложено: {}.", said.join("; ")))
+    }
+}
+
+/// The clock's one tick runs the delayed commands; «Расписание» removes one through here, and has nothing to switch.
+impl Rider for LaterSkill {
+    fn source(&self) -> &'static str {
+        rows::LATER
+    }
+
+    fn ride(&self) -> BoxFuture<'_, ()> {
+        Box::pin(self.deliver())
+    }
+
+    fn on_the_clock(&self, _nudge: Nudge) {
+        self.ridden.store(true, Ordering::SeqCst);
+    }
+
+    fn switch(&self, _timer: &Timer, _on: bool) -> Result<(), String> {
+        Err(crate::tr!("Отложенную команду можно только снять."))
+    }
+
+    fn remove(&self, timer: &Timer) -> Result<bool, String> {
+        let id = timer.data.get("id").and_then(Value::as_str).unwrap_or_default();
+        Ok(self.remove(id))
     }
 }
 
