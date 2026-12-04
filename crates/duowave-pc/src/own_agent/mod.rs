@@ -360,6 +360,7 @@ pub struct OwnAgent {
 
 /// The list of outside servers' tools, each as one line (agent_servers.rs, `signature`).
 #[derive(Default)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 struct ServersSeen {
     started: Option<String>,
     seen: Option<String>,
