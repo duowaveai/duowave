@@ -4,8 +4,11 @@
 
 .sc { display: flex; flex-direction: column; gap: 10px; width: 100%; container: sc / inline-size; }
 .widget-bare:has(.sc) > .widget-bare-menu { display: none; }
+.widget-bare:has(.sc) > .widget-bare-grip { z-index: 0; }
 
-.sc-head { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+/* Шапка выше грипа (он — полоса во всю ширину поверх тела виджета): пустая часть шапки пропускает нажатие к
+   грипу и остаётся ручкой перетаскивания, а кнопки вроде «Скрыть витрину» ловят клик сами. */
+.sc-head { display: flex; align-items: center; gap: 8px; min-height: 28px; position: relative; z-index: 1; pointer-events: none; }
 /* «Ещё не всё готово» (замечание 17 после 0.18.1): спокойные строки под шапкой. */
 .sc-not-ready { display: flex; flex-direction: column; gap: 4px; padding: 10px 14px; border-radius: 14px; background: var(--strong-bg); box-shadow: 0 0 0 1px var(--glass-border); }
 .sc-label { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--sub); }
@@ -23,7 +26,7 @@
     white-space: nowrap;
     cursor: pointer;
 }
-.sc-hide { margin-left: auto; height: 28px; }
+.sc-hide { margin-left: auto; height: 28px; pointer-events: auto; }
 .sc-hide:hover,
 .sc-soft:hover { background: var(--hover-bg); color: var(--text); }
 .sc-soft[aria-disabled='true'] { opacity: 0.5; cursor: default; }
