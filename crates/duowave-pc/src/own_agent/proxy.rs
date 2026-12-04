@@ -6,10 +6,11 @@
 //! a name resolves to: the internet by «Открывать сайты», the home network by «Заходить в домашнюю сеть» — by default
 //! the internet is open and the house is refused. While one of them asks, only the hosts the person allowed pass, and
 //! the others are noted as asked. This computer itself — loopback, its own addresses —, link-local and the reserved
-//! ranges are refused whatever is chosen.
+//! ranges are refused whatever is chosen. Where an address is, the judge is utils/net_guard.rs: the pictures and files
+//! DuoWave takes for an agent's card are judged by it too.
 
 use std::collections::VecDeque;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -19,6 +20,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 use super::rights::{self, Right, Rights};
+use crate::utils::net_guard::{local_name, place_of, this_computer_name, Place};
 
 /// The longest request head taken.
 const HEAD_MAX: usize = 16 * 1024;
@@ -56,11 +58,7 @@ impl Rules {
 
     /// The rights as stored now, and this computer's addresses as its interfaces say.
     pub fn now(rights: &Rights) -> Rules {
-        let own = crate::stations::connect::station_connect::host_interfaces()
-            .into_iter()
-            .filter_map(|iface| iface.address.parse::<IpAddr>().ok())
-            .collect();
-        Rules::of(rights, own)
+        Rules::of(rights, own_addresses())
     }
 
     /// Whether a host of this place passes by the right that governs it: asked — only when the person allowed it.
@@ -97,15 +95,13 @@ impl Rules {
     }
 }
 
-/// Where an address is, as the rights see it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
-    /// The internet: «Открывать сайты».
-    Internet,
-    /// The home network: «Заходить в домашнюю сеть».
-    Home,
-    /// This computer, link-local, multicast, the reserved ranges: never.
-    Closed,
+/// This computer's own addresses, as its interfaces say now: never reached, whatever is chosen. The pictures and files
+/// DuoWave takes for an agent's card refuse them too (duowave-apps, mcp/agent_media.rs).
+pub fn own_addresses() -> Vec<IpAddr> {
+    crate::stations::connect::station_connect::host_interfaces()
+        .into_iter()
+        .filter_map(|iface| iface.address.parse::<IpAddr>().ok())
+        .collect()
 }
 
 /// Where the hosts the agent opened are written, one JSON line each; the hosts refused while asking are kept too.
@@ -148,81 +144,6 @@ impl NetLog {
             let _ = writeln!(out, "{line}");
         }
     }
-}
-
-/// An address the machine may not reach by default: the home network, this computer, link-local, multicast and the
-/// reserved ranges. IPv4 inside IPv6 is judged as IPv4.
-pub fn refused(ip: IpAddr) -> bool {
-    place_of(ip) != Place::Internet
-}
-
-/// Where an address is. IPv4 inside IPv6 is judged as IPv4.
-fn place_of(ip: IpAddr) -> Place {
-    match ip {
-        IpAddr::V4(v4) => place_v4(v4),
-        IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return place_v4(v4);
-            }
-            let segments = v6.segments();
-            // NAT64 (64:ff9b::/96) carries an IPv4 address.
-            if segments[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
-                let [a, b] = segments[6].to_be_bytes();
-                let [c, d] = segments[7].to_be_bytes();
-                return place_v4(Ipv4Addr::new(a, b, c, d));
-            }
-            if v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (segments[0] & 0xffc0) == 0xfe80 // link local
-                || (segments[0] == 0x2001 && segments[1] == 0x0db8) // documentation
-                || v6 == Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 1)
-            {
-                Place::Closed
-            } else if (segments[0] & 0xfe00) == 0xfc00 // unique local
-                || (segments[0] & 0xffc0) == 0xfec0
-            // site local
-            {
-                Place::Home
-            } else {
-                Place::Internet
-            }
-        }
-    }
-}
-
-fn place_v4(ip: Ipv4Addr) -> Place {
-    let [a, b, ..] = ip.octets();
-    if ip.is_loopback()
-        || ip.is_link_local()
-        || ip.is_broadcast()
-        || ip.is_documentation()
-        || ip.is_unspecified()
-        || ip.is_multicast()
-        || a == 0
-        || (a == 198 && (18..20).contains(&b)) // benchmarking
-        || (a == 192 && b == 0 && ip.octets()[2] == 0) // IETF protocol assignments
-        || a >= 240
-    // reserved
-    {
-        Place::Closed
-    } else if ip.is_private() || (a == 100 && (64..128).contains(&b)) {
-        // The home network, and the shared address space (carrier NAT, a home's own tunnels).
-        Place::Home
-    } else {
-        Place::Internet
-    }
-}
-
-/// A host's name that is this computer by itself.
-fn this_computer_name(host: &str) -> bool {
-    host == "localhost" || host.ends_with(".localhost")
-}
-
-/// A host's name that is the house's by itself.
-fn local_name(host: &str) -> bool {
-    let host = host.trim_end_matches('.').to_ascii_lowercase();
-    this_computer_name(&host) || host.ends_with(".local") || host.ends_with(".home.arpa")
 }
 
 /// Why a host was refused, for the agent and its log.
@@ -385,32 +306,6 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut client: S, log: &NetLo
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_house_is_refused_and_the_internet_is_not() {
-        for house in [
-            "127.0.0.1",
-            "10.0.0.5",
-            "192.168.1.141",
-            "172.16.0.1",
-            "169.254.1.1",
-            "100.64.0.1",
-            "0.0.0.0",
-            "224.0.0.251",
-            "255.255.255.255",
-            "::1",
-            "fd00::1",
-            "fe80::1",
-            "::ffff:192.168.1.1",
-            "64:ff9b::a00:1",
-        ] {
-            assert!(refused(house.parse().unwrap()), "{house}");
-        }
-        for out in ["1.1.1.1", "140.82.112.3", "2606:4700:4700::1111", "::ffff:8.8.8.8", "64:ff9b::808:808"] {
-            assert!(!refused(out.parse().unwrap()), "{out}");
-        }
-        assert!(local_name("station.local") && local_name("localhost") && !local_name("api.openai.com"));
-    }
 
     #[test]
     fn reads_authorities() {

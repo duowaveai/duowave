@@ -46,7 +46,7 @@ use tauri_plugin_opener::OpenerExt;
 const AUTOSTART_ARG: &str = "--autostart";
 /// Another data folder (a test, a portable copy); the log then goes to its logs/.
 const DATA_DIR_ENV: &str = "DUOWAVE_DATA_DIR";
-const WINDOW: &str = "main";
+pub(crate) const WINDOW: &str = "main";
 /// The project's site: the tray's «Сайт DuoWave» opens it in the browser (the panel's «Powered by DuoWave» too).
 const SITE_URL: &str = "https://duowave.ai";
 /// The splash page while the gateway is not up (the app's own files).
@@ -255,10 +255,10 @@ fn main() {
 
     app.run(|app, event| match event {
         // Every way out ends here, Cmd+Q and logging out included: the gateway is stopped before the app goes, and the
-        // own voices' servers with it.
+        // own voices' servers with it. On a thread of its own, waited for a bounded time: this is the main thread.
         RunEvent::Exit => {
             if let Some(gateway) = app.try_state::<Arc<Gateway>>() {
-                gateway.quit(Duration::from_secs(4));
+                gateway.quit_at_most(Duration::from_secs(4));
             }
         }
         #[cfg(target_os = "macos")]
@@ -536,7 +536,7 @@ fn menu_event(app: &AppHandle, id: &str) {
     }
 }
 
-fn show_window(app: &AppHandle) {
+pub(crate) fn show_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window(WINDOW) else {
         return;
     };
@@ -745,6 +745,22 @@ struct StatusView {
 #[tauri::command]
 fn gateway_status(gateway: tauri::State<'_, Arc<Gateway>>) -> StatusView {
     let status = gateway.status();
+    if updates::updating() {
+        // Stopped for an update, not by a fault: no «Запустить снова», the app comes back as the new version.
+        return StatusView {
+            phase: Phase::Stopping,
+            title: t("Ставится обновление…", "Installing the update…").into(),
+            advice: Some(
+                t(
+                    "Не выключайте компьютер и не закрывайте DuoWave. Приложение перезапустится само через несколько секунд.",
+                    "Keep the computer on and DuoWave open. The app restarts by itself in a few seconds.",
+                )
+                .into(),
+            ),
+            panel_url: None,
+            port_busy: false,
+        };
+    }
     StatusView {
         phase: status.phase,
         title: status.title(),

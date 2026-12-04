@@ -331,6 +331,12 @@ pub struct SystemWords {
     pub follows: &'static str,
     /// Only the home's admin gives an agent a task.
     pub agent_admin_only: &'static str,
+    /// The household's voice, the admin's setting «Поручать агенту» at «Нельзя» (docs/plans/improvements.md, item 1).
+    pub voice_no_agent: &'static str,
+    /// The household's voice at «Безопасное», a work in a folder asked.
+    pub voice_no_folder: &'static str,
+    /// The household's voice at «Безопасное» or «Нельзя», an agent's question of rights answered.
+    pub voice_no_permission: &'static str,
 }
 
 /// The background works' phrases: the frame is the gateway's, the result in it is the model's retelling.

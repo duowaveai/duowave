@@ -20,7 +20,7 @@ use serde::Serialize;
 
 use super::asked::Kind;
 use super::executor::{ByVoice, Closed, Doing, Executor, Facts, Put, Report, Reporter, Started, Told};
-use super::layer::TalkLayer;
+use super::layer::{AgentReach, TalkLayer};
 use super::origin::Origin;
 use super::pack::{self, fill, FolderWords};
 use super::work_tools::Refusal;
@@ -946,8 +946,8 @@ impl TalkLayer {
             // home link.
             return self.start_on_turbo(origin, task, folder, agent);
         };
-        if !origin.admin() {
-            return Err(Refusal::Said(words.only_admin.to_string()));
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
+            return Err(Refusal::Said(refused));
         }
         let folder = find_folder(&port.folders(), folder, pack)?;
         // A set said in the phrase («сделай подешевле …», stage 5 of docs/plans/work-systems.md): the work's own, and
@@ -1029,8 +1029,8 @@ impl TalkLayer {
         if remote.is_empty() {
             return Err(Refusal::Said(words.no_computer.to_string()));
         }
-        if !origin.admin() {
-            return Err(Refusal::Said(words.only_admin.to_string()));
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
+            return Err(Refusal::Said(refused));
         }
         let named: Vec<(String, String)> = remote.iter().map(|kept| (kept.folder.clone(), kept.name.clone())).collect();
         let folder = find_folder(&named, folder, pack)?;
@@ -1152,8 +1152,8 @@ impl TalkLayer {
         let work = self.works.get(id).ok_or_else(|| Refusal::Failed("no such work".into()))?;
         let pack = pack::of(self.lang(work.device()));
         let words = &pack.work.folder;
-        if !origin.admin() {
-            return Err(Refusal::Said(words.only_admin.to_string()));
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
+            return Err(Refusal::Said(refused));
         }
         let none = || Refusal::Said(fill(words.no_system, &[("name", to)]));
         let systems = self.systems().ok_or_else(none)?;
@@ -1497,6 +1497,50 @@ mod tests {
             "«Поправь опечатку в README»: в очереди — в папках сейчас идёт другая работа. Скажу, когда будет готово."
         );
         assert_eq!(locked(&port.started).len(), 1);
+    }
+
+    /// The voice at a speaker and a work in a folder (docs/plans/improvements.md, item 1): only at the admin's
+    /// «Всё, как администратору»; «Безопасное» (the default) and «Нельзя» refuse it with their own words.
+    #[tokio::test]
+    async fn the_voice_at_a_speaker_begins_a_work_in_a_folder_only_as_the_admin() {
+        use crate::core::identity::principal::household_principal;
+        use crate::core::identity::Role;
+        use crate::settings::definitions::{AgentByVoice, Household, HOUSEHOLD};
+        let speaker = || Origin::station("kitchen", true).of(&household_principal(Role::Member, None));
+        let pack = pack::of(Lang::Ru);
+        for (agent, expected) in [
+            (AgentByVoice::No, Some("Голосом у колонки агенту поручать нельзя. Это разрешает администратор в пульте.")),
+            (
+                AgentByVoice::Safe,
+                Some("Голосом у колонки агенту можно дать только задачу без папки. Работу в папке разрешает администратор в пульте."),
+            ),
+            (AgentByVoice::All, None),
+        ] {
+            let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+            let settings = Arc::new(crate::settings::SettingsService::new(
+                Arc::new(crate::storage::Db::memory()),
+                crate::core::events::EventBus::new(),
+            ));
+            let household = Household { role: Role::Member, restrictions: Default::default(), agent };
+            settings.set(&HOUSEHOLD, &household, None).unwrap();
+            layer.keep_words_in(settings);
+            let executor = FolderExecutor::new(&layer);
+            let port = Arc::new(Port::default());
+            executor.attach(port.clone());
+            let said = layer
+                .start_folder_said(speaker(), "поправь опечатку в README", Some("сайт"), None)
+                .unwrap_or_else(|refusal| refusal.for_person(pack));
+            match expected {
+                Some(refused) => {
+                    assert_eq!(said, refused, "{agent:?}");
+                    assert!(locked(&port.started).is_empty(), "{agent:?}: nothing began");
+                }
+                None => {
+                    assert_eq!(said, "Взяла в работу в папке «Сайт»: «Поправь опечатку в README». Скажу, когда будет готово.");
+                    assert_eq!(locked(&port.started).len(), 1);
+                }
+            }
+        }
     }
 
     /// Who gets a work (docs/plans/work-systems.md, stage 4, owner decision 8): ours out of the box; a folder whose

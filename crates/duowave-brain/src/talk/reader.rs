@@ -123,6 +123,9 @@ made (music, timers, the weather). A question about something done or said befor
 (yesterday's search, an agent's work that ended) is talk too: the conversation looks in the home's past.
 Never read words that only ask, thank or leave as `new`.";
 
+/// The apps the reader names at most: the line stays short whatever is installed.
+const READER_APPS: usize = 24;
+
 /// What the model's choice reads — its words and its calls: the call of `read`, or the same JSON in its words; None —
 /// nothing readable.
 pub fn reading_of(text: &str, calls: &[ToolCall]) -> Option<Reading> {
@@ -271,6 +274,18 @@ impl TalkLayer {
                 || folders.iter().any(|name| alike(&stems(name), &wanted)))
     }
 
+    /// The apps that are on with tools for the brain, as the reader names them: «3D-модели» (model_3d_order, …).
+    fn apps_with_tools(&self) -> Vec<String> {
+        let apps = self.desk.get().map(|desk| desk()).unwrap_or_default();
+        apps.into_iter()
+            .filter(|app| !app.tools.is_empty())
+            .take(READER_APPS)
+            .map(|app| {
+                format!("«{}» ({})", app.title, app.tools.iter().take(6).cloned().collect::<Vec<_>>().join(", "))
+            })
+            .collect()
+    }
+
     /// The reader's instructions for a device: the acts, and what waits there — the open door, a question.
     fn reading_instructions(&self, device: &str) -> String {
         let mut text = INSTRUCTIONS.to_string();
@@ -299,8 +314,21 @@ impl TalkLayer {
                 names.join(", ")
             ));
         }
+        // An app with tools of its own does its wish in the conversation: «сделай 3D-модель кружки» is the app
+        // «3D-модели», not a new widget (the hand check of 03.12 — the workshop got two drafts of it).
+        let apps = self.apps_with_tools();
+        if !apps.is_empty() {
+            text.push_str(&format!(
+                "\n- talk too: a wish that one of the home's apps does with its own tools — the conversation calls the \
+                 app; it is never `new`, even with a verb of making. The apps and their tools: {}.",
+                apps.join("; ")
+            ));
+        }
         if self.door.is_open(device) {
-            text.push_str("\nThe workshop is open: a wish that is not about the thing being made is a new thing.");
+            text.push_str(
+                "\nThe workshop is open: a wish that is not about the thing being made is a new thing, unless an app \
+                 above does it.",
+            );
         }
         if let Some(question) = self.asked.open(device) {
             let asked = question.pending.and_then(|pending| pending.question).or_else(|| {
@@ -449,6 +477,34 @@ mod tests {
                 again: false,
             })
             .id
+    }
+
+    /// The hand check of 03.12: «сделай 3D-модель кружки» on the computer after a widget went to the workshop as a
+    /// new widget, twice. The reader is told which apps do wishes with their own tools; an app without tools is not
+    /// named, and the open door's rule gives way to them.
+    #[test]
+    fn the_reader_knows_the_apps_that_do_wishes_with_their_own_tools() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        assert!(!layer.reading_instructions(COMPUTER).contains("The apps and their tools"), "no apps, no line");
+        layer.set_desk(Arc::new(|| {
+            vec![
+                crate::talk::layer::DeskApp {
+                    id: "p-549df03648cf".into(),
+                    title: "3D-модели".into(),
+                    turbo: false,
+                    tools: vec!["model_3d_order".into(), "model_3d_show".into()],
+                },
+                crate::talk::layer::DeskApp {
+                    id: "clock".into(), title: "Часы".into(), turbo: false, tools: vec![]
+                },
+            ]
+        }));
+        layer.door.open(COMPUTER);
+        let text = layer.reading_instructions(COMPUTER);
+        assert!(text.contains("«3D-модели» (model_3d_order, model_3d_show)"), "{text}");
+        assert!(!text.contains("«Часы»"), "{text}");
+        assert!(text.contains("never `new`"), "{text}");
+        assert!(text.contains("unless an app above does it"), "{text}");
     }
 
     /// The hand check of 01.12: «посмотри, что агент нашёл» read as details with no work in focus went to «Сейчас в

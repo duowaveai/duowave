@@ -15,7 +15,9 @@
 //! in theirs: `label` gives the words the panel, the questions and the voice say («Фото» for Photos in Russian).
 //!
 //! An app's own folder (`files/app/<id>`) and a person's (`files/person/<id>`) stay in DATA_DIR: they are not for a
-//! person's hands. The music and the tales stay in CONTENT_DIR, where the player and the station take them from; the
+//! person's hands. So does a work's (`files/work/<id>`): the pictures and files DuoWave took for an agent's card
+//! (docs/plans/own-agent/result-cards.md, «Pictures and files»), read only, seen by the people of the chat and by no
+//! app or agent. The music and the tales stay in CONTENT_DIR, where the player and the station take them from; the
 //! home folder shows them by links the gateway makes. What a person attached stays where it is too: the gateway keeps
 //! a link to it in Connected while it is there.
 use std::path::{Path, PathBuf};
@@ -34,6 +36,8 @@ pub const CONTENT_FOLDERS: &[(&str, &str)] = &[("Music", "music"), ("Stories", "
 pub const ATTACHED: &str = "Connected";
 /// The projects' folders: `files/project/<id>`.
 pub const PROJECTS: &str = "Projects";
+/// The works' folders in DATA_DIR's `files`: `files/work/<id>`, what DuoWave took for an agent's card.
+pub const WORKS: &str = "work";
 /// Where removed and replaced files wait their week, in each place that has a bin.
 pub const BIN: &str = ".bin";
 /// How long a file waits in an app's `tmp/` before it is cleaned away.
@@ -77,6 +81,14 @@ pub enum Kind {
     Project,
     /// A person's own folder.
     Person,
+    /// A work's folder: what DuoWave took for an agent's card. Read only; the people of the chat see it, no app or
+    /// agent does.
+    Work,
+}
+
+/// A work's id as its folder bears it: the talk's work id, Latin letters, digits, `_` and `-`, at most 40.
+pub fn work_id(id: &str) -> bool {
+    (1..=40).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
 /// Something a person attached, as the folders' table keeps it (rules.rs).
@@ -193,6 +205,16 @@ impl Places {
         self.home.join(BIN)
     }
 
+    /// The works' folders: `DATA_DIR/files/work`.
+    pub fn works(&self) -> PathBuf {
+        self.files.join(WORKS)
+    }
+
+    /// One work's folder, `DATA_DIR/files/work/<id>`; none for an id no folder may bear.
+    pub fn work(&self, id: &str) -> Option<PathBuf> {
+        work_id(id).then(|| self.works().join(id))
+    }
+
     /// Where an address lives; none for an address no folder holds.
     pub fn spot(&self, address: &Address) -> Option<Spot> {
         if address.kind() != address::FILES {
@@ -287,6 +309,18 @@ impl Places {
                 private: false,
                 owner: None,
                 bin: home_bin,
+            },
+            // A work's folder is personal for the bus: no app or agent reaches it, not even in «Свободно», and none is
+            // asked for it. The people of the chat see it as their own (`Files::owns`), by the chat's right.
+            WORKS => Spot {
+                folder: folder(&format!("{WORKS}/{name}"))?,
+                kind: Kind::Work,
+                root: self.work(name)?,
+                rest: rest(2),
+                read_only: true,
+                private: true,
+                owner: None,
+                bin: None,
             },
             _ => return None,
         };
@@ -517,6 +551,17 @@ mod tests {
         assert_eq!((app.kind, app.bin.clone()), (Kind::App, None));
         assert!(app.path().ends_with("data/plugin-files/paint/tmp/a.png"));
         assert!(spot("files/person/u1/diary.txt").unwrap().private);
+        // A work's folder: in DATA_DIR, beside the apps' and the people's; read only and personal for the bus.
+        let work = spot("files/work/17/постер.jpg").unwrap();
+        assert_eq!((work.folder.as_str(), work.kind), ("files/work/17", Kind::Work));
+        assert!(work.read_only && work.private && work.owner.is_none() && work.bin.is_none());
+        assert!(work.path().ends_with("data/files/work/17/постер.jpg"));
+        assert_eq!(places.work("dw-1_a"), Some(dir.path().join("data/files/work/dw-1_a")));
+        let long = format!("files/work/{}/x.png", "7".repeat(41));
+        for wrong in ["files/work/a.b/x.png", "files/work/работа/x.png", long.as_str()] {
+            assert!(spot(wrong).is_none(), "{wrong}");
+        }
+        assert!(places.work("").is_none() && places.work("../x").is_none());
     }
 
     #[test]

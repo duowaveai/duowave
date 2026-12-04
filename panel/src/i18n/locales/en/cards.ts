@@ -15,6 +15,22 @@ const en: Translation<typeof ru> = {
     loading: 'Loading…',
     fnFailed: (fn: string) => `${fn} didn’t finish`,
     loadingCard: 'Loading the card…',
+    thingsLabel: 'Card items',
+    open: 'Open',
+    saveToDocuments: 'Save to “Documents”',
+    fileSaved: (name: string) => `Saved to “Documents” as “${name}”`,
+    fileGone: 'The file is gone',
+    fileKinds: {
+        pdf: 'PDF',
+        table: 'spreadsheet',
+        document: 'document',
+        text: 'text',
+        slides: 'slides',
+        archive: 'archive',
+        sound: 'audio',
+        video: 'video',
+        file: 'file',
+    },
 };
 
 export default en;

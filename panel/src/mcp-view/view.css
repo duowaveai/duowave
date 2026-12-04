@@ -1,0 +1,45 @@
+/* A server's window (MCP Apps; mcp-view/view.tsx, docs/plans/mcp-apps.md): a card under the answer with the window's
+   frame, or the frame alone inside a card that is there already (an agent's work, the test chat). «Во весь экран»
+   puts the same element over DuoWave's window, between the top bar (20) and the sheets (40): the frame is never
+   moved, so the window keeps what it holds, and a confirm sheet still comes over it. The kit's tokens only. */
+
+.k-mcp-view { align-self: stretch; min-width: 0; }
+.k-mcp-view:focus { outline: none; }
+.k-mcp-view.is-flat { display: flex; flex-direction: column; gap: 10px; }
+.k-mcp-view.is-wait { align-items: center; justify-content: center; min-height: 72px; }
+
+.k-mcp-view-frame {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    box-shadow: var(--k-ring);
+}
+.k-mcp-view-frame.is-bare { box-shadow: none; }
+
+.k-mcp-view-text {
+    margin: 0;
+    max-height: 240px;
+    overflow-y: auto;
+    font-size: 14px;
+    line-height: 21px;
+    color: var(--k-text);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.k-mcp-view.is-full {
+    position: fixed;
+    inset: calc(12px + env(safe-area-inset-top)) 12px calc(12px + env(safe-area-inset-bottom));
+    z-index: 30;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px 20px 20px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: 0 0 0 100vmax var(--k-scrim), var(--k-shadow-window);
+}
+.k-mcp-view.is-full .k-mcp-view-frame { flex: 1 1 auto; min-height: 0; }

@@ -39,7 +39,7 @@ import {
     connectorState,
     harnessLine,
 } from '../connectors';
-import { AddMcpWindows, McpServerWindow, mcpState, serverLine } from '../mcp';
+import { AddMcpWindows, McpServerWindow, McpWindowsRow, mcpState, serverLine } from '../mcp';
 import { connectedApart } from '../own-agent-model';
 import { useHarnesses, useWorkSystems } from '../work-folders';
 import { SetPage } from './page';
@@ -315,11 +315,25 @@ export function ConnectionsList() {
             {!loaded ? (
                 <SkeletonRows rows={3} icon label={t.reading} />
             ) : shown === 'on' ? (
-                visible.length > 0 && (
-                    <Section title={t.connected} group>
-                        {visible.map(row)}
-                    </Section>
-                )
+                <>
+                    {visible.length > 0 && (
+                        <Section title={t.connected} group>
+                            {visible.map(row)}
+                        </Section>
+                    )}
+                    {/* The windows of the servers' tools: one switch for all servers, once there is a server. */}
+                    {mcp && mcp.servers.length > 0 && (!words || plain(`${tr.mcp.windowsTitle} ${tr.mcp.windowsSub}`).includes(words)) && (
+                        <Section label={tr.mcp.windowsTitle} group>
+                            <McpWindowsRow
+                                on={mcp.windows}
+                                onChanged={(on) => {
+                                    setMcp((view) => view && { ...view, windows: on });
+                                    rereadMcp();
+                                }}
+                            />
+                        </Section>
+                    )}
+                </>
             ) : (
                 <>
                     {services.length > 0 && (

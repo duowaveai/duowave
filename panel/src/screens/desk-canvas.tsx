@@ -241,7 +241,7 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
         const parts = new MutationObserver(() => check());
         let wrap: Element | null = null;
         const check = () => {
-            const found = document.querySelector('.dock-wrap');
+            const found = document.querySelector('.k-dock-wrap');
             if (found && found !== wrap) {
                 wrap = found;
                 parts.disconnect();
@@ -325,7 +325,7 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
             const outer = box.current;
             if (!outer) return;
             const rect = outer.getBoundingClientRect();
-            const dock = document.querySelector('.dock-wrap > *')?.getBoundingClientRect();
+            const dock = document.querySelector('.k-dock-wrap > *')?.getBoundingClientRect();
             const room = (dock && dock.height > 0 ? Math.min(rect.height, dock.top - rect.top) : rect.height) - 12;
             const node = bannerBox.current;
             const head = Math.max(24, node ? node.offsetTop + node.offsetHeight + BANNER_GAP : 0);

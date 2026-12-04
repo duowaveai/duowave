@@ -278,13 +278,17 @@ export function stationRead<T>(station: string, path: string, signal?: AbortSign
  * переустановили или сбросили) или проход сказал своё (компьютер с ней не связан). Окно вход не спрашивает: вход —
  * у пульта компьютера.
  */
-export async function viaRefusal(): Promise<{ kind: 'signed-out' | 'pair' | 'other'; message?: string }> {
+export async function viaRefusal(): Promise<{ kind: 'signed-out' | 'pair' | 'other'; message?: string; manage?: boolean }> {
     const headers = { Accept: 'application/json', ...authHeaders() };
     try {
         const own = await fetch('/api/v1/auth/me', { headers });
         if (own.status === 401) return { kind: 'signed-out' };
         const through = await fetch(gw('/api/v1/auth/me'), { headers });
-        if (through.status === 401) return { kind: 'pair' };
+        if (through.status === 401) {
+            // Связать заново (issue #11) может тот, кто управляет колонками на этом компьютере: права — из его собственного входа.
+            const me = (await own.json().catch(() => null)) as { message?: { permissions?: string[] } } | null;
+            return { kind: 'pair', manage: me?.message?.permissions?.includes('stations.manage') ?? false };
+        }
         if (through.ok) return { kind: 'other', message: tr.common.stationAnswersAgain };
         return { kind: 'other', message: problemOf(new ApiError(through.status, await through.text().catch(() => ''))) };
     } catch {
@@ -580,6 +584,22 @@ export interface McpTool {
     background: boolean;
     /** «Платный»: перед запуском спрашивают «Запускать?». */
     paid: boolean;
+    /** Только для окон своего сервера: модели его не предлагают (MCP Apps, `visibility`). */
+    appOnly: boolean;
+    /** Окно инструмента (docs/plans/mcp-apps.md), когда оно у него есть. */
+    window?: McpToolWindow;
+}
+
+/**
+ * Окно инструмента для владельца: его страница, адреса, которые она объявляет (известны, когда шлюз её прочёл), и
+ * одобренные. Включить инструмент — одобрить то, что страница объявляет тогда.
+ */
+export interface McpToolWindow {
+    uri: string;
+    /** Страницу прочли: `domains` — то, что она объявляет. */
+    read: boolean;
+    domains: string[];
+    approved: string[];
 }
 
 export interface McpServer {
@@ -598,6 +618,8 @@ export interface McpServer {
     voice: boolean;
     adminOnly: boolean;
     outside: boolean;
+    /** «Агенту можно»: agents use its tools through DuoWave. */
+    agents: boolean;
     cloud: boolean;
     state: McpState;
     detail?: string;
@@ -614,6 +636,53 @@ export interface McpView {
     servers: McpServer[];
     toolsOn: number;
     toolsLimit: number;
+    /** «Окна MCP-серверов»: один переключатель на все серверы (docs/plans/mcp-apps.md, решение 3). */
+    windows: boolean;
+}
+
+/**
+ * Окно вызова инструмента MCP-сервера (MCP Apps, docs/plans/mcp-apps.md): с чем его открыть — сервер и инструмент,
+ * вход и итог вызова, адреса страницы. Ушедшее (закрыли, прошёл час, сервер убрали) — только id и `alive: false`.
+ */
+export interface McpWindowView {
+    id: string;
+    alive: boolean;
+    server?: string;
+    serverId?: string;
+    tool?: string;
+    toolTitle?: string;
+    /** Инструмент, как его перечислил сервер: для `toolInfo` окна. */
+    toolInfo?: Record<string, unknown>;
+    arguments?: Record<string, unknown>;
+    /** Итог вызова, как он пришёл: `content`, `structuredContent`, `_meta`. */
+    result?: Record<string, unknown>;
+    /** Слова инструмента, как их прочла модель: видны, когда окна уже нет. */
+    text?: string;
+    domains?: { allowed: { connect: string[]; resource: string[]; frame: string[]; baseUri: string[] }; asked: string[] };
+    prefersBorder?: boolean;
+    /** Писало слишком часто и остановлено. */
+    stopped?: boolean;
+    /** Что оно сказало в разговор. */
+    said?: string[];
+    /** Где был вызов: `computer` или id колонки. */
+    device?: string;
+}
+
+/** Вызов инструмента из окна: итог, как его дал сервер, или вопрос человеку сначала. */
+export interface McpWindowCall {
+    result?: Record<string, unknown>;
+    confirm?: { tool: string; text: string; destructive: boolean; paid: boolean };
+}
+
+/**
+ * Слова окна в разговор: фраза, которую пульт говорит сейчас, или вопрос человеку сначала. У дела агента — `sent`:
+ * слова ушли агенту, `said` — что видит человек.
+ */
+export interface McpWindowMessage {
+    phrase?: string;
+    ask?: string;
+    sent?: boolean;
+    said?: string;
 }
 
 export interface McpServerInput {
@@ -634,6 +703,7 @@ export interface McpServerInput {
     adminOnly?: boolean;
     enabled?: boolean;
     outside?: boolean;
+    agents?: boolean;
 }
 
 /** Событие проверочного чата «Спросить мозг». */
@@ -641,7 +711,8 @@ export type AskEvent =
     | { type: 'start'; model: string; provider: string; tools: number }
     | { type: 'text'; text: string; ms: number }
     | { type: 'tool'; name: string; server?: string; input: Record<string, unknown> }
-    | { type: 'result'; name: string; content: string; isError: boolean; outside: boolean; ms: number }
+    /** `view` — окно вызова (docs/plans/mcp-apps.md): пульт открывает его по этому id. */
+    | { type: 'result'; name: string; content: string; isError: boolean; outside: boolean; ms: number; view?: string }
     | { type: 'done'; ms: number }
     | { type: 'error'; message: string };
 
@@ -1009,6 +1080,8 @@ export interface StationGatewayView {
         sentRevision?: number;
         sentAt?: string;
         syncError?: string;
+        /** Колонка отвечает, но не принимает ключ пары этого компьютера (401): её переустановили или сбросили (issue #11). */
+        keyRefused?: boolean;
         updating: boolean;
         updateError?: string;
     };
@@ -1024,7 +1097,8 @@ export interface StationGatewayView {
     /** Когда этот компьютер последний раз взял копию дома у центра (docs/plans/home-and-devices.md, этап 3). */
     copiedAt?: string;
     /** unreached — колонка сама говорит, что не достучалась до этого компьютера (брандмауэр Windows, сеть). */
-    warnings: Array<{ kind: 'silent' | 'voiceAway' | 'safety' | 'unreached'; text: string }>;
+    /** keyRefused — колонка не принимает ключ пары этого компьютера: «Связать заново». */
+    warnings: Array<{ kind: 'silent' | 'keyRefused' | 'voiceAway' | 'safety' | 'unreached'; text: string }>;
     copyStale: boolean;
 }
 
@@ -2623,6 +2697,22 @@ export interface ClientCardView {
     thread?: { id: string; title: string };
     /** В чате есть строка этого дела: «Открыть» ведёт в чат (или в проект), иначе — на страницу дела. */
     chat?: boolean;
+    /**
+     * Карточка агента у дела (docs/plans/own-agent/result-cards.md): детали `bus/cards.rs`, рисуется под фразой дела.
+     * `replied` — слова, которыми на неё ответили: тогда она свёрнута в строку с галочкой. Нет в пилюле поверх окон.
+     */
+    shown?: ShownCardView;
+}
+
+/** Карточка агента у дела: что он нашёл, деталями карточки. */
+export interface ShownCardView {
+    title?: string;
+    parts: Record<string, unknown>;
+    replied?: string;
+    /** Окно инструмента сервера у дела (MCP Apps): рисуется вместо деталей, пока окно открыто. */
+    view?: string;
+    /** Слова инструмента: видны, когда окна уже нет («Окно закрыто»). */
+    text?: string;
 }
 
 /**
@@ -2695,7 +2785,12 @@ export type ChatCardView =
           ask?: 'resume';
           /** Ответ, один раз; нет — карточка ждёт. */
           answer?: ChatOfferAnswer;
-      };
+      }
+    /**
+     * Окно вызова инструмента под ответом (docs/plans/mcp-apps.md, этап 2): пока `alive`, пульт открывает его
+     * (`/mcp-view/<view>`); ушло — слова инструмента и «Окно закрыто».
+     */
+    | { kind: 'view'; view: string; server: string; tool: string; text: string; alive: boolean };
 
 /** Одно дело карточки: «Начать» говорит фразу в его чат, как набранную. */
 export interface ChatOfferItem {
@@ -4545,6 +4640,13 @@ export interface ConnectJob {
 }
 
 /** Обновления шлюза (только у шлюза на Rust): что стоит, что предлагает лента выпусков и кто ставит обновление. */
+/** Ход установки обновления: `done` и `total` в байтах, `total` — когда сервер назвал размер. */
+export interface UpdateProgress {
+    stage: 'download' | 'install' | 'restart';
+    done: number;
+    total?: number;
+}
+
 export interface UpdateStatus {
     current: string;
     platform: string;
@@ -4554,6 +4656,8 @@ export interface UpdateStatus {
     /** critical — срочный выпуск: исправляет важное в этой версии (critical_below в ленте). */
     available: { version: string; notes?: string; date?: string; critical?: boolean } | null;
     installing: boolean;
+    /** Как идёт установка: сколько скачано, потом установка и перезапуск. Не во время пробы на колонке (`trial`). */
+    progress?: UpdateProgress;
     error?: string;
     /** desktop, docker, home-assistant: кто ставит обновления этого шлюза. */
     managedBy?: string;
@@ -4587,6 +4691,16 @@ export interface UpdateTrial {
 export type MemoryLayer = 'home' | 'personal';
 
 /** Кто или что в графе дома. */
+/** Что голос у колонки может поручать агенту: ничего, задачи без папки (по умолчанию) или всё, как администратор. */
+export type AgentByVoice = 'no' | 'safe' | 'all';
+
+/** Голос дома, пока говорящий не узнан: его роль, запреты и что он может поручать агенту (шлюз до 0.24 без `agent`). */
+export interface HouseholdVoice {
+    role: Role;
+    restrictions: Person['restrictions'];
+    agent?: AgentByVoice;
+}
+
 export type MemoryEntityKind = 'household' | 'person' | 'pet' | 'room' | 'thing' | 'place' | 'org' | 'character';
 
 /** Главный переключатель, «Запоминать мимоходом» и пауза. */
@@ -4880,7 +4994,11 @@ export const api = {
     /** «Стоп» в пилюле: голос замолкает, пилюля остаётся со словами. */
     voiceHush: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/hush', {}),
     voiceCheck: () => ear<{ ok: boolean; heard: string }>('POST', '/api/v1/talk/voice/check', {}),
-    voicePanel: () => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/panel', {}),
+    /**
+     * Окно DuoWave из пилюли; с делом — в чате у его карточки («Показать»), с местом — там, где стоит окно инструмента
+     * («Открыть»: `chat` или проект).
+     */
+    voicePanel: (to: { work?: string; place?: string } = {}) => ear<{ state: VoiceView }>('POST', '/api/v1/talk/voice/panel', to),
     /** Страница полосы поверх окон говорит приложению, какого размера пилюля и есть ли что показать. */
     voiceStrip: (fit: StripFit) => ear<StripFit>('POST', '/api/v1/talk/voice/strip', fit),
     setTalkInput: (input: VoiceInput) => put<VoiceInputSetting>('/api/v1/talk/input', { input }),
@@ -4942,6 +5060,13 @@ export const api = {
     /** Связать по паролю пульта колонки: компьютер берёт ключ пары у неё сам (docs/plans/desk.md, этап 4). */
     pairStation: (address: string, port: number, password: string, name?: string) =>
         post<StationGatewayView>('/api/v1/placement/pair-station', { address, port, password, name: name || undefined }),
+    /**
+     * «Связать заново» (issue #11): колонка, которую компьютер уже знает, не принимает его ключ пары. Компьютер входит в её
+     * пульт по паролю и берёт новый ключ, запись о колонке остаётся. Всегда у этого компьютера, мимо прохода: и из окна
+     * колонки, где обычные запросы идут ей самой.
+     */
+    relinkStation: (station: string, password: string, name?: string) =>
+        ownCall<StationGatewayView>('POST', '/api/v1/placement/relink-station', { station, password, name: name || undefined }),
     /** «Дом уже есть»: компьютер просится в дом Турбо — центр говорит код (этапы 2–3 плана home-setup-flow). */
     pairCode: (address: string, port?: number, kind?: 'turbo' | 'ear') => post<PairCodeAsked>('/api/v1/placement/pair-code', { address, port, kind }),
     pairCodeEnter: (id: string, code: string) =>
@@ -5149,8 +5274,8 @@ export const api = {
         change: Partial<{ name: string; role: Role; status: Person['status']; password: string; restrictions: Person['restrictions'] }>,
     ) => patch<Person>(`/api/v1/users/${id}`, change),
     removePerson: (id: string) => del<void>(`/api/v1/users/${id}`),
-    household: () => get<{ role: Role; restrictions: Person['restrictions'] }>('/api/v1/household'),
-    setHousehold: (value: { role: Role }) => put<{ role: Role; restrictions: Person['restrictions'] }>('/api/v1/household', value),
+    household: () => get<HouseholdVoice>('/api/v1/household'),
+    setHousehold: (value: { role?: Role; agent?: AgentByVoice }) => put<HouseholdVoice>('/api/v1/household', value),
     apiKeys: () => get<ApiKey[]>('/api/v1/api-keys'),
     createApiKey: (name: string, grants: string[]) => post<{ key: ApiKey; secret: string }>('/api/v1/api-keys', { name, grants }),
     revokeApiKey: (id: string) => del<void>(`/api/v1/api-keys/${id}`),
@@ -5368,7 +5493,8 @@ export const api = {
     importMcp: (json: string) => post<{ added: McpServer[]; problems: string[] }>('/api/v1/mcp/import', { json }),
     updateMcpServer: (id: string, input: McpServerInput) => patch<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}`, input),
     removeMcpServer: (id: string) => del<void>(`/api/v1/mcp/servers/${encodeURIComponent(id)}`),
-    setMcpTool: (id: string, tool: string, change: { on?: boolean; hint?: string; background?: boolean; paid?: boolean }) =>
+    /** `domains: true` одобряет адреса, которые окно инструмента объявляет сейчас. */
+    setMcpTool: (id: string, tool: string, change: { on?: boolean; hint?: string; background?: boolean; paid?: boolean; domains?: true }) =>
         put<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}`, change),
     approveMcpInstructions: (id: string) => post<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/instructions`),
     reconnectMcp: (id: string) => post<McpServer>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/reconnect`),
@@ -5376,6 +5502,20 @@ export const api = {
     completeMcpLogin: (url: string) => post<{ id: string; title: string }>('/api/v1/mcp/oauth/complete', { url }),
     tryMcpTool: (id: string, tool: string, args: Record<string, unknown>) =>
         post<{ content: string; isError: boolean; ms: number }>(`/api/v1/mcp/servers/${encodeURIComponent(id)}/tools/${encodeURIComponent(tool)}/try`, { arguments: args }),
+    /** «Окна MCP-серверов» для всех серверов; выключенные закрывают все окна. */
+    setMcpWindows: (on: boolean) => put<{ on: boolean }>('/api/v1/mcp/windows', { on }),
+    // Окна инструментов (MCP Apps, docs/plans/mcp-apps.md): что открыть, закрыть, и что окно просит у шлюза.
+    mcpWindow: (id: string, signal?: AbortSignal) => get<McpWindowView>(`/api/v1/mcp/views/${encodeURIComponent(id)}`, signal),
+    closeMcpWindow: (id: string) => del<void>(`/api/v1/mcp/views/${encodeURIComponent(id)}`),
+    mcpWindowCall: (id: string, name: string, args: Record<string, unknown>, confirmed: boolean) =>
+        post<McpWindowCall>(`/api/v1/mcp/views/${encodeURIComponent(id)}/call`, { name, arguments: args, confirmed }),
+    mcpWindowRead: (id: string, uri: string) => post<Record<string, unknown>>(`/api/v1/mcp/views/${encodeURIComponent(id)}/read`, { uri }),
+    /** `touched` — человек трогал окно последние 3 секунды, `touch` — когда; `asked` — согласился на слова окна. */
+    mcpWindowMessage: (id: string, body: { text: string; touched?: boolean; touch?: number; asked?: boolean }) =>
+        post<McpWindowMessage>(`/api/v1/mcp/views/${encodeURIComponent(id)}/message`, body),
+    mcpWindowContext: (id: string, text: string) => post<{ ok: boolean }>(`/api/v1/mcp/views/${encodeURIComponent(id)}/context`, { text }),
+    mcpWindowLog: (id: string, line: { level: string; logger?: string; data: unknown }) =>
+        post<{ ok: boolean }>(`/api/v1/mcp/views/${encodeURIComponent(id)}/log`, line),
 
     persona: () => get<PersonaInfo>('/api/v1/persona'),
     setPreset: (presetId: string) => put<PersonaInfo>('/api/v1/persona', { presetId }),

@@ -28,6 +28,7 @@ where
         .route("/api/v1/placement/station-voice", post(pc::station_voice))
         .route("/api/v1/placement/link", post(pc::link))
         .route("/api/v1/placement/pair-station", post(pc::pair_station))
+        .route("/api/v1/placement/relink-station", post(pc::relink_station))
         .route("/api/v1/placement/pair-code", post(pc::pair_code))
         .route("/api/v1/placement/pair-code/{id}", get(pc::pair_code_look).post(pc::pair_code_enter))
         .route("/api/v1/placement/pair-code/{id}/say", post(pc::pair_code_say))
@@ -234,6 +235,34 @@ pub mod pc {
             .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")))?;
         let port =
             body.get("port").and_then(Value::as_u64).filter(|port| (1..=65535).contains(port)).unwrap_or(8790) as u16;
+        let key = take_pair_key(&address, port, &body).await?;
+        let view = station_gateway.link(&address, port, &key, caller.actor()).await.map_err(ApiError::conflict)?;
+        Ok(created(serde_json::to_value(view)?))
+    }
+
+    /// «Связать заново» (issue #11): a station this computer has on the station refuses its pair key — it was installed
+    /// again with its data gone, or its key was changed by hand. As at the first link, the computer signs in to the
+    /// station's panel with its admin's password and takes the key; it goes in place of the old one, the station's
+    /// record as it is. The password goes to the station only and is not kept.
+    pub async fn relink_station(
+        Uses(station_gateway): Uses<Arc<crate::placement::watch::StationGateways>>,
+        caller: Caller,
+        Body(body): Body<Value>,
+    ) -> ApiResult<Value> {
+        caller.permitted(STATIONS_MANAGE)?;
+        let station = body.get("station").and_then(Value::as_str).unwrap_or("");
+        let watch = station_gateway
+            .find(station)
+            .ok_or_else(|| ApiError::not_found(crate::tr!("Такой колонки у этого компьютера нет.")))?;
+        let record = watch.on_station().ok_or_else(|| ApiError::conflict(crate::tr!("Хаб не на колонке.")))?;
+        let key = take_pair_key(&record.address, record.port, &body).await?;
+        let view = watch.relink(&key).await.map_err(ApiError::conflict)?;
+        Ok(ok(serde_json::to_value(view)?))
+    }
+
+    /// The pair's key from the station's own panel: signed in there with its admin's password (`password`, and `name`
+    /// when the panel has several people), then `POST /api/v1/placement/pair`.
+    async fn take_pair_key(address: &str, port: u16, body: &Value) -> Result<String, ApiError> {
         let password = body.get("password").and_then(Value::as_str).unwrap_or("");
         if password.is_empty() {
             return Err(ApiError::bad_request(crate::tr!("password: пароль пульта колонки")));
@@ -279,8 +308,7 @@ pub mod pc {
                 .unwrap_or_else(|| crate::tr!("DuoWave на колонке постарше: обновите его"));
             return Err(ApiError::conflict(crate::tr!("Ключ пары колонка не отдала: {said}", said = said)));
         };
-        let view = station_gateway.link(&address, port, key, caller.actor()).await.map_err(ApiError::conflict)?;
-        Ok(created(serde_json::to_value(view)?))
+        Ok(key.to_string())
     }
 
     /// «Не давать компьютеру спать» of the desktop app, from the helper's panel (docs/plans/desk.md, stage 4): the

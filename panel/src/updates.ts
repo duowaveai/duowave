@@ -52,6 +52,11 @@ export function setOwnUpdateStatus(status: UpdateStatus | null): void {
     own.set(status);
 }
 
+/** Что знает о новой версии шлюз пульта: окно обновления (ui/update-window.tsx) следит по нему за установкой. */
+export function useUpdateStatus(): UpdateStatus | null {
+    return pult.use();
+}
+
 /** Перечитать, что знает шлюз (без похода в ленту). */
 export function readUpdateStatus(): Promise<void> {
     if (!can('system.update')) return Promise.resolve();

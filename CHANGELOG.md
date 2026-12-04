@@ -3,6 +3,83 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.24.0 — 04.12.2026
+
+- **A speaker installed again is linked again by its panel's password.** When a speaker's DuoWave was installed again
+  with its data gone, it gets a new pair key and refuses the computer's old one. "Home" now says so, with "Link again",
+  and the speaker's window offers the same: the computer signs in to the speaker's panel with its administrator's
+  password and takes the new key. The speaker stays the same speaker in the computer's list, and a link typed by the
+  speaker's address no longer adds a second speaker beside it. The speaker's window also opens the speaker's own
+  panel. (#11)
+- **"Connect the speaker" after a firmware update before the reboot.** If the firmware's quasar.cfg changed under
+  DuoWave's copy, connecting the speaker again made the copy from the old file, and the next boot left the speaker on
+  stock Alice. The copy is now made from the file as it is, and `voice.sh status` says when the file has changed since
+  the copy. (#12)
+- **The zoom and lock buttons on the desk work again.** Since the dock moved, its full-width strip took the clicks in the
+  bottom row, and the desk could slip under the dock. (#10, thanks @Silikin)
+- **A wish for an app is no longer taken for a new widget.** Right after a widget was made, "make a 3D model of a
+  mug" on the computer went to the workshop as one more widget. Now a wish that an installed app does with its own
+  tools goes to that app.
+- **An agent's results come as cards in the chat.** An agent, the built-in one or one connected by hand, can now show
+  what it found as a card under its line: things with a small picture, a line under each, a value and a button (films,
+  goods, tickets), one big number or two to four tiles, a trend as bars or a line, a file with its name and size.
+  "Open" opens the file with the computer's own program, and "Save to Documents" puts a copy there. Pictures and files
+  are kept with the work, so the card still opens later without the network. A button on the card sends the agent its
+  words ("The person tapped «Showtimes» on «…»"), the agent goes on with what it knew, and the card folds into one line
+  with those words. An agent can also ask a choice with buttons, answered in the chat, in "Now" or by voice. The
+  home's search finds an agent's past work by what its card showed. A client that does not draw a part shows a caption
+  and "Open in the panel" instead.
+- **"Show" in the pill.** When an agent's work ends with a card, the pill over the windows shows "Done", the phrase
+  and one button "Show": it brings DuoWave's window up at that card, in the chat or in its project.
+- **An agent may use the servers from "Connections".** Each MCP server in "Settings → Connections" has "Agents may use
+  it". An agent then gets that server's tools through DuoWave, and DuoWave calls the server with its own key, so the
+  key never enters the agent's machine. A call that may change something, or a paid one, first asks with the request
+  exactly as sent, and only a tap allows it. A tool's window shows at the agent's work in the chat, and what you write
+  in it goes to the agent. The built-in agent reads a changed list after a restart of its own, once it has nothing
+  going. An agent connected by hand before this release gets the servers after it is connected again.
+- **Windows from MCP servers (MCP Apps).** A server's tool that comes with a window of its own (a chart, a map, a form)
+  now shows it in the chat under the answer. "Full screen" opens it over the whole page, and "Open" in the pill brings
+  DuoWave's chat up at that answer. A button in the window calls only its own server's tools, and one that changes data
+  or costs money asks first. What the window writes goes into the talk right after you touched it, and asks first when
+  it writes by itself. The window runs apart from the panel, keeps nothing between opens and reaches only the addresses
+  its server declared and you approved. The window of a server connected on the speaker opens in the computer's panel
+  too. The same windows show in "Ask the AI" and at an agent's work. Windows are off at first: one switch "Windows of
+  MCP servers" in "Settings → Connections" turns them on for all servers.
+- **A server's questions as the work's question.** When a server asks something while its tool works in the
+  background, the question shows in the chat and in "Now": a list as buttons, yes or no, or a field for words. By voice
+  only "yes" counts, and only where the question has a ready answer.
+- **The voice at a speaker may give the agent tasks.** "People and access" has a new choice "Give the agent tasks" for
+  the voice at a speaker, which only the admin changes. "Not allowed" refuses every task, as before. "Safe", the
+  default, takes tasks with no folder, such as finding, comparing or giving links, and refuses work in a folder. "Everything, as the admin" also takes work in folders and answers the agent's
+  questions of rights by voice. A dangerous permission, to delete, send or pay, is still given only by a tap in the
+  panel. Replies from an agent's card or window follow the same choice.
+- **Quitting DuoWave on a Mac no longer hangs.** "Quit" from the Dock or Cmd+Q could freeze the panel and keep the app
+  running for minutes: the strip over the windows waited for the app's main thread while that thread waited for the
+  gateway to stop. The strip no longer waits for it, nor do the screen's windows, and the app now ends at most about
+  12 seconds after "Quit", whatever the gateway is doing.
+- **An update shows how it goes.** After "Update" a window over the panel shows how many megabytes have come down, then
+  that the new version is being installed and that DuoWave restarts, and asks to keep the computer on. Before, nothing
+  changed on the screen for minutes while the app downloaded. A download that brings nothing for a minute is given up,
+  and the window says so with "Try again". In the app's own window, the page shown while the gateway is stopped for an
+  update now says that an update is being installed, not that the gateway stopped.
+- **An update from the panel ends as one from the menu bar's menu does.** On Windows "Update" in the panel could stop
+  the gateway and then stay there: no installer, the old app still in memory, and a later installer could not close
+  it. Both ways now end with the same steps, and the log says each one: the download's size, the gateway stopped,
+  the app's main thread answering, the installer started.
+- **The pill no longer covers the tabs.** On a Mac with a notch the pill at rest hung under the menu bar, over the tabs
+  and toolbars of the window below, and that strip of the window did not take clicks. Now it rests beside the notch as
+  a part of it: the notch a little wider, DuoWave's mark on the left, the waiting light on the right, and the talk key
+  there under the mouse. Its sides curve into the screen's top edge, at rest and open. On a screen without a notch the
+  pill stays inside the menu bar.
+- **A click beside the pill no longer loses the answer.** A click elsewhere on the screen, or Escape, while DuoWave
+  thought or spoke stopped the talk, and its answer never came. Now the pill only folds and the talk goes on: the
+  answer opens the pill again by itself when it is ready, and the program you work in keeps the keyboard. While
+  DuoWave listens, a click beside still stops it.
+- **DuoWave on a Mac no longer closes when the microphone changes under it.** macOS's sound engine sometimes raises
+  an error of its own kind instead of returning one, for example while macOS asks about the microphone and DuoWave
+  starts listening over, and the app closed at once. Now such an error is caught, its reason goes to the log, and the
+  next listening or phrase starts with a fresh sound engine.
+
 ## 0.23.0 — 03.12.2026
 
 - **Files in the chat.** "+" at the chat's line now adds files: up to five at a time, each up to 25 MB, picked in the

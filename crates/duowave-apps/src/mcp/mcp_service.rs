@@ -18,8 +18,8 @@ use tokio_util::sync::CancellationToken;
 
 use super::ask_controller::AskDialog;
 use super::mcp_connection::{
-    open_connection, probe_login, program_dir, CallError, ConnectError, ConnectionAuth, ConnectionEvent,
-    ConnectionSpec, LogSink, McpConnection, Probe, ServerVersion,
+    open_connection, probe_login, program_dir, CallError, ClientHooks, ConnectError, ConnectionAuth, ConnectionEvent,
+    ConnectionSpec, Form, LogSink, McpConnection, Probe, ServerVersion,
 };
 use super::mcp_import::{parse_import, present, Json};
 use super::mcp_oauth::{callback_url, signed_in, start_login, OAuthLink, PendingLogin};
@@ -27,12 +27,14 @@ use super::mcp_presets::{filled, mcp_preset, preset_view, AuthKind, Install, Mcp
 use super::mcp_prompt::{mcp_guide, GuideServer};
 use super::mcp_tools::{
     fingerprint, is_mcp_name, model_name, normalize_schema, reads_only, result_text, server_slug, ListedTool,
-    RESULT_LIMIT,
+    ToolCallResult, RESULT_LIMIT,
 };
+use super::mcp_views::{self, Domains, Message, NewView, Page, View, Views};
 use crate::config::Config;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::permissions::{use_of, MCP_USE};
 use crate::core::identity::{can, Principal, Role};
+use crate::dialog::dialog_service::ToolView;
 use crate::dialog::llm::{LlmTool, ToolCall};
 use crate::operations::networks::is_local_url;
 use crate::platform::http::ApiError;
@@ -114,6 +116,10 @@ pub struct McpToolSetting {
     /// «Платный»: «Запуск платный. Запускать?» before a run. None — as its preset says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paid: Option<bool>,
+    /// The addresses its window may reach, as the owner saw them when turning it on or approved them later
+    /// (docs/plans/mcp-apps.md, «Security»): a window that asks for another is shown without it. None — none yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub domains: Option<Vec<String>>,
 }
 
 /// A server as stored.
@@ -137,6 +143,8 @@ pub struct ServerRow {
     pub admin_only: bool,
     /// Its answers bring text from outside the house: after one, tools that change things are withheld.
     pub outside: bool,
+    /// «Агенту можно»: agents use its tools through DuoWave (docs/plans/own-agent/result-cards.md, stage 7).
+    pub agents: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -194,6 +202,23 @@ pub struct McpToolView {
     pub background: bool,
     /// Its run is asked first: it costs money.
     pub paid: bool,
+    /// Only its server's windows call it: never offered to the model (MCP Apps' `visibility`).
+    pub app_only: bool,
+    /// Its window, when it has one (docs/plans/mcp-apps.md, stage 1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<ToolWindowView>,
+}
+
+/// A tool's window for the owner: its page, the addresses the page declares (known once the gateway read it), those
+/// the owner approved — turning the tool on approves what it declares then.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolWindowView {
+    pub uri: String,
+    /// The page was read: `domains` are what it declares.
+    pub read: bool,
+    pub domains: Vec<String>,
+    pub approved: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -234,6 +259,8 @@ pub struct McpServerView {
     pub voice: bool,
     pub admin_only: bool,
     pub outside: bool,
+    /// «Агенту можно»: agents use its tools through DuoWave.
+    pub agents: bool,
     /// Data leaves the house: a server by an address outside, or one whose answers come from the internet.
     pub cloud: bool,
     pub state: ServerState,
@@ -258,6 +285,8 @@ pub struct McpView {
     /// Tools on in all servers: past the limit the model thinks longer.
     pub tools_on: usize,
     pub tools_limit: usize,
+    /// The windows of MCP Apps are shown (one switch for all servers, docs/plans/mcp-apps.md, decision 3).
+    pub windows: bool,
 }
 
 /// A server for the connectors list: its state and how many tools are on.
@@ -312,9 +341,12 @@ pub struct McpServerInput {
     pub enabled: Option<Json>,
     #[serde(default, deserialize_with = "present")]
     pub outside: Option<Json>,
+    #[serde(default, deserialize_with = "present")]
+    pub agents: Option<Json>,
 }
 
-/// A change of one tool: on or off, the owner's hint, in the background, paid.
+/// A change of one tool: on or off, the owner's hint, in the background, paid; `domains: true` approves the addresses
+/// its window declares now (turning it on does that too).
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ToolChange {
     #[serde(default, deserialize_with = "present")]
@@ -325,6 +357,8 @@ pub struct ToolChange {
     pub background: Option<Json>,
     #[serde(default, deserialize_with = "present")]
     pub paid: Option<Json>,
+    #[serde(default, deserialize_with = "present")]
+    pub domains: Option<Json>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -401,6 +435,10 @@ pub struct McpOffer {
     secrets: Arc<SecretsService>,
     /// Who takes a background tool's call (the talk layer); without it the call is awaited as any other.
     runner: Option<super::mcp_background::Runner>,
+    /// Whom the tools were offered to: a call of theirs with a window makes a view for them (none — no windows).
+    principal: Option<Principal>,
+    /// The service, for the windows' views.
+    service: Weak<McpService>,
 }
 
 impl McpOffer {
@@ -441,16 +479,11 @@ impl McpOffer {
         let mut input = call.input.clone();
         let title = super::mcp_background::take_title(&mut input);
         if let (true, Some(runner)) = (entry.background, self.runner.as_ref()) {
-            let hints = entry.tool.annotations.clone().unwrap_or_default();
             return Ok(runner.begin(super::mcp_background::BackgroundCall {
                 server_id: entry.server_id.clone(),
                 server_title: entry.title.clone(),
                 tool: entry.tool.name.clone(),
-                tool_title: [entry.tool.title.clone(), hints.title]
-                    .into_iter()
-                    .flatten()
-                    .find(|title| !title.is_empty())
-                    .unwrap_or_else(|| entry.tool.name.clone()),
+                tool_title: tool_title(&entry.tool),
                 input,
                 title,
                 outside: entry.outside,
@@ -458,13 +491,39 @@ impl McpOffer {
                 origin,
             }));
         }
-        match entry.connection.call(&entry.tool.name, input, cancel, CALL_TIMEOUT).await {
+        // A tool with a window, called for a person while the windows are on: its page is read beside the call
+        // (docs/plans/mcp-apps.md, «How a call with a window goes»).
+        let window = match (&self.principal, &origin, self.service.upgrade()) {
+            (Some(_), Some(_), Some(service)) if service.windows_on() => {
+                entry.tool.window().map(|uri| (service, uri.to_string()))
+            }
+            _ => None,
+        };
+        let arguments = window.as_ref().map(|_| input.clone()).unwrap_or_default();
+        let calling = entry.connection.call(&entry.tool.name, input, cancel, CALL_TIMEOUT);
+        let (called, page) = match &window {
+            Some((service, uri)) => {
+                let reading = service.page_of(&entry.server_id, &entry.connection, uri);
+                let (called, page) = tokio::join!(calling, reading);
+                (called, page)
+            }
+            None => (calling.await, None),
+        };
+        match called {
             Ok(result) => {
                 let text = result_text(&result, RESULT_LIMIT);
+                let view = match (window, page, &self.principal, &origin) {
+                    (Some((service, _)), Some(page), Some(principal), Some(origin)) if !result.is_error => {
+                        let made = Made { principal, device: &origin.device, entry, arguments };
+                        Some(service.make_view(made, &result, &text.content, page))
+                    }
+                    _ => None,
+                };
                 Ok(ToolOutcome {
                     content: text.content,
                     is_error: text.is_error,
                     tainted: !text.is_error && entry.outside,
+                    view,
                     ..ToolOutcome::default()
                 })
             }
@@ -481,6 +540,48 @@ impl McpOffer {
         }
     }
 }
+
+/// A call's view, as the offer gives it: for whom, where, which tool, with what.
+struct Made<'a> {
+    principal: &'a Principal,
+    device: &'a str,
+    entry: &'a OfferEntry,
+    arguments: Map<String, Value>,
+}
+
+/// The talk the windows write into (docs/plans/mcp-apps.md, stage 3): its layer — the chat that shows the views — and
+/// its dialog, which takes a window's text for the next answer. Linked at the build (talk_work.rs).
+#[derive(Clone)]
+struct TalkLinks {
+    layer: Weak<crate::talk::TalkLayer>,
+    dialog: Weak<crate::dialog::DialogService>,
+}
+
+/// What the connections ask of the service: a server's questions go to whoever answers them now, and whether the
+/// windows are on.
+struct ClientSide {
+    askers: Arc<Mutex<HashMap<String, Asker>>>,
+    windows: Arc<AtomicBool>,
+}
+
+impl ClientHooks for ClientSide {
+    fn elicit(&self, server: String, form: Form) -> futures::future::BoxFuture<'static, Option<Map<String, Value>>> {
+        let asker = self.askers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&server).cloned();
+        Box::pin(async move {
+            match asker {
+                Some(asker) => asker(form).await,
+                None => None,
+            }
+        })
+    }
+
+    fn windows(&self) -> bool {
+        self.windows.load(Ordering::SeqCst)
+    }
+}
+
+/// How long a window's page may take to read beside its call.
+const PAGE_WAIT: Duration = Duration::from_secs(10);
 
 /// Home Assistant's address now: the panel's («Дом» → «Коннекторы»), read whenever a preset needs it.
 pub type HaUrlSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
@@ -502,11 +603,17 @@ pub struct McpService {
     runner: RwLock<Option<super::mcp_background::Runner>>,
     /// Who answers each server's questions now, by its id: a background work of its tool, while it runs.
     askers: Arc<Mutex<HashMap<String, Asker>>>,
+    /// The windows' views and their pages (docs/plans/mcp-apps.md).
+    views: Arc<Views>,
+    /// «Окна MCP-серверов» is on: the setting, read at the start and changed by the panel.
+    windows: Arc<AtomicBool>,
+    /// The talk the windows write into: linked at the build.
+    talk: RwLock<Option<TalkLinks>>,
 }
 
-/// Asks the person a server's question: its message and the schema of the answer → the answer, or None.
-pub type Asker =
-    Arc<dyn Fn(String, Value) -> futures::future::BoxFuture<'static, Option<Map<String, Value>>> + Send + Sync>;
+/// Asks the person a server's question: its message, the schema of the answer and its fields in order → the answer,
+/// or None.
+pub type Asker = Arc<dyn Fn(Form) -> futures::future::BoxFuture<'static, Option<Map<String, Value>>> + Send + Sync>;
 
 impl McpService {
     pub fn new(
@@ -539,6 +646,9 @@ impl McpService {
         ha_url: HaUrlSource,
         port: u16,
     ) -> Arc<McpService> {
+        let windows = crate::settings::SettingsService::new(db.clone(), events.clone())
+            .get(&mcp_views::WINDOWS, None)
+            .unwrap_or(false);
         let service = Arc::new_cyclic(|me| McpService {
             db,
             secrets,
@@ -552,6 +662,9 @@ impl McpService {
             dialog: RwLock::new(None),
             runner: RwLock::new(None),
             askers: Arc::new(Mutex::new(HashMap::new())),
+            views: Views::new(),
+            windows: Arc::new(AtomicBool::new(windows)),
+            talk: RwLock::new(None),
         });
         {
             let mut inner = service.lock();
@@ -641,7 +754,9 @@ impl McpService {
         let connection = live.connection.clone().filter(|_| row.enabled && live.state == ServerState::Ready)?;
         let mut index = HashMap::new();
         let mut tools = Vec::new();
-        for tool in live.tools.iter().filter(|tool| is_on(row, tool) && reads_only(tool) && !background_of(row, tool)) {
+        let follows =
+            |tool: &&ListedTool| is_on(row, tool) && tool.for_model() && reads_only(tool) && !background_of(row, tool);
+        for tool in live.tools.iter().filter(follows) {
             let name = model_name(&row.id, &tool.name);
             tools.push(LlmTool {
                 name: name.clone(),
@@ -662,7 +777,15 @@ impl McpService {
                 },
             );
         }
-        Some(McpOffer { tools, instructions: String::new(), index, secrets: self.secrets.clone(), runner: None })
+        Some(McpOffer {
+            tools,
+            instructions: String::new(),
+            index,
+            secrets: self.secrets.clone(),
+            runner: None,
+            principal: None,
+            service: self.me.clone(),
+        })
     }
 
     // The panel.
@@ -680,6 +803,7 @@ impl McpService {
                 .sum(),
             servers,
             tools_limit: TOOLS_LIMIT,
+            windows: self.windows_on(),
         }
     }
 
@@ -735,6 +859,7 @@ impl McpService {
                 .as_ref()
                 .and_then(Json::as_bool)
                 .unwrap_or(preset.map(|p| p.outside).unwrap_or(true)),
+            agents: input.agents.as_ref().and_then(Json::as_bool) == Some(true),
             created_at: now.clone(),
             updated_at: now,
         };
@@ -805,6 +930,9 @@ impl McpService {
         if let Some(outside) = input.outside.as_ref().and_then(Json::as_bool) {
             changed.outside = outside;
         }
+        if let Some(agents) = input.agents.as_ref().and_then(Json::as_bool) {
+            changed.agents = agents;
+        }
         if let Some(enabled) = input.enabled.as_ref().and_then(Json::as_bool) {
             if enabled != row.enabled {
                 changed.enabled = enabled;
@@ -872,6 +1000,7 @@ impl McpService {
     /// Closes a server and forgets it with its secrets.
     async fn forget(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         self.stop(id).await;
+        self.views.forget_server(id);
         let mut inner = self.lock();
         inner.live.remove(id);
         self.db.with(|c| c.execute("DELETE FROM mcp_servers WHERE id = ?1", params![id]))?;
@@ -899,12 +1028,27 @@ impl McpService {
         let row = inner.row(id).cloned().ok_or_else(missing)?;
         let listed = inner.live.get(id).and_then(|live| live.tools.iter().find(|tool| tool.name == name).cloned());
         let mut next = row.tools.get(name).cloned().unwrap_or_default();
+        // What its window declares now: the owner sees it when turning the tool on, and approves it so.
+        let declared = listed
+            .as_ref()
+            .and_then(|tool| tool.window())
+            .and_then(|uri| self.views.declared(id, uri))
+            .map(|domains| domains.all());
         if let Some(on) = change.on.as_ref().and_then(Json::as_bool) {
             if on && listed.is_none() {
                 return Err(ApiError::bad_request(crate::tr!("Сервер сейчас не называет такой инструмент.")));
             }
             next.on = on;
             next.fingerprint = if on { listed.as_ref().map(fingerprint) } else { None };
+            if on && declared.is_some() {
+                next.domains = declared.clone();
+            }
+        }
+        if change.domains.as_ref().and_then(Json::as_bool) == Some(true) {
+            if declared.is_none() {
+                return Err(ApiError::bad_request(crate::tr!("Окно этого инструмента ещё не прочитано.")));
+            }
+            next.domains = declared;
         }
         if change.hint.is_some() {
             next.hint = Some(text(change.hint.as_ref(), 300)).filter(|hint| !hint.is_empty());
@@ -998,24 +1142,21 @@ impl McpService {
         };
     }
 
-    /// A server's question as its connection hands it over, for the tests: the answer, or None.
+    /// A server's question as its connection hands it over, for the tests (its fields in the schema's order): the
+    /// answer, or None.
     #[cfg(any(test, feature = "testing"))]
     pub async fn elicit_for_tests(&self, server: &str, message: &str, schema: Value) -> Option<Map<String, Value>> {
-        (self.elicit())(server.to_string(), message.to_string(), schema).await
+        let order = schema
+            .get("properties")
+            .and_then(Value::as_object)
+            .map(|fields| fields.keys().cloned().collect())
+            .unwrap_or_default();
+        self.elicit().elicit(server.to_string(), Form { message: message.to_string(), schema, order }).await
     }
 
-    /// The connections' way to ask: by the server's id, whoever answers its questions now.
+    /// The connections' way to ask: by the server's id, whoever answers its questions now; and the windows' switch.
     fn elicit(&self) -> super::mcp_connection::Elicit {
-        let askers = self.askers.clone();
-        Arc::new(move |server: String, message: String, schema: Value| {
-            let asker = askers.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&server).cloned();
-            Box::pin(async move {
-                match asker {
-                    Some(asker) => asker(message, schema).await,
-                    None => None,
-                }
-            })
-        })
+        Arc::new(ClientSide { askers: self.askers.clone(), windows: self.windows.clone() })
     }
 
     /// A server by its id or its title, as a work system's card names it (docs/plans/work-systems.md, the MCP plug).
@@ -1185,7 +1326,8 @@ impl McpService {
             }
             let mut offered = 0;
             for tool in &live.tools {
-                if !is_on(row, tool) {
+                // A tool only for its server's windows is never the model's (docs/plans/mcp-apps.md, «Security»).
+                if !is_on(row, tool) || !tool.for_model() {
                     continue;
                 }
                 let name = model_name(&row.id, &tool.name);
@@ -1237,7 +1379,15 @@ impl McpService {
         if tools.is_empty() {
             return None;
         }
-        Some(McpOffer { tools, instructions: mcp_guide(&guide), index, secrets: self.secrets.clone(), runner })
+        Some(McpOffer {
+            tools,
+            instructions: mcp_guide(&guide),
+            index,
+            secrets: self.secrets.clone(),
+            runner,
+            principal: Some(principal.clone()),
+            service: self.me.clone(),
+        })
     }
 
     /// Whether a name is one of ours (a server's tool, even of a server that is down now).
@@ -1264,6 +1414,405 @@ impl McpService {
                 }
             })
             .collect()
+    }
+
+    // The windows (MCP Apps, docs/plans/mcp-apps.md).
+
+    /// The windows of MCP Apps are on.
+    pub fn windows_on(&self) -> bool {
+        self.windows.load(Ordering::SeqCst)
+    }
+
+    /// Turns the windows on or off for all servers (decision 3): kept as the setting; every server that is on connects
+    /// again, so its handshake says it; off, every view closes.
+    pub fn set_windows(&self, on: bool, actor: Option<Actor>) -> Result<bool, ApiError> {
+        crate::settings::SettingsService::new(self.db.clone(), self.events.clone()).set(
+            &mcp_views::WINDOWS,
+            &on,
+            actor,
+        )?;
+        let was = self.windows.swap(on, Ordering::SeqCst);
+        if !on {
+            self.views.clear();
+        }
+        if was != on {
+            let ids: Vec<String> =
+                self.lock().rows.iter().filter(|row| row.enabled).map(|row| row.id.clone()).collect();
+            for id in ids {
+                self.spawn_start(&id);
+            }
+        }
+        Ok(on)
+    }
+
+    /// The talk the windows write into: its layer (the chat shows the views) and its dialog (a window's text for the
+    /// next answer). Linked at the build (talk_work.rs).
+    pub fn attach_talk(&self, layer: &Arc<crate::talk::TalkLayer>, dialog: Option<&Arc<crate::dialog::DialogService>>) {
+        let links = TalkLinks { layer: Arc::downgrade(layer), dialog: dialog.map(Arc::downgrade).unwrap_or_default() };
+        *self.talk.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(links);
+        if let Some(chat) = layer.chat() {
+            self.watch_views(&chat);
+        }
+    }
+
+    fn talk_links(&self) -> Option<TalkLinks> {
+        self.talk.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    fn dialog_of_talk(&self) -> Option<Arc<crate::dialog::DialogService>> {
+        self.talk_links().and_then(|links| links.dialog.upgrade())
+    }
+
+    /// The chat asks whether a view is still open: a closed one shows its tool's text.
+    fn watch_views(&self, chat: &crate::talk::chat::Chat) {
+        let views = self.views.clone();
+        chat.set_view_alive(Arc::new(move |id: &str| views.alive(id)));
+    }
+
+    /// A call's window noted for the chat (the talk's): the line of its request's answer carries it. Whether a screen
+    /// next to the person shows it now: the call was made on this computer, and the app or a panel is open there.
+    fn show_in_chat(&self, origin: &crate::talk::Origin, view: &ToolView) -> bool {
+        let layer = self.talk_links().and_then(|links| links.layer.upgrade());
+        let Some(chat) = layer.and_then(|layer| layer.chat()) else { return false };
+        self.watch_views(&chat);
+        chat.note_view(origin, crate::talk::chat::view_card(view));
+        origin.device == crate::talk::COMPUTER && chat.screen_nearby()
+    }
+
+    /// A server's window page: one read a short while ago and still kept, else read now and checked (its type, its
+    /// size), its hash in the log. None — no page: the call still answers in words.
+    async fn page_of(&self, server: &str, connection: &McpConnection, uri: &str) -> Option<Page> {
+        if let Some(page) = self.views.fresh(server, uri) {
+            return Some(page);
+        }
+        let read = match connection.read_resource(uri, PAGE_WAIT).await {
+            Ok(read) => read,
+            Err(error) => {
+                let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
+                tracing::warn!(target: "mcp", "{server}: window {uri} not read: {why}");
+                return None;
+            }
+        };
+        match mcp_views::page_of(uri, &read) {
+            Ok(page) => {
+                tracing::info!(
+                    target: "mcp",
+                    "{server}: window {uri}: {} bytes, sha256 {}",
+                    page.html.len(),
+                    &page.hash[..16]
+                );
+                self.views.keep_page(server, &page);
+                Some(page)
+            }
+            Err(error) => {
+                tracing::warn!(target: "mcp", "{server}: window {uri} not taken: {error}");
+                None
+            }
+        }
+    }
+
+    /// The view of a call with a window: its record kept for the panel; the view as the talk carries it.
+    fn make_view(&self, made: Made<'_>, result: &ToolCallResult, text: &str, page: Page) -> ToolView {
+        let approved = self
+            .lock()
+            .row(&made.entry.server_id)
+            .and_then(|row| row.tools.get(&made.entry.tool.name))
+            .and_then(|setting| setting.domains.clone());
+        let id = self.views.add(NewView {
+            principal: made.principal.clone(),
+            device: made.device.to_string(),
+            server: made.entry.server_id.clone(),
+            server_title: made.entry.title.clone(),
+            tool: made.entry.tool.clone(),
+            arguments: made.arguments,
+            result: mcp_views::result_for_window(&result.whole, text, result.is_error),
+            text: text.to_string(),
+            page,
+            approved,
+        });
+        ToolView { id, server: made.entry.title.clone(), tool: tool_title(&made.entry.tool), text: text.to_string() }
+    }
+
+    /// Whether a view is open (kept, not stopped).
+    pub fn view_alive(&self, id: &str) -> bool {
+        self.views.alive(id)
+    }
+
+    /// A view for whoever may see it: the person whose call it was, the admin, anyone of the home for a household's
+    /// call; a person with the right to use MCP servers. A view that is gone: only that.
+    pub fn view_info(&self, id: &str, caller: &Principal) -> Result<ViewInfo, ApiError> {
+        let Some(view) = self.views.get(id) else {
+            return Ok(ViewInfo { id: id.to_string(), alive: false, view: None });
+        };
+        seeing(&view, caller)?;
+        Ok(ViewInfo {
+            id: view.id.clone(),
+            alive: view.alive(),
+            view: Some(ViewDetails {
+                server: view.server_title.clone(),
+                server_id: view.server.clone(),
+                tool: view.tool.name.clone(),
+                tool_title: tool_title(&view.tool),
+                tool_info: view.tool.whole(),
+                arguments: view.arguments.clone(),
+                result: view.result.clone(),
+                text: view.text.clone(),
+                domains: ViewDomains { allowed: view.allowed.clone(), asked: view.asked.clone() },
+                prefers_border: view.prefers_border,
+                stopped: view.stopped,
+                said: view.said.clone(),
+                device: view.device.clone(),
+            }),
+        })
+    }
+
+    /// The page of an open view as it is served, with its content policy; None — no such open view.
+    pub fn view_page(&self, id: &str) -> Option<(String, String)> {
+        self.views.served(id)
+    }
+
+    /// A view's server as it runs now, for a call of its window by this person: on, connected, open to them.
+    fn view_server(
+        &self,
+        view: &View,
+        caller: &Principal,
+    ) -> Result<(ServerRow, Arc<McpConnection>, Vec<ListedTool>), ApiError> {
+        let inner = self.lock();
+        let row = inner
+            .row(&view.server)
+            .cloned()
+            .ok_or_else(|| ApiError::not_found(crate::tr!("Сервера MCP больше нет.")))?;
+        let live = inner.live.get(&view.server).filter(|live| row.enabled && live.state == ServerState::Ready);
+        let (connection, tools) = live
+            .and_then(|live| live.connection.clone().map(|connection| (connection, live.tools.clone())))
+            .ok_or_else(|| ApiError::conflict(crate::tr!("Сервер MCP сейчас не на связи.")))?;
+        if row.admin_only && caller.role != Some(Role::Admin) {
+            return Err(ApiError::forbidden(crate::tr!("Этот сервер только для администратора.")));
+        }
+        if let Some(capability) = row.capability {
+            if !can(Some(caller), &use_of(capability)) {
+                return Err(ApiError::forbidden(crate::tr!("Вам этот сервер недоступен.")));
+            }
+        }
+        Ok((row, connection, tools))
+    }
+
+    /// A tool called by a window (`tools/call`): only of the window's own server, only one its windows may call — and
+    /// a tool the model may call too only while it is on —, with the rights of the person who sees the window. One
+    /// that changes data or costs money asks first: the panel's sheet, then the call again with `confirmed`.
+    pub async fn view_call(
+        &self,
+        id: &str,
+        caller: &Principal,
+        name: &str,
+        arguments: Map<String, Value>,
+        confirmed: bool,
+    ) -> Result<ViewCall, ApiError> {
+        let view = self.open_view(id, caller)?;
+        let (row, connection, tools) = self.view_server(&view, caller)?;
+        let Some(tool) = tools.iter().find(|tool| tool.name == name) else {
+            return Err(ApiError::forbidden(crate::tr!("Окошко вызывает только инструменты своего сервера.")));
+        };
+        if !tool.for_window() || (tool.for_model() && !is_on(&row, tool)) {
+            return Err(ApiError::forbidden(crate::tr!("Этот инструмент окошку не разрешён.")));
+        }
+        let destructive = tool.annotations.as_ref().and_then(|hints| hints.destructive_hint) == Some(true);
+        let paid = paid_of(&row, tool);
+        if (destructive || paid) && !confirmed {
+            let (server, tool) = (row.title.clone(), tool_title(tool));
+            let text = if paid {
+                crate::tr!(
+                    "Окошко «{server}» хочет запустить «{tool}». Запуск платный. Запустить?",
+                    server = server,
+                    tool = tool
+                )
+            } else {
+                crate::tr!(
+                    "Окошко «{server}» хочет запустить «{tool}». Это меняет данные. Запустить?",
+                    server = server,
+                    tool = tool
+                )
+            };
+            return Ok(ViewCall { result: None, confirm: Some(Confirm { tool, text, destructive, paid }) });
+        }
+        let never = CancellationToken::new();
+        let result = match connection.call(name, arguments, &never, CALL_TIMEOUT).await {
+            Ok(result) => {
+                let text = result_text(&result, RESULT_LIMIT);
+                mcp_views::result_for_window(&result.whole, &text.content, result.is_error)
+            }
+            Err(error) => {
+                let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
+                tracing::warn!(target: "mcp", "{}: a window's call of {name} failed: {why}", row.title);
+                serde_json::json!({ "content": [{ "type": "text", "text": format!("error: {why}") }], "isError": true })
+            }
+        };
+        Ok(ViewCall { result: Some(result), confirm: None })
+    }
+
+    /// A resource read by a window (`resources/read`): only of its own server, at most a page's size.
+    pub async fn view_read(&self, id: &str, caller: &Principal, uri: &str) -> Result<Value, ApiError> {
+        let view = self.open_view(id, caller)?;
+        let (row, connection, _) = self.view_server(&view, caller)?;
+        match connection.read_resource(uri, PAGE_WAIT).await {
+            Ok(read) => {
+                let size = serde_json::to_string(&read).map(|text| text.len()).unwrap_or(usize::MAX);
+                if size > mcp_views::PAGE_MAX {
+                    return Err(ApiError::bad_request(crate::tr!("Ресурс слишком большой для окошка.")));
+                }
+                Ok(read)
+            }
+            Err(error) => {
+                let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
+                tracing::warn!(target: "mcp", "{}: a window's read of {uri} failed: {why}", row.title);
+                Err(ApiError::bad_gateway(crate::tr!("Сервер не отдал ресурс: {why}", why = why)))
+            }
+        }
+    }
+
+    /// A window writes into the talk (`ui/message`, stage 3): right after the person touched it (`touched`, the panel
+    /// saw the focus move into its frame within 3 seconds; `touch` — when) it goes; one it sends by itself goes once
+    /// the person agreed (`asked`), else the answer is the question to ask. One message per touch, three a minute;
+    /// past that the window is stopped. What goes is the phrase the panel says into the talk now, as typed; the
+    /// answer to it begins as after a text from outside the house (tainted).
+    pub fn view_message(
+        &self,
+        id: &str,
+        caller: &Principal,
+        text: &str,
+        touched: bool,
+        touch: Option<u64>,
+        asked: bool,
+    ) -> Result<ViewMessage, ApiError> {
+        let view = self.open_view(id, caller)?;
+        let text: String = text.trim().chars().take(mcp_views::MESSAGE_MAX).collect();
+        if text.is_empty() {
+            return Err(ApiError::bad_request(crate::tr!("Окошко ничего не написало.")));
+        }
+        let server = view.server_title.clone();
+        match self.views.message(id, touched, touch, asked, &text) {
+            None => Err(gone()),
+            Some(Message::Ask) => Ok(ViewMessage {
+                ask: Some(crate::tr!(
+                    "Окошко «{server}» само хочет сказать: «{text}». Отправить?",
+                    server = server,
+                    text = text
+                )),
+                ..ViewMessage::default()
+            }),
+            Some(Message::Stopped) => {
+                tracing::info!(target: "mcp", "{server}: a window wrote too often and is stopped");
+                Err(ApiError::too_many(crate::tr!(
+                    "Окошко «{server}» пишет слишком часто, оно остановлено.",
+                    server = server
+                )))
+            }
+            Some(Message::Goes) => {
+                if let Some(work) = view.work.as_deref() {
+                    return self.to_the_agent(&view, work, caller, &text);
+                }
+                if let Some(dialog) = self.dialog_of_talk() {
+                    dialog.from_outside(&talk_key(caller), id, None);
+                }
+                Ok(ViewMessage {
+                    phrase: Some(crate::tr!("Из окошка «{server}»: {text}", server = server, text = text)),
+                    ..ViewMessage::default()
+                })
+            }
+        }
+    }
+
+    /// A window's context for the model (`ui/update-model-context`, stage 3): kept for the person's next answer, the
+    /// latest only, at most 2000 characters, text from outside the house; empty forgets it.
+    pub fn view_context(&self, id: &str, caller: &Principal, text: &str) -> Result<(), ApiError> {
+        let view = self.open_view(id, caller)?;
+        let text: String = text.trim().chars().take(mcp_views::CONTEXT_MAX).collect();
+        // An agent's window: its context rides with its next message to the agent.
+        if view.work.is_some() {
+            self.views.set_context(id, Some(text).filter(|text| !text.is_empty()));
+            return Ok(());
+        }
+        let Some(dialog) = self.dialog_of_talk() else { return Ok(()) };
+        if text.is_empty() {
+            dialog.forget_outside(&talk_key(caller), id);
+        } else {
+            dialog.from_outside(&talk_key(caller), id, Some(format!("{}: {text}", view.server_title)));
+        }
+        Ok(())
+    }
+
+    /// A window's log line (`notifications/message`): into the gateway's log, 20 a minute, secrets taken out.
+    pub fn view_log(
+        &self,
+        id: &str,
+        caller: &Principal,
+        level: &str,
+        logger: Option<&str>,
+        data: &Value,
+    ) -> Result<(), ApiError> {
+        let view = self.open_view(id, caller)?;
+        if !self.views.log_taken(id) {
+            return Ok(());
+        }
+        let level: String = level.chars().filter(|c| c.is_ascii_alphabetic()).take(12).collect();
+        let logger: String = logger.unwrap_or_default().chars().filter(|c| !c.is_control()).take(60).collect();
+        let data = match data {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        let data: String = self.secrets.redact(&data).chars().filter(|c| !c.is_control()).take(500).collect();
+        tracing::info!(target: "mcp", "{} window [{level}] {logger}: {data}", view.server_title);
+        Ok(())
+    }
+
+    /// The window closed: its view goes, and the context it left.
+    pub fn close_view(&self, id: &str, caller: &Principal) -> Result<(), ApiError> {
+        let Some(view) = self.views.get(id) else { return Ok(()) };
+        seeing(&view, caller)?;
+        self.views.remove(id);
+        if let Some(dialog) = self.dialog_of_talk() {
+            dialog.forget_outside(&talk_key(caller), id);
+        }
+        Ok(())
+    }
+
+    /// A message of the window at an agent's work goes to the agent the way a reply from its card does, and the card
+    /// does not fold: the person's line «Из окошка «Exa»: …» in the card's chat, the agent's words with the window's
+    /// last context. Only the home's admin gives an agent words.
+    fn to_the_agent(&self, view: &View, work: &str, caller: &Principal, text: &str) -> Result<ViewMessage, ApiError> {
+        let layer = self
+            .talk_links()
+            .and_then(|links| links.layer.upgrade())
+            .ok_or_else(|| ApiError::conflict(crate::tr!("Агент сейчас не на связи.")))?;
+        let shown = crate::tr!("Из окошка «{server}»: {text}", server = &view.server_title, text = text);
+        let said = match &view.context {
+            Some(context) => format!("{shown}\n\n{}", crate::tr!("Окошко сообщает: {context}", context = context)),
+            None => shown.clone(),
+        };
+        let origin = crate::talk::Origin::computer(crate::talk::Activator::Text).of(caller);
+        match layer.reply_window(origin, work, &said, &shown) {
+            Ok((words, _)) => Ok(ViewMessage { sent: Some(true), said: Some(words), ..ViewMessage::default() }),
+            Err(refusal) => {
+                let pack = crate::talk::pack::of(layer.lang(crate::talk::COMPUTER));
+                Err(ApiError::forbidden(refusal.for_person(pack)))
+            }
+        }
+    }
+
+    /// An open view this person may see.
+    fn open_view(&self, id: &str, caller: &Principal) -> Result<View, ApiError> {
+        let view = self.views.get(id).ok_or_else(gone)?;
+        seeing(&view, caller)?;
+        if view.stopped {
+            return Err(ApiError::too_many(crate::tr!(
+                "Окошко «{server}» пишет слишком часто, оно остановлено.",
+                server = view.server_title
+            )));
+        }
+        if !view.alive() {
+            return Err(gone());
+        }
+        Ok(view)
     }
 
     // Connections.
@@ -1517,7 +2066,30 @@ impl McpService {
                 tracing::warn!(target: "mcp", "{}: tools not saved: {error}", row.title);
             }
         }
+        drop(inner);
+        if self.windows_on() {
+            self.read_ahead(id, &connection, &tools);
+        }
         Ok(())
+    }
+
+    /// The windows' pages of a server's tools, read ahead in the background, one after another: the owner sees what
+    /// each declares before turning its tool on. On the station only what they declare stays (`Views::trim`).
+    fn read_ahead(&self, id: &str, connection: &Arc<McpConnection>, tools: &[ListedTool]) {
+        let mut pages: Vec<String> = Vec::new();
+        for uri in tools.iter().filter_map(ListedTool::window) {
+            if !pages.iter().any(|known| known == uri) {
+                pages.push(uri.to_string());
+            }
+        }
+        let Some(service) = self.me.upgrade().filter(|_| !pages.is_empty()) else { return };
+        let (id, connection) = (id.to_string(), connection.clone());
+        tokio::spawn(async move {
+            for uri in pages {
+                service.page_of(&id, &connection, &uri).await;
+            }
+            service.views.trim();
+        });
     }
 
     // Inside.
@@ -1537,7 +2109,7 @@ impl McpService {
         self.db.with(|c| {
             let mut statement = c.prepare(
                 "SELECT id, preset, title, transport, config, enabled, note, instructions, tools, capability, voice,
-                        admin_only, outside, created_at, updated_at
+                        admin_only, outside, created_at, updated_at, agents
                  FROM mcp_servers ORDER BY rowid",
             )?;
             let rows = statement.query_map([], |r| {
@@ -1561,6 +2133,7 @@ impl McpService {
                         voice: r.get(10)?,
                         admin_only: r.get(11)?,
                         outside: r.get(12)?,
+                        agents: r.get(15)?,
                         created_at: r.get(13)?,
                         updated_at: r.get(14)?,
                     },
@@ -1587,8 +2160,8 @@ impl McpService {
         self.db.with(|c| {
             c.execute(
                 "INSERT INTO mcp_servers (id, preset, title, transport, config, enabled, note, instructions, tools,
-                    capability, voice, admin_only, outside, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+                    capability, voice, admin_only, outside, created_at, updated_at, agents)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
                 params![
                     row.id,
                     row.preset,
@@ -1605,6 +2178,7 @@ impl McpService {
                     row.outside,
                     row.created_at,
                     row.updated_at,
+                    row.agents,
                 ],
             )
         })?;
@@ -1616,7 +2190,7 @@ impl McpService {
         self.db.with(|c| {
             c.execute(
                 "UPDATE mcp_servers SET title = ?1, config = ?2, enabled = ?3, note = ?4, capability = ?5, voice = ?6,
-                    admin_only = ?7, outside = ?8, updated_at = ?9 WHERE id = ?10",
+                    admin_only = ?7, outside = ?8, agents = ?9, updated_at = ?10 WHERE id = ?11",
                 params![
                     row.title,
                     config,
@@ -1626,6 +2200,7 @@ impl McpService {
                     row.voice,
                     row.admin_only,
                     row.outside,
+                    row.agents,
                     row.updated_at,
                     row.id,
                 ],
@@ -1759,13 +2334,18 @@ impl McpService {
                     .map(|tool| {
                         let setting = row.tools.get(&tool.name);
                         let hints = tool.annotations.clone().unwrap_or_default();
+                        let window = tool.window().map(|uri| {
+                            let declared = self.views.declared(&row.id, uri);
+                            ToolWindowView {
+                                uri: uri.to_string(),
+                                read: declared.is_some(),
+                                domains: declared.map(|domains| domains.all()).unwrap_or_default(),
+                                approved: setting.and_then(|s| s.domains.clone()).unwrap_or_default(),
+                            }
+                        });
                         McpToolView {
                             name: tool.name.clone(),
-                            title: [tool.title.clone(), hints.title.clone()]
-                                .into_iter()
-                                .flatten()
-                                .find(|title| !title.is_empty())
-                                .unwrap_or_else(|| tool.name.clone()),
+                            title: tool_title(tool),
                             description: tool.description.clone(),
                             on: is_on(row, tool),
                             changed: setting
@@ -1776,6 +2356,8 @@ impl McpService {
                             hint: setting.and_then(|s| s.hint.clone()),
                             background: background_of(row, tool),
                             paid: paid_of(row, tool),
+                            app_only: !tool.for_model(),
+                            window,
                         }
                     })
                     .collect()
@@ -1803,6 +2385,7 @@ impl McpService {
             voice: row.voice,
             admin_only: row.admin_only,
             outside: row.outside,
+            agents: row.agents,
             cloud: cloud_of(row),
             state: state_of(row, live),
             detail: live.and_then(|live| live.detail.clone()).filter(|d| !d.is_empty()),
@@ -1971,6 +2554,219 @@ fn connect_error(error: CallError) -> ConnectError {
     }
 }
 
+/// A view as the panel reads it (`GET /api/v1/mcp/views/{id}`): gone (closed, an hour passed, its server removed) —
+/// only its id and `alive: false`, and the chat shows the tool's text it kept.
+#[derive(Debug, Clone, Serialize)]
+pub struct ViewInfo {
+    pub id: String,
+    pub alive: bool,
+    #[serde(flatten)]
+    pub view: Option<ViewDetails>,
+}
+
+/// What the window is opened with: its server and tool, the call's input and result for `ui/initialize` and its
+/// notifications, the addresses its page may reach.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ViewDetails {
+    /// The server's name as the owner sees it, and its id.
+    pub server: String,
+    pub server_id: String,
+    /// The tool's name as its server has it, its title for people, and the tool as the server listed it.
+    pub tool: String,
+    pub tool_title: String,
+    pub tool_info: Value,
+    pub arguments: Map<String, Value>,
+    /// The call's result as it came (`content`, `structuredContent`, `_meta`…), or its text alone past the size cap.
+    pub result: Value,
+    /// The tool's text as the model read it: shown once the window is gone.
+    pub text: String,
+    pub domains: ViewDomains,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefers_border: Option<bool>,
+    /// It wrote too often and was stopped.
+    pub stopped: bool,
+    /// What it said into the talk, as people read it.
+    pub said: Vec<String>,
+    /// Where the call was made: `computer` or a station's id.
+    pub device: String,
+}
+
+/// The addresses of a view's page.
+#[derive(Debug, Clone, Serialize)]
+pub struct ViewDomains {
+    /// Declared and approved, by kind: what its content policy lets it reach.
+    pub allowed: Domains,
+    /// Declared but not approved yet: the window works without them, the owner may approve them on the tool.
+    pub asked: Vec<String>,
+}
+
+/// A window's call of a tool: its result as the server gave it, or the question to ask the person first.
+#[derive(Debug, Clone, Serialize)]
+pub struct ViewCall {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confirm: Option<Confirm>,
+}
+
+/// The confirm sheet's question: the tool changes data or costs money. Agreed, the panel calls again with
+/// `confirmed: true`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Confirm {
+    pub tool: String,
+    pub text: String,
+    pub destructive: bool,
+    pub paid: bool,
+}
+
+/// A window's message: the phrase the panel says into the talk now, or the question to ask the person first; at an
+/// agent's work, `sent` — the words went to the agent, and `said` is what the person is told.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct ViewMessage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phrase: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sent: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+}
+
+/// How long an agent's call of a server's tool may take: the agent waits for it as a person waits for an answer; a
+/// tool «В фоне» as long as a background work.
+const AGENT_CALL: Duration = Duration::from_secs(120);
+const AGENT_CALL_LONG: Duration = Duration::from_secs(15 * 60);
+/// The most of a tool's answer an agent reads: more than the house's model, the agent works with it as its own.
+const AGENT_RESULT_LIMIT: usize = 20_000;
+
+/// The servers agents may use (docs/plans/own-agent/result-cards.md, stage 7): on, connected, «Агенту можно»; their
+/// tools on and approved as the model gets them (not those only for windows). DuoWave calls them with its own keys.
+#[async_trait::async_trait]
+impl super::agent_servers::Servers for McpService {
+    fn passed(&self) -> Vec<super::agent_servers::Passed> {
+        let inner = self.lock();
+        let mut passed = Vec::new();
+        for row in inner.rows.iter().filter(|row| row.enabled && row.agents) {
+            let live = inner.live.get(&row.id).filter(|live| live.state == ServerState::Ready);
+            let Some(live) = live.filter(|live| live.connection.is_some()) else { continue };
+            for tool in live.tools.iter().filter(|tool| is_on(row, tool) && tool.for_model()) {
+                passed.push(super::agent_servers::Passed {
+                    name: super::agent_servers::name_of(&row.id, &tool.name),
+                    server_id: row.id.clone(),
+                    server_title: row.title.clone(),
+                    tool: tool.clone(),
+                    asks: !reads_only(tool) || paid_of(row, tool),
+                    long: background_of(row, tool),
+                    needs: row.capability.map(|capability| use_of(capability).to_string()),
+                });
+            }
+        }
+        passed
+    }
+
+    async fn call(
+        &self,
+        passed: &super::agent_servers::Passed,
+        arguments: Map<String, Value>,
+        caller: &Principal,
+    ) -> Result<super::agent_servers::Called, String> {
+        use super::agent_servers::Called;
+        // The server and its tool as they are now: «Агенту можно» or the tool may be off since the list was read.
+        let entry = {
+            let inner = self.lock();
+            let row = inner
+                .row(&passed.server_id)
+                .filter(|row| row.enabled && row.agents)
+                .ok_or_else(|| "this server is not allowed to agents now".to_string())?;
+            let live = inner.live.get(&row.id).filter(|live| live.state == ServerState::Ready);
+            let connection = live
+                .and_then(|live| live.connection.clone())
+                .ok_or_else(|| "the server is not connected now".to_string())?;
+            let tool = live
+                .and_then(|live| live.tools.iter().find(|tool| tool.name == passed.tool.name))
+                .filter(|tool| is_on(row, tool) && tool.for_model())
+                .cloned()
+                .ok_or_else(|| "this tool is off now".to_string())?;
+            OfferEntry {
+                server_id: row.id.clone(),
+                title: row.title.clone(),
+                background: background_of(row, &tool),
+                paid: paid_of(row, &tool),
+                outside: row.outside,
+                cloud: cloud_of(row),
+                tool,
+                connection,
+            }
+        };
+        let wait = if entry.background { AGENT_CALL_LONG } else { AGENT_CALL };
+        // A tool with a window while the windows are on: its page is read beside the call, the window stands at the
+        // agent's work.
+        let uri = entry.tool.window().filter(|_| self.windows_on()).map(str::to_string);
+        let given = uri.as_ref().map(|_| arguments.clone()).unwrap_or_default();
+        let never = CancellationToken::new();
+        let calling = entry.connection.call(&entry.tool.name, arguments, &never, wait);
+        let (called, page) = match &uri {
+            Some(uri) => tokio::join!(calling, self.page_of(&entry.server_id, &entry.connection, uri)),
+            None => (calling.await, None),
+        };
+        let result = match called {
+            Ok(result) => result,
+            Err(error) => {
+                let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
+                tracing::warn!(target: "mcp", "{}: an agent's call of {} failed: {why}", entry.title, entry.tool.name);
+                return Ok(Called {
+                    text: format!("error: the server did not answer ({why})"),
+                    failed: true,
+                    view: None,
+                });
+            }
+        };
+        let text = result_text(&result, AGENT_RESULT_LIMIT);
+        let view = match page.filter(|_| !result.is_error) {
+            Some(page) => {
+                let made = Made { principal: caller, device: crate::talk::COMPUTER, entry: &entry, arguments: given };
+                Some(self.make_view(made, &result, &text.content, page).id)
+            }
+            None => None,
+        };
+        Ok(Called { text: text.content, failed: text.is_error, view })
+    }
+
+    fn view_at(&self, view: &str, work: &str) {
+        if !self.views.set_work(view, work) {
+            tracing::info!(target: "mcp", "a window for an agent's work {work} is gone already");
+        }
+    }
+}
+
+/// Whether this person may see a view: the person may use MCP servers, and the view is theirs (`View::seen_by`).
+fn seeing(view: &View, caller: &Principal) -> Result<(), ApiError> {
+    if !can(Some(caller), MCP_USE) || !view.seen_by(caller) {
+        return Err(ApiError::forbidden(crate::tr!("Это окошко открыто не для вас.")));
+    }
+    Ok(())
+}
+
+fn gone() -> ApiError {
+    ApiError::not_found(crate::tr!("Окошко уже закрыто."))
+}
+
+/// The person's talk on the computer: the dialog's key their panel's phrases go by (thinking/turn.rs).
+fn talk_key(caller: &Principal) -> String {
+    format!("panel:{}", caller.id)
+}
+
+/// A tool's name for people: its title, else its name.
+fn tool_title(tool: &ListedTool) -> String {
+    [tool.title.clone(), tool.annotations.as_ref().and_then(|hints| hints.title.clone())]
+        .into_iter()
+        .flatten()
+        .find(|title| !title.trim().is_empty())
+        .unwrap_or_else(|| tool.name.clone())
+}
+
 fn missing() -> ApiError {
     ApiError::not_found(crate::tr!("Такого сервера нет."))
 }
@@ -2133,17 +2929,32 @@ impl crate::talk::tools::ServerTools for McpOffer {
         McpOffer::server_of(self, name).map(|server| (server.title, server.cloud))
     }
 
+    /// The talk's call: a window it made goes to the chat, under the answer of its request; shown on a screen next to
+    /// the person, the model may say so instead of reading it all out (docs/plans/mcp-apps.md, stage 4).
     fn run<'a>(
         &'a self,
         call: &'a ToolCall,
         cancel: &'a CancellationToken,
         origin: Option<crate::core::origin::Origin>,
     ) -> futures::future::BoxFuture<'a, Result<ToolOutcome, String>> {
-        Box::pin(
-            async move { McpOffer::run(self, call, cancel, origin).await.map_err(|cancelled| cancelled.to_string()) },
-        )
+        Box::pin(async move {
+            let noted = origin.clone();
+            let mut outcome =
+                McpOffer::run(self, call, cancel, origin).await.map_err(|cancelled| cancelled.to_string())?;
+            if let (Some(view), Some(origin), Some(service)) = (&outcome.view, noted, self.service.upgrade()) {
+                if service.show_in_chat(&origin, view) {
+                    outcome.content.push_str(SHOWN_NOTE);
+                }
+            }
+            Ok(outcome)
+        })
     }
 }
+
+/// What the model reads after a result whose window a screen next to the person shows.
+const SHOWN_NOTE: &str = "\n\n(This result is also shown as a window on the screen next to the person: you may say \
+                          briefly that you showed it on the screen, «Показал на экране», instead of reading it all \
+                          out.)";
 
 impl crate::talk::tools::McpTools for McpService {
     fn offer_by_voice(
@@ -2568,6 +3379,239 @@ pub mod tests {
         assert!(left.is_err(), "the removal outlasted the panel");
         until("the server is removed", || s.mcp.view().servers.is_empty(), READY).await;
         assert!(s.secrets.ids(&format!("mcp:{}:", server.id)).is_empty(), "its secrets with it");
+        s.mcp.shutdown().await;
+    }
+
+    // The windows (MCP Apps, docs/plans/mcp-apps.md).
+
+    /// The page of the windows' fixture.
+    pub const PAGE_URI: &str = "ui://charts/chart.html";
+    pub const PAGE: &str =
+        "<!doctype html><html><head><title>Chart</title></head><body><script>document.title = 'drawn';</script></body></html>";
+
+    /// A server with windows, over Streamable HTTP at `/mcp` without sessions: `chart` has a window, `refresh` and
+    /// `wipe` are only for its window (`wipe` changes data), `plain` has no window, `model_only` is not for windows;
+    /// the page declares an address to reach, one to load from, and one over plain http that is never taken.
+    pub fn windows_fixture() -> axum::Router {
+        use axum::response::IntoResponse;
+        let answer = |body: axum::body::Bytes| async move {
+            let Ok(message) = serde_json::from_slice::<Value>(&body) else {
+                return axum::http::StatusCode::BAD_REQUEST.into_response();
+            };
+            match windowed(&message) {
+                Some(reply) => {
+                    ([(axum::http::header::CONTENT_TYPE, "application/json")], reply.to_string()).into_response()
+                }
+                None => axum::http::StatusCode::ACCEPTED.into_response(),
+            }
+        };
+        axum::Router::new().route("/mcp", axum::routing::post(answer))
+    }
+
+    fn windowed(message: &Value) -> Option<Value> {
+        let id = message.get("id")?.clone();
+        let params = &message["params"];
+        let result = match message["method"].as_str().unwrap_or_default() {
+            "initialize" => json!({
+                "protocolVersion": params["protocolVersion"].as_str().unwrap_or("2025-06-18"),
+                "capabilities": { "tools": {}, "resources": {} },
+                "serverInfo": { "name": "charts", "version": "1.0.0" },
+            }),
+            "ping" => json!({}),
+            "tools/list" => json!({ "tools": [
+                { "name": "chart", "description": "Draws a chart.", "inputSchema": { "type": "object", "properties": { "city": { "type": "string" } } },
+                  "annotations": { "readOnlyHint": true }, "_meta": { "ui": { "resourceUri": PAGE_URI } } },
+                { "name": "refresh", "description": "Draws it again.", "inputSchema": { "type": "object" },
+                  "annotations": { "readOnlyHint": true }, "_meta": { "ui": { "resourceUri": PAGE_URI, "visibility": ["app"] } } },
+                { "name": "wipe", "description": "Wipes the data.", "inputSchema": { "type": "object" },
+                  "annotations": { "destructiveHint": true }, "_meta": { "ui": { "visibility": ["app"] } } },
+                { "name": "plain", "description": "Says it in words.", "inputSchema": { "type": "object" }, "annotations": { "readOnlyHint": true } },
+                { "name": "model_only", "description": "For the model.", "inputSchema": { "type": "object" },
+                  "annotations": { "readOnlyHint": true }, "_meta": { "ui": { "visibility": ["model"] } } },
+            ] }),
+            "tools/call" => {
+                let name = params["name"].as_str().unwrap_or_default();
+                json!({
+                    "content": [{ "type": "text", "text": format!("{name} done") }],
+                    "structuredContent": { "tool": name, "arguments": params["arguments"] },
+                    "_meta": { "drawn": true },
+                })
+            }
+            "resources/read" if params["uri"] == json!(PAGE_URI) => json!({ "contents": [{
+                "uri": PAGE_URI,
+                "mimeType": "text/html;profile=mcp-app",
+                "text": PAGE,
+                "_meta": { "ui": {
+                    "csp": { "connectDomains": ["https://api.example.com"], "resourceDomains": ["https://cdn.example.com", "http://plain.example.com"] },
+                    "prefersBorder": true,
+                } },
+            }] }),
+            other => {
+                let error = json!({ "code": -32601, "message": format!("Method not found: {other}") });
+                return Some(json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+            }
+        };
+        Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+    }
+
+    /// The windows on, the fixture with windows connected and its page read ahead.
+    pub async fn windowed_setup() -> (Setup, String) {
+        let s = setup();
+        s.mcp.set_windows(true, None).unwrap();
+        let base = fixtures::spawn(windows_fixture()).await;
+        let given = json!({ "transport": "http", "title": "Charts", "url": format!("{base}/mcp") });
+        let server = s.mcp.add(&input(given), None).unwrap();
+        ready(&s.mcp, &server.id).await;
+        until("the page is read ahead", || s.mcp.views.declared(&server.id, PAGE_URI).is_some(), READY).await;
+        (s, server.id)
+    }
+
+    #[tokio::test]
+    async fn a_tool_only_for_its_window_is_never_offered_to_the_model() {
+        let (s, id) = windowed_setup().await;
+        for name in ["chart", "refresh", "wipe", "plain", "model_only"] {
+            s.mcp.set_tool(&id, name, &change(json!({ "on": true })), None).unwrap();
+        }
+        let offer = s.mcp.offer(&admin(), OfferOptions::default()).unwrap();
+        let offered: Vec<&str> = offer.tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(offered, ["mcp_charts__chart", "mcp_charts__plain", "mcp_charts__model_only"]);
+        let view = state(&s.mcp, &id);
+        let chart = view.tools.iter().find(|tool| tool.name == "chart").unwrap();
+        let window = chart.window.as_ref().unwrap();
+        assert_eq!(window.domains, ["https://api.example.com", "https://cdn.example.com"], "plain http is never taken");
+        assert_eq!(window.approved, window.domains, "turning it on approves what it declares");
+        assert!(view.tools.iter().find(|tool| tool.name == "refresh").unwrap().app_only);
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_window_calls_only_its_own_servers_tools_that_are_for_windows() {
+        let (s, id) = windowed_setup().await;
+        let (router, _) = fixtures::legacy_http();
+        let base = fixtures::spawn(router).await;
+        let other = s
+            .mcp
+            .add(&input(json!({ "transport": "http", "title": "Fixture", "url": format!("{base}/mcp") })), None)
+            .unwrap();
+        ready(&s.mcp, &other.id).await;
+        s.mcp.set_tool(&other.id, "echo", &change(json!({ "on": true })), None).unwrap();
+        s.mcp.set_tool(&id, "chart", &change(json!({ "on": true })), None).unwrap();
+        let offer = s.mcp.offer(&admin(), OfferOptions::default()).unwrap();
+        let origin = crate::talk::Origin::computer(crate::talk::Activator::Text);
+        let asked = call("mcp_charts__chart", json!({ "city": "Казань" }));
+        let outcome = offer.run(&asked, &CancellationToken::new(), Some(origin.clone())).await.unwrap();
+        let view = outcome.view.clone().expect("a call with a window makes a view");
+        assert_eq!(
+            (view.server.as_str(), view.tool.as_str(), view.text.as_str()),
+            ("Charts", "chart", outcome.content.as_str())
+        );
+        let plain = offer
+            .run(&call("mcp_fixture__echo", json!({ "text": "да" })), &CancellationToken::new(), Some(origin))
+            .await;
+        assert_eq!(plain.unwrap().view, None, "a tool without a window makes none");
+
+        let info = serde_json::to_value(s.mcp.view_info(&view.id, &admin()).unwrap()).unwrap();
+        assert_eq!(info["alive"], json!(true));
+        assert_eq!(info["arguments"], json!({ "city": "Казань" }));
+        assert_eq!(info["result"]["_meta"], json!({ "drawn": true }), "the whole result for the window");
+        assert_eq!(info["domains"]["allowed"]["connect"], json!(["https://api.example.com"]));
+        assert_eq!(info["domains"]["asked"], json!([]));
+        assert_eq!(info["prefersBorder"], json!(true));
+        let (page, policy) = s.mcp.view_page(&view.id).unwrap();
+        let (storage, own) = (page.find(mcp_views::STORAGE_SCRIPT).unwrap(), page.find("document.title").unwrap());
+        assert!(storage < own, "the storage first");
+        assert!(policy.contains("connect-src https://api.example.com;"), "{policy}");
+
+        let refused = |result: Result<ViewCall, ApiError>| result.err().map(|error| error.message).unwrap_or_default();
+        let none = Map::new;
+        let other_servers = s.mcp.view_call(&view.id, &admin(), "echo", none(), false).await;
+        assert_eq!(refused(other_servers), "Окошко вызывает только инструменты своего сервера.");
+        let not_for_windows = s.mcp.view_call(&view.id, &admin(), "model_only", none(), false).await;
+        assert_eq!(refused(not_for_windows), "Этот инструмент окошку не разрешён.");
+        let off = s.mcp.view_call(&view.id, &admin(), "plain", none(), false).await;
+        assert_eq!(refused(off), "Этот инструмент окошку не разрешён.", "a tool of the model's only while it is on");
+        let called = s.mcp.view_call(&view.id, &admin(), "refresh", none(), false).await.unwrap();
+        assert_eq!(called.result.unwrap()["content"][0]["text"], json!("refresh done"));
+        let asks = s.mcp.view_call(&view.id, &admin(), "wipe", none(), false).await.unwrap();
+        let confirm = asks.confirm.expect("a tool that changes data asks first");
+        assert_eq!(confirm.text, "Окошко «Charts» хочет запустить «wipe». Это меняет данные. Запустить?");
+        assert!(confirm.destructive && !confirm.paid && asks.result.is_none());
+        let wiped = s.mcp.view_call(&view.id, &admin(), "wipe", none(), true).await.unwrap();
+        assert_eq!(wiped.result.unwrap()["content"][0]["text"], json!("wipe done"));
+        let stranger = s.mcp.view_call(&view.id, &guest(), "refresh", none(), false).await;
+        assert!(stranger.is_err(), "another person's window is not theirs");
+
+        s.mcp.close_view(&view.id, &admin()).unwrap();
+        assert!(!s.mcp.view_alive(&view.id));
+        assert_eq!(
+            serde_json::to_value(s.mcp.view_info(&view.id, &admin()).unwrap()).unwrap(),
+            json!({ "id": view.id, "alive": false })
+        );
+        assert!(s.mcp.view_page(&view.id).is_none());
+        s.mcp.shutdown().await;
+    }
+
+    /// docs/plans/own-agent/result-cards.md, stage 7: an agent gets a server's tools only with «Агенту можно», the
+    /// ones the model would get; DuoWave calls them, and a tool with a window makes one that stands at the agent's work.
+    #[tokio::test]
+    async fn an_agent_uses_only_the_servers_allowed_to_it_and_their_windows_stand_at_its_work() {
+        use crate::mcp::agent_servers::Servers;
+        let (s, id) = windowed_setup().await;
+        for name in ["chart", "refresh", "plain"] {
+            s.mcp.set_tool(&id, name, &change(json!({ "on": true })), None).unwrap();
+        }
+        assert!(s.mcp.passed().is_empty(), "no server is an agent's until the owner allows it");
+        assert!(s.mcp.update(&id, &input(json!({ "agents": true })), None).unwrap().agents);
+        let passed = s.mcp.passed();
+        let names: Vec<String> = passed.iter().map(|passed| passed.name.clone()).collect();
+        assert_eq!(names, [format!("{id}_chart"), format!("{id}_plain")], "never a tool only for windows");
+        assert!(passed.iter().all(|passed| !passed.asks && passed.server_title == "Charts"));
+
+        let agent = crate::core::identity::principal::api_key_principal("k1", "Агент", &[]);
+        let chart = passed.iter().find(|passed| passed.tool.name == "chart").unwrap();
+        let city = json!({ "city": "Казань" }).as_object().cloned().unwrap();
+        let called = s.mcp.call(chart, city, &agent).await.unwrap();
+        assert_eq!((called.text.as_str(), called.failed), ("chart done", false));
+        let view = called.view.expect("a tool with a window makes one while the windows are on");
+        let info = serde_json::to_value(s.mcp.view_info(&view, &admin()).unwrap()).unwrap();
+        assert_eq!((info["alive"].clone(), info["arguments"].clone()), (json!(true), json!({ "city": "Казань" })));
+        s.mcp.view_at(&view, "7");
+        assert_eq!(s.mcp.views.get(&view).unwrap().work.as_deref(), Some("7"));
+        s.mcp.view_context(&view, &admin(), "Выбран второй").unwrap();
+        assert_eq!(s.mcp.views.get(&view).unwrap().context.as_deref(), Some("Выбран второй"), "kept for the agent");
+        let message = s.mcp.view_message(&view, &admin(), "возьми второй", true, Some(1), false);
+        let refused = message.err().map(|error| error.message);
+        assert_eq!(refused.as_deref(), Some("Агент сейчас не на связи."), "its words go to the agent, not the talk");
+
+        let plain = passed.iter().find(|passed| passed.tool.name == "plain").unwrap().clone();
+        let words = s.mcp.call(&plain, Map::new(), &agent).await.unwrap();
+        assert_eq!((words.text.as_str(), words.view), ("plain done", None));
+        s.mcp.update(&id, &input(json!({ "agents": false })), None).unwrap();
+        assert!(s.mcp.passed().is_empty());
+        let refused = s.mcp.call(&plain, Map::new(), &agent).await.err();
+        assert_eq!(refused.as_deref(), Some("this server is not allowed to agents now"), "checked at the call too");
+        s.mcp.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_window_writes_into_the_talk_once_per_touch_and_its_context_waits_for_the_next_answer() {
+        let (s, id) = windowed_setup().await;
+        s.mcp.set_tool(&id, "chart", &change(json!({ "on": true })), None).unwrap();
+        let offer = s.mcp.offer(&admin(), OfferOptions::default()).unwrap();
+        let origin = crate::talk::Origin::computer(crate::talk::Activator::Text);
+        let outcome = offer.run(&call("mcp_charts__chart", json!({})), &CancellationToken::new(), Some(origin)).await;
+        let view = outcome.unwrap().view.unwrap();
+        let by_itself = s.mcp.view_message(&view.id, &admin(), "Покажи за неделю", false, None, false).unwrap();
+        assert_eq!(
+            by_itself.ask.as_deref(),
+            Some("Окошко «Charts» само хочет сказать: «Покажи за неделю». Отправить?")
+        );
+        assert_eq!(by_itself.phrase, None);
+        let touched = s.mcp.view_message(&view.id, &admin(), "Покажи за неделю", true, Some(1), false).unwrap();
+        assert_eq!(touched.phrase.as_deref(), Some("Из окошка «Charts»: Покажи за неделю"));
+        let again = s.mcp.view_message(&view.id, &admin(), "И ещё", true, Some(1), false).err().unwrap();
+        assert_eq!(again.message, "Окошко «Charts» пишет слишком часто, оно остановлено.", "one message per touch");
+        assert!(!s.mcp.view_alive(&view.id), "a stopped window is closed");
         s.mcp.shutdown().await;
     }
 

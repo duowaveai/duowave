@@ -415,7 +415,7 @@ async fn lists_the_catalog_for_the_editors_and_sets_the_households_voice() {
         json!({"id": "chat", "title": "Разговор, время, дата", "permission": "use:chat"})
     );
     let household = message(gateway.get("/api/v1/household").signed(&admin), StatusCode::OK).await;
-    assert_eq!(household, json!({"role": "member", "restrictions": {}}));
+    assert_eq!(household, json!({"role": "member", "restrictions": {}, "agent": "safe"}));
     let guest = message(
         gateway
             .put("/api/v1/household")
@@ -424,7 +424,7 @@ async fn lists_the_catalog_for_the_editors_and_sets_the_households_voice() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(guest, json!({"role": "guest", "restrictions": {"allow": ["use:calls"]}}));
+    assert_eq!(guest, json!({"role": "guest", "restrictions": {"allow": ["use:calls"]}, "agent": "safe"}));
     assert_eq!(gateway.app.access.household.speaker(None).role, Some(duowave::core::identity::Role::Guest));
 }
 
@@ -455,7 +455,7 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
     let tools = rpc(&agent, 2, "tools/list", json!({})).await;
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["say", "ask_yes_no", "notify", "desk_card", "task_step"]);
+    assert_eq!(names, ["say", "ask_yes_no", "notify", "desk_card", "task_step", "show_card", "ask_choice"]);
     let card = json!({"name": "desk_card", "arguments": {"task": "t-1", "title": "Билеты в Казань", "line": "цены"}});
     let shown = rpc(&agent, 3, "tools/call", card).await;
     assert_eq!(

@@ -38,7 +38,7 @@ pub fn follow(app: &AppHandle) {
             let mine = generation.fetch_add(1, Ordering::SeqCst) + 1;
             let port = gateway.status().port;
             let Some(core) = core else {
-                show(&app, &[], port);
+                show_on_main(&app, Vec::new(), port);
                 continue;
             };
             core.screen.set_available(true);
@@ -46,17 +46,25 @@ pub fn follow(app: &AppHandle) {
             let (app, generation) = (app.clone(), generation.clone());
             tauri::async_runtime::spawn(async move {
                 let first = changes.borrow_and_update().clone();
-                show(&app, &first, port);
+                show_on_main(&app, first, port);
                 while changes.changed().await.is_ok() {
                     if generation.load(Ordering::SeqCst) != mine {
                         return;
                     }
                     let windows = changes.borrow_and_update().clone();
-                    show(&app, &windows, port);
+                    show_on_main(&app, windows, port);
                 }
             });
         }
     });
+}
+
+/// `show` on the main thread, not waited for. Making a window waits for the main thread when asked from any other
+/// thread: from a worker of the async runtime that held the worker, and at the app's end, while the main thread waits
+/// for the gateway to stop, it held it for ever (strip.rs, `look`, 03.12).
+fn show_on_main(app: &AppHandle, windows: Vec<Window>, port: u16) {
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || show(&handle, &windows, port));
 }
 
 /// The app's windows as the list says: the ones it lost close, new ones open, cascaded.

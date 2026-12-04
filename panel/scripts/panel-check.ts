@@ -42,11 +42,15 @@ import {
     DONE_FOR_MS,
     DONE_FRESH_MS,
     HOVER_HOLD_MS,
+    WING,
     cardButtons,
     islandTop,
+    keyWidth,
     lineBox,
+    lineFit,
     readMs,
     rowKeys,
+    shoulderOf,
     splitAnswer,
     stripShown,
     thinkPlace,
@@ -940,6 +944,41 @@ check('the_strip_shows_the_talk_first_then_the_answer_then_a_work_and_folds_a_qu
     expect(stripShown({ ...base, readyUntil: now + 1, questions: [question] }).kind === 'ready', 'a tap on the line: ready to listen');
 });
 
+// 04.12, the owner: a click beside the island while it thought stopped the talk, and its answer never came.
+check('a_click_beside_folds_a_talk_that_thinks_and_its_answer_opens_the_island', () => {
+    const now = 10_000_000;
+    const base: StripInput = {
+        now,
+        voice: 'thinking',
+        answeredUntil: 0,
+        problemUntil: 0,
+        readyUntil: 0,
+        parked: false,
+        questions: [],
+        results: [],
+        hover: false,
+        index: 0,
+    };
+    expect(stripShown(base).kind === 'voice', 'a talk that thinks is open');
+    expect(stripShown({ ...base, folded: true }).kind === 'line', 'folded, it is the line while it thinks');
+    expect(stripShown({ ...base, voice: 'speaking', folded: true }).kind === 'line', 'or speaks');
+    const late = { id: 'work:q', seenAt: now - ASK_FOR_MS - 1, dotted: false };
+    const waits = stripShown({ ...base, folded: true, questions: [late] });
+    expect(waits.kind === 'line' && waits.waiting === 'work:q', 'a work’s question still waits as the light');
+    const asks = stripShown({ ...base, folded: true, questions: [{ ...late, seenAt: now - 1000 }] });
+    expect(asks.kind === 'question', 'something new opens the island over a folded talk');
+    expect(stripShown({ ...base, voice: 'quiet', answeredUntil: now + 1 }).kind === 'answered', 'its answer at the end is read');
+    const page = source('src/screens/voice-strip.tsx');
+    const dismiss = page.slice(page.indexOf('dismissRef.current = () =>'), page.indexOf("window.addEventListener('duowave-strip-close'"));
+    expect(
+        /goesOn = voice\.state === 'recognizing' \|\| voice\.state === 'thinking' \|\| voice\.state === 'speaking'/.test(dismiss) &&
+            /if \(shown\.kind === 'voice' && goesOn\) \{[\s\S]*?setFolded\(true\);[\s\S]*?\} else if \(shown\.kind === 'voice' \|\| shown\.kind === 'parked'\) stop\(\);/.test(dismiss),
+        'thinking or speaking it folds; listening, the microphone stops',
+    );
+    expect(/\(voice\.state === 'speaking' && was !== 'speaking'\) \|\|/.test(page), 'its answer beginning to sound opens the island');
+    expect(/stoppedAt\.current > 3000 && !heardFolded/.test(page), 'an answer heard while folded is not opened again to read');
+});
+
 // 28.11, the owner: the answer stayed and did not go («бесит»). The mouse holds the pill, but not for ever: a window
 // without the focus never hears that the mouse left, and the pill folds back into the line anyway.
 check('the_mouse_holds_the_pill_but_not_for_ever', () => {
@@ -964,24 +1003,53 @@ check('the_mouse_holds_the_pill_but_not_for_ever', () => {
 });
 
 // 28.11, the owner: on a Mac with a notch the line merged into it and could not be seen; on other screens it should
-// hang in the air. The island at the notch swallows it; elsewhere it floats too.
-check('the_line_floats_under_the_notch_or_in_the_menu_bar', () => {
+// hang in the air. 04.12, the owner: under the notch it covered the tabs. At a notch it rests as Vorssaint's island
+// does, the notch itself with a wing on each side; without one it floats inside the menu bar. Nothing below the bar.
+check('the_line_rests_beside_the_notch_or_inside_the_menu_bar', () => {
     const notch = { width: 185, height: 32, bar: 32 };
-    const under = lineBox(notch, false);
-    expect(under.top > notch.height && under.top - notch.height <= 8, `just under the notch: ${under.top}`);
-    const plain = lineBox({ width: 0, height: 0, bar: 30 }, false);
-    expect(plain.top > 0 && plain.top + plain.height <= 30, `inside the menu bar, off the edge: ${JSON.stringify(plain)}`);
+    const rest = lineBox(notch, false);
+    expect(rest.top === 0 && rest.height === notch.height, `from the top edge, as tall as the notch: ${JSON.stringify(rest)}`);
+    expect(rest.width === notch.width + 2 * WING.rest, `a wing of ${WING.rest} on each side: ${rest.width}`);
+    expect(lineBox(notch, true).width === rest.width, 'the waiting light takes the right wing, no wider');
+    const hovered = lineBox(notch, false, true, '⌥ Пробел');
+    expect(hovered.width > rest.width && hovered.height === rest.height, 'the mouse widens the wings, in the menu bar');
+    expect((hovered.width - notch.width) / 2 >= keyWidth('⌥ Пробел') + 2 * WING.pad, 'the right wing holds the key');
+    expect(lineBox(notch, false, true, '⌃⌥⇧ Пробел').width > hovered.width, 'a longer key, wider wings');
+    const fit = lineFit(notch, true, '⌥ Пробел');
+    expect(fit.height === notch.height && fit.width >= hovered.width, `the mouse is caught in the menu bar only: ${JSON.stringify(fit)}`);
+    for (const bar of [24, 25, 30]) {
+        const plain = { width: 0, height: 0, bar };
+        for (const box of [lineBox(plain, false), lineBox(plain, true, true)]) {
+            expect(box.top > 0 && box.top + box.height <= bar, `inside a menu bar of ${bar}: ${JSON.stringify(box)}`);
+        }
+        expect(lineFit(plain, true, '⌥ Пробел').height === bar, `no notch: the mouse is caught in the bar of ${bar}`);
+    }
     expect(lineBox({ width: 0, height: 0 }, false).top > 0, 'the menu bar unknown: still off the edge');
-    expect(lineBox(notch, true).width > under.width, 'a waiting work widens it for its light');
-    // The same evening: bigger, as Vorssaint's capsules, and a little bigger again under the mouse.
-    const hovered = lineBox(notch, false, true);
-    expect(under.height >= 24 && hovered.width > under.width && hovered.height > under.height, 'the mouse grows it a little');
+    expect(
+        lineBox({ width: 0, height: 0, bar: 24 }, false, true).width > lineBox({ width: 0, height: 0, bar: 24 }, false).width,
+        'no notch: the mouse grows it a little',
+    );
+    // The shoulders: 0.19 of the height, at most 14, as Vorssaint's.
+    expect(Math.abs(shoulderOf(32) - 6.08) < 0.01 && shoulderOf(200) === 14 && shoulderOf(-5) === 0, 'the shoulders follow the height');
     expect(islandTop(notch) === 0 && islandTop({ width: 0, height: 0, bar: 24 }) === 0, 'the island hangs from the top edge, with a notch or without (01.12)');
     // As in the design (board «Chosen»): the talk has no × — on the right is what goes on, fixed there.
     const page = source('src/screens/voice-strip.tsx');
     const talk = page.slice(page.indexOf('function voiceView('), page.indexOf('function problemView('));
     expect(talk.length > 0 && !/close:/.test(talk), 'no × while listening, thinking or speaking');
     expect(!/headOnTop|pill-top-head/.test(source('src/voice/pill.tsx')), 'the top row keeps only the mark and what goes on');
+});
+
+check('each_shoulder_starts_at_the_island_s_edge', () => {
+    // WebKit draws a small SVG from where it starts and cuts its width to whole pixels. The left shoulder, drawn from
+    // its outer side, ended a pixel short of the island: a light line between them while talking (owner 04.12).
+    const pill = source('src/voice/pill.tsx');
+    const paths = [...pill.matchAll(/class="vpill-shoulder"[\s\S]*?<path d="([^"]+)"/g)].map((found) => found[1]);
+    expect(paths.length === 2 && paths[0] === paths[1], 'both shoulders are one shape, its black side against the island');
+    expect(
+        /-half \+ under, ' scaleX\(-1\)'/.test(pill) && /half - under, ''/.test(pill),
+        'the left one is mirrored at the edge, both a little under it',
+    );
+    expect(/\.vpill-shoulder \{[^}]*transform-origin: 0 0;/.test(source('src/ui/pill.css')), 'the mirror turns about the edge');
 });
 
 check('a_question_s_yes_is_the_lime_button_and_its_choices_stop_at_three', () => {

@@ -26,16 +26,20 @@ use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::mcp_background::{BackgroundCall, BackgroundRunner};
+use super::mcp_connection::Form;
 use super::mcp_service::BACKGROUND_WAIT;
 use super::McpService;
 use crate::dialog::llm::{LlmMessage, LlmTool, ToolCall, ToolResult};
 use crate::dialog::{DialogService, ToolOutcome};
 use crate::memory::text::Lang;
 use crate::talk::asked::{Kind, Pending};
-use crate::talk::executor::{ByVoice, Closed, Doing, Executor, Facts, Put, Report, Reporter, Started, Told};
+use crate::talk::executor::{
+    ByVoice, Closed, Doing, Executor, Facts, NotAnswered, Put, Report, Reporter, Started, Told,
+};
 use crate::talk::layer::TalkLayer;
 use crate::talk::origin::{Activator, Origin};
 use crate::talk::pack::{self, fill};
+use crate::talk::system::{Expects, Reply};
 use crate::talk::work_tools::in_sentence;
 use crate::talk::works::{End, NewWork, Work, WorkState, TOOL};
 use crate::utils::time::now_ms;
@@ -76,9 +80,9 @@ pub struct ToolExecutor {
     runs: Mutex<HashMap<String, Arc<Run>>>,
     /// What the ended ones came to: by the target.
     told: Mutex<HashMap<String, Told>>,
-    /// A server's question waiting for the person's yes or no (elicitation, stage 8 of docs/plans/work-systems.md):
-    /// by the target.
-    waiting: Mutex<HashMap<String, tokio::sync::oneshot::Sender<bool>>>,
+    /// A server's question waiting for the person's answer (elicitation, stage 8 of docs/plans/work-systems.md and
+    /// stage 0 of docs/plans/mcp-apps.md): by the target.
+    waiting: Mutex<HashMap<String, Waiting>>,
     /// The server whose questions a work answers while it runs: by the target.
     asking: Mutex<HashMap<String, String>>,
     next: AtomicU64,
@@ -86,21 +90,259 @@ pub struct ToolExecutor {
 
 /// How long a server's question waits for the person's answer.
 const ELICIT_WAIT: Duration = Duration::from_secs(120);
+/// How long the next field's question waits for the answer before it to be put down.
+const SETTLE_WAIT: Duration = Duration::from_secs(2);
+/// A server's message as the question says it, characters at most.
+const MESSAGE_MAX: usize = 300;
+/// The options of a choice at most, and an option's characters.
+const OPTIONS_MAX: usize = 50;
+const OPTION_MAX: usize = 100;
 
-/// A server's question as a yes or no: a schema with no field (a confirmation) — None inside; with one boolean field —
-/// its name. Anything else is not asked by voice.
-fn yes_no_field(schema: &Value) -> Option<Option<String>> {
-    let properties = schema.get("properties").and_then(Value::as_object);
-    match properties.map(|properties| properties.iter().collect::<Vec<_>>()) {
-        None => Some(None),
-        Some(fields) if fields.is_empty() => Some(None),
-        Some(fields) => match fields.as_slice() {
-            [(name, field)] if field.get("type").and_then(Value::as_str) == Some("boolean") => {
-                Some(Some(name.to_string()))
-            }
-            _ => None,
-        },
+/// A server's question waiting for the person: what it expects, whether a «да» by voice takes the field's default,
+/// and where the answer goes.
+struct Waiting {
+    expects: Option<Expects>,
+    default: bool,
+    answer: tokio::sync::oneshot::Sender<Reply>,
+}
+
+/// How one field of a server's form is asked (docs/plans/mcp-apps.md, stage 0): yes or no, one of its options — the
+/// chat's buttons —, or words and numbers in the chat's field.
+#[derive(Debug, Clone, PartialEq)]
+enum Ask {
+    YesNo,
+    /// The options as people read them and the values that go back; `many` — the field takes a list (one of it).
+    Choice {
+        options: Vec<String>,
+        values: Vec<Value>,
+        many: bool,
+    },
+    Text {
+        min: Option<u64>,
+        max: Option<u64>,
+        email: bool,
+    },
+    Number {
+        integer: bool,
+        min: Option<f64>,
+        max: Option<f64>,
+    },
+}
+
+impl Ask {
+    /// What the work's question expects: None — yes or no.
+    fn expects(&self) -> Option<Expects> {
+        match self {
+            Ask::YesNo => None,
+            Ask::Choice { options, .. } => Some(Expects::Choice { options: options.clone() }),
+            Ask::Text { .. } | Ask::Number { .. } => Some(Expects::Free),
+        }
     }
+}
+
+/// A field of a server's form, in the server's order.
+#[derive(Debug, Clone, PartialEq)]
+struct Field {
+    name: String,
+    /// Its name for people: its title, else its description, else its key.
+    label: String,
+    ask: Ask,
+    default: Option<Value>,
+}
+
+/// What a reply to a field gives: its value, a second asking with the reason, or the form declined.
+#[derive(Debug, Clone, PartialEq)]
+enum Took {
+    Value(Value),
+    Again(String),
+    Declined,
+}
+
+/// A form's fields in the server's order. None — a field that cannot be asked here: the form is declined.
+fn fields_of(form: &Form) -> Option<Vec<Field>> {
+    let Some(properties) = form.schema.get("properties").and_then(Value::as_object) else { return Some(Vec::new()) };
+    let mut names: Vec<&String> = form.order.iter().filter(|name| properties.contains_key(name.as_str())).collect();
+    for name in properties.keys() {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
+        .into_iter()
+        .map(|name| {
+            let schema = &properties[name.as_str()];
+            let label = ["title", "description"]
+                .iter()
+                .filter_map(|key| schema.get(*key).and_then(Value::as_str))
+                .map(str::trim)
+                .find(|label| !label.is_empty())
+                .unwrap_or(name.as_str())
+                .chars()
+                .take(OPTION_MAX)
+                .collect();
+            let default = schema.get("default").filter(|value| !value.is_null()).cloned();
+            Some(Field { name: name.clone(), label, ask: ask_of(schema)?, default })
+        })
+        .collect()
+}
+
+/// How a field's schema is asked: a list of values (`oneOf` with titles, `enum` with or without `enumNames`, an
+/// array of them — one taken), yes or no, words, a number. None — anything else.
+fn ask_of(schema: &Value) -> Option<Ask> {
+    let titled = |list: &Value| -> Option<(Vec<String>, Vec<Value>)> {
+        let items = list.as_array()?;
+        let mut options: Vec<String> = Vec::new();
+        let mut values: Vec<Value> = Vec::new();
+        for item in items {
+            let value = item.get("const")?.clone();
+            let title = item.get("title").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| shown(&value));
+            options.push(title.chars().take(OPTION_MAX).collect());
+            values.push(value);
+        }
+        Some((options, values))
+    };
+    let listed = |values: &[Value], names: Option<&Vec<Value>>| -> (Vec<String>, Vec<Value>) {
+        let options = values
+            .iter()
+            .enumerate()
+            .map(|(at, value)| {
+                let name = names.and_then(|names| names.get(at)).and_then(Value::as_str);
+                name.map(str::to_string).unwrap_or_else(|| shown(value)).chars().take(OPTION_MAX).collect()
+            })
+            .collect();
+        (options, values.to_vec())
+    };
+    let choice = |(options, values): (Vec<String>, Vec<Value>), many: bool| -> Option<Ask> {
+        (!options.is_empty() && options.len() <= OPTIONS_MAX).then_some(Ask::Choice { options, values, many })
+    };
+    if let Some(found) = schema.get("oneOf").and_then(titled) {
+        return choice(found, false);
+    }
+    if let Some(values) = schema.get("enum").and_then(Value::as_array) {
+        return choice(listed(values, schema.get("enumNames").and_then(Value::as_array)), false);
+    }
+    let number = |key: &str| schema.get(key).and_then(Value::as_f64);
+    match schema.get("type").and_then(Value::as_str)? {
+        "array" => {
+            // One option is all a question takes: a list that needs more is not asked.
+            if schema.get("minItems").and_then(Value::as_u64).unwrap_or(0) > 1 {
+                return None;
+            }
+            let items = schema.get("items")?;
+            if let Some(found) = items.get("anyOf").or_else(|| items.get("oneOf")).and_then(titled) {
+                return choice(found, true);
+            }
+            choice(listed(items.get("enum")?.as_array()?, None), true)
+        }
+        "boolean" => Some(Ask::YesNo),
+        "string" => Some(Ask::Text {
+            min: schema.get("minLength").and_then(Value::as_u64),
+            max: schema.get("maxLength").and_then(Value::as_u64),
+            email: schema.get("format").and_then(Value::as_str) == Some("email"),
+        }),
+        "number" => Some(Ask::Number { integer: false, min: number("minimum"), max: number("maximum") }),
+        "integer" => Some(Ask::Number { integer: true, min: number("minimum"), max: number("maximum") }),
+        _ => None,
+    }
+}
+
+/// A value as an option shows it.
+fn shown(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// The words of a field's question: the server's message as it is when it asks about its only field, else the
+/// message and the field's name.
+fn question_of(message: &str, field: &Field, only: bool) -> String {
+    let message: String = message.trim().chars().take(MESSAGE_MAX).collect();
+    let message = message.trim();
+    if only && message.ends_with('?') {
+        return message.to_string();
+    }
+    let label = field.label.trim().trim_end_matches(['.', ':', '?', '!']).trim();
+    if message.is_empty() {
+        return format!("{label}?");
+    }
+    let joint = if message.ends_with(['.', '!', '?', ':', '…']) { " " } else { ": " };
+    format!("{message}{joint}{label}?")
+}
+
+/// What a reply gives a field, in the schema's type: «да» and «нет» for yes or no; for the others «да» takes the
+/// default (the voice's only way) and «нет» declines the form; an option by its number or its words; words and
+/// numbers checked as the schema says, a number written with a comma too.
+fn took(field: &Field, reply: Reply) -> Took {
+    let one = |value: &Value, many: bool| if many { Value::Array(vec![value.clone()]) } else { value.clone() };
+    match (&field.ask, reply) {
+        (Ask::YesNo, Reply::Yes) => Took::Value(Value::Bool(true)),
+        (Ask::YesNo, Reply::No) => Took::Value(Value::Bool(false)),
+        (_, Reply::No) => Took::Declined,
+        (_, Reply::Yes) => field.default.clone().map_or(Took::Declined, Took::Value),
+        (Ask::Choice { values, many, .. }, Reply::Choice(at)) => {
+            values.get(at).map_or(Took::Declined, |value| Took::Value(one(value, *many)))
+        }
+        (Ask::Choice { options, values, many }, Reply::Free(text)) => {
+            let wanted = text.trim().to_lowercase();
+            options
+                .iter()
+                .zip(values)
+                .find(|(option, value)| option.to_lowercase() == wanted || shown(value).to_lowercase() == wanted)
+                .map(|(_, value)| Took::Value(one(value, *many)))
+                .unwrap_or_else(|| Took::Again(crate::tr!("Выберите один из вариантов.")))
+        }
+        (Ask::Text { min, max, email }, Reply::Free(text)) => {
+            let text = text.trim().to_string();
+            let length = text.chars().count() as u64;
+            if min.is_some_and(|min| length < min) {
+                Took::Again(crate::tr!("Ответ слишком короткий."))
+            } else if max.is_some_and(|max| length > max) {
+                Took::Again(crate::tr!("Ответ слишком длинный."))
+            } else if *email && !looks_like_email(&text) {
+                Took::Again(crate::tr!("Нужен адрес почты."))
+            } else {
+                Took::Value(Value::String(text))
+            }
+        }
+        (Ask::Number { integer, min, max }, Reply::Free(text)) => number_of(&text, *integer, *min, *max),
+        _ => Took::Declined,
+    }
+}
+
+fn looks_like_email(text: &str) -> bool {
+    let Some((name, host)) = text.split_once('@') else { return false };
+    !name.is_empty() && host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !text.contains(' ')
+}
+
+/// A number as people write it: spaces between thousands, a comma or a dot before the fraction.
+fn number_of(text: &str, integer: bool, min: Option<f64>, max: Option<f64>) -> Took {
+    let written: String =
+        text.trim().chars().filter(|c| !c.is_whitespace()).map(|c| if c == ',' { '.' } else { c }).collect();
+    let Some(number) = written.parse::<f64>().ok().filter(|number| number.is_finite()) else {
+        return Took::Again(if integer {
+            crate::tr!("Нужно целое число.")
+        } else {
+            crate::tr!("Нужно число.")
+        });
+    };
+    if integer && number.fract() != 0.0 {
+        return Took::Again(crate::tr!("Нужно целое число."));
+    }
+    if min.is_some_and(|min| number < min) || max.is_some_and(|max| number > max) {
+        return Took::Again(match (min, max) {
+            (Some(min), Some(max)) => crate::tr!("Нужно число от {min} до {max}.", min = min, max = max),
+            (Some(min), None) => crate::tr!("Нужно число не меньше {min}.", min = min),
+            (None, Some(max)) => crate::tr!("Нужно число не больше {max}.", max = max),
+            (None, None) => crate::tr!("Нужно число."),
+        });
+    }
+    let value = if integer {
+        Some(Value::from(number as i64))
+    } else {
+        serde_json::Number::from_f64(number).map(Value::Number)
+    };
+    value.map_or(Took::Declined, Took::Value)
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -133,6 +375,8 @@ impl ToolExecutor {
         let background: Arc<dyn crate::talk::executor::Background> = executor.clone();
         layer.set_background(&background);
         mcp.attach_runner(executor.clone());
+        // The windows of the servers' tools write into this talk (docs/plans/mcp-apps.md, stage 3).
+        mcp.attach_talk(layer, dialog);
         executor
     }
 
@@ -223,29 +467,74 @@ impl ToolExecutor {
         self.end(&target, WorkState::Ready, Told { summary, more, data, error: None });
     }
 
-    /// The way a server's question reaches the person while this work runs: its question, said aloud, answered by
-    /// the home's admin; a question that is not a yes or no is declined.
+    /// The way a server's question reaches the person while this work runs: the work's question, field by field,
+    /// answered by the home's admin (docs/plans/mcp-apps.md, stage 0).
     fn asker(&self, target: &str, server: &str) -> super::mcp_service::Asker {
         let (me, target, who) = (self.me.clone(), target.to_string(), server.to_string());
-        Arc::new(move |message: String, schema: Value| {
+        Arc::new(move |form: Form| {
             let (me, target, who) = (me.clone(), target.clone(), who.clone());
-            Box::pin(async move {
-                let field = yes_no_field(&schema)?;
-                let me = me.upgrade()?;
-                let layer = me.layer.upgrade()?;
-                let (answer, answered) = tokio::sync::oneshot::channel();
-                locked(&me.waiting).insert(target.clone(), answer);
-                layer.ask_yes_no_on(TOOL_EXECUTOR, &target, &who, &message);
-                let yes = tokio::time::timeout(ELICIT_WAIT, answered).await;
-                locked(&me.waiting).remove(&target);
-                let yes = yes.ok()?.ok()?;
-                match field {
-                    Some(name) => Some(serde_json::Map::from_iter([(name, Value::Bool(yes))])),
-                    None if yes => Some(serde_json::Map::new()),
-                    None => None,
-                }
-            }) as BoxFuture<'static, Option<serde_json::Map<String, Value>>>
+            Box::pin(async move { me.upgrade()?.ask_form(&target, &who, form).await })
+                as BoxFuture<'static, Option<serde_json::Map<String, Value>>>
         })
+    }
+
+    /// A server's form as the work's questions, one field after another in the server's order: a choice as its
+    /// options, yes or no as itself, words and numbers in the chat's field; by voice only yes or no. A reply that does
+    /// not fit is asked once more with the reason. The answer in the schema's types, or None — declined, unanswered,
+    /// or a field that cannot be asked.
+    async fn ask_form(&self, target: &str, who: &str, form: Form) -> Option<serde_json::Map<String, Value>> {
+        let fields = fields_of(&form)?;
+        let message = form.message.trim();
+        let mut answers = serde_json::Map::new();
+        if fields.is_empty() {
+            // A confirmation: «да» goes on, anything else declines.
+            let reply = self.ask_one(target, who, message, None, false).await?;
+            return (reply == Reply::Yes).then_some(answers);
+        }
+        let only = fields.len() == 1;
+        for field in &fields {
+            let question = question_of(message, field, only);
+            let mut again: Option<String> = None;
+            let value = loop {
+                let text = match &again {
+                    Some(why) => format!("{why} {question}"),
+                    None => question.clone(),
+                };
+                let reply = self.ask_one(target, who, &text, field.ask.expects(), field.default.is_some()).await?;
+                match took(field, reply) {
+                    Took::Value(value) => break value,
+                    Took::Again(why) if again.is_none() => again = Some(why),
+                    Took::Again(_) | Took::Declined => return None,
+                }
+            };
+            answers.insert(field.name.clone(), value);
+        }
+        Some(answers)
+    }
+
+    /// One question of a server's form as the work's question, and the person's reply; None — the work ended or
+    /// nobody answered in time.
+    async fn ask_one(
+        &self,
+        target: &str,
+        who: &str,
+        text: &str,
+        expects: Option<Expects>,
+        default: bool,
+    ) -> Option<Reply> {
+        let layer = self.layer.upgrade()?;
+        // The reply before is still being put down: the talk clears the work's question after this executor took
+        // the answer (ready.rs), and it would clear the next question with it.
+        let settle = tokio::time::Instant::now() + SETTLE_WAIT;
+        while layer.works.going_on(TOOL_EXECUTOR, target)?.question.is_some() && tokio::time::Instant::now() < settle {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let (answer, answered) = tokio::sync::oneshot::channel();
+        locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), default, answer });
+        layer.ask_on(TOOL_EXECUTOR, target, who, text, expects, false);
+        let reply = tokio::time::timeout(ELICIT_WAIT, answered).await;
+        locked(&self.waiting).remove(target);
+        reply.ok()?.ok()
     }
 
     fn end(&self, target: &str, state: WorkState, told: Told) {
@@ -471,15 +760,30 @@ impl Executor for ToolExecutor {
     }
 
     /// The person's yes or no to the server's question the work waits on.
-    fn answer_question(
-        &self,
-        work: &Work,
-        yes: bool,
-        _by_voice: bool,
-    ) -> Result<(), crate::talk::executor::NotAnswered> {
-        let target = work.target.as_deref().ok_or(crate::talk::executor::NotAnswered::Gone)?;
-        let waiting = locked(&self.waiting).remove(target).ok_or(crate::talk::executor::NotAnswered::Gone)?;
-        waiting.send(yes).map_err(|_| crate::talk::executor::NotAnswered::Gone)
+    fn answer_question(&self, work: &Work, yes: bool, by_voice: bool) -> Result<(), NotAnswered> {
+        self.answer_reply(work, if yes { Reply::Yes } else { Reply::No }, by_voice)
+    }
+
+    /// The person's reply to the server's question the work waits on (docs/plans/mcp-apps.md, stage 0): an option, words,
+    /// yes or no. «Нет» always goes; «да» to a choice or a field only takes the field's default, so a voice without
+    /// buttons is sent to the panel's (`Dangerous`: «только кнопкой в пульте»); a reply of another kind is not taken.
+    fn answer_reply(&self, work: &Work, reply: Reply, _by_voice: bool) -> Result<(), NotAnswered> {
+        let target = work.target.as_deref().ok_or(NotAnswered::Gone)?;
+        let mut waiting = locked(&self.waiting);
+        let asked = waiting.get(target).ok_or(NotAnswered::Gone)?;
+        let fits = match (&reply, &asked.expects) {
+            (Reply::No, _) | (Reply::Yes, None | Some(Expects::YesNo)) => true,
+            (Reply::Yes, Some(_)) if asked.default => true,
+            (Reply::Yes, Some(_)) => return Err(NotAnswered::Dangerous),
+            (Reply::Choice(at), Some(Expects::Choice { options })) => *at < options.len(),
+            (Reply::Free(text), Some(Expects::Choice { .. } | Expects::Free)) => !text.trim().is_empty(),
+            _ => false,
+        };
+        if !fits {
+            return Err(NotAnswered::Gone);
+        }
+        let asked = waiting.remove(target).ok_or(NotAnswered::Gone)?;
+        asked.answer.send(reply).map_err(|_| NotAnswered::Gone)
     }
 }
 
@@ -710,8 +1014,8 @@ mod tests {
     }
 
     /// A server's question during a background call (elicitation, stage 8 of docs/plans/work-systems.md): the work's
-    /// question by voice, the admin's «да» goes back as the answer; with no background work on the server, or a
-    /// question that is not a yes or no, it is declined.
+    /// question by voice, the admin's «да» goes back as the answer; with no background work on the server it is
+    /// declined. A question of words is the chat's field (docs/plans/mcp-apps.md, stage 0).
     #[tokio::test]
     async fn a_servers_question_during_a_background_call_is_the_works_question() {
         let (s, layer) = background(json!({ "background": true })).await;
@@ -741,18 +1045,168 @@ mod tests {
         layer.answer(admin, &work.id, Kind::Permission, false, Answer::Yes).await;
         assert_eq!(asked.await.unwrap(), Some(serde_json::Map::from_iter([("go".to_string(), json!(true))])));
         let free = json!({ "type": "object", "properties": { "city": { "type": "string" } } });
-        assert_eq!(s.mcp.elicit_for_tests(&server, "Какой город?", free).await, None, "not a yes or no");
+        let mcp = s.mcp.clone();
+        let asked = tokio::spawn(async move { mcp.elicit_for_tests(&server, "Какой город?", free).await });
+        let field =
+            || layer.works().get(&id).and_then(|work| work.question).filter(|question| question.text.contains("город"));
+        until("the question of words is the work's", || field().is_some(), Duration::from_secs(5)).await;
+        assert_eq!(field().unwrap().expects, Some(Expects::Free), "the chat's field");
+        let mut admin = origin.clone();
+        admin.role = Some(Role::Admin);
+        layer.reply_work(admin, &work.id, Reply::Free("Казань".into())).await;
+        assert_eq!(asked.await.unwrap(), Some(serde_json::Map::from_iter([("city".to_string(), json!("Казань"))])));
         s.mcp.shutdown().await;
     }
 
+    /// A layer with the executor and one of its works going on a target, no server call under it: the test asks the
+    /// server's forms on it itself.
+    fn asking() -> (crate::mcp::mcp_service::tests::Setup, Arc<TalkLayer>, Arc<ToolExecutor>, Work) {
+        let s = setup();
+        let layer = TalkLayer::new(None, EventBus::new());
+        let executor = ToolExecutor::new(&layer, &s.mcp, None);
+        let work = layer.works.create(NewWork {
+            kind: TOOL,
+            face: None,
+            executor: TOOL_EXECUTOR.into(),
+            target: None,
+            title: "Подписка".into(),
+            brief: String::new(),
+            origin: Origin::computer(Activator::Text),
+            again: false,
+        });
+        let target = format!("call{}", work.id);
+        let work = layer
+            .works
+            .update(&work.id, |work| {
+                work.target = Some(target);
+                work.state = WorkState::Working;
+            })
+            .unwrap();
+        (s, layer, executor, work)
+    }
+
+    /// The work's question once it is a new one.
+    async fn next_question(layer: &TalkLayer, id: &str, before: &str) -> crate::talk::works::Question {
+        let fresh = || layer.works().get(id).and_then(|work| work.question).filter(|question| question.text != before);
+        until("the next question", || fresh().is_some(), Duration::from_secs(5)).await;
+        fresh().unwrap()
+    }
+
+    #[tokio::test]
+    async fn a_servers_form_is_asked_field_by_field_in_its_order_and_answered_in_its_types() {
+        let (_s, layer, executor, work) = asking();
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "seats": { "type": "integer", "title": "Сколько мест", "minimum": 1, "maximum": 10 },
+                "plan": { "type": "string", "title": "Тариф", "oneOf": [
+                    { "const": "base", "title": "Базовый" }, { "const": "pro", "title": "Про" }
+                ] },
+                "extras": { "type": "array", "title": "Добавки", "items": { "type": "string", "enum": ["backup", "support"] } },
+                "monthly": { "type": "boolean", "title": "Платить помесячно" },
+            },
+            "required": ["plan", "seats"],
+        });
+        let order = ["plan", "seats", "extras", "monthly"].map(String::from).to_vec();
+        let form = Form { message: "Оформляю подписку.".into(), schema, order };
+        let (asker, target) = (executor.clone(), work.target.clone().unwrap());
+        let asked = tokio::spawn(async move { asker.ask_form(&target, "Fixture", form).await });
+        let mut admin = Origin::computer(Activator::Text);
+        admin.role = Some(Role::Admin);
+
+        let plan = next_question(&layer, &work.id, "").await;
+        assert_eq!(plan.text, "Fixture спрашивает: Оформляю подписку. Тариф?");
+        assert_eq!(plan.expects, Some(Expects::Choice { options: vec!["Базовый".into(), "Про".into()] }));
+        let said = layer.answer(admin.clone(), &work.id, Kind::Permission, false, Answer::Yes).await;
+        assert_eq!(said, "Это разрешают только кнопкой в пульте.", "a choice without a default is not a «да»");
+        layer.reply_work(admin.clone(), &work.id, Reply::Choice(1)).await;
+
+        let seats = next_question(&layer, &work.id, &plan.text).await;
+        assert_eq!(seats.text, "Fixture спрашивает: Оформляю подписку. Сколько мест?");
+        assert_eq!(seats.expects, Some(Expects::Free));
+        layer.reply_work(admin.clone(), &work.id, Reply::Free("2,5".into())).await;
+        let again = next_question(&layer, &work.id, &seats.text).await;
+        assert_eq!(again.text, "Fixture спрашивает: Нужно целое число. Оформляю подписку. Сколько мест?");
+        layer.reply_work(admin.clone(), &work.id, Reply::Free(" 3 ".into())).await;
+
+        let extras = next_question(&layer, &work.id, &again.text).await;
+        assert_eq!(extras.expects, Some(Expects::Choice { options: vec!["backup".into(), "support".into()] }));
+        layer.reply_work(admin.clone(), &work.id, Reply::Free("Support".into())).await;
+
+        let monthly = next_question(&layer, &work.id, &extras.text).await;
+        assert_eq!(monthly.expects, None, "yes or no");
+        layer.answer(admin.clone(), &work.id, Kind::Permission, false, Answer::No).await;
+
+        let answer = asked.await.unwrap().unwrap();
+        assert_eq!(
+            Value::Object(answer),
+            json!({ "plan": "pro", "seats": 3, "extras": ["support"], "monthly": false }),
+            "each field in the schema's type"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_form_is_declined_on_a_no_to_a_field_and_a_second_wrong_reply() {
+        let (_s, layer, executor, work) = asking();
+        let target = work.target.clone().unwrap();
+        let mut admin = Origin::computer(Activator::Text);
+        admin.role = Some(Role::Admin);
+        let form = |schema: Value| Form { message: "Нужны данные".into(), order: Vec::new(), schema };
+
+        let city = form(json!({ "type": "object", "properties": { "city": { "type": "string" } } }));
+        let (asker, at) = (executor.clone(), target.clone());
+        let asked = tokio::spawn(async move { asker.ask_form(&at, "Fixture", city).await });
+        let question = next_question(&layer, &work.id, "").await;
+        assert_eq!(question.text, "Fixture спрашивает: Нужны данные: city?");
+        layer.reply_work(admin.clone(), &work.id, Reply::No).await;
+        assert_eq!(asked.await.unwrap(), None, "«нет» to a field declines the form");
+
+        let mail = form(json!({ "type": "object", "properties": { "mail": { "type": "string", "format": "email" } } }));
+        let (asker, at) = (executor.clone(), target.clone());
+        let asked = tokio::spawn(async move { asker.ask_form(&at, "Fixture", mail).await });
+        let first = next_question(&layer, &work.id, &question.text).await;
+        layer.reply_work(admin.clone(), &work.id, Reply::Free("нет почты".into())).await;
+        let again = next_question(&layer, &work.id, &first.text).await;
+        assert!(again.text.contains("Нужен адрес почты."), "{}", again.text);
+        layer.reply_work(admin.clone(), &work.id, Reply::Free("всё ещё нет".into())).await;
+        assert_eq!(asked.await.unwrap(), None, "asked once more, then declined");
+
+        let deep = form(json!({ "type": "object", "properties": { "where": { "type": "object" } } }));
+        assert_eq!(executor.ask_form(&target, "Fixture", deep).await, None, "a field that cannot be asked");
+    }
+
     #[test]
-    fn a_question_is_a_yes_or_no_with_no_field_or_one_boolean() {
-        assert_eq!(yes_no_field(&json!({ "type": "object", "properties": {} })), Some(None));
-        assert_eq!(yes_no_field(&json!({ "type": "object" })), Some(None));
-        let one = json!({ "type": "object", "properties": { "ok": { "type": "boolean" } } });
-        assert_eq!(yes_no_field(&one), Some(Some("ok".into())));
-        let two = json!({ "properties": { "ok": { "type": "boolean" }, "why": { "type": "string" } } });
-        assert_eq!(yes_no_field(&two), None);
+    fn reads_a_forms_fields_in_the_servers_order_with_their_kinds() {
+        let form = Form {
+            message: String::new(),
+            schema: json!({ "type": "object", "properties": {
+                "b": { "type": "string", "enum": ["x", "y"], "enumNames": ["Икс", "Игрек"], "default": "y" },
+                "a": { "type": "number", "minimum": 0.5, "description": "Сумма" },
+                "c": { "type": "array", "minItems": 2, "items": { "anyOf": [{ "const": "1", "title": "Один" }] } },
+            } }),
+            order: vec!["b".into(), "a".into()],
+        };
+        assert_eq!(fields_of(&form), None, "a list that needs two options is not asked");
+        let mut form = form;
+        form.schema["properties"].as_object_mut().unwrap().remove("c");
+        let fields = fields_of(&form).unwrap();
+        assert_eq!(fields.iter().map(|field| field.name.as_str()).collect::<Vec<_>>(), ["b", "a"]);
+        let choice = Ask::Choice {
+            options: vec!["Икс".into(), "Игрек".into()],
+            values: vec![json!("x"), json!("y")],
+            many: false,
+        };
+        assert_eq!(fields[0].ask, choice);
+        assert_eq!(took(&fields[0], Reply::Yes), Took::Value(json!("y")), "«да» takes the default");
+        assert_eq!(took(&fields[0], Reply::Free("игрек".into())), Took::Value(json!("y")));
+        assert_eq!(fields[1].label, "Сумма");
+        assert_eq!(fields[1].ask, Ask::Number { integer: false, min: Some(0.5), max: None });
+        assert_eq!(took(&fields[1], Reply::Free("1 200,75".into())), Took::Value(json!(1200.75)));
+        assert_eq!(took(&fields[1], Reply::Free("0,1".into())), Took::Again("Нужно число не меньше 0.5.".into()));
+        assert_eq!(took(&fields[1], Reply::Yes), Took::Declined, "no default");
+        let empty =
+            Form { message: "Подтвердить?".into(), schema: json!({ "type": "object" }), order: Vec::new() };
+        assert_eq!(fields_of(&empty), Some(Vec::new()), "a confirmation");
     }
 
     #[test]

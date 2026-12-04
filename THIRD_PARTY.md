@@ -45,6 +45,12 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
   [drip](https://github.com/jrnxf/drip) — MIT, © 2026 Colby Thomas. Оттуда же взяты приёмы, а не код: окно острова
   одного размера, окно-панель, которое не делает приложение активным, «приземление» нового состояния, точка ожидания
   с расходящимся кругом, задержка нажатий на только что появившиеся кнопки.
+- MCP Apps (`@modelcontextprotocol/ext-apps` 2.0.4, мост окон MCP-серверов в `panel/src/mcp-view/bridge.ts`) — MIT по
+  `package.json`. Проект MCP переходит с MIT на Apache-2.0, в файле LICENSE пакета оба текста, © 2024–2025 Model
+  Context Protocol a Series of LF Projects, LLC. Подробно — `panel/THIRD_PARTY.md`, «Окна MCP-серверов».
+- MCP TypeScript SDK (`@modelcontextprotocol/client` и `@modelcontextprotocol/core` 2.4.0) — Apache-2.0. В клиент вшит
+  `content-type` 1.0.5 — MIT, © 2015 Douglas Christopher Wilson.
+- Zod 4.6.7 — MIT, © 2025 Colin McDonnell.
 
 ## В репозитории
 

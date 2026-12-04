@@ -62,6 +62,11 @@ pub fn box_hosts() -> Vec<(String, String)> {
         .collect()
 }
 
+/// This computer's own addresses: an agent's card never takes a picture or a file from them (mcp/agent_media.rs).
+pub fn own_addresses() -> Vec<std::net::IpAddr> {
+    own_agent::proxy::own_addresses()
+}
+
 /// The computer's services in the gateway.
 pub struct Computer {
     /// Who this computer helps over the link («Помогаю», helpers/clients.rs).

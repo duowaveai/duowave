@@ -1,6 +1,7 @@
 /* The paint of the desk's widget frame (ui/widget.tsx): a card with a look (cards/look.tsx) paints the whole widget,
    its head too. The card's own parts and the look's layers are the kit's (kit/areas/cards.css); these rules style the
-   frame's classes and stay with the desk until it is drawn (docs/plans/one-interface.md, decision 5). */
+   frame's classes and stay with the desk until it is drawn (docs/plans/one-interface.md, decision 5). Below them, the
+   two parts that came with the agents' cards, `items` and `file` (card.tsx, file-part.tsx), in the kit's tokens. */
 
 .widget-painted { border-color: transparent; isolation: isolate; box-shadow: 0 10px 28px rgba(20, 28, 60, 0.2); }
 /* Шапка — слоем выше тела: её меню «…» раскрывается поверх содержимого. На одном слое тело, идущее следом, накрывало
@@ -19,3 +20,40 @@
 .widget-painted.look-ink-dark > .widget-head { color: #10131a; }
 .widget-painted.look-ink-dark > .widget-head .widget-src,
 .widget-painted.look-ink-dark > .widget-head .widget-more { color: rgba(16, 19, 26, 0.65); }
+
+/* `items`: a row a thing, as the rows of a card are laid (kit/areas/cards.css), with a picture tile on the left and the
+   value over its one button on the right. A long title or line wraps; the site and the button's words keep one line. */
+.k-cards-items { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.k-cards-item { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px 0; border-top: 1px solid var(--k-line-soft); }
+.k-cards-item:first-child { border-top: 0; padding-top: 0; }
+.k-cards-item:last-child { padding-bottom: 0; }
+.k-cards-item-pic { width: 48px; height: 48px; flex: none; overflow: hidden; border-radius: var(--k-r-tile); background: var(--k-card); }
+.k-cards-item-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.k-cards-item-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; }
+.k-cards-item-title { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+.k-cards-item-sub { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-cards-item-site {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 4px;
+    max-width: 100%;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--k-sub);
+    text-decoration: none;
+    border-radius: var(--k-r-tile);
+}
+.k-cards-item-site > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-cards-item-site > svg { flex: none; }
+.k-cards-item-site:hover { color: var(--k-text); text-decoration: underline; }
+.k-cards-item-site:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-cards-item-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; max-width: 45%; }
+.k-cards-item-value { font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); text-align: right; overflow-wrap: anywhere; }
+.k-cards-item-end > .k-btn { max-width: 100%; }
+.k-cards-item-button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* `file`: the chat's file chip (kit/file-thumb.tsx), its own title above it when it has one, its buttons under it. */
+.k-cards-file { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.k-cards-file-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
+.k-cards-file > .k-file { max-width: 100%; }

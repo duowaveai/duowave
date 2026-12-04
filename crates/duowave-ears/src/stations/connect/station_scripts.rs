@@ -238,7 +238,14 @@ pub static STEPS: LazyLock<Steps> = LazyLock::new(|| {
     let mounted = format!("grep -q ' {STATION_CONFIG} ' /proc/mounts");
     Steps {
     read: format!("cat {STATION_CONFIG}"),
-    firmware: format!("if {mounted} && [ -f {FIRMWARE_COPY} ]; then cat {FIRMWARE_COPY}; else cat {STATION_CONFIG}; fi"),
+    // Under our copy, the firmware's file is read through its folder bound once more beside it (a bind of a folder
+    // does not take the mounts inside it along), as voice.sh does: an update before the reboot changes the file under a
+    // mounted copy (issue #12), and the copy kept at install is the file before it then — only when that bind fails.
+    firmware: format!(
+        "if {mounted} && [ -f {FIRMWARE_COPY} ]; then C={STATION_CONFIG}; P={CLIENT_DIR}/voice/.peek; \
+         if mkdir -p $P && mount -o bind ${{C%/*}} $P 2>/dev/null; then cat $P/${{C##*/}}; umount $P; rmdir $P; \
+         else rmdir $P 2>/dev/null; cat {FIRMWARE_COPY}; fi; else cat {STATION_CONFIG}; fi"
+    ),
     facts: [
         "df -k /data 2>/dev/null | tail -n 1".to_string(),
         "uname -m".to_string(),
@@ -322,20 +329,31 @@ pub mod tests {
         pub stderr: String,
     }
 
-    /// A pretend mount and umount: a bind puts the source's bytes over the target and keeps the target's own aside, a
-    /// umount brings them back; the mount table is a file. Remounts are only noted. Never a real mount.
+    /// A pretend mount and umount: a bind of a file puts the source's bytes over the target and keeps the target's own
+    /// aside, a umount brings them back; a bind of a folder shows its files as they are under any file mounted over one
+    /// of them (a real bind is not recursive), a umount empties it; the mount table is a file. Remounts are only noted.
+    /// Never a real mount.
     const FAKE_MOUNT: &str = r#"#!/bin/sh
 echo "mount $*" >> "$PRETEND/calls"
 if [ "$1" = -o ] && [ "$2" = bind ]; then
     [ -f "$PRETEND/mount-fails" ] && exit 1
-    cp "$4" "$4.under" && cp "$3" "$4" && echo "pretend $4 none bind 0 0" >> "$PRETEND/proc/mounts"
+    if [ -d "$3" ]; then
+        for file in "$3"/*; do
+            case "$file" in *.under) continue ;; esac
+            [ -f "$file" ] || continue
+            if [ -f "$file.under" ]; then cp "$file.under" "$4/${file##*/}"; else cp "$file" "$4/${file##*/}"; fi
+        done
+        echo "pretend $4 none bind 0 0" >> "$PRETEND/proc/mounts"
+    else
+        cp "$4" "$4.under" && cp "$3" "$4" && echo "pretend $4 none bind 0 0" >> "$PRETEND/proc/mounts"
+    fi
 fi
 exit 0
 "#;
     const FAKE_UMOUNT: &str = r#"#!/bin/sh
 echo "umount $*" >> "$PRETEND/calls"
 grep -q " $1 " "$PRETEND/proc/mounts" || exit 1
-mv "$1.under" "$1" && grep -v " $1 " "$PRETEND/proc/mounts" > "$PRETEND/proc/mounts.new"; mv "$PRETEND/proc/mounts.new" "$PRETEND/proc/mounts"
+if [ -d "$1" ]; then rm -f "$1"/*; else mv "$1.under" "$1"; fi && grep -v " $1 " "$PRETEND/proc/mounts" > "$PRETEND/proc/mounts.new"; mv "$PRETEND/proc/mounts.new" "$PRETEND/proc/mounts"
 "#;
 
     /// The pretend mount, umount, reboot and sync into `bin`: they note what they were asked in $PRETEND/calls.
@@ -566,6 +584,37 @@ mv "$1.under" "$1" && grep -v " $1 " "$PRETEND/proc/mounts" > "$PRETEND/proc/mou
         assert_eq!(boot.status, Some(0), "{}", boot.stderr);
         assert!(!pretend.mounted());
         assert_eq!(url_of(&pretend.config()), YANDEX_URL);
+    }
+
+    /// Issue #12: an update came before the reboot, so the firmware's file changed under our mounted copy. Pointing
+    /// again makes the copy from the new file and keeps that one for the boot to compare with. Before, the copy was
+    /// made from firmware.cfg, the file before the update, and the next boot refused it.
+    #[cfg(unix)] // the station's own script under sh: it runs on the station alone, Windows has no sh
+    #[test]
+    fn an_update_under_a_mounted_copy_is_taken_when_pointed_again() {
+        let pretend = Pretend::new();
+        pretend.deliver();
+        assert_eq!(pretend.run(&switch_to(&target(), false).unwrap(), None).status, Some(0));
+        let updated = config().replace("\"apiKey\"", "\"newKey\" : 1,\n        \"apiKey\"");
+        std::fs::write(pretend.file(&format!("{STATION_CONFIG}.under")), &updated).unwrap();
+
+        // The panel's wizard and `status` read the firmware's file as it is now, not the one kept at install.
+        assert_eq!(pretend.run(&STEPS.firmware, None).stdout, updated);
+        let status = pretend.run(&format!("sh {VOICE_SCRIPT} status"), None);
+        assert!(status.stdout.contains("firmware file: changed since our copy was made"), "{}", status.stdout);
+
+        let again = pretend.run(&switch_to(&target(), false).unwrap(), None);
+        assert_eq!(again.status, Some(0), "{}", again.stderr);
+        assert_eq!(pretend.read(FIRMWARE_COPY), updated);
+        assert!(pretend.config().contains("\"newKey\" : 1"), "the copy is made from the new file");
+        assert_eq!(url_of(&pretend.config()), target().url);
+        assert!(!pretend.read("/proc/mounts").contains(".peek"), "the folder bound to read it is let go");
+
+        let boot = pretend.reboot();
+        assert_eq!(boot.status, Some(0), "{}", boot.stderr);
+        assert!(pretend.mounted(), "{}", pretend.read(REFUSED));
+        assert_eq!(url_of(&pretend.config()), target().url);
+        assert_eq!(pretend.read(REFUSED), "", "the boot took the copy");
     }
 
     #[cfg(unix)] // the station's own script under sh: it runs on the station alone, Windows has no sh

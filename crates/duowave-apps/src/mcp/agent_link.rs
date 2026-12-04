@@ -36,7 +36,7 @@ use super::home_line::{AgentLine, HomeLine, Notify, OURS, PATH as HOME_PATH};
 use crate::access::AccessService;
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{
-    AGENT_ASK, AGENT_DESK, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, CONNECTORS_MANAGE, USERS_MANAGE,
+    AGENT_ASK, AGENT_DESK, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS, CONNECTORS_MANAGE, USERS_MANAGE,
 };
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
@@ -97,8 +97,9 @@ const TAIL: usize = 4096;
 const TEXT_MAX: usize = 1 << 20;
 /// Ended works kept for «подробнее» and a follow-up.
 const ENDED_KEPT: usize = 50;
-/// The grants of an agent's key: the home line's tools and the model door (agent_model.rs), nothing else.
-const GRANTS: [&str; 5] = [AGENT_SAY, AGENT_ASK, AGENT_NOTIFY, AGENT_DESK, AGENT_MODEL];
+/// The grants of an agent's key: the home line's tools, the model door (agent_model.rs) and the servers the person
+/// allowed it (agent_servers.rs), nothing else.
+const GRANTS: [&str; 6] = [AGENT_SAY, AGENT_ASK, AGENT_NOTIFY, AGENT_DESK, AGENT_MODEL, AGENT_SERVERS];
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -397,14 +398,16 @@ pub async fn check(client: &reqwest::Client, address: &str, key: &str) -> Result
 }
 
 /// The line for the agent with each task, in English: the work's id, that DuoWave says the answer itself, and how the
-/// agent's own steps and questions about it reach the same work.
+/// agent's own steps, questions and cards about it reach the same work (docs/plans/own-agent/result-cards.md,
+/// «Teaching the agent»: Hermes never shows its model an MCP server's `instructions`, so the rules ride here).
 fn note_for(work: &str) -> String {
     format!(
         "DuoWave, the voice hub of this home, gives you this task. Its id in DuoWave is {work}. DuoWave shows your \
          answer and says a short result aloud by itself, so answer as you would in a chat, and begin your final answer \
          with its result in one or two short sentences: those are said aloud. If you have DuoWave's tools: report \
          steps with task_step and ask the person with ask_yes_no, both with task \"{work}\", and do not call \
-         desk_card for this task."
+         desk_card for this task. When the result is things, numbers or a file, show it with DuoWave's show_card for \
+         this task before your final answer. When the person must choose before you go on, use DuoWave's ask_choice."
     )
 }
 
@@ -667,6 +670,11 @@ pub struct LinkedAgent {
 }
 
 impl LinkedAgent {
+    /// A task of DuoWave's going, or one of the agent's own shown in «Работы».
+    fn busy(&self) -> bool {
+        locked(&self.turns).values().any(|turn| turn.going) || self.line.going()
+    }
+
     pub fn new(
         link: AgentLink,
         key: String,
@@ -1214,6 +1222,8 @@ impl AgentLinks {
     /// An agent's system in the registry, in front of its key's line.
     fn bind(&self, link: &AgentLink, key: String) {
         let line = self.home.line_for(&link.id, &link.title);
+        // The built-in agent's paths in its shared folders are taken for its cards (agent_cards.rs).
+        line.set_own(link.own);
         let agent =
             LinkedAgent::new(link.clone(), key, line, self.client.clone(), self.home.phone(), self.own_rules.clone());
         if let Some(old) = locked(&self.linked).insert(link.id.clone(), agent.clone()) {
@@ -1224,6 +1234,17 @@ impl AgentLinks {
 
     pub fn views(&self) -> Vec<LinkView> {
         self.links().iter().map(LinkView::from).collect()
+    }
+
+    /// Whether a connection's agent has a task going now (a restart would cut it).
+    pub fn busy(&self, id: &str) -> bool {
+        let agent = locked(&self.linked).get(id).cloned();
+        agent.is_some_and(|agent| agent.busy())
+    }
+
+    /// The outside servers' tools as an agent reads them at its start (agent_servers.rs): another line, another list.
+    pub fn servers_signature(&self) -> String {
+        self.home.servers_signature()
     }
 
     /// A check from the panel: whether an agent answers, in words.
@@ -1272,6 +1293,15 @@ impl AgentLinks {
         key: &str,
     ) -> Result<Connected, ApiError> {
         self.connect_as(keys, None, address, key, None, true).await
+    }
+
+    /// Whether a connection's key has every grant a new key gets. The built-in agent connects anew when it has not,
+    /// so a grant added later (`agent.servers`) reaches it with no step of the person. Unknown — yes.
+    pub fn has_all_grants(&self, keys: &crate::access::ApiKeysService, id: &str) -> bool {
+        let Ok(all) = keys.list() else { return true };
+        all.iter()
+            .find(|key| key.id == id && !key.revoked)
+            .is_some_and(|key| GRANTS.iter().all(|grant| key.grants.iter().any(|given| given == grant)))
     }
 
     /// A connection made before as DuoWave's own agent's: known as «Агент» from now on (the built-in agent's first
@@ -1984,7 +2014,10 @@ mod tests {
         assert_eq!(connected.link.address, address, "kept bare");
         let id = connected.link.id.clone();
         let made = keys.list().unwrap().into_iter().find(|key| key.id == id).unwrap();
-        assert_eq!(made.grants, ["agent.say", "agent.ask", "agent.notify", "agent.desk", "agent.model"]);
+        assert_eq!(
+            made.grants,
+            ["agent.say", "agent.ask", "agent.notify", "agent.desk", "agent.model", "agent.servers"]
+        );
         assert_eq!(secrets.get(&secret_id(&id)).as_deref(), Some("k-1"));
         assert_eq!(links.links().len(), 1);
         assert!(systems.get(&format!("agent-{id}")).is_some_and(|system| system.can().anywhere));

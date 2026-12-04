@@ -99,6 +99,7 @@ const en: Translation<typeof ru> = {
 
     // The pill (voice/pill.tsx, screens/voice-strip.tsx, docs/plans/voice-pill.md).
     pillOpen: 'Open DuoWave',
+    pillOpenWindow: 'Open',
     pillHint: 'Hold it and speak. Let go, and I will answer.',
     pillStop: 'Stop',
     pillInterrupt: (key: string) => `Interrupt by voice or ${key}`,

@@ -5,6 +5,9 @@
 //! person — its own folder always, others by its links. Either way it is the bus that checks, by the folders' letter
 //! `media`, and the engine that gives the keys. `{folder, names}` asks for a page of a folder in one letter (the bus
 //! lets a chain send 32); `{addresses}` — files anywhere, a letter each, up to 64.
+//!
+//! The panel's own asking needs the apps' right, but for a work's files alone (`files/work/<id>/…`, the pictures of an
+//! agent's card in the chat, docs/plans/own-agent/result-cards.md): those need the chat's right, as the chat itself.
 
 use std::sync::Arc;
 
@@ -14,7 +17,7 @@ use serde_json::{json, Value};
 use crate::core::folders::PAGE_MOST;
 use crate::core::identity::permissions::use_of;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
-use crate::rights::address::{Address, PERSON};
+use crate::rights::address::{Address, FILES, PERSON};
 use crate::rights::api_error;
 use crate::rights::{BusError, Trail};
 use crate::skills::capabilities::CapabilityName;
@@ -41,9 +44,24 @@ pub struct LinksBody {
     probe: bool,
 }
 
+/// The right a request needs: the chat's when the person asks for a work's files alone (`files/work/<id>/…`, the
+/// works' place of the files provider, bus/providers/files/places.rs, a floor above); the apps' for anything else. The
+/// bus checks the chat's right again on each letter to a work's folder.
+fn right_for(body: &LinksBody) -> String {
+    let work = |address: &str| {
+        Address::parse(address).is_ok_and(|address| address.kind() == FILES && address.name() == Some("work"))
+    };
+    let only_work = body.app.as_deref().is_none_or(str::is_empty)
+        && match body.folder.as_deref() {
+            Some(folder) => work(folder),
+            None => !body.addresses.is_empty() && body.addresses.iter().all(|address| work(address)),
+        };
+    use_of(if only_work { CapabilityName::Chat } else { CapabilityName::Plugins })
+}
+
 /// The person's chain and their letters' sender: themself, or the app whose face asks.
-fn sender(caller: &Caller, app: Option<&str>) -> Result<(Trail, Address), ApiError> {
-    let principal = caller.permitted(&use_of(CapabilityName::Plugins))?;
+fn sender(caller: &Caller, app: Option<&str>, right: &str) -> Result<(Trail, Address), ApiError> {
+    let principal = caller.permitted(right)?;
     let trail = Trail::principal(principal).from_afar(caller.zone == Zone::Remote);
     match app {
         Some(id) => {
@@ -75,7 +93,8 @@ pub async fn links(
     Body(body): Body<LinksBody>,
 ) -> ApiResult<Value> {
     // No one signed in — no answer at all, not a list of refusals.
-    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    let right = right_for(&body);
+    caller.permitted(&right)?;
     let app_id = body.app.as_deref().filter(|id| !id.is_empty());
     let input = json!({ "probe": body.probe });
     if let Some(folder) = body.folder.as_deref() {
@@ -83,7 +102,7 @@ pub async fn links(
             return Err(ApiError::bad_request(crate::tr!("names: до {most} имён", most = PAGE_MOST)));
         }
         let to = Address::parse(folder).map_err(ApiError::bad_request)?;
-        let (trail, from) = sender(&caller, app_id)?;
+        let (trail, from) = sender(&caller, app_id, &right)?;
         let mut input = input;
         input["names"] = json!(body.names);
         let answer = bus.call(trail, from, to.clone(), "media", input, vec![]).await.map_err(api_error)?;
@@ -107,7 +126,7 @@ pub async fn links(
     // A letter each, each its own chain: a chain may send 32 letters in all.
     let asked = body.addresses.iter().map(|address| {
         let (bus, input) = (bus.clone(), input.clone());
-        let sent = sender(&caller, app_id);
+        let sent = sender(&caller, app_id, &right);
         async move {
             let to = match Address::parse(address) {
                 Ok(to) => to,
@@ -121,4 +140,28 @@ pub async fn links(
     });
     let links = futures::future::join_all(asked).await;
     Ok(ok(json!({ "links": links })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_works_files_alone_need_the_chats_right_and_anything_else_the_apps() {
+        let body = |app: Option<&str>, addresses: &[&str], folder: Option<&str>| LinksBody {
+            app: app.map(str::to_string),
+            addresses: addresses.iter().map(|address| address.to_string()).collect(),
+            folder: folder.map(str::to_string),
+            ..LinksBody::default()
+        };
+        let chat = use_of(CapabilityName::Chat);
+        let apps = use_of(CapabilityName::Plugins);
+        assert_eq!(right_for(&body(None, &["files/work/17/постер.jpg", "files/work/18/a.png"], None)), chat);
+        assert_eq!(right_for(&body(Some(""), &[], Some("files/work/17"))), chat);
+        // Anything else asked with it, an app's face, or nothing asked: the apps' right, as before.
+        assert_eq!(right_for(&body(None, &["files/work/17/a.png", "files/home/Photos/a.jpg"], None)), apps);
+        assert_eq!(right_for(&body(Some("p-1"), &["files/work/17/a.png"], None)), apps);
+        assert_eq!(right_for(&body(None, &["files/workshop/a.png", "files/home/Work/a.png"], None)), apps);
+        assert_eq!(right_for(&body(None, &[], None)), apps);
+    }
 }

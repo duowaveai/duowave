@@ -25,8 +25,10 @@ fn the_block_names_the_apps_that_are_on_and_which_run_on_the_turbo() {
     let layer = crate::talk::layer::TalkLayer::new(None, crate::core::events::EventBus::new());
     layer.set_desk(std::sync::Arc::new(|| {
         vec![
-            crate::talk::layer::DeskApp { id: "weather".into(), title: "Погода".into(), turbo: false },
-            crate::talk::layer::DeskApp { id: "youtube".into(), title: "YouTube".into(), turbo: true },
+            crate::talk::layer::DeskApp {
+                id: "weather".into(), title: "Погода".into(), turbo: false, tools: vec![]
+            },
+            crate::talk::layer::DeskApp { id: "youtube".into(), title: "YouTube".into(), turbo: true, tools: vec![] },
         ]
     }));
     layer.door.open("kitchen");

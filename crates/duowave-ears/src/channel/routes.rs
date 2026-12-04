@@ -9,7 +9,9 @@
 //!   stops, the strip stays) — only from this computer (zone `Local`) and with the panel's microphone right
 //!   (`station.say`): a phone cannot open the computer's microphone.
 //! - `POST /api/v1/talk/voice/check` — the echo check: from this computer, the admin's.
-//! - `POST /api/v1/talk/voice/panel` — the strip asks for the panel's window (from this computer).
+//! - `POST /api/v1/talk/voice/panel {work?, place?}` — the strip asks for the panel's window (from this computer); with
+//!   a work, the window opens at that work's card in the chat («Показать», docs/plans/own-agent/result-cards.md); with
+//!   a place, where a tool's window stands, `chat` or a project's thread («Открыть», docs/plans/mcp-apps.md).
 //! - `POST /api/v1/talk/voice/strip` (`{width, height, shown}`) — the strip's page says how big its pill is and whether
 //!   it shows anything (from this computer); the app sizes and hides the strip's window by it (docs/plans/voice-pill.md).
 //!   This, `…/panel` and `…/stop` work without the ear too: works' questions and results come over the windows of a
@@ -26,6 +28,7 @@ use serde::Serialize;
 use serde_json::Value;
 
 use super::{State, View, VoiceChannel};
+use crate::core::events::{EventBus, GatewayEvent};
 use crate::core::identity::permissions::{STATION_MODE, STATION_SAY, STATION_VIEW};
 use crate::core::identity::PrincipalKind;
 use crate::ear::port::Access;
@@ -37,7 +40,7 @@ use crate::settings::SettingsService;
 #[derive(Clone, Default)]
 pub struct VoiceHandle(pub Option<Arc<VoiceChannel>>);
 
-crate::route_needs!(VoiceHandle, Arc<SettingsService>);
+crate::route_needs!(VoiceHandle, Arc<SettingsService>, EventBus);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -289,9 +292,33 @@ async fn check(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<sup
     Ok(ok(checked))
 }
 
-async fn panel(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done> {
+/// Where the panel's window opens: at a work's card, where a tool's window stands, or as it was.
+#[derive(Debug, Default, serde::Deserialize)]
+struct OpenAt {
+    #[serde(default)]
+    work: Option<String>,
+    #[serde(default)]
+    place: Option<String>,
+}
+
+/// An id the pill passes on: trimmed, not empty, at most 64 characters.
+fn id_of(given: Option<String>) -> Option<String> {
+    given.map(|id| id.trim().to_string()).filter(|id| !id.is_empty() && id.len() <= 64)
+}
+
+async fn panel(
+    Uses(handle): Uses<VoiceHandle>,
+    Uses(events): Uses<EventBus>,
+    caller: Caller,
+    Body(at): Body<OpenAt>,
+) -> ApiResult<Done> {
     caller.zone_at_least(Zone::Local)?;
     super::strip::bus().open_panel();
+    if let Some(work) = id_of(at.work) {
+        events.emit(GatewayEvent::TalkOpen { kind: "work".into(), id: work });
+    } else if let Some(place) = id_of(at.place) {
+        events.emit(GatewayEvent::TalkOpen { kind: "place".into(), id: place });
+    }
     Ok(ok(Done { state: handle.0.as_ref().map(|channel| channel.view()).unwrap_or_default() }))
 }
 

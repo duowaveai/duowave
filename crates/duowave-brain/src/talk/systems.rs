@@ -20,6 +20,7 @@ use super::asked::Kind;
 use super::executor::{
     Began, ByVoice, Closed, Doing, Executor, Facts, NotAnswered, Put, Report, Reporter, Started, Told,
 };
+use super::layer::AgentReach;
 use super::origin::{Activator, Origin};
 use super::pack::{self, fill};
 use super::system::{
@@ -810,9 +811,16 @@ impl Executor for SystemExecutor {
         let known = self.known(work)?;
         let outcome = known.outcome.unwrap_or_default();
         let failed = known.state == SystemState::Failed;
-        // The summary is a sentence of «…: готово. {summary} Подробности в пульте.».
-        let said =
-            outcome.summary.clone().or(known.line.clone()).map(|said| sentence(&said)).filter(|said| !said.is_empty());
+        // The summary is a sentence of «…: готово. {summary} Подробности в пульте.». An agent's card says its own
+        // words instead (docs/plans/own-agent/result-cards.md, «Where the card shows»).
+        let card = work.card.as_ref().filter(|_| known.state != SystemState::Failed);
+        let said = card
+            .and_then(|card| card.say())
+            .map(str::to_string)
+            .or(outcome.summary.clone())
+            .or(known.line.clone())
+            .map(|said| sentence(&said))
+            .filter(|said| !said.is_empty());
         // An agent of its own answers in text (docs/plans/own-agent/first-version.md): the whole answer is what came,
         // shown in the work as a background work's data is, at most 64 KB.
         let anywhere = work.target.as_deref().and_then(system_of).and_then(|system| self.systems.get(system));
@@ -823,12 +831,14 @@ impl Executor for SystemExecutor {
             }
             more[..end].to_string()
         });
-        Some(Told {
-            summary: said.clone().filter(|_| !failed),
-            more: outcome.more,
-            data,
-            error: if failed { said } else { None },
-        })
+        // «Подробнее» reads the card before the whole answer.
+        let spoken = card.map(|card| card.spoken.trim()).filter(|spoken| !spoken.is_empty());
+        let more = match (spoken, outcome.more) {
+            (Some(spoken), Some(more)) => Some(format!("{}\n\n{more}", sentence(spoken))),
+            (Some(spoken), None) => Some(sentence(spoken)),
+            (None, more) => more,
+        };
+        Some(Told { summary: said.clone().filter(|_| !failed), more, data, error: if failed { said } else { None } })
     }
 }
 
@@ -969,8 +979,8 @@ impl super::TalkLayer {
         use super::work_tools::Refusal;
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
         let pack = pack::of(self.lang(&origin.device));
-        if !origin.admin() {
-            return Err(Refusal::Said(pack.work.system.agent_admin_only.to_string()));
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, pack.work.system.agent_admin_only) {
+            return Err(Refusal::Said(refused));
         }
         let task = task.trim();
         if task.is_empty() {
@@ -997,15 +1007,102 @@ impl super::TalkLayer {
         Ok(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
     }
 
+    /// A tap on a button of an agent's card (docs/plans/own-agent/result-cards.md, «Taps and replies»): the button's
+    /// own words go to the agent (`said`: «Нажата кнопка «Сеансы» у «Тихий берег»»), never a hidden text. While the
+    /// work goes they wait for the end of its turn («вдогонку»); after its end they begin the next work after this one,
+    /// with the earlier talk (`Start.after`). The card keeps the words it was answered with (`shown`: «Сеансы ·
+    /// «Тихий берег»»), so the chat folds it, and the person's line with them goes into the card's chat. Only the
+    /// home's admin gives an agent words. The words for the person, and the next work when one began.
+    pub fn reply_card(
+        &self,
+        origin: Origin,
+        work: &str,
+        said: &str,
+        shown: &str,
+    ) -> Result<(String, Option<Work>), super::work_tools::Refusal> {
+        self.reply_at_card(origin, work, said, shown, true)
+    }
+
+    /// A message from the window at an agent's work (docs/plans/mcp-apps.md, stage 3; result-cards.md, stage 7): the
+    /// way of a reply from its card, and the card does not fold, since its window stays open. `said` and `shown` are
+    /// the same words here, «из окошка «Exa»: …».
+    pub fn reply_window(
+        &self,
+        origin: Origin,
+        work: &str,
+        said: &str,
+        shown: &str,
+    ) -> Result<(String, Option<Work>), super::work_tools::Refusal> {
+        self.reply_at_card(origin, work, said, shown, false)
+    }
+
+    fn reply_at_card(
+        &self,
+        origin: Origin,
+        work: &str,
+        said: &str,
+        shown: &str,
+        fold: bool,
+    ) -> Result<(String, Option<Work>), super::work_tools::Refusal> {
+        use super::work_tools::Refusal;
+        let work = self.works.get(work).filter(|work| work.card.is_some()).ok_or(Refusal::NoThing)?;
+        let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
+        let pack = pack::of(self.lang(&origin.device));
+        // Words to the agent's task: a task with no folder, unless it was begun in one.
+        let reach = if executor.folder_of(&work.id).is_some() { AgentReach::Folder } else { AgentReach::NoFolder };
+        if let Some(refused) = self.agent_refused(&origin, reach, pack.work.system.agent_admin_only) {
+            return Err(Refusal::Said(refused));
+        }
+        // The reply belongs where the card is: the next work reports into the same chat.
+        let mut origin = origin;
+        origin.thread = work.origin.thread.clone();
+        let (words, next) = if work.going() {
+            if !Executor::add(executor.as_ref(), &work, said) {
+                let system = executor.who(&work).unwrap_or_default();
+                return Ok((fill(pack.work.system.no_tell, &[("system", &system)]), None));
+            }
+            let note = super::works::note_of(shown, origin.clone(), now_ms());
+            if let Some(going) = self.works.update(&work.id, |going| going.notes.push(note)) {
+                self.told(&going, "note");
+            }
+            (fill(pack.work.say.noted, &[("text", shown)]), None)
+        } else {
+            match self.follow_up(&work, said, origin.clone()) {
+                Some(followed) => {
+                    let (words, next) = followed?;
+                    (words, Some(next))
+                }
+                None => {
+                    let system = executor.who(&work).unwrap_or_default();
+                    return Ok((fill(pack.work.system.no_tell, &[("system", &system)]), None));
+                }
+            }
+        };
+        if fold {
+            let answered = self.works.update(&work.id, |work| {
+                if let Some(card) = work.card.as_mut() {
+                    card.replied = Some(shown.to_string());
+                }
+            });
+            if let Some(answered) = answered {
+                self.told(&answered, "replied");
+            }
+        }
+        if let Some(chat) = self.chat() {
+            chat.card_reply(&origin, &work, shown, &words, next.as_ref());
+        }
+        Ok((words, next))
+    }
+
     /// Words to an ended work of an agent of its own (docs/plans/own-agent/first-version.md): its talk goes on as a new
     /// work of the same title, and the agent gets the earlier talk with them. None: the work's system does not go on
-    /// after the end.
+    /// after the end. The words said and the new work.
     pub(super) fn follow_up(
         &self,
         work: &Work,
         text: &str,
         origin: Origin,
-    ) -> Option<Result<String, super::work_tools::Refusal>> {
+    ) -> Option<Result<(String, Work), super::work_tools::Refusal>> {
         use super::work_tools::Refusal;
         let executor = self.systems()?;
         let system = work.system.clone()?;
@@ -1015,8 +1112,8 @@ impl super::TalkLayer {
             return None;
         }
         let pack = pack::of(self.lang(&origin.device));
-        if !origin.admin() {
-            return Some(Err(Refusal::Said(pack.work.system.agent_admin_only.to_string())));
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, pack.work.system.agent_admin_only) {
+            return Some(Err(Refusal::Said(refused)));
         }
         let next = self.works.create(super::works::NewWork {
             kind: super::works::SYSTEM,
@@ -1037,7 +1134,7 @@ impl super::TalkLayer {
         let next = self.works.update(&next.id, |next| next.target = Some(started.target.clone())).unwrap_or(next);
         self.told(&next, "started");
         let who = executor.who_to(&next).unwrap_or(system);
-        Some(Ok(fill(pack.work.system.follows, &[("system", &who), ("title", &next.title)])))
+        Some(Ok((fill(pack.work.system.follows, &[("system", &who), ("title", &next.title)]), next)))
     }
 
     /// A work system's question holds one of its works: its words in the record, told to the panel (which says it
@@ -1501,6 +1598,74 @@ mod own_agent {
         assert_eq!(executor.anywhere().len(), 1);
     }
 
+    /// A tap on an agent's card (docs/plans/own-agent/result-cards.md, «Taps and replies»): while the work goes its
+    /// words wait for the end of the agent's turn; the end says the card's own words; after the end a reply begins the
+    /// next work with the earlier talk, and the card keeps the words it was answered with. Only the home's admin
+    /// replies, and a work with no card takes no reply.
+    #[tokio::test]
+    async fn a_reply_from_an_agents_card_goes_on_with_the_agent() {
+        use crate::talk::system::SystemState;
+        use crate::talk::works::WorkCard;
+        let layer = TalkLayer::new(None, EventBus::new());
+        let systems = Systems::new();
+        let can = Can { start: true, list: true, anywhere: true, tell_after: true, result: true, ..Can::default() };
+        let agent = Arc::new(StandIn::new("гермес", can));
+        systems.add(agent.clone());
+        let _executor = SystemExecutor::new(&layer, &systems, false);
+        layer.start_anywhere(admin(), "гермес", "найти фильмы на вечер").unwrap();
+        let of_agent =
+            || layer.works().all(None, None).into_iter().find(|work| work.system.as_deref() == Some("гермес"));
+        until("the agent's work", || {
+            of_agent().is_some_and(|work| work.target.as_deref().is_some_and(|target| !target.contains('~')))
+        })
+        .await;
+        let first = of_agent().unwrap();
+        let inside = first.target.as_deref().and_then(|target| target.split_once('/')).unwrap().1.to_string();
+        assert!(layer.reply_card(admin(), &first.id, "x", "x").is_err(), "no card, no reply");
+        let card = WorkCard {
+            parts: serde_json::json!({ "say": "Нашёл три фильма.", "items": [{ "title": "Тихий берег" }] }),
+            spoken: "Найти фильмы на вечер. Тихий берег".into(),
+            words: "Тихий берег".into(),
+            ..WorkCard::default()
+        };
+        layer.show_card(&first.id, card).expect("the work is there");
+
+        let said = "Нажата кнопка «Сеансы» у «Тихий берег».";
+        let (words, next) = layer.reply_card(admin(), &first.id, said, "Сеансы · «Тихий берег»").unwrap();
+        assert!(next.is_none(), "while it goes the words wait: {words}");
+        until("the words reach the agent", || agent.told(&inside) == [said]).await;
+        let mut guest = Origin::computer(Activator::Text);
+        guest.role = Some(Role::Guest);
+        assert!(layer.reply_card(guest.clone(), &first.id, said, "Сеансы").is_err(), "a guest gives the agent nothing");
+
+        agent.end(&inside, SystemState::Ready, "Вот что нашёл: три фильма, подробности ниже.");
+        until("it ends and is told", || layer.works().get(&first.id).is_some_and(|work| work.state == WorkState::Done))
+            .await;
+        let ended = layer.works().get(&first.id).unwrap();
+        let summary = ended.result.as_ref().and_then(|result| result.summary.clone());
+        assert_eq!(summary.as_deref(), Some("Нашёл три фильма."), "the end says the card's own words");
+
+        let (words, next) = layer.reply_card(admin(), &first.id, said, "Сеансы · «Тихий берег»").unwrap();
+        let next = next.expect("after the end a reply begins the next work");
+        assert_eq!((next.title.as_str(), next.brief.as_str()), (first.title.as_str(), said), "{words}");
+        let replied = layer.works().get(&first.id).and_then(|work| work.card).and_then(|card| card.replied);
+        assert_eq!(replied.as_deref(), Some("Сеансы · «Тихий берег»"));
+
+        // A window's message at the next work: its words reach the agent, and its card does not fold.
+        let target_of = || layer.works().get(&next.id).and_then(|work| work.target);
+        until("the next work begins in the agent", || target_of().is_some_and(|target| !target.contains('~'))).await;
+        let next_inside = target_of().and_then(|target| target.split_once('/').map(|(_, id)| id.to_string())).unwrap();
+        let window = WorkCard { view: Some("v1".into()), words: "Exa".into(), ..WorkCard::default() };
+        layer.show_card(&next.id, window).expect("the next work is there");
+        let from_window = "из окошка «Exa»: возьми второй";
+        assert!(layer.reply_window(guest, &next.id, from_window, from_window).is_err(), "a guest gives nothing");
+        layer.reply_window(admin(), &next.id, from_window, from_window).unwrap();
+        until("the window's words reach the agent", || agent.told(&next_inside).iter().any(|told| told == from_window))
+            .await;
+        let card = layer.works().get(&next.id).and_then(|work| work.card).unwrap();
+        assert_eq!(card.replied, None, "the window stays open");
+    }
+
     /// The reader takes «agent» as a task with no folder, and a phrase with the agent's name is read first.
     #[tokio::test]
     async fn the_reader_reads_a_task_for_the_agent() {
@@ -1530,5 +1695,185 @@ mod own_agent {
                 agent: Some("Гермеса".into())
             })
         );
+    }
+}
+
+/// The voice at a speaker and an agent (docs/plans/improvements.md, item 1): the admin's «Поручать агенту» says what
+/// the household's voice may give an agent — nothing, tasks with no folder (the default), or what the admin may. An
+/// agent's dangerous permission is never given by voice.
+#[cfg(test)]
+mod speaker_voice {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::core::events::EventBus;
+    use crate::core::identity::principal::household_principal;
+    use crate::core::identity::Role;
+    use crate::settings::definitions::{AgentByVoice, Household, HOUSEHOLD};
+    use crate::settings::SettingsService;
+    use crate::talk::ready::Answer;
+    use crate::talk::system::stand_in::StandIn;
+    use crate::talk::TalkLayer;
+
+    async fn until(what: &str, check: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !check() {
+            assert!(std::time::Instant::now() < end, "timed out waiting: {what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// A layer with the gateway's settings, the admin's choice for the household's voice in them; none — never set.
+    fn layer_with(agent: Option<AgentByVoice>) -> Arc<TalkLayer> {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let settings = Arc::new(SettingsService::new(Arc::new(crate::storage::Db::memory()), EventBus::new()));
+        if let Some(agent) = agent {
+            let household = Household { role: Role::Member, restrictions: Default::default(), agent };
+            settings.set(&HOUSEHOLD, &household, None).unwrap();
+        }
+        layer.keep_words_in(settings);
+        layer
+    }
+
+    /// The household's voice at a speaker, as the station's session makes it.
+    fn speaker() -> Origin {
+        Origin::station("kitchen", true).of(&household_principal(Role::Member, None))
+    }
+
+    fn admin() -> Origin {
+        let mut origin = Origin::computer(Activator::Text);
+        origin.role = Some(Role::Admin);
+        origin
+    }
+
+    fn with_agent(layer: &Arc<TalkLayer>) -> (Arc<StandIn>, Arc<SystemExecutor>) {
+        let systems = Systems::new();
+        let can = Can { start: true, list: true, anywhere: true, tell_after: true, result: true, ..Can::default() };
+        let agent = Arc::new(StandIn::new("гермес", can));
+        systems.add(agent.clone());
+        (agent, SystemExecutor::new(layer, &systems, false))
+    }
+
+    fn give(layer: &TalkLayer, origin: Origin) -> String {
+        layer
+            .start_folder_said(origin, "дай ссылки на платы с Лазады", None, Some("гермес"))
+            .unwrap_or_else(|refusal| refusal.for_person(pack::of(crate::memory::text::Lang::Ru)))
+    }
+
+    #[test]
+    fn the_household_is_marked_and_a_person_is_not() {
+        assert!(speaker().household);
+        assert!(!speaker().admin());
+        let member = crate::core::identity::principal::user_principal("p-1", "Аня", Role::Member, None);
+        assert!(!Origin::computer(Activator::Text).of(&member).household);
+    }
+
+    /// «Нельзя»: as before, the voice at a speaker gives an agent nothing; «Безопасное» (the default, set or never
+    /// set) and «Всё, как администратору»: a task with no folder goes. A member signed in at the panel is not the
+    /// household's voice: only the admin's, as before.
+    #[tokio::test]
+    async fn a_task_with_no_folder_goes_as_the_admin_set_it() {
+        let layer = layer_with(Some(AgentByVoice::No));
+        let _agent = with_agent(&layer);
+        assert_eq!(
+            give(&layer, speaker()),
+            "Голосом у колонки агенту поручать нельзя. Это разрешает администратор в пульте."
+        );
+        assert!(layer.works().all(None, None).is_empty(), "nothing began");
+
+        for agent in [None, Some(AgentByVoice::Safe), Some(AgentByVoice::All)] {
+            let layer = layer_with(agent);
+            let _agent = with_agent(&layer);
+            assert_eq!(
+                give(&layer, speaker()),
+                "Передала Stand-in гермес: «Дай ссылки на платы с Лазады». Скажу, когда закончит.",
+                "{agent:?}"
+            );
+        }
+
+        let layer = layer_with(Some(AgentByVoice::All));
+        let _agent = with_agent(&layer);
+        let mut member = Origin::computer(Activator::Text);
+        member.role = Some(Role::Member);
+        assert_eq!(give(&layer, member), "Поручить агенту может только администратор дома.");
+    }
+
+    /// No settings to read: the voice at a speaker gives nothing, a failing store must not widen anyone's rights.
+    #[tokio::test]
+    async fn no_settings_give_nothing() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let _agent = with_agent(&layer);
+        assert_eq!(
+            give(&layer, speaker()),
+            "Голосом у колонки агенту поручать нельзя. Это разрешает администратор в пульте."
+        );
+    }
+
+    /// Words to the agent's task from its card follow the same setting: «Безопасное» takes them, «Нельзя» does not.
+    #[tokio::test]
+    async fn a_reply_at_an_agents_card_follows_the_setting() {
+        use crate::talk::works::WorkCard;
+        for (agent, goes) in [(AgentByVoice::Safe, true), (AgentByVoice::No, false)] {
+            let layer = layer_with(Some(agent));
+            let (stand_in, _executor) = with_agent(&layer);
+            layer.start_anywhere(admin(), "гермес", "найти фильмы на вечер").unwrap();
+            let of_agent = || layer.works().all(None, None).into_iter().next();
+            until("the agent's work", || {
+                of_agent().is_some_and(|work| work.target.as_deref().is_some_and(|target| !target.contains('~')))
+            })
+            .await;
+            let work = of_agent().unwrap();
+            let inside = work.target.as_deref().and_then(|target| target.split_once('/')).unwrap().1.to_string();
+            let card = WorkCard { words: "Тихий берег".into(), ..WorkCard::default() };
+            layer.show_card(&work.id, card).expect("the work is there");
+            let said = "возьми второй";
+            let replied = layer.reply_card(speaker(), &work.id, said, said);
+            assert_eq!(replied.is_ok(), goes, "{agent:?}");
+            if goes {
+                until("the words reach the agent", || stand_in.told(&inside) == [said]).await;
+            }
+        }
+    }
+
+    /// An agent's question of rights: by the voice at a speaker only at «Всё, как администратору», and even then a
+    /// dangerous one only by a tap in the panel.
+    #[tokio::test]
+    async fn the_voice_at_a_speaker_answers_a_permission_only_as_the_admin_and_never_a_dangerous_one() {
+        for agent in [AgentByVoice::No, AgentByVoice::Safe, AgentByVoice::All] {
+            let layer = layer_with(Some(agent));
+            let systems = Systems::new();
+            let system = Arc::new(StandIn::full("claude-code"));
+            systems.add(system.clone());
+            SystemExecutor::new(&layer, &systems, false);
+            let id = system.begin_outside("Тесты сайта");
+            let target = format!("claude-code/{id}");
+            until("the work", || layer.works().of_target(SYSTEM_EXECUTOR, &target).is_some()).await;
+            let work = layer.works().of_target(SYSTEM_EXECUTOR, &target).unwrap();
+            let asks = || layer.works().get(&work.id).and_then(|work| work.question);
+
+            let dangerous = system.ask(&id, "Bash: git push origin HEAD", true);
+            until("the dangerous question", || asks().is_some()).await;
+            let said = layer.answer(speaker(), &work.id, Kind::Permission, false, Answer::Yes).await;
+            let refused = if agent == AgentByVoice::All {
+                "Это разрешают только кнопкой в пульте."
+            } else {
+                "Голосом у колонки агенту не разрешают. Это делает администратор в пульте."
+            };
+            assert_eq!(said, refused, "{agent:?}");
+            assert!(!system.replies().iter().any(|(asked, _)| *asked == dangerous), "{agent:?}: never by voice");
+            layer.answer(admin(), &work.id, Kind::Permission, false, Answer::No).await;
+            until("the refusal", || system.replies().contains(&(dangerous.clone(), Reply::No))).await;
+
+            let plain = system.ask(&id, "Bash: npm test", false);
+            until("the plain question", || asks().is_some()).await;
+            let said = layer.answer(speaker(), &work.id, Kind::Permission, false, Answer::Yes).await;
+            if agent == AgentByVoice::All {
+                assert_eq!(said, "Разрешаю.");
+                until("the reply", || system.replies().contains(&(plain.clone(), Reply::Yes))).await;
+            } else {
+                assert_eq!(said, refused, "{agent:?}");
+                assert!(!system.replies().iter().any(|(asked, _)| *asked == plain), "{agent:?}");
+            }
+        }
     }
 }

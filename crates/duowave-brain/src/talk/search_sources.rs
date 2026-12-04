@@ -46,6 +46,8 @@ pub fn when(at: u64) -> String {
 pub fn work_row(work: &Work) -> Row {
     let mut parts = vec![work.brief.clone()];
     parts.extend(work.notes.iter().map(|note| note.text.clone()));
+    // An agent's card: «что агент нашёл про кино» finds the work by a film's name (docs/plans/own-agent/result-cards.md).
+    parts.extend(work.card.as_ref().map(|card| card.words.clone()));
     if let Some(result) = &work.result {
         parts.push(result.line.clone());
         parts.extend(result.summary.clone());
@@ -92,6 +94,10 @@ fn work_text(work: &Work) -> String {
     lines.push(format!("Wish: {}", work.brief));
     for note in &work.notes {
         lines.push(format!("Added: {}", note.text));
+    }
+    // The agent's card first: «дай ссылки на то, что он нашёл» is answered from it, with no new task.
+    if let Some(card) = work.card.as_ref().filter(|card| !card.words.trim().is_empty()) {
+        lines.push(format!("Its card, what it found:\n{}", card.words));
     }
     if let Some(result) = &work.result {
         if !result.line.trim().is_empty() {

@@ -191,6 +191,10 @@ pub enum LineCard {
         #[serde(skip_serializing_if = "Option::is_none")]
         answer: Option<Value>,
     },
+    /// The window of an MCP tool's call, under the answer (docs/plans/mcp-apps.md, stage 2): the panel opens the view
+    /// (`/mcp-view/<view>`) while it is `alive`; once it is gone (closed, an hour passed) the line shows the tool's
+    /// text and «Окно закрыто».
+    View { view: String, server: String, tool: String, text: String, alive: bool },
 }
 
 /// One thing to do on a card. Its chat is read when the line is drawn: a renamed project shows its new name.
@@ -438,6 +442,7 @@ fn draw(
                     .and_then(Value::as_str)
                     .map(|title| LineCard::Key { title: title.to_string() }),
                 Some(crate::talk::offers::KIND) => offers_of(chat, line),
+                Some(crate::talk::chat::VIEW) => view_of_line(chat, line),
                 Some(crate::talk::attach::CARD) => line
                     .card
                     .as_ref()
@@ -517,6 +522,23 @@ async fn offer_answer(
     let answer = crate::talk::offers::Answer::of(&body)
         .ok_or_else(|| ApiError::bad_request(crate::tr!("Ответ карточки: start, decline или resume.")))?;
     Ok(ok(crate::talk::offers::answer(&chat, &principal, line, answer, now_ms())?))
+}
+
+/// A window's line as the panel draws it: its view, and whether the view is still open.
+fn view_of_line(chat: &Chat, line: &Message) -> Option<LineCard> {
+    let card = line.card.as_ref()?;
+    let text = |key: &str| card.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let view = text("view");
+    if view.is_empty() {
+        return None;
+    }
+    Some(LineCard::View {
+        alive: chat.view_alive(&view),
+        view,
+        server: text("server"),
+        tool: text("tool"),
+        text: text("text"),
+    })
 }
 
 /// The work a line carries, and when it began (a work's id can come again after a month).
@@ -612,5 +634,34 @@ mod tests {
         assert_eq!(folder_name("..."), "Project");
         assert_eq!(folder_name("a\u{0}b"), "a b");
         assert_eq!(folder_name(&"я".repeat(90)).chars().count(), 60);
+    }
+
+    /// docs/plans/mcp-apps.md, stage 2: a window's line opens its view while it is open; once it is gone (closed, an
+    /// hour passed, the gateway started again), the line shows the tool's text.
+    #[test]
+    fn a_windows_line_shows_the_tools_text_once_its_view_is_gone() {
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = crate::core::events::EventBus::new();
+        let chat = Chat::new(db.clone(), events.clone(), TalkLayer::new(Some(db), events), None);
+        let card = json!({ "kind": "view", "view": "v1", "server": "Charts", "tool": "Chart", "text": "chart done" });
+        let mut gone = card.clone();
+        gone["alive"] = json!(false);
+        let line = Message {
+            id: 1,
+            thread: "t".into(),
+            at: 1,
+            who: Who::Character,
+            text: String::new(),
+            card: Some(card),
+            channel: None,
+            device: None,
+            said_by: None,
+            request: None,
+            episode_id: None,
+        };
+        let drawn = |chat: &Chat| serde_json::to_value(view_of_line(chat, &line)).unwrap();
+        assert_eq!(drawn(&chat), gone);
+        chat.set_view_alive(Arc::new(|id: &str| id == "v1"));
+        assert_eq!(drawn(&chat)["alive"], json!(true));
     }
 }

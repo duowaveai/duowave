@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use super::asked::{Kind, Pending, ANSWER_FOR};
 use super::executor::{ByVoice, Put};
-use super::layer::TalkLayer;
+use super::layer::{AgentReach, TalkLayer};
 use super::origin::{Origin, COMPUTER};
 use super::pack::{self, fill, Pack};
 use super::work_tools::{in_sentence, Refusal};
@@ -502,8 +502,8 @@ impl TalkLayer {
             (Kind::Permission, answer) => {
                 let words = &pack.work.system;
                 let Some(work) = self.works.get(id) else { return words.gone.to_string() };
-                if !origin.admin() {
-                    return words.admin_only.to_string();
+                if let Some(refused) = self.agent_refused(&origin, AgentReach::Permission, words.admin_only) {
+                    return refused;
                 }
                 let Some(executor) = self.executor(&work.executor) else { return words.gone.to_string() };
                 let yes = matches!(answer, Answer::Yes | Answer::Fit);
@@ -738,8 +738,8 @@ impl TalkLayer {
         self.acted_on(&origin.device, id);
         let pack = pack::of(self.lang(&origin.device));
         let words = &pack.work.system;
-        if !origin.admin() {
-            return Some(words.admin_only.to_string());
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::Permission, words.admin_only) {
+            return Some(refused);
         }
         let Some(executor) = self.executor(&work.executor) else { return Some(words.gone.to_string()) };
         let by_voice = origin.via == super::origin::Via::Voice;

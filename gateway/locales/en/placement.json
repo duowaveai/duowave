@@ -46,6 +46,7 @@
  "Колонка не связана с этим компьютером: нет ключа пары.": "The speaker is not linked to this computer: there is no pair key.",
  "Колонка «{name}» не ответила вовремя — попробуйте ещё раз.": "The speaker “{name}” did not answer in time — try again.",
  "Колонка оборвала ответ: {error}": "The speaker cut the answer short: {error}",
+ "Колонка прислала окошко без его ограничений.": "The speaker sent a window without its limits.",
  "Настройки этой колонки хранятся на компьютере: меняйте их в пульте компьютера, он пришлёт их колонке.": "This speaker's settings are kept on the computer: change them in the computer's panel, and it will send them to the speaker.",
  "Настройки этой колонки пока хранятся на компьютере и уходят на неё отсюда: правка в её окне пропала бы при следующей отправке. Сначала верните их на колонку: «Настройки» → «Колонка» → «Вернуть настройки на колонку».": "This speaker's settings are kept on the computer for now and are sent to it from here: an edit in its own window would be lost on the next send. First bring them back to the speaker: “Settings” → “Speaker” → “Bring settings back to the speaker”.",
  "Ключ пары отдаётся администратору, вошедшему в пульт самой колонки.": "The pair key is given to an administrator signed in to the speaker's own panel.",
@@ -94,6 +95,7 @@
  "Колонка не приняла последние настройки компьютера: {why}": "The speaker did not accept the computer's latest settings: {why}",
  "не вижу адрес этого компьютера в домашней сети": "Can't see this computer's address on the home network.",
  " с {at}": " since {at}",
+ "Колонка не принимает ключ пары этого компьютера: похоже, её переустановили или сбросили. Свяжите их заново по паролю пульта колонки.": "The speaker does not take this computer's pair key: it looks like it was reinstalled or reset. Link them again with the speaker panel's password.",
  "Хаб на колонке не отвечает{since}. Колонка выключена, перезагружается, её сбросили — или DuoWave не поднимается и страховка вернула её Яндексу. «Проверить» скажет.": "The hub on the speaker is not responding{since}. The speaker may be off, rebooting or reset. Or DuoWave does not start and the safeguard returned the speaker to stock. “Check” will tell.",
  "Голос колонки снова у Яндекса, мимо её хаба: её вернула прошивка, страховка или кнопка «Отдать голос Яндексу». «Вернуть голос DuoWave» — обратно.": "The speaker's voice goes to its own assistant again, bypassing its hub. The firmware, the safeguard or the button that gives the voice back did this. “Bring back DuoWave's voice” puts it back.",
  "Голос колонки идёт не в её хаб.": "The speaker's voice does not go to its hub.",
@@ -552,5 +554,6 @@
  "Кода первой настройки в журнале колонки пока нет. Последние строки журнала:": "No first-setup code in the speaker's log yet. The last lines of the log:",
  "Это ненастоящая колонка: файлов прошивки и перезагрузки у неё нет.": "This is a pretend speaker: it has no firmware files and no reboot.",
  "ability: hearing, voice или model.": "ability: hearing, voice or model.",
- "Это устройство само этого не делает: выберите Турбо.": "This device does not do it by itself: choose a Turbo."
+ "Это устройство само этого не делает: выберите Турбо.": "This device does not do it by itself: choose a Turbo.",
+ "скачивание стоит, за минуту не пришло ничего. Проверьте интернет и попробуйте ещё раз.": "the download stands still, nothing came for a minute. Check the internet and try again."
 }

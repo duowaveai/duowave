@@ -12,7 +12,7 @@ use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::principal::{household_principal, Principal, Restrictions};
 use crate::core::identity::roles::Role;
 use crate::platform::http::ApiError;
-use crate::settings::definitions::{Household, HOUSEHOLD};
+use crate::settings::definitions::{AgentByVoice, Household, HOUSEHOLD};
 use crate::settings::SettingsService;
 
 /// What a voice request knows about itself when the gateway asks who spoke.
@@ -33,10 +33,10 @@ pub struct HouseholdService {
 }
 
 impl HouseholdService {
-    /// The household's voice as stored. Until a read succeeds it is a guest — the least — never the member it is
-    /// by default: a database that fails must not widen anyone's rights.
+    /// The household's voice as stored. Until a read succeeds it is a guest that gives an agent nothing — the least —
+    /// never the member it is by default: a database that fails must not widen anyone's rights.
     pub fn new(settings: Arc<SettingsService>) -> HouseholdService {
-        let config = Household { role: Role::Guest, restrictions: Restrictions::default() };
+        let config = Household { role: Role::Guest, restrictions: Restrictions::default(), agent: AgentByVoice::No };
         let principal = household_principal(config.role, Some(&config.restrictions));
         let service = HouseholdService { settings, current: RwLock::new(Current { config, principal }) };
         service.refresh();
@@ -79,7 +79,14 @@ impl HouseholdService {
             None => current.restrictions,
             Some(value) => clean_restrictions(Some(value)),
         };
-        self.settings.set(&HOUSEHOLD, &Household { role, restrictions }, actor)?;
+        let agent = match input.get("agent") {
+            None => current.agent,
+            Some(value) => value
+                .as_str()
+                .and_then(AgentByVoice::parse)
+                .ok_or_else(|| ApiError::bad_request(crate::tr!("agent: no, safe или all")))?,
+        };
+        self.settings.set(&HOUSEHOLD, &Household { role, restrictions, agent }, actor)?;
         self.refresh();
         Ok(self.view())
     }
@@ -98,8 +105,11 @@ impl HouseholdService {
                 // The household's voice is never an admin, whatever a hand edit says.
                 role: if stored.role == Role::Admin { Role::Member } else { stored.role },
                 restrictions: clean_restrictions(serde_json::to_value(&stored.restrictions).ok().as_ref()),
+                agent: stored.agent,
             },
-            None => Household { role: Role::Member, restrictions: Restrictions::default() },
+            None => {
+                Household { role: Role::Member, restrictions: Restrictions::default(), agent: AgentByVoice::default() }
+            }
         };
         let principal = household_principal(config.role, Some(&config.restrictions));
         *self.current.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Current { config, principal };
@@ -143,6 +153,22 @@ mod tests {
         assert_eq!((view.role, view.restrictions), (Role::Guest, Restrictions::default()));
     }
 
+    /// «Поручать агенту» (docs/plans/improvements.md, item 1): tasks with no folder by default; the admin's choice is
+    /// kept beside the role, an unknown one refused.
+    #[test]
+    fn keeps_what_the_households_voice_may_give_an_agent() {
+        let (household, _) = service();
+        assert_eq!(household.view().agent, AgentByVoice::Safe);
+        let view = household.set(&input(json!({"agent": "all"})), None).unwrap();
+        assert_eq!((view.role, view.agent), (Role::Member, AgentByVoice::All));
+        let view = household.set(&input(json!({"role": "guest"})), None).unwrap();
+        assert_eq!((view.role, view.agent), (Role::Guest, AgentByVoice::All), "the role alone leaves it");
+        let refused = household.set(&input(json!({"agent": "everything"})), None).unwrap_err();
+        assert_eq!(refused.message, "agent: no, safe или all");
+        assert_eq!(household.view().agent, AgentByVoice::All);
+        assert_eq!(serde_json::to_value(household.view()).unwrap()["agent"], json!("all"));
+    }
+
     #[test]
     fn keeps_the_households_voice_when_its_setting_cannot_be_read_and_starts_closed() {
         let db = Arc::new(Db::memory());
@@ -168,7 +194,11 @@ mod tests {
             assert_eq!(refused.message, "role: member или guest — голос дома не администратор");
         }
         settings
-            .set(&HOUSEHOLD, &Household { role: Role::Admin, restrictions: Restrictions::default() }, None)
+            .set(
+                &HOUSEHOLD,
+                &Household { role: Role::Admin, restrictions: Restrictions::default(), agent: AgentByVoice::Safe },
+                None,
+            )
             .unwrap();
         household.refresh();
         assert_eq!(household.view().role, Role::Member);
@@ -181,7 +211,11 @@ mod tests {
         let household = Arc::new(HouseholdService::new(settings.clone()));
         household.start(&events);
         settings
-            .set(&HOUSEHOLD, &Household { role: Role::Guest, restrictions: Restrictions::default() }, None)
+            .set(
+                &HOUSEHOLD,
+                &Household { role: Role::Guest, restrictions: Restrictions::default(), agent: AgentByVoice::Safe },
+                None,
+            )
             .unwrap();
         for _ in 0..20 {
             tokio::task::yield_now().await;

@@ -221,6 +221,20 @@ events! {
         place: String,
         device: String,
     }
+    /// The pill over the windows asked for DuoWave's window: «Показать» at a work's card (`kind` `work`,
+    /// docs/plans/own-agent/result-cards.md, decision 7), «Открыть» where a tool's window stands (`kind` `place`, `id`
+    /// `chat` or a project's thread, docs/plans/mcp-apps.md, decision 1). The panels of this computer open the chat
+    /// there. Never the words.
+    TalkOpen = "talk.open" {
+        kind: String,
+        id: String,
+    }
+    /// A request's answer made a tool's window (docs/plans/mcp-apps.md, stage 2): its line stands in `place`, `chat`
+    /// or a project's thread. The pill gives that answer «Открыть».
+    TalkView = "talk.view" {
+        request: String,
+        place: String,
+    }
     /// A long task of an app moved (src/tasks): the panel reads the app's tasks again. The change: `started`,
     /// `progress` (at most twice a second per task), `cancelling` (a person asked to cancel it), how it ended —
     /// `done`, `failed`, `cancelled`, `interrupted` — and `forgotten` (old tasks went; `task` is empty). Never what

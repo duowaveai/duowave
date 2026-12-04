@@ -97,6 +97,8 @@ export default {
 
     // Пилюля (voice/pill.tsx, screens/voice-strip.tsx, docs/plans/voice-pill.md).
     pillOpen: 'Открыть DuoWave',
+    // У ответа с окном инструмента: DuoWave открывается там, где стоит окно (docs/plans/mcp-apps.md, решение 1).
+    pillOpenWindow: 'Открыть',
     pillHint: 'Держите и говорите. Отпустите, и я отвечу.',
     pillStop: 'Стоп',
     pillInterrupt: (key: string) => `Перебить голосом или ${key}`,

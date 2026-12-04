@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::core::identity::principal::Principal;
+use crate::core::identity::principal::{Principal, PrincipalKind};
 use crate::core::identity::Role;
 
 /// The device of a talk without a station: the journal's requests carry it, and the talk's state is kept under it.
@@ -115,6 +115,10 @@ pub struct Origin {
     /// stage 5). Not kept in the records: read back, it is unknown.
     #[serde(skip)]
     pub role: Option<Role>,
+    /// Said by the household's voice (`of`): anyone in the room with a speaker, while nobody is recognised. What it
+    /// may give an agent is the admin's setting (docs/plans/improvements.md, item 1). Not kept in the records.
+    #[serde(skip)]
+    pub household: bool,
 }
 
 impl Origin {
@@ -131,6 +135,7 @@ impl Origin {
             why: None,
             thread: None,
             role: None,
+            household: false,
         }
     }
 
@@ -147,6 +152,7 @@ impl Origin {
             why: None,
             thread: None,
             role: None,
+            household: false,
         }
     }
 
@@ -165,6 +171,7 @@ impl Origin {
             why: None,
             thread: None,
             role: None,
+            household: false,
         }
     }
 
@@ -184,6 +191,7 @@ impl Origin {
     pub fn of(self, principal: &Principal) -> Origin {
         let mut origin = self.by(Some(principal.name.clone()));
         origin.role = principal.role;
+        origin.household = principal.kind == PrincipalKind::Household;
         origin
     }
 

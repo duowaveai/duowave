@@ -10,7 +10,7 @@
 import { Fragment, type ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { ChatCardView, ChatDraft, ChatFileView, ChatLineView, ChatOfferItem, ChatPageView, ClientCardView, DraftView, ThreadView, api, fetchFolderPreview, fetchHeldPreview, problemOf } from '../api';
+import { ChatCardView, ChatDraft, ChatFileView, ChatLineView, ChatOfferItem, ChatPageView, ClientCardView, DraftView, ShownCardView, ThreadView, api, fetchFolderPreview, fetchHeldPreview, problemOf } from '../api';
 import { CardView, drawable, type CardData } from '../cards/card';
 import { intoKeyField, noteTalkChange, offerKeyField, onPhone, talkThread, useNarrow, useTalkVersion } from '../chat/state';
 import { Pending, sendLine, usePending } from '../chat/send';
@@ -29,6 +29,7 @@ import { micOn, onMic, toggleListening } from '../voice/mic';
 import { useMicHold } from '../voice/phrases';
 import { Example, faceWord } from './draft-tile';
 import { CharacterMark } from '../face/mark';
+import { McpView, McpViewGone } from '../mcp-view/view';
 import '../kit/areas/chat.css';
 // What is left of the old chat stylesheet styles other files (the former shell's places, «Сейчас»): see its header.
 import '../ui/chat.css';
@@ -236,7 +237,7 @@ export function Conversation({ thread, empty, onFit }: { thread: string; empty?:
                 {lines.map((line, at) => (
                     <Fragment key={line.id}>
                         {dayOf(line.at) !== (at > 0 ? dayOf(lines[at - 1].at) : null) && line.card?.kind !== 'day' && <DayMark at={line.at} />}
-                        <Said line={line} thread={thread} onFit={onFit} />
+                        <Said line={line} thread={thread} project={page.thread.kind === 'project' ? thread : undefined} onFit={onFit} />
                     </Fragment>
                 ))}
                 {shown.map((item) => (
@@ -312,10 +313,23 @@ function Person({ text, from, pending, files }: { text: string; from: ComponentC
 }
 
 /** The character's words at its small mark; a work's card under them. */
-function Character({ text, live, tone, children }: { text?: string; live?: boolean; tone?: 'quiet' | 'error'; children?: ComponentChildren }) {
+function Character({
+    text,
+    live,
+    tone,
+    mark = true,
+    children,
+}: {
+    text?: string;
+    live?: boolean;
+    tone?: 'quiet' | 'error';
+    /** No mark: the line goes on from the answer above it (a tool's window under the answer). */
+    mark?: boolean;
+    children?: ComponentChildren;
+}) {
     return (
         <div class="k-chat-char">
-            <CharacterMark size={24} live={live} />
+            {mark && <CharacterMark size={24} live={live} />}
             {text && <p class={`k-chat-char-text${tone ? ` is-${tone}` : ''}`}>{text}</p>}
             {children && <div class="k-chat-char-card">{children}</div>}
         </div>
@@ -344,8 +358,10 @@ function SentFiles({ files }: { files: ChatFileView[] }) {
     );
 }
 
-/** One line of the talk. */
-function Said({ line, thread, onFit }: { line: ChatLineView; thread: string; onFit?: (fitting: Fitting) => void }) {
+/**
+ * One line of the talk. `project` — the project whose talk it is (none — the general chat): a window's words go there.
+ */
+function Said({ line, thread, project, onFit }: { line: ChatLineView; thread: string; project?: string; onFit?: (fitting: Fitting) => void }) {
     if (line.card?.kind === 'day') return <DayLine day={line.card.day} text={line.text} />;
     if (line.who === 'system') {
         if (line.card?.kind === 'key') return <Folded title={tr.chat.keySaved(line.card.title)} />;
@@ -367,6 +383,15 @@ function Said({ line, thread, onFit }: { line: ChatLineView; thread: string; onF
             />
         );
     }
+    if (line.card?.kind === 'view') {
+        // A tool's window under the answer (docs/plans/mcp-apps.md, stage 2): its words go into this talk, as typed.
+        const view = line.card;
+        return (
+            <Character mark={false}>
+                <McpView id={view.view} alive={view.alive} text={view.text} server={view.server} tool={view.tool} onPhrase={(phrase) => sendLine(phrase, project)} />
+            </Character>
+        );
+    }
     if (line.card?.kind === 'offers') {
         // An answered card is one line: the greeting above it has done its work.
         return (
@@ -375,7 +400,11 @@ function Said({ line, thread, onFit }: { line: ChatLineView; thread: string; onF
             </Character>
         );
     }
-    return <Character text={line.text}>{line.card?.kind === 'work' && <WorkCard card={line.card} thread={thread} at={line.at} onFit={onFit} />}</Character>;
+    return (
+        <Character text={line.text}>
+            {line.card?.kind === 'work' && <WorkCard card={line.card} thread={thread} project={project} at={line.at} onFit={onFit} />}
+        </Character>
+    );
 }
 
 /** Набранная фраза и растущий ответ, пока шлюз их не записал. */
@@ -611,7 +640,19 @@ const plainRows = (rows: CardData['rows']): boolean => !!rows?.length && rows.ev
  * «Стоп» and a line of progress; a question has its words, the answers and «Ответить голосом»; a widget stands on the
  * dotted ground with «Поставить на стол · Примерить · Поправить»; a result says «готово». The main button is dark.
  */
-function WorkCard({ card, thread, at, onFit }: { card: WorkCardView; thread: string; at: number; onFit?: (fitting: Fitting) => void }) {
+function WorkCard({
+    card,
+    thread,
+    project,
+    at,
+    onFit,
+}: {
+    card: WorkCardView;
+    thread: string;
+    project?: string;
+    at: number;
+    onFit?: (fitting: Fitting) => void;
+}) {
     const t = tr.chat;
     const panel = usePanel();
     const small = useNarrow();
@@ -700,6 +741,7 @@ function WorkCard({ card, thread, at, onFit }: { card: WorkCardView; thread: str
                     {row.text}
                 </p>
             ))}
+            {item.shown && <ShownCard shown={item.shown} tap={tap} busy={busy} project={project} />}
             {draft && <DraftStage draft={draft} title={item.title} />}
             {drawable(rest) ? <CardView app="client" card={rest} tap={tap} busy={busy} /> : parts.empty && <p class="k-sub">{parts.empty}</p>}
             {keys.map((need) => (
@@ -761,6 +803,32 @@ function WorkCard({ card, thread, at, onFit }: { card: WorkCardView; thread: str
                 </p>
             )}
         </Card>
+    );
+}
+
+/**
+ * An agent's card under its work's phrase (docs/plans/own-agent/result-cards.md): what it found, as things, numbers or
+ * a file, in the card's parts. A button sends the agent its words. Once replied to, the card folds into a line with a
+ * tick and the reply's words. A server's window at the work (docs/plans/mcp-apps.md) stands in place of the parts while
+ * it is open, and its words go to the agent. Once the window is gone: the tool's words and «Окно закрыто».
+ */
+function ShownCard({ shown, tap, busy, project }: { shown: ShownCardView; tap: (fn: string, input?: unknown) => void; busy: boolean; project?: string }) {
+    if (shown.replied) return <Folded title={shown.replied} label={shown.title} />;
+    return (
+        <>
+            {shown.title && (
+                <p class="k-chat-text">
+                    <b>{shown.title}</b>
+                </p>
+            )}
+            {shown.view ? (
+                <McpView id={shown.view} text={shown.text} flat onPhrase={(phrase) => sendLine(phrase, project)} onSent={() => noteTalkChange('talk.changed')} />
+            ) : shown.text ? (
+                <McpViewGone text={shown.text} flat />
+            ) : (
+                <CardView app="client" card={shown.parts as CardData} tap={tap} busy={busy} />
+            )}
+        </>
     );
 }
 

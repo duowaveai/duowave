@@ -10,6 +10,8 @@
 //! - `files/home/Connected/<имя>/…` — what a person attached: a drive, a folder dropped on the desk or picked.
 //! - `files/person/<id>/…` — a person's: personal, open only to a link made for it.
 //! - `files/project/<id>/…` — a project's, in the home folder's Projects.
+//! - `files/work/<id>/…` — a work's: the pictures and files DuoWave took for an agent's card (mcp/agent_media.rs).
+//!   Read only; every person who sees the chat reads it as their own, no app or agent sees it.
 //!
 //! Removing a file of the household's, a person's or a project's puts it in the bin for a week.
 
@@ -37,13 +39,16 @@ use crate::bus::address::{self, Address};
 use crate::bus::provider::{BusError, Handle, Letter, Participant, Provider};
 use crate::bus::trail::Authority;
 use crate::bus::{Bus, Level};
+use crate::core::identity::permissions::use_of;
 use crate::core::identity::roles::Role;
 use crate::gateway::media::{self, kind::Kind as MediaKind, Grant, MediaEngine};
+use crate::skills::capabilities::CapabilityName;
 use drives::Drives;
 use rules::{Folders, Rule};
 
 pub use places::{
-    AttachedPlace, Kind, Places, Spot, ATTACHED, BIN_TTL, CONTENT_FOLDERS, HOME_FOLDERS, PROJECTS, TMP_TTL,
+    work_id, AttachedPlace, Kind, Places, Spot, ATTACHED, BIN_TTL, CONTENT_FOLDERS, HOME_FOLDERS, PROJECTS, TMP_TTL,
+    WORKS,
 };
 
 /// A file read or written through a letter at most: JSON carries it, the app's memory holds it.
@@ -209,10 +214,11 @@ impl Files {
     }
 
     /// A key of the engine to one file of a folder, for whoever the letter is from: an app's — its; a folder the
-    /// household keeps at home (no «и вне дома») opens on the home network only, an app's or a person's own anywhere.
+    /// household keeps at home (no «и вне дома») opens on the home network only, an app's or a person's own anywhere,
+    /// and a work's wherever the chat opens.
     fn link(&self, spot: &Spot, letter: &Letter, file: &Path, probe: bool) -> Result<Value, String> {
         let app = (letter.from.kind() == address::APP).then(|| letter.from.name().unwrap_or_default().to_string());
-        let home_only = !matches!(spot.kind, Kind::App | Kind::Person) && !self.rule(&spot.folder).remote;
+        let home_only = !matches!(spot.kind, Kind::App | Kind::Person | Kind::Work) && !self.rule(&spot.folder).remote;
         let mut link = self.media.give(file, Grant { app, home_only })?;
         if probe && link.kind != MediaKind::Image {
             link.duration = media::probe::duration(file, link.sniffed());
@@ -368,6 +374,7 @@ impl Files {
             ["home", _, item] => item.to_string(),
             ["person", id] => crate::tr!("личное {id}", id = id),
             ["project", id] => crate::tr!("проект {id}", id = id),
+            [WORKS, id] => crate::tr!("работа {id}", id = id),
             _ => folder.to_string(),
         }
     }
@@ -442,7 +449,8 @@ impl Files {
     /// a model in the cloud reads only a folder ticked for it. Asked for the home's folders at its Турбо too
     /// (`home::turbo_devices::files`).
     pub fn word(&self, spot: &Spot, letter: &Letter) -> Result<(), BusError> {
-        if matches!(spot.kind, Kind::App | Kind::Person) {
+        // An app's, a person's and a work's folders are no household's folder: no ticks of «Папки» for them.
+        if matches!(spot.kind, Kind::App | Kind::Person | Kind::Work) {
             return Ok(());
         }
         let rule = self.rule(&spot.folder);
@@ -829,14 +837,22 @@ impl Provider for Files {
 
     fn handles(&self, address: &Address) -> Vec<Handle> {
         let Some(spot) = self.places.spot(address) else { return Vec::new() };
-        // A folder of the home folder is open to the roles the household ticked (an app's and a person's are theirs).
-        let roles = (!matches!(spot.kind, Kind::App | Kind::Person)).then(|| self.rule(&spot.folder).roles);
+        // A folder of the home folder is open to the roles the household ticked (an app's and a person's are theirs, a
+        // work's is the chat's).
+        let roles =
+            (!matches!(spot.kind, Kind::App | Kind::Person | Kind::Work)).then(|| self.rule(&spot.folder).roles);
         handles_of(&spot).into_iter().map(|handle| handle.for_roles(roles.clone())).collect()
     }
 
-    /// An app owns its folder; a person their own folder.
+    /// An app owns its folder; a person their own folder. A work's folder is the chat's, and the chat is every
+    /// person's who holds its right: each of them reads it as their own (its handles need the chat's right), while an
+    /// app or an agent, never its owner, finds nothing there.
     fn owns(&self, from: &Address, to: &Address) -> bool {
-        self.places.spot(to).and_then(|spot| spot.owner).is_some_and(|owner| &owner == from)
+        match self.places.spot(to) {
+            Some(spot) if spot.kind == Kind::Work => from.kind() == address::PERSON,
+            Some(spot) => spot.owner.is_some_and(|owner| &owner == from),
+            None => false,
+        }
     }
 
     fn call(&self, letter: Letter) -> BoxFuture<'static, Result<Value, BusError>> {
@@ -871,6 +887,19 @@ pub fn handles_of(spot: &Spot) -> Vec<Handle> {
         handles.push(Handle::new("look", Level::Call).titled(&crate::tr!("открыть флешку по слову человека")));
         handles.push(Handle::new("skip", Level::Call).titled(&crate::tr!("не открывать флешку")));
         return handles;
+    }
+    // A work's folder (an agent's card): read, shown in the chat, copied into a folder of the home. Only by the chat's
+    // right of the person who started the chain.
+    if spot.kind == Kind::Work {
+        let chat = Some(use_of(CapabilityName::Chat));
+        handles.push(Handle::new("read", Level::Call).titled(&crate::tr!("читать")));
+        handles.push(Handle::new("text", Level::Call).titled(&crate::tr!("читать текст документа")));
+        handles.push(Handle::new("preview", Level::Call).titled(&crate::tr!("показать картинку")));
+        handles.push(
+            Handle::new("media", Level::Call).titled(&crate::tr!("показать и сыграть: пульт, окно, экран компьютера")),
+        );
+        handles.push(Handle::new("copy", Level::Call).titled(&crate::tr!("копировать в папку дома")));
+        return handles.into_iter().map(|handle| handle.needs(chat.clone())).collect();
     }
     handles.push(Handle::new("find", Level::See).titled(&crate::tr!("искать по именам")));
     handles.push(Handle::new("read", Level::Call).titled(&crate::tr!("читать")));
@@ -1165,5 +1194,43 @@ mod tests {
         std::fs::write(tmp.join("fresh.txt"), "x").unwrap();
         assert_eq!(files.places.sweep(), 0);
         assert!(tmp.join("fresh.txt").exists());
+    }
+
+    /// A work's folder (docs/plans/own-agent/result-cards.md): the people of the chat read it by the chat's right, a
+    /// guest too; no app, not even in «Свободно», and no agent sees it; nothing writes there.
+    #[tokio::test]
+    async fn a_works_folder_is_the_chats_people_alone_and_read_only() {
+        use crate::core::identity::principal::{api_key_principal, household_principal, user_principal};
+        let (bus, _) = crate::bus::tests::bus();
+        let (files, _dir) = made(false);
+        let folder = files.places.work("17").unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("a.txt"), "постер").unwrap();
+        let files = Arc::new(files);
+        files.set_bus(Arc::downgrade(&bus));
+        bus.register(files);
+        let file = Address::parse("files/work/17/a.txt").unwrap();
+        let read = |trail: crate::bus::Trail, from: &str, handle: &str| {
+            let (bus, file) = (bus.clone(), file.clone());
+            let from = Address::parse(from).unwrap();
+            let handle = handle.to_string();
+            async move { bus.call(trail, from, file, &handle, json!({"as": "text"}), vec![]).await }
+        };
+        let member = || crate::bus::Trail::principal(&user_principal("u1", "Мама", Role::Member, None));
+        let guest = || crate::bus::Trail::principal(&household_principal(Role::Guest, None));
+        assert_eq!(read(member(), "person/u1", "read").await.unwrap()["text"], "постер");
+        assert_eq!(read(guest(), "person/household", "read").await.unwrap()["text"], "постер");
+        let written = read(member(), "person/u1", "write").await;
+        assert!(written.is_err(), "{written:?}");
+        // No app, even in «Свободно», and no agent: not there at all.
+        bus.links.set_mode(Some(&Address::app("paint")), Some(crate::bus::links::Mode::Free), None).unwrap();
+        let app = read(crate::bus::Trail::app("paint"), "app/paint", "read").await;
+        assert!(matches!(app, Err(BusError::NotFound(_))), "{app:?}");
+        let agent = read(member(), "agent/hermes", "read").await;
+        assert!(matches!(agent, Err(BusError::NotFound(_))), "{agent:?}");
+        // A key without the chat's right: refused.
+        let key = crate::bus::Trail::principal(&api_key_principal("k1", "ключ", &[]));
+        let refused = read(key, "person/k1", "read").await;
+        assert!(matches!(refused, Err(BusError::Denied(_))), "{refused:?}");
     }
 }

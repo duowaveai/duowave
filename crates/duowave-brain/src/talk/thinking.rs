@@ -120,6 +120,7 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         // The chat it was said in (a project's): the phrase's context carries it through the door.
         thread: phrase.context.thread.clone(),
         role: None,
+        household: false,
     };
     let heard = phrase.heard.as_ref().map(|heard| Heard {
         by: if heard.by == "cloud" { Place::Cloud } else { Place::Own },

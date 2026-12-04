@@ -5,8 +5,10 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { viaRefusal } from '../api';
+import { Health, api, ownCall, problemOf, viaRefusal } from '../api';
 import { tr } from '../i18n';
+import { RelinkFields } from '../ui/relink-fields';
+import { VIA, VIA_LINK } from '../via';
 
 const refusals = () => ({
     'signed-out': {
@@ -32,7 +34,10 @@ const refusals = () => ({
  * пароль колонки окну ни к чему. Окно говорит, в чём дело: кончился вход компьютера или колонка не узнала ключ пары.
  */
 export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boolean }) {
-    const [why, setWhy] = useState<{ kind: keyof ReturnType<typeof refusals>; message?: string } | null>(setup ? { kind: 'setup' } : null);
+    const [why, setWhy] = useState<{ kind: keyof ReturnType<typeof refusals>; message?: string; manage?: boolean } | null>(
+        setup ? { kind: 'setup' } : null,
+    );
+    const [panel, setPanel] = useState<string | null>(null);
     useEffect(() => {
         if (setup) return;
         let alive = true;
@@ -41,7 +46,24 @@ export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boole
             alive = false;
         };
     }, [setup]);
+    // Колонка не узнала ключ: её пульт — по адресу из записи компьютера о ней (пароль вводят там или здесь же).
+    const pair = why?.kind === 'pair';
+    useEffect(() => {
+        if (!pair || !VIA) return;
+        let alive = true;
+        void ownCall<Health>('GET', '/health')
+            .then((health) => {
+                const placed = health?.placement?.stations ?? (health?.placement?.station ? [health.placement.station] : []);
+                const station = placed.find((entry) => entry.key === VIA && entry.placement !== 'pc');
+                if (alive && station) setPanel(`http://${station.address}:${station.port ?? 8790}/panel`);
+            })
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, [pair]);
     const said = why && refusals()[why.kind];
+    const station = VIA && !VIA_LINK ? VIA : null;
     return (
         <div class="station-window">
             <div class="station-window-body">
@@ -50,10 +72,16 @@ export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boole
                         <>
                             <h2 class="t-title-xs m-0">{said.title}</h2>
                             <p class="t-caption m-0">{why?.message ?? said.text}</p>
+                            {pair && station && (why?.manage ? <Relink station={station} /> : <p class="t-caption m-0">{tr.shell.relinkByAdmin}</p>)}
                             <div class="flex gap-8 flex-wrap">
                                 <button class="w-btn" onClick={() => location.reload()}>
                                     {tr.shell.tryAgain}
                                 </button>
+                                {pair && panel && (
+                                    <a class="w-btn" href={panel} target="_blank" rel="noreferrer">
+                                        {tr.shell.openStationPanel}
+                                    </a>
+                                )}
                                 {/* Во всё окно (этап 4) — путь в пульт самого компьютера: войти, связать заново. */}
                                 {top && (
                                     <button class="w-btn" onClick={() => location.replace(`${location.pathname}?local${location.hash}`)}>
@@ -68,5 +96,42 @@ export function ViaRefused({ setup, top = false }: { setup: boolean; top?: boole
                 </section>
             </div>
         </div>
+    );
+}
+
+/** «Связать заново» прямо в окне колонки (issue #11): пароль её пульта, компьютер берёт новый ключ, окно открывается снова. */
+function Relink({ station }: { station: string }) {
+    const t = tr.placement;
+    const [password, setPassword] = useState('');
+    const [name, setName] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const relink = async () => {
+        setBusy(true);
+        setError(null);
+        try {
+            await api.relinkStation(station, password, name.trim());
+            location.reload();
+        } catch (e) {
+            setError(problemOf(e));
+            setBusy(false);
+        }
+    };
+    return (
+        <form
+            class="flex flex-col gap-10"
+            onSubmit={(event) => {
+                event.preventDefault();
+                if (password && !busy) void relink();
+            }}
+        >
+            <RelinkFields name={name} password={password} onName={setName} onPassword={setPassword} />
+            {error && <p class="t-caption m-0">{error}</p>}
+            <div class="flex gap-8 flex-wrap">
+                <button class="w-btn" type="submit" disabled={busy || password.length === 0}>
+                    {busy ? t.linking : t.relink}
+                </button>
+            </div>
+        </form>
     );
 }

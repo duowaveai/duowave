@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { AccessCatalog, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, Person, Role, api, can, problemOf, sessionStore } from '../api';
+import { AccessCatalog, AgentByVoice, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, Person, Role, api, can, problemOf, sessionStore } from '../api';
 import { busChanged, useBusVersion } from '../bus/state';
 import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '../bus/words';
 import { LANGUAGES, languageInfo, setLanguage, tr, useLanguage } from '../i18n';
@@ -161,6 +161,7 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
     const t = tr.settings;
     const [people, setPeople] = useState<Person[] | null>(null);
     const [household, setHousehold] = useState<Role | null>(null);
+    const [agentByVoice, setAgentByVoice] = useState<AgentByVoice>('safe');
     const [error, setError] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [open, setOpen] = useState<string | null>(null);
@@ -171,7 +172,9 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
     const read = async () => {
         try {
             setPeople(await api.people());
-            setHousehold((await api.household()).role);
+            const voice = await api.household();
+            setHousehold(voice.role);
+            setAgentByVoice(voice.agent ?? 'safe');
             setError(null);
         } catch (e) {
             setError(problemOf(e));
@@ -291,6 +294,24 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
                             >
                                 <option value="member">{t.householdMember}</option>
                                 <option value="guest">{t.householdGuest}</option>
+                            </Select>
+                        </div>
+                    </div>
+                    <div class="k-row k-set-home-wrap">
+                        <span class="k-row-main">
+                            <span class="k-row-t">{t.agentByVoice}</span>
+                            <span class="k-row-s">{byMode(t.agentByVoiceAbout, t.agentByVoiceAboutComputer)}</span>
+                        </span>
+                        <div class="k-set-home-control">
+                            <Select
+                                aria-label={t.agentByVoice}
+                                value={agentByVoice}
+                                disabled={busy}
+                                onChange={(event) => void run(() => api.setHousehold({ agent: (event.currentTarget as HTMLSelectElement).value as AgentByVoice }))}
+                            >
+                                <option value="no">{t.agentByVoiceNo}</option>
+                                <option value="safe">{t.agentByVoiceSafe}</option>
+                                <option value="all">{t.agentByVoiceAll}</option>
                             </Select>
                         </div>
                     </div>

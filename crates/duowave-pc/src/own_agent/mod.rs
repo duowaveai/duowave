@@ -301,10 +301,10 @@ impl Paths {
         self.agent.join("box").join(release::BOX_VERSION)
     }
     pub fn agent_folder(&self) -> PathBuf {
-        self.home_files.join("Agent")
+        self.home_files.join(AGENT_FOLDER)
     }
     pub fn projects_folder(&self) -> PathBuf {
-        self.home_files.join("Projects")
+        self.home_files.join(crate::bus::providers::files::PROJECTS)
     }
 }
 
@@ -352,6 +352,17 @@ pub struct OwnAgent {
     bringing: Mutex<Option<CancellationToken>>,
     #[cfg(target_os = "macos")]
     running: tokio::sync::Mutex<Option<run::Running>>,
+    /// The outside servers passed to it (docs/plans/own-agent/result-cards.md, stage 7), as Hermes got them at its
+    /// start and as seen at the last look.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    servers: Mutex<ServersSeen>,
+}
+
+/// The list of outside servers' tools, each as one line (agent_servers.rs, `signature`).
+#[derive(Default)]
+struct ServersSeen {
+    started: Option<String>,
+    seen: Option<String>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -400,6 +411,7 @@ impl OwnAgent {
             bringing: Mutex::new(None),
             #[cfg(target_os = "macos")]
             running: tokio::sync::Mutex::new(None),
+            servers: Mutex::new(ServersSeen::default()),
         })
     }
 
@@ -617,6 +629,8 @@ impl OwnAgent {
                 match run.machine.state().await {
                     machine_macos::MachineState::Running => {
                         run.keep_time().await;
+                        drop(running);
+                        self.follow_servers().await;
                         return;
                     }
                     other => {
@@ -645,6 +659,34 @@ impl OwnAgent {
                 // Turned off while it came up: not a failure.
                 self.phase(Phase::Off);
             }
+        }
+    }
+
+    /// The outside servers it may use changed (agent_servers.rs): Hermes reads DuoWave's tools only at its start, so
+    /// it restarts once the new list is the same at two looks in a row (a server that drops and comes back changes
+    /// nothing) and no task of it is going.
+    #[cfg(target_os = "macos")]
+    async fn follow_servers(&self) {
+        let now = self.links.servers_signature();
+        let (started, seen) = {
+            let mut servers = locked(&self.servers);
+            (servers.started.clone(), servers.seen.replace(now.clone()))
+        };
+        if started.as_ref() == Some(&now) || seen.as_ref() != Some(&now) {
+            return;
+        }
+        let setting = self.setting();
+        let (Some(link), Some(port), Some(api_key)) = (setting.link, setting.port, self.secrets.get(API_KEY)) else {
+            return;
+        };
+        if self.links.busy(&link) {
+            return;
+        }
+        tracing::info!(target: "own_agent", "the servers passed to it changed: Hermes restarts to read them");
+        let address = format!("http://127.0.0.1:{port}");
+        match self.restart_hermes(&address, &api_key, &self.stop.clone()).await {
+            Ok(()) => locked(&self.servers).started = Some(now),
+            Err(why) => tracing::warn!(target: "own_agent", "Hermes did not restart for the servers: {why}"),
         }
     }
 
@@ -704,6 +746,8 @@ impl OwnAgent {
         {
             std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
+        // The cards' examples (docs/plans/own-agent/result-cards.md): anew before each start.
+        config::write_skills(&self.paths.hermes_home()).map_err(|error| format!("Hermes's skill: {error}"))?;
         let root = install::root_disk(&self.paths.machine(), &files)?;
         let mut setting = self.setting();
         // A connection kept from an earlier start: its key is on the door before Hermes starts, so Hermes finds
@@ -741,6 +785,9 @@ impl OwnAgent {
             // A new connection: Hermes looked for DuoWave's tools before the door had the key, so it starts again.
             self.restart_hermes(&address, &api_key, &cancel).await?;
         }
+        // The outside servers' tools it read at its start (follow_servers).
+        let now = self.links.servers_signature();
+        *locked(&self.servers) = ServersSeen { started: Some(now.clone()), seen: Some(now) };
         *locked(&self.bringing) = None;
         let mut state = locked(&self.state);
         state.phase = Some(Phase::Running);
@@ -827,7 +874,12 @@ impl OwnAgent {
     async fn connect(&self, address: &str, api_key: &str) -> Result<bool, String> {
         let mut setting = self.setting();
         if let Some(link) = self.kept_link(address) {
-            if let Some(home_key) = self.secrets.get(HOME_KEY) {
+            // A key made before a newer grant (`agent.servers`) is replaced: a new connection, and Hermes restarts.
+            let current = self.links.has_all_grants(&self.access.keys, &link.id);
+            if !current {
+                tracing::info!(target: "own_agent", "its key lacks a newer grant: it connects anew");
+            }
+            if let Some(home_key) = self.secrets.get(HOME_KEY).filter(|_| current) {
                 // The first built-in agents were connected as any agent («Hermes»): theirs is «Агент» now.
                 if !link.own {
                     if let Err(error) = self.links.make_own(&link.id) {
@@ -1111,8 +1163,10 @@ mod run {
     }
 }
 
-/// The home folder inside the agent's machine: its `Agent` and `Projects` are shared there (agent-box/init).
-pub const MACHINE_HOME: &str = "/opt/data/DuoWave";
+/// The home folder inside the agent's machine: its `Agent` and `Projects` are shared there (agent-box/init). Defined
+/// once with the shared folders' names, where an agent's card maps its paths back (duowave-apps, mcp/agent_media.rs).
+pub use crate::mcp::agent_media::MACHINE_HOME;
+use crate::mcp::agent_media::{AGENT_FOLDER, SHARED_FOLDERS};
 /// Where a file of the home folder the machine does not see is copied for a task: `Agent/Chat`.
 const COPIED: &str = "Chat";
 
@@ -1149,12 +1203,14 @@ pub fn task_in_machine(task: &str, home: &Path) -> String {
                 return line.to_string();
             };
             let rest = &path[home_text.len() + 1..];
-            let shared = ["Projects/", "Agent/"].iter().any(|folder| rest.starts_with(folder));
+            let shared = SHARED_FOLDERS
+                .iter()
+                .any(|folder| rest.strip_prefix(folder).is_some_and(|after| after.starts_with('/')));
             if shared {
                 return format!("- {MACHINE_HOME}/{rest}");
             }
-            match copy_for_machine(Path::new(path), &home.join("Agent").join(COPIED)) {
-                Some(name) => format!("- {MACHINE_HOME}/Agent/{COPIED}/{name}"),
+            match copy_for_machine(Path::new(path), &home.join(AGENT_FOLDER).join(COPIED)) {
+                Some(name) => format!("- {MACHINE_HOME}/{AGENT_FOLDER}/{COPIED}/{name}"),
                 None => line.to_string(),
             }
         })

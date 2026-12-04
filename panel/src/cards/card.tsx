@@ -5,12 +5,15 @@
 // contributes.panel.calls) и получает новую карточку — или карточка перечитывается.
 // The parts are drawn with the kit of the one interface (docs/plans/one-interface.md, stage 3; boards `Main`,
 // `PcDesk`): the main button is dark, a choice is chips, the switch and the field are the kit's.
+// Two parts came with the agents' cards (docs/plans/own-agent/result-cards.md, «New card parts»): `items`, things in
+// rows with a picture, a link to their site and one button, and `file`, a file of the home's folders (file-part.tsx).
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
 import { CardSpec, problemOf } from '../api';
 import { locale, tr } from '../i18n';
+import { KExternal } from '../kit/icons';
 import { Button, CardActions, ChipButton, Chips, Input, Progress, Toggle } from '../kit/parts';
 import { useMediaSrc } from '../media/links';
 import { Model3D } from '../media/model3d';
@@ -19,8 +22,10 @@ import { usePluginVersion } from '../plugins/versions';
 import { useApi } from '../sdk';
 import { useOnComputer } from '../voice-input';
 import { addressed } from '../words';
+import { type CardFile, FilePart } from './file-part';
 import { inkOf, LookLayers, lookOf, usePaint } from './look';
 import '../kit/areas/cards.css';
+import './cards.css';
 
 type Tone = 'up' | 'down' | 'flat';
 
@@ -39,6 +44,18 @@ export interface CardData {
     rings?: Array<{ label: string; endsAt: string; total?: number }>;
     shares?: { parts: Array<{ label: string; value: number }> };
     rows?: Array<{ text: string; value?: string; time?: string; delta?: { text: string; tone?: Tone }; mark?: string; tap?: string; with?: unknown }>;
+    /** Things in rows, up to 10: a small picture, the title, a line under it, the site of its link, the value, one button. */
+    items?: Array<{
+        title: string;
+        sub?: string;
+        value?: string;
+        picture?: { name?: string; address?: string };
+        /** `https://` only: opens in the person's browser. */
+        link?: string;
+        button?: { text: string; tap: string; with?: unknown };
+    }>;
+    /** A file of the home's folders: «Открыть» and «Сохранить в «Документы»» (file-part.tsx). */
+    file?: CardFile;
     progress?: { value: number; text?: string };
     input?: { placeholder?: string; submit: string; max?: number };
     buttons?: Array<{ text: string; tap: string; with?: unknown; ink?: boolean }>;
@@ -50,7 +67,7 @@ export interface CardData {
     look?: unknown;
 }
 
-const PARTS = ['big', 'delta', 'cap', 'line', 'bars', 'tiles', 'picture', 'model3d', 'clocks', 'rings', 'shares', 'rows', 'progress', 'input', 'buttons', 'choice', 'toggle', 'empty', 'say', 'look'];
+const PARTS = ['big', 'delta', 'cap', 'line', 'bars', 'tiles', 'picture', 'model3d', 'clocks', 'rings', 'shares', 'rows', 'items', 'file', 'progress', 'input', 'buttons', 'choice', 'toggle', 'empty', 'say', 'look'];
 
 /** Ответ функции — карточка: сама или в поле `card`. Не карточка — null. */
 export function cardOf(answer: unknown): CardData | null {
@@ -74,7 +91,7 @@ function addressedCard(card: CardData): CardData {
     return walk(card) as CardData;
 }
 
-const KEEP = ['tap', 'with', 'submit', 'id', 'picture', 'model3d', 'look'];
+const KEEP = ['tap', 'with', 'submit', 'id', 'picture', 'model3d', 'look', 'link', 'file'];
 
 /** Кнопка карточки нажата: функция и что ей передать. */
 type Tap = (fn: string, input?: unknown) => void;
@@ -100,6 +117,8 @@ export function drawable(card: CardData): boolean {
             card.rings?.length ||
             card.shares ||
             card.rows?.length ||
+            card.items?.length ||
+            card.file?.address ||
             card.progress ||
             card.input ||
             card.buttons?.length ||
@@ -343,6 +362,71 @@ function Rows({ rows, tap, busy }: { rows: NonNullable<CardData['rows']>; tap: T
     );
 }
 
+/**
+ * The app a card's file or picture is asked for: a card of the chat and of «Сейчас» (`app="client"`) is the person's
+ * own, so they are asked as the person (a work's files, `files/work/…`, open by the chat's right).
+ */
+const askerOf = (app: string): string | undefined => (app === 'client' ? undefined : app);
+
+/** The site of a thing's link as people read it: «kinopoisk.ru». None for anything but `https://`: it is not shown. */
+function siteOf(link: string | undefined): string | null {
+    if (!link) return null;
+    try {
+        const url = new URL(link);
+        return url.protocol === 'https:' && url.hostname ? url.hostname.replace(/^www\./, '') : null;
+    } catch {
+        return null;
+    }
+}
+
+/** A thing's picture, small: of the app's own folder (`name`) or of the home's (`address`); none loaded, an empty tile. */
+function ThingPicture({ app, picture }: { app: string; picture: { name?: string; address?: string } }) {
+    const target = picture.address ?? (picture.name ? `files/app/${app}/${picture.name}` : null);
+    const { src, retry } = useMediaSrc(target, { app: askerOf(app), size: 160 });
+    return <span class="k-cards-item-pic">{src && <img src={src} alt="" loading="lazy" onError={retry} />}</span>;
+}
+
+/**
+ * The part `items`: a row a thing, its picture on the left, the title with its line and the site of its link under it,
+ * the value and one button on the right. The link opens in the person's own browser (a new window: the Mac app hands
+ * it to the system's browser); the button calls the card's function as any button does.
+ */
+function Items({ app, items, tap, busy }: { app: string; items: NonNullable<CardData['items']>; tap: Tap; busy: boolean }) {
+    return (
+        <ul class="k-cards-items" aria-label={tr.cards.thingsLabel}>
+            {items.map((item, index) => {
+                const site = siteOf(item.link);
+                const button = item.button;
+                return (
+                    <li key={index} class="k-cards-item">
+                        {(item.picture?.name || item.picture?.address) && <ThingPicture app={app} picture={item.picture} />}
+                        <span class="k-cards-item-main">
+                            <span class="k-cards-item-title">{item.title}</span>
+                            {item.sub && <span class="k-cards-item-sub">{item.sub}</span>}
+                            {site && (
+                                <a class="k-cards-item-site" href={item.link} target="_blank" rel="noopener noreferrer" title={item.link}>
+                                    <span>{site}</span>
+                                    <KExternal size={12} />
+                                </a>
+                            )}
+                        </span>
+                        {(item.value || button) && (
+                            <span class="k-cards-item-end">
+                                {item.value && <span class="k-cards-item-value">{item.value}</span>}
+                                {button && (
+                                    <Button size="sm" disabled={busy} onClick={() => tap(button.tap, button.with ?? {})}>
+                                        <span class="k-cards-item-button">{button.text}</span>
+                                    </Button>
+                                )}
+                            </span>
+                        )}
+                    </li>
+                );
+            })}
+        </ul>
+    );
+}
+
 function Field({ input, tap, busy }: { input: NonNullable<CardData['input']>; tap: Tap; busy: boolean }) {
     const [text, setText] = useState('');
     const send = (): void => {
@@ -411,6 +495,8 @@ export function CardView({ app, card, tap, busy = false }: { app: string; card: 
             {card.rings && card.rings.length > 0 && <Rings rings={card.rings.slice(0, 6)} />}
             {card.shares && <Shares parts={card.shares.parts ?? []} />}
             {card.rows && card.rows.length > 0 && <Rows rows={card.rows.slice(0, 50)} tap={tap} busy={busy} />}
+            {card.items && card.items.length > 0 && <Items app={app} items={card.items.slice(0, 10)} tap={tap} busy={busy} />}
+            {card.file?.address && <FilePart file={card.file} asker={askerOf(app)} />}
             {card.progress && (
                 <div class="k-cards-progress">
                     <Progress value={Math.min(1, Math.max(0, card.progress.value)) * 100} label={card.progress.text ?? tr.cards.progress} />

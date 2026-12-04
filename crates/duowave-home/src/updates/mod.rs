@@ -19,6 +19,7 @@ pub mod trial;
 /// The releases' and the catalog's signatures: the base floor's (utils/verify.rs), the catalog checks its feeds too.
 pub use crate::utils::verify;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -62,13 +63,116 @@ pub trait StationHooks: Send + Sync {
 
 /// Installs a version through whoever manages this gateway: the desktop app's updater.
 pub trait Installer: Send + Sync {
-    fn install(&self, version: String) -> BoxFuture<'static, Result<(), String>>;
+    /// `progress` is the panel's window on it: what came down so far, then the install, then the restart.
+    fn install(&self, version: String, progress: Arc<InstallProgress>) -> BoxFuture<'static, Result<(), String>>;
 
     /// The version of what gets installed, when it is not this gateway's own: the app's. The feed is the app's, so
     /// it is compared with the app's version — the gateway inside has its own crate version, and a release that
     /// moves one and not the other would otherwise offer the same app again and again.
     fn version(&self) -> Option<String> {
         None
+    }
+}
+
+/// A download that has brought nothing for this long is given up: the panel says so and offers to try again.
+pub const STALL_LIMIT: Duration = Duration::from_secs(60);
+
+/// What a download that brought nothing for `STALL_LIMIT` says.
+pub fn stalled_error() -> String {
+    crate::tr!("скачивание стоит, за минуту не пришло ничего. Проверьте интернет и попробуйте ещё раз.")
+}
+
+/// How an install goes, for the panel's update window (owner 03.12: «Обновить» on a Windows computer showed nothing for
+/// minutes while 110 MB came from GitHub). Whoever installs moves it: the app's updater, or this gateway's own download.
+#[derive(Debug, Default)]
+pub struct InstallProgress {
+    /// 0 downloading, 1 installing, 2 restarting.
+    stage: AtomicU8,
+    done: AtomicU64,
+    /// 0: the size is not known.
+    total: AtomicU64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InstallStage {
+    Download,
+    Install,
+    Restart,
+}
+
+/// What the panel shows of an install under way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallProgressView {
+    pub stage: InstallStage,
+    /// Bytes down so far.
+    pub done: u64,
+    /// The whole download's size, when the server said it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+}
+
+impl InstallProgress {
+    /// `chunk` more bytes came; `total` is the whole size when known.
+    pub fn downloaded(&self, chunk: u64, total: Option<u64>) {
+        self.done.fetch_add(chunk, Ordering::Relaxed);
+        if let Some(total) = total.filter(|total| *total > 0) {
+            self.total.store(total, Ordering::Relaxed);
+        }
+    }
+
+    /// Downloaded and checked: now it is put in place.
+    pub fn installing(&self) {
+        self.stage.store(1, Ordering::Relaxed);
+    }
+
+    /// In place: the app restarts as the new version.
+    pub fn restarting(&self) {
+        self.stage.store(2, Ordering::Relaxed);
+    }
+
+    /// Bytes down so far.
+    pub fn done(&self) -> u64 {
+        self.done.load(Ordering::Relaxed)
+    }
+
+    fn reset(&self) {
+        self.stage.store(0, Ordering::Relaxed);
+        self.done.store(0, Ordering::Relaxed);
+        self.total.store(0, Ordering::Relaxed);
+    }
+
+    pub fn view(&self) -> InstallProgressView {
+        InstallProgressView {
+            stage: match self.stage.load(Ordering::Relaxed) {
+                0 => InstallStage::Download,
+                1 => InstallStage::Install,
+                _ => InstallStage::Restart,
+            },
+            done: self.done(),
+            total: Some(self.total.load(Ordering::Relaxed)).filter(|total| *total > 0),
+        }
+    }
+
+    /// Ends when the download has brought nothing for `limit`: raced against the download, it gives a stuck one up.
+    pub async fn stalled(&self, limit: Duration) {
+        let step = Duration::from_secs(1).min(limit);
+        let mut seen = self.done();
+        let mut still = Duration::ZERO;
+        loop {
+            tokio::time::sleep(step).await;
+            let now = self.done();
+            if now == seen {
+                still += step;
+                if still >= limit {
+                    return;
+                }
+            } else {
+                seen = now;
+                still = Duration::ZERO;
+            }
+        }
     }
 }
 
@@ -100,6 +204,10 @@ pub struct UpdateStatus {
     pub checked_at: Option<String>,
     pub available: Option<Offer>,
     pub installing: bool,
+    /// How the install goes: what came down so far, then the install, then the restart. Not during a trial on the
+    /// station (`trial` says how that goes).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<InstallProgressView>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
     /// desktop, docker, home-assistant: who installs updates of this gateway.
@@ -190,6 +298,8 @@ pub struct UpdatesService {
     auto_critical: bool,
     events: EventBus,
     state: Mutex<Progress>,
+    /// How the install under way goes (`UpdateStatus::progress`).
+    progress: Arc<InstallProgress>,
     installer: OnceLock<Arc<dyn Installer>>,
     /// The memory the system and Alice keep (PLUGINS_RESERVE_MB): a trial from memory leaves it.
     memory_reserve_kb: u64,
@@ -235,6 +345,7 @@ impl UpdatesService {
             auto_critical: config.updates.auto_critical,
             events,
             state: Mutex::new(Progress::default()),
+            progress: Arc::default(),
             installer: OnceLock::new(),
             // The trial of a new version from memory keeps the full reserve the Lite 2 proved (40 MB) unless
             // PLUGINS_RESERVE_MB says otherwise: the apps' smaller reserve on a smaller station is not for it.
@@ -329,6 +440,7 @@ impl UpdatesService {
             checked_at: state.checked_at.clone(),
             available: state.available.clone(),
             installing: state.installing || state.trial.is_some(),
+            progress: (state.installing && state.trial.is_none()).then(|| self.progress.view()),
             error: state
                 .failed
                 .as_ref()
@@ -492,12 +604,13 @@ impl UpdatesService {
             state.installing = true;
             state.error = None;
             state.failed = None;
+            self.progress.reset();
             offer
         };
         let service = self.clone();
         tokio::spawn(async move {
             let result = match installer {
-                Some(installer) => installer.install(offer.version.clone()).await,
+                Some(installer) => installer.install(offer.version.clone(), service.progress.clone()).await,
                 None => service.install_here(&offer, true).await,
             };
             let mut state = service.state.lock().unwrap();
@@ -521,7 +634,11 @@ impl UpdatesService {
             )
         })?;
         let keys = self.keys.as_ref().map_err(Clone::clone)?;
-        let archive = install::download(&asset.url).await?;
+        let archive = tokio::select! {
+            archive = install::download_seen(&asset.url, Some(&self.progress)) => archive?,
+            () = self.progress.stalled(STALL_LIMIT) => return Err(stalled_error()),
+        };
+        self.progress.installing();
         verify::verify_any(keys, &archive, &asset.signature)?;
         install::check_release(&archive, &self.platform, &offer.version, &self.current())?;
         if self.on_station() && restart {
@@ -561,6 +678,7 @@ impl UpdatesService {
         if !restart {
             return Ok(());
         }
+        self.progress.restarting();
         // Give the answer to the panel a moment to leave, then become the new program.
         tokio::time::sleep(Duration::from_millis(500)).await;
         Err(format!("restart: {}", self.restart(&current)))
@@ -1135,6 +1253,88 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_status_shows_how_the_install_goes() {
+        // Owner 03.12: «Обновить» showed nothing for minutes while the app came down. The status carries the bytes
+        // down, then the install and the restart, for the panel's window; nothing once it is over.
+        let platform = feed::platform_key();
+        let updates = service(
+            &feed_server(format!(
+                r#"{{"version":"v99.0.0","platforms":{{"{platform}":{{"signature":"x","url":"http://127.0.0.1:9/v.tar.gz"}}}}}}"#
+            ))
+            .await,
+        );
+        struct Slow(Arc<tokio::sync::Notify>);
+        impl Installer for Slow {
+            fn install(
+                &self,
+                _version: String,
+                progress: Arc<InstallProgress>,
+            ) -> BoxFuture<'static, Result<(), String>> {
+                let go = self.0.clone();
+                Box::pin(async move {
+                    progress.downloaded(40, Some(100));
+                    go.notified().await;
+                    progress.downloaded(60, Some(100));
+                    progress.installing();
+                    go.notified().await;
+                    Ok(())
+                })
+            }
+        }
+        let go = Arc::new(tokio::sync::Notify::new());
+        updates.set_installer(Arc::new(Slow(go.clone())));
+        updates.check().await.unwrap();
+        assert_eq!(updates.status().progress, None, "nothing under way");
+        updates.install().unwrap();
+        let mut seen = None;
+        for _ in 0..100 {
+            seen = updates.status().progress.filter(|progress| progress.done == 40);
+            if seen.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(seen, Some(InstallProgressView { stage: InstallStage::Download, done: 40, total: Some(100) }));
+        go.notify_one();
+        let mut seen = None;
+        for _ in 0..100 {
+            seen = updates.status().progress.filter(|progress| progress.stage == InstallStage::Install);
+            if seen.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(seen.map(|progress| progress.done), Some(100));
+        go.notify_one();
+        for _ in 0..100 {
+            if !updates.status().installing {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(updates.status().progress, None, "over");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_download_that_brings_nothing_is_given_up() {
+        let progress = Arc::new(InstallProgress::default());
+        let moving = progress.clone();
+        // Bytes every 30 s keep it going; then nothing for a minute ends it.
+        let feeder = tokio::spawn(async move {
+            for _ in 0..4 {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                moving.downloaded(1, None);
+            }
+        });
+        let started = tokio::time::Instant::now();
+        progress.stalled(STALL_LIMIT).await;
+        feeder.await.unwrap();
+        let waited = started.elapsed();
+        assert!(waited >= Duration::from_secs(180), "it waited while bytes came: {waited:?}");
+        assert!(waited <= Duration::from_secs(182), "it gave up a minute after the last: {waited:?}");
+    }
+
+    #[tokio::test]
     async fn a_failed_install_stays_in_the_status_until_another_version_is_offered() {
         // Live 06.11: the install failed on the signature, and the check a moment later wiped the reason — the
         // panel never said why. The feed's body changes between checks here.
@@ -1153,7 +1353,11 @@ mod tests {
         let updates = service(&format!("http://{address}/latest.json"));
         struct Broken;
         impl Installer for Broken {
-            fn install(&self, _version: String) -> BoxFuture<'static, Result<(), String>> {
+            fn install(
+                &self,
+                _version: String,
+                _progress: Arc<InstallProgress>,
+            ) -> BoxFuture<'static, Result<(), String>> {
                 Box::pin(async { Err("подпись не сошлась".into()) })
             }
         }
@@ -1191,7 +1395,11 @@ mod tests {
         let updates = service(&url);
         struct App(&'static str);
         impl Installer for App {
-            fn install(&self, _version: String) -> BoxFuture<'static, Result<(), String>> {
+            fn install(
+                &self,
+                _version: String,
+                _progress: Arc<InstallProgress>,
+            ) -> BoxFuture<'static, Result<(), String>> {
                 Box::pin(async { Ok(()) })
             }
             fn version(&self) -> Option<String> {
@@ -1220,7 +1428,11 @@ mod tests {
         let url = feed_server(release(r#""critical_below":"99.0.0","#)).await;
         struct Counting(Arc<AtomicUsize>);
         impl Installer for Counting {
-            fn install(&self, _version: String) -> BoxFuture<'static, Result<(), String>> {
+            fn install(
+                &self,
+                _version: String,
+                _progress: Arc<InstallProgress>,
+            ) -> BoxFuture<'static, Result<(), String>> {
                 self.0.fetch_add(1, Ordering::SeqCst);
                 Box::pin(async { Ok(()) })
             }
@@ -1399,7 +1611,11 @@ mod tests {
         assert!(hint.unwrap().contains("docker compose pull"));
         struct Desktop;
         impl Installer for Desktop {
-            fn install(&self, _version: String) -> BoxFuture<'static, Result<(), String>> {
+            fn install(
+                &self,
+                _version: String,
+                _progress: Arc<InstallProgress>,
+            ) -> BoxFuture<'static, Result<(), String>> {
                 Box::pin(async { Ok(()) })
             }
         }

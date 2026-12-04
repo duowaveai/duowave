@@ -5,6 +5,7 @@
 
 use crate::lang::t;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -13,10 +14,20 @@ use tauri::{AppHandle, Manager, Url};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::{Update, UpdaterExt};
 
+use duowave::updates::{stalled_error, InstallProgress, STALL_LIMIT};
+
 use crate::engine::{self, Gateway};
 use crate::Tray;
 
 pub const MENU_ID: &str = "update";
+
+/// The gateway stopped for an update: the window's splash says an update is going in, not that the gateway stopped.
+static UPDATING: AtomicBool = AtomicBool::new(false);
+
+/// An update is being put in place: the gateway is stopped for it, the app restarts as the new version.
+pub fn updating() -> bool {
+    UPDATING.load(Ordering::SeqCst)
+}
 
 /// The first check waits for the gateway to come up; then one every this often (the gateway's UPDATE_CHECK_HOURS).
 const FIRST_CHECK: Duration = Duration::from_secs(30);
@@ -83,6 +94,7 @@ impl duowave::updates::Installer for AppInstaller {
     fn install(
         &self,
         version: String,
+        progress: Arc<InstallProgress>,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), String>> + Send + 'static>> {
         let app = self.0.clone();
         Box::pin(async move {
@@ -100,25 +112,30 @@ impl duowave::updates::Installer for AppInstaller {
                 })?;
             let gateway = app.state::<Arc<Gateway>>().inner().clone();
             gateway.note(&format!("installing the app {} (offered {version})", update.version));
-            // Downloaded and its signature checked while the gateway serves. Then, as for the tray's update, the
-            // gateway stops first (on Windows the installer ends the app at once) and the new version starts its own.
-            let bytes = update
-                .download(|_, _| {}, || {})
+            // Downloaded and its signature checked while the gateway serves, each piece counted for the panel's
+            // window; a download that brings nothing for a minute is given up. Then the gateway stops first (on
+            // Windows the installer ends the app at once) and the new version starts its own.
+            let counted = progress.clone();
+            let bytes = tokio::select! {
+                bytes = update.download(move |chunk, total| counted.downloaded(chunk as u64, total), || {}) => {
+                    bytes.map_err(|error| error.to_string())?
+                }
+                () = progress.stalled(STALL_LIMIT) => {
+                    let error = stalled_error();
+                    gateway.note(&format!("update: {error}"));
+                    return Err(error);
+                }
+            };
+            progress.installing();
+            // The last steps on a thread of the app's own (`put_in_place`), not in this task of the gateway's: the
+            // gateway stops in them.
+            let (done, result) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = done.send(put_in_place(&app, &gateway, &update, bytes));
+            });
+            result
                 .await
-                .map_err(|error| error.to_string())?;
-            let stopping = gateway.clone();
-            let _ = tauri::async_runtime::spawn_blocking(move || stopping.stop(engine::STOP_GRACE)).await;
-            match update.install(bytes) {
-                Ok(()) => {
-                    relaunch(&app);
-                    Ok(())
-                }
-                Err(error) => {
-                    gateway.note(&format!("update failed: {error}"));
-                    std::thread::spawn(move || gateway.start());
-                    Err(error.to_string())
-                }
-            }
+                .unwrap_or_else(|_| Err("the update's thread ended without a word".into()))
         })
     }
 
@@ -258,6 +275,80 @@ fn relaunch(app: &AppHandle) {
     app.restart();
 }
 
+/// How long the last steps of an update wait for the app's main thread before the installer.
+const MAIN_THREAD_WAIT: Duration = Duration::from_secs(5);
+
+/// The last steps of an update, the same for the panel's «Обновить» and the tray's: the gateway stops, the app's main
+/// thread is asked to answer (on Windows it hides the window there), then the installer. Each step goes into the log
+/// (owner 03.12, Windows VM on 0.18.1: two updates from the panel stopped the gateway and then nothing, no installer,
+/// no error, no line to say where). On Windows the updater's install hides every window, which waits for the main
+/// thread, then runs the installer and ends the process: asked first here, a main thread that does not answer is in
+/// the log. Blocking: on a thread of its own.
+fn put_in_place(app: &AppHandle, gateway: &Arc<Gateway>, update: &Update, bytes: Vec<u8>) -> Result<(), String> {
+    let version = update.version.clone();
+    UPDATING.store(true, Ordering::SeqCst);
+    gateway.note(&format!(
+        "update {version}: {} MB downloaded, stopping the gateway",
+        bytes.len() / (1024 * 1024)
+    ));
+    gateway.stop(engine::STOP_GRACE);
+    let answered = main_thread_answers(app, MAIN_THREAD_WAIT);
+    gateway.note(&format!(
+        "update {version}: the main thread {}",
+        if answered {
+            "answered"
+        } else {
+            "did not answer in 5 s; the installer goes on"
+        }
+    ));
+    gateway.note(&format!(
+        "update {version}: starting the installer{}",
+        if cfg!(windows) {
+            "; the app ends here and the installer starts the new one"
+        } else {
+            ""
+        }
+    ));
+    match update.install(bytes) {
+        Ok(()) => {
+            gateway.note(&format!("update {version}: installed, restarting as the new version"));
+            relaunch(app);
+            Ok(())
+        }
+        Err(error) => {
+            UPDATING.store(false, Ordering::SeqCst);
+            gateway.note(&format!("update failed: {error}"));
+            let handle = app.clone();
+            let _ = app.run_on_main_thread(move || crate::show_window(&handle));
+            let starting = gateway.clone();
+            std::thread::spawn(move || starting.start());
+            Err(error.to_string())
+        }
+    }
+}
+
+/// Whether the main thread runs what it is given within `wait`. On Windows it hides the window there: the installer's
+/// own window comes, and the updater's hiding of it before the installer finds it hidden already.
+fn main_thread_answers(app: &AppHandle, wait: Duration) -> bool {
+    let (answer, answered) = std::sync::mpsc::channel();
+    let handle = app.clone();
+    let asked = app.run_on_main_thread(move || {
+        #[cfg(windows)]
+        {
+            if let Some(window) = handle.get_webview_window(crate::WINDOW) {
+                let _ = window.hide();
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = handle;
+        let _ = answer.send(());
+    });
+    asked.is_ok() && answered.recv_timeout(wait).is_ok()
+}
+
+/// The tray's «Обновить до X»: the gateway stops first, then the download, then the same last steps as the panel's
+/// (`put_in_place`). Its order kept (owner 03.12, Windows VM: the tray's way installed while the panel's did not). The
+/// window's splash says an update is going in.
 pub fn install(app: &AppHandle) {
     let Some(update) = app
         .try_state::<Pending>()
@@ -268,12 +359,20 @@ pub fn install(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         let gateway = app.state::<Arc<Gateway>>().inner().clone();
+        let version = update.version.clone();
+        gateway.note(&format!("update {version}: from the tray, the gateway stops first"));
         // The new version starts its own gateway: this one stops first and frees the port.
+        UPDATING.store(true, Ordering::SeqCst);
         let stopping = gateway.clone();
         let _ = tauri::async_runtime::spawn_blocking(move || stopping.stop(engine::STOP_GRACE)).await;
-        match update.download_and_install(|_, _| {}, || {}).await {
-            Ok(()) => relaunch(&app),
+        match update.download(|_, _| {}, || {}).await {
+            Ok(bytes) => {
+                std::thread::spawn(move || {
+                    let _ = put_in_place(&app, &gateway, &update, bytes);
+                });
+            }
             Err(error) => {
+                UPDATING.store(false, Ordering::SeqCst);
                 gateway.note(&format!("update failed: {error}"));
                 std::thread::spawn(move || gateway.start());
             }

@@ -69,8 +69,9 @@ import { leaving, mayLeave } from './shell/leave';
 import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, WINDOW } from './via';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
-import { goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
 import { windowKey as appWindowKey } from './window-key';
+import { UpdateWindow } from './ui/update-window';
 
 /**
  * Пульт колонки во всё окно (этап 4) смотрит, помогает ли ей ещё этот компьютер: его /health — напрямую, без прохода.
@@ -276,6 +277,8 @@ export function App() {
         noteTalkChange(name);
         // «Открой проекты» по клавише «Сказать» или колонке: пульт идёт в это место (shell/places.tsx).
         noteTalkPlace(name, subject);
+        // «Показать» и «Открыть» в пилюле: окно открылось, пульт идёт в чат у карточки дела или туда, где окно инструмента.
+        noteTalkOpen(name, subject, change);
         // Файлы, брошенные на окно приложения: значки над строкой открытого чата (chat/attach.ts).
         noteDropped(name, subject);
         // MagicPlace: снимок каталога для точки в доке и виджета; колонка попросила открыть магазин (magicplace/*).
@@ -904,6 +907,8 @@ export function App() {
             {faceState.persona && <PersonaQuick />}
             {/* A device's window over any place (docs/plans/one-interface-devices.md, D3). */}
             <DeviceWindowHost />
+            {/* How an update goes, over everything: what came down, then the install and the restart. */}
+            <UpdateWindow />
             {overlays}
         </PanelContext.Provider>
     );

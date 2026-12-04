@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.23.0"
+version = "0.24.0"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -17,7 +17,7 @@ tauri-build = { version = "2", features = [] }
 # (local-asr: transcribe.cpp in a worker of this app, docs/plans/speech-servers.md; the build needs cmake) and MIDI
 # keyboards for apps (midi, docs/plans/midi.md: the app's window has no Web MIDI, the gateway hears the keyboard).
 duowave = { path = "../../gateway", features = ["local-asr", "midi"] }
-tokio = { version = "1", features = ["sync", "net", "time"] }
+tokio = { version = "1", features = ["sync", "net", "time", "macros"] }
 # `macos-private-api`: the voice strip's see-through window (strip.rs, docs/plans/voice-pill.md); no App Store build.
 tauri = { version = "2", features = ["tray-icon", "image-png", "macos-private-api"] }
 tauri-plugin-single-instance = "2"
@@ -52,9 +52,10 @@ duowave = { path = "../../gateway", features = ["local-asr", "midi", "silero"] }
 # The computer's own ear and voice (src/audio_port.rs; docs/plans/audio-interface-3.md, «К3»): AVAudioEngine with the
 # system's voice processing — the echo cancelling FaceTime and Zoom use — and its player node, so the cancelling knows
 # what we play; Core Audio for «the microphone is held by another program». The objc2 family Tauri already pulls in:
-# no C to build, no bindgen.
+# no C to build, no bindgen. `exception`: AVAudioEngine raises Objective-C exceptions, caught in the port (wry turns
+# the same feature on already: its small Objective-C helper is in the tree).
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6"
+objc2 = { version = "0.6", features = ["exception"] }
 objc2-foundation = "0.3"
 objc2-avf-audio = { version = "0.3", features = ["objc2-audio-toolbox"] }
 objc2-core-audio = "0.3"

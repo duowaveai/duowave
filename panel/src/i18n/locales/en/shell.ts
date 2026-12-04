@@ -159,6 +159,8 @@ const en: Translation<typeof ru> = {
     refusalOtherText: 'Try again a little later.',
     tryAgain: 'Try again',
     openComputerPanel: 'Open the computer panel',
+    openStationPanel: 'Open the speaker panel',
+    relinkByAdmin: 'An administrator of this computer can link it to the speaker again.',
     refusedWhy: 'The speaker refused — finding out why…',
     stationPanelTitle: (section: string) => `Speaker panel: ${section}`,
     modeNames: { relay: 'Speaker', gateway: 'Speaker + your AI', own: 'Your AI' } as Record<string, string>,

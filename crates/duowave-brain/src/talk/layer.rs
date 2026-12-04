@@ -24,6 +24,8 @@ pub struct DeskApp {
     pub title: String,
     /// Its code runs on the home's Турбо (a face here, docs/plans/home-and-devices.md, stage 5б).
     pub turbo: bool,
+    /// The names of its tools for the brain: the reader leaves a wish such an app does to the conversation.
+    pub tools: Vec<String>,
 }
 
 /// The language a device's character speaks: its pack's words for the phrases and the block.
@@ -53,14 +55,16 @@ pub struct TalkLayer {
     /// Each device's files attached at the chat's line lately, the newest last (attach.rs): «Сейчас» names them, a
     /// work begun soon after gets their places.
     files: std::sync::Mutex<std::collections::HashMap<String, Vec<super::attach::ChatFile>>>,
-    pub(super) words_kept: OnceLock<Arc<crate::settings::SettingsService>>,
+    /// The gateway's settings, once they stand (`keep_words_in`): one's own words are kept there, and the admin's
+    /// «Поручать агенту» for the household's voice is read there.
+    pub(super) settings: OnceLock<Arc<crate::settings::SettingsService>>,
     /// The workshop's door of each device (door.rs).
     pub door: super::door::Door,
     /// The question each device was just asked (asked.rs).
     pub asked: super::asked::Asked,
     pub(crate) events: EventBus,
     executors: RwLock<Vec<Arc<dyn Executor>>>,
-    desk: OnceLock<Desk>,
+    pub(super) desk: OnceLock<Desk>,
     langs: OnceLock<Langs>,
     /// Where a station says «Готово» (ready.rs), once the session registry stands.
     pub(super) turns: RwLock<Option<Arc<dyn crate::ear::TurnStation>>>,
@@ -99,6 +103,15 @@ pub struct TalkLayer {
     chat: OnceLock<Weak<super::chat::Chat>>,
 }
 
+/// How far a phrase reaches into an agent's work (docs/plans/improvements.md, item 1): a task with no folder (and words
+/// to it, from its card or window), a work in a folder, an answer to an agent's question of rights.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentReach {
+    NoFolder,
+    Folder,
+    Permission,
+}
+
 /// A device's conversation is remembered this long after its work last changed.
 pub const REMEMBERED_MS: u64 = 30 * 60_000;
 
@@ -118,7 +131,7 @@ impl TalkLayer {
             own_words: RwLock::new(Vec::new()),
             last_heard: std::sync::Mutex::new(std::collections::HashMap::new()),
             files: std::sync::Mutex::new(std::collections::HashMap::new()),
-            words_kept: OnceLock::new(),
+            settings: OnceLock::new(),
             door: super::door::Door::default(),
             asked: super::asked::Asked::default(),
             store: super::store::Store::new(events.clone()),
@@ -235,6 +248,41 @@ impl TalkLayer {
     /// The language a device's character speaks; Russian until the personas are known.
     pub fn lang(&self, device: &str) -> Lang {
         self.langs.get().map(|langs| langs(device)).unwrap_or(Lang::Ru)
+    }
+
+    /// Whether the phrase may reach an agent's work so far (docs/plans/improvements.md, item 1): the home's admin
+    /// always; the household's voice — anyone in the room with a speaker — as the admin's «Поручать агенту» says;
+    /// anyone else never. None: it may. Some: the words of the refusal; `admin_only` is the one for anyone else. An
+    /// agent's dangerous permission is given by a tap only, whoever answers (`Question.dangerous`).
+    pub(super) fn agent_refused(&self, origin: &super::Origin, reach: AgentReach, admin_only: &str) -> Option<String> {
+        use crate::settings::definitions::AgentByVoice;
+        if origin.admin() {
+            return None;
+        }
+        if !origin.household {
+            return Some(admin_only.to_string());
+        }
+        let words = &pack::of(self.lang(&origin.device)).work.system;
+        match (self.agent_by_voice(), reach) {
+            (AgentByVoice::All, _) | (AgentByVoice::Safe, AgentReach::NoFolder) => None,
+            (AgentByVoice::Safe, AgentReach::Folder) => Some(words.voice_no_folder.to_string()),
+            (_, AgentReach::Permission) => Some(words.voice_no_permission.to_string()),
+            (AgentByVoice::No, _) => Some(words.voice_no_agent.to_string()),
+        }
+    }
+
+    /// The admin's «Поручать агенту» for the household's voice. A setting that cannot be read gives nothing: a
+    /// database that fails must not widen anyone's rights.
+    fn agent_by_voice(&self) -> crate::settings::definitions::AgentByVoice {
+        use crate::settings::definitions::{AgentByVoice, HOUSEHOLD};
+        let Some(settings) = self.settings.get() else { return AgentByVoice::No };
+        match settings.try_entry(&HOUSEHOLD) {
+            Ok(entry) => entry.map(|entry| entry.value.agent).unwrap_or_default(),
+            Err(error) => {
+                tracing::warn!(target: "talk", "the household's voice not read, it gives an agent nothing: {error}");
+                AgentByVoice::No
+            }
+        }
     }
 
     /// The work a device's phrase began or added to since `since` (ms since the epoch), if any.
@@ -641,6 +689,21 @@ impl TalkLayer {
         });
         // The clients' feed «Сейчас» is made of the works (src/client): it changed with this one.
         self.events.emit(GatewayEvent::ClientNow { why: "work".into() });
+    }
+
+    /// An agent's card of a work (docs/plans/own-agent/result-cards.md, «Where the card shows»): kept with the work and
+    /// drawn under its card in the chat and «Сейчас»; each new one replaces the last. The work, or None when there is
+    /// no such work.
+    pub fn show_card(&self, work: &str, card: super::works::WorkCard) -> Option<Work> {
+        let work = self.works.update(work, |work| work.card = Some(card))?;
+        self.told(&work, "card");
+        Some(work)
+    }
+
+    /// The work of a work system's own work, by the system's target of it (`agent-<key>/dw-…`): the newest record, going
+    /// or ended.
+    pub fn system_work(&self, target: &str) -> Option<Work> {
+        self.works.of_target(super::systems::SYSTEM_EXECUTOR, target)
     }
 
     /// What the clients' «Сейчас» shows of a work beside its record (docs/plans/onboarding-computer.md, part I): the

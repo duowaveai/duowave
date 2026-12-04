@@ -8,6 +8,8 @@
 //! - DuoWave's home line (`/mcp/home`) is its MCP server, through the same door.
 //! - The terminal runs inside the machine; dangerous commands wait for a yes (`approvals: manual`), never `off`.
 //! - The API server listens on 127.0.0.1:8642 inside; DuoWave reaches it over vsock with the key it made.
+//! - The skill `duowave-cards` (`CARDS_SKILL`): examples of DuoWave's cards, written into Hermes's home before each
+//!   start (docs/plans/own-agent/result-cards.md, «Teaching the agent»).
 
 use std::path::Path;
 
@@ -42,6 +44,76 @@ pub fn env_file(api_key: &str) -> String {
          API_SERVER_PORT=8642\n\
          API_SERVER_KEY={api_key}\n"
     )
+}
+
+/// Where Hermes keeps DuoWave's skill in its home (`skills/<group>/<name>/SKILL.md`).
+pub const CARDS_SKILL_PATH: &str = "skills/duowave/duowave-cards/SKILL.md";
+
+/// The skill with the cards' examples. Hermes's model sees a skill's name and the start of its description, and
+/// opens it only when it decides to: so the rules stay in the tools' descriptions and the task line, and the skill
+/// only adds examples. The same file can be given to any Hermes or OpenClaw.
+pub const CARDS_SKILL: &str = r#"---
+name: duowave-cards
+description: DuoWave cards: show_card and ask_choice, with examples
+---
+
+# Results as DuoWave cards
+
+DuoWave, the voice hub of this home, gives you tasks with an id `dw-…` in the task line. Its MCP server is
+`duowave` (the tools are `mcp__duowave__show_card` and `mcp__duowave__ask_choice` here).
+
+- **show_card** shows what you found as a card in the person's chat, before your final answer. It shows and does
+  not wait. Each call replaces the task's card, so a card sent while you work can show progress («нашёл 2 из 5»).
+- **ask_choice** asks the person to choose and waits: the answer is the option's words, or `silence`.
+- A card's button sends you its own words when tapped: «Нажата кнопка «Сеансы» у «Тихий берег»». Then go on.
+- Pictures and links: `https://` only. A picture is JPEG, PNG, WebP or GIF, up to 2 MB. Your own files may be named
+  by their path in `/opt/data/DuoWave/` (the folders `Agent` and `Projects/<name>`).
+- A wrong card comes back with its problems, one per line: fix them and send it again. After three wrong cards of a
+  task, finish it with text.
+- Still begin the final answer with its result in one or two short sentences: DuoWave says them aloud.
+
+## Things found
+
+```json
+{"task": "dw-1a2b3c4d", "say": "Нашёл три фильма. Выше всех оценки у «Тихого берега».",
+ "items": [
+  {"title": "Тихий берег", "sub": "драма, 1 ч 52 мин", "value": "8,1",
+   "picture": "https://example.com/poster-1.jpg", "link": "https://example.com/film/1", "button": "Сеансы"},
+  {"title": "Звёздный почтальон", "sub": "фантастика, 2 ч 5 мин", "value": "7,6", "button": "Сеансы"},
+  {"title": "Последний рейс", "sub": "триллер, 1 ч 40 мин", "value": "7,2", "button": "Сеансы"}]}
+```
+
+## Numbers and a trend
+
+One number is drawn big; two to four are tiles. A trend with labels and up to 12 points is bars, else a line.
+
+```json
+{"task": "dw-1a2b3c4d", "say": "За ноябрь потрачено 12 400 рублей, на 8% меньше, чем в октябре.",
+ "numbers": [{"label": "Потрачено", "value": "12 400 ₽", "change": {"text": "−8% к октябрю", "tone": "down"}}],
+ "trend": {"points": [3100, 2800, 3600, 2900], "labels": ["1 нед", "2 нед", "3 нед", "4 нед"]}}
+```
+
+## A file you made
+
+```json
+{"task": "dw-1a2b3c4d", "say": "Сделал PDF со списком фильмов.",
+ "file": {"path": "/opt/data/DuoWave/Agent/films.pdf", "title": "Фильмы на вечер"}}
+```
+
+## A choice before you go on
+
+```json
+{"task": "dw-1a2b3c4d", "question": "Какой сеанс?", "options": ["16:30", "19:30", "21:45"]}
+```
+"#;
+
+/// DuoWave's skill into Hermes's home, written anew before each start: a change by the agent does not stay.
+pub fn write_skills(hermes_home: &Path) -> std::io::Result<()> {
+    let skill = hermes_home.join(CARDS_SKILL_PATH);
+    if let Some(folder) = skill.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    std::fs::write(skill, CARDS_SKILL)
 }
 
 /// Both files into the folder the machine sees as `duowave-policy`.
@@ -80,6 +152,20 @@ mod tests {
         let env = env_file("k".repeat(40).as_str());
         assert!(env.contains("API_SERVER_KEY=kkkk") && env.contains("API_SERVER_ENABLED=true"));
         assert!(!env.contains("OPENROUTER") && !env.contains("ANTHROPIC") && !env.contains("OPENAI"));
+    }
+
+    #[test]
+    fn the_cards_skill_is_written_anew_before_each_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join(CARDS_SKILL_PATH);
+        std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
+        std::fs::write(&skill, "changed by the agent").unwrap();
+        write_skills(dir.path()).unwrap();
+        let written = std::fs::read_to_string(&skill).unwrap();
+        assert!(written.starts_with("---\nname: duowave-cards\n"), "{written}");
+        let description = written.lines().find_map(|line| line.strip_prefix("description: ")).unwrap();
+        assert!(description.chars().count() <= 60, "Hermes's model sees 60 characters of it: {description}");
+        assert!(written.contains("show_card") && written.contains("ask_choice"));
     }
 
     #[test]

@@ -241,6 +241,11 @@ const en: Translation<typeof ru> = {
     panelPasswordHint: 'This is the password of its panel’s administrator. The computer signs in once, takes the pair key and forgets the password.',
     linkByPassword: 'Link with the speaker panel password',
     linkByKey: 'Link with a pair key',
+    // «Связать заново» (issue #11): the speaker refuses the old pair key
+    relink: 'Link again',
+    relinkTitle: 'Link the computer to the speaker again',
+    relinkAbout: (address: string) =>
+        `The speaker ${address} no longer accepts this computer’s pair key. It was probably reinstalled or reset. The computer signs in to its panel with the administrator’s password and takes the new key.`,
 
     inspectTitle: 'What’s up with DuoWave on the speaker',
     inspectAbout: 'The speaker tells about itself over SSH.',

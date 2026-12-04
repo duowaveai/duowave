@@ -1,7 +1,11 @@
 //! An MCP server's tools as the model sees them, and its answers as text: names in our own space (`mcp_<server>__
 //! <tool>`, never one of the station's tools), JSON Schema any provider accepts, results cut to what a spoken answer
-//! can use. A tool's fingerprint pins what the owner approved: a server that changes a tool's description, title or
-//! input turns it off until the owner looks again.
+//! can use. A tool's fingerprint pins what the owner approved: a server that changes a tool's description, title,
+//! input or window turns it off until the owner looks again.
+//!
+//! A tool may have a window (MCP Apps, docs/plans/mcp-apps.md, stage 1): its `_meta.ui` names the page (a `ui://`
+//! resource of the same server) and who may call it — the model, the window, or both. A tool only for the window is
+//! never offered to the model.
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
@@ -36,6 +40,55 @@ pub struct ListedTool {
     pub input_schema: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub annotations: Option<ToolAnnotations>,
+    /// Its window and who may call it (`_meta.ui`, or the old flat `_meta["ui/resourceUri"]`); none — no window, the
+    /// model's as any tool.
+    #[serde(skip)]
+    pub ui: Option<ToolUi>,
+    /// Its `_meta` as the server gave it: the window's bridge hands it on with the tool (`toolInfo`).
+    #[serde(skip)]
+    pub meta: Option<Value>,
+}
+
+/// Who may call a tool when no one says: the model and the window (MCP Apps' default).
+pub const MODEL: &str = "model";
+pub const APP: &str = "app";
+
+/// A tool's window (MCP Apps, `_meta.ui`): its page and who may call the tool.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolUi {
+    /// The page: a `ui://` resource of the same server. None — the tool has no window of its own (a tool the windows
+    /// call).
+    pub resource_uri: Option<String>,
+    /// `model`, `app` or both; both when the server says nothing.
+    pub visibility: Vec<String>,
+}
+
+impl ToolUi {
+    /// The window as a tool's `_meta` gives it: `ui {resourceUri, visibility}`, or the old flat `ui/resourceUri`.
+    /// Only a `ui://` page counts; who may call it, as the server lists it, unknown words left out.
+    pub fn of(meta: &Value) -> Option<ToolUi> {
+        let ui = meta.get("ui").filter(|ui| ui.is_object());
+        let page = ui
+            .and_then(|ui| ui.get("resourceUri"))
+            .or_else(|| meta.get("ui/resourceUri"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|uri| uri.starts_with("ui://") && uri.len() > "ui://".len())
+            .map(str::to_string);
+        let visibility = ui.and_then(|ui| ui.get("visibility")).and_then(Value::as_array).map(|said| {
+            let mut who: Vec<String> = Vec::new();
+            for word in said.iter().filter_map(Value::as_str) {
+                if matches!(word, MODEL | APP) && !who.iter().any(|known| known == word) {
+                    who.push(word.to_string());
+                }
+            }
+            who
+        });
+        if page.is_none() && visibility.is_none() {
+            return None;
+        }
+        Some(ToolUi { resource_uri: page, visibility: visibility.unwrap_or_else(|| vec![MODEL.into(), APP.into()]) })
+    }
 }
 
 fn object_schema() -> Value {
@@ -45,29 +98,62 @@ fn object_schema() -> Value {
 impl ListedTool {
     /// A tool from its JSON as a server lists it; None when it has no name.
     pub fn from_json(value: Value) -> Option<ListedTool> {
+        let meta = value.get("_meta").filter(|meta| meta.is_object()).cloned();
         let mut tool: ListedTool = serde_json::from_value(value).ok()?;
         if tool.input_schema.is_null() {
             tool.input_schema = object_schema();
         }
+        tool.ui = meta.as_ref().and_then(ToolUi::of);
+        tool.meta = meta;
         Some(tool)
+    }
+
+    /// The model may be offered it: a tool only for the window never is.
+    pub fn for_model(&self) -> bool {
+        self.ui.as_ref().is_none_or(|ui| ui.visibility.iter().any(|who| who == MODEL))
+    }
+
+    /// A window of its server may call it.
+    pub fn for_window(&self) -> bool {
+        self.ui.as_ref().is_none_or(|ui| ui.visibility.iter().any(|who| who == APP))
+    }
+
+    /// Its window's page: a `ui://` resource of the same server.
+    pub fn window(&self) -> Option<&str> {
+        self.ui.as_ref().and_then(|ui| ui.resource_uri.as_deref())
+    }
+
+    /// The tool as the server listed it, `_meta` too: what a window's bridge hands on as `toolInfo`.
+    pub fn whole(&self) -> Value {
+        let mut value = serde_json::to_value(self).unwrap_or_else(|_| json!({ "name": self.name }));
+        if let (Some(meta), Some(object)) = (&self.meta, value.as_object_mut()) {
+            object.insert("_meta".into(), meta.clone());
+        }
+        value
     }
 }
 
-/// A tool's result (only what we read).
+/// A tool's result: what the model reads of it, and the whole of it for a window (`_meta` among it).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ToolCallResult {
     pub content: Vec<Value>,
     pub structured_content: Option<Value>,
     pub is_error: bool,
+    /// Its `_meta`, as the server gave it.
+    pub meta: Option<Value>,
+    /// The result as it came, for the tool's window (`ui/notifications/tool-result`).
+    pub whole: Value,
 }
 
 impl ToolCallResult {
-    /// The result from its JSON (`{content, structuredContent, isError}`).
+    /// The result from its JSON (`{content, structuredContent, isError, _meta}`).
     pub fn from_json(value: &Value) -> ToolCallResult {
         ToolCallResult {
             content: value.get("content").and_then(Value::as_array).cloned().unwrap_or_default(),
             structured_content: value.get("structuredContent").cloned(),
             is_error: value.get("isError").and_then(Value::as_bool) == Some(true),
+            meta: value.get("_meta").filter(|meta| !meta.is_null()).cloned(),
+            whole: value.clone(),
         }
     }
 }
@@ -277,6 +363,11 @@ pub fn fingerprint(tool: &ListedTool) -> String {
     if let Some(title) = tool.title.as_deref().filter(|title| !title.is_empty()) {
         data["title"] = json!(title);
     }
+    // Its window too (docs/plans/mcp-apps.md, stage 1): another page is another thing the owner did not see. Only a
+    // tool with one carries it, so the others keep their fingerprints.
+    if let Some(page) = tool.window() {
+        data["resourceUri"] = json!(page);
+    }
     hex::encode(Sha256::digest(stable(&data).to_string().as_bytes()))[..16].to_string()
 }
 
@@ -414,6 +505,71 @@ mod tests {
         let echo = tool(json!({ "name": "echo", "description": "Repeats.", "inputSchema": schema }));
         assert_eq!(fingerprint(&echo), "99f5f466141cea7c");
         assert_eq!(fingerprint(&ListedTool { title: Some(String::new()), ..echo.clone() }), "99f5f466141cea7c");
+    }
+
+    #[test]
+    fn keeps_a_tools_window_and_who_may_call_it_the_old_flat_key_too() {
+        let shown = tool(json!({
+            "name": "forecast",
+            "_meta": { "ui": { "resourceUri": "ui://weather/forecast.html" } },
+        }));
+        let ui = shown.ui.clone().unwrap();
+        assert_eq!(ui.resource_uri.as_deref(), Some("ui://weather/forecast.html"));
+        assert_eq!(ui.visibility, ["model", "app"], "both when the server says nothing");
+        assert!(shown.for_model() && shown.for_window());
+        assert_eq!(shown.window(), Some("ui://weather/forecast.html"));
+        assert_eq!(shown.whole()["_meta"]["ui"]["resourceUri"], json!("ui://weather/forecast.html"));
+
+        let flat = tool(json!({ "name": "old", "_meta": { "ui/resourceUri": "ui://old/page" } }));
+        assert_eq!(flat.window(), Some("ui://old/page"));
+
+        let refresh = tool(json!({
+            "name": "refresh",
+            "_meta": { "ui": { "visibility": ["app", "app", "someone"] } },
+        }));
+        assert_eq!(refresh.ui.as_ref().unwrap().visibility, ["app"]);
+        assert!(!refresh.for_model(), "only for the window: never the model's");
+        assert!(refresh.for_window());
+        assert_eq!(refresh.window(), None);
+
+        let plain = tool(json!({ "name": "echo", "_meta": { "other": 1 } }));
+        assert_eq!(plain.ui, None);
+        assert!(plain.for_model() && plain.for_window());
+        let elsewhere = tool(json!({ "name": "x", "_meta": { "ui": { "resourceUri": "https://example.org/page" } } }));
+        assert_eq!(elsewhere.window(), None, "only a page of the server itself");
+    }
+
+    #[test]
+    fn a_window_is_part_of_the_fingerprint_and_a_tool_without_one_keeps_its_own() {
+        let schema = json!({ "type": "object", "properties": { "a": {}, "b": {} } });
+        let echo = tool(json!({ "name": "echo", "description": "Repeats.", "inputSchema": schema }));
+        let windowed = tool(json!({
+            "name": "echo", "description": "Repeats.", "inputSchema": schema,
+            "_meta": { "ui": { "resourceUri": "ui://echo/page" } },
+        }));
+        assert_ne!(fingerprint(&windowed), fingerprint(&echo));
+        let moved = tool(json!({
+            "name": "echo", "description": "Repeats.", "inputSchema": schema,
+            "_meta": { "ui": { "resourceUri": "ui://echo/another" } },
+        }));
+        assert_ne!(fingerprint(&moved), fingerprint(&windowed), "another page is another approval");
+        let tagged = tool(json!({
+            "name": "echo", "description": "Repeats.", "inputSchema": schema, "_meta": { "trace": "x" },
+        }));
+        assert_eq!(fingerprint(&tagged), "99f5f466141cea7c");
+    }
+
+    #[test]
+    fn keeps_the_whole_result_for_the_window() {
+        let value = json!({
+            "content": [{ "type": "text", "text": "21°" }],
+            "structuredContent": { "temperature": 21 },
+            "_meta": { "ui": { "theme": "dark" } },
+        });
+        let result = ToolCallResult::from_json(&value);
+        assert_eq!(result.meta, Some(json!({ "ui": { "theme": "dark" } })));
+        assert_eq!(result.whole, value);
+        assert_eq!(result_text(&result, RESULT_LIMIT).content, "21°");
     }
 
     #[test]

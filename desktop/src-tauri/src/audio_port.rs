@@ -16,6 +16,7 @@
 //! What this does on a real Mac — the formats voice processing gives, the gaps, the echo — is checked by hand.
 
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
 use std::ptr::NonNull;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -70,6 +71,29 @@ const SILENT_CAPTURE: Duration = Duration::from_millis(1500);
 /// Silence before the first sound of an engine just started: the output wakes up meanwhile (27.11, the trial of main:
 /// a phrase played at the start was heard «from the middle»).
 const LEAD_IN: Duration = Duration::from_millis(200);
+
+/// A call into AVFAudio, its Objective-C exception caught: an error that names the call and gives AVFAudio's reason.
+/// AVAudioEngine raises one instead of returning an error when a call does not fit its state (a second tap, a format
+/// that no longer fits the input after it changed under the engine), and Rust cannot unwind through it: on a gateway
+/// task the app aborted with «Rust cannot catch foreign exceptions» (04.12, the trial notch-wings-0412b, while macOS
+/// asked about the microphone and the capture kept starting over).
+fn guarded<R>(what: &str, call: impl FnOnce() -> R) -> Result<R, String> {
+    objc2::exception::catch(AssertUnwindSafe(call)).map_err(|exception| match exception {
+        Some(exception) => format!("{what}: {exception}"),
+        None => format!("{what}: an exception without a reason"),
+    })
+}
+
+/// One buffer less given to the player and not done yet; never below none.
+fn one_less(playing: &AtomicUsize) {
+    let mut now = playing.load(Ordering::SeqCst);
+    while now > 0 {
+        match playing.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
+            Ok(_) => break,
+            Err(seen) => now = seen,
+        }
+    }
+}
 
 /// The engine and its nodes. Objective-C objects are not `Send`; they are touched under the port's lock only.
 struct Engine {
@@ -205,27 +229,18 @@ impl MacPort {
     fn restart_capture(&self, why: Option<&str>) {
         let mut slot = self.lock();
         let voice = slot.as_ref().is_some_and(|engine| engine.voice);
-        if let Some(engine) = slot.as_mut() {
-            self.stops.fetch_add(1, Ordering::SeqCst);
-            // SAFETY: the engine's calls, under the lock; stopping the player ends what it held.
-            unsafe {
-                engine.player.stop();
-                if engine.tapped {
-                    engine.engine.inputNode().removeTapOnBus(0);
-                }
-                if engine.engine.isRunning() {
-                    engine.engine.stop();
-                }
-            }
-        }
-        *slot = None;
+        self.discard(&mut slot);
         // The voice processing first, the tap after it: switching it on changes the input, and a tap put on before
         // gave nothing (27.11, the trial of main: every start over stayed silent after «Разрешить»).
         let restarted = self.engine(&mut slot).and_then(|engine| {
             let started = self.run(engine, voice);
-            self.tap(engine);
-            started
+            let tapped = self.tap(engine);
+            started.and_then(|started| tapped.map(|()| started))
         });
+        if restarted.is_err() {
+            // The next start over builds a fresh engine: AVFAudio may have raised in this one half way.
+            self.discard(&mut slot);
+        }
         drop(slot);
         match (restarted, why) {
             (Ok(_), Some(why)) => self.note(why),
@@ -234,6 +249,29 @@ impl MacPort {
                 "{}: the capture did not start over: {error}",
                 why.unwrap_or("the microphone")
             )),
+        }
+    }
+
+    /// The engine is left: what its player held ends as cut (stopping calls the buffers' handlers), its tap comes off,
+    /// and the next use builds a fresh engine with the input as it is then. Also after AVFAudio raised: an engine that
+    /// raised half way is not used again.
+    fn discard(&self, slot: &mut Option<Engine>) {
+        let Some(engine) = slot.take() else { return };
+        self.stops.fetch_add(1, Ordering::SeqCst);
+        // SAFETY: the engine's calls, under the lock.
+        let left = guarded("the audio engine left", || unsafe {
+            engine.player.stop();
+            if engine.tapped {
+                engine.engine.inputNode().removeTapOnBus(0);
+            }
+            if engine.engine.isRunning() {
+                engine.engine.stop();
+            }
+        });
+        if let Err(error) = left {
+            // The player's handlers may never be called now: nothing it held plays any more.
+            self.playing.store(0, Ordering::SeqCst);
+            self.note(&error);
         }
     }
 
@@ -273,7 +311,7 @@ impl MacPort {
         }
         if slot.is_none() {
             // SAFETY: plain Objective-C object creation and graph building, under the lock.
-            let made = unsafe {
+            let made = guarded("the audio engine made", || unsafe {
                 let engine = AVAudioEngine::new();
                 let player = AVAudioPlayerNode::new();
                 engine.attachNode(&player);
@@ -281,14 +319,14 @@ impl MacPort {
                     AVAudioFormat::initStandardFormatWithSampleRate_channels(AVAudioFormat::alloc(), PLAY_RATE, 1)
                         .ok_or_else(|| "no audio format for the player".to_string())?;
                 engine.connect_to_format(&player, &engine.mainMixerNode(), Some(&format));
-                Engine {
+                Ok::<Engine, String>(Engine {
                     engine,
                     player,
                     format,
                     voice: false,
                     tapped: false,
-                }
-            };
+                })
+            })??;
             *slot = Some(made);
         }
         slot.as_mut().ok_or_else(|| "no audio engine".to_string())
@@ -305,9 +343,9 @@ impl MacPort {
         if chosen.is_some() {
             self.cancels.store(false, Ordering::Relaxed);
         }
-        let mut started = false;
         // SAFETY: the engine's calls, under the lock.
-        unsafe {
+        let started = guarded("the audio engine started", || unsafe {
+            let mut started = false;
             if engine.voice != voice {
                 if engine.engine.isRunning() {
                     engine.engine.stop();
@@ -365,15 +403,16 @@ impl MacPort {
                 self.stops.fetch_add(1, Ordering::SeqCst);
                 engine.player.stop();
             }
-        }
+            Ok::<bool, String>(started)
+        })??;
         self.used();
         Ok(started)
     }
 
     /// The tap on the input: its first channel, at 16 kHz, to whoever listens.
-    fn tap(&self, engine: &mut Engine) {
+    fn tap(&self, engine: &mut Engine) -> Result<(), String> {
         if engine.tapped {
-            return;
+            return Ok(());
         }
         let (capture, frame_at) = (self.capture.clone(), self.frame_at.clone());
         let block = RcBlock::new(move |buffer: NonNull<AVAudioPCMBuffer>, _when: NonNull<AVAudioTime>| {
@@ -397,11 +436,12 @@ impl MacPort {
             }
         });
         // SAFETY: the engine's calls, under the lock; the block is retained by the node.
-        unsafe {
+        guarded("the microphone's tap", || unsafe {
             let input = engine.engine.inputNode();
             input.installTapOnBus_bufferSize_format_block(0, 1024, None, RcBlock::as_ptr(&block));
-        }
+        })?;
         engine.tapped = true;
+        Ok(())
     }
 
     /// Nothing heard and nothing played for a while: the engine stops (the orange dot goes out).
@@ -433,13 +473,18 @@ impl MacPort {
         {
             return;
         }
-        if let Some(engine) = slot.as_mut() {
+        let stopped = match slot.as_ref() {
             // SAFETY: the engine's calls, under the lock.
-            unsafe {
+            Some(engine) => guarded("the idle audio engine stopped", || unsafe {
                 if engine.engine.isRunning() {
                     engine.engine.stop();
                 }
-            }
+            }),
+            None => Ok(()),
+        };
+        if let Err(error) = stopped {
+            self.note(&error);
+            self.discard(&mut slot);
         }
     }
 
@@ -652,18 +697,25 @@ impl AudioPort for MacPort {
         *self.capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
         *self.capture_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
         let mut slot = self.lock();
-        let engine = self.engine(&mut slot)?;
-        // The voice processing switched first, the tap after it: a tap put on before the switch gives nothing.
-        if engine.voice != voice && engine.tapped {
-            // SAFETY: the engine's calls, under the lock.
-            unsafe { engine.engine.inputNode().removeTapOnBus(0) };
-            engine.tapped = false;
-        }
-        if let Err(error) = self.run(engine, voice) {
+        let started = self.engine(&mut slot).and_then(|engine| {
+            // The voice processing switched first, the tap after it: a tap put on before the switch gives nothing.
+            if engine.voice != voice && engine.tapped {
+                // SAFETY: the engine's calls, under the lock.
+                guarded("the microphone's tap taken off", || unsafe {
+                    engine.engine.inputNode().removeTapOnBus(0)
+                })?;
+                engine.tapped = false;
+            }
+            self.run(engine, voice)?;
+            self.tap(engine)
+        });
+        if let Err(error) = started {
             *self.capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            *self.capture_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            // The next capture builds a fresh engine: AVFAudio may have raised in this one half way.
+            self.discard(&mut slot);
             return Err(error);
         }
-        self.tap(engine);
         Ok(receiver)
     }
 
@@ -671,12 +723,19 @@ impl AudioPort for MacPort {
         *self.capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         *self.capture_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         let mut slot = self.lock();
-        if let Some(engine) = slot.as_mut() {
-            if engine.tapped {
-                // SAFETY: the engine's calls, under the lock.
-                unsafe { engine.engine.inputNode().removeTapOnBus(0) };
+        let off = match slot.as_mut() {
+            Some(engine) if engine.tapped => {
                 engine.tapped = false;
+                // SAFETY: the engine's calls, under the lock.
+                guarded("the microphone's tap taken off", || unsafe {
+                    engine.engine.inputNode().removeTapOnBus(0)
+                })
             }
+            _ => Ok(()),
+        };
+        if let Err(error) = off {
+            self.note(&error);
+            self.discard(&mut slot);
         }
         self.used();
     }
@@ -691,19 +750,17 @@ impl AudioPort for MacPort {
         let scheduled = {
             let mut slot = self.lock();
             let voice = slot.as_ref().is_some_and(|engine| engine.voice);
-            let engine = match self.engine(&mut slot) {
-                Ok(engine) => engine,
+            let started = match self.engine(&mut slot).and_then(|engine| self.run(engine, voice)) {
+                Ok(started) => started,
                 Err(error) => {
-                    eprintln!("the computer's voice: {error}");
+                    self.note(&format!("the computer's voice: {error}"));
+                    // A fresh engine for the next phrase: AVFAudio may have raised in this one half way.
+                    self.discard(&mut slot);
                     return Box::pin(async { false });
                 }
             };
-            let started = match self.run(engine, voice) {
-                Ok(started) => started,
-                Err(error) => {
-                    eprintln!("the computer's voice: {error}");
-                    return Box::pin(async { false });
-                }
+            let Some(engine) = slot.as_mut() else {
+                return Box::pin(async { false });
             };
             // A start (and its player's reset) counts from here.
             generation = self.stops.load(Ordering::SeqCst);
@@ -713,8 +770,8 @@ impl AudioPort for MacPort {
                 0
             };
             let frames = lead + played.len();
-            // SAFETY: a buffer of the player's format, filled within its capacity; the engine's calls under the lock.
-            unsafe {
+            // SAFETY: a buffer of the player's format, filled within its capacity.
+            let buffer = unsafe {
                 let Some(buffer) = AVAudioPCMBuffer::initWithPCMFormat_frameCapacity(
                     AVAudioPCMBuffer::alloc(),
                     &engine.format,
@@ -730,30 +787,39 @@ impl AudioPort for MacPort {
                 let first = (*channels).as_ptr();
                 std::ptr::write_bytes(first, 0, lead);
                 std::ptr::copy_nonoverlapping(played.as_ptr(), first.add(lead), played.len());
-                let done_by = Mutex::new(Some(done_by));
-                let (playing, last_use) = (self.playing.clone(), self.last_use.clone());
-                playing.fetch_add(1, Ordering::SeqCst);
-                let finished = RcBlock::new(move || {
-                    if let Some(done_by) = done_by.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
-                        let mut now = playing.load(Ordering::SeqCst);
-                        while now > 0 {
-                            match playing.compare_exchange(now, now - 1, Ordering::SeqCst, Ordering::SeqCst) {
-                                Ok(_) => break,
-                                Err(seen) => now = seen,
-                            }
-                        }
-                        // The idle stop counts from the end of the sound, not from its start: between two phrases
-                        // the engine is not stopped under the next one.
-                        *last_use.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
-                        let _ = done_by.send(());
-                    }
-                });
+                buffer
+            };
+            let done_by = Mutex::new(Some(done_by));
+            let (playing, last_use) = (self.playing.clone(), self.last_use.clone());
+            playing.fetch_add(1, Ordering::SeqCst);
+            let finished = RcBlock::new(move || {
+                if let Some(done_by) = done_by.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take() {
+                    one_less(&playing);
+                    // The idle stop counts from the end of the sound, not from its start: between two phrases the
+                    // engine is not stopped under the next one.
+                    *last_use.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Instant::now();
+                    let _ = done_by.send(());
+                }
+            });
+            let mut handed = false;
+            // SAFETY: the engine's calls, under the lock.
+            let given = guarded("the computer's voice", || unsafe {
                 engine
                     .player
                     .scheduleBuffer_completionHandler(&buffer, RcBlock::as_ptr(&finished));
+                handed = true;
                 if !engine.player.isPlaying() {
                     engine.player.play();
                 }
+            });
+            if let Err(error) = given {
+                if !handed {
+                    // Never given to the player: its handler is never called.
+                    one_less(&self.playing);
+                }
+                self.note(&error);
+                self.discard(&mut slot);
+                return Box::pin(async { false });
             }
             true
         };
@@ -762,27 +828,42 @@ impl AudioPort for MacPort {
     }
 
     fn pause(&self) {
-        let slot = self.lock();
-        if let Some(engine) = slot.as_ref() {
+        let mut slot = self.lock();
+        let paused = match slot.as_ref() {
             // SAFETY: the engine's calls, under the lock.
-            unsafe { engine.player.pause() };
+            Some(engine) => guarded("the computer's voice paused", || unsafe { engine.player.pause() }),
+            None => Ok(()),
+        };
+        if let Err(error) = paused {
+            self.note(&error);
+            self.discard(&mut slot);
         }
     }
 
     fn resume(&self) {
-        let slot = self.lock();
-        if let Some(engine) = slot.as_ref() {
+        let mut slot = self.lock();
+        let resumed = match slot.as_ref() {
             // SAFETY: the engine's calls, under the lock.
-            unsafe { engine.player.play() };
+            Some(engine) => guarded("the computer's voice resumed", || unsafe { engine.player.play() }),
+            None => Ok(()),
+        };
+        if let Err(error) = resumed {
+            self.note(&error);
+            self.discard(&mut slot);
         }
     }
 
     fn stop_playing(&self) {
         self.stops.fetch_add(1, Ordering::SeqCst);
-        let slot = self.lock();
-        if let Some(engine) = slot.as_ref() {
+        let mut slot = self.lock();
+        let stopped = match slot.as_ref() {
             // SAFETY: the engine's calls, under the lock; stopping calls the buffers' completion handlers.
-            unsafe { engine.player.stop() };
+            Some(engine) => guarded("the computer's voice stopped", || unsafe { engine.player.stop() }),
+            None => Ok(()),
+        };
+        if let Err(error) = stopped {
+            self.note(&error);
+            self.discard(&mut slot);
         }
     }
 
@@ -819,6 +900,27 @@ impl AudioPort for MacPort {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_avfaudio_exception_becomes_an_error() {
+        // A second tap on one bus: AVFAudio raises instead of returning an error. On a gateway task such an exception
+        // aborted the app (04.12).
+        // SAFETY: the test's own engine, on this thread.
+        let failed = unsafe {
+            let engine = AVAudioEngine::new();
+            let mixer = engine.mainMixerNode();
+            let block = RcBlock::new(|_: NonNull<AVAudioPCMBuffer>, _: NonNull<AVAudioTime>| {});
+            mixer.installTapOnBus_bufferSize_format_block(0, 1024, None, RcBlock::as_ptr(&block));
+            guarded("the second tap", || {
+                mixer.installTapOnBus_bufferSize_format_block(0, 1024, None, RcBlock::as_ptr(&block))
+            })
+        };
+        let error = failed.expect_err("AVFAudio raises on a second tap");
+        assert!(
+            error.starts_with("the second tap: required condition is false"),
+            "{error}"
+        );
+    }
 
     #[test]
     fn a_capture_comes_to_16_khz_and_a_voice_to_the_player_s_rate() {

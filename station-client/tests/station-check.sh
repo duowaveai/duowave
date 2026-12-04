@@ -133,6 +133,32 @@ remount_partition rw
 printf '%s\n' "$FIRMWARE" >"$CFG"
 remount_partition ro
 
+# 5a. An update under a mounted copy (it came before the reboot, issue #12): pointing again makes the copy from the
+# new file, and the next boot keeps it. Before, the copy was made from firmware.cfg, and the boot refused it.
+voice boot >/dev/null 2>&1
+unmount_all
+remount_partition rw
+sed -i 's#"apiKey"#"newKey" : 2,\n        "apiKey"#' "$CFG"
+remount_partition ro
+mount -o bind "$DIR/voice/quasar.cfg" "$CFG"
+case "$(voice status 2>&1)" in
+    *"firmware file: changed since our copy was made"*) ok "status: the firmware's file under the copy changed" ;;
+    *) fail "status under the copy" "$(voice status 2>&1)" ;;
+esac
+voice point ws://192.0.2.11/uni.ws '' >/tmp/duowave-check.out 2>&1
+unmount_all
+voice boot >/dev/null 2>&1
+if mounted && [ "$(url)" = ws://192.0.2.11/uni.ws ] && grep -q '"newKey" : 2' "$CFG" && [ ! -f "$DIR/voice/refused" ] &&
+    ! grep -q " $DIR/voice/.peek " /proc/mounts; then
+    ok "an update under the mounted copy: pointing again takes the new file, and the next boot keeps the copy"
+else
+    fail "update under the copy" "url $(url), refused $(cat "$DIR/voice/refused" 2>/dev/null), $(cat /tmp/duowave-check.out)"
+fi
+unmount_all
+remount_partition rw
+printf '%s\n' "$FIRMWARE" >"$CFG"
+remount_partition ro
+
 # 6. The way back: the firmware's own addresses take the copy away.
 voice point ws://192.0.2.12/uni.ws '' >/dev/null 2>&1
 voice point wss://uniproxy.alice.yandex.net/uni.ws uniproxy-quic.alice.yandex.net:8443/uni.ws --force >/dev/null 2>&1

@@ -24,6 +24,8 @@ use crate::awake::Awake;
 pub const STOP_GRACE: Duration = Duration::from_secs(6);
 /// How long leaving the app waits for the own voices' servers to stop: a kill and a few looks at /health.
 const VOICE_RELEASE_GRACE: Duration = Duration::from_secs(6);
+/// What the app's end waits for the gateway beyond `quit`'s own limits (`Gateway::quit_at_most`).
+const QUIT_SPARE: Duration = Duration::from_secs(2);
 /// A first start (migrations, the database's key) takes a moment; this is for a stuck one.
 const START_TIMEOUT: Duration = Duration::from_secs(90);
 /// An engine that stops by itself after this long a good run is started once more; one that stops sooner is left
@@ -328,6 +330,34 @@ impl Gateway {
             });
         }
         self.stop_locked(grace);
+    }
+
+    /// The app's very end on the main thread (Cmd+Q, the Dock's «Завершить», logging out): `quit` runs on a thread of
+    /// its own, and the main thread waits for it no longer than `quit`'s own limits and a little more. The main thread
+    /// must never hang on the gateway: whatever in the gateway waits for the main thread would then wait for ever (03.12:
+    /// the app did not end for minutes and its panel froze). A gateway still not stopped by then ends with the app, as
+    /// one past `grace` always did.
+    pub fn quit_at_most(self: &Arc<Self>, grace: Duration) {
+        self.quit_within(grace, VOICE_RELEASE_GRACE + grace + QUIT_SPARE);
+    }
+
+    /// `quit` waited for at most `limit`: whether it ended in time.
+    fn quit_within(self: &Arc<Self>, grace: Duration, limit: Duration) -> bool {
+        let (done, finished) = mpsc::channel();
+        let gateway = Arc::clone(self);
+        let spawned = thread::Builder::new().name("duowave-quit".into()).spawn(move || {
+            gateway.quit(grace);
+            let _ = done.send(());
+        });
+        if spawned.is_err() {
+            self.quit(grace);
+            return true;
+        }
+        let ended = finished.recv_timeout(limit).is_ok();
+        if !ended {
+            self.note("leaving the app: the gateway did not stop in time; it ends with the app");
+        }
+        ended
     }
 
     /// A gateway that listens on this computer alone waits for the first password (the owner sets it when the phone
@@ -1050,6 +1080,29 @@ mod tests {
             thread::sleep(Duration::from_millis(50));
         }
         assert_eq!(gateway.status().phase, phase, "{:?}", gateway.status());
+    }
+
+    #[test]
+    fn the_apps_end_does_not_wait_for_a_stuck_gateway() {
+        let dir = tempfile::tempdir().unwrap();
+        let gateway = Arc::new(Gateway::new(paths_in(dir.path()), false));
+        assert!(
+            gateway.quit_within(STOP_GRACE, Duration::from_secs(5)),
+            "nothing runs: it ends at once"
+        );
+
+        // Something holds the gateway (03.12: a task waited for the main thread, which waited here): the end comes
+        // anyway, after the limit, and the log says why.
+        let held = gateway.ops.lock().unwrap();
+        let started = Instant::now();
+        assert!(!gateway.quit_within(STOP_GRACE, Duration::from_millis(300)));
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        drop(held);
+        let log = fs::read_to_string(dir.path().join("logs").join("gateway.log")).unwrap();
+        assert!(
+            log.contains("the gateway did not stop in time; it ends with the app"),
+            "{log}"
+        );
     }
 
     #[test]

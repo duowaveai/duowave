@@ -34,6 +34,18 @@ export default {
     trialAppsPaused: 'Приложения колонки выключены на время пробы и включатся сами.',
     check: 'Проверить',
     installingShort: 'Ставится…',
+    // Окно обновления (ui/update-window.tsx): пока скачивается и ставится, поверх всего пульта.
+    updateWindowTitle: (version: string) => `Обновление до ${version}`,
+    updateWindowStarting: 'Начинаю скачивание…',
+    updateWindowDownloaded: (done: string, total: string) => `Скачано ${done} из ${total} МБ`,
+    updateWindowDownloadedSoFar: (done: string) => `Скачано ${done} МБ`,
+    updateWindowInstalling: 'Ставится новая версия…',
+    updateWindowRestarting: 'DuoWave перезапускается. Пульт вернётся сам.',
+    updateWindowKeepOn: 'Не выключайте компьютер и не закрывайте DuoWave. Когда всё будет готово, приложение перезапустится само.',
+    updateWindowHide: 'Скрыть',
+    updateWindowFailed: 'Обновление не поставилось',
+    updateWindowRetry: 'Попробовать ещё раз',
+    updateWindowDone: (version: string) => `Готово: стоит версия ${version}`,
     update: 'Обновить',
     // Компьютер ставит колонке только свою версию (owner 20.11): выпуск новее компьютера — сначала на компьютер.
     updateBoth: (version: string) => `Обновить компьютер и колонку до ${version}`,

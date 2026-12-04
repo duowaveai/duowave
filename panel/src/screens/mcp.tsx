@@ -1,13 +1,15 @@
 // MCP servers in «Подключения» (docs/plans/one-interface.md, stage 7): a server's window (its tools with switches, the
 // server's instruction, the hint to the model, who uses it, its keys, «Опасное») and the windows that add one: a ready
 // server of the gateway's set, an own program, an own address, pasted JSON. Laid out as the board `PcWindow`; a step
-// of adding is a window from the window with «‹ Добавить сервер MCP». The list is screens/set/connections.tsx.
+// of adding is a window from the window with «‹ Добавить сервер MCP». The list is screens/set/connections.tsx. The
+// windows of the servers' tools (MCP Apps, docs/plans/mcp-apps.md) have one switch for all servers, «Окна
+// MCP-серверов», in that list; a tool with a window shows the addresses its page reaches and those it asks for anew.
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { McpPreset, McpServer, McpServerInput, McpState, McpTool, api, can, problemOf } from '../api';
+import { McpPreset, McpServer, McpServerInput, McpState, McpTool, McpToolWindow, api, can, problemOf } from '../api';
 import { CAPABILITIES } from '../capabilities';
-import { tr } from '../i18n';
+import { formatList, tr } from '../i18n';
 import { KCode, KGlobe } from '../kit/icons';
 import { Button, Chip, ChipButton, DangerRow, Field, Input, Note, Row, Select, State, TextArea, Tile, Toggle, type Tone } from '../kit/parts';
 import { ask } from '../ui/confirm';
@@ -16,6 +18,31 @@ import { byMode } from '../words';
 import { AskSheet } from './ask';
 import { ConnectionMark, ConnectionTile, KeySection, Problem } from './connectors';
 import '../kit/areas/set-agent.css';
+
+/**
+ * «Окна MCP-серверов» (docs/plans/mcp-apps.md, decision 3): one switch for all servers. The servers that are on connect
+ * again so their tools say their windows; off, every window closes.
+ */
+export function McpWindowsRow({ on, onChanged }: { on: boolean; onChanged: (on: boolean) => void }) {
+    const t = tr.mcp;
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const set = (next: boolean) => {
+        setBusy(true);
+        setError(null);
+        api.setMcpWindows(next)
+            .then((answer) => onChanged(answer.on))
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <Row
+            title={t.windowsTitle}
+            sub={error ?? t.windowsSub}
+            end={<Toggle checked={on} label={t.windowsTitle} disabled={!can('connectors.manage')} busy={busy} onChange={set} />}
+        />
+    );
+}
 
 /** A server's state in words with its tone. */
 export function mcpState(state: McpState): { tone: Tone; word: string } {
@@ -683,6 +710,7 @@ export function McpServerWindow({ server, onClose, onChanged }: { server: McpSer
                                         ['voice', t.voiceAllowed, byMode(t.voiceAllowedSpeaker, t.voiceAllowedMic), server.voice],
                                         ['adminOnly', t.adminOnly, t.adminOnlySub, server.adminOnly],
                                         ['outside', t.outsideAnswers, t.outsideAnswersSub, server.outside],
+                                        ['agents', t.agentsAllowed, t.agentsAllowedSub, server.agents],
                                     ] as const
                                 ).map(([key, title, sub, on]) => (
                                     <Row
@@ -751,6 +779,38 @@ export function McpServerWindow({ server, onClose, onChanged }: { server: McpSer
     );
 }
 
+/**
+ * A tool's window: the addresses its page reaches, and those it asks for anew. A tool that is off approves what its
+ * page declares when it is turned on; one that is on (or only for windows) shows the new ones and «Разрешить адреса».
+ */
+function ToolWindow({ shown, approves, mayApprove, busy, onApprove }: { shown: McpToolWindow; approves: boolean; mayApprove: boolean; busy: boolean; onApprove: () => void }) {
+    const t = tr.mcp;
+    if (!shown.read) return <p class="k-field-note">{t.windowNotRead}</p>;
+    const reach = approves ? shown.domains.filter((domain) => shown.approved.includes(domain)) : shown.domains;
+    const asked = approves ? shown.domains.filter((domain) => !shown.approved.includes(domain)) : [];
+    return (
+        <>
+            {reach.length > 0 ? (
+                <p class="k-field-note">{t.windowAddresses(formatList(reach))}</p>
+            ) : (
+                asked.length === 0 && <p class="k-field-note">{t.windowNoAddresses}</p>
+            )}
+            {asked.length > 0 && (
+                <Note tone="warn">
+                    <span role="status">{t.windowAsked(formatList(asked))}</span>
+                </Note>
+            )}
+            {asked.length > 0 && mayApprove && (
+                <div class="k-set-agent-actions">
+                    <Button size="sm" busy={busy} onClick={onApprove}>
+                        {t.windowApprove}
+                    </Button>
+                </div>
+            )}
+        </>
+    );
+}
+
 /** One tool of a server: its switch, what it does, its marks and its buttons, and the try with arguments. */
 function ToolBlock({
     tool,
@@ -772,7 +832,7 @@ function ToolBlock({
     trying: boolean;
     args: string;
     tried: { content: string; isError: boolean; ms: number } | null;
-    onSet: (key: string, change: { on?: boolean; background?: boolean; paid?: boolean }) => void;
+    onSet: (key: string, change: { on?: boolean; background?: boolean; paid?: boolean; domains?: true }) => void;
     onTry: () => void;
     onArgs: (value: string) => void;
     onCall: () => void;
@@ -785,14 +845,28 @@ function ToolBlock({
                     <span class="k-row-t">{tool.title}</span>
                     <span class="k-row-s">{tool.description || tool.name}</span>
                 </span>
-                <Toggle checked={tool.on} label={tool.title} disabled={!mayManage || !ready} busy={busy === `tool:${tool.name}`} onChange={(on) => onSet(`tool:${tool.name}`, { on })} />
+                {/* A tool only for its server's windows is never the model's: nothing to turn on. */}
+                {!tool.appOnly && (
+                    <Toggle checked={tool.on} label={tool.title} disabled={!mayManage || !ready} busy={busy === `tool:${tool.name}`} onChange={(on) => onSet(`tool:${tool.name}`, { on })} />
+                )}
             </div>
             <div class="k-set-agent-tags">
                 {tool.readOnly ? <Chip>{t.readOnly}</Chip> : <Chip tone="warn">{t.changesData}</Chip>}
                 {tool.openWorld && <Chip tone="warn">{t.goesOnline}</Chip>}
                 {tool.background && <Chip tone="ok">{t.inBackground}</Chip>}
                 {tool.paid && <Chip tone="warn">{t.paidRun}</Chip>}
+                {tool.window && <Chip>{t.withWindow}</Chip>}
+                {tool.appOnly && <Chip>{t.windowOnly}</Chip>}
             </div>
+            {tool.window && (
+                <ToolWindow
+                    shown={tool.window}
+                    approves={tool.on || tool.appOnly}
+                    mayApprove={mayManage && ready}
+                    busy={busy === `domains:${tool.name}`}
+                    onApprove={() => onSet(`domains:${tool.name}`, { domains: true })}
+                />
+            )}
             {tool.changed && (
                 <p class="k-field-note" role="status">
                     {t.descriptionChanged}

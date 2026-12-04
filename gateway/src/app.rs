@@ -1135,6 +1135,7 @@ impl App {
                         id: package.manifest.id.clone(),
                         title: package.manifest.title.clone(),
                         turbo: package.manifest.face_at(here),
+                        tools: package.manifest.contributes.tools.iter().map(|tool| tool.name.clone()).collect(),
                     })
                     .collect()
             }));
@@ -1601,6 +1602,24 @@ impl App {
                 Arc::new(crate::skills::own::do_not_disturb_skill::is_on),
             )
         };
+        // An agent's cards are kept with its works (docs/plans/own-agent/result-cards.md).
+        home_line.set_talk(&talk);
+        // Their pictures and files: copies in the work's folder (`files/work/<id>`), taken from https addresses outside
+        // the home network or from the built-in agent's shared folders. The folders of the works the table dropped as
+        // it opened go now, before any new work.
+        if let Some(files) = bus.files() {
+            let media =
+                crate::mcp::agent_media::AgentMedia::new(files.places().clone(), crate::computer::own_addresses);
+            let kept = talk.works().all(None, None).into_iter().map(|work| work.id).collect();
+            let swept = media.sweep(&kept);
+            if swept > 0 {
+                tracing::info!(target: "mcp", "{swept} folder(s) of works gone removed with their cards' files");
+            }
+            home_line.set_media(media);
+        }
+        // The servers of «Подключения» with «Агенту можно»: an agent calls them through DuoWave, with DuoWave's keys
+        // (docs/plans/own-agent/result-cards.md, stage 7).
+        home_line.set_servers(mcp.clone());
         // «Свой агент» by its address (docs/plans/own-agent/first-version.md): every connection kept is bound now, so
         // its agent is in «Работы» before it first calls home.
         let agent_links = crate::mcp::agent_link::AgentLinks::new(
@@ -1854,6 +1873,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::client::routes())
         .merge(crate::client::chat::routes())
         .merge(crate::client::attach::routes())
+        .merge(crate::client::files::routes())
         .merge(crate::bus::providers::files::routes::routes())
         .merge(crate::screen::routes::routes())
         .merge(crate::midi::routes::routes())

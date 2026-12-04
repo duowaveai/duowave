@@ -45,6 +45,7 @@ import localAsr from './localAsr';
 import voiceInput from './voiceInput';
 import routes from './routes';
 import mcp from './mcp';
+import mcpView from './mcpView';
 import connect from './connect';
 import connectors from './connectors';
 import agentConnect from './agentConnect';
@@ -131,6 +132,7 @@ const ru = {
     voiceInput,
     routes,
     mcp,
+    mcpView,
     connect,
     connectors,
     agentConnect,

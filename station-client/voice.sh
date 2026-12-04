@@ -110,6 +110,28 @@ firmware_file() {
     fi
 }
 
+# The firmware's own file as it is now, copied to $1: the config itself, or, under our copy, read through its folder
+# bound once more beside ours (a bind of a folder does not take the mounts inside it along). An update that came
+# before the reboot changes the file under a mounted copy (issue #12): firmware.cfg is the file before it then, and a
+# copy made from that one is refused at the next boot.
+firmware_now() {
+    if ! mounted; then
+        cp "$CFG" "$1"
+        return
+    fi
+    peek=$VOICE/.peek
+    mkdir -p "$peek" || return 1
+    if ! mount -o bind "${CFG%/*}" "$peek" 2>/dev/null; then
+        rmdir "$peek" 2>/dev/null
+        return 1
+    fi
+    cp "$peek/${CFG##*/}" "$1"
+    copied=$?
+    umount "$peek" 2>/dev/null
+    rmdir "$peek" 2>/dev/null
+    return "$copied"
+}
+
 # The boot script on the firmware's partition: written once (and when it changes), the root put back read-only.
 install_shim() {
     [ -f "$SHIM_SOURCE" ] || {
@@ -128,7 +150,7 @@ install_shim() {
 
 drop_copy() {
     unmount || fail "$CFG stays mounted: umount failed; nothing else changed"
-    rm -f "$COPY" "$FIRMWARE" "$PREVIOUS" "$OURS" "$VOICE/.quasar.cfg.old" "$VOICE/.quasar.cfg.new"
+    rm -f "$COPY" "$FIRMWARE" "$PREVIOUS" "$OURS" "$VOICE/.quasar.cfg.old" "$VOICE/.quasar.cfg.new" "$VOICE/.firmware.cfg.now"
 }
 
 point() {
@@ -139,6 +161,16 @@ point() {
     case "$quic" in *[!A-Za-z0-9._~:/?\&=%@-]*) fail "not an address to write: '$quic'" ;; esac
     lock
     base=$(firmware_file) || fail "something is mounted over $CFG, but not our copy (no $FIRMWARE); nothing changed"
+    # Under a mounted copy the firmware's file may be newer than the one the copy was made from: the copy is made from
+    # the file as it is now, and that file becomes the one the boot compares with once the copy is in place.
+    now=$VOICE/.firmware.cfg.now
+    rm -f "$now"
+    if mounted && firmware_now "$now" && ! cmp -s "$now" "$base"; then
+        note "point: the firmware's file under our copy changed (an update before the reboot): the copy is made from it"
+        base=$now
+    else
+        rm -f "$now"
+    fi
     grep -q '"uniProxyUrl"' "$base" 2>/dev/null || fail "no uniProxyUrl in $base: not a station this script knows; nothing changed"
     if [ -z "$force" ]; then
         foreign=$(changed_copy) && fail "the address in our copy is $foreign, not the one we wrote: someone else changed it; nothing changed (--force replaces it)"
@@ -204,6 +236,9 @@ point() {
         unmount
         rm -f "$COPY"
         fail "mounted, but $CFG does not read as the copy: undone"
+    fi
+    if [ "$base" = "$now" ]; then
+        mv -f "$now" "$FIRMWARE" || fail "the copy is mounted, but $FIRMWARE is not the firmware's file now: the next boot refuses the copy"
     fi
     echo "$url $quic" >"$OURS"
     rm -f "$REFUSED"
@@ -290,7 +325,19 @@ status() {
     else
         say "copy: none"
     fi
-    [ -f "$FIRMWARE" ] && say "firmware: $(url_of "$FIRMWARE")"
+    if [ -f "$FIRMWARE" ]; then
+        say "firmware: $(url_of "$FIRMWARE")"
+        # What the next boot compares: the firmware's file now against the one our copy was made from.
+        look=$VOICE/.firmware.cfg.look
+        if firmware_now "$look"; then
+            if cmp -s "$look" "$FIRMWARE"; then
+                say "firmware file: the one our copy was made from"
+            else
+                say "firmware file: changed since our copy was made (an update): the next boot keeps the station's own"
+            fi
+        fi
+        rm -f "$look"
+    fi
     [ -f "$REFUSED" ] && say "refused: $(cat "$REFUSED")"
     if [ -f "$SHIM" ]; then say "boot: $SHIM"; else say "boot: none"; fi
     return 0

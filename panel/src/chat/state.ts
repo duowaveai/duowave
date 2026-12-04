@@ -149,6 +149,28 @@ export function noteTalkChange(name: string): void {
 const askedListeners = new Set<(place: PlaceId) => void>();
 
 /**
+ * «Показать» в пилюле поверх окон (`talk.open`, docs/plans/own-agent/result-cards.md, решение 7): окно DuoWave
+ * открывается у карточки дела, в чате его проекта или в общем чате, где её строка последняя. «Открыть» у ответа с
+ * окном инструмента (перемена `place`, docs/plans/mcp-apps.md, решение 1): там, где стоит окно, — `chat` или проект.
+ * Телефон не прыгает: пилюля этого компьютера.
+ */
+export function noteTalkOpen(name: string, subject?: string | null, change?: string | null): void {
+    if (name !== 'talk.open' || !subject || onPhone()) return;
+    if (change === 'place') {
+        if (subject === 'chat') goPlace('chat');
+        else openProject(subject);
+        return;
+    }
+    api.clientNow()
+        .then((now) => {
+            const card = now.sections.flatMap((section) => section.cards).find((card) => card.from.kind === 'work' && card.from.id === subject);
+            if (card?.thread) openProject(card.thread.id);
+            else goPlace('chat');
+        })
+        .catch(() => goPlace('chat'));
+}
+
+/**
  * Голос попросил место пульта (`talk.place`, src/talk/chat.rs): «открой проекты» по клавише «Сказать» или колонке —
  * то, что слышит не сам пульт. Телефон от этих фраз не прыгает: свой голос он сверяет сам (voice/phrases.ts).
  */

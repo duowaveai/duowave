@@ -57,23 +57,60 @@ export interface Notch {
 }
 
 /**
- * Капсула в покое (28.11, владелец): чёрная, висит отдельно, в воздухе. У выреза — чуть ниже него (слитая с ним, она
- * не видна), без выреза — посреди строки меню, не касаясь края экрана. Как отдельная «минимальная» пилюля у Dynamic
- * Island. Внутри живой знак DuoWave. Вечером того же дня владелец попросил её побольше, как капсулы Vorssaint, и чтобы
- * под мышью она чуть подрастала и показывала клавишу, а по нажатию раскрывалась.
+ * Капсула в покое (28.11, владелец): чёрная, висит отдельно, в воздухе. Без выреза — посреди строки меню, не касаясь
+ * края экрана. Внутри живой знак DuoWave. Вечером того же дня владелец попросил её побольше, как капсулы Vorssaint, и
+ * чтобы под мышью она чуть подрастала и показывала клавишу, а по нажатию раскрывалась.
+ *
+ * 04.12, the owner: at a notch it hung under the menu bar and covered the tabs. Now it rests there as Vorssaint's island
+ * does: the notch itself, a little wider. It hangs from the top edge, as tall as the notch, with a wing on each side of
+ * the camera: DuoWave's mark on the left, the waiting light or the talk key on the right. Nothing goes below the menu
+ * bar. On a screen without a notch it floats in the middle of the menu bar and stays inside it.
  */
-/** Под мышью — на 10 точек с каждой стороны и на 5 выше, как у Vorssaint. */
+/** Под мышью — на 10 точек с каждой стороны и на 5 выше, как у Vorssaint (без выреза — не выше строки меню). */
 export const LINE = { width: 120, height: 26, gap: 4, waiting: 14, hover: { width: 140, height: 31 }, bar: 24 };
+/** The wings beside the camera: 44 points each at rest, as Vorssaint's; under the mouse they grow to hold the talk key. */
+export const WING = { rest: 44, hover: 56, pad: 12 };
 
-export function lineBox(notch: Notch, waiting: boolean, hovered = false): { width: number; height: number; top: number } {
+/** The talk key's width in the pill's 12 px type, guessed by its letters («⌥ Пробел» about 55). */
+export function keyWidth(hint?: string): number {
+    if (!hint) return 0;
+    let width = 0;
+    for (const char of hint) width += char === ' ' ? 3.5 : /[⌃⌥⇧⌘]/.test(char) ? 10 : 7.4;
+    return Math.ceil(width);
+}
+
+export function lineBox(notch: Notch, waiting: boolean, hovered = false, hint?: string): { width: number; height: number; top: number } {
+    if (notch.width > 0) {
+        // Beside the camera, from the top edge, as tall as the notch. The waiting light takes the right wing and does
+        // not widen it. The mouse widens both wings alike, so the camera stays in the middle.
+        const wing = hovered ? Math.max(WING.hover, keyWidth(hint) + 2 * WING.pad) : WING.rest;
+        return { width: Math.round(notch.width) + 2 * wing, height: Math.round(notch.height), top: 0 };
+    }
     const base = hovered ? LINE.hover : LINE;
     const width = base.width + (waiting ? LINE.waiting : 0);
-    const height = base.height;
-    if (notch.width > 0) return { width, height, top: Math.round(notch.height) + LINE.gap };
     const bar = notch.bar && notch.bar > 0 ? notch.bar : LINE.bar;
-    // Посреди строки меню, сколько поместится; выше края экрана не поднимается.
-    return { width, height, top: Math.max(2, Math.round((bar - LINE.height) / 2)) };
+    // Посреди строки меню и внутри неё: не ближе 2 точек к её краям.
+    const height = Math.min(base.height, Math.max(16, bar - 4));
+    return { width, height, top: Math.max(2, Math.round((bar - height) / 2)) };
 }
+
+/**
+ * Where the window takes the mouse while the pill rests: over the capsule as it is under the mouse, with a margin at the
+ * sides, and never below the menu bar (04.12: a margin under the capsule caught the clicks meant for the tabs).
+ */
+export function lineFit(notch: Notch, waiting: boolean, hint?: string): { width: number; height: number } {
+    const hovered = lineBox(notch, waiting, true, hint);
+    const camera = notch.width > 0;
+    const side = camera ? Math.ceil(shoulderOf(hovered.height)) + 2 : 12;
+    const bar = camera ? Math.round(notch.height) : notch.bar && notch.bar > 0 ? notch.bar : LINE.bar;
+    return { width: hovered.width + 2 * side, height: Math.max(bar, hovered.top + hovered.height) };
+}
+
+/**
+ * The shoulders (04.12, the owner: «скругления у основания»): where the island meets the screen's top edge, its sides
+ * curve out into the edge, as Vorssaint draws them: 0.19 of the island's height, at most 14 points.
+ */
+export const shoulderOf = (height: number): number => Math.min(14, Math.max(0, height) * 0.19);
 
 /**
  * The open island hangs from the screen's top edge on every Mac: at a notch it takes the notch in, and on a screen with
@@ -133,13 +170,19 @@ export interface StripInput {
      * of folding into the capsule and opening again when the ear says it listens (01.12, the owner: it flickered).
      */
     pressed?: boolean;
+    /**
+     * A click beside the island (or Escape) while the computer thought or spoke: the island folds into the line and the
+     * talk goes on; its answer opens the island again (owner 04.12: before, the click stopped the talk and its answer
+     * never came).
+     */
+    folded?: boolean;
 }
 
 export function stripShown(input: StripInput): StripShown {
     const { now, hover } = input;
     // До срока — всегда; после — пока мышь на пилюле, но не дольше HOVER_HOLD_MS.
     const holds = (until: number): boolean => until > now || (hover && until > 0 && now - until < HOVER_HOLD_MS);
-    if (input.voice !== 'quiet' || input.pressed) return { kind: 'voice' };
+    if ((input.voice !== 'quiet' || input.pressed) && !input.folded) return { kind: 'voice' };
     if (holds(input.answeredUntil)) return { kind: 'answered' };
     if (holds(input.problemUntil)) return { kind: 'problem' };
     if (input.parked) return { kind: 'parked' };

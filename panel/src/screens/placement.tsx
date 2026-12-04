@@ -12,6 +12,7 @@ import { stationUpdateStep } from '../station-update';
 import { timeAgo } from '../time';
 import { Host, Who, solve } from '../truth';
 import { ask } from '../ui/confirm';
+import { RelinkFields } from '../ui/relink-fields';
 import { Sheet, WinSection } from '../ui/sheet';
 import { Command, STATION_INSTALL_COMMAND } from './connect';
 import { DashData, ourBrain, scenarioOf } from './dash-model';
@@ -105,6 +106,7 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
     const [inspected, setInspected] = useState<Inspected | null>(null);
     const [job, setJob] = useState<MoveJob | null>(null);
     const [linking, setLinking] = useState(false);
+    const [relinking, setRelinking] = useState(false);
     const [unlinking, setUnlinking] = useState(false);
     const [givingBack, setGivingBack] = useState(false);
     const alive = useRef(true);
@@ -205,6 +207,7 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                         })
                     }
                     onLink={() => setLinking(true)}
+                    onRelink={() => setRelinking(true)}
                     onUnlink={() => setUnlinking(true)}
                 />
             )}
@@ -224,6 +227,17 @@ function PlacementBody({ onClose }: { onClose?: () => void }) {
                     onClose={() => setLinking(false)}
                     onLinked={() => {
                         setLinking(false);
+                        void read();
+                    }}
+                />
+            )}
+            {relinking && view.station?.record && (
+                <RelinkSheet
+                    station={view.station.key}
+                    address={view.station.record.address}
+                    onClose={() => setRelinking(false)}
+                    onLinked={() => {
+                        setRelinking(false);
                         void read();
                     }}
                 />
@@ -329,6 +343,7 @@ function ComputerSide({
     onChoose,
     onInspect,
     onLink,
+    onRelink,
     onUnlink,
 }: {
     view: PlacementView;
@@ -338,6 +353,7 @@ function ComputerSide({
     onChoose: () => void;
     onInspect: () => void;
     onLink: () => void;
+    onRelink: () => void;
     onUnlink: () => void;
 }) {
     const t = tr.placement;
@@ -393,6 +409,13 @@ function ComputerSide({
                             </Button>
                             <Button busy={busy === 'retry'} onClick={() => void act('retry', () => api.retryStation(), t.retried)}>
                                 {t.retry}
+                            </Button>
+                        </div>
+                    )}
+                    {mayManage && warning.kind === 'keyRefused' && (
+                        <div class="k-chips">
+                            <Button kind="dark" onClick={onRelink}>
+                                {t.relink}
                             </Button>
                         </div>
                     )}
@@ -1262,6 +1285,48 @@ function StationHelper({ mayManage, onChanged }: { mayManage: boolean; onChanged
             )}
             <Said message={message} />
         </WinSection>
+    );
+}
+
+/**
+ * «Связать заново» (issue #11): колонка, которую компьютер уже знает, не принимает его ключ пары — её переустановили или
+ * сбросили. Компьютер входит в её пульт по паролю администратора и берёт новый ключ; адрес и запись о колонке уже есть.
+ */
+export function RelinkSheet({ station, address, onClose, onLinked }: { station: string; address: string; onClose: () => void; onLinked: () => void }) {
+    const t = tr.placement;
+    const [password, setPassword] = useState('');
+    const [name, setName] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const relink = async () => {
+        setBusy(true);
+        setError(null);
+        try {
+            await api.relinkStation(station, password, name.trim());
+            onLinked();
+        } catch (e) {
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Sheet
+            title={t.relinkTitle}
+            onClose={onClose}
+            footer={
+                <>
+                    <span class="k-win-grow" />
+                    <Button kind="dark" busy={busy} disabled={password.length === 0} onClick={() => void relink()}>
+                        {busy ? t.linking : t.relink}
+                    </Button>
+                </>
+            }
+        >
+            <p class="k-lead">{t.relinkAbout(address)}</p>
+            <RelinkFields name={name} password={password} onName={setName} onPassword={setPassword} />
+            {error && <Note tone="danger">{error}</Note>}
+        </Sheet>
     );
 }
 

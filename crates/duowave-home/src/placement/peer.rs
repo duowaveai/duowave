@@ -86,6 +86,20 @@ impl PeerClient {
         answer(response).await.map_err(|said| Missed { why: said.clone(), said, gone: false })
     }
 
+    /// Whether the station still takes this pair's key: a reading only the signed-in may make, `401` when the key is
+    /// not the station's any more — it was installed again with its data gone, or its key changed by hand (issue #11).
+    /// None: it did not answer, or said something else; that is not a refused key.
+    pub async fn takes_key(&self) -> Option<bool> {
+        let response = crate::utils::http::client()
+            .get(format!("{}/api/v1/auth/me", self.base))
+            .bearer_auth(&self.key)
+            .timeout(Duration::from_secs(5))
+            .send()
+            .await
+            .ok()?;
+        Some(response.status() != reqwest::StatusCode::UNAUTHORIZED)
+    }
+
     /// The station's settings, opened with the pair's key.
     pub async fn settings(&self) -> Result<Bundle, String> {
         let sealed = self.call(reqwest::Method::GET, "/api/v1/transfer", None, Duration::from_secs(20)).await?;

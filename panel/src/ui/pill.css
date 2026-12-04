@@ -652,6 +652,63 @@
     animation: vpill-ping 2.4s infinite;
 }
 
+/* Beside the camera the capsule is the notch itself, a little wider (04.12, the owner: under the notch it covered the
+   tabs; as Vorssaint's island). A wing on each side of the camera, (width − camera) / 2 wide: DuoWave's mark in the
+   middle of the left one, the waiting light or, under the mouse, the talk key in the middle of the right one. No
+   shadow: it is part of the notch, not a thing hanging over the menu bar. */
+.vpill.is-notch.has-camera {
+    /* The island's shadow goes as it folds into the notch, not at once. */
+    transition: box-shadow 0.3s ease-out;
+}
+.vpill.is-notch.has-camera.is-line {
+    box-shadow: none;
+}
+.vpill.has-camera .vpill-line-in > .vpill-face,
+.vpill.has-camera .vpill-line-in.has-key > .vpill-face {
+    left: calc((100% - var(--camera-w, 0px)) / 4);
+    transform: translate(-50%, -50%);
+}
+.vpill.has-camera .vpill-line-in .vpill-face {
+    width: 18px;
+    height: 18px;
+}
+.vpill.has-camera .vpill-line-hint {
+    left: auto;
+    right: calc((100% - var(--camera-w, 0px)) / 4);
+    transform: translate(calc(50% + 6px), -50%);
+}
+.vpill.has-camera .vpill-line-hint.is-shown {
+    transform: translate(50%, -50%);
+}
+.vpill.has-camera .vpill-line-dot {
+    right: calc((100% - var(--camera-w, 0px)) / 4 - 3px);
+    transition: opacity 0.16s ease-out;
+}
+.vpill.has-camera .vpill-line-in.has-key .vpill-line-dot {
+    opacity: 0;
+}
+
+/* The shoulders (04.12, the owner: «скругления у основания»): where the island meets the screen's top edge, its sides
+   curve out into the edge, as Vorssaint's do, and it reads as a soft part of the notch. Two black pieces beside the
+   island; voice/pill.tsx (useShape) sizes and places them with it, and hides them while it floats off the edge. */
+.vpill-shoulder {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 0;
+    height: 0;
+    opacity: 0;
+    pointer-events: none;
+    /* The left piece is the right one mirrored about the island's edge, where both start. */
+    transform-origin: 0 0;
+}
+.vpill-shoulder svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    fill: #000000;
+}
+
 @keyframes vpill-in {
     from {
         opacity: 0;

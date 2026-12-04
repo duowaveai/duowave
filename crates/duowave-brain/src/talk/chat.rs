@@ -80,6 +80,20 @@ pub type WindowShower = Arc<dyn Fn() + Send + Sync>;
 
 static WINDOW: OnceLock<WindowShower> = OnceLock::new();
 
+/// Whether an MCP window's view is still open: the MCP service says (docs/plans/mcp-apps.md).
+pub type ViewAlive = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// The kind of the line of an MCP tool's window (docs/plans/mcp-apps.md, stage 2).
+pub const VIEW: &str = "view";
+
+/// A window noted for the line under its request's answer: where and by whom it was called, when, its card.
+struct NotedView {
+    device: String,
+    who: Option<String>,
+    at: u64,
+    card: Value,
+}
+
 /// The desktop app's window for a place asked for by the computer's own ear («открой проекты» on the talk key).
 pub fn set_window_shower(show: WindowShower) {
     let _ = WINDOW.set(show);
@@ -159,11 +173,21 @@ pub struct Chat {
     /// The project the panel shows now, and until when: the computer's own ear says its phrases there (the focus of
     /// docs/plans/audio-interface.md, «Задел на несколько дел», rule 2).
     focus: Mutex<Option<(String, u64)>>,
+    /// The windows of MCP tools' calls, until their request ends (docs/plans/mcp-apps.md).
+    views: Mutex<Vec<NotedView>>,
+    /// Whether a window's view is still open: the MCP service says.
+    view_alive: OnceLock<ViewAlive>,
 }
 
 /// The card a line of a work carries.
 pub fn work_card(work: &Work) -> Value {
     json!({ "kind": "work", "work": work.id, "startedAt": work.started_at, "state": work.state.as_str() })
+}
+
+/// The card of an MCP tool's window, on a line under the answer (docs/plans/mcp-apps.md, stage 2): the view the panel
+/// opens, its server and tool, and the tool's text, shown once the view is gone.
+pub fn view_card(view: &crate::dialog::dialog_service::ToolView) -> Value {
+    json!({ "kind": VIEW, "view": view.id, "server": view.server, "tool": view.tool, "text": cut(&view.text) })
 }
 
 /// The channel of a phrase: where it was said.
@@ -230,6 +254,8 @@ impl Chat {
             cards: Mutex::new(Vec::new()),
             files: OnceLock::new(),
             focus: Mutex::new(None),
+            views: Mutex::new(Vec::new()),
+            view_alive: OnceLock::new(),
         });
         chat.talk.set_chat(Arc::downgrade(&chat));
         chat
@@ -316,6 +342,49 @@ impl Chat {
         let mut cards = locked(&self.cards);
         let at = cards.iter().position(|(known, _)| known == request)?;
         Some(cards.remove(at).1)
+    }
+
+    /// The MCP service says whether a window's view is open.
+    pub fn set_view_alive(&self, alive: ViewAlive) {
+        let _ = self.view_alive.set(alive);
+    }
+
+    /// Whether a window's view is open; without the MCP service, no.
+    pub fn view_alive(&self, id: &str) -> bool {
+        self.view_alive.get().is_some_and(|alive| alive(id))
+    }
+
+    /// A tool's call made a window (docs/plans/mcp-apps.md): a line under the answer of the request it ran in carries
+    /// it, in that request's chat.
+    pub fn note_view(&self, origin: &Origin, card: Value) {
+        let mut views = locked(&self.views);
+        views.push(NotedView { device: origin.device.clone(), who: origin.who.clone(), at: now_ms(), card });
+        let over = views.len().saturating_sub(PHONES_KEPT);
+        views.drain(..over);
+    }
+
+    /// The windows made on this device, by this person, while a request ran: taken once.
+    fn took_views(&self, view: &RequestView, started: u64, ended: u64) -> Vec<Value> {
+        let who = view.origin.as_ref().and_then(|origin| origin.who.clone());
+        let mut views = locked(&self.views);
+        let mut taken = Vec::new();
+        views.retain(|noted| {
+            let its = noted.device == view.device
+                && noted.who == who
+                && noted.at + 1000 >= started
+                && noted.at <= ended + 5000;
+            if its {
+                taken.push(noted.card.clone());
+            }
+            !its
+        });
+        taken
+    }
+
+    /// Whether a screen next to the computer's person shows the chat now: the app's window is there, or a panel
+    /// listens (stage 4 of docs/plans/mcp-apps.md: the answer may say «Показал на экране»).
+    pub fn screen_nearby(&self) -> bool {
+        WINDOW.get().is_some() || self.panels.get().is_some_and(|open| open())
     }
 
     /// A request said on a phone's panel: its phrase is signed «Телефон».
@@ -718,9 +787,41 @@ impl Chat {
             .as_ref()
             .filter(|work| self.thread_of(&work.origin).is_some_and(|its| its.id == thread.id))
             .map(work_card);
-        if self.request_lines(view, &thread, Phrase { text, files }, channel, card) {
+        let wrote = self.request_lines(view, &thread, Phrase { text, files }, channel.clone(), card);
+        let shown = self.view_lines(view, &thread, &channel);
+        if wrote || shown {
             self.changed(&thread.id);
         }
+        // An answer with a window: the pill gives it «Открыть», to the place its line stands in.
+        if shown {
+            let place = if thread.kind == ThreadKind::Project { thread.id.clone() } else { "chat".to_string() };
+            self.events.emit(GatewayEvent::TalkView { request: view.id.clone(), place });
+        }
+    }
+
+    /// The windows of a request's calls (docs/plans/mcp-apps.md, stage 2): a line each under its answer, in order.
+    /// While the words are not kept, a line keeps the window without the tool's text.
+    fn view_lines(&self, view: &RequestView, thread: &Thread, channel: &str) -> bool {
+        let started = ms_of(&view.started_at);
+        let ended = started + view.ms.unwrap_or(0).max(1);
+        let kept = self.words_kept();
+        let mut wrote = false;
+        for (at, mut card) in self.took_views(view, started, ended).into_iter().enumerate() {
+            if !kept {
+                card["text"] = json!("");
+            }
+            wrote |= self.keep(NewMessage {
+                thread: thread.id.clone(),
+                at: ended + 1 + at as u64,
+                who: Some(Who::Character),
+                text: String::new(),
+                card: Some(card),
+                channel: Some(channel.to_string()),
+                device: Some(view.device.clone()),
+                ..NewMessage::default()
+            });
+        }
+        wrote
     }
 
     /// A request's phrase and answer in a thread, once; whether a line is new. While the words are not kept, only
@@ -852,6 +953,46 @@ impl Chat {
             card: Some(work_card(&work)),
             ..NewMessage::default()
         }) {
+            self.changed(&thread.id);
+        }
+    }
+
+    /// A person's reply from an agent's card (docs/plans/own-agent/result-cards.md, «Taps and replies»), as a request
+    /// is written: their line with the tapped words («Сеансы · «Тихий берег»») in the card's chat, and the answer's
+    /// line, which carries the card of the work the reply began (`next`): the new work stands at the bottom at once.
+    pub fn card_reply(&self, origin: &Origin, work: &Work, text: &str, answer: &str, next: Option<&Work>) {
+        let Some(thread) = self.thread_of(&work.origin) else { return };
+        if let Some(next) = next {
+            self.claimed(&next.id);
+        }
+        let kept = self.words_kept();
+        let at = now_ms();
+        let channel = channel_of(origin).to_string();
+        let said = kept
+            && self.keep(NewMessage {
+                thread: thread.id.clone(),
+                at,
+                who: Some(Who::Person),
+                text: cut(text),
+                channel: Some(channel.clone()),
+                device: Some(origin.device.clone()),
+                said_by: origin.who.clone(),
+                ..NewMessage::default()
+            });
+        let card = next.map(work_card);
+        let answer = if kept { cut(answer) } else { String::new() };
+        let answered = (!answer.is_empty() || card.is_some())
+            && self.keep(NewMessage {
+                thread: thread.id.clone(),
+                at: at + 1,
+                who: Some(Who::Character),
+                text: answer,
+                card,
+                channel: Some(channel),
+                device: Some(origin.device.clone()),
+                ..NewMessage::default()
+            });
+        if said || answered {
             self.changed(&thread.id);
         }
     }
@@ -1062,6 +1203,43 @@ mod tests {
             thinking: None,
             thought_in: None,
         }
+    }
+
+    /// docs/plans/mcp-apps.md, stage 2: the window a call made while a request ran is a line of its own under the
+    /// answer, in the same chat, with the tool's text for when the window is gone.
+    #[test]
+    fn a_calls_window_is_a_line_under_its_answer_with_the_tools_text() {
+        let chat = chat();
+        let anna = person("u-1");
+        let mine = chat.main_of(&anna).unwrap();
+        let typed = Origin::computer(Activator::Text).of(&anna).in_thread(Some(mine.id.clone()));
+        let mut asked = request("r-1", COMPUTER, typed.clone(), "Покажи график", "Вот график.");
+        asked.started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+        let view = crate::dialog::dialog_service::ToolView {
+            id: "v1".into(),
+            server: "Charts".into(),
+            tool: "Chart".into(),
+            text: "chart done".into(),
+        };
+        let mut heard = chat.events.subscribe();
+        chat.note_view(&typed, view_card(&view));
+        chat.on_request(&asked);
+        let lines = chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap();
+        let said: Vec<&str> = lines.iter().map(|line| line.text.as_str()).collect();
+        assert_eq!(said, ["Покажи график", "Вот график.", ""]);
+        let mut viewed = Vec::new();
+        while let Ok(event) = heard.try_recv() {
+            if let GatewayEvent::TalkView { request, place } = event.as_ref() {
+                viewed.push((request.clone(), place.clone()));
+            }
+        }
+        assert_eq!(viewed, [("r-1".to_string(), "chat".to_string())], "the pill gives that answer «Открыть»");
+        let card = lines[2].card.clone().unwrap();
+        let wanted = json!({ "kind": "view", "view": "v1", "server": "Charts", "tool": "Chart", "text": "chart done" });
+        assert_eq!(card, wanted);
+        assert!(!chat.view_alive("v1"), "without the MCP service every view is gone: the line shows the text");
+        chat.on_request(&asked);
+        assert_eq!(chat.lines(&chat.view_of(&anna, &mine).unwrap(), None, 50).unwrap().len(), 3, "taken once");
     }
 
     #[test]

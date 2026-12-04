@@ -51,3 +51,35 @@ SOFTWARE.
 ### Товарные знаки
 
 Логотипы — знаки их владельцев; пульт показывает их только чтобы узнать сервис.
+
+## Окна MCP-серверов
+
+`src/mcp-view/bridge.ts` говорит с окном сервера через мост из пакетов ниже. Сборка кладёт их в отдельный кусок
+пульта, он загружается, когда открывается первое окно. Версии закреплены точно в `package.json`.
+
+### MCP Apps
+
+- Что взято: мост окна `AppBridge` и `PostMessageTransport` (`@modelcontextprotocol/ext-apps/app-bridge`).
+- Версия: 2.0.4, npm-пакет `@modelcontextprotocol/ext-apps@2.0.4`.
+- Лицензия: MIT по `package.json`. Проект MCP переходит с MIT на Apache-2.0: новый код идёт под Apache-2.0, код
+  авторов, которые не дали согласия, остаётся под MIT, документация идёт под CC-BY-4.0. Оба текста лежат в файле
+  LICENSE пакета, Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC —
+  <https://github.com/modelcontextprotocol/ext-apps/blob/main/LICENSE>.
+- Сайт: <https://github.com/modelcontextprotocol/ext-apps>.
+
+### MCP TypeScript SDK
+
+- Что взято: протокол и схемы сообщений MCP, на них стоит мост (`@modelcontextprotocol/client` и
+  `@modelcontextprotocol/core`). В сборку клиента вшит разбор заголовка Content-Type из пакета `content-type@1.0.5`
+  (MIT, Copyright (c) 2015 Douglas Christopher Wilson, <https://github.com/jshttp/content-type>).
+- Версия: 2.4.0, npm-пакеты `@modelcontextprotocol/client@2.4.0` и `@modelcontextprotocol/core@2.4.0`.
+- Лицензия: Apache-2.0, файл LICENSE тот же переходный, что у MCP Apps —
+  <https://github.com/modelcontextprotocol/typescript-sdk/blob/main/LICENSE>.
+- Сайт: <https://modelcontextprotocol.io>.
+
+### Zod
+
+- Что взято: проверка сообщений по схемам, её используют мост и SDK.
+- Версия: 4.6.7, npm-пакет `zod@4.6.7`.
+- Лицензия: MIT, Copyright (c) 2025 Colin McDonnell — <https://github.com/colinhacks/zod/blob/main/LICENSE>.
+- Сайт: <https://zod.dev>.

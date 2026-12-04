@@ -290,8 +290,9 @@ fn file_name(name: &str) -> String {
     }
 }
 
-/// A name not taken in a folder: «смета.csv», then «смета (2).csv», «смета (3).csv»…
-fn free_name(folder: &Path, name: &str) -> PathBuf {
+/// A name not taken in a folder: «смета.csv», then «смета (2).csv», «смета (3).csv»… (a card's file saved into
+/// «Документы» is named the same way, client/files.rs).
+pub(crate) fn free_name(folder: &Path, name: &str) -> PathBuf {
     let first = folder.join(name);
     if first.symlink_metadata().is_err() {
         return first;
@@ -300,7 +301,7 @@ fn free_name(folder: &Path, name: &str) -> PathBuf {
         Some((stem, extension)) if !stem.is_empty() => (stem, format!(".{extension}")),
         _ => (name, String::new()),
     };
-    (2..)
+    (2..10_000)
         .map(|n| folder.join(format!("{stem} ({n}){extension}")))
         .find(|path| path.symlink_metadata().is_err())
         .unwrap_or(first)

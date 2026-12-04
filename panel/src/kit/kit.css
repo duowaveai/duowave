@@ -639,7 +639,10 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     padding: 14px 16px calc(18px + env(safe-area-inset-bottom));
     position: relative;
     z-index: 18;
+    /* Полоса дока во всю ширину не ловит нажатия: за ней стол, и его ряд масштаба с замком стоит на линии дока. */
+    pointer-events: none;
 }
+.k-dock-wrap > * { pointer-events: auto; }
 .k-dock {
     display: flex;
     align-items: center;
@@ -899,6 +902,8 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-win-grow { flex: 1 1 auto; }
 .k-confirm-title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 500; }
 .k-confirm-text { margin: 0; font-size: 15px; line-height: 22px; color: var(--k-sub); }
+.k-update-window { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.k-update-window .k-confirm-text:first-of-type { color: var(--k-ink); font-variant-numeric: tabular-nums; }
 .k-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 8px; }
 
 .k-menu-box { position: relative; }

@@ -13,7 +13,8 @@
 //!
 //! The table is `works` (migration 0012). A work that was going on when the gateway stopped becomes `interrupted` at
 //! the next start: nothing restarts by itself. Each record written writes its row of the home's search too
-//! (search_sources.rs), and a work dropped after a month leaves it.
+//! (search_sources.rs), and a work dropped after a month leaves it. An agent's card of a work is kept with it (`card`,
+//! migration 0023, docs/plans/own-agent/result-cards.md).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -209,6 +210,44 @@ pub struct WorkResult {
     pub data: Option<String>,
 }
 
+/// An agent's card of a work (docs/plans/own-agent/result-cards.md, «Where the card shows»): what it found, as the
+/// parts of a card (`bus/cards.rs`) its format became — the panel draws them under the work's own card. Each new one
+/// replaces the last; the last one stays with the work. The card's words are kept beside its parts, made where the
+/// parts are known (the apps' `bus::cards`), so the talk reads them without knowing the parts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkCard {
+    /// The card's own title; none: the work's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub parts: serde_json::Value,
+    /// The card said aloud (`bus::cards::speech`, up to five things): «Подробнее» reads it before the whole answer.
+    #[serde(default)]
+    pub spoken: String,
+    /// The card for the model and the home's search (`bus::cards::for_model`): the titles, the values, the links — «что
+    /// агент нашёл про кино» finds the work by a film's name, and «дай ссылки» is answered from it.
+    #[serde(default)]
+    pub words: String,
+    /// The words a person answered it with («Сеансы · «Тихий берег»»): the chat folds it into one line with them
+    /// (decision 10 of docs/plans/own-agent/home-agent.md). A new card of the work comes without them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replied: Option<String>,
+    /// When it was shown, ms since the epoch.
+    #[serde(default)]
+    pub at: u64,
+    /// A server's window at the work (MCP Apps, docs/plans/mcp-apps.md): its view's id, drawn in place of the parts.
+    /// A view lives an hour; after it the chat shows the card's words with «Окно закрыто».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+}
+
+impl WorkCard {
+    /// Its own phrase for the voice (`say`), when it has one: the work's end says it instead of the work's phrase.
+    pub fn say(&self) -> Option<&str> {
+        self.parts.get("say").and_then(serde_json::Value::as_str).map(str::trim).filter(|say| !say.is_empty())
+    }
+}
+
 /// The question a work waits on: its words, what it asks, and until when an answer is taken without the wake word.
 /// Silence leaves it in the record: the thing waits on the desk.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -329,6 +368,9 @@ pub struct Work {
     pub result: Option<WorkResult>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub question: Option<Question>,
+    /// An agent's card of it, when the agent showed one (docs/plans/own-agent/result-cards.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub card: Option<WorkCard>,
     pub origin: Origin,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said_at: Option<u64>,
@@ -533,6 +575,7 @@ impl Works {
             notes: Vec::new(),
             result: None,
             question: None,
+            card: None,
             origin: new.origin,
             said_at: None,
             tokens: Tokens::default(),
@@ -652,13 +695,14 @@ fn save(db: &Db, work: &Work) {
         c.execute(
             "INSERT INTO works (id, kind, face, executor, target, title, state, brief, notes, result, question, origin,
                  device, said_at, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at,
-                 updated_at, ended_at, again, system, outside, watched)
+                 updated_at, ended_at, again, system, outside, watched, card)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-                 ?23, ?24, ?25, ?26)
+                 ?23, ?24, ?25, ?26, ?27)
              ON CONFLICT (id) DO UPDATE SET face = excluded.face, target = excluded.target, title = excluded.title,
                  system = excluded.system, outside = excluded.outside, watched = excluded.watched,
                  state = excluded.state, brief = excluded.brief, notes = excluded.notes, result = excluded.result,
-                 question = excluded.question, said_at = excluded.said_at, tokens_in = excluded.tokens_in,
+                 question = excluded.question, card = excluded.card, said_at = excluded.said_at,
+                 tokens_in = excluded.tokens_in,
                  tokens_out = excluded.tokens_out, tokens_cache_read = excluded.tokens_cache_read,
                  tokens_cache_write = excluded.tokens_cache_write, rounds = excluded.rounds,
                  updated_at = excluded.updated_at, ended_at = excluded.ended_at",
@@ -689,6 +733,7 @@ fn save(db: &Db, work: &Work) {
                 work.system,
                 work.outside,
                 work.watched,
+                work.card.as_ref().map(json),
             ],
         )?;
         // The search's row of the work, on the same connection (docs/architecture/search.md).
@@ -705,7 +750,7 @@ fn load(db: &Db) -> Vec<Work> {
         let mut statement = c.prepare(
             "SELECT id, kind, face, executor, target, title, state, brief, notes, result, question, origin, said_at,
                  tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at, updated_at, ended_at, again,
-                 system, outside, watched
+                 system, outside, watched, card
              FROM works ORDER BY started_at, id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -726,7 +771,7 @@ fn load(db: &Db) -> Vec<Work> {
                 maybe(12)?,
                 Tokens { input: number(13)?, output: number(14)?, cache_read: number(15)?, cache_write: number(16)?, rounds: number(17)? },
                 (number(18)?, number(19)?, maybe(20)?, row.get::<_, bool>(21)?),
-                (text(22)?, row.get::<_, bool>(23)?, row.get::<_, bool>(24)?),
+                (text(22)?, row.get::<_, bool>(23)?, row.get::<_, bool>(24)?, text(25)?),
             ))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -754,7 +799,7 @@ fn load(db: &Db) -> Vec<Work> {
                 said_at,
                 tokens,
                 (started_at, updated_at, ended_at, again),
-                (system, outside, watched),
+                (system, outside, watched, card),
             )| {
                 Some(Work {
                     id,
@@ -772,6 +817,7 @@ fn load(db: &Db) -> Vec<Work> {
                     notes: serde_json::from_str(&notes).unwrap_or_default(),
                     result: result.and_then(|text| serde_json::from_str(&text).ok()),
                     question: question.and_then(|text| serde_json::from_str(&text).ok()),
+                    card: card.and_then(|text| serde_json::from_str(&text).ok()),
                     origin: serde_json::from_str(&origin).ok()?,
                     said_at,
                     tokens,
@@ -827,6 +873,60 @@ mod tests {
         db.with(|c| c.execute("DELETE FROM works WHERE id = ?1", [&work.id])).unwrap();
         assert_eq!(one("SELECT COUNT(*) FROM works"), before, "nothing left behind");
         eprintln!("copy: 0020 applied; works {before}, settings {settings}, people {people}; a work of a system kept");
+    }
+
+    /// Migration 0023 on a copy of a live database (docs/plans/own-agent/result-cards.md): the works get `card`; every
+    /// work there reads as before, with no card; a work with an agent's card keeps it across a restart and leaves
+    /// nothing behind. `DUOWAVE_DB_COPY=<the copy's state folder> cargo test -p duowave-brain --lib talk::works --
+    /// --ignored`.
+    #[test]
+    #[ignore = "on a copy of a live database: DUOWAVE_DB_COPY=<its state folder>"]
+    fn the_work_cards_migration_on_a_copy_of_a_live_database() {
+        let Some(dir) = std::env::var_os("DUOWAVE_DB_COPY") else { return };
+        let db = Arc::new(Db::open(Some(std::path::Path::new(&dir))).expect("the copy opens and migrates"));
+        let one = |sql: &str| -> i64 { db.with(|c| c.query_row(sql, [], |row| row.get(0))).unwrap() };
+        let columns: Vec<String> = db
+            .with(|c| c.prepare("PRAGMA table_info(works)")?.query_map([], |row| row.get::<_, String>(1))?.collect())
+            .unwrap();
+        assert!(one("SELECT MAX(version) FROM schema_migrations") >= 23, "0023 applied");
+        assert!(columns.contains(&"card".to_string()), "no column card: {columns:?}");
+        let before = one("SELECT COUNT(*) FROM works");
+        let works = Works::open(Some(db.clone()));
+        let all = works.all(None, None);
+        assert_eq!(all.len() as i64, before, "every work there reads");
+        assert!(all.iter().all(|work| work.card.is_none()), "no work had a card before");
+        let work = works.create(new("computer", "Проверка копии", Via::Text));
+        let card =
+            WorkCard {
+                parts: serde_json::json!({"items": [{"title": "Тихий берег"}]}), at: 1, ..WorkCard::default()
+            };
+        works.update(&work.id, |work| work.card = Some(card.clone()));
+        let read = Works::open(Some(db.clone())).get(&work.id).expect("kept");
+        assert_eq!(read.card, Some(card));
+        db.with(|c| c.execute("DELETE FROM works WHERE id = ?1", [&work.id])).unwrap();
+        db.with(|c| c.execute("DELETE FROM search_rows WHERE kind = 'works' AND ref = ?1", [&work.id])).unwrap();
+        assert_eq!(one("SELECT COUNT(*) FROM works"), before, "nothing left behind");
+        eprintln!("copy: 0023 applied; works {before}, none with a card; a work with a card kept and read back");
+    }
+
+    /// An agent's card is kept with its work and read back after a restart, with the words a person replied with.
+    #[test]
+    fn an_agents_card_stays_with_its_work() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(Some(dir.path())).unwrap());
+        let works = Works::open(Some(db.clone()));
+        let work = works.create(new("computer", "Фильмы на вечер", Via::Text));
+        assert_eq!(work.card, None);
+        let parts =
+            serde_json::json!({"items": [{"title": "Тихий берег", "value": "8,1"}], "say": "Нашёл три фильма."});
+        works.update(&work.id, |work| {
+            let replied = Some("Сеансы · «Тихий берег»".into());
+            work.card = Some(WorkCard { parts: parts.clone(), replied, at: 7, ..WorkCard::default() });
+        });
+        drop(works);
+        let read = Works::open(Some(db)).get(&work.id).unwrap().card.expect("the card");
+        assert_eq!(read.say(), Some("Нашёл три фильма."));
+        assert_eq!((read.parts, read.replied.as_deref(), read.at), (parts, Some("Сеансы · «Тихий берег»"), 7));
     }
 
     fn new(device: &str, title: &str, via: Via) -> NewWork {

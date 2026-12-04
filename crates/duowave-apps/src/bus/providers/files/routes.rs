@@ -432,14 +432,16 @@ struct RevealBody {
     address: String,
 }
 
-/// «Показать в Finder»: the folder opens in the system's file manager on this computer.
+/// «Показать в Finder»: the folder opens in the system's file manager on this computer. A work's folder (the pictures
+/// and files of an agent's card) is not shown: the card opens its file itself, and only of the kinds a card takes
+/// (`/api/v1/cards/file/open`, client/files.rs).
 async fn reveal(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(body): Body<RevealBody>) -> ApiResult<Value> {
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
     caller.zone_at_least(Zone::Local)?;
     let files = files(&bus)?;
     let address = Address::parse(&body.address).map_err(ApiError::bad_request)?;
     let spot = files.places().spot(&address).ok_or_else(|| ApiError::not_found(crate::tr!("нет такой папки")))?;
-    if matches!(spot.kind, Kind::App | Kind::Person) {
+    if matches!(spot.kind, Kind::App | Kind::Person | Kind::Work) {
         return Err(ApiError::forbidden(crate::tr!("эту папку не показать")));
     }
     if let Some(folders) = files.folders() {

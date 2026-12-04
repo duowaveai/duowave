@@ -4,6 +4,7 @@ pub mod http;
 pub mod jwt;
 pub mod mirrors;
 pub mod net;
+pub mod net_guard;
 pub mod preview;
 pub mod verify;
 

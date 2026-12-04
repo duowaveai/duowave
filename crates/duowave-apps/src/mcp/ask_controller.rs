@@ -86,6 +86,9 @@ pub enum AskEvent {
         is_error: bool,
         outside: bool,
         ms: u64,
+        /// The call's window, when it has one (docs/plans/mcp-apps.md): the view's id the panel opens it by.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        view: Option<String>,
     },
     Done {
         ms: u64,
@@ -169,6 +172,7 @@ impl AskToolbox {
             is_error: outcome.is_error,
             outside: outcome.tainted,
             ms: self.started.elapsed().as_millis() as u64,
+            view: outcome.view.as_ref().map(|view| view.id.clone()),
         });
         Ok(outcome)
     }

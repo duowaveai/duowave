@@ -5,18 +5,19 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query};
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{header, HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post, put};
 use axum::Router;
-use serde::Deserialize;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 
 use super::mcp_import::{present, Json};
 use super::mcp_service::{
-    ImportDone, LoginDone, LoginStart, McpServerInput, McpServerView, McpView, ToolChange, TryResult,
+    ImportDone, LoginDone, LoginStart, McpServerInput, McpServerView, McpView, ToolChange, TryResult, ViewCall,
+    ViewInfo, ViewMessage,
 };
-use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW};
+use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW, MCP_USE};
 use crate::core::identity::{Principal, PrincipalKind};
 use crate::mcp::McpService;
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
@@ -34,6 +35,14 @@ pub fn routes<S: crate::mcp::RouteNeeds>() -> Router<S> {
         .route("/api/v1/mcp/servers/{id}/login", post(login))
         .route("/api/v1/mcp/oauth/callback", get(callback))
         .route("/api/v1/mcp/oauth/complete", post(complete))
+        .route("/api/v1/mcp/windows", get(windows).put(set_windows))
+        .route("/mcp-view/{id}", get(view_page))
+        .route("/api/v1/mcp/views/{id}", get(view_info).delete(close_view))
+        .route("/api/v1/mcp/views/{id}/call", post(view_call))
+        .route("/api/v1/mcp/views/{id}/read", post(view_read))
+        .route("/api/v1/mcp/views/{id}/message", post(view_message))
+        .route("/api/v1/mcp/views/{id}/context", post(view_context))
+        .route("/api/v1/mcp/views/{id}/log", post(view_log))
 }
 
 /// Servers are added by people, never by a script's key: a program on this computer is someone's decision.
@@ -185,4 +194,187 @@ async fn complete(
         url::Url::parse(text).map_err(|_| ApiError::bad_request(crate::tr!("Это не адрес страницы после входа.")))?;
     let query: Vec<(String, String)> = url.query_pairs().map(|(k, v)| (k.into_owned(), v.into_owned())).collect();
     Ok(ok(mcp.complete_login(&query, caller.actor()).await?))
+}
+
+// The windows of the servers' tools (MCP Apps, docs/plans/mcp-apps.md).
+
+/// «Окна MCP-серверов»: on or off for all servers.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Windows {
+    pub on: bool,
+}
+
+/// `GET /api/v1/mcp/windows` → `{on}`: for whoever sees the connectors.
+pub async fn windows(Uses(mcp): Uses<Arc<McpService>>, caller: Caller) -> ApiResult<Windows> {
+    caller.permitted(CONNECTORS_VIEW)?;
+    Ok(ok(Windows { on: mcp.windows_on() }))
+}
+
+/// `PUT /api/v1/mcp/windows` `{on}` → `{on}`: from home, with the right of connectors. The servers that are on connect
+/// again, so their handshake says it; off, every window closes.
+pub async fn set_windows(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Body(body): Body<Windows>,
+) -> ApiResult<Windows> {
+    manager(&caller)?;
+    Ok(ok(Windows { on: mcp.set_windows(body.on, caller.actor())? }))
+}
+
+/// A person who may use the servers' tools, for the windows' routes.
+fn viewer(caller: &Caller) -> Result<&Principal, ApiError> {
+    let principal = caller.permitted(MCP_USE)?;
+    person(principal)?;
+    Ok(principal)
+}
+
+/// `GET /mcp-view/{id}`: a window's page for the panel's frame, its content policy in the header. The frame cannot
+/// send the panel's key, so the view's random id is all it shows: the page is the server's own, its data comes to
+/// the frame through the panel. From outside the home only while the panel is open there (PANEL_REMOTE).
+pub async fn view_page(Uses(mcp): Uses<Arc<McpService>>, caller: Caller, Path(id): Path<String>) -> Response {
+    let outside = caller.zone_at_least(Zone::Home).is_err() && !caller.gate().panel_remote();
+    let served = if outside { None } else { mcp.view_page(&id) };
+    let Some((page, policy)) = served else {
+        let mut gone = (StatusCode::NOT_FOUND, crate::tr!("Окошко уже закрыто.")).into_response();
+        gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+        return gone;
+    };
+    let mut response = page.into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    match HeaderValue::from_str(&policy) {
+        Ok(policy) => {
+            headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+        }
+        // A policy that cannot be a header is no page at all.
+        Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+    response
+}
+
+/// `GET /api/v1/mcp/views/{id}` → the view: `{id, alive, server, serverId, tool, toolTitle, toolInfo, arguments,
+/// result, text, domains: {allowed, asked}, prefersBorder?, stopped, said, device}`; a gone one is `{id, alive:
+/// false}`.
+pub async fn view_info(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<ViewInfo> {
+    Ok(ok(mcp.view_info(&id, viewer(&caller)?)?))
+}
+
+/// `DELETE /api/v1/mcp/views/{id}`: the window closed.
+pub async fn close_view(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    mcp.close_view(&id, viewer(&caller)?)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ViewCallBody {
+    name: String,
+    #[serde(default)]
+    arguments: Option<Map<String, Value>>,
+    /// The person agreed on the confirm sheet.
+    #[serde(default)]
+    confirmed: bool,
+}
+
+/// `POST /api/v1/mcp/views/{id}/call` `{name, arguments?, confirmed?}` → `{result}` as the server gave it, or
+/// `{confirm: {tool, text, destructive, paid}}`: ask the person, then call again with `confirmed: true`.
+pub async fn view_call(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ViewCallBody>,
+) -> ApiResult<ViewCall> {
+    let principal = viewer(&caller)?;
+    let arguments = body.arguments.unwrap_or_default();
+    Ok(ok(mcp.view_call(&id, principal, &body.name, arguments, body.confirmed).await?))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ViewReadBody {
+    uri: String,
+}
+
+/// `POST /api/v1/mcp/views/{id}/read` `{uri}` → the server's answer to `resources/read` (`{contents}`).
+pub async fn view_read(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ViewReadBody>,
+) -> ApiResult<Value> {
+    Ok(ok(mcp.view_read(&id, viewer(&caller)?, &body.uri).await?))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ViewMessageBody {
+    text: String,
+    /// The panel saw the focus move into the window's frame within the last 3 seconds.
+    #[serde(default)]
+    touched: bool,
+    /// When that touch was, the panel's milliseconds: one message per touch.
+    #[serde(default)]
+    touch: Option<u64>,
+    /// The person agreed to a message the window sent by itself.
+    #[serde(default)]
+    asked: bool,
+}
+
+/// `POST /api/v1/mcp/views/{id}/message` `{text, touched?, touch?, asked?}` → `{phrase}`: the panel says it into the
+/// talk now (`POST /api/v1/talk`, on the computer); or `{ask}`: the question for the person, then the same again with
+/// `asked: true`. Past the limits — 429, the window is stopped.
+pub async fn view_message(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ViewMessageBody>,
+) -> ApiResult<ViewMessage> {
+    let principal = viewer(&caller)?;
+    Ok(ok(mcp.view_message(&id, principal, &body.text, body.touched, body.touch, body.asked)?))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ViewContextBody {
+    #[serde(default)]
+    text: String,
+}
+
+/// `POST /api/v1/mcp/views/{id}/context` `{text}` → `{ok: true}`: kept for the person's next answer, the latest only;
+/// empty forgets it.
+pub async fn view_context(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ViewContextBody>,
+) -> ApiResult<Value> {
+    mcp.view_context(&id, viewer(&caller)?, &body.text)?;
+    Ok(ok(json!({ "ok": true })))
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ViewLogBody {
+    #[serde(default)]
+    level: String,
+    #[serde(default)]
+    logger: Option<String>,
+    #[serde(default)]
+    data: Value,
+}
+
+/// `POST /api/v1/mcp/views/{id}/log` `{level, logger?, data}` → `{ok: true}`: a window's `notifications/message`,
+/// into the gateway's log.
+pub async fn view_log(
+    Uses(mcp): Uses<Arc<McpService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ViewLogBody>,
+) -> ApiResult<Value> {
+    mcp.view_log(&id, viewer(&caller)?, &body.level, body.logger.as_deref(), &body.data)?;
+    Ok(ok(json!({ "ok": true })))
 }

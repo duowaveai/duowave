@@ -158,3 +158,132 @@ async fn answers_the_panel_after_sign_in_only_and_the_services_return_with_a_pag
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert!(text.contains("Только из домашней сети."), "{text}");
 }
+
+/// A page as the panel's frame asks for it, from `from`: its status, its headers, its body.
+async fn framed(router: &Router, uri: &str, from: [u8; 4]) -> (StatusCode, axum::http::HeaderMap, String) {
+    let mut request = axum::http::Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from((from, 5000))));
+    let response = router.clone().oneshot(request).await.unwrap();
+    let (status, headers) = (response.status(), response.headers().clone());
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A window's call of its server's tool, as the admin's panel sends it: the answer's message.
+async fn called(app: &Arc<App>, id: &str, name: &str, confirmed: bool) -> serde_json::Value {
+    let asked = body(json!({ "name": name, "arguments": {}, "confirmed": confirmed }));
+    answer(view_call(Uses::of(app), admin(app), Path(id.to_string()), asked).await).await.1["message"].clone()
+}
+
+/// docs/plans/mcp-apps.md, stages 1 and 3, through the gateway: the windows' switch, a call with a window as the talk
+/// makes it, its page for the frame with the content policy built from what it declares, the view for the panel, the
+/// window's own calls kept to its server, and its words into the talk.
+#[tokio::test]
+async fn opens_a_tools_window_for_the_panel_and_keeps_it_to_its_own_server() {
+    use crate::mcp::mcp_service::tests::windows_fixture;
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path());
+    let router = crate::app::router(app.clone());
+    let (status, switch) = answer(windows(Uses::of(&app), member(&app)).await).await;
+    assert_eq!((status, &switch["message"]), (StatusCode::OK, &json!({ "on": false })), "off until the hand check");
+    let on = || body(json!({ "on": true }));
+    assert_eq!(answer(set_windows(Uses::of(&app), member(&app), on()).await).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(answer(set_windows(Uses::of(&app), admin(&app), on()).await).await.1["message"], json!({ "on": true }));
+
+    let base = fixtures::spawn(windows_fixture()).await;
+    let given = json!({ "transport": "http", "title": "Charts", "url": format!("{base}/mcp") });
+    assert_eq!(answer(add(Uses::of(&app), admin(&app), body(given)).await).await.0, StatusCode::CREATED);
+    until("the server is up", || ready(&app, "charts"), READY).await;
+    let read = || app.mcp.view().servers[0].tools.iter().any(|tool| tool.window.as_ref().is_some_and(|w| w.read));
+    until("its page is read ahead", read, READY).await;
+    let chart = Path(("charts".to_string(), "chart".to_string()));
+    let tool_on = body(json!({ "on": true }));
+    assert_eq!(answer(set_tool(Uses::of(&app), admin(&app), chart, tool_on).await).await.0, StatusCode::OK);
+
+    let principal = user_principal("u1", "admin", Role::Admin, None);
+    let offer = app.mcp.offer(&principal, crate::mcp::OfferOptions::default()).unwrap();
+    let input = json!({ "city": "Казань" }).as_object().unwrap().clone();
+    let call = crate::dialog::llm::ToolCall { id: "c1".into(), name: "mcp_charts__chart".into(), input, error: None };
+    let origin = crate::talk::Origin::computer(crate::talk::Activator::Text);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let outcome = offer.run(&call, &cancel, Some(origin)).await.unwrap();
+    let id = outcome.view.expect("the call made a view").id;
+    assert_eq!(id.len(), 32, "a random id: the frame's only key");
+
+    // The page: by its id alone, the storage first, the policy in the header; from outside the home, nothing.
+    let (status, headers, page) = framed(&router, &format!("/mcp-view/{id}"), [127, 0, 0, 1]).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(headers["content-type"], "text/html; charset=utf-8");
+    assert_eq!(headers["x-frame-options"], "SAMEORIGIN");
+    let policy = headers["content-security-policy"].to_str().unwrap().to_string();
+    for directive in [
+        "sandbox allow-scripts allow-forms",
+        "default-src 'none'",
+        "connect-src https://api.example.com",
+        "frame-src 'none'",
+        "object-src 'none'",
+        "frame-ancestors 'self'",
+    ] {
+        assert!(policy.split("; ").any(|said| said == directive), "{directive} in {policy}");
+    }
+    assert!(!policy.contains("plain.example.com"), "an address over plain http is never taken");
+    assert!(page.find("localStorage").unwrap() < page.find("document.title").unwrap(), "{page}");
+    assert_eq!(framed(&router, &format!("/mcp-view/{id}"), [8, 8, 8, 8]).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(
+        framed(&router, "/mcp-view/0123456789abcdef0123456789abcdef", [127, 0, 0, 1]).await.0,
+        StatusCode::NOT_FOUND
+    );
+
+    // The view for the panel: only for its person.
+    let (status, view) = answer(view_info(Uses::of(&app), admin(&app), Path(id.clone())).await).await;
+    assert_eq!(status, StatusCode::OK);
+    let view = &view["message"];
+    assert_eq!(
+        (view["alive"].clone(), view["server"].clone(), view["tool"].clone()),
+        (json!(true), json!("Charts"), json!("chart"))
+    );
+    assert_eq!(view["arguments"], json!({ "city": "Казань" }));
+    assert_eq!(view["toolInfo"]["_meta"]["ui"]["resourceUri"], json!("ui://charts/chart.html"));
+    assert_eq!(view["result"]["structuredContent"]["tool"], json!("chart"));
+    assert_eq!(answer(view_info(Uses::of(&app), member(&app), Path(id.clone())).await).await.0, StatusCode::FORBIDDEN);
+    let (status, _, _) = framed(&router, &format!("/api/v1/mcp/views/{id}"), [127, 0, 0, 1]).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "the view's data only after sign-in");
+
+    // Its calls: its own server's tools that are for windows; one that changes data asks first.
+    let asked = |name: &str, confirmed: bool| body(json!({ "name": name, "arguments": {}, "confirmed": confirmed }));
+    let echo = view_call(Uses::of(&app), admin(&app), Path(id.clone()), asked("echo", false)).await.err().unwrap();
+    assert_eq!(echo.status, StatusCode::FORBIDDEN);
+    assert_eq!(echo.message, "Окошко вызывает только инструменты своего сервера.");
+    let model = view_call(Uses::of(&app), admin(&app), Path(id.clone()), asked("model_only", false)).await;
+    assert_eq!(model.err().unwrap().message, "Этот инструмент окошку не разрешён.");
+    assert_eq!(called(&app, &id, "refresh", false).await["result"]["content"][0]["text"], json!("refresh done"));
+    let wipe = called(&app, &id, "wipe", false).await;
+    assert_eq!(wipe["confirm"]["destructive"], json!(true));
+    assert!(wipe.get("result").is_none());
+    assert_eq!(called(&app, &id, "wipe", true).await["result"]["content"][0]["text"], json!("wipe done"));
+
+    // Its words into the talk: asked first when it writes by itself, the phrase after a touch.
+    let said = |touched: bool| body(json!({ "text": "Покажи за неделю", "touched": touched, "touch": 7 }));
+    let by_itself = answer(view_message(Uses::of(&app), admin(&app), Path(id.clone()), said(false)).await).await;
+    assert_eq!(
+        by_itself.1["message"]["ask"],
+        json!("Окошко «Charts» само хочет сказать: «Покажи за неделю». Отправить?")
+    );
+    let touched = answer(view_message(Uses::of(&app), admin(&app), Path(id.clone()), said(true)).await).await;
+    assert_eq!(touched.1["message"]["phrase"], json!("Из окошка «Charts»: Покажи за неделю"));
+    let context = body(json!({ "text": "Выбрана неделя 48" }));
+    assert_eq!(
+        answer(view_context(Uses::of(&app), admin(&app), Path(id.clone()), context).await).await.0,
+        StatusCode::OK
+    );
+    let line = body(json!({ "level": "info", "logger": "chart", "data": { "drawn": 7 } }));
+    assert_eq!(answer(view_log(Uses::of(&app), admin(&app), Path(id.clone()), line).await).await.0, StatusCode::OK);
+
+    // Closed: the page and the view are gone, the panel's line keeps the tool's text.
+    let closed = close_view(Uses::of(&app), admin(&app), Path(id.clone())).await.unwrap();
+    assert_eq!(closed, StatusCode::NO_CONTENT);
+    assert_eq!(framed(&router, &format!("/mcp-view/{id}"), [127, 0, 0, 1]).await.0, StatusCode::NOT_FOUND);
+    let (_, gone) = answer(view_info(Uses::of(&app), admin(&app), Path(id.clone())).await).await;
+    assert_eq!(gone["message"], json!({ "id": id, "alive": false }));
+    app.shutdown().await;
+}

@@ -1,6 +1,6 @@
 // A file's look, one for every place a file shows (docs/plans/chat-attach.md, 3.1): the chips over the chat's line,
-// the sent message in the chat and, later, the result cards' part `file`. A picture shows itself; a document shows a
-// sheet with its kind on it (PDF, DOCX, XLSX, CSV, TXT); any other file a plain sheet.
+// the sent message in the chat and the cards' part `file` (cards/file-part.tsx). A picture shows itself; a document
+// shows a sheet with its kind on it (PDF, DOCX, XLSX, CSV, TXT); any other file a plain sheet.
 
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -61,8 +61,8 @@ function usePicture(source: PictureSource | undefined, key: string): string | nu
 }
 
 /** The small square: the picture, or a sheet with the file's kind on it. */
-function Face({ name, size, kind, picture }: { name: string; size: number; kind: FileKindView; picture?: PictureSource }) {
-    const url = usePicture(kind === 'picture' ? picture : undefined, `${name}:${size}`);
+function Face({ name, size, kind, picture }: { name: string; size?: number; kind: FileKindView; picture?: PictureSource }) {
+    const url = usePicture(kind === 'picture' ? picture : undefined, `${name}:${size ?? ''}`);
     const [broken, setBroken] = useState(false);
     if (url && !broken) return <img class="k-file-pic" src={url} alt="" onError={() => setBroken(true)} />;
     const word = kind === 'document' ? extensionOf(name) : null;
@@ -75,7 +75,8 @@ function Face({ name, size, kind, picture }: { name: string; size: number; kind:
 
 /**
  * One file: the thumbnail, the name and the size (or how far its upload has gone). `onOpen` makes it a button (a sent
- * file opens in «Папки»); `children` stand at its end (the chip's cross).
+ * file opens in «Папки»); `children` stand at its end (the chip's cross). A size not known yet (a card's file that
+ * gave none) leaves the note alone.
  */
 export function FileThumb({
     name,
@@ -88,7 +89,7 @@ export function FileThumb({
     children,
 }: {
     name: string;
-    size: number;
+    size?: number;
     kind: FileKindView;
     picture?: PictureSource;
     /** The upload's share, 0..1, while it runs. */
@@ -99,6 +100,7 @@ export function FileThumb({
     children?: ComponentChildren;
 }) {
     const going = part !== undefined;
+    const said = [size !== undefined ? sizeWords(size) : null, note].filter(Boolean).join(' · ');
     const body = (
         <>
             <Face name={name} size={size} kind={kind} picture={picture} />
@@ -106,7 +108,7 @@ export function FileThumb({
                 <span class="k-file-name" title={name}>
                     {name}
                 </span>
-                <span class="k-file-size">{going ? tr.chat.fileGoing(Math.round(part * 100)) : note ? `${sizeWords(size)} · ${note}` : sizeWords(size)}</span>
+                <span class="k-file-size">{going ? tr.chat.fileGoing(Math.round(part * 100)) : said}</span>
             </span>
             {going && <span class="k-file-progress" style={{ width: `${Math.round(part * 100)}%` }} aria-hidden="true" />}
         </>

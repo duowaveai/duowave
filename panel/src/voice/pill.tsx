@@ -13,7 +13,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { type DiviMark, type DiviState, mountDivi } from '@duowave/mascot/mark';
 
 import { tr } from '../i18n';
-import { type Notch, islandTop, lineBox, rowKeys } from './pill-model';
+import { type Notch, islandTop, lineBox, rowKeys, shoulderOf } from './pill-model';
 import { ISLAND_SPRINGS, POP, type Spring, SpringValue, springKeyframes } from './spring';
 import '../ui/pill.css';
 
@@ -325,6 +325,8 @@ function Row({ row }: { row: PillRow }) {
 export interface PillLine {
     waiting: boolean;
     live: boolean;
+    /** The mark's look in place of «listens»: a talk folded by a click beside thinks or speaks on (04.12). */
+    face?: PillFace;
     hint?: string;
     tap: () => void;
 }
@@ -438,11 +440,11 @@ export function Pill({
     }, [line?.hint]);
     const atNotch = place === 'notch';
     const camera = atNotch && notch.width > 0;
-    const rest = lineBox(notch, !!line?.waiting, hovered && !shown);
+    const rest = lineBox(notch, !!line?.waiting, hovered && !shown, line?.hint);
     // Пока старое уходит, форма уже идёт к капсуле: её размер и место — капсулы.
     const target = leaving ? null : shown;
     const width = atNotch ? (target ? pillWidth(target, notch) : rest.width) : null;
-    // Где верхний край: у выреза остров от края экрана, капсула чуть ниже выреза; без выреза оба в воздухе.
+    // Где верхний край: у выреза и остров, и капсула от края экрана; без выреза капсула в строке меню, остров от края.
     const y = atNotch ? (target ? islandTop(notch) : rest.top) : 0;
     const top = atNotch ? topOf(notch) : 40;
     // Ширина содержимого: итоговая, а пока старое уходит — та, в которой оно было.
@@ -472,21 +474,49 @@ export function Pill({
     const fullHeight = leaving || !shown ? rest.height : height;
     const boxWidth = width !== null && room ? Math.max(1, Math.min(width, room.width)) : width;
     const boxHeight = fullHeight !== null && room ? Math.max(1, Math.min(fullHeight, room.height)) : fullHeight;
-    // Corners: the capsule is round at its ends; the island at the edge has square top corners and round bottom ones.
+    // Corners: the capsule is round at its ends, but beside the camera it is the notch itself, square at the top edge
+    // and round below as the notch is (0.34 of its height, as Vorssaint's). The island at the edge has square top
+    // corners and round bottom ones.
     const capsule = !shown || leaving;
     const expandedNow = !capsule && !!shown && shown.rows.length > 0;
     const lineRadius = Math.round(rest.height / 2);
+    const restCorners: [number, number] = camera ? [0, Math.min(28, Math.round(rest.height * 0.34))] : [lineRadius, lineRadius];
     const corners: [number, number] | [null, null] = !atNotch
         ? [null, null]
         : capsule
-          ? [lineRadius, lineRadius]
+          ? restCorners
           : expandedNow
             ? [0, 24]
             : camera
               ? [0, 18]
               : [18, 18];
     const section = useRef<HTMLElement>(null);
-    useShape(section, { width: boxWidth, height: boxHeight, y: atNotch ? y : null, top: corners[0], bottom: corners[1] }, !shown);
+    const shoulderLeft = useRef<HTMLSpanElement>(null);
+    const shoulderRight = useRef<HTMLSpanElement>(null);
+    useShape(
+        section,
+        { width: boxWidth, height: boxHeight, y: atNotch ? y : null, top: corners[0], bottom: corners[1] },
+        !shown,
+        atNotch ? { left: shoulderLeft, right: shoulderRight } : undefined,
+    );
+    // The shoulders: where the island meets the top edge its sides curve out into it (owner 04.12, as Vorssaint's). Two
+    // pieces beside the island, outside it, since it clips what crosses its edge; useShape sizes and places them. Both
+    // are the right one, its black side against the island; the left one is mirrored (useShape), so that each starts
+    // at the island's edge (see useShape).
+    const shoulders = atNotch && (
+        <>
+            <span ref={shoulderLeft} class="vpill-shoulder" aria-hidden="true">
+                <svg viewBox="0 0 10 10" preserveAspectRatio="none">
+                    <path d="M10 0H0V10A10 10 0 0 1 10 0Z" />
+                </svg>
+            </span>
+            <span ref={shoulderRight} class="vpill-shoulder" aria-hidden="true">
+                <svg viewBox="0 0 10 10" preserveAspectRatio="none">
+                    <path d="M10 0H0V10A10 10 0 0 1 10 0Z" />
+                </svg>
+            </span>
+        </>
+    );
     const box = {
         '--pill-top': `${top}px`,
         '--camera-w': camera ? `${Math.round(notch.width)}px` : undefined,
@@ -517,7 +547,7 @@ export function Pill({
                     <div ref={inner} key={shownKind} class={`vpill-in vpill-line-in${enter}${hovered && line?.hint ? ' has-key' : ''}`}
                         style={{ width: '100%', height: '100%', '--key-half': `${keyHalf}px` }}
                     >
-                        <Face face={line?.live ? 'listen' : 'idle'} />
+                        <Face face={line?.face ?? (line?.live ? 'listen' : 'idle')} />
                         {line?.hint && (
                             <span ref={keyRef} class={`vpill-line-hint${hovered ? ' is-shown' : ''}`} aria-hidden={!hovered}>
                                 {line.hint}
@@ -526,6 +556,7 @@ export function Pill({
                         {line?.waiting && <span class="vpill-line-dot" aria-hidden="true" />}
                     </div>
                 </section>
+                {shoulders}
             </>
         );
     }
@@ -606,6 +637,7 @@ export function Pill({
                     )}
                 </div>
             </section>
+            {shoulders}
             {more && (
                 // Ещё дела: кружок справа от острова, снаружи (пилюля прячет всё, что выходит за её край).
                 <button
@@ -644,7 +676,12 @@ const SHAPE_KEYS = ['width', 'height', 'y', 'top', 'bottom'] as const;
  * render of the page per frame. The place is a transform. Growing has the bounce, shrinking has none; the place and the
  * corners follow the height.
  */
-function useShape(node: { current: HTMLElement | null }, shape: Shape, calm = false) {
+function useShape(
+    node: { current: HTMLElement | null },
+    shape: Shape,
+    calm = false,
+    shoulders?: { left: { current: HTMLElement | null }; right: { current: HTMLElement | null } },
+) {
     const springs = useRef<Partial<Record<(typeof SHAPE_KEYS)[number], SpringValue>>>({});
     const frame = useRef(0);
     const last = useRef(0);
@@ -699,6 +736,31 @@ function useShape(node: { current: HTMLElement | null }, shape: Shape, calm = fa
                     const t = Math.max(0, top).toFixed(2);
                     const b = Math.max(0, bottom).toFixed(2);
                     element.style.borderRadius = `${t}px ${t}px ${b}px ${b}px`;
+                }
+                if (shoulders && width !== undefined && height !== undefined && y !== undefined) {
+                    // At the top edge with square top corners the shoulders show. A capsule floating in the menu bar,
+                    // or round at the top, has none: they fade as it comes off the edge.
+                    const off = Math.max(0, y, top ?? 0);
+                    const seen = Math.max(0, 1 - off / 3);
+                    const size = shoulderOf(height);
+                    const half = Math.max(1, width) / 2;
+                    // Each piece starts at the island's edge and goes outwards; the left one by a mirror. WebKit draws
+                    // a small SVG from where it starts and cuts its width to whole pixels: the left piece, drawn
+                    // from its outer side, ended a pixel short of the island and a light line stood between them
+                    // (owner 04.12, while talking). Half a pixel under the island: no seam where both edges fall
+                    // inside one pixel as the island moves.
+                    const under = 0.5;
+                    const pieces: Array<[HTMLElement | null, number, string]> = [
+                        [shoulders.left.current, -half + under, ' scaleX(-1)'],
+                        [shoulders.right.current, half - under, ''],
+                    ];
+                    for (const [piece, x, mirror] of pieces) {
+                        if (!piece) continue;
+                        piece.style.width = `${size.toFixed(2)}px`;
+                        piece.style.height = `${size.toFixed(2)}px`;
+                        piece.style.opacity = seen.toFixed(3);
+                        piece.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)${mirror}`;
+                    }
                 }
             }
             let moving = false;

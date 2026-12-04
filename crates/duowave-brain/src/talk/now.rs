@@ -275,6 +275,7 @@ mod tests {
             notes: Vec::new(),
             result: None,
             question: None,
+            card: None,
             origin: Origin::station("kitchen", true),
             said_at: None,
             tokens: Tokens::default(),

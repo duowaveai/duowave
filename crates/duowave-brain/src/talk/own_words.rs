@@ -96,7 +96,7 @@ impl super::TalkLayer {
     pub fn keep_words_in(&self, settings: std::sync::Arc<crate::settings::SettingsService>) {
         let kept = settings.get(&OWN_WORDS, None).unwrap_or_default();
         *self.own_words.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = kept;
-        let _ = self.words_kept.set(settings);
+        let _ = self.settings.set(settings);
     }
 
     /// «Запомни: «глянь» значит «как там»»: the meaning read by the pack's words of the actions; the words said back.
@@ -110,7 +110,7 @@ impl super::TalkLayer {
         if !keep(&mut own, words, action) {
             return super::pack::fill(said.not_learned, &[("what", meaning.trim())]);
         }
-        if let Some(settings) = self.words_kept.get() {
+        if let Some(settings) = self.settings.get() {
             if let Err(error) = settings.set(&OWN_WORDS, &own, None) {
                 tracing::warn!(target: "talk", "own words not kept: {error:?}");
             }

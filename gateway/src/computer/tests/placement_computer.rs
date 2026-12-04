@@ -67,6 +67,52 @@ async fn a_computer_joins_the_station_centre_by_the_code_and_is_linked() {
     assert!(admin.len() > 10);
 }
 
+/// Issue #11, end to end over a real socket: the station was installed again, and the key the computer keeps is not its
+/// key any more. A real station refuses it (401), the computer's watch says so, and «Связать заново» takes the key
+/// again by the station's admin password: the same record, one record, the warning gone.
+#[tokio::test]
+async fn a_station_that_refuses_the_pair_key_is_linked_again_by_its_panels_password() {
+    let centre = station(&[]);
+    centre.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(crate::app::serve(centre.clone(), listener, std::future::pending()));
+
+    let computer = App::build(Config::for_tests(&Env::from_pairs([("STATE_DIR", "")]))).unwrap();
+    let key = centre.placement.pair_key().unwrap();
+    let linked = computer.pc.station_gateway.link("127.0.0.1", port, &key, None).await.unwrap();
+    // The home's copy brought its people: the station's admin signs in here with the home's password.
+    let login = json!({ "password": "admin-password-1" });
+    let (status, signed) = send(&computer, "POST", "/api/v1/auth/login", &[], login).await;
+    assert_eq!(status, StatusCode::OK, "{signed}");
+    let owner = format!("Bearer {}", signed["message"]["token"].as_str().unwrap());
+    let mine = [("authorization", owner.as_str())];
+
+    // «Installed again»: the computer's key is not the station's.
+    let secret = crate::placement::peer::station_secret(&linked.key);
+    computer.secrets.set(&secret, Some("a-key-from-before-the-reset-0123")).unwrap();
+    let watch = computer.pc.station_gateway.find(&linked.key).unwrap();
+    watch.poll().await;
+    let kinds = |watch: &crate::placement::watch::StationGateway| {
+        watch.warnings().iter().map(|warning| warning.kind).collect::<Vec<_>>()
+    };
+    assert!(watch.live().key_refused, "a real station refuses another key");
+    assert_eq!(kinds(&watch), vec!["keyRefused"]);
+
+    let body = json!({ "station": linked.key, "password": "not-the-password" });
+    let (status, refused) = send(&computer, "POST", "/api/v1/placement/relink-station", &mine, body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert!(watch.live().key_refused);
+
+    let body = json!({ "station": linked.key, "password": "admin-password-1" });
+    let (status, again) = send(&computer, "POST", "/api/v1/placement/relink-station", &mine, body).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["message"]["key"], linked.key.as_str());
+    assert!(!watch.live().key_refused && kinds(&watch).is_empty(), "{:?}", kinds(&watch));
+    assert_eq!(computer.secrets.get(&secret), Some(key));
+    assert_eq!(computer.pc.station_gateway.views().len(), 1, "one record");
+}
+
 #[cfg(feature = "yandex-station")]
 #[tokio::test]
 async fn a_station_with_its_own_duowave_becomes_the_centres_ear_by_its_own_code() {

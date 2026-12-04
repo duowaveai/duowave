@@ -45,6 +45,14 @@ const en: Translation<typeof ru> = {
     householdVoiceRole: 'Household voice role',
     householdMember: 'Household: everything except settings',
     householdGuest: 'Guest: simple things',
+    agentByVoice: 'Give the agent tasks',
+    agentByVoiceAbout:
+        'Anyone in the room can talk to the speaker. Safe means tasks with no folder, such as finding or comparing. Deleting, sending or paying is allowed only by a tap in the panel.',
+    agentByVoiceAboutComputer:
+        'Anyone in the room can talk by voice. Safe means tasks with no folder, such as finding or comparing. Deleting, sending or paying is allowed only by a tap in the panel.',
+    agentByVoiceNo: 'Not allowed',
+    agentByVoiceSafe: 'Safe',
+    agentByVoiceAll: 'Everything, as the admin',
     signedInAgo: (ago: string) => ` · signed in ${ago}`,
     neverSignedIn: ' · never signed in',
     noSignIn: ' · no panel sign-in',

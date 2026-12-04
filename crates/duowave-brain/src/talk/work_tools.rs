@@ -371,7 +371,7 @@ impl TalkLayer {
                 // its own goes on after the end: a new work, with the earlier talk.
                 if work.kind == super::works::SYSTEM {
                     if let Some(said) = self.follow_up(&work, text, origin.clone()) {
-                        return said;
+                        return said.map(|(said, _)| said);
                     }
                     let words = &pack::of(self.lang(&device)).work.system;
                     let system = executor.who(&work).unwrap_or_default();

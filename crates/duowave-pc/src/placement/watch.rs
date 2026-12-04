@@ -67,6 +67,10 @@ pub struct Live {
     /// Why the home's copy was not kept up last time (src/home/copy.rs).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sync_error: Option<String>,
+    /// The station answers but refuses this computer's pair key (`401`): it was installed again with its data gone, or
+    /// its key changed by hand. «Связать заново» takes its key again by its admin's password (issue #11).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub key_refused: bool,
     /// The station's gateway being updated from here, and how the last one went.
     pub updating: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -77,7 +81,7 @@ pub struct Live {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Warning {
-    /// silent, voiceAway, safety, unreached.
+    /// silent, keyRefused, voiceAway, safety, unreached.
     pub kind: &'static str,
     pub text: String,
 }
@@ -539,6 +543,12 @@ impl StationGateway {
                 ),
             });
         }
+        if live.reachable && live.key_refused {
+            warnings.push(Warning {
+                kind: "keyRefused",
+                text: crate::tr!("Колонка не принимает ключ пары этого компьютера: похоже, её переустановили или сбросили. Свяжите их заново по паролю пульта колонки."),
+            });
+        }
         if let (true, Some(health)) = (live.reachable, live.health.as_ref()) {
             if health.pointer("/placement/voice/local").and_then(Value::as_bool) == Some(false) {
                 let text = match health.pointer("/placement/voice/pointsTo").and_then(Value::as_str) {
@@ -706,6 +716,26 @@ impl StationGateway {
         Ok(self.view())
     }
 
+    /// «Связать заново» (issue #11): the station took a new pair key — installed again with its data gone, or its key
+    /// changed by hand — and refuses this computer's. The key it gave now goes in place of the old one, checked as a
+    /// first link checks it; the record stays as it is (its device, its auto-update, its home key), and nothing else of
+    /// the station changes here.
+    pub async fn relink(&self, key: &str) -> Result<StationGatewayView, String> {
+        let record = self.on_station().ok_or_else(|| crate::tr!("Хаб не на колонке."))?;
+        let client = PeerClient::new(&record.address, record.port, key);
+        let health = client.health().await?;
+        if health.pointer("/placement/role").and_then(Value::as_str) != Some("station") {
+            return Err(crate::tr!("по этому адресу отвечает не DuoWave на колонке"));
+        }
+        client.settings().await.map_err(|_| crate::tr!("колонка не приняла ключ пары"))?;
+        self.secrets.set(&station_secret(&self.key), Some(key)).map_err(|error| error.message)?;
+        self.lock().sync_error = None;
+        self.note_key(false);
+        tracing::info!(target: "placement", "station {}: linked again with the pair key it gave", self.key);
+        self.poll().await;
+        Ok(self.view())
+    }
+
     pub fn client(&self) -> Option<PeerClient> {
         let record = self.on_station()?;
         let key = self.pair_key()?;
@@ -814,9 +844,15 @@ impl StationGateway {
     pub async fn poll(&self) {
         let Some(client) = self.client() else { return };
         let answered = self.look(&client).await.is_ok();
+        // It answers: does it still take this computer's key? Nothing below works without it (issue #11).
+        let refused = answered && client.takes_key().await == Some(false);
+        self.note_key(refused);
         self.tell_news();
         if !answered {
             self.maybe_search().await;
+            return;
+        }
+        if refused {
             return;
         }
         self.misses.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0 = 0;
@@ -954,6 +990,20 @@ impl StationGateway {
             self.events.emit(GatewayEvent::PlacementChanged { what: "station".into() });
         }
         outcome
+    }
+
+    /// Whether the station refuses this computer's pair key now: the panel hears of a change, the journal says it once.
+    fn note_key(&self, refused: bool) {
+        let was = std::mem::replace(&mut self.lock().key_refused, refused);
+        if was == refused {
+            return;
+        }
+        if refused {
+            tracing::warn!(target: "placement", "station {}: it refuses this computer's pair key (installed again?)", self.key);
+        } else {
+            tracing::info!(target: "placement", "station {}: it takes this computer's pair key again", self.key);
+        }
+        self.events.emit(GatewayEvent::PlacementChanged { what: "station".into() });
     }
 
     /// The station's device as its /health says it, into a record that does not know it yet: a station linked by the
@@ -1528,6 +1578,13 @@ impl StationGateways {
         key: &str,
         actor: Option<Actor>,
     ) -> Result<StationGatewayView, String> {
+        // A station this computer already has on the station at this address — moved there from here, so known by its
+        // device: linked again in its own record, not a second record beside it (issue #11).
+        let known =
+            self.at_address(address).filter(|watch| watch.on_station().is_some_and(|record| record.port == port));
+        if let Some(known) = known {
+            return known.relink(key).await;
+        }
         self.watch(&key_of(None, address)).link(address, port, key, actor).await
     }
 
@@ -1697,8 +1754,27 @@ mod tests {
         let (key_out, key_in) = (key.to_string(), key.to_string());
         let (seen, read, sent, told, updated) =
             (station.clone(), station.clone(), station.clone(), station.clone(), station);
+        let signed = key.to_string();
         // The home's copy beside the package (src/home/copy.rs): its memory both ways and who holds a copy.
         let router = Router::new()
+            // Who is signed in: the pair's key is, another key is not (`401`, as a station installed again says it).
+            .route(
+                "/api/v1/auth/me",
+                get(move |headers: axum::http::HeaderMap| {
+                    let given = headers.get(axum::http::header::AUTHORIZATION).and_then(|value| value.to_str().ok());
+                    let taken = given == Some(format!("Bearer {signed}").as_str());
+                    async move {
+                        if taken {
+                            (axum::http::StatusCode::OK, axum::Json(serde_json::json!({"message": {"kind": "helper"}})))
+                        } else {
+                            (
+                                axum::http::StatusCode::UNAUTHORIZED,
+                                axum::Json(serde_json::json!({"message": "sign in"})),
+                            )
+                        }
+                    }
+                }),
+            )
             .route(
                 "/api/v1/home/memory",
                 get(|| async { axum::Json(serde_json::json!({"message": {"rows": {}, "newest": null}})) })
@@ -2066,6 +2142,56 @@ mod tests {
         assert!(view.copied_at.is_some(), "the home's copy at once: {:?}", view.live.sync_error);
     }
 
+    /// Issue #11: the station was installed again with its data gone and has a new pair key. The watch sees it refuse
+    /// this computer's (a warning, nothing else asked of it); «Связать заново» puts the station's new key in place of
+    /// the old one, and the record stays as it was.
+    #[tokio::test]
+    async fn a_station_that_refuses_the_key_is_linked_again_in_its_own_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let (watch, _) = computer(dir.path());
+        let old = watch.peer_key().unwrap();
+        let new = "the-key-after-a-reset-0123456789";
+        let station = Pretend::fresh();
+        let port = pretend(new, station.clone()).await;
+        watch.set_record(Some(&on_station(port, Placement::Station, Some("hk-1"))), None).unwrap();
+
+        watch.poll().await;
+        assert!(watch.live().key_refused);
+        assert_eq!(watch.warnings().iter().map(|warning| warning.kind).collect::<Vec<_>>(), vec!["keyRefused"]);
+        assert!(station.calls().is_empty(), "nothing asked of it with a key it refuses: {:?}", station.calls());
+
+        let wrong = watch.relink("another-key-entirely-0123456789").await;
+        assert_eq!(wrong.unwrap_err(), "колонка не приняла ключ пары");
+        assert_eq!(watch.pair_key(), Some(old), "a key the station does not take is not kept");
+
+        let view = watch.relink(new).await.unwrap();
+        assert!(!view.live.key_refused && view.warnings.is_empty(), "{:?}", view.warnings);
+        assert_eq!(watch.pair_key().as_deref(), Some(new));
+        let record = view.record.unwrap();
+        assert_eq!((record.managed, record.home_key_id.as_deref()), (true, Some("hk-1")), "the record as it was");
+        assert!(view.copied_at.is_some(), "the home's copy goes on: {:?}", view.live.sync_error);
+    }
+
+    /// A station this computer moved there (its record by its device) linked again by its address — the first-run
+    /// sheet, or the key typed by hand: the key goes into that record, not a second record «at:<address>» beside it.
+    #[tokio::test]
+    async fn a_link_by_address_to_a_station_it_has_goes_into_its_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::memory());
+        let settings = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
+        let all = gateways(dir.path(), settings, db);
+        let known = all.watch("h:kitchen");
+        let new = "the-key-after-a-reset-0123456789";
+        let port = pretend(new, Pretend::fresh()).await;
+        known.set_record(Some(&on_station(port, Placement::Station, None)), None).unwrap();
+
+        let view = all.link("127.0.0.1", port, new, None).await.unwrap();
+        assert_eq!(view.key, "h:kitchen");
+        assert_eq!(known.pair_key().as_deref(), Some(new));
+        assert!(all.find("at:127.0.0.1").is_none(), "no second record");
+        assert!(view.record.unwrap().managed, "the record as it was");
+    }
+
     /// A pretend station gateway with a home server: its placement and the computer's address as /health tells
     /// them, and what /api/v1/home-server/link was sent.
     #[derive(Default)]
@@ -2329,7 +2455,11 @@ mod tests {
     }
 
     impl crate::updates::Installer for AppUpdater {
-        fn install(&self, version: String) -> futures::future::BoxFuture<'static, Result<(), String>> {
+        fn install(
+            &self,
+            version: String,
+            _progress: std::sync::Arc<crate::updates::InstallProgress>,
+        ) -> futures::future::BoxFuture<'static, Result<(), String>> {
             self.asked.lock().unwrap().push(version);
             Box::pin(async { Ok(()) })
         }

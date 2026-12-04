@@ -535,6 +535,98 @@ fn main_in_front(app: &AppHandle) -> bool {
     })
 }
 
+/// What the strip's loop keeps between its looks: what is on the screen now; the screen the window was last placed
+/// on; the island's box on the desktop, and whether the window takes the mouse there now; what the page was told last,
+/// and whether DuoWave's own window was in front then; whether Escape is the strip's now (registered while the island
+/// is open).
+#[derive(Default)]
+struct Looking {
+    shown: bool,
+    placed_on: Option<Screen>,
+    rect: Option<Rect>,
+    taking: Option<bool>,
+    told: Option<Told>,
+    front: bool,
+    escape_held: bool,
+}
+
+/// One look as the loop's timer asked for it: only where the mouse is, or all of it; the page's box, and whether the
+/// strip is wanted (the box shown and «Полоса поверх окон» on).
+#[derive(Debug, Clone, Copy)]
+struct Tick {
+    only_mouse: bool,
+    fit: Fit,
+    wanted: bool,
+}
+
+fn looking(state: &Mutex<Looking>) -> std::sync::MutexGuard<'_, Looking> {
+    state.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// One look, on the main thread. Tauri's getters (where the mouse is, the screen, whether DuoWave's window is in
+/// front) and the global Escape wait for the main thread when asked from any other: asked from a worker of the async
+/// runtime they held it, and when the app was left, the main thread waited for the gateway to stop while the worker
+/// waited for the main thread. Neither moved; the runtime's network and timers stood with that worker, the panel froze
+/// and the app did not end (03.12, twice). Here they answer at once.
+fn look(app: &AppHandle, port: u16, state: &mut Looking, tick: Tick) {
+    let Tick {
+        only_mouse,
+        fit,
+        wanted,
+    } = tick;
+    if !only_mouse {
+        state.front = main_in_front(app);
+        // The menu bar's height, read where AppKit wants it read.
+        BAR.store(notch().bar.round() as u32, Ordering::SeqCst);
+    }
+    // The island open over another program: Escape and a click elsewhere fold it.
+    let open = state.shown && fit.open && !state.front;
+    if open != state.escape_held {
+        hold_escape(app, open);
+        state.escape_held = open;
+    }
+    if CLICKED.swap(false, Ordering::SeqCst) && open {
+        fold(app);
+    }
+    let over = state.shown && state.rect.is_some_and(|rect| mouse_over(app, rect));
+    // The window takes the mouse over the island only; everywhere else it goes through to the windows under it.
+    if state.taking != Some(over) {
+        if let Some(window) = app.get_webview_window(LABEL) {
+            if window.set_ignore_cursor_events(!over).is_ok() {
+                state.taking = Some(over);
+            }
+        }
+    }
+    let now = Told {
+        front: state.front,
+        over,
+        bar: BAR.load(Ordering::SeqCst),
+    };
+    let reloaded = RETELL.swap(false, Ordering::SeqCst);
+    if reloaded || state.told != Some(now) {
+        tell(app, now);
+        state.told = Some(now);
+    }
+    if only_mouse {
+        return;
+    }
+    if wanted {
+        let screen = primary_screen(app);
+        if !state.shown || state.placed_on != screen {
+            // Another screen: `window` reads its notch again, and the page reloads with it.
+            place(app, port, !state.shown);
+            state.placed_on = screen;
+        }
+        // The island's box only moves where the window takes the mouse: the window stays.
+        state.rect = screen.map(|screen| rect_of(screen, fit));
+        state.shown = true;
+    } else if state.shown {
+        hide(app);
+        state.shown = false;
+        state.taking = None;
+    }
+}
+
 /// Follows the gateway's strip: the page's pill box and the page's «open DuoWave»; and tells the page whether DuoWave's
 /// own window is in front and whether the mouse is over the strip. The person's × is the page's own: the pill folds
 /// back into the line, the window stays.
@@ -562,20 +654,13 @@ pub fn follow(app: &AppHandle) {
             let (app, generation) = (app.clone(), generation.clone());
             tauri::async_runtime::spawn(async move {
                 let (mut fits, mut asked) = (bus().fits(), bus().panel_asked());
-                let mut look = tokio::time::interval(LOOK_EVERY);
+                let mut looks = tokio::time::interval(LOOK_EVERY);
                 let mut mouse = tokio::time::interval(MOUSE_EVERY);
                 mouse.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-                // What is on the screen now; the screen the window was last placed on; the island's box on the desktop,
-                // and whether the window takes the mouse there now; what the page was told last, and whether
-                // DuoWave's own window was in front then.
-                let mut shown = false;
-                let mut placed_on: Option<Screen> = None;
-                let mut rect: Option<Rect> = None;
-                let mut taking: Option<bool> = None;
-                let mut told: Option<Told> = None;
-                let mut front = false;
-                // Escape is the strip's now (registered while the island is open).
-                let mut escape_held = false;
+                let state = Arc::new(Mutex::new(Looking::default()));
+                // A look sent to the main thread and not made yet: no other is sent meanwhile (the main thread may be
+                // busy, leaving the app), and this loop never waits for it.
+                let waiting = Arc::new(AtomicBool::new(false));
                 loop {
                     let mut only_mouse = false;
                     tokio::select! {
@@ -592,69 +677,40 @@ pub fn follow(app: &AppHandle) {
                             let _ = app.clone().run_on_main_thread(move || crate::show_window(&app));
                             continue;
                         }
-                        _ = look.tick() => {}
+                        _ = looks.tick() => {}
                         _ = mouse.tick() => only_mouse = true,
                     }
                     if generation.load(Ordering::SeqCst) != mine {
-                        if escape_held {
-                            hold_escape(&app, false);
-                        }
+                        let (on_main, state) = (app.clone(), state.clone());
+                        let _ = app.run_on_main_thread(move || {
+                            let mut state = looking(&state);
+                            if state.escape_held {
+                                hold_escape(&on_main, false);
+                                state.escape_held = false;
+                            }
+                        });
                         return;
                     }
-                    if !only_mouse {
-                        front = main_in_front(&app);
-                        // The menu bar's height, read where AppKit wants it read.
-                        let _ = app.run_on_main_thread(|| BAR.store(notch().bar.round() as u32, Ordering::SeqCst));
-                    }
-                    // The island open over another program: Escape and a click elsewhere fold it.
-                    let open = shown && fits.borrow().open && !front;
-                    if open != escape_held {
-                        hold_escape(&app, open);
-                        escape_held = open;
-                    }
-                    if CLICKED.swap(false, Ordering::SeqCst) && open {
-                        fold(&app);
-                    }
-                    let over = shown && rect.is_some_and(|rect| mouse_over(&app, rect));
-                    // The window takes the mouse over the island only; everywhere else it goes through to the windows
-                    // under it.
-                    if taking != Some(over) {
-                        if let Some(window) = app.get_webview_window(LABEL) {
-                            if window.set_ignore_cursor_events(!over).is_ok() {
-                                taking = Some(over);
-                            }
-                        }
-                    }
-                    let now = Told {
-                        front,
-                        over,
-                        bar: BAR.load(Ordering::SeqCst),
-                    };
-                    let reloaded = RETELL.swap(false, Ordering::SeqCst);
-                    if reloaded || told != Some(now) {
-                        tell(&app, now);
-                        told = Some(now);
-                    }
-                    if only_mouse {
+                    if waiting.swap(true, Ordering::SeqCst) {
                         continue;
                     }
                     let fit = *fits.borrow();
-                    let voice: TalkVoice = settings.get(&TALK_VOICE, None).unwrap_or_default();
-                    let wanted = fit.shown && voice.strip;
-                    if wanted {
-                        let screen = primary_screen(&app);
-                        if !shown || placed_on != screen {
-                            // Another screen: `window` reads its notch again, and the page reloads with it.
-                            place(&app, port, !shown);
-                            placed_on = screen;
-                        }
-                        // The island's box only moves where the window takes the mouse: the window stays.
-                        rect = screen.map(|screen| rect_of(screen, fit));
-                        shown = true;
-                    } else if shown {
-                        hide(&app);
-                        shown = false;
-                        taking = None;
+                    let wanted = !only_mouse && fit.shown && {
+                        let voice: TalkVoice = settings.get(&TALK_VOICE, None).unwrap_or_default();
+                        voice.strip
+                    };
+                    let tick = Tick {
+                        only_mouse,
+                        fit,
+                        wanted,
+                    };
+                    let (on_main, state, done) = (app.clone(), state.clone(), waiting.clone());
+                    let sent = app.run_on_main_thread(move || {
+                        look(&on_main, port, &mut looking(&state), tick);
+                        done.store(false, Ordering::SeqCst);
+                    });
+                    if sent.is_err() {
+                        waiting.store(false, Ordering::SeqCst);
                     }
                 }
             });

@@ -6,7 +6,8 @@
 //! - `GET /api/v1/client/now` — the sections «Ждёт вас», «Идёт», «Готово» with their cards; a card has its id and
 //!   where it comes from (a work today; the desk's apps later).
 //! - `POST /api/v1/client/tap {card, tap, with?, value?}` — a card's button, choice or field: the answer in words and
-//!   the card again, or «read again» when it moved to another section.
+//!   the card again, or «read again» when it moved to another section. A button of an agent's card (`reply`) sends
+//!   the agent the button's own words, read from the card kept (docs/plans/own-agent/result-cards.md).
 //! - The live channel's change `client.now` says the feed changed.
 //!
 //! The protocol only grows; its number goes up only when something old breaks. A client says which parts it draws
@@ -16,6 +17,7 @@
 /// Files attached at the chat's line, the files' side (docs/plans/chat-attach.md).
 pub mod attach;
 pub mod chat;
+pub mod files;
 
 use std::sync::Arc;
 
@@ -51,6 +53,9 @@ pub const PROTOCOL: u32 = 1;
 pub const CLIENT_HEADER: &str = "x-duowave-client";
 /// How many finished works «Готово» shows.
 const DONE_SHOWN: usize = 12;
+/// The pill over the windows (panel/src/screens/voice-strip.tsx, `STRIP_CLIENT`): an agent's card is not drawn
+/// there, its one button opens DuoWave at it (docs/plans/own-agent/result-cards.md, decision 7).
+const STRIP: &str = "strip";
 /// A card's buttons: as many as `bus/cards.rs` allows.
 const BUTTONS: usize = 4;
 
@@ -77,6 +82,10 @@ impl Client {
 
     fn panel(&self) -> bool {
         self.parts.is_none()
+    }
+
+    fn strip(&self) -> bool {
+        self.name == STRIP
     }
 
     fn draws(&self, part: &str) -> bool {
@@ -114,6 +123,53 @@ pub struct ClientCard {
     /// The chat has a line of it: «Открыть» opens the chat (or the project) there; else the work's page.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// An agent's card of the work, drawn under the work's own card (docs/plans/own-agent/result-cards.md). None in
+    /// the pill: there the work's one button opens DuoWave at it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown: Option<Shown>,
+}
+
+/// An agent's card as a client draws it: its parts (as `drawn_for` gives them to this client), its own title, and the
+/// words it was answered with, once it was: then the chat folds it into one line with a tick.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shown {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    pub parts: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub replied: Option<String>,
+    /// A server's window at the work (MCP Apps), for the panel: its view's id. The panel draws the window in place of
+    /// the parts, and `text` once the view is gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// The most of a window's words a client without windows gets as the card's caption.
+const VIEW_WORDS: usize = 300;
+
+/// A work's agent card for this client: its words for the voice stay out, a part the client does not draw gives way
+/// to a caption and «Открыть в пульте».
+fn shown_of(work: &Work, client: &Client) -> Option<Shown> {
+    let card = work.card.as_ref().filter(|_| !client.strip())?;
+    let (title, replied) = (card.title.clone(), card.replied.clone());
+    // A server's window: the panel draws it, another client gets the tool's words and «Открыть в пульте».
+    if let Some(view) = &card.view {
+        if client.panel() {
+            let (view, text) = (Some(view.clone()), Some(card.words.clone()));
+            return Some(Shown { title, parts: json!({}), replied, view, text });
+        }
+        let words: String = card.words.chars().take(VIEW_WORDS).collect();
+        let parts = json!({ "cap": words, "buttons": [button(crate::tr!("Открыть в пульте"), "panel", json!({}))] });
+        return Some(Shown { title, parts: drawn_for(parts, client), replied, view: None, text: None });
+    }
+    let mut parts = card.parts.clone();
+    if let Value::Object(fields) = &mut parts {
+        fields.remove("say");
+    }
+    Some(Shown { title, parts: drawn_for(parts, client), replied, view: None, text: None })
 }
 
 /// The chat a card's work was asked in.
@@ -312,7 +368,10 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
             let mut buttons: Vec<Value> = open.into_iter().collect();
             // An agent's whole answer is longer than the card: «Работы» shows it (hand check 30.11).
             let whole = result.and_then(|result| result.data.as_deref()).is_some_and(|data| !data.trim().is_empty());
-            if work.system.is_some() && whole && state == "done" {
+            if client.strip() && work.card.is_some() && state == "done" {
+                // The pill over the windows: one button, «Показать», opens DuoWave in the chat at the card.
+                buttons = vec![button(crate::tr!("Показать"), "panel", json!({}))];
+            } else if work.system.is_some() && whole && state == "done" {
                 buttons.push(button(crate::tr!("Весь ответ"), "panel", json!({})));
             }
             if !buttons.is_empty() {
@@ -331,6 +390,7 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
         updated_at: work.updated_at,
         thread: None,
         chat: false,
+        shown: shown_of(work, client),
     }
 }
 
@@ -475,6 +535,18 @@ pub async fn tap_card(talk: &TalkLayer, caller: &Caller, client: &Client, tap: T
         "panel" => {
             return Ok(Tapped { said: String::new(), card: None, open: Some("panel") });
         }
+        // A button of an agent's card: its own words, read from the card kept, go to the agent.
+        "reply" => {
+            let work = talk.works().get(id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+            let parts = work.card.as_ref().map(|card| &card.parts);
+            let (said, shown) = parts
+                .and_then(|parts| crate::mcp::agent_cards::reply_of(parts, tap.with.as_ref()))
+                .ok_or_else(|| ApiError::field("with", crate::tr!("На карточке нет такой кнопки.")))?;
+            match talk.reply_card(origin, id, &said, &shown) {
+                Ok((words, _)) => words,
+                Err(refusal) => refusal.for_person(pack),
+            }
+        }
         other => return Err(ApiError::field("tap", crate::tr!("нет такого нажатия: «{tap}»", tap = other))),
     };
     let asking = talk.waiting().iter().any(|work| work.id == id);
@@ -613,6 +685,7 @@ mod tests {
                 ..Default::default()
             }),
             question: None,
+            card: None,
             origin: Origin::station("kitchen", true),
             said_at: None,
             tokens: crate::talk::works::Tokens::default(),

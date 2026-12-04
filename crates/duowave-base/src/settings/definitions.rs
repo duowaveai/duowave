@@ -483,6 +483,32 @@ pub struct Household {
     pub role: Role,
     #[serde(default)]
     pub restrictions: Restrictions,
+    /// What the household's voice may give an agent (docs/plans/improvements.md, item 1 of 02.12): «Поручать агенту».
+    #[serde(default)]
+    pub agent: AgentByVoice,
+}
+
+/// What the household's voice — anyone in the room with a speaker — may give an agent: nothing, tasks with no folder
+/// (the default), or what the admin may (works in folders, the agent's permissions by voice). An agent's dangerous
+/// permission is given only by a tap in every case (`Question.dangerous`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentByVoice {
+    No,
+    #[default]
+    Safe,
+    All,
+}
+
+impl AgentByVoice {
+    pub fn parse(value: &str) -> Option<AgentByVoice> {
+        match value {
+            "no" => Some(AgentByVoice::No),
+            "safe" => Some(AgentByVoice::Safe),
+            "all" => Some(AgentByVoice::All),
+            _ => None,
+        }
+    }
 }
 
 pub const HOUSEHOLD: SettingDefinition<Household> = SettingDefinition {
@@ -497,6 +523,7 @@ pub const HOUSEHOLD: SettingDefinition<Household> = SettingDefinition {
         Some(Household {
             role: normalize_role(object.get("role").and_then(Value::as_str).unwrap_or("")),
             restrictions: Restrictions { allow: list("allow"), deny: list("deny") },
+            agent: object.get("agent").and_then(Value::as_str).and_then(AgentByVoice::parse).unwrap_or_default(),
         })
     },
 };
@@ -1538,6 +1565,11 @@ mod tests {
             (HOUSEHOLD.parse)(&json!({"role": "nobody", "restrictions": {"deny": ["use:calls", 5]}})).unwrap();
         assert_eq!(household.role, Role::Guest);
         assert_eq!(household.restrictions.deny, Some(vec!["use:calls".to_string()]));
+        assert_eq!(household.agent, AgentByVoice::Safe, "tasks with no folder by default");
+        let household = (HOUSEHOLD.parse)(&json!({"role": "member", "agent": "all"})).unwrap();
+        assert_eq!(household.agent, AgentByVoice::All);
+        let household = (HOUSEHOLD.parse)(&json!({"role": "member", "agent": "everything"})).unwrap();
+        assert_eq!(household.agent, AgentByVoice::Safe, "an unknown choice is the default");
         let brain = (BRAIN.parse)(
             &json!({"fast": {"provider": "p", "model": "m"}, "smart": {"provider": "p", "model": ""}, "effort": "max"}),
         )

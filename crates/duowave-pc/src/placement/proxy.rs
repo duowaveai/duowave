@@ -79,11 +79,20 @@ pub(crate) fn client() -> reqwest::Client {
         .clone()
 }
 
-/// What may pass: the panel's API, its health, the station's plugins' panel parts, the workshop's previews and its
-/// media — nothing else.
+/// What may pass: the panel's API, its health, the station's plugins' panel parts, the workshop's previews, its media
+/// and the windows of its MCP servers' tools — nothing else.
 pub fn passable(rest: &str) -> bool {
     rest == "health"
-        || ["api/v1/", "panel-plugins/", "panel-preview/", "media/"].iter().any(|prefix| rest.starts_with(prefix))
+        || ["api/v1/", "panel-plugins/", "panel-preview/", "media/", "mcp-view/"]
+            .iter()
+            .any(|prefix| rest.starts_with(prefix))
+}
+
+/// A window of a station's MCP server (docs/plans/mcp-apps.md): its page, by the view's random id. The panel's frame
+/// sends no key, so the id is the pass, as on the station itself. The page's content policy is the window's fence: it
+/// goes on with the page, and a page that comes without one is not served.
+pub fn window_page(rest: &str) -> bool {
+    rest.starts_with("mcp-view/")
 }
 
 /// What the station serves without a key: its plugins' panel parts, the workshop's previews by their token, and a
@@ -235,7 +244,8 @@ async fn pass(
     // (`import()`, `<link>`): no session asked. Everything else — the person on the computer: reading needs the right
     // to see the station; a change — an admin here. On the station they have their role's rights (HELPER_ROLE), no
     // more. A plugin's call is a reading: the station checks its right with that role.
-    let principal = if reading && public_file(&rest) { None } else { Some(caller.permitted(STATION_VIEW)?.clone()) };
+    let keyless = public_file(&rest) || window_page(&rest);
+    let principal = if reading && keyless { None } else { Some(caller.permitted(STATION_VIEW)?.clone()) };
     let changing = !reading && !(method == Method::POST && (plugin_call(&rest) || speaking(&rest))) && !own_row(&rest);
     if changing && principal.as_ref().and_then(|principal| principal.role) != Some(Role::Admin) {
         return Err(ApiError::forbidden(crate::tr!("Править настройки колонки отсюда может администратор.")));
@@ -362,10 +372,27 @@ async fn pass(
         .and_then(|value| value.to_str().ok())
         .unwrap_or("")
         .to_string();
+    // A window's page keeps the content policy the station made for it. A page without one (an older station) is not
+    // served: the window could reach anywhere. A short text saying the window is gone passes as it is.
+    let window = window_page(&rest);
+    let window_policy = if window {
+        let policy = response
+            .headers()
+            .get(reqwest::header::CONTENT_SECURITY_POLICY)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| HeaderValue::from_str(value).ok());
+        if policy.is_none() && (status.is_success() || content_type.starts_with("text/html")) {
+            tracing::warn!(target: "placement", "pass to the station {key}: a window's page came without its policy");
+            return Err(ApiError::bad_gateway(crate::tr!("Колонка прислала окошко без его ограничений.")));
+        }
+        policy
+    } else {
+        None
+    };
     // The live feed and anything else that streams goes through as it comes; a sound or a video with what seeking
-    // needs (its range and length), never whole in this computer's memory.
+    // needs (its range and length), never whole in this computer's memory. A window's page is read whole.
     let media = content_type.starts_with("audio/") || content_type.starts_with("video/");
-    if live_feed || content_type.starts_with("text/event-stream") || media {
+    if !window && (live_feed || content_type.starts_with("text/event-stream") || media) {
         let ranges: Vec<(header::HeaderName, HeaderValue)> =
             [header::CONTENT_RANGE, header::ACCEPT_RANGES, header::CONTENT_LENGTH]
                 .into_iter()
@@ -411,6 +438,9 @@ async fn pass(
     // across origins, as the station itself allows it. The pass rebuilds the answer, so the allowance goes on here.
     if public_file(&rest) {
         out.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    }
+    if let Some(policy) = window_policy {
+        out.headers_mut().insert(header::CONTENT_SECURITY_POLICY, policy);
     }
     Ok(out)
 }

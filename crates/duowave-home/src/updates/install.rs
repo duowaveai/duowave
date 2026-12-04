@@ -67,6 +67,11 @@ pub fn same_file(a: &Path, b: &Path) -> bool {
 /// The archive at `url`, whole, into memory (the gateway is ~10–30 MB). Over https only, each redirect too
 /// (`feed::secure`).
 pub async fn download(url: &str) -> Result<Vec<u8>, String> {
+    download_seen(url, None).await
+}
+
+/// `download`, each piece counted in `progress` as it comes (the panel's update window).
+pub async fn download_seen(url: &str, progress: Option<&super::InstallProgress>) -> Result<Vec<u8>, String> {
     super::feed::secure(url)?;
     let client = super::feed::client_builder()
         .timeout(Duration::from_secs(600))
@@ -79,11 +84,15 @@ pub async fn download(url: &str) -> Result<Vec<u8>, String> {
     if response.content_length().is_some_and(|length| length as usize > MAX_DOWNLOAD) {
         return Err("download: the file is too large for an update".into());
     }
+    let length = response.content_length();
     let mut bytes = Vec::new();
     let mut response = response;
     while let Some(chunk) = response.chunk().await.map_err(|error| crate::tr!("Загрузка: {error}", error = error))?
     {
         bytes.extend_from_slice(&chunk);
+        if let Some(progress) = progress {
+            progress.downloaded(chunk.len() as u64, length);
+        }
         if bytes.len() > MAX_DOWNLOAD {
             return Err("download: the file is too large for an update".into());
         }

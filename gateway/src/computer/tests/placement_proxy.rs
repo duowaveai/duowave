@@ -150,6 +150,10 @@ fn a_stations_copies_are_its_own_folder_and_go_whole_never_more() {
 
 const PAIR: &str = "0123456789abcdef0123456789abcdef";
 
+/// The content policy a station gives a window's page (crates/duowave-apps/src/mcp/mcp_views.rs).
+const WINDOW_POLICY: &str =
+    "default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; frame-ancestors 'self'";
+
 /// A pretend station gateway: it answers with the headers it was asked with, and notes what it was asked.
 async fn pretend_station(asked: Arc<Mutex<Vec<String>>>) -> u16 {
     pretend_station_on(asked, 0).await
@@ -174,7 +178,19 @@ async fn pretend_station_on(asked: Arc<Mutex<Vec<String>>>, port: u16) -> u16 {
             }}))
         }
     };
-    let router = Router::new().route("/api/v1/big", axum::routing::get(big)).fallback(echo);
+    // A window of an MCP server's tool as a station serves it: with its content policy, without one, and gone.
+    let page = "<!doctype html><p>chart</p>";
+    let fenced = move || async move {
+        ([(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CONTENT_SECURITY_POLICY, WINDOW_POLICY)], page)
+    };
+    let bare = move || async move { ([(header::CONTENT_TYPE, "text/html; charset=utf-8")], page) };
+    let gone = || async { (StatusCode::NOT_FOUND, "Окошко уже закрыто.") };
+    let router = Router::new()
+        .route("/api/v1/big", axum::routing::get(big))
+        .route("/mcp-view/fenced", axum::routing::get(fenced))
+        .route("/mcp-view/bare", axum::routing::get(bare))
+        .route("/mcp-view/gone", axum::routing::get(gone))
+        .fallback(echo);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -228,6 +244,39 @@ async fn send_with(
     let (status, headers) = (response.status(), response.headers().clone());
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     (status, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+/// docs/plans/mcp-apps.md: the window of a station's MCP server opens in the computer's panel through the pass. The
+/// frame sends no key, so the view's id is the pass, from home only and only to read; the page keeps the content
+/// policy the station made for it, and a page without one is not served.
+#[tokio::test]
+async fn a_stations_window_passes_by_its_id_and_keeps_its_content_policy() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let port = pretend_station(asked.clone()).await;
+    let state = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("STATE_DIR", state.path().to_string_lossy().into_owned())]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    app.secrets.set(&crate::placement::peer::station_secret("h:kitchen"), Some(PAIR)).unwrap();
+    app.pc.station_gateway.watch("h:kitchen").set_record(Some(&kitchen(port, SettingsHome::Station)), None).unwrap();
+    let home = "192.168.1.20";
+    assert!(passable("mcp-view/0123abcd") && window_page("mcp-view/0123abcd"));
+    assert!(!window_page("api/v1/mcp/views/0123abcd") && !public_file("mcp-view/0123abcd"));
+
+    let fenced = "/station/h:kitchen/mcp-view/fenced";
+    let (status, headers, _) = send(&app, home, "GET", fenced, "").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_SECURITY_POLICY], WINDOW_POLICY, "the window's fence goes with it");
+    assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "a frame's page, not a file to fetch");
+    let (status, _, body) = send(&app, home, "GET", "/station/h:kitchen/mcp-view/bare", "").await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY, "without its fence the page is not served");
+    assert_eq!(body["message"], "Колонка прислала окошко без его ограничений.");
+    assert_eq!(send(&app, home, "GET", "/station/h:kitchen/mcp-view/gone", "").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(send(&app, "8.8.8.8", "GET", fenced, "").await.0, StatusCode::FORBIDDEN, "from outside");
+    assert_eq!(send(&app, home, "POST", fenced, "").await.0, StatusCode::UNAUTHORIZED, "only a reading");
+    let before = asked.lock().unwrap().len();
+    assert_eq!(send(&app, home, "GET", "/station/h:kitchen/mcp-view/%2e%2e/debug", "").await.0, StatusCode::NOT_FOUND);
+    assert_eq!(asked.lock().unwrap().len(), before);
 }
 
 /// Rehearsal 16.11: an away station was named by its device id («Колонка «h:…» не на связи»).

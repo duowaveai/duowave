@@ -28,6 +28,8 @@ import {
     PILL_MORE_ROOM,
     Pill,
     type PillAgent,
+    type PillButton,
+    type PillFace,
     type PillRow,
     type PillView,
     pillHeightGuess,
@@ -40,6 +42,7 @@ import {
     cardButtons,
     islandTop,
     lineBox,
+    lineFit,
     minutesAgo,
     readMs,
     speakerTurn,
@@ -119,7 +122,12 @@ interface Answered {
     text: string;
     until: number;
     voiceless: boolean;
+    /** Запрос этого ответа: у ответа с окном инструмента — «Открыть». */
+    request?: string;
 }
+
+/** Ответы с окном инструмента помнятся не больше стольких: запрос → место его строки. */
+const WINDOWS_KEPT = 20;
 
 /** Имя системы по её id, когда списка систем нет (нет прав): `claude-code` — «Claude Code», `bb` как есть. */
 const nameOf = (id: string): string =>
@@ -141,8 +149,19 @@ const openPanel = (): void => void api.voicePanel().catch(() => undefined);
 export function VoiceStripPage() {
     const opened = useRef(notchOf()).current;
     const [version, setVersion] = useState(0);
-    const feed = useLive(true, (name) => {
+    // Ответы с окном инструмента (`talk.view`, docs/plans/mcp-apps.md, решение 1): запрос → где стоит его строка, `chat`
+    // или проект. Такой ответ получает «Открыть»: окно DuoWave открывается там, где стоит окно.
+    const [windows, setWindows] = useState<Map<string, string>>(new Map());
+    const feed = useLive(true, (name, subject, change) => {
         if (name === 'client.now' || name === 'work.changed') setVersion((n) => n + 1);
+        if (name === 'talk.view' && subject && change)
+            setWindows((was) => {
+                const next = new Map(was);
+                next.delete(subject);
+                next.set(subject, change);
+                while (next.size > WINDOWS_KEPT) next.delete(next.keys().next().value as string);
+                return next;
+            });
     });
     const [voice, setVoice] = useState<Voice>({ state: 'quiet', level: 0 });
     const speakerOnStrip = useStripSpeaker();
@@ -182,6 +201,11 @@ export function VoiceStripPage() {
     const ring = useRef(0);
     // Крестик разговора: остров уходит сразу, ответ не остаётся дочитывать.
     const stoppedAt = useRef(0);
+    // A click beside the island while the computer thinks or speaks: the island folds into the line and the talk goes
+    // on (owner 04.12: the click stopped the talk, and its answer never came). Its answer opens the island again.
+    const [folded, setFolded] = useState(false);
+    // Folded while it spoke: that answer was heard, the island does not open again at its end to read it.
+    const foldedSpeech = useRef(false);
 
     // Часы: сроки показа считаются раз в секунду.
     useEffect(() => {
@@ -223,20 +247,32 @@ export function VoiceStripPage() {
 
     // Звучащие фразы копятся; разговор кончился — его ответ остаётся дочитать.
     const before = useRef<Voice['state']>('quiet');
-    const lastTurn = useRef<{ you: string; answer: string }>({ you: '', answer: '' });
+    const lastTurn = useRef<{ you: string; answer: string; request?: string }>({ you: '', answer: '' });
     useEffect(() => {
         if (voice.state === 'speaking' && voice.saying && spoken.current[spoken.current.length - 1] !== voice.saying) {
             spoken.current = [...spoken.current, voice.saying];
         }
         const answer = request?.answer?.trim() || spoken.current.join(' ');
         if (voice.state === 'thinking' || voice.state === 'speaking') {
-            lastTurn.current = { you: request?.text ?? lastTurn.current.you, answer };
+            lastTurn.current = { you: request?.text ?? lastTurn.current.you, answer, request: voice.request };
         }
         if (voice.state === 'window' && before.current !== 'window') ring.current = Math.max(1, voice.wait ?? 6);
         const was = before.current;
         before.current = voice.state;
         if (voice.state !== 'quiet') setPressedUntil(0);
         if (voice.state !== 'speaking') setHushed(false);
+        // A folded talk opens again when there is something new to see: its answer begins to sound, or the microphone
+        // hears again. It ends with the talk; an answer that sounded while it was folded is not opened to read.
+        const heardFolded = foldedSpeech.current;
+        const unfolds =
+            (voice.state === 'speaking' && was !== 'speaking') ||
+            voice.state === 'listening' ||
+            (voice.state === 'window' && !!voice.heard) ||
+            voice.state === 'quiet';
+        if (unfolds) {
+            setFolded(false);
+            foldedSpeech.current = false;
+        }
         if (voice.state === 'listening' && was !== 'listening') {
             spoken.current = [];
             voiceless.current = false;
@@ -245,8 +281,8 @@ export function VoiceStripPage() {
         }
         if (voice.state === 'quiet' && (was === 'speaking' || was === 'thinking')) {
             const text = lastTurn.current.answer || answer;
-            if (text && Date.now() - stoppedAt.current > 3000) {
-                setAnswered({ you: lastTurn.current.you, text, until: Date.now() + readMs(text), voiceless: voiceless.current });
+            if (text && Date.now() - stoppedAt.current > 3000 && !heardFolded) {
+                setAnswered({ you: lastTurn.current.you, text, until: Date.now() + readMs(text), voiceless: voiceless.current, request: lastTurn.current.request });
             }
             spoken.current = [];
         }
@@ -292,6 +328,7 @@ export function VoiceStripPage() {
         hover,
         index,
         pressed: pressedUntil > now,
+        folded,
     });
 
     // Итог работы — из последнего сообщения агента, а не строка для голоса.
@@ -329,12 +366,23 @@ export function VoiceStripPage() {
         setTappedUntil(0);
         openPanel();
     };
+    // «Открыть» у ответа с окном инструмента: окно DuoWave открывается в чате или проекте, где стоит окно.
+    const openWindow = (place: string) => {
+        setReadyUntil(0);
+        setTappedUntil(0);
+        void api.voicePanel({ place }).catch(() => undefined);
+    };
+    const windowOf = (request: string | undefined): (() => void) | undefined => {
+        const place = request ? windows.get(request) : undefined;
+        return place ? () => openWindow(place) : undefined;
+    };
 
     const tap = (card: ClientCardView, button: CardButton) => {
         setBusy(true);
         api.clientTapAs(STRIP_CLIENT, card.id, button.tap, button.with)
             .then((tapped) => {
-                if (tapped.open === 'panel') openPanel();
+                // «Показать» и «Весь ответ»: окно DuoWave открывается в чате у карточки этого дела.
+                if (tapped.open === 'panel') void api.voicePanel(card.from.kind === 'work' ? { work: card.from.id } : {}).catch(() => undefined);
                 if (tapped.said) setSaid({ text: tapped.said, agent: agentOf(card, systems), until: Date.now() + SAID_FOR_MS });
                 setVersion((n) => n + 1);
             })
@@ -357,16 +405,20 @@ export function VoiceStripPage() {
             hushed,
             fromIsland: talkFromIsland.current,
             open: openDuoWave,
+            window: windowOf(voice.request),
         });
     } else if (shown.kind === 'answered' && answered) {
         const rows: PillRow[] = [];
         if (answered.you) rows.push({ t: 'you', text: answered.you, language: voice.language });
         rows.push({ t: 'text', text: answered.text });
+        const openThere = windowOf(answered.request);
+        const buttons: PillButton[] = openThere ? [{ label: tr.voice.pillOpenWindow, tone: 'dark', act: openThere }] : [];
         if (answered.voiceless) {
             rows.push({ t: 'sub', text: tr.voice.pillVoiceText });
-            rows.push({ t: 'buttons', items: [{ label: tr.voice.pillOpenSettings, act: openDuoWave }] });
+            buttons.push({ label: tr.voice.pillOpenSettings, act: openDuoWave });
         }
-        view = { face: 'success', rows, open: openDuoWave };
+        if (buttons.length) rows.push({ t: 'buttons', items: buttons });
+        view = { face: 'success', rows, open: openThere ?? openDuoWave };
     } else if (shown.kind === 'problem' && problem) {
         view = problemView(problem.code, () => setProblem(null));
     } else if (shown.kind === 'ready') {
@@ -472,9 +524,13 @@ export function VoiceStripPage() {
     const onlyLine = front && tappedUntil <= now;
     if (onlyLine) view = null;
     const waiting = shown.kind === 'line' ? shown.waiting : onlyLine ? cards.asking[0]?.id : undefined;
-    // Нажатие на линию: ждущий вопрос работы разворачивается, иначе остров «готов слушать».
+    // Нажатие на линию: ждущий вопрос работы разворачивается, иначе остров «готов слушать». A talk folded by a click
+    // beside opens again first: it is what goes on.
     const tapLine = () => {
-        if (waiting) {
+        if (folded) {
+            setFolded(false);
+            foldedSpeech.current = false;
+        } else if (waiting) {
             seen.current.set(waiting, Date.now());
             setDotted((all) => {
                 const next = new Set(all);
@@ -502,7 +558,7 @@ export function VoiceStripPage() {
         window.addEventListener('resize', resized);
         return () => window.removeEventListener('resize', resized);
     }, []);
-    const restBox = lineBox(notch, !!waiting, hover);
+    const restBox = lineBox(notch, !!waiting, hover, key);
     const room = {
         width: viewport.width - 2 * LINE_SHADOW.side - (view?.more ? 2 * PILL_MORE_ROOM : 0),
         height: viewport.height - (view ? islandTop(notch) : restBox.top) - LINE_SHADOW.bottom,
@@ -514,9 +570,10 @@ export function VoiceStripPage() {
     useEffect(() => setMeasured(null), [shape]);
     const fit: StripFit = (() => {
         if (!view) {
-            // Окно сразу под капсулу под мышью: она подрастает внутри него, не меняя окна.
-            const hovered = lineBox(notch, !!waiting, true);
-            return { width: hovered.width + 2 * LINE_SHADOW.side, height: hovered.top + hovered.height + LINE_SHADOW.bottom, shown: true, open: false };
+            // Мышь — сразу по капсуле под мышью (она подрастает внутри этой рамки) и только в строке меню: ниже неё
+            // окно мышь не ловит, вкладки под ним нажимаются (04.12).
+            const rest = lineFit(notch, !!waiting, key);
+            return { width: rest.width, height: rest.height, shown: true, open: false };
         }
         const width = measured?.width || pillWidth(view, notch);
         const height = measured?.height || pillHeightGuess(view, notch);
@@ -527,12 +584,18 @@ export function VoiceStripPage() {
 
     // Escape и щелчок мимо острова (28.11, владелец): приложение ловит их, пока остров раскрыт, и говорит странице
     // событием `duowave-strip-close`. Сворачивает так же, как крестик того, что видно: разговор останавливается, ответ
-    // и сбой уходят, вопрос работы становится огоньком на капсуле, итог закрывается.
+    // и сбой уходят, вопрос работы становится огоньком на капсуле, итог закрывается. While the computer thinks or
+    // speaks, the talk is not stopped (owner 04.12): the island only folds, and its answer opens it again by itself.
+    // While it listens, the microphone stops, as before.
     const dismissRef = useRef<() => void>(() => undefined);
     dismissRef.current = () => {
         setSaid(null);
         setTappedUntil(0);
-        if (shown.kind === 'voice' || shown.kind === 'parked') stop();
+        const goesOn = voice.state === 'recognizing' || voice.state === 'thinking' || voice.state === 'speaking';
+        if (shown.kind === 'voice' && goesOn) {
+            foldedSpeech.current = voice.state === 'speaking';
+            setFolded(true);
+        } else if (shown.kind === 'voice' || shown.kind === 'parked') stop();
         else if (shown.kind === 'answered') setAnswered(null);
         else if (shown.kind === 'problem') setProblem(null);
         else if (shown.kind === 'ready') setReadyUntil(0);
@@ -545,13 +608,22 @@ export function VoiceStripPage() {
         return () => window.removeEventListener('duowave-strip-close', close);
     }, []);
 
+    // A folded talk: DuoWave's mark in the left wing thinks or speaks on, so the answer is seen to be coming.
+    const foldedFace: PillFace | undefined = !folded
+        ? undefined
+        : voice.state === 'speaking'
+          ? 'speak'
+          : voice.state === 'thinking' || voice.state === 'recognizing'
+            ? 'think'
+            : undefined;
+
     return (
         <div class="strip-root">
             <Pill
                 view={view}
                 place="notch"
                 notch={notch}
-                line={{ waiting: !!waiting, live: voice.state !== 'quiet', hint: key, tap: tapLine }}
+                line={{ waiting: !!waiting, live: voice.state !== 'quiet', face: foldedFace, hint: key, tap: tapLine }}
                 hovered={hover}
                 room={room}
                 onSize={(width, height) => setMeasured({ width, height })}
@@ -587,7 +659,17 @@ function voiceView(
     you: string,
     answer: string,
     steps: Parameters<typeof thinkPlace>[0],
-    ctx: { key: string; ring: number; lastAnswer: string; hush: () => void; hushed: boolean; fromIsland: boolean; open: () => void },
+    ctx: {
+        key: string;
+        ring: number;
+        lastAnswer: string;
+        hush: () => void;
+        hushed: boolean;
+        fromIsland: boolean;
+        open: () => void;
+        /** Ответ с окном инструмента: «Открыть» рядом со «Стоп». */
+        window?: () => void;
+    },
 ): PillView {
     const openPanel = ctx.open;
     const words = (text: string): PillRow => ({ t: 'words', text, language: voice.language });
@@ -625,11 +707,9 @@ function voiceView(
             const rows: PillRow[] = [];
             if (you) rows.push({ t: 'you', text: you, language: voice.language });
             if (parts.said || parts.now || parts.next) rows.push({ t: 'answer', ...parts });
-            rows.push({
-                t: 'buttons',
-                items: [{ label: tr.voice.pillStop, tone: 'stop', act: ctx.hush, disabled: ctx.hushed }],
-                note: tr.voice.pillInterrupt(ctx.key),
-            });
+            const items: PillButton[] = [{ label: tr.voice.pillStop, tone: 'stop', act: ctx.hush, disabled: ctx.hushed }];
+            if (ctx.window) items.push({ label: tr.voice.pillOpenWindow, tone: 'dark', act: ctx.window });
+            rows.push({ t: 'buttons', items, note: tr.voice.pillInterrupt(ctx.key) });
             return { face: 'speak', wave: true, rows, open: openPanel };
         }
         case 'quiet':

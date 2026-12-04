@@ -15,7 +15,7 @@ use futures::future::BoxFuture;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CancelTaskParams, ClientCapabilities, ClientConfig, ElicitRequestParams,
     ElicitResult, ElicitationAction, GetTaskParams, Implementation, InitializeRequestParams, ProtocolVersion,
-    SubscriptionFilter, Task, TaskPayload,
+    ReadResourceRequestParams, SubscriptionFilter, Task, TaskPayload,
 };
 use rmcp::service::{
     ClientInitializeError, NotificationContext, RequestContext, RunningService, RunningServiceCancellationToken,
@@ -44,10 +44,34 @@ const TASK_POLL: Duration = Duration::from_secs(2);
 const TASK_POLL_MIN: u64 = 200;
 const TASK_POLL_MAX: u64 = 30_000;
 
-/// A server's question to the person during a call (elicitation, form mode; docs/plans/work-systems.md, stage 8): the
-/// server's id, its message and the schema of the answer → the answer when the person accepts, None when declined or
-/// when nobody waits for that server's questions now.
-pub type Elicit = Arc<dyn Fn(String, String, Value) -> BoxFuture<'static, Option<Map<String, Value>>> + Send + Sync>;
+/// A server's question to the person during a call (elicitation, form mode; docs/plans/work-systems.md, stage 8;
+/// docs/plans/mcp-apps.md, stage 0): its message, the schema of the answer, and the fields in the server's order (the
+/// schema's map is sorted).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Form {
+    pub message: String,
+    pub schema: Value,
+    pub order: Vec<String>,
+}
+
+/// What a connection asks of the one who opened it, beyond the protocol: the answers to a server's questions, and
+/// whether its windows are shown (MCP Apps, docs/plans/mcp-apps.md, stage 1).
+pub trait ClientHooks: Send + Sync {
+    /// A server's question (by the server's id) → the answer when the person accepts, None when declined or when
+    /// nobody waits for that server's questions now.
+    fn elicit(&self, server: String, form: Form) -> BoxFuture<'static, Option<Map<String, Value>>>;
+    /// The windows of MCP Apps are on: the handshake says the client shows them.
+    fn windows(&self) -> bool {
+        false
+    }
+}
+
+/// The way a connection asks: see `ClientHooks`.
+pub type Elicit = Arc<dyn ClientHooks>;
+
+/// The extension of MCP Apps (SEP-1865, `2026-01-26`): a tool's window, a page of this MIME type.
+pub const UI_EXTENSION: &str = "io.modelcontextprotocol/ui";
+pub const UI_MIME: &str = "text/html;profile=mcp-app";
 
 /// Who answers a server's questions: its id and the way to ask; no way — every question is declined.
 #[derive(Clone, Default)]
@@ -82,7 +106,8 @@ pub struct ConnectionSpec {
     pub url: Option<String>,
     pub headers: Vec<(String, String)>,
     pub auth: ConnectionAuth,
-    /// Who answers the server's questions during a call; none — they are declined.
+    /// Who answers the server's questions during a call, and whether its windows are shown; none — the questions are
+    /// declined, no windows.
     pub elicit: Option<Elicit>,
 }
 
@@ -174,8 +199,12 @@ impl ClientHandler for Hooks {
                 return Ok(ElicitResult::new(ElicitationAction::Decline));
             };
             let Some(elicit) = elicit else { return Ok(ElicitResult::new(ElicitationAction::Decline)) };
+            let order = requested_schema
+                .property_order
+                .clone()
+                .unwrap_or_else(|| requested_schema.properties.keys().cloned().collect());
             let schema = serde_json::to_value(&requested_schema).unwrap_or_default();
-            Ok(match elicit(server, message, schema).await {
+            Ok(match elicit.elicit(server, Form { message, schema, order }).await {
                 Some(content) => ElicitResult::new(ElicitationAction::Accept).with_content(Value::Object(content)),
                 None => ElicitResult::new(ElicitationAction::Decline),
             })
@@ -183,11 +212,14 @@ impl ClientHandler for Hooks {
     }
 
     /// Our name; tasks (SEP-2663: a long call is a task we follow); the questions by forms only when someone may
-    /// answer them.
+    /// answer them; the windows of MCP Apps only while their switch is on (docs/plans/mcp-apps.md, stage 1).
     fn get_info(&self) -> ClientConfig {
         let mut capabilities = serde_json::json!({ "extensions": { TASKS: {} } });
         if self.asking.elicit.is_some() {
             capabilities["elicitation"] = serde_json::json!({ "form": {} });
+        }
+        if self.asking.elicit.as_ref().is_some_and(|hooks| hooks.windows()) {
+            capabilities["extensions"][UI_EXTENSION] = serde_json::json!({ "mimeTypes": [UI_MIME] });
         }
         let capabilities: ClientCapabilities = serde_json::from_value(capabilities).unwrap_or_default();
         InitializeRequestParams::new(capabilities, Implementation::new(CLIENT_NAME, env!("CARGO_PKG_VERSION")))
@@ -379,6 +411,17 @@ impl McpConnection {
             .into_iter()
             .filter_map(|tool| serde_json::to_value(tool).ok().and_then(ListedTool::from_json))
             .collect())
+    }
+
+    /// Reads one of the server's resources (`resources/read`): the result as it came (`{contents: [{uri, mimeType,
+    /// text | blob, _meta}]}`), within `wait`. A tool's window is such a resource (docs/plans/mcp-apps.md, stage 1).
+    pub async fn read_resource(&self, uri: &str, wait: Duration) -> Result<Value, CallError> {
+        let params = ReadResourceRequestParams::new(uri.to_string());
+        let result = tokio::time::timeout(wait, self.peer.read_resource(params))
+            .await
+            .map_err(|_| CallError::Timeout)?
+            .map_err(CallError::from)?;
+        serde_json::to_value(result).map_err(|error| CallError::Failed(error.to_string()))
     }
 
     /// Runs a tool; `cancel` and `wait` end it early (the server is told the call is cancelled).

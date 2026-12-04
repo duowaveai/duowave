@@ -43,6 +43,12 @@ pub fn box_hosts() -> Vec<(String, String)> {
     Vec::new()
 }
 
+/// No addresses to add: the station's own are in the home network, which an agent's card never takes from anyway
+/// (mcp/agent_media.rs).
+pub fn own_addresses() -> Vec<std::net::IpAddr> {
+    Vec::new()
+}
+
 /// The computer's services: none.
 pub struct Computer;
 

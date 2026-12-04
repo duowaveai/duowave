@@ -1,6 +1,7 @@
 // «Спросить ИИ» (docs/plans/one-interface.md, stage 7): a test chat with the same model and the same MCP tools the voice
 // has, without the speaker. It shows which tool the model called, with what, and what came back: by that a server's
-// hint is fixed where it matters. Opened from a server's window in «Подключения» and from «Модель».
+// hint is fixed where it matters. Opened from a server's window in «Подключения» and from «Модель». A call with a
+// window (MCP Apps, docs/plans/mcp-apps.md) shows it under the tool's row; the window's words are the next question.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
@@ -8,6 +9,7 @@ import { ApiError, AskEvent, askBrain, problemOf } from '../api';
 import { formatNumber, tr } from '../i18n';
 import { KSparkle } from '../kit/icons';
 import { Button, Chip, Input } from '../kit/parts';
+import { McpView } from '../mcp-view/view';
 import { Sheet } from '../ui/sheet';
 import { byMode } from '../words';
 import '../kit/areas/set-agent.css';
@@ -16,7 +18,13 @@ import '../kit/areas/set-agent.css';
 type Line =
     | { kind: 'question'; text: string }
     | { kind: 'answer'; text: string; ms?: number }
-    | { kind: 'tool'; name: string; server?: string; input: Record<string, unknown>; result?: { content: string; isError: boolean; outside: boolean } }
+    | {
+          kind: 'tool';
+          name: string;
+          server?: string;
+          input: Record<string, unknown>;
+          result?: { content: string; isError: boolean; outside: boolean; view?: string };
+      }
     | { kind: 'note'; text: string; error?: boolean };
 
 /** «mcp_home__HassTurnOn» → «HassTurnOn». */
@@ -54,7 +62,7 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
                     const index = next.map((line) => line.kind === 'tool' && line.name === event.name && !line.result).lastIndexOf(true);
                     if (index >= 0) {
                         const line = next[index] as Extract<Line, { kind: 'tool' }>;
-                        next[index] = { ...line, result: { content: event.content, isError: event.isError, outside: event.outside } };
+                        next[index] = { ...line, result: { content: event.content, isError: event.isError, outside: event.outside, view: event.view } };
                     }
                     return next;
                 }
@@ -67,10 +75,18 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
         });
     };
 
-    const send = async () => {
-        const question = text.trim();
-        if (!question || busy) return;
-        setText('');
+    // A window's words that came while the model answered: asked once it is done.
+    const waiting = useRef<string[]>([]);
+
+    /** The question in the line, or a window's words (`given`): those leave the line as it is. */
+    const send = async (given?: string) => {
+        const question = (given ?? text).trim();
+        if (!question) return;
+        if (busy) {
+            if (given) waiting.current.push(question);
+            return;
+        }
+        if (given === undefined) setText('');
         setBusy(true);
         setLines((all) => [...all, { kind: 'question', text: question }]);
         const controller = new AbortController();
@@ -84,11 +100,14 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
             }
         } finally {
             setBusy(false);
+            const next = waiting.current.shift();
+            if (next && !controller.signal.aborted) void send(next);
         }
     };
 
     const restart = () => {
         abort.current?.abort();
+        waiting.current = [];
         fresh.current = true;
         setLines([]);
         setMeta(null);
@@ -143,6 +162,9 @@ export function AskSheet({ onClose }: { onClose: () => void }) {
                                 </span>
                                 <span class="k-set-agent-mono">{JSON.stringify(line.input)}</span>
                                 {line.result && <span class={`k-set-agent-mono ${line.result.isError ? 'is-error' : 'is-text'}`}>{line.result.content}</span>}
+                                {line.result?.view && (
+                                    <McpView id={line.result.view} text={line.result.content} server={line.server} tool={toolTitle(line.name)} flat closeOnLeave onPhrase={(phrase) => void send(phrase)} />
+                                )}
                             </div>
                         );
                     return (

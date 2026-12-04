@@ -13,4 +13,21 @@ export default {
     loading: 'Загружаю…',
     fnFailed: (fn: string) => `${fn} не отработала`,
     loadingCard: 'Загружаю карточку…',
+    // The parts `items` and `file` (cards/card.tsx, cards/file-part.tsx).
+    thingsLabel: 'Вещи карточки',
+    open: 'Открыть',
+    saveToDocuments: 'Сохранить в «Документы»',
+    fileSaved: (name: string) => `Сохранено в «Документы» как «${name}»`,
+    fileGone: 'Файла уже нет',
+    fileKinds: {
+        pdf: 'PDF',
+        table: 'таблица',
+        document: 'документ',
+        text: 'текст',
+        slides: 'презентация',
+        archive: 'архив',
+        sound: 'звук',
+        video: 'видео',
+        file: 'файл',
+    },
 };
