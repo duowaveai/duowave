@@ -11,10 +11,11 @@
         // The theme before the bundle loads, so a dark page never flashes light and a chosen theme never flashes the
         // default one. The choice (panel-theme): { v: 2, id, mode }, null where the person never picked. Older builds
         // stored { id: 'glass', mode } by themselves, without a pick: that is the default theme in its own mode now;
-        // any other theme id there was a real pick. «Стекло», «Простор» and «Минимал · панель» are gone (10.11.2026):
-        // a pick of them is the default theme, and the two with a sidebar leave the sidebar view (panel-view) behind.
-        // The default theme's id and mode are on <style id="theme-boot">, its tokens are built into this page
-        // (vite.config.ts); the cached CSS of the very theme and mode follows.
+        // any other theme id there was a real pick. «Простор» and «Минимал · панель» are gone (10.11.2026): a pick of
+        // them is the default theme. «Стекло» is back (06.12.2026) as the new default theme, on top of «Минимал»:
+        // its material goes on <html data-material>. The default theme's id, mode and material are on
+        // <style id="theme-boot">, its tokens are built into this page (vite.config.ts); the cached CSS of the very
+        // theme and mode follows, with the picked background in it.
         try {
             const boot = document.getElementById('theme-boot');
             const fallbackId = (boot && boot.dataset.id) || '';
@@ -23,7 +24,7 @@
             // «auto» — a pick too: the system's mode, whatever the theme's own.
             const okPick = (value) => okMode(value) || value === 'auto';
             const system = () => (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
-            const retired = { glass: 'desk', prostor: 'sidebar', 'minimal-panel': 'sidebar' };
+            const retired = { prostor: 'sidebar', 'minimal-panel': 'sidebar' };
             let raw = null;
             try {
                 raw = JSON.parse(localStorage.getItem('panel-theme') || 'null');
@@ -32,7 +33,7 @@
             const was = raw && typeof raw.id === 'string' ? raw.id : '';
             const id = was && (fresh || was !== 'glass') && !retired[was] ? was : null;
             // An old automatic { id: 'glass', mode } is no pick; a retired «Простор» or «Минимал · панель» was one.
-            const picked = raw && okPick(raw.mode) && (fresh || id || (retired[was] && was !== 'glass')) ? raw.mode : null;
+            const picked = raw && okPick(raw.mode) && (fresh || id || retired[was]) ? raw.mode : null;
             const mode = picked === 'auto' ? system() : picked
                 || (!id && okMode(fallbackMode) ? fallbackMode : system());
             const root = document.documentElement;
@@ -42,7 +43,11 @@
             root.dataset.themeId = id || fallbackId;
             root.dataset.look = 'minimal';
             const cached = JSON.parse(localStorage.getItem('panel-theme-css') || 'null');
-            if (cached && cached.id === (id || fallbackId) && cached.mode === mode && typeof cached.css === 'string') {
+            const same = !!cached && cached.id === (id || fallbackId);
+            // The material: the cached one of the very theme; the default theme's own when nothing is cached for it.
+            const material = same ? cached.material : id ? '' : boot && boot.dataset.material;
+            if (material === 'glass') root.dataset.material = 'glass';
+            if (same && cached.mode === mode && typeof cached.css === 'string') {
                 const style = document.createElement('style');
                 style.id = 'theme';
                 style.textContent = cached.css;

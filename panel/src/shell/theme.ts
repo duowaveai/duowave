@@ -10,7 +10,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { TOP_VIA, VIA } from '../via';
 import { onPanelMemory, recalled, remember } from './memory';
 import { onRegistryChange, registeredPlugins } from './registry';
-import { DEFAULT_THEME, Mode, Theme, activeCss } from './themes';
+import { DEFAULT_THEME, Mode, Theme, activeCss, backgroundOf } from './themes';
 
 /** Выбор человека: { v: 2, id, mode } — null там, где он не выбирал и действует тема или режим по умолчанию. */
 const CHOICE_KEY = 'panel-theme';
@@ -20,6 +20,8 @@ const LEGACY_KEY = 'glass-theme';
 const CSS_KEY = 'panel-theme-css';
 /** Ключ темы человека в памяти пульта на шлюзе: id темы. */
 const SHARED_KEY = 'theme';
+/** The person's background of «Стекло» in the panel's memory on the gateway: { light?, dark? }, ids of backgrounds. */
+const SHARED_BG_KEY = 'theme-bg';
 
 /** Режим, который выбирает человек: светлый, тёмный или «Авто» — как у системы, и меняется вместе с ней. */
 export type ModePick = Mode | 'auto';
@@ -27,17 +29,38 @@ export type ModePick = Mode | 'auto';
 const isPick = (value: unknown): value is ModePick => value === 'light' || value === 'dark' || value === 'auto';
 
 /**
- * Темы, которых больше нет (10.11.2026): «Стекло», «Простор» и «Минимал · панель». Их выбор — тема по умолчанию. Вида
- * «Боковая панель» тоже больше нет (docs/plans/one-interface.md, stage 2): каркас один.
+ * Темы, которых больше нет (10.11.2026): «Простор» и «Минимал · панель». Их выбор — тема по умолчанию. Вида
+ * «Боковая панель» тоже больше нет (docs/plans/one-interface.md, stage 2): каркас один. «Стекло» вернулось 06.12.2026
+ * новой темой по умолчанию (docs/plans/glass-theme.md): кто выбирал прежнее, получает новое.
  */
-const RETIRED = new Set(['glass', 'prostor', 'minimal-panel']);
+const RETIRED = new Set(['prostor', 'minimal-panel']);
+
+/** Background picked for each mode, an id of the theme's `backgrounds`; missing — the theme's default. */
+export type BackgroundPick = Partial<Record<Mode, string>>;
 
 interface Choice {
     /** Тема, которую выбрал человек; null — тема по умолчанию. */
     id: string | null;
     /** Режим, который выбрал человек; null — режим темы, а у темы без своего — как у системы («Авто»). */
     mode: ModePick | null;
+    /** Background of each mode, for a theme that has backgrounds («Стекло»). */
+    bg: BackgroundPick;
 }
+
+const BG_ID = /^[a-z0-9-]{1,40}$/;
+
+/** A background pick from stored data: only known modes and plain ids. */
+function bgOf(value: unknown): BackgroundPick {
+    const pick: BackgroundPick = {};
+    if (!value || typeof value !== 'object') return pick;
+    for (const mode of ['light', 'dark'] as const) {
+        const id = (value as Record<string, unknown>)[mode];
+        if (typeof id === 'string' && BG_ID.test(id)) pick[mode] = id;
+    }
+    return pick;
+}
+
+const sameBg = (a: BackgroundPick, b: BackgroundPick): boolean => a.light === b.light && a.dark === b.dark;
 
 function read(key: string): string | null {
     try {
@@ -63,16 +86,16 @@ function initialChoice(): Choice {
     const root = document.documentElement;
     const mode = root.dataset.modePick;
     const id = root.dataset.themePick || null;
-    return { id: id && !RETIRED.has(id) ? id : null, mode: isPick(mode) ? mode : null };
+    return { id: id && !RETIRED.has(id) ? id : null, mode: isPick(mode) ? mode : null, bg: storedChoice()?.bg ?? {} };
 }
 
 /** Выбор, как он записан сейчас: { v: 2, id, mode }. Запись постарше — не выбор (её читает только index.html). */
 function storedChoice(): Choice | null {
     try {
-        const raw = JSON.parse(read(CHOICE_KEY) ?? 'null') as { v?: unknown; id?: unknown; mode?: unknown } | null;
+        const raw = JSON.parse(read(CHOICE_KEY) ?? 'null') as { v?: unknown; id?: unknown; mode?: unknown; bg?: unknown } | null;
         if (!raw || raw.v !== 2) return null;
         const id = typeof raw.id === 'string' && !RETIRED.has(raw.id) ? raw.id : null;
-        return { id, mode: isPick(raw.mode) ? raw.mode : null };
+        return { id, mode: isPick(raw.mode) ? raw.mode : null, bg: bgOf(raw.bg) };
     } catch {
         return null;
     }
@@ -126,8 +149,10 @@ export function applyTheme(): void {
     const root = document.documentElement;
     root.dataset.theme = mode;
     root.dataset.themeId = theme.id;
-    // Материал один — «Минимал».
+    // Материал — «Минимал»; стекло — второй слой поверх него (ui/glass-material.css).
     root.dataset.look = 'minimal';
+    if (theme.material === 'glass') root.dataset.material = 'glass';
+    else delete root.dataset.material;
     // Рисованный фон темы (backdrop.tsx): стол над ним прозрачный (ui/desk.css).
     if (theme.backdrop?.[mode]) root.dataset.backdrop = 'on';
     else delete root.dataset.backdrop;
@@ -137,19 +162,20 @@ export function applyTheme(): void {
         style.id = 'theme';
         document.head.appendChild(style);
     }
-    const css = activeCss(theme, mode);
+    const background = choice.bg[mode] ?? null;
+    const css = activeCss(theme, mode, background);
     if (style.textContent !== css) style.textContent = css;
-    const bg = theme.palette[mode].bg;
+    const bg = (theme.backgrounds ? backgroundOf(theme, mode, background)?.[mode].bg : null) ?? theme.palette[mode].bg;
     if (bg) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', bg);
     // Окно колонки рамкой в пульте компьютера (via.ts) — та же страница и то же хранилище, но темы пакетов у колонки
     // свои: оно красится выбором компьютера и ничего в его память не пишет, иначе пульт компьютера мигнёт чужой темой.
     // Пульт колонки во всё окно (TOP_VIA, docs/plans/panel-rebuild.md, этап 4) — тот пульт, которым человек и
     // пользуется: его выбор помнится, и страница компьютера в нём (`?own=`) красится так же.
     if (VIA && !TOP_VIA) return;
-    store(CHOICE_KEY, JSON.stringify({ v: 2, id: choice.id, mode: choice.mode }));
+    store(CHOICE_KEY, JSON.stringify({ v: 2, id: choice.id, mode: choice.mode, bg: choice.bg }));
     // Старые сборки «auto» не знают: им — режим, что на экране.
     store(LEGACY_KEY, mode);
-    store(CSS_KEY, JSON.stringify({ id: theme.id, mode, css, look: 'minimal' }));
+    store(CSS_KEY, JSON.stringify({ id: theme.id, mode, css, look: 'minimal', material: theme.material ?? '' }));
 }
 
 function changed(): void {
@@ -176,10 +202,16 @@ const SHARES = !(VIA && !TOP_VIA);
  * ещё и в память человека: другие его окна возьмут её.
  */
 export const setTheme = (id: string): void => {
-    choose({ id, mode: choice.mode });
+    choose({ ...choice, id });
     if (SHARES && !isTrial(id)) remember(SHARED_KEY, id);
 };
 export const setMode = (mode: ModePick): void => choose({ ...choice, mode });
+/** The background of one mode; the other mode keeps its own. Also into the person's memory, like the theme. */
+export const setBackground = (mode: Mode, id: string): void => {
+    const bg = { ...choice.bg, [mode]: id };
+    choose({ ...choice, bg });
+    if (SHARES) remember(SHARED_BG_KEY, bg);
+};
 
 // Выбор поменяли в другой странице этого пульта — в другой вкладке, в пульте колонки вокруг страницы компьютера
 // (`?own=`) или в ней самой: эта страница красится так же. Запись того же выбора события не даёт — круга нет.
@@ -187,7 +219,7 @@ try {
     window.addEventListener('storage', (event) => {
         if (event.key === CHOICE_KEY) {
             const next = storedChoice();
-            if (!next || (next.id === choice.id && next.mode === choice.mode)) return;
+            if (!next || (next.id === choice.id && next.mode === choice.mode && sameBg(next.bg, choice.bg))) return;
             choice = next;
         } else {
             return;
@@ -203,9 +235,12 @@ try {
 // встанет, когда примерку закроют (она возвращает тему, что была до неё).
 function followPerson(): void {
     if (!SHARES || isTrial(choice.id)) return;
-    const id = recalled<unknown>(SHARED_KEY);
-    if (typeof id !== 'string' || !id || RETIRED.has(id) || isTrial(id) || id === choice.id) return;
-    choice = { ...choice, id };
+    const shared = recalled<unknown>(SHARED_KEY);
+    const id = typeof shared === 'string' && shared && !RETIRED.has(shared) && !isTrial(shared) ? shared : choice.id;
+    const kept = recalled<unknown>(SHARED_BG_KEY);
+    const bg = kept === undefined ? choice.bg : bgOf(kept);
+    if (id === choice.id && sameBg(bg, choice.bg)) return;
+    choice = { ...choice, id, bg };
     changed();
 }
 followPerson();
@@ -240,6 +275,9 @@ export function useTheme(): {
     setTheme: (id: string) => void;
     setMode: (mode: ModePick) => void;
     toggleMode: () => void;
+    /** The background of the mode shown now: its id, or null for a theme without backgrounds. */
+    background: string | null;
+    setBackground: (mode: Mode, id: string) => void;
 } {
     const [, rerender] = useState(0);
     useEffect(() => {
@@ -259,5 +297,7 @@ export function useTheme(): {
         setTheme,
         setMode,
         toggleMode: () => setMode(mode === 'dark' ? 'light' : 'dark'),
+        background: theme.backgrounds ? (backgroundOf(theme, mode, choice.bg[mode])?.id ?? null) : null,
+        setBackground,
     };
 }

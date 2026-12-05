@@ -393,6 +393,9 @@ components:
   SFMono-Regular и Menlo остаются запасными шрифтами, пока JetBrains Mono не загрузился. В наборе одного интерфейса
   (`panel/src/kit/`, план) моноширинный текст — класс `.k-mono` и поля `.k-input.is-mono`.
 
+### «Стекло» (default theme since 06.12.2026)
+On glass (`<html data-material="glass">`, plan, [contract](docs/design/glass/THEMES.md)) headings (`.t-title`, `.k-h1` and everything on `--k-font-head`) are **Inter 700** from the family `Inter Head` (`ui/glass-material.css`, files of `@fontsource/inter`, cyrillic and latin), letter-spacing −0.02em. Body text stays `Inter Panel` 400/500, code JetBrains Mono.
+
 ### Named Rules
 **The Two-Weight Rule.** У текста два веса. Семья `Inter Panel` отдаёт всё до 450 начертанием 400, всё тяжелее — 500: прежние 600–800 в разметке звучат как Inter 500. Вес 300 — только у Inter Tight.
 

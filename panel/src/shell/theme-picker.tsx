@@ -7,8 +7,8 @@ import { KCheck } from '../kit/icons';
 import { Row, RowGroup, Section, Segments } from '../kit/parts';
 import { usePanel } from './context';
 import { type ModePick, useTheme } from './theme';
-import { MINIMAL } from './themes';
-import type { Mode, Theme } from './themes';
+import { GLASS, MINIMAL } from './themes';
+import type { Mode, Theme, ThemeBackground } from './themes';
 import { byMode } from '../words';
 import { tr } from '../i18n';
 
@@ -33,8 +33,47 @@ function ViewGlyph({ theme, mode }: { theme: Theme; mode: Mode }) {
 
 // Встроенная тема лежит в themes.ts по-русски (файл читает и vite.config.ts): на язык пульта её подписи переводятся здесь,
 // по совпадению с исходными; темы пакетов и производные от неё со своими подписями остаются как есть.
-const themeTitle = (theme: Theme): string => (theme.title === MINIMAL.title ? tr.shell.themeMinimalTitle : theme.title);
-const themeAbout = (theme: Theme): string => (theme.about === MINIMAL.about ? tr.shell.themeMinimalAbout : theme.about);
+const themeTitle = (theme: Theme): string =>
+    theme.title === MINIMAL.title ? tr.shell.themeMinimalTitle : theme.title === GLASS.title ? tr.shell.themeGlassTitle : theme.title;
+const themeAbout = (theme: Theme): string =>
+    theme.about === MINIMAL.about ? tr.shell.themeMinimalAbout : theme.about === GLASS.about ? tr.shell.themeGlassAbout : theme.about;
+
+/** Names of the backgrounds of «Стекло» in the panel's language; a theme's own background keeps its title. */
+const BACKGROUND_NAMES: Record<string, () => string> = {
+    plain: () => tr.shell.bgPlain,
+    lilac: () => tr.shell.bgLilac,
+    dawn: () => tr.shell.bgDawn,
+    mint: () => tr.shell.bgMint,
+    sky: () => tr.shell.bgSky,
+    sand: () => tr.shell.bgSand,
+};
+const backgroundName = (entry: ThemeBackground): string => BACKGROUND_NAMES[entry.id]?.() ?? entry.title;
+
+/** «Фон»: a swatch of each background in the mode shown now; the other mode keeps its own. */
+function BackgroundRow({ theme, mode, value, onPick }: { theme: Theme; mode: Mode; value: string | null; onPick: (id: string) => void }) {
+    const list = theme.backgrounds ?? [];
+    return (
+        <div class="theme-bg">
+            <span class="theme-bg-label">{tr.shell.backgroundLabel}</span>
+            <div class="theme-bg-list" role="radiogroup" aria-label={tr.shell.backgroundLabel}>
+                {list.map((entry) => (
+                    <button
+                        key={entry.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={entry.id === value}
+                        class="theme-bg-swatch"
+                        title={backgroundName(entry)}
+                        onClick={() => onPick(entry.id)}
+                    >
+                        <span class="theme-bg-chip" style={{ backgroundColor: entry[mode].bg, backgroundImage: entry[mode].aurora }} aria-hidden="true" />
+                        <span class="theme-bg-name">{backgroundName(entry)}</span>
+                    </button>
+                ))}
+            </div>
+        </div>
+    );
+}
 const modeName = (theme: Theme, mode: Mode): string =>
     theme.modes[mode] === MINIMAL.modes[mode] ? (mode === 'dark' ? tr.shell.themeMinimalDark : tr.shell.themeMinimalLight) : theme.modes[mode];
 
@@ -59,7 +98,7 @@ function ThemeRow({ on, onPick, glyph, title, about }: { on: boolean; onPick: ()
 /** «Тема» in «Оформление»: light, dark or as the system; the themes; one's own theme from the chosen one. */
 export function ThemeCard() {
     const panel = usePanel();
-    const { theme, mode, pick, themes, setTheme, setMode } = useTheme();
+    const { theme, mode, pick, themes, setTheme, setMode, background, setBackground } = useTheme();
     return (
         <Section title={tr.shell.viewTitle} aside={tr.shell.inThisBrowser}>
             <Segments<ModePick>
@@ -71,6 +110,12 @@ export function ThemeCard() {
             />
             {pick === 'auto' && <p class="k-sub">{tr.shell.autoNote(modeName(theme, mode).toLowerCase())}</p>}
             {theme.modeNotes?.[mode] && <p class="k-sub">{theme.modeNotes[mode]}</p>}
+            {theme.backgrounds && theme.backgrounds.length > 1 && (
+                <>
+                    <BackgroundRow theme={theme} mode={mode} value={background} onPick={(id) => setBackground(mode, id)} />
+                    <p class="k-sub">{tr.shell.backgroundNote(modeName(theme, mode).toLowerCase())}</p>
+                </>
+            )}
             {themes.length > 1 && (
                 <div class="k-group" role="radiogroup" aria-label={tr.shell.themePanelLabel}>
                     {themes.map((entry) => (

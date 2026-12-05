@@ -227,6 +227,15 @@ textarea.field {
 
 /* Вид пульта (Дом → Доступ): схема раскладки темы её цветами, режим — сегментом под списком тем. */
 .theme-glyph { flex: none; display: block; }
+/* «Фон» of «Стекло»: a swatch of each gradient with its name, the chosen one ringed in the text color. */
+.theme-bg { display: flex; flex-direction: column; gap: 8px; }
+.theme-bg-label { font-size: 13px; line-height: 18px; color: var(--sub); }
+.theme-bg-list { display: flex; flex-wrap: wrap; gap: 12px; }
+.theme-bg-swatch { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 64px; white-space: nowrap; padding: 0; font-size: 12px; line-height: 16px; color: var(--sub); }
+.theme-bg-chip { display: block; width: 56px; height: 40px; border-radius: 12px; background-size: cover; box-shadow: 0 0 0 1px var(--divider); transition: box-shadow 0.15s ease; }
+.theme-bg-swatch:hover .theme-bg-chip { box-shadow: 0 0 0 1px var(--sub); }
+.theme-bg-swatch[aria-checked='true'] { color: var(--text); font-weight: 500; }
+.theme-bg-swatch[aria-checked='true'] .theme-bg-chip { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
 
 /* ─── Список маршрутов ────────────────────────────────────────── */
 

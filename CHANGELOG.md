@@ -3,6 +3,14 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.28.0 — 06.12.2026
+
+- **A new look: "Glass".** The panel's default theme is now "Glass": frosted cards and floating sheets over a soft
+  gradient, the chosen item in a dark capsule, and a dark mode. "Appearance → Background" offers six backgrounds,
+  chosen for the light and the dark mode apart: "No colour", "Lilac", "Dawn", "Mint", "Sky" and "Sand". "Minimal"
+  stays in the list as it was, and whoever chose it keeps it. Voice themes made before keep their look; new ones are
+  made on glass. The desk, widgets and app windows stay solid.
+
 ## 0.27.1 — 06.12.2026
 
 - **Dictation pastes into Claude and other web-based apps.** Apps built on Chromium or Electron show a field with

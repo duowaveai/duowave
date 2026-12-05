@@ -1,6 +1,8 @@
 // Рисованный фон темы за столом (THEMES.md, «Фон»): градиент и до трёх живых сцен пульта (cards/scenes.ts) — звёзды,
 // сияние, снег… Тема только называет слои, рисует пульт: тема — данные, кода в ней нет. Фон стоит под всем пультом
 // (z-index −1), стол над ним прозрачный (`html[data-backdrop]`, ui/desk.css); карточки и окна — свои, непрозрачные.
+// On glass (docs/plans/glass-theme.md, G4) the gradient is the page's own `aurora`, made from the same colors: this
+// layer paints only the scenes and the dim, and the frosted cards blur them.
 // Сцены рисуют светлым; на светлом фоне холст переворачивается в тёмное с тем же оттенком.
 
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -78,7 +80,7 @@ export function ThemeBackdrop() {
     const bg = theme.palette[mode].bg ?? '#000000';
     const { background, light } = paintOf(backdrop, /^#[0-9a-f]{3,6}$/i.test(bg) ? bg : '#000000');
     return (
-        <div class="theme-backdrop" aria-hidden="true" data-ink={light ? 'dark' : 'light'} style={{ background }}>
+        <div class="theme-backdrop" aria-hidden="true" data-ink={light ? 'dark' : 'light'} style={{ background: theme.material === 'glass' ? 'transparent' : background }}>
             {backdrop.layers.map((layer, index) => (
                 <Layer key={`${theme.id}:${layer.scene}:${index}`} scene={layer.scene} opacity={layer.opacity} seed={17 + index * 101} />
             ))}

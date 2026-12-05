@@ -9,7 +9,7 @@
 
 import type { FrameState, FromFrame, ToFrame } from '../frame/protocol';
 import { ours } from '../frame/protocol';
-import { DEFAULT_THEME, activeCss } from '../shell/themes';
+import { MINIMAL, activeCss } from '../shell/themes';
 import type { MidiEvent } from '../sdk/midi';
 import { Json, defaultSettings, languagesOf } from './backend';
 import { MIDI_WORDS, WebMidi } from './midi';
@@ -170,7 +170,9 @@ async function start(): Promise<void> {
         permissions: [],
         station: { device: null, name: '', online: false, mode: null, role: 'gateway' },
         live: { connected: false, presence: {} },
-        theme: { css: activeCss(DEFAULT_THEME, mode), attrs: { theme: mode, themeId: DEFAULT_THEME.id, look: 'minimal', shell: 'desk' } },
+        // «Минимал», not the panel's default «Стекло»: an app's window keeps an opaque sheet (docs/plans/glass-theme.md),
+        // and the site around it is flat.
+        theme: { css: activeCss(MINIMAL, mode), attrs: { theme: mode, themeId: MINIMAL.id, look: 'minimal', shell: 'desk' } },
         draft: false,
     });
     let frame: HTMLIFrameElement | null = null;

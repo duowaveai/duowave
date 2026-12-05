@@ -390,6 +390,7 @@ pub fn theme(id: &str, title: &str) -> Vec<(String, String)> {
                 "title": title,
                 "about": "Чем она отличается — одной строкой",
                 "modes": { "dark": "Тёмная", "light": "Светлая" },
+                "material": "glass",
                 "layout": "desk",
                 "density": 1,
                 "colors": {
@@ -405,7 +406,7 @@ pub fn theme(id: &str, title: &str) -> Vec<(String, String)> {
         (
             "README.md".into(),
             format!(
-                "# {title}\n\nТема пульта: три цвета каждого режима и рисованный фон (docs/design/glass/THEMES.md).\n"
+                "# {title}\n\nТема пульта на стекле: три цвета каждого режима и рисованный фон (docs/design/glass/THEMES.md).\n"
             ),
         ),
     ]

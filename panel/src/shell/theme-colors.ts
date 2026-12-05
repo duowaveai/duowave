@@ -142,3 +142,93 @@ export function paletteFromAnchors(anchors: Anchors, base: Palette): Palette {
         grabber: step(0.13),
     };
 }
+
+/** Hue of a color turned by `degrees`, saturation and lightness kept: the neighbours of the accent for the blobs. */
+export function turn(hex: string, degrees: number): string {
+    const [r, g, b] = rgbOf(hex).map((v) => v / 255);
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const l = (max + min) / 2;
+    const d = max - min;
+    if (d === 0) return hexOf([r * 255, g * 255, b * 255]);
+    const s = d / (1 - Math.abs(2 * l - 1));
+    let h = max === r ? ((g - b) / d) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h = (((h * 60 + degrees) % 360) + 360) % 360;
+    const c = (1 - Math.abs(2 * l - 1)) * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = l - c / 2;
+    const [r1, g1, b1] = h < 60 ? [c, x, 0] : h < 120 ? [x, c, 0] : h < 180 ? [0, c, x] : h < 240 ? [0, x, c] : h < 300 ? [x, 0, c] : [c, 0, x];
+    return hexOf([(r1 + m) * 255, (g1 + m) * 255, (b1 + m) * 255]);
+}
+
+const channels = (hex: string): string => rgbOf(hex).join(', ');
+
+/**
+ * The glass background from three colors (docs/plans/glass-theme.md, G4): a vertical gradient of the theme's `bg`
+ * (or its own backdrop colors), a white light top left, and three blobs, the accent and its two neighbours.
+ */
+export function glassAuroraOf(anchors: Anchors, colors?: string[]): string {
+    const { bg, text, accent } = anchors;
+    const light = isLight(bg);
+    // Soft, like the backgrounds of «Стекло» (owner 06.12: «менее яркие»): the bottom tone stays close to `bg`.
+    const base = colors && colors.length > 1 ? colors : [light ? mix(bg, '#FFFFFF', 0.25) : mix(bg, '#FFFFFF', 0.04), bg, mix(bg, light ? text : '#000000', light ? 0.06 : 0.2)];
+    const blob = (at: string, color: string, strength: number, reach: number): string =>
+        `radial-gradient(circle at ${at}, rgba(${channels(color)}, ${strength}) 0%, rgba(${channels(color)}, 0) ${reach}%)`;
+    const stops = base.map((color, index) => `${color} ${Math.round((index / (base.length - 1)) * 100)}%`).join(', ');
+    return [
+        blob('12% 14%', '#FFFFFF', light ? 0.85 : 0.06, 46),
+        blob('88% 22%', accent, light ? 0.11 : 0.12, 48),
+        blob('80% 72%', turn(accent, 50), light ? 0.09 : 0.1, 52),
+        blob('18% 84%', turn(accent, -60), 0.08, 46),
+        `linear-gradient(180deg, ${stops})`,
+    ].join(', ');
+}
+
+/**
+ * Glass tokens from three colors: the flat palette (paletteFromAnchors) with see-through surfaces on top, the same
+ * names as «Стекло» (shell/themes.ts). A light `bg` gets white glass (56 / 72 / 78 %), a dark one white 7–11 % and
+ * floating sheets from `bg`. What is selected is a capsule of the text color. The widgets on the desk and the stage
+ * that shows a widget stay opaque, derived from `bg`.
+ */
+export function glassPaletteFromAnchors(anchors: Anchors, base: Palette, colors?: string[]): Palette {
+    const flat = paletteFromAnchors(anchors, base);
+    const { bg, text } = anchors;
+    const light = isLight(bg);
+    const white = (a: number): string => alpha('#FFFFFF', a);
+    const ink = (a: number): string => alpha(text, a);
+    return {
+        ...flat,
+        aurora: glassAuroraOf(anchors, colors),
+        'glass-bg': white(light ? 0.56 : 0.07),
+        card: white(light ? 0.5 : 0.08),
+        'glass-border': white(light ? 0.52 : 0.1),
+        'glass-hi': white(light ? 0.6 : 0.06),
+        'glass-shadow': light ? `0 14px 30px ${ink(0.1)}` : '0 18px 40px rgba(0, 0, 0, 0.35)',
+        'glass-blur': '22px',
+        'strong-bg': white(light ? 0.72 : 0.11),
+        'strong-border': white(light ? 0.6 : 0.12),
+        'strong-hi': 'transparent',
+        'strong-shadow': light ? `0 14px 30px ${ink(0.12)}` : '0 18px 40px rgba(0, 0, 0, 0.4)',
+        'strong-blur': '26px',
+        'float-bg': light ? alpha(mix(bg, '#FFFFFF', 0.6), 0.78) : alpha(mix(bg, '#FFFFFF', 0.08), 0.72),
+        'menu-bg': light ? alpha(mix(bg, '#FFFFFF', 0.85), 0.92) : alpha(mix(bg, '#FFFFFF', 0.08), 0.94),
+        divider: ink(light ? 0.08 : 0.1),
+        'row-line': ink(light ? 0.06 : 0.07),
+        track: ink(light ? 0.06 : 0.07),
+        'icon-bg': white(light ? 0.72 : 0.11),
+        'chip-bg': light ? ink(0.06) : white(0.08),
+        'field-bg': white(light ? 0.78 : 0.08),
+        'hover-bg': white(light ? 0.5 : 0.06),
+        'pill-off-bg': light ? ink(0.06) : white(0.08),
+        'seg-on-bg': text,
+        'seg-on-fg': bg,
+        'seg-shadow': light ? '0 4px 12px rgba(0, 0, 0, 0.14)' : '0 4px 12px rgba(0, 0, 0, 0.4)',
+        'label-bg': white(light ? 0.72 : 0.11),
+        'label-border': white(light ? 0.6 : 0.12),
+        orbit: ink(light ? 0.14 : 0.16),
+        'widget-bg': light ? mix(bg, '#FFFFFF', 0.85) : mix(bg, text, 0.1),
+        'stage-bg': light ? mix(bg, '#FFFFFF', 0.7) : bg,
+        'stage-dot': mix(bg, text, light ? 0.1 : 0.12),
+        'desk-dot': ink(light ? 0.12 : 0.1),
+    };
+}

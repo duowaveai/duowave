@@ -6,7 +6,7 @@
 import { tr } from './i18n';
 import { IconCode, IconFolder, IconGear, IconJournal, IconList, IconMemory, IconMusic, IconShield, IconSparkle, IconTimer } from './icons';
 import { definePlugin } from './shell/registry';
-import { MINIMAL } from './shell/themes';
+import { GLASS, MINIMAL } from './shell/themes';
 import { NowAnsweringCard } from './screens/characters';
 import { SettingsPlace } from './screens/set/frame';
 import { AppsPlace } from './screens/apps';
@@ -104,5 +104,5 @@ export default definePlugin({
             { id: 'workshop', get title() { return tr.core.widgetWorkshop; }, icon: IconCode, Component: WorkshopWidget, order: 30, size: 'large', get source() { return tr.core.sourceThisComputer; }, roles: ['helper'], permission: 'plugins.manage' },
         ],
     },
-    themes: [MINIMAL],
+    themes: [GLASS, MINIMAL],
 });

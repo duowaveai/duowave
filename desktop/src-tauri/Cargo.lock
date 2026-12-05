@@ -1548,7 +1548,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "duowave"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1735,7 +1735,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-desktop"
-version = "0.27.1"
+version = "0.28.0"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",

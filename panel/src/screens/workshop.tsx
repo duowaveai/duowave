@@ -89,6 +89,8 @@ function themeData(id: string, title: string, base: Theme) {
         modeNotes: base.modeNotes,
         defaultMode: base.defaultMode,
         look: 'minimal',
+        // A theme made from «Стекло» stays on glass (docs/plans/glass-theme.md, G4).
+        ...(base.material ? { material: base.material } : {}),
         layout: base.layout,
         density: base.density,
         font: base.font,
