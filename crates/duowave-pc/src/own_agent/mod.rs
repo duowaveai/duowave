@@ -1442,7 +1442,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn hermes_is_the_default_and_a_box_without_a_file_is_not_chosen() {
+    async fn hermes_is_the_default_and_the_released_light_box_may_be_chosen() {
         let dir = tempfile::tempdir().unwrap();
         let agent = service(dir.path(), Vec::new());
         assert_eq!(agent.chosen().id, "hermes");
@@ -1451,13 +1451,16 @@ mod tests {
         let ids: Vec<&str> = status.boxes.iter().map(|view| view.id.as_str()).collect();
         assert_eq!(ids, ["hermes", "light"]);
         let light = &status.boxes[1];
-        assert!(!light.available && !light.downloaded && light.needs_strong_model, "{light:?}");
+        // `agent-box-light-1` is released: its file is there to download, nothing is downloaded yet.
+        assert!(light.available && !light.downloaded && light.needs_strong_model, "{light:?}");
         assert_eq!(light.ram_mb, 700);
 
         assert_eq!(agent.choose("nope", None).unwrap_err().status, axum::http::StatusCode::BAD_REQUEST);
-        assert_eq!(agent.choose("light", None).unwrap_err().status, axum::http::StatusCode::CONFLICT);
         assert_eq!(agent.chosen().id, "hermes", "unchanged");
+        agent.choose("light", None).unwrap();
+        assert_eq!(agent.chosen().id, "light");
         agent.choose("hermes", None).unwrap();
+        assert_eq!(agent.chosen().id, "hermes");
     }
 
     #[tokio::test]

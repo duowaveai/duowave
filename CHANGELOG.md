@@ -3,7 +3,7 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## 0.25.0 — 05.12.2026
 
 - **A task card folded in the chat says "handed over"** in place of a cut "was going on".
 - **Times of day follow the panel's language.** "Quiet hours" and the sleep's time are picked from lists of hours and
@@ -18,6 +18,8 @@ What a gateway user can see, release by release. The format follows
 - **"Hide the showcase" on the desk works again.** The strip you drag a widget by lay over the showcase's header, so
   pressing the button started a drag instead. The button now takes the press, and the empty part of the header still
   moves the widget. (#13, thanks @Silikin)
+- **Moving the desk no longer selects text.** Dragging the desk's background started a text selection that ran into
+  the cards over it, the Turbo's among them. (#14, thanks @Silikin)
 - **Messages that come during an answer wait for it.** Telegram messages written while DuoWave answers the same chat
   go together in the next answer, and none is lost. A turn cut by a hard stop runs again after the start, and its
   answer is said once. When the stop cut something DuoWave was doing outside, the chat says once that it was not

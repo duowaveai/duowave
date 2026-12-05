@@ -53,18 +53,18 @@ pub const HERMES: BoxKind = BoxKind {
     id: "hermes",
     agent: "Hermes",
     agent_version: "0.23.5",
-    number: "1",
-    // The files of `agent-box-1` (agent-box/README.md, «Release»; built 02.12.2026).
+    number: "2",
+    // The files of `agent-box-2` (agent-box/README.md, «Release»; built 05.12.2026).
     files: &[
         BoxFile {
             arch: "aarch64",
-            size: 932_290_560,
-            sha256: "6ad6a9be194bfb18ac4a32295b63a8a8da3b2295e938c84cdee4252497f65d15",
+            size: 881_633_280,
+            sha256: "7fe85aa91ebe68a51bb9cd1b782ee5bd47b4e7dfd6684a366d65e4e7704d8837",
         },
         BoxFile {
             arch: "x86_64",
-            size: 941_025_280,
-            sha256: "bfac398394c19b302dd80d7749bf3147d4400cd4c22370b0ba8ffb2c78167e56",
+            size: 888_924_160,
+            sha256: "31928c8a88209e2596d1b44823ad24adc27b6aa401a49467d4d98e8c8b4829ed",
         },
     ],
     // The Mac keeps every page the machine once touched (the balloon gives nothing back), so this is what the agent
@@ -88,8 +88,19 @@ pub const LIGHT: BoxKind = BoxKind {
     agent: "FreeHand",
     agent_version: "freehand-024c3fa4",
     number: "1",
-    // Not released yet: AGENT_BOX_FILE names a file built here (agent-box/build.sh light).
-    files: &[],
+    // The files of `agent-box-light-1` (agent-box/README.md, «Release»; built 05.12.2026).
+    files: &[
+        BoxFile {
+            arch: "aarch64",
+            size: 141_506_560,
+            sha256: "92f87acef8e4620fb854043e46e480755335d6b198c8e625656e67d5a66c9657",
+        },
+        BoxFile {
+            arch: "x86_64",
+            size: 115_333_120,
+            sha256: "3ac4f3e00f22c7c4b1130991f866dc99b01b3fbcfdfb3441f9c55d1c63b51c83",
+        },
+    ],
     ram_mb: 700,
     disk_mb: 600,
     boxes: "light/box",

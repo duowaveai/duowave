@@ -428,6 +428,9 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
     const onBackground = (event: PointerEvent) => {
         if (event.button !== 0) return;
         if ((event.target as HTMLElement).closest('.widget, .widget-bare, .desk-scene, .desk-add-tile, .desk-zoom, .desk-map, .desk-float, .desk-slot, button, a, input')) return;
+        // Панорама — не выделение: без этого браузер начинает тянуть выделение с фона и доводит его до текста
+        // слоёв поверх стола (карточка Турбо в .desk-float).
+        event.preventDefault();
         const from = view.current.pan;
         touched.current = true;
         drag(
