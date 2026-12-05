@@ -23,7 +23,7 @@ const en: Translation<typeof ru> = {
     sizeMb: (mb: number) => `${mb} MB`,
 
     stepPackage: (name: string) => `Installing ${name}`,
-    stepCharacter: (name: string) => `${name} — the home’s voice`,
+    stepCharacter: (name: string) => `${name} will answer at home`,
     stepVoice: 'The voice on the computer',
     stepApp: (name: string) => `${name} is starting`,
 

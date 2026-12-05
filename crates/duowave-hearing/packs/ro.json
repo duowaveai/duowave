@@ -1,0 +1,15 @@
+{
+  "language": "ro",
+  "status": "draft",
+  "commands": {
+    "new_line": ["rând nou", "linie nouă"],
+    "new_paragraph": ["paragraf nou", "alineat nou"],
+    "delete_last": ["șterge asta", "şterge asta"],
+    "undo": ["anulează", "anulare"],
+    "period": ["punct"],
+    "comma": ["virgulă"],
+    "question_mark": ["semnul întrebării", "semn de întrebare"],
+    "exclamation_mark": ["semnul exclamării", "semn de exclamare"]
+  },
+  "fillers": ["ă", "ăă", "ăăă", "hm", "mm"]
+}

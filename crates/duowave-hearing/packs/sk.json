@@ -1,0 +1,15 @@
+{
+  "language": "sk",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nový riadok", "na nový riadok"],
+    "new_paragraph": ["nový odsek"],
+    "delete_last": ["vymaž to", "zmaž to"],
+    "undo": ["vráť späť", "vráť to späť"],
+    "period": ["bodka"],
+    "comma": ["čiarka"],
+    "question_mark": ["otáznik"],
+    "exclamation_mark": ["výkričník"]
+  },
+  "fillers": ["ehm", "eee", "hm", "hmm"]
+}

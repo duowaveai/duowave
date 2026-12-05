@@ -1,0 +1,15 @@
+{
+  "language": "ka",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ახალი ხაზი", "ახალი სტრიქონი"],
+    "new_paragraph": ["ახალი აბზაცი", "ახალი პარაგრაფი"],
+    "delete_last": ["წაშალე ეს", "წაშალე"],
+    "undo": [],
+    "period": ["წერტილი"],
+    "comma": ["მძიმე"],
+    "question_mark": ["კითხვის ნიშანი"],
+    "exclamation_mark": ["ძახილის ნიშანი"]
+  },
+  "fillers": []
+}

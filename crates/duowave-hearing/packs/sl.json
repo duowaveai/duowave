@@ -1,0 +1,15 @@
+{
+  "language": "sl",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nova vrstica"],
+    "new_paragraph": ["nov odstavek", "novi odstavek"],
+    "delete_last": ["izbriši to", "zbriši to"],
+    "undo": ["razveljavi", "razveljavi to"],
+    "period": ["pika"],
+    "comma": ["vejica"],
+    "question_mark": ["vprašaj"],
+    "exclamation_mark": ["klicaj"]
+  },
+  "fillers": ["eee", "ehm", "hm", "hmm"]
+}

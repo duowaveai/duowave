@@ -1,0 +1,16 @@
+{
+  "language": "sa",
+  "status": "draft",
+  "commands": {
+    "new_line": [],
+    "new_paragraph": [],
+    "delete_last": [],
+    "undo": [],
+    "period": ["पूर्णविरामः", "पूर्णविराम"],
+    "comma": ["अल्पविरामः", "अल्पविराम"],
+    "question_mark": ["प्रश्नचिह्नम्", "प्रश्नचिह्न"],
+    "exclamation_mark": ["विस्मयादिबोधकचिह्नम्", "विस्मयादिबोधकचिह्न"]
+  },
+  "fillers": [],
+  "marks": {"period": "।"}
+}

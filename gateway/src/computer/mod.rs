@@ -9,8 +9,8 @@ use axum::Router;
 use tokio::net::TcpListener;
 
 pub use duowave_pc::{
-    calls, capabilities, characters, helpers, home, home_server, mcp, models, own_agent, permissions, placement,
-    platform, settings, speech, stations, voice_lab, works,
+    calls, capabilities, characters, dictation, helpers, home, home_server, mcp, meetings, models, own_agent,
+    permissions, placement, platform, settings, speech, stations, voice_lab, works,
 };
 
 use crate::access::AccessService;
@@ -108,6 +108,10 @@ pub struct Computer {
     pub voice_share: std::sync::OnceLock<u16>,
     /// The built-in agent in its own Linux machine (own_agent, docs/plans/own-agent/home-agent.md, stage 1).
     pub own_agent: Arc<own_agent::OwnAgent>,
+    /// Dictation in any program (docs/plans/dictation.md): the app gives its hands through the port.
+    pub dictation: Arc<dictation::DictationService>,
+    /// Call notes, «Встречи» (docs/plans/hearing-core-and-apps.md, stage 3): the app gives its ears through the port.
+    pub meetings: Arc<meetings::MeetingsService>,
 }
 
 /// What each step of `App::build` takes of the gateway's base.
@@ -137,6 +141,8 @@ pub struct Building {
     works: Option<Arc<works::FolderWorks>>,
     claude: Option<Arc<works::plugs::claude::ClaudeByHand>>,
     own_agent: Option<Arc<own_agent::OwnAgent>>,
+    dictation: Option<Arc<dictation::DictationService>>,
+    meetings: Option<Arc<meetings::MeetingsService>>,
 }
 
 /// A step's part that an earlier step made.
@@ -180,8 +186,10 @@ impl Building {
         // (speech/asr/local). Started with the gateway's start; the models' shop says which model.
         let local_asr = match &config.speech.asr.local {
             Some(local) if config.speech.asr.enabled && !profile.station => {
-                use speech::asr::local::supervisor::{LocalAsr, LocalAsrOptions};
-                let mut options = LocalAsrOptions::new(
+                use speech::asr::local::supervisor::LocalAsr;
+                // The edition, the catalog and the language packs first: the models' choices read them.
+                speech::asr::local::start_data(&local.dir);
+                let mut options = speech::asr::local::options(
                     local.dir.clone(),
                     local.mirror.clone(),
                     config.speech.asr.language.clone(),
@@ -236,6 +244,16 @@ impl Building {
             // «Мозг» sees this computer's model servers now: a main model on one of them gets its default backup.
             brain.keep_backup();
         }
+        // Dictation and call notes hear through this computer's own recognition, or the cloud once chosen
+        // (`attach`); their pieces are cut by the gateway's voice activity check, one engine for both.
+        let vad = dictation::vad(&config.speech.vad);
+        let dictation = dictation::DictationService::new(base.settings.clone(), vad.clone());
+        dictation.set_hearings(dictation::hearing::Hearings { local: local_asr.clone(), ..Default::default() });
+        self.dictation = Some(dictation);
+        let meetings =
+            meetings::MeetingsService::new(base.settings.clone(), base.db.clone(), config.data_dir.clone(), vad);
+        meetings.set_hearings(dictation::hearing::Hearings { local: local_asr.clone(), ..Default::default() });
+        self.meetings = Some(meetings);
         self.local_asr = local_asr;
         self.managed_tts = managed_tts;
         self.builtin = Some(builtin);
@@ -608,6 +626,8 @@ impl Building {
             voice: std::sync::OnceLock::new(),
             voice_share: std::sync::OnceLock::new(),
             own_agent: self.own_agent.expect(MADE),
+            dictation: self.dictation.expect(MADE),
+            meetings: self.meetings.expect(MADE),
         }
     }
 }
@@ -675,6 +695,8 @@ impl Computer {
             tts.start();
         }
         self.own_agent.start();
+        self.dictation.start();
+        self.meetings.start();
         Ok(())
     }
 
@@ -698,10 +720,13 @@ impl Computer {
     /// Recognition's worker and the own voice's server end with the gateway: the desktop app restarts the gateway
     /// inside its process, and an old gateway's processes must not stay behind with their models.
     pub async fn shutdown(&self) {
-        // The computer's microphone closes before the gateway goes (part К).
+        // The computer's microphone closes before the gateway goes (part К), and so do dictation's and a meeting's:
+        // a meeting being recorded stops where it is, and the next start brings it back from its checkpoints.
         if let Some(voice) = self.voice.get() {
             voice.shutdown();
         }
+        self.dictation.shutdown();
+        self.meetings.shutdown();
         if let Some(local) = &self.local_asr {
             local.shutdown().await;
         }
@@ -753,6 +778,18 @@ pub fn attach(app: &Arc<App>) {
     }));
     // The computer's own ear and voice, when the app gave its audio port (part К).
     voice::attach(app);
+    // Dictation hears in the cloud only when the person chose it (docs/plans/dictation.md, principle 2).
+    pc.dictation.set_hearings(dictation::hearing::Hearings {
+        local: pc.local_asr.clone(),
+        cloud: Some(app.cloud_speech.clone()),
+    });
+    // Call notes too; their notes are written by «Мозг» (the smart model), and the home's search finds the meetings.
+    pc.meetings.set_hearings(dictation::hearing::Hearings {
+        local: pc.local_asr.clone(),
+        cloud: Some(app.cloud_speech.clone()),
+    });
+    pc.meetings.set_writer(meetings::notes::BrainNotes::new(app.dialog.clone()));
+    app.search.add(meetings::search::MeetingsSource::new(&pc.meetings));
 }
 
 /// The computer's routes: our calls, Windows' reach and the report, the works in folders (folders, agents, runs and
@@ -768,6 +805,8 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
         .merge(crate::channel::routes::routes())
         .merge(models::variants::router())
         .merge(own_agent::routes::routes())
+        .merge(dictation::routes::routes())
+        .merge(meetings::routes::routes())
 }
 
 /// Outermost: the link's door for a proxy on this computer (a plain upgrade to /home/v1/link) — the proxy passes the
@@ -835,6 +874,8 @@ macro_rules! provides {
 
 provides! {
     own_agent: Arc<own_agent::OwnAgent>,
+    dictation: Arc<dictation::DictationService>,
+    meetings: Arc<meetings::MeetingsService>,
     voice_lab: Arc<voice_lab::VoiceLabService>,
     builtin: Arc<helpers::builtin::BuiltinHelper>,
     models: Arc<models::ModelsService>,

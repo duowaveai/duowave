@@ -1,0 +1,15 @@
+{
+  "language": "it",
+  "status": "draft",
+  "commands": {
+    "new_line": ["a capo", "nuova riga"],
+    "new_paragraph": ["nuovo paragrafo", "nuovo capoverso"],
+    "delete_last": ["cancellalo", "cancella quello", "eliminalo"],
+    "undo": ["annulla"],
+    "period": ["punto"],
+    "comma": ["virgola"],
+    "question_mark": ["punto interrogativo", "punto di domanda"],
+    "exclamation_mark": ["punto esclamativo"]
+  },
+  "fillers": ["ehm", "uhm", "mmm", "hmm"]
+}

@@ -1,0 +1,15 @@
+{
+  "language": "mg",
+  "status": "draft",
+  "commands": {
+    "new_line": ["andalana vaovao"],
+    "new_paragraph": [],
+    "delete_last": ["fafao izany"],
+    "undo": [],
+    "period": ["teboka"],
+    "comma": ["faingo"],
+    "question_mark": ["baraingo", "teboka manontany"],
+    "exclamation_mark": ["tsoraka"]
+  },
+  "fillers": []
+}

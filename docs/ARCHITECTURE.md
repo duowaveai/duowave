@@ -55,6 +55,7 @@ behind the `testing` feature.
 
 | Floor (bottom up) | What is there | Modules |
 |---|---|---|
+| Hearing core | recognition on the computer itself (the worker, the models' catalog and their download), VAD, the end of speech, the sound's levels; the capture, dictation and call-notes cores beside it (`crates/duowave-hearing`, `duowave-capture`, `duowave-dictation`, `duowave-meetings`, none of our floors under them) | `audio` `endpoint` `heard` `language` `level` `local` `recognizer` `says` `vad` |
 | Door | the door between the audio interface and Thinking: its messages, the `Thinking` trait, a hand's spec (`crates/duowave-door`, none of our floors under it) | `door` |
 | Base | settings and `.env`, the SQLite database and migrations, secrets, outgoing HTTP, API answers and who asks, languages, shared types and events, home networks and how long data is kept | `config` `storage` `secrets` `utils` `platform` `locale` `core` `settings` `operations` |
 | Sense | one judge of phrases for both sides of the door: is the thought over, is it ours, what a phrase in the window is (`crates/duowave-sense`) | `sense` |
@@ -65,7 +66,7 @@ behind the `testing` feature.
 | Ears | adapters of ears to the contract, one for now, the Yandex Station: its protocol, sessions and commands, the link to Yandex (behind the `yandex-station` feature), media, journal and debugging; stations and their approval; the wake word; the panel's live channel; the request journal; the computer's own voice channel (feature `computer-ear`, the computer's build only) | `gateway` `stations` `activator` `live` `requests` `channel` |
 | Apps | the package engine (QuickJS, WASM), app programs, the upper part of Links: cards, panel routes, providers, capabilities, connections, MCP, the screen, MIDI, the client protocol (the Now feed for the panel and the phone) | `plugins` `apps` `bus` `capabilities` `client` `connectors` `mcp` `screen` `midi` |
 | Home | where the hub runs, helpers, the home and devices, the home server, the way out to the internet, updates, `/health` | `placement` `helpers` `home` `home_server` `egress` `updates` `health_status` |
-| Computer only² | calls (WebRTC, LiveKit, SIP, Telegram), agents' works, the own agent and its machine; the computer parts of lower floors' modules under the same names: the voice lab and the model store, own recognition and own voice, character voices, being a Turbo (the built-in Turbo, taking a link, helping a home, finding the home), Turbo devices, installing a station over SSH and finding it, moves, watching the stations' gateways, running MCP programs, ElevenLabs, system permissions (local network, microphone, firewall) | `calls` `works` `permissions` `own_agent` + parts of `voice_lab` `models` `speech` `characters` `helpers` `home` `home_server` `placement` `stations` `mcp` `capabilities` `platform` `settings` |
+| Computer only² | calls (WebRTC, LiveKit, SIP, Telegram), agents' works, the own agent and its machine, dictation in any program, call notes; the computer parts of lower floors' modules under the same names: the voice lab and the model store, own recognition and own voice, character voices, being a Turbo (the built-in Turbo, taking a link, helping a home, finding the home), Turbo devices, installing a station over SSH and finding it, moves, watching the stations' gateways, running MCP programs, ElevenLabs, system permissions (local network, microphone, firewall) | `calls` `works` `permissions` `own_agent` `dictation` `meetings` + parts of `voice_lab` `models` `speech` `characters` `helpers` `home` `home_server` `placement` `stations` `mcp` `capabilities` `platform` `settings` |
 | Program | building everything (`app.rs`), links between modules (`links/`), plugging in the computer floor (`computer/`), the built-in panel, developer commands | `app` `links` `computer` `panel` `tools` |
 
 ¹ In the small build (`--features station`) the voice lab and the model store answer 501. ² Not in the small build.
@@ -88,6 +89,12 @@ The door and Sense (27.11.2026, the contract): the door is a crate below every
 floor, so either side can move to a repository of its own and take the door by its version. Sense stands right above
 Base and gets its model steps from above. The audio side (an ear's session, the computer's channel) holds
 `Arc<dyn Thinking>` and talks to Thinking only through the door.
+
+The hearing core (04.12.2026, the plan) stands below every floor, and no floor of
+ours is among its dependencies (`scripts/check-core-deps.sh` checks this with `cargo tree`). So the dictation and
+call-notes programs can take it from the public repository by tag. It holds no language of its own: what it tells a
+person comes out as a `Say`, and DuoWave words it as before (`duowave-pc`, `speech/asr/local/words.rs`). Voice and
+the computer's floor pass its modules on under their old names (`speech::vad`, `speech::asr::local`).
 
 Always-on (05.12.2026, the plan): what comes to the home from outside (a Telegram message, a
 timer's run, a work's result) is an event in one inbox (`inbox`, table `agent_inbox`), and one worker runs a

@@ -1,0 +1,15 @@
+{
+  "language": "id",
+  "status": "draft",
+  "commands": {
+    "new_line": ["baris baru", "ganti baris"],
+    "new_paragraph": ["paragraf baru", "alinea baru"],
+    "delete_last": ["hapus itu", "hapus yang tadi"],
+    "undo": ["urungkan", "batalkan"],
+    "period": ["titik"],
+    "comma": ["koma"],
+    "question_mark": ["tanda tanya"],
+    "exclamation_mark": ["tanda seru"]
+  },
+  "fillers": ["em", "emm", "ehm", "hmm"]
+}

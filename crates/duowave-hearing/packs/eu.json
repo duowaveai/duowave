@@ -1,0 +1,15 @@
+{
+  "language": "eu",
+  "status": "draft",
+  "commands": {
+    "new_line": ["lerro berria"],
+    "new_paragraph": ["paragrafo berria"],
+    "delete_last": ["ezabatu hori", "hori ezabatu"],
+    "undo": ["desegin"],
+    "period": ["puntu", "puntua"],
+    "comma": ["koma"],
+    "question_mark": ["galdera ikurra", "galdera marka"],
+    "exclamation_mark": ["harridura ikurra", "harridura marka"]
+  },
+  "fillers": ["ee", "eee", "mmm"]
+}

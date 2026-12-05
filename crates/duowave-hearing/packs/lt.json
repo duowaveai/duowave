@@ -1,0 +1,15 @@
+{
+  "language": "lt",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nauja eilutė", "iš naujos eilutės"],
+    "new_paragraph": ["nauja pastraipa", "iš naujos pastraipos"],
+    "delete_last": ["ištrink tai", "panaikink tai"],
+    "undo": ["atšaukti", "anuliuoti"],
+    "period": ["taškas"],
+    "comma": ["kablelis"],
+    "question_mark": ["klaustukas"],
+    "exclamation_mark": ["šauktukas"]
+  },
+  "fillers": ["ee", "ėė", "mm", "hm"]
+}

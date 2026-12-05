@@ -1,0 +1,13 @@
+{
+  "_": "DuoWave's edition of the hearing core (docs/plans/hearing-core-and-apps.md, «Languages as data»): every language the models know, the catalog's first and better model for each, the catalog and the language packs refreshed from the packages server and signed by the packages keys (the same as gateway/packages.pub; a test keeps them equal).",
+  "languages": "all",
+  "models": {},
+  "sources": {
+    "catalog": "https://packages.duowave.app/hearing/models.json",
+    "packs": "https://packages.duowave.app/hearing/packs.json",
+    "keys": [
+      "RWSLrNO6+oKsjiLFtnXvEFyemkMMVIscwC/dbnRVlQd2hEXbAqEk866K",
+      "RWQWdwLQeXaxLC7oU2VeyH7sJHml5GVmjJHpxa0fWGIBjgEYxYhcViKD"
+    ]
+  }
+}

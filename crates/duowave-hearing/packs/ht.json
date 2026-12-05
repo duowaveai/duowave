@@ -1,0 +1,15 @@
+{
+  "language": "ht",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nouvo liy"],
+    "new_paragraph": ["nouvo paragraf"],
+    "delete_last": ["efase sa"],
+    "undo": [],
+    "period": ["pwen"],
+    "comma": ["vigil"],
+    "question_mark": ["pwen entèwogasyon"],
+    "exclamation_mark": ["pwen eksklamasyon"]
+  },
+  "fillers": []
+}

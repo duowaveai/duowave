@@ -1041,7 +1041,8 @@ impl Chat {
                 text: cut(text),
                 channel: Some(channel.clone()),
                 device: Some(origin.device.clone()),
-                said_by: origin.who.clone(),
+                // The household's voice is anyone in the room, not a name: the line shows only where it was said.
+                said_by: origin.who.clone().filter(|_| !origin.household),
                 ..NewMessage::default()
             });
         let card = next.map(work_card);

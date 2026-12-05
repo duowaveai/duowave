@@ -12,9 +12,11 @@ import { usePanel } from '../../shell/context';
 import { tapDev } from '../../shell/dev';
 import { useOfferedVersion } from '../../updates';
 import { useVoiceAttention } from '../../voice/pending-voice';
+import { useDictationShown } from '../../voice/dictation';
+import { useMeetingsShown } from '../../voice/meetings';
 import { useStationOffer } from '../desk-widgets';
 import { Boundary } from '../../shell/slot';
-import { SET_PAGES, groupTitle, isSetPage } from './pages';
+import { SET_PAGES, groupTitle, isDeeper, isSetPage } from './pages';
 
 
 export function SettingsPlace() {
@@ -23,6 +25,10 @@ export function SettingsPlace() {
     const stationOffer = useStationOffer(panel.role.role === 'helper');
     const offered = !!useOfferedVersion() || !!stationOffer;
     const voiceAsks = useVoiceAttention();
+    // «Диктовка» and «Встречи» show once this computer's gateway says the app gave its hands and its ears: the list is
+    // drawn again then.
+    useDictationShown();
+    useMeetingsShown();
     const [devLeft, setDevLeft] = useState<number | null>(null);
     const pages = SET_PAGES.filter((page) => page.shown());
     // On a phone the address names the page: `#/settings` is the list, even when a page was open before.
@@ -72,7 +78,7 @@ export function SettingsPlace() {
             {small && (
                 <div>
                     {/* A page of its own inside a page (the spend inside «Модель»): «‹» leads back to that page. */}
-                    {panel.link.item && current!.deeper?.includes(panel.link.item) ? (
+                    {panel.link.item && isDeeper(current!, panel.link.item) ? (
                         <Back label={tr.one.pages[current!.id].title} onClick={() => panel.openItem('settings', current!.id, null, {})} />
                     ) : (
                         <Back label={tr.one.settings} onClick={() => panel.openItem('settings', '', null, {})} />

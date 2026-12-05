@@ -1,0 +1,15 @@
+{
+  "language": "tg",
+  "status": "draft",
+  "commands": {
+    "new_line": ["сатри нав"],
+    "new_paragraph": ["сархати нав"],
+    "delete_last": ["инро пок кун"],
+    "undo": [],
+    "period": ["нуқта"],
+    "comma": ["вергул"],
+    "question_mark": ["аломати савол"],
+    "exclamation_mark": ["аломати хитоб"]
+  },
+  "fillers": ["ээ", "мм", "хм"]
+}

@@ -1,0 +1,15 @@
+{
+  "language": "mt",
+  "status": "draft",
+  "commands": {
+    "new_line": ["linja ġdida"],
+    "new_paragraph": ["paragrafu ġdid"],
+    "delete_last": ["ħassar dak"],
+    "undo": [],
+    "period": ["punt"],
+    "comma": ["virgola"],
+    "question_mark": ["punt interrogattiv"],
+    "exclamation_mark": ["punt esklamattiv"]
+  },
+  "fillers": ["ehm", "mm", "hm"]
+}

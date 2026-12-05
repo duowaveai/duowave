@@ -300,7 +300,7 @@ function People({ catalog }: { catalog: AccessCatalog | null }) {
                     <div class="k-row k-set-home-wrap">
                         <span class="k-row-main">
                             <span class="k-row-t">{t.agentByVoice}</span>
-                            <span class="k-row-s">{byMode(t.agentByVoiceAbout, t.agentByVoiceAboutComputer)}</span>
+                            <span class="k-row-s">{t.agentByVoiceAbout}</span>
                         </span>
                         <div class="k-set-home-control">
                             <Select

@@ -1,0 +1,15 @@
+{
+  "language": "hu",
+  "status": "draft",
+  "commands": {
+    "new_line": ["új sor", "sortörés"],
+    "new_paragraph": ["új bekezdés"],
+    "delete_last": ["töröld ezt", "töröld ki"],
+    "undo": ["visszavonás", "vond vissza"],
+    "period": ["pont"],
+    "comma": ["vessző"],
+    "question_mark": ["kérdőjel"],
+    "exclamation_mark": ["felkiáltójel"]
+  },
+  "fillers": ["öö", "őő", "ööö", "öhm", "hmm"]
+}

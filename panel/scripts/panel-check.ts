@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { BrainView, ProviderView } from '../src/api.ts';
+import type { BrainView, MeetingLine, ProviderView } from '../src/api.ts';
 import { paintedAround } from '../src/shell/backdrop-around.ts';
 import { landingsOf, repairedLayout } from '../src/shell/desk-repair.ts';
 import { helpsSomeone, homeWindowKey, roleOf } from '../src/shell/role.ts';
@@ -57,6 +57,10 @@ import {
 } from '../src/voice/pill-model.ts';
 import type { StripInput } from '../src/voice/pill-model.ts';
 import { ISLAND_SPRINGS, SpringValue, settlingTime, springProgress } from '../src/voice/spring.ts';
+import * as dictation from '../src/voice/dictation-model.ts';
+import * as meetings from '../src/voice/meetings-model.ts';
+import type { PillState, TryState } from '../src/voice/dictation-model.ts';
+import type { DictationEvent } from '../src/api.ts';
 
 const checks: Array<[string, () => void]> = [];
 const check = (name: string, run: () => void): void => void checks.push([name, run]);
@@ -1229,6 +1233,156 @@ check('the_island_shows_a_speaker_s_question_and_keeps_its_answer_to_read', () =
     const ended = trip({ status: 'answered', ms: 3000, text: 'как дела', answer: 'Хорошо.' });
     expect(speakerTurn([ended], at + 4000)?.phase === 'answered', 'the answer stays to read');
     expect(speakerTurn([ended], at + 60_000) === null, 'and goes');
+});
+
+// ─── Dictation (docs/plans/dictation.md, Д6 and Д7) ──────────────────────────────────────────────────────────────────
+
+check('the_dictation_pill_follows_the_stream_and_goes_clear_by_itself', () => {
+    const run = (events: DictationEvent[], at = 1_000): PillState => events.reduce<PillState>((state, event) => dictation.pillNext(state, event, at), dictation.PILL_IDLE);
+    const held = run([{ type: 'listening', handsFree: false, trying: false, microphone: 'Built-in', fellBack: false }, { type: 'level', level: -20 }, { type: 'text', text: 'привет' }]);
+    expect(held.phase === 'listening' && !held.handsFree && held.text === 'привет' && held.level === -20, 'a held dictation shows its level and its words');
+    // The key held, then released quickly: the gateway says «listening» again, hands-free. The timer and the words stay.
+    const free = dictation.pillNext(held, { type: 'listening', handsFree: true, trying: false, microphone: 'Built-in', fellBack: false }, 5_000);
+    expect(free.handsFree && free.text === 'привет' && free.since === held.since, 'going hands-free keeps the timer and the words');
+    const soon = dictation.pillNext(free, { type: 'soon', left: 15 }, 6_000);
+    expect(soon.soonUntil === 21_000, 'the ceiling counts down from its seconds');
+    const done = dictation.pillNext(dictation.pillNext(soon, { type: 'finishing' }, 7_000), { type: 'done', ending: 'inserted', words: 1, seconds: 6 }, 8_000);
+    expect(done.phase === 'done' && done.until === 8_000 + dictation.DONE_FOR_MS, 'an insertion stays as long as the app keeps the window');
+    expect(dictation.pillAt(done, 8_000 + dictation.DONE_FOR_MS).phase === 'idle', 'and the page goes clear by itself');
+    const deaf = dictation.pillNext(dictation.PILL_IDLE, { type: 'done', ending: 'not_ready', words: 0, seconds: 0 }, 0);
+    expect(deaf.until === dictation.PROBLEM_FOR_MS, 'a problem stays longer');
+    expect(dictation.pillNext(dictation.PILL_IDLE, { type: 'done', ending: 'cancelled', words: 0, seconds: 0 }, 0).until === dictation.CANCELLED_FOR_MS, 'Esc only nods');
+    // After a test the app hides the pill as after a dictation, and the page goes clear with it.
+    const tried = run([{ type: 'tried', text: 'x', seconds: 1, words: 1, perMinute: 60, recognizedMs: 300, atHome: true, model: 'm' }], 0);
+    expect(tried.phase === 'tried' && dictation.pillAt(tried, dictation.DONE_FOR_MS).phase === 'idle', 'a test result goes after 2 s too');
+    // The window opened after the dictation began (its first event was missed): the level alone shows it.
+    expect(dictation.pillNext(dictation.PILL_IDLE, { type: 'level', level: -30 }, 0).phase === 'listening', 'a dictation already going on is shown');
+    expect(dictation.pillNext(dictation.pillNext(dictation.PILL_IDLE, { type: 'finishing' }, 0), { type: 'level', level: -10 }, 0).phase === 'finishing', 'a late level does not undo «Думаю…»');
+    const bars = dictation.levelBars(-60);
+    expect(bars.length === 5 && bars.every((height) => height === 0.15), 'silence is low bars');
+    expect(dictation.levelBars(0)[2] === 1 && dictation.levelBars(0)[0] < 1, 'a loud voice fills the middle bar');
+    expect(dictation.clockOf(65_000) === '01:05' && dictation.clockOf(-1) === '00:00', 'the timer is mm:ss');
+    expect(dictation.tailOf('раз два три четыре пять шесть', 12) === '…пять шесть' && dictation.tailOf('коротко', 12) === 'коротко', 'the pill shows the last words');
+});
+
+check('the_test_window_takes_only_tests', () => {
+    const ready: TryState = { phase: 'ready' };
+    const elsewhere = dictation.tryNext(ready, { type: 'listening', handsFree: false, trying: false, microphone: 'm', fellBack: false });
+    expect(elsewhere.phase === 'ready', 'a dictation in another program is not the test');
+    expect(dictation.tryNext(ready, { type: 'done', ending: 'inserted', words: 3, seconds: 2 }).phase === 'ready', 'nor is its ending');
+    const listening = dictation.tryNext(ready, { type: 'listening', handsFree: false, trying: true, microphone: 'm', fellBack: false });
+    const heard = dictation.tryNext(listening, { type: 'text', text: 'давай в среду' });
+    expect(heard.phase === 'listening' && heard.text === 'давай в среду', 'the test shows the words as they come');
+    const thinking = dictation.tryNext(heard, { type: 'finishing' });
+    expect(thinking.phase === 'thinking' && thinking.text === 'давай в среду', 'then thinks');
+    const result = dictation.tryNext(thinking, { type: 'tried', text: 'Давай в среду.', seconds: 2, words: 3, perMinute: 90, recognizedMs: 400, atHome: true, model: 'gigaam' });
+    expect(result.phase === 'result' && result.tried.recognizedMs === 400, 'and shows its result');
+    expect(dictation.tryNext(thinking, { type: 'done', ending: 'recognition_failed', words: 0, seconds: 2 }).phase === 'ended', 'a failed test says why');
+});
+
+check('the_dictation_key_is_written_as_the_gateway_and_the_app_both_read_it', () => {
+    const press = (code: string, mods: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey', boolean>> = {}) =>
+        dictation.keyFromPress({ code, ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...mods });
+    const key = (result: ReturnType<typeof press>): string | undefined => (result && 'key' in result ? result.key : undefined);
+    const problem = (result: ReturnType<typeof press>): string | undefined => (result && 'problem' in result ? result.problem : undefined);
+    expect(key(press('Space', { altKey: true, shiftKey: true })) === 'Alt+Shift+Space', 'the usual combination');
+    expect(key(press('KeyD', { ctrlKey: true, altKey: true, shiftKey: true, metaKey: true })) === 'Control+Alt+Shift+Super+D', 'the modifiers in one order, the key last');
+    expect(press('AltRight', { altKey: true }) === null, 'a modifier waits for the rest');
+    expect(problem(press('KeyA')) === 'types' && problem(press('KeyA', { shiftKey: true })) === 'types', 'a key that types is no dictation key');
+    expect(key(press('F13')) === 'F13' && problem(press('F13', { shiftKey: true })) === 'types' && problem(press('F5')) === 'types', 'only F13–F20 alone');
+    expect(problem(press('KeyV', { metaKey: true })) === 'editing' && problem(press('KeyV', { ctrlKey: true })) === 'editing', 'never the paste the dictation itself presses');
+    expect(key(press('KeyV', { metaKey: true, altKey: true })) === 'Alt+Super+V', 'with another modifier it is free');
+    // Both readers: handy-keys at the gateway, global-hotkey in the app. «[» and «`» both read, «LeftBracket» only one.
+    expect(key(press('BracketLeft', { altKey: true })) === 'Alt+[' && key(press('Backquote', { altKey: true })) === 'Alt+`', 'signs as both read them');
+    expect(problem(press('Numpad1', { altKey: true })) === 'unknown' && problem(press('IntlBackslash', { altKey: true })) === 'unknown', 'no key one reader lacks');
+    expect(dictation.keyParts('AltRight').side === 'AltRight' && dictation.keyParts('OptRight').side === 'AltRight' && dictation.keyParts('fn').side === 'Fn', 'a modifier alone, by any of its names');
+    expect(dictation.sameKey('opt+shift+space', 'Alt+Shift+Space') && !dictation.sameKey('AltRight', 'Alt+Shift+Space'), 'one key written two ways');
+    expect(!dictation.sideKeys('windows').includes('Fn') && !dictation.sideKeys('linux').includes('MetaRight') && dictation.sideKeys('mac').includes('Fn'), 'fn and right ⌘ only on a Mac');
+    expect(dictation.defaultKey('mac') === 'Alt+Shift+Space' && dictation.defaultKey('windows') === 'Control+Shift+Space', 'the usual key as the gateway has it');
+});
+
+check('dictation_has_its_settings_page_and_its_see_through_pill_page', () => {
+    const pages = source('src/screens/set/pages.tsx');
+    expect(/id: 'voice'[^\n]*\n\s*\{ id: 'dictation', icon: KDictation, Page: DictationSetPage, shown: dictationShown \}/.test(pages), '«Диктовка» follows «Голос и слух», only when the app gave its hands');
+    expect(/useDictationShown\(\)/.test(source('src/screens/set/frame.tsx')), 'the list is drawn again when the page comes');
+    for (const language of ['ru', 'en']) {
+        expect(/dictation: \{ title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
+        expect(/import dictation from '\.\/dictation';/.test(source(`src/i18n/locales/${language}/index.ts`)), `the texts are registered in ${language}`);
+    }
+    const main = source('src/main.tsx');
+    expect(/#\\\/dictation-pill/.test(main) && /<DictationPillPage /.test(main), 'the app opens the pill at #/dictation-pill');
+    expect(/\.dpill-root[^{]*\{[^}]*background: transparent !important/.test(source('src/ui/dictation-pill.css')), 'nothing but the pill is painted');
+    const pill = source('src/voice/dictation-pill.tsx');
+    // The pill only reads the stream: it never inserts, copies or changes anything. Its buttons finish the dictation.
+    expect(!/copyLastDictation|setDictation|tryDictation|new EventSource/.test(pill), 'the pill reads the stream and inserts nothing');
+    expect(/class=(?:"|\{`)dpill/.test(pill) && !/class=(?:"|\{`)pill[\s"`-]/.test(pill), 'its classes are its own, not the panel’s «.pill» chips');
+    const api = source('src/api.ts');
+    // An EventSource cannot send the sign-in header: the stream is read by fetch with it, from this computer's gateway.
+    expect(/fetch\('\/api\/v1\/dictation\/events', \{\s*headers: \{ Accept: 'text\/event-stream', \.\.\.authHeaders\(\) \}/.test(api), 'the stream signs in like every other call');
+    expect(/dictation: \(\) => ownCall<DictationView>\('GET', '\/api\/v1\/dictation'\)/.test(api), 'dictation goes to this computer past the pass');
+    expect(/pauseDictation: \(paused: boolean\) => ownCall<DictationView>\('POST', '\/api\/v1\/dictation\/pause', \{ paused \}\)/.test(api), 'the pause too');
+    const page = source('src/screens/dictation.tsx');
+    // Recording a new key, the key set now rests, else pressing it there would start a dictation; it wakes after.
+    expect(/pauseDictationKey\(true\)/.test(page) && /pauseDictationKey\(false\)/.test(page), 'the key rests while a new one is recorded');
+    // Closing «Попробовать» takes back a test still waiting, so the next dictation is inserted again.
+    expect(/hear\(null\);\s*(?:\/\/[^\n]*\n\s*)*void api\.finishDictation\(true\)/.test(page), 'the test window takes its test back on closing');
+});
+
+// ─── Call notes (docs/plans/hearing-core-and-apps.md, stage 3) ────────────────────────────────────────────────────────
+
+check('a_meeting_on_the_page_follows_the_stream', () => {
+    const line = (id: number, who: 'you' | 'others', startMs: number, text: string): MeetingLine => ({ id, who, startMs, endMs: startMs + 1_000, text });
+    let live = meetings.liveNext(null, { type: 'started', id: 'm1', startedMs: 1_000, microphone: 'Built-in', fellBack: false, systemSound: true });
+    expect(!!live && live.lines.length === 0 && live.startedMs === 1_000, 'a start shows the meeting');
+    live = meetings.liveNext(live, { type: 'line', line: line(2, 'others', 4_000, 'а это они') });
+    live = meetings.liveNext(live, { type: 'line', line: line(1, 'you', 1_500, 'привет') });
+    expect(live!.lines.map((said) => said.id).join() === '1,2', 'the two sides in the order they were said');
+    live = meetings.liveNext(live, { type: 'echo', id: 1, kept: null });
+    expect(live!.lines.length === 1 && live!.lines[0].id === 2, 'an echo of the others leaves «Вы»');
+    live = meetings.liveNext(live, { type: 'savingFailed', error: 'disk full' });
+    expect(live!.trouble?.kind === 'saving', 'a recording that cannot be written is said');
+    live = meetings.liveNext(live, { type: 'saved', lengthMs: 30_000 });
+    expect(!live!.trouble && live!.savedMs === 30_000, 'and goes once it is written again');
+    live = meetings.liveNext(live, { type: 'trackFailed', who: 'you', error: 'unplugged' });
+    live = meetings.liveNext(live, { type: 'saved', lengthMs: 60_000 });
+    expect(live!.trouble?.kind === 'track', 'a stopped microphone stays said');
+    live = meetings.liveNext(live, { type: 'finishing', pieces: 2 });
+    expect(live!.finishing === 2, '«Остановить» shows what is left');
+    expect(meetings.liveNext(live, { type: 'stopped', id: 'm1', lengthMs: 60_000, lines: 1 }) === null, 'a stop clears it');
+    expect(meetings.liveNext(null, { type: 'line', line: line(3, 'you', 0, 'x') }) === null, 'a line of a meeting not seen starting waits for the view');
+    expect(meetings.lengthOf(65_000) === '1:05' && meetings.lengthOf(3_723_000) === '1:02:03', 'the length');
+    expect(meetings.minutesOf(10_000) === 1 && meetings.minutesOf(125_000) === 2, 'whole minutes, at least one');
+});
+
+check('the_notes_are_drawn_as_text_never_as_html', () => {
+    const blocks = meetings.notesBlocks('# Планёрка\n\n## Решения\n- **Запуск** в пятницу\n  - вторым пунктом\n- [ ] Позвонить клиенту\n- [x] Отправить счёт\nПросто строка <b>');
+    expect(blocks[0].kind === 'heading' && blocks[0].text === 'Решения', 'the title is the page’s, the rest begins with its heading');
+    expect(blocks[1].kind === 'item' && blocks[1].depth === 0 && blocks[2].kind === 'item' && blocks[2].depth === 1, 'points and their depth');
+    expect(blocks[3].kind === 'item' && blocks[3].done === false && blocks[4].kind === 'item' && blocks[4].done === true, 'tasks with their box');
+    expect(blocks[5].kind === 'text' && blocks[5].text === 'Просто строка <b>', 'a line stays text, tags and all');
+    const parts = meetings.strongParts('**Запуск** в пятницу');
+    expect(parts.length === 2 && parts[0].strong && parts[0].text === 'Запуск' && !parts[1].strong, 'bold kept');
+    expect(meetings.strongParts('a ** b').length === 1, 'an unclosed mark stays');
+    expect(meetings.notesBody('# T\n\nbody') === 'body' && meetings.notesBody('no title') === 'no title', 'the body without its title');
+});
+
+check('meetings_have_their_settings_page_after_dictation', () => {
+    const pages = source('src/screens/set/pages.tsx');
+    expect(
+        /\{ id: 'dictation'[^\n]*\n\s*\{ id: 'meetings', icon: KMeetings, Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' \}/.test(pages),
+        '«Встречи» follow «Диктовка», only when the app gave its ears, a meeting deeper',
+    );
+    const frame = source('src/screens/set/frame.tsx');
+    expect(/useMeetingsShown\(\)/.test(frame) && /isDeeper\(/.test(frame), 'the list is drawn again when the page comes, a meeting leads back to it');
+    for (const language of ['ru', 'en']) {
+        expect(/meetings: \{ title:/.test(source(`src/i18n/locales/${language}/one.ts`)), `the page has its title in ${language}`);
+        expect(/import meetings from '\.\/meetings';/.test(source(`src/i18n/locales/${language}/index.ts`)), `the texts are registered in ${language}`);
+    }
+    const api = source('src/api.ts');
+    expect(/fetch\('\/api\/v1\/meetings\/events', \{\s*headers: \{ Accept: 'text\/event-stream', \.\.\.authHeaders\(\) \}/.test(api), 'the stream signs in like every other call');
+    expect(/meetings: \(\) => ownCall<MeetingsView>\('GET', '\/api\/v1\/meetings'\)/.test(api), 'call notes go to this computer past the pass');
+    // The notes are the model's words: drawn as text, never put in as HTML.
+    expect(!/dangerouslySetInnerHTML|innerHTML/.test(source('src/screens/meetings.tsx')), 'no HTML from the notes');
 });
 
 let failed = 0;

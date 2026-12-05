@@ -788,6 +788,32 @@ export async function workshopChat(draft: string, message: string, fresh: boolea
     await readEvents(response, onEvent);
 }
 
+/**
+ * What dictation shows (`GET /api/v1/dictation/events`, server-sent events), until the stream ends or `signal` aborts.
+ * An EventSource cannot send the sign-in header, so the stream is read by fetch, like the answers above; it always goes
+ * to this computer's own gateway, past the pass. `opened`: the gateway took the stream (its first line is a comment).
+ */
+export async function dictationEvents(onEvent: (event: DictationEvent) => void, signal: AbortSignal, opened?: () => void): Promise<void> {
+    const response = await fetch('/api/v1/dictation/events', {
+        headers: { Accept: 'text/event-stream', ...authHeaders() },
+        signal,
+        cache: 'no-store',
+    });
+    if (response.ok) opened?.();
+    await readEvents(response, onEvent);
+}
+
+/** What call notes show (`GET /api/v1/meetings/events`), read as dictation's are: this computer's own gateway. */
+export async function meetingEvents(onEvent: (event: MeetingEvent) => void, signal: AbortSignal, opened?: () => void): Promise<void> {
+    const response = await fetch('/api/v1/meetings/events', {
+        headers: { Accept: 'text/event-stream', ...authHeaders() },
+        signal,
+        cache: 'no-store',
+    });
+    if (response.ok) opened?.();
+    await readEvents(response, onEvent);
+}
+
 export type OnLimit = 'ask' | 'alice' | 'say';
 
 export interface BrainPick {
@@ -1006,6 +1032,206 @@ export interface WindowsNetworkView {
     likelyClosed: boolean;
     advice?: string;
 }
+
+// ─── Dictation (docs/plans/dictation.md; crates/duowave-pc/src/dictation/routes.rs) ─────────────────────────────────
+
+/** What hears a dictation: this computer, or the cloud set up for hearing (never the cloud unless chosen). */
+export type DictationHearing = 'home' | 'cloud';
+
+/**
+ * This computer's dictation settings (`dictation`): `PUT /api/v1/dictation` takes them whole. `key` is a combination
+ * (`Alt+Shift+Space`; modifiers `Control`, `Alt`, `Shift`, `Super`) or a modifier alone (`AltRight`, `MetaRight`,
+ * `ControlRight`, `Fn`). `language` null: the home's; `microphone` null: «Автоматически».
+ */
+export interface DictationSettings {
+    on: boolean;
+    key: string;
+    sounds: boolean;
+    language: string | null;
+    hearing: DictationHearing;
+    microphone: string | null;
+    /** Typed letter by letter instead of pasted. */
+    typing: boolean;
+    /** Spoken commands («новая строка», «точка» said alone) act instead of being written. */
+    commands: boolean;
+    /** The pill on screen while dictating. */
+    pill: boolean;
+}
+
+/** Whether a choice can hear now, with what, or why not. */
+export interface DictationHearingState {
+    ready: boolean;
+    model?: string;
+    why?: 'noHome' | 'notReady' | 'noCloud';
+}
+
+export interface DictationMicrophone {
+    id: string;
+    name: string;
+    builtIn: boolean;
+    bluetooth: boolean;
+    default: boolean;
+}
+
+/**
+ * `GET /api/v1/dictation`: only a caller on this computer with the settings right. `app` false: the desktop app gave no
+ * hands (a server, Docker, the speaker), and there is no dictation here.
+ */
+export interface DictationView {
+    app: boolean;
+    os: 'mac' | 'windows' | 'linux';
+    settings: DictationSettings;
+    /** The key as the app watches it now; none while it is not watched. */
+    keyKind?: 'modifier' | 'combination';
+    /** Why the key is not watched: another program holds it, no Accessibility. */
+    keyProblem?: string;
+    /** Accessibility on a Mac (always true elsewhere): without it the text only goes to the clipboard. */
+    trusted: boolean;
+    dictating: boolean;
+    home: DictationHearingState;
+    cloud: DictationHearingState;
+    microphones: DictationMicrophone[];
+}
+
+/** How a dictation ended: where the text went, or why nothing went in. */
+export type DictationEnding =
+    | 'inserted'
+    | 'inserted_kept'
+    | 'copied'
+    | 'password_field'
+    | 'field_changed'
+    | 'no_permission'
+    | 'elevated'
+    | 'paste_by_hand'
+    | 'failed'
+    | 'nothing_heard'
+    | 'cancelled'
+    | 'no_home'
+    | 'not_ready'
+    | 'no_cloud'
+    | 'no_microphone'
+    | 'recognition_failed';
+
+/** The last dictation, in the gateway's memory until the app restarts. */
+export interface DictationLast {
+    text: string;
+    at: string;
+    ending: DictationEnding;
+    seconds: number;
+    words: number;
+    language?: string;
+}
+
+/** What the pill hears (`GET /api/v1/dictation/events`, this computer only). `level` is dBFS, about 20 a second. */
+export type DictationEvent =
+    | { type: 'listening'; handsFree: boolean; trying: boolean; microphone: string; fellBack: boolean }
+    | { type: 'level'; level: number }
+    | { type: 'text'; text: string }
+    | { type: 'soon'; left: number }
+    | { type: 'finishing' }
+    | { type: 'done'; ending: DictationEnding; words: number; seconds: number }
+    | {
+          type: 'tried';
+          text: string;
+          seconds: number;
+          words: number;
+          perMinute: number;
+          recognizedMs: number;
+          atHome: boolean;
+          model: string;
+      };
+
+// ─── Call notes (docs/plans/hearing-core-and-apps.md, stage 3; crates/duowave-pc/src/meetings/routes.rs) ───────────
+
+/**
+ * This computer's call notes settings (`meetings`): `PUT /api/v1/meetings` takes them whole. `systemSound`: what the
+ * computer plays is recorded too (the others in a call); `microphone` null: «Автоматически»; `language` null: the
+ * home's; `template`: the notes' kind; `notesAtEnd`: the notes are written as soon as a meeting stops.
+ */
+export interface MeetingsSettings {
+    systemSound: boolean;
+    microphone: string | null;
+    hearing: DictationHearing;
+    language: string | null;
+    template: string;
+    notesAtEnd: boolean;
+}
+
+/** A line of a meeting's transcript: «Вы» (`you`, the microphone) or «Собеседники» (`others`, what the computer plays). */
+export interface MeetingLine {
+    id: number;
+    who: 'you' | 'others';
+    startMs: number;
+    endMs: number;
+    text: string;
+}
+
+/** The meeting being recorded now. */
+export interface MeetingRecorder {
+    id: string;
+    startedMs: number;
+    microphone: string;
+    fellBack: boolean;
+    systemSound: boolean;
+    /** Why what the computer plays is not recorded, when it was asked for. */
+    withoutSystemSound?: string;
+    lines: MeetingLine[];
+}
+
+/** A meeting in the list. `state`: `recording`, `finished`, or `cut` (a stop cut it short; what was saved is kept). */
+export interface MeetingListed {
+    id: string;
+    started: string;
+    ended?: string;
+    lengthMs: number;
+    language?: string;
+    state: 'recording' | 'finished' | 'cut';
+    /** The notes' title. */
+    title?: string;
+    /** The notes' kind, when there are notes. */
+    notes?: string;
+    /** The notes are being written now. */
+    writing: boolean;
+}
+
+/** A meeting whole: the transcript and the notes in Markdown. */
+export interface MeetingWhole extends MeetingListed {
+    lines: MeetingLine[];
+    text?: string;
+}
+
+/**
+ * `GET /api/v1/meetings`: only a caller on this computer with the settings right. `app` false: the desktop app gave no
+ * ears (a server, Docker, the speaker), and there are no meetings here. `writer`: the model that writes the notes
+ * («Мозг», the smart one); none when it is not set up.
+ */
+export interface MeetingsView {
+    app: boolean;
+    os: 'mac' | 'windows' | 'linux';
+    settings: MeetingsSettings;
+    systemSound: { supported: boolean; why?: string };
+    home: DictationHearingState;
+    cloud: DictationHearingState;
+    microphones: DictationMicrophone[];
+    recording?: MeetingRecorder;
+    writer?: { model?: string; inCloud: boolean };
+    templates: string[];
+    meetings: MeetingListed[];
+}
+
+/** What the page hears while a meeting goes and its notes are written (`GET /api/v1/meetings/events`). */
+export type MeetingEvent =
+    | { type: 'started'; id: string; startedMs: number; microphone: string; fellBack: boolean; systemSound: boolean }
+    | { type: 'line'; line: MeetingLine }
+    | { type: 'echo'; id: number; kept: MeetingLine | null }
+    | { type: 'missed'; who: 'you' | 'others'; startMs: number; endMs: number }
+    | { type: 'saved'; lengthMs: number }
+    | { type: 'savingFailed'; error: string }
+    | { type: 'trackFailed'; who: 'you' | 'others'; error: string }
+    | { type: 'finishing'; pieces: number }
+    | { type: 'stopped'; id: string; lengthMs: number; lines: number }
+    | { type: 'failed'; error: string }
+    | { type: 'notes'; id: string; state: 'writing' | 'done' | 'failed'; error: string | null };
 
 /** Облачный слух и голос колонки (`/api/v1/speech/cloud`, docs/plans/speaker-alone.md). */
 export type CloudService = 'openai' | 'groq' | 'custom' | 'off';
@@ -5464,6 +5690,37 @@ export const api = {
     /** Окно-подсказка рядом с «Системными настройками»: показать или закрыть. */
     permissionGuide: (item: PermissionItem, show: boolean) =>
         ownCall<{ shown: boolean }>('POST', `/api/v1/permissions/${item}/guide`, { show }),
+    // Dictation (docs/plans/dictation.md): always this computer's own gateway, past the pass. The key, the microphone
+    // and the words are this machine's; the gateway takes only a caller on it with the settings right.
+    dictation: () => ownCall<DictationView>('GET', '/api/v1/dictation'),
+    /** The whole settings object; 400 for a key that types or an unknown language, 409 without the app. */
+    setDictation: (settings: DictationSettings) => ownCall<DictationView>('PUT', '/api/v1/dictation', settings),
+    /** «Попробовать»: the next dictation is shown, never inserted; `now` starts it at once, hands-free. */
+    tryDictation: (now: boolean) => ownCall<{ waiting: boolean; ending?: DictationEnding }>('POST', '/api/v1/dictation/try', { now }),
+    /** The stop button: finish and insert, or `cancel` and drop it (and a «Попробовать» still waiting). */
+    finishDictation: (cancel: boolean) => ownCall<DictationView>('POST', '/api/v1/dictation/finish', { cancel }),
+    /** The key set now rests while the key window records a new one: pressing it starts no dictation. 60 s at most. */
+    pauseDictation: (paused: boolean) => ownCall<DictationView>('POST', '/api/v1/dictation/pause', { paused }),
+    /** The system's Accessibility question, or (`open`, a Mac) its list in System Settings. */
+    trustDictation: (open: boolean) => ownCall<DictationView>('POST', '/api/v1/dictation/trust', { open }),
+    lastDictation: () => ownCall<DictationLast | null>('GET', '/api/v1/dictation/last'),
+    copyLastDictation: () => ownCall<{ copied: boolean }>('POST', '/api/v1/dictation/last/copy', {}),
+    // Call notes (docs/plans/hearing-core-and-apps.md, stage 3): this computer's own gateway, as dictation. The sound,
+    // the transcript and the notes stay on this machine; only the notes' model may be in the cloud.
+    meetings: () => ownCall<MeetingsView>('GET', '/api/v1/meetings'),
+    /** The whole settings object; 400 for an unknown language or kind of notes. */
+    setMeetings: (settings: MeetingsSettings) => ownCall<MeetingsView>('PUT', '/api/v1/meetings', settings),
+    /** «Начать запись»: 409 when nothing hears, a meeting goes already, or the microphone would not open. */
+    startMeeting: () => ownCall<MeetingsView>('POST', '/api/v1/meetings/start', {}),
+    /** «Остановить»: the last pieces are recognised, then the meeting is saved. */
+    stopMeeting: () => ownCall<{ id: string; lengthMs: number; lines: number }>('POST', '/api/v1/meetings/stop', {}),
+    meeting: (id: string) => ownCall<MeetingWhole>('GET', `/api/v1/meetings/${encodeURIComponent(id)}`),
+    deleteMeeting: (id: string) => ownCall<MeetingsView>('DELETE', `/api/v1/meetings/${encodeURIComponent(id)}`),
+    /** «Сделать заметки»: `template` none — the one in the settings. Answers when they are written (a few minutes at most). */
+    meetingNotes: (id: string, template?: string) =>
+        ownCall<{ template: string; text: string }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/notes`, template ? { template } : {}),
+    /** «Показать в папке»: the meeting's folder in Finder or Explorer. */
+    revealMeeting: (id: string) => ownCall<{ shown: boolean }>('POST', `/api/v1/meetings/${encodeURIComponent(id)}/reveal`, {}),
     /** «Безопасность Windows» на странице, где Smart App Control: решает человек, шлюз ничего не меняет. */
     openWindowsSecurity: () => ownCall<{ opened: boolean }>('POST', '/api/v1/system/windows-security/open', {}),
     /** `password` — свой пароль root колонки, когда пустой не подошёл: шлюз хранит его зашифрованным, только если подошёл. */

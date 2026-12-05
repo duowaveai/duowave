@@ -1,0 +1,45 @@
+{
+  "id": "daily_standup",
+  "purpose": "Time-boxed daily updates of an engineering or product team.",
+  "sections": [
+    {
+      "id": "date",
+      "heading": "Date",
+      "instruction": "The meeting's date, as YYYY-MM-DD.",
+      "format": "line"
+    },
+    {
+      "id": "attendees",
+      "heading": "Attendees",
+      "instruction": "The participants present.",
+      "format": "list"
+    },
+    {
+      "id": "yesterday",
+      "heading": "Yesterday",
+      "instruction": "What each person completed yesterday, in short points.",
+      "format": "table",
+      "columns": ["Owner", "Completed work"]
+    },
+    {
+      "id": "today",
+      "heading": "Today",
+      "instruction": "The work each person plans for today, in short points.",
+      "format": "table",
+      "columns": ["Owner", "Planned work"]
+    },
+    {
+      "id": "blockers",
+      "heading": "Blockers",
+      "instruction": "Any impediments, with their owner when known.",
+      "format": "table",
+      "columns": ["Owner", "Blocker", "Impact"]
+    },
+    {
+      "id": "notes",
+      "heading": "Notes",
+      "instruction": "Optional quick notes or announcements.",
+      "format": "paragraph"
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "language": "hy",
+  "status": "draft",
+  "commands": {
+    "new_line": ["նոր տող"],
+    "new_paragraph": ["նոր պարբերություն"],
+    "delete_last": ["ջնջիր դա", "ջնջիր"],
+    "undo": [],
+    "period": ["վերջակետ"],
+    "comma": ["ստորակետ"],
+    "question_mark": ["հարցական նշան"],
+    "exclamation_mark": ["բացականչական նշան"]
+  },
+  "fillers": [],
+  "marks": {"period": "։"}
+}

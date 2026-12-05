@@ -14,9 +14,10 @@ pc = []
 webrtc = ["pc", "dep:webrtc", "dep:rtc"]
 # Calls through a LiveKit room: LiveKit's Rust SDK, which downloads a prebuilt libwebrtc at build time.
 livekit = ["pc", "dep:livekit", "duowave-apps/livekit"]
-# Recognition on this computer itself (speech/asr/local): GigaAM, Parakeet and Whisper as GGUF through transcribe.cpp,
-# in a worker process of the program. transcribe.cpp compiles from C++ source: cmake and a C++ toolchain.
-local-asr = ["pc", "duowave-base/local-asr", "dep:transcribe-cpp"]
+# Recognition on this computer itself (the hearing core's local/, speech/asr/local here): GigaAM, Parakeet and Whisper
+# as GGUF through transcribe.cpp, in a worker process of the program. transcribe.cpp compiles from C++ source: cmake
+# and a C++ toolchain.
+local-asr = ["pc", "duowave-base/local-asr", "duowave-hearing/local"]
 yandex-station = ["duowave-ears/yandex-station", "duowave-apps/yandex-station", "duowave-home/yandex-station"]
 # What the tests of the program take from this one.
 testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-ears/testing", "duowave-apps/testing", "duowave-home/testing"]
@@ -30,6 +31,14 @@ duowave-brain = { path = "../duowave-brain" }
 duowave-ears = { path = "../duowave-ears" }
 duowave-apps = { path = "../duowave-apps" }
 duowave-home = { path = "../duowave-home" }
+# The hearing core: recognition on this computer (speech/asr/local), the free space on a disk.
+duowave-hearing = { path = "../duowave-hearing" }
+# The hearing core's dictation (src/dictation): the key's gestures, the pieces, the joining. Its key watch and
+# insertion are the app's (features `keys`, `insert`), not the gateway's.
+duowave-dictation = { path = "../duowave-dictation" }
+# The hearing core's call notes (src/meetings): a meeting's two tracks recorded and written down, its folder, its index
+# and its notes. The microphone and what the computer plays are the app's (`duowave-capture`), not the gateway's.
+duowave-meetings = { path = "../duowave-meetings" }
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
@@ -61,11 +70,10 @@ serde.workspace = true
 serde_json.workspace = true
 tar.workspace = true
 thiserror.workspace = true
-# Recognition on this computer (feature local-asr): its processor everywhere, Metal on a Mac with Apple Silicon (the
-# target table below). Pinned: the engine is young (0.x), a new one is taken knowingly.
-transcribe-cpp = { version = "=0.4.1", default-features = false, optional = true }
 tokio.workspace = true
 tokio-rustls.workspace = true
+# The dictation's events for the pill as a stream (dictation/routes.rs).
+tokio-stream.workspace = true
 tokio-tungstenite.workspace = true
 tokio-util.workspace = true
 tower.workspace = true
@@ -92,16 +100,10 @@ sha2.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 
-# On every system, not only Unix: the local recognition worker on Windows takes its stdout through the C runtime
-# (libc::dup, dup2, get_osfhandle in speech/asr/local/worker.rs) and leaves with libc::_exit, as before the move into
-# crates, when the gateway's `pc` brought libc everywhere. The 0.19.0 release's Windows app build failed without it.
+# The processes and the system's numbers on Unix (voice_lab/, mcp/programs.rs). The recognition worker's own use of
+# it on Windows went with the worker into the hearing core (crates/duowave-hearing).
 [dependencies.libc]
 workspace = true
-
-# Metal on Apple Silicon. An Intel Mac stays on its processor: ggml's Metal shaders hang there on some AMD cards
-# (as Handy found), and Metal buys little at these models' sizes.
-[target."cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))".dependencies]
-transcribe-cpp = { version = "=0.4.1", default-features = false, features = ["metal"], optional = true }
 
 # The built-in agent's Linux machine on a Mac (own_agent/machine_macos.rs): Apple's Virtualization.framework, its queue
 # and its callbacks.

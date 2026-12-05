@@ -1,0 +1,16 @@
+{
+  "language": "fa",
+  "status": "draft",
+  "commands": {
+    "new_line": ["خط جدید", "سطر جدید"],
+    "new_paragraph": ["پاراگراف جدید", "بند جدید"],
+    "delete_last": ["پاکش کن", "اینو پاک کن", "این را پاک کن"],
+    "undo": [],
+    "period": ["نقطه"],
+    "comma": ["ویرگول", "کاما"],
+    "question_mark": ["علامت سوال", "علامت سؤال"],
+    "exclamation_mark": ["علامت تعجب"]
+  },
+  "fillers": ["ممم", "اممم"],
+  "marks": {"comma": "،", "question_mark": "؟"}
+}

@@ -86,6 +86,8 @@ import setChar from './setChar';
 import setAgent from './setAgent';
 import setHome from './setHome';
 import device from './device';
+import dictation from './dictation';
+import meetings from './meetings';
 
 const ru = {
     common,
@@ -173,6 +175,8 @@ const ru = {
     setAgent,
     setHome,
     device,
+    dictation,
+    meetings,
 };
 
 export type Messages = typeof ru;

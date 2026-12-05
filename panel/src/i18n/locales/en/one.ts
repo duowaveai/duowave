@@ -32,6 +32,8 @@ const en: Translation<typeof ru> = {
         overview: { title: 'Overview', lead: 'Whether everything works and what is connected.' },
         model: { title: 'Model', lead: 'Which AI answers and how you pay for it.' },
         voice: { title: 'Voice and hearing', lead: 'How DuoWave hears you and the voice it answers with.' },
+        dictation: { title: 'Dictation', lead: 'Speak, and the text goes where the cursor is, in any program.' },
+        meetings: { title: 'Meetings', lead: 'Calls and meetings recorded: the transcript and the notes stay on this computer.' },
         character: { title: 'Character', lead: 'Who answers, its manner and its word.' },
         memory: { title: 'Memory', lead: 'What DuoWave remembers about you and the home.' },
         agent: { title: 'Agent', lead: 'Does works on its own: searches, reads, writes.' },

@@ -1,0 +1,15 @@
+{
+  "language": "et",
+  "status": "draft",
+  "commands": {
+    "new_line": ["uus rida", "reavahetus"],
+    "new_paragraph": ["uus lõik"],
+    "delete_last": ["kustuta see", "kustuta ära"],
+    "undo": ["võta tagasi"],
+    "period": ["punkt"],
+    "comma": ["koma"],
+    "question_mark": ["küsimärk"],
+    "exclamation_mark": ["hüüumärk"]
+  },
+  "fillers": ["ee", "eee", "hmm"]
+}

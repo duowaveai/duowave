@@ -1,0 +1,16 @@
+{
+  "language": "pa",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ਨਵੀਂ ਲਾਈਨ", "ਨਵੀਂ ਸਤਰ"],
+    "new_paragraph": ["ਨਵਾਂ ਪੈਰ੍ਹਾ", "ਨਵਾਂ ਪੈਰਾ"],
+    "delete_last": ["ਉਹ ਮਿਟਾਓ", "ਇਹ ਮਿਟਾਓ"],
+    "undo": ["ਅਣਕੀਤਾ ਕਰੋ"],
+    "period": ["ਡੰਡੀ", "ਪੂਰਨ ਵਿਰਾਮ"],
+    "comma": ["ਕਾਮਾ", "ਅਲਪ ਵਿਰਾਮ"],
+    "question_mark": ["ਪ੍ਰਸ਼ਨ ਚਿੰਨ੍ਹ", "ਸਵਾਲੀਆ ਨਿਸ਼ਾਨ"],
+    "exclamation_mark": ["ਵਿਸਮਿਕ ਚਿੰਨ੍ਹ"]
+  },
+  "fillers": [],
+  "marks": {"period": "।"}
+}

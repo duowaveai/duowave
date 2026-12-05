@@ -1,0 +1,15 @@
+{
+  "language": "bs",
+  "status": "draft",
+  "commands": {
+    "new_line": ["novi red"],
+    "new_paragraph": ["novi pasus", "novi paragraf"],
+    "delete_last": ["izbriši to", "obriši to"],
+    "undo": ["poništi", "poništi to"],
+    "period": ["tačka"],
+    "comma": ["zarez"],
+    "question_mark": ["upitnik"],
+    "exclamation_mark": ["uzvičnik"]
+  },
+  "fillers": ["ee", "eee", "hm", "mmm"]
+}

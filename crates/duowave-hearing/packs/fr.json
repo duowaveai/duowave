@@ -1,0 +1,15 @@
+{
+  "language": "fr",
+  "status": "draft",
+  "commands": {
+    "new_line": ["à la ligne", "nouvelle ligne", "saut de ligne"],
+    "new_paragraph": ["nouveau paragraphe"],
+    "delete_last": ["efface ça", "supprime ça", "supprimer ça"],
+    "undo": ["annule ça", "annuler ça"],
+    "period": ["point"],
+    "comma": ["virgule"],
+    "question_mark": ["point d'interrogation"],
+    "exclamation_mark": ["point d'exclamation"]
+  },
+  "fillers": ["euh", "heu", "hum", "hmm"]
+}

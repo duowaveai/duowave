@@ -514,7 +514,7 @@ impl AgentByVoice {
 pub const HOUSEHOLD: SettingDefinition<Household> = SettingDefinition {
     key: "household",
     scope: SettingScope::Global,
-    description: "Права голоса дома, пока говорящий не узнан",
+    description: "Что можно просить голосом, пока говорящий не узнан",
     sensitive: false,
     parse: |value| {
         let object = value.as_object()?;

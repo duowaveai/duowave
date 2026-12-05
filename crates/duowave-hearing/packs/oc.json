@@ -1,0 +1,15 @@
+{
+  "language": "oc",
+  "status": "draft",
+  "commands": {
+    "new_line": ["linha novèla", "a la linha"],
+    "new_paragraph": ["paragraf novèl"],
+    "delete_last": ["escafa aquò"],
+    "undo": ["anullar"],
+    "period": ["punt"],
+    "comma": ["virgula"],
+    "question_mark": ["punt d'interrogacion"],
+    "exclamation_mark": ["punt d'exclamacion"]
+  },
+  "fillers": ["euh", "hum"]
+}

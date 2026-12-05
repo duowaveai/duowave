@@ -39,6 +39,7 @@ import { AppShareHost } from './frame/share';
 import { MediaViewerHost } from './media/viewer';
 import { initLanguage, useLanguage } from './i18n';
 import { VoiceStripPage } from './screens/voice-strip';
+import { DictationPillPage } from './voice/dictation-pill';
 import { GuidePage } from './screens/guide';
 import type { PermissionItem } from './api';
 
@@ -50,6 +51,9 @@ applyTheme();
 const screen = /^#\/screen\/([^/?]+)/.exec(location.hash);
 // Полоса поверх окон (screens/voice-strip.tsx): своё окно приложения, пока идёт разговор с ухом приложения.
 const strip = /^#\/voice-strip/.test(location.hash);
+// The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own small window over the
+// windows while a dictation goes on.
+const dictationPill = /^#\/dictation-pill/.test(location.hash);
 // Окно-подсказка рядом с «Системными настройками» Mac (screens/guide.tsx): своё окно приложения, пока человек включает
 // разрешение.
 const guide = /^#\/guide\/(localNetwork|microphone)\b/.exec(location.hash);
@@ -61,6 +65,7 @@ const guide = /^#\/guide\/(localNetwork|microphone)\b/.exec(location.hash);
 function Root() {
     const language = useLanguage();
     if (strip) return <VoiceStripPage key={language} />;
+    if (dictationPill) return <DictationPillPage key={language} />;
     if (guide) return <GuidePage key={language} item={guide[1] as PermissionItem} />;
     return screen ? (
         <ScreenPage key={language} id={decodeURIComponent(screen[1])} />

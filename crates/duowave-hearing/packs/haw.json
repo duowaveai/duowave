@@ -1,0 +1,15 @@
+{
+  "language": "haw",
+  "status": "draft",
+  "commands": {
+    "new_line": ["laina hou"],
+    "new_paragraph": ["paukū hou"],
+    "delete_last": ["e holoi i kēlā", "holoi i kēlā"],
+    "undo": [],
+    "period": ["kiko kahi"],
+    "comma": ["koma"],
+    "question_mark": ["kiko nīnau"],
+    "exclamation_mark": ["kiko pūʻiwa"]
+  },
+  "fillers": []
+}

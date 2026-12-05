@@ -1,0 +1,221 @@
+/* The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own see-through window over
+   every window. The page paints nothing but the pill, a dark capsule 300 × 48 CSS px, 4 px under the top edge in the
+   middle of the window (at least 320 × 64: the rest is room for its shadow). Dark in any theme, as the voice island
+   (ui/pill.css): lime is the microphone's and the main button's, amber the clipboard's and the near ceiling's. Classes
+   «dpill»: the panel has its own «.pill» chips (glass.css). */
+html:has(.dpill-root),
+body:has(.dpill-root) {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: transparent !important;
+}
+
+.dpill-root {
+    position: fixed;
+    inset: 0;
+    box-sizing: border-box;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    padding-top: 4px;
+    overflow: hidden;
+    background: transparent;
+    pointer-events: none;
+}
+
+.dpill {
+    --dpill-bg: #0c0c0b;
+    --dpill-text: #f5f3f1;
+    --dpill-sub: rgba(245, 243, 241, 0.62);
+    --dpill-lime: #b6f36a;
+    --dpill-amber: #f59e0b;
+    --dpill-red: #f87171;
+    box-sizing: border-box;
+    width: 300px;
+    height: 48px;
+    padding: 0 10px 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    border-radius: var(--k-r-pill, 999px);
+    background: var(--dpill-bg);
+    color: var(--dpill-text);
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.08),
+        0 3px 8px rgba(0, 0, 0, 0.28);
+    font-family: var(--font, Inter, system-ui, -apple-system, 'Segoe UI', sans-serif);
+    font-size: 14px;
+    line-height: 20px;
+    text-align: left;
+    user-select: none;
+    -webkit-user-select: none;
+    pointer-events: auto;
+    /* Only its start: an entrance that keeps its end leaves the text on a layer rastered mid-move (ui/pill.css). */
+    animation: dpill-in 0.18s cubic-bezier(0.2, 0.9, 0.25, 1) backwards;
+}
+
+@keyframes dpill-in {
+    from {
+        opacity: 0;
+        transform: translateY(-4px) scale(0.98);
+    }
+}
+
+/* «Слушаю…»: five bars of the microphone's level. */
+.dpill-bars {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    height: 20px;
+}
+.dpill-bars > i {
+    display: block;
+    width: 3px;
+    height: 20px;
+    border-radius: 2px;
+    background: var(--dpill-lime);
+    transform-origin: center;
+    transition: transform 0.08s linear;
+}
+
+.dpill-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+.dpill-text.is-hint {
+    color: var(--dpill-sub);
+}
+/* How it ended: up to two lines, the pill keeps its height. */
+.dpill.is-done .dpill-text,
+.dpill.is-tried .dpill-text {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    font-size: 13px;
+    line-height: 16px;
+}
+
+/* Hands-free: the timer, amber with the seconds left when the ceiling is near. */
+.dpill-time {
+    flex: none;
+    font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+    font-size: 12px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    color: var(--dpill-sub);
+}
+.dpill-time.is-soon {
+    color: var(--dpill-amber);
+}
+
+.dpill button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+.dpill button:focus-visible {
+    outline: 2px solid var(--dpill-lime);
+    outline-offset: 2px;
+}
+/* Stop: the text goes in. */
+.dpill-stop {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--dpill-lime);
+    color: var(--dpill-bg);
+}
+.dpill-stop > span {
+    width: 10px;
+    height: 10px;
+    border-radius: 2px;
+    background: currentColor;
+}
+/* ✕: dropped, nothing goes in. */
+.dpill-x {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--dpill-sub);
+}
+.dpill-x:hover {
+    background: color-mix(in srgb, var(--dpill-text) 10%, transparent);
+    color: var(--dpill-text);
+}
+
+/* «Думаю…». */
+.dpill-dots {
+    flex: none;
+    display: inline-flex;
+    gap: 4px;
+}
+.dpill-dots > i {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--dpill-lime);
+    animation: dpill-dot 1s ease-in-out infinite;
+}
+.dpill-dots > i:nth-child(2) {
+    animation-delay: 0.15s;
+}
+.dpill-dots > i:nth-child(3) {
+    animation-delay: 0.3s;
+}
+@keyframes dpill-dot {
+    0%,
+    100% {
+        opacity: 0.3;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
+/* The mark of how it ended. */
+.dpill-mark {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+}
+.dpill-mark.is-inserted {
+    background: var(--dpill-lime);
+    color: var(--dpill-bg);
+}
+.dpill-mark.is-clipboard {
+    background: color-mix(in srgb, var(--dpill-amber) 18%, transparent);
+    color: var(--dpill-amber);
+}
+.dpill-mark.is-problem {
+    background: color-mix(in srgb, var(--dpill-red) 18%, transparent);
+    color: var(--dpill-red);
+}
+.dpill-mark.is-quiet {
+    background: color-mix(in srgb, var(--dpill-text) 10%, transparent);
+    color: var(--dpill-sub);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .dpill,
+    .dpill-dots > i {
+        animation: none;
+    }
+    .dpill-bars > i {
+        transition: none;
+    }
+}

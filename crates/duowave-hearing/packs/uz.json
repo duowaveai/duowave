@@ -1,0 +1,15 @@
+{
+  "language": "uz",
+  "status": "draft",
+  "commands": {
+    "new_line": ["yangi qator", "янги қатор"],
+    "new_paragraph": ["yangi xatboshi", "янги хатбоши"],
+    "delete_last": ["buni oʻchir", "buni o'chir", "буни ўчир"],
+    "undo": ["bekor qil", "бекор қил"],
+    "period": ["nuqta", "нуқта"],
+    "comma": ["vergul", "вергул"],
+    "question_mark": ["soʻroq belgisi", "so'roq belgisi", "сўроқ белгиси"],
+    "exclamation_mark": ["undov belgisi", "ундов белгиси"]
+  },
+  "fillers": ["eee", "эээ", "hmm"]
+}

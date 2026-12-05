@@ -1,0 +1,15 @@
+{
+  "language": "la",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nova linea"],
+    "new_paragraph": ["nova paragraphus"],
+    "delete_last": ["dele hoc", "dele illud"],
+    "undo": [],
+    "period": ["punctum"],
+    "comma": ["comma"],
+    "question_mark": ["signum interrogationis"],
+    "exclamation_mark": ["signum exclamationis"]
+  },
+  "fillers": []
+}

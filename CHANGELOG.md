@@ -3,7 +3,30 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
-## Unreleased
+## 0.27.0 — 05.12.2026
+
+- **Meetings: a call recorded and written down.** "Settings → Meetings" in the app on a computer. "Start recording"
+  records your microphone and the computer's sound, that is the others in Zoom, Meet or Telegram, and writes the
+  transcript as it goes, "You" and "Others". The computer's sound is recorded on Windows and on macOS 14.6 and later;
+  elsewhere a meeting records the microphone alone. "Stop" saves the meeting to the list. "Make notes" has the Brain
+  write the notes after a kind (standard meeting, daily stand-up, project sync, retrospective, client call), or turn
+  on "Notes right after the meeting". The sound, the transcript and the notes stay on this computer: "Show in Finder"
+  opens a meeting's folder, "Delete meeting" removes it. When the Brain's model is in the cloud, the transcript goes to
+  it for the notes, and the page says so. A meeting cut short by a closed app comes back at the next start with
+  everything up to its last save point. DuoWave's search finds your meetings ("what did we agree on Friday?"), and a
+  speaker never reads a person's meeting aloud to the household.
+- **Dictation in any program.** "Settings → Dictation" in the app on a computer: hold ⌥⇧ Space (Ctrl+Shift+Space on
+  Windows), or a key of your choice such as the right ⌥ or fn alone, and speak. The text goes where the cursor is.
+  Press twice to speak hands-free. This computer recognises the speech, or the cloud when you choose it, never the
+  cloud by itself. A pill over the windows shows what is heard. On a Mac DuoWave asks for Accessibility to insert the
+  text; without it the text goes to the clipboard. "Try" shows a dictation without inserting it, "Last dictation"
+  keeps the last text until the app restarts, and switches turn on the sounds, the pill, spoken commands ("new line")
+  and typing letter by letter.
+- **"Requests by voice" says what it allows.** In "People and access" the block "Voice of the home" is now "Requests
+  by voice": the speaker and DuoWave do not yet know who speaks, so everyone who asks by voice gets the same rights,
+  "As a household member: everything but the settings" or "As a guest: music, timers, weather, talk". "Give tasks to
+  the agent" is now "Tasks for the agent by voice". A request refused by voice says where to allow it: "People and
+  access" in the panel. The agent's refusals no longer speak of "the speaker" on a computer.
 
 ## 0.26.0 — 05.12.2026
 

@@ -419,8 +419,6 @@ const WHISPERED_WAKE_DBFS: f64 = -60.0;
 static SAY_CALLBACK: LazyLock<String> = LazyLock::new(|| format!("{OUR_CALLBACK_PREFIX}say"));
 /// How long a push waits for the station's callback before the speech counts as failed.
 const SAY_CALLBACK_MS: u64 = 5000;
-/// Said when the admin has not allowed what was asked (the router's RESTRICTED): not «I can't», but «not for you».
-const RESTRICTED_PHRASE: &str = "Это мне не разрешено. Попросите взрослого или администратора.";
 
 /// What LogSpotter's format says of raw 16-bit 16 kHz mono PCM, which keeps as a WAV.
 const PCM_FORMAT: [&str; 4] = ["audio/x-pcm", "bit=16", "rate=16000", "channels=1"];
@@ -3897,7 +3895,8 @@ impl StationSession {
     /// What the station says when nobody serves a request: not yet, or not for this person.
     fn unsupported_phrase(&self, reason: &str) -> String {
         if reason == RESTRICTED {
-            RESTRICTED_PHRASE.to_string()
+            // Not «I can't» but «not by voice», and where to allow it: «Просьбы голосом» in «Люди и доступ».
+            crate::tr!("Голосом это не разрешено. Разрешить можно в пульте, в разделе «Люди и доступ».")
         } else {
             self.deps.skills.config.unsupported_phrase.clone()
         }

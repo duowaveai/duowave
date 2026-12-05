@@ -53,6 +53,8 @@ done
 TREE=$(mktemp -d)/tree
 trap 'rm -rf "$(dirname "$TREE")"' EXIT
 DRAFT= sh "$ROOT/scripts/release/snapshot.sh" "$TREE"   # never a draft: placeholders stop it
+# The programs take the four core crates from the public repository by tag: they must build from this tree alone.
+sh "$ROOT/scripts/release/check-cores.sh" "$TREE"
 
 # The tree replaces what the public repository had: files removed here go there too.
 rsync -a --checksum --delete --exclude /.git "$TREE/" "$PUBLIC/"   # by content: a same-size file changed in the same second would be skipped

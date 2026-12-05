@@ -1,0 +1,15 @@
+{
+  "language": "tk",
+  "status": "draft",
+  "commands": {
+    "new_line": ["täze setir"],
+    "new_paragraph": ["täze abzas"],
+    "delete_last": ["şony poz"],
+    "undo": [],
+    "period": ["nokat"],
+    "comma": ["otur"],
+    "question_mark": ["sorag belgisi", "sorag alamaty"],
+    "exclamation_mark": ["ýüzlenme belgisi", "ýüzlenme alamaty"]
+  },
+  "fillers": ["eee", "hmm"]
+}

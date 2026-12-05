@@ -1,0 +1,16 @@
+{
+  "language": "ur",
+  "status": "draft",
+  "commands": {
+    "new_line": ["نئی لائن", "نئی سطر"],
+    "new_paragraph": ["نیا پیراگراف", "نیا پیرا"],
+    "delete_last": ["اسے مٹا دو", "اسے ڈیلیٹ کرو"],
+    "undo": [],
+    "period": ["فل اسٹاپ", "ختمہ"],
+    "comma": ["کوما", "سکتہ"],
+    "question_mark": ["سوالیہ نشان"],
+    "exclamation_mark": ["فجائیہ", "ندائیہ"]
+  },
+  "fillers": [],
+  "marks": {"period": "۔", "comma": "،", "question_mark": "؟"}
+}

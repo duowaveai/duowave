@@ -15,6 +15,8 @@ local-asr = []
 testing = []
 
 [dependencies]
+# The hearing core: the speech settings' VAD and end-of-speech types are its own (config/mod.rs).
+duowave-hearing = { path = "../duowave-hearing" }
 aes-gcm.workspace = true
 anyhow.workspace = true
 axum.workspace = true

@@ -1,0 +1,15 @@
+{
+  "language": "gl",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nova liña", "salto de liña"],
+    "new_paragraph": ["novo parágrafo"],
+    "delete_last": ["borra iso", "elimina iso"],
+    "undo": ["desfai iso", "desfacer"],
+    "period": ["punto"],
+    "comma": ["coma"],
+    "question_mark": ["signo de interrogación"],
+    "exclamation_mark": ["signo de exclamación", "signo de admiración"]
+  },
+  "fillers": ["em", "ehm", "hmm"]
+}

@@ -1,0 +1,16 @@
+{
+  "language": "sd",
+  "status": "draft",
+  "commands": {
+    "new_line": ["نئين سٽ"],
+    "new_paragraph": [],
+    "delete_last": [],
+    "undo": [],
+    "period": ["پورو دم"],
+    "comma": ["ٿورو دم"],
+    "question_mark": ["سوال جي نشاني"],
+    "exclamation_mark": ["عجب جي نشاني"]
+  },
+  "fillers": [],
+  "marks": {"comma": "،", "question_mark": "؟"}
+}

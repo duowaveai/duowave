@@ -1,0 +1,15 @@
+{
+  "language": "si",
+  "status": "draft",
+  "commands": {
+    "new_line": ["අලුත් පේළිය", "නව පේළිය"],
+    "new_paragraph": ["අලුත් ඡේදය", "නව ඡේදය"],
+    "delete_last": ["ඒක මකන්න"],
+    "undo": [],
+    "period": ["තිත"],
+    "comma": ["කොමාව"],
+    "question_mark": ["ප්‍රශ්නාර්ථ ලකුණ"],
+    "exclamation_mark": ["විශ්මයාර්ථ ලකුණ", "විස්මයාර්ථ ලකුණ"]
+  },
+  "fillers": []
+}

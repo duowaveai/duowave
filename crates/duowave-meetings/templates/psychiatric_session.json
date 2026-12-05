@@ -1,0 +1,75 @@
+{
+  "id": "psychiatric_session",
+  "purpose": "A psychiatric progress note in the SOAP form, drafted from a session's transcript for the clinician to review. Everything in it is sensitive health information.",
+  "sections": [
+    {
+      "id": "session_details",
+      "heading": "Session details",
+      "instruction": "The patient's initials or ID, the session's date, the provider, the type of session, and its length.",
+      "format": "line"
+    },
+    {
+      "id": "session_summary",
+      "heading": "Session summary",
+      "instruction": "A one-line takeaway, then a one-paragraph summary of the session. Say how confident you are in it.",
+      "format": "paragraph"
+    },
+    {
+      "id": "subjective",
+      "heading": "Subjective (S)",
+      "instruction": "The patient's self-reported mood, symptoms, sleep, appetite, and stressors.",
+      "format": "paragraph"
+    },
+    {
+      "id": "objective",
+      "heading": "Objective (O)",
+      "instruction": "Observable findings: affect, speech, behavior, orientation, and vital signs when relevant.",
+      "format": "paragraph"
+    },
+    {
+      "id": "assessment",
+      "heading": "Assessment (A)",
+      "instruction": "The diagnostic impression, the risk assessment (suicidal and homicidal ideation), and the progress against the treatment goals.",
+      "format": "paragraph"
+    },
+    {
+      "id": "plan",
+      "heading": "Plan (P)",
+      "instruction": "Interventions, medication changes, referrals, therapy tasks, and follow-up.",
+      "format": "table",
+      "columns": ["Intervention", "Owner", "Frequency", "Follow-up date"]
+    },
+    {
+      "id": "medications",
+      "heading": "Medications",
+      "instruction": "The current medications, their doses, any changes, and the reasons for them.",
+      "format": "table",
+      "columns": ["Medication", "Dose", "Route", "Started or changed"]
+    },
+    {
+      "id": "diagnoses",
+      "heading": "Diagnoses (DSM/ICD)",
+      "instruction": "The diagnostic codes and the working diagnosis.",
+      "format": "table",
+      "columns": ["Code", "System", "Diagnosis"]
+    },
+    {
+      "id": "safety",
+      "heading": "Safety and risk management",
+      "instruction": "The safety plan, emergency contacts, and whether hospitalization was considered.",
+      "format": "paragraph"
+    },
+    {
+      "id": "next_appointment",
+      "heading": "Next appointment",
+      "instruction": "The date, time and form of the next session.",
+      "format": "line"
+    },
+    {
+      "id": "review",
+      "heading": "Review",
+      "instruction": "Say that this note was drafted by a language model from a transcript and needs the clinician's review; leave a blank for the reviewer's name and the time of the review.",
+      "format": "paragraph"
+    }
+  ]
+}

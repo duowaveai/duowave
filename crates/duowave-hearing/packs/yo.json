@@ -1,0 +1,15 @@
+{
+  "language": "yo",
+  "status": "draft",
+  "commands": {
+    "new_line": [],
+    "new_paragraph": [],
+    "delete_last": [],
+    "undo": [],
+    "period": ["àmì ìparí", "ami ipari"],
+    "comma": [],
+    "question_mark": ["àmì ìbéèrè", "ami ibeere"],
+    "exclamation_mark": []
+  },
+  "fillers": []
+}

@@ -1,0 +1,15 @@
+{
+  "language": "jv",
+  "status": "draft",
+  "commands": {
+    "new_line": ["baris anyar", "baris baru"],
+    "new_paragraph": ["paragraf anyar", "paragraf baru"],
+    "delete_last": [],
+    "undo": [],
+    "period": ["titik"],
+    "comma": ["koma"],
+    "question_mark": ["tanda tanya"],
+    "exclamation_mark": ["tanda seru"]
+  },
+  "fillers": ["ehm", "hmm"]
+}

@@ -1,0 +1,74 @@
+/* «Настройки» → «Встречи» (screens/meetings.tsx, docs/plans/hearing-core-and-apps.md, stage 3): the meeting going on
+   with its live transcript, a meeting's notes and transcript. The rows and the notes under them are set-voice.css's. */
+
+/* The meeting going on: a card with its clock and the button, then the transcript as it comes. */
+.k-set-meet-live {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 14px 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    min-width: 0;
+}
+.k-set-meet-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.k-set-meet-dot {
+    flex: none;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--k-danger);
+    animation: k-set-meet-pulse 1.6s ease-in-out infinite;
+}
+@keyframes k-set-meet-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .k-set-meet-dot { animation: none; }
+}
+.k-set-meet-state { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; color: var(--k-text); }
+.k-set-meet-clock { font-size: 15px; font-variant-numeric: tabular-nums; color: var(--k-sub); }
+
+/* The transcript: who and when on the left, the words on the right; the live one scrolls inside its card. */
+.k-set-meet-lines { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.k-set-meet-live .k-set-meet-lines { max-height: 320px; overflow-y: auto; padding-top: 6px; border-top: 1px solid var(--k-line); }
+.k-set-meet-line { display: grid; grid-template-columns: 112px 1fr; gap: 12px; align-items: baseline; min-width: 0; }
+.k-set-meet-who { display: flex; flex-direction: column; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--k-text); }
+.k-set-meet-line.is-others .k-set-meet-who { color: var(--k-accent-text); }
+.k-set-meet-at { font-weight: 400; font-variant-numeric: tabular-nums; color: var(--k-sub); }
+.k-set-meet-text { font-size: 15px; line-height: 22px; color: var(--k-text); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 520px) {
+    .k-set-meet-line { grid-template-columns: 1fr; gap: 2px; }
+    .k-set-meet-who { flex-direction: row; gap: 8px; }
+}
+
+/* A meeting's own page: its title and when, the notes, the buttons. */
+.k-set-meet-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.k-set-meet-title .k-h1 { overflow-wrap: anywhere; }
+.k-set-meet-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 4px; }
+.k-set-meet-writer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+.k-set-meet-notes {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--k-text);
+    overflow-wrap: anywhere;
+}
+.k-set-meet-notes h3 { margin: 10px 0 2px; font-size: 15px; line-height: 22px; font-weight: 600; }
+.k-set-meet-notes h3:first-child { margin-top: 0; }
+.k-set-meet-notes p { margin: 0; }
+.k-set-meet-notes p.is-item { display: flex; gap: 8px; }
+.k-set-meet-notes p.is-depth-1 { padding-left: 18px; }
+.k-set-meet-notes p.is-depth-2 { padding-left: 36px; }
+.k-set-meet-notes p.is-depth-3 { padding-left: 54px; }
+.k-set-meet-mark { flex: none; width: 12px; color: var(--k-sub); }
+.k-set-meet-notes p.is-task .k-set-meet-mark { width: 16px; }

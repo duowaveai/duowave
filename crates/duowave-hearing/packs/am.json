@@ -1,0 +1,16 @@
+{
+  "language": "am",
+  "status": "draft",
+  "commands": {
+    "new_line": ["አዲስ መስመር"],
+    "new_paragraph": ["አዲስ አንቀጽ"],
+    "delete_last": ["ይህን ሰርዝ", "ሰርዘው"],
+    "undo": ["ቀልብስ"],
+    "period": ["አራት ነጥብ"],
+    "comma": ["ነጠላ ሰረዝ"],
+    "question_mark": ["የጥያቄ ምልክት"],
+    "exclamation_mark": ["ቃለ አጋኖ"]
+  },
+  "fillers": [],
+  "marks": {"period": "።", "comma": "፣"}
+}

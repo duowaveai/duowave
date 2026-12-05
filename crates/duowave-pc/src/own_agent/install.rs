@@ -224,6 +224,7 @@ async fn settle(
             let target = dir.join(release::file_name(kind, file.arch));
             let progress = |bytes: u64, total: u64| step(Step::Download { bytes, total });
             download::fetch(
+                &crate::utils::http::client(),
                 &[release::url(kind, file)],
                 &target,
                 Expected { size: file.size, sha256: file.sha256 },
@@ -233,7 +234,7 @@ async fn settle(
             .await
             .map_err(|error| match error {
                 DownloadError::Cancelled => crate::tr!("Остановлено."),
-                other => other.to_string(),
+                other => crate::speech::asr::local::words::download_error(&other),
             })?;
             (target, true)
         }

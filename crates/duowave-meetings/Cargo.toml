@@ -1,0 +1,40 @@
+[package]
+name = "duowave-meetings"
+description = "The call-notes heart of DuoWave's hearing core, with no interface: two tracks (you and the others) cut on pauses and recognised with word times into a transcript, saved with checkpoints, summarised through a summarizer the program gives, kept in an index (docs/plans/hearing-core-and-apps.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Recognition, voice activity and the sound's rate: the hearing core.
+duowave-hearing = { path = "../duowave-hearing" }
+# The sound cut into pieces on pauses as dictation cuts it, with the longer pieces of a call (meeting/).
+duowave-dictation = { path = "../duowave-dictation" }
+# A summarizer's errors, as a recognizer's.
+anyhow.workspace = true
+# The Summarizer trait (summaries.rs), async like the Recognizer.
+async-trait.workspace = true
+# A meeting's start and end in the person's time zone (meeting.json, the index).
+chrono.workspace = true
+# The index of meetings (meeting_index.rs): SQLite, built in.
+rusqlite.workspace = true
+# meeting.json, the transcript's lines, the templates.
+serde.workspace = true
+serde_json.workspace = true
+# The typed errors.
+thiserror.workspace = true
+# Recognition runs as a task while the meeting goes; the events go out through its channel.
+tokio.workspace = true
+# Recognition stops with the meeting.
+tokio-util.workspace = true
+# A recording that cannot be saved says so in the program's log.
+tracing.workspace = true
+# Opus: libopus 1.3.1 translated to Rust by c2rust, nothing to compile in C (ogg/opus.rs). BSD-3-Clause.
+unsafe-libopus = "0.2.0"
+# A meeting's id.
+uuid.workspace = true
+
+[dev-dependencies]
+# The tests' meeting folders and index files.
+tempfile.workspace = true

@@ -1,0 +1,15 @@
+{
+  "language": "br",
+  "status": "draft",
+  "commands": {
+    "new_line": ["linenn nevez"],
+    "new_paragraph": ["rannbennad nevez"],
+    "delete_last": [],
+    "undo": ["dizober"],
+    "period": ["poent"],
+    "comma": ["skej"],
+    "question_mark": ["poent goulenn"],
+    "exclamation_mark": ["poent estlamm"]
+  },
+  "fillers": ["euh"]
+}

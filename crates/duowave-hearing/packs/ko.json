@@ -1,0 +1,15 @@
+{
+  "language": "ko",
+  "status": "draft",
+  "commands": {
+    "new_line": ["줄 바꿈", "줄바꿈", "새로운 줄"],
+    "new_paragraph": ["새로운 단락", "새 단락", "새 문단"],
+    "delete_last": ["그거 지워", "그거 삭제해"],
+    "undo": ["실행 취소", "실행취소", "되돌리기"],
+    "period": ["마침표"],
+    "comma": ["쉼표", "콤마"],
+    "question_mark": ["물음표"],
+    "exclamation_mark": ["느낌표"]
+  },
+  "fillers": ["음", "으음"]
+}

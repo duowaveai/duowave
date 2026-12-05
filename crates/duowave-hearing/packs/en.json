@@ -1,0 +1,15 @@
+{
+  "language": "en",
+  "status": "draft",
+  "commands": {
+    "new_line": ["new line", "next line"],
+    "new_paragraph": ["new paragraph", "next paragraph"],
+    "delete_last": ["delete that", "scratch that"],
+    "undo": ["undo", "undo that"],
+    "period": ["period", "full stop"],
+    "comma": ["comma"],
+    "question_mark": ["question mark"],
+    "exclamation_mark": ["exclamation mark", "exclamation point"]
+  },
+  "fillers": ["um", "uh", "er", "erm", "hmm"]
+}

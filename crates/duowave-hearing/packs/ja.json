@@ -1,0 +1,16 @@
+{
+  "language": "ja",
+  "status": "draft",
+  "commands": {
+    "new_line": ["改行"],
+    "new_paragraph": ["新しい段落", "改段落"],
+    "delete_last": ["それを削除", "今のを削除"],
+    "undo": ["元に戻す", "取り消す"],
+    "period": ["句点", "ピリオド"],
+    "comma": ["読点", "カンマ"],
+    "question_mark": ["クエスチョンマーク", "疑問符"],
+    "exclamation_mark": ["びっくりマーク", "感嘆符"]
+  },
+  "fillers": ["えーと", "ええと", "えっと", "あのー"],
+  "marks": {"period": "。", "comma": "、", "question_mark": "？", "exclamation_mark": "！"}
+}

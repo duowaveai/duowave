@@ -1,0 +1,16 @@
+{
+  "language": "km",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ចុះបន្ទាត់", "បន្ទាត់ថ្មី"],
+    "new_paragraph": ["កថាខណ្ឌថ្មី"],
+    "delete_last": [],
+    "undo": [],
+    "period": [],
+    "comma": ["ក្បៀស"],
+    "question_mark": [],
+    "exclamation_mark": ["ឧទានសញ្ញា"]
+  },
+  "fillers": [],
+  "marks": {"period": "។"}
+}

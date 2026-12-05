@@ -1,7 +1,7 @@
 # The voice gateway in Rust (gateway/) and, once it runs the Rust engine inside, the desktop app.
 [workspace]
 resolver = "2"
-members = ["gateway", "crates/duowave-door", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc"]
+members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/duowave-capture", "crates/duowave-dictation", "crates/duowave-meetings", "crates/duowave-base", "crates/duowave-sense", "crates/duowave-rights", "crates/duowave-search", "crates/duowave-voice", "crates/duowave-brain", "crates/duowave-ears", "crates/duowave-apps", "crates/duowave-home", "crates/duowave-pc"]
 # yam: YAM's own repository, checked out there by the release to pack the station's package (release.yml,
 # yam-registry.yml) — a package of its own, not a member. apps/own-server: the «VPN» app's program with shoes inside,
 # a project of its own so that shoes' dependencies never reach the gateway's builds; apps/youtube-lite: «YouTube
@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-base", "crates/duow
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.26.0"
+version = "0.27.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
@@ -25,9 +25,13 @@ base64 = "0.23.1"
 bytes = "1.12.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 chrono-tz = "0.10.4"
+# Sound in for the hearing core (crates/duowave-capture): the microphone and the system's sound. Apache-2.0.
+cpal = "0.18.2"
 dotenvy = "0.15.7"
 flate2 = "1.1.10"
 futures = "0.3.34"
+# The dictation key from any program (crates/duowave-dictation, feature keys). MIT, from the authors of Handy.
+handy-keys = "0.3.5"
 hex = "0.4.3"
 hmac = "0.13.0"
 http-body-util = "0.1.5"

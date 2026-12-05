@@ -1,0 +1,15 @@
+{
+  "language": "cs",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nový řádek", "nová řádka"],
+    "new_paragraph": ["nový odstavec"],
+    "delete_last": ["smaž to", "vymaž to"],
+    "undo": ["zpět", "vrátit zpět"],
+    "period": ["tečka"],
+    "comma": ["čárka"],
+    "question_mark": ["otazník"],
+    "exclamation_mark": ["vykřičník"]
+  },
+  "fillers": ["ehm", "eee", "hm", "mmm"]
+}

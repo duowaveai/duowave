@@ -1,0 +1,15 @@
+{
+  "language": "is",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ný lína"],
+    "new_paragraph": ["ný málsgrein"],
+    "delete_last": ["eyddu þessu", "eyða þessu"],
+    "undo": ["afturkalla"],
+    "period": ["punktur"],
+    "comma": ["komma"],
+    "question_mark": ["spurningarmerki"],
+    "exclamation_mark": ["upphrópunarmerki"]
+  },
+  "fillers": ["öö", "ööö", "hmm"]
+}

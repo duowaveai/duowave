@@ -1,0 +1,15 @@
+{
+  "language": "ha",
+  "status": "draft",
+  "commands": {
+    "new_line": ["sabon layi"],
+    "new_paragraph": ["sabon sakin layi"],
+    "delete_last": ["goge wannan"],
+    "undo": [],
+    "period": ["aya"],
+    "comma": ["waƙafi", "wakafi"],
+    "question_mark": ["alamar tambaya"],
+    "exclamation_mark": ["alamar motsin rai"]
+  },
+  "fillers": []
+}

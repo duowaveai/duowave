@@ -1,0 +1,16 @@
+{
+  "language": "my",
+  "status": "draft",
+  "commands": {
+    "new_line": ["စာကြောင်းအသစ်"],
+    "new_paragraph": ["စာပိုဒ်အသစ်"],
+    "delete_last": ["အဲဒါကိုဖျက်ပါ", "အဲဒါဖျက်ပါ"],
+    "undo": [],
+    "period": ["ပုဒ်မ"],
+    "comma": [],
+    "question_mark": [],
+    "exclamation_mark": []
+  },
+  "fillers": [],
+  "marks": {"period": "။", "comma": "၊"}
+}

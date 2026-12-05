@@ -397,7 +397,7 @@ impl ManagedTts {
                     match &ended {
                         Ok(Some(status)) => tracing::warn!(
                             "own voice server: ended by itself — {}",
-                            crate::speech::asr::local::supervisor::exit_words(status)
+                            crate::speech::asr::local::words::exit_words(status)
                         ),
                         Err(error) => tracing::warn!("own voice server: its state is not read: {error}"),
                         Ok(None) => {}
@@ -487,7 +487,7 @@ impl ManagedTts {
                         Ok(Some(status)) => {
                             tracing::warn!(
                                 "own voice server: ended while starting — {}",
-                                crate::speech::asr::local::supervisor::exit_words(&status)
+                                crate::speech::asr::local::words::exit_words(&status)
                             );
                             true
                         }

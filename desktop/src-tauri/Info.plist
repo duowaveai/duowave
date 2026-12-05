@@ -1,14 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Merged into the app's Info.plist by tauri build. Without a microphone description macOS ends the app when the
-     panel records a take for an own voice (getUserMedia in the window); the local network one is the text of the
+     panel records a take for an own voice (getUserMedia in the window); the audio capture one is asked the first time
+     call notes record what the computer plays (macOS 14.2 and later); the local network one is the text of the
      prompt the gateway's connections to devices at home bring. These are the English texts; macOS shows the ones of
      lproj/<language>.lproj/InfoPlist.strings (bundle.macOS.files) in the language it picks for the app. Every usage
      text added here gets a line in each InfoPlist.strings. -->
 <plist version="1.0">
 <dict>
     <key>NSMicrophoneUsageDescription</key>
-    <string>DuoWave hears you when you press «Say» or the talk key, and when you record a voice.</string>
+    <string>DuoWave hears you when you press «Say», the talk key or the dictation key, and when you record a voice.</string>
+    <key>NSAudioCaptureUsageDescription</key>
+    <string>DuoWave records the computer's sound only during a meeting you started yourself, so the others' words get into it.</string>
     <key>NSLocalNetworkUsageDescription</key>
     <string>DuoWave finds the devices of your home on the local network and talks to them: speakers and your other computers.</string>
 </dict>

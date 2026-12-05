@@ -1,0 +1,15 @@
+{
+  "language": "lo",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ແຖວໃໝ່", "ແຖວໃຫມ່"],
+    "new_paragraph": ["ຫຍໍ້ໜ້າໃໝ່", "ຫຍໍ້ຫນ້າໃຫມ່"],
+    "delete_last": ["ລຶບອັນນັ້ນ", "ລຶບອັນນີ້"],
+    "undo": [],
+    "period": [],
+    "comma": [],
+    "question_mark": ["ເຄື່ອງໝາຍຄຳຖາມ", "ເຄື່ອງຫມາຍຄຳຖາມ"],
+    "exclamation_mark": []
+  },
+  "fillers": []
+}

@@ -1,0 +1,15 @@
+{
+  "language": "pl",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nowa linia", "nowy wiersz", "od nowej linii"],
+    "new_paragraph": ["nowy akapit", "od nowego akapitu"],
+    "delete_last": ["usuń to", "skasuj to"],
+    "undo": ["cofnij", "cofnij to"],
+    "period": ["kropka"],
+    "comma": ["przecinek"],
+    "question_mark": ["znak zapytania", "pytajnik"],
+    "exclamation_mark": ["wykrzyknik", "znak wykrzyknienia"]
+  },
+  "fillers": ["yyy", "yy", "eee", "hmm"]
+}

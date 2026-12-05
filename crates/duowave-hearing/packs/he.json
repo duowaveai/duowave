@@ -1,0 +1,15 @@
+{
+  "language": "he",
+  "status": "draft",
+  "commands": {
+    "new_line": ["שורה חדשה", "ירידת שורה"],
+    "new_paragraph": ["פסקה חדשה", "פיסקה חדשה"],
+    "delete_last": ["מחק את זה", "תמחק את זה"],
+    "undo": ["בטל", "תבטל", "בטל פעולה"],
+    "period": ["נקודה"],
+    "comma": ["פסיק"],
+    "question_mark": ["סימן שאלה"],
+    "exclamation_mark": ["סימן קריאה"]
+  },
+  "fillers": ["אה", "אממ", "הממ"]
+}

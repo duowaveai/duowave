@@ -1,0 +1,59 @@
+{
+  "id": "project_sync",
+  "purpose": "A weekly or bi-weekly project status meeting, focused on milestones and risks.",
+  "sections": [
+    {
+      "id": "meeting_details",
+      "heading": "Meeting date and time",
+      "instruction": "The date, the start and end time, and the facilitator's name.",
+      "format": "line"
+    },
+    {
+      "id": "attendees",
+      "heading": "Attendees",
+      "instruction": "The attendees and their roles.",
+      "format": "list"
+    },
+    {
+      "id": "milestones",
+      "heading": "Milestones and status",
+      "instruction": "The current milestones with their status and estimated completion date.",
+      "format": "table",
+      "columns": ["Milestone", "Status", "Estimated completion"]
+    },
+    {
+      "id": "progress",
+      "heading": "Progress summary",
+      "instruction": "A short paragraph summarizing the progress since the last sync meeting.",
+      "format": "paragraph"
+    },
+    {
+      "id": "risks",
+      "heading": "Top risks and mitigations",
+      "instruction": "The top risks with their impact level, mitigation plan, and owner.",
+      "format": "table",
+      "columns": ["Risk", "Impact", "Mitigation", "Owner"]
+    },
+    {
+      "id": "decisions",
+      "heading": "Key decisions",
+      "instruction": "The decisions made in this meeting, with their rationale and time.",
+      "format": "table",
+      "columns": ["Decision", "Rationale", "Time"]
+    },
+    {
+      "id": "action_items",
+      "heading": "Action items",
+      "instruction": "Tasks with their owners, due dates, priority, and status.",
+      "format": "table",
+      "columns": ["Owner", "Task", "Due date", "Priority", "Status"]
+    },
+    {
+      "id": "documents",
+      "heading": "Related documents",
+      "instruction": "Links to the documents, tickets, or designs discussed.",
+      "format": "table",
+      "columns": ["Document", "Link", "Type"]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "language": "bo",
+  "status": "draft",
+  "commands": {
+    "new_line": [],
+    "new_paragraph": [],
+    "delete_last": [],
+    "undo": [],
+    "period": [],
+    "comma": [],
+    "question_mark": [],
+    "exclamation_mark": []
+  },
+  "fillers": [],
+  "marks": {"period": "།"}
+}

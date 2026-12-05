@@ -1,0 +1,15 @@
+{
+  "language": "cy",
+  "status": "draft",
+  "commands": {
+    "new_line": ["llinell newydd"],
+    "new_paragraph": ["paragraff newydd"],
+    "delete_last": ["dileu hynny", "dileu hwnna"],
+    "undo": ["dadwneud"],
+    "period": ["atalnod llawn"],
+    "comma": ["atalnod", "coma"],
+    "question_mark": ["marc cwestiwn", "gofynnod"],
+    "exclamation_mark": ["ebychnod"]
+  },
+  "fillers": ["ymm", "hmm"]
+}

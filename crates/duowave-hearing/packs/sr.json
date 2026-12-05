@@ -1,0 +1,15 @@
+{
+  "language": "sr",
+  "status": "draft",
+  "commands": {
+    "new_line": ["нови ред", "novi red"],
+    "new_paragraph": ["нови пасус", "novi pasus"],
+    "delete_last": ["обриши то", "obriši to"],
+    "undo": ["поништи", "poništi"],
+    "period": ["тачка", "tačka"],
+    "comma": ["зарез", "zarez"],
+    "question_mark": ["упитник", "upitnik"],
+    "exclamation_mark": ["узвичник", "uzvičnik"]
+  },
+  "fillers": ["еее", "eee", "ммм", "mmm"]
+}

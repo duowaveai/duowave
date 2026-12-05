@@ -1,0 +1,63 @@
+[package]
+name = "duowave-capture"
+description = "Sound in for DuoWave's hearing core: the microphone through cpal and the system's sound (cpal's loopback on Windows, a Core Audio process tap of its own on a Mac), brought to 16 kHz mono, as two timed tracks on one clock. DuoWave's app takes its dictation microphone from it, and so do the dictation and call-notes programs (docs/plans/hearing-core-and-apps.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The sound devices of every system: Core Audio, WASAPI, ALSA. Apache-2.0.
+cpal.workspace = true
+# The typed error (failure.rs).
+thiserror.workspace = true
+# A stream that stops or loses sound says so in the program's log (intake.rs).
+tracing.workspace = true
+
+# A Mac's devices and its own sound. All already in the tree through cpal, at the same versions.
+[target.'cfg(target_os = "macos")'.dependencies]
+# How a device is attached (devices/core_audio.rs); the process tap, aggregate device and IOProc (system_sound/tap.rs).
+objc2-core-audio = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AudioHardware",
+    "HostTime",
+    "objc2",
+    "objc2-core-audio-types",
+    "objc2-foundation",
+] }
+# The buffers, times and stream formats the tap's IOProc is handed.
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std", "CoreAudioBaseTypes"] }
+# Device UIDs as CFStrings, and the aggregate device's description as a CFDictionary of CFStrings, CFNumbers, CFArrays.
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CFArray",
+    "CFDictionary",
+    "CFNumber",
+    "CFString",
+] }
+# The tap's description (CATapDescription) is an Objective-C object.
+objc2 = { version = "0.6.5", default-features = false, features = ["std"] }
+# The processes the tap leaves out as an NSArray of NSNumbers, and the tap's UUID as an NSString.
+objc2-foundation = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSString",
+    "NSUUID",
+    "NSValue",
+] }
+# The Mac's version (sysctl kern.osproductversion): its own sound is recorded from macOS 14.6 (system_sound.rs); and
+# this process's pid, which the tap leaves out (system_sound/tap.rs).
+libc.workspace = true
+
+# The bus of a Windows endpoint (devices/wasapi.rs): cpal 0.18 leaves Bluetooth headset microphones and Intel's
+# built-in ones unnamed. MIT or Apache-2.0, the version cpal already brings.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = [
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Variant",
+    "Win32_UI_Shell_PropertiesSystem",
+] }

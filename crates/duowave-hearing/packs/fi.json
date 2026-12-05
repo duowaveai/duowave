@@ -1,0 +1,15 @@
+{
+  "language": "fi",
+  "status": "draft",
+  "commands": {
+    "new_line": ["uusi rivi", "rivinvaihto"],
+    "new_paragraph": ["uusi kappale", "kappaleenvaihto"],
+    "delete_last": ["poista tuo", "poista se"],
+    "undo": ["kumoa"],
+    "period": ["piste"],
+    "comma": ["pilkku"],
+    "question_mark": ["kysymysmerkki"],
+    "exclamation_mark": ["huutomerkki"]
+  },
+  "fillers": ["öö", "ööh", "hmm", "mmm"]
+}

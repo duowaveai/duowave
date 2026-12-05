@@ -1,0 +1,15 @@
+{
+  "language": "sq",
+  "status": "draft",
+  "commands": {
+    "new_line": ["rresht i ri"],
+    "new_paragraph": ["paragraf i ri"],
+    "delete_last": ["fshije", "fshije këtë"],
+    "undo": ["zhbëj", "zhbëje"],
+    "period": ["pikë"],
+    "comma": ["presje"],
+    "question_mark": ["pikëpyetje"],
+    "exclamation_mark": ["pikëçuditje", "pikëçuditëse"]
+  },
+  "fillers": ["ëë", "ëëë", "hmm"]
+}
