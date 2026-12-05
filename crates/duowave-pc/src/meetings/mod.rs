@@ -1,14 +1,14 @@
 //! Call notes («Встречи», docs/plans/hearing-core-and-apps.md, stage 3): a meeting or a call recorded on this computer —
 //! the microphone as «Вы», what the computer plays as «Собеседники» — recognised while it goes, kept with its sound and
-//! its transcript, and its notes written by «Мозг» after a template. The heart is the hearing core's
+//! its transcript, and its notes written by «Мышление» after a template. The heart is the hearing core's
 //! `duowave-meetings`. Here is DuoWave's part: this computer's setting, what hears (dictation's hearing.rs), the app's
-//! ears through a port (port.rs), the list in a database of its own (library.rs), the notes by «Мозг» (notes.rs), the
+//! ears through a port (port.rs), the list in a database of its own (library.rs), the notes by «Мышление» (notes.rs), the
 //! home's search (search.rs), the routes and the page's stream (routes.rs).
 //!
 //! - **Only the person starts it:** a meeting is recorded after «Записать встречу» on this computer's page, and until
 //!   «Остановить» the page says so.
 //! - **The words stay on this computer:** the transcript is kept here, and the page hears it on a stream of this
-//!   computer only. It reaches «Мозг»'s model only for the notes, when the person asks for them or turned on «Заметки
+//!   computer only. It reaches «Мышление»'s model only for the notes, when the person asks for them or turned on «Заметки
 //!   сразу после встречи»; the page names the model first. The home's search has it for the person who recorded it.
 //! - **Nothing is lost:** the hearing core makes the recording safe every 30 seconds; a meeting a stop cut short comes
 //!   back at the next start (library.rs, `settle`).
@@ -225,7 +225,7 @@ impl MeetingsService {
         lock(&self.hearings).clone()
     }
 
-    /// What writes the notes: «Мозг», once the gateway is built.
+    /// What writes the notes: «Мышление», once the gateway is built.
     pub fn set_writer(&self, writer: Arc<dyn NotesWriter>) {
         *lock(&self.writer) = Some(writer);
     }
@@ -465,7 +465,7 @@ impl MeetingsService {
         self.library()?.get(id)
     }
 
-    /// Writes a meeting's notes after a template (none: the one in the settings) by «Мозг», keeps them, and puts them
+    /// Writes a meeting's notes after a template (none: the one in the settings) by «Мышление», keeps them, and puts them
     /// in the search.
     pub async fn write_notes(&self, id: &str, template: Option<&str>) -> Result<Summary, Problem> {
         let writer = self.writer().ok_or(Problem::NoWriter)?;

@@ -51,7 +51,9 @@ const en: Translation<typeof ru> = {
     micChosenPlain: 'With a chosen microphone, you stop an answer with the key, not by voice.',
     namesAfterCheck: 'Device names appear once you allow the microphone with “Check”.',
     outputBySystem: 'Here the system decides where sound goes: System Settings → Sound → Output.',
-    micSoundsTitle: 'Microphone sounds',
+    micSoundsTitle: 'Talk sounds',
+    soundsVolume: 'Volume',
+    soundsVolumeOf: (percent: number) => `${percent}%`,
     micSoundsText: 'The “listening” sound plays when the microphone opens. The “heard” sound plays when the phrase ends.',
     micCheckTitle: 'Microphone check',
     micCheckOn: 'Say something: the bar shows how well you are heard.',
@@ -82,7 +84,7 @@ const en: Translation<typeof ru> = {
 
     // The computer's voice: the DuoWave app's ear and voice on this Mac (AppVoiceCard).
     appCardTitle: 'Computer voice',
-    appRowSub: 'The strip over the windows, cutting in by voice, the word, the speaker on the strip',
+    appRowSub: 'Cutting in by voice, the word, the speaker on the island',
     appTitle: 'The computer hears and speaks by itself',
     appReady: 'Press “Say” or the key in any program. The DuoWave window can be closed.',
     appNoAccess:
@@ -97,8 +99,8 @@ const en: Translation<typeof ru> = {
     bargeTitle: 'Talk over the computer',
     bargeText: 'While the computer speaks, say “enough” or a new question.',
     bargeNeedsCheck: 'Turns on after the echo check.',
-    stripTitle: 'Strip over windows',
-    stripText: 'A thin line always sits at the top of the screen. It opens up when the computer listens, thinks or answers.',
+    stripTitle: 'Island at the top of the screen',
+    stripText: 'While it is on, a thin line sits at the top of the screen and opens up when the computer listens, thinks or answers. Turned off, nothing shows there.',
     stripSpeakerTitle: 'Show what the speaker hears',
     stripSpeakerText: 'When someone talks to the speaker, the strip shows its words and the answer.',
     wordTitle: 'Listen for the word',

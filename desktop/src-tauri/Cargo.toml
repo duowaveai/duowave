@@ -1,6 +1,6 @@
 [package]
 name = "duowave-desktop"
-version = "0.27.0"
+version = "0.27.1"
 description = "The voice gateway in the tray: runs the gateway (the Rust engine, crate duowave, inside the app) and shows its panel"
 edition = "2021"
 publish = false
@@ -35,8 +35,9 @@ tauri-plugin-dialog = "2"
 # listens, let go after holding — the thought ends. No «Универсальный доступ» needed on a Mac.
 tauri-plugin-global-shortcut = "2"
 # Dictation's hands from the hearing core (src/dictation.rs; docs/plans/dictation.md): the dictation key from any
-# program and the text put where the cursor is (duowave-dictation), the microphone through cpal (duowave-capture).
-duowave-dictation = { path = "../../crates/duowave-dictation", features = ["keys", "insert"] }
+# program, the text put where the cursor is and the sounds (duowave-dictation), the microphone through cpal
+# (duowave-capture).
+duowave-dictation = { path = "../../crates/duowave-dictation", features = ["keys", "insert", "sounds"] }
 duowave-capture = { path = "../../crates/duowave-capture" }
 
 [dev-dependencies]

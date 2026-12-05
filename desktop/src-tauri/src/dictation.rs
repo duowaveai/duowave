@@ -1,7 +1,7 @@
 //! Dictation's hands (docs/plans/dictation.md, Д2–Д4): the gateway decides what a press means and what to do with the
 //! sound and the text (crates/duowave-pc/src/dictation); this app gives it the key from any program, the microphone,
-//! the field under the cursor, the paste, the tones and the pill. The heavy parts are the hearing core's: the key tap
-//! and the insertion (`duowave-dictation`), the microphone (`duowave-capture`).
+//! the field under the cursor, the paste, the sounds, the computer's mute and the pill. The heavy parts are the hearing
+//! core's: the key tap, the insertion and the sounds (`duowave-dictation`), the microphone (`duowave-capture`).
 //!
 //! - A combination (⌥⇧Space) is registered with the system through the global-shortcut plugin, as «Сказать» is. It
 //!   needs no permission, so it keeps working when macOS forgot Accessibility after an update of an ad-hoc signed
@@ -13,10 +13,11 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use duowave::computer::dictation::port::{
-    DictationPort, Field, KeyInput, KeyKind, Listening, Microphone, Outcome, Presses, Tone,
+    DictationPort, Field, KeyInput, KeyKind, Listening, Microphone, Outcome, Output, Presses, Sound, Tone,
 };
 use duowave_dictation::insertion::{self, Options, Target};
 use duowave_dictation::keyboard::{DictationKey, KeyError, KeyWatch};
+use duowave_dictation::sounds::{self, OutputMute};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 use tokio::sync::mpsc;
@@ -38,6 +39,8 @@ enum Watching {
 static SHORTCUT: Mutex<Option<(Shortcut, Presses)>> = Mutex::new(None);
 /// Where Escape goes while a dictation by a combination holds it.
 static ESCAPE: Mutex<Option<Presses>> = Mutex::new(None);
+/// The computer's sound muted for a dictation.
+static MUTE: OutputMute = OutputMute::new();
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -281,8 +284,27 @@ impl DictationPort for AppDictation {
         ask_trust();
     }
 
-    fn tone(&self, tone: Tone) {
-        play(tone);
+    fn tone(&self, tone: Tone, sound: &Sound) -> Duration {
+        play(tone, sound)
+    }
+
+    fn outputs(&self) -> Vec<Output> {
+        sounds::outputs()
+            .into_iter()
+            .map(|device| Output {
+                id: device.id,
+                name: device.name,
+                default: device.default,
+            })
+            .collect()
+    }
+
+    fn mute_output(&self, on: bool) {
+        if on {
+            MUTE.mute();
+        } else {
+            MUTE.restore();
+        }
     }
 
     fn pill(&self, show: bool) {
@@ -314,39 +336,17 @@ fn ask_trust() {
 #[cfg(not(target_os = "macos"))]
 fn ask_trust() {}
 
-/// The tones, through the computer's own audio port (a Mac); elsewhere the pill is the sign.
-fn play(tone: Tone) {
-    let Some(port) = duowave::ear::port::port() else { return };
-    let samples = tones::of(tone);
-    tauri::async_runtime::spawn(port.play(samples, tones::RATE));
-}
-
-mod tones {
-    use duowave::computer::dictation::port::Tone;
-
-    pub const RATE: u32 = 16_000;
-
-    fn tone(hz: f64, ms: u64, gap_ms: u64) -> Vec<i16> {
-        let count = (u64::from(RATE) * ms / 1000) as usize;
-        let fade = (RATE as usize / 200).min(count / 2).max(1);
-        let mut samples: Vec<i16> = (0..count)
-            .map(|i| {
-                let t = i as f64 / f64::from(RATE);
-                let edge = (i.min(count - 1 - i) as f64 / fade as f64).min(1.0);
-                (0.15 * edge * (std::f64::consts::TAU * hz * t).sin() * 32767.0) as i16
-            })
-            .collect();
-        samples.extend(std::iter::repeat_n(0, (u64::from(RATE) * gap_ms / 1000) as usize));
-        samples
-    }
-
-    /// Higher than «Сказать»'s tones (660 and 880 Hz), so the two are told apart by ear.
-    pub fn of(tone_of: Tone) -> Vec<i16> {
-        match tone_of {
-            Tone::Start => [tone(880.0, 60, 20), tone(1175.0, 80, 0)].concat(),
-            Tone::Stop => [tone(1175.0, 60, 20), tone(880.0, 80, 0)].concat(),
-            Tone::Soon => [tone(988.0, 70, 70), tone(988.0, 70, 0)].concat(),
-            Tone::Nothing => tone(392.0, 140, 0),
+/// The sound of `tone` as chosen; how long it plays. With the system's output a Mac plays it through the computer's
+/// own audio port, as «Сказать»'s tones; a chosen output, and every other system, through the hearing core's player.
+fn play(tone: Tone, sound: &Sound) -> Duration {
+    let clip = sounds::clip(tone).at(sound.volume);
+    let length = clip.length();
+    if sound.output.is_none() {
+        if let Some(port) = duowave::ear::port::port() {
+            tauri::async_runtime::spawn(port.play(clip.pcm(), clip.rate));
+            return length;
         }
     }
+    sounds::play(clip, sound.output.as_deref());
+    length
 }

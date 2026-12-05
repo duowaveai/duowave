@@ -44,7 +44,7 @@ const en: Translation<typeof ru> = {
 
     notesSection: 'Notes',
     templateTitle: 'Kind of notes',
-    templateSub: 'How the Brain lays out the meeting: what was discussed, what was decided, who does what.',
+    templateSub: 'How Thinking lays out the meeting: what was discussed, what was decided, who does what.',
     templates: {
         standard_meeting: 'Standard meeting',
         daily_standup: 'Daily stand-up',
@@ -54,10 +54,10 @@ const en: Translation<typeof ru> = {
     },
     notesAtEnd: 'Notes right after the meeting',
     notesAtEndSub: 'Otherwise they are made with “Make notes” on the meeting.',
-    writer: (model: string) => `The Brain writes the notes: ${model}.`,
-    writerAny: 'The Brain writes the notes.',
+    writer: (model: string) => `Thinking writes the notes: ${model}.`,
+    writerAny: 'Thinking writes the notes.',
     writerCloud: 'It is a cloud model: the transcript goes to it for the notes.',
-    writerNone: 'The Brain writes the notes, and it is not set up yet.',
+    writerNone: 'Thinking writes the notes, and it is not set up yet.',
     openModel: 'Open “Model”',
 
     listSection: 'Recorded meetings',

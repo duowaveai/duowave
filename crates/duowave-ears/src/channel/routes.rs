@@ -3,7 +3,8 @@
 //! - `GET /api/v1/talk/voice` — whether this gateway has the computer's ear (`port`), whether this panel is on this
 //!   computer (`here`), what the channel does, its switches, the key and whether another program holds it, the echo
 //!   check's result, the microphone's access and whether a call holds it.
-//! - `PUT /api/v1/talk/voice` — the switches (`sounds`, `bargeIn`, `strip`, `word`) and the key (`key`); the admin's
+//! - `PUT /api/v1/talk/voice` — the switches (`sounds`, `bargeIn`, `strip`, `word`), the sounds' volume
+//!   (`soundVolume`, percent) and the key (`key`); the admin's
 //!   (`station.mode`), as the choice of «Как говорить».
 //! - `POST /api/v1/talk/voice/press`, `…/release` (`{heldMs}`), `…/stop`, `…/hush` (the pill's «Хватит»: the talk
 //!   stops, the strip stays) — only from this computer (zone `Local`) and with the panel's microphone right
@@ -66,6 +67,8 @@ pub struct VoiceView {
     /// Another program holds the key: another one is chosen.
     pub key_taken: bool,
     pub sounds: bool,
+    /// The talk's sounds' loudness, in percent.
+    pub sound_volume: u8,
     pub barge_in: bool,
     pub strip: bool,
     pub word: bool,
@@ -119,6 +122,7 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             key,
             key_taken: channel.key_taken(),
             sounds: voice.sounds,
+            sound_volume: voice.sound_volume,
             barge_in: voice.barge_in,
             strip: voice.strip,
             word: voice.word,
@@ -139,6 +143,7 @@ fn view_of(handle: &VoiceHandle, settings: &SettingsService, caller: &Caller) ->
             key,
             key_taken: false,
             sounds: voice.sounds,
+            sound_volume: voice.sound_volume,
             barge_in: voice.barge_in,
             strip: voice.strip,
             word: voice.word,
@@ -196,6 +201,9 @@ async fn set(
     let flag = |name: &str| body.get(name).and_then(Value::as_bool);
     if let Some(sounds) = flag("sounds") {
         voice.sounds = sounds;
+    }
+    if let Some(volume) = body.get("soundVolume").and_then(Value::as_u64) {
+        voice.sound_volume = volume.min(100) as u8;
     }
     if let Some(barge_in) = flag("bargeIn") {
         voice.barge_in = barge_in;

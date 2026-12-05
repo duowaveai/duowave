@@ -1046,7 +1046,14 @@ export type DictationHearing = 'home' | 'cloud';
 export interface DictationSettings {
     on: boolean;
     key: string;
+    /** The sounds at the start and the end (Handy's marimba). Off unless chosen. */
     sounds: boolean;
+    /** Percent. */
+    soundVolume: number;
+    /** The speakers or headphones by id; none: the system's choice. */
+    soundOutput: string | null;
+    /** The computer's own sound muted while dictating. */
+    muteWhileDictating: boolean;
     language: string | null;
     hearing: DictationHearing;
     microphone: string | null;
@@ -1063,6 +1070,13 @@ export interface DictationHearingState {
     ready: boolean;
     model?: string;
     why?: 'noHome' | 'notReady' | 'noCloud';
+}
+
+/** Speakers or headphones the sounds may play on. */
+export interface DictationOutput {
+    id: string;
+    name: string;
+    default: boolean;
 }
 
 export interface DictationMicrophone {
@@ -1091,6 +1105,8 @@ export interface DictationView {
     home: DictationHearingState;
     cloud: DictationHearingState;
     microphones: DictationMicrophone[];
+    /** Missing from a gateway older than the sound choice. */
+    outputs?: DictationOutput[];
 }
 
 /** How a dictation ended: where the text went, or why nothing went in. */
@@ -2766,6 +2782,8 @@ export interface TalkVoiceView {
     key: string;
     keyTaken: boolean;
     sounds: boolean;
+    /** The talk's sounds' loudness, in percent (a gateway before 06.12 has none: full). */
+    soundVolume?: number;
     bargeIn: boolean;
     strip: boolean;
     word: boolean;
@@ -2788,6 +2806,7 @@ export type KeyActivation = 'hold_or_toggle' | 'push_to_talk' | 'toggle';
 
 export interface TalkVoiceChange {
     sounds?: boolean;
+    soundVolume?: number;
     bargeIn?: boolean;
     strip?: boolean;
     word?: boolean;

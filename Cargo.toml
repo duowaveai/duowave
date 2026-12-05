@@ -9,7 +9,7 @@ members = ["gateway", "crates/duowave-door", "crates/duowave-hearing", "crates/d
 exclude = ["desktop/src-tauri", "yam", "apps/own-server", "apps/youtube-lite"]
 
 [workspace.package]
-version = "0.27.0"
+version = "0.27.1"
 edition = "2021"
 license = "Apache-2.0"
 publish = false

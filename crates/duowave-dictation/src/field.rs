@@ -13,7 +13,9 @@ pub enum Field {
     Editable,
     /// A password field.
     Password,
-    /// Something that takes no text: a page, a list.
+    /// Something that takes no text as far as the system says: a page, a list. Chromium and Electron apps (Claude,
+    /// Slack, VS Code) show a whole page here while one of its fields has the cursor, so it is pasted into all the
+    /// same, the text kept.
     NotEditable,
     /// Something that cannot be read (some Electron apps, terminals, canvas editors): a paste may land or not.
     Unreadable,
@@ -29,7 +31,7 @@ pub enum Outcome {
     Inserted,
     /// Pasted into a field that could not be read, and kept in the clipboard in case the paste missed.
     InsertedKept,
-    /// No field to paste into: the text is in the clipboard.
+    /// No program has the focus: the text is in the clipboard.
     Copied,
     /// The focus is on a password field: nothing is pressed.
     PasswordField,
@@ -91,8 +93,11 @@ pub fn plan(at_start: Field, now: Field, same: Option<bool>, trusted: bool) -> P
     }
     match now {
         Field::Editable => Plan::Paste { keep: false },
-        Field::Unreadable => Plan::Paste { keep: true },
-        Field::NotEditable | Field::Nothing | Field::Password => Plan::Clipboard(Outcome::Copied),
+        // What the system cannot show as a field may still be one: a page of a Chromium or Electron app hides its
+        // fields until a screen reader asks. The paste keys go there as Handy presses them, and the text stays in
+        // the clipboard in case nothing took it.
+        Field::Unreadable | Field::NotEditable => Plan::Paste { keep: true },
+        Field::Nothing | Field::Password => Plan::Clipboard(Outcome::Copied),
     }
 }
 
@@ -104,7 +109,7 @@ mod tests {
     fn the_text_goes_where_the_table_of_the_plan_says() {
         assert_eq!(plan(Field::Editable, Field::Editable, Some(true), true), Plan::Paste { keep: false });
         assert_eq!(plan(Field::Unreadable, Field::Unreadable, None, true), Plan::Paste { keep: true });
-        assert_eq!(plan(Field::NotEditable, Field::NotEditable, Some(true), true), Plan::Clipboard(Outcome::Copied));
+        assert_eq!(plan(Field::NotEditable, Field::NotEditable, Some(true), true), Plan::Paste { keep: true });
         assert_eq!(plan(Field::Nothing, Field::Nothing, None, true), Plan::Clipboard(Outcome::Copied));
         assert_eq!(plan(Field::Editable, Field::Editable, Some(false), true), Plan::Clipboard(Outcome::FieldChanged));
         assert_eq!(plan(Field::Editable, Field::Password, Some(false), true), Plan::Clipboard(Outcome::FieldChanged));

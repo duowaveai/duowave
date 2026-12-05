@@ -11,6 +11,9 @@
 //!   never on the home's live channel; the last dictation stays in memory until the gateway stops (owner's decision 7).
 //! - **Never insert blind** (principle 7): the field under the cursor is remembered at the key's press; a password
 //!   field never opens the microphone, and a field that changed meanwhile gets nothing pasted (port.rs, the app).
+//! - **Quiet unless asked**: the sounds are off until the person turns them on; then Handy's marimba, on the speakers
+//!   chosen. «Приглушать звук компьютера» mutes the computer once the start's sound has played
+//!   and gives the sound back before the stop's, and only a mute it made itself.
 
 pub mod hearing;
 pub mod port;
@@ -30,7 +33,7 @@ use serde::Serialize;
 use tokio::sync::{broadcast, mpsc};
 
 use self::hearing::{Chosen, Deaf, Hearings};
-use self::port::{DictationPort, Field, Listening, Outcome, Tone};
+use self::port::{DictationPort, Field, Listening, Outcome, Sound, Tone};
 use crate::settings::definitions::{Dictation, DICTATION};
 use crate::settings::SettingsService;
 
@@ -43,6 +46,8 @@ const PAUSE_FOR: Duration = Duration::from_secs(60);
 /// How long the pill shows a result, and a dictation that put nothing in.
 const RESULT_SHOWN: Duration = Duration::from_secs(2);
 const PROBLEM_SHOWN: Duration = Duration::from_secs(4);
+/// The computer is muted this long after the start's sound ends: what the speakers still hold plays out.
+const MUTE_AFTER_SOUND: Duration = Duration::from_millis(150);
 
 /// What the pill and the settings page hear (`GET /api/v1/dictation/events`, this computer only).
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -218,7 +223,21 @@ pub struct DictationService {
     runtime: Mutex<Option<tokio::runtime::Handle>>,
     /// The app's hands: the one it set (port.rs), or a test's.
     port: Mutex<Option<Arc<dyn DictationPort>>>,
+    /// The computer's sound muted for a dictation, or about to be. Its own lock: the mute is set and given back under
+    /// it, so a mute that comes late never outlives its dictation.
+    muting: Mutex<Muting>,
     me: Weak<DictationService>,
+}
+
+/// The computer's sound and a dictation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum Muting {
+    #[default]
+    Not,
+    /// This dictation mutes it once its start's sound has played.
+    Waiting(u64),
+    /// This dictation muted it.
+    Muted(u64),
 }
 
 impl DictationService {
@@ -231,6 +250,7 @@ impl DictationService {
             inner: Mutex::new(Inner::default()),
             runtime: Mutex::new(None),
             port: Mutex::new(None),
+            muting: Mutex::new(Muting::Not),
             me: me.clone(),
         })
     }
@@ -272,6 +292,7 @@ impl DictationService {
             let _ = port.watch(None, Arc::new(|_| {}));
             port.hold_escape(false);
             port.pill(false);
+            self.give_sound_back(None, port.as_ref());
         }
         self.lock().watched = None;
     }
@@ -542,8 +563,9 @@ impl DictationService {
             inner.current = Some(current);
             (id, shown)
         };
-        if settings.sounds {
-            port.tone(Tone::Start);
+        let playing = if settings.sounds { port.tone(Tone::Start, &Sound::of(&settings)) } else { Duration::ZERO };
+        if settings.mute_while_dictating {
+            self.mute_after(id, if playing.is_zero() { Duration::ZERO } else { playing + MUTE_AFTER_SOUND });
         }
         port.hold_escape(true);
         self.show(shown);
@@ -568,12 +590,13 @@ impl DictationService {
             ..session::Settings::default()
         };
         let (events, mut told) = mpsc::unbounded_channel();
+        let sound = settings.sounds.then(|| Sound::of(&settings));
         let forward = {
             let me = self.clone();
-            let sounds = settings.sounds;
+            let sound = sound.clone();
             tokio::spawn(async move {
                 while let Some(event) = told.recv().await {
-                    me.told(event, sounds);
+                    me.told(event, sound.as_ref());
                 }
             })
         };
@@ -585,8 +608,9 @@ impl DictationService {
         let port = self.port();
         if let Some(port) = &port {
             port.hold_escape(false);
-            if settings.sounds {
-                port.tone(Tone::Stop);
+            self.give_sound_back(Some(id), port.as_ref());
+            if let Some(sound) = &sound {
+                port.tone(Tone::Stop, sound);
             }
         }
         let (trying, finished_at) = {
@@ -627,8 +651,8 @@ impl DictationService {
             // The journal gets the length and where it went, never the words (principle 3).
             tracing::info!(target: "dictation", "dictation: {seconds:.0} s, {words} words, {}", ending.name());
             if !ending.delivered() && ending != Ending::Cancelled {
-                if let (Some(port), true) = (&port, settings.sounds) {
-                    port.tone(Tone::Nothing);
+                if let (Some(port), Some(sound)) = (&port, &sound) {
+                    port.tone(Tone::Nothing, sound);
                 }
             }
             self.show(Shown::Done { ending, words, seconds });
@@ -660,13 +684,13 @@ impl DictationService {
         ending
     }
 
-    fn told(&self, event: Event, sounds: bool) {
+    fn told(&self, event: Event, sound: Option<&Sound>) {
         let shown = match event {
             Event::Level(level) => Shown::Level { level },
             Event::Text(text) => Shown::Text { text },
             Event::CeilingSoon { left } => {
-                if let (Some(port), true) = (self.port(), sounds) {
-                    port.tone(Tone::Soon);
+                if let (Some(port), Some(sound)) = (self.port(), sound) {
+                    port.tone(Tone::Soon, sound);
                 }
                 Shown::Soon { left: left.as_secs() }
             }
@@ -679,13 +703,44 @@ impl DictationService {
     fn nothing(&self, ending: Ending) {
         tracing::info!(target: "dictation", "dictation: {}", ending.name());
         if let Some(port) = self.port() {
-            if self.settings().sounds {
-                port.tone(Tone::Nothing);
+            let settings = self.settings();
+            if settings.sounds {
+                port.tone(Tone::Nothing, &Sound::of(&settings));
             }
         }
         self.show(Shown::Done { ending, words: 0, seconds: 0.0 });
         let id = self.lock().serial;
         self.hide_pill(id, PROBLEM_SHOWN);
+    }
+
+    /// Mutes the computer's sound for dictation `id` after `after`, if it still listens then.
+    fn mute_after(&self, id: u64, after: Duration) {
+        *lock(&self.muting) = Muting::Waiting(id);
+        let Some(runtime) = lock(&self.runtime).clone() else { return };
+        let me = self.me.clone();
+        runtime.spawn(async move {
+            tokio::time::sleep(after).await;
+            let Some(service) = me.upgrade() else { return };
+            let Some(port) = service.port() else { return };
+            let mut muting = lock(&service.muting);
+            if *muting == Muting::Waiting(id) {
+                port.mute_output(true);
+                *muting = Muting::Muted(id);
+            }
+        });
+    }
+
+    /// The computer's sound back after dictation `id` (None: whichever muted it), and no mute to come for it.
+    fn give_sound_back(&self, id: Option<u64>, port: &dyn DictationPort) {
+        let mut muting = lock(&self.muting);
+        match *muting {
+            Muting::Waiting(waiting) if id.is_none_or(|id| id == waiting) => *muting = Muting::Not,
+            Muting::Muted(muted) if id.is_none_or(|id| id == muted) => {
+                port.mute_output(false);
+                *muting = Muting::Not;
+            }
+            _ => {}
+        }
     }
 
     /// The pill goes after its result was shown, unless another dictation began meanwhile.

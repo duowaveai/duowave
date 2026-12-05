@@ -22,6 +22,19 @@ insert = [
     "dep:x11rb",
     "dep:arboard",
 ]
+# The sounds played (sounds/): Handy's clips and our beeps on any speakers or headphones through cpal, and the
+# computer's own sound muted while the person dictates.
+sounds = [
+    "dep:cpal",
+    "dep:objc2-core-audio",
+    "dep:windows",
+    "windows?/Win32_Foundation",
+    "windows?/Win32_Media_Audio",
+    "windows?/Win32_Media_Audio_Endpoints",
+    "windows?/Win32_System_Com",
+    "windows?/Win32_System_Com_StructuredStorage",
+    "windows?/Win32_System_Variant",
+]
 
 [dependencies]
 duowave-hearing = { path = "../duowave-hearing" }
@@ -32,6 +45,9 @@ tokio-util.workspace = true
 tracing.workspace = true
 # The dictation key (feature keys). MIT, from the authors of Handy.
 handy-keys = { workspace = true, optional = true }
+# The speakers and headphones, and a sound played on one of them (feature sounds). Apache-2.0, as duowave-capture
+# records with it.
+cpal = { workspace = true, optional = true }
 
 # The text put where the cursor is on a Mac (feature insert). All MIT, the versions handy-keys already brings.
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -47,9 +63,11 @@ objc2-core-foundation = { version = "0.3.2", optional = true, default-features =
 objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
 # The clipboard's promise is served on the main thread: the work is sent there.
 dispatch2 = { version = "0.3.1", optional = true, default-features = false, features = ["std"] }
+# The default output's mute (feature sounds). The version duowave-capture and cpal already bring.
+objc2-core-audio = { version = "0.3.2", optional = true, default-features = false, features = ["std", "AudioHardware"] }
 
-# The text put where the cursor is on Windows (feature insert): UI Automation, the clipboard, SendInput. MIT or
-# Apache-2.0, the version cpal already brings.
+# The text put where the cursor is on Windows (feature insert): UI Automation, the clipboard, SendInput; the default
+# output's mute (feature sounds, which adds the audio parts). MIT or Apache-2.0, the version cpal already brings.
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.62.2", optional = true, features = [
     "Win32_Foundation",

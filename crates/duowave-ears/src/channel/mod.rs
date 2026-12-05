@@ -767,6 +767,12 @@ impl Actor {
         self.deps.settings.get(&TALK_VOICE, None).unwrap_or_default()
     }
 
+    /// A talk sound at the chosen volume; none with the sounds off or silent.
+    fn talk_sound(&self, sound: fn(u8) -> tones::Sound) -> Option<tones::Sound> {
+        let voice = self.voice_settings();
+        (voice.sounds && voice.sound_volume > 0).then(|| sound(voice.sound_volume))
+    }
+
     fn quiet_hours(&self) -> QuietHours {
         self.deps.settings.get(&QUIET_HOURS, None).unwrap_or_default()
     }
@@ -910,10 +916,9 @@ impl Actor {
         // A new try: what went wrong before is not shown any more.
         self.problem = None;
         let window = opened == Opened::Window;
-        let sounds = self.voice_settings().sounds;
-        let tone = if sounds { tones::listen() } else { Vec::new() };
-        let tone_ms = tones::ms(&tone);
-        if !tone.is_empty() {
+        let tone = self.talk_sound(tones::listen).unwrap_or_default();
+        let tone_ms = tone.ms().min(tones::QUIET_MS);
+        if !tone.samples.is_empty() {
             mouth::sound(&self.deps.port, tone);
         }
         let goes_on = if window { None } else { self.parked.take().map(|parked| parked.text) };
@@ -969,8 +974,8 @@ impl Actor {
         if late {
             // The sound came only now (macOS's question answered): as if the key were pressed now.
             tracing::info!(target: "talk", "the computer's microphone gives sound now: «слушаю» again");
-            if self.voice_settings().sounds {
-                mouth::sound(&self.deps.port, tones::listen());
+            if let Some(tone) = self.talk_sound(tones::listen) {
+                mouth::sound(&self.deps.port, tone);
             }
         }
         let Some(ear) = self.ear.as_mut() else { return };
@@ -1114,8 +1119,8 @@ impl Actor {
             self.set(State::Quiet);
             return self.tell_next();
         }
-        if self.voice_settings().sounds {
-            mouth::sound(&self.deps.port, tones::heard());
+        if let Some(tone) = self.talk_sound(tones::heard) {
+            mouth::sound(&self.deps.port, tone);
         }
         self.send(text, ear);
     }

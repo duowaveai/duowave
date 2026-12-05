@@ -36,7 +36,14 @@ const GENERAL = [
  * fixture that has to be audio is named here.
  */
 const VOICE = /\.(wav|ogg|opus|mp3|m4a|flac|pcm|pt|pth|ckpt|safetensors)$|(^|\/)voice_prompt\b/i;
-const VOICE_ALLOWED = new Set([]);
+const VOICE_ALLOWED = new Set([
+    // The dictation's and the talk's sounds: Handy's marimba, an instrument with no voice (MIT, THIRD_PARTY.md), and
+    // the panel's small MP3 copy of it.
+    'crates/duowave-dictation/sounds/marimba_start.wav',
+    'crates/duowave-dictation/sounds/marimba_stop.wav',
+    'panel/src/voice/sounds/marimba_start.mp3',
+    'panel/src/voice/sounds/marimba_stop.mp3',
+]);
 
 /** Binary and generated files the checks would only misread. */
 const SKIP = /\.(png|jpe?g|gif|webp|ico|icns|woff2?|ttf|onnx|wav|ogg|opus|mp3|mp4|pt|safetensors|gz|zip|tgz)$|(^|\/)pnpm-lock\.yaml$/i;

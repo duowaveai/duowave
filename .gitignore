@@ -116,6 +116,12 @@ omnivoice-server/models/
 *.mp3
 *.pt
 *.safetensors
+# The dictation's and the talk's sounds: Handy's marimba, an instrument with no voice (MIT, THIRD_PARTY.md), and the
+# panel's small MP3 copy of it. Also named in scripts/release/check-private.mjs.
+!crates/duowave-dictation/sounds/marimba_start.wav
+!crates/duowave-dictation/sounds/marimba_stop.wav
+!panel/src/voice/sounds/marimba_start.mp3
+!panel/src/voice/sounds/marimba_stop.mp3
 
 # Keys and certificates anywhere, not only in /certs
 *.pem

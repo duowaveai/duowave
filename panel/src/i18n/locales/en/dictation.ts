@@ -73,9 +73,19 @@ const en: Translation<typeof ru> = {
     micMissing: 'The chosen microphone is not here now: the automatic one listens.',
     micNone: 'No microphones found.',
 
-    optionsSection: 'How it works',
+    soundsSection: 'Sounds',
     sounds: 'Dictation sounds',
-    soundsSub: 'A short sound when the microphone opens and closes.',
+    soundsSub: 'A short marimba when the microphone opens and closes.',
+    soundVolume: 'Volume',
+    soundVolumeOf: (percent: number) => `${percent}%`,
+    soundOutput: 'Play on',
+    soundOutputSystem: 'As in the system',
+    soundOutputMissing: 'The chosen device is not here now. The sound plays where the system says.',
+    mute: 'Mute the computer',
+    muteSub:
+        'While the microphone is open, music and video stay quiet. Then the sound comes back. Sound you muted yourself stays as it is.',
+
+    optionsSection: 'How it works',
     pill: 'Show the pill',
     pillSub: 'A small bar at the top of the screen shows that DuoWave listens and where the text went.',
     commands: 'Voice commands',

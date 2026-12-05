@@ -1,4 +1,4 @@
-//! A meeting's notes written by «Мозг» (docs/plans/hearing-core-and-apps.md, «duowave-meetings»): the hearing core
+//! A meeting's notes written by «Мышление» (docs/plans/hearing-core-and-apps.md, «duowave-meetings»): the hearing core
 //! asks a `Summarizer`, and DuoWave's is the brain's `write` on the apps' seat — the smart profile's model with the
 //! template's instructions, no persona, no history, no tools. The transcript goes to that model: the page says which
 //! one, and whether it is out of the house, before the person asks.
@@ -29,7 +29,7 @@ pub trait NotesWriter: Summarizer {
     fn writer(&self) -> Writer;
 }
 
-/// «Мозг» as the meetings' writer of notes.
+/// «Мышление» as the meetings' writer of notes.
 pub struct BrainNotes {
     dialog: Arc<DialogService>,
 }
