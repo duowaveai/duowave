@@ -1,11 +1,11 @@
-// Темы пульта — данные, а не код: палитры двух режимов, плотность, шрифт и скругления. Тема одна — «Минимал»
-// (docs/plans/desk.md); темы пакетов перекрашивают её. Вид (стол и док или боковая панель) выбирает человек отдельно
+// Темы пульта — данные, а не код: палитры двух режимов, плотность, шрифт и скругления. Встроенных две: «Стекло» (по
+// умолчанию, docs/plans/glass-theme.md) и «Минимал» (docs/plans/desk.md); темы пакетов перекрашивают одну из них. Вид (стол и док или боковая панель) выбирает человек отдельно
 // от темы (theme.ts). Встроенную тему регистрирует тот же definePlugin, что зовут плагины (builtin.tsx).
 // Файл чистый — без DOM и Preact: его читает и vite.config.ts, чтобы вшить тему по умолчанию в index.html. Поэтому подписи
 // здесь русские и без словаря: на язык их переводит пульт по `id` темы (shell.themeNames), см. themeTitle в theme-picker.tsx.
 
 import { SCENES, SceneName } from '../cards/scenes';
-import { Anchors, isHex, isLight, paletteFromAnchors } from './theme-colors';
+import { Anchors, glassPaletteFromAnchors, isHex, isLight, mix, paletteFromAnchors } from './theme-colors';
 
 /** Режим внутри темы: тёмный или светлый. */
 export type Mode = 'dark' | 'light';
@@ -48,8 +48,8 @@ export interface Theme {
     defaultMode?: Mode;
     palette: Record<Mode, Palette>;
     /**
-     * Материал — всегда 'minimal' (плоские тёплые карточки с линией, капсулы и белые листы; DESIGN.md, «Минимал»):
-     * «Стекло» удалено 10.11.2026. Поле осталось для пакетов, которые его пишут; ставится на `<html data-look>`.
+     * Материал — всегда 'minimal' (плоские тёплые карточки с линией, капсулы и белые листы; DESIGN.md, «Минимал»).
+     * Поле осталось для пакетов, которые его пишут; ставится на `<html data-look>`. Стекло — второй слой, `material`.
      */
     look?: string;
     /**
@@ -67,6 +67,23 @@ export interface Theme {
     colors?: Partial<Record<Mode, Anchors>>;
     /** Рисованный фон режима; нет — ровный `bg`. */
     backdrop?: Partial<Record<Mode, Backdrop>>;
+    /**
+     * Second material on top of «Минимал» (docs/plans/glass-theme.md): 'glass' — frosted surfaces over a gradient,
+     * rules in ui/glass-material.css under `<html data-material="glass">`. Without it the theme is flat, as before.
+     */
+    material?: 'glass';
+    /** Gradients a person can pick for the page's background, each mode on its own (only «Стекло» has them). */
+    backgrounds?: ThemeBackground[];
+    /** The background of each mode until the person picks one: an id from `backgrounds`. */
+    defaultBackground?: Record<Mode, string>;
+}
+
+/** One background to pick: the `aurora` gradient and the flat `bg` under it, for each mode. */
+export interface ThemeBackground {
+    id: string;
+    title: string;
+    light: { aurora: string; bg: string };
+    dark: { aurora: string; bg: string };
 }
 
 /**
@@ -252,16 +269,230 @@ export const MINIMAL: Theme = {
     },
 };
 
+/** A colored blob of the background: `r, g, b` and its strength in the middle. */
+type Blob = [rgb: string, alpha: number];
+
+/**
+ * A glass background (canvas «DuoWave: проба нового стиля», 06.12): a soft white light top left, three colored blobs
+ * (top right, bottom right, bottom left) over a vertical gradient of three tones. Pure CSS, painted once on <body>.
+ * Owner 06.12, after trying them in the panel: «менее яркие», the colors showed too much. So the blobs are at
+ * `SOFT` of the canvas's strength, and the bottom tone is pulled halfway to the middle one.
+ */
+export function glassAurora(white: number, a: Blob, b: Blob, c: Blob, base: [string, string, string]): string {
+    const blob = (at: string, [rgb, alpha]: Blob, reach: number): string =>
+        `radial-gradient(circle at ${at}, rgba(${rgb}, ${Math.round(alpha * SOFT * 1000) / 1000}) 0%, rgba(${rgb}, 0) ${reach}%)`;
+    return [
+        `radial-gradient(circle at 12% 14%, rgba(255, 255, 255, ${white}) 0%, rgba(255, 255, 255, 0) 46%)`,
+        blob('88% 22%', a, 48),
+        blob('80% 72%', b, 52),
+        blob('18% 84%', c, 46),
+        `linear-gradient(180deg, ${base[0]} 0%, ${base[1]} 40%, ${mix(base[2], base[1], 0.5)} 100%)`,
+    ].join(', ');
+}
+
+/** How much of the canvas's color the blobs keep. */
+const SOFT = 0.5;
+
+/** A background with no color at all: the white light top left over a neutral vertical gradient. */
+function plainAurora(white: number, base: [string, string, string]): string {
+    return `radial-gradient(circle at 12% 14%, rgba(255, 255, 255, ${white}) 0%, rgba(255, 255, 255, 0) 46%), linear-gradient(180deg, ${base[0]} 0%, ${base[1]} 40%, ${base[2]} 100%)`;
+}
+
+const LILAC = '154, 108, 240';
+const TEAL = '120, 165, 183';
+const ROSE = '187, 130, 129';
+
+/**
+ * The backgrounds of «Стекло»: «Без цвета» (owner 06.12: «выбор вообще без цвета»), then the five of the canvas boards,
+ * softened. Defaults: light «Песок», dark «Мята».
+ */
+export const GLASS_BACKGROUNDS: ThemeBackground[] = [
+    {
+        id: 'plain',
+        title: 'Без цвета',
+        light: { bg: '#ECEBEA', aurora: plainAurora(0.85, ['#F2F1F0', '#ECEBEA', '#E0DEDC']) },
+        dark: { bg: '#161617', aurora: plainAurora(0.05, ['#1C1C1D', '#161617', '#0F0F10']) },
+    },
+    {
+        id: 'lilac',
+        title: 'Сирень',
+        light: { bg: '#E3E0E6', aurora: glassAurora(0.85, [TEAL, 0.26], [ROSE, 0.22], [LILAC, 0.14], ['#E7E5E8', '#E3E0E6', '#C6BFC9']) },
+        dark: { bg: '#16141B', aurora: glassAurora(0.07, [TEAL, 0.24], [ROSE, 0.2], [LILAC, 0.24], ['#1C1A21', '#16141B', '#0E0D12']) },
+    },
+    {
+        id: 'dawn',
+        title: 'Рассвет',
+        light: { bg: '#EFE3E0', aurora: glassAurora(0.85, ['245, 157, 85', 0.24], ['201, 63, 84', 0.14], [LILAC, 0.12], ['#F3ECE8', '#EFE3E0', '#D9C7CC']) },
+        dark: { bg: '#1A1416', aurora: glassAurora(0.06, ['245, 157, 85', 0.22], ['201, 63, 84', 0.2], [LILAC, 0.16], ['#211A1C', '#1A1416', '#100C0E']) },
+    },
+    {
+        id: 'mint',
+        title: 'Мята',
+        light: { bg: '#DFE8E6', aurora: glassAurora(0.85, ['39, 157, 128', 0.22], ['34, 133, 178', 0.18], ['182, 243, 106', 0.2], ['#E6ECEA', '#DFE8E6', '#BFD0CD']) },
+        dark: { bg: '#111816', aurora: glassAurora(0.06, ['39, 157, 128', 0.26], ['34, 133, 178', 0.2], ['182, 243, 106', 0.12], ['#161D1C', '#111816', '#0B0F0E']) },
+    },
+    {
+        id: 'sky',
+        title: 'Небо',
+        light: { bg: '#DFE4EE', aurora: glassAurora(0.85, ['98, 126, 234', 0.24], ['36, 170, 158', 0.14], [LILAC, 0.16], ['#E6E9EF', '#DFE4EE', '#C3CBDC']) },
+        dark: { bg: '#12151D', aurora: glassAurora(0.06, ['98, 126, 234', 0.3], ['36, 170, 158', 0.16], [LILAC, 0.2], ['#171B24', '#12151D', '#0C0E14']) },
+    },
+    {
+        id: 'sand',
+        title: 'Песок',
+        light: { bg: '#E6E1DA', aurora: glassAurora(0.85, ['240, 196, 65', 0.22], [ROSE, 0.2], [TEAL, 0.16], ['#ECE9E4', '#E6E1DA', '#CDC4B8']) },
+        dark: { bg: '#181512', aurora: glassAurora(0.06, ['240, 196, 65', 0.18], [ROSE, 0.2], [TEAL, 0.16], ['#1F1C18', '#181512', '#0F0D0B']) },
+    },
+];
+
+const GLASS_DEFAULT_BACKGROUND: Record<Mode, string> = { light: 'sand', dark: 'mint' };
+const SAND = GLASS_BACKGROUNDS.find((entry) => entry.id === 'sand')!;
+const MINT = GLASS_BACKGROUNDS.find((entry) => entry.id === 'mint')!;
+
+/** The background of a mode by id; an unknown id is the theme's default, and that failing, the first. */
+export function backgroundOf(theme: Theme, mode: Mode, id?: string | null): ThemeBackground | null {
+    const list = theme.backgrounds ?? [];
+    return list.find((entry) => entry.id === id) ?? list.find((entry) => entry.id === theme.defaultBackground?.[mode]) ?? list[0] ?? null;
+}
+
+/**
+ * Glass surfaces of one mode, shared by «Стекло» and voice themes on glass (theme-colors.ts derives the same names).
+ * A surface is see-through only where ui/glass-material.css blurs what is under it. The widgets on the desk and the
+ * dotted stage that shows a widget keep today's opaque look (`widget-bg`, `stage-bg`, `stage-dot`).
+ */
+const GLASS_LIGHT: Palette = {
+    ...MINIMAL.palette.light,
+    bg: SAND.light.bg,
+    aurora: SAND.light.aurora,
+    text: '#111111',
+    sub: '#5F5C63',
+    mute: 'rgba(17, 17, 17, 0.42)',
+    // Cards: white 56 % with a white line and a soft shadow, blurred
+    'glass-bg': 'rgba(255, 255, 255, 0.56)',
+    card: 'rgba(255, 255, 255, 0.5)',
+    'glass-border': 'rgba(255, 255, 255, 0.52)',
+    'glass-hi': 'rgba(255, 255, 255, 0.6)',
+    'glass-shadow': '0 14px 30px rgba(170, 170, 170, 0.24)',
+    'glass-blur': '22px',
+    // Second buttons, fields and tiles on a card: white 72 %
+    'strong-bg': 'rgba(255, 255, 255, 0.72)',
+    'strong-border': 'rgba(255, 255, 255, 0.6)',
+    'strong-hi': 'transparent',
+    'strong-shadow': '0 14px 30px rgba(120, 110, 100, 0.18)',
+    'strong-blur': '26px',
+    // What floats (dock, top bar, windows, sheets): white 78 %, blur 26
+    'float-bg': 'rgba(239, 236, 241, 0.78)',
+    'menu-bg': 'rgba(255, 255, 255, 0.9)',
+    divider: 'rgba(17, 17, 17, 0.08)',
+    'row-line': 'rgba(17, 17, 17, 0.06)',
+    track: 'rgba(17, 17, 17, 0.06)',
+    'icon-bg': 'rgba(255, 255, 255, 0.72)',
+    'chip-bg': 'rgba(17, 17, 17, 0.06)',
+    'field-bg': 'rgba(255, 255, 255, 0.78)',
+    'hover-bg': 'rgba(255, 255, 255, 0.5)',
+    'pill-off-fg': '#5F5C63',
+    'pill-off-bg': 'rgba(17, 17, 17, 0.06)',
+    // Selected: a black capsule, white text
+    'seg-on-bg': '#111111',
+    'seg-on-fg': '#FFFFFF',
+    'seg-off-fg': '#5F5C63',
+    'seg-shadow': '0 4px 12px rgba(0, 0, 0, 0.14)',
+    'ink-bg': '#111111',
+    'ink-hi': '#2A2A2A',
+    'radio-on-bg': '#111111',
+    'label-bg': 'rgba(255, 255, 255, 0.72)',
+    'label-border': 'rgba(255, 255, 255, 0.6)',
+    orbit: 'rgba(17, 17, 17, 0.14)',
+    // Kept as today: the widgets, the stage that shows a widget, and the desk's dots (a touch darker over a gradient)
+    'widget-bg': '#FFFFFF',
+    'stage-bg': '#FDFCFC',
+    'stage-dot': '#E4E0DB',
+    'desk-dot': 'rgba(17, 17, 17, 0.12)',
+};
+
+const GLASS_DARK: Palette = {
+    ...MINIMAL.palette.dark,
+    bg: MINT.dark.bg,
+    aurora: MINT.dark.aurora,
+    text: '#F5F3F7',
+    sub: '#A9A5AF',
+    mute: 'rgba(245, 243, 247, 0.42)',
+    'glass-bg': 'rgba(255, 255, 255, 0.07)',
+    card: 'rgba(255, 255, 255, 0.08)',
+    'glass-border': 'rgba(255, 255, 255, 0.1)',
+    'glass-hi': 'rgba(255, 255, 255, 0.06)',
+    'glass-shadow': '0 18px 40px rgba(0, 0, 0, 0.35)',
+    'glass-blur': '22px',
+    'strong-bg': 'rgba(255, 255, 255, 0.11)',
+    'strong-border': 'rgba(255, 255, 255, 0.12)',
+    'strong-hi': 'transparent',
+    'strong-shadow': '0 18px 40px rgba(0, 0, 0, 0.4)',
+    'strong-blur': '26px',
+    'float-bg': 'rgba(36, 33, 42, 0.72)',
+    'menu-bg': 'rgba(32, 30, 36, 0.94)',
+    divider: 'rgba(255, 255, 255, 0.1)',
+    'row-line': 'rgba(255, 255, 255, 0.07)',
+    track: 'rgba(255, 255, 255, 0.07)',
+    'icon-bg': 'rgba(255, 255, 255, 0.11)',
+    'chip-bg': 'rgba(255, 255, 255, 0.08)',
+    'field-bg': 'rgba(255, 255, 255, 0.08)',
+    'hover-bg': 'rgba(255, 255, 255, 0.06)',
+    'pill-off-fg': '#A9A5AF',
+    'pill-off-bg': 'rgba(255, 255, 255, 0.08)',
+    // Selected: a light capsule, dark text
+    'seg-on-bg': '#F5F3F7',
+    'seg-on-fg': '#111111',
+    'seg-off-fg': '#A9A5AF',
+    'seg-shadow': '0 4px 12px rgba(0, 0, 0, 0.4)',
+    'ink-bg': '#F5F3F7',
+    'ink-hi': '#FFFFFF',
+    'ink-fg': '#111111',
+    'radio-on-bg': '#F5F3F7',
+    'radio-on-fg': '#111111',
+    'label-bg': 'rgba(255, 255, 255, 0.11)',
+    'label-border': 'rgba(255, 255, 255, 0.12)',
+    orbit: 'rgba(255, 255, 255, 0.16)',
+    'on-badge': '#111111',
+    'widget-bg': '#201F1D',
+    'stage-bg': '#11100F',
+    'stage-dot': '#2A2826',
+    'desk-dot': 'rgba(255, 255, 255, 0.1)',
+};
+
+/**
+ * «Стекло» (owner, 06.12.2026): the default theme. Frosted cards and floating sheets over a soft gradient with
+ * colored blobs, a black capsule for what is selected (light in the dark mode), Inter 700 headings. Five backgrounds
+ * to pick, each mode on its own. The material stays «Минимал» underneath: glass is a second layer of rules
+ * (ui/glass-material.css), so screens are not redrawn and «Минимал» keeps its look.
+ */
+export const GLASS: Theme = {
+    id: 'glass',
+    title: 'Стекло',
+    about: 'Матовые карточки на мягком градиенте',
+    modes: { dark: 'Тёмный', light: 'Светлый' },
+    look: 'minimal',
+    material: 'glass',
+    layout: 'desk',
+    density: 1,
+    font: MINIMAL.font,
+    radius: { panel: 22, large: 24, bar: 32 },
+    palette: { light: GLASS_LIGHT, dark: GLASS_DARK },
+    backgrounds: GLASS_BACKGROUNDS,
+    defaultBackground: GLASS_DEFAULT_BACKGROUND,
+};
+
 /** Тема, которая стоит, пока человек не выбрал другую, и на которую пульт откатывается, если выбранной нет. */
-export const DEFAULT_THEME = MINIMAL;
+export const DEFAULT_THEME = GLASS;
 
 /** Значение для CSS: тема — чужие данные (плагин), поэтому `;`, `{`, `}` и `<` не пропускаем — правило не сломать. */
 const safe = (value: string): string => value.replace(/[;{}<]/g, '');
 
 /** Объявления темы в одном режиме: color-scheme, палитра, шрифт, плотность и скругления — всё CSS-токенами. */
-export function themeDeclarations(theme: Theme, mode: Mode): string {
+export function themeDeclarations(theme: Theme, mode: Mode, background?: string | null): string {
+    const picked = theme.backgrounds ? backgroundOf(theme, mode, background) : null;
     const tokens: Record<string, string> = {
         ...theme.palette[mode],
+        ...(picked ? picked[mode] : {}),
         font: theme.font,
         density: String(theme.density),
         'r-panel': `${theme.radius.panel}px`,
@@ -288,12 +519,13 @@ export function bootCss(theme: Theme): string {
  */
 export function bootAttributes(theme: Theme): string {
     const mode = theme.defaultMode ? ` data-mode="${theme.defaultMode}"` : '';
-    return `data-id="${theme.id.replace(/[^a-z0-9-]/g, '')}" data-look="minimal"${mode}`;
+    const material = theme.material === 'glass' ? ' data-material="glass"' : '';
+    return `data-id="${theme.id.replace(/[^a-z0-9-]/g, '')}" data-look="minimal"${material}${mode}`;
 }
 
 /** Правило выбранной темы: специфичнее bootCss, поэтому побеждает его независимо от порядка в документе. */
-export function activeCss(theme: Theme, mode: Mode): string {
-    return `html:root[data-theme] { ${themeDeclarations(theme, mode)} }`;
+export function activeCss(theme: Theme, mode: Mode, background?: string | null): string {
+    return `html:root[data-theme] { ${themeDeclarations(theme, mode, background)} }`;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
@@ -338,7 +570,8 @@ function backdropOf(value: unknown): Backdrop | null {
 /**
  * Тема из пакета (kind: theme или плагин с contributes.themes) — чужие данные, поэтому каждое поле проверяется, а чего
  * нет, берётся у «Минимала». Палитра режима — три цвета (`colors`), достроенные до всех токенов, а без них — «Минимал»
- * того же режима; `palette` темы ложится поверх. Материал — всегда «Минимал». Вид — только известный: 'sidebar' или
+ * того же режима; `palette` темы ложится поверх. Материал — «Минимал»; с `"material": "glass"` тема на стекле:
+ * основа — «Стекло», поверхности из трёх цветов прозрачные, фон — градиент (theme-colors.ts). Вид — только известный: 'sidebar' или
  * стол (THEMES.md). Фон (`backdrop`) — один на оба режима или свой у каждого (`{ dark, light }`).
  */
 export function normalizeTheme(raw: unknown): Theme | null {
@@ -352,19 +585,15 @@ export function normalizeTheme(raw: unknown): Theme | null {
         if (anchors) colors[mode] = anchors;
     }
     if (!id || !title || (!isRecord(raw.palette) && !colors.dark && !colors.light)) return null;
-    const base = MINIMAL;
+    // «material»: «glass» — a theme made on glass (owner 06.12: new voice themes are glass, those made before stay flat).
+    const glass = raw.material === 'glass';
+    const base = glass ? GLASS : MINIMAL;
     const rawPalette = isRecord(raw.palette) ? raw.palette : {};
     const modes = isRecord(raw.modes) ? raw.modes : {};
     const notes = isRecord(raw.modeNotes) ? raw.modeNotes : {};
     const radius = isRecord(raw.radius) ? raw.radius : {};
     const modeNotes: Partial<Record<Mode, string>> = {};
     for (const mode of ['dark', 'light'] as const) if (typeof notes[mode] === 'string') modeNotes[mode] = (notes[mode] as string).slice(0, 160);
-    const paletteFor = (mode: Mode): Palette => {
-        const anchors = colors[mode];
-        // Цвета смысла — у «Минимала» того же света, что фон: светлый фон в тёмном режиме — светлые.
-        const derived = anchors ? paletteFromAnchors(anchors, base.palette[isLight(anchors.bg) ? 'light' : 'dark']) : base.palette[mode];
-        return { ...derived, ...paletteOf(rawPalette[mode]) };
-    };
     const rawBackdrop = isRecord(raw.backdrop) ? raw.backdrop : null;
     const backdrop: Partial<Record<Mode, Backdrop>> = {};
     for (const mode of ['dark', 'light'] as const) {
@@ -372,6 +601,18 @@ export function normalizeTheme(raw: unknown): Theme | null {
         const found = backdropOf(own);
         if (found) backdrop[mode] = found;
     }
+    const paletteFor = (mode: Mode): Palette => {
+        const anchors = colors[mode];
+        // Цвета смысла — у «Минимала» того же света, что фон: светлый фон в тёмном режиме — светлые.
+        const meaning = MINIMAL.palette[anchors && isLight(anchors.bg) ? 'light' : anchors ? 'dark' : mode];
+        // On glass the backdrop's own colors become the gradient under the glass; its scenes stay on top of it.
+        const derived = !anchors
+            ? base.palette[mode]
+            : glass
+              ? glassPaletteFromAnchors(anchors, meaning, backdrop[mode]?.colors)
+              : paletteFromAnchors(anchors, meaning);
+        return { ...derived, ...paletteOf(rawPalette[mode]) };
+    };
     return {
         id,
         title,
@@ -383,6 +624,7 @@ export function normalizeTheme(raw: unknown): Theme | null {
         modeNotes,
         defaultMode: isMode(raw.defaultMode) ? raw.defaultMode : undefined,
         look: 'minimal',
+        ...(glass ? { material: 'glass' as const } : {}),
         palette: { dark: paletteFor('dark'), light: paletteFor('light') },
         layout: raw.layout === 'sidebar' ? 'sidebar' : 'desk',
         density: clamp(raw.density, 0.8, 1.5, 1),

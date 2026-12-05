@@ -29,6 +29,8 @@ import './ui/piano-keys.css';
 import './ui/window.css';
 // The kit of the one interface (docs/plans/one-interface.md): last, its own prefix `k-`.
 import './kit/kit.css';
+// «Стекло» (docs/plans/glass-theme.md): the second material, on top of everything above, under html[data-material].
+import './ui/glass-material.css';
 import { registerPlugin } from './shell/registry';
 import { applyTheme } from './shell/theme';
 import { ThemeBackdrop } from './shell/backdrop';

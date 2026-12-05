@@ -182,6 +182,16 @@ const en: Translation<typeof ru> = {
     themeMinimalAbout: 'Thin lines, light cards, lime only on “Say”',
     themeMinimalDark: 'Dark',
     themeMinimalLight: 'Light',
+    themeGlassTitle: 'Glass',
+    themeGlassAbout: 'Frosted cards on a soft gradient',
+    backgroundLabel: 'Background',
+    backgroundNote: (mode: string) => `This is the background of the “${mode}” mode. The other mode keeps its own.`,
+    bgPlain: 'No color',
+    bgLilac: 'Lilac',
+    bgDawn: 'Dawn',
+    bgMint: 'Mint',
+    bgSky: 'Sky',
+    bgSand: 'Sand',
 };
 
 export default en;
