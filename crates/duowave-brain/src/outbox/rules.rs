@@ -12,7 +12,8 @@
 //! 5. Quiet hours: nothing aloud. What the person asked goes to the chat silently, the rest waits for the end of the
 //!    quiet hours and comes as one morning summary per agent.
 //! 6. «Не беспокоить»: as quiet hours, until it ends.
-//! 7. Fuses per source. A source the person skipped three times in a row goes to the chat only.
+//! 7. Fuses per source: over its fuse an item is dropped, a watch's news goes to the chat with no sound. A source
+//!    the person skipped three times in a row goes to the chat only.
 //! 8. The channel by urgency: `now` aloud near the person, `next_talk` at the next talk, `whenever` the chat and a
 //!    line in «Сейчас».
 
@@ -253,6 +254,8 @@ pub struct Facts {
     pub same: bool,
     /// The source's fuse: sent in its window, and its limit.
     pub fuse: Option<(u32, u32)>,
+    /// Over its fuse the item goes to the chat with no sound instead of away: a watch's news.
+    pub fuse_to_chat: bool,
     /// The person skipped this source this many times in a row.
     pub skipped: u32,
     /// The next end of the quiet hours: an item over the day's count waits for it.
@@ -317,7 +320,12 @@ pub fn decide(item: Seen, facts: Facts) -> Decision {
     }
     // 7. Fuses per source.
     if item.why != Why::Asked {
+        // Over its fuse an item goes to the chat with no sound, not away: a watch's real news came over a fuse spent
+        // on empty runs and was lost (the hand check of 05.12).
         if let Some((count, limit)) = facts.fuse {
+            if count >= limit && facts.fuse_to_chat {
+                return Decision::Send(Channel::Chat);
+            }
             if count >= limit {
                 return Decision::Drop(Reason::Fuse);
             }
@@ -430,6 +438,12 @@ mod tests {
                 item(Why::News, Urgency::Now),
                 Facts { fuse: Some((3, 3)), ..facts() },
                 Decision::Drop(Reason::Fuse),
+            ),
+            (
+                "a watch's news over its fuse, to the chat with no sound",
+                item(Why::News, Urgency::Now),
+                Facts { fuse: Some((3, 3)), fuse_to_chat: true, ..facts() },
+                Decision::Send(Channel::Chat),
             ),
             (
                 "an asked result passes the fuse",

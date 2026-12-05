@@ -25,6 +25,27 @@ use crate::inbox::{keys, Event, EventKind};
 pub const AGENT: &str = "agent";
 /// What opened a work an agent's own timer began (`Origin::name`): what the agent says in it is its own news.
 pub const TIMER: &str = "timer";
+/// What opened the work of one run of a watch (`timer:<the watch's id>`): the agent's own watch, or one Thinking set
+/// for a page only the agent's browser opens (the watch tool's `by: "agent"`). Its news counts against the watch's
+/// fuse.
+pub const WATCH_RUN: &str = "timer:";
+/// The whole answer of a watch's run with nothing to tell: nothing is said and nothing goes to the chat.
+pub const NOTHING: &str = "NOTHING";
+
+/// A work a timer began: its words are the agent's news.
+pub fn own_timer(origin: &Origin) -> bool {
+    origin.name.as_deref().is_some_and(|name| name == TIMER || name.starts_with(WATCH_RUN))
+}
+
+/// The watch whose run began the work.
+pub fn watch_of(origin: &Origin) -> Option<&str> {
+    origin.name.as_deref()?.strip_prefix(WATCH_RUN).filter(|id| !id.is_empty())
+}
+
+/// A run's answer that tells nothing: it begins with NOTHING.
+pub fn says_nothing(answer: &str) -> bool {
+    answer.trim_start().trim_start_matches(['*', '_', '`', '"', '«']).starts_with(NOTHING)
+}
 
 pub struct AgentEvents {
     talk: Weak<TalkLayer>,
@@ -56,11 +77,28 @@ fn words_of(event: &Event) -> String {
     let text = event.text();
     let last = event.body.get("last").and_then(Value::as_str).map(str::trim).filter(|last| !last.is_empty());
     match last {
-        Some(last) if event.body.get("kind").and_then(Value::as_str) == Some("watch") => {
-            format!("{text}\n{}", crate::tr!("В прошлый раз: {last}", last = last))
+        Some(last) if watch_event(event) => {
+            format!("{text}\n{}\n{RUN_NOTE}", crate::tr!("В прошлый раз: {last}", last = last))
         }
+        _ if watch_event(event) => format!("{text}\n{RUN_NOTE}"),
         _ => text,
     }
+}
+
+/// What a watch's run tells the agent, in English as its other notes: an empty run says one word.
+const RUN_NOTE: &str = "This is one run of a watch. If nothing the task asks to report on has happened, answer only \
+                        NOTHING, with no other words.";
+
+fn watch_event(event: &Event) -> bool {
+    event.kind == EventKind::Timer && event.body.get("kind").and_then(Value::as_str) == Some("watch")
+}
+
+/// The watch a batch of one watch's events is a run of.
+fn watch_run(turn: &Turn) -> Option<String> {
+    let mut timers = turn.events.iter().filter(|event| watch_event(event)).map(|event| event.body.get("timer"));
+    let first = timers.next()??.as_str()?.to_string();
+    (timers.all(|timer| timer.and_then(Value::as_str) == Some(first.as_str())) && turn.events.iter().all(watch_event))
+        .then_some(first)
 }
 
 /// The title of a batch of one timer's event: the timer's own, set by whoever set it (the hand check of 05.12: the
@@ -90,7 +128,10 @@ impl Executor for AgentEvents {
         // The agent's own timers: what it says in their works is its own news. A person's task «Распределитель» gave
         // it is the person's.
         if turn.named().is_some() && turn.events.iter().all(|event| event.kind == EventKind::Timer) {
-            origin.name = Some(TIMER.to_string());
+            origin.name = Some(match watch_run(&turn) {
+                Some(watch) => format!("{WATCH_RUN}{watch}"),
+                None => TIMER.to_string(),
+            });
         }
         // The task's words first, the card under them: the work's line shows the task.
         let card = self.card.get().map(|card| card.card(&turn, &principal)).unwrap_or_default();
@@ -146,7 +187,7 @@ mod tests {
         );
         let turn = Turn::of("agent-k1", vec![watch]);
         assert_eq!(system_of(&turn).as_deref(), Some("agent-k1"));
-        assert_eq!(task_of(&turn), "Проверь цену билета\nВ прошлый раз: Цена 3100");
+        assert_eq!(task_of(&turn), format!("Проверь цену билета\nВ прошлый раз: Цена 3100\n{RUN_NOTE}"));
         // A follow-up has no last result to tell; the key alone names the agent.
         let once = event("agent-k2", None, json!({"text": "Спроси, как встреча", "kind": "once", "last": "x"}));
         let turn = Turn::of("agent-k2", vec![once]);
@@ -155,6 +196,23 @@ mod tests {
         // A thread's event names no agent.
         let turn = Turn::of("thread-t1", vec![event("thread-t1", None, json!({"text": "x"}))]);
         assert_eq!(system_of(&turn), None);
+    }
+
+    /// A watch's run is marked by its watch, so its news counts against the watch's fuse; an empty run says one word.
+    #[test]
+    fn a_watchs_run_is_marked_by_its_watch_and_an_empty_one_says_nothing() {
+        let run =
+            |timer: &str| event("thread-t1", Some("agent-k1"), json!({"text": "x", "kind": "watch", "timer": timer}));
+        assert_eq!(watch_run(&Turn::of("thread-t1", vec![run("t7")])).as_deref(), Some("t7"));
+        assert_eq!(watch_run(&Turn::of("thread-t1", vec![run("t7"), run("t8")])), None, "two watches");
+        let once = event("thread-t1", Some("agent-k1"), json!({"text": "x", "kind": "once", "timer": "t9"}));
+        assert_eq!(watch_run(&Turn::of("thread-t1", vec![once])), None);
+        let mut origin = Origin::computer(Activator::Text);
+        origin.name = Some(format!("{WATCH_RUN}t7"));
+        assert!(own_timer(&origin) && watch_of(&origin) == Some("t7"));
+        origin.name = Some(TIMER.into());
+        assert!(own_timer(&origin) && watch_of(&origin).is_none());
+        assert!(says_nothing("NOTHING") && says_nothing("**NOTHING**") && !says_nothing("Цена упала: 4.50"));
     }
 
     /// The hand check of 05.12: a timer's work is titled by the timer, not by the agent's note to itself.

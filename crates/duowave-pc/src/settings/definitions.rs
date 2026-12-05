@@ -44,15 +44,29 @@ pub struct WorkFolder {
     pub checks: Vec<String>,
     #[serde(default)]
     pub allow: Vec<String>,
+    /// The project card (step 2 of docs/plans/works-context.md): other names a person calls it by («лендинг»).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+    /// A few short lines of the project's own `CLAUDE.md` or `AGENTS.md`, read when the card was found.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+    /// Found by itself (from the folders of work systems' sessions), not yet confirmed: its first work asks once.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub found: bool,
+    /// The person said «нет» to it: not offered, not found again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    /// When a work last began in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_at: Option<u64>,
 }
 
 fn git_kind() -> String {
     "git".into()
 }
 
-/// Whether this Mac app has asked the person about the home network yet (src/permissions, docs/plans/permissions.md):
-/// until then nothing goes to it, so macOS' «Локальная сеть» window comes after the step «Разрешения» explains it, not
-/// at the first start. Written at the first start (false on a fresh install), true once the step or a search asked.
+/// Whether this Mac app went to the home network once (src/permissions, docs/plans/permissions.md): true once the home
+/// had a device or the person began connecting one. A record only: the announcer decides by the home's devices.
 /// Local: each computer asks its own person.
 pub const LOCAL_NETWORK_ASKED: SettingDefinition<bool> = SettingDefinition {
     key: "local_network_asked",

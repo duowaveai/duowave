@@ -215,6 +215,8 @@ fn character_of(characters: &Arc<crate::characters::CharactersService>, request:
         reference: request.reference.then(|| Reference { file: String::new(), text: String::new() }),
         voice_origin: None,
         assets: PathBuf::new(),
+        source: String::new(),
+        texts: Default::default(),
     }
 }
 
@@ -474,6 +476,8 @@ mod tests {
             reference: None,
             voice_origin: None,
             assets: PathBuf::new(),
+            source: String::new(),
+            texts: Default::default(),
         }
     }
 

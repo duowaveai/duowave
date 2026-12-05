@@ -90,6 +90,19 @@ fn at<'a>(value: &'a Value, path: &str) -> Option<&'a Value> {
     })
 }
 
+/// Why a system is not ready, from its `ready` verb's refusal, in the person's words: none — the refusal still says it
+/// answers (`fine`); not running (`notRunning`) — said in our words, not the program's English (the live check of
+/// 05.12); else the program's own words, said as its.
+fn not_ready_why(verb: &Verb, title: &str, why: &str) -> Option<String> {
+    if verb.fine.iter().any(|words| why.contains(words.as_str())) {
+        return None;
+    }
+    if verb.not_running.iter().any(|words| why.contains(words.as_str())) {
+        return Some(crate::tr!("{title} не запущен. Откройте его, и тогда работы пойдут.", title = title));
+    }
+    Some(crate::tr!("{title} пока не готов. Он ответил: {why}", title = title, why = why.trim()))
+}
+
 /// A log line of a program, not its words: a bracketed head with a level, as Chromium and Electron write them.
 fn is_log_line(line: &str) -> bool {
     let line = line.trim_start();
@@ -110,6 +123,10 @@ pub struct Verb {
     /// server that runs (the hand check of 27.11).
     #[serde(default)]
     pub fine: Vec<String>,
+    /// `ready`: words of a refusal that say the system is not running — «No running T3 Code server …»: the person
+    /// hears it in their language, not the program's English (the live check of 05.12).
+    #[serde(default)]
+    pub not_running: Vec<String>,
     /// `mcp`: the verb is a tool of an MCP server, not a command.
     #[serde(default)]
     pub via: Option<String>,
@@ -482,7 +499,14 @@ impl WorkSystem for CommandSystem {
     }
 
     fn about(&self) -> About {
-        let names = self.card.names.values().flatten().cloned().collect();
+        // Each name once, the title apart: bb's card says «bb» in both languages (the live check of 05.12 listed it twice).
+        let mut names: Vec<String> = Vec::new();
+        for name in self.card.names.values().flatten() {
+            let same = |other: &String| other.to_lowercase() == name.to_lowercase();
+            if !same(&self.title) && !names.iter().any(same) {
+                names.push(name.clone());
+            }
+        }
         About {
             id: self.id.clone(),
             title: self.title.clone(),
@@ -505,8 +529,10 @@ impl WorkSystem for CommandSystem {
         let Some(verb) = &self.card.ready else { return SystemReady::yes() };
         match self.run(verb, &[], None).await {
             Ok(_) => SystemReady::yes(),
-            Err(refusal) if verb.fine.iter().any(|words| refusal.why.contains(words.as_str())) => SystemReady::yes(),
-            Err(refusal) => SystemReady::no(refusal.why),
+            Err(refusal) => match not_ready_why(verb, &self.title, &refusal.why) {
+                None => SystemReady::yes(),
+                Some(why) => SystemReady::no(why),
+            },
         }
     }
 
@@ -765,6 +791,19 @@ mod tests {
         ));
         assert!(!super::is_log_line("No running T3 Code server uses /x. Start T3 Code, then retry."));
         assert!(!super::is_log_line("[note] a word in brackets"));
+    }
+
+    #[test]
+    fn t3_not_running_is_said_in_the_persons_words() {
+        let card = super::super::cards::bundled().into_iter().find(|card| card.id == "t3code").unwrap().card;
+        let verb = card.ready.unwrap();
+        let why = |said: &str| super::not_ready_why(&verb, "T3 Code", said);
+        assert_eq!(
+            why("No running T3 Code server uses /x. Start T3 Code, then retry.").as_deref(),
+            Some("T3 Code не запущен. Откройте его, и тогда работы пойдут.")
+        );
+        assert_eq!(why("No T3 Code project matches '.'"), None, "it answers");
+        assert_eq!(why("boom\n").as_deref(), Some("T3 Code пока не готов. Он ответил: boom"));
     }
 
     #[tokio::test]

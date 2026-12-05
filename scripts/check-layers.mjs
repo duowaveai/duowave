@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The gateway's floors (docs/ARCHITECTURE.md, «Этажи»; docs/plans/modular-gateway.md): every top module of
+// The gateway's floors (docs/ARCHITECTURE.md, Floors; docs/plans/modular-gateway.md): every top module of
 // gateway/src and of the workspace's crates (crates/*/src) stands on a floor in gateway/layers.json, and a module may use its own floor and the floors below, never
 // one above. The floors are where the crates of the workspace are cut; inside one crate the walls hold only on
 // discipline, so this reads the code instead — each `crate::<module>` (or `duowave_<crate>::<module>`) outside comments
@@ -174,7 +174,7 @@ const pcFloor = table.floors.findIndex((floor) => floor.name === 'pc');
 for (const module of merged) floorOf.set(`pc:${module}`, { level: pcFloor, ...table.floors[pcFloor] });
 for (const module of [...modules, 'lib']) {
     if (!floorOf.has(module)) {
-        problems.push(`a new module, ${module}: put it on a floor in gateway/layers.json (docs/ARCHITECTURE.md, «Этажи»)`);
+        problems.push(`a new module, ${module}: put it on a floor in gateway/layers.json (docs/ARCHITECTURE.md, Floors)`);
     }
 }
 for (const module of floorOf.keys()) {

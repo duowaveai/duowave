@@ -99,7 +99,9 @@ fn plugin_files(
         }
     };
     let dir = super::plugs::plugin::dir_of(&works.dir);
-    super::plugs::plugin::write(&dir, port, &key).map_err(ApiError::internal)
+    let mut view = super::plugs::plugin::write(&dir, port, &key).map_err(ApiError::internal)?;
+    view.elsewhere = super::home().and_then(|home| super::plugs::plugin::other_marketplace(&home, &dir));
+    Ok(view)
 }
 
 /// DuoWave's plugin for Claude Code, written now with this system's key and this gateway's port, and the commands

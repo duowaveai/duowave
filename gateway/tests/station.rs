@@ -1765,15 +1765,15 @@ async fn answers_with_a_connected_mcp_server_in_a_conversation_and_in_a_command_
     })
     .await;
     until(8000, "the words spoken", || env.yandex.tts().iter().any(|text| text.contains("Записала"))).await;
+    // The station's debugging names the connection that worked, once a call (Thinking's `wait`).
     let notes: Vec<String> = env
         .all_events()
         .await
         .into_iter()
-        .filter(|e| e["kind"] == "mcp")
+        .filter(|e| e["kind"] == "tool")
         .map(|e| e["summary"].as_str().unwrap_or("").to_string())
         .collect();
-    assert!(notes.contains(&"Fixture: mcp_fixture__lookup".into()), "{notes:?}");
-    assert!(notes.contains(&"Fixture: mcp_fixture__add_note".into()), "{notes:?}");
+    assert_eq!(notes.iter().filter(|note| *note == "Fixture").count(), 2, "{notes:?}");
     station.close();
     let (name, value) = bearer(&env.token);
     let removed = env.gateway.delete(&format!("/api/v1/mcp/servers/{id}")).header(name, value);

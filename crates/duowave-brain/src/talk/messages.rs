@@ -30,7 +30,7 @@ use crate::skills::own::calls_skill::{IncomingMessage, MessageEntry};
 /// The executor that tells a contact's messages.
 pub const EXECUTOR: &str = "telegram";
 /// The outbox's source of these lines.
-pub const SOURCE: &str = "telegram";
+pub const SOURCE: &str = crate::outbox::sources::TELEGRAM;
 
 /// A contact's chat as the inbox's key.
 pub fn key_of(chat_id: &str) -> String {

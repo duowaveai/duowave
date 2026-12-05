@@ -37,6 +37,11 @@ pub struct Sources<'a> {
     pub door: bool,
     /// What went to the chat without a sound lately (`Outbox::now_lines`), newest first.
     pub written: &'a [String],
+    /// Who does a work and where, in the block's words: «Claude Code (начата не здесь, папка «site»)», «работа в
+    /// папке «Проба»». None: the work's own face (docs/plans/works-context.md, the index).
+    pub about: &'a dyn Fn(&Work) -> Option<String>,
+    /// The projects: the folders the works of every connected system were in. Empty: no line.
+    pub projects: &'a [String],
     pub now: u64,
 }
 
@@ -132,7 +137,7 @@ struct Line {
 /// The block for one device; empty when nothing goes on there.
 pub fn block(pack: &Pack, sources: &Sources) -> String {
     let words = pack.work;
-    let face = |work: &Work| face_of(work, words);
+    let face = |work: &Work| (sources.about)(work).unwrap_or_else(|| face_of(work, words).to_string());
     let label = |work: &Work| format!("{}{}", words.label, work.id);
     let mut works: Vec<&Work> = sources.works.iter().collect();
     works.sort_by_key(|work| std::cmp::Reverse(work.updated_at));
@@ -149,7 +154,7 @@ pub fn block(pack: &Pack, sources: &Sources) -> String {
         let said = || if work.said_at.is_some() { words.said } else { words.unsaid };
         let base = |template: &str, extra: &[(&str, &str)]| {
             let (label, face) = (label(work), face(work));
-            let mut values = vec![("label", label.as_str()), ("face", face), ("title", work.title.as_str())];
+            let mut values = vec![("label", label.as_str()), ("face", face.as_str()), ("title", work.title.as_str())];
             values.extend_from_slice(extra);
             fill(template, &values)
         };
@@ -181,6 +186,10 @@ pub fn block(pack: &Pack, sources: &Sources) -> String {
     // What went to the chat without a sound: the brain may mention it when asked what happened.
     for text in sources.written {
         lines.push(Line { text: fill(words.written, &[("text", text)]), rank: 3 });
+    }
+    // Where works can be done, so «в лендинге …» and «как там сайт» find their place (docs/plans/works-context.md).
+    if !sources.projects.is_empty() {
+        lines.push(Line { text: fill(words.system.now_projects, &[("names", &sources.projects.join(", "))]), rank: 2 });
     }
     if lines.is_empty() && !sources.door {
         return String::new();
@@ -322,7 +331,16 @@ mod tests {
         let works = vec![spanish, teacher, watering];
         let doing = |_: &Work| Some(Doing::Writing);
         let desk = vec!["Погода".to_string(), "Дела".to_string(), "Курс валют".to_string()];
-        let sources = Sources { works: &works, doing: &doing, desk: &desk, door: true, written: &[], now };
+        let sources = Sources {
+            works: &works,
+            doing: &doing,
+            desk: &desk,
+            door: true,
+            written: &[],
+            about: &|_| None,
+            projects: &[],
+            now,
+        };
         let text = block(pack::of(Lang::Ru), &sources);
         assert_eq!(
             text,
@@ -340,20 +358,46 @@ mod tests {
 
         // Nothing goes on, the door is shut: no block — the desk alone is not news.
         let old = vec![work("1", "Полив", WorkState::Done, 0, Some(MIN))];
-        let quiet =
-            Sources { works: &old, doing: &doing, desk: &desk, door: false, written: &[], now: now + 2 * RECENT_MS };
+        let quiet = Sources {
+            works: &old,
+            doing: &doing,
+            desk: &desk,
+            door: false,
+            written: &[],
+            about: &|_| None,
+            projects: &[],
+            now: now + 2 * RECENT_MS,
+        };
         assert_eq!(block(pack::of(Lang::Ru), &quiet), "");
         assert_eq!(
             block(
                 pack::of(Lang::Ru),
-                &Sources { works: &[], doing: &doing, desk: &[], door: false, written: &[], now }
+                &Sources {
+                    works: &[],
+                    doing: &doing,
+                    desk: &[],
+                    door: false,
+                    written: &[],
+                    about: &|_| None,
+                    projects: &[],
+                    now
+                }
             ),
             ""
         );
 
         // What went to the chat without a sound makes a block of its own.
         let written = vec!["Цена билета упала до 2900".to_string()];
-        let alone = Sources { works: &[], doing: &doing, desk: &[], door: false, written: &written, now };
+        let alone = Sources {
+            works: &[],
+            doing: &doing,
+            desk: &[],
+            door: false,
+            written: &written,
+            about: &|_| None,
+            projects: &[],
+            now,
+        };
         assert_eq!(
             block(pack::of(Lang::Ru), &alone),
             "Сейчас (знай, не пересказывай без вопроса):\n- Написано в чат без звука: «Цена билета упала до 2900»."
@@ -379,7 +423,16 @@ mod tests {
         let desk: Vec<String> = (1..=30).map(|n| format!("Приложение {n}")).collect();
         let text = block(
             pack::of(Lang::Ru),
-            &Sources { works: &works, doing: &doing, desk: &desk, door: true, written: &[], now },
+            &Sources {
+                works: &works,
+                doing: &doing,
+                desk: &desk,
+                door: true,
+                written: &[],
+                about: &|_| None,
+                projects: &[],
+                now,
+            },
         );
         assert!(tokens(&text) <= BUDGET, "{} tokens: {text}", tokens(&text));
         assert!(text.contains("[р45]") && text.contains("[р41]"), "the works going on stay: {text}");
@@ -391,5 +444,46 @@ mod tests {
         assert_eq!(crate::talk::ready::touched_on(&started), "kitchen", "nothing after its start");
         started.notes.push(note_of("и ещё юань", Origin::computer(crate::talk::Activator::Button), 12 * MIN));
         assert_eq!(crate::talk::ready::touched_on(&started), crate::talk::COMPUTER, "«и ещё…» at the desk");
+    }
+
+    /// The index (docs/plans/works-context.md): a system's work says which system and where, whatever system it is,
+    /// and the projects follow — so «как там клод код» and «в site …» have something to find.
+    #[test]
+    fn a_systems_work_names_its_system_and_folder_and_the_projects_follow() {
+        let now = 100 * MIN;
+        let mut session = work("7", "Анализ видео", WorkState::Working, now - 5 * MIN, None);
+        session.kind = crate::talk::works::SYSTEM.into();
+        session.outside = true;
+        let mine = work("8", "Курс доллара", WorkState::Working, now - MIN, None);
+        let works = vec![session, mine];
+        let doing = |_: &Work| Some(Doing::Writing);
+        let about = |work: &Work| (work.id == "7").then(|| "Claude Code (начата не здесь, папка «site»)".to_string());
+        let projects = vec!["site".to_string(), "Проба".to_string()];
+        let sources = Sources {
+            works: &works,
+            doing: &doing,
+            desk: &[],
+            door: false,
+            written: &[],
+            about: &about,
+            projects: &projects,
+            now,
+        };
+        let text = block(pack::of(Lang::Ru), &sources);
+        assert!(text.contains("[р7]: Claude Code (начата не здесь, папка «site») «Анализ видео»"), "{text}");
+        assert!(text.contains("[р8]: виджет «Курс доллара»"), "{text}");
+        assert!(text.contains("Проекты: site, Проба."), "{text}");
+        // No system connected, nothing going on: the block stays empty.
+        let quiet = Sources {
+            works: &[],
+            doing: &doing,
+            desk: &[],
+            door: false,
+            written: &[],
+            about: &|_| None,
+            projects: &[],
+            now,
+        };
+        assert_eq!(block(pack::of(Lang::Ru), &quiet), "");
     }
 }

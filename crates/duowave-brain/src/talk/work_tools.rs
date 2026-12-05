@@ -80,10 +80,25 @@ impl Refusal {
             Refusal::NoThing => say.nothing.to_string(),
             Refusal::BuiltIn(title) => fill(say.built_in, &[("title", title)]),
             Refusal::Gone { title } => fill(say.gone, &[("title", title)]),
-            Refusal::Failed(why) => fill(say.failed, &[("why", why)]),
+            Refusal::Failed(why) => fill(say.failed, &[("why", &clause(why))]),
             Refusal::Said(text) => text.clone(),
         }
     }
+}
+
+/// A sentence said after a colon, as in «Не получилось: {why}.»: without its own end, and with a small letter when it
+/// begins with an ordinary word — not a name («Claude Code») or a word in capitals (the live check of 05.12: «Не
+/// получилось: Эту работу продолжить нельзя: её папки больше нет..»).
+pub fn clause(why: &str) -> String {
+    let why = why.trim().trim_end_matches(['.', '!']).trim_end();
+    let mut chars = why.chars();
+    let (Some(first), second) = (chars.next(), chars.next()) else { return why.to_string() };
+    let ordinary =
+        first.is_uppercase() && matches!(first, 'А'..='Я' | 'Ё') && second.is_some_and(|second| second.is_lowercase());
+    if !ordinary {
+        return why.to_string();
+    }
+    first.to_lowercase().chain(why.chars().skip(1)).collect()
 }
 
 /// The words of a title or a wish that tell one thing from another: their stems, without the faces' words.
@@ -773,6 +788,18 @@ mod tests {
     use crate::core::identity::principal::household_principal;
     use crate::core::identity::Role;
     use tokio_util::sync::CancellationToken;
+
+    #[test]
+    fn a_reason_after_a_colon_is_one_clause() {
+        let failed = |why: &str| Refusal::Failed(why.into()).for_person(pack::of(crate::memory::text::Lang::Ru));
+        assert_eq!(
+            failed("Эту работу продолжить нельзя: её папки больше нет."),
+            "Не получилось: эту работу продолжить нельзя: её папки больше нет."
+        );
+        assert_eq!(clause("Claude Code не ответил."), "Claude Code не ответил");
+        assert_eq!(clause("API недоступен"), "API недоступен");
+        assert_eq!(clause("ОК"), "ОК");
+    }
 
     /// A refusal is the layer's phrase like a success: the model gets nothing to retell (live 14.11: a refused «not
     /// now» came out as «Делаю новый виджет…»). The history keeps a work's line only when a work was acted on.

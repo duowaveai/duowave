@@ -30,6 +30,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
         .route("/api/v1/clock/timers", get(list))
         .route("/api/v1/clock/timers/{id}", post(switch).delete(remove))
+        .route("/api/v1/clock/timers/{id}/run", post(run))
         .route("/api/v1/clock/offers/{id}", post(take))
 }
 
@@ -140,6 +141,14 @@ async fn switch(
     clock.switch_any(&id, body.on).map_err(ApiError::bad_request)?;
     let view = clock.views().into_iter().find(|view| view.id == id);
     view.map(ok).ok_or_else(|| ApiError::not_found(crate::tr!("Такого таймера нет.")))
+}
+
+/// «Запустить сейчас»: the line runs at once, as at its time.
+async fn run(Uses(clock): Uses<Arc<Clock>>, caller: Caller, Path(id): Path<String>) -> ApiResult<bool> {
+    let timer = clock.get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такого таймера нет.")))?;
+    may_change(&caller, &timer)?;
+    clock.run_now(&id, crate::utils::time::now_ms()).map_err(ApiError::bad_request)?;
+    Ok(ok(true))
 }
 
 async fn remove(Uses(clock): Uses<Arc<Clock>>, caller: Caller, Path(id): Path<String>) -> ApiResult<bool> {

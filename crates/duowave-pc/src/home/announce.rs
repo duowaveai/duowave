@@ -115,14 +115,24 @@ fn addresses(near: Option<Ipv4Addr>) -> Vec<Ipv4Addr> {
     }
 }
 
+/// Whether the home has a device on the home network to talk to: a station (let in or knocking), another computer as
+/// a helper, or a centre elsewhere this computer serves (a Turbo, an ear).
+pub fn home_has_devices(parts: &Parts, pc: &Computer) -> bool {
+    !parts.stations.list().is_empty() || !parts.helpers.views().is_empty() || role(parts, pc) != "centre"
+}
+
 /// Starts the announcer (again: an earlier one of this process stops first — the desktop app restarts its engine in
 /// the same process).
 pub fn start(parts: Parts, pc: Arc<Computer>) {
     stop_quietly();
     let goodbye = discovery::mdns_answer(&records(&parts, &pc, None), 0);
     let task = tokio::spawn(async move {
-        // A fresh Mac app says nothing on the home network until its person was asked (step «Разрешения»).
-        crate::permissions::hold_until_asked(&parts.settings, &parts.db, crate::permissions::routes::desktop()).await;
+        // A Mac app says nothing on the home network while the home has no device there (owner, 05.12).
+        let devices = {
+            let (parts, pc) = (parts.clone(), pc.clone());
+            move || home_has_devices(&parts, &pc)
+        };
+        crate::permissions::hold_until_asked(&parts.settings, crate::permissions::routes::desktop(), devices).await;
         let Some(socket) = discovery::shared_socket() else {
             tracing::info!(target: "home", "announce: UDP {MDNS_PORT} is the system's own — this gateway is not announced");
             return;

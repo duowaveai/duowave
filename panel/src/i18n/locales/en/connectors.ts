@@ -134,6 +134,8 @@ const en: Translation<typeof ru> = {
     quietAbout: 'At this time agents and DuoWave do not speak by themselves, they only answer. The end of the quiet hours counts as the morning.',
     quietFrom: 'From',
     quietTo: 'To',
+    scheduleRow: 'Schedule',
+    scheduleRowSub: 'The agent’s watches, reminders and timed tasks',
     dayTitle: 'Day budget',
     daySpent: (spent: string, limit: string) => `Spent today: $${spent} of $${limit}`,
     daySpentTokens: (spent: string, limit: string) => `Spent today: ${spent} of ${limit} tokens`,
@@ -198,6 +200,7 @@ const en: Translation<typeof ru> = {
     byHandShow: 'Show the commands',
     byHandInstall: 'Install the plugin',
     byHandRemove: 'Remove the plugin',
+    byHandElsewhere: (path: string) => `Claude Code already knows another DuoWave plugin, from the folder ${path}. Remove it first with the «Remove the plugin» commands, then install this one.`,
     agentsMoved: 'Agents and work systems are in “Connections”.',
 };
 

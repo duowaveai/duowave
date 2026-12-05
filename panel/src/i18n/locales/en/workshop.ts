@@ -45,7 +45,7 @@ const en: Translation<typeof ru> = {
     installFirstTitle: (title: string, to: string) => `Install “${title}” ${to}?`,
     installTitle: (to: string) => `Install version ${to}?`,
     aboutFirstPlugin: 'This is the first install. The code will run in DuoWave with these rights.',
-    aboutFirstTheme: 'This is the first install. The theme will appear in “Look”.',
+    aboutFirstTheme: 'This is the first install. The theme will appear in “Appearance”.',
     aboutFromTo: (from: string, to: string) => `${from} is installed now, it will become ${to}.`,
     approveTrial: (minutes: number) => `Approve and try for ${minutes} min`,
     tryMinutes: (minutes: number) => `Try for ${minutes} min`,

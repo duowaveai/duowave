@@ -278,7 +278,8 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
     // names), the line's card the files.
     let said = attach::said_of(&turn.text, &turn.files);
     let pack = pack::of(parts.talk.lang(&turn.origin.device));
-    let to_model = if with_files { attach::question(&turn.text, &turn.files, pack) } else { turn.text.clone() };
+    // As a model that does not see pictures gets it; a seeing one gets the pictures with their own question (below).
+    let to_model = if with_files { attach::question(&turn.text, &turn.files, pack, &[]) } else { turn.text.clone() };
     if with_files {
         parts.talk.attached(&turn.origin.device, &turn.files);
     }
@@ -311,16 +312,10 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
         brain: brain.clone(),
         kind: turn.tools,
     });
-    // The home's clock: the time zone a station named last; none — the computer's own clock (it is the hub).
-    let context = DialogContext {
-        spoken: true,
-        timezone: crate::dialog::llm::limits::home_timezone(),
-        profile: Some(ModelProfile::Fast),
-        channel: crate::dialog::Channel::Computer,
-        // A spoken answer: a few sentences (docs/plans/audio-interface.md, decision 14).
-        max_tokens: Some(crate::dialog::SPEECH_MAX_TOKENS),
-        ..DialogContext::default()
-    };
+    let context = answer_context();
+    // The message's pictures go to the model only when it sees them (docs/plans/chat-attach.md, section 8).
+    let pictured = turn.files.iter().any(|file| file.content == attach::Content::Picture);
+    let sees = pictured && parts.dialog.sees_pictures(&context);
     // A phrase about the works is read first: the layer does and says it (reader.rs).
     let reader = parts.talk.reader().filter(|reader| !with_files && reader.wants(&turn.origin.device, &turn.text));
     let origin = turn.origin.clone().of(principal);
@@ -358,6 +353,21 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
                 return;
             }
         }
+        let (to_model, context) = if sees {
+            let files = turn.files.clone();
+            let pictures = tokio::task::spawn_blocking(move || attach::pictures_of(&files)).await.unwrap_or_default();
+            if pictures.is_empty() {
+                (to_model, context)
+            } else {
+                let seen: Vec<String> = pictures.iter().map(|(id, _)| id.clone()).collect();
+                let seeing = attach::question(&turn.text, &turn.files, pack, &seen);
+                let pictures = pictures.into_iter().map(|(_, picture)| picture).collect();
+                let given = crate::dialog::Pictures { pictures, blind: to_model };
+                (seeing, DialogContext { pictures: Some(given), ..context })
+            }
+        } else {
+            (to_model, context)
+        };
         let mut phrases = parts.dialog.answer(&key, &to_model, context, answering.clone(), toolbox);
         let mut said: Vec<String> = Vec::new();
         loop {
@@ -412,6 +422,20 @@ pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, A
         }
     });
     Ok(Talk { events: receiver, cancel })
+}
+
+/// How the model answers a talk: the fast profile, a few spoken sentences, the home's clock (the time zone a station
+/// named last; none — the computer's own clock: it is the hub). The chat's chip asks by it whether the model sees.
+pub fn answer_context() -> DialogContext {
+    DialogContext {
+        spoken: true,
+        timezone: crate::dialog::llm::limits::home_timezone(),
+        profile: Some(ModelProfile::Fast),
+        channel: crate::dialog::Channel::Computer,
+        // A spoken answer: a few sentences (docs/plans/audio-interface.md, decision 14).
+        max_tokens: Some(crate::dialog::SPEECH_MAX_TOKENS),
+        ..DialogContext::default()
+    }
 }
 
 /// The phrase as the talk layer's rules take it, without the model: the answer to the computer's question (a phrase

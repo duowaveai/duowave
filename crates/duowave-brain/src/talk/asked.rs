@@ -81,6 +81,10 @@ pub enum Kind {
     /// «План для «…»: … Делаю?»: our system's way «с планом» (stage 6); «да» — the work goes on by the plan, «нет» —
     /// it stops; silence waits.
     Plan,
+    /// «Папку «…» я нашла сама. Работать в ней?»: a project card found by itself, before its first work (step 2 of
+    /// docs/plans/works-context.md). The question's `work` is empty; `pending.thing` is the folder, `pending.text` the
+    /// task and `pending.act` the agent named. «Да» confirms the card and begins the work, «нет» hides the card.
+    Project,
 }
 
 /// What was asked for before the question, done once it is answered: the wish of «Поправить … или новую?», the change

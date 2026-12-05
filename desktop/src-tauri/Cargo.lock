@@ -1454,7 +1454,7 @@ checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
 name = "duowave"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1497,7 +1497,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-apps"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1550,7 +1550,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-base"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-brain"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1624,7 +1624,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-desktop"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "block2",
  "core-foundation 0.10.1",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-door"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "futures",
  "serde",
@@ -1663,7 +1663,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-ears"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1707,7 +1707,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-home"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1750,7 +1750,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-pc"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1805,7 +1805,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-rights"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -1831,7 +1831,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-search"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "charabia",
  "duowave-base",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-sense"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "async-trait",
  "duowave-base",
@@ -1856,7 +1856,7 @@ dependencies = [
 
 [[package]]
 name = "duowave-voice"
-version = "0.25.0"
+version = "0.26.0"
 dependencies = [
  "anyhow",
  "axum",

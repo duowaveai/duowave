@@ -231,7 +231,8 @@ async fn a_long_task_in_the_chat_is_asked_about_and_goes_to_the_agent_on_yes() {
     let line = lock(&bench.chat.lines)[0].clone();
     assert_eq!(line.text, "Агент может заняться этим в фоне и написать, когда закончит. Поручить?");
     assert_eq!((line.key.as_str(), line.source.as_str()), ("thread-t1", sources::DISPATCH));
-    assert_eq!(line.card, Some(json!({ "ask": decision.id })));
+    let title = found.card.title.clone();
+    assert_eq!(line.card, Some(json!({ "ask": decision.id, "agent": true, "title": title })));
     assert!(lock(&hints)[0].contains("The person is asked in the chat"), "{:?}", lock(&hints));
     assert!(bench.agent_works().is_empty(), "nothing begun before the answer");
     // The phrase waits for the answer, and the worker leaves it.

@@ -85,6 +85,7 @@ const en: Translation<typeof ru> = {
         pluginDone: 'The plugin is installed. New Claude Code sessions also ask their questions through DuoWave.',
         pluginRemoved: 'The plugin is removed.',
         pluginByHand: 'Run them yourself in a terminal:',
+        pluginElsewhere: (path: string) => `Claude Code already knows another DuoWave plugin, from the folder ${path}. Remove it in a terminal with claude plugin uninstall duowave@duowave-local and claude plugin marketplace remove duowave-local, then install this one.`,
         copy: 'Copy',
         copied: 'Copied',
         found: 'Installed on this computer.',

@@ -97,6 +97,10 @@ pub struct Character {
     pub voice_origin: Option<String>,
     /// The package's assets/.
     pub assets: PathBuf,
+    /// The language of its own texts (the package's first of `languages`).
+    pub source: String,
+    /// Its texts in other languages, by code (`locales.<code>.characters.<id>` of the package).
+    pub texts: BTreeMap<String, Value>,
 }
 
 impl Character {
@@ -123,6 +127,40 @@ impl Character {
     /// Its text with these tones: the prompt, then a line for each tone's position.
     pub fn text(&self, chosen: Option<&BTreeMap<String, usize>>) -> String {
         compose(&self.prompt, &self.tones, &self.positions(chosen))
+    }
+
+    /// As it is shown in the first language of `preferences` it has texts in: its title, description, tones' titles
+    /// and options' labels. Its prompt and the tones' lines stay its own: the model reads them, not the person.
+    pub fn shown(&self, preferences: &[String]) -> Character {
+        let mut shown = self.clone();
+        let texts = preferences.iter().take_while(|code| **code != self.source).find_map(|code| self.texts.get(code));
+        let Some(texts) = texts else { return shown };
+        let line = |value: Option<&Value>, limit: usize| {
+            value
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+                .map(|text| text.chars().take(limit).collect::<String>())
+        };
+        if let Some(title) = line(texts.get("title"), 80) {
+            shown.title = title;
+        }
+        if let Some(description) = line(texts.get("description"), 500) {
+            shown.description = Some(description);
+        }
+        for tone in &mut shown.tones {
+            let Some(given) = texts.get("tones").and_then(|tones| tones.get(&tone.id)) else { continue };
+            if let Some(title) = line(given.get("title"), 40) {
+                tone.title = title;
+            }
+            let labels = given.get("options").and_then(Value::as_array);
+            for (option, label) in tone.options.iter_mut().zip(labels.into_iter().flatten()) {
+                if let Some(label) = line(Some(label), 30) {
+                    option.label = label;
+                }
+            }
+        }
+        shown
     }
 
     /// Whether it has a voice of its own: a snapshot for an engine this gateway knows, or a reference to take one.
@@ -395,9 +433,10 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
     if !problems.is_empty() {
         return Err(rejected(problems));
     }
+    let local_id = local.unwrap_or_default();
     Ok(Character {
         id,
-        local: local.unwrap_or_default(),
+        local: local_id.clone(),
         package: manifest.id.clone(),
         version: manifest.version.to_string(),
         license: manifest.license.clone(),
@@ -415,6 +454,12 @@ fn character(package: &CharacterPackage, value: &Value, index: usize) -> Result<
         reference,
         voice_origin,
         assets,
+        source: package.source.clone(),
+        texts: package
+            .locales
+            .iter()
+            .filter_map(|(code, characters)| Some((code.clone(), characters.get(&local_id)?.clone())))
+            .collect(),
     })
 }
 
@@ -431,6 +476,10 @@ pub struct CharacterPackage {
     pub characters: Option<Value>,
     /// The package's `assets/`.
     pub assets: std::path::PathBuf,
+    /// The language of its own texts.
+    pub source: String,
+    /// Its characters' texts in other languages: by code, by character id (`locales.<code>.characters`).
+    pub locales: BTreeMap<String, BTreeMap<String, Value>>,
 }
 
 /// The installed packages, as the characters service reads its characters from them (src/plugins: the host).
@@ -443,6 +492,10 @@ pub trait CharacterPackages: Send + Sync {
     fn hidden(&self) -> Vec<CharacterPackage>;
     /// Whether a package came signed from its feed.
     fn verified(&self, package: &str) -> bool;
+    /// The languages to show the characters' texts in, best first (`locale::preferences`).
+    fn preferences(&self) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// The characters of a package of the kind `character`: each checked, or why not.

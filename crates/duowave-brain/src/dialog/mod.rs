@@ -19,9 +19,10 @@ use axum::Router;
 
 pub use dialog_service::{
     estimate_tokens, parts_of, speech_cut_note, with_error_phrase, AnsweredBy, Before, BeforeBy, DialogContext,
-    DialogService, Filler, Inbox, ModelChoice, PhraseStream, RequestParts, Seen, SeenBy, SlowBy, Steer, ToolBox,
-    ToolFilter, ToolOutcome, ToolRun, UsageSink, ERROR_PHRASE, LOOKUP_FILLER, SPEECH_MAX_TOKENS,
+    DialogService, Filler, Inbox, ModelChoice, PhraseStream, Pictures, RequestParts, Seen, SeenBy, SlowBy, Steer,
+    ToolBox, ToolFilter, ToolOutcome, ToolRun, UsageSink, ERROR_PHRASE, LOOKUP_FILLER, SPEECH_MAX_TOKENS,
 };
+pub use dialog_service::{without_pictures, UNSEEN_PICTURES};
 pub use llm::brain::{BrainProfile, BrainSource, BrainStatus, ModelSlot};
 pub use persona_service::PersonaService;
 pub use phrase_splitter::{split_phrases, PhraseSplitter};

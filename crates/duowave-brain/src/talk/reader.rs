@@ -1,5 +1,6 @@
 //! The reader (docs/plans/audio-interface.md, «Доводка после проверки руками 14.11», 1): a phrase about the works is
-//! read into an act before any conversation, and the layer does and says it. The brain's model reads it — one call of
+//! read into an act before any conversation, and the layer does and says it. The model on the seat «Чутьё» reads it
+//! (since 05.12, docs/plans/works-context.md; the brain's model before) — one call of
 //! the tool `read`, nothing said — and the act is the rules' `Heard`. Asked in words, a model got «Готово: слова
 //! теперь крупнее» out of «сделай в испанском слова покрупнее» without a call (live 14.11); read first, the same
 //! phrase is a new version of the thing, «выйди из режима мастерской» is the exit and «Ос» a scrap of speech.
@@ -148,7 +149,7 @@ pub struct Read {
     pub listen: bool,
 }
 
-/// Reads the phrases about the works with the brain's model.
+/// Reads the phrases about the works with the model on the seat «Чутьё».
 pub struct Reader {
     layer: Weak<TalkLayer>,
     dialog: Weak<DialogService>,
@@ -197,6 +198,11 @@ impl Reader {
         let (layer, dialog) = (self.layer.upgrade()?, self.dialog.upgrade()?);
         let device = origin.device.clone();
         let instructions = layer.reading_instructions(&device);
+        // On the seat «Чутьё» (docs/plans/works-context.md, 05.12): the model the person put there — in the cloud, or
+        // a local one with no internet — and not the chat's own choice; its deals show as «Чутьё»'s.
+        let mut context = context;
+        context.seat = Some(crate::router::Seat::Sense);
+        context.model = None;
         let choice = match dialog.decide(key, text, context, cancel, vec![read_tool()], Some(instructions)).await {
             Ok(choice) => choice,
             Err(error) => {
@@ -267,8 +273,10 @@ impl TalkLayer {
         if !wanted.is_empty() && works.iter().any(|work| alike(&stems(&work.title), &wanted)) {
             return true;
         }
-        // An agent of its own by its name («попроси Гермеса …», docs/plans/own-agent/first-version.md).
-        if self.systems().is_some_and(|systems| systems.anywhere_in(text).is_some()) {
+        // Any work system by its name, whatever is connected — none, one or several: Claude Code run by hand, bb,
+        // T3 Code, an agent of its own («попроси Гермеса …», «как там клод код»; docs/plans/works-context.md). The
+        // names are the systems' cards', not ours.
+        if self.systems().is_some_and(|systems| systems.said_in(text).is_some()) {
             return true;
         }
         // A work folder by its word («в папке…») or by its name, while there are folders to work in.
@@ -348,6 +356,12 @@ impl TalkLayer {
                     "\nIt asks whether to wake a sleeping computer over the home network: any agreement («давай», \
                      «буди», «ага», «конечно») is `answer` yes; a refusal («не надо», «я сам», «потом») is no; anything \
                      else is what it is.",
+                );
+            }
+            if question.kind == Kind::Project {
+                text.push_str(
+                    "\nIt asks whether to work in a project folder found by itself: any agreement is `answer` yes and \
+                     begins the work that waited; a refusal is no and the folder is not offered again.",
                 );
             }
             if question.kind == Kind::Extra {

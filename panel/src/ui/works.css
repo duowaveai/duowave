@@ -53,6 +53,7 @@
 .wf-lines { width: 100%; min-height: 52px; resize: vertical; font: 400 12px/1.5 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
 .wf-warn { padding: 10px 12px; border-radius: 12px; background: var(--strong-bg); box-shadow: 0 0 0 1px var(--glass-border); }
 .wf-folder { padding: 10px 0; }
+.wf-folder.is-muted .wk-row-main { opacity: 0.6; }
 .wf-folder-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 .wf-folder-head > .wk-dot { margin-top: 6px; }
 .wf-folder-head .wk-actions { flex: none; }

@@ -42,6 +42,8 @@ pub struct ModelSlot {
     /// How long a round waits for this model's first phrase: its provider's own wait (the panel's «Ждать первого
     /// слова»); None — LLM_TIMEOUT_MS. An agent behind an address (Hermes) answers whole, after it has worked.
     pub first_word_ms: Option<u64>,
+    /// The model sees pictures (sight.rs): a message's pictures go to it, not only their names.
+    pub pictures: bool,
 }
 
 /// A backup for one answer: once it took over, the answer's later rounds go to it straight away — they do not wait
@@ -246,9 +248,11 @@ impl BrainSource for EnvBrain {
             ModelProfile::Fast => &self.settings.models.fast,
             ModelProfile::Smart => &self.settings.models.smart,
         };
+        let model = if model.is_empty() { self.settings.model.clone() } else { model.clone() };
         Some(ModelSlot {
             client,
-            model: if model.is_empty() { self.settings.model.clone() } else { model.clone() },
+            pictures: super::sight::sees_by_name(self.settings.provider, &model),
+            model,
             provider: ENV_PROVIDER.into(),
             kind: self.settings.provider,
             title: self.title.clone(),

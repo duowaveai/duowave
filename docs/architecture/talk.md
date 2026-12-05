@@ -142,7 +142,8 @@ Built 27.11.2026 on the branch `thinking`, beside the audio stage 3; not merged 
 - **The switch** (`switch.rs`) stands in front: per phrase ours or the talk layer's stand-in (`TalkThinking`), by the
   setting `thinking.implementation`; a second agent's Thinking by `to.agent` (`foreign.rs`). The computer's channel,
   the panel's chat and the station's session talk to it: the station sends plain phrases while the setting gives it
-  ours (`{"station": "ours"}`), else — the default until its checks by hand — its own chain (`DialogThinking`); the
+  ours, the default since 05.12.2026 (`{"station": "talk"}` brings back its own chain, `DialogThinking`); a lookup the
+  router gives to Yandex goes to the station as the hand `ask_assistant`, which asks Yandex quietly; the
   brain goes on in the station's request of the journal (`RequestOffers`).
 - **Everything is a setting**: `thinking` (`settings.rs`), one home-wide JSON value with a schema number, `GET`/`PUT
   /api/v1/thinking/settings`, the hidden developer options. Every number, list, order and variant has its default

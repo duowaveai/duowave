@@ -1253,6 +1253,7 @@ mod tests {
             cloud,
             backup: None,
             first_word_ms: None,
+            pictures: false,
         }
     }
 

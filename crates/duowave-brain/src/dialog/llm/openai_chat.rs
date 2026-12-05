@@ -129,6 +129,16 @@ fn to_chat_messages(message: &LlmMessage) -> Vec<Value> {
         }
         LlmMessage::Assistant(turn) => vec![json!({"role": "assistant", "content": turn.content})],
         LlmMessage::User(text) => vec![json!({"role": "user", "content": text})],
+        LlmMessage::UserPictures { text, pictures } => {
+            let mut content: Vec<Value> = pictures
+                .iter()
+                .map(|picture| json!({"type": "image_url", "image_url": {"url": picture.data_url()}}))
+                .collect();
+            if !text.is_empty() {
+                content.push(json!({"type": "text", "text": text}));
+            }
+            vec![json!({"role": "user", "content": content})]
+        }
     }
 }
 
@@ -956,5 +966,18 @@ pub mod tests {
         let again = out[0].as_ref().unwrap_err().downcast_ref::<SpokenFailure>().unwrap();
         assert_eq!(again.phrase, spoken.phrase);
         assert_eq!(asked.load(Ordering::SeqCst), 2, "paused: nothing went out");
+    }
+
+    #[test]
+    fn a_message_with_pictures_goes_as_parts_pictures_first() {
+        let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
+        let message = LlmMessage::UserPictures { text: "Что тут?".into(), pictures: vec![picture] };
+        assert_eq!(
+            super::to_chat_messages(&message),
+            vec![serde_json::json!({ "role": "user", "content": [
+                { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,AQID" } },
+                { "type": "text", "text": "Что тут?" }
+            ] })]
+        );
     }
 }

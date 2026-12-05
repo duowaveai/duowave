@@ -135,6 +135,7 @@ export default {
     outcomeFailed: 'не ответила',
     outcomeCut: 'оборвана',
     outcomeStopped: 'остановлена',
+    outcomeStoppedAfter: (seconds: string) => `остановлена через ${seconds} с`,
     outcomeLimit: 'упёрлась в лимит',
     // «Где»
     whereGateway: 'Хаб',
@@ -262,6 +263,15 @@ export default {
     folderRisk:
         'Агент работает в своей копии папки, но разрешённые команды выполняет без вопроса: вредная команда внутри разрешённой (например, в скрипте тестов) не остановится. Настройки агента в самой папке — инструкции и хуки — тоже действуют.',
     folderPushOn: 'git push разрешён: агент сам отправит ветку работы на сервер этой папки.',
+    folderFound: 'Найдена сама',
+    folderFoundAbout: 'В этой папке шли сессии агентов. Скажете работу в ней, и я спрошу один раз.',
+    folderConfirm: 'Работать здесь',
+    folderHide: 'Скрыть',
+    folderHidden: 'Скрыта, голосом не предлагаю',
+    folderUnhide: 'Вернуть',
+    folderNames: 'Другие названия',
+    folderNamesHint: 'Через запятую: как вы называете этот проект вслух. Например, лендинг, сайт.',
+    folderNamesNow: (names: string) => `Ещё зовут: ${names}`,
     folderSave: 'Сохранить',
     folderSaving: 'Сохраняю…',
     folderEdit: 'Изменить',

@@ -105,9 +105,10 @@ async fn the_check_chat_asks_the_gateways_own_dialog() {
     let kinds: Vec<&str> = events.iter().map(|event| event["type"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["start", "text", "done"], "{text}");
     // The memory's remember, forget and recall: the check chat may remember too, as the person signed in; the
-    // search's find and open_found (talk/search_sources.rs); the works' work_start, work_add and work_do
-    // (src/talk/work_tools.rs); and the clock's follow_up, watch, every, timers and cancel_timer (clock/connector.rs).
-    assert_eq!(events[0]["tools"], 13);
+    // search's find and open_found (talk/search_sources.rs); a site's read_page (connectors/page.rs); the works'
+    // work_start, work_add and work_do (src/talk/work_tools.rs); and the clock's follow_up, watch, every, timers and
+    // cancel_timer (clock/connector.rs).
+    assert_eq!(events[0]["tools"], 14);
     assert_eq!(events[0]["provider"], "Эхо");
     assert_eq!(events[1]["text"], "Вы сказали: Ты здесь?");
     gateway.stop().await;

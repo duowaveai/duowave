@@ -53,6 +53,9 @@ pub fn work_row(work: &Work) -> Row {
         parts.extend(result.summary.clone());
         parts.extend(result.data.clone());
     }
+    // The system that did it, in words: «claude code», «t3code», «bb» — «что делал claude code» finds its works
+    // (docs/plans/works-context.md). The system's spoken names are its card's, in «Сейчас».
+    parts.extend(work.system.as_ref().map(|system| system.replace(['-', '_'], " ")));
     parts.retain(|part| !part.trim().is_empty());
     Row {
         kind: WORKS.into(),

@@ -44,7 +44,9 @@ const en: Translation<typeof ru> = {
     promptDeny: 'Don’t Allow',
     promptAllow: 'Allow',
 
-    guide: 'Find DuoWave in the list and turn its switch on.',
+    guide: (section: string) => `Open “${section}”, find DuoWave and turn its switch on.`,
+    guideMicrophone: 'Microphone',
+    guideLocalNetwork: 'Local Network',
     guideDone: 'Done. You can close the settings.',
     guideClose: 'Close the hint',
 

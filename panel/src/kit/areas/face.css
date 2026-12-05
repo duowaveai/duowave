@@ -264,6 +264,9 @@ button.k-face-row-words:focus-visible::after { outline: 2px solid var(--k-ink); 
     flex: none;
     border-radius: 50%;
     overflow: hidden;
+    /* WebKit drops the round clip of `overflow` on a freshly composited picture (hand check 45: a square mark at a new
+       line): its own layer keeps the clip, and the picture is round by itself too. */
+    isolation: isolate;
     background: var(--k-chip);
     box-shadow: 0 0 0 1px var(--k-line);
     transition: box-shadow 0.2s ease;
@@ -272,6 +275,8 @@ button.k-face-row-words:focus-visible::after { outline: 2px solid var(--k-ink); 
     width: 100%;
     height: 100%;
     object-fit: cover;
+    border-radius: 50%;
+    clip-path: circle(50%);
 }
 .k-char-mark.is-listening {
     box-shadow: 0 0 0 3px var(--k-accent);

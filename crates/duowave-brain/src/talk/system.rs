@@ -593,6 +593,13 @@ pub mod stand_in {
             id
         }
 
+        /// A session run by hand works again, its next turn, and tells nobody: only a list shows it.
+        pub fn busy_again(&self, work: &str) {
+            if let Some((seen, _)) = self.works.lock().unwrap().get_mut(work) {
+                seen.state = SystemState::Working;
+            }
+        }
+
         /// The work ends: told, with a summary.
         pub fn end(&self, work: &str, state: SystemState, summary: &str) {
             if let Some((seen, _)) = self.works.lock().unwrap().get_mut(work) {

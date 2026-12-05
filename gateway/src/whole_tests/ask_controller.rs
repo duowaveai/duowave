@@ -56,11 +56,12 @@ impl AskDialog for Model {
             if let (Some(toolbox), Some(call)) = (toolbox, call) {
                 assert_eq!(toolbox.rounds(), ROUNDS);
                 assert!(toolbox.instructions().starts_with("Подключения."));
-                // Echo, the memory's `recall` and the clock's `timers` change nothing; `remember` and `forget` do.
+                // Echo, the memory's `recall`, the clock's `timers` and `read_page` change nothing; `remember` and
+                // `forget` do.
                 assert_eq!(
                     toolbox.safe_after_taint(toolbox.tools()).len(),
-                    3,
-                    "echo, recall and timers change nothing"
+                    4,
+                    "echo, recall, timers and read_page change nothing"
                 );
                 if let Ok(outcome) = toolbox.run(&call, &cancel).await {
                     said.push(Ok(format!("Сервер сказал: {}", outcome.content)));
@@ -118,8 +119,9 @@ async fn answers_the_check_chat_as_a_stream_of_events() {
     assert_eq!(types, ["start", "text", "done"]);
     // No connectors here: the tools are the memory's own — remember, forget, recall (src/memory/tools.rs) —, the
     // search's — find, open_found (talk/search_sources.rs) —, the works' — work_start, work_add, work_do
-    // (src/talk/work_tools.rs) — and the clock's — follow_up, watch, every, timers, cancel_timer (src/clock/connector.rs).
-    assert_eq!(events[0], json!({ "type": "start", "model": "home-small", "provider": "Дома", "tools": 13 }));
+    // (src/talk/work_tools.rs) —, the clock's — follow_up, watch, every, timers, cancel_timer (src/clock/connector.rs) —
+    // and read_page (connectors/page.rs).
+    assert_eq!(events[0], json!({ "type": "start", "model": "home-small", "provider": "Дома", "tools": 14 }));
     assert_eq!(events[1]["text"], json!("Да."));
     assert_eq!(model.forgotten.lock().unwrap().as_slice(), ["panel:u2"], "its own history per person");
 }
@@ -164,8 +166,8 @@ async fn shows_every_tool_call_with_what_it_returned() {
     assert_eq!(types, ["start", "tool", "result", "text", "text", "done"]);
     assert_eq!(
         events[0]["tools"],
-        json!(14),
-        "the fixture's echo, the memory's three, the search's two, the works' three, the clock's five"
+        json!(15),
+        "the fixture's echo, the memory's three, the search's two, the works' three, the clock's five, read_page"
     );
     assert_eq!(
         events[1],

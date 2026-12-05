@@ -3,6 +3,50 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## Unreleased
+
+## 0.26.0 — 05.12.2026
+
+- **Watching a web page.** "Watch the price on <a shop's page>" works: Thinking reads one web page (its title, the
+  prices the page marks and its text, nothing in the home network). A page that does not open or shows a robot check
+  can be watched by the connected agent instead, once an hour at most.
+- **The model sees pictures in the chat.** A picture added to a message goes to the model when it sees pictures:
+  Claude, GPT-4o and later, Gemini, Qwen-VL, LLaVA and others, and DuoWave's cloud models it says see. The chip says
+  "The model sees the picture" or "This model does not see pictures"; a blind model gets the picture's name and place,
+  as before. An agent's pictures through "Thinking" go on the same way.
+- **The speaker's phrases go the same way as the computer's.** A phrase said to the speaker now reaches the same
+  choice of who answers: DuoWave, an agent or a system at work. A lookup for Yandex, such as the news, is still asked
+  of Yandex on the speaker.
+- **"Run now" in the schedule.** A watch, a regular task or a one-time task can be run at once from "Apps → What
+  runs by itself → Schedule"; the schedule is always there, and the agent's sheet has a row to it.
+- **Telegram voice messages are not lost.** Of several voice messages in a row only the first was played, the rest
+  were dropped as "the same". Each is played now.
+- **Works are understood in your words.** "How is it going", "more", "stop", "watch it" and the like are read by the
+  model, not matched to fixed words. A folder seen in two sessions of a work system is offered as a project: its
+  first work asks whether to work in it. A session run by hand is one work in "Works", and its steps are said in
+  words, not as commands or paths.
+- **An agent that does not answer is not offered.** A connected agent that is off is no longer suggested for a
+  task, and a task given to it says it does not answer now. An approval Hermes refused is sent again correctly.
+- **"What's new" under an available update.** Settings → "Updates and backups" showed only the new version and its
+  date: the update feed came with empty notes. It now carries the headlines of the release's changelog, at most eight,
+  and the panel shows them under the version. (#15, thanks @Silikin)
+- **macOS asks in your language.** The system's questions about the microphone and the local network follow the
+  language chosen in the panel (from the next start). The local network is asked only when the home has a speaker or
+  a helper computer. "Open Settings" opens the right section, and the guide names it: "Microphone" or "Local
+  Network".
+- **Characters from packages in the interface's language.** A character's title, description and tones show in the
+  panel's language; what the character says is unchanged.
+- **A finished work in the chat says its summary**, not the line made to be said aloud. Questions of "Hand it over?"
+  are in the panel's language, and DuoWave's own agent is named in the line's.
+- **News of watches is held more sensibly.** The judge has 8 s to decide (2 s was often too little); an empty check
+  says nothing; a failed check is news only at the third in a row; over the day's limit the news goes to the chat
+  without sound instead of being dropped. "Stop watching" no longer touches finished works.
+- **The settings menu stays put.** On a wide screen the menu and the page scroll apart, and switching pages no
+  longer moves the menu.
+- **Ollama and LM Studio are "on this computer".** "Add an AI account" described them as models on this Mac on Windows
+  and Linux too. (#16, thanks @Silikin)
+- **"Appearance", not "Look",** in the English settings menu.
+
 ## 0.25.0 — 05.12.2026
 
 - **A task card folded in the chat says "handed over"** in place of a cut "was going on".

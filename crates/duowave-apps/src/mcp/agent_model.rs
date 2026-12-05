@@ -19,7 +19,9 @@
 //! - What a provider adds to a turn and needs back with it (Claude's thinking, Gemini's signatures, DeepSeek's
 //!   reasoning) has no place in OpenAI's format: it stays here, by the turn's calls, for the last turns, and goes back
 //!   into the turn when the agent sends it again to the same model. A restart forgets it.
-//! - Pictures, sound and files in the messages are not passed on: the dialog's words are text.
+//! - Pictures in the person's messages (`image_url` parts with a `data:` address) go on to a model that sees them
+//!   (docs/plans/chat-attach.md, section 8); a model that does not see gets the words only. A picture by a web address,
+//!   sound and files are not passed on.
 
 use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
@@ -42,7 +44,7 @@ use crate::core::identity::Principal;
 use crate::dialog::dialog_service::AgentTurn;
 use crate::dialog::llm::brain::WORDS_PROVIDER;
 use crate::dialog::llm::{
-    AssistantTurn, LlmEvent, LlmMessage, LlmRequest, LlmStream, LlmTool, LlmUsage, SpokenFailure, ToolCall,
+    AssistantTurn, LlmEvent, LlmMessage, LlmPicture, LlmRequest, LlmStream, LlmTool, LlmUsage, SpokenFailure, ToolCall,
     ToolCallCut, ToolChoice, ToolResult,
 };
 use crate::dialog::{BrainProfile, DialogContext, DialogService};
@@ -249,8 +251,14 @@ fn messages_of(list: &[Value]) -> Result<(String, Vec<LlmMessage>), String> {
         match role {
             "system" | "developer" if worded => system.push(text),
             "system" | "developer" => {}
-            "user" if worded => messages.push(LlmMessage::User(text)),
-            "user" => {}
+            "user" => {
+                let pictures = pictures_of(message.get("content"));
+                if !pictures.is_empty() {
+                    messages.push(LlmMessage::UserPictures { text, pictures });
+                } else if worded {
+                    messages.push(LlmMessage::User(text));
+                }
+            }
             "assistant" => {
                 let tool_calls = calls_of(message.get("tool_calls"));
                 if worded || !tool_calls.is_empty() {
@@ -287,6 +295,18 @@ fn text_of(content: Option<&Value>) -> String {
             .join("\n"),
         _ => String::new(),
     }
+}
+
+/// A message's pictures: its `image_url` parts with a `data:` address of a picture a model takes (`input_image` too).
+fn pictures_of(content: Option<&Value>) -> Vec<LlmPicture> {
+    let Some(Value::Array(parts)) = content else { return Vec::new() };
+    parts
+        .iter()
+        .filter_map(|part| {
+            let url = part.pointer("/image_url/url").or_else(|| part.get("image_url")).and_then(Value::as_str)?;
+            LlmPicture::from_data_url(url)
+        })
+        .collect()
 }
 
 /// The calls of a turn the agent sends back. Arguments that are not a JSON object go as `{}`, with why.
@@ -922,6 +942,8 @@ mod tests {
             cloud: true,
             backup: None,
             first_word_ms: None,
+            // The smart one, Claude, sees pictures; the fast one does not.
+            pictures: kind == DialogProvider::Anthropic,
         }
     }
 
@@ -1162,6 +1184,7 @@ mod tests {
                 { "role": "user", "content": [
                     { "type": "text", "text": "Find" },
                     { "type": "image_url", "image_url": { "url": "data:image/png;base64,AAAA" } },
+                    { "type": "image_url", "image_url": { "url": "https://example.com/cat.png" } },
                     { "type": "text", "text": "trains." }
                 ] },
                 { "role": "assistant", "content": null, "tool_calls": [
@@ -1184,7 +1207,12 @@ mod tests {
         assert_eq!(tools, [("search", "Search the web."), ("now", "")], "a tool of another kind is not passed on");
         assert_eq!(request.tools[1].parameters, json!({ "type": "object", "properties": {} }));
         assert_eq!(request.messages.len(), 4, "{:?}", request.messages);
-        assert_eq!(request.messages[0], LlmMessage::User("Find\ntrains.".into()), "the text parts, not the picture");
+        let LlmMessage::UserPictures { text, pictures } = &request.messages[0] else {
+            panic!("{:?}", request.messages[0])
+        };
+        assert_eq!(text, "Find\ntrains.");
+        assert_eq!(pictures.len(), 1, "a picture by a web address is not passed on");
+        assert_eq!((pictures[0].media_type.as_str(), pictures[0].bytes.len()), ("image/png", 3));
         let LlmMessage::Assistant(turn) = &request.messages[1] else { panic!("{:?}", request.messages[1]) };
         assert_eq!(turn.content, "");
         assert_eq!(
@@ -1383,6 +1411,36 @@ mod tests {
     }
 
     /// `stream: false`: one `chat.completion` with the turn's words or calls, why it ended and its tokens.
+    #[tokio::test]
+    async fn pictures_go_to_a_model_that_sees_and_a_blind_one_gets_the_words() {
+        let fast = Model::new(Box::new(|_, _| words("Не вижу.")));
+        let smart = Model::new(Box::new(|_, _| words("Кот.")));
+        let stand = stand(brain(fast.clone(), smart.clone()));
+        let picture = json!([{ "role": "user", "content": [
+            { "type": "text", "text": "Что тут?" },
+            { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,/9j/" } }
+        ] }]);
+        let only = json!([{ "role": "user", "content": [
+            { "type": "image_url", "image_url": { "url": "data:image/jpeg;base64,/9j/" } }
+        ] }]);
+
+        let (status, text) = chat(&stand, json!({ "model": "duowave/smart", "messages": picture })).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let asked = smart.asked(0);
+        let LlmMessage::UserPictures { text, pictures } = asked.messages.last().unwrap() else {
+            panic!("{:?}", asked.messages)
+        };
+        assert_eq!((text.as_str(), pictures.len()), ("Что тут?", 1));
+
+        let (status, _) = chat(&stand, json!({ "model": "duowave/fast", "messages": picture })).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(fast.asked(0).messages.last(), Some(&LlmMessage::User("Что тут?".into())));
+        let (status, _) = chat(&stand, json!({ "model": "duowave/fast", "messages": only })).await;
+        assert_eq!(status, StatusCode::OK);
+        let note = crate::dialog::UNSEEN_PICTURES.to_string();
+        assert_eq!(fast.asked(1).messages.last(), Some(&LlmMessage::User(note)), "a picture alone is named as unseen");
+    }
+
     #[tokio::test]
     async fn answers_whole_when_the_agent_asks_for_no_stream() {
         let usage = LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None };

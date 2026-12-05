@@ -72,6 +72,16 @@ impl LlmClient for OpenAiResponsesLlm {
 fn to_input(message: &LlmMessage) -> Vec<Value> {
     match message {
         LlmMessage::User(text) => vec![json!({"role": "user", "content": text})],
+        LlmMessage::UserPictures { text, pictures } => {
+            let mut content: Vec<Value> = pictures
+                .iter()
+                .map(|picture| json!({"type": "input_image", "image_url": picture.data_url()}))
+                .collect();
+            if !text.is_empty() {
+                content.push(json!({"type": "input_text", "text": text}));
+            }
+            vec![json!({"role": "user", "content": content})]
+        }
         LlmMessage::Assistant(turn) => {
             let mut items = Vec::new();
             if !turn.content.is_empty() {
@@ -590,5 +600,18 @@ mod tests {
         let error = events(&llm, request).await.unwrap_err();
         assert!(error.to_string().contains("broke off"), "{error}");
         assert_eq!(stub.requests.lock().unwrap()[0].0["tool_choice"], json!("none"));
+    }
+
+    #[test]
+    fn a_message_with_pictures_goes_as_input_images_then_its_words() {
+        let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
+        let message = LlmMessage::UserPictures { text: String::new(), pictures: vec![picture] };
+        assert_eq!(
+            super::to_input(&message),
+            vec![serde_json::json!({ "role": "user", "content": [
+                { "type": "input_image", "image_url": "data:image/jpeg;base64,AQID" }
+            ] })],
+            "no empty words"
+        );
     }
 }

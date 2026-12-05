@@ -1775,6 +1775,8 @@ export interface ClaudePluginView {
     dir: string;
     install: string[];
     remove: string[];
+    /** Claude Code уже знает другой «duowave-local»: его папка. */
+    elsewhere?: string;
 }
 
 /**
@@ -1800,6 +1802,14 @@ export interface WorkFolderView {
     branch?: string;
     /** git отвечает в папке. */
     git: boolean;
+    /** Карточка проекта: другие названия, пара строк из CLAUDE.md или AGENTS.md. */
+    names?: string[];
+    about?: string;
+    /** Найдена сама по сессиям агентов и ещё не подтверждена. */
+    found?: boolean;
+    /** Человек сказал «нет»: голосом не предлагается. */
+    hidden?: boolean;
+    usedAt?: number;
 }
 
 export interface WorkFolderInput {
@@ -1813,6 +1823,9 @@ export interface WorkFolderInput {
     prepare?: string[];
     checks?: string[];
     allow?: string[];
+    names?: string[];
+    /** Найденная карточка: true — подтвердить, false — скрыть. */
+    confirm?: boolean;
 }
 
 /** Готов ли агент: где программа, версия, вошёл ли, чем платит — и почему не готов. */
@@ -2101,6 +2114,8 @@ export interface HeldFile {
     cloud: boolean;
     /** Файл из папки дома, где модели в облаке читать нельзя: значок спрашивает один раз. */
     ask: boolean;
+    /** Модель чата сейчас видит картинки: значок картинки говорит «Модель видит картинку». */
+    sees: boolean;
     /** Где он лежит, когда его бросили из папки дома. */
     place?: string;
 }
@@ -2797,7 +2812,7 @@ export type ChatCardView =
      * and «Да». With `card.ask`, «Распределитель»'s question (section 6) and «Да», «Нет», «Всегда так». `reaction`: the
      * person's answer, once (`answer:yes` for the question).
      */
-    | { kind: 'outbox'; id: string; source: string; quiet: boolean; card?: { wish?: string; ask?: string } | null; reaction?: string };
+    | { kind: 'outbox'; id: string; source: string; quiet: boolean; card?: { wish?: string; topic?: string; ask?: string; agent?: boolean; title?: string } | null; reaction?: string };
 
 /** The answers to «Распределитель»'s question. */
 export type DispatchAnswer = 'yes' | 'no' | 'always';
@@ -6003,6 +6018,8 @@ export const api = {
     clockSchedule: (signal?: AbortSignal) => get<ClockSchedule>('/api/v1/clock/timers', signal),
     switchClockTimer: (id: string, on: boolean) => post<ClockTimerView>(`/api/v1/clock/timers/${encodeURIComponent(id)}`, { on }),
     removeClockTimer: (id: string) => del<boolean>(`/api/v1/clock/timers/${encodeURIComponent(id)}`),
+    /** «Запустить сейчас»: the line runs at once, as at its time (a watch, a regular task, a once). */
+    runClockTimer: (id: string) => post<boolean>(`/api/v1/clock/timers/${encodeURIComponent(id)}/run`),
     takeClockOffer: (id: string) => post<ClockTimerView>(`/api/v1/clock/offers/${encodeURIComponent(id)}`),
     packageFiles: (id: string) => get<PluginFilesView>(`/api/v1/packages/${encodeURIComponent(id)}/files`),
     pluginFilesSummary: () => get<PluginFilesSummary>('/api/v1/packages/files'),

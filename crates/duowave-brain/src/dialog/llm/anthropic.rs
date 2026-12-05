@@ -297,6 +297,20 @@ fn to_param(message: &LlmMessage) -> Value {
         }
         LlmMessage::Assistant(turn) => json!({"role": "assistant", "content": turn.content}),
         LlmMessage::User(text) => json!({"role": "user", "content": text}),
+        LlmMessage::UserPictures { text, pictures } => {
+            let mut content: Vec<Value> = pictures
+                .iter()
+                .map(|picture| {
+                    json!({"type": "image", "source": {
+                        "type": "base64", "media_type": picture.media_type, "data": picture.base64(),
+                    }})
+                })
+                .collect();
+            if !text.is_empty() {
+                content.push(json!({"type": "text", "text": text}));
+            }
+            json!({"role": "user", "content": content})
+        }
     }
 }
 
@@ -1171,5 +1185,29 @@ mod tests {
             to_tool,
             json!({"role": "assistant", "content": [{"type": "text", "text": "Ищу."}, {"type": "tool_use", "id": "t", "name": "n", "input": {}}]})
         );
+    }
+
+    #[test]
+    fn a_message_with_pictures_goes_as_image_blocks_then_its_words() {
+        let picture = crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3]);
+        let message = LlmMessage::UserPictures { text: "Что тут?".into(), pictures: vec![picture] };
+        assert_eq!(
+            to_param(&message),
+            json!({ "role": "user", "content": [
+                { "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": "AQID" } },
+                { "type": "text", "text": "Что тут?" }
+            ] })
+        );
+    }
+
+    #[test]
+    fn a_picture_comes_only_from_a_data_address_of_a_type_models_take() {
+        use crate::dialog::llm::LlmPicture;
+        let png = LlmPicture::from_data_url("data:image/png;base64,AQID").unwrap();
+        assert_eq!((png.media_type.as_str(), png.bytes.as_slice()), ("image/png", &[1u8, 2, 3][..]));
+        assert_eq!(png.data_url(), "data:image/png;base64,AQID");
+        assert!(LlmPicture::from_data_url("https://example.com/a.png").is_none());
+        assert!(LlmPicture::from_data_url("data:image/svg+xml;base64,AQID").is_none());
+        assert!(LlmPicture::from_data_url("data:image/png;base64,").is_none());
     }
 }

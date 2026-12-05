@@ -86,6 +86,7 @@ export default {
         pluginDone: 'Плагин стоит. Новые сессии Claude Code задают вопросы и через DuoWave.',
         pluginRemoved: 'Плагин убран.',
         pluginByHand: 'Выполните их сами в терминале:',
+        pluginElsewhere: (path: string) => `Claude Code уже знает другой плагин DuoWave из папки ${path}. Уберите его в терминале командами claude plugin uninstall duowave@duowave-local и claude plugin marketplace remove duowave-local, потом поставьте этот.`,
         copy: 'Скопировать',
         copied: 'Скопировано',
         found: 'Установлен на этом компьютере.',

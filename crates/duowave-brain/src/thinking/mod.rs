@@ -153,11 +153,16 @@ impl Nudge {
     }
 }
 
-/// A phrase «Распределитель» looks at beside the turn: not an answer to our own question.
-fn for_beside(phrase: &Phrase) -> bool {
-    !matches!(phrase.opened, door::Opened::Window | door::Opened::Tap)
-        && phrase.context.answer_to.is_none()
-        && !phrase.text.trim().is_empty()
+/// Why «Распределитель» does not look at a phrase beside the turn; None: it does. Not a window's or a tap's, not an
+/// answer to our own question, not without words.
+fn not_beside(phrase: &Phrase) -> Option<&'static str> {
+    match phrase.opened {
+        door::Opened::Window => Some("a window's phrase"),
+        door::Opened::Tap => Some("a tap"),
+        _ if phrase.context.answer_to.is_some() => Some("an answer to our question"),
+        _ if phrase.text.trim().is_empty() => Some("no words"),
+        _ => None,
+    }
 }
 
 /// How often the expected round times are counted again from the lines.
@@ -429,7 +434,8 @@ pub fn expects_of(kind: Option<crate::talk::asked::Kind>) -> Expects {
             | Kind::Wake
             // «Claude Code спрашивает: …» and «План для «…»: … Делаю?» (docs/plans/work-systems.md, stages 3 and 6).
             | Kind::Permission
-            | Kind::Plan,
+            | Kind::Plan
+            | Kind::Project,
         ) => Expects::YesNo,
         Some(Kind::Which | Kind::Talk | Kind::Extra) | None => Expects::Free,
     }
@@ -760,9 +766,14 @@ impl door::Thinking for OurThinking {
         // «Распределитель» beside the turn (docs/plans/always-on.md, R3): the same phrase at the same time; what it did
         // reaches the turn's next round.
         let nudge = Nudge::default();
-        if let Some(beside) = inner.beside.get().filter(|_| for_beside(&phrase)) {
-            let principal = (inner.deps.people)(phrase.who.person.as_deref());
-            beside(&phrase, &principal, nudge.clone());
+        if let Some(beside) = inner.beside.get() {
+            match not_beside(&phrase) {
+                None => {
+                    let principal = (inner.deps.people)(phrase.who.person.as_deref());
+                    beside(&phrase, &principal, nudge.clone());
+                }
+                Some(why) => tracing::info!(target: "dispatch", "{}: not decided, {why}", phrase.place.device),
+            }
         }
         let (sender, receiver) = mpsc::unbounded();
         let cancel = CancellationToken::new();

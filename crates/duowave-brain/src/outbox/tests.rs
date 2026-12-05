@@ -159,6 +159,20 @@ async fn the_same_item_twice_goes_once() {
     assert_eq!(seen.aloud.lock().unwrap().len(), 2);
 }
 
+/// Hand check 05.12: of five voice messages in three minutes one was said, four were dropped as the same line.
+#[tokio::test]
+async fn two_voice_messages_in_a_row_both_go() {
+    let (outbox, seen) = outbox(false);
+    let voice = |n: &str| {
+        NewItem::new("thread-t1", sources::TELEGRAM, Why::News, Urgency::Now, "Голосовое сообщение: Мама.")
+            .card(serde_json::json!({ "telegram": { "from": "Мама", "file": format!("/tmp/{n}.ogg") } }))
+            .idem(&format!("tg:{n}"))
+    };
+    assert!(outbox.send(voice("e1")).await.aloud());
+    assert!(outbox.send(voice("e2")).await.aloud());
+    assert_eq!(seen.aloud.lock().unwrap().len(), 2);
+}
+
 /// Hand check 05.12: the second «Это надолго. Поручить агенту?» of the evening was dropped as said already. A question is
 /// about its own task, its words the same each time.
 #[tokio::test]
@@ -215,14 +229,20 @@ async fn the_judge_keeps_an_item_quiet_in_the_chat_and_it_can_be_said_after_all(
 }
 
 #[tokio::test]
-async fn a_watch_says_at_most_three_news_a_day() {
-    let (outbox, _seen) = outbox(false);
+async fn a_watch_says_at_most_three_news_a_day_aloud_and_the_rest_in_the_chat() {
+    let (outbox, seen) = outbox(false);
     for price in ["3100", "3000", "2950"] {
         let item = news(&format!("Цена {price}")).fuse(fuses::watch("t1"));
-        assert!(outbox.send(item).await.reached());
+        assert!(outbox.send(item).await.aloud());
     }
+    // Over the fuse: not lost, in the chat with no sound (the hand check of 05.12 lost a real news there).
     let fourth = outbox.send(news("Цена 2900").fuse(fuses::watch("t1"))).await;
-    assert_eq!(fourth, Outcome::Dropped(Reason::Fuse));
+    assert!(fourth.reached() && !fourth.aloud(), "{fourth:?}");
+    assert_eq!(seen.aloud.lock().unwrap().len(), 3);
+    assert!(seen.chat.lock().unwrap().iter().any(|(text, _)| text == "Цена 2900"));
+    // The chat's line does not spend the fuse: the fifth goes there too, not further down.
+    let fifth = outbox.send(news("Цена 2850").fuse(fuses::watch("t1"))).await;
+    assert!(fifth.reached() && !fifth.aloud(), "{fifth:?}");
 }
 
 #[tokio::test]
@@ -459,4 +479,28 @@ async fn three_corrections_on_a_source_suggest_a_wish_once() {
     let wish = suggested[0].card.as_ref().and_then(|card| card.get("wish")).and_then(Value::as_str).unwrap();
     assert!(wish.starts_with("Новости «") && !wish.ends_with('?'), "{wish}");
     assert_eq!(judge.read.lock().unwrap().len(), 4, "the system's own line is not judged");
+}
+
+/// A judge that never answers in time.
+struct SilentJudge;
+
+#[async_trait]
+impl Judge for SilentJudge {
+    async fn judge(&self, _item: &Item, _decided: Channel, _context: &Context) -> Option<(Verdict, String)> {
+        None
+    }
+}
+
+#[tokio::test]
+async fn a_watchs_news_with_no_verdict_goes_to_the_chat_quietly_and_other_news_as_rules_a_say() {
+    let (outbox, seen) = outbox(false);
+    outbox.set_judge(Arc::new(SilentJudge));
+    // The hand check of 05.12: a watch's «nothing to tell» went out loud on every speaker when the judge was late.
+    let watch = outbox.send(news("Цена 3200").fuse(fuses::watch("t1"))).await;
+    assert_eq!(watch, Outcome::Quiet);
+    assert!(seen.aloud.lock().unwrap().is_empty());
+    let item = outbox.journal(None, 1).remove(0);
+    assert_eq!(item.judge.as_deref(), Some("none: no answer in time, kept quiet"));
+    // Another source's news is not a watch's: rules A decide.
+    assert!(outbox.send(news("Работа готова")).await.aloud());
 }

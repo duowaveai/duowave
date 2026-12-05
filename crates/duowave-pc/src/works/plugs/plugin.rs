@@ -25,6 +25,11 @@ pub struct PluginView {
     pub dir: String,
     pub install: Vec<String>,
     pub remove: Vec<String>,
+    /// Claude Code already knows a marketplace `duowave-local` in another folder — another DuoWave's, a test
+    /// gateway's: where. Its plugin sends to an address that may be gone, and ours will not install over it until the
+    /// person removes it (the live check of 05.12).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elsewhere: Option<String>,
 }
 
 /// One hook: a POST of the event to this gateway with the key.
@@ -91,7 +96,21 @@ pub fn write(dir: &Path, port: u16, key: &str) -> std::io::Result<PluginView> {
             format!("claude plugin uninstall {PLUGIN}@{MARKETPLACE}"),
             format!("claude plugin marketplace remove {MARKETPLACE}"),
         ],
+        elsewhere: None,
     })
+}
+
+/// Where Claude Code's marketplace `duowave-local` points, when it is not `ours`: read from its own list of
+/// marketplaces under `home`, never changed. None — not added, or ours.
+pub fn other_marketplace(home: &Path, ours: &Path) -> Option<String> {
+    let text = std::fs::read_to_string(home.join(".claude/plugins/known_marketplaces.json")).ok()?;
+    let known: Value = serde_json::from_str(&text).ok()?;
+    let path = known.get(MARKETPLACE)?.get("source")?.get("path")?.as_str()?;
+    let same = |a: &Path, b: &Path| {
+        let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        canonical(a) == canonical(b)
+    };
+    (!same(Path::new(path), ours)).then(|| path.to_string())
 }
 
 /// Where the plugin lives: beside the works' folder, in DuoWave's data.
@@ -123,5 +142,22 @@ mod tests {
         assert_eq!(view.install[1], "claude plugin install duowave@duowave-local");
         assert!(view.install[0].starts_with("claude plugin marketplace add "));
         assert_eq!(view.remove.len(), 2);
+    }
+
+    /// The live check of 05.12: Claude Code still knew `duowave-local` of a test gateway that was gone.
+    #[test]
+    fn another_duowave_local_marketplace_is_told() {
+        let home = tempfile::tempdir().unwrap();
+        let ours = home.path().join("data/claude-plugin");
+        std::fs::create_dir_all(&ours).unwrap();
+        assert_eq!(other_marketplace(home.path(), &ours), None, "Claude Code knows none");
+        let list = home.path().join(".claude/plugins/known_marketplaces.json");
+        std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+        let known =
+            |path: &str| json!({ MARKETPLACE: { "source": { "source": "directory", "path": path } } }).to_string();
+        std::fs::write(&list, known("/gone/test/claude-plugin")).unwrap();
+        assert_eq!(other_marketplace(home.path(), &ours).as_deref(), Some("/gone/test/claude-plugin"));
+        std::fs::write(&list, known(&ours.display().to_string())).unwrap();
+        assert_eq!(other_marketplace(home.path(), &ours), None, "ours");
     }
 }

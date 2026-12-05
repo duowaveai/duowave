@@ -1292,9 +1292,8 @@ mod many {
         layer.asked.ask(COMPUTER, &id, Kind::Extra, false);
         assert_eq!(rules.act(answer("Да").unwrap(), typed()).await.as_deref(), Some("Что добавить?"));
         assert_eq!(layer.asked.open(COMPUTER).map(|question| question.kind), Some(Kind::Extra), "asked again");
-        let heard = answer("И ещё секундную стрелку").expect("an addition");
-        assert_eq!(rules.act(heard, typed()).await.as_deref(), Some("Добавлю: секундную стрелку."));
-        assert_eq!(keeper.added.lock().unwrap().len(), 1);
+        // An addition has no fixed words since 05.12 (docs/plans/works-context.md): the reader reads it.
+        assert_eq!(answer("И ещё секундную стрелку"), None);
         // Other words — a wish, talk in the room — are not the answer: the reader tells them apart.
         layer.asked.ask(COMPUTER, &id, Kind::Extra, false);
         assert_eq!(answer("А что на ужин?"), None);

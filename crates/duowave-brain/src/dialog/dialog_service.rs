@@ -377,6 +377,8 @@ pub fn parts_of(request: &LlmRequest) -> RequestParts {
         .iter()
         .map(|message| match message {
             LlmMessage::User(text) => estimate_tokens(text),
+            // A picture of up to 1568 px costs a model about 1600 tokens.
+            LlmMessage::UserPictures { text, pictures } => estimate_tokens(text) + 1600 * pictures.len() as u32,
             LlmMessage::Assistant(turn) => {
                 estimate_tokens(&turn.content)
                     + turn
@@ -437,6 +439,30 @@ pub struct DialogContext {
     /// The step a day's budget reached (docs/plans/always-on.md, section 11: «Агент», «Слежка»): `cheaper` lets the
     /// router's table name a cheaper model for the answer.
     pub step: Option<crate::router::budgets::Act>,
+    /// The message's pictures (docs/plans/chat-attach.md, section 8): they go with the question only to a model that
+    /// sees them; a blind one gets `Pictures::blind` in place of the question.
+    pub pictures: Option<Pictures>,
+}
+
+/// A question's pictures, and the question as a model that does not see them gets it (their names and places only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pictures {
+    pub pictures: Vec<crate::dialog::llm::LlmPicture>,
+    pub blind: String,
+}
+
+/// What a model that does not see gets in place of a message's pictures: the words, with a note when they are all
+/// the message had.
+pub const UNSEEN_PICTURES: &str = "[pictures the model does not see]";
+
+/// A request's pictures taken out for a model that does not see them: each such message keeps its words.
+pub fn without_pictures(messages: &mut [LlmMessage]) {
+    for message in messages {
+        if let LlmMessage::UserPictures { text, .. } = message {
+            let text = if text.trim().is_empty() { UNSEEN_PICTURES.to_string() } else { std::mem::take(text) };
+            *message = LlmMessage::User(text);
+        }
+    }
 }
 
 /// Who answered an exchange that is remembered without the model's words.
@@ -759,6 +785,11 @@ impl DialogService {
                 self.brain.slot(profile)
             }
         })
+    }
+
+    /// Whether the model a context would get now sees pictures: the chat's chip says so before the message goes.
+    pub fn sees_pictures(&self, context: &DialogContext) -> bool {
+        self.slot_for(context).is_some_and(|slot| slot.pictures)
     }
 
     /// The model a context would get now, for people (the workshop shows which model answers).
@@ -1248,12 +1279,23 @@ impl DialogService {
             let (slot, asked) = service.opened(&context, slot, profile_seat(&context), toolbox.is_some());
             let tally = service.tally(&key, asked);
             let mut messages = service.turns(&key);
+            // The pictures go only to a model that sees them; a blind one gets their names and places instead.
+            let (question, pictures) = match &context.pictures {
+                Some(given) if slot.pictures => (question, given.pictures.clone()),
+                Some(given) => (given.blind.clone(), Vec::new()),
+                None => (question, Vec::new()),
+            };
             // A window's context goes to the model with the question; the history keeps the question alone.
             let (note, tainted) = service.take_outside(&key);
-            messages.push(LlmMessage::User(match note {
+            let text = match note {
                 Some(note) => format!("{}\n\n{question}", outside_note(&note)),
                 None => question.clone(),
-            }));
+            };
+            messages.push(if pictures.is_empty() {
+                LlmMessage::User(text)
+            } else {
+                LlmMessage::UserPictures { text, pictures }
+            });
             let toolbox = toolbox.map(|toolbox| if tainted { toolbox.tainted_from_start() } else { toolbox });
             let answered = service
                 .rounds(&slot, &tally, &key, &question, messages, &context, &cancel, toolbox, None, &steer, &y)
@@ -1870,7 +1912,11 @@ impl DialogService {
         let backup_ms = backup.as_deref().map(|backup| self.wait_of(&backup.slot, round_ms)).unwrap_or(timeout_ms);
         generate(move |y| async move {
             let on_backup = |backup: &Backup, request: LlmRequest| {
-                let request = LlmRequest { model: Some(backup.slot.model.clone()), ..request };
+                let mut request = LlmRequest { model: Some(backup.slot.model.clone()), ..request };
+                // A backup that does not see gets the words without the pictures.
+                if !backup.slot.pictures {
+                    without_pictures(&mut request.messages);
+                }
                 attempt(
                     backup.slot.client.clone(),
                     backup.slot.model.clone(),
@@ -2152,6 +2198,10 @@ impl AgentTurn {
         let mut request = request;
         if !slot.client.tools() {
             request.tools.clear();
+        }
+        // An agent's pictures go only to a model that sees them (docs/plans/chat-attach.md, section 8).
+        if !slot.pictures {
+            without_pictures(&mut request.messages);
         }
         request.model = Some(slot.model.clone());
         request.max_tokens = request.max_tokens.or(Some(service.config.workshop_max_tokens));
@@ -2877,9 +2927,11 @@ pub mod tests {
 
     impl BrainSource for Switching {
         fn slot(&self, _profile: ModelProfile) -> Option<ModelSlot> {
+            let model = self.model.lock().unwrap().clone();
             Some(ModelSlot {
                 client: self.client.clone(),
-                model: self.model.lock().unwrap().clone(),
+                pictures: crate::dialog::llm::sight::sees_by_name(DialogProvider::OpenAi, &model),
+                model,
                 provider: "test".into(),
                 kind: DialogProvider::OpenAi,
                 title: "Test".into(),
@@ -2949,6 +3001,7 @@ pub mod tests {
                 cloud: false,
                 backup: None,
                 first_word_ms: None,
+                pictures: false,
             };
             Some(ModelSlot {
                 client: self.primary.clone(),
@@ -2959,6 +3012,7 @@ pub mod tests {
                 cloud: true,
                 backup: Some(Arc::new(Backup::new(backup))),
                 first_word_ms: None,
+                pictures: false,
             })
         }
 
@@ -3028,6 +3082,7 @@ pub mod tests {
                 cloud: false,
                 backup: None,
                 first_word_ms: None,
+                pictures: false,
             })
         }
 
@@ -3088,6 +3143,7 @@ pub mod tests {
                 cloud: false,
                 backup: None,
                 first_word_ms: None,
+                pictures: false,
             };
             Some(ModelSlot {
                 client: self.primary.clone(),
@@ -3098,6 +3154,7 @@ pub mod tests {
                 cloud: false,
                 backup: Some(Arc::new(Backup::new(words))),
                 first_word_ms: None,
+                pictures: false,
             })
         }
 
@@ -3368,6 +3425,43 @@ pub mod tests {
         assert_eq!(played["messages"].as_array().unwrap().len(), 4, "the role keeps its own history");
         collect(service.roleplay("game:1", "Ты ведущий игры.", "Заново", CancellationToken::new(), true)).await;
         assert_eq!(llm.last()["messages"].as_array().unwrap().len(), 2, "fresh starts over");
+    }
+
+    #[tokio::test]
+    async fn pictures_go_only_to_a_model_that_sees_and_a_blind_one_gets_their_names() {
+        let llm = Arc::new(Scripted { script: Box::new(|_, _| words("Кот.")), requests: Mutex::new(Vec::new()) });
+        let model = Arc::new(Mutex::new("deepseek-chat".to_string()));
+        let brain = Arc::new(Switching { client: llm.clone(), model: model.clone(), first_word_ms: None });
+        let service = Arc::new(DialogService {
+            config: config(None),
+            personas: personas(),
+            brain,
+            history: Mutex::new(DialogHistory::new(2, 60_000)),
+            prompt_problem: Mutex::new(None),
+            memory: std::sync::OnceLock::new(),
+            now: std::sync::OnceLock::new(),
+            usage: std::sync::OnceLock::new(),
+            router: std::sync::OnceLock::new(),
+            catchphrases: std::sync::OnceLock::new(),
+            picker: Mutex::new(Picker::default()),
+            outside: Mutex::new(std::collections::HashMap::new()),
+        });
+        let given = Pictures {
+            pictures: vec![crate::dialog::llm::LlmPicture::jpeg(vec![1, 2, 3])],
+            blind: "кот.jpg: картинку модель не видит".into(),
+        };
+        let context = DialogContext { pictures: Some(given), ..DialogContext::default() };
+        assert!(!service.sees_pictures(&context));
+        collect(service.answer("p", "кот.jpg: приложена", context.clone(), CancellationToken::new(), None)).await;
+        let asked = llm.requests.lock().unwrap()[0].messages.last().cloned();
+        assert_eq!(asked, Some(LlmMessage::User("кот.jpg: картинку модель не видит".into())));
+
+        *model.lock().unwrap() = "gpt-4o-mini".into();
+        assert!(service.sees_pictures(&context));
+        collect(service.answer("q", "кот.jpg: приложена", context, CancellationToken::new(), None)).await;
+        let asked = llm.requests.lock().unwrap()[1].messages.last().cloned();
+        let Some(LlmMessage::UserPictures { text, pictures }) = asked else { panic!("{asked:?}") };
+        assert_eq!((text.as_str(), pictures.len()), ("кот.jpg: приложена", 1));
     }
 
     #[tokio::test]

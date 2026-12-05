@@ -402,12 +402,9 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             schema: SCHEMA,
-            // The station stays on its own chain until its checks by hand pass (as M0 did for the computer):
-            // `{"station": "ours"}` puts it behind ours.
-            implementation: Varies::By(BTreeMap::from([
-                ("station".to_string(), Implementation::Talk),
-                ("default".to_string(), Implementation::Ours),
-            ])),
+            // Every device behind ours, the station too (the owner, 05.12: its phrases never reached «Распределитель»
+            // on its own chain). `{"station": "talk"}` brings the station's old chain back.
+            implementation: Varies::One(Implementation::Ours),
             fast: Fast::default(),
             card: Card::default(),
             rounds: Rounds::default(),

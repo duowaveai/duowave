@@ -18,7 +18,7 @@ impl LlmClient for EchoLlm {
 
     fn stream(&self, request: LlmRequest, _cancel: CancellationToken) -> LlmStream {
         let last = match request.messages.last() {
-            Some(LlmMessage::User(text)) => text.as_str(),
+            Some(LlmMessage::User(text) | LlmMessage::UserPictures { text, .. }) => text.as_str(),
             Some(LlmMessage::Assistant(turn)) => turn.content.as_str(),
             Some(LlmMessage::Tool(_)) | None => "",
         };

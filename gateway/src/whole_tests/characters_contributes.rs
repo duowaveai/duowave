@@ -98,6 +98,42 @@ fn composes_the_prompt_with_the_tones_chosen_or_their_defaults() {
     assert_eq!(character.positions(Some(&wrong)), BTreeMap::from([("irony".to_string(), 1)]));
 }
 
+/// The hand check 47 of 05.12: with the interface in English, the character's sheet spoke its package's Russian. Its
+/// texts in `locales.<code>.characters` are shown in the interface's language; its prompt and lines stay its own.
+#[test]
+fn shows_a_character_in_the_interfaces_language_and_keeps_its_prompt() {
+    let root = tempfile::tempdir().unwrap();
+    let mut manifest = arthur_manifest("1.2.0");
+    manifest["languages"] = json!(["ru", "en"]);
+    manifest["locales"] = json!({ "en": { "title": "Arthur", "characters": { "arthur": {
+        "title": "Arthur", "description": "An AI butler: «sir», dry humour",
+        "tones": { "irony": { "title": "Irony", "options": ["little", "", "much"] } }
+    } } } });
+    let character = read(&write_arthur(root.path(), &manifest)).remove(0).unwrap();
+    let english = character.shown(&["en".to_string(), "ru".to_string()]);
+    assert_eq!(
+        (english.title.as_str(), english.description.as_deref()),
+        ("Arthur", Some("An AI butler: «sir», dry humour"))
+    );
+    assert_eq!(english.tones[0].title, "Irony");
+    let labels: Vec<&str> = english.tones[0].options.iter().map(|option| option.label.as_str()).collect();
+    assert_eq!(labels, ["little", "в меру", "much"], "an empty label keeps its own");
+    assert_eq!(english.text(None), character.text(None), "the model reads its own prompt and lines");
+    // The package's own language first, or a language it has no texts in: its own texts.
+    assert_eq!(character.shown(&["ru".to_string(), "en".to_string()]).tones[0].title, "Ирония");
+    assert_eq!(character.shown(&["de".to_string()]).title, "Артур");
+    // A character the package does not have is a problem of the manifest.
+    let mut wrong = manifest.clone();
+    wrong["locales"]["en"]["characters"] = json!({ "nobody": { "title": "Nobody" } });
+    let dir = write_package(root.path(), &with(wrong, "/id", json!("arthur-two")), None);
+    match read_package(&dir, "arthur-two", "1.2.0") {
+        Candidate::Broken { problems, .. } => {
+            assert!(problems.iter().any(|problem| problem.contains("nobody")), "{problems:?}")
+        }
+        Candidate::Ready(_) => panic!("accepted"),
+    }
+}
+
 #[test]
 fn takes_a_voice_of_no_known_origin_and_keeps_the_word() {
     let root = tempfile::tempdir().unwrap();

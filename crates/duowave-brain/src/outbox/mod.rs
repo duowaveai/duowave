@@ -82,6 +82,8 @@ pub mod sources {
     pub const SYSTEM: &str = "system";
     /// «Распределитель»'s question «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» (docs/plans/always-on.md, section 6).
     pub const DISPATCH: &str = "dispatch";
+    /// A contact's message from Telegram (talk/messages.rs): each one its own, never «the same» as the one before.
+    pub const TELEGRAM: &str = "telegram";
 
     /// An agent: a work system `agent-<id>`.
     pub fn agent(id: &str) -> String {
@@ -728,6 +730,8 @@ impl Outbox {
                 }
                 match after {
                     After::Send(channel) => self.deliver(&item, channel).await,
+                    // A contact's message is not merged into a summary: a voice message would lose its sound.
+                    After::Merge { .. } if item.source == sources::TELEGRAM => self.deliver(&item, channel).await,
                     After::Hold { until } => {
                         self.hold(&item.id, until, Reason::Judge.as_str(), None);
                         Outcome::Held { until, reason: Reason::Judge }
@@ -765,9 +769,14 @@ impl Outbox {
             .await
             .ok()
             .flatten();
+        // A watch's news with no verdict goes to the chat quietly: a watch speaks only when it matters, and with no
+        // judge to say it does, it is not loud on every speaker (the hand check of 05.12).
+        let careful = matches!(mode, JudgeMode::Careful | JudgeMode::Full);
+        let watch = item.fuse.as_deref().is_some_and(|fuse| fuse.starts_with("watch:"));
         let word = match &verdict {
             Some((verdict, line)) if mode == JudgeMode::Shadow => format!("shadow {}: {line}", verdict.as_str()),
             Some((verdict, line)) => format!("{}: {line}", verdict.as_str()),
+            None if careful && watch => "none: no answer in time, kept quiet".to_string(),
             None => "none".to_string(),
         };
         let _ = self.db.with(|c| {
@@ -776,6 +785,9 @@ impl Outbox {
                 params![item.id, crate::inbox::cut(&word, 300)],
             )
         });
+        if verdict.is_none() && careful && watch {
+            return After::Quiet;
+        }
         judge::apply(mode, decided, verdict.map(|(verdict, _)| verdict), now_ms().max(now))
     }
 
@@ -937,7 +949,10 @@ impl Outbox {
         );
         // A question is about its own task, though its words are the same each time («Поручить?» of «Распределитель»,
         // hand check 05.12): only news and results repeat themselves.
+        // A message from a contact is its own event: two voice messages have the same line «Голосовое сообщение: …»
+        // (hand check 05.12: four of five were dropped as the same).
         let same = item.why != Why::Question
+            && item.source != sources::TELEGRAM
             && count(
                 "SELECT COUNT(*) FROM agent_outbox WHERE source = ?1 AND text = ?2 AND id != ?3 AND created_at > ?4
                    AND state NOT IN ('dropped', 'merged')",
@@ -945,10 +960,14 @@ impl Outbox {
             ) > 0;
         let fuse = item.fuse.as_deref().and_then(|name| {
             let (limit, window) = fuses::rule(name)?;
+            // A watch's fuse counts what was said aloud: its lines in the chat are quiet already, and over the fuse
+            // they go there (rules A, 7).
+            let said_only = i64::from(name.starts_with("watch:"));
             let used = count(
                 "SELECT COUNT(*) FROM agent_outbox WHERE fuse = ?1 AND id != ?2 AND created_at > ?3
-                   AND state IN ('sending', 'sent', 'next_talk', 'quiet')",
-                &[&name, &item.id, &(now.saturating_sub(window) as i64)],
+                   AND (?4 = 0 AND state IN ('sending', 'sent', 'next_talk', 'quiet')
+                        OR ?4 = 1 AND state IN ('sending', 'sent', 'next_talk') AND (via IS NULL OR via NOT LIKE 'chat%'))",
+                &[&name, &item.id, &(now.saturating_sub(window) as i64), &said_only],
             );
             Some((used, limit))
         });
@@ -960,6 +979,7 @@ impl Outbox {
             sent_today,
             same,
             fuse,
+            fuse_to_chat: item.fuse.as_deref().is_some_and(|name| name.starts_with("watch:")),
             skipped: self.skipped(&item.source, Some(&item.id)),
             morning,
         }
@@ -1070,7 +1090,8 @@ impl Outbox {
         let suggestion = NewItem::new(&item.key, sources::SYSTEM, Why::Offer, Urgency::Whenever, &text)
             .person(item.person.as_deref())
             .idem(&format!("wish:{}", item.source))
-            .card(serde_json::json!({ "wish": wish }));
+            // The panel asks in its own language from the topic.
+            .card(serde_json::json!({ "wish": wish, "topic": topic }));
         if let Err(outcome) = self.put(suggestion) {
             tracing::debug!(target: "outbox", "the wish for {} not suggested: {outcome:?}", item.source);
         }

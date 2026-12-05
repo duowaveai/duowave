@@ -489,7 +489,7 @@ function dealTime(ms: number, skew: number): string {
 function DealLine({ deal, skew }: { deal: ModelDeal; skew: number }) {
     const cache = deal.tokens.cacheRead + deal.tokens.cacheWrite;
     // Дома — это скажут деньги справа («дома, бесплатно»): место не повторяем.
-    const notes = [seatWord(deal.seat), reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome)].filter(Boolean);
+    const notes = [seatWord(deal.seat), reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome, deal.ms)].filter(Boolean);
     const money = moneyOf(deal.usdMicro, deal.billing);
     return (
         <Row

@@ -43,6 +43,9 @@ pub const ASSISTANT: &str = "assistant";
 /// How long a hand may take before its call is an error for the model.
 pub const ANSWER_MS: u64 = 8_000;
 
+/// How long the device's own assistant may take with a lookup (`ask_assistant`): Yandex's own wait and a little more.
+pub const ASSISTANT_MS: u64 = 12_000;
+
 /// How long a risky hand's question waits for its «да».
 const PENDING_MS: u64 = 60_000;
 
@@ -324,6 +327,25 @@ impl Place {
         }
         let content = outcome.data.or(outcome.speech).unwrap_or_else(|| "done".into());
         Some(ToolOutcome::from(content))
+    }
+
+    /// A lookup the router gives to the device's own assistant (the news, a question of Yandex's): the device asks it
+    /// quietly and its words are the model's result, as the station's own chain did. None — not the assistant's here
+    /// (no assistant on the device, not a skill's tool, or our side serves it).
+    pub async fn assistant_lookup(&self, call: &ToolCall) -> Option<ToolOutcome> {
+        if !self.phrase.hands.iter().any(|group| group == ASSISTANT) {
+            return None;
+        }
+        let intent = self.parts.skills.intent_of(call).ok()?;
+        if !matches!(self.parts.skills.router.resolve(&intent, true, Some(&self.principal)), Resolution::Yandex) {
+            return None;
+        }
+        let question = crate::skills::tools::lookup_question(&call.name, &call.input, &self.phrase.text);
+        let args = json!({ "question": question, "phrase": self.phrase.text });
+        let device = self.phrase.place.device.clone();
+        let done = send(&self.out, &self.calls, &device, crate::door::hands::ASK_ASSISTANT, args, ASSISTANT_MS).await;
+        let words = super::words::of(self.phrase.lang.as_deref().unwrap_or("ru"));
+        Some(outcome_of(&done, words))
     }
 
     /// A model's call of a hand: the device that acts, the question first when it is risky, the device's answer in

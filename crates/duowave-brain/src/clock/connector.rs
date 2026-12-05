@@ -59,6 +59,23 @@ pub fn llm_tools() -> Vec<LlmTool> {
         .collect()
 }
 
+/// The agent a watch's runs go to: one connected that answers now (or sleeps on a Турбо, woken for each run), given
+/// tasks by this person. Why not, for the model.
+fn agent_for(talk: Option<&crate::talk::TalkLayer>, origin: Option<&crate::talk::Origin>) -> Result<String, String> {
+    let none = "Not set: no connected agent answers now. Tell the person the page cannot be watched without one.";
+    let talk = talk.ok_or(none)?;
+    if origin.is_some_and(|origin| !talk.may_give_anywhere(origin)) {
+        return Err(
+            "Not set: this person may not give the agent tasks. Tell them the page cannot be watched here.".to_string()
+        );
+    }
+    talk.agents()
+        .into_iter()
+        .find(|agent| agent.id.starts_with("agent-") && (agent.present || agent.id.contains('@')))
+        .map(|agent| agent.id)
+        .ok_or_else(|| none.to_string())
+}
+
 /// Who started the chain: the person who said it, or the home.
 pub fn root_of(principal: &Principal) -> String {
     match principal.kind {
@@ -131,8 +148,14 @@ fn run_of(
         Box::pin(async move {
             let clock = clock.upgrade().ok_or_else(|| anyhow::anyhow!("the clock is not running"))?;
             let sets = matches!(name.as_str(), tools::FOLLOW_UP | tools::WATCH | tools::EVERY);
-            let talk = talk.and_then(|talk| talk.upgrade()).filter(|_| sets);
-            if let (Some(talk), Some(origin)) = (talk, context.origin.as_ref()) {
+            let talk = talk.and_then(|talk| talk.upgrade());
+            // A watch on a page only the agent's browser opens: its runs go to the agent, the clock stays ours.
+            let by_agent = name == tools::WATCH && input.get("by").and_then(Value::as_str) == Some(tools::BY_AGENT);
+            let executor = match by_agent {
+                true => Some(agent_for(talk.as_deref(), context.origin.as_ref()).map_err(ModelWords)?),
+                false => None,
+            };
+            if let (Some(talk), Some(origin)) = (talk.filter(|_| sets), context.origin.as_ref()) {
                 match talk.beside(&origin.device).await {
                     crate::talk::Beside::Begun(_) => {
                         return Err(ModelWords(
@@ -160,7 +183,7 @@ fn run_of(
                 owner: "thinking".to_string(),
                 key: crate::inbox::keys::thread(&thread),
                 root: root_of(&context.principal),
-                executor: None,
+                executor,
                 keys: Vec::new(),
             };
             tools::call(&clock, &asker, &name, &Value::Object(input))

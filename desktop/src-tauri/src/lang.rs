@@ -80,8 +80,36 @@ pub fn refresh_home(port: u16) -> bool {
     let Some(language) = ask_gateway(port) else {
         return false;
     };
-    HOME.store(language.map_or(EN, |code| code_of(&code)), Ordering::Relaxed);
+    HOME.store(language.as_deref().map_or(EN, code_of), Ordering::Relaxed);
+    #[cfg(target_os = "macos")]
+    if let Some(code) = language.as_deref() {
+        keep_for_system(if code_of(code) == RU { "ru" } else { "en" });
+    }
     current() != before
+}
+
+/// The app's own language for macOS (`AppleLanguages` of its domain), as «Language & Region» → «Applications» sets it:
+/// the system's prompts (the microphone, the local network) take their texts from `<language>.lproj/InfoPlist.strings`
+/// in it from the next start. Written only when it differs, so the home's language is not written at every start.
+#[cfg(target_os = "macos")]
+fn keep_for_system(code: &str) {
+    const DOMAIN: &str = "app.duowave.desktop";
+    let kept = std::process::Command::new("defaults")
+        .args(["read", DOMAIN, "AppleLanguages"])
+        .output()
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    let first = kept.as_deref().and_then(|text| {
+        text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .find(|word| !word.is_empty())
+    });
+    if first.is_some_and(|first| code_of(first) == code_of(code)) {
+        return;
+    }
+    let _ = std::process::Command::new("defaults")
+        .args(["write", DOMAIN, "AppleLanguages", "-array", code])
+        .status();
 }
 
 /// Some(Some("ru")) the home has a language, Some(None) the gateway answered without one, None no answer.

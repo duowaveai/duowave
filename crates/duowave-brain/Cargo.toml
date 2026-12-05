@@ -51,6 +51,7 @@ duowave-door = { path = "../duowave-door", features = ["testing"] }
 duowave-sense = { path = "../duowave-sense", features = ["testing"] }
 duowave-voice = { path = "../duowave-voice", features = ["testing"] }
 http-body-util.workspace = true
+image.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true

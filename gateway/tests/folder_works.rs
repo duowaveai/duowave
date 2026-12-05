@@ -262,10 +262,11 @@ async fn a_stopped_work_goes_on_in_its_session() {
     bench.mode("slow");
     let (id, _) = bench.start("страница контактов").await;
     let going =
-        bench.work_until(&id, "runs", |work| work["step"].as_str().is_some_and(|step| step.contains("npm test"))).await;
-    assert_eq!(going["step"], "запускает npm test");
+        bench.work_until(&id, "runs", |work| work["step"].as_str().is_some_and(|step| step.contains("тесты"))).await;
+    // The step in words, never the raw command (docs/plans/works-context.md).
+    assert_eq!(going["step"], "гоняет тесты");
     let status = bench.post(&format!("/api/v1/works/{id}/do"), json!({ "action": "status" })).await;
-    assert!(status["said"].as_str().unwrap().contains(": запускает npm test."), "{status}");
+    assert!(status["said"].as_str().unwrap().contains(": гоняет тесты."), "{status}");
     let stopped = bench.post(&format!("/api/v1/works/{id}/do"), json!({ "action": "stop" })).await;
     assert!(stopped["said"].as_str().unwrap().starts_with("Остановлено"), "{stopped}");
     bench.work_until(&id, "stopped", |work| work["state"] == "stopped").await;

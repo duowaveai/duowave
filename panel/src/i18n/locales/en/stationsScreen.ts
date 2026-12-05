@@ -38,7 +38,7 @@ const en: Translation<typeof ru> = {
     onStationBefore: 'This is the hub on the speaker itself: speakers are found and connected by DuoWave on a computer. To send this speaker’s voice here, run in its shell: ',
     addTitle: 'Add a speaker',
     addAbout: 'a speaker with root and SSH — the hub will find it on the network',
-    onlyAdminLook: 'Only the administrator can change the speaker’s look.',
+    onlyAdminLook: 'Only the administrator can change the speaker’s appearance.',
     firmware: (version: string) => `Firmware ${version}`,
     firmwareTried: ' — DuoWave is tested with it.',
     firmwareUntried: '. DuoWave has not been tested with it yet. If something goes wrong, say the speaker’s word and then “аварийный возврат к Яндексу” (emergency return to stock).',

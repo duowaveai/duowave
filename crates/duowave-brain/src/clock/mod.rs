@@ -228,6 +228,9 @@ pub fn title_of(task: &str) -> String {
     title
 }
 
+/// A turn's result that says its check could not be done (talk/background.rs, `nothing_to_tell` with `failed`).
+pub const CHECK_FAILED: &str = "check failed: ";
+
 /// How a run went, as the turn's end tells it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ran {
@@ -535,6 +538,29 @@ impl Clock {
         written
     }
 
+    /// «Запустить сейчас» (hand check 21): a watch, a regular task or a once runs at once as at its time, through the
+    /// inbox, the outbox and the judge; a rhythm's next run counts from now, a once is used up. An app's rhythm runs by
+    /// its app, a delayed command by its device. Why not, in words.
+    pub fn run_now(&self, id: &str, now: u64) -> Result<(), String> {
+        let timer = self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+        if timer.owner.starts_with(rows::APP_PREFIX)
+            || timer.owner.starts_with(rows::DEVICE_PREFIX)
+            || self.is_own_rules(&timer)
+        {
+            return Err(crate::tr!("Это расписание запускает своё приложение."));
+        }
+        if !timer.enabled {
+            return Err(crate::tr!("Сначала включите."));
+        }
+        let at_once = Timer { next_at: Some(now), ..timer };
+        if self.come(&at_once, now) {
+            Ok(())
+        } else {
+            let last = self.get(id).and_then(|timer| timer.last).unwrap_or_default();
+            Err(if last.is_empty() { crate::tr!("Не запустилось.") } else { last })
+        }
+    }
+
     /// A due timer: its event, its next time.
     fn come(&self, timer: &Timer, now: u64) -> bool {
         let Some(due) = timer.next_at else { return false };
@@ -668,11 +694,15 @@ impl Clock {
         }
     }
 
-    /// The worker's turn ended: the runs of its timers are noted.
+    /// The worker's turn ended: the runs of its timers are noted. A turn done whose check could not be done
+    /// (`CHECK_FAILED`) is a failure of its timer, though the turn itself ended well.
     pub fn settled(&self, turn: &Turn, ended: &Ended) {
         for event in &turn.events {
             let Some(id) = event.source.strip_prefix("timer-") else { continue };
             match ended {
+                Ended::Done(result) if result.starts_with(CHECK_FAILED) => {
+                    self.ran(id, Ran::Failed(result[CHECK_FAILED.len()..].to_string()))
+                }
                 Ended::Done(result) => self.ran(id, Ran::Done(result.clone())),
                 Ended::Fail(error) => self.ran(id, Ran::Failed(error.clone())),
                 Ended::Retry(error) if event.tries + 1 >= crate::inbox::TRIES => {
@@ -988,6 +1018,31 @@ mod tests {
         assert_eq!(clock.tick(at("2026-12-04T14:10:00+03:00")), 1);
         assert_eq!(clock.get(&watch.id).unwrap().next_at, Some(at("2026-12-04T15:00:00+03:00")));
         assert_eq!(inbox.list(None, 10).len(), 1);
+    }
+
+    /// «Запустить сейчас»: a watch runs at once and its next run counts from now; a once is used up; one that is off
+    /// and an app's rhythm do not run from here.
+    #[test]
+    fn run_now_runs_a_watch_and_a_once_at_once() {
+        let (clock, inbox) = clock();
+        let now = at("2026-12-04T10:20:00+03:00");
+        let every = When::Every { minutes: 60, from: "08:00".into(), to: "22:00".into() };
+        let watch = clock
+            .set_at(NewTimer::every("thinking", "thread-t1", TimerKind::Watch, every, "Цена кружки"), now)
+            .unwrap();
+        clock.run_now(&watch.id, now).unwrap();
+        assert_eq!(inbox.list(Some("thread-t1"), 10).len(), 1);
+        assert_eq!(clock.get(&watch.id).unwrap().next_at, Some(at("2026-12-04T11:00:00+03:00")));
+        let once = clock.set_at(NewTimer::once("thinking", "thread-t2", now + 3_600_000, "Спроси"), now).unwrap();
+        clock.run_now(&once.id, now).unwrap();
+        assert_eq!(inbox.list(Some("thread-t2"), 10).len(), 1);
+        clock.tick(now + 3_600_000 + 1_000);
+        assert_eq!(inbox.list(Some("thread-t2"), 10).len(), 1, "used up");
+        clock.switch(&watch.id, false).unwrap();
+        assert!(clock.run_now(&watch.id, now).is_err(), "off");
+        let app =
+            clock.set_at(NewTimer::once(&format!("{}weather", rows::APP_PREFIX), "app-w", now + 60_000, "x"), now);
+        assert!(clock.run_now(&app.unwrap().id, now).is_err(), "an app's");
     }
 
     #[test]

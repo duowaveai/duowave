@@ -4,14 +4,14 @@
 //!
 //! | Rule | What it does |
 //! |---|---|
-//! | how it goes («как там виджет») | the line of the work's progress |
-//! | «вдогонку» («и ещё…» with a thing in focus) | a note, or a new version of a finished thing |
-//! | show («примерить») | «Примерка» in the panel |
-//! | the desk («на стол») | the thing on the desk |
-//! | details («подробнее») | the executor's last words |
-//! | stop a work («отмени виджет») | stops the one named |
 //! | the door («мастерская», «выйти из мастерской») | opens and closes it |
+//! | one's own words («запомни: «глянь» значит «как там»») | the action the home taught |
+//! | projects, MagicPlace | chat.rs, store.rs |
 //! | start (the old template «сделай виджет: …») | a new work without the model |
+//!
+//! Steering a work — how it goes, «и ещё…», show, the desk, details, stop, watch — has no fixed words since 05.12
+//! (docs/plans/works-context.md): the reader reads such a phrase on the seat «Чутьё» (reader.rs), in any words. The
+//! pack's patterns for them only tell what a taught meaning names (`action_named`).
 //!
 //! They know the device and its state: the router asks them with the request's input (`ExtraRules::matched_with`), and
 //! they read the layer of that device. They come first among the extra rules, in place of the voice workshop's; the
@@ -136,9 +136,6 @@ pub enum Heard {
 /// A pack's rules, compiled once.
 struct Compiled {
     status: Vec<Regex>,
-    add: Vec<Regex>,
-    show: Vec<Regex>,
-    desk: Vec<Regex>,
     details: Vec<Regex>,
     stop: Vec<Regex>,
     watch: Vec<Regex>,
@@ -158,9 +155,6 @@ impl Compiled {
         let rules = &pack.work.rules;
         Compiled {
             status: compile(rules.status),
-            add: compile(rules.add),
-            show: compile(rules.show),
-            desk: compile(rules.desk),
             details: compile(rules.details),
             stop: compile(rules.stop),
             watch: compile(rules.watch),
@@ -213,11 +207,15 @@ pub fn names_a_thing(word: &str, rest: &str) -> bool {
     })
 }
 
-/// Whether a thing a phrase names is one work going on or waiting on the device: what «следи за …» can follow.
-fn one_going(layer: &TalkLayer, device: &str, thing: &str) -> bool {
-    match layer.find(device, Some(thing)) {
-        Found::One(work) => work.going() || work.state.queued() || work.awaiting(),
-        _ => false,
+/// «Следи» and «не следи» are about a work still going on: a work that ended has nothing left to watch, and the words
+/// go on to Thinking, where they are about the home's watches (the hand check of 05.12: «хватит следить» unwatched a
+/// finished work of the agent and left the chat's watch on).
+fn watchable(layer: &TalkLayer, device: &str, thing: Option<&str>) -> bool {
+    let live = |work: &super::works::Work| work.going() || work.state.queued() || work.awaiting();
+    match layer.find(device, thing) {
+        Found::One(work) => live(&work),
+        Found::Many(works) => works.iter().any(live),
+        Found::Gone(_) | Found::Thing(..) | Found::None => false,
     }
 }
 
@@ -307,6 +305,11 @@ impl TalkRules {
         }
         if let Some((action, rest)) = super::own_words::heard(&layer.own_words(), text) {
             let thing = self.ours(&layer, pack, device, rest.as_deref()).flatten();
+            // Watching is about a work still going on: with none, one's words go on to Thinking, where they are about
+            // the home's watches (the hand check of 05.12).
+            if matches!(action.as_str(), "watch" | "unwatch") && !watchable(&layer, device, thing.as_deref()) {
+                return None;
+            }
             return Some(match action.as_str() {
                 "stop" => Heard::Stop { thing },
                 "details" => Heard::Details,
@@ -339,47 +342,9 @@ impl TalkRules {
             let title = super::work_tools::short_name(&ask);
             return Some(if ask.is_empty() { Heard::DoorOpen } else { Heard::Start { face, ask, title } });
         }
-        let focus = layer.works.focus(device, now_ms());
-        let in_focus = focus != Focus::None;
-        if in_focus {
-            if let Some(Some(added)) = first(&rules.add, text, "text") {
-                return Some(Heard::Add { text: added.to_string(), thing: None });
-            }
-            if first(&rules.details, text, "").is_some() {
-                return Some(Heard::Details);
-            }
-        }
-        if let Some(thing) = first(&rules.show, text, "thing") {
-            let thing = self.ours(&layer, pack, device, thing)?;
-            return (in_focus || thing.is_some()).then_some(Heard::Show { thing });
-        }
-        if let Some(thing) = first(&rules.desk, text, "thing") {
-            let thing = self.ours(&layer, pack, device, thing)?;
-            return (in_focus || thing.is_some()).then_some(Heard::Desk { thing });
-        }
-        if let Some(thing) = first(&rules.stop, text, "thing") {
-            return self.ours(&layer, pack, device, thing).map(|thing| Heard::Stop { thing });
-        }
-        // «Не следи» before «следи»: the one has the other's word.
-        if let Some(thing) = first(&rules.unwatch, text, "thing") {
-            return self.ours(&layer, pack, device, thing).map(|thing| Heard::Unwatch { thing });
-        }
-        if let Some(thing) = first(&rules.watch, text, "thing") {
-            // «Следи за …» a work names one work going on, and DuoWave says when it ends. Anything else is a watch on
-            // the world, the clock's (the hand check of 05.12: «следи за ценой биткоина» got «Какую: …» over six
-            // works about bitcoin).
-            if thing.is_some_and(|thing| !one_going(&layer, device, thing)) {
-                return None;
-            }
-            return self.ours(&layer, pack, device, thing).map(|thing| Heard::Watch { thing });
-        }
-        if let Some(thing) = first(&rules.status, text, "thing") {
-            // «Долго ещё?» without a thing is about the work going on.
-            if thing.is_none() && !in_focus {
-                return None;
-            }
-            return self.ours(&layer, pack, device, thing).map(|thing| Heard::Status { thing });
-        }
+        // How a work goes, «и ещё …», «подробнее», «покажи», «на стол», «стоп», «следи»: no fixed words of ours any more
+        // (docs/plans/works-context.md, 05.12). The reader reads them on the seat «Чутьё» (reader.rs), in any words;
+        // the home's own words above stay.
         None
     }
 
@@ -409,6 +374,9 @@ impl TalkRules {
         let reads = layer.reader().is_some_and(|reader| reader.ready());
         match self.hear(text, device) {
             Some(Heard::Start { .. }) | None if reads => None,
+            // No fixed words steer a work since 05.12, but «как там», «стоп» are never a wish or an addition either:
+            // without a reader they are not the door's (the pack's patterns only guard here).
+            None if Self::action_named(layer.lang(device), text).is_some() => None,
             // With a thing in work, the template's words add to it too.
             Some(Heard::Start { .. }) if busy => Some(Heard::Door { text: text.to_string() }),
             None => Some(Heard::Door { text: text.to_string() }),
@@ -438,11 +406,12 @@ impl TalkRules {
         if question.kind == super::asked::Kind::Extra {
             // «Что-то ещё добавить?»: «и ещё…», «как там», «покажи» stay what they are; «нет, не надо» lets the work go
             // on, words of stopping stop it, a lone «да» asks what (owner 20.11).
-            match self.hear(&words, device) {
-                // «И ещё …»: the rules' addition, without its «и ещё».
-                Some(heard @ Heard::Add { .. }) => return Some(heard),
-                Some(Heard::Status { .. } | Heard::Details | Heard::Show { .. } | Heard::Desk { .. }) => return None,
-                _ => {}
+            // A phrase that steers the work («как там», «подробнее») is not an answer: the reader reads it, as it reads
+            // «и ещё …» (no fixed words for steering since 05.12, docs/plans/works-context.md). The pack's patterns
+            // only keep it from being taken for «нет» — «как там» is all words of «оставь как есть». Words of stopping
+            // fall through: «стоп» stops the work, as before.
+            if matches!(Self::action_named(layer.lang(device), &words), Some("status" | "details")) {
+                return None;
             }
             // Other words — a wish or talk in the room — are the reader's to tell apart, as before the question.
             let answer = super::ready::extra_answer(pack, &words)
@@ -655,9 +624,9 @@ mod tests {
             again: false,
         });
         assert_eq!(rules.hear("следи за биткоином", "kitchen"), None);
+        // «Следи за …» a work has no fixed words either since 05.12 (docs/plans/works-context.md): the reader reads it.
         let (_layer, rules) = layer_with("Испанский: слова дня");
-        let heard = rules.hear("следи за испанским", "kitchen");
-        assert!(matches!(heard, Some(Heard::Watch { thing: Some(_) })), "{heard:?}");
+        assert_eq!(rules.hear("следи за испанским", "kitchen"), None);
     }
 
     /// The apps' own words stay theirs: an app on the desk no work in play is about is not the layer's thing —
@@ -690,37 +659,31 @@ mod tests {
             origin: Origin::station("kitchen", true),
             again: false,
         });
-        assert_eq!(hear("останови испанский"), Some(Heard::Stop { thing: Some("испанский".into()) }));
+        // A work in play is the reader's to stop now (docs/plans/works-context.md): no fixed words of ours.
+        assert_eq!(hear("останови испанский"), None);
     }
 
     #[test]
     fn hears_the_works_words_of_the_device_and_lets_go_of_the_rest() {
         let (_layer, rules) = layer_with("Испанский: слова дня");
         let hear = |text: &str| rules.hear(text, "kitchen");
-        assert_eq!(hear("как там виджет"), Some(Heard::Status { thing: None }));
-        assert_eq!(hear("что с испанским"), Some(Heard::Status { thing: Some("испанским".into()) }));
-        assert_eq!(hear("долго еще"), Some(Heard::Status { thing: None }));
-        assert_eq!(hear("как там погода"), None, "not a thing of ours: the weather's");
-        assert_eq!(
-            hear("и еще кнопку чтобы слушать произношение"),
-            Some(Heard::Add {
-                text: "кнопку чтобы слушать произношение".into(), thing: None
-            })
-        );
-        assert_eq!(hear("а также крупнее"), Some(Heard::Add { text: "крупнее".into(), thing: None }));
-        assert_eq!(
-            hear("добавь ещё в конце слово конец"),
-            Some(Heard::Add { text: "в конце слово конец".into(), thing: None })
-        );
-        assert_eq!(hear("примерить"), Some(Heard::Show { thing: None }));
-        assert_eq!(hear("покажи погоду"), None);
-        assert_eq!(hear("на стол"), Some(Heard::Desk { thing: None }));
-        assert_eq!(hear("поставь испанский"), Some(Heard::Desk { thing: Some("испанский".into()) }));
+        // Steering a work has no fixed words since 05.12 (docs/plans/works-context.md): the reader reads all of it.
+        for steering in [
+            "как там виджет",
+            "что с испанским",
+            "долго еще",
+            "и еще кнопку чтобы слушать произношение",
+            "добавь ещё в конце слово конец",
+            "примерить",
+            "на стол",
+            "поставь испанский",
+            "подробнее",
+            "отмени виджет",
+            "останови испанский",
+        ] {
+            assert_eq!(hear(steering), None, "{steering}");
+        }
         assert_eq!(hear("поставь будильник на семь"), None);
-        assert_eq!(hear("подробнее"), Some(Heard::Details));
-        assert_eq!(hear("отмени виджет"), Some(Heard::Stop { thing: None }));
-        assert_eq!(hear("останови испанский"), Some(Heard::Stop { thing: Some("испанский".into()) }));
-        assert_eq!(hear("отмени будильник"), None);
         assert_eq!(hear("мастерская"), Some(Heard::DoorOpen));
         assert_eq!(hear("выйти из мастерской"), Some(Heard::DoorClose));
         assert_eq!(
@@ -731,10 +694,6 @@ mod tests {
         );
         assert_eq!(hear("сделай игру"), Some(Heard::DoorOpen), "nothing to make yet: the door asks what");
         assert_eq!(hear("какая погода"), None);
-        // Another device has nothing in focus: «и ещё…» there is not an addition.
-        assert_eq!(rules.hear("и еще кнопку", "hall"), None);
-        assert_eq!(rules.hear("подробнее", "hall"), None);
-        assert_eq!(rules.hear("как там виджет", "hall"), Some(Heard::Status { thing: None }), "a thing's word is ours");
     }
 
     #[test]
@@ -767,7 +726,7 @@ mod tests {
             })
         );
         assert_eq!(rules.hear("open the workshop", "kitchen"), Some(Heard::DoorOpen));
-        assert_eq!(rules.hear("how is the widget", "kitchen"), Some(Heard::Status { thing: None }));
+        assert_eq!(rules.hear("how is the widget", "kitchen"), None, "steering is the reader's");
         assert_eq!(rules.hear("сделай виджет мои дела", "kitchen"), None, "the device's language only");
     }
 
@@ -792,6 +751,10 @@ mod tests {
             Some(Heard::Door { text: "часы с секундами".into() })
         );
         assert_eq!(rules.through_door("выйти из мастерской", "kitchen"), Some(Heard::DoorClose));
+        // Steering a work is not a wish, even with no reader to read it (05.12, docs/plans/works-context.md).
+        for steer in ["как там часы", "останови часы", "подробнее"] {
+            assert_eq!(rules.through_door(steer, "kitchen"), None, "{steer}");
+        }
         assert_eq!(rules.through_door("часы", "hall"), None, "another device's door");
         assert_eq!(rules.act(Heard::DoorClose, origin()).await.as_deref(), Some(pack.work.say.door_closed));
         assert_eq!(rules.through_door("часы с секундами", "kitchen"), None);

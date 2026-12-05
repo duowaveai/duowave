@@ -19,6 +19,11 @@ use crate::settings::SettingsService;
 const NAME: usize = 60;
 const COMMANDS: usize = 20;
 const COMMAND: usize = 500;
+/// A card's other names at most, and what is read of a project's own notes.
+const NAMES: usize = 8;
+const READ: u64 = 8 * 1024;
+const ABOUT_LINES: usize = 2;
+const ABOUT_LINE: usize = 160;
 
 pub fn list(settings: &SettingsService) -> Vec<WorkFolder> {
     settings.get(&WORK_FOLDERS, None).unwrap_or_default()
@@ -47,6 +52,10 @@ pub struct Asked {
     pub prepare: Option<Vec<String>>,
     pub checks: Option<Vec<String>>,
     pub allow: Option<Vec<String>>,
+    /// The card's other names (step 2 of docs/plans/works-context.md).
+    pub names: Option<Vec<String>>,
+    /// A found card: `true` confirms it, `false` hides it.
+    pub confirm: Option<bool>,
 }
 
 /// Where the gateway itself keeps things: a folder there is never one to work in.
@@ -64,8 +73,17 @@ pub async fn add(
 ) -> Result<WorkFolder, ApiError> {
     let path = checked_path(asked.path.as_deref().unwrap_or_default(), guarded).await?;
     let mut folders = list(settings);
-    if folders.iter().any(|folder| Path::new(&folder.path) == path) {
-        return Err(ApiError::field("path", crate::tr!("Эта папка уже добавлена.")));
+    if let Some(there) = folders.iter_mut().find(|folder| Path::new(&folder.path) == path) {
+        // A card found by itself, or hidden: added by hand, it is the person's now.
+        if !(there.found || there.hidden) {
+            return Err(ApiError::field("path", crate::tr!("Эта папка уже добавлена.")));
+        }
+        there.found = false;
+        there.hidden = false;
+        apply(there, Asked { path: None, ..asked })?;
+        let confirmed = there.clone();
+        settings.set(&WORK_FOLDERS, &folders, actor)?;
+        return Ok(confirmed);
     }
     let name = asked
         .name
@@ -95,6 +113,11 @@ pub async fn add(
         prepare: Vec::new(),
         checks: Vec::new(),
         allow: Vec::new(),
+        names: Vec::new(),
+        about: None,
+        found: false,
+        hidden: false,
+        used_at: None,
     };
     apply(&mut folder, Asked { name: Some(name), path: None, ..asked })?;
     folders.push(folder.clone());
@@ -217,7 +240,143 @@ fn apply(folder: &mut WorkFolder, asked: Asked) -> Result<(), ApiError> {
     if let Some(allow) = asked.allow {
         folder.allow = commands("allow", allow)?;
     }
+    if let Some(names) = asked.names {
+        folder.names = other_names(&folder.name, names);
+    }
+    if let Some(yes) = asked.confirm {
+        folder.found = false;
+        folder.hidden = !yes;
+    }
     Ok(())
+}
+
+/// A card's other names: trimmed, short, none twice, not its own name.
+fn other_names(name: &str, names: Vec<String>) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for other in names {
+        let other: String = other.trim().chars().take(NAME).collect();
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        if other.is_empty() || same(&other, name) || kept.iter().any(|kept| same(kept, &other)) {
+            continue;
+        }
+        kept.push(other);
+    }
+    kept.truncate(NAMES);
+    kept
+}
+
+/// The folders a phrase may name: all but the hidden ones (found cards too — their first work asks).
+pub fn offered(settings: &SettingsService) -> Vec<WorkFolder> {
+    list(settings).into_iter().filter(|folder| !folder.hidden).collect()
+}
+
+/// A found card confirmed (`true`) or hidden (`false`): by voice, «Работать в папке …? Да или нет».
+pub fn confirm(settings: &SettingsService, id: &str, yes: bool) -> Result<WorkFolder, ApiError> {
+    update(settings, id, Asked { confirm: Some(yes), ..Asked::default() }, None)
+}
+
+/// A work began in the folder: when, for its card.
+pub fn used(settings: &SettingsService, id: &str, at: u64) {
+    let mut folders = list(settings);
+    let Some(folder) = folders.iter_mut().find(|folder| folder.id == id) else { return };
+    folder.used_at = Some(at);
+    if let Err(error) = settings.set(&WORK_FOLDERS, &folders, None) {
+        tracing::warn!(target: "works", "the folder {id}: when it was used is not kept: {error:?}");
+    }
+}
+
+/// Project cards found by themselves (step 2 of docs/plans/works-context.md): the folders work systems' sessions run
+/// in, once a folder was seen in two of them (`places`). A folder is a card when it could be added by hand — git at
+/// its top, not the home folder, none of the gateway's — and is not a card yet, hidden ones included. Its names and a
+/// few lines come from its own `CLAUDE.md` or `AGENTS.md`. Returns the new cards.
+pub async fn find(settings: &SettingsService, guarded: &Guarded, places: &[String]) -> Vec<WorkFolder> {
+    let mut found = Vec::new();
+    for place in places {
+        let Ok(path) = checked_path(place, guarded).await else { continue };
+        let known = list(settings);
+        if known.iter().any(|folder| Path::new(&folder.path) == path) {
+            continue;
+        }
+        let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_else(|| "folder".into());
+        let (names, about) = card_of(&path, &name);
+        let Ok(mut folder) = add(
+            settings,
+            guarded,
+            Asked { path: Some(path.display().to_string()), names: Some(names), ..Asked::default() },
+            None,
+        )
+        .await
+        else {
+            continue;
+        };
+        folder.found = true;
+        folder.about = about;
+        let mut folders = list(settings);
+        if let Some(kept) = folders.iter_mut().find(|kept| kept.id == folder.id) {
+            *kept = folder.clone();
+        }
+        if settings.set(&WORK_FOLDERS, &folders, None).is_ok() {
+            tracing::info!(target: "works", "a project card found: {}", folder.id);
+            found.push(folder);
+        }
+    }
+    found
+}
+
+/// What a project says of itself: its `CLAUDE.md` or `AGENTS.md` — the first heading as another name, when it names
+/// the project and not the file, and a few short lines after it. Never the whole file.
+pub fn card_of(path: &Path, name: &str) -> (Vec<String>, Option<String>) {
+    let text = ["CLAUDE.md", "AGENTS.md"].iter().find_map(|file| {
+        let mut bytes = Vec::new();
+        let file = std::fs::File::open(path.join(file)).ok()?;
+        std::io::Read::read_to_end(&mut std::io::Read::take(file, READ), &mut bytes).ok()?;
+        Some(String::from_utf8_lossy(&bytes).into_owned())
+    });
+    let Some(text) = text else { return (Vec::new(), None) };
+    let mut lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let heading = lines.by_ref().find(|line| line.starts_with('#')).map(|line| line.trim_start_matches('#').trim());
+    let names = heading
+        .filter(|heading| names_a_project(heading))
+        .map(|heading| other_names(name, vec![heading.to_string()]))
+        .unwrap_or_default();
+    let mut code = false;
+    let about: Vec<&str> = lines
+        .take_while(|line| !line.starts_with('#'))
+        .filter(|line| {
+            // No code: a fence and what is inside it are left out.
+            if line.starts_with("```") {
+                code = !code;
+                return false;
+            }
+            !code && line.chars().count() <= ABOUT_LINE
+        })
+        .take(ABOUT_LINES)
+        .collect();
+    let about = Some(about.join(" ")).filter(|about| !about.is_empty());
+    (names, about)
+}
+
+/// A heading that names the project, not the file or its kind: «Сайт DuoWave», not «CLAUDE.md» or «Project rules».
+fn names_a_project(heading: &str) -> bool {
+    let lower = heading.to_lowercase();
+    let generic = [
+        "claude",
+        "agents",
+        "agent",
+        "instructions",
+        "guidelines",
+        "rules",
+        "readme",
+        "notes",
+        "overview",
+        "правила",
+        "инструкции",
+        "заметки",
+        "описание",
+    ];
+    !heading.is_empty()
+        && heading.chars().count() <= NAME
+        && !lower.split(|c: char| !c.is_alphanumeric()).any(|word| generic.contains(&word))
 }
 
 /// A folder's budget: its own, else stage 3's ceiling of one run read as a budget in dollars with the default steps —
@@ -355,5 +514,64 @@ mod tests {
         assert_eq!(list(&settings).len(), 1);
         remove(&settings, "sayt", None).unwrap();
         assert!(list(&settings).is_empty());
+    }
+
+    /// Step 2 of docs/plans/works-context.md: a folder sessions ran in becomes a found card, named also by its own
+    /// notes' heading; «нет» hides it for good, adding it by hand makes it the person's.
+    #[tokio::test]
+    async fn a_sessions_folder_becomes_a_found_card_and_the_answer_confirms_or_hides_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(Some(&dir.path().join("state"))).unwrap());
+        let settings = SettingsService::new(db, EventBus::new());
+        let home = dir.path().join("home");
+        let guarded = Guarded { data: vec![dir.path().join("data")], home: Some(home.clone()) };
+        let site = home.join("landing");
+        std::fs::create_dir_all(&site).unwrap();
+        std::fs::write(
+            site.join("CLAUDE.md"),
+            "# Сайт продукта\n\nЛендинг и блог.\n```\nnpm run dev\n```\nСобирается Astro.\n\n## Правила\nНе пушить.\n",
+        )
+        .unwrap();
+        git::git(&site, &["init", "--quiet", "-b", "main"]).await.unwrap();
+        git::git(&site, &["add", "-A"]).await.unwrap();
+        git::git(&site, &["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-qm", "a"]).await.unwrap();
+        let notes = home.join("notes");
+        std::fs::create_dir_all(&notes).unwrap();
+        let places = vec![site.display().to_string(), notes.display().to_string(), home.display().to_string()];
+
+        let found = find(&settings, &guarded, &places).await;
+        assert_eq!(found.len(), 1, "only a folder that could be added by hand: git, not the home folder");
+        let card = &found[0];
+        assert_eq!((card.name.as_str(), card.found, card.hidden), ("landing", true, false));
+        assert_eq!(card.names, vec!["Сайт продукта".to_string()]);
+        assert_eq!(card.about.as_deref(), Some("Лендинг и блог. Собирается Astro."), "a few lines, no code");
+        assert_eq!(offered(&settings).len(), 1, "a found card is offered: its first work asks");
+        assert!(find(&settings, &guarded, &places).await.is_empty(), "once");
+
+        confirm(&settings, &card.id, false).unwrap();
+        assert!(offered(&settings).is_empty(), "hidden");
+        assert!(find(&settings, &guarded, &places).await.is_empty(), "a hidden card is not found again");
+        let asked = Asked { path: Some(site.display().to_string()), ..Asked::default() };
+        let mine = add(&settings, &guarded, asked, None).await.unwrap();
+        assert_eq!((mine.id.as_str(), mine.found, mine.hidden), (card.id.as_str(), false, false), "the person's now");
+        assert_eq!(list(&settings).len(), 1);
+        used(&settings, &mine.id, 42);
+        assert_eq!(get(&settings, &mine.id).and_then(|folder| folder.used_at), Some(42));
+    }
+
+    #[test]
+    fn a_heading_of_the_file_or_of_rules_is_not_a_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for heading in ["# CLAUDE.md", "# Project instructions", "# Правила работы", "# AGENTS"] {
+            std::fs::write(dir.path().join("CLAUDE.md"), format!("{heading}\nО проекте.\n")).unwrap();
+            let (names, about) = card_of(dir.path(), "site");
+            assert!(names.is_empty(), "{heading}");
+            assert_eq!(about.as_deref(), Some("О проекте."));
+        }
+        std::fs::write(dir.path().join("CLAUDE.md"), "# site\n").unwrap();
+        assert_eq!(card_of(dir.path(), "site"), (Vec::new(), None), "its own name is not another one");
+        std::fs::remove_file(dir.path().join("CLAUDE.md")).unwrap();
+        std::fs::write(dir.path().join("AGENTS.md"), "# Бот погоды\n").unwrap();
+        assert_eq!(card_of(dir.path(), "bot").0, vec!["Бот погоды".to_string()]);
     }
 }

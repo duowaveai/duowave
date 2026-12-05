@@ -127,6 +127,9 @@ jobs:
         run: docker run --rm --network none -v "$PWD:/r:ro" busybox:1.36 sh /r/station-client/tests/station-install-check.sh /r
       - name: shellcheck of the one-line install
         run: shellcheck -s sh station-client/station.sh station-client/tests/station-install-check.sh scripts/release/station-script.sh
+      # The update feed's "What's new": CHANGELOG headlines, no Markdown (scripts/release/notes.mjs).
+      - name: The update feed's notes
+        run: node scripts/release/notes-check.mjs
       # get.duowave.app's Worker (scripts/release/cloudflare): its paths and 404s against a pretend catalog.
       - name: The Worker that serves it over HTTP
         run: node scripts/release/cloudflare/get-worker-check.mjs

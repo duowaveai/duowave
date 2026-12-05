@@ -33,6 +33,8 @@ const en: Translation<typeof ru> = {
     selfTitle: 'What runs by itself',
     schedules: 'Schedule',
     schedulesOpen: 'Open the schedule',
+    schedulesNone: 'Nothing yet. Watches, reminders and regular tasks show here.',
+    schedulesEmpty: 'Nothing is planned yet. Ask in the chat, for example «watch the ticket price» or «send me a summary every morning».',
     schedulesAbout: 'What the apps, the agents and DuoWave do by themselves at their time, and which commands wait for theirs.',
     scheduleOf: (app: string, job: string, when: string) => `${app}: ${job}, ${when}.`,
     schedulesApps: (n: number) => `${n} ${apps(n)} ${plural(n, { one: 'does', other: 'do' })} things on a schedule.`,

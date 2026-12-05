@@ -112,6 +112,10 @@ pub fn whole_of(input: &Input<'_>) -> Option<(ToolBox, Sources)> {
             if place.hand_of(&call.name).is_some() {
                 return Ok(place.run(&call).await);
             }
+            // A lookup that is the device's assistant's (the news on a station with Yandex on the line).
+            if let Some(outcome) = place.assistant_lookup(&call).await {
+                return Ok(outcome);
+            }
             others(call, cancel).await
         })
     });

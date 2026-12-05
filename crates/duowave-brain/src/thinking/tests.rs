@@ -71,15 +71,17 @@ async fn the_setting_picks_the_thinking_per_kind_of_device_from_the_next_phrase(
     let switch = Switch::new(talk.clone(), ours.clone(), store.clone());
     assert_eq!(said(switch.phrase(phrase("t-1", Kind::Computer, true))).await, ["ours"], "ours by default");
     let station = said(switch.phrase(phrase("t-0", Kind::Station, true))).await;
-    assert_eq!(station, ["talk"], "the station keeps its own chain until its checks by hand");
-    assert!(!super::Settings::of(&store).takes_station());
+    assert_eq!(station, ["ours"], "the station is behind ours too");
+    assert!(super::Settings::of(&store).takes_station());
+    set(&store, json!({"implementation": {"default": "ours", "station": "talk"}}));
+    assert_eq!(said(switch.phrase(phrase("t-01", Kind::Station, true))).await, ["talk"], "its old chain back");
     set(&store, json!({"implementation": {"default": "ours", "computer": "talk"}}));
     assert_eq!(said(switch.phrase(phrase("t-2", Kind::Computer, true))).await, ["talk"]);
     assert_eq!(said(switch.phrase(phrase("t-3", Kind::Station, true))).await, ["ours"]);
     set(&store, json!({"implementation": {"default": "ours", "text": "talk"}}));
     assert_eq!(said(switch.phrase(phrase("t-4", Kind::Computer, false))).await, ["talk"], "typed");
     assert_eq!(said(switch.phrase(phrase("t-5", Kind::Computer, true))).await, ["ours"], "spoken");
-    assert_eq!((talk.phrases().len(), ours.phrases().len()), (3, 3));
+    assert_eq!((talk.phrases().len(), ours.phrases().len()), (3, 4));
     set(&store, json!({"implementation": {"station": "ours"}}));
     assert!(super::Settings::of(&store).takes_station(), "the station behind ours, by the setting");
 }

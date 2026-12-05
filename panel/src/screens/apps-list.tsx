@@ -89,7 +89,11 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const [error, setError] = useState<string | null>(null);
     const [query, setQuery] = useState('');
     const [filter, setFilter] = useState<Filter>('all');
-    const [schedules, setSchedules] = useState(false);
+    // `apps?schedule` opens «Расписание» (the agent's sheet links to it).
+    const [schedules, setSchedules] = useState(panel.link.query.schedule !== undefined);
+    useEffect(() => {
+        if (panel.link.query.schedule !== undefined) setSchedules(true);
+    }, [panel.link.query.schedule]);
     const [updatingAll, setUpdatingAll] = useState(false);
     const admin = isAdmin();
     const viewing = can('connectors.view');
@@ -248,7 +252,8 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                 </Section>
             )}
 
-            {browsing && (timed.length > 0 || later.commands.length > 0 || clock.lines.length > 0 || clock.offers.length > 0) && (
+            {/* Always here, an empty one too (hand check 47: the owner looked for it and did not find it). */}
+            {browsing && (
                 <Section title={t.selfTitle} group>
                     <Row
                         title={t.schedules}
@@ -296,6 +301,9 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
                         <ScheduleBlock key={entry.id} id={entry.id} admin={admin} title={entry.title} />
                     ))}
                     <LaterLine later={later} />
+                    {timed.length === 0 && later.commands.length === 0 && clock.lines.length === 0 && clock.offers.length === 0 && (
+                        <p class="k-sub">{t.schedulesEmpty}</p>
+                    )}
                 </Sheet>
             )}
 
@@ -359,7 +367,7 @@ function SchedulesLine({ apps, later, timers, offer }: { apps: PackageView[]; la
         timers > 0 ? t.clockCount(timers) : null,
         offer && apps.length === 0 && later === 0 && timers === 0 ? t.offerOne(offer) : null,
     ].filter(Boolean);
-    return <>{parts.join(' ')}</>;
+    return <>{parts.length ? parts.join(' ') : t.schedulesNone}</>;
 }
 
 /**

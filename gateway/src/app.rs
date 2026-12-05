@@ -1062,7 +1062,9 @@ impl App {
         chat.set_folders(Arc::new(crate::client::chat::HomeProjects(bus.clone())));
         // Files attached at the chat's line (docs/plans/chat-attach.md): a station's own gateway takes none.
         if placement.role() != crate::placement::service::Role::Station {
-            chat.set_files(crate::client::attach::HomeTalkFiles::new(bus.clone()));
+            let dialog = dialog.clone();
+            let sight = Arc::new(move || dialog.sees_pictures(&crate::talk::answer_context()));
+            chat.set_files(crate::client::attach::HomeTalkFiles::new(bus.clone(), sight));
         }
         // The home's search (docs/architecture/search.md): each floor's source of what was there — the works and the
         // chat of «Мозг», the journal of «Уши». The journal's words go to it while the memory keeps words, as the chat.
@@ -1452,6 +1454,11 @@ impl App {
         }
         // The memory's tools for the model: `remember`, `forget`, `recall` (src/memory/tools.rs).
         if let Err(error) = connectors.register(Arc::new(crate::memory::tools::MemoryConnector::new(&memory))) {
+            tracing::error!("{error}");
+        }
+        // A web page for the model: `read_page`, by the agent cards' guarded way out (connectors/page.rs).
+        let pages = crate::connectors::page::PageConnector::new(crate::computer::own_addresses);
+        if let Err(error) = connectors.register(Arc::new(pages)) {
             tracing::error!("{error}");
         }
         // The search's tools for the model: `find` and `open` over the home's past (talk/search_sources.rs).
