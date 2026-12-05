@@ -18,11 +18,14 @@ yandex-station = []
 # The computer's own voice channel (src/channel; docs/plans/audio-interface-3.md, part К): the ear of the Mac app,
 # its voice, its window and its «Готово». Only the computer's build turns it on (the gateway's `pc`); the station's
 # carries none of it.
-computer-ear = []
+computer-ear = ["dep:duowave-dictation"]
 # What the tests of the crates above take from this one (the pretend station's tools, in a folder of their own).
 testing = ["duowave-base/testing", "duowave-rights/testing", "duowave-voice/testing", "duowave-brain/testing", "duowave-door/testing", "duowave-sense/testing", "dep:tempfile"]
 
 [dependencies]
+# The talk's two sounds (src/channel/mouth.rs): Handy's marimba from the hearing core, the dictation's own files
+# (feature computer-ear).
+duowave-dictation = { path = "../duowave-dictation", optional = true }
 # The door to Thinking and «Чутьё»: what the computer's channel talks through and judges with (src/channel).
 duowave-door = { path = "../duowave-door" }
 duowave-sense = { path = "../duowave-sense" }

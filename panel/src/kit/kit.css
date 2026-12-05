@@ -848,6 +848,11 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
         overscroll-behavior: contain;
         -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
         mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+        /* A scrolling column clips at its sides too: the cards' rounded corners, ring and shadow and the menu's
+           highlight were cut sharp (owner 05.12). Room inside, given back outside, so nothing moves. */
+        padding-inline: 12px;
+        margin-inline: -12px;
+        box-sizing: border-box;
     }
     .k-frame:has(> .k-frame-nav) > .k-frame-nav { scrollbar-width: none; padding-bottom: 24px; box-sizing: border-box; }
     .k-frame:has(> .k-frame-nav) > .k-frame-nav::-webkit-scrollbar { display: none; }

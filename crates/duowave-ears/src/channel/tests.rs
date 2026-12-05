@@ -455,7 +455,7 @@ async fn a_key_let_go_before_any_sound_keeps_listening_for_it() {
 #[tokio::test(start_paused = true)]
 async fn the_first_sound_after_a_wait_brings_the_listening_tone_again() {
     let rig = rig(Script::saying("Сейчас пять."), &["который час"]);
-    let listen = tones::listen();
+    let listen = tones::listen(100).samples;
     let tones_played = |rig: &Rig| rig.port.played().iter().filter(|(samples, _)| *samples == listen).count();
     rig.channel.press();
     until("the microphone opens", || rig.port.capturing().is_some()).await;

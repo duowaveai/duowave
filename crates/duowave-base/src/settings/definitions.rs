@@ -1152,6 +1152,10 @@ fn yes() -> bool {
     true
 }
 
+fn full_volume() -> u8 {
+    100
+}
+
 pub const CONNECTOR_HOME_SERVER: SettingDefinition<HomeServerSetting> = SettingDefinition {
     key: "connector_home_server",
     scope: SettingScope::Global,
@@ -1381,9 +1385,12 @@ pub const TURBO_SHARES: SettingDefinition<TurboShares> = SettingDefinition {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TalkVoice {
-    /// The microphone's two tones, «слушаю» and «услышала».
+    /// The talk's two sounds, «слушаю» and «услышала» (Handy's marimba, duowave-ears `channel/mouth.rs`).
     #[serde(default = "yes")]
     pub sounds: bool,
+    /// How loud they play, in percent of the marimba as made (owner 06.12: «громкость» on «Голос и слух»).
+    #[serde(default = "full_volume")]
+    pub sound_volume: u8,
     /// Speaking over the computer stops it — once the echo check has passed (К7).
     #[serde(default = "yes")]
     pub barge_in: bool,
@@ -1414,6 +1421,7 @@ impl Default for TalkVoice {
     fn default() -> TalkVoice {
         TalkVoice {
             sounds: true,
+            sound_volume: 100,
             barge_in: true,
             strip: true,
             word: false,

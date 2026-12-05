@@ -35,3 +35,9 @@
 }
 .k-set-dict-heard.is-waiting { color: var(--k-sub); }
 .k-set-dict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* The sounds' volume: a slider at the row's end (the dictation's, and the talk's on «Голос и слух»). */
+.k-set-dict-volume { width: 160px; height: 32px; margin: 0; accent-color: var(--k-ink); cursor: pointer; }
+.k-set-dict-volume:disabled { opacity: 0.4; cursor: default; }
+/* A row's line that warns: the chosen device is gone. */
+.k-row-s.is-warn { color: var(--k-warn); }

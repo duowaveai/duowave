@@ -135,8 +135,14 @@ pub struct Dictation {
     pub on: bool,
     /// The key, as the app reads it: a combination (`Alt+Shift+Space`) or a modifier alone (`AltRight`, which handy-keys also reads as `OptRight`; `Fn`).
     pub key: String,
-    /// The tones at the start and the end.
+    /// The sounds at the start and the end (Handy's marimba), at the near ceiling and at a miss. Off unless chosen.
     pub sounds: bool,
+    /// How loud they are, in percent of the sound as made.
+    pub sound_volume: u8,
+    /// The speakers or headphones they play on, by id; none — the system's own choice.
+    pub sound_output: Option<String>,
+    /// The computer's own sound muted while the person dictates, given back after.
+    pub mute_while_dictating: bool,
     /// The language dictated in; none — the home's.
     pub language: Option<String>,
     /// What hears: this computer, or the cloud the person set up for hearing.
@@ -174,7 +180,10 @@ impl Default for Dictation {
         Dictation {
             on: false,
             key: default_dictation_key().to_string(),
-            sounds: true,
+            sounds: false,
+            sound_volume: 100,
+            sound_output: None,
+            mute_while_dictating: false,
             language: None,
             hearing: DictationHearing::Home,
             microphone: None,
@@ -209,8 +218,8 @@ pub struct Meetings {
     pub language: Option<String>,
     /// How the notes are laid out: one of the hearing core's templates (`standard_meeting`, `client_call`, …).
     pub template: String,
-    /// «Мозг» writes the notes as soon as a meeting ends; otherwise when the person asks («Сделать заметки»). The
-    /// transcript goes to «Мозг»'s model either way, so it is off until the person turns it on.
+    /// «Мышление» writes the notes as soon as a meeting ends; otherwise when the person asks («Сделать заметки»). The
+    /// transcript goes to «Мышление»'s model either way, so it is off until the person turns it on.
     pub notes_at_end: bool,
 }
 

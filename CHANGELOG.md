@@ -3,6 +3,22 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.27.1 — 06.12.2026
+
+- **Dictation pastes into Claude and other web-based apps.** Apps built on Chromium or Electron show a field with
+  the cursor as a whole page, and dictation said "No field, the text is in the clipboard". It pastes there now; the
+  text stays in the clipboard too.
+- **Sounds of dictation.** "Settings → Dictation → Sounds": a short marimba when the microphone opens and closes,
+  its volume, where it plays (the system's output or chosen speakers or headphones), and "Mute the computer" while you
+  speak, given back after; a mute you set yourself is left alone. Off by default; it now plays on Windows and Linux
+  too.
+- **Sounds of talking.** "Talk" plays the marimba when it listens and when it heard. "Voice and hearing" has a
+  "Talk sounds" switch, on by default, and its volume.
+- **The island's switch is on "Voice and hearing".** "Island at the top of the screen" is a switch on the page
+  itself, not inside the computer's voice sheet.
+- **Meetings' notes are written by "Thinking"**, as the page now says, not "the Brain".
+- **Settings keep room at their sides.** The menu's highlight and the cards' rounded corners are no longer cut.
+
 ## 0.27.0 — 05.12.2026
 
 - **Meetings: a call recorded and written down.** "Settings → Meetings" in the app on a computer. "Start recording"

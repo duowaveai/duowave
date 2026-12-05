@@ -193,7 +193,7 @@ fn said(problem: Problem) -> ApiError {
         Problem::Recording => ApiError::conflict(crate::tr!("Эта встреча ещё записывается.")),
         Problem::Empty => ApiError::conflict(crate::tr!("Во встрече не было слов.")),
         Problem::NoTemplate => ApiError::bad_request(crate::tr!("Такого вида заметок нет.")),
-        Problem::NoWriter => ApiError::conflict(crate::tr!("Заметки пишет «Мозг», а он не настроен.")),
+        Problem::NoWriter => ApiError::conflict(crate::tr!("Заметки пишет «Мышление», а оно не настроено.")),
         Problem::Writing => ApiError::conflict(crate::tr!("Заметки к этой встрече уже пишутся.")),
         Problem::Notes(why) => ApiError::conflict(crate::tr!("Заметки не получились: {problem}", problem = why)),
         problem @ (Problem::Meeting(_) | Problem::Library(_)) => {

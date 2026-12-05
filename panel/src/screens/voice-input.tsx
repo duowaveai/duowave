@@ -18,13 +18,14 @@ import { Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, useOnComputer } from '../voice-input';
 import { startRecorder } from '../voice/mic';
 import { AudioDevice, audioDevices, chosenInput, chosenOutput, outputChoosable, setChosenInput, setChosenOutput } from '../voice/devices';
-import { micSounds, playTone, rerouteTones, setMicSounds } from '../voice/tones';
+import { micSounds, micSoundsVolume, playTone, rerouteTones, setMicSounds, setMicSoundsVolume } from '../voice/tones';
 import { DEFAULT_TALK_KEY, TalkKey, keyLabel, keyOf, same, setChoosingTalkKey, setTalkKey, useTalkKeyChoice } from '../voice/talk-key';
 import { keyName, readAppVoice, useAppVoice } from '../voice/app-voice';
 import { VIA } from '../via';
 import { languageName, localAsrNeedsCard, useLocalAsr } from './local-asr';
 import { KKeyboard } from './voice-icons';
 import { setStripSpeaker, useStripSpeaker } from '../voice/strip-speaker';
+import '../kit/areas/set-dictation.css';
 import '../kit/areas/set-voice.css';
 
 /** Выбор есть только у шлюза на компьютере: у шлюза на самой колонке и у её помощника — колонка. */
@@ -420,19 +421,7 @@ function OutputChoice() {
     );
 }
 
-/** The two short sounds of the microphone (voice/tones.ts): kept in this browser. */
-function MicSoundsRow() {
-    const t = tr.voiceInput;
-    const [on, setOn] = useState(micSounds());
-    const change = (value: boolean) => {
-        setMicSounds(value);
-        setOn(value);
-        if (value) playTone('listen');
-    };
-    return <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={on} onChange={change} />;
-}
-
-/** The window «Микрофон»: which one listens, its check, where the sound goes, its two sounds. */
+/** The window «Микрофон»: which one listens, its check, where the sound goes. Its two sounds are on the page. */
 export function MicWindow({ onClose }: { onClose: () => void }) {
     const t = tr.voiceInput;
     return (
@@ -440,9 +429,6 @@ export function MicWindow({ onClose }: { onClose: () => void }) {
             <MicPicker />
             <MicLevel />
             <OutputChoice />
-            <WinSection group>
-                <MicSoundsRow />
-            </WinSection>
         </Sheet>
     );
 }
@@ -631,9 +617,10 @@ export function KeyWindow({ onClose }: { onClose: () => void }) {
 /**
  * Голос компьютера (docs/plans/audio-interface-3.md, «К5»): the DuoWave app on this Mac hears and speaks itself — with
  * the window closed, by the key from any program; «Готово» is said by the computer. Here: whether it is ready, the
- * sounds, cutting in by voice after the echo check, the strip over the windows and the word.
+ * sounds, cutting in by voice after the echo check, the island over the windows and the word. `inPage`: the card is
+ * a window of «Голос и слух», whose page has the sounds' and the island's switches itself, so they are not repeated.
  */
-export function AppVoiceCard() {
+export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
     const t = tr.voiceInput;
     const voice = useAppVoice();
     const speakerOnStrip = useStripSpeaker();
@@ -665,7 +652,7 @@ export function AppVoiceCard() {
     return (
         <RowGroup>
             <Row icon={<Tile><KComputer size={16} /></Tile>} title={t.appTitle} sub={status} />
-            <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={voice.sounds} disabled={!admin} onChange={(sounds) => change({ sounds })} />
+            {!inPage && <ToggleRow title={t.micSoundsTitle} text={t.micSoundsText} on={voice.sounds} disabled={!admin} onChange={(sounds) => change({ sounds })} />}
             <Row
                 title={t.echoTitle}
                 sub={echoText}
@@ -682,7 +669,7 @@ export function AppVoiceCard() {
                 disabled={!admin || !echoOk}
                 onChange={(bargeIn) => change({ bargeIn })}
             />
-            <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(strip) => change({ strip })} />
+            {!inPage && <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />}
             {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (
                 <ToggleRow title={t.wordTitle} text={voice.word ? t.wordOnText : t.wordText} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
@@ -693,8 +680,9 @@ export function AppVoiceCard() {
 
 /**
  * «Микрофон и клавиша» of «Голос и слух» (board `SetVoice`): the microphone that listens (its window holds the choice,
- * the check, the sound's output and its sounds) and the talk key (its window: the key and how it works). Only where this
- * window can listen: not through the station's window, not in a browser without a microphone.
+ * the check and the sound's output) and the talk key (its window: the key and how it works), the talk's sounds and, with
+ * the app's own ear, the island. Only where this window can listen: not through the station's window, not in a browser
+ * without a microphone.
  */
 export function MicKeySection() {
     const t = tr.voiceInput;
@@ -702,8 +690,35 @@ export function MicKeySection() {
     const mic = useMicChoice();
     const key = useTalkKeyChoice();
     const voice = useAppVoice();
+    const [ownSounds, setOwnSounds] = useState(micSounds());
+    const [ownVolume, setOwnVolume] = useState(micSoundsVolume());
+    const [moving, setMoving] = useState<number | null>(null);
     const everywhere = !!voice?.port && voice.here;
     if (VIA || !recordingSupport().ok) return null;
+    // One switch and one volume for the talk's two sounds (owner 06.12, on and at full volume by default): this
+    // window's own (kept in the browser) and, with the app's ear, the gateway's.
+    const sounds = everywhere ? voice.sounds : ownSounds;
+    const volume = moving ?? (everywhere ? (voice.soundVolume ?? 100) : ownVolume);
+    const changeVolume = (soundVolume: number) => {
+        setMicSoundsVolume(soundVolume);
+        setOwnVolume(soundVolume);
+        if (!everywhere) return setMoving(null);
+        void api
+            .setTalkVoice({ soundVolume })
+            .then(() => readAppVoice())
+            .catch(() => undefined)
+            .finally(() => setMoving(null));
+    };
+    const changeSounds = (on: boolean) => {
+        setMicSounds(on);
+        setOwnSounds(on);
+        if (on) playTone('listen');
+        if (everywhere)
+            void api
+                .setTalkVoice({ sounds: on })
+                .then(() => readAppVoice())
+                .catch(() => undefined);
+    };
     return (
         <Section title={t.sectionTitle} group>
             <Row
@@ -730,14 +745,61 @@ export function MicKeySection() {
                     <Button onClick={() => setOpen('key')}>{t.keyChange}</Button>
                 </span>
             </div>
-            {/* The strip over the windows, cutting in by voice, the word, the speaker on the island: before only a Turbo's
-                «Этот компьютер» had them, the hub's «Голос и слух» had no way there (owner's hand check 01.12). */}
+            <Row
+                title={t.micSoundsTitle}
+                sub={t.micSoundsText}
+                end={<Toggle checked={sounds} label={t.micSoundsTitle} disabled={everywhere && !can('station.mode')} onChange={changeSounds} />}
+            />
+            {sounds && (
+                <div class="k-row k-set-voice-wrap">
+                    <span class="k-row-main">
+                        <span class="k-row-t">{t.soundsVolume}</span>
+                        <span class="k-row-s">{t.soundsVolumeOf(volume)}</span>
+                    </span>
+                    <span class="k-row-end">
+                        <input
+                            type="range"
+                            class="k-set-dict-volume"
+                            min={0}
+                            max={100}
+                            step={5}
+                            value={volume}
+                            aria-label={t.soundsVolume}
+                            aria-valuetext={t.soundsVolumeOf(volume)}
+                            disabled={everywhere && !can('station.mode')}
+                            onInput={(event) => setMoving(Number((event.currentTarget as HTMLInputElement).value))}
+                            onChange={(event) => changeVolume(Number((event.currentTarget as HTMLInputElement).value))}
+                        />
+                    </span>
+                </div>
+            )}
+            {/* The island over the windows has its switch right here (owner 05.12: it was not found inside «Голос
+                компьютера»); cutting in by voice, the word and the speaker on the island are in that window. */}
+            {everywhere && (
+                <Row
+                    title={t.stripTitle}
+                    sub={t.stripText}
+                    end={
+                        <Toggle
+                            checked={voice.strip}
+                            label={t.stripTitle}
+                            disabled={!can('station.mode')}
+                            onChange={(strip) =>
+                                void api
+                                    .setTalkVoice({ strip })
+                                    .then(() => readAppVoice())
+                                    .catch(() => undefined)
+                            }
+                        />
+                    }
+                />
+            )}
             {everywhere && <Row compact title={t.appCardTitle} sub={t.appRowSub} onClick={() => setOpen('app')} />}
             {open === 'mic' && <MicWindow onClose={() => setOpen(null)} />}
             {open === 'key' && <KeyWindow onClose={() => setOpen(null)} />}
             {open === 'app' && (
                 <Sheet title={t.appCardTitle} icon={<KMic size={20} />} onClose={() => setOpen(null)}>
-                    <AppVoiceCard />
+                    <AppVoiceCard inPage />
                 </Sheet>
             )}
         </Section>

@@ -193,43 +193,53 @@ async fn run(
     }
 }
 
-/// The two sounds of the microphone (the panel's tones.ts): «слушаю» — 660 Hz, then 880 Hz; «услышала» — 520 Hz.
+/// The talk's two sounds (the panel's voice/tones.ts plays the same files): Handy's marimba as made, the owner's pick of
+/// 06.12 after a chime they did not like — «слушаю» its start (B4), «услышала» its stop (B3). The dictation has the same
+/// marimba a fourth higher and shorter, so the two are told apart (duowave-dictation, `sounds`).
 pub mod tones {
-    use super::super::endpoint::RATE;
+    use duowave_dictation::sounds::{marimba, Tone};
 
-    fn tone(hz: f64, ms: u64, gap_ms: u64) -> Vec<i16> {
-        let count = (RATE as u64 * ms / 1000) as usize;
-        let fade = (RATE as usize / 200).min(count / 2).max(1);
-        let mut samples: Vec<i16> = (0..count)
-            .map(|i| {
-                let t = i as f64 / f64::from(RATE);
-                let edge = (i.min(count - 1 - i) as f64 / fade as f64).min(1.0);
-                (0.18 * edge * (2.0 * std::f64::consts::PI * hz * t).sin() * 32767.0) as i16
-            })
-            .collect();
-        samples.extend(std::iter::repeat_n(0, (RATE as u64 * gap_ms / 1000) as usize));
-        samples
+    /// How long after «слушаю» the ear takes no sound for speech: the marimba's strike and the loud part of its ring.
+    /// Its quiet tail (under −20 dB by then) is the room's noise to the ear. Not the whole 0.58 s: the ear learns the
+    /// room's noise right after this, and the voice of a person who speaks at once would be taken for it.
+    pub const QUIET_MS: u64 = 300;
+
+    /// A sound for the port: 16-bit samples and their rate.
+    #[derive(Debug, Clone, Default, PartialEq, Eq)]
+    pub struct Sound {
+        pub samples: Vec<i16>,
+        pub rate: u32,
     }
 
-    /// «Слушаю»: the microphone opens.
-    pub fn listen() -> Vec<i16> {
-        [tone(660.0, 90, 30), tone(880.0, 110, 0)].concat()
+    impl Sound {
+        /// How long it plays, in ms.
+        pub fn ms(&self) -> u64 {
+            if self.rate == 0 {
+                return 0;
+            }
+            self.samples.len() as u64 * 1000 / u64::from(self.rate)
+        }
+    }
+
+    fn at(tone: Tone, volume: u8) -> Sound {
+        let clip = marimba(tone).at(f32::from(volume.min(100)) / 100.0);
+        Sound { samples: clip.pcm(), rate: clip.rate }
+    }
+
+    /// «Слушаю»: the microphone opens. `volume` in percent of the marimba as made.
+    pub fn listen(volume: u8) -> Sound {
+        at(Tone::Start, volume)
     }
 
     /// «Услышала»: the thought went on its way.
-    pub fn heard() -> Vec<i16> {
-        tone(520.0, 120, 0)
-    }
-
-    /// How long a sound plays, in ms.
-    pub fn ms(samples: &[i16]) -> u64 {
-        samples.len() as u64 * 1000 / u64::from(RATE)
+    pub fn heard(volume: u8) -> Sound {
+        at(Tone::Stop, volume)
     }
 }
 
 /// A sound played and forgotten: the tones go on while the channel goes on.
-pub fn sound(port: &Arc<dyn AudioPort>, samples: Vec<i16>) {
-    let play = port.play(samples, super::endpoint::RATE).map(|_| ());
+pub fn sound(port: &Arc<dyn AudioPort>, sound: tones::Sound) {
+    let play = port.play(sound.samples, sound.rate).map(|_| ());
     tokio::spawn(play);
 }
 
@@ -238,11 +248,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_tones_are_short_and_the_listening_one_is_two() {
-        let listen = tones::listen();
-        assert!((200..300).contains(&tones::ms(&listen)), "{} ms", tones::ms(&listen));
-        assert!(tones::ms(&tones::heard()) < 200);
-        assert!(listen.iter().any(|&sample| sample.unsigned_abs() > 5000), "audible");
+    fn the_talk_sounds_are_the_marimba_at_its_volume() {
+        let listen = tones::listen(100);
+        // The ear does not take its first `ms` for speech (the microphone hears the marimba).
+        assert_eq!(listen.rate, 44_100);
+        assert_eq!(listen.ms(), 579);
+        assert_eq!(tones::heard(100).ms(), 788);
+        let peak = |sound: &tones::Sound| sound.samples.iter().map(|sample| sample.unsigned_abs()).max().unwrap_or(0);
+        assert!(peak(&listen) > 10_000, "listen {}", peak(&listen));
+        let half = peak(&tones::listen(50));
+        assert!(half.abs_diff(peak(&listen) / 2) <= 1, "half {half}");
+        assert_eq!(peak(&tones::listen(0)), 0);
+        assert_eq!(tones::listen(250), listen, "no louder than as made");
+        // After the ear's quiet stretch the marimba is down to its tail.
+        let after = tones::Sound {
+            samples: listen.samples[(44_100 * tones::QUIET_MS / 1000) as usize..].to_vec(),
+            rate: 44_100,
+        };
+        assert!(peak(&after) * 10 < peak(&listen), "the tail {} against {}", peak(&after), peak(&listen));
     }
 
     /// Half a second of sound at 16 kHz for every phrase, made at once.

@@ -8,9 +8,10 @@
 //! (`POST /api/v1/talk/voice/strip` → `channel::strip::bus()`). This window follows it: sized to the pill and always
 //! there — when nothing goes on, the pill is a thin line at the top of the screen (28.11, the owner: «чтоб она там
 //! висела всегда, в любом случае»; before, the island went away with the talk, and with DuoWave's window minimized
-//! nothing showed it was there). The page's tap asks for DuoWave's window. Switched off in «Настройки» → «Микрофон»
-//! («Полоса поверх окон», decision 6). It needs no ear of its own: works' questions and results come over the windows
-//! of a computer that has none.
+//! nothing showed it was there). The page's tap asks for DuoWave's window. Switched off in «Настройки» → «Голос и
+//! слух» («Остров вверху экрана», decision 6; on the page itself since 05.12, the owner did not find it inside «Голос
+//! компьютера»). It needs no ear of its own: works' questions and results come over the windows of a computer that
+//! has none.
 //!
 //! What the page cannot know, this window tells it (`window.__duowaveStrip`, the event `duowave-strip`): whether
 //! DuoWave's own window is in front — the page keeps to its line then, as that window shows the pill above its dock —
@@ -543,7 +544,7 @@ struct Looking {
 }
 
 /// One look as the loop's timer asked for it: only where the mouse is, or all of it; the page's box, and whether the
-/// strip is wanted (the box shown and «Полоса поверх окон» on).
+/// strip is wanted (the box shown and «Остров вверху экрана» on).
 #[derive(Debug, Clone, Copy)]
 struct Tick {
     only_mouse: bool,

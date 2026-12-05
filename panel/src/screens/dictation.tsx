@@ -1,7 +1,7 @@
 // «Настройки» → «Диктовка» (docs/plans/dictation.md, Д6): dictation in any program, on this computer only. The page
 // shows only when the DuoWave app here gave its hands (voice/dictation.ts, `dictationShown`); everything on it goes to
 // this computer's own gateway, past the pass. In the board's order: the switch, the Accessibility line on a Mac, the
-// key, the language and what hears, the microphone, the switches, «Попробовать» and «Последняя диктовка».
+// key, the language and what hears, the microphone, the sounds, the switches, «Попробовать» and «Последняя диктовка».
 
 import type { JSX } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -121,6 +121,8 @@ export function DictationSetPage() {
     const [last, setLast] = useState<DictationLast | null | undefined>(undefined);
     const [copied, setCopied] = useState(false);
     const [asked, setAsked] = useState(false);
+    /** The volume while its slider moves; saved when it is let go. */
+    const [volume, setVolume] = useState<number | null>(null);
     // The test window hears the page's one stream.
     const tryHears = useRef<((event: DictationEvent) => void) | null>(null);
     const app = !!view?.app;
@@ -206,7 +208,7 @@ export function DictationSetPage() {
             setProblem(problemOf(error));
         }
     };
-    const toggle = (name: 'sounds' | 'pill' | 'commands' | 'typing', title: string, sub: string) => {
+    const toggle = (name: 'sounds' | 'muteWhileDictating' | 'pill' | 'commands' | 'typing', title: string, sub: string) => {
         const flip = (on: boolean): void => {
             const patch: Partial<DictationSettings> = {};
             patch[name] = on;
@@ -216,6 +218,9 @@ export function DictationSetPage() {
     };
     const microphones = view.microphones;
     const missing = !!settings.microphone && !microphones.some((microphone) => microphone.id === settings.microphone);
+    const outputs = view.outputs ?? [];
+    const outputMissing = !!settings.soundOutput && !outputs.some((output) => output.id === settings.soundOutput);
+    const level = volume ?? settings.soundVolume;
 
     return (
         <SetPage id="dictation">
@@ -358,8 +363,66 @@ export function DictationSetPage() {
                 {missing && <p class="k-set-voice-note is-warn">{t.micMissing}</p>}
             </Section>
 
-            <Section title={t.optionsSection} group>
+            <Section title={t.soundsSection} group>
                 {toggle('sounds', t.sounds, t.soundsSub)}
+                {settings.sounds && (
+                    <>
+                        <div class="k-row k-set-voice-wrap">
+                            <span class="k-row-main">
+                                <span class="k-row-t">{t.soundVolume}</span>
+                                <span class="k-row-s">{t.soundVolumeOf(level)}</span>
+                            </span>
+                            <span class="k-row-end">
+                                <input
+                                    type="range"
+                                    class="k-set-dict-volume"
+                                    min={0}
+                                    max={100}
+                                    step={5}
+                                    value={level}
+                                    aria-label={t.soundVolume}
+                                    aria-valuetext={t.soundVolumeOf(level)}
+                                    disabled={busy === 'soundVolume'}
+                                    onInput={(event) => setVolume(Number((event.currentTarget as HTMLInputElement).value))}
+                                    onChange={(event) => {
+                                        const soundVolume = Number((event.currentTarget as HTMLInputElement).value);
+                                        void change({ soundVolume }, 'soundVolume').then(() => setVolume(null));
+                                    }}
+                                />
+                            </span>
+                        </div>
+                        <div class="k-row k-set-voice-wrap">
+                            <span class="k-row-main">
+                                <span class="k-row-t">{t.soundOutput}</span>
+                                {outputMissing && <span class="k-row-s is-warn">{t.soundOutputMissing}</span>}
+                            </span>
+                            <span class="k-row-end">
+                                <Select
+                                    aria-label={t.soundOutput}
+                                    value={outputMissing ? '' : (settings.soundOutput ?? '')}
+                                    disabled={busy === 'soundOutput'}
+                                    onChange={(event) =>
+                                        void change(
+                                            { soundOutput: (event.currentTarget as HTMLSelectElement).value || null },
+                                            'soundOutput',
+                                        )
+                                    }
+                                >
+                                    <option value="">{t.soundOutputSystem}</option>
+                                    {outputs.map((output) => (
+                                        <option key={output.id} value={output.id}>
+                                            {output.name}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </span>
+                        </div>
+                    </>
+                )}
+                {toggle('muteWhileDictating', t.mute, t.muteSub)}
+            </Section>
+
+            <Section title={t.optionsSection} group>
                 {toggle('pill', t.pill, t.pillSub)}
                 {toggle('commands', t.commands, t.commandsSub)}
                 {toggle('typing', t.typing, t.typingSub)}

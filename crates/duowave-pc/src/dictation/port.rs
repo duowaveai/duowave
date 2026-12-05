@@ -1,15 +1,19 @@
 //! What the desktop app gives dictation (docs/plans/dictation.md, Д1 `port.rs`): the hands. The gateway knows what to
 //! do with the sound and the text; the app has the key, the microphone, the field under the cursor, the clipboard,
-//! the tones and the pill. Set once when the app starts, like «Разрешения»' `SystemPort`. A gateway without it (Docker,
+//! the sounds with the speakers they play on and the computer's mute, and the pill. Set once when the app starts, like «Разрешения»' `SystemPort`. A gateway without it (Docker,
 //! a server, the station) has no dictation, and the routes say so.
 
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use serde::Serialize;
 use tokio::sync::mpsc;
 
 pub use duowave_dictation::field::{Field, Outcome};
 pub use duowave_dictation::gesture::{KeyInput, KeyKind};
+pub use duowave_dictation::sounds::Tone;
+
+use crate::settings::definitions::Dictation;
 
 /// Where the key's presses go: the service that watches it now.
 pub type Presses = Arc<dyn Fn(KeyInput) + Send + Sync>;
@@ -33,17 +37,28 @@ pub struct Microphone {
     pub default: bool,
 }
 
-/// The tones of a dictation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tone {
-    /// The microphone opened.
-    Start,
-    /// The microphone closed.
-    Stop,
-    /// The ceiling is near.
-    Soon,
-    /// Nothing went in: dropped, not heard, a password field.
-    Nothing,
+/// Speakers or headphones of this computer, for the settings' choice of where the sounds play.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Output {
+    pub id: String,
+    pub name: String,
+    pub default: bool,
+}
+
+/// How a sound plays: the settings' choice.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sound {
+    /// 0 silent, 1 as the sound was made.
+    pub volume: f32,
+    /// The output's id; None: the system's default.
+    pub output: Option<String>,
+}
+
+impl Sound {
+    pub fn of(settings: &Dictation) -> Sound {
+        Sound { volume: f32::from(settings.sound_volume.min(100)) / 100.0, output: settings.sound_output.clone() }
+    }
 }
 
 pub trait DictationPort: Send + Sync {
@@ -69,7 +84,12 @@ pub trait DictationPort: Send + Sync {
     fn trusted(&self) -> bool;
     /// The system's question about it (a Mac: the Accessibility prompt).
     fn ask_trust(&self);
-    fn tone(&self, tone: Tone);
+    /// Plays the sound of `tone` and returns at once; how long it plays.
+    fn tone(&self, tone: Tone, sound: &Sound) -> Duration;
+    /// This computer's speakers and headphones.
+    fn outputs(&self) -> Vec<Output>;
+    /// Mutes the computer's own sound (`on`) unless it is muted already, or gives back a mute made so.
+    fn mute_output(&self, on: bool);
     /// The pill on screen, or hidden.
     fn pill(&self, show: bool);
 }
@@ -107,6 +127,11 @@ pub mod fake {
         pub inserted: Vec<String>,
         pub copied: Vec<String>,
         pub tones: Vec<Tone>,
+        pub sounds: Vec<Sound>,
+        /// The computer's sound is muted by the dictation now.
+        pub muted: bool,
+        /// Every mute and its giving back, in turn.
+        pub mutes: Vec<bool>,
         pub pill: bool,
         pub microphone_fails: bool,
     }
@@ -223,8 +248,21 @@ pub mod fake {
 
         fn ask_trust(&self) {}
 
-        fn tone(&self, tone: Tone) {
-            self.state().tones.push(tone);
+        fn tone(&self, tone: Tone, sound: &Sound) -> Duration {
+            let mut state = self.state();
+            state.tones.push(tone);
+            state.sounds.push(sound.clone());
+            Duration::from_millis(500)
+        }
+
+        fn outputs(&self) -> Vec<Output> {
+            vec![Output { id: "speakers".into(), name: "MacBook Speakers".into(), default: true }]
+        }
+
+        fn mute_output(&self, on: bool) {
+            let mut state = self.state();
+            state.muted = on;
+            state.mutes.push(on);
         }
 
         fn pill(&self, show: bool) {

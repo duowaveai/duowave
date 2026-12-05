@@ -21,7 +21,7 @@ use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 
 use super::hearing::Deaf;
-use super::port::{self, KeyKind, Microphone};
+use super::port::{self, KeyKind, Microphone, Output};
 use super::{DictationService, Ending, Last, RouteNeeds};
 use crate::core::identity::permissions::SETTINGS_EDIT;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
@@ -80,6 +80,8 @@ pub struct View {
     pub home: HearingState,
     pub cloud: HearingState,
     pub microphones: Vec<Microphone>,
+    /// The speakers and headphones the sounds may play on.
+    pub outputs: Vec<Output>,
 }
 
 fn kind_name(kind: KeyKind) -> &'static str {
@@ -102,7 +104,8 @@ fn view(service: &DictationService) -> View {
         dictating: service.dictating(),
         home: HearingState::of(hearings.state(DictationHearing::Home)),
         cloud: HearingState::of(hearings.state(DictationHearing::Cloud)),
-        microphones: port.map(|port| port.microphones()).unwrap_or_default(),
+        microphones: port.as_ref().map(|port| port.microphones()).unwrap_or_default(),
+        outputs: port.map(|port| port.outputs()).unwrap_or_default(),
     }
 }
 
@@ -145,6 +148,8 @@ async fn write(
         None => None,
     };
     settings.microphone = settings.microphone.filter(|microphone| !microphone.trim().is_empty());
+    settings.sound_output = settings.sound_output.filter(|output| !output.trim().is_empty());
+    settings.sound_volume = settings.sound_volume.min(100);
     service.save(&settings, caller.actor())?;
     Ok(ok(view(&service)))
 }

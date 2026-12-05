@@ -1242,7 +1242,7 @@
   "Эта встреча ещё записывается.": "This meeting is still being recorded.",
   "Во встрече не было слов.": "There were no words in the meeting.",
   "Такого вида заметок нет.": "There is no such kind of notes.",
-  "Заметки пишет «Мозг», а он не настроен.": "The notes are written by the Brain, and it is not set up.",
+  "Заметки пишет «Мышление», а оно не настроено.": "Thinking writes the notes, and it is not set up.",
   "Заметки к этой встрече уже пишутся.": "The notes of this meeting are being written already.",
   "Заметки не получились: {problem}": "The notes did not work out: {problem}",
   "Встреча не сохранилась: {problem}": "The meeting was not saved: {problem}",

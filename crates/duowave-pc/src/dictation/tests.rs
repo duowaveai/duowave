@@ -16,7 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::hearing::Hearings;
 use super::port::fake::FakePort;
-use super::port::{Field, Tone};
+use super::port::{self, Field, Tone};
 use super::*;
 use crate::core::events::EventBus;
 use crate::settings::definitions::{Dictation, DictationHearing, DICTATION};
@@ -60,7 +60,7 @@ fn rig_with(settings: Dictation, phrases: &[&'static str], hearing: bool) -> Rig
 }
 
 fn on() -> Dictation {
-    Dictation { on: true, ..Dictation::default() }
+    Dictation { on: true, sounds: true, ..Dictation::default() }
 }
 
 fn rig(phrases: &[&'static str]) -> Rig {
@@ -307,4 +307,51 @@ fn gigaam_without_e2e_needs_the_marks_said() {
 fn per_minute_counts_words_by_the_time_listened() {
     assert_eq!(per_minute(30, Duration::from_secs(20)), 90);
     assert_eq!(per_minute(3, Duration::from_millis(100)), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_sounds_are_off_until_turned_on() {
+    let mut rig = rig_with(Dictation { on: true, ..Dictation::default() }, &["Тихо."], true);
+    rig.service.act(Gesture::Start(Mode::Hold));
+    rig.say(&[tone(800), silence(300)]).await;
+    rig.service.act(Gesture::Finish);
+    assert_eq!(ending(&rig.until_end().await), Ending::Inserted);
+    assert!(rig.port.state().tones.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_computer_is_muted_after_the_start_sound_and_given_back_before_the_stop() {
+    let settings = Dictation { mute_while_dictating: true, sound_volume: 40, ..on() };
+    let mut rig = rig_with(settings, &["Привет."], true);
+    rig.service.act(Gesture::Start(Mode::Hold));
+    assert!(!rig.port.state().muted, "the start's sound plays first");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(rig.port.state().muted);
+    rig.say(&[tone(800), silence(300)]).await;
+    rig.service.act(Gesture::Finish);
+    assert_eq!(ending(&rig.until_end().await), Ending::Inserted);
+    let state = rig.port.state();
+    assert_eq!(state.mutes, vec![true, false]);
+    assert_eq!(state.tones, vec![Tone::Start, Tone::Stop]);
+    assert_eq!(state.sounds[0], port::Sound { volume: 0.4, output: None });
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dictation_over_before_the_mute_never_mutes() {
+    let mut rig = rig_with(Dictation { mute_while_dictating: true, ..on() }, &[], true);
+    rig.service.act(Gesture::Start(Mode::Hold));
+    rig.service.act(Gesture::Cancel(duowave_dictation::gesture::Cancelled::Escape));
+    assert_eq!(ending(&rig.until_end().await), Ending::Cancelled);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(rig.port.state().mutes.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_gateways_stop_gives_the_sound_back() {
+    let rig = rig_with(Dictation { mute_while_dictating: true, ..on() }, &[], true);
+    rig.service.act(Gesture::Start(Mode::Hold));
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(rig.port.state().muted);
+    rig.service.shutdown();
+    assert!(!rig.port.state().muted);
 }

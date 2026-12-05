@@ -67,8 +67,11 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
   header; the licence texts are below.
   - [Handy](https://github.com/cjpais/Handy), © 2025 CJ Pais: the clipboard paste that gives the old clipboard back
     only after the paste was read, the paste keys sent by key code, Secure Input detection
-    (`crates/duowave-dictation/src/insertion/`). The crate `handy-keys` (MIT, the same authors) watches the dictation
-    key.
+    (`crates/duowave-dictation/src/insertion/`). Its marimba, the files unchanged
+    (`crates/duowave-dictation/sounds/marimba_*.wav`): «Сказать»'s two sounds as made, the dictation's start and stop
+    played a fourth higher and cut short; the panel has a small MP3 copy (`panel/src/voice/sounds/`). The crate
+    `handy-keys` (MIT, the same authors)
+    watches the dictation key.
   - [Meetily](https://github.com/Zackriya-Solutions/meetily), © 2024 Zackriya Solutions: the ring buffer that lines up
     the microphone and the system sound, with its tests (`crates/duowave-capture`); the checkpoints of a recording
     and the six summary templates (`crates/duowave-meetings`).
