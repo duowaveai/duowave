@@ -291,7 +291,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
         id: "ollama",
         title: "Ollama",
         description:
-            "Открытые модели на этом Mac: бесплатно и без интернета. С инструментами справляются хуже облачных.",
+            "Открытые модели на этом компьютере: бесплатно и без интернета. С инструментами справляются хуже облачных.",
         base_url: Some("http://localhost:11434/v1"),
         editable_url: true,
         needs_key: false,
@@ -303,7 +303,7 @@ pub const PROVIDER_PRESETS: &[ProviderPreset] = &[
     ProviderPreset {
         id: "lmstudio",
         title: "LM Studio",
-        description: "Открытые модели на этом Mac через сервер LM Studio.",
+        description: "Открытые модели на этом компьютере через сервер LM Studio.",
         base_url: Some("http://localhost:1234/v1"),
         editable_url: true,
         needs_key: false,
