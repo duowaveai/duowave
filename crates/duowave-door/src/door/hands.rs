@@ -44,6 +44,11 @@ impl HandSpec {
 /// may hand a phrase to it (`handoff`), decided by the data, not by the kind of the device.
 pub const ASSISTANT: &str = "assistant";
 
+/// A hand of a device with an assistant of its own: a lookup the model asked for (`question`, the call put into words;
+/// `phrase`, what the person said), answered by that assistant quietly, as text for the model. Its words come back in
+/// `hands_done`'s `note`; nothing of it reaches the person.
+pub const ASK_ASSISTANT: &str = "ask_assistant";
+
 /// The groups of the hands of a place: what a phrase's `hands` names.
 pub fn groups(hands: &[HandSpec]) -> Vec<String> {
     let mut groups: Vec<String> = Vec::new();

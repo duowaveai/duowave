@@ -296,20 +296,31 @@ function FolderRow({
             .then(onChanged)
             .catch((e) => setProblem(problemOf(e)));
     };
+    const confirm = (yes: boolean) => {
+        setProblem(null);
+        api.updateWorkFolder(folder.id, { confirm: yes })
+            .then(onChanged)
+            .catch((e) => setProblem(problemOf(e)));
+    };
     const facts = [
         folder.git ? (folder.branch ? tr.router.folderBranchNow(folder.branch) : null) : tr.router.folderNoGit,
         `${tr.router.folderAgent}: ${agentTitle(harnesses, folder.agent)}${folder.model ? ` · ${folder.model}` : ''}`,
         folder.maxUsd ? tr.router.folderCeiling(String(folder.maxUsd)) : null,
     ].filter(Boolean);
     return (
-        <li class="wk-row wf-folder">
+        <li class={`wk-row wf-folder${folder.hidden ? ' is-muted' : ''}`}>
             <div class="wf-folder-head">
                 <span class={`wk-dot ${folder.git ? 'is-own' : 'is-failed'}`} aria-hidden="true" />
                 <div class="wk-row-main">
                     <span class="wk-row-title">
                         <b>{folder.name}</b>
+                        {folder.found && <span class="wk-meta">{` · ${tr.router.folderFound}`}</span>}
+                        {folder.hidden && <span class="wk-meta">{` · ${tr.router.folderHidden}`}</span>}
                     </span>
                     <code class="wk-code wf-path">{folder.path}</code>
+                    {folder.found && <span class="wk-meta">{tr.router.folderFoundAbout}</span>}
+                    {folder.names && folder.names.length > 0 && <span class="wk-meta">{tr.router.folderNamesNow(folder.names.join(', '))}</span>}
+                    {folder.about && <span class="wk-meta">{folder.about}</span>}
                     <span class="wk-meta">{facts.join(' · ')}</span>
                     {folder.allow.some((rule) => rule.includes('git push')) && <span class="wk-meta">{tr.router.folderPushOn}</span>}
                     {others.length > 0 && (
@@ -328,6 +339,21 @@ function FolderRow({
                 </div>
                 {!editing && (
                     <div class="wk-actions">
+                        {folder.found && (
+                            <button type="button" class="pill pill-own" onClick={() => confirm(true)}>
+                                {tr.router.folderConfirm}
+                            </button>
+                        )}
+                        {folder.found && (
+                            <button type="button" class="pill" onClick={() => confirm(false)}>
+                                {tr.router.folderHide}
+                            </button>
+                        )}
+                        {folder.hidden && (
+                            <button type="button" class="pill" onClick={() => confirm(true)}>
+                                {tr.router.folderUnhide}
+                            </button>
+                        )}
                         <button type="button" class="pill" onClick={() => setEditing(true)}>
                             {tr.router.folderEdit}
                         </button>
@@ -370,6 +396,7 @@ function FolderForm({
     onSaved: () => void;
 }) {
     const [name, setName] = useState(folder?.name ?? '');
+    const [names, setNames] = useState((folder?.names ?? []).join(', '));
     const [path, setPath] = useState('');
     const [agent, setAgent] = useState(folder?.agent ?? '');
     const [model, setModel] = useState(folder?.model ?? '');
@@ -392,6 +419,10 @@ function FolderForm({
             prepare: lines(prepare),
             checks: lines(checks),
             allow: lines(allow),
+            names: names
+                .split(',')
+                .map((other) => other.trim())
+                .filter(Boolean),
         };
         if (!folder) input.path = path.trim();
         setBusy(true);
@@ -426,6 +457,11 @@ function FolderForm({
             <label class="flex flex-col gap-4">
                 <span class="t-caption">{tr.router.folderName}</span>
                 <input class="field" autocomplete="off" value={name} placeholder={tr.router.folderNameHint} onInput={(e) => setName((e.target as HTMLInputElement).value)} />
+            </label>
+            <label class="flex flex-col gap-4">
+                <span class="t-caption">{tr.router.folderNames}</span>
+                <input class="field" autocomplete="off" value={names} onInput={(e) => setNames((e.target as HTMLInputElement).value)} />
+                <span class="t-meta">{tr.router.folderNamesHint}</span>
             </label>
             <div class="wf-pair">
                 <label class="flex flex-col gap-4">

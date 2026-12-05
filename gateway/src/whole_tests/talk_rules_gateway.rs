@@ -1,8 +1,8 @@
 //! The tests of `talk/rules.rs` that need the whole gateway (`App`): its crate does not have it, the program does.
 //!
-//! Step 4 of docs/plans/audio-interface.md on a whole gateway: the works' words of a station are the layer's without
-//! the model (episode B), the open door takes a phrase without a template as a wish while «громче» stays the station's,
-//! and «напиши навык…» is not a message.
+//! Step 4 of docs/plans/audio-interface.md on a whole gateway: the open door takes a phrase without a template as a
+//! wish while «громче» stays the station's, and «напиши навык…» is not a message. «Как там …» has no fixed words since
+//! 05.12 (docs/plans/works-context.md): it is the model's, and the door never takes it as a wish.
 
 use crate::config::{Config, Env};
 use crate::skills::capabilities::CapabilityName;
@@ -47,6 +47,7 @@ async fn say(
             };
             (rule, intent.capability, outcome)
         }
+        Decision::Model { .. } => (None, CapabilityName::Chat, None),
         other => panic!("not a rule's: {other:?}"),
     }
 }
@@ -60,9 +61,8 @@ async fn the_works_words_and_the_door_are_the_layers_and_the_stations_controls_s
     let dir = tempfile::tempdir().unwrap();
     let app = crate::app::App::build(Config::for_tests(&env(dir.path()))).unwrap();
 
-    // Nothing in work: the words of a thing are still the layer's, and it says so.
-    let (rule, _, said) = say(&app, "Алиса, как там виджет?").await;
-    assert_eq!((rule, speech(&said).as_str()), (Some("talk:works"), "Сейчас в работе ничего нет."));
+    // «Как там …» has no fixed words since 05.12 (docs/plans/works-context.md): the model reads it, with «Сейчас».
+    assert_ne!(say(&app, "Алиса, как там виджет?").await.0, Some("talk:works"), "the model's, not a pattern's");
     assert_eq!(say(&app, "Алиса, какая погода?").await.0.filter(|rule| *rule == "talk:works"), None);
 
     // The door: a phrase without a template becomes a wish.
@@ -81,10 +81,8 @@ async fn the_works_words_and_the_door_are_the_layers_and_the_stations_controls_s
     let work = app.talk.works().all(Some("kitchen"), None).remove(0);
     assert_eq!((work.brief.as_str(), work.device()), ("часы с секундами", "kitchen"));
 
-    // Episode B: how it goes, from the work's progress, without the model.
-    let (rule, _, said) = say(&app, "Алиса, как там виджет?").await;
-    assert_eq!(rule, Some("talk:works"));
-    assert!(speech(&said).starts_with("В работе "), "{}", speech(&said));
+    // Episode B: «как там» with the door open and a work going is still the model's (the reader, since 05.12).
+    assert_ne!(say(&app, "Алиса, как там виджет?").await.0, Some("talk:works"));
     let (_, _, said) = say(&app, "Алиса, выйти из мастерской").await;
     assert_eq!(speech(&said), "Мастерская закрыта.");
     assert!(!app.talk.now("kitchen", crate::memory::text::Lang::Ru).contains("Мастерская открыта."));

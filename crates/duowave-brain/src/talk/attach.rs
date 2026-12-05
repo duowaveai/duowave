@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use super::pack::{fill, Pack};
 use super::threads::Thread;
 use crate::core::identity::Principal;
+use crate::dialog::llm::LlmPicture;
 use crate::platform::http::ApiError;
 
 /// A message carries this many files at most.
@@ -40,7 +41,7 @@ pub enum Content {
     Text(String),
     /// A PDF without a text layer.
     Scan,
-    /// A picture: kept, the model does not see it yet (section 6 of the plan).
+    /// A picture: it goes to a model that sees pictures (section 8 of the plan), a blind one gets its name.
     Picture,
     /// Any other file.
     Other,
@@ -88,6 +89,9 @@ pub struct Held {
     pub cloud: bool,
     /// A file of a home folder whose tick «модели в облаке можно читать» is off: the chip asks once.
     pub ask: bool,
+    /// The model answering the chat sees pictures now: a picture's chip says «Модель видит картинку», else «Эта
+    /// модель картинки не видит».
+    pub sees: bool,
     /// Where it lies, when it was dropped from inside the home folder: it is used there, not copied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub place: Option<String>,
@@ -156,8 +160,9 @@ fn shares(lengths: &[usize], budget: usize) -> Vec<usize> {
 }
 
 /// The model's question: the words, then a block per file. With no words, the files and the ask to say what is in
-/// them.
-pub fn question(words: &str, files: &[AttachedFile], pack: &Pack) -> String {
+/// them. `seen` — the ids of the pictures that go with it to a model that sees (`pictures_of`); every other picture is
+/// named as one the model does not see.
+pub fn question(words: &str, files: &[AttachedFile], pack: &Pack, seen: &[String]) -> String {
     let lengths: Vec<usize> = files
         .iter()
         .map(|file| match &file.content {
@@ -186,6 +191,7 @@ pub fn question(words: &str, files: &[AttachedFile], pack: &Pack) -> String {
                 format!("{}\n{shown}", fill(pack.files.text, &named))
             }
             Content::Scan => fill(pack.files.scan, &named),
+            Content::Picture if seen.contains(&file.id) => fill(pack.files.picture_seen, &named),
             Content::Picture => fill(pack.files.picture, &named),
             Content::Other => {
                 let size = size_words(file.size, pack);
@@ -200,6 +206,22 @@ pub fn question(words: &str, files: &[AttachedFile], pack: &Pack) -> String {
         blocks.push(pack.files.only_files.to_string());
     }
     blocks.join("\n\n")
+}
+
+/// The pictures of a message made small for a model that sees, in the order of the chips, with their ids. A picture
+/// that cannot be opened is left out, said in the log: the model gets its name.
+pub fn pictures_of(files: &[AttachedFile]) -> Vec<(String, LlmPicture)> {
+    files
+        .iter()
+        .filter(|file| file.content == Content::Picture)
+        .filter_map(|file| match crate::utils::preview::for_model(&file.path) {
+            Ok(bytes) => Some((file.id.clone(), LlmPicture::jpeg(bytes))),
+            Err(error) => {
+                tracing::warn!(target: "talk", "a picture of the chat does not go to the model: {error}");
+                None
+            }
+        })
+        .collect()
 }
 
 /// The card of the person's line: the files, without their text.
@@ -293,6 +315,35 @@ mod tests {
     }
 
     #[test]
+    fn a_picture_for_a_model_that_sees_goes_made_small_and_is_named_as_attached() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("кот.png");
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_pixel(3000, 1000, image::Rgb([20, 120, 200]))
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        std::fs::write(&path, bytes.into_inner()).unwrap();
+        let mut cat = file("кот.png", "Chat/кот.png", Content::Picture);
+        cat.path = path;
+        let mut broken = file("сломан.jpg", "Chat/сломан.jpg", Content::Picture);
+        broken.path = dir.path().join("нет такого.jpg");
+        let files = [cat, broken, file("смета.csv", "Chat/смета.csv", Content::Text("1".into()))];
+
+        let pictures = pictures_of(&files);
+        assert_eq!(pictures.len(), 1, "a picture that does not open stays a name");
+        let (id, picture) = &pictures[0];
+        assert_eq!(id, "a-кот.png");
+        assert_eq!(picture.media_type, "image/jpeg");
+        let small = image::load_from_memory(&picture.bytes).unwrap();
+        assert_eq!((small.width(), small.height()), (1568, 523));
+
+        let seen: Vec<String> = pictures.iter().map(|(id, _)| id.clone()).collect();
+        let asked = question("Что на картинке?", &files, ru(), &seen);
+        assert!(asked.contains("Файл «кот.png» (Chat/кот.png): это картинка, она приложена к сообщению."));
+        assert!(asked.contains("Файл «сломан.jpg» (Chat/сломан.jpg): это картинка, картинку модель не видит."));
+    }
+
+    #[test]
     fn the_budget_is_shared_evenly_and_a_short_text_leaves_its_part_to_the_others() {
         assert_eq!(shares(&[100, 100], 1000), vec![100, 100]);
         assert_eq!(shares(&[100, 5000, 5000], 1000), vec![100, 450, 450]);
@@ -310,7 +361,7 @@ mod tests {
             file("архив.zip", "Chat/архив.zip", Content::Other),
             file("договор.docx", "Documents/договор.docx", Content::Withheld),
         ];
-        let asked = question("Что тут главное?", &files, ru());
+        let asked = question("Что тут главное?", &files, ru(), &[]);
         assert!(asked.starts_with("Что тут главное?\n\nФайл «смета.csv» (Projects/Ремонт/смета.csv):\nплитка;1200"));
         assert!(asked.contains("Файл «кот.jpg» (Chat/кот.jpg): это картинка, картинку модель не видит."));
         assert!(asked.contains("в PDF нет текста — это скан"));
@@ -318,7 +369,7 @@ mod tests {
         assert!(asked.contains("человек не дал его модели в облаке"));
         assert!(!asked.contains("Скажи коротко"), "with words, nothing is added");
 
-        let only = question("  ", &files[..1], ru());
+        let only = question("  ", &files[..1], ru(), &[]);
         assert!(only.starts_with("Файл «смета.csv»"));
         assert!(only.ends_with("Скажи коротко, что в этих файлах, и спроси, что с ними сделать."));
     }
@@ -326,7 +377,7 @@ mod tests {
     #[test]
     fn a_long_text_is_cut_and_says_where_the_whole_file_lies() {
         let long = "щ".repeat(TEXT_BUDGET + 500);
-        let asked = question("", &[file("книга.txt", "Chat/книга.txt", Content::Text(long))], ru());
+        let asked = question("", &[file("книга.txt", "Chat/книга.txt", Content::Text(long))], ru(), &[]);
         assert!(asked.contains("… дальше не показано: весь файл лежит в Chat/книга.txt"));
         assert_eq!(asked.matches('щ').count(), TEXT_BUDGET);
     }

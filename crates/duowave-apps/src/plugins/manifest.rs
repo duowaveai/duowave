@@ -909,6 +909,9 @@ pub struct LocaleTexts {
     pub schedules: std::collections::BTreeMap<String, String>,
     /// By card id (`contributes.panel.cards`): its title.
     pub cards: std::collections::BTreeMap<String, String>,
+    /// By character id (`contributes.characters`): its title, description and tones' words, as the package gives
+    /// them (`{title, description, tones: {<tone id>: {title, options: [labels]}}}`); the characters read them.
+    pub characters: std::collections::BTreeMap<String, Value>,
 }
 
 impl Manifest {
@@ -1666,6 +1669,38 @@ fn languages(
                     }
                 }
                 None => problems.push(crate::tr!("{at}.cards: объект по id карточки — {title}", at = at)),
+            }
+        }
+        if let Some(given) = texts.get("characters") {
+            let ids: Vec<&str> = contributes
+                .characters
+                .as_ref()
+                .and_then(Value::as_array)
+                .map(|characters| characters.iter().filter_map(|one| one.get("id").and_then(Value::as_str)).collect())
+                .unwrap_or_default();
+            match given.as_object() {
+                Some(given) => {
+                    for (id, text) in given {
+                        if !ids.contains(&id.as_str()) {
+                            problems.push(crate::tr!(
+                                "{at}.characters: персонажа «{id}» нет в contributes.characters",
+                                at = at,
+                                id = id
+                            ));
+                            continue;
+                        }
+                        if !text.is_object() {
+                            problems.push(crate::tr!(
+                                "{at}.characters.{id}: объект — {title, description, tones}",
+                                at = at,
+                                id = id
+                            ));
+                            continue;
+                        }
+                        out.characters.insert(id.clone(), text.clone());
+                    }
+                }
+                None => problems.push(crate::tr!("{at}.characters: объект по id персонажа", at = at)),
             }
         }
         if let Some(given) = texts.get("intents") {

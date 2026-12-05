@@ -143,6 +143,8 @@ export default {
     quietAbout: 'В это время агенты и DuoWave сами не говорят, только отвечают. Конец тихих часов считается утром.',
     quietFrom: 'С',
     quietTo: 'До',
+    scheduleRow: 'Расписание',
+    scheduleRowSub: 'Слежки, напоминания и задачи агента по времени',
     dayTitle: 'Бюджет на день',
     daySpent: (spent: string, limit: string) => `Сегодня потрачено $${spent} из $${limit}`,
     daySpentTokens: (spent: string, limit: string) => `Сегодня потрачено ${spent} из ${limit} токенов`,
@@ -211,6 +213,7 @@ export default {
     byHandShow: 'Показать команды',
     byHandInstall: 'Поставить плагин',
     byHandRemove: 'Убрать плагин',
+    byHandElsewhere: (path: string) => `Claude Code уже знает другой плагин DuoWave из папки ${path}. Сначала уберите его командами «Убрать плагин», потом поставьте этот.`,
     // Страница рабочих папок
     agentsMoved: 'Агенты и системы работ стоят в «Подключениях».',
 };

@@ -38,7 +38,7 @@ const en: Translation<typeof ru> = {
         connections: { title: 'Connections', lead: 'Services and programs DuoWave may use.' },
         devices: { title: 'Devices', lead: 'What there is in the home and what each one does.' },
         access: { title: 'People and access', lead: 'Who signs in to the panel and what they may do.' },
-        look: { title: 'Look', lead: 'Theme, language and the desk.' },
+        look: { title: 'Appearance', lead: 'Theme, language and the desk.' },
         privacy: { title: 'Privacy', lead: 'What leaves the home and how long the talk is kept.' },
         updates: { title: 'Updates and backups', lead: 'New versions and backups.' },
         developer: { title: 'For developers', lead: 'The developer layer and its hidden options.' },

@@ -62,11 +62,13 @@ struct Meta {
 /// The home folder's files for the chat: held, placed, read.
 pub struct HomeTalkFiles {
     bus: Arc<Bus>,
+    /// Whether the model answering the chat sees pictures now: a picture's chip says so.
+    sight: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
 impl HomeTalkFiles {
-    pub fn new(bus: Arc<Bus>) -> Arc<HomeTalkFiles> {
-        Arc::new(HomeTalkFiles { bus })
+    pub fn new(bus: Arc<Bus>, sight: Arc<dyn Fn() -> bool + Send + Sync>) -> Arc<HomeTalkFiles> {
+        Arc::new(HomeTalkFiles { bus, sight })
     }
 
     fn files(&self) -> Result<Arc<crate::bus::providers::files::Files>, ApiError> {
@@ -123,6 +125,7 @@ impl HomeTalkFiles {
             kind: kind_of(&meta.name),
             cloud,
             ask,
+            sees: (self.sight)(),
             place,
         }
     }

@@ -174,8 +174,12 @@ async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
     assert_ne!(rule, Some("talk:works"));
     assert_eq!(capability, CapabilityName::Weather);
 
-    // A new version of the thing on the desk: there at once, «верни как было» undoes it.
-    let (_, _, said) = phrase(&app, "Алиса, и еще сделай цифры крупнее", true).await;
+    // A new version of the thing on the desk: there at once, «верни как было» undoes it. «И ещё …» has no fixed words
+    // since 05.12 (docs/plans/works-context.md): the reader reads it as an addition, and this is what it then does.
+    let (rule, _, _) = phrase(&app, "Алиса, и еще сделай цифры крупнее", true).await;
+    assert_ne!(rule, Some("talk:works"), "the reader's, not a pattern's");
+    let said =
+        app.talk.add(crate::talk::Origin::station("kitchen", true), "сделай цифры крупнее", None, false).await.unwrap();
     assert_eq!(said, "Поправляю «Часы с секундами»: версия 2. Скажу, когда будет готово.");
     let edited = heard(&station, 2).await;
     assert_eq!(edited, "Часы с секундами: сделай цифры крупнее. На столе.");

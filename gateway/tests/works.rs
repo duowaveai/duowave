@@ -6,7 +6,7 @@
 mod fakes;
 mod support;
 
-use fakes::{agent_made, agent_made_after, read_as, reads, ChatStub, Scripted};
+use fakes::{agent_made, agent_made_after, read_as, reads, works_reading, ChatStub, Scripted};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 use support::{bearer, message, until, Gateway};
@@ -205,6 +205,9 @@ async fn a_wish_like_a_recent_thing_is_a_question_and_the_status_is_the_works_ow
         }
         let said = last_said(request);
         if reads(request) {
+            if let Some(reading) = works_reading(&said) {
+                return Some(read_as(reading));
+            }
             return Some(read_as(if said.contains("испан") {
                 json!({ "act": "new", "text": said, "title": "Испанский" })
             } else {
@@ -474,6 +477,9 @@ async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
 async fn a_run_that_changed_nothing_is_no_ready_and_the_desk_said_on_the_way_waits_for_it() {
     let llm = ChatStub::start().await;
     llm.set_responder(|request| {
+        if reads(request) {
+            return works_reading(&last_said(request)).map(read_as);
+        }
         if !by_agent(request) {
             return None;
         }
@@ -555,7 +561,9 @@ async fn the_hand_check_of_14_november_again() {
         }
         let said = last_said(request);
         if reads(request) {
-            let reading = if said.contains("Дай мне виджет") {
+            let reading = if let Some(reading) = works_reading(&said) {
+                reading
+            } else if said.contains("Дай мне виджет") {
                 json!({ "act": "new", "text": "я учу испанский; виджет со словами дня", "title": "Испанский: слова дня" })
             } else if said.contains("кнопку") {
                 json!({ "act": "add", "text": "кнопку, чтобы слушать произношение" })
@@ -631,7 +639,12 @@ async fn the_hand_check_of_14_november_again() {
 #[tokio::test]
 async fn which_one_is_the_layers_question_and_the_first_is_the_first() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| by_agent(request).then(|| agent_made(request, "Сделано.")));
+    llm.set_responder(|request| {
+        if reads(request) {
+            return works_reading(&last_said(request)).map(read_as);
+        }
+        by_agent(request).then(|| agent_made(request, "Сделано."))
+    });
     let (gateway, admin) = with_brain(&llm).await;
     let ready = |id: &str| {
         let id = id.to_string();
@@ -659,7 +672,12 @@ async fn which_one_is_the_layers_question_and_the_first_is_the_first() {
 #[tokio::test]
 async fn a_thing_removed_in_the_panel_is_gone_for_the_talk_by_its_id() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| by_agent(request).then(|| agent_made(request, "Сделано.")));
+    llm.set_responder(|request| {
+        if reads(request) {
+            return works_reading(&last_said(request)).map(read_as);
+        }
+        by_agent(request).then(|| agent_made(request, "Сделано."))
+    });
     let (gateway, admin) = with_brain(&llm).await;
 
     assert!(talk(&gateway, &admin, "Сделай виджет: часы").await.starts_with("Делаю: часы."));

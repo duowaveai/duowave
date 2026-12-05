@@ -349,6 +349,9 @@ pub struct Failed {
     pub again: usize,
     /// Failed for good: the person gets a line.
     pub given_up: Vec<Event>,
+    /// The try that failed (the highest of the rows), and when the next one may come (ms): for the log.
+    pub tries: u32,
+    pub next_at: Option<u64>,
 }
 
 /// How many events a source writes in an hour at most; none — no fuse.
@@ -599,6 +602,7 @@ impl Inbox {
             for id in ids {
                 let Some(event) = get(tx, id)? else { continue };
                 let tries = event.tries + 1;
+                failed.tries = failed.tries.max(tries);
                 if event.delivery == Delivery::AtMostOnce || tries >= TRIES {
                     tx.execute(
                         "UPDATE agent_inbox SET state = 'failed', tries = ?2, reason = ?3, done_at = ?4 WHERE id = ?1",
@@ -617,6 +621,7 @@ impl Inbox {
                         params![id, tries as i64, error, (now + pause) as i64],
                     )?;
                     failed.again += 1;
+                    failed.next_at = Some(failed.next_at.map_or(now + pause, |next: u64| next.max(now + pause)));
                 }
             }
             Ok(())

@@ -42,8 +42,10 @@ pub struct FileWords {
     pub text: &'static str,
     /// A PDF without a text layer: `{name} {place}`.
     pub scan: &'static str,
-    /// A picture: the model does not see it yet. `{name} {place}`.
+    /// A picture the model does not see. `{name} {place}`.
     pub picture: &'static str,
+    /// A picture that goes to the model with the message (it sees pictures). `{name} {place}`.
+    pub picture_seen: &'static str,
     /// Any other file: `{name} {place} {size}`.
     pub other: &'static str,
     /// A file whose text was not read: `{name} {place} {why}`.
@@ -300,6 +302,12 @@ pub struct WorkWords {
 
 /// The work systems' phrases: `{system}` is the system's title, `{title}` the work's.
 pub struct SystemWords {
+    /// In the block «Сейчас» (docs/plans/works-context.md, the index): a system's work as `{system}`, its marks in
+    /// brackets after it — begun outside, its folder `{place}`.
+    pub now_outside: &'static str,
+    pub now_place: &'static str,
+    /// The block's line of the projects, `{names}`: the folders the works were in.
+    pub now_projects: &'static str,
     /// «{system} спрашивает: {what}. Разрешить?» — a question of rights, said aloud: it holds the work.
     pub permission_q: &'static str,
     /// «{system} спрашивает: {what}» — a question that is one already (it ends with «?»): an agent's yes or no.
@@ -332,6 +340,9 @@ pub struct SystemWords {
     pub given: &'static str,
     /// Words to an agent's ended work go on as a new one: `{system}`, `{title}`.
     pub follows: &'static str,
+    /// DuoWave's own agent after «Передала»: «агенту», «the agent», in the line's language (hand check 05.12: «Передала
+    /// the agent»).
+    pub agent_to: &'static str,
     /// Only the home's admin gives an agent a task.
     pub agent_admin_only: &'static str,
     /// The household's voice, the admin's setting «Поручать агенту» at «Нельзя» (docs/plans/improvements.md, item 1).
@@ -385,6 +396,12 @@ pub struct BackgroundWords {
 pub struct FolderWords {
     /// What it is in the block «Сейчас».
     pub face: &'static str,
+    /// The same with its folder's name, `{folder}`.
+    pub face_in: &'static str,
+    /// A project card found by itself, before its first work: `{folder}`.
+    pub ask_found: &'static str,
+    /// «Нет» to it: the card is hidden, `{folder}`.
+    pub found_hidden: &'static str,
     /// `{title} {folder}`: it began.
     pub started: &'static str,
     /// `{title} {folder}`: it waits for its turn (one work in folders at a time).
@@ -395,6 +412,12 @@ pub struct FolderWords {
     pub reads: &'static str,
     pub edits: &'static str,
     pub runs: &'static str,
+    /// What a command does, said in words instead of the command (the live check of 05.12): tests, a build, the
+    /// dependencies, git.
+    pub runs_tests: &'static str,
+    pub runs_build: &'static str,
+    pub runs_install: &'static str,
+    pub runs_git: &'static str,
     pub searches: &'static str,
     pub fetches: &'static str,
     pub thinks: &'static str,

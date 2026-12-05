@@ -42,6 +42,7 @@ import { SaveBar, Sheet, type SheetMenuItem, SkeletonRows, WinSection } from '..
 import { saveLabel } from '../via';
 import { onComputer } from '../voice-input';
 import { byMode } from '../words';
+import { usePanel } from '../shell/context';
 import { NewsSheet } from './news';
 import '../kit/areas/set-agent.css';
 
@@ -959,6 +960,7 @@ const clockOf = (minutes: number) => `${String(Math.floor(minutes / 60)).padStar
 
 function AgentSpeaks({ link }: { link: AgentLinkView }) {
     const t = tr.connectors;
+    const panel = usePanel();
     const mayEdit = can('settings.edit');
     const mayRead = can('journal.view');
     const [freedom, setFreedom] = useState<AgentFreedom | null>(null);
@@ -1081,6 +1083,10 @@ function AgentSpeaks({ link }: { link: AgentLinkView }) {
                     </div>
                 </WinSection>
             )}
+            {/* The agent's watches and reminders are in «Расписание» (hand check 47: it was hard to find). */}
+            <WinSection group>
+                <Row title={t.scheduleRow} sub={t.scheduleRowSub} onClick={() => panel.go('apps', 'list', undefined, { schedule: '' })} />
+            </WinSection>
             {spent && (
                 <WinSection title={t.dayTitle} group>
                     <Row title={spent} sub={step} compact />
@@ -1362,6 +1368,11 @@ function ByHand() {
             )}
             {plugin && (
                 <>
+                    {plugin.elsewhere && (
+                        <p class="k-field-note" role="alert">
+                            {t.byHandElsewhere(plugin.elsewhere)}
+                        </p>
+                    )}
                     <p class="k-field-note">{t.byHandInstall}</p>
                     <CopyBlock text={plugin.install.join('\n')} label={t.byHandInstall} rows={linesOf(plugin.install)} />
                     <p class="k-field-note">{t.byHandRemove}</p>

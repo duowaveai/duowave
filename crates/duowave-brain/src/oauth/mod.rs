@@ -150,6 +150,9 @@ pub struct KeyGrant {
     pub fast: Option<String>,
     pub smart: Option<String>,
     pub access: Option<GrantAccess>,
+    /// The plan's models the service says see pictures (`capabilities.vision`, dialog/llm/sight.rs); None — it says
+    /// nothing of them.
+    pub seeing: Option<Vec<String>>,
 }
 
 /// The access a service says the key has: active or not, its kind, the plan's name, until when.
@@ -261,6 +264,9 @@ impl KeyGrant {
             fast: model_id(defaults.and_then(|defaults| defaults.get("fast_model"))),
             smart: model_id(defaults.and_then(|defaults| defaults.get("smart_model"))),
             access,
+            seeing: answer.get("models").and_then(Value::as_array).map(|_| {
+                crate::dialog::llm::sight::seeing_of(answer).into_iter().filter(|id| plain_token(id, 200)).collect()
+            }),
         })
     }
 }
@@ -959,6 +965,7 @@ pub mod tests {
         assert_eq!(grant.key, "dw-test-key-1234");
         assert_eq!(grant.base_url.as_deref(), Some("https://api.duowave.dev/v1"));
         assert_eq!(grant.models, ["duowave-smart", "duowave-fast"]);
+        assert_eq!(grant.seeing.as_deref(), Some(&[][..]), "duowave-smart says it does not see");
         assert_eq!((grant.fast.as_deref(), grant.smart.as_deref()), (Some("duowave-fast"), Some("duowave-smart")));
         assert_eq!(
             grant.access,

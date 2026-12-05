@@ -140,7 +140,7 @@ const device: Translation<typeof ru> = {
     whoAnswersNote: 'Music, alarms and the smart home stay with the speaker.',
     character: 'Character',
     characterAsHome: (name) => `as in the whole home, ${name}`,
-    nameLook: 'Name and look',
+    nameLook: 'Name and appearance',
     ownSpeaker: 'The speaker itself',
     hearWord: 'Hearing and word',
     wordValue: (word) => `word «${word}»`,

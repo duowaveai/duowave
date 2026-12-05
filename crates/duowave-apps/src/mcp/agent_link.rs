@@ -81,6 +81,9 @@ pub type OwnRulesCell = Arc<OnceLock<Arc<dyn OwnRules>>>;
 
 /// How long a check waits for the agent.
 const CHECK_TIME: Duration = Duration::from_secs(10);
+/// How long the last check of the agent's door says whether it is there (`present`): older, it is checked again in the
+/// background, and the last word holds meanwhile.
+const PRESENT_FOR: Duration = Duration::from_secs(60);
 /// A step at most this often.
 const STEP_EVERY: Duration = Duration::from_secs(15);
 /// The most of a step, in characters.
@@ -574,6 +577,9 @@ struct Approval {
     run: String,
     request: Option<String>,
     choices: Vec<String>,
+    /// The run's execution generation, when the event names it: Hermes with its session authority takes an answer
+    /// only with it (`execution_generation`, the hand check of 05.12: 400 `invalid_params` without it).
+    generation: Option<i64>,
 }
 
 /// The approval an event asks for, and what it is about in words.
@@ -595,7 +601,8 @@ fn approval_of(event: Option<&str>, value: &Value) -> Option<(Approval, String)>
         .find_map(|key| value.get(*key).and_then(Value::as_str).map(str::trim).filter(|what| !what.is_empty()))
         .map(|what| cut(what, 200))
         .unwrap_or_else(|| crate::tr!("выполнить команду"));
-    Some((Approval { run, request, choices }, what))
+    let generation = value.get("execution_generation").and_then(Value::as_i64);
+    Some((Approval { run, request, choices, generation }, what))
 }
 
 /// An event of Hermes's tools (`hermes.tool.progress`), at work or done.
@@ -671,6 +678,10 @@ pub struct LinkedAgent {
     own_rules: OwnRulesCell,
     me: Weak<LinkedAgent>,
     off: CancellationToken,
+    /// The last check of the agent's door: when, and whether it answered. None — not checked yet.
+    seen: Mutex<Option<(Instant, bool)>>,
+    /// A check of the door is running.
+    checking: std::sync::atomic::AtomicBool,
 }
 
 impl LinkedAgent {
@@ -713,6 +724,8 @@ impl LinkedAgent {
             own_rules,
             me: me.clone(),
             off: CancellationToken::new(),
+            seen: Mutex::new(None),
+            checking: std::sync::atomic::AtomicBool::new(false),
         })
     }
 
@@ -764,16 +777,25 @@ impl LinkedAgent {
 
     /// Hermes asks to allow a command that the built-in agent's rights decide (docs/plans/one-interface.md, stage 10):
     /// answered at once, nobody asked, and the work's line says so.
-    async fn answer_by_rights(&self, work: &str, approval: &Approval, allowed: bool, what: &str) {
+    /// The rights answer an approval by themselves. An answer the agent did not take is the turn's end: the run would
+    /// wait for an answer that never comes, and the person would see nothing (the hand check of 05.12).
+    async fn answer_by_rights(&self, work: &str, approval: &Approval, allowed: bool, what: &str) -> Result<(), String> {
         let line = if allowed {
             crate::tr!("Разрешено без вопроса: {what}", what = what)
         } else {
             crate::tr!("Не разрешено настройкой «Что ему можно»: {what}", what = what)
         };
         if let Err(refusal) = self.send_approval(approval, allowed).await {
-            tracing::warn!(target: "mcp", "agent {}: the approval was not answered: {}", self.link.title, refusal.why);
+            tracing::warn!(
+                target: "mcp",
+                "agent {}: work {work}: the approval was not answered: {}",
+                self.link.title,
+                refusal.why
+            );
+            return Err(refusal.why);
         }
         self.note(work, &line);
+        Ok(())
     }
 
     /// An approval's answer to Hermes: allowed — a person's yes or the rights' — the narrowest way its choices offer
@@ -787,9 +809,36 @@ impl LinkedAgent {
         } else {
             "deny"
         };
+        match self.post_approval(approval, choice, approval.generation).await {
+            Ok(()) => Ok(()),
+            // Hermes with its session authority wants the run's execution generation: asked of the run, then once
+            // more.
+            Err((Some(400 | 409), why)) if approval.generation.is_none() => {
+                match self.generation_of(&approval.run).await {
+                    Some(generation) => self
+                        .post_approval(approval, choice, Some(generation))
+                        .await
+                        .map_err(|(_, why)| Refusal::because(why)),
+                    None => Err(Refusal::because(why)),
+                }
+            }
+            Err((_, why)) => Err(Refusal::because(why)),
+        }
+    }
+
+    /// One answer to the run's approval: the status and the agent's words when it did not take it.
+    async fn post_approval(
+        &self,
+        approval: &Approval,
+        choice: &str,
+        generation: Option<i64>,
+    ) -> Result<(), (Option<u16>, String)> {
         let mut body = json!({ "choice": choice });
         if let Some(request) = &approval.request {
             body["request_id"] = json!(request);
+        }
+        if let Some(generation) = generation {
+            body["execution_generation"] = json!(generation);
         }
         let sent = self
             .client
@@ -801,9 +850,29 @@ impl LinkedAgent {
             .await;
         match sent {
             Ok(answered) if answered.status().is_success() => Ok(()),
-            Ok(answered) => Err(Refusal::because(format!("the agent took no answer: {}", answered.status()))),
-            Err(error) => Err(Refusal::because(crate::utils::http::why_failed(&error))),
+            Ok(answered) => {
+                let status = answered.status();
+                let words = answered.text().await.unwrap_or_default();
+                let words: String = words.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect();
+                Err((Some(status.as_u16()), format!("the agent took no answer: {status} {words}").trim().to_string()))
+            }
+            Err(error) => Err((None, crate::utils::http::why_failed(&error))),
         }
+    }
+
+    /// The run's execution generation, as the agent tells it (`GET /v1/runs/<run>`).
+    async fn generation_of(&self, run: &str) -> Option<i64> {
+        let answered = self
+            .client
+            .get(format!("{}/v1/runs/{run}", self.link.address))
+            .bearer_auth(&self.key)
+            .timeout(CHECK_TIME)
+            .send()
+            .await
+            .ok()
+            .filter(|answered| answered.status().is_success())?;
+        let value: Value = answered.json().await.ok()?;
+        value.get("execution_generation").and_then(Value::as_i64)
     }
 
     /// Hermes asks to allow a command: the work's question, allowed only by a tap (a command to allow, D3).
@@ -856,6 +925,31 @@ impl LinkedAgent {
         }
     }
 
+    /// Whether the agent answered at its door, as last seen.
+    fn saw(&self, here: bool) {
+        *locked(&self.seen) = Some((Instant::now(), here));
+    }
+
+    /// The agent's door checked again in the background, when the last check is old and none runs.
+    fn check_again(&self) {
+        let fresh = locked(&self.seen).is_some_and(|(at, _)| at.elapsed() < PRESENT_FOR);
+        if fresh || self.checking.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let (Some(me), Ok(runtime)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else {
+            self.checking.store(false, std::sync::atomic::Ordering::SeqCst);
+            return;
+        };
+        runtime.spawn(async move {
+            let here = check(&me.client, &me.link.address, &me.key).await;
+            if let Err(why) = &here {
+                tracing::info!(target: "mcp", "agent {} is not there: {why}", me.link.title);
+            }
+            me.saw(here.is_ok());
+            me.checking.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
+    }
+
     /// One turn: the agent's answer, read from its stream; why not, in words.
     async fn turn(&self, work: &str, messages: Vec<Value>) -> Result<Answered, Unanswered> {
         let body = json!({ "model": self.link.model, "stream": true, "messages": messages });
@@ -868,6 +962,7 @@ impl LinkedAgent {
             .await
             .map_err(|error| {
                 tracing::info!(target: "mcp", "agent {}: {}", self.link.title, crate::utils::http::why_failed(&error));
+                self.saw(false);
                 Unanswered::failed(crate::tr!("Агент не отвечает по своему адресу."), String::new())
             })?;
         let status = sent.status();
@@ -922,7 +1017,16 @@ impl LinkedAgent {
                 let Ok(value) = serde_json::from_str::<Value>(&data) else { continue };
                 if let Some((approval, what)) = approval_of(event.as_deref(), &value) {
                     match self.rules().and_then(|rules| rules.approval()) {
-                        Some(allowed) => self.answer_by_rights(work, &approval, allowed, &what).await,
+                        Some(allowed) => {
+                            if let Err(why) = self.answer_by_rights(work, &approval, allowed, &what).await {
+                                let why = crate::tr!(
+                                    "Агент спросил разрешение «{what}» и не принял ответ: {why}",
+                                    what = what,
+                                    why = why
+                                );
+                                return Err(Unanswered::failed(why, text));
+                            }
+                        }
                         None => self.ask_approval(work, approval, &what),
                     }
                 } else if is_tool(event.as_deref(), &value) {
@@ -1053,6 +1157,13 @@ impl WorkSystem for LinkedAgent {
         SystemReady::yes()
     }
 
+    /// As the last check of its door saw it, kept for a minute (`PRESENT_FOR`); not checked yet — there, while the
+    /// first check runs.
+    fn present(&self) -> bool {
+        self.check_again();
+        locked(&self.seen).is_none_or(|(_, here)| here)
+    }
+
     fn can(&self) -> Can {
         Can {
             start: true,
@@ -1072,6 +1183,10 @@ impl WorkSystem for LinkedAgent {
         let task = start.task.trim().to_string();
         if task.is_empty() {
             return Err(Refusal::because("no task"));
+        }
+        // An agent whose door did not answer the last check: the person hears it now, not after a while.
+        if !self.present() {
+            return Err(Refusal::because(crate::tr!("{title} сейчас не отвечает.", title = self.link.title)));
         }
         // The built-in agent sees the chat's files at its machine's places (its rules know them).
         let task = match self.rules() {
@@ -1164,7 +1279,15 @@ impl WorkSystem for LinkedAgent {
     async fn answer(&self, work: &str, question: &str, reply: Reply) -> Result<(), Refusal> {
         let approval = locked(&self.approvals).remove(question);
         let Some(approval) = approval else { return self.line.answer(work, question, reply).await };
-        self.send_approval(&approval, matches!(reply, Reply::Yes)).await
+        let sent = self.send_approval(&approval, matches!(reply, Reply::Yes)).await;
+        // An answer the agent did not take: the run would wait for it to its own end, so the work ends now.
+        if let Err(refusal) = &sent {
+            tracing::warn!(target: "mcp", "agent {}: work {work}: the approval was not answered: {}", self.link.title, refusal.why);
+            if let Some(turn) = locked(&self.turns).get(work) {
+                turn.stop.cancel();
+            }
+        }
+        sent
     }
 
     async fn result(&self, work: &str) -> Option<Outcome> {
@@ -1603,6 +1726,11 @@ mod tests {
         before: Arc<Mutex<Vec<String>>>,
         /// The approvals answered: the run and the body.
         approved: Arc<Mutex<Vec<(String, Value)>>>,
+        /// Like Hermes with its session authority: an answer is taken only with this execution generation, which
+        /// `GET /v1/runs/<run>` tells.
+        generation: Arc<Mutex<Option<i64>>>,
+        /// Every answer is refused with 400.
+        refuse: Arc<Mutex<bool>>,
         key: String,
     }
 
@@ -1662,15 +1790,37 @@ mod tests {
             move |Path(run): Path<String>, axum::Json(body): axum::Json<Value>| {
                 let pretend = pretend.clone();
                 async move {
+                    let generation = *locked(&pretend.generation);
+                    let refused = *locked(&pretend.refuse)
+                        || generation.is_some_and(|generation| body["execution_generation"] != json!(generation));
+                    if refused {
+                        let error = json!({ "error": { "message": "invalid_params", "code": "invalid_params" } });
+                        return (StatusCode::BAD_REQUEST, axum::Json(error)).into_response();
+                    }
                     locked(&pretend.approved).push((run, body));
-                    axum::Json(json!({ "ok": true }))
+                    axum::Json(json!({ "ok": true })).into_response()
+                }
+            }
+        };
+        let run = {
+            let pretend = pretend.clone();
+            move |Path(run): Path<String>| {
+                let pretend = pretend.clone();
+                async move {
+                    match *locked(&pretend.generation) {
+                        Some(generation) => {
+                            axum::Json(json!({ "run_id": run, "execution_generation": generation })).into_response()
+                        }
+                        None => StatusCode::NOT_FOUND.into_response(),
+                    }
                 }
             }
         };
         let app = Router::new()
             .route("/v1/models", get(models))
             .route("/v1/chat/completions", post(chat))
-            .route("/v1/runs/{run}/approval", post(approval));
+            .route("/v1/runs/{run}/approval", post(approval))
+            .route("/v1/runs/{run}", get(run));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
         tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -2003,6 +2153,26 @@ mod tests {
         assert!(!bench.agent.off.is_cancelled(), "still connected");
     }
 
+    /// An agent whose door does not answer is not offered after its check, and a task given to it is refused in
+    /// words at once; one that answers stays offered.
+    #[tokio::test]
+    async fn an_agent_that_does_not_answer_is_not_there_and_says_so() {
+        let bench = bench().await;
+        assert!(bench.agent.present(), "not checked yet: there");
+        until("its check done", || locked(&bench.agent.seen).is_some()).await;
+        assert!(bench.agent.present(), "it answered");
+        let mut link = bench.agent.link.clone();
+        link.address = "http://127.0.0.1:9".into();
+        let line = bench.home.line_for(&link.id, &link.title);
+        let gone =
+            LinkedAgent::made(link, "k-1".into(), line, client(), bench.home.phone(), None, OwnRulesCell::default());
+        assert!(gone.present(), "not checked yet: there");
+        until("its check done", || locked(&gone.seen).is_some()).await;
+        assert!(!gone.present());
+        let refused = gone.start(Start { task: "найди билеты".into(), ..Start::default() }).await.unwrap_err();
+        assert_eq!(refused.why, "Hermes сейчас не отвечает.");
+    }
+
     /// Hermes keeps its stream alive: this long with not a byte, it is gone, and the work ends in words.
     #[tokio::test]
     async fn a_silent_hermes_ends_its_work_in_words() {
@@ -2200,5 +2370,43 @@ mod tests {
                 assert!(!note.contains("Do not run commands"), "another agent's note is as before: {note}");
             }
         }
+    }
+
+    /// Hermes with its session authority takes an approval only with the run's execution generation (the hand check
+    /// of 05.12: 400 without it, and the work hung): it is asked of the run and the answer goes once more.
+    #[tokio::test]
+    async fn an_approval_hermes_refused_goes_again_with_the_runs_generation() {
+        let allowing = Arc::new(Rules { approval: Some(true), note: None });
+        let bench = bench_with(true, Some(allowing)).await;
+        *locked(&bench.pretend.generation) = Some(3);
+        let asked =
+            json!({ "run_id": "chatcmpl-5", "request_id": "r5", "command": "curl price", "choices": ["once", "deny"] });
+        locked(&bench.pretend.before).push(format!("event: approval.request\ndata: {asked}\n\n"));
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "проверь курс").unwrap();
+        until("the approval", || !locked(&bench.pretend.approved).is_empty()).await;
+        let approved = locked(&bench.pretend.approved)[0].clone();
+        let body = json!({ "choice": "once", "request_id": "r5", "execution_generation": 3 });
+        assert_eq!(approved, ("chatcmpl-5".to_string(), body));
+    }
+
+    /// An approval the agent does not take at all ends the work with the reason, instead of a run that waits.
+    #[tokio::test]
+    async fn an_approval_the_agent_never_takes_ends_the_work_with_its_reason() {
+        let allowing = Arc::new(Rules { approval: Some(true), note: None });
+        let bench = bench_with(true, Some(allowing)).await;
+        *locked(&bench.pretend.refuse) = true;
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        let asked =
+            json!({ "run_id": "chatcmpl-6", "request_id": "r6", "command": "curl price", "choices": ["once", "deny"] });
+        locked(&bench.pretend.before).push(format!("event: approval.request\ndata: {asked}\n\n"));
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "проверь курс").unwrap();
+        let layer = bench.layer.clone();
+        let work = move || {
+            layer.works.all(None, None).into_iter().find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+        };
+        until("the work's end", || work().is_some_and(|work| !work.going())).await;
+        let ended = work().unwrap();
+        let said = format!("{:?}", ended);
+        assert!(said.contains("не принял ответ"), "{said}");
     }
 }

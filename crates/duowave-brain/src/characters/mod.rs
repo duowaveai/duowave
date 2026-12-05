@@ -462,6 +462,7 @@ impl CharactersService {
     }
 
     async fn view_of(&self, character: &Character) -> CharacterView {
+        let character = &character.shown(&self.host.preferences());
         CharacterView {
             id: character.id.clone(),
             title: character.title.clone(),

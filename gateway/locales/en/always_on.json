@@ -1,4 +1,7 @@
 {
+  "Это расписание запускает своё приложение.": "This schedule is run by its own app.",
+  "Сначала включите.": "Turn it on first.",
+  "Не запустилось.": "It did not start.",
   "{days} в {at}": "{days} at {at}",
   "{every} с {from} до {to}": "{every} from {from} to {to}",
   "{from} пишет: {text}": "{from} writes: {text}",
@@ -102,5 +105,6 @@
   "Такого вида исполнителей нет.": "There is no such kind of executor.",
   "Тихие часы: время от 00:00 до 23:59.": "Quiet hours: a time from 00:00 to 23:59.",
   "Только когда прошу": "Only when I ask",
-  "Когда важно": "When it matters"
+  "Когда важно": "When it matters",
+  "«{title}»: не получается проверить уже {count} раза подряд. {why}": "«{title}»: the check has failed {count} times in a row. {why}"
 }

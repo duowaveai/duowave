@@ -3627,6 +3627,10 @@ impl crate::characters::contributes::CharacterPackages for PluginHost {
     fn verified(&self, package: &str) -> bool {
         self.origin(package).1
     }
+
+    fn preferences(&self) -> Vec<String> {
+        crate::locale::preferences(&self.settings)
+    }
 }
 
 /// A package as the characters read it: its manifest's words and its assets' folder.
@@ -3640,6 +3644,13 @@ pub fn character_package(package: &Package) -> crate::characters::contributes::C
         license: manifest.license.clone(),
         characters: manifest.contributes.characters.clone(),
         assets: package.assets(),
+        source: manifest.source_language().to_string(),
+        locales: manifest
+            .locales
+            .iter()
+            .filter(|(_, texts)| !texts.characters.is_empty())
+            .map(|(code, texts)| (code.clone(), texts.characters.clone()))
+            .collect(),
     }
 }
 

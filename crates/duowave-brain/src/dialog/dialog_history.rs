@@ -92,7 +92,7 @@ mod tests {
         turns
             .iter()
             .map(|turn| match turn {
-                LlmMessage::User(text) => format!("user: {text}"),
+                LlmMessage::User(text) | LlmMessage::UserPictures { text, .. } => format!("user: {text}"),
                 LlmMessage::Assistant(turn) => format!("assistant: {}", turn.content),
                 LlmMessage::Tool(_) => "tool".into(),
             })

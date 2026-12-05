@@ -48,6 +48,24 @@ pub fn preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String>
     Ok(bytes)
 }
 
+/// The longest side of a picture sent to a model that sees: what Claude takes without making it smaller itself.
+pub const MODEL_SIDE: u32 = 1568;
+
+/// A JPEG of the picture at `source` for a model that sees (docs/plans/chat-attach.md, section 8): its longer side
+/// `MODEL_SIDE` at most, turned as the camera says; not kept.
+pub fn for_model(source: &Path) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    if meta.len() > SOURCE_MOST {
+        return Err(crate::tr!("картинка больше {max} МБ", max = SOURCE_MOST / 1024 / 1024));
+    }
+    let name = source.file_name().map(|name| name.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if name.ends_with(".heic") || name.ends_with(".heif") {
+        heic(source, MODEL_SIDE)
+    } else {
+        made_small(source, MODEL_SIDE)
+    }
+}
+
 fn made_small(source: &Path, side: u32) -> Result<Vec<u8>, String> {
     use image::ImageDecoder;
     let reader = image::ImageReader::open(source)

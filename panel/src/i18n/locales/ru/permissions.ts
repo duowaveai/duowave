@@ -48,7 +48,10 @@ export default {
     promptAllow: 'Разрешить',
 
     // Окно-подсказка рядом с «Системными настройками»
-    guide: 'Найдите DuoWave в списке и включите переключатель.',
+    /** The section of the Mac's «Конфиденциальность и безопасность» by its own name there: the settings may open on the list of sections. */
+    guide: (section: string) => `Откройте «${section}», найдите DuoWave и включите переключатель.`,
+    guideMicrophone: 'Микрофон',
+    guideLocalNetwork: 'Локальная сеть',
     guideDone: 'Готово. Настройки можно закрыть.',
     guideClose: 'Закрыть подсказку',
 

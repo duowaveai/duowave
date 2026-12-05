@@ -246,6 +246,13 @@ impl Dispatch {
         // call is not paid for nothing.
         let others = cards.iter().any(|card| !matches!(card.kind, CardKind::Hands | CardKind::Thinking));
         let asked = found.is_none() && steps.model && !task.timer && others;
+        let not_asked = match () {
+            _ if found.is_some() => None,
+            _ if !others => Some("no card but ours"),
+            _ if task.timer => Some("a timer"),
+            _ if !steps.model => Some("the model's step is off"),
+            _ => None,
+        };
         if asked {
             found = ladder::found_of(&self.sense.ask_async(&question).await, &cards);
             // A watch, a reminder, a rhythm is the home's own clock (stage 2), never a long task: the model's pick of
@@ -259,12 +266,19 @@ impl Dispatch {
         let mode = found.as_ref().map(|found| policy::mode_of(&modes, found.card.kind)).unwrap_or_default();
         let act = policy::act(found.as_ref(), mode);
         self.write(&question, found.as_ref(), act, asked);
+        let offered: Vec<String> = cards
+            .iter()
+            .filter(|card| !matches!(card.kind, CardKind::Hands | CardKind::Thinking))
+            .map(|card| format!("{}: {}", card.id, card.available.as_str()))
+            .collect();
         tracing::info!(
             target: "dispatch",
-            "{id}: {} by {} — {}",
+            "{id}: {} by {} — {}; cards [{}]{}",
             found.as_ref().map_or(THINKING, |found| found.card.id.as_str()),
             found.as_ref().map_or("default", |found| found.step.as_str()),
-            act.as_str()
+            act.as_str(),
+            offered.join(", "),
+            not_asked.map(|why| format!("; the model not asked: {why}")).unwrap_or_default()
         );
         Decision { id, found, act }
     }
@@ -351,7 +365,13 @@ impl Dispatch {
             .person(task.person.as_deref())
             .channel(Channel::Chat)
             .until(now_ms() + ASK_MS)
-            .card(json!({ "ask": decision.id }))
+            // The panel says the question in its own language from the card; the text stays for the speaker and the
+            // phone (hand check 45: a Russian question under English buttons).
+            .card(json!({
+                "ask": decision.id,
+                "agent": found.card.kind == CardKind::Agent,
+                "title": found.card.title,
+            }))
             .idem(&format!("ask:{}", decision.id));
         match outbox.put(item) {
             Ok(id) => Some(id),
@@ -400,9 +420,10 @@ impl Dispatch {
         lock(&self.begun).remove(&device);
         lock(&self.asking).remove(&device);
         lock(&self.handed).remove(&device);
-        if self.settings.get(&DISPATCH_LIVE, None).unwrap_or_default() == Live::Off
-            || words::words_of(&task.text).is_none()
-        {
+        let off = self.settings.get(&DISPATCH_LIVE, None).unwrap_or_default() == Live::Off;
+        if off || words::words_of(&task.text).is_none() {
+            let why = if off { "dispatch.live is off" } else { "no words to decide on" };
+            tracing::info!(target: "dispatch", "{device}: not decided, {why}");
             self.settle(&device);
             return;
         }
@@ -424,6 +445,7 @@ impl Dispatch {
     /// What was done beside Thinking with the device's last phrase (R3), waited for while it is being decided: at most
     /// `LIVE_MS` and a little from the phrase, then nothing.
     pub async fn gate(&self, device: &str) -> Beside {
+        let waited = lock(&self.deciding).contains_key(device).then(now_ms);
         loop {
             let settled = self.settled.notified();
             tokio::pin!(settled);
@@ -434,6 +456,9 @@ impl Dispatch {
                 tracing::info!(target: "dispatch", "{device}: no decision in time, Thinking goes on");
                 break;
             }
+        }
+        if let Some(from) = waited {
+            tracing::info!(target: "dispatch", "{device}: Thinking waited {} ms for the decision", now_ms() - from);
         }
         let fresh = |at: u64| now_ms().saturating_sub(at) < BEGUN_MS;
         if let Some((work, _)) = lock(&self.begun).get(device).filter(|(_, at)| fresh(*at)) {

@@ -1,6 +1,6 @@
 //! The guide window beside System Settings («Разрешения», docs/plans/permissions.md; Mac only). The panel's «Открыть
 //! настройки» opens a Privacy & Security pane, and a small window of the app comes up at the right edge of the System
-//! Settings window and follows it while it moves: «Найдите DuoWave в списке и включите переключатель». Inside is the
+//! Settings window and follows it while it moves: «Откройте «Микрофон», найдите DuoWave и включите переключатель». Inside is the
 //! panel's page `#/guide/<item>` — the same address as the main window, so the same sign-in; it watches the item and
 //! asks for this window to close once the switch is on (`POST /api/v1/permissions/<item>/guide`).
 //!

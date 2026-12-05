@@ -68,7 +68,7 @@ export function SettingsPlace() {
         );
     const { Page } = current!;
     return (
-        <Frame nav={small ? undefined : nav}>
+        <Frame nav={small ? undefined : nav} page={`${current!.id}/${panel.link.item ?? ''}`}>
             {small && (
                 <div>
                     {/* A page of its own inside a page (the spend inside «Модель»): «‹» leads back to that page. */}

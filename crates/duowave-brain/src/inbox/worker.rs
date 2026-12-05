@@ -383,8 +383,24 @@ impl Worker {
                 Vec::new()
             }
             Ended::Retry(error) => {
-                tracing::info!(target: "inbox", "a turn of {} failed: {error}", turn.key);
-                self.inbox.fail(&ids, &error, now_ms()).given_up
+                let now = now_ms();
+                let failed = self.inbox.fail(&ids, &error, now);
+                match failed.next_at {
+                    Some(next) => tracing::info!(
+                        target: "inbox",
+                        "a turn of {} failed (try {}): {error}; the next try in {} s",
+                        turn.key,
+                        failed.tries,
+                        next.saturating_sub(now) / 1000
+                    ),
+                    None => tracing::info!(
+                        target: "inbox",
+                        "a turn of {} failed (try {}): {error}; no tries left",
+                        turn.key,
+                        failed.tries
+                    ),
+                }
+                failed.given_up
             }
             Ended::Fail(error) => {
                 tracing::info!(target: "inbox", "a turn of {} failed for good: {error}", turn.key);

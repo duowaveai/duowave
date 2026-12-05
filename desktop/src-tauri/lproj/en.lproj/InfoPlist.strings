@@ -1,0 +1,3 @@
+/* The system's permission prompts in English (Info.plist has the same texts). */
+"NSMicrophoneUsageDescription" = "DuoWave hears you when you press «Say» or the talk key, and when you record a voice.";
+"NSLocalNetworkUsageDescription" = "DuoWave finds the devices of your home on the local network and talks to them: speakers and your other computers.";

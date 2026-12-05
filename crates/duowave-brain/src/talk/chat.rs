@@ -1194,14 +1194,21 @@ fn worth_a_line(view: &RequestView) -> bool {
         && view.executor.as_deref() != Some("yandex")
 }
 
-/// The words of a work's change: its question, or the line of its end.
+/// The words of a work's change: its question, or its end. A finished work says its summary: the line of its end is
+/// made to be said aloud («…: готово. {summary} Подробности в пульте. Рассказать подробнее?»), and in the chat its card
+/// is right under it (hand check 46).
 fn line_of(work: &Work, change: &str) -> String {
     if change == "asks" {
         if let Some(question) = &work.question {
             return cut(&question.text);
         }
     }
+    let summary = work.result.as_ref().and_then(|result| result.summary.as_deref()).map(str::trim);
     match &work.result {
+        _ if work.state == WorkState::Done && summary.is_some_and(|summary| !summary.is_empty()) => {
+            cut(summary.unwrap_or_default())
+        }
+        _ if work.state == WorkState::Done => crate::tr!("Готово: {title}.", title = work.title),
         Some(result) if !result.line.trim().is_empty() => cut(&result.line),
         _ => match work.state {
             WorkState::Failed | WorkState::Interrupted => crate::tr!("Не получилось: {title}.", title = work.title),

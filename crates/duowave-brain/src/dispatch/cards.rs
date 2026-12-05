@@ -91,6 +91,16 @@ pub enum Available {
     Off,
 }
 
+impl Available {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Available::Here => "here",
+            Available::Wake => "wake",
+            Available::Off => "off",
+        }
+    }
+}
+
 /// What a mistake costs: the policy's thresholds go by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

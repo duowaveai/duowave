@@ -13,7 +13,7 @@ const en: Translation<typeof ru> = {
         return parts.length ? `${name}. ${parts.join(', ')}. Open the works` : `${name}. Open the works`;
     },
     waitingWord: (n: number) => (n === 1 ? 'waits for you' : 'wait for you'),
-    runningWords: (n: number) => `${n} ${n === 1 ? 'runs' : 'run'}`,
+    runningWords: (n: number) => `${n} running`,
     backTo: (label: string) => `Back: ${label}`,
     close: 'Close',
     more: 'More',

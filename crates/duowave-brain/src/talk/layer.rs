@@ -909,12 +909,33 @@ impl TalkLayer {
             }
             return;
         }
-        let again = self.works.of_target(executor, &began.target).is_some();
+        let before = self.works.of_target(executor, &began.target);
+        let again = before.is_some();
         // A work system's work (talk/systems.rs): its system by the target, begun outside when the layer did not ask.
         let system = (executor == super::systems::SYSTEM_EXECUTOR)
             .then(|| super::systems::system_of(&began.target).map(str::to_string))
             .flatten();
         let outside = system.is_some() && began.work.is_none();
+        // A session run by hand is one work, however many turns it takes (the live check of 05.12: one session was in
+        // «Работы» about 20 times): its next turn — or the same session seen again after a restart — opens it again.
+        if let Some(before) = before.filter(|before| outside && before.outside && !before.removed()) {
+            let title = began.title.clone();
+            if let Some(work) = self.works.update(&before.id, |work| {
+                work.state = WorkState::Working;
+                work.ended_at = None;
+                work.result = None;
+                work.question = None;
+                work.said_at = None;
+                // This turn's start: it is new on top of «Работы», and «12 мин» counts this turn.
+                work.started_at = now_ms();
+                if !title.trim().is_empty() {
+                    work.title = title;
+                }
+            }) {
+                self.told(&work, "working");
+            }
+            return;
+        }
         let kind = if system.is_some() { super::works::SYSTEM } else { APP };
         let work = self.works.create(NewWork {
             kind,
@@ -986,6 +1007,70 @@ impl TalkLayer {
         self.works.get(id).map(|work| work.started_at)
     }
 
+    /// Who does a work and where, as the block «Сейчас» says it: a system's work by the system's title, begun outside
+    /// or here, and its folder; a work in a work folder by the folder's name. None: the work's own face.
+    fn about_work(
+        &self,
+        systems: Option<&super::systems::SystemExecutor>,
+        work: &Work,
+        words: &super::pack::WorkWords,
+    ) -> Option<String> {
+        use super::pack::fill;
+        if work.kind == super::works::SYSTEM {
+            let (system, place) = systems?.about_work(work)?;
+            let mut marks = Vec::new();
+            if work.outside {
+                marks.push(words.system.now_outside.to_string());
+            }
+            if let Some(place) = place {
+                marks.push(fill(words.system.now_place, &[("place", &place)]));
+            }
+            return Some(if marks.is_empty() { system } else { format!("{system} ({})", marks.join(", ")) });
+        }
+        if work.kind == super::works::FOLDER {
+            let port = self.folders().and_then(|executor| executor.giving())?;
+            let id = port.folder_of(work.target.as_deref()?)?;
+            let name = port.folders().into_iter().find(|(folder, _)| *folder == id).map(|(_, name)| name)?;
+            return Some(fill(words.folder.face_in, &[("folder", &name)]));
+        }
+        None
+    }
+
+    /// The projects for the block «Сейчас»: the work folders and the places of the systems' works, each once, at most
+    /// `PROJECTS`.
+    fn projects(&self, systems: Option<&super::systems::SystemExecutor>) -> Vec<String> {
+        const PROJECTS: usize = 10;
+        let port = self.folders().and_then(|folders| folders.giving());
+        let others = port.as_ref().map(|port| port.other_names()).unwrap_or_default();
+        // A project card's line (step 2 of docs/plans/works-context.md): its name and the other names it is called by.
+        let mut names: Vec<String> = port
+            .map(|port| port.folders())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(id, name)| {
+                let other: Vec<&str> =
+                    others.iter().filter(|(of, _)| of == &id).map(|(_, other)| other.as_str()).collect();
+                if other.is_empty() {
+                    name
+                } else {
+                    format!("{name} ({})", other.join(", "))
+                }
+            })
+            .collect();
+        for place in systems.map(|systems| systems.places()).unwrap_or_default() {
+            let lower = place.to_lowercase();
+            let named = |name: &String| {
+                let name = name.to_lowercase();
+                name == lower || name.starts_with(&format!("{lower} ("))
+            };
+            if !names.iter().any(named) {
+                names.push(place);
+            }
+        }
+        names.truncate(PROJECTS);
+        names
+    }
+
     /// The block «Сейчас» for a device, in the language given (the character's).
     pub fn now(&self, device: &str, lang: Lang) -> String {
         let works = self.home_works(device);
@@ -1005,7 +1090,21 @@ impl TalkLayer {
         let door = self.door.is_open(device);
         let now = now_ms();
         let written = self.outbox.get().and_then(Weak::upgrade).map(|outbox| outbox.now_lines(now)).unwrap_or_default();
-        let sources = Sources { works: &works, doing: &doing, desk: &desk, door, written: &written, now };
+        // Who does each work and where, and the projects: the registry's systems, whichever are connected — none,
+        // one or several (docs/plans/works-context.md, the index).
+        let systems = self.systems();
+        let about = |work: &Work| self.about_work(systems.as_deref(), work, words);
+        let projects = self.projects(systems.as_deref());
+        let sources = Sources {
+            works: &works,
+            doing: &doing,
+            desk: &desk,
+            door,
+            written: &written,
+            about: &about,
+            projects: &projects,
+            now,
+        };
         let block = now::block(pack::of(lang), &sources);
         // The chat's last files: their names stay known after the history starts over (docs/plans/chat-attach.md).
         let files = self.chat_files(device);

@@ -79,6 +79,9 @@ const ACCESS_ENDS: &str = "access.endsAt";
 const DEFAULTS_PREFIX: &str = "defaults.";
 const DEFAULTS_FAST: &str = "defaults.fast";
 const DEFAULTS_SMART: &str = "defaults.smart";
+/// The plan's models its service says see pictures (DuoWave's `capabilities.vision`), as a JSON list: replaced at each
+/// sign-in with the rest of the service's word.
+const DEFAULTS_SEEING: &str = "defaults.seeing";
 /// The provider's own wait for the first phrase, whole seconds, kept in its `options` (the panel's «Ждать первого
 /// слова»): unset — its preset's (`first_word_ms`), else LLM_TIMEOUT_MS.
 const FIRST_WORD: &str = "firstWordS";
@@ -895,6 +898,9 @@ impl BrainService {
             .filter(|(name, _)| !name.starts_with(ACCESS_PREFIX) && !name.starts_with(DEFAULTS_PREFIX))
             .map(|(n, v)| (n.clone(), v.clone()))
             .collect();
+        if let Some(seeing) = &grant.seeing {
+            options.insert(DEFAULTS_SEEING.into(), json!(seeing).to_string());
+        }
         for (name, model) in [(DEFAULTS_FAST, &grant.fast), (DEFAULTS_SMART, &grant.smart)] {
             if let Some(model) = model.as_ref().filter(|model| !model.is_empty()) {
                 options.insert(name.into(), model.clone());
@@ -1485,6 +1491,7 @@ impl BrainService {
             cloud: cloud_now(row, seen),
             backup: None,
             first_word_ms: Some(self.first_word_ms(row)),
+            pictures: sees_on_row(row, model),
         }
     }
 
@@ -2008,6 +2015,16 @@ fn speaking(slot: ModelSlot, cell: &ProviderCell, backup: bool) -> ModelSlot {
     ModelSlot { client, ..slot }
 }
 
+/// Whether a provider's model sees pictures (dialog/llm/sight.rs): what its service said of its models (DuoWave's
+/// `capabilities.vision`), else the model's name. DuoWave's models before it said so are taken as blind.
+fn sees_on_row(row: &ProviderRow, model: &str) -> bool {
+    if let Some(seeing) = row.options.get(DEFAULTS_SEEING) {
+        let seeing: Vec<String> = serde_json::from_str(seeing).unwrap_or_default();
+        return seeing.iter().any(|seeing| seeing == model);
+    }
+    row.preset != super::presets::DUOWAVE_PRESET && crate::dialog::llm::sight::sees_by_name(row.kind.provider(), model)
+}
+
 /// The words as a model: none may be asked, and they say why at once.
 fn words_slot(phrase: String) -> ModelSlot {
     ModelSlot {
@@ -2019,6 +2036,7 @@ fn words_slot(phrase: String) -> ModelSlot {
         cloud: false,
         backup: None,
         first_word_ms: None,
+        pictures: false,
     }
 }
 

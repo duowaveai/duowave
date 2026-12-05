@@ -565,13 +565,15 @@ jobs:
             node scripts/release/verify-sig.mjs --version "${GITHUB_REF_NAME}" $(ls release/*.sig | sed 's/\.sig$//')
           fi
       # The feed: the gateway's signed archives and the app's; none signed, none. An urgent release carries
-      # critical_below from scripts/release/critical.txt.
+      # critical_below from scripts/release/critical.txt, and "What's new" the headlines of this version's part of
+      # CHANGELOG.md (notes.mjs; the panel shows them under the update, issue #15).
       - name: latest.json
         run: |
           if ls release/*.tar.gz.sig >/dev/null 2>&1; then
+            node scripts/release/notes.mjs "${GITHUB_REF_NAME}" > notes.txt
             # Written beside the folder, then moved in: the shell creates the output file before node runs, and inside
             # release/ feed.mjs would read that empty file as the app's own latest.json.
-            node scripts/release/feed.mjs release "${GITHUB_REF_NAME}" "https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}" > latest.json
+            node scripts/release/feed.mjs release "${GITHUB_REF_NAME}" "https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}" notes.txt > latest.json
             mv latest.json release/latest.json
           else
             echo "no signatures (no TAURI_SIGNING_PRIVATE_KEY): no feed in this release"

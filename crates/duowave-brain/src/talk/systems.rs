@@ -53,6 +53,12 @@ fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
     lock.write().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A place as a person names it: the folder's last name («projects/site» → «site»); a name stays itself.
+pub fn folder_name(place: &str) -> String {
+    let trimmed = place.trim().trim_end_matches(['/', '\\']);
+    trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed).to_string()
+}
+
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
@@ -215,6 +221,8 @@ struct Known {
     line: Option<String>,
     outcome: Option<Outcome>,
     usd_micro: Option<u64>,
+    /// Where it works, as the system said: a folder (docs/plans/works-context.md, the index).
+    place: Option<String>,
 }
 
 /// The executor of the works of every system but ours.
@@ -273,6 +281,18 @@ fn beside(future: impl std::future::Future<Output = ()> + Send + 'static) {
 }
 
 impl SystemExecutor {
+    /// Who a work is given to after «Передала», in the line's language: DuoWave's own agent by the pack's word
+    /// («агенту», «the agent»), another system by its form (`who_to`).
+    pub fn to_in(&self, work: &Work, pack: &pack::Pack) -> Option<String> {
+        let system = work.target.as_deref().and_then(system_of).or(work.system.as_deref())?;
+        let about = self.systems.get(system)?.about();
+        Some(match about.to {
+            Some(_) if about.plug == "agent-link" => pack.work.system.agent_to.to_string(),
+            Some(to) => to,
+            None => about.title,
+        })
+    }
+
     /// The executor joins the layer and hears every system of the registry; with `poll`, the systems that list their
     /// works are asked every minute for those begun by hand (none in tests: they would list this computer's own).
     pub fn new(layer: &Arc<super::TalkLayer>, systems: &Arc<Systems>, poll: bool) -> Arc<SystemExecutor> {
@@ -331,12 +351,27 @@ impl SystemExecutor {
                 let known = locked(&self.known).get(&target).map(|known| known.state);
                 match known {
                     None if seen.outside && seen.state.going() => self.heard(&id, SystemEvent::Began { seen }),
+                    // A session run by hand that ended and works again — its next turn — is a work again: the layer
+                    // makes it one more run of the same thing (the live check of 05.12: busy sessions stayed out of
+                    // «Работы» until a restart).
+                    Some(state) if !state.going() && seen.outside && seen.state.going() => {
+                        self.heard(&id, SystemEvent::Began { seen })
+                    }
                     Some(state) if state.going() && !seen.state.going() => {
                         self.heard(&id, SystemEvent::State { work: seen.id, state: seen.state, line: seen.line })
                     }
                     _ => {}
                 }
             }
+        }
+        // The folders sessions run in: the helper makes project cards of those seen twice.
+        let places = self.places_seen_twice();
+        if places.is_empty() {
+            return;
+        }
+        if let Some(port) = self.layer.upgrade().and_then(|layer| layer.folders()).and_then(|folders| folders.giving())
+        {
+            port.seen_places(places);
         }
     }
 
@@ -437,11 +472,22 @@ impl SystemExecutor {
     /// A system that takes works with no folder, said in a phrase: its title or a name, as whole words or by the stems
     /// of its words («попроси Гермеса» — «Гермес»).
     pub fn anywhere_in(&self, phrase: &str) -> Option<String> {
+        self.named_by(phrase, |can| can.anywhere && can.start)
+    }
+
+    /// Any system of the registry said in a phrase, by its title or a name — whatever it can: Claude Code run by
+    /// hand, bb, T3 Code, an agent, the systems of cards to come («как там клод код», «что у бэбэ»). Ours is not one:
+    /// «DuoWave» is the home itself. None with no system connected.
+    pub fn said_in(&self, phrase: &str) -> Option<String> {
+        self.named_by(phrase, |_| true)
+    }
+
+    fn named_by(&self, phrase: &str, fits: impl Fn(&super::system::Can) -> bool) -> Option<String> {
         let said = super::work_tools::stems(phrase);
         let words = format!(" {} ", crate::memory::text::normalize(phrase));
         self.systems.all().into_iter().find_map(|system| {
             let (about, can) = (system.about(), system.can());
-            if about.id == DUOWAVE || !can.anywhere || !can.start {
+            if about.id == DUOWAVE || !fits(&can) {
                 return None;
             }
             let mut names = std::iter::once(about.title.clone()).chain(about.names.iter().cloned());
@@ -455,6 +501,44 @@ impl SystemExecutor {
             });
             named.then_some(about.id)
         })
+    }
+
+    /// Who does a work and where, for the block «Сейчас» (docs/plans/works-context.md, the index): the system's title
+    /// and the folder's name — the work folder it was given in, or the place the system named. None: not a system's
+    /// work, or a system no longer there.
+    pub fn about_work(&self, work: &super::works::Work) -> Option<(String, Option<String>)> {
+        let target = work.target.as_deref()?;
+        let system = self.systems.get(system_of(target)?)?;
+        let folder = locked(&self.in_folder).get(&work.id).cloned().or_else(|| {
+            let known = locked(&self.known);
+            let real =
+                locked(&self.ids).get(target).map(|id| format!("{}/{id}", system_of(target).unwrap_or_default()));
+            known.get(target).or_else(|| real.and_then(|real| known.get(&real))).and_then(|known| known.place.clone())
+        });
+        Some((system.about().title, folder.map(|place| folder_name(&place))))
+    }
+
+    /// The places the systems' works were in since the start: the projects a person names («в лендинге», «в
+    /// дуовейве»), by name, each once. Empty with no system connected.
+    pub fn places(&self) -> Vec<String> {
+        let mut places: Vec<String> = Vec::new();
+        for name in locked(&self.known).values().filter_map(|known| known.place.as_deref()).map(folder_name) {
+            if !places.contains(&name) {
+                places.push(name);
+            }
+        }
+        places.sort();
+        places
+    }
+
+    /// The folders (whole paths) that two sessions or more ran in: they may become project cards (step 2 of
+    /// docs/plans/works-context.md). A folder seen once is not a project yet.
+    pub fn places_seen_twice(&self) -> Vec<String> {
+        let mut counted: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        for place in locked(&self.known).values().filter_map(|known| known.place.clone()) {
+            *counted.entry(place).or_default() += 1;
+        }
+        counted.into_iter().filter(|(_, seen)| *seen >= 2).map(|(place, _)| place).collect()
     }
 
     /// The registry this executor leads the works of.
@@ -528,6 +612,7 @@ impl SystemExecutor {
             line: None,
             outcome: None,
             usd_micro: None,
+            place: None,
         });
         change(entry);
     }
@@ -546,6 +631,9 @@ impl SystemExecutor {
                 self.keep(&at, |known| {
                     known.state = seen.state;
                     known.line = seen.line.clone();
+                    if seen.place.is_some() {
+                        known.place = seen.place.clone();
+                    }
                 });
                 // A work begun here is reported by its start; one begun outside is new to the layer.
                 if seen.outside {
@@ -1012,10 +1100,20 @@ impl super::TalkLayer {
         let executor = self.systems().ok_or_else(|| Refusal::Failed("no work systems".into()))?;
         let pack = pack::of(self.lang(&origin.device));
         if let Some(refused) = self.agent_refused(&origin, AgentReach::NoFolder, pack.work.system.agent_admin_only) {
+            tracing::info!(target: "talk", "{system}: a task refused, not the home's admin");
             return Err(Refusal::Said(refused));
         }
-        let work = self.begin_anywhere(origin, system, task, None)?;
-        let who = executor.who_to(&work).unwrap_or_else(|| system.to_string());
+        let work = match self.begin_anywhere(origin, system, task, None) {
+            Ok(work) => {
+                tracing::info!(target: "talk", "{system}: a task begun as work {}", work.id);
+                work
+            }
+            Err(refusal) => {
+                tracing::info!(target: "talk", "{system}: a task refused: {refusal:?}");
+                return Err(refusal);
+            }
+        };
+        let who = executor.to_in(&work, pack).unwrap_or_else(|| system.to_string());
         Ok(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
     }
 
@@ -1030,8 +1128,8 @@ impl super::TalkLayer {
     pub fn given_said(&self, device: &str, work: &str) -> Option<String> {
         let work = self.works.get(work)?;
         let system = work.system.clone().unwrap_or_default();
-        let who = self.systems().and_then(|executor| executor.who_to(&work)).unwrap_or(system);
         let pack = pack::of(self.lang(device));
+        let who = self.systems().and_then(|executor| executor.to_in(&work, pack)).unwrap_or(system);
         Some(fill(pack.work.system.given, &[("system", &who), ("title", &work.title)]))
     }
 
@@ -1046,7 +1144,12 @@ impl super::TalkLayer {
         task: &str,
         title: Option<&str>,
     ) -> Result<Work, super::work_tools::Refusal> {
-        self.begin_anywhere(origin, system, task, title)
+        let begun = self.begin_anywhere(origin, system, task, title);
+        match &begun {
+            Ok(work) => tracing::info!(target: "talk", "{system}: its own work {} begun", work.id),
+            Err(refusal) => tracing::info!(target: "talk", "{system}: its own work refused: {refusal:?}"),
+        }
+        begun
     }
 
     fn begin_anywhere(
@@ -1208,7 +1311,7 @@ impl super::TalkLayer {
         };
         let next = self.works.update(&next.id, |next| next.target = Some(started.target.clone())).unwrap_or(next);
         self.told(&next, "started");
-        let who = executor.who_to(&next).unwrap_or(system);
+        let who = executor.to_in(&next, pack).unwrap_or(system);
         Some(Ok((fill(pack.work.system.follows, &[("system", &who), ("title", &next.title)]), next)))
     }
 
@@ -1450,6 +1553,39 @@ mod tests {
         until("done", || layer.works().get(&work_id).is_some_and(|work| work.state == WorkState::Done)).await;
         let line = layer.works().get(&work_id).unwrap().result.unwrap().line;
         assert!(line.contains("Опечатка поправлена."), "{line}");
+    }
+
+    /// A session run by hand works again after its turn ended: the next poll makes it a work again (the live check
+    /// of 05.12, docs/plans/works-context.md). And «Сейчас» says whose it is and where.
+    #[tokio::test]
+    async fn a_session_busy_again_is_its_work_again_and_says_its_system_and_place() {
+        let (layer, system) = env(StandIn::full("claude-code"));
+        let id = system.begin_outside("Анализ видео");
+        let target = format!("claude-code/{id}");
+        until("the outside work", || layer.works().of_target(SYSTEM_EXECUTOR, &target).is_some()).await;
+        let first = layer.works().of_target(SYSTEM_EXECUTOR, &target).unwrap();
+        let executor = layer.systems().expect("the systems' executor");
+        assert_eq!(
+            executor.about_work(&first),
+            Some(("Stand-in claude-code".to_string(), Some("p1".to_string()))),
+            "the system's title and its place"
+        );
+        assert_eq!(executor.places(), vec!["p1".to_string()]);
+        assert!(executor.places_seen_twice().is_empty(), "one session is not a project yet");
+        let second = system.begin_outside("Второй разговор");
+        until("the second", || layer.works().of_target(SYSTEM_EXECUTOR, &format!("claude-code/{second}")).is_some())
+            .await;
+        assert_eq!(executor.places_seen_twice().len(), 1, "two sessions in one folder: a project");
+        system.end(&id, SystemState::Ready, "Готово.");
+        until("done", || layer.works().get(&first.id).is_some_and(|work| work.state == WorkState::Done)).await;
+        system.busy_again(&id);
+        executor.poll().await;
+        // The same work opens again: one session is one work in «Работы», however many turns it takes.
+        until("the work again", || layer.works().get(&first.id).is_some_and(|work| work.going())).await;
+        assert_eq!(layer.works().of_thing(SYSTEM_EXECUTOR, &target).len(), 1, "no second work of the session");
+        let now = layer.now(crate::talk::COMPUTER, crate::memory::text::Lang::Ru);
+        assert!(now.contains("Stand-in claude-code (начата не здесь, папка «p1») «Анализ видео»"), "{now}");
+        assert!(now.contains("Проекты: p1."), "{now}");
     }
 
     /// A system that cannot take words or stop is not asked to: the flags hold.

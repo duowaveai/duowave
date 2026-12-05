@@ -567,6 +567,8 @@ pub fn search_path() -> Vec<PathBuf> {
             format!("{home}/.cargo/bin"),
             format!("{home}/.opencode/bin"),
             format!("{home}/.factory/bin"),
+            // bb's installer puts its launcher here (the live check of 05.12: «bb не найден» while it was installed).
+            format!("{home}/.bb/bin"),
         ];
         for dir in extra {
             let dir = PathBuf::from(dir);

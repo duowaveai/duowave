@@ -831,8 +831,26 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 
 /* ─── Settings frame ───────────────────────────────────────────── */
 .k-frame { flex: 1 1 auto; width: 100%; max-width: 1080px; margin: 0 auto; box-sizing: border-box; padding: 24px 24px 0; display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; }
-.k-frame-nav { flex: 1 1 240px; max-width: 280px; display: flex; flex-direction: column; gap: 2px; position: sticky; top: calc(var(--k-top-h) + 8px); }
+.k-frame-nav { flex: 1 1 240px; max-width: 280px; display: flex; flex-direction: column; gap: 2px; }
 .k-frame-page { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; gap: 20px; padding-bottom: 24px; }
+/* The menu beside a page stands still: the body does not scroll, the page scrolls in its own column and the menu in
+   its own when it is longer than the window. A sticky menu in the body's scroll went up and down from page to page
+   (hand checks 47 and of 05.12). On a phone the caller shows one of them, and the body scrolls as everywhere. */
+@media (min-width: 761px) {
+    .k-shell-body:has(> .k-frame > .k-frame-nav) { overflow: hidden; -webkit-mask-image: none; mask-image: none; }
+    .k-frame:has(> .k-frame-nav) { flex-wrap: nowrap; min-height: 0; align-items: stretch; padding-bottom: 0; }
+    .k-frame:has(> .k-frame-nav) > .k-frame-nav,
+    .k-frame:has(> .k-frame-nav) > .k-frame-page {
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+        mask-image: linear-gradient(to bottom, #000 calc(100% - 20px), transparent);
+    }
+    .k-frame:has(> .k-frame-nav) > .k-frame-nav { scrollbar-width: none; padding-bottom: 24px; box-sizing: border-box; }
+    .k-frame:has(> .k-frame-nav) > .k-frame-nav::-webkit-scrollbar { display: none; }
+    .k-frame:has(> .k-frame-nav) > .k-frame-page { scrollbar-gutter: stable; }
+}
 .k-nav-item {
     display: flex;
     align-items: center;
@@ -1008,7 +1026,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
         animation-name: k-rise;
     }
     .k-frame { padding: 12px 12px 24px; gap: 16px; }
-    .k-frame-nav { max-width: none; position: static; gap: 8px; }
+    .k-frame-nav { max-width: none; gap: 8px; }
     .k-nav-block { display: flex; flex-direction: column; gap: 6px; }
     .k-nav-set { display: flex; flex-direction: column; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
     .k-nav-set > .k-nav-item { min-height: 48px; padding: 0 12px 0 14px; border-radius: 0; font-size: 15px; line-height: 22px; font-weight: 400; background: transparent; }

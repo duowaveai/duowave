@@ -7,6 +7,7 @@ pub mod limits;
 pub mod llm_client;
 pub mod openai_chat;
 pub mod openai_responses;
+pub mod sight;
 pub mod sse;
 pub mod unreachable;
 

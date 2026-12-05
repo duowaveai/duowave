@@ -4,12 +4,12 @@ import type ru from '../ru/places';
 
 const en: Translation<typeof ru> = {
     groupDevice: 'Device',
-    groupAccess: 'Access and look',
+    groupAccess: 'Access and appearance',
     groupSystem: 'System',
     talkTitle: 'How to talk to DuoWave',
     readyTitle: 'Readiness',
     micTitle: 'Microphone',
-    nameTitle: 'Name and look',
+    nameTitle: 'Name and appearance',
     nameAbout: 'what the speaker is called in the panel and in the top bar; the look is its model and color',
     change: 'Change',
     modeTitle: 'Who answers',
@@ -131,7 +131,7 @@ const en: Translation<typeof ru> = {
     pageAccess: 'People and access',
     pageAccessSub: 'who signs in, passwords, your own sign-in',
     pageLook: 'Appearance',
-    pageLookSub: 'theme, light and dark, look',
+    pageLookSub: 'theme, light and dark',
     pageUpdates: 'Updates and backups',
     pageUpdatesSub: 'DuoWave version, settings backups',
     pageHistory: 'Conversation history',

@@ -9,7 +9,8 @@
 //!
 //! The items exist only in the desktop app (`DUOWAVE_MANAGED=desktop`): a gateway without it has no person at its screen
 //! to ask. The panel's step «Разрешения» comes before the station search, and on a Mac nothing knocks on the home
-//! network before it: the announcer waits for the network to be asked (`hold_until_asked`).
+//! network before it: the announcer waits until the home has a speaker or another computer, or the person begins
+//! connecting one (`hold_until_asked`).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -180,32 +181,26 @@ pub fn network_waiting() -> bool {
     NETWORK.load(Ordering::SeqCst) == WAITING
 }
 
-/// What the stored mark and the database say at a start: `Some(true)` — asked, `Some(false)` — a fresh install still
-/// to be asked, None — nothing stored yet. With nothing stored, a gateway somebody already uses (an account exists:
-/// set up before this version) counts as asked — nothing changes for an existing home; a gateway nobody set up yet is
-/// a fresh install.
-pub fn asked_at_start(stored: Option<bool>, accounts: usize) -> bool {
-    stored.unwrap_or(accounts > 0)
-}
+/// How often a waiting announcer looks again whether the home has a device now: a station that connects in by itself
+/// (a home copied here, a station set up from its own panel) starts it without a search on this screen.
+const DEVICES_EVERY: Duration = Duration::from_secs(30);
 
 /// The announcer's gate (home/announce.rs): in the macOS desktop app on macOS 15 and later, nothing goes to the home
-/// network until the person was asked — the system's window must come after the step «Разрешения» explains it, not at
-/// the app's first start with no word. Elsewhere it returns at once.
-pub async fn hold_until_asked(settings: &crate::settings::SettingsService, db: &crate::storage::Db, desktop: bool) {
+/// network while the home has no device there to talk to and the person has not begun connecting one (owner, 05.12:
+/// the computer-only home is never asked about the local network). `devices` says whether the home has a speaker or
+/// another computer now; the person begins connecting one by a search, the step «Разрешения» or the banner
+/// (`network_asked`). Elsewhere it returns at once.
+pub async fn hold_until_asked(
+    settings: &crate::settings::SettingsService,
+    desktop: bool,
+    devices: impl Fn() -> bool + Send,
+) {
     if !desktop || !has_local_network_gate() {
         NETWORK.store(OPEN, Ordering::SeqCst);
         return;
     }
-    let stored = settings.get(&crate::settings::definitions::LOCAL_NETWORK_ASKED, None);
-    let accounts = db
-        .with(|c| c.query_row("SELECT count(*) FROM users", [], |row| row.get::<_, i64>(0)))
-        .map(|count| count.max(0) as usize)
-        .unwrap_or(1);
-    let asked = asked_at_start(stored, accounts);
-    if stored.is_none() {
-        let _ = settings.seed(&crate::settings::definitions::LOCAL_NETWORK_ASKED, &asked);
-    }
-    if asked {
+    if devices() {
+        tracing::info!(target: "home", "announce: the home has a speaker or another computer — announcing");
         NETWORK.store(ASKED, Ordering::SeqCst);
         return;
     }
@@ -218,16 +213,22 @@ pub async fn hold_until_asked(settings: &crate::settings::SettingsService, db: &
             return;
         }
     }
-    tracing::info!(target: "home", "announce: waits until the person is asked about the home network (step «Разрешения»)");
+    tracing::info!(
+        target: "home",
+        "announce: waits — no speaker or other computer at home, and nobody began connecting one"
+    );
     while network_waiting() {
         let asked = NETWORK_ASKED.notified();
         if !network_waiting() {
             break;
         }
-        asked.await;
+        if tokio::time::timeout(DEVICES_EVERY, asked).await.is_err() && devices() {
+            tracing::info!(target: "home", "announce: a device joined the home — announcing");
+            network_asked();
+        }
     }
     let _ = settings.set(&crate::settings::definitions::LOCAL_NETWORK_ASKED, &true, None);
-    tracing::info!(target: "home", "announce: the person was asked about the home network — announcing");
+    tracing::info!(target: "home", "announce: the home network is needed now — announcing");
 }
 
 // ─── The items ─────────────────────────────────────────────────
@@ -329,9 +330,16 @@ pub fn action_of(item: Item, state: State) -> Option<Action> {
 pub fn settings_url(item: Item) -> Option<&'static str> {
     if cfg!(target_os = "macos") {
         match item {
-            Item::Microphone => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"),
-            // The Local Network pane's own anchor (macOS 15); a system that does not know it opens Privacy & Security.
-            Item::LocalNetwork => Some("x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"),
+            // System Settings' own pane address (macOS 13 and later, the app's least): the old System Preferences'
+            // `com.apple.preference.security?…` brought up the list of Privacy & Security, not the pane (hand check
+            // 45, 05.12, macOS 26).
+            Item::Microphone => {
+                Some("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Microphone")
+            }
+            // The Local Network pane (macOS 15); a system that does not know it opens Privacy & Security.
+            Item::LocalNetwork => {
+                Some("x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork")
+            }
             _ => None,
         }
     } else if cfg!(windows) {
@@ -368,14 +376,6 @@ mod tests {
         assert_eq!(major_of("26.0"), Some(26));
         assert_eq!(major_of("14"), Some(14));
         assert_eq!(major_of(""), None);
-    }
-
-    #[test]
-    fn an_existing_gateway_counts_as_asked_and_a_fresh_one_waits() {
-        assert!(asked_at_start(None, 1), "an account exists: set up before this version — announce as before");
-        assert!(!asked_at_start(None, 0), "nobody set it up yet: a fresh install waits for the step");
-        assert!(asked_at_start(Some(true), 0));
-        assert!(!asked_at_start(Some(false), 3), "the mark written at the first start stays until the person is asked");
     }
 
     #[test]

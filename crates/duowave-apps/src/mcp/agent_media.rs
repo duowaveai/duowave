@@ -192,6 +192,106 @@ impl Kind {
     }
 }
 
+/// The way out to an address on the internet, for what DuoWave takes itself (a card's picture, a page Thinking reads):
+/// every address on the way, the redirects too, resolved and judged by utils/net_guard.rs, the connection held to the
+/// addresses judged, straight and by no proxy, with no cookies and no referer.
+#[derive(Clone, Copy)]
+pub struct Guard {
+    /// This computer's own addresses now: refused as the home network is.
+    pub own_addresses: fn() -> Vec<IpAddr>,
+    /// The checks alone: a server at 127.0.0.1, by plain http, counts as the internet.
+    pub loopback: bool,
+}
+
+impl Guard {
+    /// The answer at an address: the redirects followed by hand, each judged before it is reached, five at most; the
+    /// address that answered with it.
+    pub async fn get(&self, start: Url, accept: &str) -> Result<(Url, reqwest::Response), String> {
+        let mut url = start;
+        let mut redirects = 0;
+        loop {
+            // Nothing of a person's goes with the request: no name and password in the address.
+            let _ = url.set_username("");
+            let _ = url.set_password(None);
+            let client = self.client_for(&url).await?;
+            let response = client
+                .get(url.clone())
+                .header(reqwest::header::ACCEPT, accept)
+                .send()
+                .await
+                .map_err(|error| not_downloaded(&url, &error))?;
+            if !response.status().is_redirection() {
+                return Ok((url, response));
+            }
+            let next = response
+                .headers()
+                .get(reqwest::header::LOCATION)
+                .and_then(|location| location.to_str().ok())
+                .and_then(|location| url.join(location).ok())
+                .ok_or_else(|| answered(response.status()))?;
+            redirects += 1;
+            if redirects > REDIRECTS_MAX {
+                return Err(crate::tr!("Слишком много переадресаций: больше {most}.", most = REDIRECTS_MAX));
+            }
+            url = next;
+        }
+    }
+
+    /// A client for one address: its scheme checked, its host's addresses judged, and its connection held to them.
+    async fn client_for(&self, url: &Url) -> Result<reqwest::Client, String> {
+        let plain_here =
+            self.loopback && url.scheme() == "http" && matches!(url.host(), Some(Host::Ipv4(ip)) if ip.is_loopback());
+        if url.scheme() != "https" && !plain_here {
+            return Err(not_https(url.as_str()));
+        }
+        let host = url.host_str().unwrap_or_default().to_string();
+        let port = url.port_or_known_default().ok_or_else(|| not_https(url.as_str()))?;
+        let ips: Vec<IpAddr> = match url.host() {
+            Some(Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
+            Some(Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
+            Some(Host::Domain(name)) => {
+                if net_guard::local_name(name) {
+                    return Err(at_home(&host));
+                }
+                let found = tokio::net::lookup_host((name, port))
+                    .await
+                    .map_err(|error| crate::tr!("Не найти {host}: {error}", host = host, error = error))?;
+                found.map(|address| address.ip()).collect()
+            }
+            None => return Err(not_https(url.as_str())),
+        };
+        self.judge(&host, &ips)?;
+        let mut builder = crate::utils::http::client_builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .referer(false)
+            .https_only(!plain_here)
+            .dns_resolver(NoLookup);
+        if let Some(Host::Domain(name)) = url.host() {
+            let addresses: Vec<SocketAddr> = ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect();
+            builder = builder.resolve_to_addrs(name, &addresses);
+        }
+        builder.build().map_err(|error| not_downloaded(url, &error))
+    }
+
+    /// Every address of a host judged: none in the home network, on this computer or a station, none of this
+    /// computer's own. One refused refuses the host, since the connection may go to any of them.
+    pub fn judge(&self, host: &str, ips: &[IpAddr]) -> Result<(), String> {
+        if ips.is_empty() {
+            return Err(crate::tr!("Не найти {host}: {error}", host = host, error = "no address"));
+        }
+        let own: Vec<IpAddr> = (self.own_addresses)().into_iter().map(|ip| ip.to_canonical()).collect();
+        let refused = |ip: &IpAddr| {
+            let ip = ip.to_canonical();
+            !(self.loopback && ip.is_loopback()) && (net_guard::refused(ip) || own.contains(&ip))
+        };
+        if ips.iter().any(refused) {
+            return Err(at_home(host));
+        }
+        Ok(())
+    }
+}
+
 /// The resolver for every name but the one judged: none. A name the judge has not seen is never looked up.
 struct NoLookup;
 
@@ -360,34 +460,8 @@ impl AgentMedia {
     /// The way to the bytes, address by address, each judged before it is reached; then the bytes, into the work's
     /// folder under a safe name.
     async fn fetch(&self, work: &str, folder: &Path, start: Url, want: Want) -> Result<Taken, String> {
-        let mut url = start.clone();
-        let mut redirects = 0;
-        let mut response = loop {
-            // Nothing of a person's goes with the request: no name and password in the address.
-            let _ = url.set_username("");
-            let _ = url.set_password(None);
-            let client = self.client_for(&url).await?;
-            let response = client
-                .get(url.clone())
-                .header(reqwest::header::ACCEPT, want.accept())
-                .send()
-                .await
-                .map_err(|error| not_downloaded(&url, &error))?;
-            if !response.status().is_redirection() {
-                break response;
-            }
-            let next = response
-                .headers()
-                .get(reqwest::header::LOCATION)
-                .and_then(|location| location.to_str().ok())
-                .and_then(|location| url.join(location).ok())
-                .ok_or_else(|| answered(response.status()))?;
-            redirects += 1;
-            if redirects > REDIRECTS_MAX {
-                return Err(crate::tr!("Слишком много переадресаций: больше {most}.", most = REDIRECTS_MAX));
-            }
-            url = next;
-        };
+        let guard = Guard { own_addresses: self.own_addresses, loopback: self.loopback };
+        let (url, mut response) = guard.get(start.clone(), want.accept()).await?;
         if !response.status().is_success() {
             return Err(answered(response.status()));
         }
@@ -433,58 +507,10 @@ impl AgentMedia {
         Ok(Taken { address: copy_address(work, &name)?, size: Some(size) })
     }
 
-    /// A client for one address: its scheme checked, its host's addresses judged, and its connection held to them.
-    async fn client_for(&self, url: &Url) -> Result<reqwest::Client, String> {
-        let plain_here =
-            self.loopback && url.scheme() == "http" && matches!(url.host(), Some(Host::Ipv4(ip)) if ip.is_loopback());
-        if url.scheme() != "https" && !plain_here {
-            return Err(not_https(url.as_str()));
-        }
-        let host = url.host_str().unwrap_or_default().to_string();
-        let port = url.port_or_known_default().ok_or_else(|| not_https(url.as_str()))?;
-        let ips: Vec<IpAddr> = match url.host() {
-            Some(Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
-            Some(Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
-            Some(Host::Domain(name)) => {
-                if net_guard::local_name(name) {
-                    return Err(at_home(&host));
-                }
-                let found = tokio::net::lookup_host((name, port))
-                    .await
-                    .map_err(|error| crate::tr!("Не найти {host}: {error}", host = host, error = error))?;
-                found.map(|address| address.ip()).collect()
-            }
-            None => return Err(not_https(url.as_str())),
-        };
-        self.judge(&host, &ips)?;
-        let mut builder = crate::utils::http::client_builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .referer(false)
-            .https_only(!plain_here)
-            .dns_resolver(NoLookup);
-        if let Some(Host::Domain(name)) = url.host() {
-            let addresses: Vec<SocketAddr> = ips.iter().map(|ip| SocketAddr::new(*ip, port)).collect();
-            builder = builder.resolve_to_addrs(name, &addresses);
-        }
-        builder.build().map_err(|error| not_downloaded(url, &error))
-    }
-
-    /// Every address of a host judged: none in the home network, on this computer or a station, none of this
-    /// computer's own. One refused refuses the host, since the connection may go to any of them.
+    /// Every address of a host judged (`Guard::judge`).
+    #[cfg(test)]
     fn judge(&self, host: &str, ips: &[IpAddr]) -> Result<(), String> {
-        if ips.is_empty() {
-            return Err(crate::tr!("Не найти {host}: {error}", host = host, error = "no address"));
-        }
-        let own: Vec<IpAddr> = (self.own_addresses)().into_iter().map(|ip| ip.to_canonical()).collect();
-        let refused = |ip: &IpAddr| {
-            let ip = ip.to_canonical();
-            !(self.loopback && ip.is_loopback()) && (net_guard::refused(ip) || own.contains(&ip))
-        };
-        if ips.iter().any(refused) {
-            return Err(at_home(host));
-        }
-        Ok(())
+        Guard { own_addresses: self.own_addresses, loopback: self.loopback }.judge(host, ips)
     }
 
     /// Where a path of the built-in agent's machine is in the home folder: the built-in agent's only, in its shared

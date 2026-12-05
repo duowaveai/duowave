@@ -373,6 +373,8 @@ pub struct FolderWorks {
     /// The router's door before each run: the model and the step of the budget (app.rs). None — the folder's model
     /// and stage 3's ceiling, as before the door (tests).
     pub(crate) door: std::sync::OnceLock<WorkerDoor>,
+    /// The sessions' folders already looked at for a project card: each once while the gateway runs.
+    places_tried: Mutex<std::collections::HashSet<String>>,
 }
 
 impl FolderWorks {
@@ -416,6 +418,7 @@ impl FolderWorks {
             cancel: CancellationToken::new(),
             closing: std::sync::atomic::AtomicBool::new(false),
             door: std::sync::OnceLock::new(),
+            places_tried: Mutex::new(std::collections::HashSet::new()),
         })
     }
 
@@ -661,7 +664,7 @@ impl WorksPort for FolderWorks {
     }
 
     fn folders(&self) -> Vec<(String, String)> {
-        folders::list(&self.settings).into_iter().map(|folder| (folder.id, folder.name)).collect()
+        folders::offered(&self.settings).into_iter().map(|folder| (folder.id, folder.name)).collect()
     }
 
     fn agents(&self) -> Vec<(String, String)> {
@@ -732,6 +735,7 @@ impl WorksPort for FolderWorks {
             review: None,
         };
         self.keep(&mut record);
+        folders::used(&self.settings, &folder.id, now);
         self.spawn(&record.id, start.task, What::Work, start.resume)?;
         tracing::info!(target: "works", "work {} began in the folder {} with {}", record.id, folder.id, record.agent);
         Ok(record.id)
@@ -829,6 +833,44 @@ impl WorksPort for FolderWorks {
 
     fn folder_of(&self, id: &str) -> Option<String> {
         self.record(id).map(|record| record.folder)
+    }
+
+    fn other_names(&self) -> Vec<(String, String)> {
+        folders::offered(&self.settings)
+            .into_iter()
+            .flat_map(|folder| folder.names.into_iter().map(move |name| (folder.id.clone(), name)))
+            .collect()
+    }
+
+    fn is_found(&self, folder: &str) -> bool {
+        folders::get(&self.settings, folder).is_some_and(|folder| folder.found && !folder.hidden)
+    }
+
+    fn confirm(&self, folder: &str, yes: bool) -> bool {
+        folders::confirm(&self.settings, folder, yes).is_ok()
+    }
+
+    /// Project cards of the folders sessions run in (step 2 of docs/plans/works-context.md): checked on disk beside
+    /// the poll, never in its way.
+    fn seen_places(&self, places: Vec<String>) {
+        let known = folders::list(&self.settings);
+        let mut tried = locked(&self.places_tried);
+        let new: Vec<String> = places
+            .into_iter()
+            .filter(|place| {
+                !known.iter().any(|folder| std::path::Path::new(&folder.path) == std::path::Path::new(place))
+            })
+            .filter(|place| tried.insert(place.clone()))
+            .collect();
+        drop(tried);
+        if new.is_empty() {
+            return;
+        }
+        let settings = self.settings.clone();
+        let guarded = folders::Guarded { data: self.guarded.clone(), home: home() };
+        tokio::spawn(async move {
+            folders::find(&settings, &guarded, &new).await;
+        });
     }
 }
 

@@ -70,6 +70,11 @@ function ClaudePlugin() {
             )}
             {stage !== 'idle' && plugin && (
                 <>
+                    {plugin.elsewhere && (
+                        <span class="small" role="alert">
+                            {t.pluginElsewhere(plugin.elsewhere)}
+                        </span>
+                    )}
                     <span class="small">{stage === 'byHand' ? t.pluginByHand : t.pluginShow}</span>
                     <pre class="oc-commands">{commands}</pre>
                     <div class="oc-plugin-actions">

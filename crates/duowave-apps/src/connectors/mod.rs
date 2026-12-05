@@ -12,6 +12,7 @@
 
 pub mod checks;
 pub mod controller;
+pub mod page;
 pub mod settings;
 
 use std::sync::{Arc, OnceLock};

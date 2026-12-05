@@ -1,120 +1,140 @@
-# DuoWave: архитектура
+# DuoWave: architecture
 
-Сервис говорит с Яндекс Станцией на её собственном голосовом протоколе (uniproxy) и
-направляет речь в наши распознавание, LLM и синтез. Это своя реализация, а не перенос чужого
-кода: протокол описан по наблюдаемому поведению колонки и минимальной схеме полей
-(`crates/duowave-ears/proto/station-protocol.proto`), которая нужна для совместимости.
+DuoWave is a home voice agent. Its hub is one Rust program, `duowave` (`gateway/`, [README](../gateway/README.md)). It
+runs on a computer, in Docker or on a small device, and there without the heavy parts (`--features station`). The
+panel is a React web app (`panel/`) built into the program. New features come as packages (`packages/`, code in
+QuickJS or WASM) and as app programs (`apps/`): apart from the core, with their own rights and memory budget ([how to
+write one](plugins/AUTHORING.md)).
 
-Шлюз — одна программа `duowave` на Rust (`gateway/`, [README](../gateway/README.md)). Она работает на компьютере, в
-Docker или на самой колонке — тогда без тяжёлых частей (`--features station`). Пульт — веб-приложение на React
-(`panel/`), вшитое в программу. Новые возможности приходят пакетами (`packages/`, код в QuickJS или WASM) и
-приложениями-программами (`apps/`): отдельно от ядра, со своими правами и бюджетом памяти ([как написать
-своё](plugins/AUTHORING.md)).
+DuoWave hears through ears: the computer's microphone, a speaker, other hardware. Every ear talks to Thinking through one
+ear contract (`ear` on the Voice floor), so Thinking does not know which device it hears.
 
-## Путь одной фразы
-
-На колонке с root адрес голосового сервера (`aliced.uniProxyUrl` в `quasar.cfg`) указывает на шлюз. Активация и
-аккаунт остаются у Яндекса, к нам приходит только голосовое соединение.
+## The path of one phrase
 
 ```
-колонка ──/uni.ws──▶ протокол ──▶ слух ─────────▶ «Мозг» ──────────────────▶ голос ─────────────▶ звук ответа колонке
-                     gateway/     speech/         skills/: маршрут           speech/tts или
-                                  VAD, текст      own · yandex · off;        голос Алисы через
-                                                  dialog/: модель            gateway/yandex/
+ear ──────────────▶ hearing ─────▶ Thinking ───────────────▶ voice ──────────▶ the answer's sound on the same ear
+computer mic,       speech/        skills/: the route        speech/tts
+speaker, device     VAD, text      dialog/: the model
 ```
 
-Возможность, которую дом отдал Яндексу (маршрут `yandex`), уходит Яндексу как есть. Подробно — [голосовой
-тракт](architecture/voice-path.md).
+In detail: [the voice path](architecture/voice-path.md).
 
-## Этажи
+## Hardware as a speaker
 
-Модули шлюза стоят на этажах. Модуль пользуется своим этажом и теми, что ниже, — как в доме: из кухни спускаются в
-подвал за банкой, а не наоборот. Этажи — крейты воркспейса (план): «Основание» —
-`crates/duowave-base`, «Права» — `crates/duowave-rights`, «Поиск» — `crates/duowave-search`, «Голос» — `crates/duowave-voice`, «Мозг» —
-`crates/duowave-brain`, «Уши» — `crates/duowave-ears`, «Приложения» — `crates/duowave-apps`, «Дом» —
-`crates/duowave-home`, «Только компьютер» — `crates/duowave-pc`; «Программа» — `gateway/src/` (крейт `duowave`). Каждый
-крейт и программа передают модули нижних под их же именами, так что `crate::config` в любом крейте и `duowave::config`
-снаружи читаются как раньше; стены между крейтами держит сам компилятор. Тесты, которым нужен весь шлюз (`App`), живут в программе
-(`gateway/src/whole_tests`); общие тестовые заготовки крейтов — за фичей `testing`.
+Hardware joins as an ear: an adapter to the ear contract on the Ears floor and the small build. The first such device
+is a rooted Yandex Station. Its voice server's address (`aliced.uniProxyUrl` in `quasar.cfg`) points at the hub.
+Activation and the account stay with Yandex, and only the voice connection comes to us. The station's voice protocol
+(uniproxy) is our own implementation, not a port of someone else's code: it is described from the station's observed
+behaviour and the smallest field schema needed for compatibility (`crates/duowave-ears/proto/station-protocol.proto`).
+A feature the home gave to Yandex (the `yandex` route) goes to Yandex as it is.
 
-| Этаж (снизу вверх) | Что там | Модули |
+Other hardware, such as a Raspberry Pi with a microphone and a speaker, is meant to join the same way: the same small
+build and its own adapter to the ear contract.
+
+## Floors
+
+The hub's modules stand on floors. A module uses its own floor and the ones below, as in a house: you go down from
+the kitchen to the cellar for a jar, not the other way round. The floors are workspace crates ([the
+plan](plans/modular-gateway.md)):
+
+- Base: `crates/duowave-base`
+- Rights: `crates/duowave-rights`
+- Search: `crates/duowave-search`
+- Voice: `crates/duowave-voice`
+- Thinking: `crates/duowave-brain`
+- Ears: `crates/duowave-ears`
+- Apps: `crates/duowave-apps`
+- Home: `crates/duowave-home`
+- Computer only: `crates/duowave-pc`
+- Program: `gateway/src/` (the crate `duowave`)
+
+Every crate and the program pass on the modules of the floors below under the same names, so `crate::config` in any
+crate and `duowave::config` from outside read as before. The compiler itself holds the walls between the crates. Tests
+that need the whole hub (`App`) live in the program (`gateway/src/whole_tests`). The crates' shared test helpers are
+behind the `testing` feature.
+
+| Floor (bottom up) | What is there | Modules |
 |---|---|---|
-| Дверь | the door between the audio interface and Thinking: its messages, the `Thinking` trait, a hand's spec (`crates/duowave-door`, none of our floors under it) | `door` |
-| Основание | настройки и `.env`, база SQLite и миграции, секреты, исходящий HTTP, ответы API и кто спрашивает, языки, общие типы и события, домашние сети и сроки хранения | `config` `storage` `secrets` `utils` `platform` `locale` `core` `settings` `operations` |
-| Чутьё | one judge of phrases for both sides of the door: is the thought over, is it ours, what a phrase in the window is (`crates/duowave-sense`) | `sense` |
-| Права | ядро «Связей» — адреса, ступени, правило, цепочка вызова, согласие, журнал, договор поставщика, сохранённые связи; люди, роли и ключи API | `rights` `access` |
-| Поиск | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources — «Мозг» the works and the chat, «Уши» the journal ([contract](architecture/search.md), plan) | `search` |
-| Голос | VAD, распознавание, синтез, конец фразы; заглушки своих голосов и магазина моделей¹; договор «уха» — что ухо говорит о себе, что умеет (громкость, плеер, таймеры…), режимы дома и выбор «колонка или микрофон» | `speech` `voice_lab` `models` `ear` |
-| Мозг | модели и дороги к ним, вход к поставщикам, разговор без колонки, память, характеры, навыки и маршруты, долгие задачи, ночная работа; the inbox, the clock, the outbox and «Распределитель» | `dialog` `router` `oauth` `talk` `thinking` `memory` `characters` `skills` `tasks` `sleep` `inbox` `clock` `outbox` `dispatch` |
-| Уши | переходники ушей к договору — сейчас один, Станция Яндекса: её протокол, сессии и команды, связь с Яндексом (за фичей `yandex-station`), медиа, журнал и отладка; колонки и их одобрение; слово-активатор; живой канал пульта; журнал запросов; the computer's own voice channel (feature `computer-ear`, the computer's build only) | `gateway` `stations` `activator` `live` `requests` `channel` |
-| Приложения | движок пакетов (QuickJS, WASM), приложения-программы, «Связи» наверху — карточки, маршруты пульта, поставщики, возможности, подключения, MCP, экран, MIDI, протокол клиента (лента «Сейчас» для пульта и телефона) | `plugins` `apps` `bus` `capabilities` `client` `connectors` `mcp` `screen` `midi` |
-| Дом | где работает шлюз, помощники, дом и устройства, домашний сервер, выход в интернет, обновления, `/health` | `placement` `helpers` `home` `home_server` `egress` `updates` `health_status` |
-| Только компьютер² | звонки (WebRTC, LiveKit, SIP, Telegram), работы агентов; компьютерные части модулей нижних этажей под их же именами — лаборатория голоса и магазин моделей, своё распознавание и свой голос, голоса персонажей, «быть Турбо» (встроенный Турбо, приём связи, «Помогаю», поиск дома), устройства Турбо, установка колонки по SSH и её поиск, переезды, наблюдение за шлюзами колонок, запуск программ MCP, ElevenLabs, разрешения системы (локальная сеть, микрофон, брандмауэр) | `calls` `works` `permissions` + части `voice_lab` `models` `speech` `characters` `helpers` `home` `home_server` `placement` `stations` `mcp` `capabilities` `platform` `settings` |
-| Программа | сборка всего (`app.rs`), связи между модулями (`links/`), подключение этажа компьютера (`computer/`), вшитый пульт, команды разработчика | `app` `links` `computer` `panel` `tools` |
+| Door | the door between the audio interface and Thinking: its messages, the `Thinking` trait, a hand's spec (`crates/duowave-door`, none of our floors under it) | `door` |
+| Base | settings and `.env`, the SQLite database and migrations, secrets, outgoing HTTP, API answers and who asks, languages, shared types and events, home networks and how long data is kept | `config` `storage` `secrets` `utils` `platform` `locale` `core` `settings` `operations` |
+| Sense | one judge of phrases for both sides of the door: is the thought over, is it ours, what a phrase in the window is (`crates/duowave-sense`) | `sense` |
+| Rights | the core of Links: addresses, steps, the rule, the call chain, consent, the journal, the provider contract, saved links; people, roles and API keys | `rights` `access` |
+| Search | one search of the home for the model and, later, for agents: the source's contract, the registry, the FTS5 index in the same database, words of any language split and stemmed (charabia, rust-stemmers); each floor above brings its own sources: Thinking the works and the chat, Ears the journal ([contract](architecture/search.md), plan) | `search` |
+| Voice | VAD, recognition, synthesis, the end of a phrase; stubs of own voices and the model store¹; the ear contract: what an ear says about itself, what it can do (volume, player, timers…), the home's modes and the choice of station or microphone | `speech` `voice_lab` `models` `ear` |
+| Thinking | Thinking behind the door, models and the roads to them (Settings → Model), sign-in to providers, talk without a speaker, memory, characters, skills and routes, long tasks, night work; the inbox, the clock, the outbox and the Dispatcher | `dialog` `router` `oauth` `talk` `thinking` `memory` `characters` `skills` `tasks` `sleep` `inbox` `clock` `outbox` `dispatch` |
+| Ears | adapters of ears to the contract, one for now, the Yandex Station: its protocol, sessions and commands, the link to Yandex (behind the `yandex-station` feature), media, journal and debugging; stations and their approval; the wake word; the panel's live channel; the request journal; the computer's own voice channel (feature `computer-ear`, the computer's build only) | `gateway` `stations` `activator` `live` `requests` `channel` |
+| Apps | the package engine (QuickJS, WASM), app programs, the upper part of Links: cards, panel routes, providers, capabilities, connections, MCP, the screen, MIDI, the client protocol (the Now feed for the panel and the phone) | `plugins` `apps` `bus` `capabilities` `client` `connectors` `mcp` `screen` `midi` |
+| Home | where the hub runs, helpers, the home and devices, the home server, the way out to the internet, updates, `/health` | `placement` `helpers` `home` `home_server` `egress` `updates` `health_status` |
+| Computer only² | calls (WebRTC, LiveKit, SIP, Telegram), agents' works, the own agent and its machine; the computer parts of lower floors' modules under the same names: the voice lab and the model store, own recognition and own voice, character voices, being a Turbo (the built-in Turbo, taking a link, helping a home, finding the home), Turbo devices, installing a station over SSH and finding it, moves, watching the stations' gateways, running MCP programs, ElevenLabs, system permissions (local network, microphone, firewall) | `calls` `works` `permissions` `own_agent` + parts of `voice_lab` `models` `speech` `characters` `helpers` `home` `home_server` `placement` `stations` `mcp` `capabilities` `platform` `settings` |
+| Program | building everything (`app.rs`), links between modules (`links/`), plugging in the computer floor (`computer/`), the built-in panel, developer commands | `app` `links` `computer` `panel` `tools` |
 
-¹ На колонке лаборатория голоса и магазин моделей отвечают 501. ² В сборку для колонки не входит.
+¹ In the small build (`--features station`) the voice lab and the model store answer 501. ² Not in the small build.
 
-Ядро «Связей» — права для всего в системе — стоит на своём этаже «Права» сразу над «Основанием» (`rights`); наверху
-в `bus` остались карточки, маршруты пульта и поставщики. «Мозг» говорит не со Станцией, а с договором «уха» на «Голосе» (`ear`): Станция, микрофон компьютера или своя
-коробка — переходники к нему на этаже «Уши»; переходник Станции (`gateway/commands` и протокол) — за фичей
-`yandex-station`, и DuoWave собирается без него.
+The core of Links, the rights for everything in the system, stands on its own floor, Rights, right above Base
+(`rights`). Up in `bus` stay the cards, the panel routes and the providers. Thinking talks not to a device but to the
+ear contract on Voice (`ear`). The Yandex Station, the computer's microphone or other hardware are adapters to it on
+the Ears floor. The Station's adapter (`gateway/commands` and the protocol) is behind the `yandex-station` feature, and DuoWave
+builds without it.
 
-Всё, что есть только у компьютера, — и сторона «быть Турбо» — на этаже «Только компьютер» (`crates/duowave-pc`). Его
-кусок модуля нижнего этажа живёт там под тем же именем (`pub mod models { pub use duowave_voice::models::*; … }`), а в
-нижнем модуле остаётся гнездо — маленький трейт (`CharacterVoicing`, `ComputerHome`, `PlacementComputer`,
-`mcp_connection::Programs`): на колонке оно пустое и отвечает, как прежние заглушки. Программа подключает этаж в одном
-месте — `gateway/src/computer/` (шаги сборки, запуск и остановка, маршруты, части для обработчиков) под одной пометкой:
-в сборке колонки на его месте `computer/none.rs`, те же имена и ничего за ними. Что этаж компьютера есть в программе,
-общий код спрашивает у `core::build::computer()` (его говорит `duowave_pc::install()` при старте).
+Everything only the computer has, the Turbo side included, is on the Computer only floor (`crates/duowave-pc`). Its
+piece of a lower floor's module lives there under the same name (`pub mod models { pub use duowave_voice::models::*; … }`),
+and the lower module keeps a socket: a small trait (`CharacterVoicing`, `ComputerHome`, `PlacementComputer`,
+`mcp_connection::Programs`). In the small build the socket is empty and answers as the old stubs did. The program plugs the
+floor in at one place, `gateway/src/computer/` (build steps, start and stop, routes, parts for handlers), under one
+mark: in the small build `computer/none.rs` stands there, with the same names and nothing behind them. Shared code
+asks `core::build::computer()` whether the program has the computer floor (`duowave_pc::install()` tells it at start).
 
-The door and «Чутьё» (27.11.2026, the contract): the door is a crate below every
-floor, so either side can move to a repository of its own and take the door by its version; «Чутьё» stands right above
-«Основание» and gets its model steps from above. The audio side — the station's session, the computer's channel —
-holds `Arc<dyn Thinking>` and talks to Thinking only through the door.
+The door and Sense (27.11.2026, the contract): the door is a crate below every
+floor, so either side can move to a repository of its own and take the door by its version. Sense stands right above
+Base and gets its model steps from above. The audio side (an ear's session, the computer's channel) holds
+`Arc<dyn Thinking>` and talks to Thinking only through the door.
 
 Always-on (05.12.2026, the plan): what comes to the home from outside (a Telegram message, a
 timer's run, a work's result) is an event in one inbox (`inbox`, table `agent_inbox`), and one worker runs a
 conversation's events as one turn, so a stop loses nothing and nothing is said twice. The clock (`clock`,
 `agent_timers`) keeps every timer: an agent's watch and regular task, an app's rhythm, a delayed command. What the home
 says first goes through the outbox (`outbox`, `agent_outbox`): rules A (quiet hours, the agent's freedom, limits per
-source), then «Чутьё»'s judge `speak`. «Распределитель» (`dispatch`) picks who takes a task: the hands, Thinking or an
-agent. «Чутьё» keeps its journal in `sense_journal`.
+source), then Sense's judge `speak`. The Dispatcher (`dispatch`) picks who takes a task: the hands, Thinking or an
+agent. Sense keeps its journal in `sense_journal`. On a Mac the own agent lives in its own Linux machine
+(Virtualization.framework, no network card, one vsock line to DuoWave): Hermes by default or the light box (FreeHand).
+The diagrams of both: [architecture/always-on.md](architecture/always-on.md).
 
-Этажи записаны в [`gateway/layers.json`](../gateway/layers.json), CI проверяет их скриптом `scripts/check-layers.mjs`
-(меньше секунды, без сборки). С 24.11 исключений в нём нет: каждый этаж ходит только вниз, и новая связь вверх роняет
-проверку. Что модулю нужно с этажа выше, приходит к нему словом этажом ниже, маленьким трейтом (его исполняет верхний
-этаж) или крючком (`utils::http`).
-Весь шлюз целиком (`App`) не берёт ни один модуль: маршруты берут только нужное (`Uses`, `Provides` из
-`platform/http/state.rs` «Основания», образец — `locale/mod.rs`), а что модулю нужно от шлюза после сборки, даёт `links/`
-(например, `src/links/helpers.rs`).
+The floors are written in [`gateway/layers.json`](../gateway/layers.json), and CI checks them with
+`scripts/check-layers.mjs` (under a second, no build). Since 24.11 it has no exceptions: every floor goes only down,
+and a new link up fails the check. What a module needs from a floor above comes to it as a word on a floor below, a
+small trait (the upper floor implements it) or a hook (`utils::http`). No module takes the whole hub (`App`): routes
+take only what they need (`Uses`, `Provides` from Base's `platform/http/state.rs`, the example is `locale/mod.rs`), and
+what a module needs from the hub after the build comes from `links/` (for example, `src/links/helpers.rs`).
 
-## Три правила
+## Three rules
 
-1. **Новое — в своё место, ядро не меняется.** Новую возможность сначала пробуем пакетом или приложением.
-2. **Вверх — через трейт.** Если модулю нужен этаж выше, он объявляет маленький трейт того, что ему нужно, а
-   `links/` реализует его поверх настоящего сервиса, и `app.rs` передаёт при сборке.
-3. **Колонке — только нужное.** Что колонке не нужно, — на этаже «Только компьютер» (`crates/duowave-pc`, фича `pc`).
-   У Лайт 2 свободно ~120 МБ памяти и ~34 МБ в `/data`, а программа уже ~20 МБ, и обновлению нужно место ещё на одну.
+1. **New things go in their own place, the core does not change.** A new feature is first tried as a package or an app.
+2. **Up goes through a trait.** If a module needs a floor above, it declares a small trait of what it needs, `links/`
+   implements it on top of the real service, and `app.rs` passes it in at build.
+3. **A small device gets only what it needs.** What a speaker does not need is on the Computer only floor
+   (`crates/duowave-pc`, feature `pc`). A Yandex Station Lite 2, for example, has ~120 MB of free RAM and ~34 MB free in `/data`, the program is
+   already ~20 MB, and an update needs room for one more.
 
-Пути `src/…` в документах — от `gateway/`. Комментарий в коде, что ссылается на `.ts`-файл, — про прежний шлюз на
-Node, он в git под тегом `node-gateway-last` ([gateway/PORTING.md](../gateway/PORTING.md)).
+Paths `src/…` in the docs are from `gateway/`. A code comment that points at a `.ts` file is about the old Node
+gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md](../gateway/PORTING.md)).
 
-## Подробно
+## In detail
 
-| Раздел | Файл |
+| Section | File |
 |---|---|
-| Как колонка попадает на сервер, слои, речь, ответ | [architecture/voice-path.md](architecture/voice-path.md) |
-| Платформа: люди, права, настройки, подключения; «Как добавить» настройку, право, маршрут, событие, миграцию | [architecture/platform.md](architecture/platform.md) |
-| Где работает шлюз: компьютер, колонка, помощники | [architecture/placement.md](architecture/placement.md) |
-| Дом и устройства | [architecture/home.md](architecture/home.md) |
-| Пакеты и плагины, «Как называем и где работает» | [architecture/packages.md](architecture/packages.md) |
-| Шина «Связи» | [architecture/bus.md](architecture/bus.md) |
+| The voice path: how an ear reaches the hub, layers, speech, the answer | [architecture/voice-path.md](architecture/voice-path.md) |
+| The platform: people, rights, settings, connections; how to add a setting, a right, a route, an event, a migration | [architecture/platform.md](architecture/platform.md) |
+| Where the hub runs: a computer, a speaker, helpers | [architecture/placement.md](architecture/placement.md) |
+| The home and devices | [architecture/home.md](architecture/home.md) |
+| Packages and plugins, what we call things and where they run | [architecture/packages.md](architecture/packages.md) |
+| The Links bus | [architecture/bus.md](architecture/bus.md) |
 | Search in the home: one tool, sources on their floors | [architecture/search.md](architecture/search.md) |
-| Разговор без колонки, слой разговора | [architecture/talk.md](architecture/talk.md) |
+| Talk without a speaker, the talk layer | [architecture/talk.md](architecture/talk.md) |
+| Always-on and the agent's machines: diagrams of the live and background lanes, the outbox, the machine, the boxes | [architecture/always-on.md](architecture/always-on.md) |
 | Thinking behind the door: `OurThinking`, the card, the rounds, the turn's line | [architecture/talk.md](architecture/talk.md#thinking-behind-the-door-cratesduowave-brainsrcthinking-plan) |
-| Отладка — первый класс | [architecture/debugging.md](architecture/debugging.md) |
-| Подводные камни протокола | [architecture/protocol-pitfalls.md](architecture/protocol-pitfalls.md) |
-| Этапы, перенос с Node | [architecture/history.md](architecture/history.md) |
+| Debugging comes first | [architecture/debugging.md](architecture/debugging.md) |
+| The Yandex Station protocol pitfalls | [architecture/protocol-pitfalls.md](architecture/protocol-pitfalls.md) |
+| Stages, the move from Node | [architecture/history.md](architecture/history.md) |
 
-Как написать приложение — [plugins/AUTHORING.md](plugins/AUTHORING.md). Как собрать и запустить —
+How to write an app: [plugins/AUTHORING.md](plugins/AUTHORING.md). How to build and run:
 [gateway/README.md](../gateway/README.md).

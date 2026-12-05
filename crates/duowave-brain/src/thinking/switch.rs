@@ -106,6 +106,12 @@ impl Switch {
 impl door::Thinking for Switch {
     fn phrase(&self, phrase: Phrase) -> Events {
         let whose = self.whose(&phrase);
+        let chain = match &whose {
+            Whose::Talk => "talk",
+            Whose::Ours => "ours",
+            Whose::Agent(agent) => agent.as_str(),
+        };
+        tracing::info!(target: "thinking", "{} {}: the phrase goes to {chain}", phrase.place.device, phrase.turn);
         let Some(thinking) = self.thinking(&whose) else { return self.ours.phrase(phrase) };
         let turn = phrase.turn.clone();
         // One turn per device: the one going on there stops, whoever's it is.

@@ -4,7 +4,8 @@
 //!
 //! - **Only quieter.** It cannot send what rules A held, raise an urgency, or wake a speaker at night: `apply` takes
 //!   rules A's channel and the verdict and never returns anything louder.
-//! - **Time limits:** 2 s for `now`, 30 s for the rest. No answer in time: the item goes as rules A decided.
+//! - **Time limits:** 8 s for `now`, 30 s for the rest. No answer in time: the item goes as rules A decided, except a
+//!   watch's news, which goes to the chat quietly (`Outbox::judged`).
 //! - **The careful mode** (the default): `quiet` takes away only the sound and the push, and the item lands in the
 //!   chat and «Журнал», marked «Промолчал». In the full mode it is dropped, and «Журнал» still shows it.
 //! - **With no model** there is no judge, and rules A decide alone.
@@ -24,8 +25,10 @@ use crate::sense::{Answer, Kind, Question, State};
 use super::rules::Channel;
 use super::{Item, DAY_MS};
 
-/// How long the judge has: for an item that goes now, and for the rest.
-pub const NOW_LIMIT: Duration = Duration::from_secs(2);
+/// How long the judge has: for an item that goes now, and for the rest. `now` had 2 s, and the seat's model in the
+/// cloud answered in 2–3.5 s (the hand check of 05.12: 4 of 5 verdicts never came). Nobody waits for a background
+/// item to the second; it may wait for the judge.
+pub const NOW_LIMIT: Duration = Duration::from_secs(8);
 pub const REST_LIMIT: Duration = Duration::from_secs(30);
 /// `merge` keeps an item this long, so that the person's other items of these minutes go with it as one message. An
 /// item merged while another of the person's waits goes when that one goes.

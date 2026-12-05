@@ -245,6 +245,20 @@ pub trait WorksPort: Send + Sync {
     fn folder_of(&self, _id: &str) -> Option<String> {
         None
     }
+    /// The project cards' other names (step 2 of docs/plans/works-context.md), by the folder's id: «лендинг».
+    fn other_names(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// A card found by itself and not yet confirmed: its first work asks «Работать в папке …?».
+    fn is_found(&self, _folder: &str) -> bool {
+        false
+    }
+    /// The answer to that question: `true` confirms the card, `false` hides it. False — no such card.
+    fn confirm(&self, _folder: &str, _yes: bool) -> bool {
+        false
+    }
+    /// The folders work systems' sessions run in, seen in two sessions or more: they may become found cards.
+    fn seen_places(&self, _places: Vec<String>) {}
 }
 
 /// Where the runs' deals go (app.rs): closed into the router's journal by `work:folder:<id>` — the deal's id — and
@@ -431,18 +445,97 @@ pub fn doing_line(words: &FolderWords, doing: &FolderDoing) -> String {
         FolderDoing::Prepares => words.prepares.to_string(),
         FolderDoing::Reads(file) => what(words.reads, file),
         FolderDoing::Edits(file) => what(words.edits, file),
-        FolderDoing::Runs(command) => what(words.runs, command),
+        FolderDoing::Runs(command) => ran(words, command),
         FolderDoing::Searches(pattern) => what(words.searches, pattern),
-        FolderDoing::Fetches(address) => what(words.fetches, address),
+        FolderDoing::Fetches(address) => fill(words.fetches, &[("what", &site_of(address))]),
         FolderDoing::Thinks => words.thinks.to_string(),
         FolderDoing::Writes => words.writes.to_string(),
-        FolderDoing::Checks(command) => what(words.checks, command),
+        FolderDoing::Checks(command) => fill(words.checks, &[("what", &command_said(command))]),
         FolderDoing::Hands => words.hands.to_string(),
         FolderDoing::Waits(Some(until)) => fill(words.waits_until, &[("until", &clock(*until))]),
         FolderDoing::Waits(None) => words.waits.to_string(),
         FolderDoing::WaitsBudget => words.waits_budget.to_string(),
         FolderDoing::WaitsPlan => words.waits_plan.to_string(),
     }
+}
+
+/// A command as a line of how it goes says it — read aloud, so in words, never the command itself or a path (the live
+/// check of 05.12: «запускает cd "<folder>/a…"»): tests, a build, dependencies, git; else the program's name.
+fn ran(words: &FolderWords, command: &str) -> String {
+    let said = command_said(command);
+    let mut parts = said.split(' ');
+    let (program, sub) = (parts.next().unwrap_or_default(), parts.next());
+    let tests = ["pytest", "jest", "vitest", "mocha", "rspec", "phpunit"];
+    if tests.contains(&program) || matches!(sub, Some("test" | "tests" | "nextest")) {
+        return words.runs_tests.to_string();
+    }
+    if matches!(program, "make" | "tsc" | "webpack" | "gradle" | "mvn" | "xcodebuild") || sub == Some("build") {
+        return words.runs_build.to_string();
+    }
+    if matches!(sub, Some("install" | "i" | "add" | "ci" | "sync")) || matches!(program, "pip" | "pip3" | "brew") {
+        return words.runs_install.to_string();
+    }
+    if program == "git" {
+        return words.runs_git.to_string();
+    }
+    if program.is_empty() {
+        return words.thinks.to_string();
+    }
+    fill(words.runs, &[("what", program)])
+}
+
+/// A command's program and its first word, as people say it: «npm test», «cargo build». The steps before it that only
+/// set things up — `cd <folder> &&`, `VAR=value`, `sudo`, `npx` — and every path, flag or quoted text are left out.
+fn command_said(command: &str) -> String {
+    let steps: Vec<&str> = command.split("&&").flat_map(|step| step.split(';')).map(str::trim).collect();
+    let step = steps
+        .iter()
+        .rev()
+        .find(|step| {
+            let first = step.split_whitespace().next().unwrap_or_default();
+            !step.is_empty() && !matches!(first, "cd" | "export" | "source" | ".")
+        })
+        .or(steps.first())
+        .copied()
+        .unwrap_or_default();
+    // Only the first command of a pipe is what is done.
+    let step = step.split('|').next().unwrap_or_default();
+    let mut words = step
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c| c == '"' || c == '\''))
+        .skip_while(|word| word.contains('=') || matches!(*word, "sudo" | "npx" | "env" | "time" | "exec"));
+    let Some(program) = words.next() else { return String::new() };
+    let program = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let plain = |word: &&str| {
+        !word.is_empty()
+            && !word.starts_with('-')
+            && word.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_' || c == ':')
+    };
+    // `npm run test`, `pnpm --filter panel test`: the word that says what, past `run`, the flags and their values.
+    let mut sub = None;
+    let mut value = false;
+    for word in words {
+        if word.starts_with('-') {
+            value = !word.contains('=') && word.starts_with("--");
+            continue;
+        }
+        if std::mem::take(&mut value) || !plain(&word) || matches!(word, "run" | "exec") {
+            continue;
+        }
+        sub = Some(word);
+        break;
+    }
+    match sub {
+        Some(sub) => format!("{program} {sub}"),
+        None => program.to_string(),
+    }
+}
+
+/// An address as a line of how it goes says it: its site, never its path or query.
+fn site_of(address: &str) -> String {
+    let rest = address.split_once("://").map(|(_, rest)| rest).unwrap_or(address);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    short_what(host.trim_start_matches("www."))
 }
 
 /// A file by its name, a command by its first words: what a line of how it goes can say.
@@ -526,6 +619,33 @@ pub fn summary_of(words: &FolderWords, told: &FolderTold) -> String {
         line = first.to_uppercase().chain(line.chars().skip(1)).collect();
     }
     format!("{line}.")
+}
+
+/// The agent's last message as the person hears it. DuoWave commits the change on the work's branch after the agent,
+/// and the «готово» line names the branch: what the agent said of commits — «Изменение не закоммичено» — is not said
+/// again (the live check of 05.12).
+fn last_of(told: &FolderTold) -> Option<String> {
+    let last = told.last.as_deref()?;
+    if !told.changed {
+        return Some(last.to_string());
+    }
+    let commits = |text: &str| {
+        let text = text.to_lowercase();
+        ["коммит", "коммич", "commit"].iter().any(|word| text.contains(word))
+    };
+    let lines: Vec<String> = last
+        .lines()
+        .filter_map(|line| {
+            if !commits(line) {
+                return Some(line.to_string());
+            }
+            let kept: Vec<&str> = line.split_inclusive(['.', '!']).filter(|sentence| !commits(sentence)).collect();
+            let kept = kept.concat().trim().to_string();
+            (!kept.is_empty()).then_some(kept)
+        })
+        .collect();
+    let kept = lines.join("\n").trim().to_string();
+    (!kept.is_empty()).then_some(kept)
 }
 
 /// Why it ended so, in words.
@@ -687,7 +807,12 @@ fn listed(names: &[String], pack: &pack::Pack) -> String {
 }
 
 /// The folder a phrase means: by its name; no name — the only one there is, else «в какой папке?».
-fn find_folder(folders: &[(String, String)], said: Option<&str>, pack: &pack::Pack) -> Result<String, Refusal> {
+fn find_folder(
+    folders: &[(String, String)],
+    others: &[(String, String)],
+    said: Option<&str>,
+    pack: &pack::Pack,
+) -> Result<String, Refusal> {
     let words = &pack.work.folder;
     if folders.is_empty() {
         return Err(Refusal::Said(words.no_folders.to_string()));
@@ -700,7 +825,13 @@ fn find_folder(folders: &[(String, String)], said: Option<&str>, pack: &pack::Pa
             _ => Err(Refusal::Said(fill(words.which_folder, &[("folders", &listed(&names, pack))]))),
         };
     };
-    let found: Vec<&(String, String)> = folders.iter().filter(|(id, name)| names_the(said, id, name)).collect();
+    let mut found: Vec<&(String, String)> = Vec::new();
+    for named in folders.iter().chain(others).filter(|(id, name)| names_the(said, id, name)) {
+        // A card named by its name and by another name is one folder.
+        if !found.iter().any(|(id, _)| id == &named.0) {
+            found.push(named);
+        }
+    }
     match found.as_slice() {
         [(id, _)] => Ok(id.clone()),
         // Two alike: the one named exactly, else the question.
@@ -836,7 +967,7 @@ impl Executor for FolderExecutor {
             return port.doing(target).map(|doing| doing_line(words, &doing));
         }
         let told = port.told(target)?;
-        Some(told.last.clone().unwrap_or_else(|| summary_of(words, &told)))
+        Some(last_of(&told).unwrap_or_else(|| summary_of(words, &told)))
     }
 
     fn facts<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Facts> {
@@ -864,7 +995,7 @@ impl Executor for FolderExecutor {
         };
         Some(Told {
             summary: Some(summary_of(words, &told)),
-            more: told.last.clone(),
+            more: last_of(&told),
             data: serde_json::to_string(&told).ok(),
             error,
         })
@@ -989,7 +1120,21 @@ impl TalkLayer {
         if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
             return Err(Refusal::Said(refused));
         }
-        let folder = find_folder(&port.folders(), folder, pack)?;
+        let folder = find_folder(&port.folders(), &port.other_names(), folder, pack)?;
+        // A card found by itself (step 2 of docs/plans/works-context.md): its first work asks once.
+        if port.is_found(&folder) {
+            let name = port.folder_name(&folder).unwrap_or_else(|| folder.clone());
+            let question = fill(words.ask_found, &[("folder", &name)]);
+            let pending = super::asked::Pending {
+                text: task.to_string(),
+                thing: Some(folder.clone()),
+                act: agent.map(str::to_string),
+                question: Some(question.clone()),
+                ..Default::default()
+            };
+            self.asked.ask_with(&origin.device, "", Kind::Project, pending);
+            return Ok(question);
+        }
         // A set said in the phrase («сделай подешевле …», stage 5 of docs/plans/work-systems.md): the work's own, and
         // its words leave the task.
         let (set, task) = set_said(pack, task);
@@ -1073,7 +1218,7 @@ impl TalkLayer {
             return Err(Refusal::Said(refused));
         }
         let named: Vec<(String, String)> = remote.iter().map(|kept| (kept.folder.clone(), kept.name.clone())).collect();
-        let folder = find_folder(&named, folder, pack)?;
+        let folder = find_folder(&named, &[], folder, pack)?;
         let kept = remote.iter().find(|kept| kept.folder == folder).cloned().unwrap_or_default();
         let (set, task) = set_said(pack, task);
         let _ = set;
@@ -1082,6 +1227,31 @@ impl TalkLayer {
         let named = said.and_then(|said| systems.named(said)).filter(|id| id.ends_with(&format!("@{}", kept.entry)));
         let who = named.unwrap_or(kept.system.clone());
         self.start_in_system(origin, &who, &folder, &kept.name, &task, false)
+    }
+
+    /// The answer to «Папку … я нашла сама. Работать в ней?»: «да» confirms the card and begins the work that waited,
+    /// «нет» hides the card.
+    pub(super) fn project_answer(
+        &self,
+        origin: Origin,
+        waited: &super::asked::Pending,
+        yes: bool,
+    ) -> Result<String, Refusal> {
+        let words = &pack::of(self.lang(&origin.device)).work.folder;
+        let port = self
+            .folders()
+            .and_then(|executor| executor.giving())
+            .ok_or_else(|| Refusal::Said(words.no_computer.to_string()))?;
+        let folder = waited.thing.clone().unwrap_or_default();
+        let name = port.folder_name(&folder).unwrap_or_else(|| folder.clone());
+        if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
+            return Err(Refusal::Said(refused));
+        }
+        port.confirm(&folder, yes);
+        if !yes {
+            return Ok(fill(words.found_hidden, &[("folder", &name)]));
+        }
+        self.start_folder_said(origin, &waited.text, Some(&folder), waited.act.as_deref())
     }
 
     /// The folders' names said in a phrase's reading: those there are, while a helper gives `works`.
@@ -1366,6 +1536,9 @@ mod tests {
         /// Whether an ended work can go on in its session, and the works asked to (their ids and words).
         resumable: std::sync::atomic::AtomicBool,
         again: Mutex<Vec<(String, String)>>,
+        /// A card found by itself, not yet confirmed (step 2 of docs/plans/works-context.md), and the answers given.
+        found: Mutex<Option<String>>,
+        confirmed: Mutex<Vec<(String, bool)>>,
     }
 
     impl WorksPort for Port {
@@ -1422,6 +1595,17 @@ mod tests {
         fn folder_of(&self, id: &str) -> Option<String> {
             let at: usize = id.trim_start_matches('w').parse().ok()?;
             locked(&self.started).get(at.checked_sub(1)?).map(|start| start.folder.clone())
+        }
+        fn other_names(&self) -> Vec<(String, String)> {
+            vec![("sayt".into(), "лендинг".into())]
+        }
+        fn is_found(&self, folder: &str) -> bool {
+            locked(&self.found).as_deref() == Some(folder)
+        }
+        fn confirm(&self, folder: &str, yes: bool) -> bool {
+            locked(&self.found).take();
+            locked(&self.confirmed).push((folder.to_string(), yes));
+            true
         }
     }
 
@@ -1489,6 +1673,44 @@ mod tests {
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
         panic!("never: {what}");
+    }
+
+    /// Step 2 of docs/plans/works-context.md: a project is found by another name; a card found by itself asks once
+    /// before its first work — «да» confirms it and begins the work, «нет» hides it and begins nothing.
+    #[tokio::test]
+    async fn a_found_card_asks_once_and_another_name_finds_the_project() {
+        use super::super::asked::Kind;
+        use super::super::ready::Answer;
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        let giver = port.clone();
+        executor.set_giver(Arc::new(move || Some(giver.clone() as Arc<dyn WorksPort>)));
+        let device = crate::talk::COMPUTER;
+
+        let ru = pack::of(Lang::Ru);
+        let find = |said: &str| find_folder(&port.folders(), &port.other_names(), Some(said), ru).ok();
+        assert_eq!(find("в лендинге").as_deref(), Some("sayt"), "by another name");
+        assert_eq!(find("сайт").as_deref(), Some("sayt"), "one folder, named by both names");
+
+        *locked(&port.found) = Some("bot".into());
+        let said = layer.start_folder_said(admin(), "обнови зависимости", Some("телеграм бот"), None).unwrap();
+        assert_eq!(said, "Папку «Телеграм-бот» я нашла сама. Работать в ней?");
+        assert!(locked(&port.started).is_empty(), "nothing begun before the answer");
+        assert_eq!(layer.asked.open(device).map(|question| question.kind), Some(Kind::Project));
+        let said = layer.answer(admin(), "", Kind::Project, false, Answer::Yes).await;
+        assert!(said.contains("Телеграм-бот"), "{said}");
+        assert_eq!(*locked(&port.confirmed), [("bot".to_string(), true)]);
+        let begun = locked(&port.started).last().cloned().expect("begun");
+        assert_eq!((begun.folder.as_str(), begun.task.as_str()), ("bot", "обнови зависимости"));
+
+        *locked(&port.found) = Some("sayt".into());
+        layer.start_folder_said(admin(), "проверь ссылки", Some("сайт"), None).unwrap();
+        let said = layer.answer(admin(), "", Kind::Project, false, Answer::No).await;
+        assert_eq!(said, "Хорошо, папку «Сайт» больше не предлагаю.");
+        assert_eq!(locked(&port.confirmed).last(), Some(&("sayt".to_string(), false)));
+        assert_eq!(locked(&port.started).len(), 1, "«нет» begins nothing");
     }
 
     /// Section 10 of docs/plans/always-on.md: a work in a folder a stop cut goes on by itself in its agent's session
@@ -1921,9 +2143,23 @@ mod tests {
     fn a_line_of_how_it_goes_names_the_file_and_the_command_shortly() {
         let words = &pack::of(Lang::Ru).work.folder;
         assert_eq!(doing_line(words, &FolderDoing::Edits("src/app/form.ts".into())), "правит form.ts");
+        let ran = |command: &str| doing_line(words, &FolderDoing::Runs(command.into()));
+        // In words, never the command or a path (the live check of 05.12).
+        assert_eq!(ran("npm test -- --watch=false --ci"), "гоняет тесты");
+        assert_eq!(ran("cd \"/tmp/some folder/app\" && cargo test -p core"), "гоняет тесты");
+        assert_eq!(ran("pnpm --filter panel build"), "собирает проект");
+        assert_eq!(ran("npm install"), "ставит зависимости");
+        assert_eq!(ran("git add -A && git commit -m 'x'"), "работает с git");
+        assert_eq!(ran("cd /tmp/app && ls -la src"), "запускает ls");
+        assert_eq!(ran("FOO=1 /usr/local/bin/python3 scripts/run.py"), "запускает python3");
+        assert_eq!(ran("cat README.md | head -20"), "запускает cat");
         assert_eq!(
-            doing_line(words, &FolderDoing::Runs("npm test -- --watch=false --ci".into())),
-            "запускает npm test -- --watch=false"
+            doing_line(words, &FolderDoing::Checks("cd /tmp/app && npm run lint".into())),
+            "проверяет: npm lint"
+        );
+        assert_eq!(
+            doing_line(words, &FolderDoing::Fetches("https://www.example.com/docs/page?x=1".into())),
+            "смотрит example.com"
         );
         assert!(doing_line(words, &FolderDoing::Waits(Some(0))).starts_with("ждёт лимита до "));
         assert_eq!(title_of("страница контактов с формой. И ещё валидация."), "Страница контактов с формой");
@@ -1969,5 +2205,11 @@ mod tests {
         assert!(summary_of(words, &told).contains("цена неизвестна"));
         told.why = Some(FolderWhy::Auth);
         assert_eq!(why_of(words, &told), "Claude Code не вошёл");
+
+        // The agent's word of commits is not said again: DuoWave committed on the branch (the live check of 05.12).
+        told.last = Some("Добавила строку в README. Изменение не закоммичено.\n- Uncommitted changes in README".into());
+        assert_eq!(last_of(&told).as_deref(), Some("Добавила строку в README."));
+        told.changed = false;
+        assert!(last_of(&told).unwrap().contains("не закоммичено"), "nothing was committed: the agent's words stay");
     }
 }

@@ -33,6 +33,8 @@ export default {
     selfTitle: 'Что делается само',
     schedules: 'Расписание',
     schedulesOpen: 'Открыть расписание',
+    schedulesNone: 'Пока ничего. Здесь будут слежки, напоминания и задачи по расписанию.',
+    schedulesEmpty: 'Пока ничего не запланировано. Попросите в чате, например «следи за ценой билета» или «каждое утро присылай сводку».',
     schedulesAbout: 'Что приложения, агенты и DuoWave делают сами в свой срок и какие команды ждут своего времени.',
     scheduleOf: (app: string, job: string, when: string) => `${app}: ${job}, ${when}.`,
     schedulesApps: (n: number) => `${n} ${apps(n)} ${plural(n, { one: 'делает', few: 'делают', many: 'делают', other: 'делают' })} дела по расписанию.`,

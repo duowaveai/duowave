@@ -258,7 +258,11 @@ impl TalkLayer {
                         let (words, on_desk) = desk_words(say, put, work.face == Some(Face::Theme));
                         (format!("{ready} {words}"), None, on_desk.then_some(End::Desk))
                     }
-                    Err(why) => (format!("{ready} {}", fill(say.failed, &[("why", &why)])), None, None),
+                    Err(why) => (
+                        format!("{ready} {}", fill(say.failed, &[("why", &super::work_tools::clause(&why))])),
+                        None,
+                        None,
+                    ),
                 }
             }
             _ => {
@@ -421,12 +425,20 @@ impl TalkLayer {
     fn agent_news(self: &Arc<Self>, work: &Work, line: &str) -> bool {
         let Some(source) = agent_source(work) else { return false };
         let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else { return false };
-        use crate::outbox::{NewItem, Why};
+        use crate::outbox::{fuses, NewItem, Why};
+        self.told(work, "quiet");
+        // A watch's run with nothing to tell says nothing, in the chat too.
+        let summary = work.result.as_ref().and_then(|result| result.summary.as_deref()).unwrap_or(line);
+        if super::agent_events::says_nothing(summary) {
+            return true;
+        }
         let why = if asks_for_real(work) { Why::Question } else { Why::News };
-        let item = NewItem::new(&crate::inbox::keys::work(&work.id), &source, why, crate::door::Urgency::Now, line)
+        let mut item = NewItem::new(&crate::inbox::keys::work(&work.id), &source, why, crate::door::Urgency::Now, line)
             .device(Some(work.device()))
             .card(serde_json::json!({ "work": work.id }));
-        self.told(work, "quiet");
+        if let Some(watch) = super::agent_events::watch_of(&work.origin) {
+            item = item.fuse(fuses::watch(watch));
+        }
         if let Err(outcome) = outbox.put(item) {
             tracing::info!(target: "talk", "work {}: the agent's news not put in the outbox ({outcome:?})", work.id);
         }
@@ -448,7 +460,7 @@ impl TalkLayer {
         use crate::outbox::{sources, NewItem, Why};
         let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
         // A person's work answers them; one an agent's own timer began is its news.
-        let own = work.origin.name.as_deref() == Some(super::agent_events::TIMER);
+        let own = super::agent_events::own_timer(&work.origin);
         let why = if own { Why::News } else { Why::Asked };
         let key = crate::inbox::keys::work(&work.id);
         let item = NewItem::new(&key, &sources::work(&work.id), why, crate::door::Urgency::Now, &line)
@@ -466,7 +478,7 @@ impl TalkLayer {
     pub fn door_says(&self, work: &Work, line: &str, asks: bool) -> bool {
         let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else { return true };
         use crate::outbox::{sources, NewItem, Why};
-        let own = work.origin.name.as_deref() == Some(super::agent_events::TIMER);
+        let own = super::agent_events::own_timer(&work.origin);
         let asks = asks && asks_for_real(work);
         let why = if asks {
             Why::Question
@@ -682,6 +694,12 @@ impl TalkLayer {
                 return self.act(&origin, "stop", Some(&label)).await.unwrap_or_else(refused);
             }
             (Kind::Plan, _) => return say.what.to_string(),
+            // «Папку … я нашла сама. Работать в ней?» (step 2 of docs/plans/works-context.md).
+            (Kind::Project, answer) => {
+                let Some(waited) = pending else { return say.what.to_string() };
+                let yes = matches!(answer, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New);
+                return self.project_answer(origin, &waited, yes).unwrap_or_else(refused);
+            }
             (Kind::Wait, Answer::No | Answer::Drop | Answer::Stop) => {
                 let label = format!("{}{id}", pack.work.label);
                 return self.act(&origin, "stop", Some(&label)).await.unwrap_or_else(refused);
@@ -902,7 +920,7 @@ fn capitalized(text: &str) -> String {
 
 /// The agent whose own timer began the work: `agent-<id>`, the source its freedom and «Журнал» go by.
 pub(crate) fn agent_source(work: &Work) -> Option<String> {
-    let own = work.origin.name.as_deref() == Some(super::agent_events::TIMER);
+    let own = super::agent_events::own_timer(&work.origin);
     work.system.clone().filter(|system| own && crate::outbox::sources::agent_of(system).is_some())
 }
 

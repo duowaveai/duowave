@@ -222,8 +222,66 @@ pub struct AssistantTurn {
 #[derive(Debug, Clone, PartialEq)]
 pub enum LlmMessage {
     User(String),
+    /// The person's words with pictures (docs/plans/chat-attach.md, section 8): only to a model that sees them
+    /// (`ModelSlot::pictures`). The pictures go before the words.
+    UserPictures {
+        text: String,
+        pictures: Vec<LlmPicture>,
+    },
     Assistant(AssistantTurn),
     Tool(Vec<ToolResult>),
+}
+
+impl LlmMessage {
+    /// The person's words of a message, with or without pictures; None for the model's turn and tool results.
+    pub fn user_text(&self) -> Option<&str> {
+        match self {
+            LlmMessage::User(text) | LlmMessage::UserPictures { text, .. } => Some(text),
+            LlmMessage::Assistant(_) | LlmMessage::Tool(_) => None,
+        }
+    }
+}
+
+/// A picture for a model that sees: its bytes and their type (`image/jpeg`, `image/png`, `image/webp`, `image/gif`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct LlmPicture {
+    pub media_type: String,
+    pub bytes: Arc<Vec<u8>>,
+}
+
+impl LlmPicture {
+    pub fn jpeg(bytes: Vec<u8>) -> LlmPicture {
+        LlmPicture { media_type: "image/jpeg".into(), bytes: Arc::new(bytes) }
+    }
+
+    /// The bytes in base64, as the providers take them.
+    pub fn base64(&self) -> String {
+        use base64::Engine as _;
+        base64::engine::general_purpose::STANDARD.encode(self.bytes.as_slice())
+    }
+
+    /// `data:<type>;base64,<bytes>`: OpenAI's `image_url`.
+    pub fn data_url(&self) -> String {
+        format!("data:{};base64,{}", self.media_type, self.base64())
+    }
+
+    /// A picture from a `data:` URL (an agent's message); None for any other address or a type a model does not take.
+    pub fn from_data_url(url: &str) -> Option<LlmPicture> {
+        use base64::Engine as _;
+        let (head, data) = url.strip_prefix("data:")?.split_once(',')?;
+        let media_type = head.strip_suffix(";base64")?.trim().to_ascii_lowercase();
+        if !matches!(media_type.as_str(), "image/jpeg" | "image/png" | "image/webp" | "image/gif") {
+            return None;
+        }
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data.trim()).ok()?;
+        (!bytes.is_empty()).then(|| LlmPicture { media_type, bytes: Arc::new(bytes) })
+    }
+}
+
+impl fmt::Debug for LlmPicture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "LlmPicture({}, {} bytes)", self.media_type, self.bytes.len())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

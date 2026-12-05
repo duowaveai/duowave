@@ -630,6 +630,40 @@ pub fn agent_made_after(request: &Value, said: &str, ms: u64) -> Scripted {
 }
 
 /// The reader's answer: the phrase read as `act` with its fields.
+/// The works' own words as the reader on the seat «Чутьё» reads them (docs/plans/works-context.md: no fixed words steer
+/// a work since 05.12): «как там …», «долго ещё», «покажи …», «на стол», «подробнее», «останови …». A thing named by its
+/// kind alone («как там виджет?») is the thing talked about. None: not about the works.
+pub fn works_reading(said: &str) -> Option<Value> {
+    let low = said.to_lowercase();
+    let low = low.trim().trim_end_matches(['?', '.', '!']).trim();
+    let reading = |act: &str, rest: &str| {
+        let thing = rest.trim();
+        match thing {
+            "" | "виджет" | "игра" | "навык" | "тема" => json!({ "act": act }),
+            thing => json!({ "act": act, "thing": thing }),
+        }
+    };
+    if let Some(rest) = low.strip_prefix("как там") {
+        return Some(reading("status", rest));
+    }
+    if low.starts_with("долго ещё") {
+        return Some(reading("status", ""));
+    }
+    if let Some(rest) = low.strip_prefix("покажи") {
+        return Some(reading("show", rest));
+    }
+    if let Some(rest) = low.strip_prefix("на стол") {
+        return Some(reading("desk", rest));
+    }
+    if low == "подробнее" {
+        return Some(json!({ "act": "details" }));
+    }
+    if let Some(rest) = low.strip_prefix("останови") {
+        return Some(reading("stop", rest));
+    }
+    None
+}
+
 pub fn read_as(reading: Value) -> Scripted {
     Scripted::call("read", reading)
 }

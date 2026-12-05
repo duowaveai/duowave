@@ -82,14 +82,20 @@ export function reasonWord(reason: string): string {
     }
 }
 
-export function outcomeWord(outcome: string): string | null {
+/** Seconds as people read them: «2», «3,5». */
+function seconds(ms: number): string {
+    return formatNumber(ms / 1000, { maximumFractionDigits: 1 });
+}
+
+/** How a deal ended, in words; a stopped one says after how long (the judge's time ran out: «через 2 с»). */
+export function outcomeWord(outcome: string, ms?: number): string | null {
     switch (outcome) {
         case 'failed':
             return tr.router.outcomeFailed;
         case 'cut':
             return tr.router.outcomeCut;
         case 'stopped':
-            return tr.router.outcomeStopped;
+            return ms ? tr.router.outcomeStoppedAfter(seconds(ms)) : tr.router.outcomeStopped;
         case 'limit':
             return tr.router.outcomeLimit;
         case 'budget':
@@ -165,7 +171,7 @@ function dealTime(ms: number, skew: number, withDay: boolean): string {
 export function DealRow({ deal, skew, withDay = false, onWork }: { deal: ModelDeal; skew: number; withDay?: boolean; onWork?: (id: string) => void }) {
     const cache = deal.tokens.cacheRead + deal.tokens.cacheWrite;
     // At home the money on the right says it («дома, бесплатно»): the place is not repeated.
-    const notes = [reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome)].filter(Boolean);
+    const notes = [reasonWord(deal.reason), deal.billing === 'local' ? null : placeWord(deal.place), outcomeWord(deal.outcome, deal.ms)].filter(Boolean);
     return (
         <Row
             top

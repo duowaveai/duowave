@@ -330,6 +330,7 @@ enum Answering {
 
 /// What a handoff to Alice needs of the request (`hand_to_yandex`). The capability is the skill's: for a command by
 /// the model, the one its call resolved to (`command_work`).
+#[derive(Clone)]
 struct Handoff {
     r#ref: String,
     request: AliceRequest,
@@ -3275,6 +3276,28 @@ impl StationSession {
                         };
                         hands_done(&*door, call, recorded);
                     }
+                    What::Hands { call, hand, args, .. } if hand == crate::door::hands::ASK_ASSISTANT => {
+                        // A lookup for the model: Yandex answers quietly, its words go back as the hand's note. The
+                        // turn's events go on being read meanwhile.
+                        let Some(handoff) = handoff.clone() else {
+                            hands_done(&*door, call, Err("no request of the station to ask Yandex in".into()));
+                            continue;
+                        };
+                        let text = |key: &str| args.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+                        let (question, phrase) = (text("question"), text("phrase"));
+                        let (session, door, cancel) = (session.clone(), door.clone(), answer.token());
+                        tokio::spawn(async move {
+                            let said = session
+                                .ask_yandex_quietly(&handoff.r#ref, &handoff.request, &question, &phrase, &cancel)
+                                .await;
+                            door.tell(crate::door::News::new(crate::door::Told::HandsDone {
+                                call,
+                                ok: true,
+                                note: Some(said),
+                                error: None,
+                            }));
+                        });
+                    }
                     What::Hands { call, hand, args, .. } => {
                         let Some(command) = crate::ear::hands::command_of(&args) else {
                             let unknown = format!("a hand this station does not know: {hand}");
@@ -3349,7 +3372,11 @@ impl StationSession {
                             Continuation { capability, executor: RouteStep::Own, until: now_ms() + ttl_ms }
                         });
                     }
-                    What::Wait { .. } => {
+                    What::Wait { why, name, .. } => {
+                        // Which tool works, for the station's debugging: a connection's title, a skill's, an app's.
+                        if let (crate::door::WaitWhy::Tool, Some(name)) = (why, &name) {
+                            session.note("tool", name, None);
+                        }
                         if session.deps.dialog.config.early_response {
                             answer.respond_early();
                         }

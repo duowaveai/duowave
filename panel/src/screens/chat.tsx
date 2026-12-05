@@ -395,7 +395,7 @@ function Said({ line, thread, project, onFit }: { line: ChatLineView; thread: st
     if (line.card?.kind === 'outbox') {
         const card = line.card;
         const marked = card.quiet || !!card.card?.wish || !!card.card?.ask;
-        return <Character text={line.text}>{marked && <OutboxMarks card={card} />}</Character>;
+        return <Character text={outboxText(card, line.text)}>{marked && <OutboxMarks card={card} />}</Character>;
     }
     if (line.card?.kind === 'offers') {
         // An answered card is one line: the greeting above it has done its work.
@@ -479,6 +479,19 @@ function Folded({ title, label }: { title: string; label?: string }) {
 // ─── What the outbox said ────────────────────────────────────
 
 type OutboxCardView = Extract<ChatCardView, { kind: 'outbox' }>;
+
+/**
+ * A line of the outbox with buttons in the panel's language (hand check 45): «Распределитель»'s question and the
+ * suggested wish are said from their card; the hub's text, in the home's language, stays for the speaker, the phone and
+ * a card of an older hub.
+ */
+function outboxText(card: OutboxCardView, text: string): string {
+    const t = tr.chat;
+    const own = card.card;
+    if (own?.ask && own.agent !== undefined) return own.agent || !own.title ? t.askAgent : t.askOther(own.title);
+    if (own?.wish && own.topic) return t.wishAsk(own.topic);
+    return text;
+}
 
 /**
  * Under a line of the outbox (docs/plans/always-on.md, section 5): a line «Чутьё» kept quiet is marked «Промолчал»,
@@ -1198,7 +1211,9 @@ function FileChip({ chip, thread }: { chip: FileChipView; thread?: string }) {
     const t = tr.chat;
     const id = chip.held?.id;
     const picture = chip.local ?? (id && chip.kind === 'picture' ? () => fetchHeldPreview(id) : undefined);
-    const note = chip.error ?? (chip.kind === 'picture' && chip.held ? t.pictureUnseen : chip.answer === 'keep' ? t.fileKept : undefined);
+    const pictureNote = chip.held?.sees ? t.pictureSeen : t.pictureUnseen;
+    const note =
+        chip.error ?? (chip.answer === 'keep' ? t.fileKept : chip.kind === 'picture' && chip.held ? pictureNote : undefined);
     return (
         <div class={`k-chat-chip${chip.error ? ' is-failed' : ''}`}>
             <FileThumb name={chip.name} size={chip.size} kind={chip.kind} picture={picture} part={chip.part} note={note}>

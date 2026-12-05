@@ -398,6 +398,10 @@ export function useClockSchedule(): { lines: ClockTimerView[]; offers: ClockOffe
 const setBy = (by: string): string =>
     by === 'agent' ? tr.plugins.byAgent : by === 'thinking' ? tr.plugins.byThinking : by === 'person' ? tr.plugins.byPerson : tr.plugins.bySystem;
 
+/** A line «Запустить сейчас» runs from here: a watch, a regular task, a once; an app's rhythm runs by its app, a
+ *  delayed command by its device. */
+const runsHere = (timer: ClockTimerView): boolean => timer.by !== 'app' && timer.by !== 'device';
+
 /** The clock's own lines: who set it, its rhythm, its next run, its last; «Выключить» and «Удалить». The offered
  *  tasks below them, with «Включить». */
 export function ClockLines({ clock }: { clock: { lines: ClockTimerView[]; offers: ClockOffer[]; reload: () => Promise<void> } }) {
@@ -437,6 +441,11 @@ export function ClockLines({ clock }: { clock: { lines: ClockTimerView[]; offers
                                     <span class="k-row-t">{timer.title || timer.task}</span>
                                     <span class="k-row-s">{line(timer)}</span>
                                     <span class="k-apps-row-actions">
+                                        {timer.enabled && runsHere(timer) && (
+                                            <Button size="sm" disabled={!!busy} busy={busy === `run:${timer.id}`} onClick={() => void act(`run:${timer.id}`, () => api.runClockTimer(timer.id))}>
+                                                {tr.plugins.runNow}
+                                            </Button>
+                                        )}
                                         <Button size="sm" disabled={!!busy} busy={busy === `switch:${timer.id}`} onClick={() => void act(`switch:${timer.id}`, () => api.switchClockTimer(timer.id, !timer.enabled))}>
                                             {timer.enabled ? tr.plugins.turnOff : tr.plugins.turnOn}
                                         </Button>

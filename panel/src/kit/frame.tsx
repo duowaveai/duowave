@@ -3,7 +3,7 @@
 // boards `Main`, `Settings`, `PcFace` and `PcDesk`.
 
 import type { ComponentChildren, JSX } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { tr } from '../i18n';
 import { Overlay, useDialogFocus } from '../ui/sheet';
@@ -324,12 +324,22 @@ export function FrameNav({ entries, current, onPick, label }: { entries: FrameNa
     );
 }
 
-/** The settings frame: the list on the left, the page on the right. On a phone the caller shows one of them. */
-export function Frame({ nav, children }: { nav?: ComponentChildren; children: ComponentChildren }) {
+/**
+ * The settings frame: the list on the left, the page on the right. On a phone the caller shows one of them. With the
+ * list beside it the page scrolls in its own column and the list stands still (kit.css); `page` names what is shown,
+ * and another page starts at its top.
+ */
+export function Frame({ nav, page, children }: { nav?: ComponentChildren; page?: string; children: ComponentChildren }) {
+    const main = useRef<HTMLElement>(null);
+    useLayoutEffect(() => {
+        main.current?.scrollTo({ top: 0 });
+    }, [page]);
     return (
         <div class="k-frame">
             {nav}
-            <main class="k-frame-page">{children}</main>
+            <main ref={main} class="k-frame-page">
+                {children}
+            </main>
         </div>
     );
 }

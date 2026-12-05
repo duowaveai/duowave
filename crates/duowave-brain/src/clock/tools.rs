@@ -15,6 +15,10 @@ use crate::utils::time::now_ms;
 
 pub const FOLLOW_UP: &str = "follow_up";
 pub const WATCH: &str = "watch";
+/// A watch's runs done by the home's agent (`by`).
+pub const BY_AGENT: &str = "agent";
+/// A watch the agent runs, at most this often: each run is a whole task of the agent's, with its browser.
+pub const AGENT_RUN_MIN: u32 = 60;
 pub const EVERY: &str = "every";
 pub const TIMERS: &str = "timers";
 pub const CANCEL_TIMER: &str = "cancel_timer";
@@ -80,7 +84,9 @@ pub fn specs() -> Vec<Value> {
             "description": "Watch something on a rhythm and report in this conversation when it matters: «следи за ценой \
                             билета и скажи, когда станет дешевле 3000». Each run gets the task and the last result. \
                             When this conversation already watches something, the tool names it instead of setting a \
-                            second one: change that one with replace, or set another with also.",
+                            second one: change that one with replace, or set another with also. A watch on a web page: \
+                            read it with read_page first; when it does not open, tell the person and, if they agree, \
+                            set the watch with by: \"agent\".",
             "inputSchema": {
                 "type": "object",
                 "required": ["what", "every"],
@@ -88,13 +94,17 @@ pub fn specs() -> Vec<Value> {
                     "what": text("The task of each run, with the condition to report on. It begins with the matter, \
                                   not the timer."),
                     "title": text(TITLE_WORDS),
-                    "every": text("How often: 15m, 1h, 1d. At most once in 15 minutes unless the person asked."),
+                    "every": text("How often: 5m, 15m, 1h, 1d. As often as the person asked, 5m at least; 15m at least when \
+                                   the person named no rhythm."),
                     "from": text("The window's start on the home's clock, HH:MM (default 08:00)."),
                     "to": text("The window's end, HH:MM or 24:00 (default 22:00)."),
                     "until": text("The last day, YYYY-MM-DD, or a span like 7d. Optional."),
                     "replace": text("The id of this conversation's watch this one takes the place of. Optional."),
                     "also": { "type": "boolean", "description": "true: a watch of something else beside this \
                                                               conversation's watches. Optional." },
+                    "by": { "type": "string", "enum": [BY_AGENT], "description": "\"agent\": each run is done by the \
+                                                              home's connected agent with its own browser, for a page \
+                                                              read_page could not open; 1h at least. Optional." },
                 }
             }
         }),
@@ -126,7 +136,8 @@ pub fn specs() -> Vec<Value> {
         }),
         json!({
             "name": CANCEL_TIMER,
-            "description": "Cancel a follow-up or a watch by its id from timers: «хватит следить за билетами».",
+            "description": "Cancel a follow-up or a watch by its id from timers: «хватит следить за билетами». A bare \
+                            «хватит следить» is about this conversation's watch.",
             "inputSchema": {
                 "type": "object",
                 "required": ["id"],
@@ -187,7 +198,14 @@ pub fn follow_up(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Resul
 pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Value, String> {
     let what = crate::inbox::cut(needed(input, "what")?, TASK_MAX);
     let every = needed(input, "every")?;
-    let least = if asker.person_asked() { EVERY_MIN_AGENT } else { WATCH_MIN };
+    let by_agent = asker.executor.as_deref().is_some_and(|executor| executor.starts_with("agent-"));
+    let least = if by_agent {
+        AGENT_RUN_MIN
+    } else if asker.person_asked() {
+        EVERY_MIN_AGENT
+    } else {
+        WATCH_MIN
+    };
     let minutes = minutes_of(every).filter(|minutes| (least..=1440).contains(minutes)).ok_or_else(|| {
         crate::tr!("Как часто: от {least} минут до раза в день, например 15m, 1h, 1d.", least = least)
     })?;
@@ -467,6 +485,19 @@ mod tests {
         // The person asked for it: every 5 minutes is allowed.
         let person = asker("agent-k1", "thread-t1");
         assert!(watch(&clock, &person, &json!({ "what": "y", "every": "5m", "also": true }), now_ms()).is_ok());
+    }
+
+    /// A page only the agent's browser opens: Thinking's watch names the agent, which runs it once an hour at most.
+    #[test]
+    fn a_watch_the_agent_runs_names_it_and_runs_once_an_hour_at_most() {
+        let clock = clock();
+        let mut thinking = asker("thinking", "thread-t1");
+        thinking.executor = Some("agent-k1".into());
+        let page = |every: &str| json!({ "what": "Цена кружки на https://shop.example/mug, ниже 5", "every": every });
+        assert!(watch(&clock, &thinking, &page("15m"), now_ms()).unwrap_err().contains("60"));
+        let set = watch(&clock, &thinking, &page("1h"), now_ms()).unwrap();
+        let timer = clock.get(set["id"].as_str().unwrap()).unwrap();
+        assert_eq!((timer.kind, timer.executor.as_deref()), (TimerKind::Watch, Some("agent-k1")));
     }
 
     /// The hand check of 05.12: «следи за ценой биткоина» twice in one chat set two watches.

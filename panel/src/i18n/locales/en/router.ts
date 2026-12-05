@@ -136,6 +136,7 @@ const en: Translation<typeof ru> = {
     outcomeFailed: 'no answer',
     outcomeCut: 'cut off',
     outcomeStopped: 'stopped',
+    outcomeStoppedAfter: (seconds: string) => `stopped after ${seconds} s`,
     outcomeLimit: 'hit a limit',
     // «Where»
     whereGateway: 'Hub',
@@ -263,6 +264,15 @@ const en: Translation<typeof ru> = {
     folderRisk:
         "The agent works in its own copy of the folder, but runs the allowed commands without asking: a harmful command inside an allowed one (a test script, say) is not stopped. The agent's settings in the folder itself — instructions and hooks — apply too.",
     folderPushOn: "git push is allowed: the agent will push the work's branch to this folder's server itself.",
+    folderFound: 'Found by itself',
+    folderFoundAbout: "Agents' sessions ran in this folder. Say a work in it, and I'll ask once.",
+    folderConfirm: 'Work here',
+    folderHide: 'Hide',
+    folderHidden: "Hidden, I don't offer it by voice",
+    folderUnhide: 'Bring back',
+    folderNames: 'Other names',
+    folderNamesHint: 'Comma-separated: what you call this project aloud. For example, landing, site.',
+    folderNamesNow: (names: string) => `Also called: ${names}`,
     folderSave: 'Save',
     folderSaving: 'Saving…',
     folderEdit: 'Change',

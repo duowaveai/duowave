@@ -50,6 +50,8 @@
   "Этой сессии Claude Code DuoWave не слышит.": "DuoWave does not hear this Claude Code session.",
   "Этот вопрос уже не ждёт ответа.": "That question is no longer waiting for an answer.",
   "{title} не найден на этом компьютере.": "{title} is not found on this computer.",
+  "{title} не запущен. Откройте его, и тогда работы пойдут.": "{title} is not running. Open it, and the works will go.",
+  "{title} пока не готов. Он ответил: {why}": "{title} is not ready yet. It answered: {why}",
   "Такой системы нет.": "There is no such system.",
   "Что поручать: all, places или named.": "What to give it: all, places or named.",
   "system: блок системы — объект": "system: the system's block is an object",
@@ -134,6 +136,7 @@
   "Агента отключили.": "The agent was disconnected.",
   "Агент отвечал дольше трёх часов.": "The agent took more than three hours to answer.",
   "Агент не отвечает по своему адресу.": "The agent does not answer at its address.",
+  "{title} сейчас не отвечает.": "{title} does not answer now.",
   "Агент не принял ключ. Подключите его заново.": "The agent did not take the key. Connect it again.",
   "Вход для заданий у агента выключен.": "The agent's door for tasks is off.",
   "Агент ответил ошибкой {code}: {said}": "The agent answered with error {code}: {said}",
@@ -210,5 +213,6 @@
   "Нужно число.": "A number is needed.",
   "Нужно число от {min} до {max}.": "A number from {min} to {max} is needed.",
   "Нужно число не меньше {min}.": "A number of at least {min} is needed.",
-  "Нужно число не больше {max}.": "A number of at most {max} is needed."
+  "Нужно число не больше {max}.": "A number of at most {max} is needed.",
+  "Агент спросил разрешение «{what}» и не принял ответ: {why}": "The agent asked to allow «{what}» and did not take the answer: {why}"
 }
