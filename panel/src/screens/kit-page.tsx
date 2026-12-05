@@ -115,7 +115,7 @@ export function KitPage() {
                         <Button kind="outline">{t.outline}</Button>
                     </CardActions>
                 </Card>
-                <div class="k-chips">
+                <div class="k-kit-faces">
                     <Face name="ДиВи" waiting={1} running={1} onClick={() => undefined} />
                     <Face name="ДиВи" waiting={0} running={0} calm={tr.one.faceCalm} onClick={() => undefined} />
                 </div>

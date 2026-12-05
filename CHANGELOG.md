@@ -46,6 +46,8 @@ What a gateway user can see, release by release. The format follows
 - **Ollama and LM Studio are "on this computer".** "Add an AI account" described them as models on this Mac on Windows
   and Linux too. (#16, thanks @Silikin)
 - **"Appearance", not "Look",** in the English settings menu.
+- **The components kit page no longer stacks two faces over each other** (Settings → For developers). (#17, thanks
+  @Silikin)
 
 ## 0.25.0 — 05.12.2026
 
