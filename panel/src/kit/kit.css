@@ -558,6 +558,8 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 .k-face-sep { width: 1px; height: 14px; background: var(--k-line); }
 .k-face-run { color: var(--k-sub); }
 .k-face[aria-expanded='true'] .k-face-line { box-shadow: var(--k-ring-strong); }
+/* The kit's own page shows two faces at once: the pill hangs right of the name, so they stand one under another. */
+.k-kit-faces { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 
 /* ─── Top bar ──────────────────────────────────────────────────── */
 .k-top {
