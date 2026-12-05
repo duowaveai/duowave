@@ -357,33 +357,9 @@ pub struct SpeechConfig {
     pub asr: AsrConfig,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VadEngine {
-    Silero,
-    Energy,
-}
-
-#[derive(Debug, Clone)]
-pub struct VadConfig {
-    pub engine: VadEngine,
-    pub model_path: PathBuf,
-    pub energy_threshold_dbfs: f64,
-}
-
-#[derive(Debug, Clone)]
-pub struct EndpointConfig {
-    /// Speech probability at or above which a window is speech.
-    pub threshold: f64,
-    /// Below this a window is silence; in between it neither starts speech nor breaks silence.
-    pub neg_threshold: f64,
-    /// After SpotterEnd: the wake word still sounds this long past the mark.
-    pub guard_ms: u64,
-    pub speech_start_ms: u64,
-    pub end_silence_ms: u64,
-    /// No command this long after SpotterEnd: end with an empty result.
-    pub no_speech_ms: u64,
-    pub max_speech_ms: u64,
-}
+// The VAD's and the end of speech's settings are the hearing core's (crates/duowave-hearing).
+pub use duowave_hearing::endpoint::EndpointConfig;
+pub use duowave_hearing::vad::config::{VadConfig, VadEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GainMode {

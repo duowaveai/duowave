@@ -23,7 +23,7 @@ export default {
     sizeMb: (mb: number) => `${mb} МБ`,
 
     stepPackage: (name: string) => `Ставлю ${name}`,
-    stepCharacter: (name: string) => `${name} — голос дома`,
+    stepCharacter: (name: string) => `${name} будет отвечать дома`,
     stepVoice: 'Голос на компьютере',
     stepApp: (name: string) => `${name} запускается`,
 

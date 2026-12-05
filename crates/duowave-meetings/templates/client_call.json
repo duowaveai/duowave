@@ -1,0 +1,51 @@
+{
+  "id": "client_call",
+  "purpose": "A client or sales meeting: the client's goals, the agreed deliverables, and the next steps.",
+  "sections": [
+    {
+      "id": "meeting_details",
+      "heading": "Meeting details",
+      "instruction": "The date, the time, the location or how the meeting was held, and the account manager.",
+      "format": "line"
+    },
+    {
+      "id": "attendees",
+      "heading": "Attendees",
+      "instruction": "The client's and the vendor's attendees, with their roles.",
+      "format": "list"
+    },
+    {
+      "id": "client_goals",
+      "heading": "Client goals and success criteria",
+      "instruction": "What the client wants to achieve, and how success will be measured.",
+      "format": "paragraph"
+    },
+    {
+      "id": "deliverables",
+      "heading": "Agreed deliverables",
+      "instruction": "The deliverables, their owners, and their due dates.",
+      "format": "table",
+      "columns": ["Deliverable", "Owner", "Due date"]
+    },
+    {
+      "id": "commercial_terms",
+      "heading": "Commercial terms discussed",
+      "instruction": "The pricing, service levels, payment terms or contract items discussed.",
+      "format": "paragraph"
+    },
+    {
+      "id": "risks",
+      "heading": "Risks and concerns",
+      "instruction": "The client's concerns, blockers, or items to escalate.",
+      "format": "table",
+      "columns": ["Concern", "Impact", "Owner"]
+    },
+    {
+      "id": "next_steps",
+      "heading": "Next steps",
+      "instruction": "The actions, their owners, and their due dates.",
+      "format": "table",
+      "columns": ["Owner", "Action", "Due date"]
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "language": "tt",
+  "status": "draft",
+  "commands": {
+    "new_line": ["яңа юл", "яңа юлдан"],
+    "new_paragraph": ["яңа абзац"],
+    "delete_last": ["моны бетер"],
+    "undo": [],
+    "period": ["нокта"],
+    "comma": ["өтер"],
+    "question_mark": ["сорау билгесе"],
+    "exclamation_mark": ["өндәү билгесе"]
+  },
+  "fillers": ["мм", "хм"]
+}

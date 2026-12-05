@@ -1,0 +1,15 @@
+{
+  "language": "no",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ny linje", "linjeskift"],
+    "new_paragraph": ["nytt avsnitt"],
+    "delete_last": ["slett det", "fjern det"],
+    "undo": ["angre"],
+    "period": ["punktum"],
+    "comma": ["komma"],
+    "question_mark": ["spørsmålstegn"],
+    "exclamation_mark": ["utropstegn"]
+  },
+  "fillers": ["eh", "ehm", "øh", "hm"]
+}

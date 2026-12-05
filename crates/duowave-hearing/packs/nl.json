@@ -1,0 +1,15 @@
+{
+  "language": "nl",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nieuwe regel", "volgende regel"],
+    "new_paragraph": ["nieuwe alinea", "nieuwe paragraaf"],
+    "delete_last": ["verwijder dat", "wis dat"],
+    "undo": ["ongedaan maken", "maak ongedaan"],
+    "period": ["punt"],
+    "comma": ["komma"],
+    "question_mark": ["vraagteken"],
+    "exclamation_mark": ["uitroepteken"]
+  },
+  "fillers": ["eh", "ehm", "uh", "uhm", "hmm"]
+}

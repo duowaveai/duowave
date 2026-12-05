@@ -1,0 +1,31 @@
+{
+  "id": "standard_meeting",
+  "purpose": "General meeting notes, focused on the key outcomes and actions.",
+  "sections": [
+    {
+      "id": "summary",
+      "heading": "Summary",
+      "instruction": "Provide a brief, one-paragraph executive summary of the entire meeting.",
+      "format": "paragraph"
+    },
+    {
+      "id": "key_decisions",
+      "heading": "Key decisions",
+      "instruction": "List the most important decisions made during the meeting.",
+      "format": "list"
+    },
+    {
+      "id": "action_items",
+      "heading": "Action items",
+      "instruction": "List all assigned tasks with their owners and due dates. Always add the transcript line each task comes from and that line's time.",
+      "format": "table",
+      "columns": ["Owner", "Task", "Due", "Transcript line", "Time"]
+    },
+    {
+      "id": "discussion_highlights",
+      "heading": "Discussion highlights",
+      "instruction": "Summarize the main topics of discussion, key arguments, and important insights.",
+      "format": "paragraph"
+    }
+  ]
+}

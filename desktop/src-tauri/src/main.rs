@@ -5,6 +5,8 @@
 #[cfg(target_os = "macos")]
 mod audio_port;
 mod awake;
+// Dictation's hands: the key, the microphone, the field and the paste (docs/plans/dictation.md).
+mod dictation;
 mod engine;
 mod envfile;
 // The guide window beside System Settings («Разрешения», docs/plans/permissions.md).
@@ -13,8 +15,12 @@ mod guide;
 // The key «Сказать» from any program («К4»).
 mod hotkey;
 mod lang;
+// Call notes' ears: the microphone and what the computer plays (docs/plans/hearing-core-and-apps.md, stage 3).
+mod meetings;
 // «Разрешения»: the microphone as the system sees it, the guide window (docs/plans/permissions.md).
 mod permissions;
+// The dictation pill at the top of the screen (docs/plans/dictation.md, Д7).
+mod pill;
 mod place;
 mod screen;
 // The strip over the windows while a talk goes on («К8»).
@@ -168,6 +174,11 @@ fn main() {
             duowave::ear::port::set_port(audio_port::MacPort::new(handle.clone()));
             // «Разрешения»: what only the app can tell the gateway's list — the microphone, the guide window.
             duowave::computer::permissions::set_port(permissions::AppPermissions::new(handle.clone()));
+            // Dictation in any program: the gateway decides, the app gives the key, the microphone and the paste.
+            duowave::computer::dictation::port::set_port(dictation::AppDictation::new(handle.clone()));
+            // Call notes: the gateway records and writes the meeting down, the app gives the microphone and what the
+            // computer plays.
+            duowave::computer::meetings::port::set_port(meetings::AppMeetings::new());
             // The key «Сказать» from any program, and the strip over the windows while a talk goes on.
             hotkey::follow(&handle);
             strip::follow(&handle);

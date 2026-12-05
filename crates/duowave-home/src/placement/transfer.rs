@@ -164,6 +164,10 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     // The computer's own ear and its key (src/channel, docs/plans/audio-interface-3.md, part К): this computer's.
     "talk_voice",
     "talk_key",
+    // Dictation in any program (src/dictation): its key and microphone are this computer's.
+    "dictation",
+    // Call notes (src/meetings): their microphone and the computer's sound are this computer's.
+    "meetings",
 ];
 
 /// Of each side's own settings (`LOCAL_SETTINGS`), what a schema brought: an import of an earlier schema does not know

@@ -1,0 +1,15 @@
+{
+  "language": "sw",
+  "status": "draft",
+  "commands": {
+    "new_line": ["mstari mpya"],
+    "new_paragraph": ["aya mpya"],
+    "delete_last": ["futa hiyo", "futa hilo"],
+    "undo": ["tendua"],
+    "period": ["nukta", "kikomo"],
+    "comma": ["koma", "mkato"],
+    "question_mark": ["alama ya kuuliza", "alama ya swali"],
+    "exclamation_mark": ["alama ya mshangao"]
+  },
+  "fillers": ["hmm"]
+}

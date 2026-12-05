@@ -1,10 +1,13 @@
 // The list of the settings (docs/plans/one-interface.md, «The map»): one list, each thing in one place. No caption over
-// the first five, then «Агент», «Дом», «Система».
+// the first ones, then «Агент», «Дом», «Система». «Диктовка» (docs/plans/dictation.md, Д6) follows «Голос и слух», and
+// «Встречи» (docs/plans/hearing-core-and-apps.md, stage 3) follows it, both only in the DuoWave app on this computer.
 
 import type { FunctionComponent } from 'preact';
 
 import { can } from '../../api';
 import { tr } from '../../i18n';
+import { dictationShown } from '../../voice/dictation';
+import { meetingsShown } from '../../voice/meetings';
 import {
     KAgent,
     KCharacter,
@@ -21,6 +24,8 @@ import {
     KUpdates,
     type KIcon,
 } from '../../kit/icons';
+import { DictationSetPage, KDictation } from '../dictation';
+import { KMeetings, MeetingsSetPage } from '../meetings';
 import { AccessSetPage } from './access';
 import { AgentPage } from './agent';
 import { CharacterSetPage } from './character';
@@ -39,6 +44,8 @@ export type SetPageId =
     | 'overview'
     | 'model'
     | 'voice'
+    | 'dictation'
+    | 'meetings'
     | 'character'
     | 'memory'
     | 'agent'
@@ -57,14 +64,20 @@ export interface SetPageDef {
     Page: FunctionComponent;
     /** Who sees the page; nobody else gets a row for it. */
     shown: () => boolean;
-    /** Items of the address that are pages of their own: on a phone their «‹» leads back to this page. */
-    deeper?: string[];
+    /** Items of the address that are pages of their own: on a phone their «‹» leads back to this page. `any`: every
+     * item is (a meeting by its id). */
+    deeper?: string[] | 'any';
 }
+
+/** Whether an item of the address is a page of its own inside `page`. */
+export const isDeeper = (page: SetPageDef, item: string): boolean => page.deeper === 'any' || !!page.deeper?.includes(item);
 
 export const SET_PAGES: SetPageDef[] = [
     { id: 'overview', icon: KOverview, Page: OverviewPage, shown: () => true },
     { id: 'model', icon: KModel, Page: ModelPage, shown: () => can('station.view'), deeper: ['spend'] },
     { id: 'voice', icon: KMic, Page: VoiceHearingPage, shown: () => can('station.view') },
+    { id: 'dictation', icon: KDictation, Page: DictationSetPage, shown: dictationShown },
+    { id: 'meetings', icon: KMeetings, Page: MeetingsSetPage, shown: meetingsShown, deeper: 'any' },
     { id: 'character', icon: KCharacter, Page: CharacterSetPage, shown: () => can('station.view'), deeper: ['all'] },
     { id: 'memory', icon: KMemory, Page: MemoryPage, shown: () => can('memory.view') },
     { id: 'agent', icon: KAgent, group: 'agent', Page: AgentPage, shown: () => can('connectors.view') },

@@ -472,9 +472,9 @@ const WORK: WorkWords = WorkWords {
         follows: "Passed it on to {system} for «{title}». I'll tell you when it answers.",
         agent_to: "the agent",
         agent_admin_only: "Only the home's admin can give an agent a task.",
-        voice_no_agent: "The voice at a speaker can't give an agent tasks. The admin allows it in the panel.",
-        voice_no_folder: "The voice at a speaker can give an agent only a task with no folder. The admin allows work in a folder in the panel.",
-        voice_no_permission: "The voice at a speaker can't allow an agent anything. The admin does it in the panel.",
+        voice_no_agent: "An agent can't be given tasks by voice. You can allow it in the panel, under “People and access”.",
+        voice_no_folder: "By voice an agent can be given only a task with no folder. Work in a folder is allowed in the panel.",
+        voice_no_permission: "This can't be allowed to an agent by voice. It takes a tap in the panel.",
     },
 };
 

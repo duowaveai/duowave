@@ -1,0 +1,16 @@
+{
+  "language": "as",
+  "status": "draft",
+  "commands": {
+    "new_line": ["নতুন শাৰী", "নতুন লাইন"],
+    "new_paragraph": ["নতুন অনুচ্ছেদ"],
+    "delete_last": [],
+    "undo": [],
+    "period": ["পূৰ্ণচ্ছেদ"],
+    "comma": ["কমা"],
+    "question_mark": ["প্ৰশ্নবোধক চিহ্ন"],
+    "exclamation_mark": ["বিস্ময়সূচক চিহ্ন"]
+  },
+  "fillers": [],
+  "marks": {"period": "।"}
+}

@@ -1,0 +1,16 @@
+{
+  "language": "el",
+  "status": "draft",
+  "commands": {
+    "new_line": ["νέα γραμμή", "αλλαγή γραμμής"],
+    "new_paragraph": ["νέα παράγραφος", "αλλαγή παραγράφου"],
+    "delete_last": ["διάγραψε αυτό", "σβήσε αυτό"],
+    "undo": ["αναίρεση", "αναίρεσε"],
+    "period": ["τελεία"],
+    "comma": ["κόμμα"],
+    "question_mark": ["ερωτηματικό"],
+    "exclamation_mark": ["θαυμαστικό"]
+  },
+  "fillers": ["εεε", "εμ", "χμ", "μμμ"],
+  "marks": {"question_mark": ";"}
+}

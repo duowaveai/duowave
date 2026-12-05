@@ -1,0 +1,15 @@
+{
+  "language": "kk",
+  "status": "draft",
+  "commands": {
+    "new_line": ["жаңа жол", "жаңа жолдан"],
+    "new_paragraph": ["жаңа абзац", "жаңа азат жол"],
+    "delete_last": ["мұны өшір", "соны өшір"],
+    "undo": [],
+    "period": ["нүкте"],
+    "comma": ["үтір"],
+    "question_mark": ["сұрақ белгісі", "сұрау белгісі"],
+    "exclamation_mark": ["леп белгісі"]
+  },
+  "fillers": ["ээ", "ммм"]
+}

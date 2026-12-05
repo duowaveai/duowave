@@ -1,0 +1,16 @@
+{
+  "language": "zh",
+  "status": "draft",
+  "commands": {
+    "new_line": ["换行", "換行"],
+    "new_paragraph": ["新段落", "另起一段"],
+    "delete_last": ["删掉", "刪掉"],
+    "undo": ["撤销", "撤銷"],
+    "period": ["句号", "句號"],
+    "comma": ["逗号", "逗號"],
+    "question_mark": ["问号", "問號"],
+    "exclamation_mark": ["感叹号", "感嘆號", "驚嘆號"]
+  },
+  "fillers": ["呃", "嗯"],
+  "marks": {"period": "。", "comma": "，", "question_mark": "？", "exclamation_mark": "！"}
+}

@@ -53,7 +53,7 @@ const en: Translation<typeof ru> = {
     dangerAccess: 'access',
     rootApp: (id: string) => `app ${id}`,
     rootSystem: 'DuoWave',
-    rootHousehold: 'household voice',
+    rootHousehold: 'a voice in the room',
     rootUser: 'a person',
     rootKey: 'key',
 

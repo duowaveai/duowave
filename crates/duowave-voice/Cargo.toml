@@ -10,9 +10,9 @@ publish.workspace = true
 # The gateway's own switches, passed down (gateway/Cargo.toml). The voice lab, the model shop and recognition on this
 # computer are the computer's floor's (crates/duowave-pc).
 station = ["duowave-base/station"]
-# Silero VAD on ONNX Runtime (a prebuilt library, downloaded at build time): PC builds only. Without it
-# VAD_ENGINE=silero falls back to the energy VAD.
-silero = ["dep:ort"]
+# Silero VAD on ONNX Runtime (a prebuilt library, downloaded at build time; the hearing core's vad/): PC builds only.
+# Without it VAD_ENGINE=silero falls back to the energy VAD.
+silero = ["duowave-hearing/silero"]
 # What the tests of the crates above take from this one (the voice lab's and the recognition's stand-ins).
 testing = ["duowave-base/testing"]
 
@@ -20,13 +20,13 @@ testing = ["duowave-base/testing"]
 # The door's spec of a hand: an ear declares its hands with it (ear/hands.rs).
 duowave-door = { path = "../duowave-door" }
 duowave-base = { path = "../duowave-base" }
+# The hearing core: the VAD, the end of speech, the sound's levels and what a recognizer heard (speech/).
+duowave-hearing = { path = "../duowave-hearing" }
 anyhow.workspace = true
 axum.workspace = true
 bytes.workspace = true
 futures.workspace = true
 hex.workspace = true
-# Pinned: later release candidates need a newer Rust.
-ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "download-binaries", "tls-rustls", "tracing", "api-27"], optional = true }
 rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true

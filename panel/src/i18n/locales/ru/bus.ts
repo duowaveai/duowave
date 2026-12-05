@@ -51,7 +51,7 @@ export default {
     dangerAccess: 'доступ',
     rootApp: (id: string) => `приложение ${id}`,
     rootSystem: 'DuoWave',
-    rootHousehold: 'голос дома',
+    rootHousehold: 'голос в комнате',
     rootUser: 'человек',
     rootKey: 'ключ',
 

@@ -1,0 +1,15 @@
+{
+  "language": "az",
+  "status": "draft",
+  "commands": {
+    "new_line": ["yeni sətir"],
+    "new_paragraph": ["yeni abzas", "yeni paraqraf"],
+    "delete_last": ["bunu sil", "onu sil"],
+    "undo": ["geri qaytar"],
+    "period": ["nöqtə"],
+    "comma": ["vergül"],
+    "question_mark": ["sual işarəsi"],
+    "exclamation_mark": ["nida işarəsi"]
+  },
+  "fillers": ["ee", "eee", "hmm"]
+}

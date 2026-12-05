@@ -11,7 +11,7 @@
 pub use duowave_apps::{apps, bus, client, connectors, midi, plugins, screen};
 pub use duowave_base::{config, core, locale, operations, secrets, storage, utils};
 pub use duowave_base::{log_file, route_needs, tr, ApiError, VERSION};
-pub use duowave_brain::{clock, dialog, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks};
+pub use duowave_brain::{clock, dialog, inbox, memory, oauth, outbox, router, search, skills, sleep, talk, tasks};
 #[cfg(feature = "yandex-station")]
 pub use duowave_ears::activator;
 pub use duowave_ears::{gateway, live, requests};
@@ -26,10 +26,12 @@ pub mod works;
 // after (`pub use duowave_voice::models::*` and its own), so `crate::models::ModelsService` reads as it did.
 pub mod capabilities;
 pub mod characters;
+pub mod dictation;
 pub mod helpers;
 pub mod home;
 pub mod home_server;
 pub mod mcp;
+pub mod meetings;
 pub mod models;
 pub mod own_agent;
 pub mod permissions;

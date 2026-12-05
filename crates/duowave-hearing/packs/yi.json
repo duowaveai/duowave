@@ -1,0 +1,15 @@
+{
+  "language": "yi",
+  "status": "draft",
+  "commands": {
+    "new_line": ["נייַע שורה", "נייע שורה"],
+    "new_paragraph": [],
+    "delete_last": ["מעק דאָס אויס", "מעק דאס אויס"],
+    "undo": [],
+    "period": ["פּונקט", "פונקט"],
+    "comma": ["קאָמע", "קאמע"],
+    "question_mark": ["פֿראַגעצייכן", "פראגעצייכן"],
+    "exclamation_mark": ["אויסרופֿצייכן", "אויסרופצייכן"]
+  },
+  "fillers": []
+}

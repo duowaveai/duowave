@@ -1,0 +1,15 @@
+{
+  "language": "lv",
+  "status": "draft",
+  "commands": {
+    "new_line": ["jauna rinda", "no jaunas rindas"],
+    "new_paragraph": ["jauna rindkopa", "no jaunas rindkopas"],
+    "delete_last": ["izdzēs to", "dzēs to"],
+    "undo": ["atsaukt"],
+    "period": ["punkts"],
+    "comma": ["komats"],
+    "question_mark": ["jautājuma zīme"],
+    "exclamation_mark": ["izsaukuma zīme"]
+  },
+  "fillers": ["ē", "ēē", "mm", "hm"]
+}

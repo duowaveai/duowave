@@ -1,3 +1,4 @@
 /* The system's permission prompts in English (Info.plist has the same texts). */
-"NSMicrophoneUsageDescription" = "DuoWave hears you when you press «Say» or the talk key, and when you record a voice.";
+"NSMicrophoneUsageDescription" = "DuoWave hears you when you press «Say», the talk key or the dictation key, and when you record a voice.";
+"NSAudioCaptureUsageDescription" = "DuoWave records the computer's sound only during a meeting you started yourself, so the others' words get into it.";
 "NSLocalNetworkUsageDescription" = "DuoWave finds the devices of your home on the local network and talks to them: speakers and your other computers.";

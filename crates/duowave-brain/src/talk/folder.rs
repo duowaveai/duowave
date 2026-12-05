@@ -1821,10 +1821,13 @@ mod tests {
         let speaker = || Origin::station("kitchen", true).of(&household_principal(Role::Member, None));
         let pack = pack::of(Lang::Ru);
         for (agent, expected) in [
-            (AgentByVoice::No, Some("Голосом у колонки агенту поручать нельзя. Это разрешает администратор в пульте.")),
+            (
+                AgentByVoice::No,
+                Some("Агенту голосом поручать нельзя. Разрешить можно в пульте, в разделе «Люди и доступ»."),
+            ),
             (
                 AgentByVoice::Safe,
-                Some("Голосом у колонки агенту можно дать только задачу без папки. Работу в папке разрешает администратор в пульте."),
+                Some("Голосом агенту можно дать только задачу без папки. Работу в папке разрешают в пульте."),
             ),
             (AgentByVoice::All, None),
         ] {
@@ -1848,7 +1851,10 @@ mod tests {
                     assert!(locked(&port.started).is_empty(), "{agent:?}: nothing began");
                 }
                 None => {
-                    assert_eq!(said, "Взяла в работу в папке «Сайт»: «Поправь опечатку в README». Скажу, когда будет готово.");
+                    assert_eq!(
+                        said,
+                        "Взяла в работу в папке «Сайт»: «Поправь опечатку в README». Скажу, когда будет готово."
+                    );
                     assert_eq!(locked(&port.started).len(), 1);
                 }
             }

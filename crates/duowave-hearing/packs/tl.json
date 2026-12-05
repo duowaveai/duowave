@@ -1,0 +1,15 @@
+{
+  "language": "tl",
+  "status": "draft",
+  "commands": {
+    "new_line": ["bagong linya"],
+    "new_paragraph": ["bagong talata"],
+    "delete_last": ["burahin iyan", "burahin mo iyan", "burahin mo yan"],
+    "undo": ["i-undo", "i-undo mo"],
+    "period": ["tuldok"],
+    "comma": ["kuwit"],
+    "question_mark": ["tandang pananong"],
+    "exclamation_mark": ["tandang padamdam"]
+  },
+  "fillers": ["uhm", "um", "uh"]
+}

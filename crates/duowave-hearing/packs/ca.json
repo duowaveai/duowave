@@ -1,0 +1,15 @@
+{
+  "language": "ca",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nova línia", "línia nova", "salt de línia"],
+    "new_paragraph": ["nou paràgraf", "paràgraf nou"],
+    "delete_last": ["esborra això", "esborra-ho"],
+    "undo": ["desfés", "desfés-ho"],
+    "period": ["punt", "punt i seguit"],
+    "comma": ["coma"],
+    "question_mark": ["signe d'interrogació", "interrogant"],
+    "exclamation_mark": ["signe d'exclamació", "signe d'admiració"]
+  },
+  "fillers": ["ehm", "eee", "mmm"]
+}

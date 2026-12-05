@@ -1,0 +1,52 @@
+{
+  "id": "retrospective",
+  "purpose": "An agile sprint retrospective, for continuous improvement.",
+  "sections": [
+    {
+      "id": "sprint",
+      "heading": "Sprint",
+      "instruction": "The sprint's name or number and its date range.",
+      "format": "line"
+    },
+    {
+      "id": "attendance",
+      "heading": "Attendance",
+      "instruction": "The participants.",
+      "format": "list"
+    },
+    {
+      "id": "start_doing",
+      "heading": "Start doing",
+      "instruction": "Actions or experiments to start next sprint.",
+      "format": "table",
+      "columns": ["Idea", "Proposed by"]
+    },
+    {
+      "id": "stop_doing",
+      "heading": "Stop doing",
+      "instruction": "Practices to stop.",
+      "format": "table",
+      "columns": ["Practice", "Reason"]
+    },
+    {
+      "id": "continue_doing",
+      "heading": "Continue doing",
+      "instruction": "Practices to continue.",
+      "format": "table",
+      "columns": ["Practice", "Notes"]
+    },
+    {
+      "id": "action_items",
+      "heading": "Action items",
+      "instruction": "Concrete experiments with their owners and success metrics.",
+      "format": "table",
+      "columns": ["Owner", "Task", "Due date", "Success metric"]
+    },
+    {
+      "id": "notes_and_votes",
+      "heading": "Notes and votes",
+      "instruction": "A summary, and the items that got the most votes.",
+      "format": "paragraph"
+    }
+  ]
+}

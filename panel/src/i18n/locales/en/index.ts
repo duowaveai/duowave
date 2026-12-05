@@ -87,6 +87,8 @@ import setChar from './setChar';
 import setAgent from './setAgent';
 import setHome from './setHome';
 import device from './device';
+import dictation from './dictation';
+import meetings from './meetings';
 
 const en: Translation<Messages> = {
     common,
@@ -174,6 +176,8 @@ const en: Translation<Messages> = {
     setAgent,
     setHome,
     device,
+    dictation,
+    meetings,
 };
 
 export default en;

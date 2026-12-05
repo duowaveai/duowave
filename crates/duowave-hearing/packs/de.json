@@ -1,0 +1,15 @@
+{
+  "language": "de",
+  "status": "draft",
+  "commands": {
+    "new_line": ["neue zeile", "nächste zeile", "zeilenumbruch"],
+    "new_paragraph": ["neuer absatz", "nächster absatz"],
+    "delete_last": ["lösch das", "lösche das", "das löschen"],
+    "undo": ["rückgängig machen", "mach das rückgängig", "rückgängig"],
+    "period": ["punkt"],
+    "comma": ["komma"],
+    "question_mark": ["fragezeichen"],
+    "exclamation_mark": ["ausrufezeichen"]
+  },
+  "fillers": ["äh", "ähm", "öhm", "hm", "hmm"]
+}

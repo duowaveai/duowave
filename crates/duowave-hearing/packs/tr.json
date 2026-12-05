@@ -1,0 +1,15 @@
+{
+  "language": "tr",
+  "status": "draft",
+  "commands": {
+    "new_line": ["yeni satır", "alt satır"],
+    "new_paragraph": ["yeni paragraf"],
+    "delete_last": ["bunu sil", "onu sil"],
+    "undo": ["geri al"],
+    "period": ["nokta"],
+    "comma": ["virgül"],
+    "question_mark": ["soru işareti"],
+    "exclamation_mark": ["ünlem işareti", "ünlem"]
+  },
+  "fillers": ["ıı", "ııı", "eee", "hmm"]
+}

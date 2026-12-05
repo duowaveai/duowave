@@ -1,0 +1,15 @@
+{
+  "language": "mk",
+  "status": "draft",
+  "commands": {
+    "new_line": ["нов ред", "од нов ред"],
+    "new_paragraph": ["нов пасус", "нов параграф"],
+    "delete_last": ["избриши го тоа", "избриши"],
+    "undo": ["поништи"],
+    "period": ["точка"],
+    "comma": ["запирка"],
+    "question_mark": ["прашалник"],
+    "exclamation_mark": ["извичник"]
+  },
+  "fillers": ["ее", "мм", "хм"]
+}

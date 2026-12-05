@@ -1988,7 +1988,7 @@ mod speaker_voice {
         let _agent = with_agent(&layer);
         assert_eq!(
             give(&layer, speaker()),
-            "Голосом у колонки агенту поручать нельзя. Это разрешает администратор в пульте."
+            "Агенту голосом поручать нельзя. Разрешить можно в пульте, в разделе «Люди и доступ»."
         );
         assert!(layer.works().all(None, None).is_empty(), "nothing began");
 
@@ -2016,7 +2016,7 @@ mod speaker_voice {
         let _agent = with_agent(&layer);
         assert_eq!(
             give(&layer, speaker()),
-            "Голосом у колонки агенту поручать нельзя. Это разрешает администратор в пульте."
+            "Агенту голосом поручать нельзя. Разрешить можно в пульте, в разделе «Люди и доступ»."
         );
     }
 
@@ -2068,7 +2068,7 @@ mod speaker_voice {
             let refused = if agent == AgentByVoice::All {
                 "Это разрешают только кнопкой в пульте."
             } else {
-                "Голосом у колонки агенту не разрешают. Это делает администратор в пульте."
+                "Голосом такое агенту не разрешить. Это делают кнопкой в пульте."
             };
             assert_eq!(said, refused, "{agent:?}");
             assert!(!system.replies().iter().any(|(asked, _)| *asked == dangerous), "{agent:?}: never by voice");

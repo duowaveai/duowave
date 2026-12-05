@@ -1,0 +1,37 @@
+/* «Настройки» → «Диктовка» (screens/dictation.tsx, docs/plans/dictation.md, Д6): what «Голос и слух» has not got. The
+   rows, the key and the notes are set-voice.css's. */
+
+/* The last dictation: its words as they were said, four lines at most. */
+.k-set-dict-text {
+    font-size: 15px;
+    line-height: 22px;
+    color: var(--k-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
+/* The key window: the combination with its buttons under its row. */
+.k-set-dict-combo { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+
+/* The test window: the phrase to read, then what was heard, then the buttons. */
+.k-set-dict-try { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.k-set-dict-heard {
+    margin: 0;
+    padding: 14px 16px;
+    min-height: 54px;
+    box-sizing: border-box;
+    border-radius: var(--k-r-card);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    font-size: 17px;
+    line-height: 26px;
+    color: var(--k-text);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+.k-set-dict-heard.is-waiting { color: var(--k-sub); }
+.k-set-dict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

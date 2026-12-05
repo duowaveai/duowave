@@ -246,14 +246,7 @@ impl Probe for SystemProbe {
     }
 
     fn free_disk_mb(&self, path: &Path) -> u64 {
-        let mut place = path.to_path_buf();
-        while !place.exists() {
-            match place.parent() {
-                Some(parent) if parent != place => place = parent.to_path_buf(),
-                _ => break,
-            }
-        }
-        js::round(native::free_disk_bytes(&place) as f64 / MB) as u64
+        js::round(free_disk_bytes(path) as f64 / MB) as u64
     }
 
     fn home(&self) -> PathBuf {
@@ -262,12 +255,9 @@ impl Probe for SystemProbe {
     }
 }
 
-/// The few numbers only the system itself gives: memory and free disk.
+/// The few numbers only the system itself gives: memory (the free disk is the hearing core's, `free_disk_bytes`).
 #[cfg(unix)]
 mod native {
-    use std::ffi::CString;
-    use std::path::Path;
-
     pub fn memory_bytes() -> (u64, u64) {
         // SAFETY: sysconf only reads system constants.
         let (pages, page) = unsafe { (libc::sysconf(libc::_SC_PHYS_PAGES), libc::sysconf(libc::_SC_PAGESIZE)) };
@@ -315,37 +305,10 @@ mod native {
             0
         }
     }
-
-    pub fn free_disk_bytes(path: &Path) -> u64 {
-        use std::os::unix::ffi::OsStrExt;
-        let Ok(name) = CString::new(path.as_os_str().as_bytes()) else { return 0 };
-        #[cfg(target_os = "macos")]
-        {
-            let mut stats: libc::statfs = unsafe { std::mem::zeroed() };
-            // SAFETY: a valid C string and a statfs to fill.
-            if unsafe { libc::statfs(name.as_ptr(), &mut stats) } != 0 {
-                return 0;
-            }
-            stats.f_bavail.saturating_mul(stats.f_bsize as u64)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let mut stats: libc::statvfs = unsafe { std::mem::zeroed() };
-            // SAFETY: a valid C string and a statvfs to fill.
-            if unsafe { libc::statvfs(name.as_ptr(), &mut stats) } != 0 {
-                return 0;
-            }
-            (stats.f_bavail as u64).saturating_mul(stats.f_frsize as u64)
-        }
-    }
 }
 
 #[cfg(windows)]
 mod native {
-    use std::os::windows::ffi::OsStrExt;
-    use std::path::Path;
-
-    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
     pub fn memory_bytes() -> (u64, u64) {
@@ -359,19 +322,6 @@ mod native {
             (status.ullAvailPhys, status.ullTotalPhys)
         }
     }
-
-    pub fn free_disk_bytes(path: &Path) -> u64 {
-        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        let mut available: u64 = 0;
-        // SAFETY: a NUL-terminated wide path and a u64 to fill; the totals are not asked.
-        let ok =
-            unsafe { GetDiskFreeSpaceExW(wide.as_ptr(), &mut available, std::ptr::null_mut(), std::ptr::null_mut()) };
-        if ok == 0 {
-            0
-        } else {
-            available
-        }
-    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -379,26 +329,15 @@ mod native {
     pub fn memory_bytes() -> (u64, u64) {
         (0, 0)
     }
-
-    pub fn free_disk_bytes(_path: &std::path::Path) -> u64 {
-        0
-    }
 }
 
 /// Where the desktop app's own uv is (bundle.externalBin): the app sets it before the gateway starts.
 pub const BUNDLED_UV_ENV: &str = "DUOWAVE_UV";
 
 /// Free bytes on the disk that holds a path, the nearest existing folder above it asked when it is not there yet;
-/// 0 when the system does not say. For the downloads outside the voice lab (recognition models).
+/// 0 when the system does not say (the hearing core's, crates/duowave-hearing).
 pub fn free_disk_bytes(path: &Path) -> u64 {
-    let mut place = path.to_path_buf();
-    while !place.exists() {
-        match place.parent() {
-            Some(parent) if parent != place => place = parent.to_path_buf(),
-            _ => break,
-        }
-    }
-    native::free_disk_bytes(&place)
+    duowave_hearing::local::disk::free_bytes(path)
 }
 
 /// The uv the desktop app carries beside its own program (DUOWAVE_UV, set by the app), else uv on PATH, else where

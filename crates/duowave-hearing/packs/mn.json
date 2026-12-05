@@ -1,0 +1,15 @@
+{
+  "language": "mn",
+  "status": "draft",
+  "commands": {
+    "new_line": ["шинэ мөр"],
+    "new_paragraph": ["шинэ догол мөр"],
+    "delete_last": ["тэрийг устга", "үүнийг устга"],
+    "undo": ["буцаах"],
+    "period": ["цэг"],
+    "comma": ["таслал"],
+    "question_mark": ["асуултын тэмдэг"],
+    "exclamation_mark": ["анхаарлын тэмдэг"]
+  },
+  "fillers": ["мм", "хм"]
+}

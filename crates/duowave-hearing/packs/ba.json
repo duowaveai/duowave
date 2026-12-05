@@ -1,0 +1,15 @@
+{
+  "language": "ba",
+  "status": "draft",
+  "commands": {
+    "new_line": ["яңы юл"],
+    "new_paragraph": ["яңы абзац"],
+    "delete_last": [],
+    "undo": [],
+    "period": ["нөктә"],
+    "comma": ["өтөр"],
+    "question_mark": ["һорау билдәһе"],
+    "exclamation_mark": ["өндәү билдәһе"]
+  },
+  "fillers": []
+}

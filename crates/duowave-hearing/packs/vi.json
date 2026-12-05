@@ -1,0 +1,15 @@
+{
+  "language": "vi",
+  "status": "draft",
+  "commands": {
+    "new_line": ["xuống dòng", "dòng mới"],
+    "new_paragraph": ["đoạn mới", "đoạn văn mới"],
+    "delete_last": ["xóa cái đó", "xóa đi"],
+    "undo": ["hoàn tác"],
+    "period": ["dấu chấm"],
+    "comma": ["dấu phẩy"],
+    "question_mark": ["dấu chấm hỏi", "dấu hỏi"],
+    "exclamation_mark": ["dấu chấm than", "dấu than"]
+  },
+  "fillers": ["ờm", "ừm", "hừm"]
+}

@@ -1,3 +1,4 @@
 /* The system's permission prompts in Russian. */
-"NSMicrophoneUsageDescription" = "DuoWave слышит вас, когда вы нажимаете «Сказать» или клавишу разговора, и когда вы записываете голос.";
+"NSMicrophoneUsageDescription" = "DuoWave слышит вас, когда вы нажимаете «Сказать», клавишу разговора или клавишу диктовки, и когда вы записываете голос.";
+"NSAudioCaptureUsageDescription" = "DuoWave записывает звук компьютера только во время встречи, которую вы начали сами: так в запись попадают слова собеседников.";
 "NSLocalNetworkUsageDescription" = "DuoWave находит устройства вашего дома в локальной сети и разговаривает с ними: колонки и другие ваши компьютеры.";

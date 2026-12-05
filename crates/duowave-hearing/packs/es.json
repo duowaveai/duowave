@@ -1,0 +1,15 @@
+{
+  "language": "es",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nueva línea", "línea nueva", "salto de línea"],
+    "new_paragraph": ["nuevo párrafo", "párrafo nuevo"],
+    "delete_last": ["borra eso", "elimina eso", "bórralo"],
+    "undo": ["deshacer", "deshaz eso"],
+    "period": ["punto", "punto y seguido", "punto final"],
+    "comma": ["coma"],
+    "question_mark": ["signo de interrogación", "signo de pregunta"],
+    "exclamation_mark": ["signo de exclamación", "signo de admiración"]
+  },
+  "fillers": ["ehm", "em", "eeh", "mmm"]
+}

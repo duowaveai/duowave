@@ -1,0 +1,15 @@
+{
+  "language": "fo",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nýggj linja"],
+    "new_paragraph": [],
+    "delete_last": [],
+    "undo": [],
+    "period": ["punktum"],
+    "comma": ["komma"],
+    "question_mark": [],
+    "exclamation_mark": []
+  },
+  "fillers": ["øh", "hmm"]
+}

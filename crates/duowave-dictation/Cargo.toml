@@ -1,0 +1,83 @@
+[package]
+name = "duowave-dictation"
+description = "The dictation heart of DuoWave's hearing core, with no interface: the key's gestures, the sound cut into pieces and recognized while the person talks, the pieces joined with the language pack's rules, and the text put where the cursor is. DuoWave builds its dictation on it, and so does the dictation program (docs/plans/hearing-core-and-apps.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# The dictation key from any program (keyboard.rs): handy-keys, a keyboard tap on a Mac, a hook on Windows, evdev on
+# Linux.
+keys = ["dep:handy-keys"]
+# The text put where the cursor is (insertion/): the clipboard and the paste keys, the field under the cursor.
+insert = [
+    "dep:objc2",
+    "dep:objc2-foundation",
+    "dep:objc2-app-kit",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-graphics",
+    "dep:dispatch2",
+    "dep:windows",
+    "dep:x11rb",
+    "dep:arboard",
+]
+
+[dependencies]
+duowave-hearing = { path = "../duowave-hearing" }
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+# The dictation key (feature keys). MIT, from the authors of Handy.
+handy-keys = { workspace = true, optional = true }
+
+# The text put where the cursor is on a Mac (feature insert). All MIT, the versions handy-keys already brings.
+[target.'cfg(target_os = "macos")'.dependencies]
+# Objective-C calls: the clipboard's owner object that hears when the pasted text is read.
+objc2 = { version = "0.6.5", optional = true }
+# Strings, arrays and data for the clipboard.
+objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSArray", "NSData", "NSString"] }
+# The clipboard (NSPasteboard) with every item and type of what was in it.
+objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSPasteboard", "NSPasteboardItem"] }
+# The field under the cursor (Accessibility returns Core Foundation objects) and whether the main run loop runs.
+objc2-core-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CFRunLoop", "CFString"] }
+# ⌘V and typing as keyboard events (CGEventPost).
+objc2-core-graphics = { version = "0.3.2", optional = true, default-features = false, features = ["std", "CGEvent", "CGEventSource", "CGEventTypes", "CGRemoteOperation"] }
+# The clipboard's promise is served on the main thread: the work is sent there.
+dispatch2 = { version = "0.3.1", optional = true, default-features = false, features = ["std"] }
+
+# The text put where the cursor is on Windows (feature insert): UI Automation, the clipboard, SendInput. MIT or
+# Apache-2.0, the version cpal already brings.
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62.2", optional = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_DataExchange",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Accessibility",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The text put where the cursor is on Linux (feature insert). Pure Rust, no C libraries.
+[target.'cfg(target_os = "linux")'.dependencies]
+# X11: the active window and its class (a terminal pastes with Ctrl+Shift+V), the paste keys through XTest. MIT or
+# Apache-2.0.
+x11rb = { version = "0.13.2", optional = true, features = ["xtest"] }
+# The clipboard: served on X11, through the data-control protocol on Wayland where the compositor has it. MIT or
+# Apache-2.0.
+arboard = { version = "3.7.0", optional = true, default-features = false, features = ["wayland-data-control"] }
+
+[dev-dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["test-util", "macros", "rt-multi-thread"] }

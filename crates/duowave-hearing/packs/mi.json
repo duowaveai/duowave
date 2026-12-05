@@ -1,0 +1,15 @@
+{
+  "language": "mi",
+  "status": "draft",
+  "commands": {
+    "new_line": ["rārangi hou", "rarangi hou"],
+    "new_paragraph": ["kōwae hou", "kowae hou"],
+    "delete_last": ["mukua tēnā", "mukua tena"],
+    "undo": [],
+    "period": ["kopi", "irakati"],
+    "comma": ["piko"],
+    "question_mark": ["tohupātai", "tohu pātai", "tohu patai"],
+    "exclamation_mark": ["tohu karanga", "tohuhā"]
+  },
+  "fillers": []
+}

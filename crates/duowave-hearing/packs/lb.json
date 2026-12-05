@@ -1,0 +1,15 @@
+{
+  "language": "lb",
+  "status": "draft",
+  "commands": {
+    "new_line": ["nei zeil"],
+    "new_paragraph": [],
+    "delete_last": ["läsch dat"],
+    "undo": [],
+    "period": ["punkt"],
+    "comma": ["komma"],
+    "question_mark": ["froenzeechen"],
+    "exclamation_mark": ["ausruffzeechen"]
+  },
+  "fillers": ["äh", "ähm", "hmm"]
+}

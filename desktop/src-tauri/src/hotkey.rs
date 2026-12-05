@@ -30,6 +30,10 @@ static REGISTERED: Mutex<Option<String>> = Mutex::new(None);
 pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent| {
+            // Dictation's combination, and Escape while a dictation holds it (dictation.rs).
+            if crate::dictation::shortcut(shortcut, event.state()) {
+                return;
+            }
             // The strip's Escape, registered only while its island is open (strip.rs).
             if crate::strip::is_escape(shortcut) {
                 if event.state() == ShortcutState::Pressed {
@@ -43,6 +47,31 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             }
         })
         .build()
+}
+
+/// Who holds Escape now: the strip's open island, a dictation by a combination. It is registered with the system while
+/// anyone holds it, so one letting go does not take it from the other.
+static ESCAPE_HOLDERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+pub const STRIP: u8 = 1;
+pub const DICTATION: u8 = 2;
+
+/// Holds Escape for one of its holders, or lets it go. Called on the main thread.
+pub fn hold_escape(app: &AppHandle, holder: u8, on: bool) {
+    let before = if on {
+        ESCAPE_HOLDERS.fetch_or(holder, Ordering::SeqCst)
+    } else {
+        ESCAPE_HOLDERS.fetch_and(!holder, Ordering::SeqCst)
+    };
+    let after = if on { before | holder } else { before & !holder };
+    let shortcuts = app.global_shortcut();
+    let done = match (before != 0, after != 0) {
+        (false, true) => shortcuts.register(crate::strip::escape_key()),
+        (true, false) => shortcuts.unregister(crate::strip::escape_key()),
+        _ => Ok(()),
+    };
+    if let Err(error) = done {
+        app.state::<Arc<Gateway>>().note(&format!("Escape: {error}"));
+    }
 }
 
 /// The channel of the gateway running now, where the computer hears by itself: the mode «Микрофон», or a Турбо of a
@@ -110,7 +139,7 @@ fn panel_key(app: &AppHandle, what: &'static str, held: u64) {
 }
 
 /// The key as the gateway names it (`Alt+Space`), as the plugin reads it.
-fn shortcut_of(key: &str) -> Option<Shortcut> {
+pub(crate) fn shortcut_of(key: &str) -> Option<Shortcut> {
     key.replace("Option", "Alt")
         .replace("Ctrl", "Control")
         .parse::<Shortcut>()

@@ -125,3 +125,115 @@ pub const TURBO_VOICE_ENGINES: SettingDefinition<BTreeMap<String, String>> = Set
     sensitive: false,
     parse: as_string_record,
 };
+
+/// Dictation in any program (docs/plans/dictation.md; src/dictation): this computer's own (placement/transfer.rs,
+/// `LOCAL_SETTINGS`) — its key, its microphone and what hears it stay with the machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Dictation {
+    /// «Диктовка в любой программе».
+    pub on: bool,
+    /// The key, as the app reads it: a combination (`Alt+Shift+Space`) or a modifier alone (`AltRight`, which handy-keys also reads as `OptRight`; `Fn`).
+    pub key: String,
+    /// The tones at the start and the end.
+    pub sounds: bool,
+    /// The language dictated in; none — the home's.
+    pub language: Option<String>,
+    /// What hears: this computer, or the cloud the person set up for hearing.
+    pub hearing: DictationHearing,
+    /// The microphone by its id; none — «Автоматически» (the built-in one instead of a Bluetooth headset).
+    pub microphone: Option<String>,
+    /// Typed letter by letter instead of pasted: for a program that takes no paste.
+    pub typing: bool,
+    /// Spoken commands («новая строка», «точка» said alone) act instead of being written.
+    pub commands: bool,
+    /// The pill on screen while dictating.
+    pub pill: bool,
+}
+
+/// What hears a dictation: never the cloud unless chosen (docs/plans/dictation.md, principle 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DictationHearing {
+    #[default]
+    Home,
+    Cloud,
+}
+
+/// The dictation key when none was chosen: a combination needs no permission to be heard (owner's decision 3).
+pub fn default_dictation_key() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "Alt+Shift+Space"
+    } else {
+        "Control+Shift+Space"
+    }
+}
+
+impl Default for Dictation {
+    fn default() -> Dictation {
+        Dictation {
+            on: false,
+            key: default_dictation_key().to_string(),
+            sounds: true,
+            language: None,
+            hearing: DictationHearing::Home,
+            microphone: None,
+            typing: false,
+            commands: true,
+            pill: true,
+        }
+    }
+}
+
+pub const DICTATION: SettingDefinition<Dictation> = SettingDefinition {
+    key: "dictation",
+    scope: SettingScope::Global,
+    description: "Диктовка в любой программе",
+    sensitive: false,
+    parse: |value| serde_json::from_value(value.clone()).ok(),
+};
+
+/// Call notes («Встречи», docs/plans/hearing-core-and-apps.md, stage 3; src/meetings): this computer's own
+/// (placement/transfer.rs, `LOCAL_SETTINGS`) — its microphone, its sound and what hears stay with the machine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Meetings {
+    /// What the computer plays is recorded too, as «Собеседники»: the other side of a call.
+    pub system_sound: bool,
+    /// The microphone by its id; none — «Автоматически».
+    pub microphone: Option<String>,
+    /// What hears: this computer, or the cloud the person set up for hearing — as dictation's, never the other one
+    /// by itself.
+    pub hearing: DictationHearing,
+    /// The language spoken; none — the language most of the meeting is in.
+    pub language: Option<String>,
+    /// How the notes are laid out: one of the hearing core's templates (`standard_meeting`, `client_call`, …).
+    pub template: String,
+    /// «Мозг» writes the notes as soon as a meeting ends; otherwise when the person asks («Сделать заметки»). The
+    /// transcript goes to «Мозг»'s model either way, so it is off until the person turns it on.
+    pub notes_at_end: bool,
+}
+
+/// The notes' layout when none was chosen.
+pub const DEFAULT_MEETING_TEMPLATE: &str = "standard_meeting";
+
+impl Default for Meetings {
+    fn default() -> Meetings {
+        Meetings {
+            system_sound: true,
+            microphone: None,
+            hearing: DictationHearing::Home,
+            language: None,
+            template: DEFAULT_MEETING_TEMPLATE.to_string(),
+            notes_at_end: false,
+        }
+    }
+}
+
+pub const MEETINGS: SettingDefinition<Meetings> = SettingDefinition {
+    key: "meetings",
+    scope: SettingScope::Global,
+    description: "Записи встреч",
+    sensitive: false,
+    parse: |value| serde_json::from_value(value.clone()).ok(),
+};

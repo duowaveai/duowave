@@ -1,41 +1,85 @@
-//! Recognition on this computer itself, without Python or a server: GigaAM, Parakeet and Whisper as GGUF through
-//! transcribe.cpp (MIT), the way Handy does it (docs/plans/speech-servers.md). The model runs in a worker — this same
-//! program started with `--asr-worker` — that the gateway talks to over the worker's stdin and stdout and that ends
-//! with the gateway. A crash or a hang of native code (a GPU driver's too) takes down only the worker.
+//! Recognition on this computer itself, without Python or a server: the hearing core's (crates/duowave-hearing,
+//! `local`), GigaAM, Parakeet and Whisper as GGUF through transcribe.cpp in a worker of this program. The gateway
+//! starts it with DuoWave's HTTP client and words ([`options`]).
 //!
-//! - catalog.rs — the models and their pinned files;
-//! - download.rs — a file fetched whole, resumed, checked by SHA-256;
-//! - protocol.rs — the frames between the gateway and the worker;
-//! - supervisor.rs — the gateway's side: the worker kept serving, replaced, moved to the processor;
-//! - recognizer.rs — the gateway's `SpeechRecognizer` over it;
-//! - worker.rs — the worker's side (feature `local-asr`: it alone links transcribe.cpp).
+//! - recognizer.rs — the gateway's `SpeechRecognizer` over the core's supervisor;
+//! - words.rs — what recognition tells a person, in DuoWave's words, as before the core moved out;
+//! - `crates/duowave-pc/edition.json` — DuoWave's edition: every language, the catalog's choices, the catalog and the
+//!   language packs refreshed from packages.duowave.app ([`start_data`]).
 //!
-//! Everything but the worker builds with `pc`; the gateway runs it only in a build with `local-asr`
-//! ([`AVAILABLE`]), which every program that may start a worker checks for first ([`is_worker_invocation`]).
+//! The worker runs only in a build with `local-asr` ([`AVAILABLE`]), which every program that may start a worker
+//! checks for first ([`is_worker_invocation`]).
 
-pub mod catalog;
-pub mod download;
-pub mod protocol;
-pub mod recognizer;
-pub mod supervisor;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use duowave_hearing::edition::Edition;
+
 #[cfg(feature = "local-asr")]
-mod worker;
+pub use duowave_hearing::local::run_worker;
+pub use duowave_hearing::local::{
+    catalog, disk, download, is_worker_invocation, protocol, supervisor, AVAILABLE, CPU_ONLY_FLAG, WORKER_FLAG,
+};
 
-/// The first argument that makes this program a recognition worker.
-pub const WORKER_FLAG: &str = "--asr-worker";
-/// A worker's argument: the processor only, no GPU driver loaded at all (after a GPU failed).
-pub const CPU_ONLY_FLAG: &str = "--cpu-only";
+pub mod recognizer;
+pub mod words;
 
-/// Whether this build can recognise by itself.
-pub const AVAILABLE: bool = cfg!(feature = "local-asr");
+/// DuoWave's edition of the hearing core.
+pub const EDITION: &str = include_str!("../../../../edition.json");
 
-/// Whether this process was started as a worker: checked first thing in `main`, before anything else starts.
-pub fn is_worker_invocation() -> bool {
-    std::env::args_os().nth(1).is_some_and(|arg| arg == WORKER_FLAG)
+/// How often the catalog and the packs are asked for anew while the program runs.
+const REFRESH_EVERY: Duration = Duration::from_secs(24 * 3600);
+
+/// Hands the core DuoWave's edition and what was kept since the last refresh (in `<dir>/catalog`), then refreshes
+/// the catalog and the language packs in the background, once at the start and once a day. Called before the
+/// recognition starts.
+pub fn start_data(dir: &Path) {
+    let edition = Edition::parse(EDITION).expect("DuoWave's edition reads (its test says so)");
+    duowave_hearing::edition::set(edition.clone());
+    let folder = dir.join("catalog");
+    let taken = duowave_hearing::sources::take_kept(&folder, &edition);
+    if taken.catalog || taken.packs {
+        tracing::info!(target: "speech", "recognition data kept since the last refresh: {taken:?}");
+    }
+    let Ok(runtime) = tokio::runtime::Handle::try_current() else { return };
+    runtime.spawn(async move {
+        let http = crate::utils::http::client();
+        loop {
+            duowave_hearing::sources::refresh(&http, &edition, &folder).await;
+            tokio::time::sleep(REFRESH_EVERY).await;
+        }
+    });
 }
 
-/// Serves as a worker until the gateway closes its stdin; the exit code.
-#[cfg(feature = "local-asr")]
-pub fn run_worker() -> i32 {
-    worker::run()
+/// The options of this computer's recognition as DuoWave starts it: its own HTTP client, its words.
+pub fn options(
+    dir: PathBuf,
+    mirror: Option<String>,
+    language: Option<String>,
+    gpu: bool,
+) -> supervisor::LocalAsrOptions {
+    let mut options = supervisor::LocalAsrOptions::new(dir, mirror, language, gpu, crate::utils::http::client());
+    options.wording = Arc::new(words::DuoWaveWords);
+    options
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The edition's keys are the packages keys (gateway/packages.pub): a rotation changes both.
+    #[test]
+    fn duowave_s_edition_reads_and_trusts_the_packages_keys() {
+        let edition = Edition::parse(EDITION).unwrap();
+        assert!(edition.offers("ru") && edition.offers("haw"));
+        let sources = edition.sources.unwrap();
+        let packages: Vec<String> = include_str!("../../../../../../gateway/packages.pub")
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty() && !line.starts_with("untrusted comment:"))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(sources.keys, packages);
+    }
 }

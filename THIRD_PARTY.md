@@ -62,6 +62,73 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
   [awesome-rss-feeds](https://github.com/plenaryapp/awesome-rss-feeds) и Wikidata (свойство P1019, «адрес
   веб-ленты»). Адреса — те, что публикуют сами издания; каждая лента проверена запросом с домашнего Mac.
   Заголовки лент шлюз читает на лету, не хранит и никуда не передаёт, кроме колонки и модели.
+- The hearing core (`crates/duowave-capture`, `crates/duowave-dictation`, `crates/duowave-meetings`;
+  docs/plans/hearing-core-and-apps.md) adapts code from two MIT projects. Each adapted file names its source in its
+  header; the licence texts are below.
+  - [Handy](https://github.com/cjpais/Handy), © 2025 CJ Pais: the clipboard paste that gives the old clipboard back
+    only after the paste was read, the paste keys sent by key code, Secure Input detection
+    (`crates/duowave-dictation/src/insertion/`). The crate `handy-keys` (MIT, the same authors) watches the dictation
+    key.
+  - [Meetily](https://github.com/Zackriya-Solutions/meetily), © 2024 Zackriya Solutions: the ring buffer that lines up
+    the microphone and the system sound, with its tests (`crates/duowave-capture`); the checkpoints of a recording
+    and the six summary templates (`crates/duowave-meetings`).
+  - cpal (Apache-2.0) records the microphone and the system's sound.
+
+<details><summary>Handy — MIT License</summary>
+
+```text
+MIT License
+
+Copyright (c) 2025 CJ Pais
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>
+
+<details><summary>Meetily — MIT License</summary>
+
+```text
+MIT License
+
+Copyright (c) 2024 Zackriya Solutions
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>
 
 ## Серверы распознавания и голоса (Python, ставятся отдельно)
 

@@ -72,9 +72,9 @@ impl HouseholdService {
             None => Some(current.role),
             Some(value) => value.as_str().and_then(Role::parse),
         };
-        let role = role
-            .filter(|role| *role != Role::Admin)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("role: member или guest — голос дома не администратор")))?;
+        let role = role.filter(|role| *role != Role::Admin).ok_or_else(|| {
+            ApiError::bad_request(crate::tr!("role: member или guest. Голосом не дают прав администратора"))
+        })?;
         let restrictions = match input.get("restrictions") {
             None => current.restrictions,
             Some(value) => clean_restrictions(Some(value)),
@@ -191,7 +191,7 @@ mod tests {
         let (household, settings) = service();
         for role in [json!("admin"), json!("owner"), json!(null)] {
             let refused = household.set(&input(json!({ "role": role })), None).unwrap_err();
-            assert_eq!(refused.message, "role: member или guest — голос дома не администратор");
+            assert_eq!(refused.message, "role: member или guest. Голосом не дают прав администратора");
         }
         settings
             .set(

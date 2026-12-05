@@ -1,0 +1,16 @@
+{
+  "language": "ar",
+  "status": "draft",
+  "commands": {
+    "new_line": ["سطر جديد"],
+    "new_paragraph": ["فقرة جديدة"],
+    "delete_last": ["احذف هذا", "امسح هذا", "احذف ذلك"],
+    "undo": ["تراجع"],
+    "period": ["نقطة"],
+    "comma": ["فاصلة"],
+    "question_mark": ["علامة استفهام", "علامة الاستفهام"],
+    "exclamation_mark": ["علامة تعجب", "علامة التعجب"]
+  },
+  "fillers": ["ممم", "اممم"],
+  "marks": {"comma": "،", "question_mark": "؟"}
+}

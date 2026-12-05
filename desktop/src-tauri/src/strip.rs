@@ -33,7 +33,7 @@ use duowave::channel::strip::{bus, Fit};
 use duowave::settings::definitions::{TalkVoice, TALK_VOICE};
 use tauri::webview::PageLoadEvent;
 use tauri::{AppHandle, LogicalSize, Manager, PhysicalPosition, Url, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Shortcut};
+use tauri_plugin_global_shortcut::{Code, Shortcut};
 
 use crate::engine::Gateway;
 
@@ -167,7 +167,7 @@ fn primary_screen(app: &AppHandle) -> Option<Screen> {
 
 /// Escape folds the open island, and so does a click in another program (28.11, the owner). Escape is registered only
 /// while the island is open: the rest of the time it goes to the program in front, as always.
-fn escape_key() -> Shortcut {
+pub(crate) fn escape_key() -> Shortcut {
     Shortcut::new(None, Code::Escape)
 }
 
@@ -188,16 +188,8 @@ fn fold(app: &AppHandle) {
 }
 
 fn hold_escape(app: &AppHandle, on: bool) {
-    let shortcuts = app.global_shortcut();
-    let done = if on {
-        shortcuts.register(escape_key())
-    } else {
-        shortcuts.unregister(escape_key())
-    };
-    if let Err(error) = done {
-        app.state::<Arc<Gateway>>()
-            .note(&format!("the strip's Escape: {error}"));
-    }
+    // Shared with dictation (hotkey.rs): registered while either holds it.
+    crate::hotkey::hold_escape(app, crate::hotkey::STRIP, on);
 }
 
 /// A mouse button went down in another program since the loop last looked. The strip's own clicks are the app's and
@@ -333,7 +325,7 @@ fn window(app: &AppHandle, port: u16) -> Option<tauri::WebviewWindow> {
 /// instance data of its own beyond NSWindow's, which is what makes the swap safe; otherwise it is left as it is and
 /// false comes back. Called once, on the main thread, before the window is shown.
 #[cfg(target_os = "macos")]
-fn never_activates(window: &tauri::WebviewWindow) -> bool {
+pub(crate) fn never_activates(window: &tauri::WebviewWindow) -> bool {
     use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
     use objc2::{class, msg_send, sel};
     use std::sync::OnceLock;
@@ -393,14 +385,14 @@ fn never_activates(window: &tauri::WebviewWindow) -> bool {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn never_activates(_window: &tauri::WebviewWindow) -> bool {
+pub(crate) fn never_activates(_window: &tauri::WebviewWindow) -> bool {
     false
 }
 
 /// Over the menu bar and over a full-screen program too, on every desktop, out of the window cycle (macOS): the
 /// island grows out of the notch, which lies in the menu bar.
 #[cfg(target_os = "macos")]
-fn above_the_menu_bar(window: &tauri::WebviewWindow) {
+pub(crate) fn above_the_menu_bar(window: &tauri::WebviewWindow) {
     // NSStatusWindowLevel: above the menu bar (NSMainMenuWindowLevel 24), below the screen saver.
     const STATUS_LEVEL: isize = 25;
     // canJoinAllSpaces | stationary | ignoresCycle | fullScreenAuxiliary.
@@ -418,7 +410,7 @@ fn above_the_menu_bar(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn above_the_menu_bar(_window: &tauri::WebviewWindow) {}
+pub(crate) fn above_the_menu_bar(_window: &tauri::WebviewWindow) {}
 
 /// The window in the middle of the primary screen's top edge, at its one size, in front. Called when it shows and when
 /// the screen changes, never while the island moves.
@@ -488,7 +480,7 @@ fn set_frame(_window: &tauri::WebviewWindow, _width: f64, _height: f64) -> bool 
 /// main: `show()` made it the key window, and macOS brought DuoWave's main window forward with each key press). Its
 /// clicks do not either (`never_activates`).
 #[cfg(target_os = "macos")]
-fn front_without_focus(window: &tauri::WebviewWindow) {
+pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
     match window.ns_window() {
         Ok(ns_window) if !ns_window.is_null() => {
             // SAFETY: the strip's own NSWindow, alive while the Tauri window is; called on the main thread.
@@ -504,7 +496,7 @@ fn front_without_focus(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn front_without_focus(window: &tauri::WebviewWindow) {
+pub(crate) fn front_without_focus(window: &tauri::WebviewWindow) {
     let _ = window.show();
 }
 

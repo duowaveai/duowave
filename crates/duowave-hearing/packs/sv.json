@@ -1,0 +1,15 @@
+{
+  "language": "sv",
+  "status": "draft",
+  "commands": {
+    "new_line": ["ny rad"],
+    "new_paragraph": ["nytt stycke"],
+    "delete_last": ["ta bort det", "radera det", "stryk det"],
+    "undo": ["ångra", "ångra det"],
+    "period": ["punkt"],
+    "comma": ["kommatecken"],
+    "question_mark": ["frågetecken"],
+    "exclamation_mark": ["utropstecken"]
+  },
+  "fillers": ["eh", "öh", "ehm", "hmm"]
+}

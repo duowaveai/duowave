@@ -148,19 +148,26 @@ jobs:
         with:
           components: clippy, rustfmt
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # ALSA's headers on Linux: the sound capture of the cores (crates/duowave-capture, cpal) in every build of the
+      # workspace, and the MIDI keyboards (src/midi, midir) below.
+      - name: System libraries
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - name: Format
         run: cargo fmt --all --check
       - name: Lints
         run: cargo clippy --workspace --all-targets -- -D warnings
+      # The hearing core and the apps' cores (docs/plans/hearing-core-and-apps.md): no DuoWave floor in their trees.
+      - name: The cores stand without DuoWave
+        run: sh scripts/check-core-deps.sh
       - name: Lints, the station's build
         run: cargo clippy --workspace --no-default-features --features station -- -D warnings
       # Without Yandex's Station (feature yandex-station, docs/plans/modular-gateway.md, «Договор уха»): the brain speaks
       # to the ear contract only, so a home without the Station still builds.
       - name: Lints, the build without Yandex's Station
         run: cargo clippy --workspace --no-default-features --features pc,wasm --all-targets -- -D warnings
-      # MIDI keyboards (src/midi): midir needs ALSA's headers on Linux.
+      # MIDI keyboards (src/midi): midir needs ALSA's headers on Linux (installed above).
       - name: Lints, with MIDI
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev && cargo clippy --workspace --all-targets --features midi -- -D warnings
+        run: cargo clippy --workspace --all-targets --features midi -- -D warnings
       # The gateway and the floors below it, crates of their own (crates/, docs/plans/modular-gateway.md).
       - name: Tests
         run: cargo test --workspace

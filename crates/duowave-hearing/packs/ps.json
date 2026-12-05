@@ -1,0 +1,16 @@
+{
+  "language": "ps",
+  "status": "draft",
+  "commands": {
+    "new_line": ["نوې کرښه"],
+    "new_paragraph": [],
+    "delete_last": [],
+    "undo": [],
+    "period": ["ټکی"],
+    "comma": [],
+    "question_mark": ["د پوښتنې نښه"],
+    "exclamation_mark": []
+  },
+  "fillers": [],
+  "marks": {"comma": "،", "question_mark": "؟"}
+}

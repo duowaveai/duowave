@@ -1,0 +1,15 @@
+{
+  "language": "ms",
+  "status": "draft",
+  "commands": {
+    "new_line": ["baris baru"],
+    "new_paragraph": ["perenggan baru", "paragraf baru"],
+    "delete_last": ["padam itu", "padamkan itu"],
+    "undo": ["buat asal"],
+    "period": ["noktah", "titik"],
+    "comma": ["koma"],
+    "question_mark": ["tanda soal", "tanda tanya"],
+    "exclamation_mark": ["tanda seru"]
+  },
+  "fillers": ["err", "erm", "emm", "hmm"]
+}

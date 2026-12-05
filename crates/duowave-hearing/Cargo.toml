@@ -1,0 +1,57 @@
+[package]
+name = "duowave-hearing"
+description = "DuoWave's hearing core: speech recognition on the computer itself (GigaAM, Parakeet and Whisper as GGUF through transcribe.cpp, in a worker process of the program), the models' catalog and their download, voice activity detection and the end of speech. No DuoWave floor inside: DuoWave builds on it, and so do the dictation and call-notes programs (docs/plans/hearing-core-and-apps.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+# Recognition in a worker of the program (local/worker.rs): transcribe.cpp compiles from C++ source, so the build needs
+# cmake and a C++ toolchain. Without it the rest builds: the catalog, the download, the supervisor and its protocol.
+local = ["dep:transcribe-cpp"]
+# Silero VAD on ONNX Runtime (a prebuilt library, downloaded at build time). Without it a configured Silero falls back
+# to the energy VAD (vad/vad_engine.rs).
+silero = ["dep:ort"]
+
+[dependencies]
+anyhow.workspace = true
+async-trait.workspace = true
+# On every system, not only Unix: the worker takes its stdout through the C runtime on Windows too (libc::dup, dup2,
+# get_osfhandle in local/worker.rs) and leaves with libc::_exit; the free space on a Unix disk (local/disk.rs).
+libc.workspace = true
+# The catalog's and the language packs' signatures (signed.rs): minisign, as DuoWave's store catalog.
+minisign-verify.workspace = true
+# Pinned: later release candidates need a newer Rust.
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["std", "download-binaries", "tls-rustls", "tracing", "api-27"], optional = true }
+# The models come with the program's own client (local/supervisor.rs, LocalAsrOptions::http).
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+# Recognition in the worker (feature local): the processor everywhere, Metal on a Mac with Apple Silicon (the target
+# table below). Pinned: the engine is young (0.x), a new one is taken knowingly.
+transcribe-cpp = { version = "=0.5.2", default-features = false, optional = true }
+
+# Metal on Apple Silicon. An Intel Mac stays on its processor: ggml's Metal shaders hang there on some AMD cards
+# (as Handy found), and Metal buys little at these models' sizes.
+[target."cfg(all(target_os = \"macos\", target_arch = \"aarch64\"))".dependencies]
+transcribe-cpp = { version = "=0.5.2", default-features = false, features = ["metal"], optional = true }
+
+# The free space on a Windows disk (local/disk.rs).
+[target."cfg(windows)".dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+# A file server for the download's and the signed copies' tests (local/download.rs, signed.rs).
+axum.workspace = true
+# The tests' own key pair (signed.rs).
+minisign.workspace = true
+# The tests' HTTP client: rustls with ring, as a program installs it.
+rustls.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }

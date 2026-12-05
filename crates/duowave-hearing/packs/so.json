@@ -1,0 +1,15 @@
+{
+  "language": "so",
+  "status": "draft",
+  "commands": {
+    "new_line": ["sadar cusub"],
+    "new_paragraph": ["faqrad cusub"],
+    "delete_last": ["tirtir"],
+    "undo": [],
+    "period": ["joogsi", "joogsi buuxa"],
+    "comma": ["hakad"],
+    "question_mark": ["calaamadda su'aasha", "astaan su'aaleed"],
+    "exclamation_mark": ["calaamadda yaabka", "astaan dhawaaq"]
+  },
+  "fillers": []
+}

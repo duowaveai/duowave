@@ -1,0 +1,15 @@
+{
+  "language": "su",
+  "status": "draft",
+  "commands": {
+    "new_line": ["baris anyar"],
+    "new_paragraph": ["paragraf anyar"],
+    "delete_last": ["hapus éta", "hapus eta"],
+    "undo": [],
+    "period": ["titik"],
+    "comma": ["koma"],
+    "question_mark": ["tanda pananya", "tanda tanya"],
+    "exclamation_mark": ["tanda panyeluk", "tanda seru"]
+  },
+  "fillers": []
+}

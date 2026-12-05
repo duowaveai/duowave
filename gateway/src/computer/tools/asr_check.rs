@@ -13,7 +13,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{flag, option, Usage};
 use crate::speech::asr::local::catalog;
-use crate::speech::asr::local::supervisor::{LocalAsr, LocalAsrOptions, Phase};
+use crate::speech::asr::local::supervisor::{LocalAsr, Phase};
 use crate::speech::asr::openai_transcriber::OpenAiTranscriber;
 use crate::speech::audio::pcm::decode_wav;
 
@@ -23,7 +23,7 @@ pub fn main(args: &[String]) -> anyhow::Result<()> {
     if !crate::speech::asr::local::AVAILABLE {
         return Err(Usage("duowave asr-check: this build has no local recognition (feature local-asr)".into()).into());
     }
-    let model = option(args, "model").unwrap_or(catalog::DEFAULT_MODEL).to_string();
+    let model = option(args, "model").unwrap_or(catalog::models()[0].model).to_string();
     let values: Vec<&str> = ["--model"].iter().filter_map(|name| option(args, &name[2..])).collect();
     let files: Vec<&String> =
         args.iter().filter(|arg| !arg.starts_with("--") && !values.contains(&arg.as_str())).collect();
@@ -35,7 +35,7 @@ pub fn main(args: &[String]) -> anyhow::Result<()> {
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("DATA_DIR").map(|data| PathBuf::from(data).join("speech")))
         .unwrap_or_else(|| PathBuf::from("data/speech"));
-    let options = LocalAsrOptions::new(
+    let options = crate::speech::asr::local::options(
         super::absolute(&dir),
         std::env::var("ASR_MODELS_MIRROR").ok(),
         config.speech.asr.language.clone(),
