@@ -7,7 +7,7 @@
 
 // The floors below under their own names, as the gateway passes them: `crate::core`, `crate::plugins` read as they did.
 pub use duowave_apps::{apps, bus, capabilities, client, connectors, mcp, midi, plugins, screen};
-pub use duowave_base::{config, core, locale, operations, platform, secrets, settings, storage, utils};
+pub use duowave_base::{config, core, course, locale, operations, platform, secrets, settings, storage, utils};
 pub use duowave_base::{route_needs, tr, ApiError, VERSION};
 pub use duowave_brain::{characters, clock, dialog, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks};
 #[cfg(feature = "yandex-station")]

@@ -158,11 +158,21 @@ impl SpeechRecognizer for HelpersFirst {
         sample_rate: u32,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<String>> {
+        async move { Ok(self.recognize_spoken(pcm, sample_rate, cancel).await?.text) }.boxed()
+    }
+
+    /// The same way down, with the language the one that heard tells (docs/plans/multilingual-speech.md).
+    fn recognize_spoken<'a>(
+        &'a self,
+        pcm: &'a [i16],
+        sample_rate: u32,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<Heard>> {
         async move {
             let mut last = None;
             if let Some(cloud) = self.cloud_first() {
-                match cloud.recognize(pcm, sample_rate, cancel).await {
-                    Ok(text) => return Ok(text),
+                match cloud.recognize_spoken(pcm, sample_rate, cancel).await {
+                    Ok(heard) => return Ok(heard),
                     Err(error) if cancel.is_cancelled() => return Err(error),
                     Err(error) => {
                         tracing::warn!(target: "speech", "the chosen cloud did not hear, this computer instead: {error:#}");
@@ -171,8 +181,8 @@ impl SpeechRecognizer for HelpersFirst {
                 }
             }
             for ear in self.ears() {
-                match ear.recognizer.recognize(pcm, sample_rate, cancel).await {
-                    Ok(text) => return Ok(text),
+                match ear.recognizer.recognize_spoken(pcm, sample_rate, cancel).await {
+                    Ok(heard) => return Ok(heard),
                     Err(error) if cancel.is_cancelled() => return Err(error),
                     Err(error) => {
                         tracing::warn!(target: "speech", "a helper's recognition failed, the next way instead: {error:#}");
@@ -181,7 +191,7 @@ impl SpeechRecognizer for HelpersFirst {
                 }
             }
             match (self.cloud().filter(|_| self.cloud_first().is_none()), last) {
-                (Some(cloud), _) => cloud.recognize(pcm, sample_rate, cancel).await,
+                (Some(cloud), _) => cloud.recognize_spoken(pcm, sample_rate, cancel).await,
                 (None, Some(error)) => Err(error),
                 (None, None) => anyhow::bail!("recognition: no helper hears and no cloud is allowed"),
             }

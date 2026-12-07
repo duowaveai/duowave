@@ -289,9 +289,13 @@ impl Worker {
         let stop = self.cancel.child_token();
         lock(&self.running).insert(turn.key.clone(), stop.clone());
         let me = self.clone();
+        // The turn runs in the course its first event began (docs/plans/course-and-lessons.md): its requests, works
+        // and model calls carry it.
+        let course = turn.events.iter().find_map(|event| event.course.clone());
+        let course = crate::course::course_or_new(course.as_deref());
         tokio::spawn(async move {
             let key = turn.key.clone();
-            let (turn, ended) = me.run(turn, stop).await;
+            let (turn, ended) = crate::course::scope(course, me.run(turn, stop)).await;
             me.settle(&turn, ended);
             lock(&me.running).remove(&key);
             me.inbox.signal().notify_one();
@@ -304,6 +308,7 @@ impl Worker {
             Pick::Executor { id, how } => {
                 turn.executor = id;
                 turn.how = how;
+                self.course_route(&turn);
             }
             Pick::Ask { reason, until } => return (turn, Ended::Waiting { reason, until }),
         }
@@ -336,6 +341,18 @@ impl Worker {
             return (turn, Ended::GivenBack);
         }
         (turn, ended)
+    }
+
+    /// «Распределитель»'s pick as a `route` event: guessed when it chose, seen when the events named the executor.
+    fn course_route(&self, turn: &Turn) {
+        use crate::course::{self, kinds, Event, How};
+        let named = turn.named() == Some(turn.executor.as_str());
+        let course = course::current().unwrap_or_else(|| course::NONE.into());
+        self.inbox.db().course().write(
+            Event::new(course, kinds::ROUTE, course::DUOWAVE, if named { How::Seen } else { How::Guessed }).data(
+                serde_json::json!({ "key": turn.key, "executor": turn.executor, "how": turn.how, "events": turn.events.len() }),
+            ),
+        );
     }
 
     /// Who answers: the named executor, the conversation's own, the app of an app's event, then «Распределитель», then

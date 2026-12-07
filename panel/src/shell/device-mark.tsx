@@ -1,8 +1,9 @@
 // A second computer (docs/plans/one-interface-devices.md, stage D7; boards `TurboScreen`, `TurboAway`, `DevThis`): it
 // shows the whole home through the pass, in the same shell as the hub. Its mark stands in the top bar and opens the
-// window «Этот компьютер»; while the hub is away a notice says that what was there is shown and changes wait; the
-// chat and the projects are not open here yet, «Чат» and «Проекты» say «Разговор идёт на хабе» (the owner's
-// decision 5, «Да, пять ячеек»).
+// window «Этот компьютер»; while the hub is away a notice says that what was there is shown and changes wait. The
+// chat and the projects of a hub that is a speaker open here through the pass (docs/plans/one-interface-later.md,
+// item 1, variant А of 07.12). For a hub that is another computer, «Чат» and «Проекты» still say «Разговор идёт на
+// хабе» (the owner's decision 5, «Да, пять ячеек»).
 
 import { useEffect, useState } from 'preact/hooks';
 
@@ -62,7 +63,10 @@ export function HubAwayNotice({ away = false }: { away?: boolean }) {
     );
 }
 
-/** «Чат» and «Проекты» on a second computer: the talk goes on at the hub (the note for later, section 3, item 1). */
+/**
+ * «Чат» and «Проекты» on a second computer whose hub's chat does not come through the pass yet (a hub that is another
+ * computer): the talk goes on at the hub (the note for later, section 3, item 1).
+ */
 export function HubChatPage() {
     const panel = usePanel();
     return (

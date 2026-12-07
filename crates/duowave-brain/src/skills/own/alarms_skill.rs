@@ -13,6 +13,7 @@ use crate::ear::command::new_timer_id;
 use crate::ear::state::{DeviceState, StationAlarm};
 use crate::ear::{AlarmSpec, CalendarDate, Command};
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::skill::{ContinuationRequest, ExecutionContext, Outcome, OwnSkill};
 use crate::skills::text::parse_clock;
@@ -91,16 +92,30 @@ fn days_between(from: (i32, u32, u32), to: (i32, u32, u32)) -> i64 {
     (date(to) - date(from)).num_days()
 }
 
-/// An alarm as said: «7:05», «7:05 завтра», by the day it rings in the station's time zone.
-fn say_alarm(hours: u32, minutes: u32, date: Option<(i32, u32, u32)>, now: DateTime<Utc>, timezone: &str) -> String {
+/// An alarm's time as said in a language: «7:05», «7:05 завтра».
+fn say_time(language: &str, hours: u32, minutes: u32, tomorrow: bool) -> String {
     let time = format!("{hours}:{minutes:02}");
-    let Some(date) = date else { return time };
-    let today = zoned_clock(now, timezone);
-    if days_between((today.year, today.month, today.day), date) == 1 {
-        format!("{time} завтра")
+    if tomorrow {
+        commands::say(language, "alarms.tomorrow", &[("time", &time)])
     } else {
         time
     }
+}
+
+/// An alarm as said: «7:05», «7:05 завтра», by the day it rings in the station's time zone.
+fn say_alarm(
+    language: &str,
+    hours: u32,
+    minutes: u32,
+    date: Option<(i32, u32, u32)>,
+    now: DateTime<Utc>,
+    timezone: &str,
+) -> String {
+    let tomorrow = date.is_some_and(|date| {
+        let today = zoned_clock(now, timezone);
+        days_between((today.year, today.month, today.day), date) == 1
+    });
+    say_time(language, hours, minutes, tomorrow)
 }
 
 /// An alarm to say or cancel: the station's or ours.
@@ -157,17 +172,18 @@ impl AlarmsSkill {
 
     fn run(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let device = context.device_tag.as_str();
+        let language = context.language.as_str();
         let timezone = context.timezone.as_deref().filter(|zone| !zone.is_empty()).unwrap_or(DEFAULT_TIMEZONE);
         let state = context.device_state.as_ref().filter(|state| state.alarms.is_some());
         Ok(match intent.action.as_str() {
-            "set" => self.set(device, &intent.params, context.now, timezone)?,
+            "set" => self.set(device, &intent.params, context.now, timezone, language)?,
             "continue" => match parse_clock(&js::string_or_empty(intent.params.get("text"))) {
-                None => Outcome::speech("Не поняла время. Скажите, например: будильник на семь тридцать."),
+                None => Outcome::speech(commands::say(language, "alarms.unclear", &[])),
                 Some(time) => {
                     let mut params = Map::new();
                     params.insert("hours".into(), Value::from(time.hours));
                     params.insert("minutes".into(), Value::from(time.minutes));
-                    self.set(device, &params, context.now, timezone)?
+                    self.set(device, &params, context.now, timezone, language)?
                 }
             },
             "cancel" => {
@@ -183,16 +199,16 @@ impl AlarmsSkill {
                 let ids: Vec<String> =
                     alarms.into_iter().filter(|alarm| at(alarm.hours, alarm.minutes)).map(|alarm| alarm.id).collect();
                 if ids.is_empty() {
-                    return Ok(Outcome::speech("Таких будильников нет."));
+                    return Ok(Outcome::speech(commands::say(language, "alarms.no_such", &[])));
                 }
                 self.store
                     .set(device, self.store.get(device).into_iter().filter(|alarm| !ids.contains(&alarm.id)).collect());
                 Outcome::said(
-                    if ids.len() > 1 {
-                        "Отменила будильники."
-                    } else {
-                        "Отменила будильник."
-                    },
+                    commands::say(
+                        language,
+                        if ids.len() > 1 { "alarms.cancelled_many" } else { "alarms.cancelled_one" },
+                        &[],
+                    ),
                     ids.iter().map(|id| Command::AlarmCancel { id: id.clone() }).collect(),
                 )
             }
@@ -202,31 +218,36 @@ impl AlarmsSkill {
                     None => self.upcoming(device, context.now).iter().map(Upcoming::from).collect(),
                 };
                 if alarms.is_empty() {
-                    return Ok(Outcome::speech("Будильников нет."));
+                    return Ok(Outcome::speech(commands::say(language, "alarms.none", &[])));
                 }
-                let said: Vec<String> = alarms
+                let items: Vec<String> = alarms
                     .iter()
                     .map(|alarm| {
-                        format!("на {}", say_alarm(alarm.hours, alarm.minutes, alarm.date, context.now, timezone))
+                        let time = say_alarm(language, alarm.hours, alarm.minutes, alarm.date, context.now, timezone);
+                        commands::say(language, "alarms.item", &[("time", &time)])
                     })
                     .collect();
-                Outcome::speech(format!(
-                    "{} {}.",
-                    if alarms.len() > 1 { "Будильники" } else { "Будильник" },
-                    said.join(", ")
-                ))
+                let list = if alarms.len() > 1 { "alarms.list_many" } else { "alarms.list_one" };
+                Outcome::speech(commands::say(language, list, &[("items", &items.join(", "))]))
             }
             "stop" => Outcome::commands(vec![Command::AlarmStop]),
-            "snooze" => self.snooze(device, state, context.now, timezone),
+            "snooze" => self.snooze(device, state, context.now, timezone, language),
             other => anyhow::bail!("alarms: unknown action {other}"),
         })
     }
 
     /// As Yandex does it: the ringing stops and a one-time alarm rings ten minutes later.
-    fn snooze(&self, device: &str, state: Option<&DeviceState>, now: DateTime<Utc>, timezone: &str) -> Outcome {
+    fn snooze(
+        &self,
+        device: &str,
+        state: Option<&DeviceState>,
+        now: DateTime<Utc>,
+        timezone: &str,
+        language: &str,
+    ) -> Outcome {
         let Some(ringing) = self.ringing(device, state, now) else {
             return match state {
-                Some(_) => Outcome::speech("Сейчас будильник не звонит."),
+                Some(_) => Outcome::speech(commands::say(language, "alarms.not_ringing", &[])),
                 None => Outcome::commands(vec![Command::AlarmStop]),
             };
         };
@@ -243,7 +264,8 @@ impl AlarmsSkill {
             weekdays: Vec::new(),
             edit_timestamp: original.and_then(|alarm| alarm.edit_timestamp).map(|stamp| stamp as u64),
         });
-        Outcome::said(format!("Хорошо, следующий будильник в {}:{:02}.", at.hours, at.minutes), vec![snooze])
+        let time = format!("{}:{:02}", at.hours, at.minutes);
+        Outcome::said(commands::say(language, "alarms.snoozed", &[("time", &time)]), vec![snooze])
     }
 
     fn set(
@@ -252,6 +274,7 @@ impl AlarmsSkill {
         params: &Map<String, Value>,
         now: DateTime<Utc>,
         timezone: &str,
+        language: &str,
     ) -> anyhow::Result<Outcome> {
         let clock = zoned_clock(now, timezone);
         let (hours, minutes) = if let Some(in_seconds) = js::number_param(params, "inSeconds") {
@@ -266,7 +289,7 @@ impl AlarmsSkill {
             (hours as u32, js::number_param(params, "minutes").unwrap_or(0.0) as u32)
         } else {
             return Ok(Outcome {
-                speech: Some("На какое время поставить будильник?".into()),
+                speech: Some(commands::say(language, "alarms.ask", &[])),
                 listen: true,
                 continuation: Some(ContinuationRequest { capability: CapabilityName::Alarms, ttl_ms: ASK_MS }),
                 ..Outcome::default()
@@ -297,10 +320,8 @@ impl AlarmsSkill {
             weekdays: Vec::new(),
             edit_timestamp: None,
         });
-        Ok(Outcome::said(
-            format!("Будильник на {hours}:{minutes:02}{}.", if later { "" } else { " завтра" }),
-            vec![directive],
-        ))
+        let time = say_time(language, hours, minutes, !later);
+        Ok(Outcome::said(commands::say(language, "alarms.set", &[("time", &time)]), vec![directive]))
     }
 
     /// Ours still to ring, or ringing.
@@ -481,8 +502,72 @@ mod tests {
         let none = skill.execute(&intent("cancel", json!({"hours": 9})), &now).await.unwrap();
         assert_eq!(none.speech.as_deref(), Some("Таких будильников нет."));
         let cancel = skill.execute(&intent("cancel", json!({"hours": 14, "minutes": 2})), &now).await.unwrap();
-        assert_eq!(cancel.speech.as_deref(), Some("Отменила будильник."));
+        assert_eq!(cancel.speech.as_deref(), Some("Будильник отменён."));
         assert!(skill.upcoming("h:test", now.now).is_empty());
+    }
+
+    #[tokio::test]
+    async fn asks_the_time_and_cancels_several_in_russian_without_the_past_tense() {
+        let skill = skill();
+        let now = context("2026-11-01T10:00:00Z", "Asia/Dubai");
+        let asked = skill.execute(&intent("set", json!({})), &now).await.unwrap();
+        assert_eq!(asked.speech.as_deref(), Some("На какое время поставить будильник?"));
+        let unclear = skill.execute(&intent("continue", json!({"text": "не знаю"})), &now).await.unwrap();
+        assert_eq!(unclear.speech.as_deref(), Some("На какое время? Например: будильник на семь тридцать."));
+        let example =
+            skill.execute(&intent("continue", json!({"text": "будильник на семь тридцать"})), &now).await.unwrap();
+        assert_eq!(example.speech.as_deref(), Some("Будильник на 7:30 завтра."));
+        skill.execute(&intent("cancel", json!({})), &now).await.unwrap();
+        let all = skill.execute(&intent("cancel", json!({})), &station(the_listed())).await.unwrap();
+        assert_eq!(all.speech.as_deref(), Some("Будильники отменены."));
+        assert_eq!(all.commands.len(), 2);
+        let none = skill.execute(&intent("status", json!({})), &now).await.unwrap();
+        assert_eq!(none.speech.as_deref(), Some("Будильников нет."));
+    }
+
+    fn english(mut context: ExecutionContext) -> ExecutionContext {
+        context.language = "en".into();
+        context
+    }
+
+    #[tokio::test]
+    async fn says_the_alarms_in_english_to_an_english_phrase() {
+        let skill = skill();
+        let now = english(context("2026-11-01T10:00:00Z", "Asia/Dubai"));
+        let set = skill.execute(&intent("set", json!({"hours": 7, "minutes": 30})), &now).await.unwrap();
+        assert_eq!(set.speech.as_deref(), Some("Alarm set for 7:30 tomorrow."));
+        let status = skill.execute(&intent("status", json!({})), &now).await.unwrap();
+        assert_eq!(status.speech.as_deref(), Some("There's an alarm at 7:30 tomorrow."));
+        let listed = skill.execute(&intent("status", json!({})), &english(station(the_listed()))).await.unwrap();
+        assert_eq!(listed.speech.as_deref(), Some("There are alarms at 8:00, at 6:30 tomorrow."));
+        let asked = skill.execute(&intent("set", json!({})), &now).await.unwrap();
+        assert_eq!(asked.speech.as_deref(), Some("What time should I set the alarm for?"));
+        let unclear = skill.execute(&intent("continue", json!({"text": "no idea"})), &now).await.unwrap();
+        assert_eq!(unclear.speech.as_deref(), Some("What time? For example: alarm for seven thirty."));
+        let example =
+            skill.execute(&intent("continue", json!({"text": "alarm for seven thirty"})), &now).await.unwrap();
+        assert_eq!(example.speech.as_deref(), Some("Alarm set for 7:30 tomorrow."));
+        let none = skill.execute(&intent("cancel", json!({"hours": 9})), &now).await.unwrap();
+        assert_eq!(none.speech.as_deref(), Some("There are no such alarms."));
+        let both = skill.execute(&intent("cancel", json!({"hours": 7, "minutes": 30})), &now).await.unwrap();
+        assert_eq!(both.speech.as_deref(), Some("Alarms cancelled."));
+        // 15:00 is still today where the station is (14:00 in Dubai).
+        let today = skill.execute(&intent("set", json!({"hours": 15})), &now).await.unwrap();
+        assert_eq!(today.speech.as_deref(), Some("Alarm set for 15:00."));
+        let cancel = skill.execute(&intent("cancel", json!({"hours": 15})), &now).await.unwrap();
+        assert_eq!(cancel.speech.as_deref(), Some("Alarm cancelled."));
+        let empty = skill.execute(&intent("status", json!({})), &now).await.unwrap();
+        assert_eq!(empty.speech.as_deref(), Some("There are no alarms."));
+    }
+
+    #[tokio::test]
+    async fn snoozes_in_english() {
+        let skill = skill();
+        let ringing = english(station(vec![StationAlarm { ringing: true, ..listed("ringing", 7, 8) }]));
+        let outcome = skill.execute(&intent("snooze", json!({})), &ringing).await.unwrap();
+        assert_eq!(outcome.speech.as_deref(), Some("Okay, the next alarm is at 7:19."));
+        let quiet = skill.execute(&intent("snooze", json!({})), &english(station(the_listed()))).await.unwrap();
+        assert_eq!(quiet.speech.as_deref(), Some("No alarm is ringing now."));
     }
 
     #[tokio::test]

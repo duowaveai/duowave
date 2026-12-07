@@ -2,19 +2,18 @@
 //! are anchored on the whole command, so "включи свет на кухне" is not taken for "включи" anything else; what
 //! they do not cover goes to the model with tools.
 //!
-//! The patterns are the TS ones on normalized text (lower case, single spaces). The `regex` crate has no
-//! look-around: a look-ahead for a word's end is `( |$)` where only a test needs it, and the radio rule's
-//! `(?!станц)` is checked in its build.
+//! The rules are the command packs' (`skills/commands`, docs/plans/multilingual-speech.md): every language the home
+//! holds, by one engine, the household's first. A match carries the language of the pack that took it.
 
-use std::sync::LazyLock;
-
-use regex::{Captures, Regex};
+#[cfg(test)]
+use regex::Regex;
+#[cfg(test)]
 use serde_json::Value;
 
-use super::capabilities::{CapabilityName, Intent};
-use super::js;
-use super::skill::{intent, text_value};
-use super::text::{find_number, normalize, parse_clock, parse_duration, read_number};
+#[cfg(test)]
+use super::capabilities::CapabilityName;
+use super::capabilities::Intent;
+use super::commands::{self, Set};
 use crate::config::ModelProfile;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -22,375 +21,28 @@ pub struct QuickMatch {
     pub intent: Intent,
     /// The rule's name, for the journal.
     pub rule: &'static str,
+    /// The language of the pack the rule is of; none — a rule of no one language.
+    pub language: Option<String>,
 }
 
-type Build = fn(&Captures, &str) -> Option<Intent>;
-
-struct Rule {
-    name: &'static str,
-    pattern: Regex,
-    build: Build,
-}
-
-fn rule(name: &'static str, pattern: &str, build: Build) -> Rule {
-    Rule { name, pattern: Regex::new(pattern).unwrap_or_else(|error| panic!("rule {name}: {error}")), build }
-}
-
-fn regex(pattern: &str) -> Regex {
-    Regex::new(pattern).expect("a valid pattern")
-}
-
-fn fixed(capability: CapabilityName, action: &str) -> Option<Intent> {
-    Some(Intent::new(capability, action))
-}
-
-/// A captured part trimmed, or none when empty.
-fn rest(value: Option<&str>) -> Option<Value> {
-    value.map(js::trim).filter(|text| !text.is_empty()).map(|text| Value::String(text.to_string()))
-}
-
-/// Words said with a timer that are not what it is for: «поставь таймер ещё на пять минут», «таймер мне на чай».
-const NOT_TIMER_NAMES: &str = "еще снова опять обратно тоже также сразу заново теперь мне нам полтора полторы";
-
-/// What a timer is for, when the part says it: not a number said without its unit («таймер на пять», «на 5»), not a
-/// word of the request itself.
-fn timer_name(part: &str) -> Option<String> {
-    let part = js::trim(part);
-    let words: Vec<&str> = part.split(' ').collect();
-    let first = words.first().copied().unwrap_or("");
-    let number = first.starts_with(|c: char| c.is_ascii_digit()) || read_number(&words, 0).is_some();
-    let request = NOT_TIMER_NAMES.split(' ').any(|word| word == first);
-    (!first.is_empty() && !number && !request).then(|| part.to_string())
-}
-
-/// A timer's length and its name from what follows «таймер на»: «чай на пять минут», «пять минут на чай», «пять минут
-/// для стирки», «чай» (the length asked next), «пять минут». The duration parser skips words it does not know, so a part
-/// is the length only when its other part says none. A number without its unit is no length and no name: «на пять»
-/// asks how long, «чай на пять» asks it for «чай».
-fn timer_parts(text: &str) -> (Option<u64>, Option<String>) {
-    let text = js::trim(text);
-    let seconds = |part: &str| parse_duration(part).filter(|seconds| *seconds > 0);
-    for separator in [" для ", " на "] {
-        if let Some((left, right)) = text.split_once(separator) {
-            match (seconds(left), seconds(right)) {
-                (None, Some(length)) => return (Some(length), timer_name(left)),
-                (Some(length), None) => return (Some(length), timer_name(right)),
-                _ => {}
-            }
-        }
+impl QuickMatch {
+    /// A rule's intent, of no one language.
+    pub fn new(intent: Intent, rule: &'static str) -> QuickMatch {
+        QuickMatch { intent, rule, language: None }
     }
-    if let Some(length) = seconds(text) {
-        return (Some(length), None);
-    }
-    for separator in [" для ", " на "] {
-        if let Some((left, right)) = text.split_once(separator) {
-            match (timer_name(left), timer_name(right)) {
-                (Some(name), None) | (None, Some(name)) => return (None, Some(name)),
-                _ => {}
-            }
-        }
-    }
-    (None, timer_name(text))
 }
 
-fn group<'a>(m: &'a Captures, index: usize) -> Option<&'a str> {
-    m.get(index).map(|g| g.as_str())
+fn matched(set: Set, text: &str) -> Option<QuickMatch> {
+    commands::find(set, text).map(|found| QuickMatch {
+        intent: found.intent,
+        rule: found.id,
+        language: Some(found.language.to_string()),
+    })
 }
-
-fn named<'a>(m: &'a Captures, name: &str) -> Option<&'a str> {
-    m.name(name).map(|g| g.as_str())
-}
-
-fn number(value: f64) -> Option<Value> {
-    Some(js::number_value(value))
-}
-
-/// «Громче», «чуть погромче», «ещё тише», «сделай тише на два», «убавь звук»; a repeated word is a step each:
-/// «тише, тише, тише». Live, «чуть погромче» went to the model, which said it was louder and changed nothing.
-fn relative_volume(word: &str, verbs: &str) -> String {
-    format!(
-        "^((сделай|можно|давай) )?((еще|чуть|чуть-чуть|немного|немножко|слегка|капельку) )*(по)?{word}\
-         (?<again>( (по)?{word})*)( (на|в) (?<by>.+))?$|^({verbs}) (звук|громкость)( на (?<byVerb>.+))?$"
-    )
-}
-
-fn volume_steps(m: &Captures) -> f64 {
-    let again = named(m, "again").map(js::trim).filter(|again| !again.is_empty());
-    find_number(named(m, "by").or(named(m, "byVerb")).unwrap_or(""))
-        .unwrap_or_else(|| 1.0 + again.map_or(0.0, |again| again.split(' ').count() as f64))
-}
-
-static RULES: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    use CapabilityName::*;
-    vec![
-        // Time and date: the most frequent question, answered without the model.
-        rule(
-            "time",
-            "^(сколько (сейчас )?(времени|время)|который (сейчас )?час|скажи (который час|время|точное время)|какое (сейчас )?время)$",
-            |_, _| fixed(Chat, "time"),
-        ),
-        rule(
-            "date",
-            "^(какое (сегодня |сейчас )?число|какая (сегодня )?дата|какой (сегодня )?день( недели)?|какой сегодня день)$",
-            |_, _| fixed(Chat, "date"),
-        ),
-        // Volume.
-        rule("louder", &relative_volume("громче", "прибавь|увеличь"), |m, _| {
-            Some(intent(Volume, "louder", vec![("steps", number(volume_steps(m)))]))
-        }),
-        rule("quieter", &relative_volume("тише", "убавь|уменьши"), |m, _| {
-            Some(intent(Volume, "quieter", vec![("steps", number(volume_steps(m)))]))
-        }),
-        rule(
-            "volumeMax",
-            "^((поставь|сделай|установи) )?(громкость )?(на )?(максимум|максимальную|полную)( громкость)?$",
-            |_, _| fixed(Volume, "max"),
-        ),
-        rule("volumeSet", "^((поставь|сделай|установи) )?громкость (на )?(.+)$", |m, _| {
-            let level = find_number(group(m, 4).unwrap_or(""))?;
-            Some(intent(Volume, "set", vec![("level", number(level))]))
-        }),
-        // «Мьют»: live (02.11) it went to the conversation, where the model said it could not mute the speaker;
-        // Yandex played a song called «мьют» for it, so it gets the plain words.
-        rule("mute", "^(выключи|отключи) звук$|^без звука$", |_, _| fixed(Volume, "mute")),
-        rule("muteSlang", "^(за|са)?мьют(ь|ни|и)?$|^mute$", |_, _| {
-            Some(intent(Volume, "mute", vec![("yandexText", text_value(Some("Выключи звук.")))]))
-        }),
-        rule("unmute", "^(включи|верни) звук$", |_, _| fixed(Volume, "unmute")),
-        rule("unmuteSlang", "^(раз|ан)мьют(ь|ни|и)?$|^unmute$", |_, _| {
-            Some(intent(Volume, "unmute", vec![("yandexText", text_value(Some("Включи звук.")))]))
-        }),
-        rule("volumeStatus", "^какая (сейчас )?громкость$", |_, _| fixed(Volume, "status")),
-        // Player. A stop said again before the station fell silent is one stop: «Стоп. Стоп.» (live, 12.11).
-        rule(
-            "stop",
-            "^(стоп|stop|хватит|пауза|поставь на паузу|на паузу|останови(сь)?|перестань|прекрати|выключись|замолчи|выключи( музыку| радио| песню| это)?)( (стоп|stop|хватит))*$",
-            |_, _| fixed(Playback, "stop"),
-        ),
-        // «Продолжу»: recognition's «продолжи» (live, 02.11).
-        rule(
-            "resume",
-            "^(продолжи|продолжай|продолжим|продолжу|играй дальше|сними с паузы|включи обратно|продолжи (играть|воспроизведение))$",
-            |_, _| fixed(Playback, "resume"),
-        ),
-        rule(
-            "next",
-            r"^(дальше|следующ(ий|ая|ую|ее|его)( трек| песня| песню| станция| станцию)?|(включи|давай) следующ\p{L}*( трек| песню| станцию)?|переключи|пропусти)$",
-            |_, _| fixed(Playback, "next"),
-        ),
-        // «Проиграй ещё раз этот трек сначала» (live, 02.11): the model answered itself, the player was Yandex's.
-        rule(
-            "replay",
-            "^((проиграй|включи|поставь|начни|сыграй|повтори|запусти|играй) )?((этот|эту|трек|песню|еще|раз|заново|сначала|с|начала)( |$))+$",
-            |m, text| {
-                let again = AGAIN.is_match(text) || REPEAT_TRACK.is_match(text);
-                // «Ещё раз» or «сначала» alone may be about the answer, not the track.
-                let about_track = group(m, 2).is_some_and(|verb| !verb.is_empty()) || TRACK.is_match(text);
-                (again && about_track).then(|| Intent::new(Playback, "replay"))
-            },
-        ),
-        rule(
-            "previous",
-            r"^(назад|предыдущ(ий|ая|ую|ее|его)( трек| песня| песню| станция| станцию)?|(включи|верни) предыдущ\p{L}*( трек| песню| станцию)?)$",
-            |_, _| fixed(Playback, "previous"),
-        ),
-        // Bluetooth.
-        rule(
-            "bluetoothOn",
-            "^(включи|активируй|запусти) (блютуз|блютус|bluetooth)$|^подключи (телефон|блютуз)$",
-            |_, _| fixed(Bluetooth, "on"),
-        ),
-        rule("bluetoothOff", "^(выключи|отключи) (блютуз|блютус|bluetooth)$", |_, _| fixed(Bluetooth, "off")),
-        // Timers. Pause before set: live, «поставь таймер на паузу» was taken for «поставь таймер на …» and asked
-        // how long.
-        rule(
-            "timerPause",
-            "^(поставь )?таймер на паузу$|^поставь на паузу таймер$|^приостанови таймер$",
-            |_, _| fixed(Timers, "pause"),
-        ),
-        rule("timerResume", "^(продолжи|продолжай|возобнови) таймер$|^сними таймер с паузы$", |_, _| {
-            fixed(Timers, "resume")
-        }),
-        rule("timerCancel", "^(отмени|выключи|отключи|удали|сбрось|останови) (все )?таймер(ы)?$", |_, _| {
-            fixed(Timers, "cancel")
-        }),
-        rule("timerSet", "^((поставь|заведи|установи|запусти|включи) )?таймер на (.+)$|^засеки (.+)$", |m, _| {
-            let (seconds, name) = timer_parts(group(m, 3).or(group(m, 4)).unwrap_or(""));
-            Some(intent(Timers, "set", vec![("seconds", seconds.map(Value::from)), ("name", name.map(Value::from))]))
-        }),
-        // «Таймер стирка на сорок минут»: the name before «на». «Таймер ещё на пять минут» names nothing: it stays the
-        // model's, as it was before timers had names.
-        rule("timerNamed", "^((поставь|заведи|установи|запусти|включи) )?таймер ([а-яё-]+) на (.+)$", |m, _| {
-            let seconds = parse_duration(group(m, 4).unwrap_or("")).filter(|seconds| *seconds > 0);
-            let name = timer_name(group(m, 3).unwrap_or(""))?;
-            Some(intent(Timers, "set", vec![("seconds", seconds.map(Value::from)), ("name", Some(Value::from(name)))]))
-        }),
-        rule(
-            "timerStatus",
-            "^сколько (осталось|времени осталось)( на таймере| до конца таймера| таймеру)?$|^сколько на таймере$",
-            |_, _| fixed(Timers, "status"),
-        ),
-        // Alarms. Live, «поставь будильник через 2 минуты» went through the model: 1,6 s before Yandex got it.
-        rule("alarmIn", "^((поставь|заведи|установи) )?будильник через (.+)$|^разбуди (меня )?через (.+)$", |m, _| {
-            let seconds = parse_duration(group(m, 3).or(group(m, 5)).unwrap_or("")).filter(|seconds| *seconds > 0)?;
-            Some(intent(Alarms, "set", vec![("inSeconds", Some(Value::from(seconds)))]))
-        }),
-        rule("alarmSet", "^((поставь|заведи|установи) )?будильник (на|в) (.+)$|^разбуди (меня )?(в|на) (.+)$", |m, _| {
-            Some(match parse_clock(group(m, 4).or(group(m, 7)).unwrap_or("")) {
-                Some(time) => intent(
-                    Alarms,
-                    "set",
-                    vec![("hours", Some(Value::from(time.hours))), ("minutes", Some(Value::from(time.minutes)))],
-                ),
-                None => Intent::new(Alarms, "set"),
-            })
-        }),
-        // «Отключи будильник на 8 утра»: live, the model took it for a question about the alarms.
-        rule("alarmCancel", "^(отмени|выключи|отключи|удали|сними) (все )?будильник(и)?( (на|в) (.+))?$", |m, _| {
-            let Some(when) = group(m, 6) else { return fixed(Alarms, "cancel") };
-            let time = parse_clock(when)?;
-            Some(intent(
-                Alarms,
-                "cancel",
-                vec![("hours", Some(Value::from(time.hours))), ("minutes", Some(Value::from(time.minutes)))],
-            ))
-        }),
-        // A lone «отложи» too: live 03.11, said while the alarm rang, it went to the model, which asked to say it
-        // again.
-        rule(
-            "alarmSnooze",
-            "^(отложи|отложить)( будильник( на (.+))?)?$|^(дай )?(еще|ещ) (пять|5|десять|10) минут( поспать)?$",
-            |_, _| fixed(Alarms, "snooze"),
-        ),
-        rule(
-            "alarmStatus",
-            "^(какие|сколько) (у меня )?(сейчас )?будильник(и|ов)( (сейчас )?(установлен[оы]?|поставлен[оы]?|заведен[оы]?|стоят|есть))?$|^на (какое время|когда|сколько) (стоит|поставлен|заведен) будильник$",
-            |_, _| fixed(Alarms, "status"),
-        ),
-        // Do not disturb.
-        rule("dndOn", "^((включи|активируй) )?(режим )?не беспокоить$|^не беспокой( меня)?$", |_, _| {
-            fixed(DoNotDisturb, "on")
-        }),
-        rule("dndOff", "^(выключи|отключи) (режим )?не беспокоить$", |_, _| fixed(DoNotDisturb, "off")),
-        // Content.
-        // «Включи радиостудия 21»: live (02.11) recognition glued the word to the station's name. The third
-        // alternative is `радио(?!станц)…` in the TS: a name glued on that starts with «станц» is not taken.
-        rule(
-            "radio",
-            r"^(включи|поставь|запусти|вруби) радио( (.+))?$|^(включи|поставь) (радио)?станцию (.+)$|^(включи|поставь|запусти|вруби) радио(\p{L}+( .+)?)$",
-            |m, _| {
-                if group(m, 8).is_some_and(|glued| glued.starts_with("станц")) {
-                    return None;
-                }
-                Some(intent(Radio, "play", vec![("station", rest(group(m, 3).or(group(m, 6)).or(group(m, 8))))]))
-            },
-        ),
-        // Ours plays what was liked here; Yandex, on its route, plays its own «Мне нравится».
-        rule(
-            "favorites",
-            "^(включи|поставь|запусти|вруби) (мою |мои )?(любимое|любимую музыку|любимые песни|любимые треки|понравившееся|понравившиеся( песни| треки)?|избранное)$",
-            |_, _| Some(intent(Music, "play", vec![("favorites", Some(Value::Bool(true)))])),
-        ),
-        rule("music", "^(включи|поставь|запусти|вруби) (музыку|песню|песни|трек|плейлист)( (.+))?$", |m, _| {
-            Some(intent(Music, "play", vec![("query", rest(group(m, 4)))]))
-        }),
-        rule("tale", "^(расскажи|прочитай|включи|поставь) (мне )?сказку( (про|о|об) (.+))?$", |m, _| {
-            Some(intent(Tales, "tell", vec![("topic", rest(group(m, 5)))]))
-        }),
-        rule("audiobook", "^(включи|поставь) аудиокнигу( (.+))?$", |m, _| {
-            Some(intent(Tales, "audiobook", vec![("query", rest(group(m, 2)))]))
-        }),
-        // Lookups.
-        // «Какая сейчас погода» too: live (02.11) it went to the model, and the temperature missed the display.
-        rule(
-            "weather",
-            "^((какая|что с|расскажи|скажи)( (?<day>сейчас|сегодня|завтра|послезавтра))? )?погод(а|у|ой)( (?<asked>.+))?$|^(будет ли|ожидается ли|пойдет ли) (дождь|снег)( (?<rain>.+))?$|^(сколько|какая) (сейчас )?(градусов|температура)( на улице)?$",
-            |m, _| {
-                let parts: Vec<&str> =
-                    [named(m, "day"), named(m, "asked").or(named(m, "rain"))].into_iter().flatten().collect();
-                let when = parts.join(" ");
-                Some(intent(Weather, "forecast", vec![("when", rest(Some(&when)))]))
-            },
-        ),
-        // «Расскажи новость» too: live (02.11) it went to the model first, a second more.
-        rule("news", "^((расскажи|включи|какие|скажи) )?новост(ь|и|ях|ей)( (.+))?$", |m, _| {
-            Some(intent(News, "headlines", vec![("topic", rest(group(m, 5)))]))
-        }),
-        // Reminders.
-        rule("reminderList", "^(какие у меня|мои) напоминания$", |_, _| fixed(Reminders, "list")),
-        rule("reminderCancel", "^(отмени|удали) (все )?напоминани(е|я)$", |_, _| fixed(Reminders, "cancel")),
-        // «через 10 минут выключи свет», «в 18:30 включи радио» (skills/own/later_skill.rs): the rest put off.
-        rule("later", "^(через|завтра в|сегодня в|в) .+$", |_, text| crate::skills::own::later_skill::intent_of(text)),
-        rule("laterCancelAll", "^(отмени|удали) все отложенн(ые|ое)( команды)?$", |_, _| fixed(Later, "cancelAll")),
-        rule("laterCancel", "^(отмени|удали) отложенн(ое|ую)( команду)?$", |_, _| fixed(Later, "cancel")),
-        rule("laterList", "^(что|какие команды) (у меня )?отложен(о|ы)$", |_, _| fixed(Later, "list")),
-        rule("reminder", "^напомни (мне )?(.+)$", |m, _| {
-            Some(intent(Reminders, "set", vec![("request", text_value(group(m, 2)))]))
-        }),
-        // Calls and voice messages.
-        rule("callAnswer", "^(ответь|ответить|прими (звонок|вызов)|возьми трубку)$", |_, _| fixed(Calls, "answer")),
-        rule(
-            "callHangUp",
-            "^(сбрось|отклони|положи трубку|заверши звонок|сбрось звонок|закончи звонок|отбой)$",
-            |_, _| fixed(Calls, "hangup"),
-        ),
-        // «позвони маме ещё раз»: the contact without the «ещё раз» (live 02.11 it went to Yandex as «маме ещё
-        // раз»); «перезвони»: live 02.11 it went to the model, which said it cannot call.
-        rule(
-            "call",
-            "^(позвони|перезвони|набери|вызови|звони)( на телефон| по телефону)? (.+?)( ещё раз| еще раз| снова| опять| обратно)?$",
-            |m, _| Some(intent(Calls, "call", vec![("contact", text_value(group(m, 3)))])),
-        ),
-        // «передай маме, что я задержусь»: the contact, and the message without «что» («Я задержусь»).
-        rule("message", r"^(передай|отправь сообщение|напиши) (\p{L}+) (что )?(.+)$", |m, _| {
-            // «напиши навык…», «напиши мне виджет…»: a thing to make (src/talk/rules.rs), not a message.
-            if crate::talk::rules::names_a_thing(group(m, 2).unwrap_or(""), group(m, 4).unwrap_or("")) {
-                return None;
-            }
-            let text = group(m, 4).unwrap_or("");
-            let mut chars = text.chars();
-            let capital: String = chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default();
-            Some(intent(Calls, "message", vec![("contact", text_value(group(m, 2))), ("text", Some(Value::String(capital)))]))
-        }),
-        // Yandex's own.
-        // Live 02.11: «Кто сейчас играет?», «Какая музыка сейчас играет?» went to the model, which said it could not.
-        rule(
-            "musicRecognition",
-            "^(что|кто) (сейчас |это |там )?(играет|звучит|поет|исполняет)$|^что (это |сейчас )?за (песня|музыка|трек|мелодия)( сейчас)?( играет| звучит)?$|^как(ая|ой) (сейчас |это )?(песня|музыка|трек|мелодия)( сейчас)?( играет| звучит)?$|^(узнай|угадай|определи) (песню|музыку|мелодию|трек)$",
-            |_, _| fixed(MusicRecognition, "recognize"),
-        ),
-        rule("morningShow", "^((включи|запусти|давай) )?(утреннее шоу|шоу алисы|утреннюю программу)$", |_, _| {
-            fixed(MorningShow, "start")
-        }),
-        rule("skill", "^(запусти|открой|включи|вызови) навык (.+)$", |m, _| {
-            Some(intent(Skills, "launch", vec![("name", text_value(group(m, 2)))]))
-        }),
-        rule("findPhone", "^(найди|где) (мой )?телефон$", |_, _| fixed(Account, "find_phone")),
-        rule("shopping", "^(добавь|запиши) (.+) в (список )?покупок$|^(что|какой) (в )?списке покупок$", |_, _| {
-            fixed(Account, "shopping_list")
-        }),
-        // Games.
-        rule("game", "^(давай )?(поиграем|сыграем|играть)( в (.+))?$|^(запусти|начни|давай) игру( (.+))?$", |m, _| {
-            Some(intent(Games, "start", vec![("game", rest(group(m, 4).or(group(m, 7))))]))
-        }),
-    ]
-});
-
-static AGAIN: LazyLock<Regex> = LazyLock::new(|| regex("(еще раз|заново|сначала|с начала)"));
-static REPEAT_TRACK: LazyLock<Regex> = LazyLock::new(|| regex("^повтори (этот |эту )?(трек|песню)$"));
-static TRACK: LazyLock<Regex> = LazyLock::new(|| regex("(трек|песню)"));
-static THREE_LETTERS: LazyLock<Regex> = LazyLock::new(|| regex(r"^\p{L}{3}"));
-
-/// What recognition sometimes leaves of the wake word before the command: «Алиса, стоп» heard as «состоп», «Алиса,
-/// что играет» as «за что играет». Tried off only when the phrase as heard matches no rule.
-const WAKE_REMNANTS: &[&str] = &["за ", "со ", "с ", "so ", "за", "со", "с"];
-
-/// Words before the command that are not part of it: «ты продолжи» (live, 02.11), «ну стоп», «а сколько время».
-const LEAD_WORDS: &[&str] = &["ты ", "ну ", "а ", "и ", "давай ", "слушай ", "ай ", "ой "];
 
 /// A quick rule for the command, if one matches the whole of it.
 pub fn match_quick_command(text: &str) -> Option<QuickMatch> {
-    match_heard(text, |normalized| match_rules(normalized, &RULES))
+    matched(Set::Main, text)
 }
 
 /// A stop and nothing else, as recognition heard it («Стоп.», «Хватит», «Состоп», «Стоп. Стоп.»): interim recognition
@@ -401,172 +53,88 @@ pub fn is_stop(text: &str) -> bool {
 
 /// A command as recognition heard it, through `matcher` (rules that take a whole normalized command): as heard,
 /// then without what is left of the wake word, then without a word before the command. The plugins' phrases are
-/// heard the same way as the built-in rules.
+/// heard the same way as the built-in rules, each variant normalized as those rules read phrases (`text::normalize`:
+/// «let's» as «let s»).
 pub fn match_heard<T>(text: &str, matcher: impl Fn(&str) -> Option<T>) -> Option<T> {
-    let normalized = normalize(text);
-    if normalized.is_empty() {
-        return None;
-    }
-    if let Some(heard) = matcher(&normalized) {
-        return Some(heard);
-    }
-    for remnant in WAKE_REMNANTS {
-        // A remnant glued to the word leaves a word of its own: «состоп» → «стоп», not «с» + «ол».
-        let Some(rest) = normalized.strip_prefix(remnant) else { continue };
-        if !THREE_LETTERS.is_match(rest) {
-            continue;
-        }
-        if let Some(found) = matcher(rest) {
-            return Some(found);
-        }
-    }
-    for word in LEAD_WORDS {
-        let Some(rest) = normalized.strip_prefix(word) else { continue };
-        if let Some(found) = matcher(rest) {
-            return Some(found);
-        }
-    }
-    None
+    commands::heard(text, |phrase| matcher(&crate::skills::text::normalize(phrase)))
 }
 
 /// Under music recognition hears more than was said: «Алиса, дальше» came as «Что дальше?» twice (01.11). While
 /// the player plays such a phrase is the player's; otherwise it stays the model's.
-static WHILE_PLAYING: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    use CapabilityName::*;
-    vec![
-        // Yandex gets the command itself: «Что дальше?» it answered with «Не поняла».
-        rule("nextWhilePlaying", "^(что|ну|а|и|давай) дальше$", |_, _| {
-            Some(intent(Playback, "next", vec![("yandexText", text_value(Some("Дальше.")))]))
-        }),
-        // Only while it plays: otherwise «мне нравится» is a remark for the model (live 03.11 under the radio it
-        // was taken for one, and nothing was liked).
-        rule(
-            "like",
-            "^(мне (это |очень )?нравится|(поставь |ставлю )?лайк|лайкни( это)?|запомни (эту песню|этот трек))$",
-            |_, _| fixed(Playback, "like"),
-        ),
-        rule(
-            "dislike",
-            "^((мне )?(это )?не нравится|(поставь )?дизлайк|дизлайкни( это)?)$",
-            |_, _| fixed(Playback, "dislike"),
-        ),
-    ]
-});
-
 pub fn match_while_playing(text: &str) -> Option<QuickMatch> {
-    match_rules(&normalize(text), &WHILE_PLAYING)
+    matched(Set::WhilePlaying, text)
 }
 
-/// Under loud music or a ringing timer «Алиса, стоп» comes mangled: «Со стол?», «Со стола», «Олесоп», «Состо.»,
-/// «Ай. Stop.» (live, 31.10 and 02.11). While something plays or rings, such a word alone is a stop (the timer's or
-/// the alarm's while one rings: the router's interceptor).
-static WHILE_BUSY: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    vec![rule(
-        "stopWhileBusy",
-        "^((ай|ой|а|ну|со|с|за|о) ?)?(стоп|stop|сто|соп|стоб|стол|стола)$|^[ао]л[еи]с[ао]?(с|ст)?оп$",
-        |_, _| Some(intent(CapabilityName::Playback, "stop", vec![("yandexText", text_value(Some("Стоп.")))])),
-    )]
-});
-
+/// Under loud music or a ringing timer «Алиса, стоп» comes mangled: «Со стол?», «Олесоп» (live, 31.10 and 02.11).
+/// While something plays or rings, such a word alone is a stop (the timer's or the alarm's while one rings: the
+/// router's interceptor).
 pub fn match_while_busy(text: &str) -> Option<QuickMatch> {
-    match_rules(&normalize(text), &WHILE_BUSY)
+    matched(Set::WhileBusy, text)
 }
-
-/// Not music after «включи»: the home, the station's settings, our other skills. These stay the model's.
-static NOT_MUSIC: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        "(^| )(свет|ламп|люстр|торшер|розетк|кондиционер|обогревател|батаре|увлажнител|очистител|пылесос|телевизор|чайник|вентилятор|сценари|устройств|подсветк|ночник|будильник|таймер|напомина|режим|звук|громк|тише|блютуз|bluetooth|радио|сказк|аудиокниг|новост|погод|навык|игр|шоу|следующ|предыдущ|заново|сначала|обратно|дальше)",
-    )
-});
 
 /// «Включи Miyagi», «поставь что-нибудь спокойное»: something to play, by its name alone. Only while Yandex serves
 /// music first (the router asks): it gets the request itself and knows artists, stations and the rest; without
 /// the rule the model chose first, 1–1,7 s more (live, 02.11).
-static PLAY_ANYTHING: LazyLock<Vec<Rule>> = LazyLock::new(|| {
-    vec![rule(
-        "playAnything",
-        "^(включи|включите|поставь|поставьте|вруби|хочу послушать|давай послушаем) (.+)$",
-        |m, _| {
-            let query = group(m, 2)?;
-            if NOT_MUSIC.is_match(query) {
-                return None;
-            }
-            Some(intent(CapabilityName::Music, "play", vec![("query", text_value(Some(query)))]))
-        },
-    )]
-});
-
 pub fn match_play_anything(text: &str) -> Option<QuickMatch> {
-    match_rules(&normalize(text), &PLAY_ANYTHING)
+    matched(Set::PlayAnything, text)
 }
 
-fn match_rules(normalized: &str, rules: &[Rule]) -> Option<QuickMatch> {
-    rules.iter().find_map(|rule| {
-        let found = rule.pattern.captures(normalized)?;
-        (rule.build)(&found, normalized).map(|intent| QuickMatch { intent, rule: rule.name })
-    })
+/// The language of a phrase no rule took, as the rule of `locale::of_phrase` gives it from the text alone.
+fn language_of(text: &str) -> String {
+    crate::locale::of_phrase(None, None, text)
 }
-
-static COMMAND_START: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        "^(включи|включите|выключи|выключите|отключи|поставь|поставьте|сделай|убавь|прибавь|увеличь|уменьши|напомни|позвони|перезвони|набери|отмени|запусти|открой|закрой|найди|разбуди|установи|заведи|останови|продолжи|переключи|добавь|удали|закажи|вызови|отправь|передай|запиши|убери|сбрось|вруби|выруби|смени|опусти|подними|зажги|погаси)( |$)",
-    )
-});
-static WANTS_ACTION: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        "^(хочу|можно|можешь|могла бы|давай)( ли)? (послушать|включить|поставить|выключить|услышать|запустить|сделать)",
-    )
-});
-static ACTION_WORDS: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        "(таймер|будильник|громкост|громче|тише|радио|музык|песн|трек|свет|ламп|розетк|кондиционер|обогревател|увлажнител|пылесос|телевизор|блютуз|bluetooth|напомина|сказк|аудиокниг)",
-    )
-});
-static QUESTION_START: LazyLock<Regex> =
-    LazyLock::new(|| regex("^(что|как|почему|зачем|кто|когда|сколько|какой|какая|какое|какие|где|чем|чей|ли)( |$)"));
 
 /// Whether a command for the station is likely (an imperative, a wish to hear something, words of station
 /// capabilities outside a question). Then the model's choice of tool comes before any answer; otherwise the
 /// answer is a conversation and starts at once with the jingle.
 pub fn looks_like_command(text: &str) -> bool {
-    let normalized = normalize(text);
-    if COMMAND_START.is_match(&normalized) || WANTS_ACTION.is_match(&normalized) {
-        return true;
-    }
-    ACTION_WORDS.is_match(&normalized) && !QUESTION_START.is_match(&normalized)
+    looks_like_command_in(&language_of(text), text)
 }
 
-static HARD_QUESTION: LazyLock<Regex> = LazyLock::new(|| {
-    regex(
-        "^(почему|зачем|объясни|расскажи (подробно|про|о|об)|сравни|в чем разница|чем отличается|как (работает|устроен|сделать|приготовить|решить)|посоветуй|придумай|сочини|напиши|переведи|посчитай|реши|составь)( |$)",
-    )
-});
+/// `looks_like_command` by the words of the phrase's language; a language without them: a command, so the model has
+/// its tools.
+pub fn looks_like_command_in(language: &str, text: &str) -> bool {
+    match commands::pack(language).and_then(|pack| pack.model.as_ref()) {
+        Some(model) => model.looks_like_command(&commands::normalize(text)),
+        None => true,
+    }
+}
 
 /// The model profile: smart for tools and hard questions, fast for short replies.
 pub fn choose_profile(text: &str, command: bool) -> ModelProfile {
-    if command {
-        return ModelProfile::Smart;
-    }
-    if hard(text) {
+    choose_profile_in(&language_of(text), text, command)
+}
+
+/// `choose_profile` by the words of the phrase's language; a language without them: smart.
+pub fn choose_profile_in(language: &str, text: &str, command: bool) -> ModelProfile {
+    if command || hard_in(language, text) {
         return ModelProfile::Smart;
     }
     ModelProfile::Fast
 }
 
-/// A hard question: one of its words, or a phrase of 14 words and more.
-fn hard(text: &str) -> bool {
-    let normalized = normalize(text);
-    HARD_QUESTION.is_match(&normalized) || normalized.split(' ').count() >= 14
+/// A hard question: one of its words, or a phrase of 14 words and more; in a language without the words, every
+/// question.
+fn hard_in(language: &str, text: &str) -> bool {
+    match commands::pack(language).and_then(|pack| pack.model.as_ref()) {
+        Some(model) => model.hard(&commands::normalize(text)),
+        None => true,
+    }
 }
 
 /// Why `choose_profile` gave this profile for the phrase, for the deal (src/router): «Быстрая» only for a short one;
 /// «Умная» for a command or a hard question. A phrase that is both is the command's: the rule asks that first.
 pub fn profile_reason(text: &str, profile: ModelProfile) -> crate::router::Reason {
+    profile_reason_in(&language_of(text), text, profile)
+}
+
+/// `profile_reason` by the words of the phrase's language.
+pub fn profile_reason_in(language: &str, text: &str, profile: ModelProfile) -> crate::router::Reason {
     use crate::router::Reason;
     match profile {
         ModelProfile::Fast => Reason::RuleShort,
-        ModelProfile::Smart if looks_like_command(text) => Reason::RuleCommand,
-        ModelProfile::Smart if hard(text) => Reason::RuleHard,
+        ModelProfile::Smart if looks_like_command_in(language, text) => Reason::RuleCommand,
+        ModelProfile::Smart if hard_in(language, text) => Reason::RuleHard,
         ModelProfile::Smart => Reason::RuleCommand,
     }
 }
@@ -776,6 +344,17 @@ mod tests {
             quick("напомни через минуту выключить чайник"),
             exact(Reminders, "set", json!({"request": "через минуту выключить чайник"}))
         );
+        assert_eq!(
+            quick("Напомни мне завтра где-то в 12:00 зарегаться в Discord."),
+            exact(Reminders, "set", json!({"request": "завтра где-то в 12:00 зарегаться в discord"}))
+        );
+        for model in [
+            "напомни про счета",
+            "Напомни мне завтра где-то в 12:00, чтобы я сделал этот, как его? Сейчас, секунду. Секунду, погоди, погоди, \
+             погоди. Чтобы я зарегался в Discord.",
+        ] {
+            assert_eq!(match_quick_command(model), None, "{model}");
+        }
         is("ответь", Calls, "answer");
         assert_eq!(quick("позвони маме"), exact(Calls, "call", json!({"contact": "маме"})));
         let mother = Regex::new("^мам[еу]$").unwrap();

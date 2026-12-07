@@ -214,6 +214,12 @@ export default {
     byHandInstall: 'Поставить плагин',
     byHandRemove: 'Убрать плагин',
     byHandElsewhere: (path: string) => `Claude Code уже знает другой плагин DuoWave из папки ${path}. Сначала уберите его командами «Убрать плагин», потом поставьте этот.`,
+    byHandOldLine: 'Плагин DuoWave нужно обновить',
+    byHandOld: (heard: string, need: string) =>
+        `Плагин DuoWave для Claude Code устарел: стоит версия ${heard}, нужна ${need}. Пока он старый, DuoWave не видит шагов в сессиях из терминала и не может остановить опасный шаг до того, как он выполнится.`,
+    byHandUpdate: 'Обновить плагин',
+    byHandUpdated: 'Плагин обновлён. Он заработает в сессиях Claude Code, начатых после этого.',
+    byHandUpdateByHand: 'Отсюда обновить не получилось. Выполните эти команды в терминале.',
     // Страница рабочих папок
     agentsMoved: 'Агенты и системы работ стоят в «Подключениях».',
 };

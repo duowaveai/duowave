@@ -106,9 +106,12 @@ function cardWidgets(part: PanelPart): SlotContribution[] {
             initial: spec.initial ?? false,
             // Чья карточка — подписью справа; совпадает с её заголовком — просто «приложение», как у прежних виджетов.
             // Не вписан ключ — «ждёт ключ» (docs/plans/audio-interface.md, «На стол голосом»).
+            // Сервис отказал ключу — «ключ отказал» (docs/plans/app-key-rights.md).
             source: part.waits?.length
                 ? tr.core.waitsKey
-                : (spec.title ?? part.title) === part.title
+                : part.refused?.length
+                  ? tr.core.keyRefused
+                  : (spec.title ?? part.title) === part.title
                   ? tr.core.sourceApp
                   : part.title,
             Component: (() => h(AppCard, { app: part.id, spec })) as SlotContribution['Component'],
@@ -124,15 +127,37 @@ async function moduleOf(part: PanelPart): Promise<PanelPlugin> {
     return framedPlugin(pluginKey(part.id), part.id, module, styles, shape);
 }
 
+/**
+ * Pauses before a part whose module did not load is tried again. Through the pass a station's `panel.js` fails while the
+ * station restarts or is away (the parts' list comes from the copy, the file does not), or when it answers slower than
+ * the probe waits: kept as loaded, such a part stayed away until the window was opened again (07.12: «Неоновая змейка»
+ * missing on a Turbo's desk while the station had it on). After the last pause it waits for the next change of packages.
+ */
+const RETRY_MS = [15_000, 30_000, 60_000, 120_000, 300_000];
+let retries = 0;
+let retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+function retryLater(): void {
+    if (retryTimer !== undefined || retries >= RETRY_MS.length) return;
+    retryTimer = setTimeout(() => {
+        retryTimer = undefined;
+        retries++;
+        void syncParts();
+    }, RETRY_MS[retries]);
+}
+
 async function syncParts(): Promise<void> {
     let parts;
     try {
         parts = (await api.packagePanelParts()).parts;
     } catch {
+        // The hub away with no copy of the list yet: asked again after a pause.
+        retryLater();
         return;
     }
     const seen = new Set<string>();
     let settingsChanged = false;
+    let failed = false;
     for (const part of parts) {
         seen.add(part.id);
         const values = part.settings ?? {};
@@ -147,6 +172,9 @@ async function syncParts(): Promise<void> {
             plugin = await moduleOf(part);
         } catch (error) {
             console.error(`Пульт: плагин «${part.title}» (${part.id} ${part.version}) не загрузился`, error);
+            // Not loaded: the next sync tries it again (its cards still stand meanwhile).
+            loaded.delete(part.id);
+            failed = true;
         }
         const cards = cardWidgets(part);
         if (cards.length > 0) plugin = { ...plugin, slots: { ...plugin.slots, 'desk.widgets': [...(plugin.slots?.['desk.widgets'] ?? []), ...cards] } };
@@ -161,10 +189,14 @@ async function syncParts(): Promise<void> {
         unregisterPlugin(pluginKey(id));
     }
     if (settingsChanged) for (const listener of settingsListeners) listener();
+    if (failed) retryLater();
+    else retries = 0;
 }
 
 /** Привести пульт в согласие с пакетами шлюза: темы и модули плагинов. */
 export async function syncPackages(): Promise<void> {
     if (panelSafeMode()) return;
+    // A change of packages (or a new sign-in) starts the pauses for failed parts over.
+    retries = 0;
     await Promise.all([syncThemes(), syncParts()]);
 }

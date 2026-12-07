@@ -375,7 +375,7 @@ impl PluginSkill {
                     outcome.commands.extend(directives);
                 }
             } else if outcome.speech.is_none() {
-                outcome.speech = Some("Не нашла, что включить.".into());
+                outcome.speech = Some(crate::skills::commands::say(&context.language, "media.nothing_to_play", &[]));
             }
         }
         // Into the queue of what plays («добавь в очередь»): after what plays and what was added before; with nothing
@@ -385,7 +385,7 @@ impl PluginSkill {
                 media_items_with(plugin, kind, add, context.media_base_url.as_deref(), &host.play_rights(plugin));
             if items.is_empty() {
                 if outcome.speech.is_none() {
-                    outcome.speech = Some("Не нашла, что добавить.".into());
+                    outcome.speech = Some(crate::skills::commands::say(&context.language, "media.nothing_to_add", &[]));
                 }
             } else if !self.player.add(&context.device_tag, items.clone()) {
                 outcome.commands.extend(self.player.play(&context.device_tag, items, 0, 0));
@@ -756,7 +756,7 @@ mod tests {
         assert_eq!(stream(&ours), "https://hls.example/studio21.m3u8");
         // The plugin failed: our radio answers as it would without the plugin.
         let failed = heard(&router, "включи радио ошибка").await.unwrap();
-        assert_eq!(failed.speech.as_deref(), Some("Не нашла такую станцию."));
+        assert_eq!(failed.speech.as_deref(), Some("Такой станции не нашлось."));
     }
 
     /// `add`: into the queue of what plays, after it; with nothing of ours playing it plays now.

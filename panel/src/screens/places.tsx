@@ -16,10 +16,12 @@ import {
     type OutboxJudge,
     type ThinkingSettingsView,
     type ThinkingStats,
+    type WorksExport,
+    type WorksExportLevel,
 } from '../api';
-import { formatNumber, tr } from '../i18n';
+import { formatDate, formatNumber, tr } from '../i18n';
 import { Done } from '../kit/areas/set-home';
-import { Button, Note, Row, Section, TextArea, Toggle } from '../kit/parts';
+import { Button, Field, Input, Note, Row, Section, Segments, TextArea, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { setDevMode, setHiddenDevOptions, useDevMode, useHiddenDevOptions } from '../shell/dev';
 import { WatchWidget } from './desk-widgets';
@@ -126,7 +128,93 @@ export function DevPage() {
             {hidden && <HiddenDevOptions />}
             {hidden && <ThinkingOptions />}
             {hidden && <DispatchOptions />}
+            {hidden && <ExportOptions />}
         </>
+    );
+}
+
+/**
+ * The export of the event log among the hidden options (docs/plans/course-and-lessons.md, section 6): on or off, the
+ * collector's address, the level. Only on a computer, only for whoever may change the gateway's settings. The warning
+ * about texts shows above the choice before it is saved.
+ */
+function ExportOptions() {
+    const t = tr.places;
+    const editable = can('settings.edit');
+    const [view, setView] = useState<WorksExport | null>(null);
+    const [on, setOn] = useState(false);
+    const [url, setUrl] = useState('');
+    const [level, setLevel] = useState<WorksExportLevel>('course');
+    const [busy, setBusy] = useState(false);
+    const [saved, setSaved] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const take = (next: WorksExport) => {
+        setView(next);
+        setOn(next.on);
+        setUrl(next.url);
+        setLevel(next.level);
+    };
+    useEffect(() => {
+        if (!editable) return;
+        let alive = true;
+        // A station has no works: it answers 503, and the section stays hidden.
+        api.worksExport()
+            .then((next) => alive && take(next))
+            .catch(() => undefined);
+        return () => {
+            alive = false;
+        };
+    }, []);
+    if (!editable || !view) return null;
+    const changed = on !== view.on || url.trim() !== view.url || level !== view.level;
+    const save = async () => {
+        setBusy(true);
+        setProblem(null);
+        setSaved(false);
+        try {
+            take(await api.setWorksExport({ on, url: url.trim(), level }));
+            setSaved(true);
+        } catch (error) {
+            setProblem(problemOf(error));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const levels = [
+        { id: 'course' as const, label: t.exportCourse },
+        { id: 'texts' as const, label: t.exportTexts },
+    ];
+    const sentAt = view.sentAt ? formatDate(view.sentAt, { timeStyle: 'short' }) : null;
+    const status = !view.on ? undefined : view.error ? t.exportFailed(view.error) : sentAt ? t.exportSent(sentAt) : undefined;
+    return (
+        <Section title={t.exportTitle}>
+            <p class="k-sub">{t.exportAbout}</p>
+            {problem && <Note tone="danger">{problem}</Note>}
+            <div class="k-group">
+                <Row title={t.exportOn} sub={status} end={<Toggle checked={on} label={t.exportOn} disabled={busy} onChange={(next) => (setOn(next), setSaved(false))} />} />
+            </div>
+            <Field label={t.exportUrl} note={t.exportUrlNote}>
+                {(id) => (
+                    <Input
+                        id={id}
+                        type="url"
+                        mono
+                        value={url}
+                        placeholder={t.exportUrlPlaceholder}
+                        disabled={busy}
+                        onInput={(event) => (setUrl((event.currentTarget as HTMLInputElement).value), setSaved(false))}
+                    />
+                )}
+            </Field>
+            {level === 'texts' ? <Note tone="warn">{t.exportTextsWarn}</Note> : <p class="k-sub">{t.exportCourseAbout}</p>}
+            <Segments<WorksExportLevel> role="group" label={t.exportLevel} value={level} items={levels} onChange={(next) => (setLevel(next), setSaved(false))} />
+            <div class="k-set-home-actions">
+                <Button kind="dark" busy={busy} disabled={!changed || busy || (on && !url.trim())} onClick={() => void save()}>
+                    {t.exportSave}
+                </Button>
+            </div>
+            {saved && !changed && <Done>{t.exportSaved}</Done>}
+        </Section>
     );
 }
 

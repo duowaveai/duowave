@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio_util::sync::CancellationToken;
 
+use super::events;
 use super::harness::{
     cut_to, environment, Chore, Ended, Harness, NotOpened, NotReady, Open, Out, RunEnd, Step, ToolKind, ToolState,
 };
@@ -522,7 +523,8 @@ impl FolderWorks {
         came
     }
 
-    /// A new run: its row, its journal; what it hears goes to the work's line and the panel.
+    /// A new run: its row, its journal; what it hears goes to the work's line, the panel and the work's course
+    /// (works/events.rs: each step an event).
     fn begin_run(
         &self,
         id: &str,
@@ -535,7 +537,14 @@ impl FolderWorks {
             .map_err(|error| std::io::Error::other(error.to_string()))?;
         let me: Weak<FolderWorks> = self.me.clone();
         let (work, n, going) = (id.to_string(), run.n, going.clone());
-        let heard = Box::new(move |step: &Step| {
+        let place = events::Place {
+            system: events::DUOWAVE.into(),
+            folder: Some(record.folder.clone()),
+            cwd: Some(self.copy_of(id).display().to_string()),
+            ..events::Place::default()
+        };
+        let course = events::RunEvents::new(id, run.n, run.started_at, place);
+        let heard = Box::new(move |step: &Step, at: Option<u64>| {
             if let Some(doing) = doing_of(step) {
                 *locked(&going.doing) = Some(doing);
             }
@@ -545,6 +554,7 @@ impl FolderWorks {
                 works.tell(PortEvent::Model { id: work.clone(), provider, model: model.clone() });
             }
             works.told(&work, n, "step");
+            course.heard(&works.db, step, at);
         });
         let log = RunLog::create(&self.dir, id, run.n, heard)?;
         Ok((run, log))

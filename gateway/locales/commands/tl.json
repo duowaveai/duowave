@@ -1,0 +1,768 @@
+{
+  "language": "tl",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "commands": {
+    "time": [
+      "anong oras na( ngayon)?",
+      "ano ang oras( ngayon)?",
+      "sabihin mo ang oras",
+      "pwede mo bang sabihin kung anong oras na"
+    ],
+    "date": ["anong araw ngayon", "ano ang petsa( ngayon)?", "anong petsa ngayon", "ano ngayon"],
+    "louder": [
+      "((gawin|taasan) mo( ito)? )?((medyo|kahti|kaunti|konti) )*mas malakas(?P<again>( mas malakas)*)( ng {by})?",
+      "taasan mo( ito| ang volume| ang tunog)?( ng {by})?",
+      "taasan( ito| ang volume| ang tunog)( ng {by})?",
+      "volume up( ng {by})?",
+      "palakasin( ang tunog)?"
+    ],
+    "quieter": [
+      "((gawin|ibaba) mo( ito)? )?((medyo|kaunti|konti) )*mas mahina(?P<again>( mas mahina)*)( ng {by})?",
+      "ibaba mo( ito| ang volume| ang tunog)?( ng {by})?",
+      "ibaba( ito| ang volume| ang tunog)( ng {by})?",
+      "volume down( ng {by})?",
+      "pahinaan( ang tunog)?"
+    ],
+    "volumeMax": ["((ilagay|itaas) ang volume( sa| nang) )?(maximum|pinakamataas|buo)( volume)?"],
+    "volumeSet": ["(ilagay( ang)? )?volume( sa| na )?(?P<n>.+)", "ilagay( ito| ang tunog) sa (?P<n>.+)"],
+    "mute": ["i-mute( ang tunog| ito| ang speaker)?", "isara ang tunog", "patayin ang tunog"],
+    "unmute": ["i-unmute( ang tunog| ito| ang speaker)?", "ibalik ang tunog", "buksan ang tunog"],
+    "volumeStatus": ["ano ang volume( ngayon)?", "gaano kalakas( ngayon)?"],
+    "stop": [
+      "(stop|tigil|pause|tahimik|sapat na|tama na|huminto ka|sisante|stop( ito| iyan| ang musika| ang kanta| ang radyo)|patayin( ito| ang musika| ang radyo))( stop| tigil)*"
+    ],
+    "resume": ["(ipagpatuloy|ituloy|play|i-unmute|patuloy mag play|tuloy ang pag play|ipagpatuloy ang musika|tuloy)"],
+    "next": [
+      "(sunod|lumaktaw( (ito|ito ang kanta|ito ang track|sa kantang ito|sa track na ito))?|susunod( na kanta| na track| na station)?|i-play ang susunod( na kanta| na track| na isa))"
+    ],
+    "replay": [
+      "(i-play|simulan)( ulit)?( ito| itong kanta| ang kanta| ang kantang ito| itong track| ang track| ang track na ito)( muli| ulit| mula sa simula)",
+      "ulitin(( ito| itong kanta| ang kanta| itong track| ang track))?",
+      "i-restart( ang |ito ang )?(kanta|track)"
+    ],
+    "previous": [
+      "(nakaraan|bumalik|balik|nakaraang kanta|nakaraang track|play ang nakaraang kanta|naunang kanta|naunang track)"
+    ],
+    "bluetoothOn": ["(buksan|i-on|i-activate) (ang )?bluetooth", "bluetooth on", "ikonekta( ang |ang aking )?telepono"],
+    "bluetoothOff": ["(isara|i-off|i-deactivate) (ang )?bluetooth", "bluetooth off"],
+    "timerPause": ["i-pause( ang |ang aking )?timer", "ipatigil muna( ang )?timer"],
+    "timerResume": ["(ipagpatuloy|ituloy|i-unpause)( ang |ang aking )?timer"],
+    "timerCancel": ["(kanselahin|itigil|burahin|tanggalin|i-clear|i-off)( ang |ang aking |lahat ng |lahat ng aking )?timers?"],
+    "timerSet": [
+      "(ilagay|simulan)( ang |isang |bagong |isa pang )?timer( nang| sa) {timer}",
+      "timer( nang| sa) {timer}",
+      "(ilagay |simulan )?(ang |isang )?(?P<timer>[0-9a-z -]+? (segundong|minutong|orang|segundo|minuto|oras)) timer",
+      "(ilagay|simulan)( ang | isang )?(?P<timer>\\p{L}+) timer"
+    ],
+    "timerNamed": ["(ilagay|simulan)( ang | isang )?(?P<name>\\p{L}+) timer( nang| sa) {duration}"],
+    "timerStatus": ["gaano( katagal| na oras)( pa)?( ang natitira|)( sa timer)?", "ano ang natitira sa timer"],
+    "alarmIn": ["(ilagay|simulan)( ang |isang )?alarm( makalipas|sa) {duration}", "gisingin mo( ako)? makalipas {duration}"],
+    "alarmSet": [
+      "(ilagay|simulan)( ang |ang aking |isang )?alarm( (sa|para sa) {time})?",
+      "gisingin mo( ako)? sa {time}",
+      "alarm (sa|para sa) {time}"
+    ],
+    "alarmCancel": [
+      "(kanselahin|burahin|tanggalin|i-off|patayin)( ang |ang aking |lahat ng |lahat ng aking )?alarms?( (sa|para sa) {time})?"
+    ],
+    "alarmSnooze": [
+      "snooze( ang alarm)?( nang .+)?",
+      "(bigyan mo ako ng )?(limang|lima|5|sampung|sampu|10)( pang)?( minuto| minutong)( pa)?( matulog)?"
+    ],
+    "alarmStatus": [
+      "anong( mga)? alarm( ang naka.?set| meron ako)?( ngayon)?",
+      "anong oras ang( aking |ang )? alarm",
+      "kailan ang( aking |ang )? alarm( ko)?",
+      "may( ba)? (mga )?(alarm|alarms)( na naka.?set)?"
+    ],
+    "dndOn": ["((buksan|i-on) )?do not disturb( mode)?", "huwag mo akong istorbohin"],
+    "dndOff": ["(isara|i-off) ang do not disturb( mode)?", "do not disturb off"],
+    "radio": [
+      "(i-play|buksan|ilagay|simulan)( ang )?radyo( station)?( {station})?",
+      "(i-play|buksan|ilagay|itala)( ang )?(?P<station>.+?) radyo",
+      "(i-play|buksan|ilagay)( ang )?(radio|radyo) station {station}"
+    ],
+    "favorites": [
+      "(i-play|buksan|ilagay)( ang )?(aking )?(mga paborito|paborito|paboritong kanta|paboritong musika|nagustuhan kong mga kanta)( ko)?"
+    ],
+    "music": [
+      "(i-play|i play|buksan|ilagay)( (ang |ng )?(aking |isang )?)?(mga )?(musika|kanta|kantang|track|playlist)( {query})?",
+      "i-play( ang )?{query}"
+    ],
+    "tale": [
+      "(magsabi|magbasa|i-play)( sa akin)? ng( isang)? (kwento|kuwento|kwentong diwata|kwentong diwata)( tungkol sa {topic})?"
+    ],
+    "audiobook": ["(i-play|i play|buksan|ilagay)( (ang |ng )?(aking |isang )?)?audio ?book( {query})?"],
+    "weather": [
+      "(ano ang|kumusta ang) panahon( ngayon)?( {asked})?",
+      "panahon( {asked})?",
+      "(mag-uulan|mag-snow)( ba)( {asked})?",
+      "ano ang temperatura( sa labas)?( {asked})?",
+      "gaano( ka-init|ka-lamig|ka-init)( ba)( sa labas)?( {asked})?"
+    ],
+    "news": [
+      "ano ang( mga)? (balita|headline)( tungkol sa {topic})?",
+      "(sabihin|basahin|i-play)( sa akin)? (ang )?(mga )?(balita|headline)( tungkol sa {topic})?",
+      "(ang mga )?(balita|headline)( tungkol sa {topic})?"
+    ],
+    "reminderList": ["ano( ang)?( mga)? paalala ko", "mga paalala ko", "(ilista|ipakita)( sa akin )?(ang )?(mga paalala ko)?"],
+    "reminderCancel": ["(kanselahin|burahin|tanggalin|i-clear)( ang |lahat ng aking |lahat ng )?(mga )?paalala( ko)?"],
+    "later": ["(makalipas|sa|ngayon sa|bukas sa) .+"],
+    "laterCancelAll": ["(kanselahin|burahin|tanggalin) lahat( ng |ng aking )?(na-ideley|naka-schedule)( na mga utos)?"],
+    "laterCancel": ["(kanselahin|burahin|tanggalin) ang( na-ideley|naka-schedule)( na utos)?"],
+    "laterList": [
+      "ano( ang)?( mga)?( na-ideley|naka-schedule)( na mga utos)?",
+      "anong( mga)? utos ang( na-ideley|naka-schedule)"
+    ],
+    "reminder": ["(paalalahanan|paalala) mo ako(ng| na)? {request}", "(ilagay|gumawa ng) paalala {request}"],
+    "callAnswer": ["(sagutin|tanggapin|sagot)( ang tawag| ito| ang telepono)?"],
+    "callHangUp": ["(ibagsak|tanggihan|itigil ang tawag|end call|put down)"],
+    "call": ["(tawagan|phone|dial)( si |sina )?{contact}( ulit| muli)?"],
+    "message": [
+      "(sabihan|mag-message|mag-text)( si |kay |kay)?(?P<contact>\\p{L}+) (na |na )?{text}",
+      "magpadala( kay | kay )?(?P<contact>\\p{L}+) ng mensahe( na nagsasabing| na)? {text}"
+    ],
+    "game": [
+      "(halina| tara|sige)( na|)? maglaro ng( isang)? laro( na tinatawag na {game})?",
+      "(simulan|mag-umpisa) ng( isang)? laro( na tinatawag na {game})?",
+      "laruin natin ang {game}"
+    ],
+    "nextWhilePlaying": ["(ano ang susunod|at susunod|susunod na|ano pa|sunod)"],
+    "like": ["(gusto|mahal) ko( ito| ang kantang ito| ang track na ito)", "(i-like|thumbs up)( ito)?"],
+    "dislike": [
+      "(hindi ko gusto|hindi kong gusto|ayaw kong|ayaw ko)( ito| kantang ito| track na ito)?",
+      "(i-dislike|thumbs down)( ito)?"
+    ],
+    "stopWhileBusy": ["((oh|ah|so|uh) )?(stop|stopp|stahp|top)"],
+    "playAnything": ["(i-play|ilagay|gusto kong makarinig|gusto kong makinig sa|makinig tayo sa) {query}"],
+    "memoryPanelOnly": [
+      "(burahin|tanggalin|alisin|i-clear)( ang( lahat ng)? )?memorya mo",
+      "patayin( ang )?memorya mo",
+      "kalimutan ang lahat",
+      "buksan ang reflection"
+    ],
+    "memoryPause": [
+      "(huwag( mong) tandaan|itigil( ang)? pagtanda)( (ang )?kahit ano)?",
+      "(huwag( mong) tandaan|itigil( ang)? pagtanda)( (ang )?kahit ano)?(?P<morning> hanggang umaga| hanggang bukas| ngayong gabi)",
+      "(huwag( mong) tandaan|itigil( ang)? pagtanda)( (ang )?kahit ano)?(?P<hour> sa loob ng isang oras| sa isang oras| sa susunod na oras)",
+      "(huwag( mong) tandaan|itigil( ang)? pagtanda)( (ang )?kahit ano)?(?P<morning> hanggang sabihin ko| hanggang ipaalam ko)"
+    ],
+    "memoryResume": [
+      "pwede ka nang( magtanda|tumanda|tumanda) ulit",
+      "(magtanda|tumanda|tandaan)( muli| ulit)",
+      "ipagpatuloy( ang)?( memorya| pagtanda)"
+    ],
+    "aboutMe": ["ano ang( alam|tanda) mo( tungkol)? sa akin"],
+    "recall": ["ano ang( alam|tanda) mo tungkol sa {text}", "ano ang alam mo tungkol sa (?P<text>aking .+)"],
+    "thisFolderLesson": ["tandaan para sa (folder|proyekto) na ito( .+)?"],
+    "folderLesson": ["tandaan para sa (folder|proyekto)( {text})?"],
+    "remember": ["tandaan( na)? {text}"],
+    "forget": ["kalimutan( ang|ang tungkol sa)? {text}"]
+  },
+  "not": {
+    "music": {
+      "query": "(^| )(laro|mga laro|kwento|kuwento|diwata|audiobook|audio book|balita|podcast|radyo)( |$)"
+    },
+    "message": {
+      "contact": "^(ako|kami|ikaw|ka|siya|sila|ito|lahat)$"
+    },
+    "game": {
+      "game": "(^| )(musika|kanta|radyo|playlist|track)( |$)"
+    },
+    "playAnything": {
+      "query": "(^| )(ilaw|lampara|alarm|timer|paalala|volume|tunog|bluetooth|radyo|kwento|audiobook|balita|panahon|laro|mode|sunod|nakaraan|ulit)( |$)"
+    },
+    "remember": {
+      "text": "^(ito|iyan|yan)$"
+    },
+    "forget": {
+      "text": "^(ito|iyan|yan|lahat)$"
+    }
+  },
+  "examples": {
+    "time": ["Anong oras na?", "ano ang oras"],
+    "date": ["Anong petsa ngayon?", "anong araw ngayon"],
+    "louder": ["Mas malakas", "medyo mas malakas", "taasan mo", "volume up"],
+    "quieter": ["mas mahina", "ibaba mo ng dalawa"],
+    "volumeMax": ["maximum volume", "ilagay ang volume sa maximum"],
+    "volumeSet": ["volume 5", "ilagay ang volume sa pito"],
+    "mute": ["i-mute", "patayin ang tunog"],
+    "unmute": ["i-unmute"],
+    "volumeStatus": ["ano ang volume"],
+    "stop": ["Tigil.", "pause", "Tigil. Tigil.", "patayin ang musika"],
+    "resume": ["ipagpatuloy", "ituloy"],
+    "next": ["sunod", "lumaktaw sa kantang ito"],
+    "replay": ["i-play ang kantang ito muli", "ulitin"],
+    "previous": ["nakaraang kanta", "bumalik"],
+    "bluetoothOn": ["buksan ang bluetooth"],
+    "bluetoothOff": ["isara ang bluetooth"],
+    "timerPause": ["i-pause ang timer"],
+    "timerResume": ["ipagpatuloy ang timer"],
+    "timerCancel": ["kanselahin ang timer", "itigil ang timer"],
+    "timerSet": [
+      "ilagay ang timer sa 5 minuto",
+      "timer sa isang oras dalawampung minuto",
+      "ilagay ang 10 minutong timer",
+      "ilagay ang tsaa timer",
+      "ilagay ang timer sa tsaa sa limang minuto"
+    ],
+    "timerNamed": ["ilagay ang pasta timer sa 10 minuto"],
+    "timerStatus": ["gaano katagal pa", "ano ang natitira sa timer"],
+    "alarmIn": ["ilagay ang alarm makalipas 20 minuto", "gisingin mo ako makalipas isang oras"],
+    "alarmSet": ["ilagay ang alarm sa 7 am", "gisingin mo ako sa ala sais y medya", "ilagay ang alarm"],
+    "alarmCancel": ["kanselahin ang alarm", "patayin ang alarm sa 8 am"],
+    "alarmSnooze": ["snooze", "limang minuto pa"],
+    "alarmStatus": ["anong alarm meron ako", "kailan ang alarm ko"],
+    "dndOn": ["do not disturb"],
+    "dndOff": ["isara ang do not disturb"],
+    "radio": ["i-play ang radyo", "i-play ang bbc radyo", "buksan ang radio station kiss fm"],
+    "favorites": ["i-play ang mga paborito ko"],
+    "music": ["i-play ng musika", "i-play ang queen", "ilagay ang kantang ni adele"],
+    "tale": ["magsabi ng kwento", "magbasa sa akin ng kwentong diwata tungkol sa dragon"],
+    "audiobook": ["i-play ng audiobook", "i-play ang isang audiobook"],
+    "weather": ["ano ang panahon bukas", "mag-uulan ba ngayon", "panahon"],
+    "news": ["ano ang balita", "sabihin ang balita", "balita tungkol sa putbol"],
+    "reminderList": ["ano ang mga paalala ko"],
+    "reminderCancel": ["kanselahin ang mga paalala ko"],
+    "later": ["makalipas 10 minuto patayin ang ilaw", "sa 6:30 pm buksan ang radyo", "bukas sa 9 am i-play ng musika"],
+    "laterCancelAll": ["kanselahin lahat ng na-ideley"],
+    "laterCancel": ["kanselahin ang na-ideley na utos"],
+    "laterList": ["ano ang na-ideley"],
+    "reminder": [
+      "paalalahanan mo ako makalipas 10 minuto patayin ang takuri",
+      "paalalahanan mo ako bukas bandang tanghali mag sign up sa discord"
+    ],
+    "callAnswer": ["sagutin", "tanggapin ang telepono"],
+    "callHangUp": ["ibagsak"],
+    "call": ["tawagan si nanay", "tawagan si tatay ulit"],
+    "message": ["sabihan si nanay na malelate ako", "magpadala kay tatay ng mensahe na handa na ang hapunan"],
+    "game": ["halina maglaro ng laro", "laruin natin ang trivia"],
+    "nextWhilePlaying": ["ano ang susunod"],
+    "like": ["gusto ko ang kantang ito", "thumbs up"],
+    "dislike": ["hindi ko gusto ito", "thumbs down"],
+    "stopWhileBusy": ["oh stop", "top"],
+    "playAnything": ["i-play ang metallica", "gusto kong makarinig ng kalmado"],
+    "memoryPanelOnly": ["Kalimutan ang lahat", "burahin ang memorya mo"],
+    "memoryPause": [
+      "huwag mong tandaan ang kahit ano hanggang umaga",
+      "huwag mong tandaan ang kahit ano sa isang oras",
+      "huwag mong tandaan hanggang bukas"
+    ],
+    "memoryResume": ["pwede ka nang magtanda ulit", "magtanda ulit", "tandaan muli"],
+    "aboutMe": ["Ano ang alam mo sa akin?"],
+    "recall": ["Ano ang alam mo tungkol sa Masha?"],
+    "thisFolderLesson": ["Tandaan para sa folder na ito na pinapatakbo ang mga test gamit ang make"],
+    "folderLesson": ["Tandaan para sa folder site: walang tuldok sa mga titulo", "tandaan para sa proyekto"],
+    "remember": ["Tandaan na allergic si Masha sa mani"],
+    "forget": ["Kalimutan ang mani"]
+  },
+  "words": {
+    "numbers": {
+      "sero": 0,
+      "isa": 1,
+      "dalawa": 2,
+      "tatlo": 3,
+      "apat": 4,
+      "lima": 5,
+      "anim": 6,
+      "pito": 7,
+      "walo": 8,
+      "siyam": 9,
+      "sampu": 10,
+      "labing isa": 11,
+      "labindalawa": 12,
+      "labintatlo": 13,
+      "labing-apat": 14,
+      "labinlima": 15,
+      "labing-anim": 16,
+      "labimpito": 17,
+      "labingwalo": 18,
+      "labinsiyam": 19,
+      "dalawampu": 20,
+      "tatlumpu": 30,
+      "apatnapu": 40,
+      "limampu": 50,
+      "animnapu": 60,
+      "pitumpu": 70,
+      "walumpu": 80,
+      "siyamnapu": 90,
+      "isang daan": 100,
+      "isang": 1,
+      "dalawang": 2,
+      "tatlong": 3,
+      "limang": 5,
+      "pitong": 7,
+      "sampung": 10,
+      "labing apat": 14,
+      "labing anim": 16,
+      "labing walo": 18,
+      "dalawampung": 20,
+      "tatlumpung": 30,
+      "apatnapung": 40,
+      "limampung": 50,
+      "animnapung": 60,
+      "pitumpung": 70,
+      "walumpung": 80,
+      "siyamnapung": 90
+    },
+    "units": {
+      "hour": ["oras", "oras na", "hr"],
+      "minute": ["minuto", "min", "minuto na"],
+      "second": ["segundo", "seg", "segundo na"]
+    },
+    "halves": {
+      "kalahating oras": 1800,
+      "isang oras at kalahati": 5400,
+      "kalahating minuto": 30,
+      "isang minuto at kalahati": 90
+    },
+    "and": ["at", "na"],
+    "clock": {
+      "am": ["am", "umaga", "madrugada"],
+      "pm": ["pm", "hapon", "gabi", "gabi na"],
+      "plain": ["ng umaga", "o'clock", "ng oras na"],
+      "noon": ["tanghali", "tanghaling tapat"],
+      "midnight": ["hating gabi"],
+      "not": ["kalahati", "sahan", "lampas", "bago"]
+    },
+    "after": ["makalipas", "sa loob ng"],
+    "after_last": [],
+    "at": ["sa"],
+    "days": {
+      "today": ["ngayon", "ngayong araw"],
+      "tomorrow": ["bukas"],
+      "after_tomorrow": ["sa makalawa"]
+    },
+    "fillers": ["bandang", "mga bandang", "humigit kumulang", "tinatayang", "more or less"],
+    "about": ["na", "na ang", "tungkol sa"],
+    "polite": ["pakiusap", "please"],
+    "lead": ["so", "well", "at", "uy", "sige", "okay", "ngayon", "oh", "um", "uh"],
+    "not_names": ["ulit", "muli", "isa pa", "bago", "ako", "kami", "ang", "ang isang"],
+    "timer_for": ["sa", "para sa"],
+    "not_later": ["paalalahanan"],
+    "kinds": {
+      "light": ["ilaw", "lampara", "bumbilya", "chandelier"],
+      "switch": ["ilaw", "lampara", "soket", "plug", "outlet", "takuri", "switch"],
+      "climate": ["air conditioner", "heater", "temperatura", "thermostat", "radiator"],
+      "cover": ["kurtina", "blind", "shade", "gate"],
+      "fan": ["fan", "bentilyador"],
+      "vacuum": ["vacuum", "pansipit"],
+      "lock": ["kandado", "pinto"],
+      "scene": ["scene", "mode"],
+      "script": ["scene", "mode"]
+    },
+    "wish": ["gusto ko", "gusto kong", "nais ko", "aking nais"],
+    "week": ["linggo"],
+    "place": ["sa"],
+    "yes": ["oo", "opo", "yeah", "tama", " tama iyan", "sigurado", "sige", "okay", "oo please", "sige na", "gawin mo"],
+    "no": ["hindi", "hindi na", "huwag", "wag", "kanselahin", "itigil", "never mind"],
+    "lesson_kinds": {
+      "correction": ["hindi", "wag"],
+      "gotcha": ["ingat", "huwag", "never", "sira", "bumabagsak"],
+      "convention": ["lagi", "isulat", "tawagin", "estilo"]
+    }
+  },
+  "model": {
+    "command": [
+      "buksan",
+      "isara",
+      "i-on",
+      "i-off",
+      "ilagay",
+      "i-play",
+      "itigil",
+      "i-pause",
+      "ipagpatuloy",
+      "paalalahanan",
+      "tawagan",
+      "telepono",
+      "buksan",
+      "isara",
+      "simulan",
+      "kanselahin",
+      "magdagdag",
+      "tanggalin",
+      "burahin",
+      "hanapin",
+      "dim",
+      "kandado",
+      "i-unlock",
+      "magpadala",
+      "mag-text",
+      "mag-message",
+      "gisingin",
+      "ilagay",
+      "lumaktaw",
+      "i-mute",
+      "i-unmute",
+      "taasan",
+      "ibabaan",
+      "itaas",
+      "ibaba",
+      "umorder",
+      "mag-book",
+      "i-schedule"
+    ],
+    "wants": [
+      "(gusto kong|gusto ko sana|nais kong|pwede mo bang|pwede ba|halina)( i-play|buksan|isara|makinig sa|makarinig|simulan|ilagay|i-on|i-off|tawagan|paalalahanan)"
+    ],
+    "action": [
+      "timer",
+      "alarm",
+      "volume",
+      "mas malakas",
+      "mas mahina",
+      "radyo",
+      "musika",
+      "kanta",
+      "track",
+      "ilaw",
+      "lampara",
+      "soket",
+      "air conditioner",
+      "heater",
+      "humidifier",
+      "vacuum",
+      "tv",
+      "bluetooth",
+      "paalalahanan",
+      "kwento",
+      "audiobook"
+    ],
+    "question": [
+      "ano",
+      "anong",
+      "paano",
+      "bakit",
+      "sino",
+      "sinong",
+      "kailan",
+      "saan",
+      "alin",
+      "kanino",
+      "ay",
+      "mga",
+      "ba",
+      "pwede",
+      "kaya",
+      "magiging",
+      "dapat"
+    ],
+    "hard": [
+      "bakit",
+      "ipaliwanag",
+      "ihambing",
+      "ano ang pinagkaiba",
+      "ano ang pagkakaiba",
+      "paano gumagana",
+      "paano gawin",
+      "payo mo",
+      "irekomenda",
+      "mag-isip",
+      "sumulat",
+      "isalin",
+      "kalkulahin",
+      "lutasin",
+      "bumuo",
+      "ilarawan",
+      "sabihin ang higit pa"
+    ]
+  },
+  "say": {
+    "units": {
+      "hour": {
+        "one": "{n} oras",
+        "other": "{n} na oras"
+      },
+      "minute": {
+        "one": "{n} minuto",
+        "other": "{n} na minuto"
+      },
+      "second": {
+        "one": "{n} segundo",
+        "other": "{n} na segundo"
+      }
+    },
+    "alarms": {
+      "ask": "Anong oras ang ilalagay sa alarm?",
+      "unclear": "Anong oras? Halimbawa: alarm sa ala sais y medya.",
+      "set": "Alarm nakalagay sa {time}.",
+      "tomorrow": "{time} bukas",
+      "none": "Walang mga alarm.",
+      "no_such": "Walang ganitong mga alarm.",
+      "cancelled_one": "Alarm kinansela.",
+      "cancelled_many": "Mga alarm kinansela.",
+      "list_one": "May alarm {items}.",
+      "list_many": "May mga alarm {items}.",
+      "item": "sa {time}",
+      "not_ringing": "Walang alarm na tumutunog ngayon.",
+      "snoozed": "Sige, ang susunod na alarm ay sa {time}."
+    },
+    "timers": {
+      "ask": "Gaano katagal ang ilalagay sa timer?",
+      "ask_named": "Gaano katagal ang ilalagay sa timer na «{name}»?",
+      "unclear": "Gaano katagal? Halimbawa: timer sa limang minuto.",
+      "set": "Sige, {duration}. Magsisimula na.",
+      "set_named": "Sige, timer na «{name}» sa {duration}. Magsisimula na.",
+      "none": "Walang mga timer.",
+      "cancelled_one": "Timer kinansela.",
+      "cancelled_many": "Mga timer kinansela.",
+      "paused": "Timer naka-pause.",
+      "none_paused": "Walang mga timer na naka-pause.",
+      "resumed": "Ipinagpapatuloy.",
+      "not_set": "Walang naka-set na timer.",
+      "left": "{duration} na natitira.",
+      "left_paused": "Naka-pause ang timer na may {duration} na natitira."
+    },
+    "games": {
+      "no_model": "Hindi pa gumagana ang mga laro: walang modelo.",
+      "bye": "Sige, maglaro tayo sa ibang pagkakataon.",
+      "prompt": "Ikaw ang tagapamahala ng voice game na «{game}» na may isang manlalaro sa isang matalinong speaker; lahat ng isusulat mo ay sasabihin aloud.\nMagsalita sa Filipino nang maikli: isa o dalawang pangungusap kada turn, walang list o markup. Tapusin ang bawat turn nang may tanong o\nanyaya na gumalaw. Subaybayan mo mismo ang mga patakaran at iskor. Nagpapatuloy ang laro hanggang sabihin ng manlalaro na tumigil.",
+      "prompt_sounds": "Maaari kang magdagdag ng tunog gamit ang synthesis markup: <speaker audio=\"alice-sounds-game-win-1.opus\"> para sa tamang sagot,\n<speaker audio=\"alice-sounds-game-loss-2.opus\"> para sa maling sagot.",
+      "first_move": "Magsimula na tayo! Ipaliwanag ang mga patakaran sa isang pangungusap at gumawa ng unang galaw.",
+      "any_game": "pinili ng manlalaro: quiz, lungsod o bugtong",
+      "players_choice": "pinili ng manlalaro"
+    },
+    "volume": {
+      "unclear": "Anong volume? Halimbawa: volume lima.",
+      "unknown": "Hindi ko alam ang kasalukuyang volume.",
+      "level": "Ang volume ay {level}."
+    },
+    "playback": {
+      "app_unavailable": "Hindi m available ang app ngayon.",
+      "app_silent": "Hindi sumagot ang {app}.",
+      "rate_ours_only": "Mga kanta lang namin ang maaari kong i-rate.",
+      "unknown": "Hindi ko alam kung ano ang tumutugtog ngayon.",
+      "no_replay": "Hindi ko pa maibalik sa simula."
+    },
+    "bluetooth": {
+      "on": "Binubuksan ang bluetooth.",
+      "off": "Sinasara ang bluetooth."
+    },
+    "dnd": {
+      "on": "Binubuksan ang Do Not Disturb.",
+      "off": "Sinasara ang Do Not Disturb."
+    },
+    "led": {
+      "missing": "Walang animasyon na tinatawag na {name}."
+    },
+    "reminders": {
+      "ask": "Kailan kita paalalahanan? Halimbawa: paalalahanan mo ako makalipas sampung minuto patayin ang takuri.",
+      "set": "Sige, papaalalahanan kita {when}.",
+      "none": "Wala kang mga paalala.",
+      "list": "Mga paalala: {items}.",
+      "item": "{text} {when}",
+      "cancelled": "Mga paalala kinansela.",
+      "fired": "Paalala: {text}."
+    },
+    "later": {
+      "set": "Sige, {when}: «{command}».",
+      "ask": "{when}: «{command}». Tama ba?",
+      "no_such_time": "Walang ganoong oras.",
+      "too_soon": "Maari ideley ang utos sa isang minuto o higit pa.",
+      "too_far": "Hindi ako nag-ideley nang higit sa isang araw. Maglagay na lang ng paalala.",
+      "nested": "Ang utos mismo lang ang maaaring ideley, walang pangalawang oras.",
+      "too_many": "May {count} nang mga na-ideley na utos. Kanselahin muna ang iba.",
+      "nothing_asked": "Walang dapat kumpirmahin.",
+      "confirmed": "Sige, na-ideley na.",
+      "declined": "Sige, hindi ko na ideley.",
+      "none": "Walang mga na-ideley na utos.",
+      "cancelled": "Kinansela: «{command}».",
+      "cancelled_all": {
+        "one": "Kinansela ang {n} na-ideley na utos.",
+        "other": "Kinansela ang {n} na-ideley na mga utos."
+      },
+      "empty": "Walang na-ideley.",
+      "list": "Mga na-ideley na utos: {items}.",
+      "item": "«{command}» {when}",
+      "unknown": "Hindi ko nakuha kung ano ang ideley.",
+      "not_run": "Ang na-ideley na utos na «{command}» ay hindi naipatupad: nalelate nang {late}. Naka-off ang DuoWave o abala ang speaker."
+    },
+    "clock": {
+      "weekdays": ["Lunes", "Martes", "Miyerkules", "Huwebes", "Biyernes", "Sabado", "Linggo"],
+      "months": [
+        "Enero",
+        "Pebrero",
+        "Marso",
+        "Abril",
+        "Mayo",
+        "Hunyo",
+        "Hulyo",
+        "Agosto",
+        "Setyembre",
+        "Oktubre",
+        "Nobyembre",
+        "Disyembre"
+      ],
+      "time": "{time} na.",
+      "date": "Ngayon ay {weekday}, {date}.",
+      "day_month": "{month} {day}",
+      "in": "sa loob ng {duration}",
+      "today_at": "ngayon sa {time}",
+      "tomorrow_at": "bukas sa {time}",
+      "date_at": "sa {date} nang {time}"
+    },
+    "calls": {
+      "already_on": "Nasa tawag na tayo.",
+      "nobody_calling": "Walang tumatawag ngayon.",
+      "not_connected": "Hindi pa nakakonekta ang speaker sa mga tawag.",
+      "calling": "Tinatawagan si {name}.",
+      "offline": "Hindi available si {name} ngayon.",
+      "invited": "Tinatawagan si {name}. Napadala ang link sa Telegram.",
+      "no_recipient": "Hindi ko alam kung kanino ipapadala.",
+      "sent": "Naipadala ang mensahe.",
+      "no_answer": "Hindi sumasagot si {name}.",
+      "incoming": "Tinatawagan ka ni {name}. Sabihin: sagutin.",
+      "voice_message": "Voice message: {name}.",
+      "text_message": "Nagsusulat si {name}: {text}"
+    },
+    "weather": {
+      "no_place": "Hindi ko alam kung anong lungsod ang pagtanong ng panahon.",
+      "not_found": "Hindi ko mahanap ang lungsod na tinatawag na {place}.",
+      "here": "Dito",
+      "now": "{place}: ngayon {temperature}, {sky}.",
+      "now_wind": "{place}: ngayon {temperature}, {sky}, hangin {wind}.",
+      "then_today": "Ngayong araw {day}.",
+      "today": "{place}: ngayong araw {day}.",
+      "tomorrow": "{place}, bukas: {day}.",
+      "week": "{place}, ngayong linggo: {days}",
+      "week_day": "{date}: {day}.",
+      "no_forecast": "Walang forecast para sa {place}.",
+      "day": "mula {min} hanggang {max}, {sky}",
+      "day_rain": "mula {min} hanggang {max}, {sky}, {rain}% tsansa ng ulan",
+      "wind": {
+        "one": "{n} metro kada segundo",
+        "other": "{n} metro kada segundo"
+      },
+      "sky": {
+        "clear": "maaliwalas",
+        "mostly_clear": "karamihan ay maaliwalas",
+        "partly_cloudy": "bahagyang maulap",
+        "overcast": "malubog",
+        "fog": "hamog",
+        "drizzle": "ambon",
+        "freezing_drizzle": "yelo na ambon",
+        "light_rain": "bahagyang ulan",
+        "rain": "ulan",
+        "heavy_rain": "malakas na ulan",
+        "freezing_rain": "yelong ulan",
+        "light_snow": "bahagyang niebe",
+        "snow": "niebe",
+        "heavy_snow": "malakas na niebe",
+        "snow_grains": "butil ng niebe",
+        "showers": "buhos",
+        "heavy_showers": "malakas na buhos",
+        "snow_showers": "pagbuhos ng niebe",
+        "thunderstorm": "kulog at kidlat",
+        "thunderstorm_hail": "kulog at kidlat na may yelo",
+        "unknown": "hindi alam ang kondisyon"
+      }
+    },
+    "news": {
+      "none_about": "Hindi ako makahanap ng balita tungkol sa {topic}.",
+      "not_loaded": "Hindi ko ma-load ang balita.",
+      "headlines": "Mga headline: {list}",
+      "item": "{n}) {title}"
+    },
+    "memory": {
+      "remembered": "Sige, tatandaan ko.",
+      "wish_remembered": "Sige, tatandaan ko. Gagawin ko iyan.",
+      "forgot": "Sige, nakalimutan ko na: {fact}.",
+      "nothing_to_forget": "Wala akong ganitong tanda.",
+      "recall": "Heto ang tanda ko. {facts}",
+      "recall_none": "Wala pa akong tanda tungkol diyan.",
+      "fact": "{fact}.",
+      "who_are_you": "Hindi ko pa maiba-iba ang mga tao sa boses. Magtanong tungkol sa kanila sa pamamagitan ng pangalan.",
+      "paused_hour": "Sige. Walang tatandaanin sa loob ng isang oras.",
+      "paused_until": "Sige. Walang tatandaanin hanggang {time}.",
+      "paused_manual": "Sige. Walang tatandaanin hanggang sabihin mo.",
+      "paused_now": "Hindi ako nag-tanda ngayon: naka-pause ang memorya.",
+      "paused_now_until": "Hindi ako nag-tanda ngayon: naka-pause ang memorya hanggang {time}.",
+      "resumed": "Sige, nag-tanda ulit ako.",
+      "off": "Naka-off ang memorya. Buksan mo sa panel.",
+      "panel_only": "Iyan ay magagawa lang sa panel: Memorya, tapos Settings.",
+      "empty": "Walang dapat tandaan.",
+      "too_long": "Masyadong mahaba. Sabihin sa isang maikling pangungusap.",
+      "full": "Puno na ang memorya: burahin ang hindi mo kailangan sa panel.",
+      "lesson_kept": "Sige, aral na iyan para sa folder na «{folder}».",
+      "lesson_empty": "Ano ang dapat tandaan para sa folder na «{folder}»?",
+      "no_folder": "Hindi ko alam ang folder na ganyan ang pangalan. Sabihin: tandaan para sa folder, pangalan nito, tapos ang aral.",
+      "which_folder": "Aling folder? Sabihin: tandaan para sa folder, pangalan nito, tapos ang aral.",
+      "lesson_too_long": "Masyadong mahaba ang aral: kailangan isa o dalawang maikling pangungusap."
+    },
+    "media": {
+      "no_station": "Hindi ko mahanap ang station na iyan.",
+      "no_favorites": "Wala pang laman ang mga paborito mo. Sabihin «gusto ko ito» habang tumutugtog ang kanta.",
+      "no_music": "Wala pang musika.",
+      "radio_instead": "Wala iyan sa musika mo. Pinapatugtog ko ang radio station na «{title}».",
+      "not_found": "Hindi ko mahanap ang «{query}».",
+      "no_audiobook": "Hindi ko mahanap ang audiobook na «{topic}».",
+      "no_audiobooks": "Wala pang mga audiobook.",
+      "no_tales": "Wala pang mga kwento.",
+      "only_songs": "Mga kanta lang ang maaari kong i-rate.",
+      "liked": "Idinagdag sa mga paborito.",
+      "already_liked": "Nasa mga paborito na ang kantang ito.",
+      "disliked": "Sige, hindi ko na ito patutugtutin.",
+      "playing": "Ngayon tumutugtog: «{title}».",
+      "playing_by": "Ngayon tumutugtog: «{title}» ni {who}.",
+      "last": "Iyon ang huli.",
+      "first": "Ito ang una.",
+      "nothing_to_play": "Walang mapatugtog.",
+      "nothing_to_add": "Walang maidagdag sa pila."
+    },
+    "smart_home": {
+      "not_connected": "Hindi nakakonekta ang smart home.",
+      "no_device": "Hindi ko mahanap ang device na «{device}».",
+      "unknown": "hindi alam",
+      "on": "Binuksan: «{device}».",
+      "off": "Sinara: «{device}».",
+      "scene": "Sinimulan: «{device}».",
+      "brightness": "Liwanag ng «{device}»: {amount}.",
+      "brightness_changed": "Binago ang liwanag ng «{device}».",
+      "temperature": "Temperatura ng «{device}»: {amount}.",
+      "temperature_changed": "Binago ang temperatura ng «{device}».",
+      "percent": "{value}%",
+      "degrees": {
+        "one": "{n} degree",
+        "other": "{n} degrees"
+      },
+      "degrees_fraction": "{value} degrees"
+    },
+    "history": {
+      "no_app": "Hindi ko mahanap ang app na «{words}».",
+      "what_to_restore": "Hindi ko nakuha kung ano ang ibabalik.",
+      "no_earlier": "Walang mas maagang bersyon ng «{title}» sa kasaysayan nito.",
+      "already": "Ganyan na ang «{title}» dati pa.",
+      "needs_rights": "Kailangan ng bersyon ng «{title}» ng mga karapatan na wala sa kasalukuyan. Kumpirmahin sa panel, sa kasaysayan ng app.",
+      "ask_data_too": "Nagbago ang hugis ng datos sa «{title}» mula noon. Ibalik din ang datos mula noon? Sabihin «oo» o «hindi».",
+      "when_to_restore": "Hindi ko nakuha kung kailan ibabalik.",
+      "no_snapshot": "Walang snapshot ng datos sa «{title}» mula noon.",
+      "ask_data": "Ibalik ang datos sa «{title}» kagaya noong {when}? Mawawala ang dumating pagkatapos, pero maaari itong bawiin. Sabihin «oo» o «hindi».",
+      "nothing_pending": "Walang dapat ibalik.",
+      "left": "Sige, hindi ko galawin.",
+      "yes_or_no": "Sabihin «oo» o «hindi».",
+      "data_back": "Bumalik na ang datos sa «{title}». Para bawiin, gamitin ang kasaysayan ng app sa panel.",
+      "all_back": "Bumalik na ang «{title}» kasama ang datos. Para bawiin, gamitin ang kasaysayan ng app sa panel.",
+      "version_back": "Bumalik na ang naunang bersyon ng «{title}». Para bawiin, gamitin ang kasaysayan ng app sa panel.",
+      "needs_panel": "Kailangan ng OK sa panel: kailangan ng lumang bersyon ng bagong karapatan.",
+      "failed": "Hindi gumana: {error}",
+      "no_recent": "Walang nakaraang balik na maaaring bawiin.",
+      "gone": "Ang nauna sa pagbabalik ay wala na sa kasaysayan.",
+      "nothing_yet": "Wala pang laman ang kasaysayan ng «{title}».",
+      "changes": "Mga pinakabagong pagbabago sa «{title}». {lines}",
+      "change": "{at}, {what}.",
+      "asked": "humiling ng «{asked}»",
+      "installed": "bersyon {version} naka-install",
+      "catalog": "update mula sa catalog",
+      "restored": "pagbabalik sa naunang bersyon",
+      "merged": "pinagsamang mga bersyon",
+      "edit": "pag-edit"
+    },
+    "dialog": {
+      "lookup": "Titingnan ko muna.",
+      "error": "Hindi ako makakuha ng sagot."
+    }
+  }
+}

@@ -202,11 +202,12 @@ export function create3d(host: BodyHost): Body<DeeviState> {
     const unit = new SphereGeometry(1, 32, 24);
 
     // Eyes: the logo's own rig. Each eye is a stroked quadratic curve with round caps (logo units / 80): a vertical bar
-    // at rest, an arch when it smiles. Printed flat on the body.
+    // at rest, an arch when it smiles. Printed flat on the body. K points along the curve, M steps round each cap: with
+    // 10 the caps showed their corners on a big mascot (the site's first screen), 32 keeps them round.
     const EX = 0.375;
     const EY = 0.05;
-    const K = 22;
-    const M = 10;
+    const K = 40;
+    const M = 32;
     const W = 6;
     const RN = 3;
     const BAR = [0, 0.175, 0, 0, 0, -0.175, 0.42]; // x1,y1, cx,cy, x2,y2, stroke width

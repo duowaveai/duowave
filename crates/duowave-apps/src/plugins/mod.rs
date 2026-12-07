@@ -18,6 +18,7 @@ pub mod files;
 pub mod history;
 pub mod host_api;
 pub mod install;
+pub mod key_refusal;
 pub mod manifest;
 pub mod mcp_runtime;
 pub mod media;

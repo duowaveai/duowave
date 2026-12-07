@@ -85,6 +85,13 @@ pub enum Kind {
     /// docs/plans/works-context.md). The question's `work` is empty; `pending.thing` is the folder, `pending.text` the
     /// task and `pending.act` the agent named. «Да» confirms the card and begins the work, «нет» hides the card.
     Project,
+    /// «…: не получилось. Передать bb?»: a work that failed or was not finished offers another system
+    /// (docs/plans/course-and-lessons.md, section 3). The work's question; its first offer is the system. «Да» hands
+    /// the work over, «передай …» to the one named, «нет» leaves it.
+    Hand,
+    /// «В облако уйдут задача и изменения. Отдать работу …?»: before a handoff to a system that works in the cloud,
+    /// when the folder was only ever worked on at home. `pending.text` is the system; the question's `work` the work.
+    Cloud,
 }
 
 /// What was asked for before the question, done once it is answered: the wish of «Поправить … или новую?», the change

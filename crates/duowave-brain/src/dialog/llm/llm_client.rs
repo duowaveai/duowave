@@ -402,6 +402,11 @@ pub trait LlmClient: Send + Sync {
     fn tools(&self) -> bool;
     /// What the model writes; `cancel` stops it (the station cancelled, a newer question came).
     fn stream(&self, request: LlmRequest, cancel: CancellationToken) -> LlmStream;
+    /// The longest answer the service gives `model`, where it says so (DuoWave's `GET /models`, `max_output_tokens`);
+    /// None when it does not, or has not said yet.
+    fn output_cap(&self, _model: &str) -> Option<u32> {
+        None
+    }
 }
 
 /// The name of the output limit: OpenAI's own API wants max_completion_tokens, the compatible ones max_tokens.

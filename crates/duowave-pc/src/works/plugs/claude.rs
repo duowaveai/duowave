@@ -6,12 +6,20 @@
 //! running, the hooks fail quietly and Claude Code works as it always did.
 //!
 //! Hook inputs are read defensively (docs: code.claude.com/docs/en/hooks, read 27.11.2026): `session_id`, `cwd`,
-//! `hook_event_name`, `prompt`, `tool_name`, `tool_input`, `last_assistant_message`; anything else is passed over.
+//! `hook_event_name`, `prompt`, `tool_name`, `tool_input`, `tool_use_id`, `tool_response`, `last_assistant_message`;
+//! anything else is passed over.
+//!
+//! The course of the sessions (their tool calls as events, the watch rules before a call, the lessons) is in
+//! claude/course.rs.
+
+mod course;
+
+pub use course::{ask_answer, call_of, context_answer, Call, Course, Folders, Lessons};
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -67,6 +75,20 @@ pub struct ClaudeByHand {
     /// Folders whose sessions are DuoWave's own runs (its works' copies): not works begun outside (the hand check of
     /// 27.11 found «copy-bb» and «proba-b7» listed so).
     ours: Mutex<Vec<std::path::PathBuf>>,
+    /// The course: given at wiring (claude/course.rs).
+    course: OnceLock<Course>,
+    of_sessions: Mutex<HashMap<String, course::OfSession>>,
+    /// The watch rules held before a call (`PreToolUse`), by the call's id: not marked again at its end.
+    held: Mutex<HashMap<String, Vec<String>>>,
+    /// The version of DuoWave's plugin the last hook came from (plugin.rs, its header): an old one is offered an update.
+    plugin_heard: Mutex<Option<String>>,
+}
+
+/// DuoWave's plugin heard older than the one written now: what came, what is needed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct PluginOld {
+    pub heard: String,
+    pub need: String,
 }
 
 /// A text's first `limit` characters, cut at a character.
@@ -135,7 +157,30 @@ impl ClaudeByHand {
             queued: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             ours: Mutex::new(Vec::new()),
+            course: OnceLock::new(),
+            of_sessions: Mutex::new(HashMap::new()),
+            held: Mutex::new(HashMap::new()),
+            plugin_heard: Mutex::new(None),
         }
+    }
+
+    /// A hook came from the plugin of this version; none: from 1.0.0, whose hooks name no version.
+    pub fn heard_plugin(&self, version: Option<&str>) {
+        let version = version.map(str::trim).filter(|version| !version.is_empty());
+        *locked(&self.plugin_heard) = Some(version.unwrap_or(super::plugin::FIRST_VERSION).to_string());
+    }
+
+    /// The plugin the sessions have, when it is older than the one written now; none when it is this one or no hook
+    /// came since the gateway started.
+    pub fn plugin_old(&self) -> Option<PluginOld> {
+        let heard = locked(&self.plugin_heard).clone()?;
+        super::plugin::older(&heard, super::plugin::PLUGIN_VERSION)
+            .then(|| PluginOld { heard, need: super::plugin::PLUGIN_VERSION.to_string() })
+    }
+
+    /// The plugin was updated: what was heard is forgotten until the next hook says which one runs.
+    pub fn plugin_updated(&self) {
+        *locked(&self.plugin_heard) = None;
     }
 
     fn emit(&self, event: SystemEvent) {
@@ -167,7 +212,7 @@ impl ClaudeByHand {
         match event.as_str() {
             "SessionStart" => {
                 let mut sessions = locked(&self.sessions);
-                let heard = sessions.entry(session).or_insert_with(|| Heard {
+                let heard = sessions.entry(session.clone()).or_insert_with(|| Heard {
                     cwd: None,
                     title: String::new(),
                     state: SystemState::Ready,
@@ -176,7 +221,8 @@ impl ClaudeByHand {
                     at: now_ms(),
                 });
                 heard.cwd = text("cwd").or(heard.cwd.take());
-                json!({})
+                drop(sessions);
+                self.course_start(&session, text("cwd").as_deref()).unwrap_or_else(|| json!({}))
             }
             // A prompt begins a work: one for each turn the person starts.
             "UserPromptSubmit" => {
@@ -208,6 +254,8 @@ impl ClaudeByHand {
                     heard.line = None;
                     heard.at = now_ms();
                 }
+                // Before the brain hears it: a session that is a work already takes the prompt as words added.
+                let answer = self.course_prompt(&session, cwd.as_deref(), &prompt);
                 let seen = Seen {
                     id: session,
                     title,
@@ -218,6 +266,11 @@ impl ClaudeByHand {
                     outside: true,
                 };
                 self.emit(SystemEvent::Began { seen });
+                answer.unwrap_or_else(|| json!({}))
+            }
+            "PreToolUse" => self.course_before(&session, text("cwd").as_deref(), input).unwrap_or_else(|| json!({})),
+            "PostToolUse" | "PostToolUseFailure" => {
+                self.course_after(&session, text("cwd").as_deref(), input, event == "PostToolUseFailure");
                 json!({})
             }
             "PermissionRequest" => {
@@ -256,6 +309,7 @@ impl ClaudeByHand {
                     });
                     return json!({"decision": "block", "reason": reason});
                 }
+                self.course_end(&session, text("cwd").as_deref(), "done");
                 let last = text("last_assistant_message").unwrap_or_default();
                 if let Some(heard) = locked(&self.sessions).get_mut(&session) {
                     heard.state = SystemState::Ready;
@@ -279,6 +333,7 @@ impl ClaudeByHand {
                 if let Some(heard) = locked(&self.sessions).get_mut(&session) {
                     heard.state = state;
                 }
+                self.course_end(&session, text("cwd").as_deref(), if limit { "unfinished" } else { "failed" });
                 let outcome = Outcome { summary: Some(why).filter(|why| !why.is_empty()), ..Outcome::default() };
                 self.emit(SystemEvent::Ended { work: session, state, outcome });
                 json!({})
@@ -286,6 +341,7 @@ impl ClaudeByHand {
             "SessionEnd" => {
                 let going = locked(&self.sessions).remove(&session).is_some_and(|heard| heard.state.going());
                 locked(&self.queued).remove(&session);
+                self.course_forget(&session);
                 if going {
                     self.emit(SystemEvent::Ended {
                         work: session,
@@ -342,6 +398,7 @@ impl WorkSystem for ClaudeByHand {
             plug: "hooks".into(),
             protocol: None,
             version: None,
+            cloud: false,
         }
     }
 
@@ -587,5 +644,17 @@ mod tests {
         // DuoWave's own runs in its works' copies are not works begun outside (the hand check of 27.11).
         system.ours_under(std::path::PathBuf::from("/work/blog"));
         assert!(system.list().await.iter().all(|seen| seen.id != "s-idle"));
+    }
+
+    #[test]
+    fn an_old_plugin_is_heard_and_forgotten_once_updated() {
+        let system = ClaudeByHand::new(Arc::new(|| None));
+        assert_eq!(system.plugin_old(), None, "no hook yet");
+        system.heard_plugin(None);
+        assert_eq!(system.plugin_old(), Some(PluginOld { heard: "1.0.0".into(), need: "1.1.0".into() }));
+        system.plugin_updated();
+        assert_eq!(system.plugin_old(), None);
+        system.heard_plugin(Some("1.1.0"));
+        assert_eq!(system.plugin_old(), None);
     }
 }

@@ -21,7 +21,6 @@ use super::works::{End, NewWork, Work, WorkState, TASK};
 use crate::core::events::{EventBus, GatewayEvent};
 use crate::dialog::llm::LlmMessage;
 use crate::dialog::DialogService;
-use crate::memory::text::Lang;
 use crate::tasks::{TaskState, Tasks};
 
 /// Its name in the records.
@@ -102,15 +101,15 @@ impl TaskExecutor {
                 }
                 let Some(task) = tasks.get(id).map(|log| log.task) else { return };
                 let (Some(me), Ok(handle)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else { return };
-                let lang = layer.works.of_target(TASK_EXECUTOR, id).map(|work| layer.lang(work.device()));
-                handle.spawn(async move { me.ended(task, lang.unwrap_or(Lang::Ru)).await });
+                let lang = layer.works.of_target(TASK_EXECUTOR, id).map(|work| layer.lang_of_work(&work));
+                handle.spawn(async move { me.ended(task, lang.unwrap_or("ru")).await });
             }
             _ => {}
         }
     }
 
     /// The task ended: what it came to, then the layer hears it.
-    async fn ended(self: Arc<Self>, task: crate::tasks::Task, lang: Lang) {
+    async fn ended(self: Arc<Self>, task: crate::tasks::Task, lang: &'static str) {
         let state = match task.state {
             TaskState::Done => WorkState::Ready,
             TaskState::Failed => WorkState::Failed,
@@ -127,7 +126,7 @@ impl TaskExecutor {
     }
 
     /// The result's words: the app's `say`, else the model's retelling of the result.
-    async fn result_of(&self, task: &crate::tasks::Task, lang: Lang) -> Told {
+    async fn result_of(&self, task: &crate::tasks::Task, lang: &'static str) -> Told {
         let data = task.result.as_ref().map(|result| match result {
             Value::String(text) => text.clone(),
             other => serde_json::to_string_pretty(other).unwrap_or_default(),
@@ -138,7 +137,7 @@ impl TaskExecutor {
             (Some(say), _, _) => Some(say.trim().to_string()),
             (None, Some(data), Some(dialog)) => {
                 let words = &pack::of(lang).work.background;
-                let system = fill(words.summary_prompt, &[("title", &task.title), ("lang", lang_name(lang))]);
+                let system = fill(words.summary_prompt, &[("title", &task.title), ("lang", words.language)]);
                 let read: String = data.chars().take(READ_LIMIT).collect();
                 let messages = vec![LlmMessage::User(format!("{}\n\n{read}", task.title))];
                 let key = format!("work:{TASK_EXECUTOR}:{}", task.id);
@@ -184,8 +183,13 @@ impl Executor for TaskExecutor {
         None
     }
 
-    fn open<'a>(&'a self, _target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
-        async { Err(Closed::Failed(pack::of(Lang::Ru).work.background.no_add.to_string())) }.boxed()
+    fn open<'a>(&'a self, target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
+        let lang = self
+            .layer
+            .upgrade()
+            .and_then(|layer| layer.works.of_target(TASK_EXECUTOR, target).map(|work| layer.lang_of_work(&work)))
+            .unwrap_or("ru");
+        async move { Err(Closed::Failed(pack::of(lang).work.background.no_add.to_string())) }.boxed()
     }
 
     fn status(&self, _work: &Work) -> Option<Doing> {
@@ -223,13 +227,6 @@ impl Executor for TaskExecutor {
 
     fn told(&self, work: &Work) -> Option<Told> {
         locked(&self.told).get(work.target.as_deref()?).cloned()
-    }
-}
-
-fn lang_name(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Ru => "русский",
-        _ => "English",
     }
 }
 

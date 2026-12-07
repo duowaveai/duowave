@@ -31,6 +31,12 @@
 //!   `fit`, `no`, `park`, `details`: the work's question answered by a button, as if said aloud (a work in a folder
 //!   held by a plan's limit: `yes` waits, `no` stops). Each answers `{said}`, the phrase to say or show. The same
 //!   right.
+//! - `GET /api/v1/works/{id}/hand` → `{takers: [{id, title}]}`: who the work can be handed to now (its own system too,
+//!   once it ended: it goes on). `POST /api/v1/works/{id}/hand {to, cloud?}` → `{said, asks?}`: the work goes to `to` (a
+//!   taker's id, or a system's or an agent's name) as a native resume or with a brief (docs/plans/course-and-lessons.md,
+//!   section 3). A system in the cloud asks first when the folder was only ever worked on at home: `asks: "cloud"`
+//!   and the question in `said`; the same call with `cloud: true` agrees. The same right, and only the home's admin
+//!   hands a work over, as by voice.
 //! - `POST /api/v1/talk {…, why?}`: a phrase with `via: answer` is the closed window's — `why` the microphone opened
 //!   by itself (`question`, `work`, `ready`; docs/plans/audio-interface-2.md, «К2»); what the window does not take
 //!   answers `dropped`, and nothing keeps it.
@@ -59,7 +65,6 @@ use super::OnStation;
 use super::{input, Activator, Heard, Origin, Parts, TalkEvent, Turn, Why, COMPUTER, MAX_TEXT};
 use crate::core::identity::permissions::{use_of, SETTINGS_EDIT, STATION_MODE, STATION_VIEW};
 use crate::core::requests::Place;
-use crate::dialog::{Channel, PersonaService};
 use crate::ear::mode::ModeService;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::router::deals::DealsQuery;
@@ -81,6 +86,7 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
         .route("/api/v1/works/{id}/said", post(work_said))
         .route("/api/v1/works/{id}/notes", post(work_notes))
         .route("/api/v1/works/{id}/do", post(work_do))
+        .route("/api/v1/works/{id}/hand", get(work_takers).post(work_hand))
         .route("/api/v1/works/{id}/deals", get(work_deals))
 }
 
@@ -184,6 +190,53 @@ async fn work_do(
     Ok(ok(WorkSaid { said }))
 }
 
+/// Who a work can be handed to.
+#[derive(Debug, Serialize)]
+struct WorkTakers {
+    takers: Vec<super::handoff::TakerItem>,
+}
+
+async fn work_takers(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<WorkTakers> {
+    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    Ok(ok(WorkTakers { takers: talk.takers_of(&work) }))
+}
+
+/// What a handoff said, and the question it asks first, if any (`cloud`).
+#[derive(Debug, Serialize)]
+struct WorkHanded {
+    said: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    asks: Option<&'static str>,
+}
+
+async fn work_hand(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<Value>,
+) -> ApiResult<WorkHanded> {
+    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let to = body.get("to").and_then(Value::as_str).map(str::trim).filter(|to| !to.is_empty());
+    let to = to.ok_or_else(|| ApiError::field("to", crate::tr!("Скажите, кому передать работу.")))?;
+    let cloud = body.get("cloud").and_then(Value::as_bool).unwrap_or(false);
+    // A new choice answers the cloud question asked before about this work: only the one this call asks is reported.
+    let cloud_asked =
+        |question: &super::asked::Question| question.kind == super::asked::Kind::Cloud && question.work == id;
+    if talk.asked.open(COMPUTER).is_some_and(|question| cloud_asked(&question)) {
+        talk.asked.take_of(COMPUTER, &id);
+    }
+    let pack = super::pack::of(talk.lang(COMPUTER));
+    let said = talk.hand(typed(&caller), &id, Some(to), cloud).await.unwrap_or_else(|refusal| refusal.for_person(pack));
+    let asks = talk.asked.open(COMPUTER).filter(|question| cloud_asked(question)).map(|_| "cloud");
+    Ok(ok(WorkHanded { said, asks }))
+}
+
 /// The router's deals of a work, the newest first: those since it began — an older work with the same id is not it.
 #[derive(Debug, Serialize)]
 struct WorkDealList {
@@ -215,7 +268,6 @@ struct Now {
 }
 
 async fn now(
-    Uses(personas): Uses<Arc<PersonaService>>,
     Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Query(query): Query<HashMap<String, String>>,
@@ -223,9 +275,8 @@ async fn now(
     caller.permitted(&use_of(CapabilityName::Chat))?;
     let device =
         query.get("device").map(|device| device.trim()).filter(|device| !device.is_empty()).unwrap_or(COMPUTER);
-    let channel = if device == COMPUTER { Channel::Computer } else { Channel::Station };
-    let lang = crate::memory::text::lang_of(&personas.system_prompt_for(None, channel).text);
-    Ok(ok(Now { device: device.to_string(), text: talk.now(device, lang) }))
+    // In the language the talk speaks on the device: its latest phrase's, else its character's.
+    Ok(ok(Now { device: device.to_string(), text: talk.now(device, talk.lang(device)) }))
 }
 
 async fn works(
@@ -699,6 +750,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::talk::system::stand_in::StandIn;
     use crate::talk::Via;
 
     #[test]
@@ -753,5 +805,210 @@ mod tests {
         }
         assert_eq!(not_here(NotHere::Unknown).status.as_u16(), 404);
         assert_eq!(not_here(NotHere::Alice).status.as_u16(), 409);
+    }
+
+    /// The gateway around a handler, as a test sees it: nobody signs in by a key.
+    struct Gateless;
+
+    impl crate::platform::http::Gate for Gateless {
+        fn home_networks(&self) -> &[String] {
+            &[]
+        }
+        fn panel_remote(&self) -> bool {
+            false
+        }
+        fn peer_key(&self) -> Option<&str> {
+            None
+        }
+        fn knows_person(&self, _id: &str) -> bool {
+            false
+        }
+        fn authenticate(
+            &self,
+            _authorization: Option<&str>,
+        ) -> Result<Option<crate::core::identity::Principal>, ApiError> {
+            Ok(None)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Ours, as the contract sees it: the work folder «Сайт» as a place.
+    struct Ours;
+
+    #[async_trait::async_trait]
+    impl crate::talk::system::WorkSystem for Ours {
+        fn id(&self) -> String {
+            crate::talk::system::DUOWAVE.into()
+        }
+        fn about(&self) -> crate::talk::system::About {
+            crate::talk::system::About {
+                id: crate::talk::system::DUOWAVE.into(),
+                title: "DuoWave".into(),
+                names: Vec::new(),
+                to: None,
+                plug: "ours".into(),
+                protocol: None,
+                version: None,
+                cloud: false,
+            }
+        }
+        async fn ready(&self) -> crate::talk::system::SystemReady {
+            crate::talk::system::SystemReady::yes()
+        }
+        fn can(&self) -> crate::talk::system::Can {
+            crate::talk::system::Can { places: true, ..crate::talk::system::Can::default() }
+        }
+        async fn places(&self) -> Vec<crate::talk::system::Place> {
+            let site =
+                crate::talk::system::Place {
+                    id: "sayt".into(), title: "Сайт".into(), path: Some("/work/site".into())
+                };
+            vec![site]
+        }
+    }
+
+    /// A home with bb at home and t3 in the cloud, and a work of bb in «Сайт»: its id, and the two systems.
+    async fn home_with_a_work() -> (Arc<TalkLayer>, String, Arc<StandIn>, Arc<StandIn>) {
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let systems = crate::talk::systems::Systems::new();
+        systems.add(Arc::new(Ours));
+        let bb = Arc::new(StandIn::full("bb"));
+        let mut t3 = StandIn::full("t3");
+        t3.cloud = true;
+        let t3 = Arc::new(t3);
+        systems.add(bb.clone());
+        systems.add(t3.clone());
+        crate::talk::systems::SystemExecutor::new(&layer, &systems, false);
+        let (_, work) = layer.begin_in_system(admin(), "bb", "sayt", "Сайт", "сделай тёмную тему", None).unwrap();
+        for _ in 0..200 {
+            if !bb.tasks().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(bb.tasks(), ["сделай тёмную тему"], "no lessons with no database");
+        (layer, work.id, bb, t3)
+    }
+
+    fn admin() -> Origin {
+        Origin::computer(Activator::Text).of(&principal())
+    }
+
+    fn principal() -> crate::core::identity::Principal {
+        crate::core::identity::principal::user_principal("u1", "Админ", crate::core::identity::Role::Admin, None)
+    }
+
+    /// «Передать…» on the work page (docs/plans/course-and-lessons.md, section 3): the takers listed; a system in the
+    /// cloud asks first when the folder was only ever worked on at home — `asks: cloud` with the question; `cloud:
+    /// true` (the person agreed) hands it over. By voice: «нет» keeps it home, «да» hands it over.
+    #[tokio::test]
+    async fn a_work_is_handed_by_the_page_and_the_cloud_asks_first() {
+        let caller = || Caller::local(Arc::new(Gateless), Some(principal()));
+        let hand = |layer: &Arc<TalkLayer>, id: &str, body: Value| {
+            work_hand(Uses(layer.clone()), caller(), Path(id.to_string()), Body(body))
+        };
+        let (layer, id, bb, t3) = home_with_a_work().await;
+        let listed = work_takers(Uses(layer.clone()), caller(), Path(id.clone())).await.unwrap().1;
+        let takers: Vec<(&str, &str)> =
+            listed.takers.iter().map(|taker| (taker.id.as_str(), taker.title.as_str())).collect();
+        assert_eq!(takers, [("t3", "Stand-in t3")], "bb goes on with it: not offered");
+        let none = work_takers(Uses(layer.clone()), caller(), Path("404".into())).await;
+        assert_eq!(none.err().map(|refused| refused.status.as_u16()), Some(404));
+        let nobody = hand(&layer, &id, json!({})).await;
+        assert_eq!(nobody.err().map(|refused| refused.status.as_u16()), Some(400));
+
+        let asked = hand(&layer, &id, json!({ "to": "t3" })).await.unwrap().1;
+        assert_eq!(asked.said, "В облако уйдут задача и изменения. Отдать работу Stand-in t3?");
+        assert_eq!(asked.asks, Some("cloud"));
+        assert!(t3.tasks().is_empty(), "nothing given before the answer");
+        let said = layer.answer(admin(), &id, super::super::asked::Kind::Cloud, false, Answer::No).await;
+        assert_eq!(said, "Хорошо, работа остаётся дома.");
+        assert!(layer.works().get(&id).is_some_and(|work| work.going()), "bb goes on");
+
+        let handed = hand(&layer, &id, json!({ "to": "t3", "cloud": true })).await.unwrap().1;
+        assert_eq!(handed.said, "Передала Stand-in t3: «Сделай тёмную тему». Здесь работу остановила.");
+        assert_eq!(handed.asks, None);
+        for _ in 0..200 {
+            if !t3.tasks().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let given = t3.tasks().pop().unwrap_or_default();
+        assert!(given.starts_with(&format!("[duowave-handoff work={id} from=bb course=")), "{given}");
+        assert!(layer.works().get(&id).is_some_and(|work| !work.going()), "bb's work stopped");
+        assert_eq!(bb.tasks().len(), 1);
+
+        // By voice: «да» to the question hands it over.
+        let (layer, id, _bb, t3) = home_with_a_work().await;
+        let asked = hand(&layer, &id, json!({ "to": "Stand-in t3" })).await.unwrap().1;
+        assert_eq!(asked.asks, Some("cloud"));
+        let said = layer.answer(admin(), &id, super::super::asked::Kind::Cloud, false, Answer::Yes).await;
+        assert_eq!(said, "Передала Stand-in t3: «Сделай тёмную тему». Здесь работу остановила.");
+        for _ in 0..200 {
+            if !t3.tasks().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(t3.tasks().len(), 1);
+        // The folder has known the cloud since: the next work goes there with no question.
+        let (_, other) = layer.begin_in_system(admin(), "bb", "sayt", "Сайт", "добавь футер", None).unwrap();
+        let handed = hand(&layer, &other.id, json!({ "to": "t3" })).await.unwrap().1;
+        assert_eq!(handed.said, "Передала Stand-in t3: «Добавь футер». Здесь работу остановила.");
+        assert_eq!(handed.asks, None);
+    }
+
+    /// A failed end offers another system (docs/plans/course-and-lessons.md, section 3), never hands it by itself:
+    /// «да» hands it to the one offered (here in the cloud: asked first), «нет» leaves it.
+    #[tokio::test]
+    async fn a_failed_work_offers_another_system_and_hands_only_on_yes() {
+        use super::super::asked::Kind;
+        use crate::talk::system::{SystemState, WorkSystem};
+        let (layer, id, bb, t3) = home_with_a_work().await;
+        let theirs = bb.list().await[0].id.clone();
+        bb.end(&theirs, SystemState::Failed, "сборка упала");
+        let mut question = None;
+        for _ in 0..200 {
+            question = layer.works().get(&id).and_then(|work| work.question);
+            if question.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let question = question.expect("asked");
+        assert!(question.text.ends_with("Передать Stand-in t3?"), "{}", question.text);
+        assert_eq!((question.kind, question.offers.len()), (Some(Kind::Hand), 1));
+        assert!(t3.tasks().is_empty(), "never by itself");
+        let said = layer.answer(admin(), &id, Kind::Hand, false, Answer::Yes).await;
+        assert_eq!(said, "В облако уйдут задача и изменения. Отдать работу Stand-in t3?");
+        let said = layer.answer(admin(), &id, Kind::Cloud, false, Answer::Yes).await;
+        assert_eq!(said, "Передала Stand-in t3: «Сделай тёмную тему». Здесь работу остановила.");
+        let line = layer.works().get(&id).and_then(|work| work.result).map(|result| result.line).unwrap_or_default();
+        assert!(line.contains("Передана Stand-in t3, работа") && !line.contains("Передать"), "{line}");
+        for _ in 0..200 {
+            if !t3.tasks().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let given = t3.tasks().pop().unwrap_or_default();
+        assert!(given.contains("Почему остановилась: ошибка ("), "{given}");
+
+        let (layer, id, bb, t3) = home_with_a_work().await;
+        let theirs = bb.list().await[0].id.clone();
+        bb.end(&theirs, SystemState::Failed, "сборка упала");
+        for _ in 0..200 {
+            if layer.works().get(&id).is_some_and(|work| work.question.is_some()) {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        let said = layer.answer(admin(), &id, Kind::Hand, false, Answer::No).await;
+        assert_eq!(said, "Хорошо, оставляю как есть.");
+        assert!(layer.works().get(&id).is_some_and(|work| work.question.is_none()));
+        assert!(t3.tasks().is_empty());
     }
 }

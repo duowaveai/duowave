@@ -1360,8 +1360,9 @@ export interface StationUpdateStarted {
 }
 
 /** `ear` — «Ещё колонка» (этап 5 плана home-setup-flow): DuoWave на вторую колонку сразу ухом центра. */
-export type MoveTo = 'station' | 'stationServer' | 'pc' | 'yandex' | 'ear';
-export type MoveStepId = 'check' | 'copy' | 'install' | 'settings' | 'point' | 'arrive' | 'stop';
+/** `away` — «Убрать из дома»: DuoWave off the speaker (uninstall.sh), its voice back with Yandex, the home forgets it. */
+export type MoveTo = 'station' | 'stationServer' | 'pc' | 'yandex' | 'ear' | 'away';
+export type MoveStepId = 'check' | 'copy' | 'install' | 'settings' | 'point' | 'arrive' | 'stop' | 'remove' | 'forget';
 
 export interface MoveJob {
     id: string;
@@ -1887,7 +1888,7 @@ export interface WorkView {
         text: string;
         until: number;
         /** `wait` — работу в рабочей папке держит лимит подписки: подождать или остановить. */
-        kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan';
+        kind?: 'ready' | 'unfinished' | 'apply' | 'delete' | 'more' | 'wait' | 'budget' | 'permission' | 'plan' | 'hand' | 'cloud';
         askedAt?: number;
         outcome?: 'answered' | 'declined' | 'silent';
         reminded?: boolean;
@@ -1959,6 +1960,18 @@ export interface WorkOffer {
     title: string;
 }
 
+/** Кому можно передать работу сейчас (docs/plans/course-and-lessons.md, раздел 3): система работ или агент пульта. */
+export interface WorkTaker {
+    id: string;
+    title: string;
+}
+
+/** Что сказала передача работы. `asks: 'cloud'` — сначала вопрос про облако: согласие — тот же запрос с `cloud: true`. */
+export interface WorkHanded {
+    said: string;
+    asks?: 'cloud';
+}
+
 /** Набор моделей (router/sets.rs): ступени low, mid, high по агенту или системе; работа идёт на mid. */
 export interface ModelSet {
     id: string;
@@ -2017,6 +2030,8 @@ export interface ClaudePluginView {
     dir: string;
     install: string[];
     remove: string[];
+    /** Команды, которые обновляют уже поставленный плагин. */
+    update: string[];
     /** Claude Code уже знает другой «duowave-local»: его папка. */
     elsewhere?: string;
 }
@@ -2098,6 +2113,8 @@ export interface HarnessView {
     /** Агент карточки: сама карточка и описание. */
     card?: AgentCard;
     description?: string;
+    /** Claude Code: плагин DuoWave в его сессиях старее того, что пишет шлюз (works/plugs/plugin.rs). */
+    pluginOld?: { heard: string; need: string };
 }
 
 export interface ClaudeCodeChange {
@@ -2416,8 +2433,11 @@ export function fetchFolderPreview(address: string, size = 160): Promise<Blob> {
  * проход, а центра нет на связи (проход ответил 503 или не ответил) — компьютер отвечает сам, по своей копии дома: тот
  * же персонаж и та же память, новое догонит центр. Вне окна дома — как есть.
  */
-async function homeFetch(path: string, init: RequestInit): Promise<Response> {
+async function homeFetch(path: string, init: RequestInit, hubOnly = false): Promise<Response> {
     if (!VIA) return fetch(path, init);
+    // A line of the hub's chat goes to the hub alone: this computer's own gateway keeps another chat and may have no
+    // model, so while the hub is away the line fails with the pass's words (docs/plans/one-interface-later.md, item 1).
+    if (hubOnly) return fetch(gw(path), init);
     try {
         const response = await fetch(gw(path), init);
         if (response.status !== 503) return response;
@@ -2427,14 +2447,21 @@ async function homeFetch(path: string, init: RequestInit): Promise<Response> {
     return fetch(path, init);
 }
 
-/** Фраза уходит «Мозгу»; события ответа приходят по мере того, как он пишется; abort — оборвать ответ. */
-export async function talk(turn: TalkTurn, onEvent: (event: TalkEvent) => void, signal?: AbortSignal): Promise<void> {
-    const response = await homeFetch('/api/v1/talk', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...authHeaders() },
-        body: JSON.stringify(turn),
-        signal,
-    });
+/**
+ * Фраза уходит «Мозгу»; события ответа приходят по мере того, как он пишется; abort — оборвать ответ. `hubOnly` — the
+ * chat's typed line: in the hub's window it never falls back to this computer's own gateway.
+ */
+export async function talk(turn: TalkTurn, onEvent: (event: TalkEvent) => void, signal?: AbortSignal, hubOnly = false): Promise<void> {
+    const response = await homeFetch(
+        '/api/v1/talk',
+        {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream', ...authHeaders() },
+            body: JSON.stringify(turn),
+            signal,
+        },
+        hubOnly,
+    );
     await readEvents(response, onEvent);
 }
 
@@ -2530,6 +2557,30 @@ export interface RequestStep {
  * Запрос к колонке целиком: от первого звука до последнего слова ответа (gateway/src/core/requests.rs на шлюзе). Слова —
  * text, partial, answer, error — приходят только тому, у кого есть право на журнал.
  */
+/** One event of the event log (docs/plans/course-and-lessons.md): `how` says how it is known. */
+export interface CourseEvent {
+    id: number;
+    at: number;
+    course: string;
+    kind: string;
+    who: string;
+    how: 'said' | 'seen' | 'told' | 'guessed' | 'given';
+    work?: string;
+    system?: string;
+    folder?: string;
+    text?: string;
+    data?: Record<string, unknown>;
+    ref?: string;
+}
+
+/** A course: its events in order, the works it went through; `next` pages on. */
+export interface CourseView {
+    course?: string;
+    events: CourseEvent[];
+    works: string[];
+    next?: number;
+}
+
 export interface RequestView {
     id: string;
     device: string;
@@ -2558,6 +2609,8 @@ export interface RequestView {
     /** The request on another gateway where Thinking thought this phrase (a Турбо's phrase thought on its hub): this trip
      * is the whole question, that one is folded into it. */
     thoughtIn?: string;
+    /** The course it began (docs/plans/course-and-lessons.md): `GET /api/v1/courses/{course}`. */
+    course?: string;
 }
 
 /**
@@ -3027,6 +3080,8 @@ export type ChatCardView =
           folded: boolean;
           card?: ClientCardView;
           draft?: ChatDraft;
+          /** Где вещь мастерской сейчас: на столе, только черновик или удалена. Чат идёт за этим, а не за записью работы. */
+          placed?: 'desk' | 'draft' | 'gone';
       }
     | { kind: 'day'; day: string }
     | { kind: 'key'; title: string }
@@ -3458,6 +3513,11 @@ export interface PackageView {
         secret?: boolean;
         /** Приложение работает и без неё: пульт пишет «можно не заполнять». */
         optional?: boolean;
+        /** Права ключа словами сервиса и где его взять (docs/plans/app-key-rights.md). */
+        needs?: string;
+        where?: string;
+        /** Сервис отказал ключу после того, как его вписали. */
+        refused?: { setting: string; status: number; host: string; text: string; at: number };
     }>;
     /** Что плагин даёт шлюзу. */
     contributes?: { phrases: string[]; tools: string[]; media: string[]; events: string[]; panel: boolean; themes: boolean };
@@ -3485,7 +3545,8 @@ export interface PanelPart {
     /** Карточки приложения (`contributes.panel.cards`): данные от его функции, рисует пульт (src/cards). */
     cards?: CardSpec[];
     /** Не вписанный обязательный ключ: плитки приложения — «ждёт ключ». */
-    waits?: string[];
+    waits?: string[];    /** Ключи, которым сервис отказал после того, как их вписали: плитки — «ключ отказал». */
+    refused?: string[];
 }
 
 /** Карточка приложения в манифесте: какую функцию звать за данными, как называется, какого размера. */
@@ -4846,6 +4907,36 @@ export interface DispatchNumbers {
     kinds: DispatchKindMode[];
 }
 
+/** What the export of the event log sends: `course` the shape of what happened (no texts, commands or paths), `texts` all of it. */
+export type WorksExportLevel = 'course' | 'texts';
+
+/** `GET /api/v1/works/export`: the event log's export as OpenTelemetry logs (src/works/export.rs). Off by default. */
+export interface WorksExport {
+    on: boolean;
+    /** The OTLP/HTTP collector's address; `/v1/logs` is added when it is not there. */
+    url: string;
+    level: WorksExportLevel;
+    /** When a batch last went (ms). */
+    sentAt?: number;
+    /** The last failure's words, until a batch goes again. */
+    error?: string;
+}
+
+/** A watch rule over the events of works (src/works/watch): what it does, and whether it is on. */
+export interface WatchRule {
+    id: string;
+    title: string;
+    action: 'mark' | 'ask' | 'stop';
+    severity: 'low' | 'medium' | 'high';
+    on: boolean;
+}
+
+/** «Проверить ход»: the rules over a work's events so far. */
+export interface WatchedWork {
+    hits: Array<{ rule: string; title: string; action: WatchRule['action']; severity: WatchRule['severity']; event: number; at: number; kind: string; text?: string }>;
+    events: number;
+}
+
 /** A budget of the router: dollars or tokens, its limit, its steps. */
 export interface RouterBudget {
     measure: 'usd' | 'tokens';
@@ -5231,6 +5322,8 @@ export interface MemoryFact {
     visibility: 'household' | 'person' | 'people' | 'character' | 'world';
     visibilityOwner: string | null;
     ownerId: string | null;
+    /** A lesson's review (docs/plans/course-and-lessons.md, section 4); null for every other record. */
+    review?: LessonReview | null;
     createdAt: string;
     updatedAt: string;
     subjectName: string;
@@ -5238,6 +5331,43 @@ export interface MemoryFact {
     subjectKind: MemoryEntityKind | null;
     objectName: string | null;
     layer: MemoryLayer;
+    /** How it is known: `guessed` (the model, the night) gets «Верно»; said by a person, given by a package. */
+    how?: MemoryHow;
+}
+
+/** How a record is known (docs/plans/course-and-lessons.md, section 2). */
+export type MemoryHow = 'said' | 'seen' | 'told' | 'guessed' | 'given';
+
+/** Where a lesson stands: proposed waits for a person, approved is used, rejected never comes back. */
+export type LessonReview = 'proposed' | 'approved' | 'rejected';
+
+/** What a lesson is about. */
+export type LessonKind = 'workflow' | 'correction' | 'gotcha' | 'convention' | 'debugging';
+
+/** A lesson of a work folder (docs/plans/course-and-lessons.md, section 4). */
+export interface Lesson {
+    id: string;
+    /** The work folder's id. */
+    folder: string;
+    folderName: string | null;
+    text: string;
+    kind: LessonKind;
+    review: LessonReview;
+    source: MemoryFact['source'];
+    how: MemoryHow;
+    pinned: boolean;
+    importance: number;
+    closed: boolean;
+    closedReason: string | null;
+    createdAt: string;
+    updatedAt: string;
+}
+
+/** What «Уроки работ» did in a night. */
+export interface WorkLessonsNight {
+    /** The lessons it proposed or rewrote, as they stand now. */
+    lessons: Lesson[];
+    changes: MemoryChange[];
 }
 
 /** «Новое»: запись и строка журнала, которая её отменяет. */
@@ -5254,6 +5384,8 @@ export interface MemoryPromptItem {
     mentions: number;
     updatedAt: string;
     layer: MemoryLayer;
+    /** A guess nobody confirmed: the prompt says it as «похоже, …». */
+    guessed?: boolean;
 }
 
 export interface MemoryOverview {
@@ -5329,9 +5461,12 @@ export interface MemoryChange {
         | 'date'
         | 'alias'
         | 'importance'
-        | 'rollback';
-    /** fact, entity; note — итог дня или дневник; run — ночь сна (её откат). */
-    target: 'fact' | 'entity' | 'note' | 'run';
+        | 'rollback'
+        | 'confirm'
+        | 'propose'
+        | 'review';
+    /** fact, entity; note — итог дня или дневник; run — ночь сна (её откат); lesson — урок рабочей папки. */
+    target: 'fact' | 'entity' | 'note' | 'run' | 'lesson';
     targetId: string;
     summary: string;
     reason: string | null;
@@ -5426,7 +5561,7 @@ export interface ReflectionNight {
 }
 
 export interface SleepRunDetail extends SleepRun {
-    details: { reflection?: ReflectionNight };
+    details: { reflection?: ReflectionNight; work_lessons?: WorkLessonsNight };
 }
 
 /** Сон: его час, идёт ли, части, последняя ночь. */
@@ -5822,6 +5957,13 @@ export const api = {
     setOutboxJudge: (judge: OutboxJudge) => put<OutboxSettings>('/api/v1/outbox/settings', { judge }),
     setQuietHours: (quiet: QuietHours) => put<OutboxSettings>('/api/v1/outbox/settings', { quiet }),
     dispatchNumbers: (signal?: AbortSignal) => get<DispatchNumbers>('/api/v1/dispatch/numbers', signal),
+    // The event log of works on a computer (docs/plans/course-and-lessons.md): its export, the watch rules. A station
+    // answers 503: the panel shows neither.
+    worksExport: (signal?: AbortSignal) => get<WorksExport>('/api/v1/works/export', signal),
+    setWorksExport: (setting: { on: boolean; url: string; level: WorksExportLevel }) => put<WorksExport>('/api/v1/works/export', setting),
+    watchRules: (signal?: AbortSignal) => get<{ rules: WatchRule[] }>('/api/v1/works/watch-rules', signal),
+    switchWatchRule: (id: string, on: boolean) => put<WatchRule>(`/api/v1/works/watch-rules/${encodeURIComponent(id)}`, { on }),
+    watchWork: (id: string) => post<WatchedWork>(`/api/v1/works/${encodeURIComponent(id)}/watch`, {}),
     setDispatchMode: (kind: DispatchKind, mode: DispatchMode) => put<DispatchKindMode>('/api/v1/dispatch/mode', { kind, mode }),
     /** «Это надо было сказать» (`should_have_said`): said now when it may be. */
     outboxReaction: (id: string, reaction: 'skipped' | 'heard' | 'should_have_said') =>
@@ -6157,6 +6299,12 @@ export const api = {
     works: (device?: string) => get<WorkView[]>(`/api/v1/works${device ? `?device=${encodeURIComponent(device)}` : ''}`),
     /** Одна работа со всем, что к ней сейчас: группа, ход, модель, расход. */
     work: (id: string, signal?: AbortSignal) => get<WorkView>(`/api/v1/works/${encodeURIComponent(id)}`, signal),
+    /** «Что было»: a course's events by time (`after` pages on). */
+    course: (id: string, after?: number, signal?: AbortSignal) =>
+        get<CourseView>(`/api/v1/courses/${encodeURIComponent(id)}${after ? `?after=${after}` : ''}`, signal),
+    /** The course of a work or a request, a folder's last events. */
+    courseOf: (of: { work?: string; request?: string; folder?: string }, signal?: AbortSignal) =>
+        get<CourseView>(`/api/v1/courses?${new URLSearchParams(Object.entries(of).filter(([, value]) => value) as Array<[string, string]>)}`, signal),
     /** «Ждёт вас»: работы, чей вопрос ждёт человека. */
     waitingWorks: () => get<WorkView[]>('/api/v1/works?waiting=1'),
     /** Компьютер договорил строку итога работы: открывается её вопрос — пульт слушает ответ. */
@@ -6172,6 +6320,10 @@ export const api = {
     /** Ответ на вопрос работы кнопкой — тот же, что голосом. Ничего не спрашивает — 409. */
     workAnswer: (id: string, answer: WorkAnswer, to?: string) =>
         post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer, to }),
+    /** «Передать…»: кому можно передать работу сейчас. */
+    workTakers: (id: string, signal?: AbortSignal) => get<{ takers: WorkTaker[] }>(`/api/v1/works/${encodeURIComponent(id)}/hand`, signal),
+    /** Передать работу системе или агенту: новая работа получает задачу и что уже сделано, эта останавливается. */
+    workHand: (id: string, to: string, cloud?: boolean) => post<WorkHanded>(`/api/v1/works/${encodeURIComponent(id)}/hand`, { to, cloud }),
     /** Ответ на вопрос системы выбором (номер варианта) или словами. */
     workReply: (id: string, reply: { choice: number } | { text: string }) =>
         post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer: 'choice' in reply ? 'choice' : 'free', ...reply }),
@@ -6219,7 +6371,7 @@ export const api = {
     /** Плагин DuoWave для Claude Code: записан заново, с командами поставить и убрать. */
     claudePlugin: () => get<ClaudePluginView>('/api/v1/work-systems/claude-code/plugin'),
     /** Поставить или убрать плагин: шлюз выполняет обе команды сам (решение 12 плана onboarding-computer). */
-    claudePluginRun: (action: 'install' | 'remove') => post<{ done: boolean; output?: string }>(`/api/v1/work-systems/claude-code/plugin/${action}`),
+    claudePluginRun: (action: 'install' | 'remove' | 'update') => post<{ done: boolean; output?: string }>(`/api/v1/work-systems/claude-code/plugin/${action}`),
     /** Системы работ: наша, Claude Code в терминале, bb, T3 Code и системы карточек. */
     workSystems: (signal?: AbortSignal) => get<{ systems: WorkSystemView[] }>('/api/v1/work-systems', signal),
     workSystemsSetup: (signal?: AbortSignal) => get<WorkSystemsSetup>('/api/v1/work-systems/setup', signal),
@@ -6393,6 +6545,25 @@ export const api = {
     sleepRuns: (limit = 30, signal?: AbortSignal) => get<SleepRun[]>(`/api/v1/sleep/runs?limit=${limit}`, signal),
     sleepRun: (id: string, signal?: AbortSignal) => get<SleepRunDetail>(`/api/v1/sleep/runs/${encodeURIComponent(id)}`, signal),
     rollBackSleepRun: (id: string) => post<SleepRun>(`/api/v1/sleep/runs/${encodeURIComponent(id)}/rollback`),
+    /** A part's own switch: `work_lessons` («Уроки работ»). */
+    setSleepPart: (id: string, enabled: boolean) => put<SleepView>('/api/v1/sleep', { parts: { [id]: enabled } }),
+    /** «Верно»: a guessed record becomes a person's word. */
+    confirmMemoryFact: (id: string) => post<MemoryFact>(`/api/v1/memory/facts/${encodeURIComponent(id)}/confirm`),
+    /** Lessons of work folders: of one folder or all, in one review state or any current one. */
+    memoryLessons: (query: { folder?: string; review?: LessonReview } = {}, signal?: AbortSignal) => {
+        const params = new URLSearchParams();
+        if (query.folder) params.set('folder', query.folder);
+        if (query.review) params.set('review', query.review);
+        const tail = params.toString();
+        return get<Lesson[]>(`/api/v1/memory/lessons${tail ? `?${tail}` : ''}`, signal);
+    },
+    /** «Записать урок»: a person's lesson, approved at once; no kind: guessed from the words. */
+    addMemoryLesson: (folder: string, text: string, kind?: LessonKind) =>
+        post<Lesson>('/api/v1/memory/lessons', kind ? { folder, text, kind } : { folder, text }),
+    /** «Принять», «Отклонить». */
+    reviewMemoryLesson: (id: string, review: LessonReview) => put<Lesson>(`/api/v1/memory/lessons/${encodeURIComponent(id)}`, { review }),
+    /** A lesson that no longer holds. */
+    closeMemoryLesson: (id: string) => del<{ done: boolean }>(`/api/v1/memory/lessons/${encodeURIComponent(id)}`),
     /**
      * Файл шлюза с ключом входа (картинка, фраза-пробник): адреса /api/… и /media/… — как их прислал шлюз. Чужой адрес
      * не запрашивается: ключ входа уходит только своему шлюзу.
@@ -6459,6 +6630,14 @@ export type InstallApi = ReturnType<typeof installApi>;
 /** Язык дома на шлюзе: `null` — не задан (пульт берёт язык системы). */
 export interface HouseholdLanguage {
     language: string | null;
+    /** Языки, на которых дом может говорить: ru и en первыми, потом пакеты речи с нашего сервера. */
+    speech?: SpeechLanguage[];
+}
+
+/** Язык речи: `draft` — пакеты ещё не проверил носитель языка. */
+export interface SpeechLanguage {
+    code: string;
+    status: 'draft' | 'checked';
 }
 
 export type EgressMode = 'off' | 'blocked' | 'all' | 'only';

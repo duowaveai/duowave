@@ -3,11 +3,11 @@
 //! phrases, «Мозг» — as if said then. Not a plugin's: the person sets it, so a plugin needs nothing for it.
 //!
 //! - From a minute to a day ahead; up to 20 per station.
-//! - Messages and calls are asked back first («Через 10 минут: «передай маме купи хлеба» — верно?»): the words may be
+//! - Messages and calls are asked back first («Через 10 минут: «передай маме купи хлеба». Верно?»): the words may be
 //!   misheard, and in their time nobody is there to ask.
 //! - Never a delayed command inside another: only words a person said are put off, so nothing goes round.
 //! - Late by more than 10 minutes (the Mac slept, the gateway was off): not run — «выключи свет» two hours late is not
-//!   what was asked — and the owner is told.
+//!   what was asked — and the owner is told, in the language the command was said in.
 //! - It waits while the station rings or someone talks to it.
 //! - «отмени отложенное» (the last), «отмени все отложенные», «что отложено».
 //! - They are rows of the clock (docs/plans/always-on.md, stage 5: clock/rows.rs), run on its one tick by these rules,
@@ -15,26 +15,26 @@
 //!   there once.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 use std::time::Duration as StdDuration;
 
 use chrono::{Duration, TimeZone, Utc};
 use chrono_tz::Tz;
 use futures::future::BoxFuture;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 use super::alarms_skill::DEFAULT_TIMEZONE;
-use super::reminders_skill::{CLOCK_WORD, DURATION_WORD};
+use super::clock_skill::{say_day_and_time, say_in, wall_clock};
 use crate::clock::rows::{self, Face, OnClock, TimerRows};
 use crate::clock::{Nudge, Rider, Timer, TimerKind};
 use crate::platform::http::Uses;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands::{self, When, Words};
 use crate::skills::quick_commands::match_quick_command;
 use crate::skills::skill::{ContinuationRequest, ExecutionContext, Outcome, OwnSkill};
-use crate::skills::text::{normalize, parse_clock, parse_duration, read_number, say_duration};
+use crate::skills::text::normalize;
 use crate::skills::SkillsService;
 use crate::storage::StateStore;
 use crate::utils::time::now_ms;
@@ -49,11 +49,6 @@ const PER_STATION: usize = 20;
 /// How long a «верно?» waits for its answer.
 const ASK_MS: u64 = 60_000;
 
-static YES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("^(да|верно|все верно|конечно|ага|угу|давай|подтверждаю|правильно|да верно|да давай)$")
-        .expect("a valid pattern")
-});
-
 /// Words put off: what to run and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +59,14 @@ pub struct LaterCommand {
     /// When (ms since the epoch).
     pub at: i64,
     pub set_at: i64,
+    /// The language the words were said in: what is told of them later is told in it.
+    #[serde(default = "said_in_russian")]
+    pub language: String,
+}
+
+/// The language of a command kept before delayed commands kept theirs: all of those were said in Russian.
+fn said_in_russian() -> String {
+    "ru".to_string()
 }
 
 impl OnClock for LaterCommand {
@@ -94,45 +97,36 @@ pub trait CommandRunner: Send + Sync {
     fn run(&self, device: &str, command: String) -> BoxFuture<'static, bool>;
 }
 
-/// «через 10 минут …», «в 18:30 …», «завтра в 9 утра …»: the intent to put the rest off; None — not a delayed command
-/// (no time first, or nothing after it). The words come normalized (quick_commands.rs).
-pub fn intent_of(text: &str) -> Option<Intent> {
-    let words: Vec<&str> = text.split(' ').filter(|word| !word.is_empty()).collect();
+/// «через 10 минут …», «в 18:30 …», «завтра в 9 утра …», «in ten minutes …»: the intent to put the rest off, by a
+/// pack's words; None — not a delayed command (no time first, a day past tomorrow, or nothing after it). The words
+/// come normalized (quick_commands.rs).
+pub fn intent_in(words: &Words, text: &str) -> Option<Intent> {
+    let said: Vec<&str> = text.split(' ').filter(|word| !word.is_empty()).collect();
+    let (when, end) = words.when_first(&said)?;
     let mut intent = Intent::new(CapabilityName::Later, "set");
-    let end = if words.first() == Some(&"через") {
-        let mut end = 1;
-        while end < words.len() && (DURATION_WORD.is_match(words[end]) || read_number(&words, end).is_some()) {
-            end += 1;
+    match when {
+        When::After(seconds) => {
+            intent.params.insert("after".into(), Value::from(seconds));
         }
-        let seconds = parse_duration(&words[1..end].join(" ")).filter(|seconds| *seconds > 0)?;
-        intent.params.insert("after".into(), Value::from(seconds));
-        end
-    } else {
-        let (start, tomorrow) = match words.first() {
-            Some(&"завтра") => (1, true),
-            Some(&"сегодня") => (1, false),
-            _ => (0, false),
-        };
-        if words.get(start) != Some(&"в") {
-            return None;
+        When::At { day, clock } if day <= 1 => {
+            intent.params.insert("hours".into(), Value::from(clock.hours));
+            intent.params.insert("minutes".into(), Value::from(clock.minutes));
+            intent.params.insert("tomorrow".into(), Value::Bool(day == 1));
         }
-        let mut end = start + 1;
-        while end < words.len() && (CLOCK_WORD.is_match(words[end]) || read_number(&words, end).is_some()) {
-            end += 1;
-        }
-        let clock = parse_clock(&words[start + 1..end].join(" "))?;
-        intent.params.insert("hours".into(), Value::from(clock.hours));
-        intent.params.insert("minutes".into(), Value::from(clock.minutes));
-        intent.params.insert("tomorrow".into(), Value::Bool(tomorrow));
-        end
-    };
-    let command = words.get(end..).map(|rest| rest.join(" ")).unwrap_or_default();
+        When::At { .. } => return None,
+    }
+    let command = said.get(end..).map(|rest| rest.join(" ")).unwrap_or_default();
     // «напомни …» has its own time and its own skill.
-    if command.is_empty() || command.starts_with("напомни") {
+    if !words.later_command(&command) {
         return None;
     }
     intent.params.insert("command".into(), Value::String(command));
     Some(intent)
+}
+
+/// `intent_in` by the pack of the text's language (`commands::pack_for_text`).
+pub fn intent_of(text: &str) -> Option<Intent> {
+    commands::read_as(text, |words| intent_in(words, text))
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -244,11 +238,10 @@ impl LaterSkill {
             let mut gone = Vec::new();
             for command in due {
                 if now - command.at > LATE_MS {
-                    let text = format!(
-                        "Отложенная команда «{}» не выполнена: опоздала на {} мин — DuoWave не работал или колонка была занята.",
-                        command.command,
-                        (now - command.at) / MINUTE_MS
-                    );
+                    let language = command.language.as_str();
+                    let late = commands::say_duration(language, (now - command.at) / MINUTE_MS * 60, true);
+                    let text =
+                        commands::say(language, "later.not_run", &[("late", &late), ("command", &command.command)]);
                     tracing::warn!(target: "later", "{device}: {text}");
                     if let Some(notice) = self.notice.get() {
                         notice(text);
@@ -281,22 +274,25 @@ impl LaterSkill {
             .unwrap_or_else(|| DEFAULT_TIMEZONE.parse().unwrap_or(Tz::UTC))
     }
 
-    /// «18:30», «завтра в 9:00» — the time where the station is.
-    fn said_at(at: i64, now: i64, zone: Tz) -> String {
-        let Some(moment) = Utc.timestamp_millis_opt(at).single() else { return String::new() };
-        let local = moment.with_timezone(&zone);
-        let today = Utc.timestamp_millis_opt(now).single().map(|now| now.with_timezone(&zone).date_naive());
-        let day = if Some(local.date_naive()) == today { "" } else { "завтра " };
-        format!("{day}в {}", local.format("%H:%M"))
+    /// «в 18:30», «завтра в 09:00»: when a command runs, where the station is, in a language.
+    fn said_at(language: &str, at: i64, now: i64, zone: Tz) -> String {
+        let wall =
+            |ms: i64| Utc.timestamp_millis_opt(ms).single().and_then(|moment| wall_clock(moment, Some(zone.name())));
+        match (wall(at), wall(now)) {
+            (Some(at), Some(now)) => say_day_and_time(language, &at, &now),
+            _ => String::new(),
+        }
     }
 
     fn set(&self, intent: &Intent, context: &ExecutionContext) -> Outcome {
         let device = &context.device_tag;
+        let language = context.language.as_str();
+        let say = |id: &str| Outcome::speech(commands::say(language, id, &[]));
         let number = |key: &str| intent.params.get(key).and_then(Value::as_u64);
         let command = intent.params.get("command").and_then(Value::as_str).unwrap_or_default().to_string();
         let (now, zone) = (context.now.timestamp_millis(), LaterSkill::zone(context));
         let (at, when) = match number("after") {
-            Some(seconds) => (now + seconds as i64 * 1000, format!("через {}", say_duration(seconds as i64, true))),
+            Some(seconds) => (now + seconds as i64 * 1000, say_in(language, seconds as i64)),
             None => {
                 let tomorrow = intent.params.get("tomorrow").and_then(Value::as_bool).unwrap_or(false);
                 let (hours, minutes) = (number("hours").unwrap_or(0) as u32, number("minutes").unwrap_or(0) as u32);
@@ -308,40 +304,47 @@ impl LaterSkill {
                 let Some(mut at) =
                     wall.and_then(|wall| zone.from_local_datetime(&wall).earliest()).map(|at| at.timestamp_millis())
                 else {
-                    return Outcome::speech("Такого времени нет.");
+                    return say("later.no_such_time");
                 };
                 // «в 7:30» said at 8:00: tomorrow's.
                 if at <= now && !tomorrow {
                     at += DAY_MS;
                 }
-                (at, LaterSkill::said_at(at, now, zone))
+                (at, LaterSkill::said_at(language, at, now, zone))
             }
         };
         if at < now + MINUTE_MS {
-            return Outcome::speech("Отложить можно на минуту и больше.");
+            return say("later.too_soon");
         }
         if at > now + DAY_MS {
-            return Outcome::speech("Дальше суток не откладываю — поставьте напоминание.");
+            return say("later.too_far");
         }
         if intent_of(&normalize(&command)).is_some() {
-            return Outcome::speech("Отложить можно только саму команду, без второго времени.");
+            return say("later.nested");
         }
         if self.store.get(device).len() >= PER_STATION {
-            return Outcome::speech("Отложенных уже двадцать — сначала отмените какие-то.");
+            return Outcome::speech(commands::say(language, "later.too_many", &[("count", &PER_STATION.to_string())]));
         }
-        let later = LaterCommand { id: format!("later-{now}"), command: command.clone(), at, set_at: now };
+        let later = LaterCommand {
+            id: format!("later-{now}"),
+            command: command.clone(),
+            at,
+            set_at: now,
+            language: language.to_string(),
+        };
+        let slots = [("when", when.as_str()), ("command", command.as_str())];
         // A message or a call: asked back first.
         if match_quick_command(&command).is_some_and(|heard| heard.intent.capability == CapabilityName::Calls) {
             locked(&self.asked).insert(device.clone(), (later, now + ASK_MS as i64));
             return Outcome {
-                speech: Some(format!("{}: «{command}» — верно?", capitalized(&when))),
+                speech: Some(capitalized(&commands::say(language, "later.ask", &slots))),
                 listen: true,
                 continuation: Some(ContinuationRequest { capability: CapabilityName::Later, ttl_ms: ASK_MS }),
                 ..Outcome::default()
             };
         }
         self.keep(device, later);
-        Outcome::speech(format!("Хорошо, {when}: «{command}»."))
+        Outcome::speech(commands::say(language, "later.set", &slots))
     }
 
     fn keep(&self, device: &str, later: LaterCommand) {
@@ -351,49 +354,57 @@ impl LaterSkill {
         self.store.set(device, commands);
     }
 
-    /// The answer to «— верно?».
+    /// The answer to «Верно?», said in the answer's language.
     fn answer(&self, context: &ExecutionContext) -> Outcome {
+        let say = |id: &str| Outcome::speech(commands::say(&context.language, id, &[]));
         let asked = locked(&self.asked).remove(&context.device_tag);
         let Some((later, until)) = asked.filter(|(_, until)| *until >= context.now.timestamp_millis()) else {
-            return Outcome::speech("Не нашла, что подтвердить.");
+            return say("later.nothing_asked");
         };
-        if YES.is_match(&normalize(&context.text)) {
+        // The words of yes of the answer's language (its command pack's `yes`), else English.
+        if commands::pack_or_english(&context.language).words.says_yes(&normalize(&context.text)) {
             let _ = until;
             self.keep(&context.device_tag, later);
-            return Outcome::speech("Хорошо, отложила.");
+            return say("later.confirmed");
         }
-        Outcome::speech("Не откладываю.")
+        say("later.declined")
     }
 
-    fn cancel(&self, device: &str, all: bool) -> Outcome {
+    /// Cancels the command put off last, or all of them.
+    fn cancel(&self, context: &ExecutionContext, all: bool) -> Outcome {
+        let (device, language) = (context.device_tag.as_str(), context.language.as_str());
         let _edit = locked(&self.edit);
-        let mut commands = self.store.get(device);
-        if commands.is_empty() {
-            return Outcome::speech("Отложенных команд нет.");
+        let mut kept = self.store.get(device);
+        if kept.is_empty() {
+            return Outcome::speech(commands::say(language, "later.none", &[]));
         }
         if all {
-            let count = commands.len();
+            let count = kept.len() as u64;
             self.store.set(device, Vec::new());
-            return Outcome::speech(format!("Отменила отложенные: {count}."));
+            return Outcome::speech(commands::count(language, "later.cancelled_all", count));
         }
-        commands.sort_by_key(|command| command.set_at);
-        let last = commands.pop().map(|command| command.command).unwrap_or_default();
-        self.store.set(device, commands);
-        Outcome::speech(format!("Отменила: «{last}»."))
+        kept.sort_by_key(|command| command.set_at);
+        let last = kept.pop().map(|command| command.command).unwrap_or_default();
+        self.store.set(device, kept);
+        Outcome::speech(commands::say(language, "later.cancelled", &[("command", &last)]))
     }
 
     fn list(&self, context: &ExecutionContext) -> Outcome {
-        let mut commands = self.store.get(&context.device_tag);
-        if commands.is_empty() {
-            return Outcome::speech("Ничего не отложено.");
+        let language = context.language.as_str();
+        let mut kept = self.store.get(&context.device_tag);
+        if kept.is_empty() {
+            return Outcome::speech(commands::say(language, "later.empty", &[]));
         }
-        commands.sort_by_key(|command| command.at);
+        kept.sort_by_key(|command| command.at);
         let (now, zone) = (context.now.timestamp_millis(), LaterSkill::zone(context));
-        let said: Vec<String> = commands
+        let said: Vec<String> = kept
             .iter()
-            .map(|command| format!("«{}» {}", command.command, LaterSkill::said_at(command.at, now, zone)))
+            .map(|command| {
+                let when = LaterSkill::said_at(language, command.at, now, zone);
+                commands::say(language, "later.item", &[("when", &when), ("command", &command.command)])
+            })
             .collect();
-        Outcome::speech(format!("Отложено: {}.", said.join("; ")))
+        Outcome::speech(commands::say(language, "later.list", &[("items", &said.join(", "))]))
     }
 }
 
@@ -444,10 +455,10 @@ impl OwnSkill for LaterSkill {
         let outcome = match intent.action.as_str() {
             "set" => self.set(intent, context),
             "continue" => self.answer(context),
-            "cancel" => self.cancel(&context.device_tag, false),
-            "cancelAll" => self.cancel(&context.device_tag, true),
+            "cancel" => self.cancel(context, false),
+            "cancelAll" => self.cancel(context, true),
             "list" => self.list(context),
-            _ => Outcome::speech("Не поняла, что отложить."),
+            _ => Outcome::speech(commands::say(&context.language, "later.unknown", &[])),
         };
         Box::pin(async move { Ok(outcome) })
     }
@@ -500,7 +511,12 @@ mod tests {
         let mut context = ExecutionContext::new("kitchen", Utc::now());
         context.text = text.into();
         context.timezone = Some("Europe/Moscow".into());
+        context.language = "ru".into();
         context
+    }
+
+    fn english(text: &str) -> ExecutionContext {
+        ExecutionContext { language: "en".into(), ..context(text) }
     }
 
     #[test]
@@ -538,19 +554,121 @@ mod tests {
         assert!(run("через 10 минут через 5 минут выключи свет").speech.unwrap().contains("без второго времени"));
         // A message: asked back, kept only after «да».
         let asked = run("через 10 минут передай маме купи хлеба");
-        assert!(asked.speech.as_deref().is_some_and(|speech| speech.ends_with("— верно?")) && asked.listen);
-        assert!(asked.continuation.is_some());
+        assert_eq!(asked.speech.as_deref(), Some("Через 10 минут: «передай маме купи хлеба». Верно?"));
+        assert!(asked.listen && asked.continuation.is_some());
         assert_eq!(later.store.get("kitchen").len(), 1);
-        assert_eq!(later.answer(&context("да")).speech.as_deref(), Some("Хорошо, отложила."));
+        assert_eq!(later.answer(&context("да")).speech.as_deref(), Some("Хорошо, отложено."));
         assert_eq!(later.store.get("kitchen").len(), 2);
         run("через 10 минут позвони маме");
         assert_eq!(later.answer(&context("нет")).speech.as_deref(), Some("Не откладываю."));
+        assert_eq!(later.answer(&context("да")).speech.as_deref(), Some("Подтверждать нечего."));
         assert_eq!(later.store.get("kitchen").len(), 2);
         // What is put off, and cancelling.
-        assert!(later.list(&context("что отложено")).speech.unwrap().contains("«выключи свет» в "));
-        assert_eq!(later.cancel("kitchen", false).speech.as_deref(), Some("Отменила: «передай маме купи хлеба»."));
-        assert_eq!(later.cancel("kitchen", true).speech.as_deref(), Some("Отменила отложенные: 1."));
-        assert_eq!(later.cancel("kitchen", true).speech.as_deref(), Some("Отложенных команд нет."));
+        let list = later.list(&context("что отложено")).speech.unwrap();
+        assert!(
+            list.starts_with("Отложено: «выключи свет» ") && list.contains(", «передай маме купи хлеба» "),
+            "{list}"
+        );
+        let cancel = |all: bool| later.cancel(&context("отмени отложенное"), all).speech.unwrap();
+        assert_eq!(cancel(false), "Отменено: «передай маме купи хлеба».");
+        assert_eq!(cancel(true), "Отменена 1 отложенная команда.");
+        assert_eq!(cancel(true), "Отложенных команд нет.");
+        assert_eq!(later.list(&context("что отложено")).speech.as_deref(), Some("Ничего не отложено."));
+        assert_eq!(commands::count("ru", "later.cancelled_all", 3), "Отменены 3 отложенные команды.");
+        assert_eq!(commands::count("ru", "later.cancelled_all", 5), "Отменено 5 отложенных команд.");
+    }
+
+    #[tokio::test]
+    async fn puts_off_asks_back_and_cancels_in_english() {
+        let later = LaterSkill::new(StateStore::open(Arc::new(Db::memory()), "later_commands"));
+        let run = |text: &str| {
+            let intent = intent_of(text).unwrap();
+            later.set(&intent, &english(text)).speech.unwrap()
+        };
+        assert_eq!(run("in 10 minutes turn off the light"), "OK, in 10 minutes: “turn off the light”.");
+        assert_eq!(later.store.get("kitchen")[0].language, "en");
+        assert_eq!(run("in 30 seconds turn off the light"), "A command can be delayed by a minute or more.");
+        assert_eq!(
+            run("in 25 hours turn off the light"),
+            "I don't delay commands by more than a day. Set a reminder instead."
+        );
+        assert_eq!(
+            run("in 10 minutes in 5 minutes turn off the light"),
+            "Only the command itself can be delayed, without a second time."
+        );
+        // A call: asked back; the English pack's words of yes keep it.
+        assert_eq!(run("in 10 minutes call mom"), "In 10 minutes: “call mom”. Is that right?");
+        assert_eq!(later.answer(&english("yes, that's right")).speech.as_deref(), Some("OK, it's set."));
+        assert_eq!(later.answer(&english("yes")).speech.as_deref(), Some("There's nothing to confirm."));
+        run("in 10 minutes call mom");
+        assert_eq!(later.answer(&english("no")).speech.as_deref(), Some("OK, I won't delay it."));
+        let list = later.list(&english("what's postponed")).speech.unwrap();
+        assert!(
+            list.starts_with("Delayed commands: “turn off the light” ") && list.contains(", “call mom” "),
+            "{list}"
+        );
+        assert_eq!(
+            later.cancel(&english("cancel the delayed command"), false).speech.as_deref(),
+            Some("Cancelled: “call mom”.")
+        );
+        assert_eq!(
+            later.cancel(&english("cancel all delayed commands"), true).speech.as_deref(),
+            Some("Cancelled 1 delayed command.")
+        );
+        assert_eq!(
+            later.cancel(&english("cancel all delayed commands"), true).speech.as_deref(),
+            Some("There are no delayed commands.")
+        );
+        assert_eq!(later.list(&english("what's postponed")).speech.as_deref(), Some("Nothing is delayed."));
+    }
+
+    #[test]
+    fn says_when_a_command_runs_where_the_station_is() {
+        let zone: Tz = "Europe/Moscow".parse().unwrap();
+        // 14:00 in Moscow.
+        let now = Utc.with_ymd_and_hms(2026, 11, 1, 11, 0, 0).unwrap().timestamp_millis();
+        let at = |hours: i64| now + hours * 3_600_000;
+        assert_eq!(LaterSkill::said_at("ru", at(4), now, zone), "в 18:00");
+        assert_eq!(LaterSkill::said_at("ru", at(19), now, zone), "завтра в 09:00");
+        assert_eq!(LaterSkill::said_at("en", at(4), now, zone), "at 18:00");
+        assert_eq!(LaterSkill::said_at("en", at(19), now, zone), "tomorrow at 09:00");
+    }
+
+    #[test]
+    fn a_command_kept_before_its_language_was_kept_is_russian() {
+        let old = serde_json::json!({"id": "later-1", "command": "выключи свет", "at": 2, "setAt": 1});
+        let read: LaterCommand = serde_json::from_value(old).unwrap();
+        assert_eq!(read.language, "ru");
+    }
+
+    #[test]
+    fn every_later_reply_is_in_both_built_in_packs() {
+        let lines = [
+            "set",
+            "ask",
+            "no_such_time",
+            "too_soon",
+            "too_far",
+            "nested",
+            "too_many",
+            "nothing_asked",
+            "confirmed",
+            "declined",
+            "none",
+            "cancelled",
+            "empty",
+            "list",
+            "item",
+            "unknown",
+            "not_run",
+        ];
+        for language in ["ru", "en"] {
+            let pack = commands::pack(language).unwrap();
+            for id in lines {
+                assert!(pack.say.line(&format!("later.{id}")).is_some(), "{language}: later.{id}");
+            }
+            assert!(pack.say.plural("later.cancelled_all", language, 2).is_some(), "{language}: later.cancelled_all");
+        }
     }
 
     #[derive(Default)]
@@ -580,21 +698,35 @@ mod tests {
         let heard = told.clone();
         later.set_notice(Arc::new(move |text| heard.lock().unwrap().push(text)));
         let now = now_ms() as i64;
-        let command = |id: &str, words: &str, ago: i64| LaterCommand {
+        let command = |id: &str, words: &str, ago: i64, language: &str| LaterCommand {
             id: id.into(),
             command: words.into(),
             at: now - ago,
             set_at: now - 600_000,
+            language: language.into(),
         };
-        later
-            .store
-            .set("kitchen", vec![command("a", "выключи свет", 1_000), command("b", "включи радио", 30 * MINUTE_MS)]);
-        // Busy: nothing runs, the late one is dropped and the owner told.
+        later.store.set(
+            "kitchen",
+            vec![
+                command("a", "выключи свет", 1_000, "ru"),
+                command("b", "включи радио", 30 * MINUTE_MS, "ru"),
+                command("c", "turn on the radio", 75 * MINUTE_MS, "en"),
+            ],
+        );
+        // Busy: nothing runs, the late ones are dropped and the owner told, each in the language it was said in.
         station.busy.store(true, Ordering::Relaxed);
         later.deliver().await;
         assert_eq!(station.calls.load(Ordering::Relaxed), 0);
         assert_eq!(later.store.get("kitchen").len(), 1);
-        assert!(told.lock().unwrap()[0].contains("«включи радио» не выполнена"));
+        assert_eq!(
+            *told.lock().unwrap(),
+            [
+                "Отложенная команда «включи радио» не выполнена: опоздала на 30 минут. DuoWave не работал или колонка \
+                 была занята.",
+                "The delayed command “turn on the radio” didn't run: it was 1 hour 15 minutes late. DuoWave was off or \
+                 the speaker was busy.",
+            ]
+        );
         // Free: it runs and goes.
         station.busy.store(false, Ordering::Relaxed);
         later.deliver().await;

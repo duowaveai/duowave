@@ -28,11 +28,13 @@ const en: Translation<typeof ru> = {
 
     languageTitle: 'Language',
     languageLabel: 'Panel language',
-    languageWhere: 'panel and apps',
-    householdFollows: 'This is also the household language: apps, schedules and notifications speak it.',
-    householdOnlyAdmin: 'The panel language in this browser. The household language for apps and notifications is set by the administrator.',
-    householdDiffers: (name: string) => `The household language is ${name}. Apps, schedules and notifications speak it.`,
-    makeHousehold: (name: string) => `Make it the household language: ${name}`,
+    languageWhere: 'panel and home speech',
+    panelLanguageAbout: 'This panel only, in this browser.',
+    speechLabel: 'Home speech language',
+    speechAbout:
+        'DuoWave answers in it when a phrase’s language is unclear. Apps, schedules and notifications speak it too. A phrase in another language from the list is understood and answered in its own language.',
+    speechOnlyAdmin: (name: string) => `Home speech language: ${name}. The administrator changes it.`,
+    speechUnset: 'Not chosen',
 
     roleAdmin: 'Administrator',
     roleMember: 'Household',

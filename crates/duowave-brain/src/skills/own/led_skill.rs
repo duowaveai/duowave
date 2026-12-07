@@ -9,6 +9,7 @@ use futures::future::BoxFuture;
 
 use crate::ear::Command;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
 
@@ -60,13 +61,13 @@ impl OwnSkill for LedSkill {
     fn execute<'a>(
         &'a self,
         intent: &'a Intent,
-        _context: &'a ExecutionContext,
+        context: &'a ExecutionContext,
     ) -> BoxFuture<'a, anyhow::Result<Outcome>> {
         Box::pin(async move {
             let name = js::string_or_empty(intent.params.get("name"));
             Ok(match self.animation(&name) {
                 Some(command) => Outcome::commands(vec![command]),
-                None => Outcome::speech(format!("Анимации «{name}» нет.")),
+                None => Outcome::speech(commands::say(&context.language, "led.missing", &[("name", &name)])),
             })
         })
     }
@@ -87,5 +88,19 @@ mod tests {
         assert_eq!(skill.animation("thinking"), Some(Command::LightAnimation(vec![0x1f, 0x8b, 0x08])));
         assert!(skill.animation("../thinking").is_some(), "the name's own file, whatever path it is given");
         assert!(skill.animation("missing").is_none());
+    }
+
+    #[tokio::test]
+    async fn says_an_animation_is_missing_in_the_language_of_the_phrase() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = LedSkill::new(dir.path().to_path_buf());
+        let mut intent = Intent::new(CapabilityName::Led, "play");
+        intent.params.insert("name".into(), "rainbow".into());
+        let mut context = ExecutionContext::new("h:test", chrono::Utc::now());
+        let missing = skill.execute(&intent, &context).await.unwrap();
+        assert_eq!(missing.speech.as_deref(), Some("Анимации «rainbow» нет."));
+        context.language = "en".into();
+        let missing = skill.execute(&intent, &context).await.unwrap();
+        assert_eq!(missing.speech.as_deref(), Some("There's no animation called rainbow."));
     }
 }

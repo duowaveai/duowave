@@ -1128,7 +1128,12 @@ function FactRow({ fact, manage, onAct }: { fact: MemoryFact; manage: boolean; o
                         {fact.text}
                     </span>
                     <span class="k-row-s">
-                        {[originOf(fact, stationName), timeAgo(fact.createdAt), fact.kind === 'insight' ? t.insight : null]
+                        {[
+                            originOf(fact, stationName),
+                            timeAgo(fact.createdAt),
+                            fact.kind === 'insight' ? t.insight : null,
+                            fact.how === 'guessed' ? t.guessMark : null,
+                        ]
                             .filter(Boolean)
                             .join(' · ')}
                     </span>
@@ -1152,6 +1157,11 @@ function FactRow({ fact, manage, onAct }: { fact: MemoryFact; manage: boolean; o
                     </dl>
                     {manage && (
                         <div class="k-chips">
+                            {fact.how === 'guessed' && (
+                                <Button size="sm" title={t.confirmAbout} onClick={() => onAct(() => api.confirmMemoryFact(fact.id))}>
+                                    {t.confirm}
+                                </Button>
+                            )}
                             <Button size="sm" onClick={() => setEditing(true)}>
                                 {t.fix}
                             </Button>

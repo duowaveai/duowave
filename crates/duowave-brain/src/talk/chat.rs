@@ -1275,6 +1275,7 @@ mod tests {
             origin: Some(origin),
             thinking: None,
             thought_in: None,
+            course: None,
         }
     }
 

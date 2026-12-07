@@ -11,6 +11,7 @@ use tokio_util::sync::CancellationToken;
 use super::http::{Http, HttpGet};
 use super::news_catalog::NEWS_CATALOG;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::media::sources::match_score;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
@@ -134,15 +135,20 @@ impl NewsSkill {
             })
             .collect();
         let chosen: Vec<String> = interleave(lists).into_iter().take(6).collect();
+        let language = context.language.as_str();
         if chosen.is_empty() {
             return Ok(Outcome::speech(match topic {
-                Some(topic) => format!("Не нашла новостей про {topic}."),
-                None => "Не получилось загрузить новости.".into(),
+                Some(topic) => commands::say(language, "news.none_about", &[("topic", topic)]),
+                None => commands::say(language, "news.not_loaded", &[]),
             }));
         }
-        let numbered: Vec<String> = chosen.iter().enumerate().map(|(i, title)| format!("{}) {title}", i + 1)).collect();
+        let numbered: Vec<String> = chosen
+            .iter()
+            .enumerate()
+            .map(|(i, title)| commands::say(language, "news.item", &[("n", &(i + 1).to_string()), ("title", title)]))
+            .collect();
         Ok(Outcome {
-            data: Some(format!("Заголовки: {}", numbered.join(" "))),
+            data: Some(commands::say(language, "news.headlines", &[("list", &numbered.join(" "))])),
             speech: Some(chosen.iter().take(3).cloned().collect::<Vec<_>>().join(". ")),
             ..Outcome::default()
         })
@@ -288,7 +294,34 @@ mod tests {
         intent.params.insert("topic".into(), "хоккей".into());
         assert_eq!(
             skill.execute(&intent, &context).await.unwrap().speech.as_deref(),
-            Some("Не нашла новостей про хоккей.")
+            Some("Новостей про хоккей не нашлось.")
+        );
+    }
+
+    #[tokio::test]
+    async fn answers_in_english_to_english() {
+        let get =
+            Arc::new(feeds(&[("https://a.example/rss", &["Cup final tonight", "Rain all weekend", "Markets up"])]));
+        let skill = NewsSkill::new(vec!["https://a.example/rss".into(), "https://down.example/rss".into()], Some(get));
+        let mut context = ExecutionContext::new("h:test", Utc::now());
+        context.language = "en".into();
+        let outcome = skill.execute(&headlines(), &context).await.unwrap();
+        assert_eq!(outcome.data.as_deref(), Some("Headlines: 1) Cup final tonight 2) Rain all weekend 3) Markets up"));
+        assert_eq!(outcome.speech.as_deref(), Some("Cup final tonight. Rain all weekend. Markets up"));
+        let mut intent = headlines();
+        intent.params.insert("topic".into(), "hockey".into());
+        assert_eq!(
+            skill.execute(&intent, &context).await.unwrap().speech.as_deref(),
+            Some("I couldn't find any news about hockey.")
+        );
+        let down = NewsSkill::new(vec!["https://down.example/rss".into()], Some(Arc::new(feeds(&[]))));
+        assert_eq!(
+            down.execute(&headlines(), &context).await.unwrap().speech.as_deref(),
+            Some("I couldn't load the news.")
+        );
+        assert_eq!(
+            down.execute(&headlines(), &ExecutionContext::new("h:test", Utc::now())).await.unwrap().speech.as_deref(),
+            Some("Не получилось загрузить новости.")
         );
     }
 

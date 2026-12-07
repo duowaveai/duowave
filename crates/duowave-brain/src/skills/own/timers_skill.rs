@@ -14,9 +14,10 @@ use crate::ear::command::new_timer_id;
 use crate::ear::state::DeviceState;
 use crate::ear::{Command, TimerSpec};
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::skill::{ContinuationRequest, ExecutionContext, Outcome, OwnSkill};
-use crate::skills::text::{parse_duration, say_duration};
+use crate::skills::text::parse_duration;
 use crate::storage::StateStore;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -67,9 +68,10 @@ fn due_at(timer: &StoredTimer) -> i128 {
     (i128::from(timer.start) + i128::from(timer.seconds)) * 1000
 }
 
-/// A duration as said; one past i64 (a saturated one) as i64's largest rather than wrapped to a negative.
-fn say_seconds(seconds: u64) -> String {
-    say_duration(i64::try_from(seconds).unwrap_or(i64::MAX), false)
+/// A duration as said in a language; one past i64 (a saturated one) as i64's largest rather than wrapped to a
+/// negative. `after`: the forms after «на» («на 1 минуту»).
+fn say_seconds(language: &str, seconds: u64, after: bool) -> String {
+    commands::say_duration(language, i64::try_from(seconds).unwrap_or(i64::MAX), after)
 }
 
 pub struct TimersSkill {
@@ -182,6 +184,7 @@ impl TimersSkill {
 
     fn run(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let device = context.device_tag.as_str();
+        let language = context.language.as_str();
         let now = context.now.timestamp_millis().max(0) as u64;
         Ok(match intent.action.as_str() {
             "set" => {
@@ -194,8 +197,8 @@ impl TimersSkill {
                     .filter(|name| !name.is_empty());
                 if !(seconds.is_finite() && seconds >= 1.0) {
                     let question = match &name {
-                        Some(name) => format!("На сколько поставить таймер «{name}»?"),
-                        None => "На сколько поставить таймер?".to_string(),
+                        Some(name) => commands::say(language, "timers.ask_named", &[("name", name)]),
+                        None => commands::say(language, "timers.ask", &[]),
                     };
                     if let Some(name) = name {
                         self.pending
@@ -210,16 +213,16 @@ impl TimersSkill {
                         ..Outcome::default()
                     });
                 }
-                self.set(device, js::round(seconds) as u64, now, name)
+                self.set(device, js::round(seconds) as u64, now, name, language)
             }
             "continue" => {
                 let text = js::string_or_empty(intent.params.get("text"));
                 match parse_duration(&text).filter(|seconds| *seconds > 0) {
                     Some(seconds) => {
                         let name = self.take_pending(device, now);
-                        self.set(device, seconds, now, name)
+                        self.set(device, seconds, now, name, language)
                     }
-                    None => Outcome::speech("Не поняла, на сколько. Скажите, например: таймер на пять минут."),
+                    None => Outcome::speech(commands::say(language, "timers.unclear", &[])),
                 }
             }
             "stop" => {
@@ -234,7 +237,7 @@ impl TimersSkill {
             "cancel" => {
                 let timers = self.active(device, now);
                 if timers.is_empty() {
-                    return Ok(Outcome::speech("Таймеров нет."));
+                    return Ok(Outcome::speech(commands::say(language, "timers.none", &[])));
                 }
                 let cancelled: Vec<&str> = timers.iter().map(|timer| timer.id.as_str()).collect();
                 self.store.set(
@@ -246,11 +249,11 @@ impl TimersSkill {
                         .collect(),
                 );
                 Outcome::said(
-                    if timers.len() > 1 {
-                        "Отменила таймеры."
-                    } else {
-                        "Отменила таймер."
-                    },
+                    commands::say(
+                        language,
+                        if timers.len() > 1 { "timers.cancelled_many" } else { "timers.cancelled_one" },
+                        &[],
+                    ),
                     timers.iter().map(|timer| Command::TimerCancel { id: timer.id.clone() }).collect(),
                 )
             }
@@ -258,7 +261,7 @@ impl TimersSkill {
                 let mut timers: Vec<StoredTimer> =
                     self.active(device, now).into_iter().filter(|timer| timer.paused_at.is_none()).collect();
                 if timers.is_empty() {
-                    return Ok(Outcome::speech("Таймеров нет."));
+                    return Ok(Outcome::speech(commands::say(language, "timers.none", &[])));
                 }
                 for timer in &mut timers {
                     let left = (due_at(timer) - i128::from(now)) as f64 / 1000.0;
@@ -266,7 +269,7 @@ impl TimersSkill {
                 }
                 self.save(device, &timers);
                 Outcome::said(
-                    "Поставила таймер на паузу.",
+                    commands::say(language, "timers.paused", &[]),
                     timers.iter().map(|timer| Command::TimerPause { id: timer.id.clone() }).collect(),
                 )
             }
@@ -274,7 +277,7 @@ impl TimersSkill {
                 let mut timers: Vec<StoredTimer> =
                     self.active(device, now).into_iter().filter(|timer| timer.paused_at.is_some()).collect();
                 if timers.is_empty() {
-                    return Ok(Outcome::speech("Таймеров на паузе нет."));
+                    return Ok(Outcome::speech(commands::say(language, "timers.none_paused", &[])));
                 }
                 for timer in &mut timers {
                     let elapsed = timer.seconds.saturating_sub(timer.paused_at.unwrap_or(0));
@@ -283,7 +286,7 @@ impl TimersSkill {
                 }
                 self.save(device, &timers);
                 Outcome::said(
-                    "Продолжаю.",
+                    commands::say(language, "timers.resumed", &[]),
                     timers.iter().map(|timer| Command::TimerResume { id: timer.id.clone() }).collect(),
                 )
             }
@@ -291,23 +294,19 @@ impl TimersSkill {
                 let mut timers = self.active(device, now);
                 timers.sort_by_key(due_at);
                 let Some(timer) = timers.first() else {
-                    return Ok(Outcome::speech("Таймер не установлен."));
+                    return Ok(Outcome::speech(commands::say(language, "timers.not_set", &[])));
                 };
                 let left = timer
                     .paused_at
                     .unwrap_or_else(|| js::round((due_at(timer) - i128::from(now)) as f64 / 1000.0).max(1.0) as u64);
-                let lead = if timer.paused_at.is_some() {
-                    "Таймер на паузе, осталось"
-                } else {
-                    "Осталось"
-                };
-                Outcome::speech(format!("{lead} {}.", say_seconds(left)))
+                let line = if timer.paused_at.is_some() { "timers.left_paused" } else { "timers.left" };
+                Outcome::speech(commands::say(language, line, &[("duration", &say_seconds(language, left, false))]))
             }
             other => anyhow::bail!("timers: unknown action {other}"),
         })
     }
 
-    fn set(&self, device: &str, seconds: u64, now: u64, name: Option<String>) -> Outcome {
+    fn set(&self, device: &str, seconds: u64, now: u64, name: Option<String>, language: &str) -> Outcome {
         let timer = StoredTimer {
             id: new_timer_id(),
             start: js::round(now as f64 / 1000.0) as u64,
@@ -320,8 +319,12 @@ impl TimersSkill {
         self.store.set(device, timers);
         // As Yandex answers it; a named one says its name.
         let said = match &name {
-            Some(name) => format!("Хорошо. Таймер «{name}» — {}. Отсчёт пошёл.", say_seconds(seconds)),
-            None => format!("Хорошо. {}. Отсчёт пошёл.", say_seconds(seconds)),
+            Some(name) => commands::say(
+                language,
+                "timers.set_named",
+                &[("name", name), ("duration", &say_seconds(language, seconds, true))],
+            ),
+            None => commands::say(language, "timers.set", &[("duration", &say_seconds(language, seconds, false))]),
         };
         Outcome::said(said, vec![Command::TimerSet(TimerSpec { id: timer.id, start: timer.start, seconds })])
     }
@@ -424,7 +427,7 @@ mod tests {
         let asked = skill.execute(&intent("set", json!({"name": "чай"})), &context(now)).await.unwrap();
         assert_eq!(asked.speech.as_deref(), Some("На сколько поставить таймер «чай»?"));
         let set = skill.execute(&intent("continue", json!({"text": "на три минуты"})), &context(now)).await.unwrap();
-        assert_eq!(set.speech.as_deref(), Some("Хорошо. Таймер «чай» — 3 минуты. Отсчёт пошёл."));
+        assert_eq!(set.speech.as_deref(), Some("Хорошо. Таймер «чай» на 3 минуты. Отсчёт пошёл."));
         let views = skill.views("h:test", None, now.timestamp_millis() as u64 + 60_000);
         assert_eq!(views.len(), 1);
         assert_eq!(
@@ -500,7 +503,7 @@ mod tests {
         skill.execute(&intent("set", json!({"seconds": 300})), &context(start)).await.unwrap();
         let later = start + chrono::Duration::seconds(100);
         let pause = skill.execute(&intent("pause", json!({})), &context(later)).await.unwrap();
-        assert_eq!(pause.speech.as_deref(), Some("Поставила таймер на паузу."));
+        assert_eq!(pause.speech.as_deref(), Some("Таймер на паузе."));
         let paused = skill.execute(&intent("status", json!({})), &context(later + chrono::Duration::hours(1))).await;
         assert_eq!(paused.unwrap().speech.as_deref(), Some("Таймер на паузе, осталось 3 минуты 20 секунд."));
         let resumed_at = later + chrono::Duration::hours(1);
@@ -509,8 +512,80 @@ mod tests {
         let left = skill.execute(&intent("status", json!({})), &context(resumed_at)).await.unwrap();
         assert_eq!(left.speech.as_deref(), Some("Осталось 3 минуты 20 секунд."));
         let cancel = skill.execute(&intent("cancel", json!({})), &context(resumed_at)).await.unwrap();
-        assert_eq!(cancel.speech.as_deref(), Some("Отменила таймер."));
+        assert_eq!(cancel.speech.as_deref(), Some("Таймер отменён."));
         assert!(skill.active("h:test", resumed_at.timestamp_millis() as u64).is_empty());
+    }
+
+    #[tokio::test]
+    async fn says_what_it_did_in_russian_without_the_past_tense() {
+        let skill = skill();
+        let now = at("2026-11-01T10:00:00Z");
+        let unclear = skill.execute(&intent("continue", json!({"text": "не знаю"})), &context(now)).await.unwrap();
+        assert_eq!(unclear.speech.as_deref(), Some("На сколько? Например: таймер на пять минут."));
+        let example =
+            skill.execute(&intent("continue", json!({"text": "таймер на пять минут"})), &context(now)).await.unwrap();
+        assert_eq!(example.speech.as_deref(), Some("Хорошо. 5 минут. Отсчёт пошёл."));
+        let named = skill.execute(&intent("set", json!({"seconds": 60, "name": "яйца"})), &context(now)).await.unwrap();
+        assert_eq!(named.speech.as_deref(), Some("Хорошо. Таймер «яйца» на 1 минуту. Отсчёт пошёл."));
+        let none_paused = skill.execute(&intent("resume", json!({})), &context(now)).await.unwrap();
+        assert_eq!(none_paused.speech.as_deref(), Some("Таймеров на паузе нет."));
+        let cancel = skill.execute(&intent("cancel", json!({})), &context(now)).await.unwrap();
+        assert_eq!(cancel.speech.as_deref(), Some("Таймеры отменены."));
+        assert_eq!(cancel.commands.len(), 2);
+        for action in ["cancel", "pause"] {
+            let none = skill.execute(&intent(action, json!({})), &context(now)).await.unwrap();
+            assert_eq!(none.speech.as_deref(), Some("Таймеров нет."), "{action}");
+        }
+        let status = skill.execute(&intent("status", json!({})), &context(now)).await.unwrap();
+        assert_eq!(status.speech.as_deref(), Some("Таймер не установлен."));
+    }
+
+    fn english(now: DateTime<Utc>) -> ExecutionContext {
+        let mut context = context(now);
+        context.language = "en".into();
+        context
+    }
+
+    #[tokio::test]
+    async fn sets_asks_and_tells_what_is_left_in_english_to_an_english_phrase() {
+        let skill = skill();
+        let now = at("2026-11-01T10:00:00Z");
+        let set = skill.execute(&intent("set", json!({"seconds": 90})), &english(now)).await.unwrap();
+        assert_eq!(set.speech.as_deref(), Some("Okay, 1 minute 30 seconds. Starting now."));
+        let asked = skill.execute(&intent("set", json!({})), &english(now)).await.unwrap();
+        assert_eq!(asked.speech.as_deref(), Some("How long should I set the timer for?"));
+        let named = skill.execute(&intent("set", json!({"name": "pasta"})), &english(now)).await.unwrap();
+        assert_eq!(named.speech.as_deref(), Some("How long should I set the pasta timer for?"));
+        let unclear = skill.execute(&intent("continue", json!({"text": "no idea"})), &english(now)).await.unwrap();
+        assert_eq!(unclear.speech.as_deref(), Some("How long? For example: timer for five minutes."));
+        // The example said back takes the name asked about.
+        let example =
+            skill.execute(&intent("continue", json!({"text": "timer for five minutes"})), &english(now)).await.unwrap();
+        assert_eq!(example.speech.as_deref(), Some("Okay, pasta timer for 5 minutes. Starting now."));
+        let left = skill.execute(&intent("status", json!({})), &english(now + chrono::Duration::seconds(30))).await;
+        assert_eq!(left.unwrap().speech.as_deref(), Some("1 minute left."));
+    }
+
+    #[tokio::test]
+    async fn pauses_resumes_and_cancels_in_english() {
+        let skill = skill();
+        let start = at("2026-11-01T10:00:00Z");
+        let none = skill.execute(&intent("status", json!({})), &english(start)).await.unwrap();
+        assert_eq!(none.speech.as_deref(), Some("No timer is set."));
+        skill.execute(&intent("set", json!({"seconds": 300})), &english(start)).await.unwrap();
+        let later = start + chrono::Duration::seconds(100);
+        let pause = skill.execute(&intent("pause", json!({})), &english(later)).await.unwrap();
+        assert_eq!(pause.speech.as_deref(), Some("Timer paused."));
+        let paused = skill.execute(&intent("status", json!({})), &english(later)).await.unwrap();
+        assert_eq!(paused.speech.as_deref(), Some("The timer is paused with 3 minutes 20 seconds left."));
+        let resume = skill.execute(&intent("resume", json!({})), &english(later)).await.unwrap();
+        assert_eq!(resume.speech.as_deref(), Some("Resuming."));
+        let none_paused = skill.execute(&intent("resume", json!({})), &english(later)).await.unwrap();
+        assert_eq!(none_paused.speech.as_deref(), Some("No timers are paused."));
+        let cancel = skill.execute(&intent("cancel", json!({})), &english(later)).await.unwrap();
+        assert_eq!(cancel.speech.as_deref(), Some("Timer cancelled."));
+        let empty = skill.execute(&intent("cancel", json!({})), &english(later)).await.unwrap();
+        assert_eq!(empty.speech.as_deref(), Some("There are no timers."));
     }
 
     #[tokio::test]

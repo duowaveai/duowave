@@ -31,7 +31,6 @@ use super::mcp_service::BACKGROUND_WAIT;
 use super::McpService;
 use crate::dialog::llm::{LlmMessage, LlmTool, ToolCall, ToolResult};
 use crate::dialog::{DialogService, ToolOutcome};
-use crate::memory::text::Lang;
 use crate::talk::asked::{Kind, Pending};
 use crate::talk::executor::{
     ByVoice, Closed, Doing, Executor, Facts, NotAnswered, Put, Report, Reporter, Started, Told,
@@ -422,9 +421,10 @@ impl ToolExecutor {
             return words.not_run.to_string();
         }
         // The run is the person's who answered, said where the question was.
+        let origin_device = origin.device.clone();
         let origin = call.origin.clone().map(|asked| Origin { who: origin.who.clone().or(asked.who), ..asked });
         self.start_work(&layer, origin.unwrap_or_else(|| Origin::computer(Activator::Button)), call)
-            .unwrap_or_else(|why| fill(pack::of(Lang::Ru).work.say.failed, &[("why", &why)]))
+            .unwrap_or_else(|why| fill(pack::of(layer.lang(&origin_device)).work.say.failed, &[("why", &why)]))
     }
 
     /// «Подробнее» to a retelling that was cut.
@@ -434,7 +434,14 @@ impl ToolExecutor {
     }
 
     /// The call and its follow-up, on the gateway's workers; its end reported to the layer.
-    async fn run(self: Arc<Self>, target: String, title: String, lang: Lang, call: BackgroundCall, run: Arc<Run>) {
+    async fn run(
+        self: Arc<Self>,
+        target: String,
+        title: String,
+        lang: &'static str,
+        call: BackgroundCall,
+        run: Arc<Run>,
+    ) {
         let cancel = run.cancel.clone();
         let deadline = tokio::time::Instant::now() + WORK_LIMIT;
         let words = &pack::of(lang).work.background;
@@ -445,7 +452,7 @@ impl ToolExecutor {
         locked(&self.asking).insert(target.clone(), call.server_id.clone());
         let first = tokio::select! {
             outcome = mcp.call_in_background(&call.server_id, &call.tool, call.input.clone(), &cancel, BACKGROUND_WAIT) => outcome,
-            _ = tokio::time::sleep_until(deadline) => Err(time_words(lang).to_string()),
+            _ = tokio::time::sleep_until(deadline) => Err(words.too_long.to_string()),
         };
         if cancel.is_cancelled() {
             return self.end(&target, WorkState::Stopped, Told::default());
@@ -558,7 +565,7 @@ impl ToolExecutor {
         server_id: &str,
         target: &str,
         title: &str,
-        lang: Lang,
+        lang: &'static str,
         first: &str,
         data: &mut String,
         run: &Run,
@@ -574,7 +581,7 @@ impl ToolExecutor {
         let system = format!(
             "{}\n\n{}",
             fill(words.follow_prompt, &[("title", title)]),
-            fill(words.summary_prompt, &[("title", title), ("lang", lang_name(lang))])
+            fill(words.summary_prompt, &[("title", title), ("lang", words.language)])
         );
         // The router's deal of each round goes to this work (app.rs, `work:<executor>:<target>`).
         let key = format!("work:{TOOL_EXECUTOR}:{target}");
@@ -633,11 +640,11 @@ impl ToolExecutor {
         offer: Option<&crate::mcp::McpOffer>,
         call: &ToolCall,
         run: &Run,
-        lang: Lang,
+        lang: &'static str,
     ) -> (String, bool) {
         if call.name == WAIT {
             let seconds = call.input.get("seconds").and_then(Value::as_u64).unwrap_or(20).clamp(1, WAIT_MAX_S);
-            *locked(&run.step) = Some(waiting_words(lang).to_string());
+            *locked(&run.step) = Some(pack::of(lang).work.background.still_working.to_string());
             tokio::select! {
                 _ = tokio::time::sleep(Duration::from_secs(seconds)) => {}
                 _ = run.cancel.cancelled() => {}
@@ -647,7 +654,7 @@ impl ToolExecutor {
         let Some(offer) = offer.filter(|offer| offer.owns(&call.name)) else {
             return (format!("error: {} is not available here", call.name), true);
         };
-        *locked(&run.step) = Some(checking_words(lang).to_string());
+        *locked(&run.step) = Some(pack::of(lang).work.background.checking.to_string());
         match offer.run(call, &run.cancel, None).await {
             Ok(outcome) => (outcome.content, outcome.is_error),
             Err(_) => (String::from("cancelled"), true),
@@ -696,7 +703,7 @@ impl Executor for ToolExecutor {
         let (Some(me), Ok(handle)) = (self.me.upgrade(), tokio::runtime::Handle::try_current()) else {
             return Err("no runtime for a background work".into());
         };
-        let lang = self.layer.upgrade().map(|layer| layer.lang(work.device())).unwrap_or(Lang::Ru);
+        let lang = self.layer.upgrade().map(|layer| layer.lang_of_work(work)).unwrap_or("ru");
         handle.spawn(me.run(target.clone(), work.title.clone(), lang, call, run));
         Ok(Started { target, title: work.title.clone(), note: None })
     }
@@ -713,8 +720,8 @@ impl Executor for ToolExecutor {
         let lang = self
             .layer
             .upgrade()
-            .and_then(|layer| layer.works.of_target(TOOL_EXECUTOR, target).map(|work| layer.lang(work.device())))
-            .unwrap_or(Lang::Ru);
+            .and_then(|layer| layer.works.of_target(TOOL_EXECUTOR, target).map(|work| layer.lang_of_work(&work)))
+            .unwrap_or("ru");
         async move { Err(Closed::Failed(pack::of(lang).work.background.no_add.to_string())) }.boxed()
     }
 
@@ -829,34 +836,6 @@ fn cut(text: &str, limit: usize) -> String {
         end -= 1;
     }
     format!("{}…", &text[..end])
-}
-
-fn lang_name(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Ru => "русский",
-        _ => "English",
-    }
-}
-
-fn time_words(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Ru => "не уложилось в двадцать минут",
-        _ => "it did not finish in twenty minutes",
-    }
-}
-
-fn waiting_words(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Ru => "Сервис ещё работает, жду.",
-        _ => "The service is still working, waiting.",
-    }
-}
-
-fn checking_words(lang: Lang) -> &'static str {
-    match lang {
-        Lang::Ru => "Проверяю ход и забираю данные.",
-        _ => "Checking how it goes and fetching the data.",
-    }
 }
 
 impl crate::talk::executor::Background for ToolExecutor {

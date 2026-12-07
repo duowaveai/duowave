@@ -17,6 +17,7 @@ import { KIND_WORDS, PLACE_WORDS, STEP_TITLES, answeredBy, feltMs, seconds, stat
 import { byMode } from '../words';
 import { onComputer } from '../voice-input';
 import { moneyOf, seatWord } from './spend';
+import { CourseStory } from './work-course';
 import { tokensShort } from './works';
 
 interface Props {
@@ -182,6 +183,7 @@ function JournalRow({ request, station, titles, open, onToggle }: { request: Req
                     {!request.steps.length && !request.error && !request.thinking && <li>{t.noSteps}</li>}
                 </ol>
             )}
+            {open && request.course && <CourseStory course={request.course} request />}
         </div>
     );
 }

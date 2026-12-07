@@ -149,6 +149,10 @@ pub struct RequestView {
     /// hub): the ear keeps the whole trip here, and the panel folds that request into this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thought_in: Option<String>,
+    /// The course it began (docs/plans/course-and-lessons.md): what it caused, works and model calls included, is
+    /// in the event log under this id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub course: Option<String>,
 }
 
 /// The model's spending on one request, every round of its answer summed: in, out, read from the cache, written to
@@ -441,6 +445,18 @@ impl RequestHandle {
         });
     }
 
+    /// The phrase's language as the hub took it (docs/plans/multilingual-speech.md, «The language of a phrase»): its
+    /// origin keeps it, and the event log's `phrase` with it. Nothing before the origin is set.
+    pub fn heard_in(&self, language: &str) {
+        self.change(|state, _| match state.view.origin.as_mut() {
+            Some(origin) if origin.language.as_deref() != Some(language) => {
+                origin.language = Some(language.to_string());
+                true
+            }
+            _ => false,
+        });
+    }
+
     /// One round of the model's answer: what it spent, summed into the request's tokens.
     pub fn spent(&self, model: &str, usage: &crate::core::llm::LlmUsage) {
         self.change(|state, _| {
@@ -623,6 +639,7 @@ mod tests {
             origin: None,
             thinking: None,
             thought_in: None,
+            course: None,
         };
         let handle = RequestHandle::new(view, hooks.clone(), Arc::new(move || *clock_now.lock().unwrap()));
         Trip { handle, hooks, now }

@@ -41,7 +41,7 @@ use crate::stations::connect::quasar_config::{
     gateway_addresses, points_to, read_config, yandex, GatewayHost, PointsTo, VoiceAddresses,
 };
 use crate::stations::connect::station_connect::{problem_of, ShellConfig, Stations};
-use crate::stations::connect::station_scripts::{deliveries, switch_to, STEPS};
+use crate::stations::connect::station_scripts::{deliveries, switch_to, uninstall_script, STEPS};
 use crate::stations::connect::station_shell::{ShellOpener, ShellOptions, StationShell};
 use crate::storage::Db;
 use crate::utils::time::now_iso;
@@ -83,6 +83,9 @@ pub enum MoveTo {
     /// «Ещё колонка» (stage 5 of docs/plans/home-setup-flow.md): DuoWave onto a second station straight as the
     /// centre's ear — no settings of this computer go there; it takes the home's copy from the centre.
     Ear,
+    /// «Убрать из дома»: the station as if DuoWave had never been on it — an ear whose voice comes here (the connect
+    /// wizard's) or a station with a gateway of its own — then out of this home: its record, its key, its link here.
+    Away,
 }
 
 impl MoveTo {
@@ -93,6 +96,7 @@ impl MoveTo {
             MoveTo::Pc => "pc",
             MoveTo::Yandex => "yandex",
             MoveTo::Ear => "ear",
+            MoveTo::Away => "away",
         }
     }
 }
@@ -114,6 +118,11 @@ pub enum MoveStep {
     Arrive,
     /// The station's gateway stopped.
     Stop,
+    /// DuoWave off the station (uninstall.sh): the voice back to Yandex first, then whatever of ours runs or lies
+    /// there, then a reboot.
+    Remove,
+    /// The station out of this home: its record, its placement and key, its link's gateway.
+    Forget,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -176,6 +185,9 @@ pub struct MoveRequest {
     /// computer's. Without it a move onto a station with another home stops at the check, nothing changed (stage 0 of
     /// docs/plans/home-setup-flow.md: «Это новый дом» had covered a station's home with this computer's settings).
     pub replace_home: bool,
+    /// The station's device as the list of stations has it (MoveTo::Away forgets that record); else the one last seen
+    /// at the address.
+    pub station: Option<String>,
 }
 
 /// The home's centre, as a new ear dials it.
@@ -275,6 +287,7 @@ impl MovesService {
             ],
             MoveTo::Pc => &[MoveStep::Check, MoveStep::Settings, MoveStep::Point, MoveStep::Arrive, MoveStep::Stop],
             MoveTo::Yandex => &[MoveStep::Check, MoveStep::Point, MoveStep::Stop],
+            MoveTo::Away => &[MoveStep::Check, MoveStep::Remove, MoveStep::Forget],
         };
         let job = {
             let mut jobs = self.jobs();
@@ -347,6 +360,7 @@ impl MovesService {
             }
             MoveTo::Pc => self.to_pc(&id, &request, actor.clone(), &mut shell).await,
             MoveTo::Yandex => self.to_yandex(&id, &request, actor.clone(), &mut shell).await,
+            MoveTo::Away => self.away(&id, &request, actor.clone(), &mut shell).await,
         };
         if let Some(shell) = shell.take() {
             shell.close().await;
@@ -956,6 +970,78 @@ impl MovesService {
         Ok(false)
     }
 
+    /// «Убрать из дома». Whatever the station is to this home — an ear the connect wizard pointed here, a station with a
+    /// gateway of its own (moved from here, an ear of a centre), a YAM package's — uninstall.sh takes DuoWave off it:
+    /// the voice back to the firmware's own config first, then the station's gateway and call client stopped, our
+    /// files gone. What is left is looked at before the reboot; only then the home forgets it. A station not reached
+    /// over SSH changes nothing here: the panel keeps it out instead (its sockets cut, a new one refused).
+    async fn away(
+        &self,
+        id: &str,
+        request: &MoveRequest,
+        actor: Option<Actor>,
+        shell: &mut Option<Box<dyn StationShell>>,
+    ) -> anyhow::Result<bool> {
+        let address = request.address.as_str();
+        let watch = self.watch_for(address);
+        self.step(id, MoveStep::Check, StepState::Running);
+        *shell = Some(self.open(address).await?);
+        let station = shell.as_deref().unwrap();
+        self.step(id, MoveStep::Check, StepState::Done);
+
+        self.step(id, MoveStep::Remove, StepState::Running);
+        // The script as this gateway has it, whatever the station kept (or did not: connected by an older build).
+        let removed = station.run(STEPS.uninstall, Some(&uninstall_script())).await?;
+        if removed.code != 0 {
+            let said = if removed.stderr.trim().is_empty() { removed.stdout.trim() } else { removed.stderr.trim() };
+            anyhow::bail!(
+                "{}",
+                if said.is_empty() { format!("uninstall.sh ended with {}", removed.code) } else { said.to_string() }
+            );
+        }
+        let left = self.run_ok(station, &STEPS.leftovers, None).await?;
+        let left: Vec<&str> = left.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+        if !left.is_empty() {
+            anyhow::bail!("left on the station: {}", left.join(", "));
+        }
+        // The firmware's own file pointed elsewhere (a station pointed by hand, or by an older gateway): Yandex's
+        // addresses in a copy of ours, as «Вернуть к Яндексу» does — that copy is all of ours that stays.
+        let now = read_config(&self.run_ok(station, &STEPS.read, None).await?)?.addresses;
+        if points_to(&now.url) != PointsTo::Yandex {
+            self.deliver(station).await?;
+            self.run_ok(station, &switch_to(&yandex(), true)?, None).await?;
+            let written = read_config(&self.run_ok(station, &STEPS.read, None).await?)?;
+            if written.addresses != yandex() {
+                anyhow::bail!("the station's voice is not back with Yandex");
+            }
+            self.note(id, &crate::tr!("Своя настройка колонки вела не к Яндексу: на ней осталась только наша копия настройки голоса с адресами Яндекса."));
+        }
+        let _ = station.run(STEPS.reboot, None).await;
+        self.step(id, MoveStep::Remove, StepState::Done);
+
+        self.step(id, MoveStep::Forget, StepState::Running);
+        // The station's key and its own addresses stay: «Добавить устройство» finds it as it knew it.
+        self.keep_link(address, |link| {
+            link.gateway = None;
+            link.connected_at = None;
+        })?;
+        if let Some(key) = watch.record().and_then(|record| record.home_key_id) {
+            let _ = self.deps.access.keys.revoke(&key, actor.clone());
+        }
+        watch.set_record(None, actor.clone()).map_err(|error| anyhow::anyhow!(error.message))?;
+        let device = request
+            .station
+            .clone()
+            .filter(|device| !device.is_empty())
+            .or_else(|| self.deps.stations.device_for_address(address));
+        if let Some(device) = device {
+            // Its sockets go with its record (the sessions close on «station.updated»); it reboots to Yandex already.
+            self.deps.stations.forget(&device, actor);
+        }
+        self.step(id, MoveStep::Forget, StepState::Done);
+        Ok(false)
+    }
+
     /// This computer's choice of voice when it gives a voice of its own (`own`, `mixed`), as it speaks now: what the
     /// station speaks with while this computer is its server. None: Alice's here — the station keeps its own choice.
     /// A station that keeps a home of its own is not this computer's to cover: the move goes on only onto a station
@@ -1345,6 +1431,36 @@ mod tests {
                 self.system.reboot().unwrap();
                 return ok(String::new());
             }
+            if command == STEPS.uninstall && input == Some(uninstall_script().as_str()) {
+                // uninstall.sh as the station runs it (its own test: station_scripts.rs): the voice back to the
+                // firmware's own file — our copy unmounted — then the gateway stopped and /data/opt/duowave gone.
+                let config = self.fs.path("/system/vendor/quasar/quasar.cfg");
+                let mounts = std::fs::read_to_string(self.fs.path("/proc/mounts")).unwrap_or_default();
+                let line = format!(" {} ", config.display());
+                if mounts.contains(&line) {
+                    std::fs::rename(config.with_extension("cfg.under"), &config).unwrap();
+                    let kept: String =
+                        mounts.lines().filter(|l| !l.contains(&line)).map(|l| format!("{l}\n")).collect();
+                    std::fs::write(self.fs.path("/proc/mounts"), kept).unwrap();
+                }
+                self.started.store(false, Ordering::Relaxed);
+                let _ = std::fs::remove_dir_all(self.fs.path(DIR));
+                return ok("DuoWave is off this station; the reboot is next\n".into());
+            }
+            if command == STEPS.leftovers {
+                let config = self.fs.path("/system/vendor/quasar/quasar.cfg");
+                let mounted = std::fs::read_to_string(self.fs.path("/proc/mounts"))
+                    .unwrap_or_default()
+                    .contains(&format!(" {} ", config.display()));
+                let mut left = Vec::new();
+                if mounted {
+                    left.push("/system/vendor/quasar/quasar.cfg".to_string());
+                }
+                if self.fs.path(DIR).exists() {
+                    left.push(DIR.to_string());
+                }
+                return ok(left.join("\n"));
+            }
             match command {
                 "uname -m" => {
                     let machine = if self.fs.path("/data/not-aarch64").exists() { "armv7l" } else { "aarch64" };
@@ -1528,7 +1644,11 @@ mod tests {
         }
     }
 
-    struct Records;
+    /// The pretend list of stations: every address is «dev1»; what «Убрать из дома» forgot.
+    #[derive(Default)]
+    struct Records {
+        forgotten: Mutex<Vec<String>>,
+    }
 
     impl Stations for Records {
         fn find(&self, device: &str) -> Option<StationView> {
@@ -1551,6 +1671,9 @@ mod tests {
             Some("dev1".into())
         }
         fn expect(&self, _address: &str, _ms: u64) {}
+        fn forget(&self, device: &str, _actor: Option<Actor>) {
+            self.forgotten.lock().unwrap().push(device.to_string());
+        }
     }
 
     /// The station's gateway: answers once the service started it, says the station is in once its voice came.
@@ -1636,6 +1759,7 @@ mod tests {
         secrets: Arc<SecretsService>,
         events: EventBus,
         restarts: Arc<AtomicUsize>,
+        records: Arc<Records>,
         _state: tempfile::TempDir,
     }
 
@@ -1695,6 +1819,7 @@ mod tests {
         let watch = gateways.watch("dev1");
         let restarts = Arc::new(AtomicUsize::new(0));
         let counted = restarts.clone();
+        let records = Arc::new(Records::default());
         let moves = MovesService::new(MovesDeps {
             config,
             db,
@@ -1710,14 +1835,14 @@ mod tests {
                 passwords: Default::default(),
             },
             station: gateways,
-            stations: Arc::new(Records),
+            stations: records.clone(),
             restarter: Arc::new(move || {
                 counted.fetch_add(1, Ordering::Relaxed);
             }),
             timing: MoveTiming { start_ms: 3000, arrival_ms: 3000, poll_ms: 20 },
             payload: pretend_build(),
         });
-        (Computer { moves, watch, settings, secrets, events, restarts, _state: state }, station)
+        (Computer { moves, watch, settings, secrets, events, restarts, records, _state: state }, station)
     }
 
     async fn finished(moves: &MovesService, id: &str) -> MoveJob {
@@ -1753,6 +1878,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -1802,6 +1928,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -1831,6 +1958,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -1859,6 +1987,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -1894,6 +2023,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: true,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -1926,8 +2056,125 @@ mod tests {
             settings_home,
             remove: false,
             replace_home: false,
+            station: None,
             ear_of: None,
         }
+    }
+
+    fn away(station: Option<&str>) -> MoveRequest {
+        MoveRequest {
+            to: MoveTo::Away,
+            address: "127.0.0.1".into(),
+            gateway: None,
+            settings_home: SettingsHome::Station,
+            remove: false,
+            replace_home: false,
+            station: station.map(str::to_string),
+            ear_of: None,
+        }
+    }
+
+    fn mounted(station: &Station) -> bool {
+        let config = station.fs.path("/system/vendor/quasar/quasar.cfg");
+        std::fs::read_to_string(station.fs.path("/proc/mounts"))
+            .unwrap_or_default()
+            .contains(&format!(" {} ", config.display()))
+    }
+
+    /// «Убрать из дома» on a station with a gateway of its own: DuoWave off it by uninstall.sh, the voice back with
+    /// Yandex, a reboot, and the home forgets it — its placement, its key, its record.
+    #[cfg(unix)] // the pretend station runs the station's own voice.sh under sh; Windows has no sh
+    #[tokio::test]
+    async fn away_takes_a_stations_own_gateway_off_it_and_the_home_forgets_it() {
+        let (computer, station) = setup().await;
+        let onto = computer.moves.start(station_server(Some("192.0.2.10:3000"), SettingsHome::Station), None).unwrap();
+        assert_eq!(finished(&computer.moves, &onto.id).await.status, MoveStatus::Done);
+        let key = computer.watch.record().unwrap().home_key_id.unwrap();
+        let reboots = station.system.reboots.load(Ordering::Relaxed);
+
+        let job = computer.moves.start(away(Some("dev1")), None).unwrap();
+        let job = finished(&computer.moves, &job.id).await;
+        assert_eq!(job.status, MoveStatus::Done, "{:?}", job.error);
+        assert_eq!(
+            states(&job),
+            vec![
+                (MoveStep::Check, StepState::Done),
+                (MoveStep::Remove, StepState::Done),
+                (MoveStep::Forget, StepState::Done)
+            ]
+        );
+        let voice = station.fs.voice().unwrap();
+        assert_eq!((voice.url.as_str(), voice.quic.as_str()), (YANDEX_URL, YANDEX_QUIC_URL));
+        assert!(!mounted(&station) && !station.fs.path(DIR).exists(), "nothing of ours on the station");
+        assert!(!station.status().installed);
+        assert_eq!(station.system.reboots.load(Ordering::Relaxed), reboots + 1);
+        assert!(computer.watch.record().is_none());
+        let keys = computer.moves.deps.access.keys.list().unwrap();
+        assert!(keys.iter().any(|entry| entry.id == key && entry.revoked), "its key revoked");
+        assert_eq!(*computer.records.forgotten.lock().unwrap(), vec!["dev1".to_string()]);
+        assert_eq!(computer.restarts.load(Ordering::Relaxed), 0);
+    }
+
+    /// The same on an ear the connect wizard pointed here (live, 06.12: «Убрать» only kept it out, its voice still
+    /// here): the voice back with Yandex, our copy and files gone, the link's gateway cleared, its key kept.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn away_gives_an_ear_its_voice_back_and_takes_our_files_off_it() {
+        let (computer, station) = setup().await;
+        let shell = Shell(station.clone());
+        let here = gateway_addresses(&GatewayHost { host: "192.0.2.10".into(), port: 7780 }, "/uni.ws");
+        computer.moves.deliver(&shell).await.unwrap();
+        computer.moves.run_ok(&shell, &switch_to(&here, false).unwrap(), None).await.unwrap();
+        assert_eq!(station.fs.voice().unwrap(), here, "the ear dials this computer");
+        let link = StationLink {
+            fingerprint: "SHA256:station".into(),
+            original: None,
+            previous: None,
+            gateway: Some(here.url.clone()),
+            device: Some("dev1".into()),
+            connected_at: Some(now_iso()),
+        };
+        computer.settings.set(&STATION_LINKS, &BTreeMap::from([("127.0.0.1".to_string(), link)]), None).unwrap();
+
+        let job = computer.moves.start(away(None), None).unwrap();
+        let job = finished(&computer.moves, &job.id).await;
+        assert_eq!(job.status, MoveStatus::Done, "{:?}", job.error);
+        let voice = station.fs.voice().unwrap();
+        assert_eq!((voice.url.as_str(), voice.quic.as_str()), (YANDEX_URL, YANDEX_QUIC_URL));
+        assert!(!mounted(&station) && !station.fs.path(DIR).exists(), "nothing of ours on the station");
+        assert_eq!(station.system.reboots.load(Ordering::Relaxed), 1);
+        let links = computer.moves.links().unwrap();
+        let kept = &links["127.0.0.1"];
+        assert_eq!((kept.fingerprint.as_str(), &kept.gateway, &kept.connected_at), ("SHA256:station", &None, &None));
+        assert_eq!(*computer.records.forgotten.lock().unwrap(), vec!["dev1".to_string()], "the record by its address");
+    }
+
+    /// A station that answers with another SSH key is not opened: nothing changes on it, the home keeps it.
+    #[tokio::test]
+    async fn away_changes_nothing_on_a_station_it_cannot_open() {
+        let (computer, station) = setup().await;
+        let link = StationLink {
+            fingerprint: "SHA256:another".into(),
+            original: None,
+            previous: None,
+            gateway: None,
+            device: None,
+            connected_at: None,
+        };
+        computer.settings.set(&STATION_LINKS, &BTreeMap::from([("127.0.0.1".to_string(), link)]), None).unwrap();
+        let job = computer.moves.start(away(Some("dev1")), None).unwrap();
+        let job = finished(&computer.moves, &job.id).await;
+        assert_eq!(job.status, MoveStatus::Failed);
+        assert_eq!(
+            states(&job),
+            vec![
+                (MoveStep::Check, StepState::Failed),
+                (MoveStep::Remove, StepState::Pending),
+                (MoveStep::Forget, StepState::Pending)
+            ]
+        );
+        assert!(station.commands.lock().unwrap().is_empty());
+        assert!(computer.records.forgotten.lock().unwrap().is_empty());
     }
 
     fn shopping_list(db: &Db, list: &str) {
@@ -1985,6 +2232,7 @@ mod tests {
                     settings_home,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -2208,6 +2456,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -2221,6 +2470,7 @@ mod tests {
             settings_home: SettingsHome::Station,
             remove: false,
             replace_home: false,
+            station: None,
             ear_of: None,
         };
         let first = computer.moves.start(request.clone(), None).unwrap();
@@ -2244,6 +2494,7 @@ mod tests {
             remove: false,
             replace_home,
             ear_of: None,
+            station: None,
         }
     }
 
@@ -2367,6 +2618,7 @@ mod tests {
             settings_home: SettingsHome::Station,
             remove: false,
             replace_home: false,
+            station: None,
             ear_of: None,
         };
         let (computer, station) = setup().await;
@@ -2399,6 +2651,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,
@@ -2439,6 +2692,7 @@ mod tests {
                     settings_home: SettingsHome::Station,
                     remove: false,
                     replace_home: false,
+                    station: None,
                     ear_of: None,
                 },
                 None,

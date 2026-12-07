@@ -609,6 +609,13 @@ impl Outbox {
     fn insert_via(&self, item: NewItem, state: &str, via: Option<&str>, now: u64) -> Result<Item, Outcome> {
         let id = format!("o-{}", random_hex(8));
         let card = item.card.as_ref().map(Value::to_string);
+        // Its course (docs/plans/course-and-lessons.md): this task's (a turn's words), a work's for a work's news, a
+        // new one for what the home says by itself.
+        let course = crate::course::current().or_else(|| {
+            let work = item.key.strip_prefix("work-").or_else(|| item.source.strip_prefix("work-"))?;
+            crate::course::course_of(&self.db, crate::course::Owner::Work, work)
+        });
+        let course = crate::course::course_or_new(course.as_deref());
         let written = self.db.transaction(|tx| {
             if let Some(idem) = &item.idem {
                 let same: Option<String> = tx
@@ -624,8 +631,8 @@ impl Outbox {
             }
             tx.execute(
                 "INSERT INTO agent_outbox (id, key, source, person, device, why, urgency, text, card, state, chat,
-                     at_time, until_at, idem, fuse, created_at, channel, via, sent_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)",
+                     at_time, until_at, idem, fuse, created_at, channel, via, sent_at, course)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
                 params![
                     id,
                     item.key,
@@ -646,12 +653,18 @@ impl Outbox {
                     item.channel.map(Channel::as_str),
                     via,
                     (state == states::SENT).then_some(now as i64),
+                    course,
                 ],
             )?;
             Ok(Ok(()))
         });
         match written {
-            Ok(Ok(())) => self.get(&id).ok_or(Outcome::Gone),
+            Ok(Ok(())) => {
+                if state == states::SENT {
+                    self.course_event(&id, crate::course::kinds::OUTBOX_SENT, via, None);
+                }
+                self.get(&id).ok_or(Outcome::Gone)
+            }
             Ok(Err(outcome)) => Err(outcome),
             Err(error) => {
                 tracing::warn!(target: "outbox", "an item of {} was not written: {error}", item.source);
@@ -908,6 +921,24 @@ impl Outbox {
         Outcome::Sent(via)
     }
 
+    /// `outbox.sent` or `outbox.held` of an item, in its course.
+    fn course_event(&self, id: &str, kind: &str, via: Option<&str>, reason: Option<&str>) {
+        use crate::course::{self, Event, How, Owner};
+        let course = course::course_of(&self.db, Owner::Outbox, id).unwrap_or_else(|| course::NONE.into());
+        let item = self.get(id);
+        let mut event = Event::new(course, kind, course::DUOWAVE, How::Seen).data(serde_json::json!({
+            "id": id,
+            "key": item.as_ref().map(|item| item.key.clone()),
+            "source": item.as_ref().map(|item| item.source.clone()),
+            "via": via,
+            "reason": reason,
+        }));
+        if let Some(item) = item {
+            event = event.text(item.text);
+        }
+        self.db.course().write(event);
+    }
+
     fn mark(&self, id: &str, state: &str, reason: Option<&str>, via: Option<&str>) {
         let sent = matches!(state, states::SENT | states::NEXT_TALK | states::QUIET).then(|| now_ms() as i64);
         let _ = self.db.with(|c| {
@@ -918,6 +949,11 @@ impl Outbox {
                 params![id, state, reason, via, sent],
             )
         });
+        match state {
+            states::SENT | states::NEXT_TALK => self.course_event(id, crate::course::kinds::OUTBOX_SENT, via, reason),
+            states::QUIET => self.course_event(id, crate::course::kinds::OUTBOX_HELD, via, reason.or(Some("quiet"))),
+            _ => {}
+        }
     }
 
     fn hold(&self, id: &str, until: u64, reason: &str, judge: Option<&str>) {
@@ -928,6 +964,7 @@ impl Outbox {
                 params![id, until as i64, reason, judge],
             )
         });
+        self.course_event(id, crate::course::kinds::OUTBOX_HELD, None, Some(reason));
     }
 
     /// The facts around an item now.

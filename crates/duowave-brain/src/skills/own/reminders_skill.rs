@@ -1,26 +1,26 @@
 //! Our reminders: a scheduler that, when the time comes, speaks on the station without a question (as the debug
 //! API's say). That speech is not yet checked as a reminder (experiment 2), so reminders go to Yandex (its push)
-//! while Yandex is on the route; ROUTES=reminders=own makes them ours.
+//! while Yandex is on the route; ROUTES=reminders=own makes them ours. A reminder is said in the language it was set
+//! in; the replies, in the language of the phrase they answer.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, RwLock};
 use std::time::Duration as StdDuration;
 
 use bytes::Bytes;
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
 use futures::future::BoxFuture;
-use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::alarms_skill::{zoned_clock, DEFAULT_TIMEZONE};
-use super::clock_skill::{say_day_and_time, wall_clock};
+use super::clock_skill::{say_day_and_time, say_in, wall_clock};
 use crate::ear::command::new_timer_id;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands::{self, When, Words};
 use crate::skills::js;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
-use crate::skills::text::{normalize, parse_clock, parse_duration, read_number, say_duration};
 use crate::storage::StateStore;
 use crate::utils::time::now_ms;
 
@@ -30,6 +30,14 @@ pub struct StoredReminder {
     /// When to say it, ms since the epoch.
     pub at: i64,
     pub text: String,
+    /// The language it was set in, and is said in.
+    #[serde(default = "set_in_russian")]
+    pub language: String,
+}
+
+/// The language of a reminder kept before reminders kept theirs: all of those were set in Russian.
+fn set_in_russian() -> String {
+    "ru".to_string()
 }
 
 /// Recorded audio played after the words (a contact's voice message).
@@ -50,16 +58,6 @@ const CHECK_MS: u64 = 15_000;
 /// A reminder the device was offline for is tried this long, then dropped.
 const GIVE_UP_MS: i64 = 6 * 3_600_000;
 
-pub static DURATION_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("^([0-9]+|полчаса|полтора|полторы|час|часа|часов|минуту|минуты|минут|секунду|секунды|секунд|и)$")
-        .expect("a valid pattern")
-});
-pub static CLOCK_WORD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new("^([0-9]+|[0-9]{1,2}:[0-9]{2}|час|часа|часов|утра|вечера|дня|ночи|минут|минуты)$")
-        .expect("a valid pattern")
-});
-pub static ABOUT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(что|чтобы|о|об|про)\s+").expect("a valid pattern"));
-
 /// When and what to remind of.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ParsedReminder {
@@ -77,47 +75,51 @@ fn wall_ms(year: i32, month: u32, day: u32, day_shift: i64, hours: u32, minutes:
         - i64::from(offset_seconds) * 1000
 }
 
-/// "через 5 минут выключить чайник": the time and what to remind of; None without a time.
-pub fn parse_reminder(request: &str, now: DateTime<Utc>, timezone: &str) -> Option<ParsedReminder> {
-    let normalized = normalize(request);
-    let words: Vec<&str> = normalized.split(' ').collect();
-    let is_number = |index: usize| read_number(&words, index).is_some();
+/// The longest «what» the quick rule takes as said; longer speech, with its «как его, погоди», is the model's to
+/// sum up (`quick_request`).
+const QUICK_TEXT_WORDS: usize = 10;
+
+/// The moment of a «when» said at `now` where the station is: a clock time that has passed today is tomorrow's.
+fn moment(when: When, now: DateTime<Utc>, timezone: &str) -> f64 {
     let now_ms = now.timestamp_millis();
-    if words[0] == "через" {
-        let mut end = 1;
-        while end < words.len() && (DURATION_WORD.is_match(words[end]) || is_number(end)) {
-            end += 1;
+    match when {
+        When::After(seconds) => now_ms as f64 + seconds as f64 * 1000.0,
+        When::At { day, clock } => {
+            let wall = zoned_clock(now, timezone);
+            let mut at = wall_ms(wall.year, wall.month, wall.day, day, clock.hours, clock.minutes, wall.offset_seconds);
+            if at <= now_ms && day == 0 {
+                at += 86_400_000;
+            }
+            at as f64
         }
-        let seconds = parse_duration(&words[1..end].join(" ")).filter(|seconds| *seconds > 0)?;
-        let text = ABOUT.replace(&words[end..].join(" "), "").into_owned();
-        if text.is_empty() {
-            return None;
-        }
-        return Some(ParsedReminder { at: now_ms as f64 + seconds as f64 * 1000.0, text });
     }
-    let (start, day_shift) = match words[0] {
-        "завтра" => (1, 1),
-        "сегодня" => (1, 0),
-        _ => (0, 0),
-    };
-    if words.get(start) != Some(&"в") {
-        return None;
-    }
-    let mut end = start + 1;
-    while end < words.len() && (CLOCK_WORD.is_match(words[end]) || is_number(end)) {
-        end += 1;
-    }
-    let time = parse_clock(&words[start + 1..end].join(" "))?;
-    let text = ABOUT.replace(&words[end..].join(" "), "").into_owned();
-    if text.is_empty() {
-        return None;
-    }
-    let clock = zoned_clock(now, timezone);
-    let mut at = wall_ms(clock.year, clock.month, clock.day, day_shift, time.hours, time.minutes, clock.offset_seconds);
-    if at <= now_ms && day_shift == 0 {
-        at += 86_400_000;
-    }
-    Some(ParsedReminder { at: at as f64, text })
+}
+
+/// «через 5 минут выключить чайник», «in ten minutes to turn off the kettle»: the time and what to remind of, by a
+/// pack's words; None without a time. The words around the time that change nothing («где-то», «around») are skipped.
+pub fn parse_reminder_in(words: &Words, request: &str, now: DateTime<Utc>, timezone: &str) -> Option<ParsedReminder> {
+    let read = words.read_request(&words.plain(request))?;
+    Some(ParsedReminder { at: moment(read.when, now, timezone), text: read.text })
+}
+
+/// `parse_reminder_in` by the pack of the request's language (`commands::pack_for_text`).
+pub fn parse_reminder(request: &str, now: DateTime<Utc>, timezone: &str) -> Option<ParsedReminder> {
+    let request = commands::normalize(request);
+    commands::read_as(&request, |words| parse_reminder_in(words, &request, now, timezone))
+}
+
+/// A request the quick rule may take, by a pack's words: a time they read and a short «what». The request with its
+/// time first, as the skill reads it back; none — the model's, which sets the reminder with its tool: a time said some
+/// other way, or speech too long to say back as it is.
+pub fn quick_request_in(words: &Words, request: &str) -> Option<String> {
+    let read = words.read_request(request)?;
+    (read.text.split(' ').count() <= QUICK_TEXT_WORDS).then_some(read.time_first)
+}
+
+/// `quick_request_in` by the pack of the request's language.
+pub fn quick_request(request: &str) -> bool {
+    let request = commands::normalize(request);
+    commands::read_as(&request, |words| quick_request_in(words, &request)).is_some()
 }
 
 pub struct RemindersSkill {
@@ -168,57 +170,76 @@ impl RemindersSkill {
         let device = context.device_tag.as_str();
         let now = context.now;
         let timezone = context.timezone.as_deref().filter(|zone| !zone.is_empty()).unwrap_or(DEFAULT_TIMEZONE);
+        let language = context.language.as_str();
+        let say = |id: &str, slots: &[(&str, &str)]| Outcome::speech(commands::say(language, id, slots));
         Ok(match intent.action.as_str() {
             "set" => {
-                let Some(parsed) = self.parse(&intent.params, now, timezone) else {
-                    return Ok(Outcome::speech(
-                        "Скажите, когда напомнить: например, напомни через десять минут выключить чайник.",
-                    ));
+                let Some(parsed) = self.parse(&intent.params, now, timezone, language) else {
+                    return Ok(say("reminders.ask", &[]));
                 };
                 // A moment no Date holds (any number of hours may be said): the TS's Intl threw «Invalid time
                 // value» for it, though only after keeping the reminder; nothing is kept here.
                 let Some(at) = js::date(parsed.at).map(|moment| moment.timestamp_millis()) else {
                     anyhow::bail!("Invalid time value");
                 };
-                let Some(clock) = at_clock(at, timezone) else { anyhow::bail!("Invalid time value") };
+                let (Some(clock), Some(today)) = (at_clock(at, timezone), wall_clock(now, Some(timezone))) else {
+                    anyhow::bail!("Invalid time value")
+                };
                 let mut reminders = self.store.get(device);
-                reminders.push(StoredReminder { id: new_timer_id(), at, text: parsed.text.clone() });
+                reminders.push(StoredReminder {
+                    id: new_timer_id(),
+                    at,
+                    text: parsed.text.clone(),
+                    language: language.to_string(),
+                });
                 self.store.set(device, reminders);
                 let in_seconds = js::round((at - now.timestamp_millis()) as f64 / 1000.0) as i64;
                 let when = if in_seconds < 6 * 3600 {
-                    format!("через {}", say_duration(in_seconds, true))
+                    say_in(language, in_seconds)
                 } else {
-                    format!("в {}", say_day_and_time(&clock))
+                    say_day_and_time(language, &clock, &today)
                 };
-                Outcome::speech(format!("Хорошо, напомню {when}."))
+                say("reminders.set", &[("when", &when)])
             }
             "list" => {
                 let mut reminders = self.store.get(device);
                 if reminders.is_empty() {
-                    return Ok(Outcome::speech("Напоминаний нет."));
+                    return Ok(say("reminders.none", &[]));
                 }
                 reminders.sort_by_key(|reminder| reminder.at);
+                let today = wall_clock(now, Some(timezone));
                 let said: Option<Vec<String>> = reminders
                     .iter()
                     .map(|reminder| {
-                        let clock = at_clock(reminder.at, timezone)?;
-                        Some(format!("{} — {}", say_day_and_time(&clock), reminder.text))
+                        let when = say_day_and_time(language, &at_clock(reminder.at, timezone)?, today.as_ref()?);
+                        Some(commands::say(language, "reminders.item", &[("when", &when), ("text", &reminder.text)]))
                     })
                     .collect();
                 let Some(said) = said else { anyhow::bail!("Invalid time value") };
-                Outcome::speech(format!("Напоминания: {}.", said.join("; ")))
+                say("reminders.list", &[("items", &said.join(", "))])
             }
             "cancel" => {
                 self.store.set(device, Vec::new());
-                Outcome::speech("Отменила напоминания.")
+                say("reminders.cancelled", &[])
             }
             other => anyhow::bail!("reminders: unknown action {other}"),
         })
     }
 
-    fn parse(&self, params: &Map<String, Value>, now: DateTime<Utc>, timezone: &str) -> Option<ParsedReminder> {
+    /// The reminder of an intent: a request read in the phrase's language (the quick rule's, its time first), or the
+    /// model's text with its seconds, its clock time, its date.
+    fn parse(
+        &self,
+        params: &Map<String, Value>,
+        now: DateTime<Utc>,
+        timezone: &str,
+        language: &str,
+    ) -> Option<ParsedReminder> {
         if let Some(request) = js::string_param(params, "request") {
-            return parse_reminder(request, now, timezone);
+            let request = commands::normalize(request);
+            return commands::pack(language)
+                .and_then(|pack| parse_reminder_in(&pack.words, &request, now, timezone))
+                .or_else(|| parse_reminder(&request, now, timezone));
         }
         let text = js::string_param(params, "text").filter(|text| !text.is_empty())?;
         if let Some(in_seconds) = js::number_param(params, "inSeconds") {
@@ -226,7 +247,8 @@ impl RemindersSkill {
         }
         let at = js::string_param(params, "at")?;
         let Some(date) = js::string_param(params, "date") else {
-            return parse_reminder(&format!("в {at} {text}"), now, timezone);
+            let clock = crate::skills::text::parse_clock(at)?;
+            return Some(ParsedReminder { at: moment(When::At { day: 0, clock }, now, timezone), text: text.into() });
         };
         let numbers =
             |text: &str, separator: char| -> Vec<f64> { text.split(separator).map(js::string_to_number).collect() };
@@ -256,7 +278,8 @@ impl RemindersSkill {
             }
             let mut said = Vec::new();
             for reminder in due {
-                if speaker.say(device.clone(), format!("Напоминаю: {}.", reminder.text), None).await {
+                let text = commands::say(&reminder.language, "reminders.fired", &[("text", &reminder.text)]);
+                if speaker.say(device.clone(), text, None).await {
                     said.push(reminder.id);
                 } else if now - reminder.at > GIVE_UP_MS {
                     tracing::warn!(
@@ -337,6 +360,34 @@ mod tests {
             Some(ParsedReminder { at: utc(2026, 11, 1, 11, 30), text: "позвонить маме".into() })
         );
         assert_eq!(parsed("купить хлеб"), None);
+        // Live (06.12): «где-то» before «в» answered «Скажите, когда напомнить».
+        assert_eq!(
+            parsed("завтра где-то в 12:00 зарегаться в discord"),
+            Some(ParsedReminder { at: utc(2026, 11, 2, 8, 0), text: "зарегаться в discord".into() })
+        );
+        assert_eq!(
+            parsed("завтра часов в 9 утра купить хлеб"),
+            Some(ParsedReminder { at: utc(2026, 11, 2, 5, 0), text: "купить хлеб".into() })
+        );
+        assert_eq!(
+            parsed("примерно через 5 минут выключить чайник"),
+            Some(ParsedReminder { at: base + 300_000.0, text: "выключить чайник".into() })
+        );
+    }
+
+    #[test]
+    fn leaves_to_the_model_what_it_reads_badly() {
+        assert!(quick_request("через минуту выключить чайник"));
+        assert!(quick_request("завтра где-то в 12 зарегаться в discord"));
+        assert!(!quick_request("про счета"), "no time");
+        assert!(!quick_request("к обеду позвонить маме"), "a time said some other way");
+        assert!(
+            !quick_request(
+                "завтра где-то в 12:00 чтобы я сделал этот как его сейчас секунду секунду погоди погоди погоди чтобы \
+                 я зарегался в discord"
+            ),
+            "speech too long to say back as it is"
+        );
     }
 
     struct Station {
@@ -354,19 +405,32 @@ mod tests {
         }
     }
 
+    fn set(params: Value) -> Intent {
+        Intent {
+            capability: CapabilityName::Reminders,
+            action: "set".into(),
+            params: params.as_object().cloned().unwrap(),
+        }
+    }
+
+    fn context(language: &str, now: DateTime<Utc>) -> ExecutionContext {
+        let mut context = ExecutionContext::new("h:test", now);
+        context.timezone = Some("Asia/Dubai".into());
+        context.language = language.into();
+        context
+    }
+
+    fn station(online: bool) -> Arc<Station> {
+        Arc::new(Station { online: AtomicBool::new(online), said: Mutex::new(Vec::new()) })
+    }
+
     #[tokio::test]
     async fn says_a_due_reminder_on_the_station_and_keeps_one_for_an_offline_station() {
         let skill = RemindersSkill::new(StateStore::open(Arc::new(Db::memory()), "reminders"));
-        let station = Arc::new(Station { online: AtomicBool::new(false), said: Mutex::new(Vec::new()) });
+        let station = station(false);
         skill.attach_speaker(Arc::new(station.clone()));
-        let mut context = ExecutionContext::new("h:test", Utc::now() - Duration::seconds(2));
-        context.timezone = Some("Asia/Dubai".into());
-        let intent = Intent {
-            capability: CapabilityName::Reminders,
-            action: "set".into(),
-            params: json!({"text": "выключить чайник", "inSeconds": 1}).as_object().cloned().unwrap(),
-        };
-        let set = skill.execute(&intent, &context).await.unwrap();
+        let context = context("ru", Utc::now() - Duration::seconds(2));
+        let set = skill.execute(&set(json!({"text": "выключить чайник", "inSeconds": 1})), &context).await.unwrap();
         assert_eq!(set.speech.as_deref(), Some("Хорошо, напомню через 1 секунду."));
         skill.deliver().await;
         assert_eq!(skill.store.get("h:test").len(), 1);
@@ -380,38 +444,95 @@ mod tests {
     #[tokio::test]
     async fn lists_and_cancels_with_the_day_and_time_where_the_station_is() {
         let skill = RemindersSkill::new(StateStore::open(Arc::new(Db::memory()), "reminders"));
-        let mut context = ExecutionContext::new("h:test", now());
-        context.timezone = Some("Asia/Dubai".into());
-        let set = |params: Value| Intent {
-            capability: CapabilityName::Reminders,
-            action: "set".into(),
-            params: params.as_object().cloned().unwrap(),
-        };
-        let later = skill.execute(&set(json!({"request": "завтра в 9 утра купить хлеб"})), &context).await.unwrap();
-        assert_eq!(later.speech.as_deref(), Some("Хорошо, напомню в 2 ноября в 09:00."));
+        let context = context("ru", now());
+        let said = |outcome: anyhow::Result<Outcome>| outcome.unwrap().speech.unwrap_or_default();
+        let tomorrow = skill.execute(&set(json!({"request": "завтра в 9 утра купить хлеб"})), &context).await;
+        assert_eq!(said(tomorrow), "Хорошо, напомню завтра в 09:00.");
         let dated =
             skill.execute(&set(json!({"text": "полить цветы", "at": "15:30", "date": "2026-11-01"})), &context).await;
-        assert_eq!(dated.unwrap().speech.as_deref(), Some("Хорошо, напомню через 1 час 30 минут."));
-        let list = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await.unwrap();
-        assert_eq!(
-            list.speech.as_deref(),
-            Some("Напоминания: 1 ноября в 15:30 — полить цветы; 2 ноября в 09:00 — купить хлеб.")
-        );
-        let cancel = skill.execute(&Intent::new(CapabilityName::Reminders, "cancel"), &context).await.unwrap();
-        assert_eq!(cancel.speech.as_deref(), Some("Отменила напоминания."));
+        assert_eq!(said(dated), "Хорошо, напомню через 1 час 30 минут.");
+        let tonight = skill.execute(&set(json!({"text": "закрыть окна", "at": "23:00"})), &context).await;
+        assert_eq!(said(tonight), "Хорошо, напомню в 23:00.");
+        let list = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await;
+        assert_eq!(said(list), "Напоминания: в 15:30 полить цветы, в 23:00 закрыть окна, завтра в 09:00 купить хлеб.");
+        let cancel = skill.execute(&Intent::new(CapabilityName::Reminders, "cancel"), &context).await;
+        assert_eq!(said(cancel), "Напоминания отменены.");
         assert!(skill.store.get("h:test").is_empty());
+        let none = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await;
+        assert_eq!(said(none), "Напоминаний нет.");
+        let unread = skill.execute(&set(json!({"request": "купить хлеб"})), &context).await;
+        assert_eq!(said(unread), "Скажите, когда напомнить: например, напомни через десять минут выключить чайник.");
+    }
+
+    #[tokio::test]
+    async fn sets_lists_and_cancels_in_english() {
+        let skill = RemindersSkill::new(StateStore::open(Arc::new(Db::memory()), "reminders"));
+        let context = context("en", now());
+        let said = |outcome: anyhow::Result<Outcome>| outcome.unwrap().speech.unwrap_or_default();
+        let tomorrow = skill.execute(&set(json!({"request": "tomorrow at 9 am to buy bread"})), &context).await;
+        assert_eq!(said(tomorrow), "OK, I'll remind you tomorrow at 09:00.");
+        let soon = skill.execute(&set(json!({"request": "in ten minutes to turn off the kettle"})), &context).await;
+        assert_eq!(said(soon), "OK, I'll remind you in 10 minutes.");
+        let far =
+            skill.execute(&set(json!({"text": "pay the bills", "at": "10:00", "date": "2026-11-20"})), &context).await;
+        assert_eq!(said(far), "OK, I'll remind you on November 20 at 10:00.");
+        let list = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await;
+        assert_eq!(
+            said(list),
+            "Reminders: turn off the kettle at 14:10, buy bread tomorrow at 09:00, pay the bills on November 20 at 10:00."
+        );
+        assert!(skill.store.get("h:test").iter().all(|reminder| reminder.language == "en"));
+        let cancel = skill.execute(&Intent::new(CapabilityName::Reminders, "cancel"), &context).await;
+        assert_eq!(said(cancel), "Reminders cancelled.");
+        let none = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await;
+        assert_eq!(said(none), "You have no reminders.");
+        let unread = skill.execute(&set(json!({"request": "buy bread"})), &context).await;
+        assert_eq!(
+            said(unread),
+            "When should I remind you? For example: remind me in ten minutes to turn off the kettle."
+        );
+    }
+
+    /// The plan's check: a reminder set in English fires in English after a restart; one kept before reminders kept
+    /// their language fires in Russian.
+    #[tokio::test]
+    async fn a_reminder_fires_in_the_language_it_was_set_in_after_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let db = Arc::new(Db::open(Some(dir.path())).unwrap());
+            let skill = RemindersSkill::new(StateStore::open(db.clone(), "reminders"));
+            let context = context("en", Utc::now() - Duration::seconds(2));
+            let set = skill.execute(&set(json!({"request": "in 1 second to turn off the kettle"})), &context).await;
+            assert_eq!(set.unwrap().speech.as_deref(), Some("OK, I'll remind you in 1 second."));
+            let old: StateStore<Value> = StateStore::open(db, "reminders");
+            let mut kept = old.get("h:test");
+            kept.push(json!({"id": "r-old", "at": 0, "text": "полить цветы"}));
+            old.set("h:test", kept);
+        }
+        let db = Arc::new(Db::open(Some(dir.path())).unwrap());
+        let skill = RemindersSkill::new(StateStore::open(db, "reminders"));
+        let station = station(true);
+        skill.attach_speaker(Arc::new(station.clone()));
+        skill.deliver().await;
+        assert_eq!(*station.said.lock().unwrap(), ["Reminder: turn off the kettle.", "Напоминаю: полить цветы."]);
+        assert!(skill.store.get("h:test").is_empty());
+    }
+
+    #[test]
+    fn every_reminders_reply_is_in_both_built_in_packs() {
+        for language in ["ru", "en"] {
+            let pack = commands::pack(language).unwrap();
+            for id in ["ask", "set", "none", "list", "item", "cancelled", "fired"] {
+                assert!(pack.say.line(&format!("reminders.{id}")).is_some(), "{language}: reminders.{id}");
+            }
+        }
     }
 
     #[tokio::test]
     async fn fails_a_reminder_no_date_holds_as_the_ts_did_and_keeps_nothing() {
         let skill = RemindersSkill::new(StateStore::open(Arc::new(Db::memory()), "reminders"));
-        let mut context = ExecutionContext::new("h:test", now());
+        let mut context = context("ru", now());
         context.timezone = Some("Europe/Moscow".into());
-        let set = |params: Value| Intent {
-            capability: CapabilityName::Reminders,
-            action: "set".into(),
-            params: params.as_object().cloned().unwrap(),
-        };
         // An hour before chrono's last moment, which Moscow's clock has passed.
         let edge = DateTime::<Utc>::MAX_UTC.timestamp() - 3600 - now().timestamp();
         let requests = [
@@ -431,6 +552,6 @@ mod tests {
         assert!(skill.store.get("h:test").is_empty());
         // A long way off, but a Date: the day and the time, as before.
         let later = skill.execute(&set(json!({"request": "через 2000000 часов выпить чай"})), &context).await;
-        assert_eq!(later.unwrap().speech.as_deref(), Some("Хорошо, напомню в 29 декабря в 21:00."));
+        assert_eq!(later.unwrap().speech.as_deref(), Some("Хорошо, напомню 29 декабря в 21:00."));
     }
 }

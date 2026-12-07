@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { AccessCatalog, AgentByVoice, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, Person, Role, api, can, problemOf, sessionStore } from '../api';
+import { AccessCatalog, AgentByVoice, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, Person, Role, SpeechLanguage, api, can, problemOf, sessionStore } from '../api';
 import { busChanged, useBusVersion } from '../bus/state';
 import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '../bus/words';
 import { LANGUAGES, languageInfo, setLanguage, tr, useLanguage } from '../i18n';
@@ -62,42 +62,48 @@ export function LookSections() {
 // ─── «Оформление» ────────────────────────────────────────────────
 
 /**
- * «Язык»: the panel's language on this device and the home's — the apps, schedules and notices speak it. Whoever may
- * change the settings changes both by the choice.
+ * «Язык»: the panel's language on this device (ru, en), and the home's speech language — the speech packs' languages
+ * (docs/plans/multilingual-speech.md): DuoWave answers in it when a phrase's language is unclear, and the apps,
+ * schedules and notices speak it. Only whoever may change the settings changes the home's. A draft pack is listed like
+ * a checked one (owner, 07.12): the status stays in the data.
  */
 function Language() {
     const t = tr.settings;
     const current = useLanguage();
     const mayEdit = can('settings.edit');
     const [household, setHousehold] = useState<string | null | undefined>(undefined);
+    const [speech, setSpeech] = useState<SpeechLanguage[]>([]);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
         let alive = true;
         api.language().then(
-            (answer) => alive && setHousehold(answer.language),
+            (answer) => {
+                if (!alive) return;
+                setHousehold(answer.language);
+                setSpeech(answer.speech ?? []);
+            },
             () => alive && setHousehold(undefined),
         );
         return () => {
             alive = false;
         };
     }, []);
-    const picked = async (code: string): Promise<void> => {
+    const pickSpeech = async (code: string): Promise<void> => {
         setProblem(null);
-        if (!mayEdit || household === code) return;
+        if (!mayEdit || !code || household === code) return;
         try {
-            setHousehold((await api.setLanguage(code)).language);
+            const answer = await api.setLanguage(code);
+            setHousehold(answer.language);
+            if (answer.speech) setSpeech(answer.speech);
         } catch (error) {
             setProblem(problemOf(error));
         }
     };
-    const choose = (code: string): void => {
-        void setLanguage(code).then(() => picked(code));
-    };
-    const householdName = household ? (languageInfo(household)?.name ?? household) : null;
+    const choices = household && !speech.some((language) => language.code === household) ? [...speech, { code: household, status: 'checked' as const }] : speech;
     return (
         <Section title={t.languageTitle} aside={t.languageWhere}>
             {LANGUAGES.length > 4 ? (
-                <Select aria-label={t.languageLabel} value={current} onChange={(event) => choose((event.currentTarget as HTMLSelectElement).value)}>
+                <Select aria-label={t.languageLabel} value={current} onChange={(event) => void setLanguage((event.currentTarget as HTMLSelectElement).value)}>
                     {LANGUAGES.map((language) => (
                         <option key={language.code} value={language.code} lang={language.code}>
                             {language.name}
@@ -110,18 +116,43 @@ function Language() {
                     label={t.languageLabel}
                     value={current}
                     items={LANGUAGES.map((language) => ({ id: language.code, label: <span lang={language.code}>{language.name}</span>, aria: language.name }))}
-                    onChange={choose}
+                    onChange={(code) => void setLanguage(code)}
                 />
             )}
-            <p class="k-sub">{householdName && household !== current ? t.householdDiffers(householdName) : mayEdit ? t.householdFollows : t.householdOnlyAdmin}</p>
-            {mayEdit && household && household !== current && (
-                <div>
-                    <Button onClick={() => void picked(current)}>{t.makeHousehold(languageInfo(current)?.name ?? current)}</Button>
-                </div>
+            <p class="k-sub">{t.panelLanguageAbout}</p>
+            {mayEdit ? (
+                <Field label={t.speechLabel}>
+                    {(id) => (
+                        <Select id={id} value={household ?? ''} onChange={(event) => void pickSpeech((event.currentTarget as HTMLSelectElement).value)}>
+                            {!household && <option value="">{t.speechUnset}</option>}
+                            {choices.map((language) => (
+                                <option key={language.code} value={language.code} lang={language.code}>
+                                    {ownName(language.code)}
+                                </option>
+                            ))}
+                        </Select>
+                    )}
+                </Field>
+            ) : (
+                household && <p class="k-sub">{t.speechOnlyAdmin(ownName(household))}</p>
             )}
+            <p class="k-sub">{t.speechAbout}</p>
             {problem && <Note tone="danger">{problem}</Note>}
         </Section>
     );
+}
+
+/** A language by its own name: «Türkçe», «हिन्दी»; the panel's list first, then the browser's names. */
+function ownName(code: string): string {
+    const known = languageInfo(code)?.name;
+    if (known) return known;
+    try {
+        const name = new Intl.DisplayNames([code], { type: 'language' }).of(code);
+        if (name && name !== code) return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+    } catch {
+        // An old browser without language names: the code.
+    }
+    return code;
 }
 
 /**

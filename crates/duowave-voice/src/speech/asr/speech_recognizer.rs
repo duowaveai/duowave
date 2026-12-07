@@ -18,6 +18,19 @@ pub trait SpeechRecognizer: Send + Sync {
         sample_rate: u32,
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<String>>;
+    /// Recognizes a spoken command with the language the engine heard, when it tells one: the language of the phrase
+    /// (docs/plans/multilingual-speech.md). One that cannot tell answers the text alone, with no language.
+    fn recognize_spoken<'a>(
+        &'a self,
+        pcm: &'a [i16],
+        sample_rate: u32,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<super::Heard>> {
+        Box::pin(async move {
+            let text = self.recognize(pcm, sample_rate, cancel).await?;
+            Ok(super::Heard { text, language: None, words: Vec::new() })
+        })
+    }
     /// Recognizes with each word's time and the language, where the engine can tell them (the hearing for apps,
     /// `system/hearing` → `recognize`); one that cannot answers the text alone, without words.
     fn recognize_heard<'a>(

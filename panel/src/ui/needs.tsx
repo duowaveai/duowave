@@ -181,7 +181,8 @@ export interface NeedsAsk {
  * Ход «нужна модель»: открыть окно, «Скачать и включить» (повтор с install), «всё равно» при памяти впритык,
  * «переснять из записей», запасной голос. dialog — окно поверх экрана, body — то же внутри своего окна (мастер).
  */
-export function useNeedsFlow(onDone: (message: string) => void) {
+/** `at` — the gateway an own voice is taken again at (`Models.api`: this computer's own past the pass, or the home's). */
+export function useNeedsFlow(onDone: (message: string) => void, at: typeof api = api) {
     const [ask, setAsk] = useState<NeedsAsk | null>(null);
     const [busy, setBusy] = useState<NeedsBusy>(null);
     const [error, setError] = useState<string | null>(null);
@@ -259,7 +260,7 @@ export function useNeedsFlow(onDone: (message: string) => void) {
         onFallback: ask.fallback ? () => void run('fallback', () => ask.onFallback?.(), tr.ui.meanwhileSpeaks(ask.fallback ?? '')) : undefined,
         onReimprint: ask.ownId
             ? (engine: string) =>
-                  void run('reimprint', () => api.reimprintVoice(ask.ownId!, engine), tr.ui.reimprinting)
+                  void run('reimprint', () => at.reimprintVoice(ask.ownId!, engine), tr.ui.reimprinting)
             : undefined,
         picker: plan ? <EnginePicker plan={plan} engine={engine} onSelect={pick} /> : undefined,
         blocked: !!plan && !(picked && fitsDisk(picked)),

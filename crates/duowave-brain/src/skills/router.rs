@@ -12,7 +12,7 @@ use serde_json::Value;
 use super::capabilities::{is_capability, CapabilityName, Intent};
 use super::js;
 use super::quick_commands::{
-    choose_profile, looks_like_command, match_heard, match_play_anything, match_quick_command, match_while_busy,
+    choose_profile_in, looks_like_command_in, match_heard, match_play_anything, match_quick_command, match_while_busy,
     match_while_playing, QuickMatch,
 };
 use super::routes::{RouteStep, RouteTable};
@@ -86,6 +86,8 @@ pub struct RouteInput {
     /// Who spoke: a capability they may not use is not served, whoever could serve it.
     pub principal: Option<Principal>,
     pub model: ModelState,
+    /// The language the recognizer heard the phrase in, when it told one (docs/plans/multilingual-speech.md).
+    pub heard_language: Option<String>,
     /// Milliseconds since the epoch.
     pub now: u64,
 }
@@ -205,6 +207,8 @@ pub enum Decision {
         source: IntentSource,
         rule: Option<&'static str>,
         resolution: Resolution,
+        /// The language of the pack whose rule took the phrase, when one did.
+        language: Option<String>,
     },
     /// The request goes on in a Yandex dialog (a skill, a clarifying question) as it is.
     YandexDialog {
@@ -319,7 +323,13 @@ impl Router {
                 let mut intent = Intent::new(continuation.capability, "continue");
                 intent.params.insert("text".into(), input.text.clone().into());
                 let resolution = self.resolve(&intent, input.yandex_available, input.principal.as_ref());
-                return Decision::Intent { intent, source: IntentSource::Continuation, rule: None, resolution };
+                return Decision::Intent {
+                    intent,
+                    source: IntentSource::Continuation,
+                    rule: None,
+                    resolution,
+                    language: None,
+                };
             }
         }
         let playing = input.device_state.as_ref().and_then(|state| state.player.as_ref()).map(|player| player.state)
@@ -336,7 +346,13 @@ impl Router {
         if let Some(quick) = quick {
             let intent = self.rewrite(&quick.intent, input);
             let resolution = self.resolve(&intent, input.yandex_available, input.principal.as_ref());
-            return Decision::Intent { intent, source: IntentSource::Quick, rule: Some(quick.rule), resolution };
+            return Decision::Intent {
+                intent,
+                source: IntentSource::Quick,
+                rule: Some(quick.rule),
+                resolution,
+                language: quick.language,
+            };
         }
         if let Some(principal) = &input.principal {
             if !can(Some(principal), &use_of(CapabilityName::Chat)) {
@@ -344,8 +360,9 @@ impl Router {
             }
         }
         if input.model.enabled {
-            let command = input.model.tools && looks_like_command(&input.text);
-            let profile = choose_profile(&input.text, command);
+            let language = crate::locale::of_phrase(None, input.heard_language.as_deref(), &input.text);
+            let command = input.model.tools && looks_like_command_in(&language, &input.text);
+            let profile = choose_profile_in(&language, &input.text, command);
             // Judged for the profile the question needs: a smart question with only the smart model away goes too.
             if input.model.to_alice(profile) && input.yandex_available {
                 return Decision::ModelAway;
@@ -516,7 +533,7 @@ mod tests {
     /// The rule and the intent of a quick decision.
     fn quick(decision: &Decision) -> Option<(&'static str, &Intent, &Resolution)> {
         match decision {
-            Decision::Intent { source: IntentSource::Quick, rule: Some(rule), intent, resolution } => {
+            Decision::Intent { source: IntentSource::Quick, rule: Some(rule), intent, resolution, .. } => {
                 Some((rule, intent, resolution))
             }
             _ => None,
@@ -798,7 +815,7 @@ mod tests {
             self.0.iter().find(|(start, _)| normalized.starts_with(start)).map(|(_, capability)| {
                 let mut intent = Intent::new(*capability, "plugin");
                 intent.params.insert(EXECUTOR.into(), json!("plugins"));
-                QuickMatch { intent, rule: "plugin:test" }
+                QuickMatch::new(intent, "plugin:test")
             })
         }
     }

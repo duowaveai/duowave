@@ -163,8 +163,22 @@ const device: Translation<typeof ru> = {
     giveVoiceDone: 'The voice is with the speaker. To undo: «Bring the voice back to DuoWave».',
     voiceBackDone: 'The voice is with DuoWave again.',
     removeSpeakerTitle: (name) => `Remove «${name}» from the home?`,
-    removeSpeakerText: 'DuoWave unlinks the speaker and returns it to stock. Music and the smart home stay with the speaker.',
+    removeSpeakerText:
+        'DuoWave gives the speaker its stock voice back, takes everything of its own off it and restarts it, then forgets it in the home. Music and the smart home stay with the speaker.',
     removeSpeakerOk: 'Remove',
+    keepOutTitle: (name) => `Keep «${name}» out?`,
+    keepOutText:
+        'The speaker cannot be reached over SSH, so it cannot be returned to stock from here. DuoWave stops answering it at once, and the speaker stays silent while its voice comes here.',
+    keepOutOk: 'Keep out',
+    keepOutOnly: 'Only keep it out',
+    keepOutOnlySub: 'The speaker stays silent while its voice comes here',
+    phrasesTitle: 'Give it back by voice',
+    phrasesLead:
+        'If the panel is out of reach, say one of these phrases to the speaker, whole and in Russian. It works while the speaker is connected to DuoWave.',
+    phraseGiveBack: '«Алиса, аварийный возврат к Яндексу»',
+    phraseGiveBackSub: 'The speaker’s voice goes back to stock, it restarts and is the usual assistant in a minute. DuoWave stays on it.',
+    phraseYandexMode: '«Алиса, переведи шлюз в режим Яндекса»',
+    phraseYandexModeSub: 'The stock assistant answers everything in the whole home at once, no restart. Switch back in the panel.',
     removeHubSpeaker: 'Return the speaker to stock',
 
     wordSection: 'Wake word',

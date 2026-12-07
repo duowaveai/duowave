@@ -1,0 +1,43 @@
+{
+  "language": "fr",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": [
+    "pas ça",
+    "ce n'est pas ce que j'ai demandé",
+    "c'est pas ce que j'ai demandé",
+    "pas ce que je voulais",
+    "tu t'es trompé",
+    "tu as mal compris",
+    "faux",
+    "non je voulais dire"
+  ],
+  "groups": {
+    "weather": ["météo", "temps", "pluie", "neige", "degrés", "prévisions", "parapluie"],
+    "news": ["actualités", "infos", "nouvelles"],
+    "smart_home": ["lumière", "lampe", "prise", "maison connectée", "climatisation", "chauffage"],
+    "reminders": ["rappelle", "rappel"],
+    "games": ["jeu", "jouer", "devinette"],
+    "yandex": ["compétence", "yandex"],
+    "memory": ["retiens", "mémorise", "oublie", "qu'est-ce que tu retiens", "que sais-tu de moi"],
+    "works": ["widget", "crée un jeu", "application", "écris une compétence", "sur le bureau", "essayer"],
+    "calendar": ["calendrier", "réunion", "emploi du temps", "demain j'ai", "qu'est-ce que j'ai"],
+    "timers": ["minuteur", "chronomètre"],
+    "alarms": ["réveil", "réveille-moi"],
+    "volume": ["plus fort", "moins fort", "volume", "son"],
+    "playback": ["pause", "reprends", "suivant", "précédent", "arrête la musique"],
+    "radio": ["radio"],
+    "music": ["musique", "chanson", "lance le morceau", "playlist"],
+    "tales": ["conte", "histoire"]
+  },
+  "yes": ["oui", "ouais", "bien sûr", "d'accord", "vas-y", "fais-le", "oui s'il te plaît", "oui merci", "c'est ça"],
+  "no": ["non", "non merci", "ne le fais pas", "annule", "arrête", "pas maintenant"],
+  "hands": {
+    "ask_first": "Demande d'abord à la personne : dis ce que tu vas faire et demande « oui » ou « non ». Ne le rappelle pas tant qu'elle n'a pas répondu.",
+    "done": "C'est fait.",
+    "refused": "D'accord, je n'en fais rien.",
+    "no_answer": "L'appareil n'a pas répondu.",
+    "no_device": "Il n'y a pas d'appareil de ce genre ici."
+  }
+}

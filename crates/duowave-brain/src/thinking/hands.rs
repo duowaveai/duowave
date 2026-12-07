@@ -344,7 +344,7 @@ impl Place {
         let args = json!({ "question": question, "phrase": self.phrase.text });
         let device = self.phrase.place.device.clone();
         let done = send(&self.out, &self.calls, &device, crate::door::hands::ASK_ASSISTANT, args, ASSISTANT_MS).await;
-        let words = super::words::of(self.phrase.lang.as_deref().unwrap_or("ru"));
+        let words = super::words::of_phrase(self.phrase.lang.as_deref(), &self.phrase.text);
         Some(outcome_of(&done, words))
     }
 
@@ -354,7 +354,7 @@ impl Place {
         let Some(hand) = self.hand_of(&call.name) else {
             return ToolOutcome::error(format!("error: {} is not a hand of this place", call.name));
         };
-        let words = super::words::of(self.phrase.lang.as_deref().unwrap_or("ru"));
+        let words = super::words::of_phrase(self.phrase.lang.as_deref(), &self.phrase.text);
         let mut args = Map::clone(&call.input);
         let room = args.remove("room").and_then(|room| room.as_str().map(str::to_string));
         let Some(device) = target(&self.phrase, &self.devices, &hand.group, room.as_deref()) else {
@@ -484,6 +484,7 @@ pub fn context_on(
         media_base_url: known.media_base_url,
         cancel: cancel.clone(),
         speaker: Some(principal.clone()),
+        language: crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text),
         ..crate::skills::skill::ExecutionContext::new(device, chrono::Utc::now())
     }
 }
@@ -600,7 +601,7 @@ pub async fn skill_turn(
     let trip = crate::talk::journal(parts, turn, &origin, quick.intent.capability.as_str(), "quick");
     out.begun(&trip.id(), "home");
     let context = context_on(parts, &quick.device, phrase, principal, cancel);
-    let pack = crate::talk::pack::of(parts.talk.lang(&phrase.place.device));
+    let pack = crate::talk::pack::of(context.language.as_str());
     let outcome = match quick.skill.execute(&quick.intent, &context).await {
         Ok(outcome) => outcome,
         Err(error) => {

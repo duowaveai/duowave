@@ -985,6 +985,8 @@ impl PluginHost {
                     settings,
                     cards,
                     waits,
+                    // Keys a service refused since they were saved: the tiles say so (key_refusal.rs).
+                    refused: super::key_refusal::of(&plugin.id).into_keys().collect(),
                 })
             })
             .collect()
@@ -1148,8 +1150,9 @@ impl PluginHost {
         if let Some(tasks) = self.long_tasks.get() {
             tasks.forget_app(id);
         }
-        // Its keys go with it.
+        // Its keys go with it, and their refusal marks.
         self.secrets.delete_all(&crate::secrets::plugin_secrets(id))?;
+        super::key_refusal::forget(id);
         Ok(())
     }
 
@@ -1402,12 +1405,22 @@ impl PluginHost {
             let title = plugin.active().map(|package| package.manifest.title.clone()).unwrap_or_else(|| id.to_string());
             return Err(PluginError::Unavailable(self.face_trouble(id, &title, home, failed_there)));
         }
+        let since = crate::utils::time::now_ms();
         let result = match self.instance(&plugin).await {
             Ok(instance) => instance.call(function, input, kind).await,
             Err(PluginError::NoRoom(why)) if away => {
                 Err(PluginError::NoRoom(crate::tr!("недоступно, пока компьютер не на связи: {why}", why = why)))
             }
             Err(error) => Err(error),
+        };
+        // It threw after a service refused one of its keys in this call: the refusal's words, not the raw error
+        // (key_refusal.rs, docs/plans/app-key-rights.md).
+        let result = match result {
+            Err(PluginError::Script(why)) => match super::key_refusal::since(id, since) {
+                Some(refusal) => Err(PluginError::Script(refusal.text)),
+                None => Err(PluginError::Script(why)),
+            },
+            other => other,
         };
         let how = match kind {
             CallKind::Voice => crate::tr!("фраза"),
@@ -2665,6 +2678,8 @@ impl PluginHost {
         }
         for (key, value) in &checked.private {
             self.secrets.set(&crate::secrets::plugin_secret(id, key), value.as_deref())?;
+            // A new key: the old one's refusal mark goes (key_refusal.rs).
+            super::key_refusal::clear(id, key);
         }
         let mut stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
         let mut own = stored.remove(id).unwrap_or_default();
@@ -3020,6 +3035,8 @@ impl PluginHost {
                 manifest.settings_shown(Some(&manifest.stored_with_secrets(stored.get(&plugin.id), &self.secrets)))
             })
             .unwrap_or_default();
+        // The keys a service refused since they were saved (key_refusal.rs).
+        let refusals = super::key_refusal::of(&plugin.id);
         let state = if self.config.disabled {
             "safeMode"
         } else if !enabled {
@@ -3132,7 +3149,11 @@ impl PluginHost {
                     manifest
                         .settings_in(&languages)
                         .into_iter()
-                        .map(|spec| SettingView { value: values.get(&spec.key).cloned(), spec })
+                        .map(|spec| SettingView {
+                            value: values.get(&spec.key).cloned(),
+                            refused: refusals.get(&spec.key).cloned(),
+                            spec,
+                        })
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -3439,6 +3460,9 @@ pub struct PanelPart {
     /// The settings it needs that nobody filled in yet (a key): its tiles say «ждёт ключ».
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<String>,
+    /// Its keys a service refused since they were saved (setting keys): the tiles say «ключ отказал».
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 /// A theme of a package, for the panel's choice.
@@ -3479,7 +3503,7 @@ impl ExtraRules for PluginHost {
             intent.params.insert("plugin".into(), json!(rule.plugin));
             intent.params.insert("handler".into(), json!(rule.handler));
             intent.params.insert("slots".into(), Value::Object(slots));
-            Some(QuickMatch { intent, rule: rule.name })
+            Some(QuickMatch::new(intent, rule.name))
         })
     }
 }
@@ -3509,6 +3533,9 @@ pub struct SettingView {
     #[serde(flatten)]
     pub spec: SettingSpec,
     pub value: Option<Value>,
+    /// A service refused this key since it was saved (key_refusal.rs): when, and the words for the person.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<super::key_refusal::Refusal>,
 }
 
 /// A package as the panel shows it.

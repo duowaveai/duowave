@@ -203,6 +203,7 @@ async fn run(
         text: deps.text.clone(),
         cancel,
         speaker: Some(deps.principal.clone()),
+        language: crate::locale::of_phrase(None, None, &deps.text),
         ..ExecutionContext::new(COMPUTER, chrono::Utc::now())
     };
     let outcome = skill.execute(&intent, &context).await?;

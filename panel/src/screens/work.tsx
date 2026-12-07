@@ -16,17 +16,18 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkView, api, problemOf } from '../api';
+import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
 import { openFace, takeWorkFrom } from '../face/state';
 import { formatDate, tr } from '../i18n';
 import { Back } from '../kit/frame';
-import { Button, Card, Chip, Chips, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
+import { Button, Card, CardHead, Chip, Chips, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
 import { usePoll } from '../poll';
 import { elapsed, useSecondTick } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { dealsMoney, moneyOf, outcomeWord, reasonWord, seatWord } from './spend';
 import { AgentLog } from './workshop';
+import { CourseStory } from './work-course';
 import { Journal, useFolderRuns } from './work-journal';
 import {
     AnswerButtons,
@@ -179,6 +180,10 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
     const mayGoOn = folder && ['interrupted', 'stopped', 'unfinished', 'failed'].includes(work.state);
     // «Открыть в bb»: работу системы — в ней самой, её командой на компьютере, где она стоит (проверка руками 27.11).
     const openIn = useOpenIn(work.system);
+    // «Передать…» (docs/plans/course-and-lessons.md, section 3): a work in a folder or a system's, to another system or
+    // agent, any time. The new work gets the brief, this one stops.
+    const mayHand = folder || work.kind === 'system';
+    const [handOpen, setHandOpen] = useState(false);
     const act = (key: string, job: () => Promise<{ said: string }>) => {
         setBusy(key);
         setSaid(null);
@@ -245,7 +250,7 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
                     />
                 </Card>
             )}
-            {(going || queued || mayAdd || mayGoOn || openIn) && !noteOpen && (
+            {(going || queued || mayAdd || mayGoOn || openIn || mayHand) && !noteOpen && !handOpen && (
                 <div class="k-card-actions">
                     {mayGoOn && (
                         <Button kind="dark" busy={busy === 'goOn'} disabled={busy !== null} onClick={() => act('goOn', () => goOn(work, (id) => panel.go('works', id)))}>
@@ -267,7 +272,23 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
                             {tr.router.addNote}
                         </Button>
                     )}
+                    {mayHand && (
+                        <Button kind="outline" disabled={busy !== null} onClick={() => setHandOpen(true)}>
+                            {tr.router.hand}
+                        </Button>
+                    )}
                 </div>
+            )}
+            {handOpen && (
+                <HandPicker
+                    work={work}
+                    busy={busy}
+                    onPick={(to) => {
+                        setHandOpen(false);
+                        act('hand', () => handTo(work.id, to));
+                    }}
+                    onCancel={() => setHandOpen(false)}
+                />
             )}
             {noteOpen && (
                 <form
@@ -324,6 +345,49 @@ async function goOn(work: WorkView, open: (id: string) => void): Promise<{ said:
     return reply;
 }
 
+/** «Передать…»: who can take the work now (systems of works that take a brief, the panel's agents), one button each. */
+function HandPicker({ work, busy, onPick, onCancel }: { work: WorkView; busy: string | null; onPick: (to: string) => void; onCancel: () => void }) {
+    const [takers, setTakers] = useState<WorkTaker[] | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        const abort = new AbortController();
+        api.workTakers(work.id, abort.signal)
+            .then((answer) => !abort.signal.aborted && setTakers(answer.takers))
+            .catch((e) => !abort.signal.aborted && setProblem(problemOf(e)));
+        return () => abort.abort();
+    }, [work.id]);
+    return (
+        <Card label={tr.router.handTitle}>
+            <CardHead title={tr.router.handTitle} sub={tr.router.handAbout} />
+            {problem && <Note tone="warn">{problem}</Note>}
+            {!takers ? (
+                !problem && <SkeletonRows rows={2} label={tr.router.reading} />
+            ) : takers.length === 0 ? (
+                <Note>{tr.router.handNone}</Note>
+            ) : null}
+            <div class="k-card-actions">
+                {(takers ?? []).map((taker, at) => (
+                    <Button key={taker.id} kind={at === 0 ? 'dark' : 'outline'} disabled={busy !== null} onClick={() => onPick(taker.id)}>
+                        {taker.title}
+                    </Button>
+                ))}
+                <Button disabled={busy !== null} onClick={onCancel}>
+                    {tr.router.handCancel}
+                </Button>
+            </div>
+        </Card>
+    );
+}
+
+/** Hands a work over; a system in the cloud asks first, and «Отдать» sends the same with `cloud`. */
+async function handTo(id: string, to: string): Promise<{ said: string }> {
+    const reply = await api.workHand(id, to);
+    if (reply.asks !== 'cloud') return reply;
+    const sure = await ask({ title: reply.said, ok: tr.router.handCloudOk });
+    if (!sure) return { said: tr.router.handKept };
+    return api.workHand(id, to, true);
+}
+
 // ─── «Ход» ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Где просили: этот компьютер или колонка по имени. */
@@ -368,6 +432,7 @@ function Progress({ work }: { work: WorkView }) {
                 </Section>
             )}
             <Result work={work} />
+            <CourseStory work={work.id} />
         </>
     );
 }

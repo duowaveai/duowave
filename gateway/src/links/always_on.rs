@@ -578,6 +578,7 @@ mod tests {
             taken_at: None,
             done_at: None,
             created_at: 0,
+            course: None,
         };
         let turn = Turn::of("thread-t1", vec![event]);
         let home =
@@ -736,6 +737,7 @@ mod tests {
             taken_at: None,
             done_at: None,
             created_at: 0,
+            course: None,
         };
         let turn = |key: &str, named: Option<&str>, executor: &str| {
             let mut turn = Turn::of(key, vec![event(key, named)]);

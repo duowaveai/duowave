@@ -201,6 +201,12 @@ const en: Translation<typeof ru> = {
     byHandInstall: 'Install the plugin',
     byHandRemove: 'Remove the plugin',
     byHandElsewhere: (path: string) => `Claude Code already knows another DuoWave plugin, from the folder ${path}. Remove it first with the «Remove the plugin» commands, then install this one.`,
+    byHandOldLine: 'The DuoWave plugin needs an update',
+    byHandOld: (heard: string, need: string) =>
+        `The DuoWave plugin for Claude Code is out of date: version ${heard} is installed, ${need} is needed. Until it is updated, DuoWave does not see the steps of terminal sessions and cannot stop a dangerous step before it runs.`,
+    byHandUpdate: 'Update the plugin',
+    byHandUpdated: 'The plugin is updated. It works in Claude Code sessions started after this.',
+    byHandUpdateByHand: 'It could not be updated from here. Run these commands in a terminal.',
     agentsMoved: 'Agents and work systems are in “Connections”.',
 };
 

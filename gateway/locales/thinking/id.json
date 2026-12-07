@@ -1,0 +1,42 @@
+{
+  "language": "id",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": [
+    "bukan itu",
+    "bukan yang itu",
+    "bukan itu maksudku",
+    "bukan begitu",
+    "salah",
+    "kamu salah paham",
+    "aku tidak itu maksudnya"
+  ],
+  "groups": {
+    "weather": ["cuaca", "hujan", "salju", "derajat", "prakiraan", "payung"],
+    "news": ["berita", "kabar terbaru", "headline"],
+    "smart_home": ["lampu", "colokan", "rumah pintar", "ac", "pendingin ruangan", "pemanas"],
+    "reminders": ["ingatkan", "pengingat"],
+    "games": ["permainan", "main game", "tebak-tebakan"],
+    "yandex": ["skill", "yandex"],
+    "memory": ["ingat", "lupakan", "apa yang kamu ingat", "apa yang kamu tahu tentangku"],
+    "works": ["widget", "buat game", "aplikasi", "tulis skill", "di meja", "coba pasang"],
+    "calendar": ["kalender", "pertemuan", "jadwal", "besok aku ada", "apa yang aku punya"],
+    "timers": ["timer", "hitung waktu"],
+    "alarms": ["alarm", "bangunkan aku"],
+    "volume": ["lebih keras", "lebih pelan", "volume", "suara"],
+    "playback": ["jeda", "lanjutkan", "berikutnya", "sebelumnya", "matikan musiknya"],
+    "radio": ["radio"],
+    "music": ["musik", "lagu", "putar lagu", "daftar putar"],
+    "tales": ["cerita", "dongeng"]
+  },
+  "yes": ["ya", "iya", "boleh", "oke", "silakan", "silakan lakukan", "ya dong", "ya tolong", "benar", "yoi"],
+  "no": ["tidak", "jangan", "batal", "berhenti", "stop", "nggak usah", "jangan dulu", "lain kali saja"],
+  "hands": {
+    "ask_first": "Tanyakan dulu pada pengguna: katakan apa yang akan kamu lakukan dan tanya ya atau tidak. Jangan memanggilnya lagi sampai mereka menjawab.",
+    "done": "Selesai.",
+    "refused": "Baiklah, tidak jadi.",
+    "no_answer": "Perangkat tidak menjawab.",
+    "no_device": "Tidak ada perangkat seperti itu di sini."
+  }
+}

@@ -36,6 +36,8 @@ pub struct ExecutionContext {
     /// Who speaks, as the household knows them (a recognised person, or the voice of the house): an app this request
     /// reaches acts in their chain on the bus (src/bus/trail.rs). None where nobody speaks.
     pub speaker: Option<crate::core::identity::Principal>,
+    /// The language of the phrase (`locale::of_phrase`): the replies are said in it, a reminder fires in it.
+    pub language: String,
 }
 
 impl ExecutionContext {
@@ -50,6 +52,7 @@ impl ExecutionContext {
             now,
             cancel: CancellationToken::new(),
             speaker: None,
+            language: crate::locale::of_phrase(None, None, ""),
         }
     }
 }

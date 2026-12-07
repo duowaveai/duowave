@@ -127,6 +127,22 @@ export default {
     stepUnsure: 'не уверена',
     stepPassed: 'без ответа',
     msShort: (value: string) => `${value} мс`,
+    exportTitle: 'Выгрузка событий',
+    exportAbout:
+        'Отправляет журнал событий работ в ваш сборщик OpenTelemetry. По умолчанию выключена. Отправка идёт с этого компьютера, понемногу, раз в несколько секунд. Прошлое не отправляется, только то, что случится после включения.',
+    exportOn: 'Выгружать события',
+    exportUrl: 'Адрес сборщика',
+    exportUrlNote: 'Адрес OTLP по HTTP. Если в конце нет /v1/logs, он добавится.',
+    exportUrlPlaceholder: 'https://otel.example.com:4318',
+    exportLevel: 'Что выгружать',
+    exportCourse: 'Только ход',
+    exportTexts: 'С текстами',
+    exportCourseAbout: 'Виды событий, время, инструменты, модели, итоги и числа. Без текстов, команд и путей к файлам.',
+    exportTextsWarn: 'С текстами в сборщик уйдут команды, пути к файлам, слова людей и ответы агентов. Выбирайте, только если доверяете сборщику.',
+    exportSave: 'Сохранить',
+    exportSaved: 'Сохранено.',
+    exportSent: (time: string) => `Последняя отправка в ${time}.`,
+    exportFailed: (error: string) => `Последняя отправка не прошла: ${error}`,
 
     // Список страниц
     pageMic: 'Микрофон',

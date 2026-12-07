@@ -434,6 +434,13 @@ impl Building {
         if let Ok(real) = works.root().canonicalize() {
             claude.ours_under(real);
         }
+        // Its sessions in the event log, the watch rules before their tool calls, the lessons of their folder
+        // (docs/plans/course-and-lessons.md).
+        claude.attach(works::plugs::claude::Course::new(
+            base.db.clone(),
+            base.settings.clone(),
+            Some(works.watch.clone()),
+        ));
         systems.add(claude.clone());
         self.claude = Some(claude);
         // The systems led by the command plug (works/plugs/cards.rs): bb and T3 Code come with DuoWave, each ready
@@ -451,6 +458,8 @@ impl Building {
             );
             // A verb of a card may be a tool of an MCP server (stage 8): T3 Code stops this way.
             cards.set_mcp(mcp);
+            // Their works' status lines go to the event log.
+            cards.set_db(base.db.clone());
             let host = Arc::downgrade(plugins);
             systems.set_refresh(Arc::new(move || {
                 let Some(host) = host.upgrade() else { return };
@@ -674,10 +683,12 @@ impl Computer {
         placement::relay::StationRelay::start(self.station_gateway.clone(), &app.live, &app.events);
     }
 
-    /// The works in folders: old works, journals and copies cleaned.
+    /// The works in folders: old works, journals and copies cleaned; the watch rules over the event log and its
+    /// export started (docs/plans/course-and-lessons.md).
     pub fn clean(&self) {
         if let Some(works) = &self.works {
             works.start_cleaning();
+            works.start_course();
         }
     }
 
@@ -790,6 +801,20 @@ pub fn attach(app: &Arc<App>) {
     });
     pc.meetings.set_writer(meetings::notes::BrainNotes::new(app.dialog.clone()));
     app.search.add(meetings::search::MeetingsSource::new(&pc.meetings));
+    // A watch rule that stops a work stops it as «стоп» does (works/watch).
+    if let Some(works) = &pc.works {
+        let weak = Arc::downgrade(app);
+        works.watch.set_stop(Arc::new(move |work: &str, _why: &str| {
+            let Some(app) = weak.upgrade() else { return };
+            let work = work.to_string();
+            tokio::spawn(async move {
+                let origin = crate::talk::Origin::computer(crate::talk::Activator::Text);
+                if let Err(refusal) = app.talk.act(&origin, "stop", Some(&work)).await {
+                    tracing::warn!(target: "works", "work {work}: the watch rule could not stop it: {refusal:?}");
+                }
+            });
+        }));
+    }
 }
 
 /// The computer's routes: our calls, Windows' reach and the report, the works in folders (folders, agents, runs and

@@ -82,7 +82,7 @@
   "план не пришёл": "the plan did not come",
   "Нет такого глагола: {verb}.": "There is no such verb: {verb}.",
   "Турбо ещё не ответило.": "The Turbo has not answered yet.",
-  "Можно install или remove.": "Either install or remove.",
+  "Можно install, update или remove.": "Install, update or remove.",
   "Claude Code не ответил за {seconds} с.": "Claude Code did not answer within {seconds} s.",
   "Ваш ответ": "Your answer",
   "Подтвердить на компьютере": "Confirm on the computer",
@@ -214,5 +214,17 @@
   "Нужно число от {min} до {max}.": "A number from {min} to {max} is needed.",
   "Нужно число не меньше {min}.": "A number of at least {min} is needed.",
   "Нужно число не больше {max}.": "A number of at most {max} is needed.",
-  "Агент спросил разрешение «{what}» и не принял ответ: {why}": "The agent asked to allow «{what}» and did not take the answer: {why}"
+  "Агент спросил разрешение «{what}» и не принял ответ: {why}": "The agent asked to allow «{what}» and did not take the answer: {why}",
+  "Нет такого хода.": "No such course.",
+  "У этого запроса нет хода.": "This request has no course.",
+  "Нужна работа, запрос или папка.": "A work, a request or a folder is needed.",
+  "Этот ход виден только хозяину дома.": "Only the home's admin can see this course.",
+  "Читает секрет": "Reads a secret",
+  "Меняет файл вне папки работы": "Changes a file outside the work's folder",
+  "Опасная команда git или rm": "A dangerous git or rm command",
+  "Отправляет файлы наружу": "Sends files out",
+  "Одна и та же команда падает больше пяти раз подряд": "The same command fails more than five times in a row",
+  "Такого правила нет.": "There is no such rule.",
+  "Нужен адрес, который начинается с http:// или https://.": "An address that begins with http:// or https:// is needed.",
+  "Скажите, кому передать работу.": "Say who to hand the work to."
 }

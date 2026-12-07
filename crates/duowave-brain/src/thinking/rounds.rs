@@ -131,6 +131,7 @@ pub fn steer(
     shadow: bool,
     limits: Limits,
     expected: Expected,
+    language: &str,
     out: &Out,
     decisions: Arc<Mutex<Vec<String>>>,
 ) -> Steer {
@@ -143,6 +144,8 @@ pub fn steer(
     let (written_before, written_slow) = (decisions.clone(), decisions);
     let tool_ms = limits.tool_ms;
     let (filler, filled) = (limits.filler, Arc::new(std::sync::atomic::AtomicBool::new(false)));
+    // The filler in the phrase's language.
+    let filler_words = crate::dialog::LOOKUP_FILLER.said_in(language);
     let before = Arc::new(move |before: &Before| {
         // A word said since the wait: the next wait may come again after it.
         let mut waited = waited.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -174,7 +177,7 @@ pub fn steer(
         if live {
             // A device that ignores `wait` (the computer) hears the filler: it is Thinking's to say, once a turn.
             if filler && !said && !filled.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                out_slow.say(&crate::dialog::LOOKUP_FILLER.phrase);
+                out_slow.say(&filler_words);
             }
             // The next words are late: the audio side fills the silence by its own rules too.
             out_slow.wait(WaitWhy::Tool, None, names.first().cloned());
@@ -314,7 +317,7 @@ mod tests {
         let (sender, mut receiver) = futures::channel::mpsc::unbounded();
         let out = Out::new(sender, "t-1", None, CancellationToken::new());
         let decisions = Arc::new(Mutex::new(Vec::new()));
-        let steer = steer(RoundsPolicy::ByTime, false, limits, Expected::default(), &out, decisions);
+        let steer = steer(RoundsPolicy::ByTime, false, limits, Expected::default(), "ru", &out, decisions);
         let mut toolbox = ToolBox::new(
             vec![LlmTool {
                 name: "look".into(),

@@ -280,6 +280,8 @@ pub struct Event {
     pub taken_at: Option<u64>,
     pub done_at: Option<u64>,
     pub created_at: u64,
+    /// The course it began or belongs to (docs/plans/course-and-lessons.md).
+    pub course: Option<String>,
 }
 
 impl Event {
@@ -318,6 +320,7 @@ impl Event {
             taken_at: row.get::<_, Option<i64>>("taken_at")?.map(|at| at.max(0) as u64),
             done_at: row.get::<_, Option<i64>>("done_at")?.map(|at| at.max(0) as u64),
             created_at: row.get::<_, i64>("created_at")?.max(0) as u64,
+            course: row.get("course")?,
         })
     }
 }
@@ -373,7 +376,7 @@ pub struct Inbox {
 }
 
 const COLUMNS: &str = "id, key, source, kind, executor, body, root, hops, idem, delivery, state, tries, not_before, \
-                       reason, result, taken_at, done_at, created_at";
+                       reason, result, taken_at, done_at, created_at, course";
 
 impl Inbox {
     pub fn new(db: Arc<Db>, station: bool) -> Arc<Inbox> {
@@ -397,6 +400,7 @@ impl Inbox {
         }
         let body = fitted(&mut event.body);
         let id = format!("e-{}", random_hex(8));
+        let course = self.course_of(&event.key);
         let written = self.db.transaction(|tx| {
             if let Some(idem) = &event.idem {
                 let same: Option<String> = tx
@@ -432,8 +436,8 @@ impl Inbox {
             }
             tx.execute(
                 "INSERT INTO agent_inbox (id, key, source, kind, executor, body, root, hops, idem, delivery, state,
-                     tries, not_before, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', 0, ?11, ?12)",
+                     tries, not_before, created_at, course)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', 0, ?11, ?12, ?13)",
                 params![
                     id,
                     event.key,
@@ -447,6 +451,7 @@ impl Inbox {
                     event.delivery.as_str(),
                     event.not_before as i64,
                     now as i64,
+                    course,
                 ],
             )?;
             Ok(Put::Written(id.clone()))
@@ -454,6 +459,7 @@ impl Inbox {
         match written {
             Ok(put) => {
                 if matches!(put, Put::Written(_)) {
+                    self.course_in(&course, &id, &event);
                     self.signal.notify_one();
                 }
                 put
@@ -472,6 +478,7 @@ impl Inbox {
         let now = now_ms();
         let body = fitted(&mut event.body);
         let id = format!("e-{}", random_hex(8));
+        let course = self.course_of(&event.key);
         let written = self.db.transaction(|tx| {
             if let Some(idem) = &event.idem {
                 let same: Option<String> = tx
@@ -487,8 +494,8 @@ impl Inbox {
             }
             tx.execute(
                 "INSERT INTO agent_inbox (id, key, source, kind, executor, body, root, hops, idem, delivery, state,
-                     tries, not_before, result, done_at, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'done', 0, 0, ?11, ?12, ?12)",
+                     tries, not_before, result, done_at, created_at, course)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'done', 0, 0, ?11, ?12, ?12, ?13)",
                 params![
                     id,
                     event.key,
@@ -502,6 +509,7 @@ impl Inbox {
                     event.delivery.as_str(),
                     cut(result, 300),
                     now as i64,
+                    course,
                 ],
             )?;
             Ok(Put::Written(id.clone()))
@@ -575,7 +583,53 @@ impl Inbox {
                     })
                     .collect())
             })
+            .inspect(|events: &Vec<Event>| {
+                use crate::course::{self, kinds, Event as Logged, How};
+                for event in events {
+                    self.db.course().write(
+                        Logged::new(
+                            event.course.as_deref().unwrap_or(course::NONE),
+                            kinds::INBOX_TAKEN,
+                            course::DUOWAVE,
+                            How::Seen,
+                        )
+                        .data(serde_json::json!({ "key": event.key, "id": event.id, "tries": event.tries })),
+                    );
+                }
+            })
             .unwrap_or_default()
+    }
+
+    /// The database the inbox is kept in.
+    pub fn db(&self) -> &Arc<Db> {
+        &self.db
+    }
+
+    /// The course of an event that comes in: this task's (a turn's own words), a work's for a work's result, a new
+    /// one otherwise: an outside message, a timer, an app's event are beginnings.
+    fn course_of(&self, key: &str) -> String {
+        use crate::course::{self, Owner};
+        let known = course::current().or_else(|| {
+            let work = key.strip_prefix("work-")?;
+            course::course_of(&self.db, Owner::Work, work)
+        });
+        course::course_or_new(known.as_deref())
+    }
+
+    /// `inbox.in`: who the chain began with, the key, the source and the kind.
+    fn course_in(&self, course: &str, id: &str, event: &NewEvent) {
+        use crate::course::{self, kinds, Event as Logged, How};
+        let who = if event.root == "system" { course::DUOWAVE.to_string() } else { event.root.clone() };
+        let text = event.body.get("text").and_then(Value::as_str).unwrap_or_default();
+        self.db.course().write(Logged::new(course, kinds::INBOX_IN, who, How::Seen).text(text).data(
+            serde_json::json!({
+                "id": id,
+                "key": event.key,
+                "source": event.source,
+                "kind": event.kind.as_str(),
+                "executor": event.executor,
+            }),
+        ));
     }
 
     /// The turn ended well: its rows are done, with what it did.

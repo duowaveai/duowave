@@ -156,6 +156,12 @@ export function AnswerStep() {
 
     const [mode, setMode] = useState(1);
     const [current, setCurrent] = useState<PanelMode | null>(null);
+    /**
+     * The hub stands in this mode by itself (its Turbo went: «Своё» → «Вместе»), and goes back by itself when the Turbo
+     * returns. A person who picks the same mode here makes it theirs, or the hub leaves it later (06.12: «Алиса + ваш
+     * ИИ» picked on a Turbo, the hub back in «Своё» at the Turbo's return).
+     */
+    const [auto, setAuto] = useState(false);
     const [view, setView] = useState<BrainView | null>(null);
     const [path, setPath] = useState<ModelPath>('duowave');
     const [busy, setBusy] = useState(false);
@@ -186,6 +192,7 @@ export function AnswerStep() {
             .then((view) => {
                 if (!alive) return;
                 setCurrent(view.mode);
+                setAuto(view.by === 'auto');
                 if (!picked.current && view.mode !== 'relay' && !(only && view.mode === 'own')) setMode(MODES.indexOf(view.mode));
             })
             .catch(() => undefined);
@@ -378,8 +385,8 @@ export function AnswerStep() {
      * замечанию 8 проверки шага 11: не пускать, но объяснить). У других путей «Дальше» можно и без входа.
      */
     const duowaveWaits = mode !== 0 && path === 'duowave' && !signed && mayModel;
-    const latest = useRef({ mode, current, modeGate });
-    latest.current = { mode, current, modeGate };
+    const latest = useRef({ mode, current, auto, modeGate });
+    latest.current = { mode, current, auto, modeGate };
     useStepNav(
         {
             label: mode === 0 ? t.finish : t.next,
@@ -387,9 +394,11 @@ export function AnswerStep() {
             onNext: async () => {
                 const now = latest.current;
                 const want = MODES[now.mode];
-                if (mayPick && want !== now.current) {
+                // The same mode is sent too while the hub holds it by itself: the switch records it as the person's.
+                if (mayPick && (want !== now.current || now.auto)) {
                     const switched = await now.modeGate.setMode(want);
                     setCurrent(switched.mode);
+                    setAuto(switched.by === 'auto');
                 }
                 // «Как раньше» — первые шаги кончаются здесь: на стол, как доска (DeskStation).
                 if (now.mode === 0) {
@@ -398,7 +407,7 @@ export function AnswerStep() {
                 }
             },
         },
-        [mode, busy, current, stationKey, held, duowaveWaits],
+        [mode, busy, current, auto, stationKey, held, duowaveWaits],
     );
 
     const alice = 'c-out';

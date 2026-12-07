@@ -294,6 +294,7 @@ mod tests {
             taken_at: None,
             done_at: None,
             created_at: 0,
+            course: None,
         }
     }
 

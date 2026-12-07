@@ -130,6 +130,7 @@ export default {
     // plugins/loader.ts
     sourceApp: 'приложение',
     waitsKey: 'ждёт ключ',
+    keyRefused: 'ключ отказал',
 
     // screen/page.tsx
     screenClosed: 'Окно закрыто.',

@@ -1,6 +1,6 @@
 //! The memory's explicit voice commands, recognised without the model (docs/plans/memory.md, «Голос»): «Запомни …»,
-//! «Забудь …», «Что ты помнишь про …?», «Что ты обо мне знаешь?», «Не запоминай ничего до утра» and back. Russian and
-//! English. Anything else goes to the model as usual.
+//! «Забудь …», «Что ты помнишь про …?», «Что ты обо мне знаешь?», «Не запоминай ничего до утра» and back, in every
+//! language of the command packs (docs/plans/multilingual-speech.md). Anything else goes to the model as usual.
 
 use super::text::normalize;
 
@@ -29,212 +29,35 @@ pub enum Command {
     Pause(PauseSpan),
     /// «Можешь снова запоминать»
     Resume,
+    /// «Запомни для папки лендинг: заголовки без точек» (docs/plans/course-and-lessons.md, section 4): the folder's
+    /// name and the lesson, as said; empty when only the folder was named.
+    FolderLesson(String),
+    /// «Запомни для этой папки …»: the work in focus is not known to the memory, so the character asks for the
+    /// folder's name.
+    ThisFolderLesson,
     /// «Сотри всю память», «Выключи память», «Включи рефлексию»: only in the panel, with the right to change memory —
     /// so nobody in the room can wipe or switch it by voice.
     PanelOnly,
 }
 
 /// Whether what «запомни» was given is a wish of the person's (docs/plans/always-on.md, section 9): «запомни, что я
-/// хочу, чтобы ты писал только про важное», «remember that I want …». Matched on the normalized words.
+/// хочу, чтобы ты писал только про важное», «remember that I want …». The starts of a wish are the command packs'
+/// (`words.wish`), every held language's.
 pub fn is_wish(said: &str) -> bool {
     let text = normalize(said);
-    [
-        "я хочу ",
-        "хочу чтобы ",
-        "я бы хотел ",
-        "я бы хотела ",
-        "мне хочется ",
-        "пожелание ",
-        "моё пожелание ",
-        "мое пожелание ",
-        "i want ",
-        "i would like ",
-        "i d like ",
-        "id like ",
-        "my wish ",
-    ]
-    .iter()
-    .any(|head| text.starts_with(head))
+    crate::skills::commands::held().iter().any(|pack| pack.words.is_wish(&text))
 }
 
 /// The command in an utterance, if it is one. The utterance is matched whole, from its start: «я сказала ему,
-/// запомни» is not a command.
+/// запомни» is not a command. The commands are the command packs' (`memoryPanelOnly`, `memoryPause`, `remember` and
+/// the rest), every held language's.
 pub fn parse(utterance: &str) -> Option<Command> {
-    let text = normalize(utterance);
-    let text = strip_lead(&text);
-    parse_ru(text).or_else(|| parse_en(text))
+    parse_with_language(utterance).map(|(command, _)| command)
 }
 
-/// Polite or calling words before the command: «пожалуйста», «слушай», «алиса» are not part of it.
-fn strip_lead(text: &str) -> &str {
-    let mut rest = text;
-    loop {
-        let before = rest;
-        for lead in ["пожалуйста ", "слушай ", "алиса ", "please ", "hey "] {
-            if let Some(after) = rest.strip_prefix(lead) {
-                rest = after;
-            }
-        }
-        if rest == before {
-            return rest;
-        }
-    }
-}
-
-fn parse_ru(text: &str) -> Option<Command> {
-    if is_panel_only_ru(text) {
-        return Some(Command::PanelOnly);
-    }
-    if let Some(span) = pause_ru(text) {
-        return Some(Command::Pause(span));
-    }
-    if is_resume_ru(text) {
-        return Some(Command::Resume);
-    }
-    if matches!(
-        text,
-        "что ты обо мне знаешь"
-            | "что ты знаешь обо мне"
-            | "что ты обо мне помнишь"
-            | "что ты помнишь обо мне"
-            | "что ты знаешь про меня"
-            | "что ты про меня знаешь"
-            | "что ты помнишь про меня"
-            | "что ты про меня помнишь"
-    ) {
-        return Some(Command::AboutMe);
-    }
-    for head in [
-        "что ты помнишь про ",
-        "что ты помнишь о ",
-        "что ты помнишь об ",
-        "что ты запомнила про ",
-        "что ты запомнил про ",
-    ] {
-        if let Some(rest) = text.strip_prefix(head) {
-            return non_empty(rest).map(Command::Recall);
-        }
-    }
-    for head in ["запомни что ", "запомни ", "запомните что ", "запомните "] {
-        if let Some(rest) = text.strip_prefix(head) {
-            // «Запомни это» says nothing to remember.
-            return non_empty(rest)
-                .filter(|r| !matches!(r.as_str(), "это" | "все" | "пожалуйста"))
-                .map(Command::Remember);
-        }
-    }
-    for head in ["забудь про ", "забудь о ", "забудь об ", "забудь что ", "забудь "]
-    {
-        if let Some(rest) = text.strip_prefix(head) {
-            return non_empty(rest).filter(|r| !matches!(r.as_str(), "это" | "все")).map(Command::Forget);
-        }
-    }
-    None
-}
-
-fn pause_ru(text: &str) -> Option<PauseSpan> {
-    let rest = text.strip_prefix("не запоминай ")?;
-    let rest = rest.strip_prefix("ничего").map(str::trim_start).unwrap_or(rest);
-    let span = match rest {
-        "" if text.contains("ничего") => PauseSpan::Morning,
-        "до утра" | "до завтра" | "сегодня" => PauseSpan::Morning,
-        "час" | "в течение часа" | "ближайший час" | "пока час" => PauseSpan::Hour,
-        "пока не скажу" | "пока я не скажу" | "пока не попрошу" | "пока я не попрошу" | "пока не разрешу" => {
-            PauseSpan::UntilResumed
-        }
-        _ => return None,
-    };
-    Some(span)
-}
-
-fn is_panel_only_ru(text: &str) -> bool {
-    let wipe = ["сотри", "удали", "очисти", "стереть", "удалить", "очистить"]
-        .iter()
-        .any(|verb| text.starts_with(&format!("{verb} всю память")) || text == format!("{verb} память"));
-    let switch = ["выключи память", "отключи память", "выключи свою память", "включи рефлексию", "выключи рефлексию"]
-        .contains(&text);
-    // The text is normalized: «всё» arrives as «все».
-    wipe || switch || matches!(text, "забудь все" | "забудь вообще все")
-}
-
-fn is_resume_ru(text: &str) -> bool {
-    matches!(
-        text,
-        "можешь запоминать"
-            | "можешь снова запоминать"
-            | "снова запоминай"
-            | "запоминай снова"
-            | "можно запоминать"
-            | "можно снова запоминать"
-            | "начни запоминать"
-            | "запоминай"
-    )
-}
-
-fn parse_en(text: &str) -> Option<Command> {
-    if matches!(
-        text,
-        "erase your memory"
-            | "erase all your memory"
-            | "delete your memory"
-            | "wipe your memory"
-            | "clear your memory"
-            | "turn off your memory"
-            | "turn off memory"
-            | "forget everything"
-            | "turn on reflection"
-    ) {
-        return Some(Command::PanelOnly);
-    }
-    if let Some(span) = pause_en(text) {
-        return Some(Command::Pause(span));
-    }
-    if matches!(
-        text,
-        "you can remember again" | "start remembering" | "start remembering again" | "remember again" | "resume memory"
-    ) {
-        return Some(Command::Resume);
-    }
-    if matches!(text, "what do you know about me" | "what do you remember about me") {
-        return Some(Command::AboutMe);
-    }
-    for head in ["what do you remember about ", "what do you know about my "] {
-        if let Some(rest) = text.strip_prefix(head) {
-            let rest = if head.ends_with("my ") { format!("my {rest}") } else { rest.to_string() };
-            return non_empty(&rest).map(Command::Recall);
-        }
-    }
-    for head in ["remember that ", "remember "] {
-        if let Some(rest) = text.strip_prefix(head) {
-            return non_empty(rest).filter(|r| !matches!(r.as_str(), "this" | "that" | "it")).map(Command::Remember);
-        }
-    }
-    for head in ["forget about ", "forget that ", "forget "] {
-        if let Some(rest) = text.strip_prefix(head) {
-            return non_empty(rest)
-                .filter(|r| !matches!(r.as_str(), "it" | "this" | "that" | "everything"))
-                .map(Command::Forget);
-        }
-    }
-    None
-}
-
-fn pause_en(text: &str) -> Option<PauseSpan> {
-    let rest = ["don't remember anything", "do not remember anything", "stop remembering"]
-        .iter()
-        .find_map(|head| text.strip_prefix(head))?
-        .trim_start();
-    Some(match rest {
-        "" | "until morning" | "until tomorrow" | "tonight" => PauseSpan::Morning,
-        "for an hour" | "for the next hour" => PauseSpan::Hour,
-        "until i say so" | "until i tell you" => PauseSpan::UntilResumed,
-        _ => return None,
-    })
-}
-
-fn non_empty(rest: &str) -> Option<String> {
-    let rest = rest.trim();
-    (!rest.is_empty()).then(|| rest.to_string())
+/// The command and the language of the pack that took it.
+pub fn parse_with_language(utterance: &str) -> Option<(Command, &'static str)> {
+    crate::skills::commands::memory(utterance)
 }
 
 #[cfg(test)]
@@ -255,6 +78,23 @@ mod tests {
         assert_eq!(parse("Забудь про орехи"), Some(Command::Forget("орехи".into())));
         assert_eq!(parse("забудь что у маши аллергия"), Some(Command::Forget("у маши аллергия".into())));
         assert_eq!(parse("Забудь"), None);
+    }
+
+    #[test]
+    fn hears_a_lesson_for_a_folder() {
+        assert_eq!(
+            parse("Запомни для папки лендинг: заголовки без точек"),
+            Some(Command::FolderLesson("лендинг заголовки без точек".into()))
+        );
+        assert_eq!(parse("Запомните для проекта сайт"), Some(Command::FolderLesson("сайт".into())));
+        assert_eq!(parse("запомни для папки"), Some(Command::FolderLesson(String::new())));
+        assert_eq!(parse("Запомни для этой папки: тесты через make check"), Some(Command::ThisFolderLesson));
+        assert_eq!(
+            parse("Remember for the folder site: no dots in titles"),
+            Some(Command::FolderLesson("site no dots in titles".into()))
+        );
+        assert_eq!(parse("remember for this folder that tests run with make"), Some(Command::ThisFolderLesson));
+        assert_eq!(parse("Запомни для папы купить хлеб"), Some(Command::Remember("для папы купить хлеб".into())));
     }
 
     #[test]

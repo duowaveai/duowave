@@ -25,7 +25,6 @@ use super::origin::Origin;
 use super::pack::{self, fill, FolderWords};
 use super::work_tools::Refusal;
 use super::works::{End, NewWork, Offer, Question, Work, WorkResult, WorkState, FOLDER};
-use crate::memory::text::Lang;
 use crate::router::budgets::{Budget, Measure, Spending};
 use crate::router::{Spent, WorkerAsk, WorkerDeal};
 use crate::utils::time::now_ms;
@@ -245,6 +244,12 @@ pub trait WorksPort: Send + Sync {
     fn folder_of(&self, _id: &str) -> Option<String> {
         None
     }
+    /// The files a work changed, for a handoff's brief (docs/plans/course-and-lessons.md, section 3). `id` is a work's
+    /// id at the helper (its copy's commits and changes), or a work folder's id (what is changed there now). Blocking:
+    /// it runs git. Empty when nothing is known.
+    fn changed_files(&self, _id: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// The project cards' other names (step 2 of docs/plans/works-context.md), by the folder's id: «лендинг».
     fn other_names(&self) -> Vec<(String, String)> {
         Vec::new()
@@ -432,7 +437,7 @@ impl FolderExecutor {
     }
 
     fn words(&self, work: &Work) -> &'static FolderWords {
-        let lang = self.layer.upgrade().map(|layer| layer.lang(work.device())).unwrap_or(Lang::Ru);
+        let lang = self.layer.upgrade().map(|layer| layer.lang_of_work(work)).unwrap_or("ru");
         &pack::of(lang).work.folder
     }
 }
@@ -629,9 +634,10 @@ fn last_of(told: &FolderTold) -> Option<String> {
     if !told.changed {
         return Some(last.to_string());
     }
+    let words = pack::words_of_all(|pack| pack.work.folder.commits);
     let commits = |text: &str| {
         let text = text.to_lowercase();
-        ["коммит", "коммич", "commit"].iter().any(|word| text.contains(word))
+        words.iter().any(|word| text.contains(word))
     };
     let lines: Vec<String> = last
         .lines()
@@ -745,7 +751,7 @@ pub fn title_of(task: &str) -> String {
     let mut chars = title.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => "Работа".into(),
+        None => pack::of(crate::locale::of_phrase(None, None, task).as_str()).work.folder.untitled.into(),
     }
 }
 
@@ -771,8 +777,11 @@ pub fn without_marks(text: &str) -> String {
 /// Words as a phrase compares them: lower case, «ё» as «е», letters and digits only.
 fn plain(text: &str) -> String {
     let text = text.to_lowercase().replace('ё', "е");
-    let words: Vec<String> =
-        text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty()).map(str::to_string).collect();
+    let words: Vec<String> = text
+        .split(|c: char| !crate::locale::word_char(c))
+        .filter(|word| !word.is_empty())
+        .map(str::to_string)
+        .collect();
     words.join(" ")
 }
 
@@ -943,8 +952,8 @@ impl Executor for FolderExecutor {
         let lang = self
             .layer
             .upgrade()
-            .and_then(|layer| layer.works.of_target(FOLDER_EXECUTOR, target).map(|work| layer.lang(work.device())))
-            .unwrap_or(Lang::Ru);
+            .and_then(|layer| layer.works.of_target(FOLDER_EXECUTOR, target).map(|work| layer.lang_of_work(&work)))
+            .unwrap_or("ru");
         async move {
             let words = &pack::of(lang).work.folder;
             let port = port.ok_or_else(|| Closed::Failed(words.no_computer.to_string()))?;
@@ -1019,6 +1028,18 @@ impl TalkLayer {
     /// «Новая работа» in a folder (stage 3, from the panel): a work of the kind `folder`, at once or in the queue — one
     /// work in folders at a time. The words said, and the work.
     pub fn start_folder(&self, origin: Origin, ask: FolderAsk) -> Result<(String, Work), Refusal> {
+        self.start_folder_with(origin, ask, None)
+    }
+
+    /// The same, for a work that continues another one handed over (`carry`, docs/plans/course-and-lessons.md, section
+    /// 3): it takes that work's course and `from_work`, and the agent gets the brief. Without one, the folder's
+    /// lessons go before the task (section 4). The record keeps the task as the person gave it.
+    pub(super) fn start_folder_with(
+        &self,
+        origin: Origin,
+        ask: FolderAsk,
+        carry: Option<&super::handoff::Carry>,
+    ) -> Result<(String, Work), Refusal> {
         let lang = self.lang(&origin.device);
         let words = &pack::of(lang).work.folder;
         let executor = self.folders().ok_or_else(|| Refusal::Said(words.no_computer.to_string()))?;
@@ -1029,7 +1050,8 @@ impl TalkLayer {
         }
         let folder_name = port.folder_name(&ask.folder).ok_or_else(|| Refusal::Failed(words.why_folder.to_string()))?;
         let title = title_of(task);
-        let wait = self.works.may_start_kind(FOLDER, &origin, false, now_ms());
+        // A work handed over is no new wish: the day's limit of new works by voice does not count it.
+        let wait = self.works.may_start_kind(FOLDER, &origin, carry.is_some(), now_ms());
         if wait == Err(super::works::Refused::Enough) {
             return Err(Refusal::Enough);
         }
@@ -1043,11 +1065,19 @@ impl TalkLayer {
             origin,
             again: false,
         });
+        let work = match carry {
+            Some(carry) => self.works.link(&work.id, carry.course.clone(), Some(carry.from.clone())).unwrap_or(work),
+            None => work,
+        };
+        let whole = match carry {
+            Some(carry) => carry.text(self, &work, &ask.folder),
+            None => self.with_lessons(&work, &ask.folder, task),
+        };
         executor.stage(
             &work.id,
             FolderStart {
                 folder: ask.folder,
-                task: task.to_string(),
+                task: whole,
                 title: title.clone(),
                 agent: ask.agent,
                 model: ask.model,
@@ -1149,9 +1179,10 @@ impl TalkLayer {
         let task = match way.as_deref() {
             Some("plan") => {
                 let lowered = task.to_lowercase();
-                ["потом ", "затем ", "после этого ", "then "]
+                pack::words_of_all(|pack| pack.work.folder.then)
                     .iter()
-                    .find_map(|word| lowered.starts_with(word).then(|| task[word.len()..].trim().to_string()))
+                    .map(|word| format!("{word} "))
+                    .find_map(|word| lowered.starts_with(&word).then(|| task[word.len()..].trim().to_string()))
                     .filter(|rest| !rest.is_empty())
                     .unwrap_or(task)
             }
@@ -1273,7 +1304,7 @@ impl TalkLayer {
     /// A plan's limit holds a work: its open question «подождать или остановить?» — silence waits too.
     pub(super) fn folder_waits(&self, target: &str, until: Option<u64>, agent: &str) {
         let Some(work) = self.works.of_target(FOLDER_EXECUTOR, target).filter(Work::going) else { return };
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let (more, offers): (Vec<String>, Vec<Offer>) = self.more_choices(&work, target, true).into_iter().unzip();
         let text = match until {
             _ if !more.is_empty() => {
@@ -1298,7 +1329,7 @@ impl TalkLayer {
     /// leaves it waiting — nothing is spent while nobody answers.
     pub(super) fn folder_budget_asks(&self, target: &str, deal: &WorkerDeal) {
         let Some(work) = self.works.of_target(FOLDER_EXECUTOR, target).filter(Work::going) else { return };
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let limit = amount(words, deal.budget.measure, deal.budget.limit);
         let spent = spent_amount(words, &deal.budget, &deal.spent);
         // A cheaper set does not help a budget used up: only another system is offered.
@@ -1326,7 +1357,7 @@ impl TalkLayer {
     /// What a limit's question offers beyond its first two answers (stage 5): the cheaper set when it gives the work's
     /// agent another model (`switch`), and the first other system that can take the work now. Nothing more — none.
     fn more_choices(&self, work: &Work, target: &str, switch: bool) -> Vec<(String, Offer)> {
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(work)).work.folder;
         let mut more = Vec::new();
         let port = self.folders().and_then(|executor| executor.port()).filter(|_| switch);
         if let Some(set) = port.as_ref().and_then(|port| port.cheaper(target)) {
@@ -1346,7 +1377,7 @@ impl TalkLayer {
     pub(super) fn folder_switch(&self, id: &str) -> Option<String> {
         let work = self.works.get(id).filter(Work::going)?;
         let target = work.target.clone()?;
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let port = self.folders()?.port()?;
         let set = port.cheaper(&target)?;
         port.switch_set(&target, &set).ok()?;
@@ -1356,40 +1387,10 @@ impl TalkLayer {
         Some(fill(words.switched, &[("set", set_title(words, &set))]))
     }
 
-    /// «Передай bb» to a limit's question (stage 5): a new work in that system, with this one's task and what is done;
-    /// this one stops. The words said.
-    pub(super) async fn hand_over(&self, origin: Origin, id: &str, to: &str) -> Result<String, Refusal> {
-        let work = self.works.get(id).ok_or_else(|| Refusal::Failed("no such work".into()))?;
-        let pack = pack::of(self.lang(work.device()));
-        let words = &pack.work.folder;
-        if let Some(refused) = self.agent_refused(&origin, AgentReach::Folder, words.only_admin) {
-            return Err(Refusal::Said(refused));
-        }
-        let none = || Refusal::Said(fill(words.no_system, &[("name", to)]));
-        let systems = self.systems().ok_or_else(none)?;
-        let who = systems.named(to).ok_or_else(none)?;
-        let port = self.folders().and_then(|executor| executor.port()).ok_or_else(none)?;
-        let target = work.target.clone().unwrap_or_default();
-        let folder = port.folder_of(&target).ok_or_else(|| Refusal::Failed(words.why_folder.to_string()))?;
-        let folder_name = port.folder_name(&folder).unwrap_or_default();
-        let mut task = work.brief.clone();
-        if let Some(last) = port.told(&target).and_then(|told| told.last).filter(|last| !last.trim().is_empty()) {
-            let last: String = last.chars().take(2000).collect();
-            task = format!("{task}\n\n{}: {last}", words.handed_note);
-        }
-        let label = format!("{}{id}", pack.work.label);
-        if work.going() {
-            self.act(&origin, "stop", Some(&label)).await?;
-        }
-        self.start_in_system(origin, &who, &folder, &folder_name, &task, true)?;
-        let title = systems.title_of(&who);
-        Ok(fill(words.handed, &[("system", &title), ("title", &work.title)]))
-    }
-
     /// «С планом»: the plan is said with «Делаю?»; the work waits for the answer (silence waits too).
     pub(super) fn folder_plan_asks(&self, target: &str, plan: &str) {
         let Some(work) = self.works.of_target(FOLDER_EXECUTOR, target).filter(Work::going) else { return };
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let plan = spoken(plan);
         let plan: String = plan.chars().take(400).collect();
         let text = fill(words.plan_q, &[("title", &work.title), ("plan", plan.trim())]);
@@ -1404,7 +1405,7 @@ impl TalkLayer {
     /// «Да» to the plan: the question goes, the work goes on by the plan. The words said.
     pub(super) fn folder_plan_go(&self, id: &str) -> Option<String> {
         let work = self.works.get(id).filter(Work::going)?;
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let target = work.target.clone()?;
         self.folders()?.port()?.nudge(&target).then_some(())?;
         if let Some(work) = self.works.update(id, |work| work.question = None) {
@@ -1416,7 +1417,7 @@ impl TalkLayer {
     /// «Добавить» to a work's budget question: the question goes, the work goes on. The words said.
     pub(super) fn folder_raise(&self, id: &str) -> Option<String> {
         let work = self.works.get(id).filter(Work::going)?;
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let held = self.folders()?.raise(&work)?;
         if let Some(work) = self.works.update(id, |work| work.question = None) {
             self.told(&work, "answered");
@@ -1455,18 +1456,34 @@ impl TalkLayer {
     /// «Готово» of a work in a folder: the frame is the pack's, the result in it the branch, the checks and the
     /// dollars — the helper's facts, no model's retelling. Nothing to put anywhere.
     pub(super) fn finish_folder(self: &Arc<Self>, work: Work, executor: Arc<dyn Executor>) {
-        let words = &pack::of(self.lang(work.device())).work.folder;
+        let words = &pack::of(self.lang_of_work(&work)).work.folder;
         let told = executor.told(&work).unwrap_or_default();
         let title = work.title.clone();
         let summary = told.summary.clone().unwrap_or_default();
         let why = told.error.clone().unwrap_or_else(|| words.why_failed.to_string());
         // Its end with the agent's last message asks whether to read it: «подробнее» reads it (stage 5).
         let more = told.more.as_deref().is_some_and(|more| !spoken(more).is_empty());
+        // A failed or unfinished end offers another system that can take the work (docs/plans/course-and-lessons.md,
+        // section 3): asked, never done by itself.
+        let offer =
+            matches!(work.state, WorkState::Failed | WorkState::Unfinished).then(|| self.offer_of(&work)).flatten();
+        let offered = |line: String, offer: &Offer| {
+            let ask = fill(pack::of(self.lang_of_work(&work)).work.handoff.offer, &[("system", &offer.title)]);
+            (format!("{line} {ask}"), Some(Kind::Hand))
+        };
         let (line, kind) = match work.state {
-            WorkState::Failed => (fill(words.failed, &[("title", &title), ("why", &why)]), None),
+            WorkState::Failed => {
+                let line = fill(words.failed, &[("title", &title), ("why", &why)]);
+                match &offer {
+                    Some(offer) => offered(line, offer),
+                    None => (line, None),
+                }
+            }
             WorkState::Unfinished => {
                 let line = fill(words.unfinished, &[("title", &title), ("why", &why), ("summary", &summary)]);
-                if more {
+                if let Some(offer) = &offer {
+                    offered(line, offer)
+                } else if more {
                     (format!("{line} {}", words.more_q), Some(Kind::More))
                 } else {
                     (format!("{line} {}", words.in_panel), None)
@@ -1482,7 +1499,11 @@ impl TalkLayer {
             }
         };
         let until = now_ms() + super::asked::ANSWER_FOR.as_millis() as u64;
-        let question = kind.map(|kind| Question::new(line.clone(), until, kind));
+        let question = kind.map(|kind| {
+            let mut question = Question::new(line.clone(), until, kind);
+            question.offers = offer.iter().cloned().collect();
+            question
+        });
         let state = work.state;
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult {
@@ -1511,9 +1532,10 @@ fn system_in_task(systems: &super::systems::SystemExecutor, task: &str) -> Optio
     let (head, rest) = task.split_once([':', ','])?;
     let head = head.trim();
     let lowered = head.to_lowercase();
-    let name = ["дай ", "отдай ", "поручи ", "передай ", "попроси ", "give ", "ask "]
+    let name = pack::words_of_all(|pack| pack.work.folder.give)
         .iter()
-        .find_map(|verb| lowered.strip_prefix(verb).map(|_| head[verb.len()..].trim()))
+        .map(|verb| format!("{verb} "))
+        .find_map(|verb| lowered.strip_prefix(&verb).map(|_| head[verb.len()..].trim()))
         .unwrap_or(head);
     let id = systems.named(name)?;
     let rest = rest.trim();
@@ -1523,6 +1545,7 @@ fn system_in_task(systems: &super::systems::SystemExecutor, task: &str) -> Optio
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::text::Lang;
 
     /// A helper's works as a test sees them: two folders, two agents; what it was asked to begin; its result.
     #[derive(Default)]
@@ -1539,6 +1562,8 @@ mod tests {
         /// A card found by itself, not yet confirmed (step 2 of docs/plans/works-context.md), and the answers given.
         found: Mutex<Option<String>>,
         confirmed: Mutex<Vec<(String, bool)>>,
+        /// The files a work changed, as git sees them (the same for every work).
+        changed: Mutex<Vec<String>>,
     }
 
     impl WorksPort for Port {
@@ -1607,6 +1632,9 @@ mod tests {
             locked(&self.confirmed).push((folder.to_string(), yes));
             true
         }
+        fn changed_files(&self, _id: &str) -> Vec<String> {
+            locked(&self.changed).clone()
+        }
     }
 
     /// Ours, as the contract sees it: the two work folders as places.
@@ -1626,6 +1654,7 @@ mod tests {
                 plug: "ours".into(),
                 protocol: None,
                 version: None,
+                cloud: false,
             }
         }
         async fn ready(&self) -> crate::talk::system::SystemReady {
@@ -2037,13 +2066,249 @@ mod tests {
         assert_eq!(said, "Передала Stand-in bb: «Сделай тёмную тему». Здесь работу остановила.");
         let begun = works_of(&bb, 1).await;
         assert_eq!(begun[0].place.as_deref(), Some("p1"));
+        // The record keeps the task as the person gave it; bb gets the brief (docs/plans/course-and-lessons.md).
         let given = layer.works.all(None, None).into_iter().find(|work| work.kind == super::super::works::SYSTEM);
-        let brief = given.map(|work| work.brief).unwrap_or_default();
-        assert_eq!(brief, "сделай тёмную тему\n\nЧто уже сделано: Тёмная тема готова наполовину.");
+        let given = given.expect("bb's work");
+        assert_eq!((given.brief.as_str(), given.from_work.as_deref()), ("сделай тёмную тему", Some(id.as_str())));
+        let task = bb.tasks().pop().unwrap_or_default();
+        assert!(task.starts_with(&format!("[duowave-handoff work={id} from=duowave course=")), "{task}");
+        assert!(task.contains("Задача, как её дал человек:\nсделай тёмную тему"), "{task}");
+        assert!(task.contains("Последний результат: (со слов системы)\nТёмная тема готова наполовину."), "{task}");
         let said = layer
             .answer(admin(), &id, Kind::Wait, false, super::super::ready::Answer::HandTo { to: "t9".into() })
             .await;
         assert_eq!(said, "Системы «t9» нет.");
+    }
+
+    /// Section 3 of docs/plans/course-and-lessons.md: a work goes from our runner to bb and back to our runner's Claude
+    /// Code. Each next one gets a brief that keeps the task as the person gave it, the words added on the way and the
+    /// files changed; bb's steps are events of the course; the three works are one course, each continuing the one
+    /// before, and each handoff is an event.
+    #[tokio::test]
+    async fn a_work_handed_from_ours_to_a_system_and_back_keeps_its_task_its_words_and_its_files() {
+        use crate::course::{self, kinds, Filter};
+        use crate::talk::system::stand_in::StandIn;
+        let db = Arc::new(crate::storage::Db::memory());
+        let layer = TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        let giver = port.clone();
+        executor.set_giver(Arc::new(move || Some(giver.clone() as Arc<dyn WorksPort>)));
+        let systems = crate::talk::systems::Systems::new();
+        systems.add(Arc::new(Ours));
+        let bb = Arc::new(StandIn::full("bb"));
+        systems.add(bb.clone());
+        let _systems = crate::talk::systems::SystemExecutor::new(&layer, &systems, false);
+        *locked(&port.changed) = vec!["src/theme.css".into(), "src/app.tsx".into()];
+        let events = |work: &str, kind: &str| {
+            let filter = Filter { work: Some(work.to_string()), kinds: vec![kind.to_string()], ..Filter::default() };
+            course::read(&db, &filter).unwrap_or_default().into_iter().map(|stored| stored.event).collect::<Vec<_>>()
+        };
+
+        layer.start_folder_said(admin(), "сделай тёмную тему", Some("сайт"), None).unwrap();
+        let first = layer.works.of_target(FOLDER_EXECUTOR, "w1").expect("the work");
+        let note = super::super::works::note_of("и кнопку в шапке", admin(), now_ms());
+        layer.works.update(&first.id, |work| work.notes.push(note));
+
+        // Ours → bb: this one stops, bb begins with the brief.
+        let said = layer.hand(admin(), &first.id, Some("bb"), false).await.unwrap();
+        assert_eq!(said, "Передала Stand-in bb: «Сделай тёмную тему». Здесь работу остановила.");
+        let listener = locked(&port.listener).clone().expect("listened");
+        listener(PortEvent::Ended { id: "w1".into(), end: FolderEnd::Stopped });
+        let second = layer.works.all(None, None).into_iter().find(|work| work.kind == super::super::works::SYSTEM);
+        let second = second.expect("bb's work");
+        assert_eq!(
+            (second.brief.as_str(), second.from_work.as_deref()),
+            ("сделай тёмную тему", Some(first.id.as_str()))
+        );
+        assert_eq!(second.course, first.course, "one course");
+        let theirs = works_of(&bb, 1).await[0].id.clone();
+        let given = bb.tasks().pop().unwrap_or_default();
+        let course = first.course.clone().unwrap_or_default();
+        assert!(
+            given.starts_with(&format!("[duowave-handoff work={} from=duowave course={course}]", first.id)),
+            "{given}"
+        );
+        assert!(given.contains("Задача, как её дал человек:\nсделай тёмную тему"), "{given}");
+        assert!(given.contains("Что человек добавил по ходу:\n- ") && given.contains(": и кнопку в шапке"), "{given}");
+        assert!(given.contains("Изменённые файлы (2): src/theme.css, src/app.tsx"), "{given}");
+        assert!(given.ends_with("Сначала проверь состояние файлов."), "{given}");
+        let left = layer.works.get(&first.id).and_then(|work| work.result).map(|result| result.line);
+        assert_eq!(left.as_deref(), Some(format!("Передана Stand-in bb, работа {}.", second.id).as_str()));
+        let handed = events(&first.id, kinds::HANDOFF);
+        assert_eq!(handed.len(), 1);
+        let data = handed[0].data.clone().unwrap_or_default();
+        assert_eq!((data["to_work"].as_str(), data["to_system"].as_str()), (Some(second.id.as_str()), Some("bb")));
+        assert_eq!(data["way"].as_str(), Some("brief"));
+        assert_eq!(data["bytes"].as_u64(), Some(given.len() as u64));
+        assert_eq!(handed[0].folder.as_deref(), Some("sayt"));
+
+        // bb's steps are events of the course, as told; the person adds words.
+        bb.step(&theirs, "Поменяла цвета в теме");
+        bb.limit(&theirs, None);
+        let says = events(&second.id, kinds::STEP_SAYS);
+        assert_eq!(says.iter().map(|event| event.text.as_deref()).collect::<Vec<_>>(), [Some("Поменяла цвета в теме")]);
+        assert_eq!(
+            (says[0].how, says[0].course.as_str(), says[0].system.as_deref()),
+            (course::How::Told, course.as_str(), Some("bb"))
+        );
+        assert_eq!(events(&second.id, kinds::STEP_LIMIT).len(), 1);
+        let note = super::super::works::note_of("и проверь на телефоне", admin(), now_ms());
+        layer.works.update(&second.id, |work| work.notes.push(note));
+
+        // bb → our runner's Claude Code, said by its title: bb's work stops, ours begins with the brief of both.
+        let said = layer.hand(admin(), &second.id, Some("claude"), false).await.unwrap();
+        assert_eq!(said, "Передала Claude Code: «Сделай тёмную тему». Здесь работу остановила.");
+        let started = locked(&port.started).get(1).cloned().expect("ours began again");
+        assert_eq!((started.folder.as_str(), started.agent.as_deref()), ("sayt", Some("claude-code")));
+        let task = started.task;
+        assert!(task.starts_with(&format!("[duowave-handoff work={} from=bb course={course}]", second.id)), "{task}");
+        assert!(task.contains("Задача, как её дал человек:\nсделай тёмную тему"), "{task}");
+        assert!(task.contains(": и кнопку в шапке\n- ") && task.contains(": и проверь на телефоне"), "{task}");
+        assert!(task.contains("Изменённые файлы (2): src/theme.css, src/app.tsx"), "{task}");
+        assert!(task.contains("- Поменяла цвета в теме (со слов системы)"), "{task}");
+        let third = layer.works.of_target(FOLDER_EXECUTOR, "w2").expect("ours again");
+        assert_eq!(
+            (third.brief.as_str(), third.from_work.as_deref()),
+            ("сделай тёмную тему", Some(second.id.as_str()))
+        );
+        assert_eq!(third.course, first.course, "still one course");
+        let handed = events(&second.id, kinds::HANDOFF);
+        assert_eq!(handed.len(), 1);
+        let data = handed[0].data.clone().unwrap_or_default();
+        assert_eq!((data["to_work"].as_str(), data["to_system"].as_str()), (Some(third.id.as_str()), Some("duowave")));
+        assert_eq!((data["way"].as_str(), data["agent"].as_str()), (Some("brief"), Some("claude-code")));
+    }
+
+    /// Claude Code run by hand, as the contract sees it: it lists its works and cannot begin one.
+    struct ByHand;
+
+    #[async_trait::async_trait]
+    impl crate::talk::system::WorkSystem for ByHand {
+        fn id(&self) -> String {
+            "claude-code".into()
+        }
+        fn about(&self) -> crate::talk::system::About {
+            crate::talk::system::About {
+                id: "claude-code".into(),
+                title: "Claude Code".into(),
+                names: vec!["клод код".into(), "клод".into()],
+                to: None,
+                plug: "claude-code".into(),
+                protocol: None,
+                version: None,
+                cloud: false,
+            }
+        }
+        async fn ready(&self) -> crate::talk::system::SystemReady {
+            crate::talk::system::SystemReady::yes()
+        }
+        fn can(&self) -> crate::talk::system::Can {
+            crate::talk::system::Can { list: true, ..crate::talk::system::Can::default() }
+        }
+    }
+
+    /// Section 3 of docs/plans/course-and-lessons.md: the phrases that hand a work over any time. A system that takes a
+    /// brief is named by its name; Claude Code by hand cannot begin a work, so «клод» is our runner's agent of its
+    /// title; a name that is nobody's is not ours, and the phrase goes on. In English by the pack's patterns.
+    #[tokio::test]
+    async fn a_phrase_hands_a_work_to_a_taker_it_names_and_a_name_of_nobody_is_not_ours() {
+        use super::super::handoff::Taker;
+        use super::super::rules::{Heard, TalkRules};
+        use crate::talk::system::stand_in::StandIn;
+        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        executor.attach(port.clone());
+        let systems = crate::talk::systems::Systems::new();
+        systems.add(Arc::new(Ours));
+        systems.add(Arc::new(StandIn::full("bb")));
+        systems.add(Arc::new(ByHand));
+        let _systems = crate::talk::systems::SystemExecutor::new(&layer, &systems, false);
+        assert_eq!(layer.taker_named("bb"), Some(Taker::System("bb".into())));
+        assert_eq!(layer.taker_named("клод"), Some(Taker::Ours(Some("claude-code".into()))));
+        assert_eq!(layer.taker_named("claude"), Some(Taker::Ours(Some("claude-code".into()))));
+        assert_eq!(layer.taker_named("дроид"), None, "no such name");
+        assert_eq!(layer.taker_named("Factory Droid"), Some(Taker::Ours(Some("droid".into()))));
+        assert_eq!(layer.taker_named("дуовейв"), None, "Ours here has no names but its own");
+        assert_eq!(layer.taker_named("DuoWave"), Some(Taker::Ours(None)));
+
+        let rules = TalkRules::new(&layer);
+        let hear = |text: &str| rules.hear(text, "kitchen");
+        let to = |name: &str| Some(Heard::Hand { to: Some(name.into()) });
+        assert_eq!(hear("передай эту работу bb"), to("bb"));
+        assert_eq!(hear("отдай работу bb"), to("bb"));
+        assert_eq!(hear("передай мою работу claude"), to("claude"));
+        assert_eq!(hear("пусть дальше клод"), to("клод"));
+        assert_eq!(hear("пусть теперь делает bb"), to("bb"));
+        assert_eq!(hear("пусть клод доделает"), to("клод"));
+        assert_eq!(hear("продолжи вчерашнюю работу"), Some(Heard::Hand { to: None }));
+        assert_eq!(hear("продолжай прошлую работу"), Some(Heard::Hand { to: None }));
+        assert!(!matches!(hear("передай эту работу васе"), Some(Heard::Hand { .. })), "nobody's name");
+        assert!(!matches!(hear("пусть дальше играет музыка"), Some(Heard::Hand { .. })), "not a handoff");
+
+        let en = &pack::of(Lang::En).work.rules;
+        let caught = |patterns: &[&str], text: &str| {
+            patterns.iter().find_map(|pattern| {
+                let found = regex::Regex::new(pattern).expect("a pattern").captures(text)?;
+                Some(found.name("to").map(|to| to.as_str().to_string()))
+            })
+        };
+        assert_eq!(caught(en.hand_work, "hand this work to codex"), Some(Some("codex".into())));
+        assert_eq!(caught(en.hand_work, "give the work over to bb"), Some(Some("bb".into())));
+        assert_eq!(caught(en.hand_work, "let claude take over"), Some(Some("claude".into())));
+        assert_eq!(caught(en.go_on, "continue yesterday s work"), Some(None));
+        assert_eq!(caught(en.go_on, "resume the last work"), Some(None));
+        assert_eq!(caught(en.hand_work, "hand me the salt"), None);
+    }
+
+    /// «Продолжи вчерашнюю работу»: the last work that ended goes on in its own session (a native resume), as a new
+    /// record of it tied to the one before, with what happened since; the handoff is an event, the way `resume`.
+    #[tokio::test]
+    async fn the_last_work_that_ended_goes_on_in_its_own_session_by_a_phrase() {
+        use crate::course::{self, kinds, Filter};
+        let db = Arc::new(crate::storage::Db::memory());
+        let layer = TalkLayer::new(Some(db.clone()), crate::core::events::EventBus::new());
+        let executor = FolderExecutor::new(&layer);
+        let port = Arc::new(Port::default());
+        port.resumable.store(true, std::sync::atomic::Ordering::Relaxed);
+        executor.attach(port.clone());
+        let giver = port.clone();
+        executor.set_giver(Arc::new(move || Some(giver.clone() as Arc<dyn WorksPort>)));
+        let words = &pack::of(Lang::Ru).work.handoff;
+        assert_eq!(layer.hand_said(admin(), None).await.unwrap_err().for_person(pack::of(Lang::Ru)), words.nothing);
+
+        layer.start_folder_said(admin(), "сделай тёмную тему", Some("сайт"), None).unwrap();
+        let first = layer.works.of_target(FOLDER_EXECUTOR, "w1").expect("the work");
+        let listener = locked(&port.listener).clone().expect("listened");
+        listener(PortEvent::Ended { id: "w1".into(), end: FolderEnd::Unfinished });
+        until("it ended", || layer.works.get(&first.id).is_some_and(|work| !work.going())).await;
+        let note = super::super::works::note_of("и кнопку в шапке", admin(), now_ms());
+        layer.works.update(&first.id, |work| work.notes.push(note));
+
+        let said = layer.hand_said(admin(), None).await.unwrap();
+        assert_eq!(said, "Продолжаю «Сделай тёмную тему» у DuoWave. Скажу, когда будет готово.");
+        let again = locked(&port.again).clone();
+        let resume = pack::of(Lang::Ru).work.folder.resume_prompt;
+        assert_eq!(again.len(), 1);
+        assert_eq!(again[0].0, "w1", "in its own session");
+        assert!(
+            again[0].1.starts_with(resume) && again[0].1.ends_with("Человек добавил: и кнопку в шапке"),
+            "{again:?}"
+        );
+        let next = layer.works.going_on(FOLDER_EXECUTOR, "w1").expect("goes on");
+        assert_eq!(
+            (next.again, next.from_work.as_deref(), next.course.clone()),
+            (true, Some(first.id.as_str()), first.course)
+        );
+        let filter = Filter { work: Some(first.id.clone()), kinds: vec![kinds::HANDOFF.into()], ..Filter::default() };
+        let handed = course::read(&db, &filter).unwrap_or_default();
+        let data = handed.first().and_then(|stored| stored.event.data.clone()).unwrap_or_default();
+        assert_eq!((data["way"].as_str(), data["to_work"].as_str()), (Some("resume"), Some(next.id.as_str())));
+        let line =
+            layer.works.get(&first.id).and_then(|work| work.result).map(|result| result.line).unwrap_or_default();
+        assert!(!line.contains("Передана"), "a resume is the same work going on: {line}");
     }
 
     /// Stage 6 of docs/plans/work-systems.md: «сначала план» and «с проверкой» in a phrase choose the way and leave the

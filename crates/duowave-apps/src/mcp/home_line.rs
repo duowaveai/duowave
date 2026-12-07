@@ -119,7 +119,7 @@ fn grant_of(tool: &str) -> Option<&'static str> {
         // A card is a desk card's kin: the agents connected before get it without connecting again.
         "desk_card" | "task_step" | "show_card" => Some(AGENT_DESK),
         "follow_up" | "watch" | "every" | "timers" | "cancel_timer" => Some(AGENT_TIMERS),
-        "recall" | "remember" | "forget" => Some(AGENT_MEMORY),
+        "recall" | "remember" | "forget" | "folder_lessons" | "propose_lesson" => Some(AGENT_MEMORY),
         _ => None,
     }
 }
@@ -157,6 +157,61 @@ impl HomeLine {
         use crate::dialog::connectors::Connector;
         let Some(memory) = self.memory.get().and_then(Weak::upgrade) else { return Vec::new() };
         crate::memory::tools::MemoryConnector::new(&memory).tools()
+    }
+
+    /// The lessons of the work folders (docs/plans/course-and-lessons.md, section 4): offered while the memory is on
+    /// and this computer has work folders.
+    fn lessons_memory(&self) -> Option<Arc<crate::memory::MemoryService>> {
+        let memory = self.memory.get().and_then(Weak::upgrade)?;
+        let folders = memory.lesson_folders();
+        (memory.enabled() && folders.iter().any(|folder| !folder.hidden)).then_some(memory)
+    }
+
+    /// `folder_lessons`, `propose_lesson`: a folder by a path in it.
+    fn lessons_call(&self, principal: &Principal, tool: &str, args: &Map<String, Value>) -> Result<String, String> {
+        use crate::memory::lessons::{self, Proposal, Proposed, Used};
+        use crate::memory::model::{LessonKind, Source};
+        let memory = self.lessons_memory().ok_or_else(|| crate::tr!("Память сейчас выключена или на паузе."))?;
+        let path = args.get("path").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+        if path.is_empty() {
+            return Err(crate::tr!("Нужно поле {field}.", field = "path"));
+        }
+        let course = crate::course::current().unwrap_or_default();
+        if tool == "folder_lessons" {
+            let used = Used { course: &course, work: None, place: "mcp" };
+            let Some((folder, lessons)) = memory.lessons_of_path(path, used) else {
+                return Ok("This path is not in a work folder of this home: no lessons.".into());
+            };
+            if lessons.is_empty() {
+                return Ok(format!("The work folder «{}» has no approved lessons yet.", folder.name));
+            }
+            let lines: Vec<String> = lessons.iter().map(|lesson| format!("- {}", lesson.text)).collect();
+            return Ok(format!(
+                "What we know about the work folder «{}» ({}):\n{}",
+                folder.name,
+                folder.path,
+                lines.join("\n")
+            ));
+        }
+        let folders = memory.lesson_folders();
+        let folder = lessons::folder_of_path(&folders, path).ok_or_else(|| crate::tr!("Такой рабочей папки нет."))?;
+        let said = args.get("text").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+        let kind = match args.get("kind").and_then(Value::as_str).map(str::trim).filter(|kind| !kind.is_empty()) {
+            Some(kind) => LessonKind::parse(kind).ok_or_else(|| crate::tr!("Такого вида урока нет."))?,
+            None => lessons::kind_of_words(&said),
+        };
+        let proposal = Proposal {
+            folder: folder.id.clone(),
+            text: said,
+            kind,
+            source: Source::Model,
+            who: crate::course::agent(&principal.id),
+        };
+        match memory.propose_lesson(proposal).map_err(|error| error.to_string())? {
+            Proposed::Added(_) => Ok("Proposed: it waits for the owner's review and is used once approved.".into()),
+            Proposed::Known(_) => Ok("The folder has this lesson already.".into()),
+            Proposed::Refused(_) => Ok("The owner rejected this lesson before: it is not proposed again.".into()),
+        }
     }
 
     /// The outbox the agents' lines go through.
@@ -326,7 +381,19 @@ impl HomeLine {
             let tool = contribution.tool;
             json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.parameters })
         });
-        let own = all.into_iter().chain(timers).chain(memory).filter(|tool| {
+        let lessons = [
+            json!({ "name": "folder_lessons", "description": "The approved lessons of the home's work folder that holds a path: how its tests run, traps, conventions. Read them before working there.",
+                "inputSchema": { "type": "object", "required": ["path"], "properties": {
+                    "path": text("An absolute path: the folder or anything in it.") } } }),
+            json!({ "name": "propose_lesson", "description": "Propose a lesson for the home's work folder that holds a path. It waits for the owner's review.",
+                "inputSchema": { "type": "object", "required": ["path", "text"], "properties": {
+                    "path": text("An absolute path: the folder or anything in it."),
+                    "text": text("One or two short sentences that will hold next time, at most 300 characters."),
+                    "kind": { "type": "string", "enum": ["workflow", "correction", "gotcha", "convention", "debugging"] } } } }),
+        ]
+        .into_iter()
+        .filter(|_| self.lessons_memory().is_some());
+        let own = all.into_iter().chain(timers).chain(memory).chain(lessons).filter(|tool| {
             let name = tool["name"].as_str().unwrap_or_default();
             grant_of(name).is_some_and(|grant| crate::core::identity::can(Some(principal), grant))
         });
@@ -343,6 +410,9 @@ impl HomeLine {
         let grant = grant_of(tool).ok_or_else(|| crate::tr!("Такого инструмента нет: {tool}.", tool = tool))?;
         if !crate::core::identity::can(Some(principal), grant) {
             return Err(crate::tr!("У этого ключа нет права «{right}».", right = title_of(grant)));
+        }
+        if matches!(tool, "folder_lessons" | "propose_lesson") {
+            return self.lessons_call(principal, tool, args);
         }
         if grant == AGENT_MEMORY {
             let offered = self.memory_tools().into_iter().find(|contribution| contribution.tool.name == tool);
@@ -1010,6 +1080,7 @@ impl WorkSystem for AgentLine {
             plug: "home-line".into(),
             protocol: Some("MCP".into()),
             version: None,
+            cloud: false,
         }
     }
 
@@ -1207,6 +1278,70 @@ mod tests {
         memory.forget("орехи", &memory.viewer(), None).unwrap();
         let after = bench.line.call(&agent, "recall", &args(json!({"query": "Маша орехи"}))).await.unwrap();
         assert!(!after.contains("орехи"), "{after}");
+    }
+
+    /// Lessons of work folders (docs/plans/course-and-lessons.md, section 4): an agent with `agent.memory` reads the
+    /// approved lessons of the folder its path is in, and proposes one that waits for the owner.
+    #[tokio::test]
+    async fn an_agent_reads_and_proposes_a_folders_lessons() {
+        use crate::memory::model::{LessonKind, Origin as Said, Review, Source};
+        use crate::memory::MemoryService;
+        let config = crate::config::Config::for_tests(&crate::config::Env::default()).dialog;
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = EventBus::new();
+        let settings = Arc::new(crate::settings::SettingsService::new(db.clone(), events.clone()));
+        let personas = Arc::new(
+            crate::dialog::PersonaService::new(&config, db.clone(), settings.clone(), events.clone()).unwrap(),
+        );
+        let memory = Arc::new(MemoryService::new(db.clone(), settings, events, personas));
+        let bench = bench();
+        bench.line.set_memory(&memory);
+        let agent = key(&[AGENT_MEMORY]);
+        let listed = |principal: &Principal| -> Vec<String> {
+            bench.line.tools(principal).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert!(!listed(&agent).contains(&"folder_lessons".to_string()), "no work folders yet");
+        let folders = json!([{ "id": "f-site", "name": "Лендинг", "path": "/home/user/site" }]);
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES ('work_folders', ?1, '2026-12-07T00:00:00.000Z')",
+                [folders.to_string()],
+            )
+        })
+        .unwrap();
+        assert!(["folder_lessons", "propose_lesson"].iter().all(|name| listed(&agent).contains(&name.to_string())));
+        assert!(!listed(&key(&[AGENT_SAY])).contains(&"folder_lessons".to_string()));
+        let origin = Said::panel_user("u1");
+        memory
+            .add_lesson("f-site", "Заголовки без точек", LessonKind::Convention, Source::Panel, origin, None)
+            .unwrap();
+        let read = bench
+            .line
+            .call(&agent, "folder_lessons", &args(json!({"path": "/home/user/site/src/index.html"})))
+            .await
+            .unwrap();
+        assert!(read.contains("- Заголовки без точек"), "{read}");
+        let elsewhere = bench.line.call(&agent, "folder_lessons", &args(json!({"path": "/tmp/x"}))).await.unwrap();
+        assert!(elsewhere.starts_with("This path is not"), "{elsewhere}");
+        let proposed = bench
+            .line
+            .call(
+                &agent,
+                "propose_lesson",
+                &args(json!({"path": "/home/user/site", "text": "Картинки только в webp", "kind": "convention"})),
+            )
+            .await
+            .unwrap();
+        assert!(proposed.starts_with("Proposed"), "{proposed}");
+        let waiting = memory.lessons(Some("f-site"), Some(Review::Proposed)).unwrap();
+        assert_eq!(waiting.len(), 1);
+        let again = bench.line.call(&agent, "folder_lessons", &args(json!({"path": "/home/user/site"}))).await.unwrap();
+        assert!(!again.contains("webp"), "a proposal is not used: {again}");
+        let bad = bench
+            .line
+            .call(&agent, "propose_lesson", &args(json!({"path": "/home/user/site", "text": "x", "kind": "mood"})))
+            .await;
+        assert!(bad.is_err());
     }
 
     /// The outbox (docs/plans/always-on.md, section 5): an agent's `say` goes by rules A, and with «Только когда

@@ -298,6 +298,30 @@ impl Reflection {
         }
     }
 
+    /// The memory's model for another part of the night (sleep/work_lessons.rs): the same choice and the same door,
+    /// so every night's question is a deal on the memory's seat. Or why there is none now.
+    pub(crate) fn seat(&self) -> Result<(ModelSlot, Answerer), String> {
+        self.pick().map(|slot| self.door(slot))
+    }
+
+    /// Whether the memory's model is there, without going through the door.
+    pub(crate) fn seat_ready(&self) -> Result<(), String> {
+        self.pick().map(|_| ())
+    }
+
+    /// Asks the memory's model once, its spending a deal on the memory's seat.
+    pub(crate) async fn ask_seat(
+        &self,
+        slot: &ModelSlot,
+        asked: &Answerer,
+        system: String,
+        user: String,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<String> {
+        let spending = Spending::new(self.usage.get().cloned(), "", asked.clone());
+        ask(slot, &spending, system, user, cancel).await
+    }
+
     // ───────── A night ─────────
 
     async fn reflect(&self, night: &Night) -> PartReport {
@@ -574,10 +598,12 @@ impl Reflection {
         })
     }
 
-    /// «За ночь»: the night's changes and notes, the conversations it thought over.
+    /// «За ночь»: the night's changes and notes, the conversations it thought over. The night's lessons are their own
+    /// part's (sleep/work_lessons.rs).
     fn night(&self, run_id: &str) -> Value {
         let read = self.memory.db().with(|c| {
-            let changes = store::changes_of_run(c, run_id)?;
+            let mut changes = store::changes_of_run(c, run_id)?;
+            changes.retain(|change| change.target != "lesson");
             let notes = store::notes_of_run(c, run_id)?;
             let thought = store::reflected_count(c, run_id)?;
             Ok((changes, notes, thought))
@@ -1169,7 +1195,7 @@ fn plural(n: usize, one: &'static str, few: &'static str, many: &'static str) ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::sync::Mutex;
 
     use futures::stream;
@@ -1185,9 +1211,9 @@ mod tests {
     use crate::storage::Db;
 
     /// A model that answers what `answer` makes of the question, and keeps the questions.
-    struct Scripted {
+    pub(crate) struct Scripted {
         answer: Box<dyn Fn(&str) -> String + Send + Sync>,
-        asked: Mutex<Vec<String>>,
+        pub(crate) asked: Mutex<Vec<String>>,
     }
 
     impl LlmClient for Scripted {
@@ -1209,9 +1235,9 @@ mod tests {
         }
     }
 
-    struct Models {
-        home: Option<ModelSlot>,
-        brain: Option<ModelSlot>,
+    pub(crate) struct Models {
+        pub(crate) home: Option<ModelSlot>,
+        pub(crate) brain: Option<ModelSlot>,
     }
 
     impl NightModel for Models {
@@ -1243,7 +1269,7 @@ mod tests {
         }
     }
 
-    fn slot(client: Arc<Scripted>, cloud: bool) -> ModelSlot {
+    pub(crate) fn slot(client: Arc<Scripted>, cloud: bool) -> ModelSlot {
         ModelSlot {
             client,
             model: "test-model".into(),
@@ -1257,7 +1283,7 @@ mod tests {
         }
     }
 
-    fn scripted(answer: impl Fn(&str) -> String + Send + Sync + 'static) -> Arc<Scripted> {
+    pub(crate) fn scripted(answer: impl Fn(&str) -> String + Send + Sync + 'static) -> Arc<Scripted> {
         Arc::new(Scripted { answer: Box::new(answer), asked: Mutex::new(Vec::new()) })
     }
 

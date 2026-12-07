@@ -41,6 +41,7 @@
  "связь с колонкой оборвалась на полпути": "The connection to the speaker broke off midway.",
  "Колонка: {error}": "Speaker: {error}",
  "Колонка «{name}» не на связи: изменения можно сделать, когда она вернётся.": "The speaker “{name}” is offline: changes can be made when it is back.",
+ "Хаб «{name}» не на связи. Сообщение не отправлено, отправьте его, когда хаб вернётся.": "The hub “{name}” is offline. The message was not sent. Send it when the hub is back.",
  "Править настройки колонки отсюда может администратор.": "Only an administrator can edit the speaker's settings from here.",
  "Такой колонки у этого компьютера нет.": "This computer has no such speaker.",
  "Колонка не связана с этим компьютером: нет ключа пары.": "The speaker is not linked to this computer: there is no pair key.",
@@ -60,7 +61,7 @@
  "Только для компьютера пары.": "Only for the pair's computer.",
  "Это не набор настроек DuoWave.": "This is not a DuoWave settings package.",
  "У DuoWave здесь нет папки данных: настройки не сохранить.": "DuoWave has no data folder here: the settings can't be saved.",
- "to: station, stationServer, pc, yandex или ear": "to: station, stationServer, pc, yandex or ear",
+ "to: station, stationServer, pc, yandex, ear или away": "to: station, stationServer, pc, yandex, ear or away",
  "address: адрес колонки, IPv4": "address: the speaker's IPv4 address",
  "gateway: адрес[:порт]": "gateway: address[:port]",
  "id: какая копия": "id: which copy",
@@ -555,5 +556,7 @@
  "Это ненастоящая колонка: файлов прошивки и перезагрузки у неё нет.": "This is a pretend speaker: it has no firmware files and no reboot.",
  "ability: hearing, voice или model.": "ability: hearing, voice or model.",
  "Это устройство само этого не делает: выберите Турбо.": "This device does not do it by itself: choose a Turbo.",
- "скачивание стоит, за минуту не пришло ничего. Проверьте интернет и попробуйте ещё раз.": "the download stands still, nothing came for a minute. Check the internet and try again."
+ "скачивание стоит, за минуту не пришло ничего. Проверьте интернет и попробуйте ещё раз.": "the download stands still, nothing came for a minute. Check the internet and try again.",
+ "На этой колонке хаб дома: убрать её из дома нельзя. Вернуть её Яндексу — «Вернуть колонку Яндексу».": "This speaker is the home’s hub: it cannot be removed from the home. To return it to stock: «Return the speaker to stock».",
+ "Своя настройка колонки вела не к Яндексу: на ней осталась только наша копия настройки голоса с адресами Яндекса.": "The speaker’s own setting did not lead to stock: only our copy of its voice setting stays on it, with the stock addresses."
 }

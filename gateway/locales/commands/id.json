@@ -1,0 +1,782 @@
+{
+  "language": "id",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "commands": {
+    "time": [
+      "jam berapa( sekarang)?",
+      "pukul berapa( sekarang)?",
+      "sekarang jam berapa",
+      "(apa|tolong beri tahu)( saya)?( sekarang)? jam berapa"
+    ],
+    "date": [
+      "tanggal berapa( sekarang| hari ini)?",
+      "hari apa( hari ini| sekarang)?",
+      "hari ini hari apa",
+      "sekarang hari apa",
+      "(apa|tolong beri tahu) hari ini hari apa"
+    ],
+    "louder": [
+      "((lebih )?keraskan|naikkan)( suaranya| volumenya)?( sedikit)?( lagi)?",
+      "(buat|jadikan)( suaranya| volumenya)? (sedikit )?(lebih )?(keras|nya)( lagi)?",
+      "volume naik"
+    ],
+    "quieter": [
+      "((lebih )?pelankan|turunkan)( suaranya| volumenya)?( sedikit)?( lagi)?",
+      "(buat|jadikan)( suaranya| volumenya)? (sedikit )?(lebih )?(pelan)( lagi)?",
+      "volume turun"
+    ],
+    "volumeMax": [
+      "(atur |set )?(volume |volumenya )?(ke |menjadi )?(maksimal|maksimum|paling keras|penuh)",
+      "volume sampai penuh"
+    ],
+    "volumeSet": ["(atur |set )?volume(nya)? (ke |menjadi )?(?P<n>.+)", "atur suaranya ke (?P<n>.+)"],
+    "mute": ["(matikan |bisukan )(suara|volume|sound)(nya)?", "mute( suaranya|nya)?"],
+    "unmute": ["(nyalakan |buka )(suara|volume|sound)(nya)?( lagi)?", "unmute( suaranya|nya)?"],
+    "volumeStatus": ["volume(nya)? berapa( sekarang)", "sekarang volume berapa", "kerasnya suara berapa"],
+    "stop": [
+      "(stop|berhenti|diam|hening|sunyi|senyap|cukup|sudah cukup|jangan dulu|matikan( (musik|lagu|radio)(nya)?| ini|nya)?|pause|jeda)( (stop|berhenti))*"
+    ],
+    "resume": ["(lanjut|lanjutkan|putar lagi|mainkan lagi|unpause|jeda lagi)"],
+    "next": [
+      "(berikutnya|selanjutnya|next)",
+      "(skip|lewati)( (ini|lagu ini|lagu|trek ini|trek|stasiun ini))?",
+      "(lagu|trek|stasiun) berikutnya",
+      "putar (lagu|trek) berikutnya"
+    ],
+    "replay": [
+      "(putar|mainkan|ulang)( ulang)?( lagu ini| trek ini| ini)?( dari awal| lagi)",
+      "ulangi( lagu| trek)?( ini)?",
+      "mulai (lagu|trek)( ini)? dari awal"
+    ],
+    "previous": ["(sebelumnya|kembali|balik|lagu sebelumnya|trek sebelumnya|stasiun sebelumnya|putar lagu sebelumnya)"],
+    "bluetoothOn": [
+      "(nyalakan|aktifkan|hidupkan) (bluetooth|bluetoothnya)",
+      "bluetooth on",
+      "sambungkan (hp |telepon |ponsel )?(saya|aku)?"
+    ],
+    "bluetoothOff": ["(matikan|nonaktifkan) (bluetooth|bluetoothnya)", "bluetooth off"],
+    "timerPause": ["(jeda|pause|hentikan sementara) timer(nya)?", "timer(nya)? dijeda"],
+    "timerResume": ["(lanjutkan|lanjut) timer(nya)?", "jeda lagi timer(nya)?"],
+    "timerCancel": ["(batalkan|hapus|stop|matikan|hentikan|bersihkan) (semua |semua )?timer(nya)?"],
+    "timerSet": [
+      "(pasang|atur|set|mulai|buat) timer( (selama|untuk) {timer})?",
+      "timer (selama|untuk) {timer}",
+      "(pasang |atur |set )?timer (?P<timer>[0-9]+ (detik|menit|jam)s?)",
+      "(pasang|atur|set) timer untuk (?P<timer>\\p{L}+)"
+    ],
+    "timerNamed": ["(pasang|atur|set) timer (?P<name>\\p{L}+) (selama|untuk) {duration}"],
+    "timerStatus": [
+      "berapa lama lagi( (di|untuk|pada) timer(nya)?)?",
+      "sisa waktu(nya)?( (di|pada) timer(nya)?)?",
+      "timer(nya)? sisa berapa( waktu(nya)?)?"
+    ],
+    "alarmIn": ["(pasang|atur|set) alarm (dalam|setelah) {duration}", "bangunkan (saya|aku) (dalam|setelah) {duration}"],
+    "alarmSet": [
+      "(pasang|atur|set) alarm(nya)?( (untuk|pada|ke|jam) {time})?",
+      "bangunkan (saya|aku) (pada|jam|pukul) {time}",
+      "alarm (untuk|pada|jam) {time}"
+    ],
+    "alarmCancel": ["(batalkan|hapus|matikan|nonaktifkan) (semua |semua )?alarm(nya)?( (untuk|pada|jam) {time})?"],
+    "alarmSnooze": [
+      "(tunda|snooze|ingatkan lagi) alarm(nya)?( selama .+)?",
+      "(kasih |beri )?(lima|5|sepuluh|10) menit (lagi| lagi dong)?"
+    ],
+    "alarmStatus": [
+      "alarm apa saja (yang )?(saya |aku )?(punya|ada)( sekarang)?",
+      "(kapan|jam berapa) alarm(nya)?( (saya|aku))?( (dipasang|diset)(nya)?)?",
+      "(apakah|apa) ada alarm( yang dipasang)?( sekarang)?"
+    ],
+    "dndOn": ["(aktifkan|nyalakan )?mode jangan ganggu( dulu)?", "jangan ganggu (saya|aku)", "do not disturb"],
+    "dndOff": ["(matikan|nonaktifkan) mode jangan ganggu", "mode jangan ganggu dimatikan"],
+    "radio": [
+      "(putar|nyalakan|buka|mainkan) radio(nya)?( (stasiun )?{station})?",
+      "(putar|nyalakan|buka|mainkan|setel) stasiun radio {station}",
+      "(putar|nyalakan|buka|setel) radio (?P<glued>\\p{L}+( .+)?)"
+    ],
+    "favorites": [
+      "(putar|nyalakan|buka|mainkan) (lagu )?(favorit|kesukaan|yang saya suka|yang aku suka|playlist favorit)( saya| aku)?"
+    ],
+    "music": [
+      "(putar|nyalakan|buka|mainkan) (musik|lagu|sebuah lagu|trek|playlist|playlist saya)( {query})?",
+      "putar (lagu )?{query}"
+    ],
+    "tale": ["(ceritakan|bacakan|putar)(kan)? (saya|aku)? ?(dongeng|cerita)( (tentang|yang tentang) {topic})?"],
+    "audiobook": ["(putar|nyalakan|buka) buku audio( {query})?", "(putar|nyalakan|buka) audiobook( {query})?"],
+    "weather": [
+      "(bagaimana|seperti apa|bagaimana keadaan) cuaca(nya)?( {asked})?",
+      "cuaca( {asked})?",
+      "(apakah akan|akan) (hujan|turun hujan|bersalju)( {asked})?",
+      "(berapa|bagaimana) suhu(nya)?( di luar)?( {asked})?",
+      "(panas|dingin) nggak (di luar)?( {asked})?"
+    ],
+    "news": [
+      "(apa|bagaimana|apa ada) (kabar|berita|headline)( terbaru)?( {topic})?",
+      "(ceritakan|bacakan|putar|kasih tahu) (kabar|berita)( terbaru)?( {topic})?",
+      "(kabar|berita)( terbaru)?( {topic})?"
+    ],
+    "reminderList": [
+      "(apa|apa saja) pengingat( (saya|aku))?( (yang )?(saya |aku )?punya)?",
+      "(daftar|tampilkan|tunjukkan) pengingat( (saya|aku))?"
+    ],
+    "reminderCancel": ["(batalkan|hapus|bersihkan) (semua )?pengingat( saya| aku)?"],
+    "later": ["(dalam|setelah|pada|besok pada|hari ini pada) .+"],
+    "laterCancelAll": ["(batalkan|hapus) semua perintah (yang )?ditunda"],
+    "laterCancel": ["(batalkan|hapus) perintah (yang )?ditunda"],
+    "laterList": ["(apa|apa saja) perintah (yang )?ditunda", "perintah apa saja (yang )?ditunda"],
+    "reminder": ["ingatkan (saya|aku) {request}", "(buat|pasang) pengingat {request}"],
+    "callAnswer": ["(angkat|jawab|terima)( telepon| panggilan|nya)?"],
+    "callHangUp": ["(akhiri|tolak|putuskan|tutup)( panggilan| telepon|nya)?", "hang up"],
+    "call": ["(telepon|panggil|hubungi) {contact}( lagi| kembali)?"],
+    "message": [
+      "(kirim pesan ke|pesan|kabari) (?P<contact>\\p{L}+)( kalau| bahwa)? {text}",
+      "kirim (?P<contact>\\p{L}+) pesan( yang bunyinya| isinya)? {text}"
+    ],
+    "game": [
+      "(ayo )?main game( ( Bernama|yang namanya) {game})?",
+      "(mulai|awali)( sebuah)? game( {game})?",
+      "ayo main {game}"
+    ],
+    "nextWhilePlaying": ["(apa berikutnya|dan berikutnya|lanjut apa|yang berikutnya apa)"],
+    "like": ["(saya |aku )?(suka|sangat suka)( lagu ini| ini| trek ini)", "(suka|thumbs up|like)( ini|nya)?"],
+    "dislike": ["(saya |aku )?(nggak|tidak|tak) suka( lagu ini| ini| trek ini)", "(tidak suka|thumbs down|dislike)( ini|nya)?"],
+    "stopWhileBusy": ["((ah|oh|nah|eh|uh) )?(stop|berhenti|henti)"],
+    "playAnything": ["(putar|mainkan|saya mau dengar|saya mau dengarkan|ayo dengarkan) {query}"],
+    "memoryPanelOnly": [
+      "(hapus|hapuskan|bersihkan)( seluruh| semua)? ingatan(mu| kamu|nya)?",
+      "matikan ingatan(kamu| mu)?",
+      "lupakan semuanya",
+      "nyalakan refleksi"
+    ],
+    "memoryPause": [
+      "(jangan|janganlah) (simpan|ingat) apapun",
+      "berhenti (mengingat|menyimpan)",
+      "((jangan ingat|jangan simpan|berhenti mengingat) apapun )?(?P<morning>sampai pagi|sampai besok|malam ini)",
+      "((jangan ingat|jangan simpan|berhenti mengingat) apapun )?(?P<hour>selama satu jam|selama satu jam ke depan)",
+      "((jangan ingat|jangan simpan|berhenti mengingat) apapun )?(?P<manual>sampai saya bilang|sampai aku bilang|sampai diberi tahu)"
+    ],
+    "memoryResume": ["kamu boleh mengingat lagi", "mulai mengingat( lagi)", "ingat lagi", "lanjutkan ingatan"],
+    "aboutMe": ["apa yang kamu (tahu|ingat) tentang saya", "apa yang kamu (tahu|ingat) tentang aku"],
+    "recall": ["apa yang kamu ingat tentang {text}", "apa yang kamu tahu tentang (?P<text>(saya|aku| .+))?"],
+    "thisFolderLesson": ["ingat untuk (folder|proyek) ini( .+)?"],
+    "folderLesson": ["ingat untuk (folder|proyek)( {text})?"],
+    "remember": ["ingat (bahwa )?{text}"],
+    "forget": ["lupakan (soal|tentang|bahwa )?{text}"]
+  },
+  "not": {
+    "music": {
+      "query": "(^| )(game|permainan|cerita|dongeng|buku audio|audiobook|berita|kabar|podcast|radio)( |$)"
+    },
+    "message": {
+      "contact": "^(saya|aku|kamu|dia|mereka|itu|semua|semuanya)$"
+    },
+    "game": {
+      "game": "(^| )(musik|lagu|radio|playlist|trek)( |$)"
+    },
+    "playAnything": {
+      "query": "(^| )(lampu|cahaya|alarm|timer|pengingat|volume|suara|bluetooth|radio|cerita|dongeng|buku audio|berita|cuaca|game|mode|berikutnya|sebelumnya|lagi)( |$)"
+    },
+    "remember": {
+      "text": "^(ini|itu|semuanya)$"
+    },
+    "forget": {
+      "text": "^(itu|ini|semuanya)$"
+    },
+    "radio": {
+      "glued": "^stasiun"
+    }
+  },
+  "examples": {
+    "time": ["Jam berapa sekarang?", "pukul berapa"],
+    "date": ["Tanggal berapa hari ini?", "hari ini hari apa"],
+    "louder": ["keraskan", "keraskan sedikit", "naikkan volumenya", "volume naik"],
+    "quieter": ["pelankan", "turunkan volumenya"],
+    "volumeMax": ["volume maksimal", "atur volume ke maksimum"],
+    "volumeSet": ["volume 5", "atur volume ke tujuh"],
+    "mute": ["mute", "matikan suaranya"],
+    "unmute": ["unmute", "nyalakan suaranya lagi"],
+    "volumeStatus": ["sekarang volume berapa", "kerasnya suara berapa"],
+    "stop": ["Stop.", "berhenti", "sudah cukup", "matikan musiknya"],
+    "resume": ["lanjutkan", "putar lagi"],
+    "next": ["berikutnya", "lewati lagu ini"],
+    "replay": ["putar lagu ini lagi", "ulangi", "mulai lagu dari awal"],
+    "previous": ["lagu sebelumnya", "kembali"],
+    "bluetoothOn": ["nyalakan bluetooth"],
+    "bluetoothOff": ["matikan bluetooth"],
+    "timerPause": ["jeda timer"],
+    "timerResume": ["lanjutkan timer"],
+    "timerCancel": ["batalkan timer", "hapus timer"],
+    "timerSet": [
+      "pasang timer selama 5 menit",
+      "timer untuk satu jam dua puluh menit",
+      "pasang timer 10 menit",
+      "pasang timer untuk telur"
+    ],
+    "timerNamed": ["pasang timer pasta selama 10 menit"],
+    "timerStatus": ["berapa lama lagi", "sisa waktu di timer"],
+    "alarmIn": ["pasang alarm dalam 20 menit", "bangunkan saya dalam satu jam"],
+    "alarmSet": ["pasang alarm untuk jam 7 pagi", "bangunkan aku jam tujuh lewat tiga puluh", "pasang alarm"],
+    "alarmCancel": ["batalkan alarm", "matikan alarm jam 8"],
+    "alarmSnooze": ["tunda alarm", "lima menit lagi"],
+    "alarmStatus": ["alarm apa saja yang saya punya", "kapan alarm saya"],
+    "dndOn": ["mode jangan ganggu", "jangan ganggu saya"],
+    "dndOff": ["matikan mode jangan ganggu"],
+    "radio": ["putar radio", "putar radio prambors", "nyalakan stasiun radio hard rock fm"],
+    "favorites": ["putar lagu favorit saya"],
+    "music": ["putar musik", "putar lagu sheila on 7", "putar lagu dari noah"],
+    "tale": ["ceritakan dongeng", "bacakan cerita tentang naga"],
+    "audiobook": ["putar buku audio"],
+    "weather": ["bagaimana cuaca besok", "apakah akan hujan hari ini", "cuaca"],
+    "news": ["apa kabar beritanya", "ceritakan berita tentang sepak bola"],
+    "reminderList": ["apa pengingat saya"],
+    "reminderCancel": ["batalkan pengingat saya"],
+    "later": ["dalam 10 menit matikan lampu", "pada jam 6:30 sore nyalakan radio", "besok pada jam 9 pagi putar musik"],
+    "laterCancelAll": ["batalkan semua perintah yang ditunda"],
+    "laterCancel": ["batalkan perintah yang ditunda"],
+    "laterList": ["apa saja perintah yang ditunda"],
+    "reminder": [
+      "ingatkan saya dalam sepuluh menit untuk mematikan ketel",
+      "ingatkan aku menelepon ibu dalam satu jam",
+      "ingatkan saya besok sekitar siang untuk daftar discord"
+    ],
+    "callAnswer": ["angkat", "jawab telepon"],
+    "callHangUp": ["akhiri panggilan", "tolak"],
+    "call": ["telepon ibu", "panggil ayah lagi"],
+    "message": ["kirim pesan ke ibu bahwa saya terlambat", "pesan ayam makan malam sudah siap"],
+    "game": ["ayo main game", "ayo main tebak kata"],
+    "nextWhilePlaying": ["apa berikutnya"],
+    "like": ["saya suka lagu ini", "thumbs up"],
+    "dislike": ["aku tidak suka ini", "dislike"],
+    "stopWhileBusy": ["ah stop", "henti"],
+    "playAnything": ["putar metallica", "saya mau dengar sesuatu yang menenangkan"],
+    "memoryPanelOnly": ["Lupakan semuanya", "hapus ingatanmu"],
+    "memoryPause": ["Jangan ingat apapun sampai pagi", "jangan simpan apapun selama satu jam"],
+    "memoryResume": ["Kamu boleh mengingat lagi"],
+    "aboutMe": ["Apa yang kamu tahu tentang saya?"],
+    "recall": ["Apa yang kamu ingat tentang Sinta?"],
+    "thisFolderLesson": ["Ingat untuk folder ini bahwa tes dijalankan dengan make"],
+    "folderLesson": ["Ingat untuk folder situs jangan ada titik di judul", "ingat untuk proyek itu"],
+    "remember": ["Ingat bahwa Sinta alergi kacang"],
+    "forget": ["Lupakan soal kacangnya"]
+  },
+  "words": {
+    "numbers": {
+      "nol": 0,
+      "kosong": 0,
+      "satu": 1,
+      "dua": 2,
+      "tiga": 3,
+      "empat": 4,
+      "lima": 5,
+      "enam": 6,
+      "tujuh": 7,
+      "delapan": 8,
+      "sembilan": 9,
+      "sepuluh": 10,
+      "sebelas": 11,
+      "dua belas": 12,
+      "tiga belas": 13,
+      "empat belas": 14,
+      "lima belas": 15,
+      "enam belas": 16,
+      "tujuh belas": 17,
+      "delapan belas": 18,
+      "sembilan belas": 19,
+      "dua puluh": 20,
+      "tiga puluh": 30,
+      "empat puluh": 40,
+      "lima puluh": 50,
+      "enam puluh": 60,
+      "tujuh puluh": 70,
+      "delapan puluh": 80,
+      "sembilan puluh": 90,
+      "seratus": 100
+    },
+    "units": {
+      "hour": ["jam", "jamnya"],
+      "minute": ["menit", "menitnya"],
+      "second": ["detik", "detiknya"]
+    },
+    "halves": {
+      "setengah jam": 1800,
+      "seperempat jam": 900,
+      "setengah menit": 30,
+      "sejam lebih": 5400,
+      "satu setengah jam": 5400,
+      "satu setengah menit": 90
+    },
+    "and": ["dan", "lebih", "koma"],
+    "clock": {
+      "am": ["pagi", "dini hari", "subuh"],
+      "pm": ["siang", "sore", "malam", "petang"],
+      "plain": ["tepat", "pas"],
+      "noon": ["tengah hari", "siang"],
+      "midnight": ["tengah malam", "tengah malam ini"],
+      "not": ["setengah", "seperempat", "lewat", "kurang"]
+    },
+    "after": ["dalam", "setelah"],
+    "after_last": ["lagi", "kemudian"],
+    "at": ["pada", "jam", "pukul"],
+    "days": {
+      "today": ["hari ini"],
+      "tomorrow": ["besok"],
+      "after_tomorrow": ["lusa", "besok lusa"]
+    },
+    "fillers": ["sekitar", "kira-kira", "kirakira", "kurang lebih", "sebab", "pas", "tengah"],
+    "about": ["untuk", "bahwa", "tentang", "soal", "kalau"],
+    "polite": ["tolong", "dong", "ya", "deh", "dong ya"],
+    "lead": ["ya", "oke", "okeh", "ok", "okay", "nah", "eh", "hmm", "anu", "itu", "lalu", "dan"],
+    "not_names": ["lagi", "baru", "saya", "aku", "kamu", "ini", "itu", "satu", "dua", "semua"],
+    "timer_for": ["untuk", "selama"],
+    "not_later": ["ingatkan"],
+    "kinds": {
+      "light": ["lampu", "cahaya", "bohlam", "lampu jalan", "lampu tidur"],
+      "switch": ["lampu", "colokan", "stopkontak", "kontak", "ketel", "sakelar", "stop kontak"],
+      "climate": ["ac", "air conditioner", "pemanas", "penghangat", "suhu", "termostat", "termos"],
+      "cover": ["gorden", "tirai", "pintu pagar", "gerbang", "blind"],
+      "fan": ["kipas", "kipas angin"],
+      "vacuum": ["penyedot debu", "vacuum"],
+      "lock": ["kunci", "gembok", "pintu"],
+      "scene": ["skenario", "mode", " suasana"],
+      "script": ["skenario", "mode"]
+    },
+    "wish": ["saya mau", "saya ingin", "aku mau", "aku ingin", "saya pengen", "keinginan saya"],
+    "week": ["minggu"],
+    "place": ["di"],
+    "yes": [
+      "ya",
+      "iya",
+      "iyah",
+      "benar",
+      "betul",
+      "iya benar",
+      "ya betul",
+      "setuju",
+      "silakan",
+      "oke",
+      "okeh",
+      "silakan lakukan",
+      "suka rela",
+      "oke oke"
+    ],
+    "no": [
+      "tidak",
+      "nggak",
+      "ngak",
+      "enggak",
+      "jangan",
+      "batal",
+      "stop",
+      "nggak usah",
+      "tidak usah",
+      "nggak perlu",
+      "tidak makasih"
+    ],
+    "lesson_kinds": {
+      "correction": ["tidak", "jangan", "bukan"],
+      "gotcha": ["hati-hati", "jangan sampai", "rusak", "gagal", "error"],
+      "convention": ["selalu", "tulis", "namai", "gaya", "format"]
+    }
+  },
+  "model": {
+    "command": [
+      "nyalakan",
+      "matikan",
+      "aktifkan",
+      "nonaktifkan",
+      "atur",
+      "putar",
+      "mainkan",
+      "stop",
+      "berhenti",
+      "jeda",
+      "lanjutkan",
+      "ingatkan",
+      "telepon",
+      "panggil",
+      "buka",
+      "tutup",
+      "mulai",
+      "batalkan",
+      "tambahkan",
+      "hapus",
+      "cari",
+      "redupkan",
+      "kunci",
+      "buka kunci",
+      "kirim",
+      "pesan",
+      "bangunkan",
+      "lewati",
+      "bisukan",
+      "unmute",
+      "naikkan",
+      "turunkan",
+      "keraskan",
+      "pelankan",
+      "pesan",
+      "jadwalkan"
+    ],
+    "wants": [
+      "(saya|aku) (mau|ingin|pengen) (memutar|menyalakan|mematikan|mendengar|mendengarkan|memulai|mengatur|membuka|menelepon|diingatkan)"
+    ],
+    "action": [
+      "timer",
+      "alarm",
+      "volume",
+      "keraskan",
+      "pelankan",
+      "radio",
+      "musik",
+      "lagu",
+      "trek",
+      "lampu",
+      "cahaya",
+      "colokan",
+      "ac",
+      "pemanas",
+      "humidifier",
+      "penyedot debu",
+      "tv",
+      "bluetooth",
+      "pengingat",
+      "cerita",
+      "buku audio"
+    ],
+    "question": [
+      "apa",
+      "apakah",
+      "bagaimana",
+      "gimana",
+      "kenapa",
+      "mengapa",
+      "siapa",
+      "kapan",
+      "dimana",
+      "di mana",
+      "yang mana",
+      "punya siapa",
+      "adakah",
+      "kah",
+      "bisakah",
+      "bisa nggak",
+      "apakah bisa"
+    ],
+    "hard": [
+      "kenapa",
+      "mengapa",
+      "jelaskan",
+      "bandingkan",
+      "apa bedanya",
+      "apa perbedaannya",
+      "bagaimana cara",
+      "gimana cara",
+      "sarankan",
+      "rekomendasikan",
+      "buatkan",
+      "tulis",
+      "terjemahkan",
+      "hitung",
+      "selesaikan",
+      "susun",
+      "ceritakan lebih lanjut",
+      "kasih tahu lebih detail"
+    ]
+  },
+  "say": {
+    "units": {
+      "hour": {
+        "one": "{n} jam",
+        "other": "{n} jam"
+      },
+      "minute": {
+        "one": "{n} menit",
+        "other": "{n} menit"
+      },
+      "second": {
+        "one": "{n} detik",
+        "other": "{n} detik"
+      }
+    },
+    "alarms": {
+      "ask": "Alarm mau dipasang jam berapa?",
+      "unclear": "Jam berapa? Contohnya: alarm untuk jam tujuh lewat tiga puluh.",
+      "set": "Alarm dipasang untuk {time}.",
+      "tomorrow": "{time} besok",
+      "none": "Tidak ada alarm.",
+      "no_such": "Alarm seperti itu tidak ada.",
+      "cancelled_one": "Alarm dibatalkan.",
+      "cancelled_many": "Alarm-alarm dibatalkan.",
+      "list_one": "Ada alarm {items}.",
+      "list_many": "Ada alarm {items}.",
+      "item": "jam {time}",
+      "not_ringing": "Sekarang tidak ada alarm yang berbunyi.",
+      "snoozed": "Oke, alarm berikutnya jam {time}."
+    },
+    "timers": {
+      "ask": "Timer mau dipasang berapa lama?",
+      "ask_named": "Timer {name} mau dipasang berapa lama?",
+      "unclear": "Berapa lama? Contohnya: timer lima menit.",
+      "set": "Oke, {duration}. Dimulai sekarang.",
+      "set_named": "Oke, timer {name} selama {duration}. Dimulai sekarang.",
+      "none": "Tidak ada timer.",
+      "cancelled_one": "Timer dibatalkan.",
+      "cancelled_many": "Timer dibatalkan.",
+      "paused": "Timer dijeda.",
+      "none_paused": "Tidak ada timer yang dijeda.",
+      "resumed": "Melanjutkan.",
+      "not_set": "Timer belum dipasang.",
+      "left": "Sisa {duration}.",
+      "left_paused": "Timer dijeda, sisa {duration}."
+    },
+    "games": {
+      "no_model": "Game belum bisa dimainkan: modelnya belum ada.",
+      "bye": "Oke, kita main lagi lain waktu.",
+      "prompt": "Kamu memandu game suara “{game}” dengan satu pemain di speaker pintar; semua yang kamu tulis akan dibacakan.\nBicara singkat dalam bahasa Indonesia: satu-dua kalimat per giliran, tanpa daftar atau markup. Akhiri setiap giliran dengan pertanyaan atau\najakan untuk membuat langkah. Atur sendiri aturan dan skornya. Game berlanjut sampai pemain bilang berhenti.",
+      "prompt_sounds": "Kamu bisa menambah suara dengan markup sintesis: <speaker audio=\"alice-sounds-game-win-1.opus\"> untuk jawaban benar,\n<speaker audio=\"alice-sounds-game-loss-2.opus\"> untuk jawaban salah.",
+      "first_move": "Kita mulai! Jelaskan aturannya dalam satu kalimat lalu buat langkah pertama.",
+      "any_game": "pilihan pemain: kuis, kota-kota atau tebak-tebakan",
+      "players_choice": "pilihan pemain"
+    },
+    "volume": {
+      "unclear": "Volume berapa? Contohnya: volume lima.",
+      "unknown": "Saya tidak tahu volume sekarang.",
+      "level": "Volumenya {level}."
+    },
+    "playback": {
+      "app_unavailable": "Aplikasinya sedang tidak tersedia.",
+      "app_silent": "{app} tidak merespons.",
+      "rate_ours_only": "Hanya musik kami yang bisa dinilai.",
+      "unknown": "Saya tidak tahu apa yang sedang diputar.",
+      "no_replay": "Memutar ulang dari awal belum bisa."
+    },
+    "bluetooth": {
+      "on": "Menyalakan bluetooth.",
+      "off": "Mematikan bluetooth."
+    },
+    "dnd": {
+      "on": "Mengaktifkan mode Jangan Ganggu.",
+      "off": "Mematikan mode Jangan Ganggu."
+    },
+    "led": {
+      "missing": "Animasi bernama {name} tidak ada."
+    },
+    "reminders": {
+      "ask": "Kapan harus mengingatkan? Contohnya: ingatkan dalam sepuluh menit untuk mematikan ketel.",
+      "set": "Oke, akan saya ingatkan {when}.",
+      "none": "Kamu tidak punya pengingat.",
+      "list": "Pengingat: {items}.",
+      "item": "{text} {when}",
+      "cancelled": "Pengingat dibatalkan.",
+      "fired": "Pengingat: {text}."
+    },
+    "later": {
+      "set": "Oke, {when}: “{command}”.",
+      "ask": "{when}: “{command}”. Benar?",
+      "no_such_time": "Waktu itu tidak ada.",
+      "too_soon": "Perintah bisa ditunda minimal satu menit.",
+      "too_far": "Perintah hanya bisa ditunda maksimal sehari. Pasang pengingat saja.",
+      "nested": "Hanya perintahnya saja yang bisa ditunda, tanpa waktu kedua.",
+      "too_many": "Sudah ada {count} perintah yang ditunda. Batalkan beberapa dulu.",
+      "nothing_asked": "Tidak ada yang perlu dikonfirmasi.",
+      "confirmed": "Oke, sudah dijadwalkan.",
+      "declined": "Oke, tidak ditunda.",
+      "none": "Tidak ada perintah yang ditunda.",
+      "cancelled": "Dibatalkan: “{command}”.",
+      "cancelled_all": {
+        "one": "{n} perintah ditunda dibatalkan.",
+        "other": "{n} perintah ditunda dibatalkan."
+      },
+      "empty": "Tidak ada yang ditunda.",
+      "list": "Perintah yang ditunda: {items}.",
+      "item": "“{command}” {when}",
+      "unknown": "Tidak jelas apa yang mau ditunda.",
+      "not_run": "Perintah yang ditunda “{command}” tidak dijalankan: terlambat {late}. DuoWave sedang mati atau speaker sedang sibuk."
+    },
+    "clock": {
+      "weekdays": ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"],
+      "months": [
+        "Januari",
+        "Februari",
+        "Maret",
+        "April",
+        "Mei",
+        "Juni",
+        "Juli",
+        "Agustus",
+        "September",
+        "Oktober",
+        "November",
+        "Desember"
+      ],
+      "time": "Sekarang pukul {time}.",
+      "date": "Hari ini {weekday}, {date}.",
+      "day_month": "{day} {month}",
+      "in": "dalam {duration}",
+      "today_at": "hari ini pukul {time}",
+      "tomorrow_at": "besok pukul {time}",
+      "date_at": "{date} pukul {time}"
+    },
+    "calls": {
+      "already_on": "Kita sudah sedang menelepon.",
+      "nobody_calling": "Sekarang tidak ada yang menelepon.",
+      "not_connected": "Speaker belum terhubung ke panggilan.",
+      "calling": "Menelepon {name}.",
+      "offline": "{name} sedang tidak bisa dihubungi.",
+      "invited": "Menelepon {name}. Tautan panggilannya dikirim ke Telegram.",
+      "no_recipient": "Saya tidak tahu harus dikirim ke siapa.",
+      "sent": "Pesan terkirim.",
+      "no_answer": "{name} tidak mengangkat.",
+      "incoming": "{name} menelepon kamu. Katakan: jawab panggilan.",
+      "voice_message": "Pesan suara: {name}.",
+      "text_message": "{name} menulis: {text}"
+    },
+    "weather": {
+      "no_place": "Saya tidak tahu cuaca kota mana yang mau dicek.",
+      "not_found": "Kota bernama {place} tidak ketemu.",
+      "here": "Di sini",
+      "now": "{place}: sekarang {temperature}, {sky}.",
+      "now_wind": "{place}: sekarang {temperature}, {sky}, angin {wind}.",
+      "then_today": "Hari ini {day}.",
+      "today": "{place}: hari ini {day}.",
+      "tomorrow": "{place}, besok: {day}.",
+      "week": "{place}, minggu ini: {days}",
+      "week_day": "{date}: {day}.",
+      "no_forecast": "Tidak ada prakiraan untuk {place}.",
+      "day": "dari {min} sampai {max}, {sky}",
+      "day_rain": "dari {min} sampai {max}, {sky}, peluang hujan {rain}%",
+      "wind": {
+        "one": "{n} meter per detik",
+        "other": "{n} meter per detik"
+      },
+      "sky": {
+        "clear": "cerah",
+        "mostly_clear": "sebagian besar cerah",
+        "partly_cloudy": "berawan sebagian",
+        "overcast": "mendung",
+        "fog": "berkabut",
+        "drizzle": "gerimis",
+        "freezing_drizzle": "gerimis membeku",
+        "light_rain": "hujan ringan",
+        "rain": "hujan",
+        "heavy_rain": "hujan deras",
+        "freezing_rain": "hujan membeku",
+        "light_snow": "salju ringan",
+        "snow": "salju",
+        "heavy_snow": "salju lebat",
+        "snow_grains": "butiran salju",
+        "showers": "hujan sesaat",
+        "heavy_showers": "hujan deras sesaat",
+        "snow_showers": "salju sesaat",
+        "thunderstorm": "badai petir",
+        "thunderstorm_hail": "badai petir dengan hujan es",
+        "unknown": "kondisi tidak diketahui"
+      }
+    },
+    "news": {
+      "none_about": "Berita tentang {topic} tidak ketemu.",
+      "not_loaded": "Berita tidak bisa dimuat.",
+      "headlines": "Sorotan: {list}",
+      "item": "{n}) {title}"
+    },
+    "memory": {
+      "remembered": "Siap, akan saya ingat.",
+      "wish_remembered": "Siap, akan saya ingat dan lakukan.",
+      "forgot": "Oke, sudah dilupakan: {fact}.",
+      "nothing_to_forget": "Saya tidak ingat yang seperti itu.",
+      "recall": "Ini yang saya ingat. {facts}",
+      "recall_none": "Soal itu saya belum ingat apa-apa.",
+      "fact": "{fact}.",
+      "who_are_you": "Saya belum bisa membedakan orang dari suaranya. Tanya tentang seseorang dengan namanya.",
+      "paused_hour": "Oke. Selama satu jam saya tidak mengingat apa pun.",
+      "paused_until": "Oke. Sampai {time} saya tidak mengingat apa pun.",
+      "paused_manual": "Oke. Saya tidak mengingat apa pun sampai kamu bilang.",
+      "paused_now": "Sekarang saya tidak mengingat apa pun: memori sedang dijeda.",
+      "paused_now_until": "Sekarang saya tidak mengingat apa pun: memori dijeda sampai {time}.",
+      "resumed": "Oke, saya mengingat lagi.",
+      "off": "Memori saya mati. Kamu bisa menyalakannya di panel.",
+      "panel_only": "Itu hanya bisa dilakukan di panel: Memori, lalu Pengaturan.",
+      "empty": "Tidak ada yang perlu diingat.",
+      "too_long": "Terlalu panjang. Ucapkan dalam satu kalimat pendek.",
+      "full": "Memori saya penuh: hapus yang tidak perlu di panel.",
+      "lesson_kept": "Siap, itu jadi pelajaran untuk folder “{folder}”.",
+      "lesson_empty": "Apa yang harus diingat untuk folder “{folder}”?",
+      "no_folder": "Saya tidak kenal folder kerja dengan nama itu. Katakan: ingat untuk folder, namanya, lalu pelajarannya.",
+      "which_folder": "Folder yang mana? Katakan: ingat untuk folder, namanya, lalu pelajarannya.",
+      "lesson_too_long": "Pelajarannya terlalu panjang: cukup satu-dua kalimat pendek."
+    },
+    "media": {
+      "no_station": "Stasiun itu tidak ketemu.",
+      "no_favorites": "Favoritmu masih kosong. Katakan “saya suka lagu ini” saat ada lagu yang diputar.",
+      "no_music": "Musiknya belum ada.",
+      "radio_instead": "Itu tidak ada di musikmu. Memutar stasiun radio “{title}”.",
+      "not_found": "“{query}” tidak ketemu.",
+      "no_audiobook": "Buku audio “{topic}” tidak ketemu.",
+      "no_audiobooks": "Buku audio belum ada.",
+      "no_tales": "Dongeng belum ada.",
+      "only_songs": "Hanya lagu yang bisa dinilai.",
+      "liked": "Ditambahkan ke favorit.",
+      "already_liked": "Lagu ini sudah ada di favorit.",
+      "disliked": "Oke, tidak akan diputar lagi.",
+      "playing": "Sedang memutar “{title}”.",
+      "playing_by": "Sedang memutar “{title}” oleh {who}.",
+      "last": "Itu yang terakhir.",
+      "first": "Ini yang pertama.",
+      "nothing_to_play": "Tidak ada yang bisa diputar.",
+      "nothing_to_add": "Tidak ada yang bisa ditambah ke antrean."
+    },
+    "smart_home": {
+      "not_connected": "Rumah pintar belum terhubung.",
+      "no_device": "Perangkat “{device}” tidak ketemu.",
+      "unknown": "tidak diketahui",
+      "on": "“{device}” dinyalakan.",
+      "off": "“{device}” dimatikan.",
+      "scene": "Skenario “{device}” dijalankan.",
+      "brightness": "Kecerahan “{device}” diatur ke {amount}.",
+      "brightness_changed": "Kecerahan “{device}” diubah.",
+      "temperature": "Suhu “{device}” diatur ke {amount}.",
+      "temperature_changed": "Suhu “{device}” diubah.",
+      "percent": "{value}%",
+      "degrees": {
+        "one": "{n} derajat",
+        "other": "{n} derajat"
+      },
+      "degrees_fraction": "{value} derajat"
+    },
+    "history": {
+      "no_app": "Aplikasi “{words}” tidak ketemu.",
+      "what_to_restore": "Tidak jelas apa yang mau dikembalikan.",
+      "no_earlier": "Di riwayat “{title}” tidak ada versi yang lebih awal.",
+      "already": "“{title}” sudah sama seperti dulu.",
+      "needs_rights": "Versi itu dari “{title}” butuh izin yang tidak dimiliki versi ini. Konfirmasi di panel, di riwayat aplikasinya.",
+      "ask_data_too": "Bentuk data “{title}” sudah berubah sejak itu. Kembalikan juga data dari waktu itu? Katakan “ya” atau “tidak”.",
+      "when_to_restore": "Tidak jelas mau dikembalikan ke kapan.",
+      "no_snapshot": "Tidak ada salinan data “{title}” dari waktu itu di riwayat.",
+      "ask_data": "Kembalikan data “{title}” seperti {when}? Yang muncul setelahnya akan hilang, tapi ini bisa dibatalkan. Katakan “ya” atau “tidak”.",
+      "nothing_pending": "Tidak ada yang perlu dikembalikan.",
+      "left": "Oke, dibiarkan saja.",
+      "yes_or_no": "Katakan “ya” atau “tidak”.",
+      "data_back": "Data “{title}” sudah kembali. Untuk membatalkannya, gunakan riwayat aplikasi di panel.",
+      "all_back": "“{title}” sudah kembali bersama datanya. Untuk membatalkannya, gunakan riwayat aplikasi di panel.",
+      "version_back": "Versi sebelumnya “{title}” sudah kembali. Untuk membatalkannya, gunakan riwayat aplikasi di panel.",
+      "needs_panel": "Perlu konfirmasi di panel: versi lama butuh izin baru.",
+      "failed": "Tidak berhasil: {error}",
+      "no_recent": "Tidak ada langkah mundur baru-baru ini yang bisa dibatalkan.",
+      "gone": "Yang ada sebelum langkah mundur itu sudah tidak ada di riwayat.",
+      "nothing_yet": "Riwayat “{title}” masih kosong.",
+      "changes": "Perubahan terakhir “{title}”. {lines}",
+      "change": "{at}, {what}.",
+      "asked": "meminta “{asked}”",
+      "installed": "versi {version} terpasang",
+      "catalog": "pembaruan dari katalog",
+      "restored": "kembali ke versi sebelumnya",
+      "merged": "versi digabungkan",
+      "edit": "suntingan"
+    },
+    "dialog": {
+      "lookup": "Sebentar, saya cek.",
+      "error": "Tidak berhasil mendapatkan jawaban."
+    }
+  }
+}

@@ -60,6 +60,9 @@ const CONNECT: Duration = Duration::from_secs(3);
 const READ_WAIT: Duration = Duration::from_secs(8);
 /// A change — a package installed, a voice take sent — may take long.
 const CHANGE_WAIT: Duration = Duration::from_secs(120);
+/// A phrase said to the home waits for its whole answer: the answer comes as a stream, and the client's wait covers
+/// the stream to its end. The hub's model may think for minutes (its own wait for a model is 10 minutes).
+const TALK_WAIT: Duration = Duration::from_secs(600);
 /// The copies of one station kept at most: past them the oldest go.
 const COPIES_KEPT: usize = 400;
 /// An answer this big or bigger is not copied: a page of the journal is tens of KB.
@@ -127,6 +130,47 @@ fn own_row(rest: &str) -> bool {
     matches!(rest, "api/v1/desk/gateway" | "api/v1/panel/state")
 }
 
+/// The person's chat at the hub (docs/plans/one-interface-later.md, item 1, variant А of 07.12): «Чат» and «Проекты»
+/// of a second computer are the hub's, through this pass. Their threads and lines, a project made, renamed or
+/// removed, the project in focus, an answer to a card of things to do, a key a workshop's thing waits for, a file held
+/// for a message (a station takes none and says so). These are the person's own talk, not the station's settings:
+/// anyone at home who may see the home writes their own, and the station checks the talk's right (and a key's, the
+/// admin's) with the person's role. While the hub is away nothing of the talk is kept for later: a line sent hours
+/// after it was typed would answer nothing, so the person is told it did not go.
+pub fn chat_row(rest: &str) -> bool {
+    ["api/v1/talk/threads", "api/v1/talk/files"]
+        .iter()
+        .any(|root| rest == *root || rest.strip_prefix(root).is_some_and(|tail| tail.starts_with('/')))
+        || rest == "api/v1/talk/focus"
+        || rest.strip_prefix("api/v1/talk/offers/").is_some_and(|line| !line.is_empty())
+}
+
+/// What is one person's at the hub: a copy of it while the hub is away is that person's alone, never another's of the
+/// same role at this computer.
+pub fn personal(rest: &str) -> bool {
+    own_row(rest) || chat_row(rest)
+}
+
+/// A change of the station's settings: an admin's, and kept for the station while it is away. A reading, a plugin's
+/// call, a phrase said to the home and the person's own rows are not.
+pub fn changes_settings(method: &Method, rest: &str) -> bool {
+    let reading = matches!(*method, Method::GET | Method::HEAD);
+    !reading && !(*method == Method::POST && (plugin_call(rest) || speaking(rest))) && !personal(rest)
+}
+
+/// How long the pass waits for the station's answer: a phrase for its whole answer, a change and a write of the
+/// person's own for a long while, a reading (a widget's on a timer) briefly.
+pub fn wait_for(method: &Method, rest: &str) -> Duration {
+    let reading = matches!(*method, Method::GET | Method::HEAD);
+    if !reading && speaking(rest) {
+        TALK_WAIT
+    } else if changes_settings(method, rest) || (!reading && personal(rest)) {
+        CHANGE_WAIT
+    } else {
+        READ_WAIT
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Copy {
@@ -159,13 +203,27 @@ pub fn forget_copies(state_dir: Option<&FsPath>, key: &str) {
     }
 }
 
-/// A copy is the role's: what the station showed an admin is never shown to a member while it is away.
-pub fn copy_path(config: &Arc<Config>, key: &str, role: Role, rest: &str, query: Option<&str>) -> Option<PathBuf> {
-    copies_dir(config, key).map(|dir| dir.join(copy_name(role, rest, query)))
+/// A copy is the role's: what the station showed an admin is never shown to a member while it is away. What is one
+/// person's (`personal`: their chat, their desk) is that person's too: `person` names them.
+pub fn copy_path(
+    config: &Arc<Config>,
+    key: &str,
+    role: Role,
+    person: Option<&str>,
+    rest: &str,
+    query: Option<&str>,
+) -> Option<PathBuf> {
+    copies_dir(config, key).map(|dir| dir.join(copy_name(role, person, rest, query)))
 }
 
-pub fn copy_name(role: Role, rest: &str, query: Option<&str>) -> String {
-    let name = hex::encode(Sha256::digest(format!("{rest}?{}", query.unwrap_or("")).as_bytes()));
+pub fn copy_name(role: Role, person: Option<&str>, rest: &str, query: Option<&str>) -> String {
+    let asked = format!("{rest}?{}", query.unwrap_or(""));
+    // Without a person the name is as it always was: the copies already kept stay found.
+    let asked = match person {
+        Some(person) => format!("{person}\n{asked}"),
+        None => asked,
+    };
+    let name = hex::encode(Sha256::digest(asked.as_bytes()));
     format!("{}-{}.json", role.as_str(), &name[..32])
 }
 
@@ -214,6 +272,11 @@ pub fn away(name: &str) -> String {
     crate::tr!("Колонка «{name}» не на связи: изменения можно сделать, когда она вернётся.", name = name)
 }
 
+/// A phrase said to the hub, or a line of the chat, while it is away: nothing is kept to be sent later.
+pub fn talk_away(name: &str) -> String {
+    crate::tr!("Хаб «{name}» не на связи. Сообщение не отправлено, отправьте его, когда хаб вернётся.", name = name)
+}
+
 /// The station's panel through this computer: the pass takes its parts — its stations, configuration (the copies'
 /// folder), the database (the person behind the key) — and every part of the request, each an extractor of its own.
 #[allow(clippy::too_many_arguments)]
@@ -246,7 +309,7 @@ async fn pass(
     // more. A plugin's call is a reading: the station checks its right with that role.
     let keyless = public_file(&rest) || window_page(&rest);
     let principal = if reading && keyless { None } else { Some(caller.permitted(STATION_VIEW)?.clone()) };
-    let changing = !reading && !(method == Method::POST && (plugin_call(&rest) || speaking(&rest))) && !own_row(&rest);
+    let changing = changes_settings(&method, &rest);
     if changing && principal.as_ref().and_then(|principal| principal.role) != Some(Role::Admin) {
         return Err(ApiError::forbidden(crate::tr!("Править настройки колонки отсюда может администратор.")));
     }
@@ -274,8 +337,11 @@ async fn pass(
         .filter(|url| passable(url.path().trim_start_matches('/')))
         .ok_or_else(|| ApiError::not_found("Not Found"))?;
     let role = principal.as_ref().map(helper_role);
-    let copy =
-        role.filter(|_| method == Method::GET).and_then(|role| copy_path(&config, &key, role, &rest, query.as_deref()));
+    // One person's row is copied for that person alone.
+    let person = principal.as_ref().filter(|_| personal(&rest)).map(|principal| principal.id.as_str());
+    let copy = role
+        .filter(|_| method == Method::GET)
+        .and_then(|role| copy_path(&config, &key, role, person, &rest, query.as_deref()));
 
     let mut request = client().request(method.clone(), url);
     // The panel's language too: the station answers its words in it, as to its own panel (test 19.11, remark 12: «Добавить
@@ -297,7 +363,7 @@ async fn pass(
     // The live feed through the pass is an older panel's: the new one hears the station on its own socket (relay.rs).
     let live_feed = rest == "api/v1/live";
     if !live_feed {
-        request = request.timeout(if changing { CHANGE_WAIT } else { READ_WAIT });
+        request = request.timeout(wait_for(&method, &rest));
     }
 
     // A station already away is not waited for on every request: it is tried every few seconds — by its watch's looks,
@@ -337,6 +403,10 @@ async fn pass(
                 let mut out = ApiError::unavailable(away(&name)).into_response();
                 out.headers_mut().insert(HeaderName::from_static(AWAY), HeaderValue::from_static("1"));
                 return Ok(out);
+            }
+            // The talk is not kept for later (`chat_row`): the line did not go, and the person is told so.
+            if !reading && (speaking(&rest) || chat_row(&rest)) {
+                return Err(ApiError::unavailable(talk_away(&name)));
             }
             if changing {
                 if let (Some(principal), Some(role)) = (&principal, role) {
@@ -483,7 +553,7 @@ async fn link_pass(
         (PrincipalKind::User, Some(role)) => role,
         _ => return Err(ApiError::forbidden(crate::tr!("Пульт дома отсюда открывает человек, а не ключ."))),
     };
-    let changing = !reading && !(method == Method::POST && (plugin_call(rest) || speaking(rest))) && !own_row(rest);
+    let changing = changes_settings(&method, rest);
     if changing && role != Role::Admin {
         return Err(ApiError::forbidden(crate::tr!("Править настройки дома отсюда может администратор.")));
     }
@@ -525,7 +595,7 @@ async fn link_pass(
         role: role.as_str().to_string(),
         id: principal.id.chars().filter(|c| c.is_ascii_graphic()).take(64).collect(),
     });
-    let wait = if changing { CHANGE_WAIT } else { READ_WAIT };
+    let wait = wait_for(request.method(), rest);
     let mut response = match calls.call_within(request, wait).await {
         Ok(response) => response,
         Err(LinkError::Away) => {

@@ -73,7 +73,7 @@ impl FastStep for Answer {
         // A risky hand's «Позвонить маме?»: its «да» runs it, its «нет» lets it go; anything else is a new phrase.
         let heard_on = &ctx.phrase.place.device;
         if ctx.pending.waiting(heard_on) {
-            let words = super::words::of(ctx.phrase.lang.as_deref().unwrap_or("ru"));
+            let words = super::words::of_phrase(ctx.phrase.lang.as_deref(), &ctx.phrase.text);
             let reply = (ctx.sense)(crate::sense::Kind::Answer, &ctx.turn.text, super::sense::yes_no());
             let reply = match reply.pick.as_deref() {
                 Some("yes") => super::words::Reply::Yes,

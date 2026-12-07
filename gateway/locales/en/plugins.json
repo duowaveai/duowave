@@ -981,5 +981,15 @@
  "старый формат Excel: сохраните его как .xlsx или CSV": "an old Excel format: save it as .xlsx or CSV",
  "Файл больше {max} МБ: так его не добавить.": "The file is over {max} MB: it cannot be added this way.",
  "файл Excel не читается": "the Excel file cannot be read",
-  "работа {id}": "work {id}"
+  "работа {id}": "work {id}",
+ "Сделал виджет: цена биткоина в долларах и рублях и как она изменилась за сутки. Обновляется раз в пять минут.": "Made the widget: the bitcoin price in dollars and roubles and how it changed in a day. It updates every five minutes.",
+ "settings.{key}: needs и where — только у secret": "settings.{key}: needs and where only on a secret",
+ "Ключ «{title}» не подошёл. Впишите новый в настройках приложения.": "The key “{title}” did not fit. Enter a new one in the app's settings.",
+ "Ключ «{title}» не подошёл: {says}. Впишите новый в настройках приложения.": "The key “{title}” did not fit: {says}. Enter a new one in the app's settings.",
+ "Сервис отказал ключу «{title}». Нужны права: {needs}.": "The service refused the key “{title}”. Rights needed: {needs}.",
+ "Сервис отказал ключу «{title}»: {says}. Нужны права: {needs}.": "The service refused the key “{title}”: {says}. Rights needed: {needs}.",
+ "Сервис отказал ключу «{title}». Возможно, у ключа не хватает прав.": "The service refused the key “{title}”. The key may lack rights.",
+ "Сервис отказал ключу «{title}»: {says}. Возможно, у ключа не хватает прав.": "The service refused the key “{title}”: {says}. The key may lack rights.",
+ "Ключ «{title}»: нет needs. Впишите права ключа словами сервиса из его документации (например «Read & Write»), без перевода. Тогда отказ сервиса назовёт, каких прав не хватает.": "Key “{title}”: no needs. Write the key's rights in the service's own words from its docs (for example “Read & Write”), untranslated. Then a refusal by the service names the rights that are missing.",
+ "Отказ ключа: код сам разбирает 401 и 403. Когда сервис отказал ключу, в ответе fetch есть refused.text: шлюз уже назвал ключ, нужные права и слова сервиса. Говорите его.": "Key refusal: the code reads 401 and 403 itself. When the service refused a key, the fetch answer has refused.text: the hub already named the key, the rights needed and the service's words. Say it."
 }

@@ -111,6 +111,10 @@ pub struct Origin {
     /// reports back in the same chat.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    /// The language of the phrase, a code (`ru`, `de`): a work keeps it with its origin, so what it says later, with
+    /// no phrase behind it, is said in the language it was asked in (docs/plans/multilingual-speech.md).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// The role of who said it, as the phrase came (`of`): a work in a folder begins only an admin's (router-and-works,
     /// stage 5). Not kept in the records: read back, it is unknown.
     #[serde(skip)]
@@ -134,6 +138,7 @@ impl Origin {
             via,
             why: None,
             thread: None,
+            language: None,
             role: None,
             household: false,
         }
@@ -151,6 +156,7 @@ impl Origin {
             via: Via::Voice,
             why: None,
             thread: None,
+            language: None,
             role: None,
             household: false,
         }
@@ -170,6 +176,7 @@ impl Origin {
             via: Via::Voice,
             why: None,
             thread: None,
+            language: None,
             role: None,
             household: false,
         }

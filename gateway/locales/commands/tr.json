@@ -1,0 +1,737 @@
+{
+  "language": "tr",
+  "version": 2,
+  "format": 1,
+  "status": "draft",
+  "commands": {
+    "time": ["saat kaç( şu an)?", "şu an saat kaç", "bana saati söyle", "saat kaç oldu"],
+    "date": ["bugün(ün)? (tarihi|tarihi ne)", "bugün ayın kaçı", "bugün günlerden ne", "bugün ne( günü)?"],
+    "louder": [
+      "sesi (?P<by>.+) kademe (aç|yükselt|artır)",
+      "(sesi |ses |biraz |biraz daha |daha )*(aç|yükselt|artır)(?P<again>( (biraz daha )?(aç|yükselt|artır))*)"
+    ],
+    "quieter": [
+      "sesi (?P<by>.+) kademe (kıs|azalt|alçalt)",
+      "(sesi |ses |biraz |biraz daha |daha )*(kıs|azalt|alçalt)(?P<again>( (biraz daha )?(kıs|azalt|alçalt))*)"
+    ],
+    "volumeMax": ["(sesi |ses )?(maksimuma|en yükseğe|tam güce)( ayarla| getir)?", "sesi sonuna kadar aç"],
+    "volumeSet": [
+      "(ses( i| seviyesini)? )?(?P<n>[0-9]+|sıfır|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on)( (sıfır|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz))?",
+      "sesi (?P<n>.+) yap"
+    ],
+    "mute": ["(sesi|hoparlörü) (kapat|sessize al)", "sessize al"],
+    "unmute": ["sesi (tekrar|geri) aç", "sessizden çık"],
+    "volumeStatus": ["ses( seviyesi)? (kaç|ne)( şu an)?", "ses ne kadar yüksek( şu an)?"],
+    "stop": [
+      "(dur|durdur|duraklat|yeter|yeter artık|sus|sessiz ol|kapa(t)?|(müziği |şarkıyı |radyoyu |çalmayı )?(kapat|durdur))( dur)*"
+    ],
+    "resume": ["(devam|devam et|devam ettir|çalmaya devam et|müziğe devam et|çal)"],
+    "next": [
+      "(sonraki|geç|atla|bir sonrakini çal|sonraki (şarkıyı|parçayı|istasyonu)( çal)?|(şarkıyı|parçayı|bunu|şunu) (geç|atla))"
+    ],
+    "replay": [
+      "((bu|şu|o) )?(şarkıyı|parçayı|bunu|şunu|şarkıyı|parçayı) (tekrar|yeniden|baştan) çal",
+      "(tekrar|yeniden|baştan) (çal|oynat|başlat)( .+)?",
+      "(çal|başlat|oynat) ((bu|şu|o) )?(şarkıyı|parçayı|bunu|şunu)( (tekrar|yeniden|baştan))?"
+    ],
+    "previous": ["(önceki( şarkı| şarkıyı| parça| parçayı| istasyon| istasyonu)?|geri|geri dön|bir öncekini çal)"],
+    "bluetoothOn": ["bluetooth( u)? (aç|etkinleştir)", "telefonu bağla"],
+    "bluetoothOff": ["bluetooth( u)? (kapat|devre dışı bırak)"],
+    "timerPause": ["zamanlayıcıyı (duraklat|beklet)", "duraklat zamanlayıcıyı"],
+    "timerResume": ["zamanlayıcıya (devam et|devam ettir)", "zamanlayıcıyı sürdür"],
+    "timerCancel": ["((tüm |bütün )?zamanlayıcıları|zamanlayıcıyı) (iptal et|durdur|sil|kaldır|kapat)"],
+    "timerSet": [
+      "^(bir |yeni |bir yeni )?zamanlayıcı(ı|yı)? (kur|ayarla|başlat)( {timer}( için)?)?",
+      "^{timer} için (bir )?zamanlayıcı( kur| ayarla| başlat)?",
+      "^(?P<timer>(([0-9]+|sıfır|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan|yüz) )+(saniye|dakika|saat)(lik|lık)?( (([0-9]+|sıfır|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan|yüz) )+(saniye|dakika|saat)(lik|lık)?)*) zamanlayıcı(ı|yı)?( kur| ayarla| başlat)?",
+      "^(kur|ayarla|başlat) (([0-9]+|bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz|on|yirmi|otuz|kırk|elli) )+(saniye|dakika|saat)(lik|lık)? zamanlayıcı(ı|yı)?",
+      "^(?P<timer>\\p{L}+) zamanlayıcısı( kur| ayarla| başlat)?"
+    ],
+    "timerNamed": [
+      "(?P<name>\\p{L}+) için {duration} zamanlayıcı( kur| ayarla)?",
+      "(kur|ayarla|başlat) (?P<name>\\p{L}+) için {duration} zamanlayıcı"
+    ],
+    "timerStatus": ["zamanlayıcıda (ne kadar|kaç dakika) (kaldı|süre kaldı)", "zamanlayıcıda ne kadar süre kaldı"],
+    "alarmIn": [
+      "(bir )?alarm(ı)? {duration}( için)? (kur|ayarla)",
+      "beni {duration} sonra uyandır",
+      "{duration} sonraya alarm kur"
+    ],
+    "alarmSet": [
+      "(bir )?alarm(ı)?( kur| ayarla)",
+      "((bir )?alarm(ı)? )?(saat )?{time}( e| a| ye| ya| de| da| için)( alarm(ı)? kur| kur| ayarla)?",
+      "beni (saat )?{time}( de| da| e| a)? uyandır"
+    ],
+    "alarmCancel": ["(tüm |bütün )?alarm(lar)?(ı)? (iptal et|kapat|sil|kaldır|devre dışı bırak)( (saat )?{time}( için)?)?"],
+    "alarmSnooze": ["(alarmı )?(ertelet|ertele)( .+)?", "(bana )?(beş|5|on|10) dakika( daha)"],
+    "alarmStatus": [
+      "(hangi|kaç tane) alarm(ım|larım)( var| kurulu)( şu an)?",
+      "alarm(ım)? (ne zaman|saat kaça)( çalacak| kurulu)",
+      "(kurulu )?alarm var mı"
+    ],
+    "dndOn": ["rahatsız etme( modu)?( aç)?", "(rahatsız etme|rahat etme) modunu aç", "beni rahatsız etme"],
+    "dndOff": ["rahatsız etme modunu kapat", "rahatsız etmeyi kapat"],
+    "radio": [
+      "((çal|aç|başlat|koy) (bir )?)?radyo(yu)?( {station})?( aç| çal)?",
+      "(çal|aç) (?P<station>.+?) radyosu",
+      "(çal|aç) radyo (?P<station>.+)"
+    ],
+    "favorites": [
+      "(favorilerimi|favori şarkılarımı|beğendiğim şarkıları|beğendiklerimi|en sevdiklerimi)( çal| aç)?",
+      "(çal|aç|başlat) (benim )?(favorilerimi|favorilerim|beğendiğim şarkıları|beğenilenlerimi)"
+    ],
+    "music": [
+      "(çal|aç|başlat|koy) (biraz |bir )?(müzik|şarkı|parça|çalma listemi|bir çalma listesi)( {query})?",
+      "(biraz |bir )?(müzik|şarkı|parça|çalma listem)( {query})?( çal| aç| koy| başlat)?",
+      "(müzik|şarkı) aç",
+      "çal {query}"
+    ],
+    "tale": [
+      "(bana )?(bir )?((uyku|ninni) )?(masal|hikaye|öykü)( {topic} hakkında)?( anlat| oku)?",
+      "{topic} hakkında (bir )?(masal|hikaye|öykü) anlat",
+      "(anlat|oku)( bana)?( bir)? (masal|hikaye|öykü)( {topic} hakkında)?"
+    ],
+    "audiobook": [
+      "(çal|aç|başlat|koy) (bir )?sesli kitap( ı| yu)?( {query})?",
+      "(bir )?sesli kitap( ı| yu)?( {query})?( aç| çal| başlat)?"
+    ],
+    "weather": [
+      "(bugün |yarın )?hava( durumu)?( nasıl| ne olacak)( {asked})?",
+      "hava durumu( {asked})?",
+      "(yağmur|kar) yağacak mı( {asked})?",
+      "(dışarıda |bugün )?hava (kaç derece|sıcak mı|soğuk mu)( {asked})?"
+    ],
+    "news": [
+      "(son dakika )?(haberler|gündem)( neler( var)?)?( {topic} hakkında)?",
+      "(söyle|oku|ver|çal|aç)( bana)? (son dakika )?haberleri( {topic} hakkında)?",
+      "bana (son dakika )?haberleri( {topic} hakkında)?( ver| söyle| oku)?",
+      "{topic} hakkında (haberler|gündem)( var mı)?"
+    ],
+    "reminderList": ["(hangi|ne) hatırlatıcılarım var", "hatırlatıcılarım( neler)?", "hatırlatıcılarımı (listele|göster)"],
+    "reminderCancel": ["(tüm |bütün )?hatırlatıcılarımı (iptal et|sil|temizle|kaldır)"],
+    "later": ["(.+ sonra .+|bugün( saat .+)? .+|yarın( saat .+)? .+|saat .+ .+)"],
+    "laterCancelAll": ["(ertelenen( komutları)?|tüm ertelenenleri|ertelenen tüm komutları) (iptal et|sil|kaldır)"],
+    "laterCancel": ["ertelenen komutu (iptal et|sil|kaldır)"],
+    "laterList": ["(hangi komutlar|ne) ertelendi( var)?", "ertelenen( komutlar)?( neler)?"],
+    "reminder": ["(bana )?hatırlat( ki)? {request}", "(bir )?hatırlatıcı(ı)? (kur|oluştur)( şunu)? {request}"],
+    "callAnswer": ["telefonu (aç|cevapla|kaldır)", "cevapla", "çağrıyı kabul et"],
+    "callHangUp": ["telefonu kapat", "aramayı (sonlandır|kapat|reddet)", "redde(t)?"],
+    "call": ["{contact}( ı|i|u|ü|yi|yı)?( tekrar| yine| yeniden| bir daha)? (ara|telefon aç)"],
+    "message": [
+      "(?P<contact>\\p{L}+)( a| e| ya| ye)( şunu)? (söyle|mesaj at|ilet)( ki)? {text}",
+      "mesaj at (?P<contact>\\p{L}+)(a|e)( diye)? {text}"
+    ],
+    "game": [
+      "(hadi )?(bir )?oyun oynayalım( {game})?",
+      "(başlat|başla)( bir)? oyun( {game})?",
+      "oyun( {game})? (başlat|oyna)",
+      "hadi {game} oynayalım"
+    ],
+    "nextWhilePlaying": ["(sıradaki ne|peki sıradaki|sıradaki|ve sıradaki|sonraki ne)"],
+    "like": [
+      "(bunu|şunu|bu şarkıyı|bu parçayı) (beğendim|sevdim|çok sevdim)",
+      "(beğen|kalp ekle)( bunu| şunu)?",
+      "beğendim"
+    ],
+    "dislike": ["(bunu|şunu|bu şarkıyı|bu parçayı) (beğenmedim|sevmedim)", "(beğenme|dislike)( bunu| şunu)?", "beğenmedim"],
+    "stopWhileBusy": ["((ah|of|ee|hı|ıı|şş) )?(dur|tu|dut|ştur|dur dur)"],
+    "playAnything": [
+      "(çal|koy|aç) {query}",
+      "{query} (çal|çalalım|dinleyelim|dinlemek istiyorum|duymak istiyorum)",
+      "(dinlemek|duymak) istiyorum {query}"
+    ],
+    "memoryPanelOnly": [
+      "((tüm |bütün )?hafızanı|hafızandaki her şeyi|belleğini) (sil|temizle|yok et)",
+      "hafızanı (kapat|devre dışı bırak)",
+      "her şeyi unut",
+      "yansımayı aç"
+    ],
+    "memoryPause": [
+      "hiçbir şeyi hatırlama",
+      "hatırlamayı durdur",
+      "hiçbir şeyi (?P<morning>sabaha kadar|yarına kadar|bu gece boyunca) hatırlama",
+      "hiçbir şeyi (?P<hour>bir saat boyunca|bir saat) hatırlama",
+      "hiçbir şeyi (?P<manual>ben söyleyene kadar|sana söyleyene kadar|ben izin verene kadar) hatırlama"
+    ],
+    "memoryResume": ["(yeniden|tekrar) hatırlayabilirsin", "hatırlamaya devam et", "hatırlamayı sürdür", "hafızayı geri aç"],
+    "aboutMe": ["(hakkımda|benimle ilgili) ne (biliyorsun|hatırlıyorsun)"],
+    "recall": ["{text} hakkında ne (hatırlıyorsun|biliyorsun)", "(?P<text>benim .+) hakkında ne (biliyorsun|hatırlıyorsun)"],
+    "thisFolderLesson": ["(hatırla )?(bu klasör|bu proje)( için)?( .+)?", "(.+) bun( u)? (bu klasör|bu proje) için hatırla"],
+    "folderLesson": ["(klasör|proje) {text} için( .+)?", "(hatırla )?(klasör|proje)( {text})?( için)?"],
+    "remember": ["hatırla( ki)? {text}"],
+    "forget": ["unut ((bunu|hakkında|ki) )?{text}"]
+  },
+  "not": {
+    "music": {
+      "query": "(^| )(oyun|hikaye|masal|sesli kitap|haber|podcast|radyo)( |$)"
+    },
+    "message": {
+      "contact": "^(bana|sana|ona|bize|herkese|hepsine|şunu|bunu)$"
+    },
+    "game": {
+      "game": "(^| )(müzik|şarkı|şarkılar|radyo|çalma listesi|parça)( |$)"
+    },
+    "playAnything": {
+      "query": "(^| )(ışık|ışıkları|lamba|alarm|zamanlayıcı|hatırlatıcı|ses|bluetooth|radyo|masal|hikaye|sesli kitap|haber|hava durumu|oyun|sonraki|önceki|tekrar|yeni)( |$)"
+    },
+    "remember": {
+      "text": "^(bu|şu|o|bunu|şunu)$"
+    },
+    "forget": {
+      "text": "^(bu|şu|o|bunu|şunu|her şey|her şeyi)$"
+    }
+  },
+  "examples": {
+    "time": ["Saat kaç?", "şu an saat kaç"],
+    "date": ["Bugün ayın kaçı?", "bugün günlerden ne"],
+    "louder": ["Sesi aç", "biraz daha aç", "sesi iki kademe aç"],
+    "quieter": ["Kıs", "biraz kıs", "sesi iki kademe kıs"],
+    "volumeMax": ["sesi maksimuma ayarla", "sesi sonuna kadar aç"],
+    "volumeSet": ["Ses 5", "sesi yedi yap"],
+    "mute": ["sessize al", "sesi kapat"],
+    "unmute": ["sesi tekrar aç"],
+    "volumeStatus": ["ses seviyesi kaç", "ses ne kadar yüksek"],
+    "stop": ["Dur.", "duraklat", "Yeter artık.", "Dur. Dur.", "müziği kapat"],
+    "resume": ["devam et", "çalmaya devam et"],
+    "next": ["sonraki", "şarkıyı geç"],
+    "replay": ["Bu şarkıyı tekrar çal", "baştan çal", "yeniden çal"],
+    "previous": ["önceki şarkı", "geri dön"],
+    "bluetoothOn": ["bluetooth u aç", "telefonu bağla"],
+    "bluetoothOff": ["bluetooth u kapat"],
+    "timerPause": ["zamanlayıcıyı duraklat"],
+    "timerResume": ["zamanlayıcıya devam et"],
+    "timerCancel": ["zamanlayıcıyı iptal et", "zamanlayıcıyı durdur"],
+    "timerSet": [
+      "zamanlayıcı kur",
+      "5 dakika için zamanlayıcı kur",
+      "bir saat yirmi dakikalık zamanlayıcı kur",
+      "on dakikalık zamanlayıcı kur",
+      "çay zamanlayıcısı kur"
+    ],
+    "timerNamed": ["makarna için on dakika zamanlayıcı kur"],
+    "timerStatus": ["zamanlayıcıda ne kadar süre kaldı"],
+    "alarmIn": ["alarmı 20 dakika sonra kur", "beni bir saat sonra uyandır"],
+    "alarmSet": ["alarm kur", "alarmı 7 ye kur", "beni 7 30 da uyandır"],
+    "alarmCancel": ["alarmı iptal et", "alarmları sil"],
+    "alarmSnooze": ["ertele", "beş dakika daha"],
+    "alarmStatus": ["hangi alarmım var", "alarmım ne zaman çalacak"],
+    "dndOn": ["rahatsız etme", "rahatsız etme modunu aç"],
+    "dndOff": ["rahatsız etme modunu kapat"],
+    "radio": ["radyoyu aç", "aç radyo kral pop", "çal show radyosu"],
+    "favorites": ["favorilerimi çal", "beğendiklerimi aç"],
+    "music": ["biraz müzik çal", "müzik aç"],
+    "tale": ["bana masal anlat", "ejderha hakkında masal anlat"],
+    "audiobook": ["sesli kitap aç"],
+    "weather": ["yarın hava nasıl", "yağmur yağacak mı", "hava durumu"],
+    "news": ["haberler neler", "bana haberleri ver", "futbol hakkında haberler"],
+    "reminderList": ["hangi hatırlatıcılarım var"],
+    "reminderCancel": ["hatırlatıcılarımı iptal et"],
+    "later": ["10 dakika sonra ışığı kapat", "saat 18 30 da radyoyu aç", "yarın saat 9 da müzik çal"],
+    "laterCancelAll": ["ertelenen tüm komutları iptal et"],
+    "laterCancel": ["ertelenen komutu sil"],
+    "laterList": ["ne ertelendi"],
+    "reminder": ["bana hatırlat 10 dakika sonra çaydanlığı kapat", "bana hatırlat bir saat sonra annemi ara"],
+    "callAnswer": ["cevapla", "telefonu aç"],
+    "callHangUp": ["telefonu kapat", "aramayı reddet"],
+    "call": ["annemi ara", "annemi tekrar ara"],
+    "message": ["anne ye mesaj at geç kalacağım", "mahmut a mesaj at yemek hazır"],
+    "game": ["hadi oyun oynayalım", "hadi bilmece oynayalım", "oyun başlat"],
+    "nextWhilePlaying": ["sıradaki ne"],
+    "like": ["bu şarkıyı beğendim", "beğen"],
+    "dislike": ["bunu beğenmedim", "beğenme"],
+    "stopWhileBusy": ["ah dur", "dut"],
+    "playAnything": ["metallica çal", "sakin bir şeyler dinlemek istiyorum"],
+    "memoryPanelOnly": ["hafızanı sil", "her şeyi unut", "yansımayı aç"],
+    "memoryPause": [
+      "hiçbir şeyi sabaha kadar hatırlama",
+      "hiçbir şeyi bir saat hatırlama",
+      "hiçbir şeyi ben söyleyene kadar hatırlama"
+    ],
+    "memoryResume": ["yeniden hatırlayabilirsin"],
+    "aboutMe": ["Hakkımda ne biliyorsun?"],
+    "recall": ["Meryem hakkında ne hatırlıyorsun?"],
+    "thisFolderLesson": ["bu klasör için hatırla testler make ile çalışır", "bu proje için hatırla"],
+    "folderLesson": ["klasör site için başlıklarda nokta olmasın", "hatırla klasör site"],
+    "remember": ["hatırla meryem fıstığa alerjisi var"],
+    "forget": ["unut fıstıkları"]
+  },
+  "words": {
+    "numbers": {
+      "sıfır": 0,
+      "bir": 1,
+      "iki": 2,
+      "üç": 3,
+      "dört": 4,
+      "beş": 5,
+      "altı": 6,
+      "yedi": 7,
+      "sekiz": 8,
+      "dokuz": 9,
+      "on": 10,
+      "on bir": 11,
+      "on iki": 12,
+      "on üç": 13,
+      "on dört": 14,
+      "on beş": 15,
+      "on altı": 16,
+      "on yedi": 17,
+      "on sekiz": 18,
+      "on dokuz": 19,
+      "yirmi": 20,
+      "otuz": 30,
+      "kırk": 40,
+      "elli": 50,
+      "altmış": 60,
+      "yetmiş": 70,
+      "seksen": 80,
+      "doksan": 90,
+      "yüz": 100
+    },
+    "units": {
+      "hour": ["saat", "saati", "saatlik", "sa"],
+      "minute": ["dakika", "dakikayı", "dakikalık", "dk"],
+      "second": ["saniye", "saniyeyi", "saniyelik", "sn"]
+    },
+    "halves": {
+      "yarım saat": 1800,
+      "çeyrek saat": 900,
+      "bir buçuk saat": 5400,
+      "yarım dakika": 30
+    },
+    "and": [],
+    "clock": {
+      "am": ["sabah", "gece", "sabahleyin"],
+      "pm": ["akşam", "akşamleyin", "öğleden sonra", "öğle"],
+      "plain": [],
+      "noon": ["öğle", "öğlen"],
+      "midnight": ["gece yarısı"],
+      "not": ["çeyrek", "buçuk", "geçiyor", "geçe", "kala"]
+    },
+    "after": [],
+    "after_last": ["sonra", "içinde"],
+    "at": ["saat"],
+    "days": {
+      "today": ["bugün"],
+      "tomorrow": ["yarın"],
+      "after_tomorrow": ["öbür gün", "ertesi gün", "dından sonra gün"]
+    },
+    "fillers": ["yaklaşık", "civarı", "civarında", "gibi", "filan", "tam", "şağı", "sıra"],
+    "about": ["hakkında", "hakkında ki", "için", "ki", "şunu"],
+    "polite": ["lütfen", " rica etsem"],
+    "lead": ["hadi", "peki", "tamam", "şimdi", "ee", "ıı", "hımm", "bak", "nasıl"],
+    "not_names": ["tekrar", "yine", "yeniden", "bir daha", "bana", "bize", "bir", "benim", "daha", "şunu"],
+    "timer_for": ["için"],
+    "not_later": ["hatırlat"],
+    "kinds": {
+      "light": ["ışık", "ışıkları", "lamba", "ampul", "avize", "abajur"],
+      "switch": ["ışık", "lamba", "priz", "çaydanlık", "kettle", "düzleme", "düğme"],
+      "climate": ["klima", "ısıtma", "ısıtıcı", "termoradyatör", "termostat", "sıcaklık"],
+      "cover": ["perde", "kepenk", "garaj kapısı", "kapı"],
+      "fan": ["vantilatör", "fan"],
+      "vacuum": ["robot süpürge", "süpürge"],
+      "lock": ["kilit", "kapı kilidi"],
+      "scene": ["senaryo", "mod"],
+      "script": ["senaryo", "mod"]
+    },
+    "wish": ["istiyorum", "istiyorum ki", "ricam", "dileğim", "would"],
+    "week": ["hafta"],
+    "place": ["içinde", "de", "da"],
+    "yes": [
+      "evet",
+      "evet doğrudur",
+      "doğru",
+      "aynen öyle",
+      "tabii",
+      "elbette",
+      "olur",
+      "tamam",
+      "tamam olur",
+      "evet lütfen",
+      "devam et",
+      "yap"
+    ],
+    "no": ["hayır", "hayır olmaz", "olmaz", "istemiyorum", "vazgeç", "iptal", "dur", "boş ver"],
+    "lesson_kinds": {
+      "correction": ["hayır", "değil", "yanlış"],
+      "gotcha": ["dikkat", "asla", "sakın", "bozuluyor", "çalışmıyor", "patlıyor"],
+      "convention": ["her zaman", "yaz", "adlandır", "stil", "kural"]
+    }
+  },
+  "model": {
+    "command": [
+      "aç",
+      "kapat",
+      "çal",
+      "durdur",
+      "duraklat",
+      "devam et",
+      "hatırlat",
+      "ara",
+      "telefon aç",
+      "başlat",
+      "iptal et",
+      "ekle",
+      "kaldır",
+      "sil",
+      "bul",
+      "kıs",
+      "kilitle",
+      "gönder",
+      "mesaj at",
+      "uyandır",
+      "kur",
+      "ayarla",
+      "artır",
+      "azalt",
+      "geç",
+      "sessize al",
+      "bağla",
+      "ertele",
+      "unut",
+      "hatırla",
+      "söyle",
+      "göster"
+    ],
+    "wants": [
+      "(isterim|istiyorum|hadi|olur mu|yapabilir misin|yapabilir misin acaba)( mi)? (çal|aç|dinle|başlat|kur|kapat|dur)"
+    ],
+    "action": [
+      "zamanlayıcı",
+      "alarm",
+      "ses",
+      "müzik",
+      "şarkı",
+      "parça",
+      "ışık",
+      "lamba",
+      "priz",
+      "klima",
+      "ısıtıcı",
+      "robot süpürge",
+      "televizyon",
+      "bluetooth",
+      "hatırlat",
+      "masal",
+      "hikaye",
+      "sesli kitap",
+      "radyo"
+    ],
+    "question": ["ne", "nasıl", "neden", "niçin", "kim", "hangi", "nerede", "kaç", "var mı", "mı", "mi", "mu", "mü"],
+    "hard": [
+      "neden",
+      "niçin",
+      "açıkla",
+      "anlat biraz daha ayrıntılı",
+      "karşılaştır",
+      "fark nedir",
+      "arasındaki fark",
+      "nasıl yapılır",
+      "nasıl çalışır",
+      "öner",
+      "tavsiye et",
+      "fikir ver",
+      "yaz",
+      "çevir",
+      "hesapla",
+      "çöz",
+      "bir şeyler uydur",
+      "tarif et",
+      "daha fazla anlat"
+    ]
+  },
+  "say": {
+    "units": {
+      "hour": {
+        "one": "{n} saat",
+        "other": "{n} saat"
+      },
+      "minute": {
+        "one": "{n} dakika",
+        "other": "{n} dakika"
+      },
+      "second": {
+        "one": "{n} saniye",
+        "other": "{n} saniye"
+      }
+    },
+    "alarms": {
+      "ask": "Alarmı saate kaça kurayım?",
+      "unclear": "Saat kaça? Örneğin: alarmı yedi otuza kur.",
+      "set": "Alarm {time} için kuruldu.",
+      "tomorrow": "yarın {time}",
+      "none": "Kurulu alarm yok.",
+      "no_such": "Böyle bir alarm yok.",
+      "cancelled_one": "Alarm iptal edildi.",
+      "cancelled_many": "Alarmlar iptal edildi.",
+      "list_one": "Bir alarm var: {items}.",
+      "list_many": "Alarmlar: {items}.",
+      "item": "{time}",
+      "not_ringing": "Şu an çalan bir alarm yok.",
+      "snoozed": "Tamam, bir sonraki alarm {time}."
+    },
+    "timers": {
+      "ask": "Zamanlayıcıyı ne kadar süre için kurayım?",
+      "ask_named": "“{name}” zamanlayıcısını ne kadar süre için kurayım?",
+      "unclear": "Ne kadar süre? Örneğin: beş dakikalık zamanlayıcı.",
+      "set": "Tamam, {duration}. Sayım başladı.",
+      "set_named": "Tamam, “{name}” zamanlayıcısı: {duration}. Sayım başladı.",
+      "none": "Kurulu zamanlayıcı yok.",
+      "cancelled_one": "Zamanlayıcı iptal edildi.",
+      "cancelled_many": "Zamanlayıcılar iptal edildi.",
+      "paused": "Zamanlayıcı duraklatıldı.",
+      "none_paused": "Duraklatılmış zamanlayıcı yok.",
+      "resumed": "Devam ediyorum.",
+      "not_set": "Kurulu zamanlayıcı yok.",
+      "left": "{duration} kaldı.",
+      "left_paused": "Zamanlayıcı duraklatıldı, {duration} kaldı."
+    },
+    "games": {
+      "no_model": "Oyunlar henüz çalışmıyor: model yok.",
+      "bye": "Tamam, başka zaman oynarız.",
+      "prompt": "Akıllı hoparlörde tek bir oyuncuyla “{game}” oyununu sen yönetiyorsun; yazdığın her şey sesli okunacak.\nTürkçe konuş ve kısa tut: her turda bir-iki cümle, liste ve biçimlendirme yok. Her turu bir soru ya da\nhamle davetiyle bitir. Kuralları ve skoru kendin takip et. Oyun, oyuncu bitirmek isteyene kadar sürer.",
+      "prompt_sounds": "Sentez işaretlemesiyle ses ekleyebilirsin: doğru cevap için <speaker audio=\"alice-sounds-game-win-1.opus\">,\nyanlış cevap için <speaker audio=\"alice-sounds-game-loss-2.opus\">.",
+      "first_move": "Başlayalım! Kuralları tek cümleyle açıkla ve ilk hamleyi yap.",
+      "any_game": "oyuncunun seçimi: bilmece, şehirler ya da bulmaca",
+      "players_choice": "oyuncunun seçimi"
+    },
+    "volume": {
+      "unclear": "Ses kaçı olsun? Örneğin: ses beş.",
+      "unknown": "Şu anki ses seviyesini bilmiyorum.",
+      "level": "Ses seviyesi {level}."
+    },
+    "playback": {
+      "app_unavailable": "Uygulama şu an kullanılamıyor.",
+      "app_silent": "{app} yanıt vermedi.",
+      "rate_ours_only": "Yalnızca kendi müziğimizi derecelendirebiliyorum.",
+      "unknown": "Şu an ne çaldığını bilmiyorum.",
+      "no_replay": "Henüz baştan başlatamıyorum."
+    },
+    "bluetooth": {
+      "on": "Bluetooth açılıyor.",
+      "off": "Bluetooth kapatılıyor."
+    },
+    "dnd": {
+      "on": "“Rahatsız etme” açılıyor.",
+      "off": "“Rahatsız etme” kapatılıyor."
+    },
+    "led": {
+      "missing": "“{name}” adlı bir animasyon yok."
+    },
+    "reminders": {
+      "ask": "Ne zaman hatırlatayım? Örneğin: on dakika sonra çaydanlığı kapatmayı hatırlat.",
+      "set": "Tamam, {when} hatırlatacağım.",
+      "none": "Hiç hatırlatıcın yok.",
+      "list": "Hatırlatıcılar: {items}.",
+      "item": "{text}, {when}",
+      "cancelled": "Hatırlatıcılar iptal edildi.",
+      "fired": "Hatırlatma: {text}."
+    },
+    "later": {
+      "set": "Tamam, {when}: “{command}”.",
+      "ask": "{when}: “{command}”. Doğru mu?",
+      "no_such_time": "Böyle bir zaman yok.",
+      "too_soon": "Komut ancak bir dakika ve daha fazlası için ertelenebilir.",
+      "too_far": "Komutları bir günden fazla erteleyemem. Onun yerine hatırlatıcı kur.",
+      "nested": "Yalnızca komutun kendisi ertelenebilir, ikinci bir zamanla değil.",
+      "too_many": "Zaten {count} ertelenmiş komut var. Önce bazılarını iptal et.",
+      "nothing_asked": "Onaylanacak bir şey yok.",
+      "confirmed": "Tamam, ertelendi.",
+      "declined": "Tamam, ertelemiyorum.",
+      "none": "Ertelenmiş komut yok.",
+      "cancelled": "İptal edildi: “{command}”.",
+      "cancelled_all": {
+        "one": "{n} ertelenmiş komut iptal edildi.",
+        "other": "{n} ertelenmiş komut iptal edildi."
+      },
+      "empty": "Ertelenmiş bir şey yok.",
+      "list": "Ertelenenler: {items}.",
+      "item": "“{command}”, {when}",
+      "unknown": "Neyin erteleneceğini anlayamadım.",
+      "not_run": "Ertelenen komut çalıştırılamadı: “{command}”, {late} gecikti. DuoWave kapalıydı ya da hoparlör meşguldu."
+    },
+    "clock": {
+      "weekdays": ["pazartesi", "salı", "çarşamba", "perşembe", "cuma", "cumartesi", "pazar"],
+      "months": [
+        "ocak",
+        "şubat",
+        "mart",
+        "nisan",
+        "mayıs",
+        "haziran",
+        "temmuz",
+        "ağustos",
+        "eylül",
+        "ekim",
+        "kasım",
+        "aralık"
+      ],
+      "time": "Saat {time}.",
+      "date": "Bugün {weekday}, {date}.",
+      "day_month": "{day} {month}",
+      "in": "{duration} sonra",
+      "today_at": "bugün saat {time}",
+      "tomorrow_at": "yarın saat {time}",
+      "date_at": "{date} saat {time}"
+    },
+    "calls": {
+      "already_on": "Zaten görüşme sürüyor.",
+      "nobody_calling": "Şu an arayan kimse yok.",
+      "not_connected": "Hoparlör henüz aramalara bağlı değil.",
+      "calling": "{name} aranıyor.",
+      "offline": "{name} şu an çevrimdışı.",
+      "invited": "{name} aranıyor. Görüşme bağlantısı Telegram'a gönderildi.",
+      "no_recipient": "Kime ileteceğimi bilmiyorum.",
+      "sent": "Mesaj gönderildi.",
+      "no_answer": "{name} cevap vermiyor.",
+      "incoming": "{name} seni arıyor. Şöyle de: cevapla.",
+      "voice_message": "Sesli mesaj: {name}.",
+      "text_message": "{name} yazıyor: {text}"
+    },
+    "weather": {
+      "no_place": "Hangi şehrin havasına bakacağımı bilmiyorum.",
+      "not_found": "“{place}” adında bir şehir bulamadım.",
+      "here": "Burada",
+      "now": "{place}: şu an {temperature}, {sky}.",
+      "now_wind": "{place}: şu an {temperature}, {sky}, rüzgâr {wind}.",
+      "then_today": "Bugün {day}.",
+      "today": "{place}: bugün {day}.",
+      "tomorrow": "{place}, yarın: {day}.",
+      "week": "{place}, bu hafta: {days}",
+      "week_day": "{date}: {day}.",
+      "no_forecast": "{place} için tahmin yok.",
+      "day": "en düşük {min}, en yüksek {max}, {sky}",
+      "day_rain": "en düşük {min}, en yüksek {max}, {sky}, yağış olasılığı %{rain}",
+      "wind": {
+        "one": "{n} metre/saniye",
+        "other": "{n} metre/saniye"
+      },
+      "sky": {
+        "clear": "açık ve güneşli",
+        "mostly_clear": "çoğunlukla açık",
+        "partly_cloudy": "parçalı bulutlu",
+        "overcast": "kapalı",
+        "fog": "sisli",
+        "drizzle": "çiseleme",
+        "freezing_drizzle": "dondurucu çiseleme",
+        "light_rain": "hafif yağmur",
+        "rain": "yağmur",
+        "heavy_rain": "şiddetli yağmur",
+        "freezing_rain": "donmuş yağmur",
+        "light_snow": "hafif kar",
+        "snow": "kar",
+        "heavy_snow": "şiddetli kar",
+        "snow_grains": "kar taneleri",
+        "showers": "sağanak",
+        "heavy_showers": "şiddetli sağanak",
+        "snow_showers": "kar sağanağı",
+        "thunderstorm": "gök gürültülü fırtına",
+        "thunderstorm_hail": "dolulu gök gürültülü fırtına",
+        "unknown": "hava durumu bilinmiyor"
+      }
+    },
+    "news": {
+      "none_about": "{topic} hakkında haber bulamadım.",
+      "not_loaded": "Haberleri yükleyemedim.",
+      "headlines": "Manşetler: {list}",
+      "item": "{n}) {title}"
+    },
+    "memory": {
+      "remembered": "Anladım, hatırlayacağım.",
+      "wish_remembered": "Anladım, buna uyacağım.",
+      "forgot": "Tamam, unutuldu: {fact}.",
+      "nothing_to_forget": "Böyle bir şey hatırlamıyorum.",
+      "recall": "Hatırladıklarım şunlar. {facts}",
+      "recall_none": "Bununla ilgili henüz bir şey hatırlamıyorum.",
+      "fact": "{fact}.",
+      "who_are_you": "Henüz insanları seslerinden ayıramıyorum. Birinden adıyla sor.",
+      "paused_hour": "Tamam. Bir saat boyunca hiçbir şey hatırlamayacağım.",
+      "paused_until": "Tamam. {time} saatine kadar hiçbir şey hatırlamayacağım.",
+      "paused_manual": "Tamam. Sen söyleyene kadar hiçbir şey hatırlamayacağım.",
+      "paused_now": "Şu an hiçbir şey hatırlamıyorum: hafıza duraklatıldı.",
+      "paused_now_until": "Şu an hiçbir şey hatırlamıyorum: hafıza {time} saatine kadar duraklatıldı.",
+      "resumed": "Tamam, yeniden hatırlıyorum.",
+      "off": "Hafıza kapalı. Panelden açabilirsin.",
+      "panel_only": "Bu yalnızca panelden yapılabilir: Hafıza, sonra Ayarlar.",
+      "empty": "Hatırlanacak bir şey yok.",
+      "too_long": "Çok uzun. Tek ve kısa bir cümleyle söyle.",
+      "full": "Hafızam dolu: gereksizleri panelden sil.",
+      "lesson_kept": "Anladım, bu artık “{folder}” klasörü için bir ders.",
+      "lesson_empty": "“{folder}” klasörü için ne hatırlamalıyım?",
+      "no_folder": "Bu adda bir çalışma klasörü bilmiyorum. Şöyle de: hatırla, klasör, adı, sonra ders.",
+      "which_folder": "Hangi klasör için? Şöyle de: hatırla, klasör, adı, sonra ders.",
+      "lesson_too_long": "Ders çok uzun: bir-iki kısa cümle olmalı."
+    },
+    "media": {
+      "no_station": "Böyle bir istasyon bulamadım.",
+      "no_favorites": "Favorilerinde henüz bir şey yok. Bir şarkı çalarken “beğendim” de.",
+      "no_music": "Henüz müzik yok.",
+      "radio_instead": "Bu senin müziğinde yok. Bunun yerine “{title}” radyosunu açıyorum.",
+      "not_found": "“{query}” için bir şey bulamadım.",
+      "no_audiobook": "“{topic}” sesli kitabını bulamadım.",
+      "no_audiobooks": "Henüz sesli kitap yok.",
+      "no_tales": "Henüz masal yok.",
+      "only_songs": "Yalnızca şarkıları derecelendirebiliyorum.",
+      "liked": "Favorilere eklendi.",
+      "already_liked": "Bu şarkı zaten favorilerinde.",
+      "disliked": "Tamam, bir daha çalmayacağım.",
+      "playing": "Şu an “{title}” çalıyor.",
+      "playing_by": "Şu an “{title}” çalıyor, söyleyen {who}.",
+      "last": "Bu sonuncuydu.",
+      "first": "Bu ilki.",
+      "nothing_to_play": "Çalınacak bir şey yok.",
+      "nothing_to_add": "Kuyruğa eklenecek bir şey yok."
+    },
+    "smart_home": {
+      "not_connected": "Akıllı ev bağlı değil.",
+      "no_device": "“{device}” adlı cihazı bulamadım.",
+      "unknown": "bilinmiyor",
+      "on": "Açılıyor: “{device}”.",
+      "off": "Kapatılıyor: “{device}”.",
+      "scene": "Başlatılıyor: “{device}”.",
+      "brightness": "“{device}” parlaklığı {amount} olarak ayarlandı.",
+      "brightness_changed": "“{device}” parlaklığı değiştirildi.",
+      "temperature": "“{device}” sıcaklığı {amount} olarak ayarlandı.",
+      "temperature_changed": "“{device}” sıcaklığı değiştirildi.",
+      "percent": "%{value}",
+      "degrees": {
+        "one": "{n} derece",
+        "other": "{n} derece"
+      },
+      "degrees_fraction": "{value} derece"
+    },
+    "history": {
+      "no_app": "“{words}” adlı uygulamayı bulamadım.",
+      "what_to_restore": "Neyin geri yükleneceğini anlayamadım.",
+      "no_earlier": "“{title}” geçmişinde bundan eski bir sürüm yok.",
+      "already": "“{title}” zaten eskisi gibi.",
+      "needs_rights": "“{title}”nin o sürümü, bu sürümde olmayan izinler istiyor. Panelden, uygulamanın geçmişinden onayla.",
+      "ask_data_too": "“{title}”ndeki verinin biçimi o zamandan beri değişti. O zamanki veriler de geri yüklensin mi? “Evet” ya da “hayır” de.",
+      "when_to_restore": "Hangi zamana geri yükleneceğini anlayamadım.",
+      "no_snapshot": "“{title}” için o zamandan bir veri anlık görüntüsü yok.",
+      "ask_data": "“{title}”ndeki veriler {when} olduğu gibi geri yüklensin mi? Sonrasında gelenler kaybolur, ama bu geri alınabilir. “Evet” ya da “hayır” de.",
+      "nothing_pending": "Geri yüklenecek bir şey yok.",
+      "left": "Tamam, olduğu gibi bırakıyorum.",
+      "yes_or_no": "“Evet” ya da “hayır” de.",
+      "data_back": "“{title}”ndeki veriler geri geldi. Geri almak için paneldeki uygulama geçmişini kullan.",
+      "all_back": "“{title}” verileriyle birlikte geri geldi. Geri almak için paneldeki uygulama geçmişini kullan.",
+      "version_back": "“{title}”nin eski sürümü geri geldi. Geri almak için paneldeki uygulama geçmişini kullan.",
+      "needs_panel": "Panelden onay gerekiyor: eski sürüm yeni izinler istiyor.",
+      "failed": "Olmadı: {error}",
+      "no_recent": "Geri alınacak son bir adım yok.",
+      "gone": "Adımdan önce olanlar artık geçmişte değil.",
+      "nothing_yet": "“{title}” geçmişinde henüz bir şey yok.",
+      "changes": "“{title}” için son değişiklikler. {lines}",
+      "change": "{at}, {what}.",
+      "asked": "“{asked}” istendi",
+      "installed": "{version} sürümü yüklendi",
+      "catalog": "katalogdan bir güncelleme",
+      "restored": "eski bir sürüme geri dönüş",
+      "merged": "sürümler birleştirildi",
+      "edit": "bir düzenleme"
+    },
+    "dialog": {
+      "lookup": "Bir bakayım.",
+      "error": "Yanıt alamadım."
+    }
+  }
+}

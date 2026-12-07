@@ -43,6 +43,16 @@ impl SpeechRecognizer for LocalRecognizer {
         async move { self.asr.recognize(pcm, sample_rate, cancel).await }.boxed()
     }
 
+    /// The language the model heard, or its own (a Russian-only model hears Russian).
+    fn recognize_spoken<'a>(
+        &'a self,
+        pcm: &'a [i16],
+        sample_rate: u32,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<crate::speech::asr::Heard>> {
+        async move { self.asr.hear(pcm, sample_rate, false, cancel).await }.boxed()
+    }
+
     fn recognize_heard<'a>(
         &'a self,
         pcm: &'a [i16],

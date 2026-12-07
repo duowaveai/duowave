@@ -73,7 +73,7 @@ async fn the_station_passes_a_message_on_through_the_computers_bot() {
     assert_eq!(messenger(&station), Messenger::Contacts(vec!["мама".into(), "бабушка".into()]));
     assert!(skill.ours(&to_granny, "default"), "Бабушка is the computer's contact: ours, not Yandex's");
     let outcome = skill.execute(&to_granny, &ExecutionContext::new("default", Utc::now())).await.unwrap();
-    assert_eq!(outcome.speech.as_deref(), Some("Передала."));
+    assert_eq!(outcome.speech.as_deref(), Some("Передано."));
     assert_eq!(outcome.done.as_deref(), Some("контакту «бабушка» отправлено в Telegram сообщение «Купи хлеба.»"));
     assert_eq!(*pc.sent.lock().unwrap(), [("бабушка".to_string(), "Купи хлеба.".to_string())]);
 
@@ -85,7 +85,7 @@ async fn the_station_passes_a_message_on_through_the_computers_bot() {
     // road of the regulator's (the owner's answer, 15.11).
     pc.refuses.store(false, Ordering::Relaxed);
     station.helpers.set_away(crate::helpers::Away::Home, None).unwrap();
-    assert_eq!(said(&skill, &message("маме", "Я задержусь")).await, "Передала.");
+    assert_eq!(said(&skill, &message("маме", "Я задержусь")).await, "Передано.");
 }
 
 #[tokio::test]

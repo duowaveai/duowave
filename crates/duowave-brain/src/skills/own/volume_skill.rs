@@ -6,6 +6,7 @@ use futures::future::BoxFuture;
 
 use crate::ear::Command;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
 
@@ -31,6 +32,7 @@ impl OwnSkill for VolumeSkill {
 }
 
 fn volume(intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
+    let language = context.language.as_str();
     let state = context.device_state.as_ref();
     let max = state.and_then(|state| state.sound_max_level).filter(|max| *max != 0.0 && !max.is_nan()).unwrap_or(10.0);
     let current = state.and_then(|state| state.sound_level);
@@ -47,7 +49,7 @@ fn volume(intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome
         "set" => {
             let said = js::to_number(intent.params.get("level"));
             if !said.is_finite() {
-                return Ok(Outcome::speech("Не расслышала, какую громкость поставить."));
+                return Ok(Outcome::speech(commands::say(language, "volume.unclear", &[])));
             }
             // «Громкость 60» is percent (live, 01.11: 60 and 70 set the maximum).
             let level = if said > max && said <= 100.0 { js::round(said * max / 100.0) } else { said };
@@ -57,8 +59,8 @@ fn volume(intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome
         "mute" => Outcome::commands(vec![Command::Mute]),
         "unmute" => Outcome::commands(vec![Command::Unmute]),
         "status" => Outcome::speech(match current {
-            None => "Не знаю, какая сейчас громкость.".to_string(),
-            Some(current) => format!("Громкость {}.", js::number_text(current)),
+            None => commands::say(language, "volume.unknown", &[]),
+            Some(current) => commands::say(language, "volume.level", &[("level", &js::number_text(current))]),
         }),
         other => anyhow::bail!("volume: unknown action {other}"),
     })
@@ -82,12 +84,34 @@ mod tests {
     }
 
     async fn run(action: &str, params: Value, sound_level: Option<f64>) -> Outcome {
+        run_in("ru", action, params, sound_level).await
+    }
+
+    async fn run_in(language: &str, action: &str, params: Value, sound_level: Option<f64>) -> Outcome {
         let intent = Intent {
             capability: CapabilityName::Volume,
             action: action.into(),
             params: params.as_object().cloned().unwrap(),
         };
-        VolumeSkill.execute(&intent, &context(sound_level)).await.unwrap()
+        let mut context = context(sound_level);
+        context.language = language.into();
+        VolumeSkill.execute(&intent, &context).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn tells_the_level_and_asks_for_one_not_heard_in_the_language_of_the_phrase() {
+        let said = |outcome: Outcome| outcome.speech.unwrap();
+        assert_eq!(said(run("status", json!({}), Some(4.0)).await), "Громкость 4.");
+        assert_eq!(said(run("status", json!({}), None).await), "Не знаю, какая сейчас громкость.");
+        assert_eq!(
+            said(run("set", json!({"level": "громко"}), Some(4.0)).await),
+            "Какую громкость поставить? Например: громкость пять."
+        );
+        assert_eq!(said(run_in("en", "status", json!({}), Some(4.0)).await), "The volume is 4.");
+        assert_eq!(said(run_in("en", "status", json!({}), None).await), "I don't know the current volume.");
+        let unclear = run_in("en", "set", json!({}), Some(4.0)).await;
+        assert!(unclear.commands.is_empty());
+        assert_eq!(said(unclear), "What volume? For example: volume five.");
     }
 
     /// The level the ear is told (the Station's adapter rounds it and keeps it in 0–10: src/gateway/commands/basic.rs).

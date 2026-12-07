@@ -152,11 +152,12 @@ pub fn cut_note(cut: &ToolCallCut) -> String {
 }
 
 /// What the agent hears when its turn ran out of tokens before it called anything: it thought the whole thing through
-/// or wrote the code in its words, and nothing was written (19.11, a game: 16 000 tokens, no file).
+/// or wrote the code in its words, and nothing was written (19.11, a game: 16 000 tokens, no file; 06.12, a widget on
+/// GLM 5.3: the files drafted whole in the reasoning, 15 998 tokens of 16 000).
 const CUT_ANSWER: &str = "Шлюз: твой прошлый ответ оборвался на пределе длины раньше, чем ты вызвал хоть один \
-инструмент, — ничего не записано. Не продумывай всю работу разом и не пиши код в ответе: сразу записывай файлы \
-инструментами, частями — первый кусок write_file, следующие append_file, по 100–200 строк за вызов. Начни с \
-простого рабочего варианта, потом улучшай.";
+инструмент, — ничего не записано. Не продумывай всю работу разом и не сочиняй код ни в ответе, ни в размышлениях: \
+сразу записывай файлы инструментами, частями — первый кусок write_file, следующие append_file, по 100–200 строк \
+за вызов. Начни с простого рабочего варианта, потом улучшай.";
 
 /// The skill without its front matter (the lines between the first two `---`).
 pub fn skill_text() -> &'static str {
@@ -688,6 +689,8 @@ pub fn work(
     toolbox.rounds = Some(ROUNDS);
     toolbox.budget_ms = Some(BUDGET_MS);
     toolbox.round_ms = Some(round_ms(max_tokens));
+    // DuoWave's plan says how long an answer its model gives: the agent asks that, not WORKSHOP_MAX_TOKENS (07.12).
+    toolbox.up_to_cap = true;
     toolbox.cut_note = Some(cut_note);
     toolbox.cut_answer_note = Some(CUT_ANSWER);
     // A file written in parts: the pieces of one turn go in their order.

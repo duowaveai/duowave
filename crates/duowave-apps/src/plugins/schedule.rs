@@ -320,11 +320,13 @@ fn task_of(input: &Value, now: i64, zone: Tz, permissions: &[Permission]) -> Res
 /// «каждый день в девять пить таблетки», «через час выключить чайник»: when, as `host.schedule.set` takes it, and
 /// what remains — on the built-in reminders' reading of time (the owner's decision 4). None without a time.
 pub fn parse(text: &str, now: i64, zone: Tz) -> Option<Value> {
-    use crate::skills::own::reminders_skill::{parse_reminder, ABOUT, CLOCK_WORD, DURATION_WORD};
-    use crate::skills::text::{normalize, parse_clock, parse_duration, read_number};
+    use crate::skills::own::reminders_skill::parse_reminder;
+    use crate::skills::text::{normalize, parse_clock, parse_duration};
     let normalized = normalize(text);
+    // The words of the text's language: its numbers, units and clock words (docs/plans/multilingual-speech.md).
+    let said = &crate::skills::commands::pack_for_text(&normalized).words;
     let words: Vec<&str> = normalized.split(' ').collect();
-    let rest = |from: usize| ABOUT.replace(&words[from.min(words.len())..].join(" "), "").into_owned();
+    let rest = |from: usize| said.without_about(&words[from.min(words.len())..]).join(" ");
     let starts = |prefix: &[&str]| words.len() > prefix.len() && words[..prefix.len()] == *prefix;
     let days = [
         (&["каждый", "день"][..], "daily"),
@@ -337,7 +339,7 @@ pub fn parse(text: &str, now: i64, zone: Tz) -> Option<Value> {
     if let Some((prefix, days)) = days.iter().find(|(prefix, _)| starts(prefix)) {
         let start = prefix.len() + usize::from(words.get(prefix.len()) == Some(&"в"));
         let mut end = start;
-        while end < words.len() && (CLOCK_WORD.is_match(words[end]) || read_number(&words, end).is_some()) {
+        while end < words.len() && said.clock_word(&words, end) {
             end += 1;
         }
         let clock = parse_clock(&words[start..end].join(" "))?;
@@ -348,7 +350,7 @@ pub fn parse(text: &str, now: i64, zone: Tz) -> Option<Value> {
     }
     if words[0] == "каждые" || words[0] == "каждый" || words[0] == "каждую" {
         let mut end = 1;
-        while end < words.len() && (DURATION_WORD.is_match(words[end]) || read_number(&words, end).is_some()) {
+        while end < words.len() && said.duration_word(&words, end) {
             end += 1;
         }
         // «каждый час»: one of them.

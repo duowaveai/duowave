@@ -766,6 +766,9 @@ function WorkCard({
     const going = state === 'going' || state === 'queued';
     const now = useTick(state === 'going' && !small);
     if (card.folded || !item) return <Folded title={card.title || t.foldedGone} label={card.title ? foldedWords(card) : undefined} />;
+    // The thing as it is now, not as the work left it: deleted, or taken off the desk (07.12, variant А).
+    if (card.placed === 'gone' && !going) return <Folded title={item.title} label={t.thingRemoved} />;
+    if (card.placed === 'draft' && state === 'done') return <OffDesk work={card.work} title={item.title} />;
     const parts = item.card as CardData;
     const draft = card.draft && card.draft.stage !== 'working' ? card.draft : null;
     const keys = card.draft?.keys ?? [];
@@ -938,6 +941,46 @@ function ShownCard({ shown, tap, busy, project }: { shown: ShownCardView; tap: (
                 <CardView app="client" card={shown.parts as CardData} tap={tap} busy={busy} />
             )}
         </>
+    );
+}
+
+/**
+ * A workshop thing taken off the desk (or never put there): one line, «Убрано со стола», and «Поставить снова». Its
+ * draft waits in the workshop; putting it back goes the way «Поставить на стол» goes, the consent sheet included. A key
+ * the app had went with it, so the card asks for it again once the app is back.
+ */
+function OffDesk({ work, title }: { work: string; title: string }) {
+    const t = tr.chat;
+    const [busy, setBusy] = useState(false);
+    const [said, setSaid] = useState<string | null>(null);
+    const putBack = () => {
+        setBusy(true);
+        setSaid(null);
+        api.workDo(work, 'desk')
+            .then((answer) => {
+                setSaid(answer.said);
+                noteTalkChange('talk.changed');
+            })
+            .catch((error) => setSaid(problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <div class="k-chat-off-desk">
+            <div class="k-chat-folded">
+                <span class="k-chat-folded-title">{title}</span>
+                <span class="k-small">{t.offDesk}</span>
+            </div>
+            <CardActions>
+                <Button busy={busy} onClick={putBack}>
+                    {t.putBack}
+                </Button>
+            </CardActions>
+            {said && (
+                <p class="k-small" role="status">
+                    {said}
+                </p>
+            )}
+        </div>
     );
 }
 

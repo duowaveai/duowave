@@ -28,6 +28,7 @@ use super::system::{
     DUOWAVE,
 };
 use super::works::{End, Work, WorkState};
+use crate::course;
 use crate::utils::time::now_ms;
 
 /// How often the systems that list their works are asked for those begun by hand.
@@ -250,6 +251,9 @@ pub struct SystemExecutor {
     in_folder: Mutex<HashMap<String, String>>,
     /// The ended work a work goes on, by the work's id: the system's id of it («вдогонку» after the end).
     after: Mutex<HashMap<String, String>>,
+    /// The whole task a work begins with when it is more than its record keeps (a handoff's brief, lessons before the
+    /// task), by the work's id, until its start.
+    tasks: Mutex<HashMap<String, String>>,
     /// A station as the hub (stage 9): the Турбо's folders, from the home floor.
     remote_folders: OnceLock<RemoteFolders>,
     reports: OnceLock<Reporter>,
@@ -271,6 +275,12 @@ fn work_state(state: SystemState) -> WorkState {
         SystemState::Stopped => WorkState::Stopped,
         SystemState::Interrupted => WorkState::Interrupted,
     }
+}
+
+/// Whether a system can begin a work from a brief: it begins works, and it is not an agent of its own linked by its
+/// address (Hermes cannot start from a brief, Beacon's notes; docs/plans/course-and-lessons.md, section 3).
+fn takes_brief(system: &dyn WorkSystem) -> bool {
+    system.can().start && system.about().plug != "agent-link"
 }
 
 /// A future run beside the caller: the executor's verbs are not async, the systems' are.
@@ -305,6 +315,7 @@ impl SystemExecutor {
             staged: Mutex::new(HashMap::new()),
             in_folder: Mutex::new(HashMap::new()),
             after: Mutex::new(HashMap::new()),
+            tasks: Mutex::new(HashMap::new()),
             remote_folders: OnceLock::new(),
             reports: OnceLock::new(),
             known: Mutex::new(HashMap::new()),
@@ -441,6 +452,11 @@ impl SystemExecutor {
         locked(&self.after).insert(work.to_string(), after.to_string());
     }
 
+    /// The whole task the work `work` begins with, in place of its record's brief.
+    pub fn stage_task(&self, work: &str, task: &str) {
+        locked(&self.tasks).insert(work.to_string(), task.to_string());
+    }
+
     /// The systems that take works with no folder, as «Распределитель» offers them (docs/plans/always-on.md, section
     /// 6): their ids, titles, names, and whether they are there now.
     pub fn agents(&self) -> Vec<AgentCard> {
@@ -560,14 +576,25 @@ impl SystemExecutor {
         locked(&self.in_folder).get(work).cloned()
     }
 
-    /// The systems a work can be handed to now, but ours: they begin works and are there, by id and title.
+    /// The systems a work can be handed to now, but ours: they begin works from a brief and are there, by id and
+    /// title.
     pub fn takers(&self) -> Vec<(String, String)> {
         self.systems
             .all()
             .into_iter()
-            .filter(|system| system.id() != DUOWAVE && system.can().start && system.present())
+            .filter(|system| system.id() != DUOWAVE && system.present() && takes_brief(system.as_ref()))
             .map(|system| (system.id(), system.about().title))
             .collect()
+    }
+
+    /// Whether a system takes a handoff's brief as a new work's task now (docs/plans/course-and-lessons.md, section 3).
+    pub fn takes_brief(&self, id: &str) -> bool {
+        self.systems.get(id).is_some_and(|system| system.present() && takes_brief(system.as_ref()))
+    }
+
+    /// Whether a system's works run in the cloud.
+    pub fn in_cloud(&self, id: &str) -> bool {
+        self.systems.get(id).is_some_and(|system| system.about().cloud)
     }
 
     /// A system's title by its id; the id when it is gone.
@@ -649,6 +676,9 @@ impl SystemExecutor {
             }
             SystemEvent::State { work, state, line } => {
                 let at = target(&work);
+                if let Some(line) = line.as_deref().filter(|line| !line.trim().is_empty()) {
+                    self.step_event(&at, course::kinds::STEP_SAYS, Some(line), None);
+                }
                 self.keep(&at, |known| {
                     known.state = state;
                     if line.is_some() {
@@ -659,7 +689,11 @@ impl SystemExecutor {
                     self.report(Report::Ended { target: at, state: work_state(state), line, title: None });
                 }
             }
-            SystemEvent::Step { work, line } => self.keep(&target(&work), |known| known.line = Some(line)),
+            SystemEvent::Step { work, line } => {
+                let at = target(&work);
+                self.step_event(&at, course::kinds::STEP_SAYS, Some(&line), None);
+                self.keep(&at, |known| known.line = Some(line))
+            }
             SystemEvent::Spent { work, usd_micro, .. } => {
                 self.keep(&target(&work), |known| known.usd_micro = Some(usd_micro))
             }
@@ -683,7 +717,16 @@ impl SystemExecutor {
                     layer.system_asks(&at, &title, &question);
                 }
             }
-            SystemEvent::Limit { work, .. } => self.keep(&target(&work), |known| known.state = SystemState::WaitsLimit),
+            SystemEvent::Limit { work, until } => {
+                let at = target(&work);
+                self.step_event(
+                    &at,
+                    course::kinds::STEP_LIMIT,
+                    None,
+                    Some(serde_json::json!({ "limit": "system", "until": until })),
+                );
+                self.keep(&at, |known| known.state = SystemState::WaitsLimit)
+            }
             SystemEvent::Left { .. } => {}
             SystemEvent::Unknown { .. } => {
                 self.unknown.fetch_add(1, Ordering::Relaxed);
@@ -693,6 +736,43 @@ impl SystemExecutor {
 }
 
 impl SystemExecutor {
+    /// A system's step of a work as an event of the work's course (stage 3 of docs/plans/course-and-lessons.md): what
+    /// the system told of itself, `how` = told. A work the layer does not know has no course: nothing is written.
+    fn step_event(&self, at: &str, kind: &str, text: Option<&str>, data: Option<serde_json::Value>) {
+        let Some(layer) = self.layer.upgrade() else { return };
+        let Some(db) = layer.works.db() else { return };
+        let work = layer.works.of_target(SYSTEM_EXECUTOR, at).or_else(|| {
+            // A work begun here keeps the target the layer gave it until the system's id came: found by that id.
+            let (system, id) = at.split_once('/')?;
+            let provisional = locked(&self.ids)
+                .iter()
+                .find(|(provisional, real)| real.as_str() == id && system_of(provisional) == Some(system))
+                .map(|(provisional, _)| provisional.clone())?;
+            layer.works.of_target(SYSTEM_EXECUTOR, &provisional)
+        });
+        let Some(work) = work else { return };
+        let system = system_of(at).unwrap_or_default();
+        let course = work.course.clone().unwrap_or_else(|| course::NONE.to_string());
+        let mut event = course::Event::new(course, kind, course::system(system), course::How::Told)
+            .work(work.id.clone())
+            .system(system.to_string());
+        if let Some(folder) = self.folder_of(&work.id) {
+            event = event.folder(folder);
+        }
+        if let Some(text) = text {
+            // A plug that writes its own lines (the command plug's status line, crates/duowave-pc/src/works/plugs/
+            // command.rs) also reports the same line with a changed state: the work's last line is not written twice.
+            if kind == course::kinds::STEP_SAYS && last_says(db, &work.id).as_deref() == Some(text.trim()) {
+                return;
+            }
+            event = event.text(text.to_string());
+        }
+        if let Some(data) = data {
+            event = event.data(data);
+        }
+        db.course().write(event);
+    }
+
     /// The model a system begins a work on: the home's set, else «Обычно», at the run's tier, in the system's words;
     /// none when the set does not reach the system (stage 5 of docs/plans/work-systems.md).
     fn model_for(&self, system: &str) -> Option<String> {
@@ -726,8 +806,9 @@ impl Executor for SystemExecutor {
         let id = work.system.clone().ok_or_else(|| "no system for the work".to_string())?;
         let system = self.systems.get(&id).ok_or_else(|| format!("no system «{id}»"))?;
         let provisional = format!("{id}/~{}", work.id);
+        let task = locked(&self.tasks).remove(&work.id).unwrap_or_else(|| work.brief.clone());
         let mut start = Start {
-            task: work.brief.clone(),
+            task,
             title: Some(work.title.clone()).filter(|title| !title.trim().is_empty()),
             who: work.origin.who.clone(),
             model: self.model_for(&id),
@@ -1049,6 +1130,23 @@ impl super::TalkLayer {
             self.asked.ask_with(&origin.device, &work.id, Kind::Similar, wish);
             return Ok(question);
         }
+        self.begin_in_system(origin, system, folder, folder_name, task, None).map(|(said, _)| said)
+    }
+
+    /// A new work of a system in a folder, begun at once: the words said and the work. With `carry` it continues a
+    /// work handed over (docs/plans/course-and-lessons.md, section 3): its course and `from_work`, and the brief as its
+    /// task. Without, the folder's lessons go before the task (section 4). The record keeps the task as the person
+    /// gave it; the system gets the whole.
+    pub(super) fn begin_in_system(
+        &self,
+        origin: Origin,
+        system: &str,
+        folder: &str,
+        folder_name: &str,
+        task: &str,
+        carry: Option<&super::handoff::Carry>,
+    ) -> Result<(String, Work), super::work_tools::Refusal> {
+        let executor = self.systems().ok_or_else(|| super::work_tools::Refusal::Failed("no work systems".into()))?;
         let title = super::folder::title_of(task);
         let work = self.works.create(super::works::NewWork {
             kind: super::works::SYSTEM,
@@ -1061,13 +1159,24 @@ impl super::TalkLayer {
             again: false,
         });
         let work = self.works.update(&work.id, |work| work.system = Some(system.to_string())).unwrap_or(work);
+        let work = match carry {
+            Some(carry) => self.works.link(&work.id, carry.course.clone(), Some(carry.from.clone())).unwrap_or(work),
+            None => work,
+        };
+        let whole = match carry {
+            Some(carry) => carry.text(self, &work, folder),
+            None => self.with_lessons(&work, folder, task),
+        };
+        if whole != task {
+            executor.stage_task(&work.id, &whole);
+        }
         executor.stage(&work.id, folder);
         let started = Executor::start(executor.as_ref(), &work).map_err(super::work_tools::Refusal::Failed)?;
         let work = self.works.update(&work.id, |work| work.target = Some(started.target.clone())).unwrap_or(work);
         self.told(&work, "started");
         let who = executor.who(&work).unwrap_or_else(|| system.to_string());
-        let words = &pack::of(self.lang(work.device())).work.system;
-        Ok(fill(words.started, &[("folder", folder_name), ("system", &who), ("title", &work.title)]))
+        let words = &pack::of(self.lang_of_work(&work)).work.system;
+        Ok((fill(words.started, &[("folder", folder_name), ("system", &who), ("title", &work.title)]), work))
     }
 
     /// The system a task with no folder goes to (docs/plans/own-agent/first-version.md): an agent of its own named as
@@ -1281,6 +1390,18 @@ impl super::TalkLayer {
         text: &str,
         origin: Origin,
     ) -> Option<Result<(String, Work), super::work_tools::Refusal>> {
+        self.follow_up_linked(work, text, origin, false)
+    }
+
+    /// The same; `linked` — the next work continues this one as a handoff to itself does (docs/plans/course-and-lessons.md,
+    /// section 3): its course and `from_work`.
+    pub(super) fn follow_up_linked(
+        &self,
+        work: &Work,
+        text: &str,
+        origin: Origin,
+        linked: bool,
+    ) -> Option<Result<(String, Work), super::work_tools::Refusal>> {
         use super::work_tools::Refusal;
         let executor = self.systems()?;
         let system = work.system.clone()?;
@@ -1304,6 +1425,10 @@ impl super::TalkLayer {
             again: true,
         });
         let next = self.works.update(&next.id, |next| next.system = Some(system.clone())).unwrap_or(next);
+        let next = match linked {
+            true => self.works.link(&next.id, work.course.clone(), Some(work.id.clone())).unwrap_or(next),
+            false => next,
+        };
         executor.follow(&next.id, &id);
         let started = match Executor::start(executor.as_ref(), &next) {
             Ok(started) => started,
@@ -1341,7 +1466,7 @@ impl super::TalkLayer {
         dangerous: bool,
     ) {
         let Some(work) = self.works.going_on(executor, target) else { return };
-        let words = &pack::of(self.lang(work.device())).work.system;
+        let words = &pack::of(self.lang_of_work(&work)).work.system;
         // A question that is one already (an agent's «Купить за 3000?») is said as it is; a command to allow asks
         // «Разрешить?».
         let pattern = if what.trim_end().ends_with('?') { words.asks_q } else { words.permission_q };
@@ -1468,6 +1593,18 @@ async fn list(
 ) -> crate::platform::http::ApiResult<SystemList> {
     caller.permitted(crate::core::identity::permissions::SETTINGS_EDIT)?;
     Ok(crate::platform::http::ok(SystemList { systems: systems.views().await }))
+}
+
+/// The text of a work's last `step.says` in the event log.
+fn last_says(db: &crate::storage::Db, work: &str) -> Option<String> {
+    let filter = course::Filter {
+        work: Some(work.to_string()),
+        kinds: vec![course::kinds::STEP_SAYS.to_string()],
+        limit: 1,
+        newest: true,
+        ..course::Filter::default()
+    };
+    course::read(db, &filter).ok()?.pop().and_then(|stored| stored.event.text)
 }
 
 #[cfg(test)]

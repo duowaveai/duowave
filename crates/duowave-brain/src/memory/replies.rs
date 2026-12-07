@@ -1,139 +1,113 @@
-//! What the character says back to a memory command, in the household's language and in the character's grammatical
-//! gender («Запомнила» — Алиса, «Запомнил» — Артур). Short on purpose: the details are in the panel.
+//! What is said back to a memory command: the command packs' `memory` replies, in the language of the phrase. Short on
+//! purpose: the details are in the panel.
 
 use chrono::{NaiveTime, Timelike};
 
 use super::commands::PauseSpan;
-use super::text::Lang;
+use crate::skills::commands::say;
 
-/// How the answering character speaks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Speaker {
-    pub lang: Lang,
-    pub feminine: bool,
-}
-
-impl Speaker {
-    fn en(self) -> bool {
-        self.lang == Lang::En
-    }
-
-    /// The past tense of a Russian verb by gender: «запомнил» + «а».
-    fn past(self, masculine: &str) -> String {
-        if self.feminine {
-            format!("{masculine}а")
-        } else {
-            masculine.to_string()
-        }
-    }
-}
-
-pub fn remembered(s: Speaker) -> String {
-    if s.en() {
-        "Got it, I'll remember.".into()
-    } else {
-        format!("{}.", capitalize(&s.past("запомнил")))
-    }
+pub fn remembered(language: &str) -> String {
+    say(language, "memory.remembered", &[])
 }
 
 /// «Запомни, что я хочу …»: kept as a wish.
-pub fn wish_remembered(s: Speaker) -> String {
-    if s.en() {
-        "Got it, I'll keep to that.".into()
-    } else {
-        format!("{}. Буду так делать.", capitalize(&s.past("запомнил")))
-    }
+pub fn wish_remembered(language: &str) -> String {
+    say(language, "memory.wish_remembered", &[])
 }
 
 /// «Запомни …» while the memory is paused.
-pub fn paused_now(s: Speaker, until: Option<NaiveTime>) -> String {
-    match (s.en(), until) {
-        (true, Some(t)) => format!("I'm not remembering anything right now: memory is paused until {}.", clock(t)),
-        (true, None) => "I'm not remembering anything right now: memory is paused.".into(),
-        (false, Some(t)) => format!("Сейчас я ничего не запоминаю: память на паузе до {}.", clock(t)),
-        (false, None) => "Сейчас я ничего не запоминаю: память на паузе.".into(),
+pub fn paused_now(language: &str, until: Option<NaiveTime>) -> String {
+    match until {
+        Some(until) => say(language, "memory.paused_now_until", &[("time", &clock(until))]),
+        None => say(language, "memory.paused_now", &[]),
     }
 }
 
 /// Any memory command while the memory is off.
-pub fn memory_off(s: Speaker) -> String {
-    if s.en() {
-        "My memory is off. You can turn it on in the panel.".into()
-    } else {
-        "Память выключена. Включить её можно в пульте.".into()
-    }
+pub fn memory_off(language: &str) -> String {
+    say(language, "memory.off", &[])
 }
 
-pub fn forgot(s: Speaker, fact: &str) -> String {
-    let fact = fact.trim().trim_end_matches('.');
-    if s.en() {
-        format!("Okay, I've forgotten: {fact}.")
-    } else {
-        format!("Хорошо, {}: {fact}.", s.past("забыл"))
-    }
+/// «Запомни» with nothing to remember.
+pub fn empty(language: &str) -> String {
+    say(language, "memory.empty", &[])
 }
 
-pub fn nothing_to_forget(s: Speaker) -> String {
-    if s.en() {
-        "I don't remember anything like that.".into()
-    } else {
-        "Такого я не помню.".into()
-    }
+/// A fact longer than one short sentence.
+pub fn too_long(language: &str) -> String {
+    say(language, "memory.too_long", &[])
+}
+
+/// The memory holds as many facts as it may.
+pub fn full(language: &str) -> String {
+    say(language, "memory.full", &[])
+}
+
+pub fn forgot(language: &str, fact: &str) -> String {
+    say(language, "memory.forgot", &[("fact", fact.trim().trim_end_matches('.'))])
+}
+
+pub fn nothing_to_forget(language: &str) -> String {
+    say(language, "memory.nothing_to_forget", &[])
 }
 
 /// «Что ты помнишь про …?»: the facts as they are written, or that there are none.
-pub fn recall(s: Speaker, facts: &[String]) -> String {
+pub fn recall(language: &str, facts: &[String]) -> String {
     if facts.is_empty() {
-        return if s.en() {
-            "I don't remember anything about that yet.".into()
-        } else {
-            "Об этом я пока ничего не помню.".into()
-        };
+        return say(language, "memory.recall_none", &[]);
     }
-    let mut out = String::from(if s.en() { "Here's what I remember." } else { "Вот что я помню." });
-    for fact in facts {
-        out.push(' ');
-        out.push_str(&capitalize(fact.trim().trim_end_matches('.')));
-        out.push('.');
-    }
-    out
+    let facts: Vec<String> = facts
+        .iter()
+        .map(|fact| say(language, "memory.fact", &[("fact", &capitalize(fact.trim().trim_end_matches('.')))]))
+        .collect();
+    say(language, "memory.recall", &[("facts", &facts.join(" "))])
 }
 
 /// «Что ты обо мне знаешь?» when the speaker is not known: a voice at a station is anyone in the room.
-pub fn who_are_you(s: Speaker) -> String {
-    if s.en() {
-        "I can't tell people apart by voice yet. Ask me about someone by name.".into()
-    } else {
-        "Я пока не различаю людей по голосу. Спросите про кого-нибудь по имени.".into()
+pub fn who_are_you(language: &str) -> String {
+    say(language, "memory.who_are_you", &[])
+}
+
+pub fn paused(language: &str, span: PauseSpan, until: Option<NaiveTime>) -> String {
+    match (span, until) {
+        (PauseSpan::Hour, _) => say(language, "memory.paused_hour", &[]),
+        (PauseSpan::Morning, Some(until)) => say(language, "memory.paused_until", &[("time", &clock(until))]),
+        _ => say(language, "memory.paused_manual", &[]),
     }
 }
 
-pub fn paused(s: Speaker, span: PauseSpan, until: Option<NaiveTime>) -> String {
-    match (s.en(), span, until) {
-        (true, PauseSpan::Hour, _) => "Okay. I won't remember anything for an hour.".into(),
-        (true, PauseSpan::Morning, Some(t)) => format!("Okay. I won't remember anything until {}.", clock(t)),
-        (true, _, _) => "Okay. I won't remember anything until you tell me.".into(),
-        (false, PauseSpan::Hour, _) => "Хорошо. Час ничего не запоминаю.".into(),
-        (false, PauseSpan::Morning, Some(t)) => format!("Хорошо. До {} ничего не запоминаю.", clock(t)),
-        (false, _, _) => "Хорошо. Ничего не запоминаю, пока не скажете.".into(),
-    }
-}
-
-pub fn resumed(s: Speaker) -> String {
-    if s.en() {
-        "Okay, I'm remembering again.".into()
-    } else {
-        "Хорошо, снова запоминаю.".into()
-    }
+pub fn resumed(language: &str) -> String {
+    say(language, "memory.resumed", &[])
 }
 
 /// Wiping, switching the memory off or reflection on: never by voice.
-pub fn panel_only(s: Speaker) -> String {
-    if s.en() {
-        "That can only be done in the panel: Memory, then Settings.".into()
-    } else {
-        "Это можно сделать только в пульте: Память → Настройки.".into()
-    }
+pub fn panel_only(language: &str) -> String {
+    say(language, "memory.panel_only", &[])
+}
+
+/// «Запомни для папки лендинг: …»: kept as the folder's lesson (docs/plans/course-and-lessons.md, section 4).
+pub fn lesson_kept(language: &str, folder: &str) -> String {
+    say(language, "memory.lesson_kept", &[("folder", folder)])
+}
+
+/// A folder named, but nothing to keep for it.
+pub fn lesson_empty(language: &str, folder: &str) -> String {
+    say(language, "memory.lesson_empty", &[("folder", folder)])
+}
+
+/// No work folder has that name.
+pub fn no_such_folder(language: &str) -> String {
+    say(language, "memory.no_folder", &[])
+}
+
+/// A lesson longer than one or two short sentences.
+pub fn lesson_too_long(language: &str) -> String {
+    say(language, "memory.lesson_too_long", &[])
+}
+
+/// «Запомни для этой папки»: which folder is meant is not known by voice.
+pub fn which_folder(language: &str) -> String {
+    say(language, "memory.which_folder", &[])
 }
 
 /// «7:00», «18:30».
@@ -153,32 +127,78 @@ fn capitalize(text: &str) -> String {
 mod tests {
     use super::*;
 
-    const ALICE: Speaker = Speaker { lang: Lang::Ru, feminine: true };
-    const ARTHUR: Speaker = Speaker { lang: Lang::Ru, feminine: false };
-    const EN: Speaker = Speaker { lang: Lang::En, feminine: true };
+    #[test]
+    fn says_russian_without_the_characters_gender() {
+        assert_eq!(remembered("ru"), "Хорошо, запомню.");
+        assert_eq!(wish_remembered("ru"), "Хорошо, запомню. Буду так делать.");
+        // The fact keeps its words as written: it often starts with a name.
+        assert_eq!(forgot("ru", "У Маши аллергия на орехи."), "Хорошо, забыто: У Маши аллергия на орехи.");
+        assert_eq!(forgot("ru", "Петя ходит на шахматы"), "Хорошо, забыто: Петя ходит на шахматы.");
+        assert_eq!(too_long("ru"), "Слишком длинно. Скажите одним коротким предложением.");
+    }
 
     #[test]
-    fn speaks_in_the_characters_gender() {
-        assert_eq!(remembered(ALICE), "Запомнила.");
-        assert_eq!(remembered(ARTHUR), "Запомнил.");
-        // The fact keeps its words as written: it often starts with a name.
-        assert_eq!(forgot(ALICE, "У Маши аллергия на орехи."), "Хорошо, забыла: У Маши аллергия на орехи.");
-        assert_eq!(forgot(ARTHUR, "Петя ходит на шахматы"), "Хорошо, забыл: Петя ходит на шахматы.");
-        assert_eq!(remembered(EN), "Got it, I'll remember.");
+    fn says_english_to_english() {
+        assert_eq!(remembered("en"), "Got it, I'll remember.");
+        assert_eq!(wish_remembered("en"), "Got it, I'll keep to that.");
+        assert_eq!(forgot("en", "Masha is allergic to nuts."), "Okay, I've forgotten: Masha is allergic to nuts.");
+        assert_eq!(nothing_to_forget("en"), "I don't remember anything like that.");
+        assert_eq!(memory_off("en"), "My memory is off. You can turn it on in the panel.");
+        assert_eq!(panel_only("en"), "That can only be done in the panel: Memory, then Settings.");
+        assert_eq!(remembered("de"), "Got it, I'll remember.", "a language without a pack: English");
     }
 
     #[test]
     fn tells_the_pause() {
         let seven = NaiveTime::from_hms_opt(7, 0, 0).unwrap();
-        assert_eq!(paused(ALICE, PauseSpan::Morning, Some(seven)), "Хорошо. До 7:00 ничего не запоминаю.");
-        assert_eq!(paused(EN, PauseSpan::Hour, None), "Okay. I won't remember anything for an hour.");
-        assert_eq!(paused_now(ALICE, Some(seven)), "Сейчас я ничего не запоминаю: память на паузе до 7:00.");
+        assert_eq!(paused("ru", PauseSpan::Morning, Some(seven)), "Хорошо. До 7:00 ничего не запоминаю.");
+        assert_eq!(paused("ru", PauseSpan::UntilResumed, None), "Хорошо. Ничего не запоминаю, пока не скажете.");
+        assert_eq!(paused("en", PauseSpan::Hour, None), "Okay. I won't remember anything for an hour.");
+        assert_eq!(paused("en", PauseSpan::Morning, Some(seven)), "Okay. I won't remember anything until 7:00.");
+        assert_eq!(paused_now("ru", Some(seven)), "Сейчас я ничего не запоминаю: память на паузе до 7:00.");
+        assert_eq!(paused_now("en", None), "I'm not remembering anything right now: memory is paused.");
+    }
+
+    #[test]
+    fn every_reply_is_in_both_packs() {
+        let ids = [
+            "remembered",
+            "wish_remembered",
+            "forgot",
+            "nothing_to_forget",
+            "recall",
+            "recall_none",
+            "fact",
+            "who_are_you",
+            "paused_hour",
+            "paused_until",
+            "paused_manual",
+            "paused_now",
+            "paused_now_until",
+            "resumed",
+            "off",
+            "panel_only",
+            "empty",
+            "too_long",
+            "full",
+        ];
+        for id in ids {
+            for language in ["ru", "en"] {
+                let pack = crate::skills::commands::pack(language).unwrap();
+                assert!(pack.say.line(&format!("memory.{id}")).is_some(), "{language}: memory.{id}");
+            }
+        }
     }
 
     #[test]
     fn recalls_as_written() {
         let facts = vec!["У Маши аллергия на орехи".to_string(), "Маша работает в библиотеке.".to_string()];
-        assert_eq!(recall(ALICE, &facts), "Вот что я помню. У Маши аллергия на орехи. Маша работает в библиотеке.");
-        assert_eq!(recall(EN, &[]), "I don't remember anything about that yet.");
+        assert_eq!(recall("ru", &facts), "Вот что я помню. У Маши аллергия на орехи. Маша работает в библиотеке.");
+        assert_eq!(recall("ru", &[]), "Об этом я пока ничего не помню.");
+        assert_eq!(
+            recall("en", &["masha is allergic to nuts".to_string()]),
+            "Here's what I remember. Masha is allergic to nuts."
+        );
+        assert_eq!(recall("en", &[]), "I don't remember anything about that yet.");
     }
 }

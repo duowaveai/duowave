@@ -17,7 +17,8 @@
 //! they read the layer of that device. They come first among the extra rules, in place of the voice workshop's; the
 //! open door comes before the built-in rules too, the station's controls apart (`ExtraRules::first`).
 
-use std::sync::{Arc, LazyLock, Weak};
+use std::collections::HashMap;
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use futures::future::BoxFuture;
 use regex::Regex;
@@ -131,6 +132,12 @@ pub enum Heard {
     Place {
         place: String,
     },
+    /// «Передай эту работу Codex», «пусть дальше Claude» (`to`), «продолжи вчерашнюю работу» (none: its own system):
+    /// a handoff any time (docs/plans/course-and-lessons.md, section 3).
+    Hand {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<String>,
+    },
 }
 
 /// A pack's rules, compiled once.
@@ -144,6 +151,8 @@ struct Compiled {
     door_open: Vec<Regex>,
     door_close: Vec<Regex>,
     start: Vec<Regex>,
+    hand_work: Vec<Regex>,
+    go_on: Vec<Regex>,
 }
 
 fn compile(patterns: &[&str]) -> Vec<Regex> {
@@ -163,18 +172,18 @@ impl Compiled {
             door_open: compile(rules.door_open),
             door_close: compile(rules.door_close),
             start: compile(rules.start),
+            hand_work: compile(rules.hand_work),
+            go_on: compile(rules.go_on),
         }
     }
 }
 
-static RU: LazyLock<Compiled> = LazyLock::new(|| Compiled::of(pack::of(Lang::Ru)));
-static EN: LazyLock<Compiled> = LazyLock::new(|| Compiled::of(pack::of(Lang::En)));
-
-fn compiled(lang: Lang) -> &'static Compiled {
-    match lang {
-        Lang::En => &EN,
-        Lang::Ru | Lang::Other => &RU,
-    }
+/// A pack's rules compiled, once for each pack: a newer pack from the server is another one.
+fn compiled(language: impl pack::Language) -> &'static Compiled {
+    static COMPILED: LazyLock<Mutex<HashMap<usize, &'static Compiled>>> = LazyLock::new(Default::default);
+    let pack = pack::of(language);
+    let mut compiled = COMPILED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    compiled.entry(pack as *const Pack as usize).or_insert_with(|| Box::leak(Box::new(Compiled::of(pack))))
 }
 
 /// The words as the rules read them: a colon that only separates («сделай виджет: часы») gone, a time («в 10:30») keeps
@@ -257,7 +266,7 @@ impl TalkRules {
 
     /// Which of the works' actions the pack's words name: «как там» — `status`, «стоп» — `stop`; a meaning taught by
     /// «запомни». None — none of them.
-    pub fn action_named(lang: Lang, meaning: &str) -> Option<&'static str> {
+    pub fn action_named(lang: impl pack::Language, meaning: &str) -> Option<&'static str> {
         let rules = compiled(lang);
         let words = words_of(&crate::memory::text::normalize(meaning));
         let text = words.as_str();
@@ -317,6 +326,16 @@ impl TalkRules {
                 "unwatch" => Heard::Unwatch { thing },
                 _ => Heard::Status { thing },
             });
+        }
+        // A handoff any time (docs/plans/course-and-lessons.md, section 3): «продолжи вчерашнюю работу», «передай эту
+        // работу Codex». A name that is no system or agent of ours is not ours: the phrase goes on.
+        if first(&rules.go_on, text, "").is_some() {
+            return Some(Heard::Hand { to: None });
+        }
+        if let Some(Some(to)) = first(&rules.hand_work, text, "to") {
+            if layer.taker_named(to).is_some() {
+                return Some(Heard::Hand { to: Some(to.to_string()) });
+            }
         }
         // Projects (chat.rs): «заведи проект …», «что в проекте …» — before the works' «сделай …» and «как там …».
         if let Some(heard) = layer.chat().and_then(|chat| chat.hear(pack, text)) {
@@ -486,6 +505,7 @@ impl TalkRules {
             Heard::Watch { thing } => layer.act(&origin, "watch", thing.as_deref()).await,
             Heard::Unwatch { thing } => layer.act(&origin, "unwatch", thing.as_deref()).await,
             Heard::Learn { words, meaning } => Ok(layer.learn_words(&device, &words, &meaning)),
+            Heard::Hand { to } => layer.hand_said(origin, to.as_deref()).await,
             Heard::DoorOpen => {
                 layer.door.open(&device);
                 Ok(pack.work.say.door_open.to_string())
@@ -531,7 +551,7 @@ impl TalkRules {
         let mut intent = Intent::new(CapabilityName::Plugins, ACTION);
         intent.params.insert(EXECUTOR.into(), json!(CapabilityName::Plugins.as_str()));
         intent.params.insert("heard".into(), serde_json::to_value(heard).ok()?);
-        Some(QuickMatch { intent, rule: RULE })
+        Some(QuickMatch::new(intent, RULE))
     }
 
     /// Whether the intent is the layer's.
@@ -551,6 +571,12 @@ impl TalkRules {
                 Some(speaker) => Origin::station(&context.device_tag, true).of(speaker),
                 None => Origin::station(&context.device_tag, true),
             };
+            // The talk answers in the phrase's language (the router's, with the pack that took it), and a work begun
+            // keeps it.
+            let origin = Origin { language: Some(context.language.clone()), ..origin };
+            if let Some(layer) = self.layer.upgrade() {
+                layer.heard_in(&context.device_tag, &context.language);
+            }
             let since = now_ms();
             let Some(said) = self.act(heard, origin).await else { return Ok(Outcome::default()) };
             let listen = said.trim_end().ends_with('?');
@@ -561,12 +587,23 @@ impl TalkRules {
     }
 }
 
+impl TalkRules {
+    /// The phrase's language on its device, before the layer's rules read it: they are the language's.
+    fn heard_in(&self, input: &RouteInput) {
+        if let Some(layer) = self.layer.upgrade() {
+            let language = crate::locale::of_phrase(None, input.heard_language.as_deref(), &input.text);
+            layer.heard_in(&input.device_tag, &language);
+        }
+    }
+}
+
 impl ExtraRules for TalkRules {
     fn matched(&self, _normalized: &str) -> Option<QuickMatch> {
         None
     }
 
     fn matched_with(&self, normalized: &str, input: &RouteInput) -> Option<QuickMatch> {
+        self.heard_in(input);
         let heard = self.hear(normalized, &input.device_tag)?;
         // «Яндекс Маркет», «Яндекс, открой маркет»: the router's text lost «Яндекс» as a wake word, the phrase did not —
         // Yandex's own store is not MagicPlace.
@@ -578,6 +615,7 @@ impl ExtraRules for TalkRules {
 
     /// Before the built-in rules: the answer to the device's question, then the open door.
     fn first(&self, normalized: &str, input: &RouteInput) -> Option<QuickMatch> {
+        self.heard_in(input);
         let heard =
             self.through_question(normalized, input).or_else(|| self.through_door(normalized, &input.device_tag))?;
         TalkRules::intent_of(&heard)
@@ -728,6 +766,35 @@ mod tests {
         assert_eq!(rules.hear("open the workshop", "kitchen"), Some(Heard::DoorOpen));
         assert_eq!(rules.hear("how is the widget", "kitchen"), None, "steering is the reader's");
         assert_eq!(rules.hear("сделай виджет мои дела", "kitchen"), None, "the device's language only");
+    }
+
+    #[test]
+    fn the_talk_follows_the_phrase_s_language_and_a_work_keeps_the_one_it_was_asked_in() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        layer.set_langs(Arc::new(|_| Lang::En));
+        let rules = TalkRules::new(&layer);
+        let input =
+            |text: &str| RouteInput { text: text.into(), device_tag: "kitchen".into(), ..RouteInput::default() };
+        let said = |text: &str| rules.matched_with(&crate::skills::text::normalize(text), &input(text));
+        // A Russian phrase to an English character: the Russian rules hear it, the Russian words answer.
+        assert!(said("сделай виджет мои дела").is_some());
+        assert_eq!(layer.lang("kitchen"), "ru");
+        let work = layer.works.create(NewWork {
+            kind: APP,
+            face: Some(Face::Widget),
+            executor: "workshop".into(),
+            target: None,
+            title: "Мои дела".into(),
+            brief: "мои дела".into(),
+            origin: Origin::station("kitchen", true),
+            again: false,
+        });
+        assert_eq!(work.origin.language.as_deref(), Some("ru"));
+        // The next phrase in English: the talk speaks English; the work's end, said later, stays Russian.
+        assert!(said("open the workshop").is_some());
+        assert_eq!(layer.lang("kitchen"), "en");
+        assert_eq!(layer.lang_of_work(&work), "ru");
+        assert_eq!(layer.lang("hall"), "en", "a device with no phrase yet: its character's");
     }
 
     #[test]

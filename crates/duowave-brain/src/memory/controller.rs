@@ -10,7 +10,8 @@ use axum::Router;
 use serde::{Deserialize, Serialize};
 
 use super::commands::PauseSpan;
-use super::model::EntityKind;
+use super::lessons::{self, Lesson};
+use super::model::{EntityKind, LessonKind, Origin, Review, Source};
 use super::reflect::{ReflectionChange, ReflectionView};
 use super::service::{EntityCard, EntityItem, FactView, MemoryState, Overview};
 use super::store::{Change, Entity};
@@ -32,6 +33,9 @@ pub fn routes<S: crate::memory::RouteNeeds>() -> Router<S> {
         .route("/api/v1/memory/facts/{id}", axum::routing::patch(update_fact).delete(erase_fact))
         .route("/api/v1/memory/facts/{id}/close", post(close_fact))
         .route("/api/v1/memory/facts/{id}/reopen", post(reopen_fact))
+        .route("/api/v1/memory/facts/{id}/confirm", post(confirm_fact))
+        .route("/api/v1/memory/lessons", get(lessons).post(add_lesson))
+        .route("/api/v1/memory/lessons/{id}", axum::routing::put(review_lesson).delete(close_lesson))
         .route("/api/v1/memory/changes", get(changes))
         .route("/api/v1/memory/changes/{id}/undo", post(undo))
         .route("/api/v1/memory/reflection", get(reflection).put(set_reflection))
@@ -249,6 +253,93 @@ pub async fn close_fact(
 ) -> ApiResult<Done> {
     let principal = caller.permitted(MEMORY_MANAGE)?;
     memory.close_fact(&id, body.reason.as_deref(), principal)?;
+    Ok(ok(DONE))
+}
+
+/// «Верно»: a guessed record is now a person's word.
+async fn confirm_fact(
+    Uses(memory): Uses<Arc<MemoryService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<FactView> {
+    let principal = caller.permitted(MEMORY_MANAGE)?;
+    Ok(ok(memory.confirm_fact(&id, principal)?))
+}
+
+// ───────── Lessons of work folders (docs/plans/course-and-lessons.md, section 4) ─────────
+
+#[derive(Debug, Default, Deserialize)]
+struct LessonsQuery {
+    /// A work folder's id; none: every folder's.
+    folder: Option<String>,
+    /// proposed | approved | rejected; none: every current one.
+    review: Option<String>,
+}
+
+fn review_of(said: &str) -> Result<Review, ApiError> {
+    Review::parse(said.trim()).ok_or_else(|| ApiError::bad_request(crate::tr!("Такого решения об уроке нет.")))
+}
+
+async fn lessons(
+    Uses(memory): Uses<Arc<MemoryService>>,
+    caller: Caller,
+    Query(query): Query<LessonsQuery>,
+) -> ApiResult<Vec<Lesson>> {
+    caller.permitted(MEMORY_VIEW)?;
+    let review = query.review.as_deref().filter(|said| !said.trim().is_empty()).map(review_of).transpose()?;
+    let folder = query.folder.as_deref().filter(|folder| !folder.trim().is_empty());
+    Ok(ok(memory.lessons(folder, review)?))
+}
+
+#[derive(Debug, Deserialize)]
+struct NewLessonBody {
+    folder: String,
+    text: String,
+    /// workflow | correction | gotcha | convention | debugging; none: guessed from the words.
+    kind: Option<String>,
+}
+
+/// «Записать урок»: a person's lesson, approved at once.
+async fn add_lesson(
+    Uses(memory): Uses<Arc<MemoryService>>,
+    caller: Caller,
+    Body(body): Body<NewLessonBody>,
+) -> ApiResult<Lesson> {
+    let principal = caller.permitted(MEMORY_MANAGE)?;
+    let kind = match body.kind.as_deref().map(str::trim).filter(|kind| !kind.is_empty()) {
+        Some(kind) => {
+            LessonKind::parse(kind).ok_or_else(|| ApiError::bad_request(crate::tr!("Такого вида урока нет.")))?
+        }
+        None => lessons::kind_of_words(&body.text),
+    };
+    let origin = Origin::panel_user(&principal.id);
+    Ok(created(memory.add_lesson(&body.folder, &body.text, kind, Source::Panel, origin, Some(principal))?))
+}
+
+#[derive(Debug, Deserialize)]
+struct ReviewBody {
+    review: String,
+}
+
+/// «Принять», «Отклонить».
+async fn review_lesson(
+    Uses(memory): Uses<Arc<MemoryService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<ReviewBody>,
+) -> ApiResult<Lesson> {
+    let principal = caller.permitted(MEMORY_MANAGE)?;
+    Ok(ok(memory.review_lesson(&id, review_of(&body.review)?, principal)?))
+}
+
+/// A lesson that no longer holds: closed, kept in the history.
+async fn close_lesson(
+    Uses(memory): Uses<Arc<MemoryService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Done> {
+    let principal = caller.permitted(MEMORY_MANAGE)?;
+    memory.close_lesson(&id, principal)?;
     Ok(ok(DONE))
 }
 

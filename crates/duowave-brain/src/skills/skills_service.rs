@@ -158,13 +158,16 @@ fn quiet(state: &DeviceState) -> bool {
 }
 
 /// What the model is asked for a tale: told aloud, a few minutes long.
-fn tale_request(topic: Option<&str>) -> String {
-    match topic {
-        Some(topic) if !topic.is_empty() => {
-            format!("Расскажи детскую сказку про {topic}. Минуты на три чтения вслух, с добрым концом.")
-        }
-        _ => "Расскажи короткую добрую детскую сказку, минуты на три чтения вслух.".into(),
-    }
+/// The narrator's request for a tale, in the language of the phrase that asked for it (a code: `ru`, `de`).
+fn tale_request(topic: Option<&str>, language: &str) -> String {
+    let about = match topic {
+        Some(topic) if !topic.is_empty() => format!(" about {topic}"),
+        _ => String::new(),
+    };
+    format!(
+        "Tell a short, kind children's fairy tale{about}, about three minutes read aloud, with a happy ending. Tell it \
+         in the language with the BCP 47 tag «{language}»."
+    )
 }
 
 fn with_param(intent: &Intent, key: &str, value: Value) -> Intent {
@@ -283,7 +286,9 @@ impl SkillsService {
         };
         let writer: TaleWriter = {
             let dialog = dialog.clone();
-            Arc::new(move |topic: Option<String>, cancel| dialog.narrate(tale_request(topic.as_deref()), cancel))
+            Arc::new(move |topic: Option<String>, language: String, cancel| {
+                dialog.narrate(tale_request(topic.as_deref(), &language), cancel)
+            })
         };
         let favorites = Arc::new(Favorites::new(StateStore::open(db.clone(), "favorites")));
         let mut skills: Vec<Arc<dyn OwnSkill>> = vec![
@@ -1813,9 +1818,15 @@ mod tests {
             ..Intent::new(CapabilityName::Tales, "tell")
         };
         let skill = skills.skill(CapabilityName::Tales).unwrap();
-        let outcome = skill.execute(&tale, &ExecutionContext::new("kitchen", Utc::now())).await.unwrap();
+        let mut context = ExecutionContext::new("kitchen", Utc::now());
+        context.language = "ru".into();
+        let outcome = skill.execute(&tale, &context).await.unwrap();
         let phrases: Vec<String> = outcome.phrases.unwrap().map(|phrase| phrase.unwrap()).collect().await;
-        assert_eq!(phrases, ["Расскажи детскую сказку про ежика. Минуты на три чтения вслух, с добрым концом."]);
+        assert_eq!(
+            phrases,
+            ["Tell a short, kind children's fairy tale about ежика, about three minutes read aloud, with a happy \
+                 ending. Tell it in the language with the BCP 47 tag «ru»."]
+        );
         assert_eq!(skills.media_base_url(Some("192.168.1.5:3000")).as_deref(), Some("http://192.168.1.5:3000/media"));
     }
 }

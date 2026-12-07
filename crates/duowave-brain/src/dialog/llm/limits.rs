@@ -770,6 +770,10 @@ impl LlmClient for Spoken {
         self.inner.description()
     }
 
+    fn output_cap(&self, model: &str) -> Option<u32> {
+        self.inner.output_cap(model)
+    }
+
     fn tools(&self) -> bool {
         self.inner.tools()
     }

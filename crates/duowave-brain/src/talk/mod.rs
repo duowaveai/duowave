@@ -22,6 +22,8 @@ pub mod chat;
 pub mod door;
 pub mod executor;
 pub mod folder;
+/// Handoff: a work goes on with another system, or with its own in its session (docs/plans/course-and-lessons.md).
+pub mod handoff;
 /// One's own words for the actions on works (docs/plans/work-systems.md, stage 7).
 pub mod own_words;
 /// The voice input — the station or the computer's microphone — is the ear contract's (src/ear/input.rs).
@@ -250,8 +252,13 @@ pub struct Talk {
 /// A phrase goes to the talk layer's rules first (docs/plans/audio-interface.md, «Порядок разбора»): the answer to
 /// the computer's question, the open door, the works' words — what they take never reaches the model. The rest goes
 /// to the brain; the answer comes as events. Refused in words when no model is chosen.
-pub fn begin(parts: &Parts, principal: &Principal, turn: Turn) -> Result<Talk, ApiError> {
+pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Talk, ApiError> {
     let with_files = !turn.files.is_empty();
+    // The layer's rules and words are the phrase's language's; its origin keeps it for the works begun from it and the
+    // request's journal.
+    let language = turn.origin.language.clone().unwrap_or_else(|| crate::locale::of_phrase(None, None, &turn.text));
+    parts.talk.heard_in(&turn.origin.device, &language);
+    turn.origin.language = Some(language);
     // A phrase the microphone heard by itself goes through the closed window first: what it does not take, nothing
     // keeps (docs/plans/audio-interface-2.md, «К2»).
     if let Some(talk) = (!with_files).then(|| window::begin(parts, principal, &turn)).flatten() {

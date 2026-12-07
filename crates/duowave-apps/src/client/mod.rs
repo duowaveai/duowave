@@ -697,6 +697,8 @@ mod tests {
             started_at: 1,
             updated_at: 2,
             ended_at: Some(2),
+            course: None,
+            from_work: None,
         };
         let card = card_of(&work, false, None, None, &panel);
         let buttons = card.card["buttons"].as_array().expect("buttons");

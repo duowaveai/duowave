@@ -1,17 +1,36 @@
 //! Thinking's words by language (docs/plans/thinking.md, principle 10: no words in the frame): what says «you got me
 //! wrong» (`not_that`, the turn's line's `next`), and the stems that pick a group of tools for a phrase (`groups`, the
-//! card's phrase's tools, §4). One file per language, `gateway/locales/thinking/<code>.json`; a language without one
-//! takes the Russian file, the household's first language. The home's own additions are the setting's (`groups`).
+//! card's phrase's tools, §4). One pack per language, the kind `thinking` of the language packs
+//! (docs/plans/multilingual-speech.md): `gateway/locales/thinking/<code>.json` built in for `ru` and `en`, every other
+//! language from our server (`locale::packs`); a language without one takes the English pack, the fallback of every
+//! language. The home's own additions are the setting's (`groups`).
 
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Once};
 
 use serde::Deserialize;
 
-const FILES: &[(&str, &str)] = &[
+use crate::locale::packs::{self, Kind, Parsed, Spec};
+
+const BUILT_IN: &[(&str, &str)] = &[
     ("ru", include_str!("../../../../gateway/locales/thinking/ru.json")),
     ("en", include_str!("../../../../gateway/locales/thinking/en.json")),
 ];
+
+/// The highest pack format this build reads.
+pub const FORMAT: u32 = 1;
+
+fn parse(text: &str) -> Result<Parsed, String> {
+    serde_json::from_str::<Words>(text).map(packs::leak).map_err(|error| error.to_string())
+}
+
+/// The kind's reader and its built-in packs, in the process's packs; any reader calls it first.
+pub fn register() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        packs::register(Spec { kind: Kind::Thinking, format: FORMAT, parse, check: None, built_in: BUILT_IN })
+    });
+}
 
 /// One language's words.
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -55,23 +74,20 @@ pub enum Reply {
     Other,
 }
 
-static WORDS: LazyLock<Vec<(&'static str, Words)>> = LazyLock::new(|| {
-    FILES
-        .iter()
-        .map(|(code, json)| {
-            let words = serde_json::from_str(json).unwrap_or_else(|error| {
-                tracing::warn!(target: "thinking", "the words of «{code}» do not read: {error}");
-                Words::default()
-            });
-            (*code, words)
-        })
-        .collect()
-});
+static NONE: LazyLock<Words> = LazyLock::new(Words::default);
 
-/// The words of a language; the household's (Russian) when there is no file for it.
+/// The words of a language, the pack in use; the English pack when there is none for it.
 pub fn of(code: &str) -> &'static Words {
-    let words = &*WORDS;
-    words.iter().find(|(known, _)| *known == code).or_else(|| words.first()).map(|(_, words)| words).expect("a file")
+    register();
+    packs::current_static::<Words>(Kind::Thinking, code)
+        .or_else(|| packs::current_static::<Words>(Kind::Thinking, crate::locale::FALLBACK))
+        .unwrap_or(&NONE)
+}
+
+/// The words of a phrase's language (`locale::of_phrase`): the language heard with it, else its letters in a Russian
+/// or English home, else the household's.
+pub fn of_phrase(lang: Option<&str>, text: &str) -> &'static Words {
+    of(&crate::locale::of_phrase(None, lang, text))
 }
 
 /// A phrase as the words are matched against it: lower case, the letter «ё» as «е», no marks.
@@ -79,7 +95,7 @@ pub fn plain(text: &str) -> String {
     let lower = text.to_lowercase().replace('ё', "е");
     lower
         .chars()
-        .map(|c| if c.is_alphanumeric() || c == '\'' { c } else { ' ' })
+        .map(|c| if crate::locale::word_char(c) || c == '\'' { c } else { ' ' })
         .collect::<String>()
         .split_whitespace()
         .collect::<Vec<_>>()
@@ -126,9 +142,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn both_files_read_and_a_language_without_one_takes_the_russian_one() {
+    fn both_files_read_and_a_language_without_one_takes_the_english_one() {
         assert!(!of("ru").not_that.is_empty() && !of("en").not_that.is_empty());
-        assert_eq!(of("tr").not_that, of("ru").not_that);
+        assert_eq!(of("tr").not_that, of("en").not_that);
         assert!(of("ru").not_that("Не то, я про завтра"));
         assert!(of("ru").not_that("я не об этом"));
         assert!(!of("ru").not_that("Нет, не надо"), "a no is not a «not that»");

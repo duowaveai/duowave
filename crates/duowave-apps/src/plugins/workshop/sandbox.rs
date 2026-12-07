@@ -578,7 +578,7 @@ pub fn language_warnings(manifest: &Manifest, source: Option<&str>, household: O
             missing.push("description".into());
         }
         for setting in &manifest.settings {
-            if texts.settings.get(&setting.key).is_none_or(|(title, _)| title.is_none()) {
+            if texts.settings.get(&setting.key).is_none_or(|texts| texts.title.is_none()) {
                 missing.push(format!("settings.{}", setting.key));
             }
         }
@@ -614,6 +614,25 @@ pub fn language_warnings(manifest: &Manifest, source: Option<&str>, household: O
             warnings.push(
                 crate::tr!("Языки: в backend.js текст для людей прямо в коде — вынесите его в словарь { ru: {…}, en: {…} } и берите host.i18n.t(T, key, params)."),
             );
+        }
+    }
+    warnings
+}
+
+/// Keys (docs/plans/app-key-rights.md): a secret of an app that reaches the network names its rights as the service
+/// does, and the code says the hub's words on a refusal (`r.refused.text`) instead of its own guess.
+pub fn key_warnings(manifest: &Manifest, source: Option<&str>) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if manifest.hosts().is_empty() {
+        return warnings;
+    }
+    for setting in manifest.settings.iter().filter(|setting| setting.secret && setting.needs.is_none()) {
+        warnings.push(crate::tr!("Ключ «{title}»: нет needs. Впишите права ключа словами сервиса из его документации (например «Read & Write»), без перевода. Тогда отказ сервиса назовёт, каких прав не хватает.", title = setting.title));
+    }
+    let has_secret = manifest.settings.iter().any(|setting| setting.secret);
+    if let Some(source) = source.filter(|_| has_secret) {
+        if (source.contains("401") || source.contains("403")) && !source.contains("refused") {
+            warnings.push(crate::tr!("Отказ ключа: код сам разбирает 401 и 403. Когда сервис отказал ключу, в ответе fetch есть refused.text: шлюз уже назвал ключ, нужные права и слова сервиса. Говорите его."));
         }
     }
     warnings
@@ -921,6 +940,7 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
     // Host API 2: what the code reaches is a letter on the bus, and the manifest must ask for it.
     let letters = source.as_ref().map(|source| bus_warnings(&manifest, source)).unwrap_or_default();
     let languages = language_warnings(&manifest, source.as_deref(), None);
+    let keys = key_warnings(&manifest, source.as_deref());
     let card_handle = handle.clone();
     match (has_code, wanted.is_empty()) {
         (false, false) => {
@@ -951,6 +971,7 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
         }
     }
     report.warnings.extend(letters);
+    report.warnings.extend(keys);
     report.languages = languages;
     // A station with its Турбо hears the Турбо's keyboard through the centre (docs/plans/turbo-devices.md): only a
     // station alone has none.
@@ -1400,7 +1421,8 @@ mod tests {
                 "schema": 1, "id": "todo", "version": "0.1.0", "title": "Дела на сегодня", "api": "^2", "runs": ["pc"],
                 "permissions": ["net:api.todoist.com"],
                 "settings": [
-                    { "key": "token", "type": "string", "title": "Ключ Todoist", "secret": true },
+                    { "key": "token", "type": "string", "title": "Ключ Todoist", "secret": true,
+                      "needs": "API token", "where": "todoist.com → Settings → Integrations → Developer" },
                     { "key": "count", "type": "number", "title": "Показывать", "default": 5 }
                 ],
                 "contributes": { "panel": { "slots": ["desk.widgets"], "calls": ["panelData", "other"] } }
@@ -1661,6 +1683,27 @@ export async function fine() {
         let warning = code_warnings(source).into_iter().find(|warning| warning.contains("без await")).unwrap();
         assert!(warning.contains("host.files.download (строка 4)"), "{warning}");
         assert!(code_warnings("export async function a() { await host.files.download(u, \"a\"); }").is_empty());
+    }
+
+    #[test]
+    fn a_key_without_its_rights_or_a_refusal_worded_by_the_code_is_warned() {
+        let hetzner = |needs: Option<&str>| {
+            let mut token = json!({ "key": "token", "type": "string", "title": "Токен Hetzner", "secret": true });
+            if let Some(needs) = needs {
+                token["needs"] = json!(needs);
+            }
+            crate::plugins::manifest::check(&json!({
+                "schema": 1, "kind": "plugin", "id": "p-0123456789ab", "version": "0.1.0", "title": "Hetzner",
+                "api": "^2", "runs": ["pc"], "permissions": ["net:api.hetzner.cloud"], "settings": [token]
+            }))
+            .unwrap()
+        };
+        let own = "if (r.status === 403) throw new Error('впишите токен');";
+        let warnings = key_warnings(&hetzner(None), Some(own));
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("needs") && warnings[1].contains("refused.text"), "{warnings:?}");
+        let fine = "if (r.refused) throw new Error(r.refused.text); if (r.status === 403) return;";
+        assert!(key_warnings(&hetzner(Some("Read & Write")), Some(fine)).is_empty());
     }
 
     #[tokio::test]

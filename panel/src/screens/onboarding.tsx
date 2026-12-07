@@ -315,7 +315,8 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
         if (station) void stationCall(station, 'PATCH', '/api/v1/panel/state', { [KEY]: null }).catch(() => undefined);
         onClose();
     };
-    const forward = () => (index === steps.length - 1 ? finish() : go(steps[index + 1]));
+    // The last step's button says «На стол»: it opens the desk, wherever the steps were opened from (Settings for «again»).
+    const forward = () => (index === steps.length - 1 ? (finish(), panel.go('home')) : go(steps[index + 1]));
     /**
      * × before a door is chosen, with no speaker let in: the home is this computer, as «Начать» makes it (the owner,
      * 01.12: such a home spoke of a speaker, a hub and a Turbo it never had). Otherwise the steps just close.
@@ -580,7 +581,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                 <button
                                     type="button"
                                     class="dw-btn dw-btn-lg dw-btn-accent onb-next"
-                                    disabled={busy || !!nav?.disabled || !!nav?.busy}
+                                    disabled={busy || !!nav?.disabled || !!nav?.busy || (step === 'password' && needsPassword)}
                                     aria-busy={nav?.busy || undefined}
                                     onClick={() => void next()}
                                 >

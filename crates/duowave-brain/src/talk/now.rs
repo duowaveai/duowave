@@ -297,6 +297,8 @@ mod tests {
             started_at: started,
             updated_at: ended.unwrap_or(started),
             ended_at: ended,
+            course: None,
+            from_work: None,
         }
     }
 

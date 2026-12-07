@@ -42,6 +42,8 @@ pub enum DbError {
 
 pub struct Db {
     connection: Mutex<Connection>,
+    /// The one writer of the event log (crate::course): every floor that has the database writes through it.
+    course: crate::course::CourseLog,
     file: Option<PathBuf>,
     applied: usize,
     backup: Option<PathBuf>,
@@ -70,7 +72,7 @@ impl Db {
         if let Some(file) = &file {
             protect(file);
         }
-        Ok(Db { connection: Mutex::new(connection), file, applied, backup })
+        Ok(Db { connection: Mutex::new(connection), course: Default::default(), file, applied, backup })
     }
 
     /// A fresh database in memory, migrated: tests.
@@ -93,6 +95,11 @@ impl Db {
         self.backup.as_deref()
     }
 
+    /// The event log's writer: `db.course().write(event)` queues, `course::flush` writes (crate::course).
+    pub fn course(&self) -> &crate::course::CourseLog {
+        &self.course
+    }
+
     /// Runs `work` on the connection.
     pub fn with<T>(&self, work: impl FnOnce(&Connection) -> rusqlite::Result<T>) -> rusqlite::Result<T> {
         work(&self.lock())
@@ -110,6 +117,15 @@ impl Db {
     fn lock(&self) -> MutexGuard<'_, Connection> {
         // A panic while holding the connection leaves SQLite consistent (the transaction rolls back): keep going.
         self.connection.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+/// What waits in the event log's queue is written before the database closes.
+impl Drop for Db {
+    fn drop(&mut self) {
+        if self.course.waiting() > 0 {
+            crate::course::flush(self);
+        }
     }
 }
 

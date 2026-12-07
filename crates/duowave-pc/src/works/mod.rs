@@ -11,6 +11,8 @@
 //! pushes only when the folder's allowed commands list `git push` (decision 21).
 
 pub mod agents;
+pub mod events;
+pub mod export;
 pub mod folders;
 pub mod git;
 pub mod harness;
@@ -19,6 +21,7 @@ pub mod routes;
 mod runner;
 pub mod runs;
 pub mod system;
+pub mod watch;
 pub mod ways;
 pub mod workspace;
 
@@ -375,6 +378,10 @@ pub struct FolderWorks {
     pub(crate) door: std::sync::OnceLock<WorkerDoor>,
     /// The sessions' folders already looked at for a project card: each once while the gateway runs.
     places_tried: Mutex<std::collections::HashSet<String>>,
+    /// The watch rules over the events of works (works/watch): live from `start_course`.
+    pub watch: Arc<watch::Watcher>,
+    /// The event log's export (works/export.rs): its loop from `start_course`.
+    pub export: Arc<export::Export>,
 }
 
 impl FolderWorks {
@@ -403,6 +410,8 @@ impl FolderWorks {
         }
         let claude = Arc::new(ClaudeCode::new(settings.clone(), secrets));
         let agents = agents::Agents::new(settings.clone());
+        let watch = watch::Watcher::new(&db, Some(settings.clone()));
+        let export = export::Export::new(&db, settings.clone(), dir.with_file_name("course-export.json"));
         Arc::new_cyclic(|me| FolderWorks {
             me: me.clone(),
             db,
@@ -419,7 +428,17 @@ impl FolderWorks {
             closing: std::sync::atomic::AtomicBool::new(false),
             door: std::sync::OnceLock::new(),
             places_tried: Mutex::new(std::collections::HashSet::new()),
+            watch,
+            export,
         })
+    }
+
+    /// The course's parts of the computer: the watch rules see every event from now on and follow their settings,
+    /// and the export's loop runs until the gateway closes. Once, at the computer floor's start.
+    pub fn start_course(self: &Arc<Self>) {
+        self.watch.follow(&self.events);
+        self.db.course().watch(self.watch.clone());
+        self.export.start(self.cancel.clone());
     }
 
     /// The router's door, from now on asked before each run.
@@ -833,6 +852,23 @@ impl WorksPort for FolderWorks {
 
     fn folder_of(&self, id: &str) -> Option<String> {
         self.record(id).map(|record| record.folder)
+    }
+
+    /// A work's changed files: in its copy, the commits since its base and what is changed now; with the copy gone,
+    /// its branch in the folder against the base. A work folder's id: what `git status` shows there now.
+    fn changed_files(&self, id: &str) -> Vec<String> {
+        if let Some(record) = self.record(id) {
+            let base = record.base_commit.as_deref();
+            if let Some(copy) = record.copy.as_deref().map(std::path::Path::new).filter(|copy| copy.exists()) {
+                return git::changed_files(copy, base, "HEAD", true);
+            }
+            let Some(folder) = folders::get(&self.settings, &record.folder) else { return Vec::new() };
+            return git::changed_files(std::path::Path::new(&folder.path), base, &record.branch, false);
+        }
+        match folders::get(&self.settings, id) {
+            Some(folder) => git::changed_files(std::path::Path::new(&folder.path), None, "HEAD", true),
+            None => Vec::new(),
+        }
     }
 
     fn other_names(&self) -> Vec<(String, String)> {

@@ -174,6 +174,9 @@ const en: Translation<typeof ru> = {
     unpin: 'Unpin',
     pin: 'Pin',
     noLongerTrue: 'No longer so',
+    confirm: 'Right',
+    confirmAbout: 'It is true: the record becomes your word, and the characters stop saying it as a guess.',
+    guessMark: 'a guess',
 
     howTitle: 'How it remembers',
     inPassing: 'Remember in passing',

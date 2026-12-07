@@ -1,0 +1,34 @@
+{
+  "language": "vi",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": ["không phải", "không phải vậy", "không phải ý tôi", "bạn hiểu sai rồi", "sai rồi", "à không, ý tôi là"],
+  "groups": {
+    "weather": ["thời tiết", "mưa", "tuyết", "nhiệt độ", "dự báo", "ô dù", "bao nhiêu độ"],
+    "news": ["tin tức", "tin nóng", "tin đầu báo"],
+    "smart_home": ["đèn", "bóng đèn", "ổ cắm", "nhà thông minh", "điều hòa", "máy sưởi", "bật đèn", "tắt đèn"],
+    "reminders": ["nhắc", "lịch nhắc", "nhắc tôi", "nhắc việc"],
+    "games": ["trò chơi", "chơi game", "chơi một trò", "câu đố"],
+    "yandex": ["kỹ năng", "yandex"],
+    "memory": ["ghi nhớ", "nhớ giúp", "quên đi", "bạn nhớ gì", "bạn biết gì về tôi"],
+    "works": ["widget", "tạo game", "ứng dụng", "viết kỹ năng", "trên bàn", "thử xem"],
+    "calendar": ["lịch", "cuộc họp", "lịch trình", "ngày mai tôi có", "tôi có việc gì"],
+    "timers": ["hẹn giờ", "bấm giờ"],
+    "alarms": ["báo thức", "đánh thức tôi", "đánh thức"],
+    "volume": ["to hơn", "nhỏ hơn", "âm lượng", "âm thanh"],
+    "playback": ["tạm dừng", "tiếp tục", "bài tiếp theo", "bài trước", "dừng nhạc"],
+    "radio": ["radio"],
+    "music": ["nhạc", "bài hát", "mở bài", "danh sách phát"],
+    "tales": ["truyện", "kể chuyện", "câu chuyện"]
+  },
+  "yes": ["vâng", "dạ", "ừ", "ừ đúng rồi", "được", "được rồi", "ok", "có", "làm đi", "đúng rồi", "vâng làm đi", "đồng ý"],
+  "no": ["không", "không cần", "thôi", "hủy", "hủy bỏ", "dừng lại", "để sau", "không bây giờ"],
+  "hands": {
+    "ask_first": "Hỏi người dùng trước đã: nói rõ bạn sẽ làm gì rồi hỏi «có» hay «không». Đừng gọi lại cho đến khi họ trả lời.",
+    "done": "Xong rồi.",
+    "refused": "Được rồi, tôi sẽ không làm.",
+    "no_answer": "Thiết bị không phản hồi.",
+    "no_device": "Ở đây không có thiết bị đó."
+  }
+}

@@ -305,7 +305,9 @@ function Tile({ tile }: { tile: TileModel }) {
                     {tile.place && <span class={`chip${tile.place.cls ? ` ${tile.place.cls}` : ''}`}>{tile.place.text}</span>}
                     {tile.chip && <span class={`chip${tile.chip.cls ? ` ${tile.chip.cls}` : ''}`}>{tile.chip.text}</span>}
                 </span>
-                <span class="tile-s">{tile.sub}</span>
+                <span class="tile-s onb-mp-sub" title={tile.sub}>
+                    {tile.sub}
+                </span>
                 {tile.lines?.map((line) => (
                     <span key={line} class="tile-s">
                         {line}

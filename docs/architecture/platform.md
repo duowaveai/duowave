@@ -214,7 +214,8 @@ Home Assistant, Telegram, LiveKit, SIP, город погоды и ленты н
 | возможность | строка в `capabilities!` (`src/skills/capabilities.rs`) | право `use:<имя>` появляется само; пульт берёт каталог у шлюза |
 | исполнителя | `OwnSkill` (`src/skills/skill.rs`) в `src/skills/` | регистрация в `SkillsService` (`skills_service.rs`); маршрут — в `ROUTES` или пульте |
 | подключение | `Connector` (`src/core/connectors.rs`) в `src/connectors/` | `register()` в реестре; инструменты — `tools()` с правом |
-| таблицу или столбец | новый файл `gateway/migrations/NNNN_имя.sql` (следующий номер) | применённую миграцию не править: её контрольная сумма в `schema_migrations`, правка останавливает шлюз; копия базы делается сама |
+| таблицу или столбец | новый файл `gateway/migrations/NNNN_имя.sql` (следующий номер) | применённую миграцию не править: её контрольная сумма в `schema_migrations`, правка останавливает шлюз; копия базы делается сама. Таблица только для рабочего состояния; история и то, что потом разбирают, — события в `course_events` (правило 4 в [ARCHITECTURE.md](../ARCHITECTURE.md#four-rules)) |
+| событие для разбора | вид в `course/kinds.rs` и запись через `CourseLog` (план course-and-lessons.md) | ход (`course`) из контекста вызова, `how` — откуда известно; коротко, целое по `ref`; строка в реестре «Who writes what» |
 | модель колонки | семейство и варианты в `FAMILIES` (`src/stations/looks.rs`) | рисунок в `panel/src/stations/` (входы `StationArtProps`) и строка в его `index.ts` |
 | вид запроса | `RequestKind` в `src/core/requests.rs` | начать — `RequestStarter::begin()`, шаги — `step()`, конец — `finish()`; пульту — слово в `KIND_WORDS` (`panel/src/screens/trip.ts`) |
 | перемену для пульта | имя события в `RELAYED` (`src/live/mod.rs`) | пульт перечитывает своё по `changed` |

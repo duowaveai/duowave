@@ -293,25 +293,22 @@ export function glassAurora(white: number, a: Blob, b: Blob, c: Blob, base: [str
 /** How much of the canvas's color the blobs keep. */
 const SOFT = 0.5;
 
-/** A background with no color at all: the white light top left over a neutral vertical gradient. */
-function plainAurora(white: number, base: [string, string, string]): string {
-    return `radial-gradient(circle at 12% 14%, rgba(255, 255, 255, ${white}) 0%, rgba(255, 255, 255, 0) 46%), linear-gradient(180deg, ${base[0]} 0%, ${base[1]} 40%, ${base[2]} 100%)`;
-}
 
 const LILAC = '154, 108, 240';
 const TEAL = '120, 165, 183';
 const ROSE = '187, 130, 129';
 
 /**
- * The backgrounds of «Стекло»: «Без цвета» (owner 06.12: «выбор вообще без цвета»), then the five of the canvas boards,
- * softened. Defaults: light «Песок», dark «Мята».
+ * The backgrounds of «Стекло»: «Без цвета» (owner 06.12: «выбор вообще без цвета»), a flat neutral tone with no
+ * gradient, then the five gradients of the canvas boards, softened. «Без цвета» is the default of both modes (owner
+ * 06.12: «дефолтные цвета без градиента и в тёмной и в светлой»); the gradients are a choice.
  */
 export const GLASS_BACKGROUNDS: ThemeBackground[] = [
     {
         id: 'plain',
         title: 'Без цвета',
-        light: { bg: '#ECEBEA', aurora: plainAurora(0.85, ['#F2F1F0', '#ECEBEA', '#E0DEDC']) },
-        dark: { bg: '#161617', aurora: plainAurora(0.05, ['#1C1C1D', '#161617', '#0F0F10']) },
+        light: { bg: '#ECEBEA', aurora: 'none' },
+        dark: { bg: '#161617', aurora: 'none' },
     },
     {
         id: 'lilac',
@@ -345,9 +342,8 @@ export const GLASS_BACKGROUNDS: ThemeBackground[] = [
     },
 ];
 
-const GLASS_DEFAULT_BACKGROUND: Record<Mode, string> = { light: 'sand', dark: 'mint' };
-const SAND = GLASS_BACKGROUNDS.find((entry) => entry.id === 'sand')!;
-const MINT = GLASS_BACKGROUNDS.find((entry) => entry.id === 'mint')!;
+const GLASS_DEFAULT_BACKGROUND: Record<Mode, string> = { light: 'plain', dark: 'plain' };
+const PLAIN = GLASS_BACKGROUNDS.find((entry) => entry.id === 'plain')!;
 
 /** The background of a mode by id; an unknown id is the theme's default, and that failing, the first. */
 export function backgroundOf(theme: Theme, mode: Mode, id?: string | null): ThemeBackground | null {
@@ -362,8 +358,8 @@ export function backgroundOf(theme: Theme, mode: Mode, id?: string | null): Them
  */
 const GLASS_LIGHT: Palette = {
     ...MINIMAL.palette.light,
-    bg: SAND.light.bg,
-    aurora: SAND.light.aurora,
+    bg: PLAIN.light.bg,
+    aurora: PLAIN.light.aurora,
     text: '#111111',
     sub: '#5F5C63',
     mute: 'rgba(17, 17, 17, 0.42)',
@@ -412,8 +408,8 @@ const GLASS_LIGHT: Palette = {
 
 const GLASS_DARK: Palette = {
     ...MINIMAL.palette.dark,
-    bg: MINT.dark.bg,
-    aurora: MINT.dark.aurora,
+    bg: PLAIN.dark.bg,
+    aurora: PLAIN.dark.aurora,
     text: '#F5F3F7',
     sub: '#A9A5AF',
     mute: 'rgba(245, 243, 247, 0.42)',

@@ -219,6 +219,13 @@ impl RequestsService {
     /// A request starts in the given mode: the RequestStarter (`begin`) fills in the mode now.
     pub fn begin_in(&self, start: RequestStart, mode: &str) -> Arc<RequestHandle> {
         let some = |value: Option<String>| value.filter(|value| !value.is_empty());
+        // A request is a beginning (docs/plans/course-and-lessons.md): a new course, unless it is said within one
+        // (an inbox turn's own words). A person's phrase opens its device's door: what the phrase causes there (a
+        // work, a model's call) carries the course.
+        let course = crate::course::course_or_new(crate::course::current().as_deref());
+        if start.kind != RequestKind::Say {
+            self.db.course().open(&start.device, &course);
+        }
         let view = RequestView {
             id: uuid(),
             device: start.device,
@@ -241,6 +248,7 @@ impl RequestsService {
             origin: None,
             thinking: None,
             thought_in: None,
+            course: Some(course),
         };
         let handle = Arc::new(RequestHandle::new(view, self.hooks.clone(), monotonic_clock()));
         guard(&self.active).push(handle.clone());
@@ -311,7 +319,7 @@ impl RequestsService {
         let rows = self.db.with(|c| {
             let mut statement = c.prepare(
                 "SELECT id, device, session, kind, mode, status, started_at, ms, text, answer, capability, executor,
-                        steps, error, parent, tokens, origin, thinking
+                        steps, error, parent, tokens, origin, thinking, course
                  FROM requests WHERE (?1 IS NULL OR started_at < ?1) AND (?2 IS NULL OR device = ?2)
                  ORDER BY started_at DESC LIMIT ?3",
             )?;
@@ -447,9 +455,62 @@ impl RequestsService {
             view.ms.map(|ms| ms.to_string()).unwrap_or_else(|| "?".into()),
             trail(&view)
         );
+        self.course_events(&view);
         if self.keep() > 0 {
             self.save(&view);
         }
+    }
+
+    /// The request in the event log (docs/plans/course-and-lessons.md, «Who writes what»): the phrase at its start,
+    /// the answer, the end. Written once it ended, the phrase with its own time, so the course reads in order.
+    fn course_events(&self, view: &RequestView) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(course) = view.course.clone() else { return };
+        let reference = format!("requests:{}", view.id);
+        let started = chrono::DateTime::parse_from_rfc3339(&view.started_at)
+            .map(|at| at.timestamp_millis().max(0) as u64)
+            .unwrap_or_else(|_| crate::utils::time::now_ms());
+        let origin = view.origin.as_ref();
+        let data = serde_json::json!({
+            "device": view.device,
+            "kind": view.kind.as_str(),
+            "via": origin.map(|origin| origin.via),
+            "thread": origin.and_then(|origin| origin.thread.clone()),
+            "language": origin.and_then(|origin| origin.language.clone()),
+        });
+        let log = self.db.course();
+        if let Some(text) = view.text.as_deref().filter(|_| view.kind != RequestKind::Say) {
+            let who = origin.and_then(|origin| origin.who.as_deref()).map(course::person);
+            log.write(
+                Event::new(&course, kinds::PHRASE, who.unwrap_or_else(|| course::HOUSEHOLD.into()), How::Said)
+                    .text(text)
+                    .data(data.clone())
+                    .reference(reference.clone())
+                    .at(started),
+            );
+        }
+        if let Some(answer) = view.answer.as_deref() {
+            log.write(
+                Event::new(&course, kinds::ANSWER, course::DUOWAVE, How::Seen)
+                    .text(answer)
+                    .data(serde_json::json!({ "executor": view.executor }))
+                    .reference(reference.clone()),
+            );
+        }
+        log.write(
+            Event::new(&course, kinds::REQUEST_END, course::DUOWAVE, How::Seen)
+                .data(serde_json::json!({
+                    "status": view.status.as_str(),
+                    "ms": view.ms,
+                    "kind": view.kind.as_str(),
+                    "executor": view.executor,
+                    "error": view.error,
+                    "tokens": view.tokens.as_ref().map(|tokens| serde_json::json!({
+                        "in": tokens.input, "out": tokens.output, "model": tokens.model,
+                    })),
+                }))
+                .reference(reference),
+        );
     }
 
     fn save(&self, view: &RequestView) {
@@ -459,8 +520,8 @@ impl RequestsService {
         let saved = self.db.with(|c| {
             c.execute(
                 "INSERT INTO requests (id, device, session, kind, mode, status, started_at, ms, text, answer, capability,
-                                       executor, steps, error, parent, tokens, origin, thinking)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
+                                       executor, steps, error, parent, tokens, origin, thinking, course)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT (id) DO NOTHING",
                 params![
                     view.id,
@@ -481,6 +542,7 @@ impl RequestsService {
                     view.tokens.as_ref().and_then(|tokens| serde_json::to_string(tokens).ok()),
                     view.origin.as_ref().and_then(|origin| serde_json::to_string(origin).ok()),
                     view.thinking.as_ref().map(|line| line.to_string()),
+                    view.course,
                 ],
             )?;
             // Its row of the home's search, on the same connection, while the words are kept.
@@ -624,6 +686,7 @@ fn view_of(row: &Row<'_>) -> rusqlite::Result<Option<RequestView>> {
         thinking: text(17)?.and_then(|line| serde_json::from_str(&line).ok()),
         // Live only: the panel folds the hub's half while the trip goes; the journal does not keep it.
         thought_in: None,
+        course: text(18)?,
     }))
 }
 
@@ -776,6 +839,7 @@ mod tests {
             origin: Some(origin),
             thinking: None,
             thought_in: None,
+            course: None,
         }
     }
 

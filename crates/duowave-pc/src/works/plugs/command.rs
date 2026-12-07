@@ -12,6 +12,9 @@
 //! or title, with the card's arguments; a placeholder is a whole value, and there the person's words may go (`{task}`,
 //! `{text}`), as they are plain JSON and never a command line. Such a verb is there only while its server is on; a
 //! card whose plug is `mcp` needs no program at all. T3 Code stops this way.
+//!
+//! A work's status line, when it changes, is a `step.says` event of the brain's work (docs/plans/course-and-lessons.md,
+//! «Who writes what»): what the system tells of itself.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -244,6 +247,10 @@ pub struct CommandSystem {
     /// The MCP servers, for its verbs `via: "mcp"`.
     mcp: OnceLock<Arc<dyn McpCaller>>,
     listeners: Mutex<Vec<SystemListener>>,
+    /// The event log, for the status lines (`set_db`).
+    db: OnceLock<Arc<crate::storage::Db>>,
+    /// The status line last written as an event, by work.
+    said: Mutex<HashMap<String, String>>,
 }
 
 impl CommandSystem {
@@ -268,7 +275,42 @@ impl CommandSystem {
             watching: AtomicBool::new(false),
             mcp: OnceLock::new(),
             listeners: Mutex::new(Vec::new()),
+            db: OnceLock::new(),
+            said: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The event log its works' status lines go to.
+    pub fn set_db(&self, db: Arc<crate::storage::Db>) {
+        let _ = self.db.set(db);
+    }
+
+    /// A work's status line as a `step.says` event of the brain's work (`<system>/<work>`), when it changed. Nothing
+    /// before the brain has the work: the line is written when it does.
+    fn said(&self, work: &str, line: Option<&str>) {
+        use crate::course::{self, kinds, Event, How};
+        let (Some(db), Some(line)) = (self.db.get(), line.map(str::trim).filter(|line| !line.is_empty())) else {
+            return;
+        };
+        if locked(&self.said).get(work).is_some_and(|said| said == line) {
+            return;
+        }
+        let Some((id, of_course)) = course::work_of_target(db, &format!("{}/{work}", self.id)) else { return };
+        let event = Event::new(
+            of_course.as_deref().unwrap_or(course::NONE),
+            kinds::STEP_SAYS,
+            course::system(&self.id),
+            How::Told,
+        )
+        .work(id)
+        .system(self.id.clone())
+        .text(course::cut(line, 300));
+        db.course().write(event);
+        let mut said = locked(&self.said);
+        if said.len() >= 1000 {
+            said.clear();
+        }
+        said.insert(work.to_string(), line.to_string());
     }
 
     /// A card's block `system` as JSON; None when it is not one this plug leads (`command`, or `mcp` whole).
@@ -482,6 +524,7 @@ impl CommandSystem {
                 self.emit(SystemEvent::State { work, state: status.state, line: status.line });
             } else {
                 locked(&self.watched).remove(&work);
+                locked(&self.said).remove(&work);
                 let mut outcome = self.result(&work).await.unwrap_or_default();
                 if outcome.summary.is_none() {
                     outcome.summary = status.line;
@@ -515,6 +558,7 @@ impl WorkSystem for CommandSystem {
             plug: "command".into(),
             protocol: None,
             version: None,
+            cloud: false,
         }
     }
 
@@ -635,7 +679,9 @@ impl WorkSystem for CommandSystem {
     async fn status(&self, work: &str) -> Option<Status> {
         let verb = self.card.status.as_ref()?;
         let answer = self.run(verb, &[("work", work)], None).await.ok()?;
-        Some(Status { state: self.state(verb.state.text(&answer)), line: verb.line.text(&answer), at: None })
+        let status = Status { state: self.state(verb.state.text(&answer)), line: verb.line.text(&answer), at: None };
+        self.said(work, status.line.as_deref());
+        Some(status)
     }
 
     async fn tell(&self, work: &str, text: &str, when: When) -> Result<(), Refusal> {
@@ -908,6 +954,49 @@ mod tests {
         assert_eq!((calls[2].0.as_str(), calls[2].1["threadId"].as_str()), ("interrupt", Some("th1")));
         assert!(system.status("--help").await.is_none(), "an id the system never gave");
         assert_eq!(mcp.calls.lock().unwrap().len(), 3);
+    }
+
+    /// A work's status line is a `step.says` event of the brain's work, once for each line: none before the brain
+    /// has the work.
+    #[tokio::test]
+    async fn status_lines_are_events_of_the_brains_work_when_they_change() {
+        use crate::course::{self, kinds, Filter, How};
+        let block = serde_json::json!({
+            "contract": 1, "plug": "mcp", "server": "T3 Code",
+            "status": { "via": "mcp", "tool": "read", "args": { "threadId": "{work}" }, "state": "state", "line": "latest" },
+            "states": { "running": "working" }
+        });
+        let card = CommandSystem::card_of(&block).unwrap();
+        let system = CommandSystem::new("t3mcp", "T3 Code", "t3", card, Arc::new(|| None), Arc::new(Vec::new));
+        let mcp = Arc::new(FakeMcp::default());
+        mcp.on.store(true, Ordering::Relaxed);
+        system.set_mcp(mcp);
+        let db = Arc::new(crate::storage::Db::memory());
+        system.set_db(db.clone());
+        locked(&system.known).insert("th1".into());
+        let says = || course::read(&db, &Filter { kinds: vec![kinds::STEP_SAYS.into()], ..Filter::default() }).unwrap();
+        system.status("th1").await.unwrap();
+        assert!(says().is_empty(), "the brain has no such work yet");
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO works (id, kind, executor, target, title, state, origin, device, started_at, updated_at, course)
+                 VALUES ('5', 'system', 'system', 't3mcp/th1', 'Тёмная тема', 'working', '{}', 'pc', 1, 1, 'c-00000000000b')",
+                [],
+            )
+        })
+        .unwrap();
+        system.status("th1").await.unwrap();
+        system.status("th1").await.unwrap();
+        system.said("th1", Some("проверяет сборку"));
+        let lines = says();
+        let texts: Vec<_> = lines.iter().map(|stored| stored.event.text.as_deref().unwrap_or_default()).collect();
+        assert_eq!(texts, ["правит стили", "проверяет сборку"]);
+        let event = &lines[0].event;
+        assert_eq!(
+            (event.course.as_str(), event.work.as_deref(), event.system.as_deref()),
+            ("c-00000000000b", Some("5"), Some("t3mcp"))
+        );
+        assert_eq!((event.who.as_str(), event.how), ("system-t3mcp", How::Told));
     }
 
     #[test]

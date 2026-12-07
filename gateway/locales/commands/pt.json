@@ -1,0 +1,762 @@
+{
+  "language": "pt",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "commands": {
+    "time": ["que horas são( agora)?", "(qual é|diz-me|me diga) a hora( agora)?", "tens a hora", "sabes que horas são"],
+    "date": [
+      "(qual é|o que é) a data( de hoje)?",
+      "que dia é (hoje|hoje em dia)?",
+      "que dia estamos( hoje)?",
+      "(qual é|o que é) hoje"
+    ],
+    "louder": [
+      "((põe|aumenta|faz) )?((um pouco|um pouco mais|ligeiramente|um cadinho|um pouquinho) )?mais alto(?P<again>( mais alto)*)( em {by})?",
+      "aumenta (o volume|o som)( em {by})?",
+      "põe (isso|o volume|o som) mais alto( em {by})?",
+      "volume (para cima|acima)( em {by})?"
+    ],
+    "quieter": [
+      "((põe|abaixa|faz) )?((um pouco|um pouco mais|ligeiramente|um cadinho|um pouquinho) )?mais baixo(?P<again>( mais baixo)*)( em {by})?",
+      "abaixa (o volume|o som)( em {by})?",
+      "põe (isso|o volume|o som) mais baixo( em {by})?",
+      "volume (para baixo|abaixo)( em {by})?"
+    ],
+    "volumeMax": [
+      "((põe|aumenta) (o )?volume (em|para|ao|no|na) )?(volume )?(máximo|máxima|no máximo|ao máximo)( volume)?",
+      "põe no máximo"
+    ],
+    "volumeSet": ["(põe |define )?(o )?volume (em |a )?(?P<n>.+)", "põe (isso|o som) em (?P<n>.+)"],
+    "mute": ["(silencia|põe no mudo)( o som| isso| o altifalante)?", "desliga (o )?som", "põe mudo"],
+    "unmute": ["(reativa o som|tira do mudo)( o som| isso| o altifalante)?", "liga (o )?som", "tira o mudo"],
+    "volumeStatus": ["(qual é|como está) o volume( agora)?", "quão alto está( agora)?"],
+    "stop": [
+      "(para|pausa|silêncio|quieto|chega|já chega|cala-te|silencia|para (isso|isso mesmo|a música|a canção|a rádio|a tocar)|desliga (isso|a música|a rádio)|desliga a (músicação|rádio|música))( para)*"
+    ],
+    "resume": ["(continua|retoma|toca|despausa|continua a tocar|retoma a tocar|retoma a música)"],
+    "next": [
+      "(próximo|próxima|saltar|salta (isto|esta|esta canção|esta faixa)|próxima (canção|faixa|estação|uma)|toca a próxima (canção|faixa|uma))"
+    ],
+    "replay": [
+      "(toca|começa) (isto|esta|esta canção|a canção|esta faixa|a faixa) (outra vez|de novo|do (princípio|início))",
+      "repete( (isto|esta|esta canção|a canção|esta faixa|a faixa))?",
+      "recomeça (a |esta )?(canção|faixa)"
+    ],
+    "previous": [
+      "(anterior|volta( atrás)?|voltar atrás|canção anterior|faixa anterior|estação anterior|toca a (canção|faixa|uma) anterior|última (canção|faixa))"
+    ],
+    "bluetoothOn": ["(liga|ativa|aciona) (o )?bluetooth", "bluetooth ligado", "conecta (o meu |um )?telemóvel"],
+    "bluetoothOff": ["(desliga|desativa) (o )?bluetooth", "bluetooth desligado"],
+    "timerPause": ["põe (o |meu )?temporizador em pausa", "pausa (o |meu )?temporizador"],
+    "timerResume": ["(retoma|continua|despausa) (o |meu )?temporizador"],
+    "timerCancel": ["(cancela|para|apaga|remove|limpa|desliga) (o |meu |todos |todos os )?temporizador(es)?"],
+    "timerSet": [
+      "(define|põe|inicia|arranca) (um |o |um novo |outro )?temporizador( de {timer})?",
+      "temporizador de {timer}",
+      "(define |põe |inicia )?(um |uma )?(?P<timer>[0-9a-zà-ÿ -]+? (segundo|segundos|minuto|minutos|hora|horas))( de)? temporizador",
+      "(define|põe|inicia) (um |uma )?(?P<timer>\\p{L}+) temporizador"
+    ],
+    "timerNamed": ["(define|põe|inicia) (um |uma )?temporizador (?P<name>\\p{L}+) de {duration}"],
+    "timerStatus": [
+      "quanto (tempo|falta) (falta )?(resta|falta)( no (o |meu )?temporizador)?",
+      "(o que resta|quanto resta) no (o |meu )?temporizador"
+    ],
+    "alarmIn": ["(define|põe|ativa) (um |o )?alarme (em|daqui a) {duration}", "acorda( me|-me)? (em|daqui a) {duration}"],
+    "alarmSet": [
+      "(define|põe|ativa) (um |o |meu )?alarme( (para|às|as) {time})?",
+      "acorda( me|-me)? às {time}",
+      "alarme (para|às) {time}"
+    ],
+    "alarmCancel": ["(cancela|apaga|remove|desativa|desliga) (o |meu |todos |todos os )?alarmes?( (para|às|as|das|dos) {time})?"],
+    "alarmSnooze": ["adiar( o alarme)?( por .+)?", "(dá-me )?(cinco|5|dez|10) minutos( mais)?"],
+    "alarmStatus": [
+      "(que|quais) alarmes (é que )?(tenho|estão definidos)( agora)?",
+      "(a que horas é|quando é) (o meu|o) alarme( definido)?",
+      "(há|tenho) (alguns? )?alarmes( definidos)?"
+    ],
+    "dndOn": ["((liga|ativa) )?não incomodar( modo)?", "não me incomodes"],
+    "dndOff": ["(desliga|desativa) (o )?não incomodar( modo)?", "não incomodar desligado"],
+    "radio": [
+      "(toca|liga|põe|começa) (a )?rádio( {station})?",
+      "(toca|liga|põe|sintoniza)( a | na )?(?P<station>.+?) rádio",
+      "(liga|toca|põe|sintoniza) (a )?estação( de rádio)? (?P<station>.+)"
+    ],
+    "favorites": [
+      "(toca|liga|põe) (as minhas )?(favoritas|músicas favoritas|as preferidas|as minhas preferidas|músicas de que gosto)"
+    ],
+    "music": [
+      "(toca|liga|põe) (umas )?(músicas|canções|uma canção|uma faixa|a minha playlist|uma playlist|a playlist)( {query})?",
+      "toca (umas )?{query}"
+    ],
+    "tale": ["(conta|lê|toca)( me|-me)? (um|uma) (conto de fadas|conto de dormir|conto|história)( (sobre|de) {topic})?"],
+    "audiobook": ["(toca|liga|põe) (um |o |meu )?audiolivro( {query})?"],
+    "weather": [
+      "(qual é|como está) o tempo( hoje)?( {asked})?",
+      "o tempo( {asked})?",
+      "(vai|irá) (chover|nevar)( {asked})?",
+      "(qual é|quanto é) a temperatura( lá fora)?( {asked})?",
+      "que (calor|frio|quente) está( lá fora)?( {asked})?"
+    ],
+    "news": [
+      "(quais são|o que são|quais) (as )?(notícias|manchetes)( {topic})?",
+      "(diz( me|-me)?|lê|toca|dá( me|-me)?) (as )?(notícias|manchetes)( {topic})?",
+      "(as )?(notícias|manchetes)( {topic})?"
+    ],
+    "reminderList": [
+      "(quais são )?os meus lembretes",
+      "que lembretes é que eu tenho",
+      "(lista|mostra)(me)?( os)?( meus)? lembretes"
+    ],
+    "reminderCancel": ["(cancela|apaga|remove|limpa) (os meus |os |todos |todos os )?lembretes?"],
+    "later": ["(em|daqui a|às|as|hoje às|amanhã às) .+"],
+    "laterCancelAll": ["(cancela|apaga|remove) todos (os |meus )?comandos (adiados|agendados)"],
+    "laterCancel": ["(cancela|apaga|remove) (o |meu )?comando (adiado|agendado)"],
+    "laterList": [
+      "(o que|quais) (está|estão|são|sao) (adiado|adiada|adiados|adiadas|agendado|agendada|agendados|agendadas)( comandos)?",
+      "(que|quais) comandos estão (adiados|agendados)"
+    ],
+    "reminder": ["lembra( me|-me)? {request}", "(define|cria|faz) um lembrete {request}"],
+    "callAnswer": ["(atende|pega|aceita)( a chamada| isso| o telefone)?"],
+    "callHangUp": ["(desliga|recusa|rejeita|termina a chamada|termina|corta a chamada)"],
+    "call": ["(telefona|marca|liga para)( a |ao |à |o )?{contact}( outra vez| de novo)?"],
+    "message": [
+      "(diz|manda mensagem|escreve)( a| ao| à) (?P<contact>\\p{L}+) (que )?{text}",
+      "manda uma mensagem (ao |à |a )?(?P<contact>\\p{L}+)( a dizer| dizendo| que)? {text}"
+    ],
+    "game": ["(vamos )?jogar( (a|ao) {game})?", "(começa|inicia) (um )?jogo( (a|ao|chamado) {game})?", "vamos jogar {game}"],
+    "nextWhilePlaying": ["(o que vem a seguir|e a seguir|a próxima|o que é a seguir)"],
+    "like": ["(eu )?(gosto|adoro) (disto|disso|desta canção|desta faixa)", "(gosto|polegar para cima)( disto| disso)?"],
+    "dislike": ["(eu )?não gosto (disto|disso|desta canção|desta faixa)", "(não gosto|polegar para baixo)( disto| disso)?"],
+    "stopWhileBusy": ["((ah|oh|uh|é|bem) )?(para|parar|para lá|sstop)"],
+    "playAnything": ["(toca|põe|quero ouvir|quero escutar|vamos ouvir) {query}"],
+    "memoryPanelOnly": ["(apaga|elimina|limpa) (toda )?a tua memória", "desliga (a tua )?memória", "esquece tudo", "liga a reflexão"],
+    "memoryPause": [
+      "(não|nao) (lembres|memorizes) nada",
+      "para de lembrar",
+      "((não|nao) (lembres|memorizes) nada|para de lembrar) (?P<morning>até de manhã|até amanhã|esta noite)",
+      "((não|nao) (lembres|memorizes) nada|para de lembrar) (?P<hour>por uma hora|durante uma hora|na próxima hora)",
+      "((não|nao) (lembres|memorizes) nada|para de lembrar) (?P<manual>até eu dizer|até eu te dizer)"
+    ],
+    "memoryResume": ["podes lembrar outra vez", "começa a lembrar( outra vez)?", "lembra outra vez", "retoma a memória"],
+    "aboutMe": ["o que é que sabes (sobre|de) mim", "o que te lembras (sobre|de) mim"],
+    "recall": ["o que te lembras sobre {text}", "o que sabes sobre (?P<text>o meu .+|a minha .+)"],
+    "thisFolderLesson": ["lembra( te)? para (esta pasta|este projeto)( .+)?"],
+    "folderLesson": ["lembra( te)? para (a |o |ao )?(pasta|projeto)( {text})?"],
+    "remember": ["lembra( te)? (que )?{text}"],
+    "forget": ["esquece ((sobre|que) )?{text}"]
+  },
+  "not": {
+    "music": {
+      "query": "(^| )(jogo|jogos|história|historia|conto|contos|audiolivro|notícias|noticias|podcast|rádio|radio)( |$)"
+    },
+    "message": {
+      "contact": "^(me|mim|te|ti|vocês|ele|ela|eles|elas|isso|todos|todo mundo)$"
+    },
+    "game": {
+      "game": "(^| )(música|musica|canção|cancao|canções|cancoes|rádio|radio|playlist|faixa)( |$)"
+    },
+    "playAnything": {
+      "query": "(^| )(luz|luzes|candeeiro|alarme|temporizador|lembrete|volume|som|bluetooth|rádio|radio|história|historia|conto|audiolivro|notícias|noticias|tempo|jogo|skill|modo|próxima|anterior|outra vez)( |$)"
+    },
+    "remember": {
+      "text": "^(isto|isso|ele|ela)$"
+    },
+    "forget": {
+      "text": "^(isso|isto|tudo)$"
+    }
+  },
+  "examples": {
+    "time": ["Que horas são?", "qual é a hora"],
+    "date": ["Qual é a data de hoje?", "que dia é hoje"],
+    "louder": ["Mais alto", "um pouco mais alto", "mais alto mais alto", "põe isso mais alto", "volume para cima"],
+    "quieter": ["mais baixo", "abaixa o volume em dois"],
+    "volumeMax": ["volume máximo", "põe o volume no máximo"],
+    "volumeSet": ["volume 5", "põe o volume em sete"],
+    "mute": ["silencia", "desliga o som"],
+    "unmute": ["tira o mudo"],
+    "volumeStatus": ["qual é o volume"],
+    "stop": ["Para.", "pausa", "Para. Para.", "desliga a música"],
+    "resume": ["retoma", "continua"],
+    "next": ["próxima", "salta esta canção"],
+    "replay": ["toca esta canção outra vez", "repete"],
+    "previous": ["canção anterior", "volta atrás"],
+    "bluetoothOn": ["liga o bluetooth"],
+    "bluetoothOff": ["desliga o bluetooth"],
+    "timerPause": ["põe o temporizador em pausa"],
+    "timerResume": ["retoma o temporizador"],
+    "timerCancel": ["cancela o temporizador", "para o temporizador"],
+    "timerSet": [
+      "põe um temporizador de 5 minutos",
+      "temporizador de uma hora e vinte minutos",
+      "põe um temporizador de 10 minutos",
+      "põe um temporizador de chá",
+      "põe um temporizador de chá de cinco minutos"
+    ],
+    "timerNamed": ["põe um temporizador massa de dez minutos"],
+    "timerStatus": ["quanto tempo falta", "quanto resta no temporizador"],
+    "alarmIn": ["põe um alarme em 20 minutos", "acorda-me daqui a uma hora"],
+    "alarmSet": ["põe um alarme para as 7 da manhã", "acorda-me às sete e meia", "define um alarme"],
+    "alarmCancel": ["cancela o alarme", "desliga o alarme das 8"],
+    "alarmSnooze": ["adiar", "cinco minutos mais"],
+    "alarmStatus": ["que alarmes tenho", "quando é o meu alarme"],
+    "dndOn": ["não incomodar"],
+    "dndOff": ["desliga o não incomodar"],
+    "radio": ["toca a rádio", "toca bbc rádio", "liga a estação de rádio kiss fm"],
+    "favorites": ["toca as minhas favoritas"],
+    "music": ["toca umas músicas", "toca queen", "põe uma canção dos adele"],
+    "tale": ["conta-me uma história", "lê-me um conto de fadas sobre um dragão"],
+    "audiobook": ["toca um audiolivro"],
+    "weather": ["como está o tempo amanhã", "vai chover hoje", "o tempo"],
+    "news": ["quais são as notícias", "diz-me as notícias sobre futebol"],
+    "reminderList": ["quais são os meus lembretes"],
+    "reminderCancel": ["cancela os meus lembretes"],
+    "later": ["em 10 minutos desliga a luz", "às 18:30 liga a rádio", "amanhã às 9 toca umas músicas"],
+    "laterCancelAll": ["cancela todos os comandos adiados"],
+    "laterCancel": ["cancela o comando adiado"],
+    "laterList": ["o que está adiado"],
+    "reminder": [
+      "lembra-me em dez minutos para desligar o bule",
+      "lembra-me em uma hora para ligar à mamã",
+      "lembra-me amanhã às doze para me inscrever no discord"
+    ],
+    "callAnswer": ["atende", "pega o telefone"],
+    "callHangUp": ["desliga"],
+    "call": ["telefona à mamã", "liga para o papá outra vez"],
+    "message": ["diz à mamã que chego tarde", "manda uma mensagem ao papá a dizer que o jantar está pronto"],
+    "game": ["vamos jogar", "vamos jogar trivia"],
+    "nextWhilePlaying": ["o que vem a seguir"],
+    "like": ["gosto desta canção", "polegar para cima"],
+    "dislike": ["não gosto disto", "polegar para baixo"],
+    "stopWhileBusy": ["ah para", "para lá"],
+    "playAnything": ["toca metallica", "quero ouvir algo calmo"],
+    "memoryPanelOnly": ["Esquece tudo", "apaga a tua memória"],
+    "memoryPause": ["Não lembres nada até de manhã", "para de lembrar por uma hora"],
+    "memoryResume": ["Podes lembrar outra vez"],
+    "aboutMe": ["O que é que sabes de mim?"],
+    "recall": ["O que te lembras sobre a Maria?"],
+    "thisFolderLesson": ["Lembra-te para esta pasta que os testes correm com make"],
+    "folderLesson": ["Lembra-te para a pasta site: sem pontos nos títulos", "lembra-te para o projeto"],
+    "remember": ["Lembra-te que a Maria é alérgica a nozes"],
+    "forget": ["Esquece as nozes"]
+  },
+  "words": {
+    "numbers": {
+      "zero": 0,
+      "um": 1,
+      "uma": 1,
+      "dois": 2,
+      "duas": 2,
+      "três": 3,
+      "quatro": 4,
+      "cinco": 5,
+      "seis": 6,
+      "sete": 7,
+      "oito": 8,
+      "nove": 9,
+      "dez": 10,
+      "onze": 11,
+      "doze": 12,
+      "treze": 13,
+      "catorze": 14,
+      "quatorze": 14,
+      "quinze": 15,
+      "dezasseis": 16,
+      "dezesseis": 16,
+      "dezassete": 17,
+      "dezessete": 17,
+      "dezoito": 18,
+      "dezanove": 19,
+      "dezenove": 19,
+      "vinte": 20,
+      "trinta": 30,
+      "quarenta": 40,
+      "cinquenta": 50,
+      "sessenta": 60,
+      "setenta": 70,
+      "oitenta": 80,
+      "noventa": 90,
+      "cem": 100,
+      "cento": 100
+    },
+    "units": {
+      "hour": ["hora", "horas", "h"],
+      "minute": ["minuto", "minutos", "min"],
+      "second": ["segundo", "segundos", "seg"]
+    },
+    "halves": {
+      "meia hora": 1800,
+      "meio minuto": 30,
+      "hora e meia": 5400,
+      "uma hora e meia": 5400,
+      "minuto e meio": 90,
+      "um minuto e meio": 90
+    },
+    "and": ["e"],
+    "clock": {
+      "am": ["da manhã", "am"],
+      "pm": ["da tarde", "da noite", "pm", "ao entardecer"],
+      "plain": ["horas", "em ponto"],
+      "noon": ["meio-dia", "meio dia"],
+      "midnight": ["meia-noite", "meia noite"],
+      "not": ["e meia", "e quarto", "passadas", "para"]
+    },
+    "after": ["em", "daqui a", "depois de"],
+    "at": ["às", "as"],
+    "days": {
+      "today": ["hoje"],
+      "tomorrow": ["amanhã", "amanha"],
+      "after_tomorrow": ["depois de amanhã", "depois de amanha"]
+    },
+    "fillers": ["por volta de", "cerca de", "mais ou menos", "aproximadamente", "uns", "umas"],
+    "about": ["para", "que", "sobre"],
+    "polite": ["por favor", "se faz favor", "por obséquio"],
+    "lead": ["então", "bem", "e", "ei", "ok", "pronto", "agora", "ah", "hum", "uh"],
+    "not_names": ["outra vez", "outro", "mais", "novo", "me", "nos", "o", "a", "um", "uma", "meu", "minha"],
+    "timer_for": ["de"],
+    "not_later": ["lembra"],
+    "kinds": {
+      "light": ["luz", "candeeiro", "lâmpada", "lustre"],
+      "switch": ["luz", "candeeiro", "tomada", "plugue", "bule", "interruptor"],
+      "climate": ["ar condicionado", "aquecimento", "aquecedor", "temperatura", "termóstato", "radiador"],
+      "cover": ["cortina", "estore", "portão"],
+      "fan": ["ventoinha", "ventilador"],
+      "vacuum": ["aspirador", "robô aspirador"],
+      "lock": ["fechadura", "porta"],
+      "scene": ["cena", "modo"],
+      "script": ["cena", "modo"]
+    },
+    "wish": ["quero", "eu quero", "gostava de", "eu gostava", "o meu desejo"],
+    "week": ["semana"],
+    "place": ["em"],
+    "yes": [
+      "sim",
+      "pois",
+      "certo",
+      "correto",
+      "exato",
+      "isso mesmo",
+      "claro",
+      "ok",
+      "pois não",
+      "podes",
+      "faz",
+      "vai",
+      "sim por favor"
+    ],
+    "no": ["não", "nao", "nop", "não obrigado", "não é preciso", "cancela", "para", "esquece", "deixa estar"],
+    "lesson_kinds": {
+      "correction": ["não", "nao", "nunca"],
+      "gotcha": ["cuidado", "nunca", "parte", "falha", "rebenta"],
+      "convention": ["sempre", "escreve", "chama", "estilo"]
+    }
+  },
+  "model": {
+    "command": [
+      "liga",
+      "desliga",
+      "ativa",
+      "desativa",
+      "define",
+      "toca",
+      "para",
+      "pausa",
+      "retoma",
+      "lembra",
+      "liga",
+      "telefona",
+      "abre",
+      "fecha",
+      "começa",
+      "cancela",
+      "adiciona",
+      "remove",
+      "apaga",
+      "procura",
+      "escurece",
+      "tranca",
+      "destranca",
+      "manda",
+      "escreve",
+      "mensagem",
+      "acorda",
+      "põe",
+      "salta",
+      "silencia",
+      "reativa",
+      "aumenta",
+      "diminui",
+      "sobe",
+      "desce",
+      "encomenda",
+      "reserva",
+      "agenda"
+    ],
+    "wants": [
+      "(quero|gostava de|podes|podias|devias|vamos) (tocar|ouvir|escutar|ligar|desligar|começar|pôr|definir|abrir|ligar para|lembrar)"
+    ],
+    "action": [
+      "temporizador",
+      "alarme",
+      "volume",
+      "mais alto",
+      "mais baixo",
+      "rádio",
+      "radio",
+      "música",
+      "musica",
+      "canção",
+      "cancao",
+      "faixa",
+      "luz",
+      "candeeiro",
+      "tomada",
+      "ar condicionado",
+      "aquecedor",
+      "humidificador",
+      "aspirador",
+      "tv",
+      "bluetooth",
+      "lembrete",
+      "história",
+      "historia",
+      "audiolivro"
+    ],
+    "question": [
+      "que",
+      "qual",
+      "quais",
+      "como",
+      "porque",
+      "quem",
+      "quando",
+      "onde",
+      "cujo",
+      "é",
+      "sao",
+      "são",
+      "há",
+      "tem",
+      "pode",
+      "podes",
+      "vai",
+      "devo",
+      "deveria"
+    ],
+    "hard": [
+      "porque",
+      "explica",
+      "compara",
+      "qual é a diferença",
+      "qual e a diferenca",
+      "como é que funciona",
+      "como faço",
+      "como fazer",
+      "aconselha",
+      "recomenda",
+      "inventa",
+      "escreve",
+      "traduz",
+      "calcula",
+      "resolve",
+      "compõe",
+      "descreve",
+      "conta mais"
+    ]
+  },
+  "say": {
+    "units": {
+      "hour": {
+        "one": "{n} hora",
+        "other": "{n} horas"
+      },
+      "minute": {
+        "one": "{n} minuto",
+        "other": "{n} minutos"
+      },
+      "second": {
+        "one": "{n} segundo",
+        "other": "{n} segundos"
+      }
+    },
+    "alarms": {
+      "ask": "Para que horas queres o alarme?",
+      "unclear": "Que horas? Por exemplo: alarme para as sete e meia.",
+      "set": "Alarme definido para as {time}.",
+      "tomorrow": "{time} de amanhã",
+      "none": "Não há alarmes.",
+      "no_such": "Não há esses alarmes.",
+      "cancelled_one": "Alarme cancelado.",
+      "cancelled_many": "Alarmes cancelados.",
+      "list_one": "Há um alarme {items}.",
+      "list_many": "Há alarmes {items}.",
+      "item": "às {time}",
+      "not_ringing": "Nenhum alarme está a tocar agora.",
+      "snoozed": "Está bem, o próximo alarme é às {time}."
+    },
+    "timers": {
+      "ask": "Para quanto tempo queres o temporizador?",
+      "ask_named": "Para quanto tempo queres o temporizador «{name}»?",
+      "unclear": "Quanto tempo? Por exemplo: temporizador de cinco minutos.",
+      "set": "Está bem, {duration}. A contar.",
+      "set_named": "Está bem, temporizador «{name}» de {duration}. A contar.",
+      "none": "Não há temporizadores.",
+      "cancelled_one": "Temporizador cancelado.",
+      "cancelled_many": "Temporizadores cancelados.",
+      "paused": "Temporizador em pausa.",
+      "none_paused": "Não há temporizadores em pausa.",
+      "resumed": "A retomar.",
+      "not_set": "Não há temporizador definido.",
+      "left": "Faltam {duration}.",
+      "left_paused": "O temporizador está em pausa, faltam {duration}."
+    },
+    "games": {
+      "no_model": "Os jogos ainda não funcionam: não há modelo.",
+      "bye": "Está bem, jogamos outra vez.",
+      "prompt": "Estás a conduzir o jogo de voz «{game}» com um jogador numa coluna inteligente; tudo o que escreveres será falado em voz alta.\nFala em português e mantém tudo curto: uma ou duas frases por turno, sem listas nem marcações. Termina cada turno com uma pergunta ou\num convite para jogar. Controla tu as regras e a pontuação. O jogo continua até o jogador dizer para parar.",
+      "prompt_sounds": "Podes acrescentar sons com marcação de síntese: <speaker audio=\"alice-sounds-game-win-1.opus\"> para uma resposta certa,\n<speaker audio=\"alice-sounds-game-loss-2.opus\"> para uma errada.",
+      "first_move": "Vamos começar! Explica as regras numa frase e faz a primeira jogada.",
+      "any_game": "à escolha do jogador: quiz, cidades ou adivinhas",
+      "players_choice": "à escolha do jogador"
+    },
+    "volume": {
+      "unclear": "Que volume? Por exemplo: volume cinco.",
+      "unknown": "Não sei qual é o volume atual.",
+      "level": "O volume está em {level}."
+    },
+    "playback": {
+      "app_unavailable": "A aplicação não está disponível neste momento.",
+      "app_silent": "A {app} não respondeu.",
+      "rate_ours_only": "Só posso classificar a nossa música.",
+      "unknown": "Não sei o que está a tocar agora.",
+      "no_replay": "Ainda não consigo recomeçar."
+    },
+    "bluetooth": {
+      "on": "A ligar o Bluetooth.",
+      "off": "A desligar o Bluetooth."
+    },
+    "dnd": {
+      "on": "A ativar o modo Não incomodar.",
+      "off": "A desativar o modo Não incomodar."
+    },
+    "led": {
+      "missing": "Não há animação com o nome {name}."
+    },
+    "reminders": {
+      "ask": "Quando devo lembrar? Por exemplo: lembra-me em dez minutos para desligar o bule.",
+      "set": "Está bem, lembro {when}.",
+      "none": "Não tens lembretes.",
+      "list": "Lembretes: {items}.",
+      "item": "{text} {when}",
+      "cancelled": "Lembretes cancelados.",
+      "fired": "Lembrete: {text}."
+    },
+    "later": {
+      "set": "Está bem, {when}: «{command}».",
+      "ask": "{when}: «{command}». É isso?",
+      "no_such_time": "Esse tempo não existe.",
+      "too_soon": "Um comando só pode ser adiado um minuto ou mais.",
+      "too_far": "Não adio comandos mais de um dia. Define um lembrete.",
+      "nested": "Só o próprio comando pode ser adiado, sem uma segunda hora.",
+      "too_many": "Já há {count} comandos adiados. Cancela alguns primeiro.",
+      "nothing_asked": "Não há nada para confirmar.",
+      "confirmed": "Está bem, fica agendado.",
+      "declined": "Está bem, não adio.",
+      "none": "Não há comandos adiados.",
+      "cancelled": "Cancelado: «{command}».",
+      "cancelled_all": {
+        "one": "Cancelado {n} comando adiado.",
+        "other": "Cancelados {n} comandos adiados."
+      },
+      "empty": "Não está nada adiado.",
+      "list": "Adiado: {items}.",
+      "item": "«{command}» {when}",
+      "unknown": "Não percebi o que adiar.",
+      "not_run": "O comando adiado «{command}» não correu: atrasou-se {late}. O DuoWave estava desligado ou a coluna estava ocupada."
+    },
+    "clock": {
+      "weekdays": ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado", "domingo"],
+      "months": [
+        "janeiro",
+        "fevereiro",
+        "março",
+        "abril",
+        "maio",
+        "junho",
+        "julho",
+        "agosto",
+        "setembro",
+        "outubro",
+        "novembro",
+        "dezembro"
+      ],
+      "time": "São {time}.",
+      "date": "Hoje é {weekday}, {date}.",
+      "day_month": "{day} de {month}",
+      "in": "em {duration}",
+      "today_at": "às {time}",
+      "tomorrow_at": "amanhã às {time}",
+      "date_at": "{date} às {time}"
+    },
+    "calls": {
+      "already_on": "Já estamos em chamada.",
+      "nobody_calling": "Ninguém está a ligar neste momento.",
+      "not_connected": "A coluna ainda não está ligada às chamadas.",
+      "calling": "A ligar: {name}.",
+      "offline": "A {name} não está disponível neste momento.",
+      "invited": "A ligar: {name}. A ligação da chamada foi para o Telegram.",
+      "no_recipient": "Não sei a quem passar.",
+      "sent": "Mensagem enviada.",
+      "no_answer": "A {name} não atende.",
+      "incoming": "É {name} a ligar. Diz: Alice, atende.",
+      "voice_message": "Mensagem de voz: {name}.",
+      "text_message": "{name} escreve: {text}"
+    },
+    "weather": {
+      "no_place": "Não sei para que cidade ver o tempo.",
+      "not_found": "Não encontrei uma cidade chamada {place}.",
+      "here": "Aqui",
+      "now": "{place}: agora {temperature}, {sky}.",
+      "now_wind": "{place}: agora {temperature}, {sky}, vento {wind}.",
+      "then_today": "Hoje {day}.",
+      "today": "{place}: hoje {day}.",
+      "tomorrow": "{place}, amanhã: {day}.",
+      "week": "{place}, esta semana: {days}",
+      "week_day": "{date}: {day}.",
+      "no_forecast": "Não há previsão para {place}.",
+      "day": "de {min} a {max}, {sky}",
+      "day_rain": "de {min} a {max}, {sky}, {rain}% de probabilidade de chuva",
+      "wind": {
+        "one": "{n} metro por segundo",
+        "other": "{n} metros por segundo"
+      },
+      "sky": {
+        "clear": "céu limpo",
+        "mostly_clear": "maioritariamente limpo",
+        "partly_cloudy": "parcialmente nublado",
+        "overcast": "nublado",
+        "fog": "nevoeiro",
+        "drizzle": "chuva miudinha",
+        "freezing_drizzle": "chuva miudinha gelada",
+        "light_rain": "chuva fraca",
+        "rain": "chuva",
+        "heavy_rain": "chuva forte",
+        "freezing_rain": "chuva gelada",
+        "light_snow": "neve fraca",
+        "snow": "neve",
+        "heavy_snow": "neve forte",
+        "snow_grains": "neve em grãos",
+        "showers": "aguaceiros",
+        "heavy_showers": "aguaceiros fortes",
+        "snow_showers": "nevões",
+        "thunderstorm": "trovoada",
+        "thunderstorm_hail": "trovoada com granizo",
+        "unknown": "condições desconhecidas"
+      }
+    },
+    "news": {
+      "none_about": "Não encontrei notícias sobre {topic}.",
+      "not_loaded": "Não consegui carregar as notícias.",
+      "headlines": "Manchetes: {list}",
+      "item": "{n}) {title}"
+    },
+    "memory": {
+      "remembered": "Está bem, eu lembro-me.",
+      "wish_remembered": "Está bem, lembro-me. Vou fazer assim.",
+      "forgot": "Está bem, esquecido: {fact}.",
+      "nothing_to_forget": "Não me lembro de nada disso.",
+      "recall": "Eis o que eu lembro. {facts}",
+      "recall_none": "Ainda não me lembro de nada sobre isso.",
+      "fact": "{fact}.",
+      "who_are_you": "Ainda não distingo pessoas pela voz. Pergunta sobre alguém pelo nome.",
+      "paused_hour": "Está bem. Durante uma hora não me lembro de nada.",
+      "paused_until": "Está bem. Até {time} não me lembro de nada.",
+      "paused_manual": "Está bem. Não me lembro de nada até me dizeres.",
+      "paused_now": "Neste momento não estou a lembrar nada: a memória está em pausa.",
+      "paused_now_until": "Neste momento não estou a lembrar nada: a memória está em pausa até {time}.",
+      "resumed": "Está bem, estou a lembrar outra vez.",
+      "off": "A memória está desligada. Podes ligá-la no painel.",
+      "panel_only": "Isso só se pode fazer no painel: Memória e depois Definições.",
+      "empty": "Não há nada para lembrar.",
+      "too_long": "Isso é demasiado longo. Diz numa frase curta.",
+      "full": "A memória está cheia: apaga o que não precisas no painel.",
+      "lesson_kept": "Está bem, fica como lição para a pasta «{folder}».",
+      "lesson_empty": "O que devo lembrar para a pasta «{folder}»?",
+      "no_folder": "Não conheço uma pasta de trabalho com esse nome. Diz: lembra-te para a pasta, o nome dela e depois a lição.",
+      "which_folder": "Para que pasta? Diz: lembra-te para a pasta, o nome dela e depois a lição.",
+      "lesson_too_long": "A lição é demasiado longa: basta uma ou duas frases curtas."
+    },
+    "media": {
+      "no_station": "Não encontrei essa estação.",
+      "no_favorites": "Os favoritos ainda estão vazios. Diz «gosto desta canção» enquanto toca uma canção.",
+      "no_music": "Ainda não há música.",
+      "radio_instead": "Isso não está na tua música. A tocar a estação de rádio «{title}».",
+      "not_found": "Não encontrei «{query}».",
+      "no_audiobook": "Não encontrei o audiolivro «{topic}».",
+      "no_audiobooks": "Ainda não há audiolivros.",
+      "no_tales": "Ainda não há contos.",
+      "only_songs": "Só posso classificar canções.",
+      "liked": "Adicionado aos favoritos.",
+      "already_liked": "Esta canção já está nos favoritos.",
+      "disliked": "Está bem, não volto a tocá-la.",
+      "playing": "A tocar «{title}».",
+      "playing_by": "A tocar «{title}», de {who}.",
+      "last": "Essa foi a última.",
+      "first": "Esta é a primeira.",
+      "nothing_to_play": "Não há nada para tocar.",
+      "nothing_to_add": "Não há nada para acrescentar à fila."
+    },
+    "smart_home": {
+      "not_connected": "A casa inteligente não está ligada.",
+      "no_device": "Não encontrei o dispositivo «{device}».",
+      "unknown": "desconhecido",
+      "on": "Ligado: «{device}».",
+      "off": "Desligado: «{device}».",
+      "scene": "Iniciado: «{device}».",
+      "brightness": "O brilho de «{device}» está em {amount}.",
+      "brightness_changed": "O brilho de «{device}» foi alterado.",
+      "temperature": "A temperatura de «{device}» está em {amount}.",
+      "temperature_changed": "A temperatura de «{device}» foi alterada.",
+      "percent": "{value}%",
+      "degrees": {
+        "one": "{n} grau",
+        "other": "{n} graus"
+      },
+      "degrees_fraction": "{value} graus"
+    },
+    "history": {
+      "no_app": "Não encontrei a aplicação «{words}».",
+      "what_to_restore": "Não percebi o que restaurar.",
+      "no_earlier": "Não há versão anterior de «{title}» no histórico.",
+      "already": "«{title}» já está como estava.",
+      "needs_rights": "Essa versão de «{title}» precisa de permissões que esta não tem. Confirma no painel, no histórico da aplicação.",
+      "ask_data_too": "A forma dos dados de «{title}» mudou desde então. Restaurar também os dados de então? Diz «sim» ou «não».",
+      "when_to_restore": "Não percebi para quando restaurar.",
+      "no_snapshot": "Não há uma cópia dos dados de «{title}» dessa altura no histórico.",
+      "ask_data": "Restaurar os dados de «{title}» como estavam {when}? O que veio depois desaparece, mas isto pode ser anulado. Diz «sim» ou «não».",
+      "nothing_pending": "Não há nada para restaurar.",
+      "left": "Está bem, deixo como está.",
+      "yes_or_no": "Diz «sim» ou «não».",
+      "data_back": "Os dados de «{title}» voltaram. Para anular, usa o histórico da aplicação no painel.",
+      "all_back": "«{title}» voltou, com os seus dados. Para anular, usa o histórico da aplicação no painel.",
+      "version_back": "A versão anterior de «{title}» voltou. Para anular, usa o histórico da aplicação no painel.",
+      "needs_panel": "Precisa de um OK no painel: a versão antiga precisa de novas permissões.",
+      "failed": "Não resultou: {error}",
+      "no_recent": "Não há um passo atrás recente para anular.",
+      "gone": "O que havia antes do passo atrás já não está no histórico.",
+      "nothing_yet": "O histórico de «{title}» ainda está vazio.",
+      "changes": "As últimas alterações a «{title}». {lines}",
+      "change": "{at}, {what}.",
+      "asked": "pedido «{asked}»",
+      "installed": "versão {version} instalada",
+      "catalog": "uma atualização do catálogo",
+      "restored": "um passo atrás para uma versão anterior",
+      "merged": "versões unidas",
+      "edit": "uma edição"
+    },
+    "dialog": {
+      "lookup": "Deixa-me ver.",
+      "error": "Não consegui obter resposta."
+    }
+  }
+}

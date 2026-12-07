@@ -111,13 +111,24 @@ impl OpenAiTranscriber {
     }
 
     pub async fn recognize(&self, pcm: &[i16], sample_rate: u32, cancel: &CancellationToken) -> Result<String> {
+        Ok(self.recognize_spoken(pcm, sample_rate, cancel).await?.text)
+    }
+
+    /// A spoken command: its text, and the language the server says it heard when it was not told one (a server
+    /// that names none, or was told the language, gives none: the phrase's language is then read otherwise).
+    pub async fn recognize_spoken(
+        &self,
+        pcm: &[i16],
+        sample_rate: u32,
+        cancel: &CancellationToken,
+    ) -> Result<super::Heard> {
         let config = &self.inner.config;
         let file = Part::bytes(encode_wav(pcm, sample_rate)).file_name("speech.wav").mime_str("audio/wav")?;
         let mut form =
             Form::new().part("file", file).text("model", config.model.clone()).text("response_format", "json");
         // ASR_LANGUAGE, else the household's language as the gateway last told it (src/locale/text.rs).
-        if let Some(language) = super::wanted_language(config.language.as_deref(), crate::locale::text::household_now())
-        {
+        let told = super::wanted_language(config.language.as_deref(), crate::locale::text::household_now());
+        if let Some(language) = told.clone() {
             form = form.text("language", language);
         }
         if let Some(prompt) = config.prompt.as_ref().filter(|prompt| !prompt.is_empty()) {
@@ -142,12 +153,12 @@ impl OpenAiTranscriber {
             bail!("HTTP {}: {}", status.as_u16(), body.chars().take(300).collect::<String>());
         }
         let parsed: Value = serde_json::from_str(&body)?;
-        Ok(parsed
-            .get("text")
-            .and_then(Value::as_str)
-            .map(|text| text.trim_matches(is_js_space))
-            .unwrap_or("")
-            .to_string())
+        let mut heard = heard_of(&parsed, None);
+        heard.words.clear();
+        if told.is_some() {
+            heard.language = None;
+        }
+        Ok(heard)
     }
 
     /// The whole of an audio with each word's time and the language (`verbose_json`, word timestamps). A server
@@ -344,6 +355,15 @@ impl SpeechRecognizer for OpenAiTranscriber {
         cancel: &'a CancellationToken,
     ) -> BoxFuture<'a, Result<String>> {
         OpenAiTranscriber::recognize(self, pcm, sample_rate, cancel).boxed()
+    }
+
+    fn recognize_spoken<'a>(
+        &'a self,
+        pcm: &'a [i16],
+        sample_rate: u32,
+        cancel: &'a CancellationToken,
+    ) -> BoxFuture<'a, Result<super::Heard>> {
+        OpenAiTranscriber::recognize_spoken(self, pcm, sample_rate, cancel).boxed()
     }
 
     fn recognize_heard<'a>(

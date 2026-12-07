@@ -3,6 +3,45 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.29.0 — 07.12.2026
+
+- **DuoWave answers in the language you speak.** Each phrase is answered in its own language. English has the main
+  voice commands Russian has: timers, alarms, reminders, later commands, volume, the player, music, weather, calls. A
+  work begun by voice keeps the language it was asked in.
+- **Language packs.** What DuoWave hears and says comes in packs, one file per language. Russian and English are
+  built in; other languages come from packages.duowave.app, taken only with the catalog's signature.
+- **Home speech language: its own choice in "Settings → Language"**, beside the panel's language, which now changes
+  this panel only.
+- **"What happened" for every work.** A work's "Course" tab shows its history from the phrase to the end, through
+  every system; the request log has the same section.
+- **Hand a work over.** "Hand over…" on a work's page, or by voice ("передай эту работу …"). After a failure the
+  gateway offers it itself, and it asks before a work goes to the cloud.
+- **Lessons of folders.** "Lessons of works", a night part turned on in "Sleep", proposes lessons; you accept them,
+  and they come first in a work's task and in Claude Code. "Запомни для папки <имя>: …" adds one by voice.
+- **"Remove from home" really takes DuoWave off a speaker.** Over SSH it gives the speaker Yandex's voice back,
+  removes everything of DuoWave's, checks nothing is left, restarts it and forgets it, step by step in its window.
+  When the speaker can't be reached, it says so and offers "Only keep out". "Keep out" now works at once, and each
+  Yandex speaker's window shows the phrases that return it to Yandex by voice.
+- **Apps with a key say what rights it lacks.** When a service refuses an app's key, the hub says so with the rights
+  needed; the key's setting shows what rights it needs and where to get it, and the desk tile says the key was refused.
+- Glass is flat by default, "No colour" in both modes; the five gradients stay to choose from.
+- Russian replies no longer speak of the assistant in the past tense («Хорошо, запомню»).
+- Reminders: words like «где-то» or «примерно» around the time no longer break a reminder, and a reminder the quick
+  reading does not understand goes to the model instead of a canned «Скажите, когда напомнить».
+- First steps: the password step can't be skipped any more, the character step shows placeholders while the catalog
+  loads, character and app cards are redone, and the last step opens the desk.
+- The first bitcoin widget asked for in a home is ready in under a minute.
+- When the model spends a whole answer thinking, the next try thinks less. The workshop agent asks as long an answer
+  as your DuoWave plan gives its model, not a fixed 16 000 tokens.
+- A widget the agent left unfinished can no longer be put on the desk as it is. The chat's workshop card no longer asks
+  for a key already kept, and says when the app was removed from the desk, with "Put back".
+- A Turbo whose hub is a speaker shows the hub's chat and projects; its own voice is made at the Turbo. The Turbo card
+  on the desk keeps long model and voice names inside it.
+- Watching works: reading a secret, editing outside the folder, a dangerous git or rm command, sending files out, or
+  one command failing more than five times in a row is noted. Guesses in memory are marked, and "Right" confirms one.
+- If you have DuoWave's plugin for Claude Code, the panel offers to update it: the new plugin shows the steps of
+  terminal sessions and can stop a dangerous step.
+
 ## 0.28.0 — 06.12.2026
 
 - **A new look: "Glass".** The panel's default theme is now "Glass": frosted cards and floating sheets over a soft

@@ -662,7 +662,18 @@ struct HeldVoice {
 /// The station's streams given to Yandex as they are, the newest kept: what Yandex says on them is the station's.
 const KEPT_STATION_STREAMS: usize = 8;
 
+/// What is known of a phrase's language (`locale::of_phrase`).
+#[derive(Debug, Clone, Default)]
+struct PhraseLanguage {
+    text: String,
+    heard: Option<String>,
+    matched: Option<String>,
+}
+
 pub struct Inner {
+    /// The language of the phrase being answered (docs/plans/multilingual-speech.md): its text, the language the
+    /// recognizer heard it in, the language of the pack whose rule took it.
+    phrase_language: Option<PhraseLanguage>,
     closed_at: Option<String>,
     wire: Option<WireFormat>,
     client_info: Option<ClientInfo>,
@@ -772,6 +783,19 @@ const WAKE_PENDING_MS: u64 = 3_000;
 const ACTIVATIONS_KEPT: usize = 8;
 
 impl Inner {
+    /// What is known of the language of this phrase: only of the phrase being answered.
+    fn phrase_language(&self, text: &str) -> Option<&PhraseLanguage> {
+        self.phrase_language.as_ref().filter(|known| known.text == text)
+    }
+
+    /// The language of a phrase by the rule of `locale::of_phrase`: the pack that took it, the recognizer's, the
+    /// letters, the household's.
+    fn language_of(&self, text: &str) -> String {
+        let known = self.phrase_language(text);
+        let heard = known.and_then(|known| known.heard.as_deref());
+        crate::locale::of_phrase(known.and_then(|known| known.matched.as_deref()), heard, text)
+    }
+
     fn voice(&mut self, key: VoiceKey) -> Option<&mut VoiceRequest> {
         self.voice_requests.iter_mut().find(|voice| voice.stream_id == key.stream_id && voice.serial == key.serial)
     }
@@ -971,6 +995,7 @@ impl StationSession {
             next_stream_id: AtomicU32::new(2),
             next_serial: AtomicU64::new(1),
             inner: Mutex::new(Inner {
+                phrase_language: None,
                 closed_at: None,
                 wire: None,
                 client_info: None,
@@ -1221,7 +1246,8 @@ impl StationSession {
                 y.send(phrase).await;
             }
         });
-        let parts = self.with_errors(&answer, phrases);
+        // A push answer has no question behind it: the household's language.
+        let parts = self.with_errors(&answer, phrases, crate::locale::of_phrase(None, None, ""));
         self.play_answer(answer, parts, label).await == SayOutcome::Answer(AnswerOutcome::Spoken)
     }
 
@@ -2246,7 +2272,9 @@ impl StationSession {
                 );
             }
         }
+        let heard = recognition.as_ref().and_then(|recognition| recognition.language.clone());
         let text = recognition.map(|recognition| recognition.text).unwrap_or_default();
+        inner.phrase_language = Some(PhraseLanguage { text: text.clone(), heard, matched: None });
         self.answer_voice(&mut inner, key, &text);
         self.end_voice(&mut inner, key, &outcome);
     }
@@ -2497,8 +2525,19 @@ impl StationSession {
         // stays the station's: Yandex (its route, its own dialog going on, no model to ask in «Вместе»), a route that
         // is off; and what it asks about the model itself (its limit, its server).
         let thinking = self.deps.thinking.clone().filter(|thinking| (thinking.takes)());
+        // The pack whose rule took the phrase says its language: the reply is said in it.
+        if let Decision::Intent { language: Some(language), .. } = &decision {
+            let known = inner.phrase_language.take().filter(|known| known.text == text);
+            let heard = known.and_then(|known| known.heard);
+            let matched = Some(language.clone());
+            inner.phrase_language = Some(PhraseLanguage { text: text.to_string(), heard, matched });
+        }
+        // The request's journal keeps the phrase's language (the event log's `phrase`).
+        if let Some(trip) = inner.trip(r#ref) {
+            trip.heard_in(&inner.language_of(text));
+        }
         match decision {
-            Decision::Intent { intent, source, rule, resolution } => {
+            Decision::Intent { intent, source, rule, resolution, .. } => {
                 self.record_route(text, intent.capability, &resolution, source.as_str(), rule);
                 if let Some(trip) = inner.trip(r#ref) {
                     trip.routed(Some(intent.capability.as_str()), resolution.kind());
@@ -2652,7 +2691,7 @@ impl StationSession {
         let mut options = self.answer_options(inner, r#ref, request);
         options.listen = ListenMode::Never;
         let answer = self.start_answer(inner, options);
-        let parts = self.with_errors(&answer, phrase_stream(split_phrases(speech)));
+        let parts = self.with_errors(&answer, phrase_stream(split_phrases(speech)), inner.language_of(text));
         let actor = Some(crate::core::events::Actor::from(&self.speaker(text)));
         let session = self.clone();
         let question = text.to_string();
@@ -2734,6 +2773,7 @@ impl StationSession {
                 limited_smart: self.deps.dialog.limit(ModelProfile::Smart).is_some(),
                 limit_to_alice: self.deps.dialog.on_limit() == OnLimit::Alice,
             },
+            heard_language: inner.phrase_language(text).and_then(|known| known.heard.clone()),
             now,
         }
     }
@@ -2827,7 +2867,7 @@ impl StationSession {
         };
         let phrases =
             self.door_answer(None, &answer, turn, phrase, Some(handoff), Some((may_answer_early, early.clone())));
-        let parts = self.with_errors(&answer, phrases);
+        let parts = self.with_errors(&answer, phrases, inner.language_of(text));
         let session = self.clone();
         let question = text.to_string();
         tokio::spawn(async move {
@@ -2998,7 +3038,7 @@ impl StationSession {
         let handoff =
             Handoff { r#ref: r#ref.to_string(), request: request.clone(), text: text.to_string(), capability };
         let phrases = self.door_answer(None, &answer, turn, phrase, Some(handoff), None);
-        let parts = self.with_errors(&answer, phrases);
+        let parts = self.with_errors(&answer, phrases, inner.language_of(text));
         self.spawn_answer(answer, parts, text.to_string());
     }
 
@@ -3036,7 +3076,7 @@ impl StationSession {
         let handoff =
             Handoff { r#ref: r#ref.to_string(), request: request.clone(), text: text.to_string(), capability };
         let phrases = self.door_answer(None, &answer, turn, phrase, Some(handoff), None);
-        let parts = self.with_errors(&answer, phrases);
+        let parts = self.with_errors(&answer, phrases, inner.language_of(text));
         self.spawn_answer(answer, parts, text.to_string());
     }
 
@@ -3054,7 +3094,7 @@ impl StationSession {
             // Who answers in this station's room (docs/plans/home-and-devices.md, «Комнаты»).
             device: Some(self.device_tag.clone()),
             // Why the rule gave this model, for the deal (src/router).
-            reason: Some(crate::skills::quick_commands::profile_reason(text, profile)),
+            reason: Some(crate::skills::quick_commands::profile_reason_in(&inner.language_of(text), text, profile)),
             ..DialogContext::default()
         }
     }
@@ -3485,7 +3525,7 @@ impl StationSession {
             Answering::Conversation | Answering::Command => None,
         };
         let phrases = self.door_answer(Some(thinking.door.clone()), &answer, turn, phrase, Some(handoff), lead);
-        let parts = self.with_errors(&answer, phrases);
+        let parts = self.with_errors(&answer, phrases, inner.language_of(text));
         let session = self.clone();
         let question = text.to_string();
         tokio::spawn(async move {
@@ -3527,7 +3567,7 @@ impl StationSession {
         );
         let phrase = self.door_phrase(&turn, request, text, activation.as_ref());
         let phrases = self.door_answer(None, &answer, turn, phrase, None, None);
-        let parts = self.with_errors(&answer, phrases);
+        let parts = self.with_errors(&answer, phrases, inner.language_of(text));
         self.spawn_answer(answer, parts, text.to_string());
     }
 
@@ -3955,9 +3995,10 @@ impl StationSession {
         self.record(EventDirection::Note, "route", Some(summary), Some(&data), false);
     }
 
-    fn with_errors(&self, answer: &Arc<SpokenAnswer>, phrases: PhraseStream) -> AnswerParts {
+    /// The answer's phrases, the error phrase in `language` (the question's) when they fail before any was said.
+    fn with_errors(&self, answer: &Arc<SpokenAnswer>, phrases: PhraseStream, language: String) -> AnswerParts {
         let failed = answer.clone();
-        with_error_phrase(phrases, answer.token(), move |error| {
+        with_error_phrase(phrases, language, answer.token(), move |error| {
             failed.push_error(format!("dialog: {}", describe(&error)))
         })
         .map(AnswerPart::Text)
@@ -4002,6 +4043,7 @@ impl StationSession {
             now: chrono::Utc::now(),
             cancel,
             speaker: Some(self.speaker(text)),
+            language: inner.language_of(text),
         }
     }
 
@@ -4359,7 +4401,7 @@ impl StationSession {
         let (capability, source, rule) = match &decision {
             Decision::YandexDialog { capability } => (*capability, "continuation", None),
             Decision::ModelAway => (CapabilityName::Chat, "model away", None),
-            Decision::Intent { intent, source, rule, resolution: Resolution::Yandex }
+            Decision::Intent { intent, source, rule, resolution: Resolution::Yandex, .. }
                 if intent.params.get("yandexText").and_then(Value::as_str).is_none_or(|said| said == text) =>
             {
                 if intent.capability == CapabilityName::Playback && intent.action == "silence" {

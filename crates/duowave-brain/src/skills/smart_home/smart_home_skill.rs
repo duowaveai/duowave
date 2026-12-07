@@ -2,39 +2,22 @@
 //! to the station: the provider acts, Alice says it is done. Without a provider the capability is not set up and
 //! the route falls to Yandex or "not yet".
 
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use futures::future::BoxFuture;
-use regex::Regex;
 
 use super::provider::{HomeAction, HomeDevice, SmartHomeProvider};
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands::{count, say};
 use crate::skills::js;
 use crate::skills::media::sources::match_score;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
 
-/// Words that point at a kind of device when the name does not say it.
-static KIND_WORDS: LazyLock<Vec<(Regex, &'static [&'static str])>> = LazyLock::new(|| {
-    let kinds: [(&str, &'static [&'static str]); 8] = [
-        ("свет|ламп|люстр|подсветк|торшер|бра", &["light", "switch"]),
-        ("кондиционер|отоплени|обогрев|температур|термостат|батаре", &["climate"]),
-        ("штор|жалюзи|ворот", &["cover"]),
-        ("розетк|чайник", &["switch"]),
-        ("вентилятор", &["fan"]),
-        ("пылесос", &["vacuum"]),
-        ("замок|двер", &["lock"]),
-        ("сцен|режим", &["scene", "script"]),
-    ];
-    kinds.into_iter().map(|(pattern, kinds)| (Regex::new(pattern).expect("a valid pattern"), kinds)).collect()
-});
-
 /// The device the words name: by its name first, then by its kind.
 pub fn pick_device<'a>(devices: &'a [HomeDevice], words: &str) -> Option<&'a HomeDevice> {
-    let kinds: Vec<&str> = KIND_WORDS
-        .iter()
-        .filter(|(pattern, _)| pattern.is_match(words))
-        .flat_map(|(_, kinds)| kinds.iter().copied())
-        .collect();
+    // The words that point at a kind of device when its name does not say it: every held command pack's `kinds`.
+    let packs = crate::skills::commands::held();
+    let kinds: Vec<&str> = packs.iter().flat_map(|pack| pack.words.kinds_in(words)).collect();
     let mut scored: Vec<(f64, &HomeDevice)> = devices
         .iter()
         .map(|device| {
@@ -47,14 +30,32 @@ pub fn pick_device<'a>(devices: &'a [HomeDevice], words: &str) -> Option<&'a Hom
     scored.first().map(|(_, device)| *device)
 }
 
-fn done(action: HomeAction) -> &'static str {
-    match action {
-        HomeAction::On => "Включила",
-        HomeAction::Off => "Выключила",
-        HomeAction::SetBrightness => "Поставила яркость",
-        HomeAction::SetTemperature => "Поставила температуру",
-        HomeAction::Scene => "Запустила",
+/// What is said once the provider has done it: the device, and the brightness or the temperature it was set to.
+fn done(language: &str, action: HomeAction, device: &str, value: Option<f64>) -> String {
+    let device = ("device", device);
+    match (action, value) {
+        (HomeAction::On, _) => say(language, "smart_home.on", &[device]),
+        (HomeAction::Off, _) => say(language, "smart_home.off", &[device]),
+        (HomeAction::Scene, _) => say(language, "smart_home.scene", &[device]),
+        (HomeAction::SetBrightness, Some(value)) => {
+            let amount = say(language, "smart_home.percent", &[("value", &js::number_text(value))]);
+            say(language, "smart_home.brightness", &[device, ("amount", &amount)])
+        }
+        (HomeAction::SetBrightness, None) => say(language, "smart_home.brightness_changed", &[device]),
+        (HomeAction::SetTemperature, Some(value)) => {
+            say(language, "smart_home.temperature", &[device, ("amount", &degrees(language, value))])
+        }
+        (HomeAction::SetTemperature, None) => say(language, "smart_home.temperature_changed", &[device]),
     }
+}
+
+/// A temperature as said: «22 градуса», «1 degree», «21.5 градуса».
+fn degrees(language: &str, value: f64) -> String {
+    if value.fract() != 0.0 || !value.is_finite() {
+        return say(language, "smart_home.degrees_fraction", &[("value", &js::number_text(value))]);
+    }
+    let sign = if value < 0.0 { "-" } else { "" };
+    format!("{sign}{}", count(language, "smart_home.degrees", value.abs() as u64))
 }
 
 /// The smart home now: the panel's Home Assistant («Дом» → «Коннекторы»), asked on every request so a change
@@ -76,15 +77,16 @@ impl SmartHomeSkill {
     }
 
     async fn serve(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
+        let language = context.language.as_str();
         let Some(provider) = (self.provider)() else {
-            return Ok(Outcome::speech("Умный дом не подключён."));
+            return Ok(Outcome::speech(say(language, "smart_home.not_connected", &[])));
         };
         let words = js::string_or_empty(intent.params.get("device"));
         let devices = provider.devices(&context.cancel).await?;
         let Some(device) = pick_device(&devices, &words) else {
             let names: Vec<&str> = devices.iter().map(|device| device.name.as_str()).collect();
             return Ok(Outcome {
-                speech: Some(format!("Не нашла устройство «{words}».")),
+                speech: Some(say(language, "smart_home.no_device", &[("device", &words)])),
                 data: Some(format!("No device matches \"{words}\". Devices: {}", names.join(", "))),
                 ..Outcome::default()
             });
@@ -95,7 +97,7 @@ impl SmartHomeSkill {
             let text = format!(
                 "{}: {}{}",
                 device.name,
-                device.state.as_deref().unwrap_or("неизвестно"),
+                device.state.clone().unwrap_or_else(|| say(language, "smart_home.unknown", &[])),
                 if details.is_empty() { String::new() } else { format!(", {}", details.join(", ")) }
             );
             return Ok(Outcome { data: Some(text.clone()), speech: Some(text), ..Outcome::default() });
@@ -105,12 +107,7 @@ impl SmartHomeSkill {
         };
         let value = js::number_param(&intent.params, "value");
         provider.act(device, action, value, &context.cancel).await?;
-        let amount = match (value, action) {
-            (None, _) => String::new(),
-            (Some(value), HomeAction::SetTemperature) => format!(" {} градусов", js::number_text(value)),
-            (Some(value), _) => format!(" {}%", js::number_text(value)),
-        };
-        Ok(Outcome::speech(format!("{} «{}»{amount}.", done(action), device.name)))
+        Ok(Outcome::speech(done(language, action, &device.name, value)))
     }
 }
 
@@ -213,7 +210,7 @@ mod tests {
         assert!(skill.available());
         let context = ExecutionContext::new("h:test", Utc::now());
         let off = skill.execute(&intent("off", json!({"device": "свет на кухне"})), &context).await.unwrap();
-        assert_eq!(off.speech.as_deref(), Some("Выключила «Свет на кухне»."));
+        assert_eq!(off.speech.as_deref(), Some("Выключено: «Свет на кухне»."));
         assert_eq!(
             ha.posts.lock().unwrap().last().cloned(),
             Some((
@@ -224,7 +221,7 @@ mod tests {
         let warmer = intent("set_temperature", json!({"device": "спальня", "value": 22}));
         assert_eq!(
             skill.execute(&warmer, &context).await.unwrap().speech.as_deref(),
-            Some("Поставила температуру «Спальня» 22 градусов.")
+            Some("Температура «Спальня»: 22 градуса.")
         );
         assert_eq!(
             ha.posts.lock().unwrap().last().cloned(),
@@ -244,7 +241,7 @@ mod tests {
         let skill = SmartHomeSkill::new(Some(provider(&ha)));
         let context = ExecutionContext::new("h:test", Utc::now());
         let missing = skill.execute(&intent("on", json!({"device": "гараж"})), &context).await.unwrap();
-        assert_eq!(missing.speech.as_deref(), Some("Не нашла устройство «гараж»."));
+        assert_eq!(missing.speech.as_deref(), Some("Устройства «гараж» не нашлось."));
         assert_eq!(
             missing.data.as_deref(),
             Some("No device matches \"гараж\". Devices: Свет на кухне, Чайник, Спальня")
@@ -253,5 +250,43 @@ mod tests {
         assert_eq!(error.to_string(), "Чайник (switch) cannot scene");
         let none = SmartHomeSkill::new(None).execute(&intent("on", json!({})), &context).await.unwrap();
         assert_eq!(none.speech.as_deref(), Some("Умный дом не подключён."));
+    }
+
+    #[tokio::test]
+    async fn says_it_is_done_in_the_language_of_the_phrase() {
+        let ha = Arc::new(Ha::default());
+        let skill = SmartHomeSkill::new(Some(provider(&ha)));
+        let mut context = ExecutionContext::new("h:test", Utc::now());
+        let said = |outcome: anyhow::Result<Outcome>| outcome.unwrap().speech.unwrap();
+        let light = |value: Value| intent("set_brightness", json!({"device": "свет на кухне", "value": value}));
+        assert_eq!(said(skill.execute(&light(json!(40)), &context).await), "Яркость «Свет на кухне»: 40%.");
+
+        context.language = "en".into();
+        let on = skill.execute(&intent("on", json!({"device": "чайник"})), &context).await;
+        assert_eq!(said(on), "Turned on “Чайник”.");
+        let off = skill.execute(&intent("off", json!({"device": "чайник"})), &context).await;
+        assert_eq!(said(off), "Turned off “Чайник”.");
+        assert_eq!(said(skill.execute(&light(json!(40)), &context).await), "“Свет на кухне” brightness set to 40%.");
+        let warmer = intent("set_temperature", json!({"device": "спальня", "value": 21.5}));
+        assert_eq!(said(skill.execute(&warmer, &context).await), "“Спальня” temperature set to 21.5 degrees.");
+        let missing = skill.execute(&intent("on", json!({"device": "гараж"})), &context).await;
+        assert_eq!(said(missing), "I couldn't find the device “гараж”.");
+        let none = SmartHomeSkill::new(None).execute(&intent("on", json!({})), &context).await;
+        assert_eq!(said(none), "The smart home isn't connected.");
+    }
+
+    #[test]
+    fn says_a_scene_started_and_a_change_without_its_amount() {
+        assert_eq!(done("ru", HomeAction::Scene, "Кино", None), "Запущено: «Кино».");
+        assert_eq!(done("en", HomeAction::Scene, "Movie", None), "Started “Movie”.");
+        assert_eq!(done("ru", HomeAction::SetBrightness, "Лампа", None), "Яркость «Лампа» изменена.");
+        assert_eq!(done("en", HomeAction::SetTemperature, "Bedroom", None), "“Bedroom” temperature changed.");
+    }
+
+    #[test]
+    fn says_degrees_in_their_plural_forms() {
+        let said: Vec<String> = [1.0, 22.0, 25.0, 21.5, -1.0].iter().map(|value| degrees("ru", *value)).collect();
+        assert_eq!(said, ["1 градус", "22 градуса", "25 градусов", "21.5 градуса", "-1 градус"]);
+        assert_eq!((degrees("en", 1.0), degrees("en", 22.0)), ("1 degree".to_string(), "22 degrees".to_string()));
     }
 }

@@ -288,7 +288,7 @@ impl TalkLayer {
     /// A work began: its «…: готово.» is synthesized ahead, so the line starts at once when it is ready.
     pub(super) fn warm_ready(&self, work: &Work) {
         if let Some(warm) = self.warm.get() {
-            let pack = pack::of(self.lang(work.device()));
+            let pack = pack::of(self.lang_of_work(work));
             warm(vec![pack::fill(pack.work.say.ready_line, &[("title", &work.title)])]);
         }
     }
@@ -298,9 +298,36 @@ impl TalkLayer {
         let _ = self.langs.set(langs);
     }
 
-    /// The language a device's character speaks; Russian until the personas are known.
-    pub fn lang(&self, device: &str) -> Lang {
-        self.langs.get().map(|langs| langs(device)).unwrap_or(Lang::Ru)
+    /// The language the talk speaks on a device (docs/plans/multilingual-speech.md, «The language of a phrase»): its
+    /// latest phrase's; none heard yet — its character's letters (the household's when they tell nothing), Russian
+    /// until the personas are known.
+    pub fn lang(&self, device: &str) -> &'static str {
+        if let Some(spoken) = self.works.spoken(device) {
+            return spoken;
+        }
+        let letters = self.langs.get().map(|langs| langs(device)).unwrap_or(Lang::Ru);
+        crate::locale::packs::intern(&pack::Language::code(letters))
+    }
+
+    /// A phrase in this language on the device: the talk's words follow it.
+    pub fn heard_in(&self, device: &str, language: &str) {
+        self.works.heard_in(device, language);
+    }
+
+    /// The language a work speaks in later, with no phrase behind it: the one it was asked in, else the device's.
+    pub fn lang_of_work(&self, work: &Work) -> &'static str {
+        match work.origin.language.as_deref().and_then(crate::locale::normalize) {
+            Some(code) => crate::locale::packs::intern(&code),
+            None => self.lang(work.device()),
+        }
+    }
+
+    /// The language a person is answered in: their phrase's (`Origin.language`), else the device's.
+    pub fn lang_of_origin(&self, origin: &super::Origin) -> &'static str {
+        match origin.language.as_deref().and_then(crate::locale::normalize) {
+            Some(code) => crate::locale::packs::intern(&code),
+            None => self.lang(&origin.device),
+        }
     }
 
     /// Whether the phrase may reach an agent's work so far (docs/plans/improvements.md, item 1): the home's admin
@@ -781,6 +808,74 @@ impl TalkLayer {
         });
         // The clients' feed «Сейчас» is made of the works (src/client): it changed with this one.
         self.events.emit(GatewayEvent::ClientNow { why: "work".into() });
+        self.course_event(work, change);
+    }
+
+    /// The work folder a work is in, by id: a folder work's, or the one a system's work was given in.
+    pub fn folder_of_work(&self, work: &Work) -> Option<String> {
+        match work.kind.as_str() {
+            super::works::FOLDER => self.folders()?.port()?.folder_of(work.target.as_deref()?),
+            _ => self.systems()?.folder_of(&work.id),
+        }
+    }
+
+    /// A work's change as an event of its course (docs/plans/course-and-lessons.md, «Who writes what»): its start,
+    /// its questions and the words added, its states and its end. What only the screens need (a card, a reminder, a
+    /// note read) is not an event.
+    fn course_event(&self, work: &Work, change: &str) {
+        use crate::course::{self, kinds, Event, How};
+        let Some(db) = self.works.db() else { return };
+        let person = || work.origin.who.as_deref().map(course::person).unwrap_or_else(|| course::HOUSEHOLD.into());
+        let doer = || course::system(work.system.as_deref().unwrap_or(&work.executor));
+        let state = work.state.as_str();
+        let event = match change {
+            "started" if work.outside => {
+                Event::new(course::NONE, kinds::WORK_START, doer(), How::Seen).text(work.title.clone())
+            }
+            "started" => Event::new(course::NONE, kinds::WORK_START, person(), How::Said).text(work.title.clone()),
+            "asks" => {
+                let question = work.question.as_ref();
+                Event::new(course::NONE, kinds::WORK_QUESTION, doer(), How::Told)
+                    .text(question.map(|question| question.text.clone()).unwrap_or_default())
+                    .data(serde_json::json!({ "kind": question.and_then(|question| question.kind).map(|kind| format!("{kind:?}").to_lowercase()) }))
+            }
+            "answered" | "replied" => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
+                .data(serde_json::json!({ "change": change })),
+            "note" => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
+                .text(work.notes.last().map(|note| note.text.clone()).unwrap_or_default()),
+            "ready" | "unfinished" | "failed" | "stopped" | "interrupted" | "done" if !work.going() => {
+                let result = work.result.as_ref();
+                Event::new(course::NONE, kinds::WORK_END, doer(), How::Told)
+                    .text(
+                        result
+                            .map(|result| result.summary.clone().unwrap_or_else(|| result.line.clone()))
+                            .unwrap_or_default(),
+                    )
+                    .data(serde_json::json!({ "outcome": state }))
+            }
+            "queued" | "working" | "closed" | "decided" | "interrupted" | "stopped" => {
+                Event::new(course::NONE, kinds::WORK_STATE, doer(), How::Seen)
+                    .data(serde_json::json!({ "to": state, "change": change }))
+            }
+            _ => return,
+        };
+        let mut event =
+            Event { course: work.course.clone().unwrap_or_else(|| course::NONE.into()), ..event }.work(work.id.clone());
+        if let Some(system) = &work.system {
+            event = event.system(system.clone());
+        }
+        if change == "started" {
+            event = event.data(serde_json::json!({
+                "kind": work.kind,
+                "executor": work.executor,
+                "from_work": work.from_work,
+                "outside": work.outside,
+            }));
+        }
+        if let Some(folder) = self.folder_of_work(work) {
+            event = event.folder(folder);
+        }
+        db.course().write(event);
     }
 
     /// An agent's card of a work (docs/plans/own-agent/result-cards.md, «Where the card shows»): kept with the work and
@@ -1072,7 +1167,7 @@ impl TalkLayer {
     }
 
     /// The block «Сейчас» for a device, in the language given (the character's).
-    pub fn now(&self, device: &str, lang: Lang) -> String {
+    pub fn now(&self, device: &str, lang: impl pack::Language) -> String {
         let works = self.home_works(device);
         let doing = |work: &Work| self.executor(&work.executor).and_then(|executor| executor.status(work));
         let words = pack::of(lang).work;

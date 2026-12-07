@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, api, can, problemOf } from '../api';
-import type { HomeDevice, HomeDevices, PlacementView, Station, StationGatewayView } from '../api';
+import type { HomeDevice, HomeDevices, MoveJob, PlacementView, Station, StationGatewayView } from '../api';
 import { readHomeDevices } from '../home-devices';
 import { tr } from '../i18n';
 import { Done } from '../kit/areas/set-home';
@@ -25,6 +25,7 @@ import { DevDanger, DevSection, DevState, DevStateButton, DevSub, DevWindow, dev
 import { StationMemoryCard } from './memory';
 import { HomeVoiceChoice } from './models';
 import { RoomCharacterRow, RoomModeRow, RoomNote, useRoom } from './room-card';
+import { MoveProgress } from './placement';
 import { RoutesScreen } from './routes';
 import { Updates } from './house';
 import { BackToYandex, LookWindow, SetupSheet, StationModeRow, displayName, lookName, stationOf } from './stations';
@@ -65,6 +66,23 @@ function freeOf(freeKb?: number, totalKb?: number): string | undefined {
     return totalKb ? tr.device.freeOf(mb(freeKb), mb(totalKb)) : tr.device.memFree(mb(freeKb));
 }
 
+/**
+ * «Вернуть голосом»: the emergency words the gateway hears before anything else (gateway/uniproxy/rescue.rs), on view
+ * at the speaker — for the day the panel does not open. Whole phrases only: the gateway takes nothing in between.
+ */
+function VoicePhrases() {
+    const t = tr.device;
+    return (
+        <>
+            <Section title={t.phrasesTitle} group>
+                <Row title={t.phraseGiveBack} sub={t.phraseGiveBackSub} />
+                <Row title={t.phraseYandexMode} sub={t.phraseYandexModeSub} />
+            </Section>
+            <p class="k-sub">{t.phrasesLead}</p>
+        </>
+    );
+}
+
 export function SpeakerWindow({ device, devices, centre, sub, onClose }: { device: HomeDevice; devices: HomeDevices; centre: boolean; sub?: string; onClose: () => void }) {
     const panel = usePanel();
     const t = tr.device;
@@ -102,13 +120,41 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
         if (!station) return;
         void act(status, () => api.updateStation(station.device, { status }));
     };
-    const remove = async (): Promise<void> => {
-        const address = placed.station?.record?.address;
-        if (!(await ask({ title: t.removeSpeakerTitle(name), text: t.removeSpeakerText, ok: t.removeSpeakerOk, danger: true }))) return;
-        if (address) await act('remove', () => api.startMove({ to: 'yandex', address, station: device.device }));
-        else if (station) await act('remove', () => api.updateStation(station.device, { status: 'blocked' }));
-        onClose();
+    // «Убрать из дома»: whatever the speaker is here — an ear whose voice comes to this hub, a speaker with a gateway of
+    // its own — the hub takes DuoWave off it over SSH (the move `away`: uninstall.sh, the voice back with Yandex, a
+    // reboot), then forgets it; the window follows the steps and closes once it is gone. Without SSH (no address
+    // known, or the move fails) it can only be kept out: its sockets cut, a new one refused, the speaker silent.
+    const address = placed.station?.record?.address ?? station?.lastAddress ?? undefined;
+    const [job, setJob] = useState<MoveJob | null>(null);
+    useEffect(() => {
+        if (!job || job.status !== 'running') return;
+        const timer = window.setInterval(() => {
+            api.moveJob(job.id)
+                .then(async (next) => {
+                    setJob(next);
+                    if (next.status !== 'done') return;
+                    await readHomeDevices();
+                    onClose();
+                })
+                .catch(() => undefined);
+        }, 1500);
+        return () => window.clearInterval(timer);
+    }, [job?.id, job?.status]);
+    const keepOut = (): void => {
+        if (station) void act('blocked', () => api.updateStation(station.device, { status: 'blocked' }));
     };
+    const remove = async (): Promise<void> => {
+        if (address) {
+            if (!(await ask({ title: t.removeSpeakerTitle(name), text: t.removeSpeakerText, ok: t.removeSpeakerOk, danger: true }))) return;
+            await act('remove', async () => setJob(await api.startMove({ to: 'away', address, station: device.device })));
+            return;
+        }
+        if (!(await ask({ title: t.keepOutTitle(name), text: t.keepOutText, ok: t.keepOutOk, danger: true }))) return;
+        keepOut();
+    };
+    const removing = job?.status === 'running';
+    // A speaker waiting for a yes has «Не пускать»; one kept out can still be taken off, when there is where to go.
+    const removable = !centre && manage && (station ? station.status === 'approved' || (station.status === 'blocked' && !!address) : !!address);
     // The state line: a speaker that asks to join, one kept out, one away.
     const state =
         station?.status === 'pending' ? (
@@ -167,6 +213,8 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                     </>
                 )}
                 {said && (said.ok ? <Done>{said.text}</Done> : <Note tone="danger">{said.text}</Note>)}
+                {yandex && station?.status !== 'pending' && <VoicePhrases />}
+                {job && <MoveProgress job={job} />}
                 <DevDanger>
                     {station?.status === 'pending' && manage && (
                         <DangerRow disabled={busy !== null} onClick={() => setStatus('blocked')}>
@@ -191,10 +239,21 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                         />
                     )}
                     {centre && can('station.mode') && panel.health?.panelMode !== 'relay' && <BackToYandex />}
-                    {!centre && manage && station?.status === 'approved' && (
-                        <DangerRow disabled={busy !== null} onClick={() => void remove()}>
+                    {removable && (
+                        <DangerRow disabled={busy !== null || removing} onClick={() => void remove()}>
                             {t.removeFromHome}
                         </DangerRow>
+                    )}
+                    {job?.status === 'failed' && manage && station?.status === 'approved' && (
+                        <Row
+                            title={t.keepOutOnly}
+                            sub={t.keepOutOnlySub}
+                            end={
+                                <Button size="sm" busy={busy === 'blocked'} disabled={busy !== null} onClick={keepOut}>
+                                    {t.keepOutOk}
+                                </Button>
+                            }
+                        />
                     )}
                 </DevDanger>
             </DevWindow>

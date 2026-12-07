@@ -57,6 +57,9 @@ pub struct Deal {
     /// (`agent:<key>`) are summed by it for the budgets «Слежка» and «Агент» (docs/plans/always-on.md, section 11).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key: Option<String>,
+    /// The course it belongs to (docs/plans/course-and-lessons.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub course: Option<String>,
 }
 
 /// Which deals: from and to (ms since the epoch, `to` not included), on a seat, of a work; the newest first.
@@ -151,17 +154,28 @@ impl Deals {
         Deals { db }
     }
 
-    /// A deal and its day, in one transaction: the new deal's id.
+    /// A deal and its day, in one transaction: the new deal's id. The call is a `model` event of its course too.
     pub fn write(&self, deal: &Deal) -> rusqlite::Result<i64> {
+        use crate::course::{self, kinds, Event, How, Owner};
+        // Its course: as the caller knew it, else its work's, else this task's, else its conversation's door; none is
+        // kept empty in the table and `none` in the event log.
+        let course = deal
+            .course
+            .clone()
+            .or_else(|| course::course_of(&self.db, Owner::Work, deal.work.as_deref()?))
+            .or_else(course::current)
+            .or_else(|| self.db.course().now_of(deal.key.as_deref().unwrap_or_default()))
+            .filter(|course| course != course::NONE);
         let price = deal.price.as_ref().map(|price| serde_json::to_string(price).unwrap_or_default());
         let usd = deal.usd_micro.map(|usd| usd as i64);
-        self.db.transaction(|t| {
-            t.execute(
+        self.db
+            .transaction(|t| {
+                t.execute(
                 "INSERT INTO model_deals (at, seat, via, provider, model, place, reason, request, work, part, tokens_in,
                     tokens_out, tokens_cache_read, tokens_cache_write, rounds, ms, usd_micro, price, billing, outcome,
-                    checked, key)
+                    checked, key, course)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21,
-                    ?22)",
+                    ?22, ?23)",
                 params![
                     deal.at as i64,
                     deal.seat,
@@ -185,10 +199,11 @@ impl Deals {
                     deal.outcome,
                     deal.check,
                     deal.key,
+                    course,
                 ],
             )?;
-            let id = t.last_insert_rowid();
-            t.execute(
+                let id = t.last_insert_rowid();
+                t.execute(
                 "INSERT INTO model_deals_days (day, seat, provider, model, via, billing, deals, tokens_in, tokens_out,
                     tokens_cache_read, tokens_cache_write, rounds, ms, usd_micro, unpriced)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
@@ -219,8 +234,34 @@ impl Deals {
                     i64::from(usd.is_none()),
                 ],
             )?;
-            Ok(id)
-        })
+                Ok(id)
+            })
+            .inspect(|id| {
+                let of_course = course.as_deref().unwrap_or(course::NONE);
+                let mut event = Event::new(of_course, kinds::MODEL, course::DUOWAVE, How::Told)
+                    .text(format!("{} · {}", deal.seat, deal.model))
+                    .data(serde_json::json!({
+                        "seat": deal.seat,
+                        "provider": deal.provider,
+                        "model": deal.model,
+                        "place": deal.place,
+                        "via": deal.via,
+                        "billing": deal.billing,
+                        "tokens_in": deal.tokens.input,
+                        "tokens_out": deal.tokens.output,
+                        "rounds": deal.rounds,
+                        "ms": deal.ms,
+                        "usd_micro": deal.usd_micro,
+                        "outcome": deal.outcome,
+                        "request": deal.request,
+                    }))
+                    .reference(format!("deals:{id}"))
+                    .at(deal.at);
+                if let Some(work) = &deal.work {
+                    event = event.work(work.clone());
+                }
+                self.db.course().write(event);
+            })
     }
 
     /// The deals asked for, the newest first.
@@ -230,7 +271,7 @@ impl Deals {
             let mut statement = c.prepare(
                 "SELECT id, at, seat, via, provider, model, place, reason, request, work, part, tokens_in, tokens_out,
                         tokens_cache_read, tokens_cache_write, rounds, ms, usd_micro, price, billing, outcome, checked,
-                        key
+                        key, course
                  FROM model_deals
                  WHERE (?1 IS NULL OR at >= ?1) AND (?2 IS NULL OR at < ?2) AND (?3 IS NULL OR seat = ?3)
                    AND (?4 IS NULL OR work = ?4)
@@ -400,6 +441,7 @@ fn deal_of(row: &Row<'_>) -> rusqlite::Result<Deal> {
         outcome: row.get(20)?,
         check: row.get(21)?,
         key: row.get(22)?,
+        course: row.get(23)?,
     })
 }
 
@@ -436,6 +478,7 @@ mod tests {
             outcome: "ok".into(),
             check: None,
             key: None,
+            course: None,
         }
     }
 

@@ -1,591 +1,976 @@
-//! The language packs of the talk: the words that depend on the language, one file per language. The assistant of a
-//! talk without a station — its name, who it is and how it speaks on a computer (docs/plans/mic-mode.md, «Подсказка
-//! без колонки») — and the talk layer's words (docs/plans/audio-interface.md, «Правила работы и пакет языка»): the
-//! block «Сейчас», the ready phrases of the works, the words its rules catch. The frame knows no words: whatever a
-//! rule or a phrase says comes from here. The ready phrases are impersonal or in the future tense — the character may
-//! be of any gender and have any name. A language without a pack takes the Russian one: the household's first
-//! language.
+//! The language packs of the talk: the words that depend on the language, one file per language
+//! (`gateway/locales/talk/<code>.json`, docs/plans/multilingual-speech.md, «Talk packs into the format»). The
+//! assistant of a talk without a station — its name, who it is and how it speaks on a computer (docs/plans/mic-mode.md,
+//! «Подсказка без колонки») — and the talk layer's words (docs/plans/audio-interface.md, «Правила работы и пакет
+//! языка»): the block «Сейчас», the ready phrases of the works, the words its rules catch. The frame knows no words:
+//! whatever a rule or a phrase says comes from here. The ready phrases are impersonal or in the future tense — the
+//! character may be of any gender and have any name.
+//!
+//! `ru` and `en` are built in; every other language comes from our server through the packs' foundation
+//! (`duowave_base::locale::packs`). A language without a pack takes the English one (the fallback of
+//! `docs/plans/i18n.md`). A pack is read into the structs below (`leak.rs`) and checked (`check.rs`): every pattern
+//! compiles and names only the groups the talk reads, every example is taken by its own rule, the numbers' forms cover
+//! the language, every template has the English pack's slots.
 
-mod en;
-mod ru;
+mod check;
+mod leak;
 
+use std::collections::BTreeMap;
+use std::sync::Once;
+
+use crate::locale::packs::{self, Kind, Parsed, Spec};
 use crate::memory::text::Lang;
+use leak::{words, Leak};
 
-pub struct Pack {
-    /// The built-in assistant's name where no station gives it one.
-    pub name: &'static str,
-    /// The built-in assistant's card in the panel.
-    pub description: &'static str,
-    /// Who the built-in assistant is: the first line of its prompt, before its regulators' lines.
-    pub persona: &'static str,
-    /// How any character speaks on a computer: every answer is said aloud, the microphone opens by the button.
-    pub voice_rules: &'static [&'static str],
-    /// What a computer has not: said after the rules.
-    pub here: &'static str,
-    /// The talk layer's words: the works.
-    pub work: &'static WorkWords,
-    /// MagicPlace by voice (talk/store.rs).
-    pub store: &'static StoreWords,
-    /// The chat by voice: projects made, named and asked about (talk/chat.rs).
-    pub chat: &'static ChatWords,
-    /// The files attached at the chat's line, as the model's question carries them (talk/attach.rs).
-    pub files: &'static FileWords,
-    /// Said when an answer broke off on an error, before the door's `end` (talk/thinking.rs): the details are the
-    /// panel's.
-    pub failed: &'static str,
-}
+/// The highest talk pack format this build reads.
+pub const FORMAT: u32 = 1;
 
-/// The files of a message in the model's question (talk/attach.rs, docs/plans/chat-attach.md, 3.3). `{name}` — the
-/// file's name, `{place}` — where it lies in the home folder (`Projects/Ремонт/смета.csv`).
-pub struct FileWords {
-    /// The head of a file's text: `{name} {place}`.
-    pub text: &'static str,
-    /// A PDF without a text layer: `{name} {place}`.
-    pub scan: &'static str,
-    /// A picture the model does not see. `{name} {place}`.
-    pub picture: &'static str,
-    /// A picture that goes to the model with the message (it sees pictures). `{name} {place}`.
-    pub picture_seen: &'static str,
-    /// Any other file: `{name} {place} {size}`.
-    pub other: &'static str,
-    /// A file whose text was not read: `{name} {place} {why}`.
-    pub unread: &'static str,
-    /// A file of a closed folder the person did not give to the model in the cloud: `{name} {place}`.
-    pub withheld: &'static str,
-    /// The end of a text cut by the limit: `{place}`.
-    pub cut: &'static str,
-    /// The question of a message of files without words.
-    pub only_files: &'static str,
-    /// The line of «Сейчас»: the chat's last files, `{list}` of «name (place)».
-    pub recent: &'static str,
-    /// The line of a work's brief before the files' places (in English: for the agents).
-    pub brief: &'static str,
-    /// A size's units and the mark of its fraction: («КБ», «МБ», ',').
-    pub units: (&'static str, &'static str, char),
-}
+/// The packs built in, by language code.
+const BUILT_IN: &[(&str, &str)] = &[
+    ("ru", include_str!("../../../../../gateway/locales/talk/ru.json")),
+    ("en", include_str!("../../../../../gateway/locales/talk/en.json")),
+];
 
-/// The chat by voice (talk/chat.rs, docs/plans/own-agent/home-agent.md, stage 8): regular expressions over the
-/// normalized phrase (as `RuleWords`), and what is said. Impersonal: the character may be of any gender and name.
-pub struct ChatWords {
-    /// «заведи проект переезд», «создай новый проект ремонт кухни»: `name`, none — the name is missing.
-    pub create: &'static [&'static str],
-    /// «что в проекте переезд», «как дела в проекте переезд»: `name`.
-    pub what: &'static [&'static str],
-    /// The words before a project's name that put a phrase into the project: «в проекте», «для проекта», «для». Each
-    /// as normalized words; the project's name follows them.
-    pub into: &'static [&'static str],
-    /// «что там у меня», «что меня ждёт»: the top row of «Сейчас» read aloud, its question open (stage 11).
-    pub now: &'static [&'static str],
-    /// «открой проекты», «покажи стол», «чат»: a place of the panel, as (`chat` | `projects` | `desk`, pattern). The
-    /// panel matches its own microphone's words itself; these are for the computer's own ear and a station's.
-    pub places: &'static [(&'static str, &'static str)],
-    pub say: ChatSay,
-}
+words! {
+    pub struct Pack {
+        /// The pack's language: its code, from the header.
+        pub language: &'static str,
+        /// The built-in assistant's name where no station gives it one.
+        pub name: &'static str,
+        /// The built-in assistant's card in the panel.
+        pub description: &'static str,
+        /// Who the built-in assistant is: the first line of its prompt, before its regulators' lines.
+        pub persona: &'static str,
+        /// How any character speaks on a computer: every answer is said aloud, the microphone opens by the button.
+        pub voice_rules: &'static [&'static str],
+        /// What a computer has not: said after the rules.
+        pub here: &'static str,
+        /// The talk layer's words: the works.
+        pub work: &'static WorkWords,
+        /// MagicPlace by voice (talk/store.rs).
+        pub store: &'static StoreWords,
+        /// The chat by voice: projects made, named and asked about (talk/chat.rs).
+        pub chat: &'static ChatWords,
+        /// The files attached at the chat's line, as the model's question carries them (talk/attach.rs).
+        pub files: &'static FileWords,
+        /// Said when an answer broke off on an error, before the door's `end` (talk/thinking.rs): the details are the
+        /// panel's.
+        pub failed: &'static str,
+        /// Phrases each rule takes, by the rule's path (`check.rs`).
+        pub examples: Examples,
+    }
 
-/// What the chat says by voice.
-pub struct ChatSay {
-    /// `{title}`: the project is made.
-    pub created: &'static str,
-    /// `{title}`: there is one by that name.
-    pub exists: &'static str,
-    /// Asked to make one with no name.
-    pub unnamed: &'static str,
-    /// `{title}`: no project by that name.
-    pub unknown: &'static str,
-    /// `{title}`: nothing waits in it, nothing goes on.
-    pub quiet: &'static str,
-    /// `{title} {list}`: what waits for the person in it.
-    pub waiting: &'static str,
-    /// `{title} {list}`: what goes on in it.
-    pub going: &'static str,
-    /// The project was not made.
-    pub failed: &'static str,
-    /// `{title} {line}`: the top row of «Сейчас», the work's question after it.
-    pub top: &'static str,
-    /// `{list}`: nothing waits for the person, this goes on.
-    pub only_going: &'static str,
-    /// Nothing waits, nothing goes on.
-    pub nothing: &'static str,
-    /// `{place}`: the open panels went to a place.
-    pub opened: &'static str,
-    /// The places as `opened` names them: (`chat` | `projects` | `desk`, words).
-    pub places: &'static [(&'static str, &'static str)],
-    /// A place asked for while no panel is open.
-    pub no_panel: &'static str,
-}
+    /// The files of a message in the model's question (talk/attach.rs, docs/plans/chat-attach.md, 3.3). `{name}` — the
+    /// file's name, `{place}` — where it lies in the home folder (`Projects/Ремонт/смета.csv`).
+    pub struct FileWords {
+        /// The head of a file's text: `{name} {place}`.
+        pub text: &'static str,
+        /// A PDF without a text layer: `{name} {place}`.
+        pub scan: &'static str,
+        /// A picture the model does not see. `{name} {place}`.
+        pub picture: &'static str,
+        /// A picture that goes to the model with the message (it sees pictures). `{name} {place}`.
+        pub picture_seen: &'static str,
+        /// Any other file: `{name} {place} {size}`.
+        pub other: &'static str,
+        /// A file whose text was not read: `{name} {place} {why}`.
+        pub unread: &'static str,
+        /// A file of a closed folder the person did not give to the model in the cloud: `{name} {place}`.
+        pub withheld: &'static str,
+        /// The end of a text cut by the limit: `{place}`.
+        pub cut: &'static str,
+        /// The question of a message of files without words.
+        pub only_files: &'static str,
+        /// The line of «Сейчас»: the chat's last files, `{list}` of «name (place)».
+        pub recent: &'static str,
+        /// The line of a work's brief before the files' places (in English: for the agents).
+        pub brief: &'static str,
+        /// A size's units and the mark of its fraction: («КБ», «МБ», ',').
+        pub units: (&'static str, &'static str, char),
+    }
 
-/// MagicPlace by voice (talk/store.rs, docs/plans/magicplace.md, «Голос»): regular expressions over the normalized
-/// phrase (as `RuleWords`), and what is said. The other names of a store — a phone's, the people's — are for the voice
-/// only, never shown: they are other companies' marks; the screen says MagicPlace. A recognizer may write them in
-/// Latin letters: those are a pack's words too.
-pub struct StoreWords {
-    /// «магазин», «открой плей маркет», «зайди в app store».
-    pub open: &'static [&'static str],
-    /// «поставь приложение лента», «установи ленту из магазина»: `name` — the store's, whatever the name.
-    pub install: &'static [&'static str],
-    /// «поставь персонажа артур»: `name`, a character — the store's, whatever the name.
-    pub character: &'static [&'static str],
-    /// «установи ленту», «скачай ленту»: `name` — the store's only when it names a package of the catalog
-    /// («установи будильник» is the alarm's); one installed here is «уже стоит».
-    pub install_maybe: &'static [&'static str],
-    /// «поставь ленту»: `name` — the store's only when it names a package of the catalog not installed here: «поставь»
-    /// also plays («поставь радио», «поставь сказку») and sets (a timer, an alarm).
-    pub put_maybe: &'static [&'static str],
-    /// «что обновилось», «есть обновления»: the new versions, and the question.
-    pub updates: &'static [&'static str],
-    /// «обнови всё»: updates at once, no question — it was asked.
-    pub update_all: &'static [&'static str],
-    /// «что нового в магазине».
-    pub new: &'static [&'static str],
-    pub say: StoreSay,
-}
+    /// The chat by voice (talk/chat.rs, docs/plans/own-agent/home-agent.md, stage 8): regular expressions over the
+    /// normalized phrase (as `RuleWords`), and what is said. Impersonal: the character may be of any gender and name.
+    pub struct ChatWords {
+        /// «заведи проект переезд», «создай новый проект ремонт кухни»: `name`, none — the name is missing.
+        pub create: &'static [&'static str],
+        /// «что в проекте переезд», «как дела в проекте переезд»: `name`.
+        pub what: &'static [&'static str],
+        /// The words before a project's name that put a phrase into the project: «в проекте», «для проекта», «для».
+        /// Each as normalized words; the project's name follows them.
+        pub into: &'static [&'static str],
+        /// «что там у меня», «что меня ждёт»: the top row of «Сейчас» read aloud, its question open (stage 11).
+        pub now: &'static [&'static str],
+        /// «открой проекты», «покажи стол», «чат»: a place of the panel, as (`chat` | `projects` | `desk`, pattern).
+        /// The panel matches its own microphone's words itself; these are for the computer's own ear and a station's.
+        pub places: &'static [(&'static str, &'static str)],
+        pub say: ChatSay,
+    }
 
-/// What MagicPlace says by voice. Impersonal: the character may be of any gender and name.
-pub struct StoreSay {
-    /// The store is open in the panel.
-    pub opened: &'static str,
-    /// No panel is open: where the store is.
-    pub where_is: &'static str,
-    /// `{title} {about} {downloads} {rights}`: the question before an install.
-    pub ask_install: &'static str,
-    /// `{list}`: what it will download, said after `about`.
-    pub downloads: &'static str,
-    /// `{title} {mb}`: one download, at once.
-    pub download_now: &'static str,
-    /// `{title} {mb}`: one download, at its first use.
-    pub download_later: &'static str,
-    /// Code asks its rights itself, in its window.
-    pub rights: &'static str,
-    /// `{title}`: installed.
-    pub installed: &'static str,
-    /// `{title} {why}`.
-    pub install_failed: &'static str,
-    /// The answer was «нет».
-    pub declined: &'static str,
-    /// `{title}`: it is here already.
-    pub already: &'static str,
-    /// `{title} {version}`: here already, and a newer version is out.
-    pub already_newer: &'static str,
-    /// After `already_newer`: the question.
-    pub update_one: &'static str,
-    /// `{title} {why}`: it does not go here.
-    pub not_here: &'static str,
-    /// `{name}`: the catalog has no such thing.
-    pub not_found: &'static str,
-    /// Said after `not_found` when the panel opened the store.
-    pub look_in_panel: &'static str,
-    /// `{title}`: installing by voice is off — the panel's window is open.
-    pub in_panel: &'static str,
-    /// `{title}`: installing by voice is off, and no panel is open.
-    pub in_panel_closed: &'static str,
-    /// No updates.
-    pub fresh: &'static str,
-    /// `{list}`: new versions here.
-    pub updates: &'static str,
-    /// After `updates`: the question.
-    pub update_all: &'static str,
-    /// After `updates` or `already_newer` when updating by voice is off: where to update.
-    pub update_in_panel: &'static str,
-    /// `{list}`: their new versions wait for a newer DuoWave.
-    pub waits: &'static str,
-    /// `{list}`: updated.
-    pub updated: &'static str,
-    /// `{list}`: not updated.
-    pub update_failed: &'static str,
-    /// Nothing new in a month.
-    pub nothing_new: &'static str,
-    /// `{list}`: what is new.
-    pub new: &'static str,
-    /// The catalog is off or not set up here.
-    pub catalog_off: &'static str,
-    /// Joins the last two of a list: « и ».
-    pub and: &'static str,
-    /// «мегабайт» in the forms a number takes (`SayWords::plural`): sizes are said in words, not «МБ».
-    pub megabytes: [&'static str; 3],
-    /// The quotes a title takes in a list: «Лента».
-    pub quotes: (&'static str, &'static str),
+    /// What the chat says by voice.
+    pub struct ChatSay {
+        /// `{title}`: the project is made.
+        pub created: &'static str,
+        /// `{title}`: there is one by that name.
+        pub exists: &'static str,
+        /// Asked to make one with no name.
+        pub unnamed: &'static str,
+        /// `{title}`: no project by that name.
+        pub unknown: &'static str,
+        /// `{title}`: nothing waits in it, nothing goes on.
+        pub quiet: &'static str,
+        /// `{title} {list}`: what waits for the person in it.
+        pub waiting: &'static str,
+        /// `{title} {list}`: what goes on in it.
+        pub going: &'static str,
+        /// The project was not made.
+        pub failed: &'static str,
+        /// `{title} {line}`: the top row of «Сейчас», the work's question after it.
+        pub top: &'static str,
+        /// `{list}`: nothing waits for the person, this goes on.
+        pub only_going: &'static str,
+        /// Nothing waits, nothing goes on.
+        pub nothing: &'static str,
+        /// `{place}`: the open panels went to a place.
+        pub opened: &'static str,
+        /// The places as `opened` names them: (`chat` | `projects` | `desk`, words).
+        pub places: &'static [(&'static str, &'static str)],
+        /// A place asked for while no panel is open.
+        pub no_panel: &'static str,
+    }
+
+    /// MagicPlace by voice (talk/store.rs, docs/plans/magicplace.md, «Голос»): regular expressions over the
+    /// normalized phrase (as `RuleWords`), and what is said. The other names of a store — a phone's, the people's — are
+    /// for the voice only, never shown: they are other companies' marks; the screen says MagicPlace. A recognizer may
+    /// write them in Latin letters: those are a pack's words too.
+    pub struct StoreWords {
+        /// «магазин», «открой плей маркет», «зайди в app store».
+        pub open: &'static [&'static str],
+        /// «поставь приложение лента», «установи ленту из магазина»: `name` — the store's, whatever the name.
+        pub install: &'static [&'static str],
+        /// «поставь персонажа артур»: `name`, a character — the store's, whatever the name.
+        pub character: &'static [&'static str],
+        /// «установи ленту», «скачай ленту»: `name` — the store's only when it names a package of the catalog
+        /// («установи будильник» is the alarm's); one installed here is «уже стоит».
+        pub install_maybe: &'static [&'static str],
+        /// «поставь ленту»: `name` — the store's only when it names a package of the catalog not installed here:
+        /// «поставь» also plays («поставь радио», «поставь сказку») and sets (a timer, an alarm).
+        pub put_maybe: &'static [&'static str],
+        /// «что обновилось», «есть обновления»: the new versions, and the question.
+        pub updates: &'static [&'static str],
+        /// «обнови всё»: updates at once, no question — it was asked.
+        pub update_all: &'static [&'static str],
+        /// «что нового в магазине».
+        pub new: &'static [&'static str],
+        /// Yandex's name as a phrase says it, a whole word: «Яндекс Маркет» is Yandex's to answer, not the store's.
+        pub yandex: &'static [&'static str],
+        pub say: StoreSay,
+    }
+
+    /// What MagicPlace says by voice. Impersonal: the character may be of any gender and name.
+    pub struct StoreSay {
+        /// The store is open in the panel.
+        pub opened: &'static str,
+        /// No panel is open: where the store is.
+        pub where_is: &'static str,
+        /// `{title} {about} {downloads} {rights}`: the question before an install.
+        pub ask_install: &'static str,
+        /// `{list}`: what it will download, said after `about`.
+        pub downloads: &'static str,
+        /// `{title} {mb}`: one download, at once.
+        pub download_now: &'static str,
+        /// `{title} {mb}`: one download, at its first use.
+        pub download_later: &'static str,
+        /// Code asks its rights itself, in its window.
+        pub rights: &'static str,
+        /// `{title}`: installed.
+        pub installed: &'static str,
+        /// `{title} {why}`.
+        pub install_failed: &'static str,
+        /// The answer was «нет».
+        pub declined: &'static str,
+        /// `{title}`: it is here already.
+        pub already: &'static str,
+        /// `{title} {version}`: here already, and a newer version is out.
+        pub already_newer: &'static str,
+        /// After `already_newer`: the question.
+        pub update_one: &'static str,
+        /// `{title} {why}`: it does not go here.
+        pub not_here: &'static str,
+        /// `{name}`: the catalog has no such thing.
+        pub not_found: &'static str,
+        /// Said after `not_found` when the panel opened the store.
+        pub look_in_panel: &'static str,
+        /// `{title}`: installing by voice is off — the panel's window is open.
+        pub in_panel: &'static str,
+        /// `{title}`: installing by voice is off, and no panel is open.
+        pub in_panel_closed: &'static str,
+        /// No updates.
+        pub fresh: &'static str,
+        /// `{list}`: new versions here.
+        pub updates: &'static str,
+        /// After `updates`: the question.
+        pub update_all: &'static str,
+        /// After `updates` or `already_newer` when updating by voice is off: where to update.
+        pub update_in_panel: &'static str,
+        /// `{list}`: their new versions wait for a newer DuoWave.
+        pub waits: &'static str,
+        /// `{list}`: updated.
+        pub updated: &'static str,
+        /// `{list}`: not updated.
+        pub update_failed: &'static str,
+        /// Nothing new in a month.
+        pub nothing_new: &'static str,
+        /// `{list}`: what is new.
+        pub new: &'static str,
+        /// The catalog is off or not set up here.
+        pub catalog_off: &'static str,
+        /// Joins the last two of a list: « и ».
+        pub and: &'static str,
+        /// A size in megabytes, said in words, not «МБ».
+        pub megabytes: Forms,
+        /// The quotes a title takes in a list: «Лента».
+        pub quotes: (&'static str, &'static str),
+    }
+
+    /// What the agent is doing now, in a few words.
+    pub struct DoingWords {
+        pub thinking: &'static str,
+        pub writing: &'static str,
+        pub reading: &'static str,
+        pub checking: &'static str,
+        pub trying: &'static str,
+        pub phrase: &'static str,
+        pub docs: &'static str,
+        pub journal: &'static str,
+    }
+
+    /// How a work ended, as the block says it after «—».
+    pub struct EndWords {
+        /// The thing is gone: removed from the desk and the drafts.
+        pub removed: &'static str,
+        pub desk: &'static str,
+        pub fitting: &'static str,
+        pub parked: &'static str,
+        pub declined: &'static str,
+        pub done: &'static str,
+        pub stopped: &'static str,
+        pub failed: &'static str,
+        pub interrupted: &'static str,
+        pub unfinished: &'static str,
+    }
+
+    /// The works' words. Templates take `{name}` slots (`fill`).
+    pub struct WorkWords {
+        /// The block's first line: what the brain is told to keep to itself unless asked.
+        pub head: &'static str,
+        /// A work's label in the block: `[р3]`.
+        pub label: &'static str,
+        /// «виджет», «навык», «игра», «тема».
+        pub faces: Faces,
+        /// A new thing's name until its maker names it: «Новый виджет» — never the request itself («Сделай часы
+        /// секундами» became a widget's name, live 14.11).
+        pub unnamed: Faces,
+        /// `{label} {face} {title}`: it waits in the queue.
+        pub queued: &'static str,
+        /// `{label} {face} {title} {since} {doing}`.
+        pub working: &'static str,
+        /// `{asks}`: what was asked and added, after a working line.
+        pub asked: &'static str,
+        /// `{text}`: one ask in its quotes.
+        pub ask: &'static str,
+        /// Before a note among the asks: «+ кнопка произношения».
+        pub added: &'static str,
+        /// `{label} {face} {title} {ago} {said}`: ready, its question not answered yet.
+        pub awaiting: &'static str,
+        /// `{label} {face} {title} {ago} {said}`: not finished, «Продолжить?» not answered.
+        pub unfinished: &'static str,
+        /// `{label} {face} {title} {ago}`: cut by a restart.
+        pub interrupted: &'static str,
+        /// Whether the result was said to the end.
+        pub said: &'static str,
+        pub unsaid: &'static str,
+        /// `{label} {face} {title} {end}`.
+        pub recent: &'static str,
+        pub ends: EndWords,
+        /// `{list}`: the apps that are on — installed and switched on; where their widgets stand on a screen the block
+        /// does not know (clean-path check 19.11: «на столе» was taken for «I see it on my desk»).
+        pub desk: &'static str,
+        /// After an app's name: its code runs on the home's Турбо, so it answers while the Турбо is on the line.
+        pub turbo: &'static str,
+        /// `{n}`: how many are on the desk when the list is cut.
+        pub more: &'static str,
+        pub door: &'static str,
+        /// `{text}`: what went to the chat without a sound lately (the outbox, docs/plans/always-on.md, section 5): the
+        /// brain may mention it when asked what happened.
+        pub written: &'static str,
+        /// `{n}`: a duration.
+        pub seconds: &'static str,
+        pub minutes: &'static str,
+        pub hours: &'static str,
+        pub days: &'static str,
+        pub doing: DoingWords,
+        /// The ready phrases of the works: said as they are, without a round of the model.
+        pub say: SayWords,
+        /// The background works' phrases (docs/plans/long-tools.md): a tool's call, an app's task.
+        pub background: BackgroundWords,
+        /// The works in folders (docs/plans/router-and-works.md, 10): an agent in a work folder.
+        pub folder: FolderWords,
+        /// The words the layer's rules catch (talk/rules.rs): regular expressions over the normalized phrase — lower
+        /// case, «ё» as «е», no punctuation. Named groups: `thing` (what it is about), `text` (the words added),
+        /// `what` (the face asked for), `ask` (the wish).
+        pub rules: RuleWords,
+        /// The work systems' phrases (docs/plans/work-systems.md, stage 3): Claude Code run by hand, bb, T3 Code.
+        pub system: SystemWords,
+        /// A handoff (docs/plans/course-and-lessons.md, section 3): the brief's parts and what is said around it.
+        pub handoff: HandoffWords,
+    }
+
+    /// A handoff's words. The brief's parts go to the next system in the work's language; the rest is said to the
+    /// person.
+    pub struct HandoffWords {
+        /// The heads of the brief's parts.
+        pub task: &'static str,
+        pub added: &'static str,
+        pub done: &'static str,
+        pub last: &'static str,
+        pub open: &'static str,
+        /// `{n} {files}`: the files changed.
+        pub files: &'static str,
+        pub no_files: &'static str,
+        /// `{counts}`: the oldest steps folded into counts, each `{n}` (edits also `{files}`).
+        pub folded: &'static str,
+        pub reads: &'static str,
+        pub edits: &'static str,
+        pub commands: &'static str,
+        pub searches: &'static str,
+        pub says: &'static str,
+        pub others: &'static str,
+        /// One step each: `{path}`, `{what}`, `{tool}`, `{command}`, `{why}`, `{text}`, `{outcome}`.
+        pub read: &'static str,
+        pub edited: &'static str,
+        pub searched: &'static str,
+        pub used: &'static str,
+        pub ran: &'static str,
+        pub ran_ok: &'static str,
+        pub ran_failed: &'static str,
+        pub retried: &'static str,
+        pub denied: &'static str,
+        pub run_ended: &'static str,
+        /// No steps were recorded: only the task, the words and the result are known.
+        pub no_steps: &'static str,
+        /// The marks of what was not seen: a model's guess, a system's own words.
+        pub guessed: &'static str,
+        pub told: &'static str,
+        /// `{text}`, `{why}`: what is open.
+        pub question: &'static str,
+        pub step: &'static str,
+        pub why: &'static str,
+        pub why_limit: &'static str,
+        pub why_budget: &'static str,
+        pub why_failed: &'static str,
+        pub why_unfinished: &'static str,
+        pub why_person: &'static str,
+        pub why_cut: &'static str,
+        pub why_handed: &'static str,
+        pub why_ended: &'static str,
+        /// The last part: what to do.
+        pub go_on: &'static str,
+        /// Native resume: `{ago}` since the work's last change, `{text}` the words added since.
+        pub resume_since: &'static str,
+        pub resume_added: &'static str,
+        /// Said to the person. `{system} {id}`: the left work's record.
+        pub left: &'static str,
+        /// `{system} {title}`: the same system goes on in its own session.
+        pub resumed: &'static str,
+        /// `{system}`: offered at a failed or unfinished end.
+        pub offer: &'static str,
+        /// `{title} {summary}`: a system's work ended unfinished.
+        pub unfinished: &'static str,
+        /// `{system}`: before a handoff into the cloud.
+        pub cloud_q: &'static str,
+        pub cloud_kept: &'static str,
+        /// «Нет» to the offer.
+        pub kept: &'static str,
+        /// No work to hand over: none in focus, none ended lately.
+        pub nothing: &'static str,
+        /// `{system}`: the work goes on there already.
+        pub same: &'static str,
+        /// `{system}`: a work with no folder goes on only with its own system.
+        pub no_folder: &'static str,
+        /// The head of a folder's lessons before a task or in a brief (memory/lessons.rs, `block_for`).
+        pub lessons: &'static str,
+    }
+
+    /// The work systems' phrases: `{system}` is the system's title, `{title}` the work's.
+    pub struct SystemWords {
+        /// In the block «Сейчас» (docs/plans/works-context.md, the index): a system's work as `{system}`, its marks in
+        /// brackets after it — begun outside, its folder `{place}`.
+        pub now_outside: &'static str,
+        pub now_place: &'static str,
+        /// The block's line of the projects, `{names}`: the folders the works were in.
+        pub now_projects: &'static str,
+        /// «{system} спрашивает: {what}. Разрешить?» — a question of rights, said aloud: it holds the work.
+        pub permission_q: &'static str,
+        /// «{system} спрашивает: {what}» — a question that is one already (it ends with «?»): an agent's yes or no.
+        pub asks_q: &'static str,
+        pub allowed: &'static str,
+        pub denied: &'static str,
+        /// A choice or words passed on to the system.
+        pub answered: &'static str,
+        /// A dangerous one is approved only by a tap (D3).
+        pub tap_only: &'static str,
+        pub admin_only: &'static str,
+        pub gone: &'static str,
+        /// A system that takes no words on the way.
+        pub no_tell: &'static str,
+        /// A system that cannot be stopped from here.
+        pub no_stop: &'static str,
+        /// The system refused the stop: `{system}`, `{title}`, `{why}` in its words.
+        pub not_stopped: &'static str,
+        /// «Следи за этой»: its end is said aloud.
+        pub watched: &'static str,
+        pub unwatched: &'static str,
+        /// A work given to a system (owner decision 8): `{folder}`, `{system}`, `{title}`.
+        pub started: &'static str,
+        /// The system has no place for the work folder.
+        pub no_place: &'static str,
+        /// A work of the same system goes on in the folder: `{title}`.
+        pub add_or_new: &'static str,
+        /// A task given to an agent of its own, with no folder (docs/plans/own-agent/first-version.md): `{system}`,
+        /// `{title}`.
+        pub given: &'static str,
+        /// Words to an agent's ended work go on as a new one: `{system}`, `{title}`.
+        pub follows: &'static str,
+        /// DuoWave's own agent after «Передала»: «агенту», «the agent», in the line's language (hand check 05.12:
+        /// «Передала the agent»).
+        pub agent_to: &'static str,
+        /// Only the home's admin gives an agent a task.
+        pub agent_admin_only: &'static str,
+        /// The household's voice, the admin's setting «Поручать агенту» at «Нельзя» (docs/plans/improvements.md, item
+        /// 1).
+        pub voice_no_agent: &'static str,
+        /// The household's voice at «Безопасное», a work in a folder asked.
+        pub voice_no_folder: &'static str,
+        /// The household's voice at «Безопасное» or «Нельзя», an agent's question of rights answered.
+        pub voice_no_permission: &'static str,
+    }
+
+    /// The background works' phrases: the frame is the gateway's, the result in it is the model's retelling.
+    pub struct BackgroundWords {
+        /// What a background work is in the block «Сейчас», in place of «виджет».
+        pub face: &'static str,
+        /// «Нет» to «Рассказать подробнее?».
+        pub fine: &'static str,
+        /// `{title}`: a background tool's call began.
+        pub started: &'static str,
+        /// `{title}`: it waits for a place (three go on).
+        pub queued: &'static str,
+        /// `{title}`: a paid run, asked first.
+        pub paid: &'static str,
+        /// «Нет» to the paid run.
+        pub not_run: &'static str,
+        /// `{title}`: an app's task began in a conversation.
+        pub task_started: &'static str,
+        /// `{title} {since} {step}`: how it goes.
+        pub working: &'static str,
+        /// What it is at when nothing more is known.
+        pub waiting_answer: &'static str,
+        /// `{title} {summary}`: done, with the retelling.
+        pub ready: &'static str,
+        /// `{title}`: done, nothing to retell.
+        pub ready_bare: &'static str,
+        /// `{title} {why}`: failed.
+        pub failed: &'static str,
+        /// After a cut retelling: the question.
+        pub more_q: &'static str,
+        /// No more to tell.
+        pub no_more: &'static str,
+        /// Words to a background call that runs already: a new call is the way.
+        pub no_add: &'static str,
+        /// What the model is asked for the retelling: `{title}`, `{lang}`.
+        pub summary_prompt: &'static str,
+        /// What the model is told when it goes on with a background call's result: `{title}`.
+        pub follow_prompt: &'static str,
+        /// The pack's language by its own name, for the retelling's `{lang}`: «русский», "English".
+        pub language: &'static str,
+        /// Why a background call ended unfinished: it ran out of its time.
+        pub too_long: &'static str,
+        /// The step of a call whose service is still at it.
+        pub still_working: &'static str,
+        /// The step of a call that is checked and its data fetched.
+        pub checking: &'static str,
+    }
+
+    /// The words of a work in a folder: its line of how it goes, its end and its questions. The agent is named in
+    /// plain words («Claude Code»), never as a thing of DuoWave's own.
+    pub struct FolderWords {
+        /// What it is in the block «Сейчас».
+        pub face: &'static str,
+        /// The same with its folder's name, `{folder}`.
+        pub face_in: &'static str,
+        /// A project card found by itself, before its first work: `{folder}`.
+        pub ask_found: &'static str,
+        /// «Нет» to it: the card is hidden, `{folder}`.
+        pub found_hidden: &'static str,
+        /// `{title} {folder}`: it began.
+        pub started: &'static str,
+        /// `{title} {folder}`: it waits for its turn (one work in folders at a time).
+        pub queued: &'static str,
+        /// `{title}`: words after its end went to the agent in the same session.
+        pub again: &'static str,
+        /// What it is at, from its journal: `{what}` — a file or a command.
+        pub reads: &'static str,
+        pub edits: &'static str,
+        pub runs: &'static str,
+        /// What a command does, said in words instead of the command (the live check of 05.12): tests, a build, the
+        /// dependencies, git.
+        pub runs_tests: &'static str,
+        pub runs_build: &'static str,
+        pub runs_install: &'static str,
+        pub runs_git: &'static str,
+        pub searches: &'static str,
+        pub fetches: &'static str,
+        pub thinks: &'static str,
+        pub writes: &'static str,
+        pub prepares: &'static str,
+        /// `{what}`: a check of the folder.
+        pub checks: &'static str,
+        pub hands: &'static str,
+        pub begins: &'static str,
+        /// `{until}`: a plan's limit holds it.
+        pub waits_until: &'static str,
+        pub waits: &'static str,
+        /// `{agent} {until}`: a plan's limit — wait or stop?
+        pub limit_q_until: &'static str,
+        pub limit_q: &'static str,
+        /// «Подождать» to the limit's question.
+        pub waiting: &'static str,
+        /// `{agent} {until} {choices}`: the limit's question with more than waiting and stopping (stage 5 of
+        /// docs/plans/work-systems.md): only what is possible now.
+        pub limit_q_choices: &'static str,
+        /// `{until}`: its part «до 15:00».
+        pub limit_until: &'static str,
+        /// `{title} {limit} {spent} {choices}`: the budget's question with more than adding and stopping.
+        pub budget_q_choices: &'static str,
+        /// The choices: «Подождать», «Добавить ещё {limit}», «остановить», «перейти на «{set}»», «передать {system}»,
+        /// and the word before the last one.
+        pub choice_wait: &'static str,
+        pub choice_raise: &'static str,
+        pub choice_stop: &'static str,
+        pub choice_switch: &'static str,
+        pub choice_hand: &'static str,
+        pub choice_or: &'static str,
+        /// `{set}`: the work goes on with a cheaper set.
+        pub switched: &'static str,
+        pub no_switch: &'static str,
+        /// `{system} {title}`: the work went to another system; here it stopped.
+        pub handed: &'static str,
+        /// `{name}`: no such system.
+        pub no_system: &'static str,
+        /// The head of what was done, given with the task to the other system.
+        pub handed_note: &'static str,
+        /// The words of a phrase that choose a set («сделай подешевле …»), taken out of the task: the cheapest, the
+        /// best.
+        pub set_economy: &'static [&'static str],
+        pub set_quality: &'static [&'static str],
+        /// The bundled sets' titles: «Экономно», «Обычно», «Качество».
+        pub set_titles: [&'static str; 3],
+        /// `{title} {limit} {spent}`: the budget's question before the next run — add as much again, or stop?
+        pub budget_q: &'static str,
+        /// `{limit}`: «добавить» to the budget's question.
+        pub budget_added: &'static str,
+        /// `{n}`: an amount of tokens.
+        pub tokens: &'static str,
+        /// What it is at while the budget's question waits.
+        pub waits_budget: &'static str,
+        /// `{branch}`: the result's parts.
+        pub branch: &'static str,
+        pub no_changes: &'static str,
+        pub checks_passed: &'static str,
+        /// `{command}`: the first check that failed.
+        pub checks_failed: &'static str,
+        pub checks_skipped: &'static str,
+        /// `{usd}`: the agent's own estimate; by a plan — what a key would have cost.
+        pub usd: &'static str,
+        pub usd_plan: &'static str,
+        pub price_unknown: &'static str,
+        /// `{why}`: the branch did not reach the folder.
+        pub not_fetched: &'static str,
+        /// `{title} {summary}`: done.
+        pub ready: &'static str,
+        /// `{title} {why} {summary}`: not finished.
+        pub unfinished: &'static str,
+        /// `{title} {why}`: failed.
+        pub failed: &'static str,
+        /// Why, in words: `{agent}`, `{why}` where they take it.
+        pub why_auth: &'static str,
+        pub why_billing: &'static str,
+        pub why_budget: &'static str,
+        /// `{agent}`: the regulator «Что может уходить из дома» keeps the agent's model in.
+        pub why_closed: &'static str,
+        pub why_turns: &'static str,
+        pub why_refused: &'static str,
+        pub why_limit: &'static str,
+        pub why_agent: &'static str,
+        pub why_folder: &'static str,
+        pub why_git: &'static str,
+        pub why_failed: &'static str,
+        /// `{why}`: the review's blocking remarks were not fixed in its rounds (stage 6 of
+        /// docs/plans/work-systems.md).
+        pub why_review: &'static str,
+        /// The review's part of «Готово»: no remarks; `{n}` remarks fixed after it.
+        pub review_clean: &'static str,
+        pub review_fixed: &'static str,
+        /// `{title} {plan}`: «с планом» — the plan, and «Делаю?».
+        pub plan_q: &'static str,
+        /// «Да» to the plan.
+        pub plan_go: &'static str,
+        /// What it is at while the plan waits for «да».
+        pub waits_plan: &'static str,
+        /// The words of a phrase that choose a way: «с проверкой», «сначала план».
+        pub way_review: &'static [&'static str],
+        pub way_plan: &'static [&'static str],
+        /// Said to the agent to go on in its session: after a restart, after a plan's limit.
+        pub resume_prompt: &'static str,
+        /// No helper does works in folders here.
+        pub no_computer: &'static str,
+        /// The work has nothing to go on with (its folder is gone).
+        pub no_again: &'static str,
+        /// After «Готово» with the agent's last message: «подробнее» reads it.
+        pub more_q: &'static str,
+        /// After «Готово» without one.
+        pub in_panel: &'static str,
+        /// Begun by voice (stage 5): only the home's admin may.
+        pub only_admin: &'static str,
+        /// No work folder was added yet.
+        pub no_folders: &'static str,
+        /// `{folders}`: more than one, none said — which?
+        pub which_folder: &'static str,
+        /// `{name} {folders}`: no folder by that name.
+        pub no_folder: &'static str,
+        /// `{name} {agents}`: no agent by that name.
+        pub no_agent: &'static str,
+        /// The beginnings of the words that make a phrase about a work folder («папке», «репозиторий»): it is read
+        /// first.
+        pub cues: &'static [&'static str],
+        /// A work's name when its task has no words to take one from.
+        pub untitled: &'static str,
+        /// The beginnings of the words an agent's last message speaks of commits by («коммит», «commit»): DuoWave
+        /// commits the change itself, so those sentences are not said.
+        pub commits: &'static [&'static str],
+        /// The words a task may keep at its head after «сначала план»: «потом», «then».
+        pub then: &'static [&'static str],
+        /// The words that give a task to a system named at its head: «дай bb: …», «give bb: …».
+        pub give: &'static [&'static str],
+    }
+
+    /// The rules' words.
+    pub struct RuleWords {
+        /// «как там виджет», «что с испанским», «долго еще»: how the work goes; `thing` when named.
+        pub status: &'static [&'static str],
+        /// «и еще кнопку…», «а также…»: words added to the thing in focus; `text`.
+        pub add: &'static [&'static str],
+        /// «примерить», «покажи виджет»; `thing`.
+        pub show: &'static [&'static str],
+        /// «на стол», «поставь испанский»; `thing`.
+        pub desk: &'static [&'static str],
+        /// «подробнее», «что ты сделала».
+        pub details: &'static [&'static str],
+        /// «отмени виджет», «останови испанский»; `thing`.
+        pub stop: &'static [&'static str],
+        /// «мастерская», «открой мастерскую».
+        pub door_open: &'static [&'static str],
+        /// «выйти из мастерской», «закрой мастерскую».
+        pub door_close: &'static [&'static str],
+        /// The door's words in any order and with a word or two more («зайди в мастерскую»).
+        pub door_open_any: Words,
+        /// The exit in any order and with a word or two more: the open door took «выйди из режима мастерской» for a
+        /// wish (live 14.11).
+        pub door_close_any: Words,
+        /// The old template «сделай виджет: …»: `what`, `ask`.
+        pub start: &'static [&'static str],
+        /// The words of things and the face each is (its place in `Faces`): «виджет», «игру», «приложение»…
+        pub things: &'static [(&'static str, usize)],
+        /// «мне», «нам»: whom a thing is made for, after «напиши».
+        pub for_us: &'static [&'static str],
+        /// The answers to the layer's question, said without the wake word.
+        pub answers: AnswerWords,
+        /// «следи за этой», «скажи, когда закончит»: a work begun outside is said aloud like ours; `thing` when named.
+        pub watch: &'static [&'static str],
+        /// «не следи», «хватит следить»: quiet again; `thing` when named.
+        pub unwatch: &'static [&'static str],
+        /// «запомни глянь значит как там»: one's own words (`words`) for what the pack's words name (`what`), stage 7.
+        pub learn: &'static [&'static str],
+        /// «передай эту работу Codex», «пусть дальше Claude»: the work in focus goes to another system (`to`), any
+        /// time (docs/plans/course-and-lessons.md, section 3).
+        pub hand_work: &'static [&'static str],
+        /// «продолжи вчерашнюю работу»: the last work goes on with its own system.
+        pub go_on: &'static [&'static str],
+    }
+
+    /// A command in any order of its words: every group has a word that begins with one of its stems, and at most
+    /// `extra` other words come with them («выйди из режима мастерской»: «выйд» and «мастерск», two more).
+    pub struct Words {
+        pub all: &'static [&'static [&'static str]],
+        pub extra: usize,
+    }
+
+    /// The answers to «На стол или примерить?», «Продолжить?», «Применить?», «Удалить черновик?»; what none of them
+    /// takes is not the question's: the phrase is read as any other.
+    pub struct AnswerWords {
+        /// «да», «на стол», «поставь».
+        pub yes: &'static [&'static str],
+        /// «примерить», «покажи».
+        pub fit: &'static [&'static str],
+        /// «нет», «потом».
+        pub no: &'static [&'static str],
+        /// «в черновики».
+        pub park: &'static [&'static str],
+        /// «подробнее».
+        pub details: &'static [&'static str],
+        /// «переделай…», «а слова сделай покрупнее»: `text`.
+        pub redo: &'static [&'static str],
+        /// «не надо», «удали».
+        pub drop: &'static [&'static str],
+        /// «новую», «другую»: to «Поправить … или новую?» — a new thing.
+        pub new: &'static [&'static str],
+        /// «подожди», «пусть ждёт»: to a work's «подождать или остановить?» — it waits.
+        pub wait: &'static [&'static str],
+        /// «остановить», «стоп»: to the same question, or to a work's budget question — it stops.
+        pub stop: &'static [&'static str],
+        /// «добавь», «добавить ещё»: to a work's «бюджет кончился: добавить ещё или остановить?» — as much again.
+        pub raise: &'static [&'static str],
+        /// «поправь», «эту»: to «Поправить … или новую?» — a new version of that thing.
+        pub edit: &'static [&'static str],
+        /// «перейди на экономно», «давай подешевле»: to a limit's question — the cheaper set offered.
+        pub switch: &'static [&'static str],
+        /// «передай bb»: to a limit's question — the work goes to that system (`to`).
+        pub hand: &'static [&'static str],
+        /// To «Какую: … или …?»: the first, the second, the third, the last named.
+        pub choices: [&'static str; 4],
+        /// To «Что-то ещё добавить?»: the words a «nothing to add» is made of — «нет», «не надо», «ничего», «так
+        /// оставь», «продолжай». A phrase of these words only lets the work go on.
+        pub enough: &'static [&'static str],
+        /// To «Что-то ещё добавить?»: the words of stopping (found in the phrase) — «останови», «отмени», «не делай».
+        pub halt: &'static [&'static str],
+        /// To «Что-то ещё добавить?»: a lone «да» — the person has something to add and is asked what.
+        pub add_yes: &'static [&'static str],
+        /// To «Что-то ещё добавить?»: words that only open an addition («да, …», «нет, …») and are left out of it.
+        pub lead: &'static [&'static str],
+    }
+
+    /// A word said with a number, in the forms the language's numbers take (the CLDR plural categories), `{n}` the
+    /// number: Russian `one`, `few`, `many`; English `one`, `other`.
+    pub struct Forms {
+        pub zero: Option<&'static str>,
+        pub one: Option<&'static str>,
+        pub two: Option<&'static str>,
+        pub few: Option<&'static str>,
+        pub many: Option<&'static str>,
+        pub other: Option<&'static str>,
+    }
+
+    /// A duration said aloud: the number with the unit in its form for that number.
+    pub struct SpokenUnits {
+        /// The pack's language, set by the reader: the forms follow its plural rules.
+        pub language: &'static str,
+        pub seconds: Forms,
+        pub minutes: Forms,
+        pub hours: Forms,
+    }
+
+    /// What a finished thing needs filled in, as a sentence after its line: «Нужен ключ Todoist.».
+    pub struct NeedsWords {
+        /// One need, `{title}`: the line of the first ending the title's first word ends with («мя», «а»); «» ends any
+        /// word. None ends it — the last line.
+        pub one: &'static [(&'static str, &'static str)],
+        /// More than one, `{list}`: the titles joined by `separator`.
+        pub many: &'static str,
+        pub separator: &'static str,
+        /// Whether a title begins with a small letter in the line: «Нужен ключ Todoist».
+        pub lower: bool,
+    }
+
+    /// The works' ready phrases. Impersonal or in the future tense: the character may be of any gender and name.
+    pub struct SayWords {
+        /// `{title}`: a new work began.
+        pub started: &'static str,
+        /// `{title}`: the same, the first time a day on a device — with how to add on the way, in the owner's words
+        /// (docs/plans/audio-interface.md, «Доводка после проверки руками 14.11», 6).
+        pub started_first: &'static str,
+        /// `{text}`: words added to the work going on.
+        pub noted: &'static str,
+        /// To «Что-то ещё добавить?» — a lone «да»: what to add.
+        pub extra_what: &'static str,
+        /// To «Что-то ещё добавить?» — «нет, не надо»: nothing to add, the work goes on.
+        pub going_on: &'static str,
+        /// `{title} {version}`: a new version of a finished thing began — which thing, which version: «непонятно,
+        /// правит ли она предыдущую» (live 14.11).
+        pub again: &'static str,
+        /// `{since} {doing}`: how the work goes.
+        pub working: &'static str,
+        /// `{title}`: the thing is ready.
+        pub ready: &'static str,
+        /// Nothing in work and nothing talked about lately.
+        pub nothing: &'static str,
+        /// `{title}`: stopped.
+        pub stopped: &'static str,
+        /// The workshop's door: open (a question), closed.
+        pub door_open: &'static str,
+        pub door_closed: &'static str,
+        /// `{title}`: a thing not in work any more was asked to stop.
+        pub not_going: &'static str,
+        /// The panel opened «Примерка»; no panel is open — the tile waits on the desk.
+        pub shown: &'static str,
+        pub tile_waits: &'static str,
+        /// `{system}`: a work system's work opened in the system itself; one that cannot show its works from here.
+        pub opened_in: &'static str,
+        pub no_open: &'static str,
+        /// In the drafts.
+        pub parked: &'static str,
+        /// Put on the desk only in the panel: its window is open, or the tile waits.
+        pub approve_open: &'static str,
+        pub approve_tile: &'static str,
+        /// Nothing more was said of it.
+        pub no_details: &'static str,
+        /// What to make, or what to add: the words were not heard.
+        pub what: &'static str,
+        /// A scrap of speech or a word that says nothing to do («Ос»): not a wish.
+        pub noise: &'static str,
+        /// «Сделать свою копию?» — no.
+        pub not_copied: &'static str,
+        /// `{title}`: the thing named is gone (deleted) — make it again?
+        pub gone: &'static str,
+        /// «Сделать заново?» — no.
+        pub not_remade: &'static str,
+        /// `{title}`: a run ended without changing the thing — not «готово».
+        pub unchanged_line: &'static str,
+        /// «На стол» while the thing is being made: it goes there once it is ready.
+        pub desk_later: &'static str,
+        /// The limit of a day: ten new things by voice.
+        pub enough: &'static str,
+        /// `{title}`: two go on already — this one waits in the queue and starts next.
+        pub queued_next: &'static str,
+        /// `{in} {title}`: a new one by voice once in two minutes — this one starts by itself in so long.
+        pub queued_in: &'static str,
+        /// `{title}`: how a work in the queue goes.
+        pub waiting: &'static str,
+        /// `{title}`: a thing alike of the last half hour — change it, or make a new one?
+        pub similar: &'static str,
+        /// `{words} {what}`: one's own words kept; `{what}`: a meaning not understood.
+        pub learned: &'static str,
+        pub not_learned: &'static str,
+        /// `{list}`: which of these; `or` joins them.
+        pub which: &'static str,
+        pub or: &'static str,
+        /// `{title}`: a built-in app is not changed — one's own copy?
+        pub built_in: &'static str,
+        /// `{why}`: it did not work out.
+        pub failed: &'static str,
+        /// The line of a finished work (docs/plans/audio-interface.md, «Честное «Готово»»): `{title}` and the parts
+        /// after it — what it needs, where it will go, the question.
+        pub ready_line: &'static str,
+        /// What it needs to be filled in: the needs' titles («ключ Todoist») into a sentence.
+        pub needs: NeedsWords,
+        /// `{hosts}`: the hosts it will reach that it did not before.
+        pub hosts: &'static str,
+        /// The question after a new thing is ready.
+        pub desk_or_fit: &'static str,
+        /// The question after a new theme is ready: a theme is applied, not put on the desk.
+        pub theme_or_fit: &'static str,
+        /// `{title}`: the run ended half-way.
+        pub unfinished_line: &'static str,
+        /// `{title}`: a stop of DuoWave cut the work (docs/plans/always-on.md, section 10).
+        pub cut_line: &'static str,
+        /// `{title}`: the run ended half-way because the model's thinking took its whole answer again.
+        pub overthought_line: &'static str,
+        /// `{title}`: it did not work out.
+        pub failed_line: &'static str,
+        /// `{title} {why}`: it did not work out for a plain cause the person can fix (one of the `why_*` below).
+        pub failed_why_line: &'static str,
+        /// The brain's key ran out of money (a 402, «insufficient_quota», «no credits»).
+        pub why_money: &'static str,
+        /// The brain hit its rate limit (a 429 without a word of money).
+        pub why_rate: &'static str,
+        /// The brain's key was refused or is missing (a 401, a 403).
+        pub why_key: &'static str,
+        /// `{title} {text}`: a new version of a thing on the desk — then «На столе.» when it went there at once, or the
+        /// question `apply` when it asks for more.
+        pub changed: &'static str,
+        pub apply: &'static str,
+        /// On the desk; on the desk but it waits for `{needs}` to be filled in — the panel's window open, or not.
+        pub on_desk: &'static str,
+        /// A theme put in by «да» / «применить»: the panel applies it (shell/theme-apply.ts).
+        pub theme_on: &'static str,
+        pub on_desk_needs_open: &'static str,
+        pub on_desk_needs_tile: &'static str,
+        /// Rights only the panel approves: its window is open, or the tile waits.
+        pub dangerous_open: &'static str,
+        pub dangerous_tile: &'static str,
+        /// «нет» after the question: it stays to be tried on.
+        pub kept: &'static str,
+        /// `{title} {ask}`: the question of a work nobody answered, asked once more after the device's next talk
+        /// (docs/plans/audio-interface-2.md, «К3»).
+        pub remind: &'static str,
+        /// «удали»: asked first; deleted; kept.
+        pub delete_q: &'static str,
+        pub deleted: &'static str,
+        pub not_deleted: &'static str,
+        /// The wish of a run that finishes what the last one left: «доделай и проверь».
+        pub finish_brief: &'static str,
+        /// The constant phrases kept ahead in the household's own voice (src/speech/tts/phrase_cache.rs): a layer's
+        /// line that begins with one says it at once.
+        pub kept_ahead: &'static [&'static str],
+        /// A duration aloud.
+        pub units: SpokenUnits,
+    }
 }
 
 /// The faces of a thing the workshop makes, in the order of `talk::works::Face`: a widget, a skill, a game, a theme.
 pub type Faces = [&'static str; 4];
 
-/// What the agent is doing now, in a few words.
-pub struct DoingWords {
-    pub thinking: &'static str,
-    pub writing: &'static str,
-    pub reading: &'static str,
-    pub checking: &'static str,
-    pub trying: &'static str,
-    pub phrase: &'static str,
-    pub docs: &'static str,
-    pub journal: &'static str,
+/// The phrases each rule takes, by the rule's path (`work.rules.status`, `chat.places.desk`,
+/// `work.rules.answers.choices.0`), written as the rules read them: lower case, «ё» as «е», no punctuation, an
+/// apostrophe as a space.
+pub struct Examples(pub BTreeMap<String, Vec<String>>);
+
+impl Leak for Examples {
+    type Owned = Option<BTreeMap<String, Vec<String>>>;
+    fn leak(owned: Self::Owned) -> Result<Self, String> {
+        Ok(Examples(owned.unwrap_or_default()))
+    }
 }
 
-/// How a work ended, as the block says it after «—».
-pub struct EndWords {
-    /// The thing is gone: removed from the desk and the drafts.
-    pub removed: &'static str,
-    pub desk: &'static str,
-    pub fitting: &'static str,
-    pub parked: &'static str,
-    pub declined: &'static str,
-    pub done: &'static str,
-    pub stopped: &'static str,
-    pub failed: &'static str,
-    pub interrupted: &'static str,
-    pub unfinished: &'static str,
-}
-
-/// The works' words. Templates take `{name}` slots (`fill`).
-pub struct WorkWords {
-    /// The block's first line: what the brain is told to keep to itself unless asked.
-    pub head: &'static str,
-    /// A work's label in the block: `[р3]`.
-    pub label: &'static str,
-    /// «виджет», «навык», «игра», «тема».
-    pub faces: Faces,
-    /// A new thing's name until its maker names it: «Новый виджет» — never the request itself («Сделай часы
-    /// секундами» became a widget's name, live 14.11).
-    pub unnamed: Faces,
-    /// `{label} {face} {title}`: it waits in the queue.
-    pub queued: &'static str,
-    /// `{label} {face} {title} {since} {doing}`.
-    pub working: &'static str,
-    /// `{asks}`: what was asked and added, after a working line.
-    pub asked: &'static str,
-    /// `{text}`: one ask in its quotes.
-    pub ask: &'static str,
-    /// Before a note among the asks: «+ кнопка произношения».
-    pub added: &'static str,
-    /// `{label} {face} {title} {ago} {said}`: ready, its question not answered yet.
-    pub awaiting: &'static str,
-    /// `{label} {face} {title} {ago} {said}`: not finished, «Продолжить?» not answered.
-    pub unfinished: &'static str,
-    /// `{label} {face} {title} {ago}`: cut by a restart.
-    pub interrupted: &'static str,
-    /// Whether the result was said to the end.
-    pub said: &'static str,
-    pub unsaid: &'static str,
-    /// `{label} {face} {title} {end}`.
-    pub recent: &'static str,
-    pub ends: EndWords,
-    /// `{list}`: the apps that are on — installed and switched on; where their widgets stand on a screen the block
-    /// does not know (clean-path check 19.11: «на столе» was taken for «I see it on my desk»).
-    pub desk: &'static str,
-    /// After an app's name: its code runs on the home's Турбо, so it answers while the Турбо is on the line.
-    pub turbo: &'static str,
-    /// `{n}`: how many are on the desk when the list is cut.
-    pub more: &'static str,
-    pub door: &'static str,
-    /// `{text}`: what went to the chat without a sound lately (the outbox, docs/plans/always-on.md, section 5): the
-    /// brain may mention it when asked what happened.
-    pub written: &'static str,
-    /// `{n}`: a duration.
-    pub seconds: &'static str,
-    pub minutes: &'static str,
-    pub hours: &'static str,
-    pub days: &'static str,
-    pub doing: DoingWords,
-    /// The ready phrases of the works: said as they are, without a round of the model.
-    pub say: SayWords,
-    /// The background works' phrases (docs/plans/long-tools.md): a tool's call, an app's task.
-    pub background: BackgroundWords,
-    /// The works in folders (docs/plans/router-and-works.md, 10): an agent in a work folder.
-    pub folder: FolderWords,
-    /// The words the layer's rules catch (talk/rules.rs): regular expressions over the normalized phrase — lower
-    /// case, «ё» as «е», no punctuation. Named groups: `thing` (what it is about), `text` (the words added), `what`
-    /// (the face asked for), `ask` (the wish).
-    pub rules: RuleWords,
-    /// The work systems' phrases (docs/plans/work-systems.md, stage 3): Claude Code run by hand, bb, T3 Code.
-    pub system: SystemWords,
-}
-
-/// The work systems' phrases: `{system}` is the system's title, `{title}` the work's.
-pub struct SystemWords {
-    /// In the block «Сейчас» (docs/plans/works-context.md, the index): a system's work as `{system}`, its marks in
-    /// brackets after it — begun outside, its folder `{place}`.
-    pub now_outside: &'static str,
-    pub now_place: &'static str,
-    /// The block's line of the projects, `{names}`: the folders the works were in.
-    pub now_projects: &'static str,
-    /// «{system} спрашивает: {what}. Разрешить?» — a question of rights, said aloud: it holds the work.
-    pub permission_q: &'static str,
-    /// «{system} спрашивает: {what}» — a question that is one already (it ends with «?»): an agent's yes or no.
-    pub asks_q: &'static str,
-    pub allowed: &'static str,
-    pub denied: &'static str,
-    /// A choice or words passed on to the system.
-    pub answered: &'static str,
-    /// A dangerous one is approved only by a tap (D3).
-    pub tap_only: &'static str,
-    pub admin_only: &'static str,
-    pub gone: &'static str,
-    /// A system that takes no words on the way.
-    pub no_tell: &'static str,
-    /// A system that cannot be stopped from here.
-    pub no_stop: &'static str,
-    /// The system refused the stop: `{system}`, `{title}`, `{why}` in its words.
-    pub not_stopped: &'static str,
-    /// «Следи за этой»: its end is said aloud.
-    pub watched: &'static str,
-    pub unwatched: &'static str,
-    /// A work given to a system (owner decision 8): `{folder}`, `{system}`, `{title}`.
-    pub started: &'static str,
-    /// The system has no place for the work folder.
-    pub no_place: &'static str,
-    /// A work of the same system goes on in the folder: `{title}`.
-    pub add_or_new: &'static str,
-    /// A task given to an agent of its own, with no folder (docs/plans/own-agent/first-version.md): `{system}`,
-    /// `{title}`.
-    pub given: &'static str,
-    /// Words to an agent's ended work go on as a new one: `{system}`, `{title}`.
-    pub follows: &'static str,
-    /// DuoWave's own agent after «Передала»: «агенту», «the agent», in the line's language (hand check 05.12: «Передала
-    /// the agent»).
-    pub agent_to: &'static str,
-    /// Only the home's admin gives an agent a task.
-    pub agent_admin_only: &'static str,
-    /// The household's voice, the admin's setting «Поручать агенту» at «Нельзя» (docs/plans/improvements.md, item 1).
-    pub voice_no_agent: &'static str,
-    /// The household's voice at «Безопасное», a work in a folder asked.
-    pub voice_no_folder: &'static str,
-    /// The household's voice at «Безопасное» or «Нельзя», an agent's question of rights answered.
-    pub voice_no_permission: &'static str,
-}
-
-/// The background works' phrases: the frame is the gateway's, the result in it is the model's retelling.
-pub struct BackgroundWords {
-    /// What a background work is in the block «Сейчас», in place of «виджет».
-    pub face: &'static str,
-    /// «Нет» to «Рассказать подробнее?».
-    pub fine: &'static str,
-    /// `{title}`: a background tool's call began.
-    pub started: &'static str,
-    /// `{title}`: it waits for a place (three go on).
-    pub queued: &'static str,
-    /// `{title}`: a paid run, asked first.
-    pub paid: &'static str,
-    /// «Нет» to the paid run.
-    pub not_run: &'static str,
-    /// `{title}`: an app's task began in a conversation.
-    pub task_started: &'static str,
-    /// `{title} {since} {step}`: how it goes.
-    pub working: &'static str,
-    /// What it is at when nothing more is known.
-    pub waiting_answer: &'static str,
-    /// `{title} {summary}`: done, with the retelling.
-    pub ready: &'static str,
-    /// `{title}`: done, nothing to retell.
-    pub ready_bare: &'static str,
-    /// `{title} {why}`: failed.
-    pub failed: &'static str,
-    /// After a cut retelling: the question.
-    pub more_q: &'static str,
-    /// No more to tell.
-    pub no_more: &'static str,
-    /// Words to a background call that runs already: a new call is the way.
-    pub no_add: &'static str,
-    /// What the model is asked for the retelling: `{title}`, `{lang}`.
-    pub summary_prompt: &'static str,
-    /// What the model is told when it goes on with a background call's result: `{title}`.
-    pub follow_prompt: &'static str,
-}
-
-/// The words of a work in a folder: its line of how it goes, its end and its questions. The agent is named in plain
-/// words («Claude Code»), never as a thing of DuoWave's own.
-pub struct FolderWords {
-    /// What it is in the block «Сейчас».
-    pub face: &'static str,
-    /// The same with its folder's name, `{folder}`.
-    pub face_in: &'static str,
-    /// A project card found by itself, before its first work: `{folder}`.
-    pub ask_found: &'static str,
-    /// «Нет» to it: the card is hidden, `{folder}`.
-    pub found_hidden: &'static str,
-    /// `{title} {folder}`: it began.
-    pub started: &'static str,
-    /// `{title} {folder}`: it waits for its turn (one work in folders at a time).
-    pub queued: &'static str,
-    /// `{title}`: words after its end went to the agent in the same session.
-    pub again: &'static str,
-    /// What it is at, from its journal: `{what}` — a file or a command.
-    pub reads: &'static str,
-    pub edits: &'static str,
-    pub runs: &'static str,
-    /// What a command does, said in words instead of the command (the live check of 05.12): tests, a build, the
-    /// dependencies, git.
-    pub runs_tests: &'static str,
-    pub runs_build: &'static str,
-    pub runs_install: &'static str,
-    pub runs_git: &'static str,
-    pub searches: &'static str,
-    pub fetches: &'static str,
-    pub thinks: &'static str,
-    pub writes: &'static str,
-    pub prepares: &'static str,
-    /// `{what}`: a check of the folder.
-    pub checks: &'static str,
-    pub hands: &'static str,
-    pub begins: &'static str,
-    /// `{until}`: a plan's limit holds it.
-    pub waits_until: &'static str,
-    pub waits: &'static str,
-    /// `{agent} {until}`: a plan's limit — wait or stop?
-    pub limit_q_until: &'static str,
-    pub limit_q: &'static str,
-    /// «Подождать» to the limit's question.
-    pub waiting: &'static str,
-    /// `{agent} {until} {choices}`: the limit's question with more than waiting and stopping (stage 5 of
-    /// docs/plans/work-systems.md): only what is possible now.
-    pub limit_q_choices: &'static str,
-    /// `{until}`: its part «до 15:00».
-    pub limit_until: &'static str,
-    /// `{title} {limit} {spent} {choices}`: the budget's question with more than adding and stopping.
-    pub budget_q_choices: &'static str,
-    /// The choices: «Подождать», «Добавить ещё {limit}», «остановить», «перейти на «{set}»», «передать {system}», and the
-    /// word before the last one.
-    pub choice_wait: &'static str,
-    pub choice_raise: &'static str,
-    pub choice_stop: &'static str,
-    pub choice_switch: &'static str,
-    pub choice_hand: &'static str,
-    pub choice_or: &'static str,
-    /// `{set}`: the work goes on with a cheaper set.
-    pub switched: &'static str,
-    pub no_switch: &'static str,
-    /// `{system} {title}`: the work went to another system; here it stopped.
-    pub handed: &'static str,
-    /// `{name}`: no such system.
-    pub no_system: &'static str,
-    /// The head of what was done, given with the task to the other system.
-    pub handed_note: &'static str,
-    /// The words of a phrase that choose a set («сделай подешевле …»), taken out of the task: the cheapest, the best.
-    pub set_economy: &'static [&'static str],
-    pub set_quality: &'static [&'static str],
-    /// The bundled sets' titles: «Экономно», «Обычно», «Качество».
-    pub set_titles: [&'static str; 3],
-    /// `{title} {limit} {spent}`: the budget's question before the next run — add as much again, or stop?
-    pub budget_q: &'static str,
-    /// `{limit}`: «добавить» to the budget's question.
-    pub budget_added: &'static str,
-    /// `{n}`: an amount of tokens.
-    pub tokens: &'static str,
-    /// What it is at while the budget's question waits.
-    pub waits_budget: &'static str,
-    /// `{branch}`: the result's parts.
-    pub branch: &'static str,
-    pub no_changes: &'static str,
-    pub checks_passed: &'static str,
-    /// `{command}`: the first check that failed.
-    pub checks_failed: &'static str,
-    pub checks_skipped: &'static str,
-    /// `{usd}`: the agent's own estimate; by a plan — what a key would have cost.
-    pub usd: &'static str,
-    pub usd_plan: &'static str,
-    pub price_unknown: &'static str,
-    /// `{why}`: the branch did not reach the folder.
-    pub not_fetched: &'static str,
-    /// `{title} {summary}`: done.
-    pub ready: &'static str,
-    /// `{title} {why} {summary}`: not finished.
-    pub unfinished: &'static str,
-    /// `{title} {why}`: failed.
-    pub failed: &'static str,
-    /// Why, in words: `{agent}`, `{why}` where they take it.
-    pub why_auth: &'static str,
-    pub why_billing: &'static str,
-    pub why_budget: &'static str,
-    /// `{agent}`: the regulator «Что может уходить из дома» keeps the agent's model in.
-    pub why_closed: &'static str,
-    pub why_turns: &'static str,
-    pub why_refused: &'static str,
-    pub why_limit: &'static str,
-    pub why_agent: &'static str,
-    pub why_folder: &'static str,
-    pub why_git: &'static str,
-    pub why_failed: &'static str,
-    /// `{why}`: the review's blocking remarks were not fixed in its rounds (stage 6 of docs/plans/work-systems.md).
-    pub why_review: &'static str,
-    /// The review's part of «Готово»: no remarks; `{n}` remarks fixed after it.
-    pub review_clean: &'static str,
-    pub review_fixed: &'static str,
-    /// `{title} {plan}`: «с планом» — the plan, and «Делаю?».
-    pub plan_q: &'static str,
-    /// «Да» to the plan.
-    pub plan_go: &'static str,
-    /// What it is at while the plan waits for «да».
-    pub waits_plan: &'static str,
-    /// The words of a phrase that choose a way: «с проверкой», «сначала план».
-    pub way_review: &'static [&'static str],
-    pub way_plan: &'static [&'static str],
-    /// Said to the agent to go on in its session: after a restart, after a plan's limit.
-    pub resume_prompt: &'static str,
-    /// No helper does works in folders here.
-    pub no_computer: &'static str,
-    /// The work has nothing to go on with (its folder is gone).
-    pub no_again: &'static str,
-    /// After «Готово» with the agent's last message: «подробнее» reads it.
-    pub more_q: &'static str,
-    /// After «Готово» without one.
-    pub in_panel: &'static str,
-    /// Begun by voice (stage 5): only the home's admin may.
-    pub only_admin: &'static str,
-    /// No work folder was added yet.
-    pub no_folders: &'static str,
-    /// `{folders}`: more than one, none said — which?
-    pub which_folder: &'static str,
-    /// `{name} {folders}`: no folder by that name.
-    pub no_folder: &'static str,
-    /// `{name} {agents}`: no agent by that name.
-    pub no_agent: &'static str,
-    /// The beginnings of the words that make a phrase about a work folder («папке», «репозиторий»): it is read first.
-    pub cues: &'static [&'static str],
-}
-
-/// The rules' words.
-pub struct RuleWords {
-    /// «как там виджет», «что с испанским», «долго еще»: how the work goes; `thing` when named.
-    pub status: &'static [&'static str],
-    /// «и еще кнопку…», «а также…»: words added to the thing in focus; `text`.
-    pub add: &'static [&'static str],
-    /// «примерить», «покажи виджет»; `thing`.
-    pub show: &'static [&'static str],
-    /// «на стол», «поставь испанский»; `thing`.
-    pub desk: &'static [&'static str],
-    /// «подробнее», «что ты сделала».
-    pub details: &'static [&'static str],
-    /// «отмени виджет», «останови испанский»; `thing`.
-    pub stop: &'static [&'static str],
-    /// «мастерская», «открой мастерскую».
-    pub door_open: &'static [&'static str],
-    /// «выйти из мастерской», «закрой мастерскую».
-    pub door_close: &'static [&'static str],
-    /// The door's words in any order and with a word or two more («зайди в мастерскую»).
-    pub door_open_any: Words,
-    /// The exit in any order and with a word or two more: the open door took «выйди из режима мастерской» for a wish
-    /// (live 14.11).
-    pub door_close_any: Words,
-    /// The old template «сделай виджет: …»: `what`, `ask`.
-    pub start: &'static [&'static str],
-    /// The words of things and the face each is (its place in `Faces`): «виджет», «игру», «приложение»…
-    pub things: &'static [(&'static str, usize)],
-    /// «мне», «нам»: whom a thing is made for, after «напиши».
-    pub for_us: &'static [&'static str],
-    /// The answers to the layer's question, said without the wake word.
-    pub answers: AnswerWords,
-    /// «следи за этой», «скажи, когда закончит»: a work begun outside is said aloud like ours; `thing` when named.
-    pub watch: &'static [&'static str],
-    /// «не следи», «хватит следить»: quiet again; `thing` when named.
-    pub unwatch: &'static [&'static str],
-    /// «запомни глянь значит как там»: one's own words (`words`) for what the pack's words name (`what`), stage 7.
-    pub learn: &'static [&'static str],
-}
-
-/// A command in any order of its words: every group has a word that begins with one of its stems, and at most `extra`
-/// other words come with them («выйди из режима мастерской»: «выйд» and «мастерск», two more).
-pub struct Words {
-    pub all: &'static [&'static [&'static str]],
-    pub extra: usize,
+impl Pack {
+    /// A pack's text read: every field there and no other, every pattern compiling and naming only the groups the
+    /// talk reads, every template with the English pack's slots. The examples and the forms are checked apart
+    /// (`check`).
+    pub fn read(text: &str) -> Result<Pack, String> {
+        let mut object: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(text).map_err(|error| error.to_string())?;
+        // The header is the foundation's.
+        for key in ["version", "format", "status"] {
+            object.remove(key);
+        }
+        let language =
+            object.get("language").and_then(serde_json::Value::as_str).ok_or("language: missing")?.to_string();
+        if let Some(units) = object
+            .get_mut("work")
+            .and_then(|work| work.get_mut("say"))
+            .and_then(|say| say.get_mut("units"))
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            units.insert("language".into(), serde_json::Value::String(language));
+        }
+        check::slots(
+            &object,
+            BUILT_IN.iter().find(|(code, _)| *code == crate::locale::FALLBACK).map(|(_, text)| *text),
+        )?;
+        let pack = <Pack as Leak>::leak(object)?;
+        check::patterns(&pack)?;
+        Ok(pack)
+    }
 }
 
 impl Words {
@@ -605,191 +990,51 @@ impl Words {
     }
 }
 
-/// The answers to «На стол или примерить?», «Продолжить?», «Применить?», «Удалить черновик?»; what none of them takes
-/// is not the question's: the phrase is read as any other.
-pub struct AnswerWords {
-    /// «да», «на стол», «поставь».
-    pub yes: &'static [&'static str],
-    /// «примерить», «покажи».
-    pub fit: &'static [&'static str],
-    /// «нет», «потом».
-    pub no: &'static [&'static str],
-    /// «в черновики».
-    pub park: &'static [&'static str],
-    /// «подробнее».
-    pub details: &'static [&'static str],
-    /// «переделай…», «а слова сделай покрупнее»: `text`.
-    pub redo: &'static [&'static str],
-    /// «не надо», «удали».
-    pub drop: &'static [&'static str],
-    /// «новую», «другую»: to «Поправить … или новую?» — a new thing.
-    pub new: &'static [&'static str],
-    /// «подожди», «пусть ждёт»: to a work's «подождать или остановить?» — it waits.
-    pub wait: &'static [&'static str],
-    /// «остановить», «стоп»: to the same question, or to a work's budget question — it stops.
-    pub stop: &'static [&'static str],
-    /// «добавь», «добавить ещё»: to a work's «бюджет кончился: добавить ещё или остановить?» — as much again.
-    pub raise: &'static [&'static str],
-    /// «поправь», «эту»: to «Поправить … или новую?» — a new version of that thing.
-    pub edit: &'static [&'static str],
-    /// «перейди на экономно», «давай подешевле»: to a limit's question — the cheaper set offered.
-    pub switch: &'static [&'static str],
-    /// «передай bb»: to a limit's question — the work goes to that system (`to`).
-    pub hand: &'static [&'static str],
-    /// To «Какую: … или …?»: the first, the second, the third, the last named.
-    pub choices: [&'static str; 4],
-    /// To «Что-то ещё добавить?»: the words a «nothing to add» is made of — «нет», «не надо», «ничего», «так оставь»,
-    /// «продолжай». A phrase of these words only lets the work go on.
-    pub enough: &'static [&'static str],
-    /// To «Что-то ещё добавить?»: the words of stopping (found in the phrase) — «останови», «отмени», «не делай».
-    pub halt: &'static [&'static str],
-    /// To «Что-то ещё добавить?»: a lone «да» — the person has something to add and is asked what.
-    pub add_yes: &'static [&'static str],
-    /// To «Что-то ещё добавить?»: words that only open an addition («да, …», «нет, …») and are left out of it.
-    pub lead: &'static [&'static str],
+impl Forms {
+    /// The form of a category: its own, else `other`, else `many`.
+    fn of(&self, category: &str) -> Option<&'static str> {
+        let own = match category {
+            "zero" => self.zero,
+            "one" => self.one,
+            "two" => self.two,
+            "few" => self.few,
+            "many" => self.many,
+            _ => self.other,
+        };
+        own.or(self.other).or(self.many)
+    }
+
+    /// `n` with its word in a language: «5 секунд», «1 second».
+    pub fn say(&self, language: &str, n: u64) -> String {
+        let form = self.of(crate::skills::commands::category(language, n)).unwrap_or("{n}");
+        form.replace("{n}", &n.to_string())
+    }
 }
 
-/// A duration said aloud: the number, then the unit in its form for that number (`plural`).
-pub struct SpokenUnits {
-    pub seconds: [&'static str; 3],
-    pub minutes: [&'static str; 3],
-    pub hours: [&'static str; 3],
-}
-
-/// The works' ready phrases. Impersonal or in the future tense: the character may be of any gender and name.
-pub struct SayWords {
-    /// `{title}`: a new work began.
-    pub started: &'static str,
-    /// `{title}`: the same, the first time a day on a device — with how to add on the way, in the owner's words
-    /// (docs/plans/audio-interface.md, «Доводка после проверки руками 14.11», 6).
-    pub started_first: &'static str,
-    /// `{text}`: words added to the work going on.
-    pub noted: &'static str,
-    /// To «Что-то ещё добавить?» — a lone «да»: what to add.
-    pub extra_what: &'static str,
-    /// To «Что-то ещё добавить?» — «нет, не надо»: nothing to add, the work goes on.
-    pub going_on: &'static str,
-    /// `{title} {version}`: a new version of a finished thing began — which thing, which version: «непонятно, правит ли
-    /// она предыдущую» (live 14.11).
-    pub again: &'static str,
-    /// `{since} {doing}`: how the work goes.
-    pub working: &'static str,
-    /// `{title}`: the thing is ready.
-    pub ready: &'static str,
-    /// Nothing in work and nothing talked about lately.
-    pub nothing: &'static str,
-    /// `{title}`: stopped.
-    pub stopped: &'static str,
-    /// The workshop's door: open (a question), closed.
-    pub door_open: &'static str,
-    pub door_closed: &'static str,
-    /// `{title}`: a thing not in work any more was asked to stop.
-    pub not_going: &'static str,
-    /// The panel opened «Примерка»; no panel is open — the tile waits on the desk.
-    pub shown: &'static str,
-    pub tile_waits: &'static str,
-    /// `{system}`: a work system's work opened in the system itself; one that cannot show its works from here.
-    pub opened_in: &'static str,
-    pub no_open: &'static str,
-    /// In the drafts.
-    pub parked: &'static str,
-    /// Put on the desk only in the panel: its window is open, or the tile waits.
-    pub approve_open: &'static str,
-    pub approve_tile: &'static str,
-    /// Nothing more was said of it.
-    pub no_details: &'static str,
-    /// What to make, or what to add: the words were not heard.
-    pub what: &'static str,
-    /// A scrap of speech or a word that says nothing to do («Ос»): not a wish.
-    pub noise: &'static str,
-    /// «Сделать свою копию?» — no.
-    pub not_copied: &'static str,
-    /// `{title}`: the thing named is gone (deleted) — make it again?
-    pub gone: &'static str,
-    /// «Сделать заново?» — no.
-    pub not_remade: &'static str,
-    /// `{title}`: a run ended without changing the thing — not «готово».
-    pub unchanged_line: &'static str,
-    /// «На стол» while the thing is being made: it goes there once it is ready.
-    pub desk_later: &'static str,
-    /// The limit of a day: ten new things by voice.
-    pub enough: &'static str,
-    /// `{title}`: two go on already — this one waits in the queue and starts next.
-    pub queued_next: &'static str,
-    /// `{in} {title}`: a new one by voice once in two minutes — this one starts by itself in so long.
-    pub queued_in: &'static str,
-    /// `{title}`: how a work in the queue goes.
-    pub waiting: &'static str,
-    /// `{title}`: a thing alike of the last half hour — change it, or make a new one?
-    pub similar: &'static str,
-    /// `{words} {what}`: one's own words kept; `{what}`: a meaning not understood.
-    pub learned: &'static str,
-    pub not_learned: &'static str,
-    /// `{list}`: which of these; `or` joins them.
-    pub which: &'static str,
-    pub or: &'static str,
-    /// `{title}`: a built-in app is not changed — one's own copy?
-    pub built_in: &'static str,
-    /// `{why}`: it did not work out.
-    pub failed: &'static str,
-    /// The line of a finished work (docs/plans/audio-interface.md, «Честное «Готово»»): `{title}` and the parts
-    /// after it — what it needs, where it will go, the question.
-    pub ready_line: &'static str,
-    /// What it needs to be filled in: the needs' titles («ключ Todoist») into a sentence.
-    pub needs: fn(&[String]) -> String,
-    /// `{hosts}`: the hosts it will reach that it did not before.
-    pub hosts: &'static str,
-    /// The question after a new thing is ready.
-    pub desk_or_fit: &'static str,
-    /// The question after a new theme is ready: a theme is applied, not put on the desk.
-    pub theme_or_fit: &'static str,
-    /// `{title}`: the run ended half-way.
-    pub unfinished_line: &'static str,
-    /// `{title}`: a stop of DuoWave cut the work (docs/plans/always-on.md, section 10).
-    pub cut_line: &'static str,
-    /// `{title}`: the run ended half-way because the model's thinking took its whole answer again.
-    pub overthought_line: &'static str,
-    /// `{title}`: it did not work out.
-    pub failed_line: &'static str,
-    /// `{title} {why}`: it did not work out for a plain cause the person can fix (one of the `why_*` below).
-    pub failed_why_line: &'static str,
-    /// The brain's key ran out of money (a 402, «insufficient_quota», «no credits»).
-    pub why_money: &'static str,
-    /// The brain hit its rate limit (a 429 without a word of money).
-    pub why_rate: &'static str,
-    /// The brain's key was refused or is missing (a 401, a 403).
-    pub why_key: &'static str,
-    /// `{title} {text}`: a new version of a thing on the desk — then «На столе.» when it went there at once, or the
-    /// question `apply` when it asks for more.
-    pub changed: &'static str,
-    pub apply: &'static str,
-    /// On the desk; on the desk but it waits for `{needs}` to be filled in — the panel's window open, or not.
-    pub on_desk: &'static str,
-    /// A theme put in by «да» / «применить»: the panel applies it (shell/theme-apply.ts).
-    pub theme_on: &'static str,
-    pub on_desk_needs_open: &'static str,
-    pub on_desk_needs_tile: &'static str,
-    /// Rights only the panel approves: its window is open, or the tile waits.
-    pub dangerous_open: &'static str,
-    pub dangerous_tile: &'static str,
-    /// «нет» after the question: it stays to be tried on.
-    pub kept: &'static str,
-    /// `{title} {ask}`: the question of a work nobody answered, asked once more after the device's next talk
-    /// (docs/plans/audio-interface-2.md, «К3»).
-    pub remind: &'static str,
-    /// «удали»: asked first; deleted; kept.
-    pub delete_q: &'static str,
-    pub deleted: &'static str,
-    pub not_deleted: &'static str,
-    /// The wish of a run that finishes what the last one left: «доделай и проверь».
-    pub finish_brief: &'static str,
-    /// The constant phrases kept ahead in the household's own voice (src/speech/tts/phrase_cache.rs): a layer's line
-    /// that begins with one says it at once.
-    pub kept_ahead: &'static [&'static str],
-    /// A duration aloud.
-    pub units: SpokenUnits,
-    /// Which form of a unit a number takes: 0 — one, 1 — few, 2 — many.
-    pub plural: fn(u64) -> usize,
+impl NeedsWords {
+    /// The needs' titles in a sentence after a line: « Нужен ключ Todoist.», « It needs: a, b.»; none — nothing.
+    pub fn said(&self, titles: &[String]) -> String {
+        let title = |title: &str| -> String {
+            let title = title.trim();
+            if !self.lower {
+                return title.to_string();
+            }
+            let mut chars = title.chars();
+            chars.next().map(|first| first.to_lowercase().chain(chars).collect()).unwrap_or_default()
+        };
+        match titles {
+            [] => String::new(),
+            [one] => {
+                let first = one.split_whitespace().next().unwrap_or_default().to_lowercase();
+                let line = self.one.iter().find(|(ending, _)| first.ends_with(ending)).or(self.one.last());
+                format!(" {}", fill(line.map_or("", |(_, line)| *line), &[("title", &title(one))]))
+            }
+            many => {
+                let list: Vec<String> = many.iter().map(|one| title(one)).collect();
+                format!(" {}", fill(self.many, &[("list", &list.join(self.separator))]))
+            }
+        }
+    }
 }
 
 impl SayWords {
@@ -797,19 +1042,88 @@ impl SayWords {
     pub fn duration(&self, ms: u64) -> String {
         let seconds = ms / 1000;
         let (forms, n) = match seconds {
-            0..=59 => (self.units.seconds, seconds.max(1)),
-            60..=3599 => (self.units.minutes, seconds / 60),
-            _ => (self.units.hours, seconds / 3600),
+            0..=59 => (&self.units.seconds, seconds.max(1)),
+            60..=3599 => (&self.units.minutes, seconds / 60),
+            _ => (&self.units.hours, seconds / 3600),
         };
-        format!("{n} {}", forms[(self.plural)(n)])
+        forms.say(self.units.language, n)
     }
 }
 
-pub fn of(lang: Lang) -> &'static Pack {
-    match lang {
-        Lang::En => &en::PACK,
-        Lang::Ru | Lang::Other => &ru::PACK,
+fn parse(text: &str) -> Result<Parsed, String> {
+    Pack::read(text).map(packs::leak)
+}
+
+fn checked(parsed: &Parsed) -> Result<(), String> {
+    let pack = parsed.downcast_ref::<&'static Pack>().ok_or("not a talk pack")?;
+    check::pack(pack)
+}
+
+/// The kind's reader and its built-in packs, in the process's packs; any reader calls it first.
+pub fn register() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        packs::register(Spec { kind: Kind::Talk, format: FORMAT, parse, check: Some(checked), built_in: BUILT_IN })
+    });
+}
+
+/// What a talk pack is chosen by: a language code (`ru`, `de`), or the letters' `Lang` of the code from before the
+/// packs.
+pub trait Language: Copy {
+    fn code(self) -> String;
+}
+
+impl Language for &str {
+    fn code(self) -> String {
+        self.to_string()
     }
+}
+
+impl Language for &String {
+    fn code(self) -> String {
+        self.clone()
+    }
+}
+
+impl Language for Lang {
+    /// `Other` — no letters to tell by — is the household's language; none set — Russian.
+    fn code(self) -> String {
+        match self {
+            Lang::Ru => "ru".into(),
+            Lang::En => "en".into(),
+            Lang::Other => crate::locale::text::household_now()
+                .and_then(|code| crate::locale::normalize(&code))
+                .unwrap_or_else(|| crate::locale::SOURCE.to_string()),
+        }
+    }
+}
+
+/// The talk pack of a language: its own, else the English one.
+pub fn of(language: impl Language) -> &'static Pack {
+    register();
+    let code = crate::locale::normalize(&language.code()).unwrap_or_default();
+    packs::current_static::<Pack>(Kind::Talk, &code)
+        .or_else(|| packs::current_static::<Pack>(Kind::Talk, crate::locale::FALLBACK))
+        .expect("the English talk pack is built in")
+}
+
+/// The talk packs the home holds: `ru`, `en`, the household's and the languages heard here.
+pub fn held() -> Vec<&'static Pack> {
+    register();
+    packs::global().held().iter().filter_map(|code| packs::current_static::<Pack>(Kind::Talk, code)).collect()
+}
+
+/// The words of every pack the home holds, each once: for text an agent or a model writes, in any language.
+pub fn words_of_all(pick: impl Fn(&'static Pack) -> &'static [&'static str]) -> Vec<&'static str> {
+    let mut all: Vec<&'static str> = Vec::new();
+    for pack in held() {
+        for word in pick(pack) {
+            if !all.contains(word) {
+                all.push(word);
+            }
+        }
+    }
+    all
 }
 
 /// The words of a failure that has its own (`SpokenFailure`: no model on the line, the plan's limit).
@@ -948,6 +1262,19 @@ mod tests {
                 ("say.remind", work.say.remind, &["ask", "title"]),
                 ("say.stopped", work.say.stopped, &["title"]),
                 ("say.not_going", work.say.not_going, &["title"]),
+                ("handoff.files", work.handoff.files, &["files", "n"]),
+                ("handoff.folded", work.handoff.folded, &["counts"]),
+                ("handoff.edits", work.handoff.edits, &["files", "n"]),
+                ("handoff.ran", work.handoff.ran, &["command"]),
+                ("handoff.denied", work.handoff.denied, &["tool", "why"]),
+                ("handoff.why_failed", work.handoff.why_failed, &["why"]),
+                ("handoff.left", work.handoff.left, &["id", "system"]),
+                ("handoff.resumed", work.handoff.resumed, &["system", "title"]),
+                ("handoff.offer", work.handoff.offer, &["system"]),
+                ("handoff.unfinished", work.handoff.unfinished, &["summary", "title"]),
+                ("handoff.cloud_q", work.handoff.cloud_q, &["system"]),
+                ("handoff.same", work.handoff.same, &["system"]),
+                ("handoff.no_folder", work.handoff.no_folder, &["system"]),
             ];
             for (name, template, wanted) in expected {
                 assert_eq!(slots(template), *wanted, "{name} of {}", pack.name);
@@ -967,5 +1294,91 @@ mod tests {
         assert_eq!(said, "Модель на этом компьютере не отвечает, а запасной модели нет.");
         let plain = anyhow::anyhow!("connection refused");
         assert_eq!(failed_words(pack, spoken_of(&plain).as_deref()), pack.failed);
+    }
+
+    /// The built-in packs pass the check a pack from the server passes: their examples, their forms.
+    #[test]
+    fn the_built_in_packs_pass_their_check() {
+        for code in ["ru", "en"] {
+            let pack = of(code);
+            assert_eq!(pack.language, code);
+            check::pack(pack).unwrap_or_else(|error| panic!("the {code} talk pack: {error}"));
+            assert!(!pack.examples.0.is_empty());
+        }
+    }
+
+    /// A language without a talk pack takes the English one, not Russian (docs/plans/multilingual-speech.md).
+    #[test]
+    fn a_language_without_a_pack_takes_the_english_one() {
+        assert_eq!(of("de").language, "en");
+        assert_eq!(of("ru-RU").language, "ru");
+    }
+
+    /// What a thing needs is said as the Rust packs said it: the Russian form by the title's first word.
+    #[test]
+    fn says_what_a_thing_needs_in_its_language() {
+        let ru = &of(Lang::Ru).work.say.needs;
+        let titles = |all: &[&str]| all.iter().map(|title| title.to_string()).collect::<Vec<_>>();
+        assert_eq!(ru.said(&[]), "");
+        assert_eq!(ru.said(&titles(&["Ключ Todoist"])), " Нужен ключ Todoist.");
+        assert_eq!(ru.said(&titles(&["Почта"])), " Нужна почта.");
+        assert_eq!(ru.said(&titles(&["Имя ученика"])), " Нужно имя ученика.");
+        assert_eq!(ru.said(&titles(&["Место"])), " Нужно место.");
+        assert_eq!(ru.said(&titles(&["Ключ Todoist", " Почта "])), " Нужны: ключ Todoist, почта.");
+        let en = &of(Lang::En).work.say.needs;
+        assert_eq!(en.said(&titles(&["Todoist key"])), " It needs Todoist key.");
+        assert_eq!(en.said(&titles(&["Todoist key", "Email"])), " It needs: Todoist key, Email.");
+    }
+
+    fn english() -> serde_json::Value {
+        serde_json::from_str(BUILT_IN[1].1).expect("the English talk pack is JSON")
+    }
+
+    fn read(value: &serde_json::Value) -> Result<Pack, String> {
+        Pack::read(&value.to_string())
+    }
+
+    fn refused(value: &serde_json::Value) -> String {
+        match read(value) {
+            Ok(_) => panic!("a broken pack was taken"),
+            Err(error) => error,
+        }
+    }
+
+    /// A pack from the server is refused for a lost or an unknown field, a broken pattern, a group the talk does not
+    /// read, a lost slot; its check fails for an example its rule does not take and for forms that miss a number.
+    #[test]
+    fn a_broken_pack_is_refused() {
+        assert!(read(&english()).is_ok());
+
+        let mut lost = english();
+        lost["work"]["say"].as_object_mut().unwrap().remove("started");
+        assert!(refused(&lost).contains("work: say: started: missing"));
+
+        let mut unknown = english();
+        unknown["chat"]["say"]["creatd"] = "Made.".into();
+        assert!(refused(&unknown).contains("creatd"));
+
+        let mut broken = english();
+        broken["store"]["open"] = serde_json::json!(["^(?:open the store$"]);
+        assert!(refused(&broken).contains("store.open"));
+
+        let mut group = english();
+        group["store"]["install"] = serde_json::json!(["^install (?P<app>.+)$"]);
+        assert!(refused(&group).contains("app"));
+
+        let mut slot = english();
+        slot["work"]["say"]["started"] = "Started.".into();
+        assert!(refused(&slot).contains("title"));
+
+        let mut example = english();
+        example["examples"]["store.open"] = serde_json::json!(["close the store"]);
+        let pack: &'static Pack = Box::leak(Box::new(read(&example).unwrap_or_else(|error| panic!("{error}"))));
+        assert!(check::pack(pack).unwrap_err().contains("close the store"));
+
+        let mut forms = english();
+        forms["work"]["say"]["units"]["seconds"] = serde_json::json!({"one": "{n} second"});
+        let pack: &'static Pack = Box::leak(Box::new(read(&forms).unwrap_or_else(|error| panic!("{error}"))));
+        assert!(check::pack(pack).unwrap_err().contains("seconds"));
     }
 }
