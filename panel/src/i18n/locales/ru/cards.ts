@@ -3,6 +3,13 @@
 export default {
     lineLabel: (from: string, to: string, min: string, max: string) => `Линия: от ${from} до ${to}, наименьшее ${min}, наибольшее ${max}`,
     barsLabel: (values: string) => `Столбики: ${values}`,
+    // Kit 2 (docs/plans/widgets-apps.md, §1): `series`, `donut`, `feed`, rows with a switch.
+    was: (value: string) => `было ${value}`,
+    total: 'Всего',
+    setsLabel: 'Что показать',
+    previousPeriod: 'прошлый период',
+    switchLabel: 'Переключатель',
+    feedLabel: 'Лента',
     ready: 'готово',
     pictureMissing: (name?: string) => `Картинка не найдена${name ? `: ${name}` : ''}`,
     fieldLabel: 'Поле карточки',

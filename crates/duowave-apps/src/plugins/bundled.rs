@@ -52,6 +52,14 @@ pub fn embedded_text(path: &str) -> Option<String> {
     Embedded::get(path).and_then(|file| String::from_utf8(file.data.into_owned()).ok())
 }
 
+/// The embedded files under a folder (`recipes/examples/`), by their whole path, sorted: what «Рецепты» of the build
+/// list (recipes.rs).
+pub fn embedded_paths(folder: &str) -> Vec<String> {
+    let mut paths: Vec<String> = Embedded::iter().filter(|path| path.starts_with(folder)).map(String::from).collect();
+    paths.sort();
+    paths
+}
+
 pub fn packages() -> Vec<BundledPackage> {
     let Some(index) = Embedded::get("bundled.json") else { return Vec::new() };
     let index: Value = match serde_json::from_slice(&index.data) {
@@ -111,6 +119,20 @@ pub fn read(
         return Err(format!("its manifest says id «{}»", manifest.id));
     }
     Ok(BundledPackage { id: id.to_string(), version: manifest.version.to_string(), source, enabled, files })
+}
+
+/// The ids `bundled.json` names as system packages: they update themselves from the catalog (catalog.rs,
+/// `update_shelf`), the store lists none of them.
+pub fn system_ids() -> Vec<String> {
+    let Some(index) = Embedded::get("bundled.json") else { return Vec::new() };
+    let Ok(index) = serde_json::from_slice::<Value>(&index.data) else { return Vec::new() };
+    index
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(id, entry)| !id.starts_with('_') && entry.get("origin").and_then(Value::as_str) == Some("system"))
+        .map(|(id, _)| id.clone())
+        .collect()
 }
 
 /// The ids `bundled.json` names, read or not: what `retire` never takes away. Empty when it does not read.
@@ -176,9 +198,24 @@ pub fn lay_out(root: &Path, db: &Db, packages: &[BundledPackage]) {
     for package in packages {
         let dir = root.join(&package.id).join(&package.version);
         if !dir.join("manifest.json").is_file() {
+            let before = newest_below(root, &package.id, &package.version);
             match write(root, package) {
                 Ok(()) => {
-                    tracing::info!(target: "plugins", "built-in package {} {} laid out", package.id, package.version)
+                    tracing::info!(target: "plugins", "built-in package {} {} laid out", package.id, package.version);
+                    // A new version beside an older one is an update, in the event log (`app.update`).
+                    if let Some(before) = before {
+                        let event = crate::course::Event::new(
+                            crate::course::NONE,
+                            crate::course::kinds::APP_UPDATE,
+                            crate::course::DUOWAVE,
+                            crate::course::How::Seen,
+                        )
+                        .text(format!("{} {}", package.id, package.version))
+                        .data(serde_json::json!({
+                            "app": package.id, "from": before, "to": package.version, "by": "bundled",
+                        }));
+                        db.course().write(event);
+                    }
                 }
                 Err(error) => {
                     tracing::warn!(target: "plugins", "built-in package {} {}: not laid out: {error}", package.id, package.version);
@@ -222,6 +259,19 @@ fn write(root: &Path, package: &BundledPackage) -> std::io::Result<()> {
     std::fs::create_dir_all(root.join(&package.id))?;
     let _ = std::fs::remove_dir_all(&target);
     std::fs::rename(&partial, &target)
+}
+
+/// The newest version of a package laid out before, older than `current`.
+fn newest_below(root: &Path, id: &str, current: &str) -> Option<String> {
+    let current = semver::Version::parse(current).ok()?;
+    std::fs::read_dir(root.join(id))
+        .ok()?
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter_map(|name| semver::Version::parse(&name).ok())
+        .filter(|version| *version < current)
+        .max()
+        .map(|version| version.to_string())
 }
 
 /// Versions of a built-in package older than the one before `current` go.
@@ -316,10 +366,47 @@ mod tests {
             .collect();
         kept.sort();
         assert_eq!(kept, ["1.1.0", "1.2.0"], "the one in force and the one before");
+        // Each new version beside an older one is an update in the event log; the first lay-out is not.
+        let filter = crate::course::Filter {
+            kinds: vec![crate::course::kinds::APP_UPDATE.into()],
+            ..crate::course::Filter::default()
+        };
+        let updates: Vec<(serde_json::Value, serde_json::Value)> = crate::course::read(&db, &filter)
+            .unwrap()
+            .into_iter()
+            .map(|stored| {
+                let data = stored.event.data.unwrap_or_default();
+                (data["from"].clone(), data["by"].clone())
+            })
+            .collect();
+        assert_eq!(updates, [(json!("1.0.0"), json!("bundled")), (json!("1.1.0"), json!("bundled"))]);
         // A package copied in by hand with a built-in's id becomes the built-in one.
         registry::set_installed(&db, "radio", registry::SOURCE_LOCAL, false, None).unwrap();
         lay_out(dir.path(), &db, &[package("radio", "1.2.0", SOURCE_BUNDLED, true)]);
         assert_eq!(registry::choices(&db)["radio"].source, SOURCE_BUNDLED);
+    }
+
+    /// The shelf (docs/plans/widgets-apps.md, stage 6): a system package's newer version from the catalog stays
+    /// beside the build's at every start, also when the station's keeping one version took the build's away; laying the
+    /// build's out again is no update.
+    #[test]
+    fn a_catalog_version_above_the_builds_stays_and_the_builds_comes_back_without_an_event() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::memory();
+        lay_out(dir.path(), &db, &[package("core", "1.0.0", SOURCE_SYSTEM, true)]);
+        let newer = package("core", "1.1.0", SOURCE_SYSTEM, true);
+        write(dir.path(), &newer).unwrap();
+        lay_out(dir.path(), &db, &[package("core", "1.0.0", SOURCE_SYSTEM, true)]);
+        assert!(dir.path().join("core/1.0.0").is_dir() && dir.path().join("core/1.1.0").is_dir());
+        std::fs::remove_dir_all(dir.path().join("core/1.0.0")).unwrap();
+        lay_out(dir.path(), &db, &[package("core", "1.0.0", SOURCE_SYSTEM, true)]);
+        assert!(dir.path().join("core/1.0.0").is_dir() && dir.path().join("core/1.1.0").is_dir());
+        assert_eq!(registry::choices(&db)["core"].source, SOURCE_SYSTEM);
+        let filter = crate::course::Filter {
+            kinds: vec![crate::course::kinds::APP_UPDATE.into()],
+            ..crate::course::Filter::default()
+        };
+        assert!(crate::course::read(&db, &filter).unwrap().is_empty());
     }
 
     /// A built-in of an earlier build this one has not — renamed (`radio` → a random id) or dropped — goes whole; a

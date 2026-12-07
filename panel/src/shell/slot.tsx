@@ -6,6 +6,7 @@ import { Component, ComponentChildren, FunctionComponent } from 'preact';
 
 import { can } from '../api';
 import type { Health } from '../api';
+import type { WidgetKind } from './desk-order';
 import { registeredPlugins, useRegistry } from './registry';
 import type { Icon } from './sections';
 
@@ -22,6 +23,8 @@ export interface SlotContribution {
     icon?: Icon;
     /** Виджет стола: маленький (в ряд по два на телефоне) или большой (во всю ширину). По умолчанию маленький. */
     size?: 'small' | 'large';
+    /** A desk widget whose height a person drags (an app's window): its place keeps the height (`WidgetPlace.tall`). */
+    tall?: boolean;
     /** Виджет стола: подпись источника в его шапке — «колонка», «журнал», «плагин»… */
     source?: string;
     /**
@@ -53,6 +56,13 @@ export interface SlotContribution {
      * работой. Пока не сказал — не виден.
      */
     hideWhileEmpty?: boolean;
+    /** Desk widget: what it shows, for the order of «Расставить заново» (shell/desk-order.ts). None: other. */
+    kind?: WidgetKind;
+    /**
+     * Desk widget of a project's desk (docs/plans/widgets-apps.md, stage 2): `only` stands on project desks from the
+     * start and never on a personal one; `also` stands on project desks and is offered in the personal «+».
+     */
+    project?: 'only' | 'also';
 }
 
 /** Вклад с плагином, который его принёс: ключ `плагин.вклад` уникален во всём пульте. */

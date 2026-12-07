@@ -1,8 +1,10 @@
 //! DuoWave's end of the machine's door (vsock port 7781; inside the machine 127.0.0.1:7781, agent-box/init): the model
 //! (`/agent/v1/…`, crates/duowave-apps/src/mcp/agent_model.rs) and the home line (`/mcp/home`), forwarded to this
-//! gateway with the built-in agent's own key. The machine holds no key: the line itself says who is calling. Any
-//! other path is not this door's.
+//! gateway with the built-in agent's own key. The machine holds no key: the line itself says who is calling. The
+//! Workshop's bench (`/mcp/workshop`) too, while the agent's key carries the right to build there. Any other path is
+//! not this door's.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use axum::body::Body;
@@ -29,6 +31,8 @@ pub struct Door {
     client: reqwest::Client,
     base: String,
     key: RwLock<Option<String>>,
+    /// The agent's key may build in the Workshop: the bench is open through the door.
+    builds: AtomicBool,
 }
 
 impl Door {
@@ -40,7 +44,12 @@ impl Door {
             .no_proxy()
             .build()
             .expect("the HTTP client builds");
-        Arc::new(Door { client, base: format!("http://127.0.0.1:{port}"), key: RwLock::new(None) })
+        Arc::new(Door {
+            client,
+            base: format!("http://127.0.0.1:{port}"),
+            key: RwLock::new(None),
+            builds: AtomicBool::new(false),
+        })
     }
 
     /// The built-in agent's key of the home line: set when it is connected, gone when it is removed.
@@ -51,11 +60,23 @@ impl Door {
     fn key(&self) -> Option<String> {
         self.key.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
+
+    /// Whether the agent's key builds in the Workshop: set with a key that carries `agent.build`, off with no key.
+    pub fn set_builds(&self, builds: bool) {
+        self.builds.store(builds, Ordering::Relaxed);
+    }
+
+    fn builds(&self) -> bool {
+        self.builds.load(Ordering::Relaxed)
+    }
 }
 
-/// The paths the machine may reach through the door.
-pub fn allowed(path: &str) -> bool {
-    path.starts_with("/agent/v1/") || path == "/mcp/home" || path.starts_with("/mcp/home/")
+/// The paths the machine may reach through the door; the Workshop's bench only while the agent builds.
+pub fn allowed(path: &str, builds: bool) -> bool {
+    path.starts_with("/agent/v1/")
+        || path == "/mcp/home"
+        || path.starts_with("/mcp/home/")
+        || (builds && (path == "/mcp/workshop" || path.starts_with("/mcp/workshop/")))
 }
 
 /// The door as a router, for the machine's connections on its port.
@@ -65,7 +86,7 @@ pub fn router(door: Arc<Door>) -> Router {
 
 async fn forward(State(door): State<Arc<Door>>, request: Request) -> Response {
     let path = request.uri().path().to_string();
-    if !allowed(&path) {
+    if !allowed(&path, door.builds()) {
         return (StatusCode::NOT_FOUND, "not this door's").into_response();
     }
     let Some(key) = door.key() else {
@@ -181,14 +202,34 @@ mod tests {
         );
         let (status, said) = call(&door, "/mcp/home", "{}").await;
         assert_eq!((status, said.as_str()), (StatusCode::OK, "/mcp/home|Bearer vgw_agent|{}"));
-        for elsewhere in ["/api/v1/secrets", "/agent/v2/x", "/mcp/homeland", "/"] {
+        for elsewhere in ["/api/v1/secrets", "/agent/v2/x", "/mcp/homeland", "/", "/mcp/workshop"] {
             assert_eq!(call(&door, elsewhere, "").await.0, StatusCode::NOT_FOUND, "{elsewhere}");
         }
+        // The bench only while the agent's key builds.
+        door.set_builds(true);
+        let (status, said) = call(&door, "/mcp/workshop", "{}").await;
+        assert_eq!((status, said.as_str()), (StatusCode::OK, "/mcp/workshop|Bearer vgw_agent|{}"));
+        assert_eq!(call(&door, "/mcp/workshopping", "").await.0, StatusCode::NOT_FOUND);
+        door.set_builds(false);
+        assert_eq!(call(&door, "/mcp/workshop", "{}").await.0, StatusCode::NOT_FOUND);
     }
 
     #[test]
     fn names_its_paths() {
-        assert!(allowed("/agent/v1/chat/completions") && allowed("/mcp/home") && allowed("/mcp/home/stream"));
-        assert!(!allowed("/agent/v1") && !allowed("/mcp/plugins") && !allowed("/api/v1/agent-links"));
+        for builds in [false, true] {
+            assert!(
+                allowed("/agent/v1/chat/completions", builds)
+                    && allowed("/mcp/home", builds)
+                    && allowed("/mcp/home/stream", builds)
+            );
+            assert!(
+                !allowed("/agent/v1", builds)
+                    && !allowed("/mcp/plugins", builds)
+                    && !allowed("/api/v1/agent-links", builds)
+                    && !allowed("/mcp/workshops", builds)
+            );
+            assert_eq!(allowed("/mcp/workshop", builds), builds);
+            assert_eq!(allowed("/mcp/workshop/x", builds), builds);
+        }
     }
 }

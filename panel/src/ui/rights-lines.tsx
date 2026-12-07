@@ -4,6 +4,7 @@
 // rows.
 
 import type { DraftNeed, InstallPlan } from '../api';
+import { useMcpTitles } from '../bus/mcp-titles';
 import { rightTitle as permissionTitle, rightWords } from '../bus/rights';
 import { Chip, Chips, RowGroup, StatusDot } from '../kit/parts';
 import { tr } from '../i18n';
@@ -11,6 +12,7 @@ import '../kit/areas/windows.css';
 
 /** Метки прав для мастерской: новые — янтарём, ненужные — зачёркнуты, прежние — строкой. */
 export function RightsLines({ plan }: { plan: InstallPlan }) {
+    useMcpTitles([...plan.added, ...plan.removed, ...plan.kept]);
     const rights = plan.kept.filter((name) => !name.startsWith('net:'));
     const hosts = plan.kept.filter((name) => name.startsWith('net:')).map((name) => name.slice(4));
     const nothing = !plan.added.length && !plan.removed.length && !plan.hostsAdded.length && !plan.hostsRemoved.length && !plan.kept.length;
@@ -72,6 +74,7 @@ function rightLine(name: string): { title: string; note: string } {
 
 /** Строки прав для «Примерки»: хосты — с янтарной точкой (уходит из дома), остальное — с зелёной. Новые права одобряете вы. */
 export function PermissionLines({ plan, needs }: { plan: InstallPlan; needs: DraftNeed[] }) {
+    useMcpTitles([...plan.added, ...plan.removed, ...plan.kept]);
     const rights = [...plan.added, ...plan.kept].filter((name, index, all) => !name.startsWith('net:') && all.indexOf(name) === index);
     const hosts = [...plan.hostsAdded, ...plan.kept.filter((name) => name.startsWith('net:')).map((name) => name.slice(4))];
     if (!rights.length && !hosts.length) return <p class="k-sub">{tr.ui.rightsNoneHome}</p>;

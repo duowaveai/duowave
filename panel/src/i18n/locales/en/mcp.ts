@@ -131,6 +131,8 @@ const en: Translation<typeof ru> = {
     outsideAnswersSub: 'After them the model changes nothing in that answer.',
     agentsAllowed: 'Agents may use it',
     agentsAllowedSub: 'An agent uses its tools through DuoWave. The server\'s key stays here.',
+    appsAllowed: 'Apps may use it',
+    appsAllowedSub: 'The home\'s apps call its tools. A person is asked the first time. The server\'s key stays here.',
     isCapabilitySpeaker: 'It is a capability of the speaker',
     isCapabilityOwn: 'It is a capability of DuoWave',
     capabilitySub: 'Then its route and restrictions apply.',

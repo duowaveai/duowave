@@ -15,7 +15,7 @@ import { Thought, WindowWhy, api, problemOf } from '../api';
 import { tr } from '../i18n';
 import { Recorder, recordingSupport } from '../recorder';
 import { devMode } from '../shell/dev';
-import { matchAction, micHeld } from './phrases';
+import { matchAction, micHeld, screenActions } from './phrases';
 import { ANSWER_WAIT_MS, answerTo, sayAloud, stopAnswer } from './speak';
 import { StripMessage, hideStrip, onStripClosed, showStrip, stripNow, updateStrip } from './strip';
 import { computerVoice, onComputer } from '../voice-input';
@@ -356,13 +356,21 @@ function park(text: string, ms: number): void {
  * разве что после вопроса «Мозга», как и раньше. После ответа микрофон снова открывается сам, если шлюз так сказал.
  */
 function act(text: string, heard?: { by: 'home' | 'cloud'; ms?: number; what?: string }, why?: WindowWhy): void {
-    if (!why || why === 'question') {
+    const buttons = !why || why === 'question';
+    if (buttons) {
         const action = matchAction(text);
         if (action) return action.run();
     }
+    // No phrase on screen took it: the gateway gets the actions on screen too, and «Чутьё» may pick one in any
+    // language (docs/plans/widgets-apps.md, §4, «Commands in any language»).
+    const screen = buttons ? screenActions() : [];
     // Может ли этот вход говорить (`use:chat`), знает шлюз: откажет — его слова встанут на полосу.
     const voice = onComputer() || computerVoice();
-    answerTo({ text, via: why ? 'answer' : 'button', why, heard }, voice ? (reason) => listenFor(ANSWER_WAIT_MS, reason) : undefined, voice);
+    answerTo(
+        { text, via: why ? 'answer' : 'button', why, heard, screen: screen.length ? screen : undefined },
+        voice ? (reason) => listenFor(ANSWER_WAIT_MS, reason) : undefined,
+        voice,
+    );
 }
 
 /** Услышанные слова, как их сделает пульт (без микрофона): проверить путь голосом, не говоря вслух. */

@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use super::harness::acp::{AcpAgent, Known};
+use super::harness::acp::{AcpAgent, HttpMcp, Known};
 use crate::plugins::manifest::AgentCard;
 use crate::settings::definitions::HARNESS_PATHS;
 use crate::settings::SettingsService;
@@ -28,11 +28,17 @@ pub struct Agents {
     cards: OnceLock<Cards>,
     settings: Arc<SettingsService>,
     known: Known,
+    http_mcp: HttpMcp,
 }
 
 impl Agents {
     pub fn new(settings: Arc<SettingsService>) -> Agents {
-        Agents { cards: OnceLock::new(), settings, known: Arc::new(Mutex::new(HashMap::new())) }
+        Agents {
+            cards: OnceLock::new(),
+            settings,
+            known: Arc::new(Mutex::new(HashMap::new())),
+            http_mcp: Arc::new(Mutex::new(HashMap::new())),
+        }
     }
 
     pub fn set_cards(&self, cards: Cards) {
@@ -49,7 +55,7 @@ impl Agents {
 
     fn agent(&self, card: Card, paths: &BTreeMap<String, String>) -> Arc<AcpAgent> {
         let path = paths.get(&card.id).cloned();
-        Arc::new(AcpAgent::new(card.id, card.title, card.card, path, self.known.clone()))
+        Arc::new(AcpAgent::new(card.id, card.title, card.card, path, self.known.clone(), self.http_mcp.clone()))
     }
 
     pub fn list(&self) -> Vec<Arc<AcpAgent>> {
@@ -65,6 +71,7 @@ impl Agents {
     /// A card's program found anew (its path set or changed): what was learned of its protocol is forgotten.
     pub fn forget(&self, id: &str) {
         self.known.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
+        self.http_mcp.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id);
     }
 }
 

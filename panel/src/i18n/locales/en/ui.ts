@@ -125,6 +125,8 @@ const en: Translation<typeof ru> = {
     moveLater: 'Later',
     wider: 'Wider',
     narrower: 'Narrower',
+    fullWidth: 'Full width',
+    normalWidth: 'Normal width',
     removeFromDesk: 'Remove from desk',
     widgetFailed: 'The widget didn’t open — there’s an error in its code.',
     fresh: 'new',

@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "kind": "plugin",
+  "id": "p-296a3f9195ed",
+  "version": "1.0.0",
+  "title": "Привычки",
+  "description": "Пример трекера: три привычки на сегодня с кнопками, вода за неделю рядом с прошлой неделей, напоминания с переключателями. Данные прошлых дней выдуманные.",
+  "api": "^2",
+  "runs": [
+    "pc",
+    "station",
+    "stationServer"
+  ],
+  "budget": {
+    "memoryMb": 2,
+    "storageMb": 1
+  },
+  "permissions": [],
+  "languages": [
+    "ru",
+    "en"
+  ],
+  "locales": {
+    "en": {
+      "title": "Habits",
+      "description": "An example tracker: three habits for today with buttons, water this week beside the week before, reminders with switches. The past days are made up.",
+      "cards": {
+        "today": "Habits today",
+        "week": "Water this week",
+        "reminders": "Reminders"
+      }
+    }
+  },
+  "contributes": {
+    "panel": {
+      "calls": [
+        "todayCard",
+        "weekCard",
+        "remindersCard",
+        "add",
+        "turn"
+      ],
+      "cards": [
+        {
+          "id": "today",
+          "title": "Привычки на сегодня",
+          "function": "todayCard",
+          "size": "small",
+          "initial": true,
+          "icon": "heart",
+          "refreshS": 900
+        },
+        {
+          "id": "week",
+          "title": "Вода за неделю",
+          "function": "weekCard",
+          "size": "small",
+          "initial": true,
+          "icon": "heart",
+          "refreshS": 3600
+        },
+        {
+          "id": "reminders",
+          "title": "Напоминания",
+          "function": "remindersCard",
+          "size": "small",
+          "icon": "timer"
+        }
+      ]
+    }
+  }
+}

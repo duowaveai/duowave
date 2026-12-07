@@ -300,7 +300,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:make|create|build|draw|write) (?:me |us )?(?:a |an )?(?:new )?(?P<what>widget|skill|plugin|game|quiz|theme|app)(?: (?P<ask>.+))?$"
+        "^(?:make|create|build|draw|write) (?:me |us )?(?:a |an )?(?:new )?(?P<what>widget|skill|plugin|game|quiz|theme)(?: (?P<ask>.+))?$"
       ],
       "things": [["widget", 0], ["app", 0], ["tile", 0], ["skill", 1], ["plugin", 1], ["game", 2], ["quiz", 2], ["theme", 3]],
       "for_us": ["me", "us"],
@@ -501,6 +501,18 @@
       "same": "This work is already going on at {system}.",
       "no_folder": "This work is not in a work folder. Only {system} can go on with it.",
       "lessons": "What we know about this folder:"
+    },
+    "build": {
+      "started": "«{title}»: {builder} is building it. I will say when it is ready.",
+      "busy": "{builder}: every place is taken. «{title}» starts after «{after}».",
+      "later": "{builder} cannot build right now. «{title}» starts when it can.",
+      "gone": "{builder} is no longer connected. The builder is now chosen automatically.",
+      "handed": "«{title}» is now built by {builder}.",
+      "same": "«{title}» is already built by {builder}.",
+      "no_builder": "{name} does not build in the Workshop.",
+      "updated": "«{title}»: the new version is on the desk already.",
+      "workshop_names": ["workshop", "the workshop"],
+      "workshop_to": "the Workshop"
     }
   },
   "store": {
@@ -570,6 +582,10 @@
       ["projects", "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the |my )?projects$"],
       ["desk", "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the |my )?desk$"]
     ],
+    "desk": [
+      "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the )?desk (?:of|for) (?:the )?(?:project )?(?P<name>.+)$",
+      "^(?:(?:open|show(?: me)?|go to|go back to|back to) )?(?:the )?(?:project )?(?P<name>.+?) (?:project )?desk$"
+    ],
     "say": {
       "created": "The project «{title}» is made: its own chat, folder and regular tasks.",
       "exists": "There is a project «{title}» already.",
@@ -584,7 +600,8 @@
       "nothing": "Nothing goes on and nothing waits for you now.",
       "opened": "Opened {place}.",
       "places": [["chat", "the chat"], ["projects", "your projects"], ["desk", "the desk"]],
-      "no_panel": "The panel is not open now."
+      "no_panel": "The panel is not open now.",
+      "desk_opened": "Opened the {title} desk."
     }
   },
   "files": {
@@ -609,6 +626,7 @@
     "chat.places.chat": ["open the chat", "chat"],
     "chat.places.projects": ["show my projects"],
     "chat.places.desk": ["go to the desk"],
+    "chat.desk": ["open the desk of coffee shop", "show the coffee shop desk"],
     "store.open": ["open the store", "go to google play"],
     "store.install": ["install the app news feed", "get the feed from the store"],
     "store.character": ["install the character arthur"],

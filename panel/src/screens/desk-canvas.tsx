@@ -13,21 +13,27 @@
 // «Расставить заново», масштаб и мини-карта; закрепили — в углу только замок. Места, масштаб, сдвиг и замок — в раскладке стола: её хранит шлюз, свою у
 // каждой роли (shell/widgets.ts). Плашки над столом (баннер: «Готовлю слух», флешка…) опускают поле, пока видны: сцена
 // стоит под ними, а не за ними.
+// A project's desk has no scene (docs/plans/widgets-apps.md, stage 2): columns across the window from its top, a widget
+// may take the whole row («Во всю ширину»), and «Расставить заново» lays it out as a dashboard. Its view (zoom, pan)
+// is never kept: everyone opens it at its top. «Расставить заново» on any desk sorts by kind (shell/desk-order.ts) and
+// offers «Вернуть как было» for 10 seconds.
 
 import { createContext } from 'preact';
 import type { ComponentChildren } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { IconGrid, IconLock, IconMinus, IconPlus, IconUnlock } from '../icons';
-import { DeskActions, DeskLayout, DeskWidget, WidgetPlace } from '../shell/widgets';
+import { IconGrid, IconLock, IconMinus, IconPlus, IconUndo, IconUnlock } from '../icons';
+import { kindOf, orderByKind, readingOrder } from '../shell/desk-order';
+import { DeskTall, TALL } from '../shell/desk-tall';
+import { DeskActions, DeskBefore, DeskLayout, DeskWidget, WidgetPlace } from '../shell/widgets';
 import type { WidgetMenu } from '../ui/widget';
 import { tr } from '../i18n';
-import { Laid, Rect, arrange, pushApart, underTop } from './desk-places';
+import { COLUMN_GAP, COLUMN_WIDTH, FULL_REACH, Laid, Rect, arrange, dashboard, pushApart, underTop, wideColumns } from './desk-places';
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 1.6;
 /** Ширина виджета: столбец — 300, растянуть можно от 240 до 640. */
-const WIDTH = 300;
+const WIDTH = COLUMN_WIDTH;
 const MIN_W = 240;
 const MAX_W = 640;
 /** Сцена колонки: ширина и высота на столе. */
@@ -42,8 +48,7 @@ const UNDER_WIDE = 908;
  */
 const UNDER_WIDE_OVERLAP = 16;
 const GAP = 60;
-/** Между столбцами виджетов одной стороны и между виджетом и витриной под сценой. */
-const COLUMN_GAP = 40;
+// COLUMN_GAP (desk-places.ts): между столбцами виджетов одной стороны и между виджетом и витриной под сценой.
 const ROW_GAP = 16;
 /**
  * Сколько точек виджет занимает, пока его не измерили; и не меньше этого ему ищут место: только что открытый виджет
@@ -54,6 +59,8 @@ const GUESS_H = 200;
 const MIN_FIT = 0.7;
 /** Между баннером и сценой под ним, точек экрана. */
 const BANNER_GAP = 16;
+/** «Вернуть как было» stays this long after «Расставить заново». */
+const UNDO_MS = 10_000;
 
 interface Point {
     x: number;
@@ -137,7 +144,10 @@ interface Props {
     widgets: DeskWidget[];
     layout: DeskLayout;
     actions: DeskActions;
-    scene: ComponentChildren;
+    /** null: a desk without the scene (a project's): columns across the window from its top. */
+    scene: ComponentChildren | null;
+    /** Over the desk, top and centre, before the banner: the switch of desks, a project's top line. */
+    head?: ComponentChildren;
     /** «Новый виджет» — плитка в левом столбце. */
     addTile: ComponentChildren;
     /**
@@ -152,16 +162,21 @@ interface Props {
     float?: ComponentChildren;
 }
 
-export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, render, sceneExtra = 0, float }: Props) {
+export function DeskCanvas({ widgets, layout, actions, scene, head, addTile, banner, render, sceneExtra = 0, float }: Props) {
     const box = useRef<HTMLDivElement>(null);
     const plane = useRef<HTMLDivElement>(null);
-    const top = -SCENE_H / 2;
-    const withUnder = widgets.some((widget) => widget.under && !layout.places[widget.key]);
+    const noScene = scene === null;
+    const top = noScene ? 0 : -SCENE_H / 2;
+    const withUnder = !noScene && widgets.some((widget) => widget.under && !layout.places[widget.key]);
+    /** A desk without the scene keeps no view: it opens at its top. */
+    const savedZoom = noScene ? undefined : layout.zoom;
+    const savedPan = noScene ? undefined : layout.pan;
+    const topLine = !!(banner || head);
     /** С чего стол начинается, пока его не двигали: от него же «вид как сначала» не сохраняется. */
     const startPan = useRef<Point>(startOf(false, 0, 0, 0, 0).pan);
     const startZoom = useRef(1);
-    const [zoom, setZoom] = useState(layout.zoom ?? startZoom.current);
-    const [pan, setPan] = useState<Point>(layout.pan ?? startPan.current);
+    const [zoom, setZoom] = useState(savedZoom ?? startZoom.current);
+    const [pan, setPan] = useState<Point>(savedPan ?? startPan.current);
     /** Поле сдвинули в этот раз (колесом — и у закреплённого стола): вид как сначала его уже не возвращает. */
     const touched = useRef(false);
     /** Высоты виджетов и места «Новый виджет» (точки стола): по ним ищется свободное место. 0 — не виден. */
@@ -278,8 +293,9 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
             const bottom = node.offsetTop + node.offsetHeight;
             const before = bannerBottom.current ?? bottom;
             bannerBottom.current = bottom;
-            const sceneTop = outer.clientHeight / 2 + now.y - (SCENE_H / 2) * scale;
-            const sceneTall = sceneHeight * scale;
+            // Without the scene: the plane's top, and a first row of a widget's guessed height in its place.
+            const sceneTop = outer.clientHeight / 2 + now.y + (noScene ? top * scale : -(SCENE_H / 2) * scale);
+            const sceneTall = (noScene ? GUESS_H : sceneHeight) * scale;
             if (sceneTop + was + sceneTall - before < sceneTall / 2) return;
             setPush(Math.max(0, Math.round(bottom + BANNER_GAP - sceneTop)));
         };
@@ -288,33 +304,39 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
         sizes.observe(node);
         sizes.observe(outer);
         return () => sizes.disconnect();
-    }, [!!banner, layout.zoom, withUnder, underHeight, sceneHeight]);
+    }, [topLine, savedZoom, withUnder, underHeight, sceneHeight]);
 
     // Масштаб и сдвиг — в раскладку, когда человек остановился. Вид как сначала там не нужен: стартовый стол шлюз не хранит.
     // У закреплённого стола сдвиг колесом — только посмотреть: он не хранится.
     useEffect(() => {
-        if (locked) return;
+        if (locked || noScene) return;
         const id = window.setTimeout(() => {
             const saved = layout.pan ?? startPan.current;
             if (zoom !== (layout.zoom ?? startZoom.current) || pan.x !== saved.x || pan.y !== saved.y) actions.view(zoom, pan);
         }, 400);
         return () => window.clearTimeout(id);
-    }, [zoom, pan.x, pan.y, locked]);
+    }, [zoom, pan.x, pan.y, locked, noScene]);
     // Вид из раскладки: «Расставить заново» вернуло его к началу или стол пришёл со шлюза (его двигали в другом браузере).
     // Виджет под колонкой пришёл позже стола (окошко приложения грузится само), вырос или окно поменялось — начало стола
     // пересчитывается; нетронутый в этот раз стол встаёт в новое начало.
     const half = SCENE_W / 2;
     // Под сценой — во всю её ширину — виджеты, что просят встать там (`under`), пока их не передвинули руками; у
     // остальных — свои места (desk-places.ts).
-    const under = widgets.filter((widget) => widget.under && !layout.places[widget.key] && live?.key !== widget.key);
+    const under = noScene ? [] : widgets.filter((widget) => widget.under && !layout.places[widget.key] && live?.key !== widget.key);
     const rest = widgets.filter((widget) => !under.includes(widget));
     const underWide = under.some((widget) => widget.wide);
     const underWidth = underWide ? UNDER_WIDE : SCENE_W;
-    const laid: Laid[] = rest.map((widget) => ({
-        key: widget.key,
-        place: live?.key === widget.key ? live.place : layout.places[widget.key],
-        height: heights[widget.key],
-    }));
+    /** A full-width widget: only on a desk without the scene. */
+    const isFull = (place: WidgetPlace | undefined): boolean => noScene && place?.full === true;
+    const laid: Laid[] = rest.map((widget) => {
+        const place = live?.key === widget.key ? live.place : layout.places[widget.key];
+        // A full-width widget takes its whole row for laying out: nothing stands beside it, what lies on it moves down.
+        return {
+            key: widget.key,
+            place: place && isFull(place) ? { ...place, x: -FULL_REACH, w: 2 * FULL_REACH } : place,
+            height: heights[widget.key],
+        };
+    });
     /** Видные виджеты со своим местом, точки стола. */
     const shownRects = laid.flatMap((entry) =>
         entry.place && entry.height ? [{ key: entry.key, x: entry.place.x, y: entry.place.y, w: entry.place.w ?? WIDTH, h: entry.height }] : [],
@@ -330,19 +352,20 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
             const node = bannerBox.current;
             const head = Math.max(24, node ? node.offsetTop + node.offsetHeight + BANNER_GAP : 0);
             const need = underHeight > 0 ? underAt + underHeight - top : 0;
-            const start = startOf(withUnder, outer.clientHeight, room, head, need);
+            // Without the scene: the first row just under the top line, at zoom 1.
+            const start = noScene ? { pan: { x: 0, y: Math.round(head - outer.clientHeight / 2) }, zoom: 1 } : startOf(withUnder, outer.clientHeight, room, head, need);
             startPan.current = start.pan;
             startZoom.current = start.zoom;
-            const fresh = !layout.pan && layout.zoom === undefined && !touched.current;
-            const zoomTo = layout.zoom ?? (fresh || !layout.pan ? start.zoom : view.current.zoom);
-            const panTo = layout.pan ?? (fresh ? start.pan : view.current.pan);
+            const fresh = !savedPan && savedZoom === undefined && !touched.current;
+            const zoomTo = savedZoom ?? (fresh || !savedPan ? start.zoom : view.current.zoom);
+            const panTo = savedPan ?? (fresh ? start.pan : view.current.pan);
             if (zoomTo !== view.current.zoom) setZoom(zoomTo);
             if (panTo.x !== view.current.pan.x || panTo.y !== view.current.pan.y) setPan(panTo);
         };
         settle();
         window.addEventListener('resize', settle);
         return () => window.removeEventListener('resize', settle);
-    }, [layout.zoom, layout.pan?.x, layout.pan?.y, withUnder, underWide, underHeight, underAt, sceneHeight, !!banner]);
+    }, [savedZoom, savedPan?.x, savedPan?.y, withUnder, underWide, underHeight, underAt, sceneHeight, topLine]);
 
     /** Точка экрана → точка стола. */
     const toPlane = (clientX: number, clientY: number): Point => {
@@ -461,7 +484,8 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
         drag(
             event,
             (dx, dy) => {
-                last = { ...start, x: start.x + dx / view.current.zoom, y: start.y + dy / view.current.zoom };
+                // A full-width widget moves only up and down: its row is the whole width.
+                last = isFull(start) ? { ...start, y: start.y + dy / view.current.zoom } : { ...start, x: start.x + dx / view.current.zoom, y: start.y + dy / view.current.zoom };
                 setLive({ key, place: last });
             },
             (moved) => {
@@ -471,18 +495,22 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
         );
     };
 
-    const resize = (key: string) => (event: PointerEvent) => {
+    /** The width by the corner; a tall widget's height too (an app's window: its page fills what it is given). */
+    const resize = (key: string, tall?: boolean) => (event: PointerEvent) => {
         if (lockedNow.current || event.button !== 0) return;
         const start = placeOf(key);
         if (!start) return;
         event.preventDefault();
         event.stopPropagation();
         const width = start.w ?? WIDTH;
+        const frame = plane.current?.querySelector<HTMLElement>(`[data-widget="${CSS.escape(key)}"] iframe`);
+        const height = start.tall ?? (frame ? frame.getBoundingClientRect().height / view.current.zoom : TALL.least);
         let last = start;
         drag(
             event,
-            (dx) => {
+            (dx, dy) => {
                 last = { ...start, w: clamp(width + dx / view.current.zoom, MIN_W, MAX_W) };
+                if (tall) last.tall = Math.round(clamp(height + dy / view.current.zoom, TALL.least, TALL.most));
                 setLive({ key, place: last });
             },
             (moved) => {
@@ -506,9 +534,14 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
     // окне и над доком); не видно нигде — в дальние столбцы сверху.
     const clientW = box.current?.clientWidth ?? window.innerWidth;
     const clientH = box.current?.clientHeight ?? window.innerHeight;
+    /** Without the scene: columns across the window, by its width at zoom 1. */
+    const grid = wideColumns(clientW, WIDTH, COLUMN_GAP);
     const showcase: Rect | null = under.length > 0 && underHeight > 0 ? { x: -underWidth / 2, y: underAt, w: underWidth, h: underHeight } : null;
-    const arranged = arrange(laid, [{ x: -half, y: top, w: SCENE_W + sceneExtra, h: sceneHeight }, ...(showcase ? [showcase] : [])], {
-        columns: [-half - GAP - WIDTH, half + sceneExtra + GAP, -half - GAP - 2 * WIDTH - COLUMN_GAP, half + sceneExtra + GAP + WIDTH + COLUMN_GAP],
+    const sceneRect: Rect[] = noScene ? [] : [{ x: -half, y: top, w: SCENE_W + sceneExtra, h: sceneHeight }];
+    const arranged = arrange(laid, [...sceneRect, ...(showcase ? [showcase] : [])], {
+        columns: noScene
+            ? grid.columns
+            : [-half - GAP - WIDTH, half + sceneExtra + GAP, -half - GAP - 2 * WIDTH - COLUMN_GAP, half + sceneExtra + GAP + WIDTH + COLUMN_GAP],
         width: WIDTH,
         top,
         gap: ROW_GAP,
@@ -551,9 +584,10 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
             gave.current.add(key);
             next[key] = spot;
         }
+        // Only y: pushApart never moves sideways, and a full-width widget keeps its x.
         for (const [key, spot] of Object.entries(pushApart(shownRects, showcase ? [showcase] : [], ROW_GAP))) {
             const place = layout.places[key];
-            if (place) next[key] = { ...place, ...spot };
+            if (place) next[key] = { ...place, y: spot.y };
         }
         if (Object.keys(next).length > 0) actions.places(next);
     });
@@ -603,18 +637,65 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
         return () => sizes.disconnect();
     });
 
-    const widgetMenu = (widget: DeskWidget): WidgetMenu => ({
-        hide: () => actions.hide(widget.key),
-        wider: () => widen(widget.key, 60),
-        narrower: () => widen(widget.key, -60),
-        locked,
-    });
+    const widgetMenu = (widget: DeskWidget): WidgetMenu => {
+        const place = layout.places[widget.key];
+        const full = isFull(place);
+        return {
+            hide: () => actions.hide(widget.key),
+            wider: full ? undefined : () => widen(widget.key, 60),
+            narrower: full ? undefined : () => widen(widget.key, -60),
+            full:
+                noScene && !full
+                    ? () => {
+                          const current = placeOf(widget.key);
+                          if (current && !lockedNow.current) actions.full(widget.key, true, { ...current, x: grid.left, y: Math.round(current.y), w: undefined });
+                      }
+                    : undefined,
+            normal: full && place ? () => !lockedNow.current && actions.full(widget.key, false, { x: grid.columns[0], y: place.y }) : undefined,
+            locked,
+        };
+    };
     const gripOf = (key: string) => (locked ? undefined : grip(key));
+
+    /** «Вернуть как было»: the desk before the first press of «Расставить заново», while the pill is up. */
+    const [undo, setUndo] = useState<{ before: DeskBefore; at: number } | null>(null);
+    useEffect(() => {
+        if (!undo) return;
+        const id = window.setTimeout(() => setUndo(null), UNDO_MS);
+        return () => window.clearTimeout(id);
+    }, [undo?.at]);
+    /**
+     * «Расставить заново»: numbers, charts, lists, the rest, each kind in the person's reading order. Around the scene
+     * the desk gives places in that order as it does to new widgets; without the scene it lays out a dashboard.
+     */
+    const rearrange = () => {
+        const keys = rest.map((widget) => widget.key);
+        const spots = keys.flatMap((key) => {
+            const spot = arranged.spots[key];
+            return spot && heights[key] !== 0 ? [{ key, x: spot.x, y: spot.y }] : [];
+        });
+        const read = readingOrder(spots);
+        const byKey = new Map(widgets.map((widget) => [widget.key, widget]));
+        const order = orderByKind([...read, ...keys.filter((key) => !read.includes(key))], (key) => kindOf(byKey.get(key) ?? { key }));
+        const before: DeskBefore = { places: layout.places, order: layout.order, zoom: layout.zoom, pan: layout.pan, shown: widgets.map((widget) => widget.key) };
+        setUndo((old) => ({ before: old?.before ?? before, at: Date.now() }));
+        gave.current.clear();
+        if (!noScene) return actions.reset(order);
+        const items = order.map((key) => ({ key, full: layout.places[key]?.full === true, height: heights[key] }));
+        const laid: Record<string, WidgetPlace> = dashboard(items, grid, 0, ROW_GAP, GUESS_H);
+        // A window's dragged height stays: laying out again moves widgets, it does not undo what was sized by hand.
+        for (const [key, place] of Object.entries(laid)) {
+            const tall = layout.places[key]?.tall;
+            if (tall !== undefined) laid[key] = { ...place, tall };
+        }
+        actions.relayout(laid, order);
+    };
 
     return (
         <div ref={box} class={`desk-canvas${locked ? ' is-locked' : ''}`} onPointerDown={(event) => onBackground(event as PointerEvent)}>
-            {banner && (
+            {topLine && (
                 <div ref={bannerBox} class="desk-canvas-banner">
+                    {head}
                     {banner}
                 </div>
             )}
@@ -626,9 +707,11 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
             <DeskFloat.Provider value={floatHost}>
             <div class="desk-push" style={push ? { transform: `translateY(${push}px)` } : undefined}>
                 <div ref={plane} class="desk-plane" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
-                    <div ref={sceneBox} class="desk-scene-spot" style={{ left: `${-half}px`, top: `${top}px`, width: `${SCENE_W + sceneExtra}px` }}>
-                        {scene}
-                    </div>
+                    {!noScene && (
+                        <div ref={sceneBox} class="desk-scene-spot" style={{ left: `${-half}px`, top: `${top}px`, width: `${SCENE_W + sceneExtra}px` }}>
+                            {scene}
+                        </div>
+                    )}
                     {under.length > 0 && (
                         <div ref={underBox} class="desk-under" style={{ left: `${-underWidth / 2}px`, top: `${underAt}px`, width: `${underWidth}px` }}>
                             {under.map((widget) => (
@@ -645,15 +728,20 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
                     )}
                     {rest.map((widget) => {
                         const spot = arranged.spots[widget.key];
+                        // A full-width widget is drawn across the columns, from the first one's left edge.
+                        const full = isFull(live?.key === widget.key ? live.place : layout.places[widget.key]);
+                        const left = full ? grid.left : (spot?.x ?? (noScene ? grid.left : -half));
+                        const width = full ? grid.total : (spot?.w ?? WIDTH);
+                        const kept = widget.tall ? (live?.key === widget.key ? live.place : layout.places[widget.key])?.tall : undefined;
                         return (
                             <div
                                 key={widget.key}
                                 data-widget={widget.key}
-                                class={`desk-slot desk-placed${live?.key === widget.key ? ' is-moving' : ''}`}
-                                style={{ left: `${spot?.x ?? -half}px`, top: `${spot?.y ?? top}px`, width: `${spot?.w ?? WIDTH}px` }}
+                                class={`desk-slot desk-placed${full ? ' is-full' : ''}${live?.key === widget.key ? ' is-moving' : ''}${widget.tall ? ' is-tall' : ''}`}
+                                style={{ left: `${left}px`, top: `${spot?.y ?? top}px`, width: `${width}px` }}
                             >
-                                {render(widget, widgetMenu(widget), gripOf(widget.key))}
-                                {!locked && <span class="desk-resize" aria-hidden="true" onPointerDown={(event) => resize(widget.key)(event as PointerEvent)} />}
+                                <DeskTall.Provider value={kept}>{render(widget, widgetMenu(widget), gripOf(widget.key))}</DeskTall.Provider>
+                                {!locked && !full && <span class="desk-resize" aria-hidden="true" onPointerDown={(event) => resize(widget.key, widget.tall)(event as PointerEvent)} />}
                             </div>
                         );
                     })}
@@ -675,10 +763,7 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
                         aria-label={tr.desk.rearrange}
                         title={tr.desk.rearrange}
                         disabled={locked}
-                        onClick={() => {
-                            gave.current.clear();
-                            actions.reset();
-                        }}
+                        onClick={rearrange}
                     >
                         <IconGrid size={14} />
                     </button>
@@ -702,6 +787,22 @@ export function DeskCanvas({ widgets, layout, actions, scene, addTile, banner, r
                     </button>
                 </div>
             </div>
+            {undo && (
+                <div class="desk-undo" role="status">
+                    <button
+                        type="button"
+                        class="desk-undo-btn"
+                        onClick={() => {
+                            gave.current.clear();
+                            actions.restore(undo.before);
+                            setUndo(null);
+                        }}
+                    >
+                        <IconUndo size={14} />
+                        {tr.desk.undo}
+                    </button>
+                </div>
+            )}
         </div>
     );
 }

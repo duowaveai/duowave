@@ -10,7 +10,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { TOP_VIA, VIA } from '../via';
 import { onPanelMemory, recalled, remember } from './memory';
 import { onRegistryChange, registeredPlugins } from './registry';
-import { DEFAULT_THEME, Mode, Theme, activeCss, backgroundOf } from './themes';
+import { DEFAULT_THEME, Mode, Theme, activeCss, backgroundOf, threeColors } from './themes';
 
 /** Выбор человека: { v: 2, id, mode } — null там, где он не выбирал и действует тема или режим по умолчанию. */
 const CHOICE_KEY = 'panel-theme';
@@ -22,6 +22,11 @@ const CSS_KEY = 'panel-theme-css';
 const SHARED_KEY = 'theme';
 /** The person's background of «Стекло» in the panel's memory on the gateway: { light?, dark? }, ids of backgrounds. */
 const SHARED_BG_KEY = 'theme-bg';
+/**
+ * The person's theme in short, for whoever builds them a widget (docs/plans/widgets-apps.md, §2; the Workshop reads it):
+ * `{ id, style, light: { bg, text, accent }, dark: {…} }`. Written whenever the theme changes and when the panel starts.
+ */
+const SHARED_LOOK_KEY = 'theme-look';
 
 /** Режим, который выбирает человек: светлый, тёмный или «Авто» — как у системы, и меняется вместе с ней. */
 export type ModePick = Mode | 'auto';
@@ -176,6 +181,19 @@ export function applyTheme(): void {
     // Старые сборки «auto» не знают: им — режим, что на экране.
     store(LEGACY_KEY, mode);
     store(CSS_KEY, JSON.stringify({ id: theme.id, mode, css, look: 'minimal', material: theme.material ?? '' }));
+    shareLook(theme);
+}
+
+/**
+ * The look of the theme on the page into the person's memory: both modes, since the mode belongs to each device. Not
+ * a theme being tried, and not the default standing in for a chosen theme whose package has not come yet.
+ */
+function shareLook(theme: Theme): void {
+    if (!SHARES || isTrial(choice.id) || isTrial(theme.id)) return;
+    if (choice.id && theme.id !== choice.id) return;
+    const style = theme.material === 'glass' ? 'glass' : theme.id === 'minimal' ? 'minimal' : 'flat';
+    // Keys in the order the gateway keeps them: the same look read back is not written again.
+    remember(SHARED_LOOK_KEY, { dark: threeColors(theme, 'dark', choice.bg.dark), id: theme.id, light: threeColors(theme, 'light', choice.bg.light), style });
 }
 
 function changed(): void {

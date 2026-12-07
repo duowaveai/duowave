@@ -12,7 +12,10 @@ import { fileURLToPath } from 'node:url';
 
 import type { BrainView, MeetingLine, ProviderView } from '../src/api.ts';
 import { paintedAround } from '../src/shell/backdrop-around.ts';
-import { landingsOf, repairedLayout } from '../src/shell/desk-repair.ts';
+import { deskKeyOf, deskOfDraft, landingsOf, repairedLayout } from '../src/shell/desk-repair.ts';
+import { kindOfParts, orderByKind, readingOrder, type WidgetKind } from '../src/shell/desk-order.ts';
+import { PINNED, agentNameOf, pinDeskOf, pinnedIdOf, pinnedIdsOf, pinnedKey, withoutKey } from '../src/shell/pinned-model.ts';
+import { mcpAddressOf } from '../src/bus/mcp-address.ts';
 import { helpsSomeone, homeWindowKey, roleOf } from '../src/shell/role.ts';
 import { chosenDevice, dotOf, placeDevice, thisDeviceOf, viewsOf } from '../src/home-model.ts';
 import { endedStillShown } from '../src/shell/plaque-model.ts';
@@ -25,7 +28,7 @@ import { awayBackup, awayBehind } from '../src/screens/onb/brain-home.ts';
 import { NO_BACKUP, backupIdle, backupOf, backupShown, blankBackups, pickValue } from '../src/screens/brain-backup.ts';
 import { fallLine, fallOf, turboOf } from '../src/screens/turbo-model.ts';
 import type { HelperView, HelpersView, HomeDevice, HomeDevices } from '../src/api.ts';
-import { type Laid, type Rect, arrange, overlaps, pushApart, underTop } from '../src/screens/desk-places.ts';
+import { FULL_REACH, type Laid, type Rect, arrange, dashboard, overlaps, pushApart, underTop, wideColumns } from '../src/screens/desk-places.ts';
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
 import type { StationUpdatePlan } from '../src/api.ts';
 import { bannerOffer } from '../src/update-offer.ts';
@@ -58,9 +61,17 @@ import {
 import type { StripInput } from '../src/voice/pill-model.ts';
 import { ISLAND_SPRINGS, SpringValue, settlingTime, springProgress } from '../src/voice/spring.ts';
 import * as dictation from '../src/voice/dictation-model.ts';
+import { SERIES, apartOf, contrastOf, dataColors } from '../src/shell/data-colors.ts';
 import * as meetings from '../src/voice/meetings-model.ts';
 import type { PillState, TryState } from '../src/voice/dictation-model.ts';
 import type { DictationEvent } from '../src/api.ts';
+import * as voiceActions from '../src/voice/actions.ts';
+import { switchProjects } from '../src/screens/desk-switch-model.ts';
+import { appsShowsDesk } from '../src/screens/apps-view.ts';
+import { BUILD_PLACES, buildChoiceOf, builderBusy, builderTitleOf, pickedBuilder } from '../src/screens/builders-model.ts';
+import type { BuilderView, BuildersView } from '../src/api.ts';
+import { WINDOW_TILE, asToolResult, refusal, toolRoute, windowContributions, windowOfManifest } from '../src/mcp-view/app-window-model.ts';
+import type { PanelPart } from '../src/api.ts';
 
 const checks: Array<[string, () => void]> = [];
 const check = (name: string, run: () => void): void => void checks.push([name, run]);
@@ -552,6 +563,164 @@ check('a_widget_put_on_the_desk_by_voice_past_the_fitting_lands_on_the_desk', ()
     expect(landingsOf(['fresh'], { added: [], hidden: [] }, widgets).length === 0, 'no tile yet — nothing');
     const desk = source('src/screens/desk.tsx');
     expect(/landingsOf\(drafts\.installed/.test(desk) && /actions\.land\(key\)/.test(desk), 'the desk lands them');
+});
+
+// ─── Project desks (docs/plans/widgets-apps.md, stage 2): columns without the scene, full rows, «Расставить заново» ──
+
+check('a_desk_without_the_scene_lays_columns_across_the_window', () => {
+    const wide = wideColumns(1440);
+    expect(wide.columns.join() === '-660,-320,20,360' && wide.left === -660 && wide.total === 1320, `1440: ${JSON.stringify(wide)}`);
+    const mid = wideColumns(1100);
+    expect(mid.columns.length === 3 && mid.columns[0] === -490 && mid.total === 980, `1100: ${JSON.stringify(mid)}`);
+    const narrow = wideColumns(600);
+    expect(narrow.columns.join() === '-150' && narrow.total === 300, `600: ${JSON.stringify(narrow)}`);
+    expect(wideColumns(5000).columns.length === 6, 'six columns at most');
+});
+
+check('a_card_s_kind_is_known_by_its_parts', () => {
+    expect(kindOfParts(['big', 'cap']) === 'number', 'big: a number');
+    expect(kindOfParts(['series', 'big']) === 'number', 'big wins over a chart');
+    expect(kindOfParts(['series']) === 'chart' && kindOfParts(['line', 'cap']) === 'chart' && kindOfParts(['bars']) === 'chart', 'series, line, bars: a chart');
+    expect(kindOfParts(['rows']) === 'list' && kindOfParts(['items']) === 'list' && kindOfParts(['feed', 'cap']) === 'list', 'rows, items, feed: a list');
+    expect(kindOfParts(['picture']) === 'other' && kindOfParts([]) === 'other', 'anything else: other');
+});
+
+check('rearrange_sorts_by_kind_and_keeps_the_person_s_order_within_each', () => {
+    const kinds: Record<string, WidgetKind> = { a: 'list', b: 'number', c: 'other', d: 'chart', e: 'number', f: 'list' };
+    const sorted = orderByKind(['a', 'b', 'c', 'd', 'e', 'f'], (key) => kinds[key]);
+    expect(sorted.join() === 'b,e,d,a,f,c', `numbers, charts, lists, others: ${sorted.join()}`);
+    // The person's order: top to bottom, left to right within 24 points.
+    const read = readingOrder([
+        { key: 'right', x: 20, y: 0 },
+        { key: 'left', x: -660, y: 20 },
+        { key: 'lower', x: -320, y: 30 },
+        { key: 'bottom', x: -660, y: 300 },
+    ]);
+    expect(read.join() === 'left,right,lower,bottom', `reading order: ${read.join()}`);
+});
+
+check('a_dashboard_fills_the_shortest_column_and_gives_a_full_widget_its_own_row', () => {
+    const grid = wideColumns(1440);
+    const places = dashboard(
+        [
+            { key: 'n1', height: 100 },
+            { key: 'n2', height: 300 },
+            { key: 'hidden', height: 0 },
+            { key: 'full', full: true, height: 200 },
+            { key: 'l1', height: 150 },
+            { key: 'l2' },
+        ],
+        grid,
+        0,
+        16,
+        200,
+    );
+    expect(!places.hidden, 'a widget hidden while empty gets no place');
+    expect(places.n1.x === -660 && places.n1.y === 0 && places.n2.x === -320 && places.n2.y === 0, `first row: ${JSON.stringify([places.n1, places.n2])}`);
+    expect(places.full.full === true && places.full.x === grid.left && places.full.y === 316, `the full row under all: ${JSON.stringify(places.full)}`);
+    expect(places.l1.x === -660 && places.l1.y === 532 && places.l2.x === -320 && places.l2.y === 532 && places.l2.h === 200, `after it: ${JSON.stringify([places.l1, places.l2])}`);
+    expect(Object.values(places).every((place) => place.full || !('w' in place)), 'their own widths are dropped');
+});
+
+check('a_full_widget_keeps_its_row_after_rearrange', () => {
+    const grid = wideColumns(1440);
+    const heights: Record<string, number> = { n1: 100, n2: 300, full: 200, l1: 150 };
+    const places = dashboard(Object.keys(heights).map((key) => ({ key, full: key === 'full', height: heights[key] })), grid, 0, 16, 200);
+    // As desk-canvas.tsx lays it: a full widget stretches FULL_REACH each way; a new one comes later.
+    const reach = (key: string) => (places[key].full ? { ...places[key], x: -FULL_REACH, w: 2 * FULL_REACH } : { ...places[key], w: 300 });
+    const laid: Laid[] = [...Object.keys(places).map((key) => ({ key, place: reach(key), height: heights[key] })), { key: 'new', height: 180 }];
+    const desk = { columns: grid.columns, width: 300, top: 0, gap: 16, sight: { left: -720, right: 720, bottom: 2000 }, guess: 200, addHeight: 140 };
+    const done = arrange(laid, [], desk);
+    const spot = done.fresh.new;
+    const row = { x: -FULL_REACH, y: places.full.y, w: 2 * FULL_REACH, h: heights.full };
+    expect(!!spot && !overlaps({ ...spot, w: 300, h: 180 }, row), `the newcomer stands beside the full row: ${JSON.stringify(spot)}`);
+    // The first one grows onto the full row: the row moves down, and what was under it too.
+    heights.n1 = 400;
+    const rects = [...Object.keys(places).map((key) => ({ key, ...reach(key), h: heights[key] })), { key: 'new', ...spot, w: 300, h: 180 }];
+    const moved = pushApart(rects, [], 16);
+    const after = rects.map((rect) => ({ ...rect, y: moved[rect.key]?.y ?? rect.y }));
+    expect(moved.full?.y === 416 && moved.full.x === -FULL_REACH, `the full row moved down: ${JSON.stringify(moved.full)}`);
+    apart(after, 'after the growth');
+});
+
+check('a_widget_made_in_a_project_lands_on_that_project_s_desk', () => {
+    expect(deskKeyOf('gateway', 't-1') === 'project:t-1' && deskKeyOf('gateway') === 'gateway' && deskKeyOf('helper', 't-1') === 'helper', 'desk keys');
+    const drafts = [
+        { id: 'cafe', project: 't-1' },
+        { id: 'btc', project: null },
+    ];
+    expect(deskOfDraft(drafts[0], 'gateway') === 'project:t-1' && deskOfDraft(drafts[1], 'gateway') === 'gateway', 'a project draft goes to its desk');
+    expect(deskOfDraft(drafts[0], 'helper') === 'helper', 'the helper has no project desks');
+    const widgets = [{ key: 'package.cafe.card.main' }, { key: 'package.btc.card.main' }];
+    const of = (desk: string) => drafts.filter((draft) => deskOfDraft(draft, 'gateway') === desk).map((draft) => draft.id);
+    const empty = { added: [] as string[], hidden: [] as string[] };
+    expect(landingsOf(of('project:t-1'), empty, widgets).join() === 'package.cafe.card.main', 'the project desk lands only its own');
+    expect(landingsOf(of('gateway'), empty, widgets).join() === 'package.btc.card.main', 'the personal desk never lands a project draft');
+    const desk = source('src/screens/desk.tsx');
+    expect(/useDeskDrafts\(desk, role\)/.test(desk), 'the desk reads only its own drafts');
+});
+
+// ─── Stage 4 of docs/plans/widgets-apps.md: MCP connections for apps, who sees a widget, agents' cards on the desk ─────
+
+check('an_agent_s_card_is_pinned_under_pinned_dot_its_id_on_the_desk_of_the_chat', () => {
+    expect(pinnedKey('c-1a2b') === 'pinned.c-1a2b' && PINNED === 'pinned.', 'the key of a pinned card');
+    expect(pinnedIdOf('pinned.c-1a2b') === 'c-1a2b', 'its id back from the key');
+    for (const key of ['pinned.', 'pinned.a.b', 'pinned.a/b', 'package.cafe.card.main', 'core.works', 'pinnedc-1'])
+        expect(pinnedIdOf(key) === null, `not a pinned card: ${key}`);
+    const layout = { v: 1 as const, hidden: ['core.news'], added: ['package.cafe.card.main', 'pinned.c-1', 'pinned.c-2', 'pinned.c-1', 'pinned.'], places: {}, order: [] };
+    expect(pinnedIdsOf(layout).join() === 'c-1,c-2', `the pinned cards of a desk, each once: ${pinnedIdsOf(layout).join()}`);
+    // In a project's chat on that project's desk, else on the person's own (the hub's).
+    expect(pinDeskOf('t-1') === 'project:t-1', "a project chat's card goes on the project's desk");
+    expect(pinDeskOf() === 'gateway' && pinDeskOf(null) === 'gateway' && pinDeskOf('') === 'gateway', 'the main chat pins on the person\'s desk');
+    // The agent's line: its work system's title, else its id in words.
+    expect(agentNameOf('claude-code', new Map()) === 'Claude Code' && agentNameOf('bb', new Map()) === 'bb', 'the id in words');
+    expect(agentNameOf('hermes', new Map([['hermes', 'Агент']])) === 'Агент', 'the title the panel knows');
+    expect(agentNameOf('agent-9d9a74338f5c', new Map()) === 'Agent', 'a random tail is not a name');
+});
+
+check('a_pinned_card_taken_off_or_gone_leaves_nothing_in_the_layout', () => {
+    const key = 'pinned.c-1';
+    const layout = {
+        v: 1 as const,
+        hidden: [],
+        added: ['package.cafe.card.main', key],
+        places: { [key]: { x: 10, y: 20 }, 'package.cafe.card.main': { x: 0, y: 0 } },
+        order: [key, 'package.cafe.card.main'],
+        fresh: { [key]: Date.now() },
+    };
+    const after = withoutKey(layout, key);
+    expect(!after.added.includes(key) && !after.hidden.includes(key) && !after.order.includes(key), 'not put, not hidden, not ordered');
+    expect(!(key in after.places) && after.places['package.cafe.card.main'] !== undefined, 'its place is free, the others keep theirs');
+    expect(after.fresh === undefined, 'no «новый» mark left');
+    expect(withoutKey(after, key) === after, 'a layout without it is the same layout: no write');
+    const desk = source('src/screens/desk.tsx');
+    expect(/usePinnedWidgets\(desk, layout, layoutActions\)/.test(desk), 'the desk draws the pinned cards of its layout');
+    const pinned = source('src/screens/pinned-card.tsx');
+    expect(/actions\.forget\(key\)/.test(pinned) && /api\.removeDeskCard\(id\)/.test(pinned), '«Убрать со стола» takes it off and deletes it');
+    expect(/status === 404 \? \{ state: 'gone' \}/.test(pinned) && /status === 403 \? \{ state: 'refused' \}/.test(pinned), '404 frees the place, 403 draws nothing');
+    expect(/name === 'desk\.card'/.test(pinned) && /notePinnedCard\(name, subject\)/.test(source('src/app.tsx')), 'the live `desk.card` reads it again');
+    expect(/<PinToDesk/.test(source('src/screens/chat.tsx')), '«Поставить на стол» under an agent\'s card');
+});
+
+check('an_app_s_right_to_call_a_home_mcp_connection_names_the_connection', () => {
+    expect(JSON.stringify(mcpAddressOf('call:mcp/notion')) === '{"server":"notion"}', 'all of its tools');
+    expect(JSON.stringify(mcpAddressOf('call:mcp/notion/search')) === '{"server":"notion","tool":"search"}', 'one tool');
+    expect(JSON.stringify(mcpAddressOf('mcp/notion/*')) === '{"server":"notion"}', 'a bus address with a star: all tools');
+    for (const right of ['call:system/brain', 'call:app/notes', 'net:mcp.example.com', 'call:mcp/', 'call:mcp/*', 'call:mcp/a/b/c', 'call:mcpx/notion'])
+        expect(mcpAddressOf(right) === null, `not a connection: ${right}`);
+    // Worded wherever rights are shown or asked: the bus's words, the catalog's and the share sheet's, «Связи».
+    expect(/mcpRightWords\(name\)/.test(source('src/bus/rights.ts')), 'the bus words');
+    expect(/mcpRightWords\(right\)/.test(source('src/plugins/rights.ts')), 'the catalog words');
+    expect(/mcpPatternTitle\(pattern\)/.test(source('src/bus/links-block.tsx')), '«Связи»');
+    // The switch «Приложениям можно» beside «Агенту можно», through the same call.
+    const mcp = source('src/screens/mcp.tsx');
+    expect(/\['agents', t\.agentsAllowed/.test(mcp) && /\['apps', t\.appsAllowed, t\.appsAllowedSub/.test(mcp), 'the switch per connection');
+});
+
+check('an_app_card_refused_to_this_person_draws_nothing', () => {
+    const card = source('src/cards/card.tsx');
+    expect(/e\.status === 403\) setRefused\(true\)/.test(card) && /if \(refused\) return null;/.test(card), 'a 403 hides the card, no error line');
+    expect(/useWidgetRefused\(refused\)/.test(card) && /\|\| refused;/.test(source('src/ui/widget.tsx')), 'and its frame');
 });
 
 // ─── Hand check 19.11: the header follows the device page, «Ждёт вас» always opens what waits, the plaque's «Готово» ──
@@ -1426,6 +1595,232 @@ check('an_app_part_that_did_not_load_is_tried_again_and_not_kept_as_loaded', () 
     expect(/catch \(error\) \{[\s\S]*?loaded\.delete\(part\.id\);\s*failed = true;/.test(loader), 'a failed part is not kept as loaded');
     expect(/if \(failed\) retryLater\(\);/.test(loader), 'a failed part is tried again after a pause');
     expect(/const RETRY_MS = \[15_000, 30_000, 60_000, 120_000, 300_000\];/.test(loader), 'the pauses grow and end');
+});
+
+// ─── The colours of a card's data (shell/data-colors.ts, docs/plans/widgets-apps.md §1) ─────────────────────────────
+
+check('the_actions_on_screen_have_ids_and_go_to_the_gateway_when_no_phrase_took_what_was_heard', () => {
+    const { SCREEN_MAX, addAction, dropAction, matchAction, runAction, screenActions } = voiceActions;
+    const ran: string[] = [];
+    const ids: string[] = [];
+    const add = (words: string[], name: string, hint = true) => {
+        const id = addAction(words, (rest, phrase) => void ran.push(`${name}|${rest}|${phrase}`), hint);
+        ids.push(id);
+        return id;
+    };
+    try {
+        const desk = add(['Открыть стол', 'стол'], 'desk');
+        const stem = add(['~показыв'], 'stem');
+        const quiet = add(['~друг', 'Другой вид'], 'other', false);
+        const again = add(['стол'], 'desk-again');
+        expect(new Set([desk, stem, quiet, again]).size === 4, 'every action has its own id');
+        // The words go as compared, stems are skipped, an action of stems only is left out, unhinted ones go too, and
+        // one phrase goes once: the newest action has it.
+        const screen = screenActions();
+        expect(
+            JSON.stringify(screen) === JSON.stringify([
+                { id: again, words: 'стол' },
+                { id: quiet, words: 'другой вид' },
+                { id: desk, words: 'открыть стол' },
+            ]),
+            `the screen list is newest first, first phrases only: ${JSON.stringify(screen)}`,
+        );
+        // A picked id runs its action as if its phrase had been said, with nothing after it.
+        expect(runAction(quiet) && ran.at(-1) === 'other||другой вид', 'a picked action runs with its first phrase');
+        // The phrases on screen still match first, by the same rules.
+        expect(matchAction('открыть стол кофейни')?.phrase === 'открыть стол', 'a phrase on screen is still matched');
+        // A button that left the screen is not run, and its id is not given again.
+        dropAction(quiet);
+        expect(!runAction(quiet), 'an action gone from the screen is not run');
+        expect(!screenActions().some((entry) => entry.id === quiet), 'a gone action is not sent');
+        const next = add(['Другой вид'], 'other-next');
+        expect(next !== quiet && !ids.slice(0, -1).includes(next), 'an id is never given twice in a page session');
+        // At most SCREEN_MAX go, the newest first.
+        for (let index = 0; index < SCREEN_MAX + 5; index++) add([`кнопка ${index}`], `many-${index}`);
+        const many = screenActions();
+        expect(many.length === SCREEN_MAX && many[0].words === `кнопка ${SCREEN_MAX + 4}`, `at most ${SCREEN_MAX}, the newest first`);
+    } finally {
+        for (const id of ids) dropAction(id);
+    }
+    expect(screenActions().length === 0, 'the check leaves the registry empty');
+    // The panel sends the list only after its own phrases missed, and runs a picked action from the talk's stream.
+    const mic = source('src/voice/mic.ts');
+    expect(/const screen = buttons \? screenActions\(\) : \[\];/.test(mic) && /screen: screen\.length \? screen : undefined/.test(mic), 'act() sends the actions on screen');
+    expect(/if \(event\.type === 'action'\) runAction\(event\.id\);/.test(source('src/voice/speak.ts')), 'the talk stream runs a picked action');
+    expect(!/from 'preact|document\.|window\./.test(source('src/voice/actions.ts')), 'the registry stays DOM-free');
+});
+
+check('a_themes_data_colours_read_on_its_sheets_and_neighbours_part_for_every_eye', () => {
+    // The grounds of the glass and the plain themes in both modes, with the sheets cards lie on, and accents of every
+    // kind: a lime, a grey, a near-black, the reds and greens the meanings use.
+    const grounds = [
+        { bg: '#ecebea', text: '#111111', surfaces: ['#ffffff', '#f9f9f8'] },
+        { bg: '#fdfcfc', text: '#000000', surfaces: ['#ffffff', '#fafafa'] },
+        { bg: '#161617', text: '#f5f3f7', surfaces: ['#201f1d', '#2d2d2e'] },
+        { bg: '#11100f', text: '#f5f3f1', surfaces: ['#201f1d', '#1a1918'] },
+    ];
+    const accents = ['#b6f36a', '#2563eb', '#e11d48', '#f97316', '#7c3aed', '#14b8a6', '#eab308', '#6b7280', '#111111', '#16a34a'];
+    for (const ground of grounds) {
+        for (const accent of accents) {
+            const colors = dataColors({ ...ground, accent });
+            const where = `${ground.bg} with ${accent}`;
+            expect(colors.series.length === SERIES && new Set(colors.series).size === SERIES, `${where}: six different series`);
+            for (const mark of [...colors.series, colors.up, colors.down]) {
+                for (const under of [ground.bg, ...ground.surfaces]) expect(contrastOf(mark, under) >= 2.99, `${where}: ${mark} keeps 3:1 on ${under}`);
+            }
+            // Neighbours in a chart: 15 apart for normal eyes (the dataviz floor), 6 for colour-blind ones (legal with
+            // the legend and the gaps every chart has).
+            colors.series.slice(1).forEach((mark, index) => {
+                const apart = apartOf(colors.series[index], mark);
+                expect(apart.normal >= 15, `${where}: series ${index + 1} and ${index + 2} part for normal eyes (${apart.normal.toFixed(1)})`);
+                expect(Math.min(apart.protan, apart.deutan) >= 6, `${where}: series ${index + 1} and ${index + 2} part for colour-blind eyes`);
+            });
+            expect(apartOf(colors.up, colors.down).normal >= 15, `${where}: up and down differ`);
+        }
+    }
+    // The kit reads them as theme tokens, and every theme mode writes them.
+    const kit = source('src/kit/kit.css');
+    expect(/--k-series-1: var\(--series-1, #[0-9a-f]{6}\);/.test(kit) && /--k-tone-up: var\(--tone-up, #[0-9a-f]{6}\);/.test(kit), 'the kit reads the theme’s data tokens');
+    expect(/Object\.assign\(tokens, dataTokensOf\(tokens\)\);/.test(source('src/shell/themes.ts')), 'every theme mode writes its data tokens');
+});
+
+// ─── Who builds apps (docs/plans/widgets-apps.md, section 10, stage 5) ───────────────────────────────────────────────
+
+check('a_builder_is_busy_when_its_places_are_taken_or_it_is_not_ready_and_a_removed_pick_is_automatic', () => {
+    const builder = (id: string, extra: Partial<BuilderView> = {}): BuilderView =>
+        ({ id, title: id, kind: 'system', mode: 'named', places: 1, going: 0, ready: true, ...extra }) as BuilderView;
+    const codex = builder('codex', { kind: 'harness', mode: 'all' });
+    const workshop = builder('workshop', { kind: 'workshop', title: 'Мастерская', places: 2, going: 1, fixed: true });
+    expect(!builderBusy(codex), 'a free place');
+    expect(builderBusy({ ...codex, going: 1 }), 'its one place taken');
+    expect(builderBusy({ ...codex, ready: false, why: 'limit' }), 'not ready is busy');
+    expect(!builderBusy(workshop), 'the Workshop has two places');
+    const view: BuildersView = { builds: 'codex', gone: null, loaded: true, builders: [codex, workshop] };
+    expect(pickedBuilder(view)?.id === 'codex', 'the pick');
+    expect(!pickedBuilder({ ...view, builds: 'gone' }), 'a pick no longer listed shows as automatic');
+    expect(!pickedBuilder({ ...view, builds: null }), '«Автоматически»');
+    expect(buildChoiceOf(view, 'codex')?.id === 'codex', 'a builder’s window asks');
+    expect(!buildChoiceOf(view, 'workshop') && !buildChoiceOf(view, 'bb') && !buildChoiceOf(null, 'codex'), 'the Workshop, a non-builder, not read yet: no question');
+    expect(builderTitleOf(undefined, view, 'Мастерская') === 'Мастерская' && builderTitleOf('workshop', null, 'Мастерская') === 'Мастерская', 'none is the Workshop');
+    expect(builderTitleOf('codex', view, 'Мастерская') === 'codex' && builderTitleOf('agent', null, 'Мастерская') === 'agent', 'a builder’s title, its id unread');
+    expect(BUILD_PLACES.join() === '1,2,3,4', 'one to four builds at once');
+});
+
+check('the_build_question_is_in_the_three_windows_and_who_builds_tops_the_workshop', () => {
+    const connectors = 'src/screens/connectors.tsx';
+    const choice = textOf(connectors, 'BuildChoice');
+    expect(/can\('settings\.edit'\)/.test(choice) && /api\.setBuilder\(/.test(choice), 'changes need settings.edit');
+    expect(/buildChoiceOf\(view, id\)/.test(choice) && /if \(!builder\) return null;/.test(choice), 'only for a listed builder');
+    // Windows with their props on lines of their own: from the function to the next one.
+    const windowOf = (name: string): string => {
+        const text = source(connectors);
+        const from = text.indexOf(`export function ${name}(`);
+        expect(from >= 0, `${name} is not found`);
+        const to = text.indexOf('\nfunction ', from + 1);
+        const next = text.indexOf('\nexport function ', from + 1);
+        return text.slice(from, Math.min(...[to, next].filter((at) => at > 0)));
+    };
+    expect(/<BuildChoice id=\{harness\.id\}/.test(windowOf('HarnessWindow')), 'an AI tool’s window');
+    expect(/<BuildChoice id=\{system\.id\}/.test(windowOf('SystemWindow')), 'a system’s window');
+    expect(/link\.own && <BuildChoice id="agent"/.test(windowOf('AgentLinkWindow')), 'the own agent under its stable id');
+    const workshop = 'src/screens/workshop.tsx';
+    const list = textOf(workshop, 'DraftList');
+    expect(list.indexOf('<WhoBuilds />') > 0 && list.indexOf('<WhoBuilds />') < list.indexOf('tr.workshop.drafts}'), '«Кто строит» before the drafts');
+    const who = textOf(workshop, 'WhoBuilds');
+    expect(/disabled=\{busy \|\| !isAdmin\(\)\}/.test(who), 'only an admin changes it');
+    expect(/\[\.\.\.workshop, \.\.\.others\]/.test(who) && /value: '', title: t\.buildsAuto/.test(who), '«Автоматически», the Workshop, then the others');
+    expect(/view\.gone && <Note>/.test(who), 'a removed pick is said');
+    expect(/<BuildsNow \/>/.test(textOf(workshop, 'WorkshopScreen')), 'the others see who builds');
+    for (const [path, name] of [[connectors, 'BuildChoice'], [workshop, 'WhoBuilds'], [workshop, 'BuildsNow']]) {
+        const code = textOf(path, name).replace(/\/\/.*$|\/\*[^]*?\*\//gm, '');
+        expect(!/[а-яё]/i.test(code), `${name}: no Russian in the component`);
+    }
+    const keys = ['buildsQuestion', 'buildsAll', 'buildsBig', 'buildsBigSub', 'buildsNamed', 'buildPlaces', 'buildPlacesSub'];
+    keys.push('buildsTitle', 'buildsAuto', 'buildsAutoSub', 'buildsBusy', 'buildsGone', 'buildsNow');
+    for (const lang of ['ru', 'en']) {
+        const words = source(`src/i18n/locales/${lang}/connectors.ts`) + source(`src/i18n/locales/${lang}/workshop.ts`);
+        for (const key of keys) expect(new RegExp(`\\b${key}:`).test(words), `${lang}: ${key}`);
+    }
+    const work = source('src/screens/work.tsx');
+    expect(/work\.kind === 'app' && \(going \|\| queued\)/.test(work), 'a going or waiting build can be handed over');
+});
+
+check('an_app_window_brings_a_screen_and_a_tile_and_panel_js_stays_framed', () => {
+    const page = '/app-window/p-0123456789ab/1.0.0';
+    const part = (window?: PanelPart['window']): PanelPart => ({ id: 'p-0123456789ab', title: 'Tally', version: '1.0.0', ...(window ? { window } : {}) });
+    const uri = 'ui://p-0123456789ab/window.html';
+    const both = windowContributions(part({ uri, page, icon: 'list', screen: true, tile: { size: 'large', initial: true } }));
+    expect(both.section?.id === 'app-p-0123456789ab' && both.section.nav === 'link' && both.section.title === 'Tally', 'a screen opened by a link');
+    expect(both.tile?.id === WINDOW_TILE && both.tile.size === 'large' && both.tile.initial && both.tile.icon === 'list', 'a large tile on the desk at once');
+    const tileOnly = windowContributions(part({ uri, page, screen: false, tile: { size: 'small', initial: false } }));
+    expect(!tileOnly.section && tileOnly.tile?.size === 'small' && !tileOnly.tile.initial, 'screen: false gives the tile only');
+    const screenOnly = windowContributions(part({ uri, page, screen: true }));
+    expect(screenOnly.section && !screenOnly.tile, 'no tile without one');
+    expect(Object.keys(windowContributions(part())).length === 0, 'no window, nothing');
+    // A draft's manifest reads as the gateway reads it.
+    const plain = windowOfManifest(true, 'p-0123456789ab', page);
+    expect(plain?.screen === true && !plain.tile && plain.uri === uri, '`true` is a screen');
+    const tiled = windowOfManifest({ screen: false, tile: {} }, 'p-0123456789ab', page);
+    expect(tiled?.screen === false && tiled.tile?.size === 'large' && tiled.tile.initial === false, 'a tile is large and waits in «+»');
+    expect(windowOfManifest(undefined, 'x', page) === null && windowOfManifest([], 'x', page) === null, 'no field, no window');
+    // The panel.js path is untouched: a module is still framed, a window joins the same plugin and the signature.
+    const loader = source('src/plugins/loader.ts');
+    expect(/if \(!part\.module\) return \{ id: pluginKey\(part\.id\) \};/.test(loader), 'no module, no frame');
+    expect(/return framedPlugin\(pluginKey\(part\.id\), part\.id, module, styles, shape\);/.test(loader), 'panel.js stays framed');
+    expect(/part\.window \?\? null/.test(loader), 'the window is in the signature');
+    expect(/h\(AppWindow, \{ \.\.\.props, mode: 'screen' \}\)/.test(loader) && /h\(AppWindow, \{ \.\.\.props, mode: 'tile' \}\)/.test(loader), 'a screen and a tile');
+});
+
+check('an_app_windows_tools_go_to_its_own_app_or_to_the_panel', () => {
+    expect(toolRoute('duowave_file') === 'file' && toolRoute('duowave_theme') === 'theme' && toolRoute('duowave_language') === 'language', 'the extras');
+    expect(toolRoute('list') === 'app' && toolRoute('duowave_other') === 'app' && toolRoute('toString') === 'app', 'any other name is the app’s');
+    const object = asToolResult({ items: [1] });
+    expect(object.content[0].type === 'text' && object.content[0].text === '{"items":[1]}' && (object.structuredContent as { items: number[] }).items[0] === 1, 'an object');
+    const text = asToolResult('hi');
+    expect(text.content[0].type === 'text' && text.content[0].text === '"hi"' && !text.structuredContent && !text.isError, 'a string');
+    const none = asToolResult(null);
+    expect(none.content[0].type === 'text' && none.content[0].text === 'null' && !none.structuredContent, 'null');
+    expect(asToolResult(undefined).content[0].type === 'text' && !asToolResult([1]).structuredContent, 'undefined and arrays have no structured content');
+    const refused = refusal('no');
+    expect(refused.isError === true && refused.content[0].type === 'text' && refused.content[0].text === 'no', 'a refusal');
+
+    // By the sources: the same frame as an outside view, the app from the props, no talk.
+    const code = source('src/mcp-view/app-window.tsx');
+    expect(code.includes('sandbox="allow-scripts allow-forms"') && !code.includes('allow-same-origin'), 'scripts and forms only');
+    expect(code.includes('referrerpolicy="no-referrer"'), 'no referrer');
+    expect(/api\.callPackage\(now\.props\.app, name, args\)/.test(code) && /fetchPluginFile\(now\.props\.app,/.test(code), 'calls go to the app of the props');
+    expect(!/callPackage\((?!now\.props\.app)/.test(code) && !/fetchPluginFile\((?!now\.props\.app)/.test(code), 'no other app');
+    expect(/\{ talk: false \}/.test(code) && /import\('\.\/bridge'\)/.test(code) && !/^import (?!type ).* from '\.\/bridge';/m.test(code), 'no talk, the bridge lazily');
+    expect(/readResource: async \(\) => \{\s*throw/.test(code), 'resources are refused');
+    expect(/await ask\(\{ title: t\.linkTitle/.test(code), 'links after the sheet');
+    const bridge = source('src/mcp-view/bridge.ts');
+    expect(/if \(talk\) \{\s*bridge\.onmessage/.test(bridge) && /\.\.\.\(talk \? \{ updateModelContext/.test(bridge), 'talk: false offers no message and no model context');
+    const stripped = code.replace(/\/\/.*$|\/\*[^]*?\*\//gm, '');
+    expect(!/[а-яё]/i.test(stripped), 'no Russian in the component');
+    for (const lang of ['ru', 'en']) {
+        const words = source(`src/i18n/locales/${lang}/mcpView.ts`);
+        for (const key of ['appFrameTitle', 'appFailed', 'appNoResources', 'appFileTooBig']) expect(new RegExp(`\\b${key}:`).test(words), `${lang}: ${key}`);
+    }
+});
+
+check('the_desk_switch_names_an_archived_project_only_on_its_own_desk', () => {
+    const projects = [
+        { id: 'moving', archived: true, updatedAt: 5 },
+        { id: 'test', updatedAt: 3 },
+        { id: 'cafe', updatedAt: 9 },
+    ];
+    const ids = (found: { shown: Array<{ id: string }> }) => found.shown.map((project) => project.id).join(',');
+    expect(ids(switchProjects(null, 'moving', projects)) === 'cafe,test', 'my desk: the archived one last open in «Проекты» stays out');
+    expect(ids(switchProjects(null, 'test', projects)) === 'test,cafe', 'my desk: the live one last open comes first');
+    expect(ids(switchProjects('moving', 'test', projects)) === 'moving,cafe,test', 'its own desk opened from the archive');
+    expect(ids(switchProjects('test', 'moving', projects)) === 'test,cafe', 'another desk');
+});
+
+check('the_workshop_and_an_apps_tab_are_no_desk_and_scroll', () => {
+    expect(appsShowsDesk(undefined) && appsShowsDesk('desk'), 'no tab and «desk» are the desk');
+    expect(!appsShowsDesk('list'), 'the list is no desk');
+    expect(!appsShowsDesk('workshop'), 'the Workshop scrolls in the page');
+    expect(!appsShowsDesk('ext'), 'an app\'s tab scrolls in the page');
 });
 
 let failed = 0;

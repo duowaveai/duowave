@@ -262,6 +262,7 @@ mod tests {
             "asr_models",
             "audit_log",
             "characters",
+            "desk_pinned_cards",
             "llm_providers",
             "mcp_servers",
             "memory_aliases",

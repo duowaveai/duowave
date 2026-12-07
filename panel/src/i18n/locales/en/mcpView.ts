@@ -19,6 +19,10 @@ const en: Translation<typeof ru> = {
     linkText: (server: string, url: string) => `The window of “${server}” opens ${url}`,
     linkOk: 'Open',
     declined: 'The person did not agree.',
+    appFrameTitle: (title: string) => `Window “${title}”`,
+    appFailed: (why: string) => `The window did not open: ${why}`,
+    appNoResources: 'An app window does not read resources. Get data with an app function.',
+    appFileTooBig: 'The picture is too large for the window.',
 };
 
 export default en;

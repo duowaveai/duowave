@@ -277,6 +277,11 @@ html[data-backdrop='on'] .k-apps-desk-scroll { background-color: transparent; ba
 @media (prefers-reduced-motion: reduce) { .k-apps-fit-tile { transition: none; } }
 /* The widget of the draft stands on the tile itself: no frame of its own inside it. */
 .k-apps-fit-tile > .widget-agent-preview > .widget { border: 0; box-shadow: none; padding: 0; background: transparent; }
+/* A card with its own look stands twice, side by side or one under the other on a narrow stand: «Просто, в теме» and
+   «Нарядно», each under its chip. The picked one has the chosen ring. */
+.k-apps-looks { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: center; gap: 16px 20px; min-width: 0; max-width: 100%; }
+.k-apps-look { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.k-apps-look.is-picked > .k-apps-fit-tile { box-shadow: var(--k-shadow-widget), var(--k-ring-strong); }
 .k-apps-block { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--k-r-card); background: var(--k-surface); box-shadow: var(--k-ring); }
 .k-apps-block b { font-weight: 500; color: var(--k-text); }
 .k-apps-lock { display: flex; align-items: flex-start; gap: 6px; }

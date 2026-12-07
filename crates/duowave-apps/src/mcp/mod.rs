@@ -36,6 +36,8 @@ pub mod mcp_tools;
 pub mod mcp_views;
 /// The servers' background tools as works of the talk (was talk/tool_work.rs).
 pub mod talk_work;
+/// Thinking's `show_card`: a one-time look in the chat (docs/plans/widgets-apps.md, stage 3).
+pub mod thinking_card;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod fixtures;

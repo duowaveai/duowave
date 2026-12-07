@@ -123,6 +123,8 @@ export default {
     moveLater: 'Позже',
     wider: 'Шире',
     narrower: 'Уже',
+    fullWidth: 'Во всю ширину',
+    normalWidth: 'Обычная ширина',
     removeFromDesk: 'Убрать со стола',
     widgetFailed: 'Виджет не открылся — ошибка в его коде.',
     fresh: 'новый',

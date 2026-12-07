@@ -27,5 +27,11 @@
       "no", "nope", "not now", "stop", "cancel", "enough", "never mind", "nevermind", "no thanks", "thanks", "thank you", "that's all",
       "that's it", "forget it", "nothing"
     ]
+  },
+  "shape": {
+    "make": ["make", "build", "create", "set up", "i want", "i need", "i would like"],
+    "things": ["widget", "widgets", "dashboard", "desk", "panel", "app", "application", "service", "bot", "tracker", "board", "workshop", "on my desk", "on the desk", "every morning", "every evening", "every day", "every hour", "on a schedule"],
+    "see": ["i want to see", "i want to track", "i want to follow"],
+    "card": ["as a card", "in a card"]
   }
 }

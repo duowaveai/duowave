@@ -322,7 +322,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:fais|crée|cree|créer|creer|fabrique|construis|dessine|écris|ecris) (?:moi |nous )?(?:un |une |des )?(?:nouveau |nouvelle )?(?P<what>widget|compétence|competence|plugin|jeu|quiz|thème|theme|application)(?: (?P<ask>.+))?$"
+        "^(?:fais|crée|cree|créer|creer|fabrique|construis|dessine|écris|ecris) (?:moi |nous )?(?:un |une |des )?(?:nouveau |nouvelle )?(?P<what>widget|compétence|competence|plugin|jeu|quiz|thème|theme)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -557,6 +557,18 @@
       "same": "Ce travail est déjà en cours chez {system}.",
       "no_folder": "Ce travail n'est pas dans un dossier de travail. Seul {system} peut le continuer.",
       "lessons": "Ce que nous savons sur ce dossier :"
+    },
+    "build": {
+      "started": "« {title} » : {builder} le construit. Je dirai quand ce sera prêt.",
+      "busy": "{builder} : toutes les places sont prises. « {title} » commencera après « {after} ».",
+      "later": "{builder} ne peut pas construire pour l'instant. « {title} » commencera dès que possible.",
+      "gone": "{builder} n'est plus connecté. Le constructeur est maintenant choisi automatiquement.",
+      "handed": "« {title} » est maintenant construit par {builder}.",
+      "same": "« {title} » est déjà construit par {builder}.",
+      "no_builder": "{name} ne construit pas dans l'Atelier.",
+      "updated": "« {title} » : la nouvelle version est déjà sur le bureau.",
+      "workshop_names": ["atelier", "l'atelier", "à l'atelier"],
+      "workshop_to": "l'Atelier"
     }
   },
   "store": {
@@ -644,6 +656,9 @@
         "^(?:(?:ouvre|ouvrir|montre|montre moi|va sur|reviens sur|retourne sur|retour sur) )?(?:le bureau|bureau)$"
       ]
     ],
+    "desk": [
+      "^(?:(?:ouvre|ouvrir|montre|montre moi|va sur|reviens sur|retourne sur|retour sur) )?(?:le )?bureau (?:du |de la |de l |des |de |pour )(?:projet )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "Le projet « {title} » est créé : son propre chat, son dossier et ses tâches régulières.",
       "exists": "Il y a déjà un projet « {title} ».",
@@ -662,7 +677,8 @@
         ["projects", "tes projets"],
         ["desk", "le bureau"]
       ],
-      "no_panel": "Le panneau n'est pas ouvert en ce moment."
+      "no_panel": "Le panneau n'est pas ouvert en ce moment.",
+      "desk_opened": "J’ai ouvert le bureau « {title} »."
     }
   },
   "files": {
@@ -687,6 +703,7 @@
     "chat.places.chat": ["ouvre le chat", "chat"],
     "chat.places.projects": ["montre mes projets"],
     "chat.places.desk": ["va sur le bureau", "le bureau"],
+    "chat.desk": ["ouvre le bureau du projet déménagement", "montre moi le bureau de déménagement"],
     "store.open": ["ouvre le magasin", "va sur google play"],
     "store.install": ["installe l appli actu", "télécharge actu du magasin"],
     "store.character": ["installe le personnage arthur"],

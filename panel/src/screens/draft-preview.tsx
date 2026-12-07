@@ -8,8 +8,10 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { DraftTrying as Trying, api, problemOf } from '../api';
+import { DraftTrying as Trying, PanelWindow, api, problemOf } from '../api';
 import { AppFrame, probeShape, probeState } from '../frame/host';
+import { AppWindow } from '../mcp-view/app-window';
+import { WINDOW_TILE, windowOfManifest } from '../mcp-view/app-window-model';
 import type { FrameShape, FrameSlotEntry } from '../frame/protocol';
 import type { SlotContribution } from '../shell/slot';
 import type { DeskWidget } from '../shell/widgets';
@@ -20,22 +22,43 @@ import { gw } from '../via';
 /** Черновик сделан голосом у колонки (gateway/src/plugins/workshop/voice.rs: `golos-…`): попросить мог кто угодно. */
 export const madeByVoice = (id: string): boolean => id.startsWith('golos-');
 
-/** panel.js черновика, как он лежит сейчас. */
-export const panelCode = (id: string): Promise<string> => api.readDraftFile(id, 'panel.js').then((answer) => answer.content);
+/** A draft's window file: `panel.js` when it has one (shown as before), else `window.html`, else none. */
+export type WindowFile = 'panel.js' | 'window.html';
+export function windowFileOf(files: Array<{ path: string }>): WindowFile | null {
+    if (files.some((file) => file.path === 'panel.js')) return 'panel.js';
+    return files.some((file) => file.path === 'window.html') ? 'window.html' : null;
+}
+
+/** panel.js черновика (или его window.html), как он лежит сейчас. */
+export const panelCode = (id: string, file: WindowFile = 'panel.js'): Promise<string> => api.readDraftFile(id, file).then((answer) => answer.content);
 
 /** Код черновика, который покажется: окошко изолировано, спрашивать не о чем. */
-export async function trustOwnDraft(id: string): Promise<string> {
-    return panelCode(id);
+export async function trustOwnDraft(id: string, file?: WindowFile): Promise<string> {
+    return panelCode(id, file);
 }
 
 /** Код черновика сейчас (прежде — «разрешённый уже»: окошко изолировано, разрешать нечего). */
-export async function trustedCode(id: string): Promise<string | null> {
-    return panelCode(id);
+export async function trustedCode(id: string, file?: WindowFile): Promise<string | null> {
+    return panelCode(id, file);
 }
 
 /** Можно ли показать panel.js черновика: всегда — он работает в окошке, а не в пульте. Ответ — тот текст, что покажется. */
-export async function mayRunDraft(id: string): Promise<string | null> {
-    return panelCode(id);
+export async function mayRunDraft(id: string, file?: WindowFile): Promise<string | null> {
+    return panelCode(id, file);
+}
+
+/** A draft's HTML window: its manifest's field, its title and languages. */
+type DraftPage = { window: PanelWindow; title: string; languages?: string[] };
+
+async function draftWindow(id: string, page: string): Promise<DraftPage> {
+    const manifest = JSON.parse((await api.readDraftFile(id, 'manifest.json')).content) as {
+        title?: unknown;
+        languages?: unknown;
+        contributes?: { panel?: { window?: unknown } };
+    };
+    const window = windowOfManifest(manifest.contributes?.panel?.window ?? true, id, page) ?? windowOfManifest(true, id, page)!;
+    const languages = Array.isArray(manifest.languages) ? manifest.languages.filter((code): code is string => typeof code === 'string') : undefined;
+    return { window, title: typeof manifest.title === 'string' ? manifest.title : id, languages };
 }
 
 /** Функция черновика — в песочнице мастерской. */
@@ -88,6 +111,7 @@ export function DraftWidgetPreview({
     onWindow?: (has: boolean) => void;
 }) {
     const [found, setFound] = useState<{ module: string; styles: string | null; shape: FrameShape; widget: FrameSlotEntry } | null>(null);
+    const [page, setPage] = useState<DraftPage | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [hidden, setHidden] = useState(false);
     const settings = JSON.stringify(trying?.settings ?? {});
@@ -95,10 +119,31 @@ export function DraftWidgetPreview({
         let alive = true;
         setError(null);
         setFound(null);
+        setPage(null);
         setHidden(false);
         void (async () => {
             try {
-                const { module, styles } = await api.draftPreview(id);
+                const { module, styles, window: windowPage } = await api.draftPreview(id);
+                if (!module && windowPage) {
+                    // window.html: an MCP Apps page in its frame, its calls in the Workshop's sandbox.
+                    const now = await panelCode(id, 'window.html');
+                    if (!alive) return;
+                    if (now !== code) throw new Error(tr.drafts.codeChanged);
+                    const next = await draftWindow(id, windowPage);
+                    if (!alive) return;
+                    onWindow?.(next.window.screen);
+                    setPage(next);
+                    const tile = next.window.tile;
+                    onWidget?.({
+                        id: WINDOW_TILE,
+                        title: next.title,
+                        size: tile?.size ?? 'large',
+                        initial: tile?.initial ?? false,
+                        Component: () => <DraftAppWindow id={id} page={next} mode="tile" trying={trying} />,
+                    });
+                    return;
+                }
+                if (!module) throw new Error(tr.drafts.noDeskWidget);
                 // Код сейчас — тот, что собирались показать? Агент мог переписать его, пока шлюз отвечал.
                 const now = await panelCode(id);
                 if (!alive) return;
@@ -120,6 +165,33 @@ export function DraftWidgetPreview({
         };
     }, [id, nonce, code, settings, trying?.example]);
     if (error) return <p class="t-caption c-dot-offline m-0">{error}</p>;
+    if (page) {
+        if (hidden) return null;
+        if (asWindow)
+            return (
+                <div class="fitting-window">
+                    <DraftAppWindow id={id} page={page} mode="screen" trying={trying} />
+                </div>
+            );
+        const body = <DraftAppWindow id={id} page={page} mode="tile" trying={trying} />;
+        if (bare) return body;
+        const widget: DeskWidget = {
+            id: WINDOW_TILE,
+            title: page.title,
+            Component: () => body,
+            plugin: `package.${id}`,
+            key: `preview.${id}`,
+            size: page.window.tile?.size ?? 'large',
+            initial: true,
+        };
+        return (
+            <div class="widget-agent-preview">
+                <WidgetFrame widget={widget} menu={{ hide: () => setHidden(true) }}>
+                    {body}
+                </WidgetFrame>
+            </div>
+        );
+    }
     if (!found || hidden) return found ? null : <p class="t-caption m-0">{tr.drafts.loadingWidget}</p>;
     const section = found.shape.sections[0];
     if (asWindow && section) {
@@ -144,6 +216,21 @@ export function DraftWidgetPreview({
                 {body}
             </WidgetFrame>
         </div>
+    );
+}
+
+/** A draft's HTML window: its page by the preview token, its calls in the Workshop's sandbox. */
+function DraftAppWindow({ id, page, mode, trying }: { id: string; page: DraftPage; mode: 'screen' | 'tile'; trying?: Trying }) {
+    return (
+        <AppWindow
+            app={id}
+            page={page.window.page}
+            title={page.title}
+            mode={mode}
+            prefersBorder={page.window.prefersBorder}
+            languages={page.languages}
+            call={(fn, input) => callDraft(id, fn, input, trying ?? {})}
+        />
     );
 }
 

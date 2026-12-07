@@ -248,6 +248,7 @@ impl PlacementService {
                         | "talk.open"
                         | "talk.view"
                         | "talk.dropped"
+                        | "desk.card"
                         | "works.run"
                         | "home.devices.changed"
                         | "router.deal"

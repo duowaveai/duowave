@@ -16,7 +16,11 @@
 
 pub mod activity;
 pub mod agent;
+/// Who builds at the bench besides the Workshop's own agent (docs/plans/widgets-apps.md, §10).
+pub mod builders;
 pub mod cli;
+/// What the builder is told of the home: the theme, the neighbours on the desk, the taste (docs/plans/widgets-apps.md).
+pub mod home;
 pub mod make;
 pub mod meta;
 pub mod openapi;
@@ -26,7 +30,7 @@ pub mod sandbox;
 pub mod talk_work;
 pub mod templates;
 pub mod welcome;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -40,6 +44,7 @@ use super::registry::{self, Origin};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::platform::http::ApiError;
 
+pub use home::HomeLook;
 pub use make::{request_of, Made, Request};
 pub use meta::{DraftMeta, Face, Need, Stage};
 pub use sandbox::{CheckReport, PhraseReport, RunReport, Trying};
@@ -64,10 +69,26 @@ const KEPT_VERSIONS: usize = 2;
 /// The longest trial on the gateway, minutes.
 const MAX_TRIAL_MINUTES: u32 = 60;
 /// Files of a draft at its root; anything else lives under `assets/`.
-const ROOT_FILES: &[&str] =
-    &["manifest.json", "backend.js", "panel.js", "panel.css", "README.md", "SKILL.md", sandbox::EXAMPLES];
+const ROOT_FILES: &[&str] = &[
+    "manifest.json",
+    "backend.js",
+    "panel.js",
+    "panel.css",
+    crate::plugins::app_window::FILE,
+    "README.md",
+    "SKILL.md",
+    sandbox::EXAMPLES,
+];
 /// What `assets/` may not hold: anything a browser runs on the panel's origin.
 const REFUSED: &[&str] = &["svg", "svgz", "html", "htm", "xhtml", "xml", "js", "mjs"];
+
+/// A draft's windows to preview: the addresses of its panel part and of its HTML window, whichever it has.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Preview {
+    pub module: Option<String>,
+    pub styles: Option<String>,
+    pub window: Option<String>,
+}
 
 /// A path inside a draft, checked: plain names, a root file or one under `assets/`.
 pub fn draft_path(path: &str) -> Result<PathBuf, String> {
@@ -134,6 +155,9 @@ pub struct DraftView {
     pub needs: Vec<Need>,
     /// «Готово: виджет «…». Ему нужен ключ Todoist. Примерите — или сразу на стол?» — from its manifest.
     pub ready_line: Option<String>,
+    /// The project whose chat asked for it (its talk's work names it): it lands on that project's desk
+    /// (docs/plans/widgets-apps.md, stage 2). None — the person's own desk.
+    pub project: Option<String>,
 }
 
 /// A trial: the draft installed for a while in place of the installed version (or of nothing), then taken back unless
@@ -236,7 +260,23 @@ pub struct Workshop {
     /// The home's devices (src/home/turbo_devices.rs): a keyboard or a folder at a Турбо is the home's too
     /// (docs/plans/turbo-devices.md) — a teacher is made for it, a sleeping one said so.
     house: OnceLock<std::sync::Weak<dyn crate::bus::providers::devices::House>>,
+    /// The parts of the kit a draft's card named and the kit lacks, written once a draft (`kit.missing`).
+    kit_told: Mutex<HashSet<(String, String)>>,
+    /// The home as its builder is told of it: the theme and the desk of whoever asked (home.rs; read by the gateway).
+    home_look: OnceLock<Arc<dyn HomeLook>>,
+    /// The builds' own keys (docs/plans/widgets-apps.md, §10): a key's id → the draft it may build. Such a key reaches
+    /// the bench for that draft only.
+    build_keys: Mutex<HashMap<String, String>>,
+    /// The bench's address as builders reach it (`/mcp/workshop` on the address the server listens on).
+    bench_url: Mutex<Option<String>>,
+    /// Drafts whose new version the full mode put on the desk just now: their end is told as done (talk_work.rs).
+    updated_at_once: Mutex<HashSet<String>>,
+    /// The home's MCP connections as builders are told of them (`docs` «connections», the check's `net:` line).
+    connections: OnceLock<Connections>,
 }
+
+/// The home's MCP connections as builders are told of them, read when asked (the gateway's MCP service).
+pub type Connections = Arc<dyn Fn() -> Vec<crate::mcp::mcp_service::BuilderConnection> + Send + Sync>;
 
 /// How long a preview's address works.
 const PREVIEW_FOR: std::time::Duration = std::time::Duration::from_secs(15 * 60);
@@ -294,6 +334,12 @@ impl Workshop {
             midi: std::sync::atomic::AtomicBool::new(false),
             folders: std::sync::atomic::AtomicBool::new(true),
             house: OnceLock::new(),
+            kit_told: Mutex::new(HashSet::new()),
+            home_look: OnceLock::new(),
+            build_keys: Mutex::new(HashMap::new()),
+            bench_url: Mutex::new(None),
+            updated_at_once: Mutex::new(HashSet::new()),
+            connections: OnceLock::new(),
         });
         let _ = workshop.me.set(Arc::downgrade(&workshop));
         // A draft's card follows the agent's work on it: working while it goes on, then ready, failed or stopped.
@@ -314,6 +360,53 @@ impl Workshop {
 
     pub fn history(&self) -> Option<&Arc<History>> {
         self.history.get()
+    }
+
+    /// A build's own key: it reaches the bench for this draft only, until it is forgotten.
+    pub fn note_build_key(&self, key_id: &str, draft: &str) {
+        self.build_keys.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(key_id.into(), draft.into());
+    }
+
+    /// The build's key is revoked: no draft is bound to it any more.
+    pub fn forget_build_key(&self, key_id: &str) {
+        self.build_keys.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(key_id);
+    }
+
+    /// The draft a build's key is bound to; None for any other key.
+    pub fn build_of_key(&self, key_id: &str) -> Option<String> {
+        self.build_keys.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(key_id).cloned()
+    }
+
+    /// Where builders reach the bench, once the server listens.
+    pub fn set_bench_url(&self, url: String) {
+        *self.bench_url.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(url);
+    }
+
+    pub fn bench_url(&self) -> Option<String> {
+        self.bench_url.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// Whether the full mode put this draft's new version on the desk just now; asked once.
+    pub fn take_updated_at_once(&self, id: &str) -> bool {
+        self.updated_at_once.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id)
+    }
+
+    /// The Workshop's own run on a draft stops so another builder takes it over: no end is told, the card stays
+    /// «работает». Waits up to 10 s for the run to let go.
+    pub async fn pass(&self, id: &str) {
+        if self.activity.stop(id) {
+            for _ in 0..40 {
+                if !self.activity.log(id, u64::MAX).is_some_and(|(job, _)| job.busy) {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+            }
+        }
+        if let Some(card) = self.kept_card(id).filter(|card| card.stage != Stage::Working) {
+            if let Err(error) = self.keep_card(id, DraftMeta { stage: Stage::Working, ..card }, None) {
+                tracing::warn!(target: "plugins", "workshop: the card of {id} is not kept: {}", error.message);
+            }
+        }
     }
 
     /// A save by hand (the panel's editor, Claude Code through MCP): a step; saves by the same hand within two minutes
@@ -531,9 +624,41 @@ impl Workshop {
                 card.overthought
             );
         }
+        // The full mode (docs/plans/widgets-apps.md, «Updates»): a build's new version of an app made at home goes on
+        // the desk at once when it asks for no new rights or hosts; anything to approve waits in «Примерка».
+        if card.stage == Stage::Ready && self.updates_at_once(id, &card).await {
+            match self.install_draft(id, false, &Map::new(), None, false).await {
+                Ok(report) if report.installed => {
+                    self.forget_trial(id);
+                    self.updated_at_once.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(id.to_string());
+                    card.stage = Stage::Installed;
+                    tracing::info!(target: "plugins", "workshop: {id} is updated at once (the full mode)");
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::info!(target: "plugins", "workshop: {id} waits in «Примерка»: {}", error.message)
+                }
+            }
+        }
         let change = card.stage.as_str();
         if let Err(error) = self.keep_card(id, card, Some(change)) {
             tracing::warn!(target: "plugins", "workshop: the card of {id} is not kept: {}", error.message);
+        }
+    }
+
+    /// Whether a build's ready version goes on the desk with nobody asked: the home keeps the Workshop's picks in the
+    /// full mode, the draft is a work's, its app is installed and made at home, and the version adds no rights or
+    /// hosts.
+    async fn updates_at_once(&self, id: &str, card: &DraftMeta) -> bool {
+        let modes = self.host.settings().get(&duowave_brain::dispatch::policy::DISPATCH_MODE, None).unwrap_or_default();
+        let full = duowave_brain::dispatch::policy::mode_of(&modes, duowave_brain::dispatch::cards::CardKind::Workshop)
+            == duowave_brain::dispatch::policy::Mode::Full;
+        if !full || card.work.is_none() || self.host.installed(id).is_none() || !self.host.origin_of(id).editable() {
+            return false;
+        }
+        match self.plan(id).await {
+            Ok(plan) => plan.added.is_empty() && plan.hosts_added.is_empty(),
+            Err(_) => false,
         }
     }
 
@@ -563,30 +688,40 @@ impl Workshop {
         Ok(self.view_of(id, &folder))
     }
 
-    /// An address for the draft's panel part, for the panel to import and show before anything is installed.
-    pub fn preview(&self, id: &str) -> Result<(String, Option<String>), ApiError> {
+    /// Addresses for the draft's windows, for the panel to show before anything is installed: its panel part
+    /// (`panel.js`, `panel.css`) and its HTML window (`window.html`), whichever it has.
+    pub fn preview(&self, id: &str) -> Result<Preview, ApiError> {
         let folder = self.existing(id)?;
-        if !folder.join("panel.js").is_file() {
-            return Err(ApiError::conflict(crate::tr!("В черновике нет panel.js — нечего показать.")));
+        let window_file = crate::plugins::app_window::FILE;
+        let (module, window) = (folder.join("panel.js").is_file(), folder.join(window_file).is_file());
+        if !module && !window {
+            return Err(ApiError::conflict(crate::tr!(
+                "В черновике нет ни panel.js, ни window.html. Показывать нечего."
+            )));
         }
         let token = hex::encode(crate::utils::ids::random_bytes(16));
         let mut previews = self.previews.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         previews.retain(|_, (_, until)| *until > std::time::Instant::now());
         previews.insert(token.clone(), (id.to_string(), std::time::Instant::now() + PREVIEW_FOR));
-        let styles = folder.join("panel.css").is_file().then(|| format!("/panel-preview/{token}/panel.css"));
-        Ok((format!("/panel-preview/{token}/panel.js"), styles))
+        let at = |file: &str| format!("/panel-preview/{token}/{file}");
+        Ok(Preview {
+            module: module.then(|| at("panel.js")),
+            styles: (module && folder.join("panel.css").is_file()).then(|| at("panel.css")),
+            window: window.then(|| at(window_file)),
+        })
     }
 
-    /// A previewed draft's panel.js or panel.css by its token; none for anything else or a token gone.
-    pub fn preview_file(&self, token: &str, file: &str) -> Option<String> {
-        if !matches!(file, "panel.js" | "panel.css") {
+    /// A previewed draft's panel.js, panel.css or window.html by its token, with the draft's id; none for anything
+    /// else or a token gone.
+    pub fn preview_file(&self, token: &str, file: &str) -> Option<(String, String)> {
+        if !matches!(file, "panel.js" | "panel.css") && file != crate::plugins::app_window::FILE {
             return None;
         }
         let id = {
             let previews = self.previews.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             previews.get(token).filter(|(_, until)| *until > std::time::Instant::now()).map(|(id, _)| id.clone())?
         };
-        self.read(&id, file).ok()
+        self.read(&id, file).ok().map(|text| (id, text))
     }
 
     pub fn dir(&self) -> &Path {
@@ -595,6 +730,34 @@ impl Workshop {
 
     pub fn host(&self) -> &Arc<PluginHost> {
         &self.host
+    }
+
+    /// The gateway tells builders of the home's MCP connections through this (`docs` «connections»).
+    pub fn set_connections(&self, connections: Connections) {
+        let _ = self.connections.set(connections);
+    }
+
+    /// The home's MCP connections now; none where the gateway told none.
+    pub fn connections(&self) -> Vec<crate::mcp::mcp_service::BuilderConnection> {
+        self.connections.get().map(|connections| connections()).unwrap_or_default()
+    }
+
+    /// The gateway tells the builder of the home through this: the theme and the desk of whoever asked (home.rs).
+    pub fn set_home_look(&self, look: Arc<dyn HomeLook>) {
+        let _ = self.home_look.set(look);
+    }
+
+    pub fn home_look(&self) -> Option<Arc<dyn HomeLook>> {
+        self.home_look.get().cloned()
+    }
+
+    /// The course a draft's event belongs to: this task's, else its work's, else none.
+    fn course_of(&self, work: Option<&str>) -> String {
+        crate::course::current()
+            .or_else(|| {
+                work.and_then(|work| crate::course::course_of(self.host.db(), crate::course::Owner::Work, work))
+            })
+            .unwrap_or_else(|| crate::course::NONE.to_string())
     }
 
     fn folder(&self, id: &str) -> Result<PathBuf, ApiError> {
@@ -647,6 +810,7 @@ impl Workshop {
             None => (None, None, None, vec![crate::tr!("нет manifest.json")]),
         };
         let installed = self.host.installed(id);
+        let project = card.work.as_deref().and_then(|work| crate::talk::threads::project_of_work(self.host.db(), work));
         DraftView {
             id: id.to_string(),
             kind,
@@ -660,6 +824,7 @@ impl Workshop {
             meta: card,
             needs,
             ready_line,
+            project,
         }
     }
 
@@ -863,7 +1028,104 @@ impl Workshop {
         if self.host.on_station() {
             report.warnings.extend(sandbox::station_warnings(&folder));
         }
+        if let Ok((manifest, _)) = sandbox::read_draft(&folder) {
+            report.warnings.extend(agent::connection_warnings(&manifest.hosts(), &self.connections()));
+        }
+        self.note_kit_missing(id, &folder, &report.kit_missing);
         Ok(report)
+    }
+
+    /// Each part a draft's card named and the kit lacks, into the event log once a draft (rule 4, `kit.missing`): what
+    /// the kit grows next is read from there.
+    fn note_kit_missing(&self, id: &str, folder: &Path, missing: &[sandbox::KitMissing]) {
+        /// The most parts written at one check, and the most remembered as written.
+        const AT_ONCE: usize = 8;
+        const REMEMBERED: usize = 4096;
+        let fresh: Vec<&sandbox::KitMissing> = {
+            let mut told = self.kit_told.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if told.len() > REMEMBERED {
+                told.clear();
+            }
+            missing.iter().filter(|missing| told.insert((id.to_string(), missing.part.clone()))).take(AT_ONCE).collect()
+        };
+        if fresh.is_empty() {
+            return;
+        }
+        let title = sandbox::read_draft(folder).map(|(manifest, _)| manifest.title).unwrap_or_else(|_| id.to_string());
+        let work = self.kept_card(id).and_then(|card| card.work);
+        let course = self.course_of(work.as_deref());
+        for missing in fresh {
+            let mut event = crate::course::Event::new(
+                &course,
+                crate::course::kinds::KIT_MISSING,
+                crate::course::DUOWAVE,
+                crate::course::How::Seen,
+            )
+            .text(format!("{}: {title}", missing.part))
+            .data(serde_json::json!({ "part": missing.part, "app": title, "draft": id, "card": missing.card }));
+            if let Some(work) = &work {
+                event = event.work(work.clone());
+            }
+            self.host.db().course().write(event);
+        }
+    }
+
+    /// «Примерка»'s pick of a draft's two looks (docs/plans/widgets-apps.md, §2): «Просто, в теме» (`plain`) sets
+    /// `"plain": true` on every card of its manifest, «Нарядно» takes it off. The pick goes into the event log
+    /// (`look.picked`): the home's taste is read from there (home.rs).
+    pub fn pick_look(&self, id: &str, plain: bool, by: Option<&Actor>) -> Result<DraftView, ApiError> {
+        let folder = self.existing(id)?;
+        if self.working(id) {
+            return Err(ApiError::conflict(crate::tr!(
+                "Агент сейчас работает над черновиком: дождитесь или остановите его."
+            )));
+        }
+        let text = std::fs::read_to_string(folder.join("manifest.json"))
+            .map_err(|_| ApiError::bad_request(crate::tr!("В черновике нет manifest.json.")))?;
+        let mut root: Value = serde_json::from_str(&text)
+            .map_err(|_| ApiError::conflict(crate::tr!("manifest.json черновика не читается: вид не выбрать.")))?;
+        let cards = root
+            .pointer_mut("/contributes/panel/cards")
+            .and_then(Value::as_array_mut)
+            .filter(|cards| cards.iter().any(Value::is_object))
+            .ok_or_else(|| ApiError::conflict(crate::tr!("У черновика нет карточки: вид выбирают у карточки.")))?;
+        for card in cards.iter_mut().filter_map(Value::as_object_mut) {
+            if plain {
+                card.insert("plain".into(), Value::Bool(true));
+            } else {
+                card.remove("plain");
+            }
+        }
+        let title = root.get("title").and_then(Value::as_str).unwrap_or(id).to_string();
+        let pretty = format!("{}\n", serde_json::to_string_pretty(&root).map_err(ApiError::internal)?);
+        let view = if pretty == text {
+            self.view_of(id, &folder)
+        } else {
+            let view = self.write(id, "manifest.json", &pretty)?;
+            self.hand_edited(id, Author::of(by, Who::Hand));
+            self.tell(id, "edited");
+            view
+        };
+        let work = view.meta.work.clone();
+        let pick = if plain { home::PLAIN } else { home::DRESSY };
+        let used = match &work {
+            Some(work) if crate::talk::threads::work_in_project(self.host.db(), work) => home::AT_WORK,
+            _ => home::AT_HOME,
+        };
+        let who = by.map(|actor| crate::course::person(&actor.id)).unwrap_or_else(|| crate::course::HOUSEHOLD.into());
+        let mut event = crate::course::Event::new(
+            self.course_of(work.as_deref()),
+            crate::course::kinds::LOOK_PICKED,
+            who,
+            crate::course::How::Said,
+        )
+        .text(format!("{pick}: {title}"))
+        .data(serde_json::json!({ "app": title, "draft": id, "pick": pick, "use": used }));
+        if let Some(work) = work {
+            event = event.work(work);
+        }
+        self.host.db().course().write(event);
+        Ok(view)
     }
 
     /// «Запустить»: one function of the draft with its input, in the sandbox — on the network, or on its example.
@@ -1243,6 +1505,23 @@ impl Workshop {
             if installed.is_some() { "updated" } else { "installed" },
             Some(version.clone()),
             actor.clone(),
+        );
+        // Into the event log: who brought the version, and the build that made it.
+        let card = self.kept_card(id);
+        let work = card.as_ref().and_then(|card| card.work.clone());
+        let system = work.as_ref().map(|_| {
+            card.as_ref()
+                .and_then(|card| card.builder.clone())
+                .unwrap_or_else(|| crate::router::who::WORKSHOP_BUILDER.to_string())
+        });
+        self.host.note_update(
+            id,
+            installed.as_ref().map(|package| package.manifest.version.to_string()),
+            &version,
+            if actor.is_some() { "person" } else { "builder" },
+            actor.as_ref(),
+            system.as_deref(),
+            work.as_deref(),
         );
         let mut message = crate::tr!("Версия {version} установлена.", version = version);
         if draft.kind == PackageKind::Plugin {

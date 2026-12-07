@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::course::How;
 use crate::router::Tokens;
+use crate::talk::system::BenchLink;
 
 /// What a tool call does: the Agent Client Protocol's kinds, which Claude Code's tools map onto.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -381,6 +382,9 @@ pub struct Open {
     /// A session that changes nothing (the plan, the review of stage 6): Claude Code in its mode `plan`, an ACP agent
     /// refused every change.
     pub read_only: bool,
+    /// A build at the Workshop's bench (docs/plans/widgets-apps.md, §10): the agent gets the bench as its MCP server,
+    /// with the build's key.
+    pub bench: Option<BenchLink>,
 }
 
 /// How a run ended.

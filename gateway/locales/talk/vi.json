@@ -313,7 +313,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:làm|tạo|viết|vẽ)(?: cho (?:tôi|mình))?(?: (?:một |cái )?)(?:mới )?(?P<what>widget|kỹ năng|plugin|trò chơi|giao diện|ứng dụng)(?: (?P<ask>.+))?$"
+        "^(?:làm|tạo|viết|vẽ)(?: cho (?:tôi|mình))?(?: (?:một |cái )?)(?:mới )?(?P<what>widget|kỹ năng|plugin|trò chơi|giao diện)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -512,6 +512,18 @@
       "same": "Việc này vốn đang chạy trên {system} rồi.",
       "no_folder": "Việc này không trong thư mục làm việc. Chỉ {system} mới làm tiếp được.",
       "lessons": "Những gì ta biết về thư mục này:"
+    },
+    "build": {
+      "started": "«{title}»: {builder} đang làm. Xong tôi sẽ báo.",
+      "busy": "{builder}: mọi chỗ đều đã kín. «{title}» bắt đầu sau «{after}».",
+      "later": "{builder} hiện chưa làm được. «{title}» bắt đầu ngay khi có thể.",
+      "gone": "{builder} không còn kết nối. Giờ người làm được chọn tự động.",
+      "handed": "Giờ «{title}» do {builder} làm.",
+      "same": "«{title}» vốn đang do {builder} làm.",
+      "no_builder": "{name} không làm trong Xưởng.",
+      "updated": "«{title}»: phiên bản mới đã ở trên bàn.",
+      "workshop_names": ["xưởng", "xưởng làm"],
+      "workshop_to": "Xưởng"
     }
   },
   "store": {
@@ -577,6 +589,9 @@
       ["projects", "^(?:(?:mở|cho xem|đi tới|quay lại) )?(?:các )?dự án(?: của tôi)?$"],
       ["desk", "^(?:(?:mở|cho xem|đi tới|quay lại) )?bàn$"]
     ],
+    "desk": [
+      "^(?:(?:mở|cho xem|đi tới|quay lại) )?bàn (?:của )?(?:dự án )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "Dự án «{title}» đã tạo: khung chat riêng, thư mục và các việc định kỳ.",
       "exists": "Đã có dự án «{title}» rồi.",
@@ -595,7 +610,8 @@
         ["projects", "các dự án của bạn"],
         ["desk", "bàn"]
       ],
-      "no_panel": "Bảng điều khiển hiện không mở."
+      "no_panel": "Bảng điều khiển hiện không mở.",
+      "desk_opened": "Đã mở bàn «{title}»."
     }
   },
   "files": {
@@ -620,6 +636,7 @@
     "chat.places.chat": ["mở khung chat", "chat"],
     "chat.places.projects": ["cho xem các dự án của tôi"],
     "chat.places.desk": ["đi tới bàn", "bàn"],
+    "chat.desk": ["mở bàn dự án chuyển nhà", "cho xem bàn của chuyển nhà"],
     "store.open": ["mở cửa hàng", "vào google play"],
     "store.install": ["cài ứng dụng bản tin", "tải bản tin từ cửa hàng"],
     "store.character": ["cài nhân vật arthur"],

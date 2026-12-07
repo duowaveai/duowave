@@ -13,7 +13,9 @@ use super::Workshop;
 use crate::config::ModelProfile;
 use crate::dialog::llm::{LlmTool, ToolCall, ToolCallCut};
 use crate::dialog::{DialogContext, DialogService, PhraseStream, ToolBox, ToolOutcome};
+use crate::mcp::mcp_service::BuilderConnection;
 use crate::plugins::history::{Author, Who};
+use crate::plugins::recipes::Recipes;
 use crate::settings::definitions::{BrainPick, WORKSHOP_AGENT};
 
 /// The skill: what the agent knows from the start.
@@ -52,9 +54,9 @@ pub fn game_doc() -> String {
 - Управление: стрелки и WASD (окошко слышит клавиши в фокусе — подсказка «нажмите на поле»), свайпы, кнопки на \
 экране; пробел — пауза; пауза, когда окошко теряет фокус.\n\
 - Звук — WebAudio после первого нажатия, короткие ноты синтезом, кнопка «без звука».\n\
-- Сочный вид поверх любой темы — фон, текст, кнопки и текст на них своими цветами, так игра одинакова в светлой и \
-тёмной теме; свет, искры, тряска при ошибке; панели и кнопки поверх холста. Неон — вид этой змейки, а не правило: у \
-своей игры вид по её теме и словам человека — светлый бумажный, пастельный, пиксельный, природный, журнальный…\n\
+- Свои цвета поверх любой темы — фон, текст, кнопки и текст на них, так игра одинакова в светлой и тёмной теме; \
+свет, искры, тряска при ошибке; панели и кнопки поверх холста. Неон — вид этой змейки, а не правило: вид своей игры \
+начинается с её задачи и дома — принципы в «Рецептах» (`docs` «principles»).\n\
 - Рекорд и данные — в `backend.js` через `useApi(id).call`: функция чтения ничего не пишет, пишет функция действия.\n\
 - Тексты — словарём `{{ ru: {{…}}, en: {{…}} }}`: в компонентах `useT(T)`, подписи раздела и плитки в `definePlugin` — \
 `t(T, key)` из SDK; в манифесте — `languages` и `locales.en` (`docs`, тема `authoring`, «Языки»).\n\n\
@@ -80,8 +82,15 @@ pub const EXAMPLES: &[(&str, &str)] = &[
     ("plugin", "навык: фраза колонке и инструмент для модели"),
 ];
 
-/// The `docs` «examples»: without a name — the list; with one — that example's files as they are.
+/// The `docs` «examples»: without a name, the list; with one, that example's files as they are. «Рецепты»'s examples
+/// here are the build's; the agent's tool reads this home's (`docs`).
 pub fn examples_doc(name: &str) -> String {
+    examples_doc_in(&Recipes::built_in(), name)
+}
+
+/// The `docs` «examples» with the examples of these «Рецепты»: a built-in example's name wins.
+pub fn examples_doc_in(recipes: &Recipes, name: &str) -> String {
+    let name = name.trim();
     let files = |files: Vec<(String, String)>| {
         files.into_iter().map(|(path, text)| format!("## {path}\n\n```\n{text}```\n")).collect::<Vec<_>>().join("\n")
     };
@@ -94,7 +103,7 @@ pub fn examples_doc(name: &str) -> String {
             .collect();
         files(found)
     };
-    let body = match name.trim() {
+    let body = match name {
         "quiz" => files(super::templates::quiz("example", "Викторина на время")),
         "midi" => files(super::templates::midi("example", "Учитель на MIDI-клавиатуре")),
         "folders" => files(super::templates::folders("example", "Фотоальбом")),
@@ -103,15 +112,180 @@ pub fn examples_doc(name: &str) -> String {
         "snake" => return game_doc(),
         id @ ("games" | "weather" | "currency" | "shopping") => built_in(id),
         _ => {
-            let list: Vec<String> = EXAMPLES.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
-            return format!(
-                "# Примеры\n\nНе заготовки, а примеры: посмотри те, что ближе к просьбе (`docs` с topic «examples» и name), \
-и собери своё по правилам — не копию одного. Вид — свой, не вид примера.\n\n{}\n",
-                list.join("\n")
-            );
+            let found = recipes.example_files(name);
+            if found.is_empty() {
+                return examples_list(recipes);
+            }
+            let about = recipes.example_about(name).map(|about| format!("{about}\n\n")).unwrap_or_default();
+            return format!("# Пример «{name}» из «Рецептов»\n\n{about}{}", files(found));
         }
     };
-    format!("# Пример «{}»\n\n{body}", name.trim())
+    format!("# Пример «{name}»\n\n{body}")
+}
+
+/// The examples: the built-in ones, then «Рецепты»'s, each with what it shows.
+fn examples_list(recipes: &Recipes) -> String {
+    let mut list: Vec<String> = EXAMPLES.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
+    for name in recipes.examples().into_iter().filter(|name| !EXAMPLES.iter().any(|(known, _)| known == name)) {
+        let about = recipes.example_about(&name).unwrap_or_default();
+        list.push(format!("- `{name}` — из «Рецептов»: {about}"));
+    }
+    format!(
+        "# Примеры\n\nНе заготовки, а примеры: посмотри те, что ближе к просьбе (`docs` с topic «examples» и name), \
+и собери своё по правилам — не копию одного. Вид начинается с задачи и дома: принципы — `docs` «principles».\n\n{}\n",
+        list.join("\n")
+    )
+}
+
+/// A topic of the `docs` tool, read when the agent asks: the references, and «Рецепты» from this home's installed
+/// package, the build's where it has none.
+pub fn docs(workshop: &Workshop, topic: &str, name: &str) -> String {
+    match topic.trim() {
+        "station" => STATION.to_string(),
+        "cards" => cards_doc(),
+        "panel" => PANEL_SDK.to_string(),
+        "game" => game_doc(),
+        "themes" => THEMES.to_string(),
+        "examples" => examples_doc_in(&Recipes::of(workshop.host()), name),
+        "principles" => Recipes::of(workshop.host())
+            .principles()
+            .unwrap_or_else(|| "Принципов в «Рецептах» этого дома нет.".to_string()),
+        // `recipes` with a recipe's id as the name: this home's, a recipe the shelf added too.
+        "recipes" => recipe_doc(&Recipes::of(workshop.host()), name.trim()),
+        "connections" => connections_doc(&workshop.connections()),
+        topic if topic.starts_with("recipes/") => {
+            recipe_doc(&Recipes::of(workshop.host()), topic.trim_start_matches("recipes/"))
+        }
+        _ => AUTHORING.to_string(),
+    }
+}
+
+/// The home's MCP connections as a builder reads them (`docs` «connections»): how an app calls one over the bus, and
+/// each connection with its tools and their arguments. A connection closed to apps is named so the builder can ask
+/// the owner to open it, never to go around it with `net:`.
+pub fn connections_doc(connections: &[BuilderConnection]) -> String {
+    let mut text = String::from(
+        "The home's MCP connections. An app calls a connection's tool over the bus, never over the network itself:\n\
+\n\
+    const result = await host.bus.call(\"mcp/<id>\", \"<tool>\", { ...arguments });\n\
+\n\
+- permissions: \"call:mcp/<id>\" (all its tools) or \"call:mcp/<id>/<tool>\" (one). No \"net:\" for the connection's \
+host: DuoWave calls the server with the home's own keys, the app never sees them, and the person is asked the first \
+time.\n\
+- The arguments are the tool's JSON Schema below, names and types exactly; a wrong one comes back as the server's \
+error.\n\
+- The answer is MCP's: content (a list of parts, text in content[i].text), structuredContent when the server gives \
+one, isError. A refusal or a failure throws: catch it and show a short line, not the server's words as they are.\n\
+- A connection for admins only makes the app's widgets admins' only.\n\
+- Calls take up to 15 s: call from a scheduled function or a button, keep the answer in kv, draw from kv.\n",
+    );
+    if connections.is_empty() {
+        text.push_str("\nThis home has no connections switched on.\n");
+        return text;
+    }
+    for connection in connections {
+        let host = connection.host.as_deref().map(|host| format!(", {host}")).unwrap_or_default();
+        let admins = if connection.admin_only { ", admins only" } else { "" };
+        text.push_str(&format!("\n## mcp/{} — {}{host}{admins}\n", connection.id, connection.title));
+        if !connection.apps {
+            text.push_str(
+                "Closed to apps: «Приложениям можно» is off. Ask the owner to turn it on in «Подключения»; until \
+then do not use it.\n",
+            );
+            continue;
+        }
+        if connection.tools.is_empty() {
+            text.push_str("Not on the line now: its tools are not known.\n");
+            continue;
+        }
+        for tool in &connection.tools {
+            let about = tool.about.split_whitespace().collect::<Vec<_>>().join(" ");
+            text.push_str(&format!("- {}: {about}\n  arguments: {}\n", tool.name, tool.input));
+        }
+    }
+    text
+}
+
+/// The check's lines for a draft that reaches a connection's host with `net:`: the bus, with its right, instead.
+pub fn connection_warnings(hosts: &[String], connections: &[BuilderConnection]) -> Vec<String> {
+    hosts
+        .iter()
+        .filter_map(|host| {
+            let host = host.trim().to_ascii_lowercase();
+            let connection = connections.iter().find(|connection| connection.host.as_deref() == Some(host.as_str()))?;
+            Some(crate::tr!(
+                "«net:{host}» ведёт к подключению дома «{title}». Зовите его через шину: host.bus.call(\"mcp/{id}\", \"<инструмент>\", { … }) с правом \"call:mcp/{id}\", а net:{host} уберите. Тогда ключи дома останутся у DuoWave, а человека спросят в первый раз. Инструменты и их аргументы есть в docs «connections».",
+                host = host,
+                title = connection.title,
+                id = connection.id
+            ))
+        })
+        .collect()
+}
+
+/// A recipe by its id; another name, the recipes there are.
+fn recipe_doc(recipes: &Recipes, id: &str) -> String {
+    if let Some(text) = recipes.recipe(id) {
+        return text;
+    }
+    let ids: Vec<String> = recipes.ids().into_iter().map(|id| format!("«recipes/{id}»")).collect();
+    match (id.is_empty(), ids.is_empty()) {
+        (_, true) => "Рецептов в «Рецептах» этого дома нет.".to_string(),
+        (true, false) => format!("Рецепты: {}.", ids.join(", ")),
+        (false, false) => format!("Рецепта «{id}» нет. Есть: {}.", ids.join(", ")),
+    }
+}
+
+/// The `docs` tool's topics: the references, «Рецепты»'s principles and each of its recipes.
+fn docs_topics() -> Vec<String> {
+    let mut topics: Vec<String> = [
+        "authoring",
+        "station",
+        "cards",
+        "panel",
+        "game",
+        "themes",
+        "examples",
+        "principles",
+        "recipes",
+        "connections",
+    ]
+    .into_iter()
+    .map(str::to_string)
+    .collect();
+    topics.extend(Recipes::built_in().ids().into_iter().map(|id| format!("recipes/{id}")));
+    topics
+}
+
+/// What the `docs` tool says of itself: the topics, the examples by name and the recipes by id.
+fn docs_description() -> String {
+    let recipes = Recipes::built_in();
+    let mut examples: Vec<String> = EXAMPLES.iter().map(|(name, _)| name.to_string()).collect();
+    for name in recipes.examples() {
+        if !examples.contains(&name) {
+            examples.push(name);
+        }
+    }
+    let ids = recipes.ids();
+    let recipes_line = if ids.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "; recipes/<id> — a recipe for a kind of thing ({}); recipes (name: a recipe id) — this home's recipes",
+            ids.join(", ")
+        )
+    };
+    format!(
+        "Reference: principles — how a look starts from the task and the home, read before the first file of a widget, \
+a desk or an app{recipes_line}; authoring — the manifest, Host API, bus, limits; station — what the speaker can do; \
+cards — widget cards, their parts and looks (scenes, colours, photos) and when a window is needed (window.html, or \
+panel.js for the SDK); panel — the panel SDK (panel.js); game — an example of a fine game window (all of «Неоновая змейка»; its neon is its own \
+look, not a rule); examples — examples to build from, not templates: the list, and with `name` that example's files \
+({}); themes — the theme contract: three colours of a mode, a backdrop from the panel's scenes, the palette; \
+connections — the home's MCP connections (DeepWiki, a calendar, …) with their tools' arguments: read it before an app \
+uses a service the home is connected to, and call it over the bus, never with net:.",
+        examples.join(", ")
+    )
 }
 
 /// Rounds of tool calls in one answer of the agent: an app written in parts and checked takes many.
@@ -191,12 +365,12 @@ pub fn tools(with_draft: bool) -> Vec<LlmTool> {
         },
         LlmTool {
             name: "read_file".into(),
-            description: "Read a draft file: manifest.json, backend.js, panel.js, panel.css, README.md, SKILL.md or assets/….".into(),
+            description: "Read a draft file: manifest.json, backend.js, window.html, panel.js, panel.css, README.md, SKILL.md or assets/….".into(),
             parameters: draft(json!({ "path": { "type": "string" } }), &["path"]),
         },
         LlmTool {
             name: "write_file".into(),
-            description: "Write a whole draft file (create or replace). A big file (a panel.js window, a long backend.js) goes in parts: the first here, the next ones by append_file, 100–200 lines a call — a long file does not fit one answer. Change a big ready file with edit_file. Then check.".into(),
+            description: "Write a whole draft file (create or replace). A big file (a window.html or panel.js window, a long backend.js) goes in parts: the first here, the next ones by append_file, 100–200 lines a call — a long file does not fit one answer. Change a big ready file with edit_file. Then check.".into(),
             parameters: draft(json!({ "path": { "type": "string" }, "content": { "type": "string" } }), &["path", "content"]),
         },
         LlmTool {
@@ -313,11 +487,11 @@ pub fn tools(with_draft: bool) -> Vec<LlmTool> {
         },
         LlmTool {
             name: "docs".into(),
-            description: "Reference: authoring — the manifest, Host API, bus, limits; station — what the speaker can do; cards — widget cards, their looks (scenes, colours, photos) and when a window is needed; panel — the panel SDK (panel.js, a window); game — an example of a fine game window (all of «Неоновая змейка»; its neon is its own look, not a rule); examples — examples to build from, not templates: the list, and with `name` that example's files (quiz, games, snake, midi, folders, widget, weather, currency, shopping, plugin); themes — the theme contract: three colours of a mode, a backdrop from the panel's scenes, the palette.".into(),
+            description: docs_description(),
             parameters: schema(
                 json!({
-                    "topic": { "type": "string", "enum": ["authoring", "station", "cards", "panel", "game", "themes", "examples"] },
-                    "name": { "type": "string", "description": "examples only: which example's files" }
+                    "topic": { "type": "string", "enum": docs_topics() },
+                    "name": { "type": "string", "description": "examples: which example's files; recipes: a recipe id" }
                 }),
                 &["topic"],
             ),
@@ -454,15 +628,7 @@ pub async fn run_tool(workshop: &Workshop, draft: &str, name: &str, input: &Map<
                 .collect();
             workshop.ask_owner(draft, &field("question"), options).map_err(|error| error.message)
         }
-        "docs" => Ok(match field("topic").as_str() {
-            "station" => STATION.to_string(),
-            "cards" => cards_doc(),
-            "panel" => PANEL_SDK.to_string(),
-            "game" => game_doc(),
-            "themes" => THEMES.to_string(),
-            "examples" => examples_doc(&field("name")),
-            _ => AUTHORING.to_string(),
-        }),
+        "docs" => Ok(docs(workshop, &field("topic"), &field("name"))),
         "list_drafts" => Ok(text_of(&workshop.drafts())),
         "new_draft" => {
             let kind = input.get("kind").and_then(Value::as_str);
@@ -481,6 +647,107 @@ pub async fn run_tool(workshop: &Workshop, draft: &str, name: &str, input: &Map<
         Ok(text) => (text, false),
         Err(error) => (format!("error: {error}"), true),
     }
+}
+
+/// The tools a builder at the bench may not call (docs/plans/widgets-apps.md, §10): what installs, or rewrites the
+/// history of what is installed. The owner does these, after «да» in «Примерка».
+pub const OWNER_ONLY: &[&str] = &["install", "restore_step", "merge", "finish_merge"];
+/// What a builder reads of an installed plugin's journal: its last lines, each this long at most.
+const BUILDER_JOURNAL_LINES: usize = 50;
+const BUILDER_JOURNAL_CHARS: usize = 200;
+
+/// The bench's tools for a builder: the workshop's, without `OWNER_ONLY`. `with_draft`: each takes the draft's id; a
+/// build's own key works on one draft, so its tools take none.
+pub fn builder_tools(with_draft: bool) -> Vec<LlmTool> {
+    tools(with_draft).into_iter().filter(|tool| !OWNER_ONLY.contains(&tool.name.as_str())).collect()
+}
+
+/// Runs a tool for a builder at the bench. `scope`: the draft a build's own key is bound to; the builder never installs,
+/// tries functions and phrases only on the draft's examples, and reads the journal masked.
+pub async fn run_builder_tool(
+    workshop: &Arc<Workshop>,
+    draft: &str,
+    name: &str,
+    input: &Map<String, Value>,
+    scope: Option<&str>,
+) -> (String, bool) {
+    if OWNER_ONLY.contains(&name) {
+        let refused = crate::tr!(
+            "Устанавливать и менять историю установленного может только хозяин: результат ждёт «да» в «Примерке»."
+        );
+        return (format!("error: {refused}"), true);
+    }
+    if let Some(own) = scope {
+        // `docs` takes no draft; the rest work on the build's own draft only.
+        let elsewhere = matches!(name, "list_drafts" | "new_draft") || (name != "docs" && draft != own);
+        if elsewhere {
+            return (
+                format!("error: {}", crate::tr!("Эта стройка только для черновика «{draft}».", draft = own)),
+                true,
+            );
+        }
+    }
+    match name {
+        "run_function" | "try_phrase" => {
+            let mut input = input.clone();
+            input.insert("example".into(), Value::Bool(true));
+            run_tool(workshop, draft, name, &input).await
+        }
+        "plugin_journal" => (text_of(&builder_journal(workshop.journal(draft))), false),
+        _ => run_tool(workshop, draft, name, input).await,
+    }
+}
+
+/// The journal as a builder reads it (the owner's choice, 08.12): only the error lines, the last of them, each cut short,
+/// with what may be the home's data masked as «…»: numbers, quoted text, keys and long tokens. What broke stays
+/// readable («поле price пустое», `'price' of undefined`, `backend.js:42`); the sums, dates and names do not leave.
+fn builder_journal(
+    lines: Vec<crate::plugins::controller::JournalLine>,
+) -> Vec<crate::plugins::controller::JournalLine> {
+    let errors: Vec<_> = lines.into_iter().filter(|line| line.level == "error").collect();
+    let skip = errors.len().saturating_sub(BUILDER_JOURNAL_LINES);
+    errors
+        .into_iter()
+        .skip(skip)
+        .map(|mut line| {
+            let short: String = line.message.chars().take(BUILDER_JOURNAL_CHARS).collect();
+            let cut = short.len() < line.message.len();
+            line.message = masked(&short);
+            if cut {
+                line.message.push('…');
+            }
+            line
+        })
+        .collect()
+}
+
+/// A text with what may be data or a secret masked as «…»:
+/// - text in «» or "" quotes (single quotes stay: the engine names fields and code in them);
+/// - numbers, with the spaces, dots, commas, colons and slashes inside them («12 400», «07.12», «10:30»), except a place
+///   in the code (`backend.js:42:7`, `line 42`, `строка 42`);
+/// - a DuoWave key (`vgw_…`) and any run of 32 or more of the characters keys and tokens are made of.
+fn masked(text: &str) -> String {
+    static QUOTED: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r#"«[^»]*»|"[^"]*""#).expect("a valid pattern"));
+    static TOKEN: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"[A-Za-z0-9+/_-]*vgw_[A-Za-z0-9+/_-]*|[A-Za-z0-9+/_-]{32,}").expect("a valid pattern")
+    });
+    static NUMBER: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(\.js:|\bline |\bстрока )?\d+(?:[ .,:/]\d+)*").expect("a valid pattern")
+    });
+    let text = QUOTED.replace_all(text, |found: &regex::Captures| {
+        let quote = &found[0];
+        let (open, close) = if quote.starts_with('«') { ("«", "»") } else { ("\"", "\"") };
+        format!("{open}…{close}")
+    });
+    let text = TOKEN.replace_all(&text, "…");
+    NUMBER
+        .replace_all(&text, |found: &regex::Captures| match found.get(1) {
+            // A place in the code: kept, numbers and all.
+            Some(_) => found[0].to_string(),
+            None => "…".to_string(),
+        })
+        .into_owned()
 }
 
 /// The draft's history as the agent reads it: a line a record.
@@ -554,9 +821,19 @@ async fn merge_tool(workshop: &Workshop, draft: &str, record: &str) -> Result<St
     })
 }
 
-/// The agent's instructions: the skill, and the draft it works on now.
-pub fn instructions(workshop: &Workshop, draft: &str) -> String {
-    let now = match workshop.draft(draft) {
+/// The agent's instructions: the skill, the draft it works on now, the home it builds for (home.rs) and the recipe
+/// picked for the request, if one was (docs/plans/widgets-apps.md, stage 3).
+pub fn instructions(workshop: &Workshop, draft: &str, recipe: Option<&str>) -> String {
+    let view = workshop.draft(draft);
+    // Made in a project's chat: the project's folder is the app's from the start (docs/plans/widgets-apps.md, §6).
+    let project = view
+        .as_ref()
+        .ok()
+        .and_then(|view| view.project.as_deref())
+        .and_then(|id| crate::talk::threads::thread(workshop.host().db(), id).ok().flatten())
+        .and_then(|thread| project_line(&thread.title, thread.folder.as_deref()?))
+        .unwrap_or_default();
+    let now = match view {
         Ok(view) => format!(
             "Черновик сейчас: «{}» ({}), версия {}, файлы: {}. Установлено на шлюзе: {}.",
             view.title.clone().unwrap_or_else(|| draft.to_string()),
@@ -575,14 +852,108 @@ pub fn instructions(workshop: &Workshop, draft: &str) -> String {
         Some(code) => format!("Язык дома — «{code}»"),
         None => "Язык дома не задан — бери язык просьбы".to_string(),
     };
+    let card = workshop.kept_card(draft);
+    let who = card.as_ref().and_then(|card| card.who.clone());
+    let home = super::home::section(workshop, draft, who.as_deref());
+    // The recipe and the shape «Чутьё» decided stay with the draft's card: a later run on it reads them too.
+    let recipe = recipe.map(str::to_string).or_else(|| card.as_ref().and_then(|card| card.recipe.clone()));
+    let shape = card.as_ref().map(shape_line).unwrap_or_default();
+    let connections = connections_line(&workshop.connections());
     format!(
         "{}\n\n## Сейчас\n\n{now} Шлюз работает: {} ({}). {language}: на нём название, описание и все тексты для людей \
 (первым в `languages`), английский — вторым; даты, время и числа — через `Intl` на языке дома (`host.i18n.locale`, \
 `useLocale()`), не в американском виде. Отвечай на языке просьбы, коротко и по делу: что сделал, что проверил, что \
-дальше. Код показывай только если об этом просят — он в черновике.",
+дальше. Код показывай только если об этом просят — он в черновике.\n\n## Дом\n\n{home}{connections}{}{shape}{project}",
         skill_text(),
         placement.title(),
-        placement.as_str()
+        placement.as_str(),
+        recipe_line(workshop, recipe.as_deref())
+    )
+}
+
+/// The home's MCP connections in the builder's «Дом»: which there are, and that an app calls them over the bus. None
+/// when the home has none.
+fn connections_line(connections: &[BuilderConnection]) -> String {
+    if connections.is_empty() {
+        return String::new();
+    }
+    let named: Vec<String> = connections
+        .iter()
+        .map(|connection| {
+            let closed = if connection.apps { "" } else { ", закрыто для приложений" };
+            format!("«{}» (mcp/{}{closed})", connection.title, connection.id)
+        })
+        .collect();
+    format!(
+        "\n\nПодключения дома (MCP): {}. Если просьба о сервисе из них, приложение зовёт его через шину \
+`host.bus.call(\"mcp/<id>\", \"<инструмент>\", {{…}})` с правом `call:mcp/<id>`, без `net:` к его адресу. Инструменты и \
+аргументы — docs «connections».",
+        named.join(", ")
+    )
+}
+
+/// What the draft becomes, as «Чутьё» `shape` decided (docs/plans/widgets-apps.md, stage 3): an app's window, a
+/// service's schedules and backend, a desk's widget among its set, the parts the kit lacks. Nothing for a plain widget.
+fn shape_line(card: &super::meta::DraftMeta) -> String {
+    let mut lines = Vec::new();
+    match card.shape.as_deref() {
+        Some("app") => lines.push(
+            "Это приложение: у него своё окошко, на стол по желанию небольшая карточка. Окошко со своей разметкой делай страницей `window.html` (данные через `duowave.call`), `panel.js` бери только для того, что даёт SDK пульта: детали набора, MIDI, 3D, звук.".to_string(),
+        ),
+        Some("service") => lines.push(
+            "Это служба: она работает сама, по расписанию (`schedules` в манифесте) и в `backend.js`, без окошка и без своего процесса. На стол карточка с её состоянием: когда работала, что нашла."
+                .to_string(),
+        ),
+        _ => {}
+    }
+    if let Some(item) = card.set.get(card.step) {
+        let others: Vec<String> = card
+            .set
+            .iter()
+            .enumerate()
+            .filter(|(step, _)| *step != card.step)
+            .map(|(_, other)| format!("«{}»", other.title))
+            .collect();
+        lines.push(format!(
+            "Это виджет {} из {} одного стола: «{}» (вид: {}). Делай только его. Остальные виджеты стола делаются отдельно: {}.",
+            card.step + 1,
+            card.set.len(),
+            item.title,
+            item.kind,
+            others.join(", ")
+        ));
+    }
+    if !card.missing.is_empty() {
+        lines.push(format!(
+            "Таких деталей в наборе карточек нет: {}. Сделай их сами в окошке или собери из тех, что есть.",
+            card.missing.join(", ")
+        ));
+    }
+    match lines.is_empty() {
+        true => String::new(),
+        false => format!("\n\n{}", lines.join(" ")),
+    }
+}
+
+/// The line of a project's folder for a draft made in its chat: its bus address, and the right to ask for. Nothing for
+/// a folder outside the projects' one.
+fn project_line(title: &str, folder: &str) -> Option<String> {
+    let name = folder.strip_prefix(crate::talk::chat::PROJECTS)?.strip_prefix('/').filter(|name| !name.is_empty())?;
+    Some(format!(
+        "\n\nПросьба пришла из проекта «{title}». Его папка в шине: `files/project/{name}`. Если приложению нужны её \
+файлы, проси в манифесте `call:files/project/{name}/*`."
+    ))
+}
+
+/// The recipe picked for the request: the builder reads it and the principles before its first file. Nothing for a
+/// name «Рецепты» do not have.
+fn recipe_line(workshop: &Workshop, recipe: Option<&str>) -> String {
+    let Some(id) = recipe.map(str::trim).filter(|id| Recipes::of(workshop.host()).recipe(id).is_some()) else {
+        return String::new();
+    };
+    format!(
+        "\n\nРецепт этой просьбы — «{id}»: прочти его (`docs`, тема «recipes/{id}») и принципы (`docs`, тема \
+«principles») до первого файла."
     )
 }
 
@@ -593,9 +964,14 @@ pub fn model_of(workshop: &Workshop) -> Option<BrainPick> {
 
 /// What the agent answers with: the workshop's instructions, its own model or the smart profile.
 pub fn context(workshop: &Workshop, draft: &str, model: Option<BrainPick>) -> DialogContext {
+    context_with(workshop, draft, model, None)
+}
+
+/// The same with the recipe picked for the request.
+pub fn context_with(workshop: &Workshop, draft: &str, model: Option<BrainPick>, recipe: Option<&str>) -> DialogContext {
     DialogContext {
         profile: Some(ModelProfile::Smart),
-        system: Some(instructions(workshop, draft)),
+        system: Some(instructions(workshop, draft, recipe)),
         model,
         // Its deals are the workshop's (src/router).
         seat: Some(crate::router::Seat::Workshop),
@@ -614,17 +990,19 @@ pub fn chat(
     told: Arc<dyn Fn(ChatStep) + Send + Sync>,
     cancel: CancellationToken,
 ) -> PhraseStream {
-    let how = Work { by: By::Panel, rules: None, install: true, told: Some(told) };
+    let how = Work { by: By::Panel, rules: None, install: true, told: Some(told), recipe: None };
     work(dialog, workshop, key, draft, message, how, cancel)
 }
 
 /// How a run of the agent goes: who asked, the rules besides the skill (the background's), whether it may install
-/// (never for a station: a voice can be faked), who hears its calls besides the activity.
+/// (never for a station: a voice can be faked), who hears its calls besides the activity, the recipe picked for the
+/// request (stage 3's «Чутьё»; none until then).
 pub struct Work {
     pub by: By,
     pub rules: Option<&'static str>,
     pub install: bool,
     pub told: Option<Arc<dyn Fn(ChatStep) + Send + Sync>>,
+    pub recipe: Option<String>,
 }
 
 /// One run of the agent on a draft, its steps in the activity (the panel's plaque, the workshop's log, the draft's
@@ -638,7 +1016,7 @@ pub fn work(
     how: Work,
     cancel: CancellationToken,
 ) -> PhraseStream {
-    let mut context = context(&workshop, draft, model_of(&workshop));
+    let mut context = context_with(&workshop, draft, model_of(&workshop), how.recipe.as_deref());
     // The agent's turns write files: their own, longer limit (WORKSHOP_MAX_TOKENS), not a spoken answer's.
     let max_tokens = dialog.config.workshop_max_tokens;
     context.max_tokens = Some(max_tokens);
@@ -719,4 +1097,121 @@ pub fn work(
 pub enum ChatStep {
     Tool { name: String, input: Map<String, Value> },
     Result { name: String, content: String, failed: bool },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A builder is told the home's connections: the bus call and its right, each open one's tools with their
+    /// arguments, a closed one as closed. A draft that reaches a connection's host with `net:` is told to use the bus.
+    #[test]
+    fn a_builder_is_told_the_connections_and_warned_off_their_hosts() {
+        use crate::mcp::mcp_service::{BuilderConnection, BuilderTool};
+        let wiki = BuilderConnection {
+            id: "wiki".into(),
+            title: "DeepWiki".into(),
+            host: Some("mcp.deepwiki.com".into()),
+            apps: true,
+            admin_only: false,
+            tools: vec![BuilderTool {
+                name: "ask_question".into(),
+                about: "Ask any question\n about a repository.".into(),
+                input: serde_json::json!({ "type": "object", "properties": { "repoName": { "type": "string" } } }),
+            }],
+        };
+        let closed = BuilderConnection {
+            id: "mail".into(),
+            title: "Почта".into(),
+            host: Some("mail.example".into()),
+            apps: false,
+            admin_only: true,
+            tools: Vec::new(),
+        };
+        let doc = connections_doc(&[wiki.clone(), closed.clone()]);
+        assert!(doc.contains("host.bus.call(\"mcp/<id>\""), "{doc}");
+        assert!(doc.contains("## mcp/wiki — DeepWiki, mcp.deepwiki.com"), "{doc}");
+        assert!(doc.contains("- ask_question: Ask any question about a repository."), "{doc}");
+        assert!(doc.contains(r#""repoName""#), "{doc}");
+        assert!(doc.contains("## mcp/mail — Почта, mail.example, admins only\nClosed to apps"), "{doc}");
+        assert!(connections_doc(&[]).contains("no connections"));
+
+        let hosts = ["Mcp.DeepWiki.com".to_string(), "api.example".to_string(), "mail.example".to_string()];
+        let warnings = connection_warnings(&hosts, &[wiki, closed]);
+        assert_eq!(warnings.len(), 2, "{warnings:?}");
+        assert!(warnings[0].contains("«DeepWiki»") && warnings[0].contains("call:mcp/wiki"), "{warnings:?}");
+        assert!(warnings[1].contains("call:mcp/mail"), "{warnings:?}");
+    }
+
+    /// A builder reads only the journal's error lines, the last of them, short, with the home's data masked and what
+    /// broke kept.
+    #[test]
+    fn a_builder_reads_the_journal_masked() {
+        let line = |level: &str, message: String| crate::plugins::controller::JournalLine {
+            at: "t".into(),
+            level: level.into(),
+            message,
+        };
+        let token = "A".repeat(40);
+        let mut lines: Vec<_> = (0..60).map(|n| line("error", format!("сбой номер {n}"))).collect();
+        lines.push(line("info", "выручка 12 400 ₽ за 07.12".into()));
+        lines.push(line("call", "today (кнопка): готово".into()));
+        lines.push(line("error", format!("key vgw_abc123_def and {token}, short ok-token")));
+        lines.push(line("error", "касса вернула 12 400 ₽ за 07.12, смена «Кассир», поле price пустое".into()));
+        lines.push(line(
+            "error",
+            r#"TypeError: cannot read 'price' of undefined at backend.js:42:7 {"name":"Бариста"}"#.into(),
+        ));
+        lines.push(line("error", "я".repeat(300)));
+        let read = builder_journal(lines);
+        assert_eq!(read.len(), 50, "only error lines, the last 50");
+        assert!(read.iter().all(|line| line.level == "error"));
+        assert_eq!(read[0].message, "сбой номер …");
+        assert_eq!(read[46].message, "key … and …, short ok-token");
+        assert_eq!(read[47].message, "касса вернула … ₽ за …, смена «…», поле price пустое");
+        assert_eq!(read[48].message, r#"TypeError: cannot read 'price' of undefined at backend.js:42:7 {"…":"…"}"#);
+        assert_eq!(read[49].message.chars().count(), 201, "cut to 200 with «…»");
+        assert_eq!(masked("line 12 and строка 7 stay, 3 goes"), "line 12 and строка 7 stay, … goes");
+        assert_eq!(builder_tools(true).len() + OWNER_ONLY.len(), tools(true).len());
+    }
+
+    /// docs/plans/widgets-apps.md, §6: a draft made in a project's chat is told the project's folder and the right to
+    /// ask for it.
+    #[test]
+    fn a_project_s_draft_is_told_its_folder() {
+        let line = project_line("Кофейня", "Projects/Кофейня").expect("a line");
+        assert!(line.contains("`files/project/Кофейня`") && line.contains("`call:files/project/Кофейня/*`"), "{line}");
+        assert_eq!(project_line("Кофейня", "Elsewhere/Кофейня"), None);
+        assert_eq!(project_line("Кофейня", "Projects/"), None);
+    }
+
+    /// «Рецепты» are topics of `docs`: the principles and each recipe by its id. Their examples join the list, each
+    /// with what it shows, and give their files; a name that is none lists them all again.
+    #[test]
+    fn the_docs_tool_serves_the_recipes_principles_and_examples() {
+        let recipes = Recipes::built_in();
+        let topics = docs_topics();
+        assert!(topics.iter().any(|topic| topic == "principles") && topics.iter().any(|topic| topic == "examples"));
+        for id in recipes.ids() {
+            assert!(topics.contains(&format!("recipes/{id}")), "{id}");
+            assert_eq!(Some(recipe_doc(&recipes, &id)), recipes.recipe(&id));
+            assert!(docs_description().contains(&id), "{id}");
+        }
+        if !recipes.ids().is_empty() {
+            assert!(recipe_doc(&recipes, "no-such").starts_with("Рецепта «no-such» нет. Есть: «recipes/"));
+            assert!(recipe_doc(&recipes, "").starts_with("Рецепты: «recipes/"));
+        }
+        let list = examples_doc("");
+        for name in recipes.examples() {
+            assert!(list.contains(&format!("`{name}` — из «Рецептов»: «")), "{name} in the list:\n{list}");
+            let doc = examples_doc(&name);
+            assert!(
+                doc.starts_with(&format!("# Пример «{name}» из «Рецептов»")) && doc.contains("## manifest.json"),
+                "{name}"
+            );
+        }
+        assert_eq!(examples_doc("no-such"), list);
+        assert!(examples_doc("weather").contains("## backend.js"), "a built-in example's name wins");
+        assert!(!list.contains("Вид — свой"), "no look is written into the rules");
+    }
 }

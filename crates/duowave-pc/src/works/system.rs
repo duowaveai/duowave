@@ -95,6 +95,7 @@ impl WorkSystem for DuowaveSystem {
             open: false,
             actions: false,
             anywhere: false,
+            build: false,
         }
     }
 

@@ -30,6 +30,7 @@ import { useMicHold } from '../voice/phrases';
 import { Example, faceWord } from './draft-tile';
 import { CharacterMark } from '../face/mark';
 import { McpView, McpViewGone } from '../mcp-view/view';
+import { PinToDesk } from './pinned-card';
 import '../kit/areas/chat.css';
 // What is left of the old chat stylesheet styles other files (the former shell's places, «Сейчас»): see its header.
 import '../ui/chat.css';
@@ -392,6 +393,15 @@ function Said({ line, thread, project, onFit }: { line: ChatLineView; thread: st
             </Character>
         );
     }
+    if (line.card?.kind === 'result') {
+        // A one-time look under the answer (Thinking's `show_card`): the kit draws it, and no app stands behind it.
+        const card = line.card;
+        return (
+            <Character mark={false} text={card.text || line.text || undefined}>
+                <ResultCard title={card.title} parts={card.parts} />
+            </Character>
+        );
+    }
     if (line.card?.kind === 'outbox') {
         const card = line.card;
         const marked = card.quiet || !!card.card?.wish || !!card.card?.ask;
@@ -476,6 +486,22 @@ function Folded({ title, label }: { title: string; label?: string }) {
     );
 }
 
+// ─── A one-time look ─────────────────────────────────────────
+
+/** Nothing to call: a result card has no app behind it, so its taps do nothing. */
+const noTap = (): void => undefined;
+
+/** Thinking's result card in the chat (docs/plans/widgets-apps.md, §4, `card`): the kit's parts, nothing installed. */
+function ResultCard({ title, parts }: { title?: string; parts: CardData }) {
+    if (!title && !drawable(parts)) return null;
+    return (
+        <Card label={title}>
+            {title && <CardHead title={title} />}
+            {drawable(parts) && <CardView app="client" card={parts} tap={noTap} />}
+        </Card>
+    );
+}
+
 // ─── What the outbox said ────────────────────────────────────
 
 type OutboxCardView = Extract<ChatCardView, { kind: 'outbox' }>;
@@ -523,6 +549,8 @@ function OutboxMarks({ card }: { card: OutboxCardView }) {
     if (ask) {
         if (reaction?.startsWith('answer:')) {
             const answer = reaction.slice('answer:'.length);
+            // A question about making a desk, an app or a service: the Workshop makes it, nothing is handed over.
+            if (card.card?.shape) return <Folded title={answer === 'yes' ? t.shapeGiven : answer === 'always' ? t.shapeAlwaysGiven : t.shapeKept} />;
             return <Folded title={answer === 'yes' ? t.askGiven : answer === 'always' ? t.askAlwaysGiven : t.askKept} />;
         }
         const answer = (given: DispatchAnswer) => () => run(() => api.answerDispatch(ask, given), `answer:${given}`);
@@ -848,7 +876,7 @@ function WorkCard({
                     {row.text}
                 </p>
             ))}
-            {item.shown && <ShownCard shown={item.shown} tap={tap} busy={busy} project={project} />}
+            {item.shown && <ShownCard shown={item.shown} tap={tap} busy={busy} project={project} item={item} />}
             {draft && <DraftStage draft={draft} title={item.title} />}
             {drawable(rest) ? <CardView app="client" card={rest} tap={tap} busy={busy} /> : parts.empty && <p class="k-sub">{parts.empty}</p>}
             {keys.map((need) => (
@@ -924,8 +952,24 @@ function WorkCard({
  * tick and the reply's words. A server's window at the work (docs/plans/mcp-apps.md) stands in place of the parts while
  * it is open, and its words go to the agent. Once the window is gone: the tool's words and «Окно закрыто».
  */
-function ShownCard({ shown, tap, busy, project }: { shown: ShownCardView; tap: (fn: string, input?: unknown) => void; busy: boolean; project?: string }) {
+function ShownCard({
+    shown,
+    tap,
+    busy,
+    project,
+    item,
+}: {
+    shown: ShownCardView;
+    tap: (fn: string, input?: unknown) => void;
+    busy: boolean;
+    project?: string;
+    item: ClientCardView;
+}) {
     if (shown.replied) return <Folded title={shown.replied} label={shown.title} />;
+    // «Поставить на стол» (docs/plans/widgets-apps.md, §9): the card's parts as they are now, with the agent's id. Not
+    // for a server's window: it is not the kit's parts.
+    const agent = item.from.system;
+    const pinnable = !!agent && !shown.view && !shown.text && drawable(shown.parts as CardData);
     return (
         <>
             {shown.title && (
@@ -939,6 +983,15 @@ function ShownCard({ shown, tap, busy, project }: { shown: ShownCardView; tap: (
                 <McpViewGone text={shown.text} flat />
             ) : (
                 <CardView app="client" card={shown.parts as CardData} tap={tap} busy={busy} />
+            )}
+            {pinnable && (
+                <PinToDesk
+                    card={shown.parts}
+                    title={shown.title || item.title}
+                    agent={agent}
+                    work={item.from.kind === 'work' ? item.from.id : undefined}
+                    project={project}
+                />
             )}
         </>
     );

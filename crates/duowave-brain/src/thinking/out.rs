@@ -213,6 +213,7 @@ pub async fn forward(parts: &Parts, device: &str, mut talk: Talk, out: &Out, can
             TalkEvent::Start { request, by } => out.begun(&request, by),
             TalkEvent::Phrase { text } => out.say(&text),
             TalkEvent::Tool { name } => out.wait(WaitWhy::Tool, None, Some(name)),
+            TalkEvent::Action { .. } => {}
             TalkEvent::Done { said, work, asks, remind, dropped, .. } => {
                 if let Some(id) = &work {
                     out.send(work_of(parts, id));

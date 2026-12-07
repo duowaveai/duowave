@@ -166,6 +166,7 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
         TalkEvent::Start { request, by } => vec![What::Begun { request, by: by.to_string() }],
         TalkEvent::Phrase { text } => vec![What::Say { text }],
         TalkEvent::Tool { name } => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: Some(name) }],
+        TalkEvent::Action { .. } => Vec::new(),
         TalkEvent::Done { said, ms, work, asks, remind, dropped, .. } => {
             let mut whats = Vec::new();
             if let Some(id) = &work {

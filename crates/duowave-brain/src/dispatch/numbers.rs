@@ -5,6 +5,9 @@
 //!   to the question «Это надо было поручить?». A kind whose «Да» is high is worth moving to the full mode.
 //! - **The judge** (`speak`): its verdicts, what the outbox did after them, and the quiet items the person pulled back
 //!   with «Это надо было сказать».
+//! - **What the Workshop makes** (`shape`, docs/plans/widgets-apps.md, stage 3), per value: the questions asked, the
+//!   «Да» (with «Всегда так») and «Нет» to them, and what was made at once. A value whose «Да» is high is worth its
+//!   full mode (`shape.desk`…).
 //! - **The model steps:** how long they take, the ones in shadow apart, and how often a step in shadow picked what the
 //!   active one did.
 //!
@@ -118,6 +121,19 @@ pub struct Step {
     pub agreed: u64,
 }
 
+/// What was done with one value of `shape`, in every language.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Shaped {
+    /// The person was asked «…Делать?».
+    pub asked: u64,
+    /// «Да» and «Всегда так».
+    pub yes: u64,
+    pub no: u64,
+    /// Made with no question: by the words, the fast path, the full mode.
+    pub at_once: u64,
+}
+
 /// The numbers since `from`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -126,6 +142,8 @@ pub struct Numbers {
     pub from: u64,
     pub route: Vec<Picks>,
     pub speak: Vec<Judged>,
+    /// By the value: `desk`, `app`, `service`, `widget`, `card`, `agent`, `words`.
+    pub shape: BTreeMap<String, Shaped>,
     pub steps: Vec<Step>,
 }
 
@@ -135,7 +153,33 @@ pub fn numbers(journal: &Journal, from: u64) -> Numbers {
         journal.rows(kind, COMPUTER_ROWS as usize).into_iter().filter(|row| row.at >= from).collect()
     };
     let (route, speak) = (since(Kind::Route), since(Kind::Speak));
-    Numbers { from, route: picks(&route), speak: judged(&speak), steps: steps(&[&route, &speak]) }
+    let (shape, command) = (since(Kind::Shape), since(Kind::Command));
+    Numbers {
+        from,
+        route: picks(&route),
+        speak: judged(&speak),
+        shape: shaped(&shape),
+        steps: steps(&[&route, &speak, &shape, &command]),
+    }
+}
+
+fn shaped(rows: &[Row]) -> BTreeMap<String, Shaped> {
+    let mut all: BTreeMap<String, Shaped> = BTreeMap::new();
+    for row in rows.iter().filter(|row| !row.shadow) {
+        let Some(pick) = row.pick.as_deref() else { continue };
+        let shaped = all.entry(pick.to_string()).or_default();
+        match row.acted.as_deref() {
+            Some("asked") => shaped.asked += 1,
+            Some("acted" | "fast") => shaped.at_once += 1,
+            _ => {}
+        }
+        match row.outcome.as_deref() {
+            Some("yes" | "always") => shaped.yes += 1,
+            Some("no") => shaped.no += 1,
+            _ => {}
+        }
+    }
+    all
 }
 
 /// Russian first: it is set first. Then the others by their code.
@@ -420,6 +464,27 @@ mod tests {
         assert_eq!((tried.late, tried.unsure, tried.passed), (1, 1, 1));
         assert_eq!((tried.compared, tried.agreed), (3, 1), "d-x has no active answer");
         assert_eq!(tried.median_ms, Some(30));
+    }
+
+    /// The shapes by their value: the questions, their «Да» with «Всегда так», their «Нет», and what was made at once.
+    #[test]
+    fn the_shapes_count_their_questions_and_what_was_made_at_once() {
+        let journal = Journal::new(Arc::new(Db::memory()), 100);
+        let model = |pick| answer(Some(pick), By::Model, 700);
+        for (about, outcome) in [("d-1", "yes"), ("d-2", "always"), ("d-3", "no")] {
+            asked(&journal, Kind::Shape, about, "ru", &model("app"), Some("asked"));
+            assert!(journal.outcome(Kind::Shape, about, outcome));
+        }
+        asked(&journal, Kind::Shape, "d-4", "ru", &answer(Some("widget"), By::Words, 0), Some("fast"));
+        asked(&journal, Kind::Shape, "d-5", "en", &model("widget"), Some("acted"));
+        asked(&journal, Kind::Shape, "d-6", "ru", &model("words"), Some("default"));
+        let numbers = numbers(&journal, 0);
+        assert_eq!(numbers.shape["app"], Shaped { asked: 3, yes: 2, no: 1, at_once: 0 });
+        assert_eq!(numbers.shape["widget"], Shaped { at_once: 2, ..Shaped::default() });
+        assert_eq!(numbers.shape["words"], Shaped::default());
+        let view = serde_json::to_value(&numbers.shape["widget"]).unwrap();
+        assert_eq!(view, serde_json::json!({"asked": 0, "yes": 0, "no": 0, "atOnce": 2}));
+        assert!(numbers.steps.iter().any(|step| step.question == "shape"), "{:?}", numbers.steps);
     }
 
     #[test]

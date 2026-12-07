@@ -1,0 +1,50 @@
+{
+  "schema": 1,
+  "kind": "plugin",
+  "id": "p-79f7ed47bcf8",
+  "version": "1.0.0",
+  "title": "Команда",
+  "description": "Пример ленты: что сделала команда, кто и когда, новое сверху. Данные выдуманные.",
+  "api": "^2",
+  "runs": [
+    "pc",
+    "station",
+    "stationServer"
+  ],
+  "budget": {
+    "memoryMb": 2,
+    "storageMb": 1
+  },
+  "permissions": [],
+  "languages": [
+    "ru",
+    "en"
+  ],
+  "locales": {
+    "en": {
+      "title": "Team",
+      "description": "An example feed: what the team did, who and when, the newest on top. The data is made up.",
+      "cards": {
+        "feed": "Team"
+      }
+    }
+  },
+  "contributes": {
+    "panel": {
+      "calls": [
+        "feedCard"
+      ],
+      "cards": [
+        {
+          "id": "feed",
+          "title": "Команда",
+          "function": "feedCard",
+          "size": "small",
+          "initial": true,
+          "icon": "list",
+          "refreshS": 300
+        }
+      ]
+    }
+  }
+}

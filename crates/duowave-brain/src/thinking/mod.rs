@@ -138,14 +138,19 @@ pub type Live = Arc<dyn Fn(&Phrase) + Send + Sync>;
 /// its line for the turn's next round goes.
 pub type Beside = Arc<dyn Fn(&Phrase, &crate::core::identity::Principal, Nudge) + Send + Sync>;
 
-/// «Распределитель»'s line for a turn's next round: put beside the turn, taken once at a round's border, as words
-/// added on the way. Put after the turn ended, it is never read.
+/// «Распределитель»'s lines for a turn's next round: put beside the turn, taken once at a round's border, as words
+/// added on the way. A second line joins the first, one under the other (the route's and `shape`'s both). Put after
+/// the turn ended, they are never read.
 #[derive(Clone, Default)]
 pub struct Nudge(Arc<Mutex<Option<String>>>);
 
 impl Nudge {
     pub fn put(&self, text: String) {
-        *lock(&self.0) = Some(text);
+        let mut lines = lock(&self.0);
+        *lines = Some(match lines.take() {
+            Some(before) => format!("{before}\n{text}"),
+            None => text,
+        });
     }
 
     pub fn take(&self) -> Option<String> {
@@ -321,6 +326,11 @@ impl OurThinking {
                 .device_context(&device)
                 .timezone
                 .or_else(crate::dialog::llm::limits::home_timezone),
+            // In a project's chat: what its desk shows (docs/plans/widgets-apps.md, stage 2), as turn.rs says it.
+            desk: turn.origin.thread.as_deref().and_then(|thread| {
+                let titles = self.inner.deps.titles.as_deref().map(|titles| titles as &dyn Fn(&str) -> Option<String>);
+                self.inner.deps.parts.talk.chat()?.desk_note(thread, titles)
+            }),
             ..crate::dialog::DialogContext::default()
         };
         let key = agent::history_key(&turn::history_key(phrase, &principal), &agent, &settings);
@@ -438,6 +448,8 @@ pub fn expects_of(kind: Option<crate::talk::asked::Kind>) -> Expects {
             | Kind::Project
             // «Передать bb?» after a failed end, «Отдать работу в облако?» (docs/plans/course-and-lessons.md).
             | Kind::Hand
+            // «Это лучше сделать приложением. Делать?» (docs/plans/widgets-apps.md, stage 3).
+            | Kind::Shape
             | Kind::Cloud,
         ) => Expects::YesNo,
         Some(Kind::Which | Kind::Talk | Kind::Extra) | None => Expects::Free,

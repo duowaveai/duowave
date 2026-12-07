@@ -51,6 +51,8 @@ ISC, Zlib, Unicode-3.0, а корни сертификатов webpki-roots — 
 - MCP TypeScript SDK (`@modelcontextprotocol/client` и `@modelcontextprotocol/core` 2.4.0) — Apache-2.0. В клиент вшит
   `content-type` 1.0.5 — MIT, © 2015 Douglas Christopher Wilson.
 - Zod 4.6.7 — MIT, © 2025 Colin McDonnell.
+- Material Color Utilities (`@material/material-color-utilities` 0.3.0) — Apache-2.0, © 2021–2023 Google LLC. Пульт
+  делает ею из трёх цветов темы палитру графиков и долей, для светлой и для тёмной.
 
 ## В репозитории
 
@@ -132,6 +134,28 @@ SOFTWARE.
 ```
 
 </details>
+
+## Идеи дизайна в «Рецептах»
+
+Встроенный пакет «Рецепты» (`packages/recipes/`: принципы вида, рецепты виджетов, примеры) пересказывает своими
+словами идеи из открытых источников. Ни текста, ни кода оттуда не скопировано.
+
+- Скилл `frontend-design` (Anthropic, [anthropics/skills](https://github.com/anthropics/skills)) — Apache-2.0: вид
+  от предмета и его мира, смелость в одном месте, слова как часть дизайна.
+- impeccable ([impeccable.style](https://impeccable.style)) — Apache-2.0: точность и сдержанность рабочих экранов,
+  роли и смыслы цвета, продуманное каждое состояние, нижняя планка качества под любым видом.
+- Web Interface Guidelines
+  ([vercel-labs/web-interface-guidelines](https://github.com/vercel-labs/web-interface-guidelines)) — MIT, © 2025
+  Vercel Labs: видимый фокус, всё с клавиатуры, ни одного действия только жестом, цифры одной ширины, движение на
+  transform и opacity, честные загрузка и пустое состояние.
+- WCAG 2.2 ([W3C](https://www.w3.org/TR/WCAG22/)) — W3C Document License, © 2020–2024 W3C: контрастность 4.5:1 и
+  3:1, цвет не говорит один, цели не меньше 24 px, фокус не прячется, движение можно остановить.
+- Material Color Utilities ([material-foundation](https://github.com/material-foundation/material-color-utilities))
+  — Apache-2.0, © Google LLC: тоновые палитры и разница в тоне как мера контрастности. Эта же библиотека работает в
+  пульте (выше, «Пульт»).
+- Общие идеи о графиках и об удобстве: у каждой отметки графика есть данные, график размером со слово, сравнение с
+  чем-то, видно, что делает система, всё можно вернуть, язык человека. Это общее знание, оно пересказано своими
+  словами.
 
 ## Серверы распознавания и голоса (Python, ставятся отдельно)
 

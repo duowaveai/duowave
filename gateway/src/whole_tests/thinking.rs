@@ -1055,3 +1055,46 @@ async fn with_every_built_in_app_the_catalog_and_the_card_s_tools_stay_within_th
         tools.iter().map(|tool| &tool.name).collect::<Vec<_>>()
     );
 }
+
+/// docs/plans/widgets-apps.md, stage 2: in a project's chat whose desk shows an app's card, the tool that reads cards
+/// is on the start card and the turn is told what the desk shows; elsewhere neither.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn in_a_project_s_chat_the_desk_s_cards_are_on_the_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app(dir.path(), "echo");
+    card_for_text(&app, true);
+    let (llm, dialog) = once("never_called", "Готово.");
+    let ours = ours_in_rooms(&app, dialog);
+    let principal = app.access.household.speaker(None);
+    let cafe = app.chat.create_project(&principal, "Кофейня").unwrap();
+    let layout = serde_json::json!([{ "v": 1, "added": ["package.p-0123456789ab.card.sales"] }]);
+    app.db
+        .with(|c| {
+            c.execute(
+                "INSERT INTO state (kind, device, items, updated_at) VALUES ('desk', ?1, ?2, 'now')",
+                [crate::talk::desks::project_row(&cafe.id), layout.to_string()],
+            )
+        })
+        .unwrap();
+    let typed = |thread: Option<String>| crate::talk::Turn {
+        text: "Как там выручка?".into(),
+        origin: crate::talk::Origin::computer(crate::talk::Activator::Text).in_thread(thread),
+        heard: None,
+        voice: false,
+        fresh: true,
+        tools: crate::skills::tools::ToolsKind::Conversation,
+        files: Vec::new(),
+    };
+    for thread in [Some(cafe.id.clone()), None] {
+        let mut asked = crate::thinking::panel::talk(&ours, &principal, &typed(thread));
+        while asked.events.recv().await.is_some() {}
+    }
+    let requests = llm.requests.lock().unwrap();
+    let card_tool = |index: usize| requests[index].tools.iter().any(|tool| tool.name == "app_card");
+    let told = |index: usize| {
+        requests[index].system_tail.as_deref().unwrap_or_default().contains("This chat is the project «Кофейня».")
+    };
+    assert!(card_tool(0) && told(0), "{:?}", requests[0].system_tail);
+    let last = requests.len() - 1;
+    assert!(!card_tool(last) && !told(last), "outside the project");
+}

@@ -325,7 +325,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:haz|crea|construye|dibuja|escribe)(?: me| nos)? (?:un |una )?(?:nuevo |nueva )?(?P<what>widget|skill|habilidad|plugin|juego|quiz|trivia|tema|app|aplicación|aplicacion)(?: (?P<ask>.+))?$"
+        "^(?:haz|crea|construye|dibuja|escribe)(?: me| nos)? (?:un |una )?(?:nuevo |nueva )?(?P<what>widget|skill|habilidad|plugin|juego|quiz|trivia|tema)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -541,6 +541,18 @@
       "same": "Este trabajo ya va en {system}.",
       "no_folder": "Este trabajo no está en una carpeta de trabajo. Solo {system} puede seguirlo.",
       "lessons": "Lo que sabemos de esta carpeta:"
+    },
+    "build": {
+      "started": "«{title}»: lo construye {builder}. Avisaré cuando esté listo.",
+      "busy": "{builder}: todos los puestos están ocupados. «{title}» empieza después de «{after}».",
+      "later": "{builder} no puede construir ahora. «{title}» empieza cuando pueda.",
+      "gone": "{builder} ya no está conectado. Ahora se elige automáticamente quién construye.",
+      "handed": "Ahora «{title}» lo construye {builder}.",
+      "same": "«{title}» ya lo construye {builder}.",
+      "no_builder": "{name} no construye en el Taller.",
+      "updated": "«{title}»: la nueva versión ya está en el escritorio.",
+      "workshop_names": ["taller", "el taller", "al taller"],
+      "workshop_to": "el Taller"
     }
   },
   "store": {
@@ -612,6 +624,9 @@
       ["projects", "^(?:(?:abre|muestra|muéstrame|muestrame|ve a|vuelve a|vamos a) )?(?:los |mis )?proyectos$"],
       ["desk", "^(?:(?:abre|muestra|muéstrame|muestrame|ve al|vuelve al|vamos al) )?(?:el )?escritorio$"]
     ],
+    "desk": [
+      "^(?:(?:abre|muestra|muéstrame|muestrame|ve al|vuelve al|vamos al) )?(?:el )?escritorio (?:del |de la |de |para )(?:proyecto )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "Proyecto «{title}» creado: su propio chat, carpeta y tareas regulares.",
       "exists": "Ya hay un proyecto «{title}».",
@@ -630,7 +645,8 @@
         ["projects", "tus proyectos"],
         ["desk", "el escritorio"]
       ],
-      "no_panel": "El panel no está abierto ahora."
+      "no_panel": "El panel no está abierto ahora.",
+      "desk_opened": "Abrí el escritorio «{title}»."
     }
   },
   "files": {
@@ -655,6 +671,7 @@
     "chat.places.chat": ["abre el chat", "chat"],
     "chat.places.projects": ["muéstrame los proyectos"],
     "chat.places.desk": ["el escritorio", "ve al escritorio"],
+    "chat.desk": ["abre el escritorio del proyecto mudanza", "muéstrame el escritorio de mudanza"],
     "store.open": ["abre la tienda", "ve a google play"],
     "store.install": ["instala la app noticias", "descarga el feed desde la tienda"],
     "store.character": ["instala el personaje arturo"],

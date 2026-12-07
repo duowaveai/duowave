@@ -53,6 +53,7 @@ export default defineConfig({
             '/station': { target: gateway },
             // Окна инструментов MCP-серверов (docs/plans/mcp-apps.md): страница окна со своей политикой содержимого.
             '/mcp-view': { target: gateway },
+            '/app-window': { target: gateway },
         },
     },
     // Проверка прод-сборки: pnpm --filter panel preview
@@ -65,6 +66,7 @@ export default defineConfig({
             '/panel-preview': { target: gateway },
             '/station': { target: gateway },
             '/mcp-view': { target: gateway },
+            '/app-window': { target: gateway },
         },
     },
     // Две страницы: пульт и окошко приложения (frame.html — изолированный фрейм для кода приложений, docs/plans/bus.md).

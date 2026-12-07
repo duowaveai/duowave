@@ -72,6 +72,14 @@ const en: Translation<typeof ru> = {
     handingToAgent: 'Handing it to the agent…',
     draw: 'Draw',
     appearsAsTile: 'It will appear on the desk as a tile — you can watch the agent make it, with sample data.',
+    /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
+    voice: {
+        fit: ['try on', 'show'],
+        put: ['to the desk', 'put it on', 'turn on'],
+        redo: ['redo', 'make it again'],
+        park: ['to drafts'],
+        newWidget: ['new widget'],
+    },
 };
 
 export default en;

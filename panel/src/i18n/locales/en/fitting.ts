@@ -44,6 +44,14 @@ const en: Translation<typeof ru> = {
     standSample: 'sample data',
     collapse: 'Collapse',
     expand: 'Expand',
+    // Two looks of a card and “Another look” of a window (docs/plans/widgets-apps.md)
+    standLooks: 'two looks, pick one',
+    looksLabel: 'Card look',
+    lookPlain: 'Plain, in the theme',
+    lookDressy: 'Dressy',
+    otherLook: 'Another look',
+    otherLookBusy: 'The agent is making another look…',
+    otherLookAsk: 'Give this window another look, unlike the current one. Keep the data and what the window does as they are.',
     themeVisible: 'The theme shows at once across the whole panel.',
     untryTheme: 'Take it off',
     tryTheme: 'Try the theme on',
@@ -100,7 +108,22 @@ const en: Translation<typeof ru> = {
     enable: 'Turn on',
     tryOnSpeaker: 'Test on the speaker…',
     tryOnVoice: 'Test…',
-    dropDraft: 'Never mind — delete the draft',
+    dropDraft: 'Delete the draft',
+    /** What is said to the buttons here (docs/plans/voice-creation.md, principle 2). Other languages go to «Чутьё» (widgets-apps.md, §4). */
+    voice: {
+        toDesk: ['to the desk', 'put it on'],
+        park: ['to drafts'],
+        redo: ['redo', 'make it again'],
+        onlyPhrases: ['phrases only'],
+        tryIt: ['try it', 'try'],
+        narrow: ['narrow', 'make it narrower'],
+        normal: ['normal'],
+        wide: ['wide', 'make it wider'],
+        cancel: ['cancel'],
+        otherLook: ['another look'],
+        plain: ['plain', 'in the theme', 'simpler'],
+        dressy: ['dressy', 'fancier'],
+    },
 };
 
 export default en;

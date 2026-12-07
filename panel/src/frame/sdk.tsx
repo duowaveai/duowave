@@ -3,10 +3,12 @@
 // картинки, вопрос «да/нет», переход в раздел, MIDI-клавиатура. Свой Preact и детали пульта — те же, в своей теме.
 
 import * as preact from 'preact';
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, FunctionComponent } from 'preact';
 import * as hooks from 'preact/hooks';
 import * as jsxRuntime from 'preact/jsx-runtime';
 
+import { CardMediaContext, DonutPartView, FeedPartView, Parts as PartsView, RowsPartView, SeriesPartView } from '../cards/parts';
+import type { CardData, CardMedia, PictureRef } from '../cards/parts';
 import { IconCoins, IconGlobe, IconHeart, IconList, IconMusic, IconPackage, IconSparkle, IconSpeaker, IconTimer, IconWeather } from '../icons';
 import { definePlugin } from '../shell/registry';
 import { melodyOf, noteName } from '../sdk/notes';
@@ -173,6 +175,52 @@ function Model3D({ name, poster, caption, expand = true, height }: { name: strin
     const open = expand && name ? () => void openMedia({ path: name, title: caption }).catch(() => {}) : undefined;
     return <Model3DView load={load} poster={posterUrl} caption={caption} onExpand={open} height={height} />;
 }
+
+// ——— The kit's card parts in a window (docs/plans/widgets-apps.md, §1): the cards' own drawing (cards/parts.tsx) ———
+
+/** A picture of a card part in a window: the app's own (`name`) or the home's by its link (`address`), through the bridge. */
+function usePartPicture(picture: PictureRef, size: number): string | null {
+    const own = useFile(picture.address ? '' : (picture.name ?? ''));
+    const home = useFolderFile(picture.address ?? '', { size });
+    return picture.address ? home : own;
+}
+
+function PartPicture({ picture }: { picture: PictureRef & { caption?: string } }) {
+    const src = usePartPicture(picture, 960);
+    return (
+        <figure class="k-cards-picture">
+            {src && <img src={src} alt={picture.caption ?? ''} />}
+            {picture.caption && <figcaption class="k-small">{picture.caption}</figcaption>}
+        </figure>
+    );
+}
+
+function PartThumb({ picture, size, class: cls }: { picture: PictureRef; size: number; class: string }) {
+    const src = usePartPicture(picture, size);
+    return <span class={cls}>{src && <img src={src} alt="" loading="lazy" />}</span>;
+}
+
+/** A 3D model of the app's own folder; one of the home's folders is the panel's card alone. */
+function PartModel({ part }: { part: NonNullable<CardData['model3d']> }) {
+    return part.name ? <Model3D name={part.name} poster={part.poster?.name} caption={part.caption} /> : null;
+}
+
+/** A window has no file part: a file of the home opens in the panel's cards. */
+const PART_MEDIA: CardMedia = { Picture: PartPicture, Thumb: PartThumb, Model: PartModel };
+
+function withPartMedia<P>(View: FunctionComponent<P>): FunctionComponent<P> {
+    return (props: P) => (
+        <CardMediaContext.Provider value={PART_MEDIA}>
+            <View {...(props as P & object)} />
+        </CardMediaContext.Provider>
+    );
+}
+
+const Parts = withPartMedia(PartsView);
+const Series = withPartMedia(SeriesPartView);
+const Donut = withPartMedia(DonutPartView);
+const Rows = withPartMedia(RowsPartView);
+const Feed = withPartMedia(FeedPartView);
 
 type MediaWhat = string | { path: string; title?: string };
 
@@ -424,6 +472,12 @@ export const sdk = {
     Sheet,
     Note,
     Pill,
+    // The kit's card parts: any card object, and four parts by name (docs/plugins/panel-sdk.d.ts).
+    Parts,
+    Series,
+    Donut,
+    Rows,
+    Feed,
     ask,
     useMidi,
     useTask,

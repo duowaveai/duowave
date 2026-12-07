@@ -952,3 +952,70 @@ async fn our_runner_is_the_system_duowave_and_passes_the_kit() {
     let outcome = system.result(&id).await.unwrap();
     assert!(outcome.artifacts.iter().any(|artifact| artifact.at.starts_with("duowave/")), "{outcome:?}");
 }
+
+// ─── The Workshop's bench (docs/plans/widgets-apps.md, §10): an agent of a card builds a draft ───
+
+/// An agent that takes MCP over HTTP gets the bench as its one server, with the build's key, in `session/new`; in the
+/// draft's folder it may call the bench's tools and nothing else. One that does not is refused with words, and is no
+/// longer offered as a builder.
+#[tokio::test]
+async fn an_acp_agent_builds_at_the_bench_only_with_http_mcp() {
+    use super::bench::BenchRuns;
+    use crate::plugins::workshop::builders::BenchSource;
+    use crate::talk::system::{BenchLink, Start, SystemEvent, SystemState};
+
+    let bench = Bench::new().await;
+    bench.with_agent(&[]);
+    bench.mode("bench");
+    std::fs::write(bench.stub.join("http-mcp"), "yes").unwrap();
+    let draft = bench.dir.path().join("packages-dev/p-0123456789ab");
+    std::fs::create_dir_all(&draft).unwrap();
+    let runs = BenchRuns::new(&bench.works);
+    type Heard = Vec<(String, SystemState, Option<String>)>;
+    let ended: Arc<Mutex<Heard>> = Arc::default();
+    let into = ended.clone();
+    runs.listen(Arc::new(move |_, event| {
+        if let SystemEvent::Ended { work, state, outcome } = event {
+            into.lock().unwrap().push((work, state, outcome.summary));
+        }
+    }));
+    let builder = runs.builders().into_iter().find(|builder| builder.id() == AGENT).expect("the card's builder");
+    assert!(builder.can().build && builder.present());
+    let link = BenchLink { url: "http://127.0.0.1:7780/mcp/workshop".into(), bearer: "vgw_build".into() };
+    let start = |bench: Option<BenchLink>| Start {
+        task: "Build the draft".into(),
+        place: Some(draft.display().to_string()),
+        bench,
+        ..Start::default()
+    };
+    assert!(builder.start(start(None)).await.is_err(), "a build needs the bench");
+    let seen = builder.start(start(Some(link.clone()))).await.unwrap();
+    assert!(seen.id.starts_with("bench-"));
+    bench.until("the build ends", |_| !ended.lock().unwrap().is_empty()).await;
+    assert_eq!(ended.lock().unwrap()[0], (seen.id.clone(), SystemState::Ready, Some("Built.".into())));
+    let calls = bench.agent_calls();
+    let servers = calls.lines().find(|line| line.starts_with("mcp ")).expect("the servers it was given");
+    for piece in [
+        r#""type":"http""#,
+        r#""name":"duowave-workshop""#,
+        r#""url":"http://127.0.0.1:7780/mcp/workshop""#,
+        r#"{"name":"Authorization","value":"Bearer vgw_build"}"#,
+    ] {
+        assert!(servers.contains(piece), "{piece} in {servers}");
+    }
+    assert!(calls.contains("permission duowave-workshop: write_file -> once"), "{calls}");
+    assert!(calls.contains("permission other-server: delete_all -> no"), "{calls}");
+    assert!(calls.contains("permission npm test -> no"), "no commands: {calls}");
+    assert!(!format!("{link:?}").contains("vgw_build"), "the key stays out of logs");
+
+    // No MCP over HTTP: refused with words, and known so.
+    std::fs::write(bench.stub.join("http-mcp"), "no").unwrap();
+    ended.lock().unwrap().clear();
+    let seen = builder.start(start(Some(link))).await.unwrap();
+    bench.until("the build ends", |_| !ended.lock().unwrap().is_empty()).await;
+    let (work, state, words) = ended.lock().unwrap()[0].clone();
+    assert_eq!((work, state), (seen.id, SystemState::Failed));
+    assert!(words.unwrap_or_default().contains("MCP по HTTP"));
+    assert!(!builder.present() && !builder.ready().await.ready);
+    assert_eq!(bench.agent_calls().matches("prompt acp-").count(), 1, "no prompt without the bench");
+}

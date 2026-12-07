@@ -59,6 +59,11 @@ const STDERR_TAIL: usize = 4000;
 
 /// What is known of the agents' programs since the gateway started: a protocol of another version — by card id.
 pub type Known = Arc<Mutex<HashMap<String, String>>>;
+/// Whether an agent's program takes an MCP server over HTTP, as its last `initialize` said — by card id. Without it
+/// the agent cannot build at the Workshop's bench.
+pub type HttpMcp = Arc<Mutex<HashMap<String, bool>>>;
+/// The bench's name among the agent's MCP servers; its tool calls are allowed in a build's session.
+pub const BENCH_SERVER: &str = "duowave-workshop";
 
 /// The protocol's version agreed at `initialize`, for the whole connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -92,6 +97,7 @@ pub struct AcpAgent {
     /// The program's path the panel set (`harness_paths`), else the card's name on the search path.
     path: Option<String>,
     known: Known,
+    http_mcp: HttpMcp,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -99,8 +105,20 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl AcpAgent {
-    pub fn new(id: String, title: String, card: AgentCard, path: Option<String>, known: Known) -> AcpAgent {
-        AcpAgent { id, title, card, path, known }
+    pub fn new(
+        id: String,
+        title: String,
+        card: AgentCard,
+        path: Option<String>,
+        known: Known,
+        http_mcp: HttpMcp,
+    ) -> AcpAgent {
+        AcpAgent { id, title, card, path, known, http_mcp }
+    }
+
+    /// Whether its program takes an MCP server over HTTP, as it last said; None — not asked since the start.
+    pub fn http_mcp(&self) -> Option<bool> {
+        locked(&self.http_mcp).get(&self.id).copied()
     }
 
     pub fn card(&self) -> &AgentCard {
@@ -182,7 +200,11 @@ impl Harness for AcpAgent {
     async fn open(&self, open: Open) -> Result<Box<dyn Session>, NotOpened> {
         let program = self.program().ok_or_else(|| NotOpened::Failed(crate::tr!("программа агента не найдена")))?;
         let session = Connection::start(&program, &self.card, &open).await?;
-        match session.begin(&self.card, &open).await {
+        let begun = session.begin(&self.card, &open).await;
+        if let Some(http) = session.http_mcp() {
+            locked(&self.http_mcp).insert(self.id.clone(), http);
+        }
+        match begun {
             Ok(begun) => Ok(Box::new(AcpSession { connection: session, id: begun, open })),
             Err(why) => {
                 if let NotOpened::Protocol(words) = &why {
@@ -296,6 +318,8 @@ struct Shared {
     copy: PathBuf,
     /// Nothing may change (a plan, a review): every edit is refused.
     read_only: bool,
+    /// A build at the Workshop's bench: the bench's own tool calls are allowed.
+    bench: bool,
 }
 
 impl Shared {
@@ -356,6 +380,7 @@ impl Connection {
             allow: open.allow.clone(),
             copy: crate::utils::files::canonical(&open.copy).unwrap_or_else(|_| open.copy.clone()),
             read_only: open.read_only,
+            bench: open.bench.is_some(),
         });
         if let Some(mut stderr) = child.stderr.take() {
             let shared = shared.clone();
@@ -434,6 +459,12 @@ impl Connection {
         *locked(&self.dialect)
     }
 
+    /// Whether the agent said at `initialize` it takes an MCP server over HTTP; None — it did not get that far.
+    fn http_mcp(&self) -> Option<bool> {
+        let capabilities = locked(&self.capabilities).clone();
+        (!capabilities.is_null()).then(|| takes_http_mcp(self.dialect(), &capabilities))
+    }
+
     /// The protocol agreed, a session opened in the copy (or the earlier one gone on with), the model set.
     async fn begin(&self, card: &AgentCard, open: &Open) -> Result<String, NotOpened> {
         // The version the card was written for, at most this client's newest; the agent answers the one it speaks.
@@ -476,6 +507,21 @@ impl Connection {
         *locked(&self.agent) = initialized.pointer(named).and_then(Value::as_str).map(str::to_string);
         *locked(&self.capabilities) = capabilities.clone();
         let cwd = self.shared.copy.display().to_string();
+        // A build gets the Workshop's bench as its one MCP server, with the build's key.
+        let servers = match &open.bench {
+            Some(bench) if takes_http_mcp(dialect, &capabilities) => json!([{
+                "type": "http",
+                "name": BENCH_SERVER,
+                "url": bench.url,
+                "headers": [{ "name": "Authorization", "value": format!("Bearer {}", bench.bearer) }],
+            }]),
+            Some(_) => {
+                return Err(NotOpened::Failed(crate::tr!(
+                    "агент не подключает MCP по HTTP: строить в Мастерской он не может"
+                )))
+            }
+            None => json!([]),
+        };
         let opened = |result: Result<Value, (i64, String)>| -> Result<Value, NotOpened> {
             result.map_err(
                 |(code, why)| if code == AUTH_REQUIRED { NotOpened::Auth(why) } else { NotOpened::Failed(why) },
@@ -483,7 +529,7 @@ impl Connection {
         };
         let mut session = None;
         if let Some(earlier) = open.session.as_deref() {
-            let params = json!({ "sessionId": earlier, "cwd": cwd, "mcpServers": [] });
+            let params = json!({ "sessionId": earlier, "cwd": cwd, "mcpServers": servers });
             let resumes = match dialect {
                 Dialect::V1 => capabilities.pointer("/sessionCapabilities/resume").is_some(),
                 // Version 2: every agent with sessions resumes them; without `replayFrom` nothing is replayed.
@@ -503,8 +549,9 @@ impl Connection {
         let (id, opened_session) = match session {
             Some(session) => session,
             None => {
-                let created =
-                    opened(self.call("session/new", json!({ "cwd": cwd, "mcpServers": [] }), Some(OPEN_WAIT)).await)?;
+                let created = opened(
+                    self.call("session/new", json!({ "cwd": cwd, "mcpServers": servers }), Some(OPEN_WAIT)).await,
+                )?;
                 let id = created.get("sessionId").and_then(Value::as_str).unwrap_or_default().to_string();
                 if id.is_empty() {
                     return Err(NotOpened::Failed("no session id".into()));
@@ -726,10 +773,11 @@ impl Connection {
     }
 
     /// Whether the folder's rules allow a call: a command by the allowed commands, files only inside the copy, a fetch
-    /// when `WebFetch` is allowed; anything else not.
+    /// when `WebFetch` is allowed; in a build's session the bench's own tools; anything else not.
     fn allows(&self, tool: &ToolNow) -> bool {
         let inside = |path: &Option<String>| path.as_deref().is_none_or(|path| self.inside(path));
         match tool.kind.as_deref() {
+            None | Some("other") if self.shared.bench && tool.title.contains(BENCH_SERVER) => true,
             Some("execute") => tool
                 .command
                 .as_deref()
@@ -781,6 +829,18 @@ impl Connection {
             }
             let _ = child.start_kill();
             let _ = child.wait().await;
+        }
+    }
+}
+
+/// Whether an agent takes an MCP server over HTTP, as its capabilities at `initialize` say: version 1
+/// `mcpCapabilities.http`, version 2 an `http` entry among its session's MCP transports.
+fn takes_http_mcp(dialect: Dialect, capabilities: &Value) -> bool {
+    let yes = |value: Option<&Value>| value.is_some_and(|value| value.as_bool() == Some(true) || value.is_object());
+    match dialect {
+        Dialect::V1 => capabilities.pointer("/mcpCapabilities/http").and_then(Value::as_bool) == Some(true),
+        Dialect::V2 => {
+            yes(capabilities.pointer("/session/mcp/http")) || yes(capabilities.pointer("/mcpCapabilities/http"))
         }
     }
 }

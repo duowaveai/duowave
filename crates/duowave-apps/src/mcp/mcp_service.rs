@@ -145,6 +145,8 @@ pub struct ServerRow {
     pub outside: bool,
     /// «Агенту можно»: agents use its tools through DuoWave (docs/plans/own-agent/result-cards.md, stage 7).
     pub agents: bool,
+    /// «Приложениям можно»: apps call its tools on the bus, `call:mcp/<id>` (docs/plans/widgets-apps.md, §7).
+    pub apps: bool,
     pub created_at: String,
     pub updated_at: String,
 }
@@ -261,6 +263,8 @@ pub struct McpServerView {
     pub outside: bool,
     /// «Агенту можно»: agents use its tools through DuoWave.
     pub agents: bool,
+    /// «Приложениям можно»: apps call its tools on the bus.
+    pub apps: bool,
     /// Data leaves the house: a server by an address outside, or one whose answers come from the internet.
     pub cloud: bool,
     pub state: ServerState,
@@ -343,6 +347,8 @@ pub struct McpServerInput {
     pub outside: Option<Json>,
     #[serde(default, deserialize_with = "present")]
     pub agents: Option<Json>,
+    #[serde(default, deserialize_with = "present")]
+    pub apps: Option<Json>,
 }
 
 /// A change of one tool: on or off, the owner's hint, in the background, paid; `domains: true` approves the addresses
@@ -860,6 +866,7 @@ impl McpService {
                 .and_then(Json::as_bool)
                 .unwrap_or(preset.map(|p| p.outside).unwrap_or(true)),
             agents: input.agents.as_ref().and_then(Json::as_bool) == Some(true),
+            apps: input.apps.as_ref().and_then(Json::as_bool) == Some(true),
             created_at: now.clone(),
             updated_at: now,
         };
@@ -932,6 +939,9 @@ impl McpService {
         }
         if let Some(agents) = input.agents.as_ref().and_then(Json::as_bool) {
             changed.agents = agents;
+        }
+        if let Some(apps) = input.apps.as_ref().and_then(Json::as_bool) {
+            changed.apps = apps;
         }
         if let Some(enabled) = input.enabled.as_ref().and_then(Json::as_bool) {
             if enabled != row.enabled {
@@ -1413,6 +1423,18 @@ impl McpService {
                     enabled: row.enabled,
                 }
             })
+            .collect()
+    }
+
+    /// The titles of the servers that are on, as a person may know them: one only for the admin is hidden from the
+    /// others («Чутьё» `shape` reads what the home has connected, docs/plans/widgets-apps.md, §4).
+    pub fn titles_for(&self, principal: &Principal) -> Vec<String> {
+        let inner = self.lock();
+        inner
+            .rows
+            .iter()
+            .filter(|row| row.enabled && (!row.admin_only || principal.role == Some(Role::Admin)))
+            .map(|row| row.title.clone())
             .collect()
     }
 
@@ -2109,7 +2131,7 @@ impl McpService {
         self.db.with(|c| {
             let mut statement = c.prepare(
                 "SELECT id, preset, title, transport, config, enabled, note, instructions, tools, capability, voice,
-                        admin_only, outside, created_at, updated_at, agents
+                        admin_only, outside, created_at, updated_at, agents, apps
                  FROM mcp_servers ORDER BY rowid",
             )?;
             let rows = statement.query_map([], |r| {
@@ -2134,6 +2156,7 @@ impl McpService {
                         admin_only: r.get(11)?,
                         outside: r.get(12)?,
                         agents: r.get(15)?,
+                        apps: r.get(16)?,
                         created_at: r.get(13)?,
                         updated_at: r.get(14)?,
                     },
@@ -2160,8 +2183,8 @@ impl McpService {
         self.db.with(|c| {
             c.execute(
                 "INSERT INTO mcp_servers (id, preset, title, transport, config, enabled, note, instructions, tools,
-                    capability, voice, admin_only, outside, created_at, updated_at, agents)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+                    capability, voice, admin_only, outside, created_at, updated_at, agents, apps)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
                 params![
                     row.id,
                     row.preset,
@@ -2179,6 +2202,7 @@ impl McpService {
                     row.created_at,
                     row.updated_at,
                     row.agents,
+                    row.apps,
                 ],
             )
         })?;
@@ -2190,7 +2214,7 @@ impl McpService {
         self.db.with(|c| {
             c.execute(
                 "UPDATE mcp_servers SET title = ?1, config = ?2, enabled = ?3, note = ?4, capability = ?5, voice = ?6,
-                    admin_only = ?7, outside = ?8, agents = ?9, updated_at = ?10 WHERE id = ?11",
+                    admin_only = ?7, outside = ?8, agents = ?9, apps = ?10, updated_at = ?11 WHERE id = ?12",
                 params![
                     row.title,
                     config,
@@ -2201,6 +2225,7 @@ impl McpService {
                     row.admin_only,
                     row.outside,
                     row.agents,
+                    row.apps,
                     row.updated_at,
                     row.id,
                 ],
@@ -2386,6 +2411,7 @@ impl McpService {
             admin_only: row.admin_only,
             outside: row.outside,
             agents: row.agents,
+            apps: row.apps,
             cloud: cloud_of(row),
             state: state_of(row, live),
             detail: live.and_then(|live| live.detail.clone()).filter(|d| !d.is_empty()),
@@ -2632,6 +2658,188 @@ pub struct ViewMessage {
     pub sent: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub said: Option<String>,
+}
+
+/// A server apps may call on the bus (docs/plans/widgets-apps.md, §7): on, «Приложениям можно», with the tools that
+/// are on and approved as the model gets them, when it is connected.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppServer {
+    pub id: String,
+    pub title: String,
+    pub admin_only: bool,
+    pub capability: Option<CapabilityName>,
+    pub tools: Vec<AppTool>,
+}
+
+/// A connection as a builder of apps is told of it (`McpService::for_builders`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuilderConnection {
+    pub id: String,
+    pub title: String,
+    /// The host of its address, for a connection over the network.
+    pub host: Option<String>,
+    /// «Приложениям можно» is on.
+    pub apps: bool,
+    pub admin_only: bool,
+    /// Its tools apps may call, with what each takes; none while it is closed to apps or not on the line.
+    pub tools: Vec<BuilderTool>,
+}
+
+/// A tool as a builder is told of it: its name (the handle), what it does, its arguments' JSON Schema.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BuilderTool {
+    pub name: String,
+    pub about: String,
+    pub input: Value,
+}
+
+/// The most of a tool's description a builder is told.
+const BUILDER_ABOUT: usize = 600;
+
+/// The host of an address, lower-case; none for one that is not one.
+fn bare_host(address: &str) -> Option<String> {
+    url::Url::parse(address.trim()).ok()?.host_str().map(str::to_ascii_lowercase)
+}
+
+/// A server's tool as an app's handle: its name, its title for people, its danger.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppTool {
+    pub name: String,
+    pub title: String,
+    pub danger: Option<crate::bus::danger::Danger>,
+}
+
+/// How long an app's call of a server's tool may take: a card waits for it.
+const APP_CALL: Duration = Duration::from_secs(15);
+
+impl McpService {
+    /// The servers apps may call now (`mcp/<id>` on the bus): on and «Приложениям можно»; the tools of a connected one.
+    pub fn for_apps(&self) -> Vec<AppServer> {
+        let inner = self.lock();
+        inner
+            .rows
+            .iter()
+            .filter(|row| row.enabled && row.apps)
+            .map(|row| {
+                let live = inner.live.get(&row.id).filter(|live| live.state == ServerState::Ready);
+                let tools = live
+                    .filter(|live| live.connection.is_some())
+                    .map(|live| {
+                        live.tools.iter().filter(|tool| is_on(row, tool) && tool.for_model()).collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|tool| {
+                        let hints = tool.annotations.as_ref();
+                        let hint = |value: Option<bool>| value == Some(true);
+                        let danger = if paid_of(row, tool) {
+                            Some(crate::bus::danger::Danger::Money)
+                        } else if reads_only(tool) {
+                            None
+                        } else {
+                            crate::bus::danger::Danger::of_annotations(
+                                hint(hints.and_then(|hints| hints.destructive_hint)),
+                                hint(hints.and_then(|hints| hints.open_world_hint)),
+                            )
+                        };
+                        AppTool { name: tool.name.clone(), title: tool_title(tool), danger }
+                    })
+                    .collect();
+                AppServer {
+                    id: row.id.clone(),
+                    title: row.title.clone(),
+                    admin_only: row.admin_only,
+                    capability: row.capability,
+                    tools,
+                }
+            })
+            .collect()
+    }
+
+    /// The home's connections as a builder of apps is told of them (plugins/workshop, `docs` «connections»): each
+    /// one switched on, its host, whether apps may call it, and, when they may and it is on the line, its tools
+    /// with what each takes. No keys, no headers: the gateway calls with its own.
+    pub fn for_builders(&self) -> Vec<BuilderConnection> {
+        let inner = self.lock();
+        inner
+            .rows
+            .iter()
+            .filter(|row| row.enabled)
+            .map(|row| {
+                let live = inner.live.get(&row.id).filter(|live| live.state == ServerState::Ready);
+                let tools = live
+                    .filter(|live| row.apps && live.connection.is_some())
+                    .map(|live| {
+                        live.tools
+                            .iter()
+                            .filter(|tool| is_on(row, tool) && tool.for_model())
+                            .map(|tool| BuilderTool {
+                                name: tool.name.clone(),
+                                about: tool.description.chars().take(BUILDER_ABOUT).collect(),
+                                input: tool.input_schema.clone(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                BuilderConnection {
+                    id: row.id.clone(),
+                    title: row.title.clone(),
+                    host: row.config.url.as_deref().and_then(bare_host),
+                    apps: row.apps,
+                    admin_only: row.admin_only,
+                    tools,
+                }
+            })
+            .collect()
+    }
+
+    /// Whether a server is for admins only; none: there is no such server.
+    pub fn admin_only_of(&self, id: &str) -> Option<bool> {
+        self.lock().row(id).map(|row| row.admin_only)
+    }
+
+    /// Every server's id and whether it is for admins only.
+    pub fn admin_only_all(&self) -> Vec<(String, bool)> {
+        self.lock().rows.iter().map(|row| (row.id.clone(), row.admin_only)).collect()
+    }
+
+    /// An app's call of a server's tool, the bus let through (bus/providers/mcp.rs): checked again as things are now,
+    /// called with DuoWave's own keys; the result as MCP gives it (`content`, `structuredContent`, `isError`). The
+    /// server's error comes back in words, its secrets hidden.
+    pub async fn app_call(
+        &self,
+        server: &str,
+        tool: &str,
+        arguments: Map<String, Value>,
+        cancel: &CancellationToken,
+    ) -> Result<Value, String> {
+        let (title, connection) = {
+            let inner = self.lock();
+            let row = inner
+                .row(server)
+                .filter(|row| row.enabled && row.apps)
+                .ok_or_else(|| crate::tr!("Этому подключению не разрешено звать его из приложений."))?;
+            let live = inner.live.get(&row.id).filter(|live| live.state == ServerState::Ready);
+            let connection = live
+                .and_then(|live| live.connection.clone())
+                .ok_or_else(|| crate::tr!("Подключение сейчас не на связи."))?;
+            live.and_then(|live| live.tools.iter().find(|listed| listed.name == tool))
+                .filter(|listed| is_on(row, listed) && listed.for_model())
+                .ok_or_else(|| crate::tr!("Этот инструмент сейчас выключен."))?;
+            (row.title.clone(), connection)
+        };
+        match connection.call(tool, arguments, cancel, APP_CALL).await {
+            Ok(result) => {
+                let text = result_text(&result, RESULT_LIMIT);
+                Ok(mcp_views::result_for_window(&result.whole, &text.content, result.is_error))
+            }
+            Err(error) => {
+                let why: String = self.secrets.redact(&error.to_string()).chars().take(200).collect();
+                tracing::warn!(target: "mcp", "{title}: an app's call of {tool} failed: {why}");
+                Err(crate::tr!("Подключение не ответило: {why}", why = why))
+            }
+        }
+    }
 }
 
 /// How long an agent's call of a server's tool may take: the agent waits for it as a person waits for an answer; a
@@ -3590,6 +3798,42 @@ pub mod tests {
         assert!(s.mcp.passed().is_empty());
         let refused = s.mcp.call(&plain, Map::new(), &agent).await.err();
         assert_eq!(refused.as_deref(), Some("this server is not allowed to agents now"), "checked at the call too");
+        s.mcp.shutdown().await;
+    }
+
+    /// docs/plans/widgets-apps.md, §7: apps reach a server only with «Приложениям можно» (off at first, and kept),
+    /// the tools the model would get; DuoWave calls them, and the switch is checked at the call too.
+    #[tokio::test]
+    async fn apps_call_only_the_servers_allowed_to_them() {
+        let (s, id) = windowed_setup().await;
+        for name in ["chart", "refresh", "plain"] {
+            s.mcp.set_tool(&id, name, &change(json!({ "on": true })), None).unwrap();
+        }
+        assert!(s.mcp.for_apps().is_empty(), "no server is the apps' until an admin allows it");
+        assert!(!s.mcp.view_of(&id).unwrap().apps);
+        assert!(s.mcp.update(&id, &input(json!({ "apps": true })), None).unwrap().apps);
+        assert!(s.mcp.read_rows().unwrap().iter().any(|row| row.id == id && row.apps), "kept in the table");
+        assert!(
+            s.mcp.update(&id, &input(json!({ "title": "Графики" })), None).unwrap().apps,
+            "a change without it keeps it"
+        );
+        let servers = s.mcp.for_apps();
+        let tools: Vec<&str> = servers[0].tools.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(
+            (servers[0].id.as_str(), tools),
+            (id.as_str(), vec!["chart", "plain"]),
+            "never a tool only for windows"
+        );
+        assert_eq!(s.mcp.admin_only_of(&id), Some(false));
+        assert_eq!(s.mcp.admin_only_of("gone"), None);
+        let never = CancellationToken::new();
+        let called = s.mcp.app_call(&id, "plain", Map::new(), &never).await.unwrap();
+        assert_eq!(called["content"][0]["text"], json!("plain done"));
+        let window_only = s.mcp.app_call(&id, "refresh", Map::new(), &never).await;
+        assert!(window_only.is_err());
+        s.mcp.update(&id, &input(json!({ "apps": false })), None).unwrap();
+        assert!(s.mcp.for_apps().is_empty());
+        assert!(s.mcp.app_call(&id, "plain", Map::new(), &never).await.is_err(), "checked at the call too");
         s.mcp.shutdown().await;
     }
 

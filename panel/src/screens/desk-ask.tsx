@@ -14,7 +14,7 @@ import { tr } from '../i18n';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { recalled, remember, useRecalled } from '../shell/memory';
-import { DeskWidget, onDesk, useDeskLayout, useWidgets } from '../shell/widgets';
+import { type DeskKey, DeskWidget, onDesk, threadOfDesk, useDeskLayout, useWidgets } from '../shell/widgets';
 import '../ui/desk-ask.css';
 
 /** Вопросы старше этого не в счёт: «второй раз» — за последние две недели. */
@@ -111,13 +111,18 @@ export function offerOf(requests: RequestView[], packages: PackageView[], widget
     return best;
 }
 
-/** Строка под сценой: «Вы дважды спрашивали про «…». Поставить на стол?» */
-export function DeskAsk() {
+/**
+ * Строка под сценой: «Вы дважды спрашивали про «…». Поставить на стол?» On a project's desk (`desk`), under its top
+ * line: only the questions asked in that project's chat count, and the card lands on that desk.
+ */
+export function DeskAsk({ desk }: { desk?: DeskKey }) {
     const t = tr.deskAsk;
     const panel = usePanel();
     const role = panel.role.role;
-    const widgets = useWidgets(role, panel.health);
-    const [layout, actions] = useDeskLayout(role);
+    const key = desk ?? role;
+    const thread = threadOfDesk(key);
+    const widgets = useWidgets(role, panel.health, key);
+    const [layout, actions] = useDeskLayout(key);
     const memo = useRecalled<Memo>(KEY) ?? {};
     const [requests, setRequests] = useState<RequestView[]>([]);
     const [packages, setPackages] = useState<PackageView[]>([]);
@@ -126,15 +131,16 @@ export function DeskAsk() {
         on: allowed,
         every: 60_000,
         version: panel.version,
+        deps: [thread],
         read: (signal) =>
             Promise.all([api.requests({ limit: 80 }), api.packages()]).then(([journal, list]) => {
                 if (signal.aborted) return;
-                setRequests(journal.requests);
+                setRequests(thread ? journal.requests.filter((request) => request.origin?.thread === thread) : journal.requests);
                 setPackages(list.packages);
             }),
     });
     const offer = useMemo(
-        () => (allowed ? offerOf(requests, packages, widgets, (widget) => onDesk(widget, layout), layout.hidden, memo.dismissed ?? []) : null),
+        () => (allowed ? offerOf(requests, packages, widgets, (widget) => onDesk(widget, layout, key), layout.hidden, memo.dismissed ?? []) : null),
         [allowed, requests, packages, widgets, layout, memo.dismissed],
     );
     if (!offer) return null;

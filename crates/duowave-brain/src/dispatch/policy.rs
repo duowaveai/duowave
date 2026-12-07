@@ -6,6 +6,10 @@
 //!   mode (the default, D7) it is the question «Агент может заняться этим в фоне и написать, когда закончит. Поручить?», however sure. Writing to what others
 //!   share, money and sending outward never act alone.
 //! - **The full mode** is per kind of pick, by the owner's switch on the developer page (stage 10).
+//! - **What the Workshop makes** (`act_shape`, docs/plans/widgets-apps.md, stage 3): a widget acts when the words or
+//!   the fast path name it, or a model is sure from 0.75; a desk, an app, a service act alone only by the home's words,
+//!   or in the full mode of their own key (`shape.desk`…) from 0.85; else the person is asked. Decided after Thinking's
+//!   first word (late), nothing begins: a widget is a hint, the others a question.
 
 use std::collections::BTreeMap;
 
@@ -33,10 +37,15 @@ pub enum Mode {
 /// The kinds of pick the full mode is for. Ours (the hands, Thinking) are cheap and act anyway.
 pub const FULL_KINDS: [CardKind; 4] = [CardKind::Agent, CardKind::System, CardKind::App, CardKind::Workshop];
 
-/// A kind of pick with its mode, as the developer page shows it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// The keys of the full mode for what the Workshop makes: a desk, an app, a service. A widget acts anyway; an agent
+/// goes by the agents' key.
+pub const SHAPE_KEYS: [&str; 3] = ["shape.desk", "shape.app", "shape.service"];
+
+/// A kind of pick with its mode, as the developer page shows it: a card's kind (`agent`) or a shape's key
+/// (`shape.desk`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KindMode {
-    pub kind: CardKind,
+    pub kind: String,
     pub mode: Mode,
 }
 
@@ -119,6 +128,34 @@ pub fn mode_of(modes: &BTreeMap<String, Mode>, kind: CardKind) -> Mode {
     modes.get(kind.as_str()).copied().unwrap_or_default()
 }
 
+/// The mode of a key: a card's kind or a shape's.
+pub fn mode_of_key(modes: &BTreeMap<String, Mode>, key: &str) -> Mode {
+    modes.get(key).copied().unwrap_or_default()
+}
+
+/// What is done with a shape the Workshop makes (`found.how`: `widget`, `desk`, `app`, `service`). `late`: decided
+/// after Thinking's first word, with nothing waiting for it.
+pub fn act_shape(found: &Found, modes: &BTreeMap<String, Mode>, late: bool) -> Act {
+    let named = matches!(found.step, Step::Address | Step::Words | Step::Hands);
+    let widget = found.how == "widget";
+    let act = if widget {
+        if named || found.p >= CHEAP {
+            Act::Go
+        } else {
+            Act::Hint
+        }
+    } else if named || (mode_of_key(modes, &format!("shape.{}", found.how)) == Mode::Full && found.p >= NOTICEABLE) {
+        Act::Go
+    } else {
+        Act::Ask
+    };
+    match act {
+        Act::Go if late && widget => Act::Hint,
+        Act::Go if late => Act::Ask,
+        act => act,
+    }
+}
+
 /// What is done with a pick in a mode.
 pub fn act(found: Option<&Found>, mode: Mode) -> Act {
     let Some(found) = found else { return Act::Default };
@@ -160,5 +197,23 @@ mod tests {
         let mut shared = agent();
         shared.risk = Risk::Shared;
         assert_eq!(act(Some(&found(shared, Step::Model, 1.0)), Mode::Full), Act::Ask, "never alone");
+    }
+
+    /// A widget acts when sure, a desk, an app, a service only by the words or in their own full mode; late, nothing
+    /// begins.
+    #[test]
+    fn a_shape_acts_by_its_own_rules() {
+        let shape = |how: &str, step, p| Found { how: how.into(), ..found(Card::workshop(), step, p) };
+        let careful = BTreeMap::new();
+        let full: BTreeMap<String, Mode> = [("shape.app".to_string(), Mode::Full)].into();
+        assert_eq!(act_shape(&shape("widget", Step::Model, 0.8), &careful, false), Act::Go);
+        assert_eq!(act_shape(&shape("widget", Step::Model, 0.6), &careful, false), Act::Hint);
+        assert_eq!(act_shape(&shape("widget", Step::Model, 0.9), &careful, true), Act::Hint, "late");
+        assert_eq!(act_shape(&shape("app", Step::Model, 0.95), &careful, false), Act::Ask);
+        assert_eq!(act_shape(&shape("app", Step::Model, 0.95), &full, false), Act::Go);
+        assert_eq!(act_shape(&shape("app", Step::Model, 0.8), &full, false), Act::Ask);
+        assert_eq!(act_shape(&shape("service", Step::Model, 0.95), &full, false), Act::Ask, "its own key");
+        assert_eq!(act_shape(&shape("desk", Step::Words, 1.0), &careful, false), Act::Go);
+        assert_eq!(act_shape(&shape("desk", Step::Words, 1.0), &careful, true), Act::Ask, "late");
     }
 }

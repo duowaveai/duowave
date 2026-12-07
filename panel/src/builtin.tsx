@@ -4,7 +4,7 @@
 // а их адреса ведут на новые места (shell/links.ts). Экраны берут данные из контекста пульта (usePanel).
 
 import { tr } from './i18n';
-import { IconCode, IconFolder, IconGear, IconJournal, IconList, IconMemory, IconMusic, IconShield, IconSparkle, IconTimer } from './icons';
+import { IconCheck, IconCloud, IconCode, IconFolder, IconGear, IconJournal, IconList, IconMemory, IconMusic, IconPlay, IconRobot, IconShield, IconSparkle, IconTimer } from './icons';
 import { definePlugin } from './shell/registry';
 import { GLASS, MINIMAL } from './shell/themes';
 import { NowAnsweringCard } from './screens/characters';
@@ -19,6 +19,7 @@ import { WorksSection } from './screens/works';
 import { FoldersSection } from './screens/folders';
 import { AllocWidget, ModeWidget, RecentWidget, UnsupportedWidget, WatchWidget, WorkshopWidget, WorksWidget, useStationOffer } from './screens/desk-widgets';
 import { NowWidget } from './screens/now';
+import { ProjectAskingCard, ProjectAwayCard, ProjectFilesCard, ProjectGoingCard, ProjectRulesCard, ProjectTeamCard } from './screens/desk-system';
 import { usePanel } from './shell/context';
 import { MusicWidget, TimersWidget } from './screens/station-widgets';
 import { ShowcaseWidget } from './screens/showcase';
@@ -81,27 +82,36 @@ export default definePlugin({
             { id: 'showcase', get title() { return tr.showcase.label; }, icon: IconSparkle, Component: ShowcaseWidget, order: 5, size: 'large', bare: true, under: true, wide: true, roles: ['gateway'], start: true, initial: false, hideWhileEmpty: true },
             { id: 'mode', get title() { return tr.core.widgetMode; }, icon: IconSparkle, Component: ModeWidget, order: 10, size: 'large', get source() { return tr.core.sourceStation; }, roles: ['gateway'], available: withStation },
             { id: 'music', get title() { return tr.core.widgetMusic; }, icon: IconMusic, Component: MusicWidget, order: 12, start: true, hideWhileEmpty: true, size: 'large', bare: true, permission: 'station.view', available: withStation },
-            { id: 'timers', get title() { return tr.core.widgetTimers; }, icon: IconTimer, Component: TimersWidget, order: 14, start: true, hideWhileEmpty: true, size: 'small', get source() { return tr.core.sourceStation; }, permission: 'station.view', available: withStation },
+            { id: 'timers', get title() { return tr.core.widgetTimers; }, icon: IconTimer, Component: TimersWidget, order: 14, start: true, hideWhileEmpty: true, size: 'small', get source() { return tr.core.sourceStation; }, permission: 'station.view', available: withStation, kind: 'list' },
             { id: 'character', get title() { return tr.core.widgetCharacter; }, Component: NowAnsweringCard, order: 15, size: 'small', bare: true, roles: ['gateway'], permission: 'station.view' },
             // Память: стартовый экран простой — на стол её ставят сами, через «Новый виджет» (владелец, 12.11).
-            { id: 'memory', get title() { return tr.core.widgetMemory; }, icon: IconMemory, Component: MemoryWidget, order: 16, size: 'small', get source() { return tr.core.sourceHome; }, roles: ['gateway'], permission: 'memory.view', initial: false },
+            { id: 'memory', get title() { return tr.core.widgetMemory; }, icon: IconMemory, Component: MemoryWidget, order: 16, size: 'small', get source() { return tr.core.sourceHome; }, roles: ['gateway'], permission: 'memory.view', initial: false, kind: 'list' },
             // MagicPlace на столе: знак и одна строка — обновления, новое, рекомендуем; убрать можно, магазин остаётся в доке.
             // Сразу на столе не стоит (владелец, 15.11): MagicPlace — ярлык; виджет со строкой новостей — по желанию.
             { id: 'magicplace', get title() { return tr.magicplace.title; }, icon: IconMagicPlace, Component: MagicPlaceWidget, order: 18, size: 'small', bare: true, permission: 'station.view', initial: false },
             // «Работы»: сколько идёт и сколько ждёт ответа, по строке на работу; нажатие — страница «Работы» (решение 17).
             // Пока работ не было ни одной, его не видно: у новичка пустой виджет — шум (владелец, 16.11), появится сам.
-            { id: 'works', get title() { return tr.router.widgetTitle; }, icon: IconList, Component: WorksWidget, order: 19, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', hideWhileEmpty: true, available: withStation },
+            { id: 'works', get title() { return tr.router.widgetTitle; }, icon: IconList, Component: WorksWidget, order: 19, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', hideWhileEmpty: true, available: withStation, kind: 'list' },
             // «Сейчас» (docs/plans/onboarding-computer.md, часть I): главная карточка стола компьютера без колонки — что
             // ждёт вас, что идёт, что готово, лентой хаба; «Работы» — её предок, у колонки он остаётся.
-            { id: 'now', get title() { return tr.now.title; }, icon: IconList, Component: NowWidget, order: 1, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', available: (health) => !withStation(health) },
+            { id: 'now', get title() { return tr.now.title; }, icon: IconList, Component: NowWidget, order: 1, start: true, size: 'large', get source() { return tr.core.sourceHome; }, permission: 'settings.edit', available: (health) => !withStation(health), kind: 'list' },
             // «Последние вопросы»: до первого вопроса не видны — подсказка «спросите что-нибудь» уже есть под колонкой.
-            { id: 'recent', get title() { return tr.core.widgetRecent; }, icon: IconJournal, Component: RecentWidget, order: 20, start: true, size: 'large', get source() { return tr.core.sourceHistory; }, permission: 'journal.view', hideWhileEmpty: true },
+            { id: 'recent', get title() { return tr.core.widgetRecent; }, icon: IconJournal, Component: RecentWidget, order: 20, start: true, size: 'large', get source() { return tr.core.sourceHistory; }, permission: 'journal.view', hideWhileEmpty: true, kind: 'list' },
             // «Где сейчас» и «Этот компьютер — помощник» ушли со стола (решение владельца 16.11): кто слышит, думает и
             // говорит — на сцене, Турбо — вторым телом рядом со шлюзом; у пульта Турбо его шлюзы — на его столе.
             { id: 'alloc', get title() { return tr.core.widgetAlloc; }, Component: AllocWidget, order: 30, size: 'large', bare: true, roles: ['gateway'], available: withStation },
-            { id: 'unsupported', get title() { return tr.core.widgetUnsupported; }, icon: IconJournal, Component: UnsupportedWidget, order: 40, start: true, hideWhileEmpty: true, size: 'large', get source() { return tr.core.sourceHistory; }, roles: ['gateway'], permission: 'journal.view', available: withStation },
-            { id: 'watch', get title() { return tr.core.widgetWatch; }, icon: IconShield, Component: WatchWidget, order: 20, size: 'large', get source() { return tr.core.sourceThisComputer; }, roles: ['helper'], permission: 'station.view' },
-            { id: 'workshop', get title() { return tr.core.widgetWorkshop; }, icon: IconCode, Component: WorkshopWidget, order: 30, size: 'large', get source() { return tr.core.sourceThisComputer; }, roles: ['helper'], permission: 'plugins.manage' },
+            { id: 'unsupported', get title() { return tr.core.widgetUnsupported; }, icon: IconJournal, Component: UnsupportedWidget, order: 40, start: true, hideWhileEmpty: true, size: 'large', get source() { return tr.core.sourceHistory; }, roles: ['gateway'], permission: 'journal.view', available: withStation, kind: 'list' },
+            { id: 'watch', get title() { return tr.core.widgetWatch; }, icon: IconShield, Component: WatchWidget, order: 20, size: 'large', get source() { return tr.core.sourceThisComputer; }, roles: ['helper'], permission: 'station.view', kind: 'list' },
+            { id: 'workshop', get title() { return tr.core.widgetWorkshop; }, icon: IconCode, Component: WorkshopWidget, order: 30, size: 'large', get source() { return tr.core.sourceThisComputer; }, roles: ['helper'], permission: 'plugins.manage', kind: 'list' },
+            // A project's desk (docs/plans/widgets-apps.md, stage 2): its system cards, from the start and only there; «Что
+            // ушло из дома» is offered on the personal desk too, for the whole home. No `permission`: the panel does not
+            // see `use:` rights, the routes check them and a refused card hides (desk-system.tsx).
+            { id: 'project-asking', get title() { return tr.desk.cardAsking; }, icon: IconCheck, Component: ProjectAskingCard, order: 1, kind: 'list', project: 'only', size: 'large', roles: ['gateway'], hideWhileEmpty: true },
+            { id: 'project-going', get title() { return tr.desk.cardGoing; }, icon: IconPlay, Component: ProjectGoingCard, order: 2, kind: 'list', project: 'only', size: 'large', roles: ['gateway'], hideWhileEmpty: true },
+            { id: 'project-away', get title() { return tr.desk.cardAway; }, icon: IconCloud, Component: ProjectAwayCard, order: 3, kind: 'chart', project: 'also', initial: false, size: 'large', roles: ['gateway'], hideWhileEmpty: true },
+            { id: 'project-team', get title() { return tr.desk.cardTeam; }, icon: IconRobot, Component: ProjectTeamCard, order: 4, kind: 'list', project: 'only', size: 'large', roles: ['gateway'], hideWhileEmpty: true },
+            { id: 'project-rules', get title() { return tr.desk.cardRules; }, icon: IconTimer, Component: ProjectRulesCard, order: 5, kind: 'list', project: 'only', size: 'large', roles: ['gateway'], hideWhileEmpty: true },
+            { id: 'project-files', get title() { return tr.desk.cardFiles; }, icon: IconFolder, Component: ProjectFilesCard, order: 6, kind: 'list', project: 'only', size: 'large', roles: ['gateway'], hideWhileEmpty: true },
         ],
     },
     themes: [GLASS, MINIMAL],

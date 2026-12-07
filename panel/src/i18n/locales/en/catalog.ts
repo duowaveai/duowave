@@ -12,6 +12,7 @@ const en: Translation<typeof ru> = {
     kindAppStation: 'on the speaker',
     kindTheme: 'theme',
     kindAgent: 'agent',
+    kindRecipes: 'recipes',
     placeNetwork: 'online',
     pillOwnSource: 'own source',
     pillSigned: 'Signed by DuoWave',

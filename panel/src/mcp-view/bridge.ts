@@ -53,12 +53,25 @@ function wordsOf(content: ContentBlock[] | undefined): string {
         .trim();
 }
 
+/** How the bridge opens: `talk: false` (an app's own window) offers neither `ui/message` nor model context. */
+export interface BridgeOptions {
+    talk?: boolean;
+}
+
 /**
  * Opens the bridge to a window's frame: `frame` is the frame's own window, the only source whose messages are taken
  * (`PostMessageTransport` checks `event.source`, never the origin: the frame has none). Connected before the frame
- * gets its page, so the window's `ui/initialize` is never missed.
+ * gets its page, so the window's `ui/initialize` is never missed. Without `call` no tool input or result is sent.
  */
-export async function openBridge(frame: Window, host: WindowHost, context: McpUiHostContext, call: WindowCall, csp: McpUiResourceCsp): Promise<WindowBridge> {
+export async function openBridge(
+    frame: Window,
+    host: WindowHost,
+    context: McpUiHostContext,
+    call: WindowCall | undefined,
+    csp: McpUiResourceCsp,
+    options: BridgeOptions = {},
+): Promise<WindowBridge> {
+    const talk = options.talk ?? true;
     const bridge = new AppBridge(
         null,
         HOST,
@@ -68,19 +81,20 @@ export async function openBridge(frame: Window, host: WindowHost, context: McpUi
             serverResources: {},
             logging: {},
             sandbox: { csp },
-            updateModelContext: { text: {}, structuredContent: {} },
-            message: { text: {} },
+            ...(talk ? { updateModelContext: { text: {}, structuredContent: {} }, message: { text: {} } } : {}),
         },
         { hostContext: context },
     );
     bridge.oncalltool = (params) => host.callTool(params.name, params.arguments ?? {});
     bridge.onreadresource = (params) => host.readResource(params.uri);
-    bridge.onmessage = async (params) => ({ isError: !(await host.message(wordsOf(params.content))) });
-    bridge.onupdatemodelcontext = async (params) => {
-        const text = wordsOf(params.content) || (params.structuredContent ? JSON.stringify(params.structuredContent) : '');
-        await host.modelContext(text);
-        return {};
-    };
+    if (talk) {
+        bridge.onmessage = async (params) => ({ isError: !(await host.message(wordsOf(params.content))) });
+        bridge.onupdatemodelcontext = async (params) => {
+            const text = wordsOf(params.content) || (params.structuredContent ? JSON.stringify(params.structuredContent) : '');
+            await host.modelContext(text);
+            return {};
+        };
+    }
     bridge.onopenlink = async (params) => ({ isError: !(await host.openLink(params.url)) });
     bridge.onrequestdisplaymode = async (params) => ({ mode: host.displayMode(params.mode) });
     bridge.addEventListener('sizechange', (params) => {
@@ -89,10 +103,11 @@ export async function openBridge(frame: Window, host: WindowHost, context: McpUi
     bridge.addEventListener('loggingmessage', (params) => host.log(params.level, params.logger, params.data));
     bridge.addEventListener('requestteardown', () => host.closeAsked());
     // The window is ready: the call's input, then its result (a window opened again gets them again).
-    bridge.addEventListener('initialized', () => {
-        void bridge.sendToolInput({ arguments: call.arguments }).catch(() => undefined);
-        void bridge.sendToolResult(call.result as CallToolResult).catch(() => undefined);
-    });
+    if (call)
+        bridge.addEventListener('initialized', () => {
+            void bridge.sendToolInput({ arguments: call.arguments }).catch(() => undefined);
+            void bridge.sendToolResult(call.result as CallToolResult).catch(() => undefined);
+        });
     await bridge.connect(new PostMessageTransport(frame, frame));
     return {
         context: (next) => bridge.setHostContext(next),

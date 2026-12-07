@@ -1,36 +1,23 @@
 /* The cards of apps and works (cards/card.tsx, cards/look.tsx; docs/plans/one-interface.md, stage 3): a widget is
    data, the panel draws it with these parts in the chat, in the character's panel, in the workshop and on the desk.
-   Drawn as the widgets of the boards `Main` and `PcDesk`: a dark line on the ground, rings and bars in the dark ink,
-   quiet tiles on the card's grey. The kit's tokens only: a painted card (`look`) gives them light or dark values of its
-   own, so its words read on any picture whatever the panel's theme. */
+   Drawn as the widgets of the boards `Main` and `PcDesk`: rings in the dark ink, quiet tiles on the card's grey. Data
+   wears the theme's colours (shell/data-colors.ts, `--k-series-N` and `--k-tone-*` of kit/kit.css): a line, bars,
+   series, shares and a ring of shares. The kit's tokens only: a painted card (`look`) gives them light or dark values
+   of its own, so its words and marks read on any picture whatever the panel's theme. */
 
 .k-cards {
-    /* The colours of the data: the line and the bars in the ink, up and down in green and red, six colours for
-       shares (they are not the theme's: a pie needs colours that differ). */
+    /* Rings in the ink, the words of a change in green and red (text: they keep the text's contrast), the ground under
+       a chart's dots. The marks of data take the theme's series colours. */
     --k-cards-line: var(--k-ink);
-    --k-cards-area: color-mix(in srgb, var(--k-ink) 8%, transparent);
     --k-cards-up: color-mix(in srgb, var(--k-ok) 72%, var(--k-text));
     --k-cards-down: var(--k-danger);
-    --k-cards-share-1: #2a78d6;
-    --k-cards-share-2: #eb6834;
-    --k-cards-share-3: #1baf7a;
-    --k-cards-share-4: #eda100;
-    --k-cards-share-5: #e87ba4;
-    --k-cards-share-6: #008300;
+    --k-cards-ground: var(--widget-bg, var(--k-surface));
     display: flex;
     flex-direction: column;
     gap: 10px;
     min-width: 0;
     color: var(--k-text);
 }
-html[data-theme='dark'] .k-cards {
-    --k-cards-share-1: #3987e5;
-    --k-cards-share-2: #d95926;
-    --k-cards-share-3: #199e70;
-    --k-cards-share-4: #c98500;
-    --k-cards-share-5: #d55181;
-}
-
 .k-cards-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px; }
 .k-cards-big {
     font-family: var(--k-font-head);
@@ -59,11 +46,14 @@ html[data-theme='dark'] .k-cards {
 .k-cards-delta[data-tone='up'] { color: var(--k-cards-up); }
 .k-cards-delta[data-tone='down'] { color: var(--k-cards-down); }
 
-/* Line and bars: a hint with the value follows the finger or the pointer. */
+/* Line and bars: a hint with the value follows the finger or the pointer. The theme's first series colour, or the
+   colour of a meaning (`tone`). */
 .k-cards-chart { position: relative; width: 100%; height: 72px; touch-action: none; }
 .k-cards-chart > svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.k-cards-stroke { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.k-cards-cursor { stroke: var(--k-sub); stroke-width: 1; stroke-dasharray: 3 3; }
 .k-cards-bars { display: flex; align-items: flex-end; gap: 2px; }
-.k-cards-bar { flex: 1 1 0; min-width: 0; border-radius: 4px 4px 0 0; background: var(--k-cards-line); transition: opacity 0.15s ease; }
+.k-cards-bar { flex: 1 1 0; min-width: 0; border-radius: 4px 4px 0 0; background: var(--k-mark, var(--k-series-1)); transition: opacity 0.15s ease; }
 .k-cards-bar.is-dim { opacity: 0.45; }
 .k-cards-tip {
     position: absolute;
@@ -81,6 +71,75 @@ html[data-theme='dark'] .k-cards {
 }
 .k-cards-labels { display: flex; gap: 2px; margin-top: 4px; }
 .k-cards-labels > span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 11px; line-height: 14px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* `series` (parts.tsx): tabs above, the plot, its x labels, the legend. Thin marks: 2 px lines, the period before
+   dashed and fainter, bars with 4 px round ends from the zero line, a gap of the ground between bars and between the
+   parts of a stack. Under the finger: a cursor, a dot on each line and a hint with every value. */
+.k-cards-series { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.k-seg.k-cards-tabs { padding: 2px; }
+.k-cards-tabs .k-seg-item { height: 28px; padding: 0 12px; font-size: 12px; line-height: 16px; }
+.k-cards-plot { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.k-cards-plot-area { position: relative; height: 120px; touch-action: pan-y; }
+.k-cards-plot-area > svg { position: absolute; inset: 0; display: block; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.k-cards-grid { stroke: var(--k-line-soft); stroke-width: 1; }
+.k-cards-zero { stroke: var(--k-line); stroke-width: 1; }
+.k-cards-now { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.k-cards-was { fill: none; stroke-width: 1.5; stroke-dasharray: 4 4; opacity: 0.55; }
+/* The lines of now come in from the left by a clip, once: no layout moves, and a dash trick would break under
+   non-scaling strokes. The grid and the period before stand from the start. */
+.k-cards-plot-now { animation: k-cards-reveal 0.9s cubic-bezier(0.2, 0.7, 0.2, 1); }
+@keyframes k-cards-reveal { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+.k-cards-dot { position: absolute; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 999px; box-shadow: 0 0 0 2px var(--k-cards-ground); pointer-events: none; }
+.k-cards-plot-tip {
+    position: absolute;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: min(260px, 100%);
+    padding: 6px 10px;
+    box-sizing: border-box;
+    border-radius: 10px;
+    background: var(--menu-bg, var(--k-surface));
+    box-shadow: 0 0 0 1px var(--k-line), 0 6px 18px rgba(0, 0, 0, 0.12);
+    color: var(--k-text);
+    font-size: 12px;
+    line-height: 16px;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    pointer-events: none;
+}
+.k-cards-plot-tip-head { color: var(--k-sub); }
+.k-cards-plot-tip-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.k-cards-plot-tip-row > i { width: 8px; height: 8px; flex: none; border-radius: 2px; }
+.k-cards-plot-tip-row > b { font-weight: 600; }
+.k-cards-plot-tip-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--k-sub); }
+.k-cards-plot-tip-was { color: var(--k-sub); }
+.k-cards-plot-tip-row.is-total { margin-top: 2px; padding-top: 4px; border-top: 1px solid var(--k-line-soft); }
+.k-cards-plot-x { position: relative; height: 14px; }
+.k-cards-plot-x > span { position: absolute; top: 0; transform: translateX(-50%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; line-height: 14px; color: var(--k-sub); }
+.k-cards-plot-x > span.is-first { transform: none; }
+.k-cards-plot-x > span.is-last { transform: translateX(-100%); }
+.k-cards-cols { display: flex; align-items: stretch; column-gap: clamp(1px, 2.5%, 10px); }
+.k-cards-col { position: relative; display: flex; gap: 2px; flex: 1 1 0; min-width: 0; transition: opacity 0.15s ease; }
+.k-cards-cols.is-pointing .k-cards-col:not(.is-at) { opacity: 0.45; }
+.k-cards-slot { position: relative; flex: 1 1 0; min-width: 0; }
+.k-cards-col-bar,
+.k-cards-ghost { position: absolute; left: 0; right: 0; display: block; min-height: 1px; border-radius: 4px 4px 0 0; transform-origin: bottom; animation: k-cards-grow 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.k-cards-col-bar.is-below,
+.k-cards-ghost.is-below { border-radius: 0 0 4px 4px; transform-origin: top; }
+.k-cards-col-bar.is-narrow { left: 20%; right: 20%; }
+.k-cards-ghost { opacity: 0.3; }
+.k-cards-stack { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column-reverse; gap: 2px; transform-origin: bottom; animation: k-cards-grow 0.5s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+.k-cards-stack > i { display: block; min-height: 2px; border-radius: 3px; }
+@keyframes k-cards-grow { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) {
+    .k-cards-plot-now,
+    .k-cards-col-bar,
+    .k-cards-ghost,
+    .k-cards-stack { animation: none; }
+}
 
 .k-cards-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 8px; }
 .k-cards-tile { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 8px; border-radius: var(--k-r-inner); background: var(--k-card); }
@@ -114,15 +173,59 @@ html[data-theme='dark'] .k-cards {
 .k-cards-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; padding: 0; list-style: none; }
 .k-cards-legend > li { display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
 .k-cards-legend i { width: 8px; height: 8px; flex: none; border-radius: 2px; }
+.k-cards-legend i.k-cards-legend-was { width: 14px; height: 0; border-top: 2px dashed var(--k-sub); border-radius: 0; }
+.k-cards-legend i.k-cards-legend-ghost { background: var(--k-sub); opacity: 0.35; }
+
+/* `donut`: the ring of shares, a gap of the ground between the parts, the value and its words in the middle; the
+   legend beside it, under it when the card is narrow. The part under the finger names itself in the middle. */
+.k-cards-donut { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 18px; }
+.k-cards-donut-ring { position: relative; flex: none; display: grid; place-items: center; width: 112px; height: 112px; }
+.k-cards-donut-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.k-cards-donut-part { fill: none; stroke-width: 12; transition: opacity 0.15s ease; }
+.k-cards-donut-part.is-dim { opacity: 0.35; }
+.k-cards-donut-mid { position: relative; display: flex; flex-direction: column; align-items: center; max-width: 76px; text-align: center; pointer-events: none; }
+.k-cards-donut-mid > b { font-family: var(--k-font-head); font-size: 22px; line-height: 26px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); overflow-wrap: anywhere; }
+.k-cards-donut-mid > b.is-mid { font-size: 17px; line-height: 21px; }
+.k-cards-donut-mid > b.is-long { font-size: 13px; line-height: 17px; }
+.k-cards-donut-mid > span { font-size: 11px; line-height: 14px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-cards-legend.k-cards-donut-legend { flex: 1 1 140px; flex-direction: column; flex-wrap: nowrap; gap: 6px; margin: 0; }
+.k-cards-donut-legend > li { transition: opacity 0.15s ease; }
+.k-cards-donut-legend > li > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.k-cards-donut-legend > li > b { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
+.k-cards-donut-legend > li.is-dim { opacity: 0.5; }
+
+/* A round initial of who (rows, feed): the first letter on a colour of the palette, the same for the same name. */
+.k-cards-who { flex: none; display: inline-grid; place-items: center; border-radius: 999px; color: var(--k-on-series); font-weight: 600; line-height: 1; user-select: none; }
+.k-cards-who.is-sm { width: 26px; height: 26px; font-size: 12px; }
+.k-cards-who.is-md { width: 30px; height: 30px; font-size: 13px; }
+
+/* `feed`: an entry a row, the initial, who and when over the text, a small picture on the right, a count as a pill. */
+.k-cards-feed { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.k-cards-feed-entry + .k-cards-feed-entry { border-top: 1px solid var(--k-line-soft); }
+.k-cards-feed-body { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 0; box-sizing: border-box; color: inherit; font: inherit; text-align: start; }
+.k-cards-feed-entry:first-child .k-cards-feed-body { padding-top: 0; }
+.k-cards-feed-entry:last-child .k-cards-feed-body { padding-bottom: 0; }
+.k-cards-feed-body.is-tap { margin: 0; border: 0; border-radius: var(--k-r-tile); background: transparent; cursor: pointer; }
+.k-cards-feed-body.is-tap:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-cards-feed-body.is-tap:disabled { cursor: default; opacity: 0.6; }
+.k-cards-feed-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; }
+.k-cards-feed-meta { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-cards-feed-meta > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--k-text); }
+.k-cards-feed-meta > span { flex: none; white-space: nowrap; }
+.k-cards-count { margin-inline-start: auto; min-width: 20px; height: 18px; padding: 0 6px; box-sizing: border-box; border-radius: 999px; background: var(--k-chip); color: var(--k-text); font-size: 11px; line-height: 18px; font-weight: 500; text-align: center; font-variant-numeric: tabular-nums; }
+.k-cards-feed-text { font-size: 13px; line-height: 19px; color: var(--k-text); overflow-wrap: anywhere; }
+.k-cards-feed-pic { width: 44px; height: 44px; flex: none; overflow: hidden; border-radius: var(--k-r-tile); background: var(--k-card); }
+.k-cards-feed-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
 
 .k-cards-rows { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
-.k-cards-row { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 0; border-top: 1px solid var(--k-line-soft); }
+.k-cards-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-height: 36px; padding: 6px 0; border-top: 1px solid var(--k-line-soft); }
 .k-cards-row:first-child { border-top: 0; }
 .k-cards-row-tap {
     display: flex;
     align-items: center;
     gap: 10px;
-    width: 100%;
+    flex: 1 1 140px;
+    min-width: 0;
     margin: 0;
     padding: 0;
     border: 0;
@@ -130,12 +233,18 @@ html[data-theme='dark'] .k-cards {
     background: transparent;
     color: inherit;
     font: inherit;
-    text-align: left;
+    text-align: start;
     cursor: pointer;
 }
 .k-cards-row-tap:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
 .k-cards-row-tap:disabled { cursor: default; opacity: 0.6; }
-.k-cards-row-text { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); overflow-wrap: anywhere; }
+.k-cards-row-body { display: flex; align-items: center; gap: 10px; flex: 1 1 140px; min-width: 0; }
+/* A row's actions and its switch sit beside its text, buttons of their own. Where the text would be squeezed, the
+   actions go under it, at the end. */
+.k-cards-row-acts { display: flex; gap: 6px; flex: none; margin-inline-start: auto; }
+.k-cards-act.k-btn-sm { height: 32px; padding: 0 12px; font-size: 13px; }
+.k-cards-act.is-danger { color: var(--k-danger); }
+.k-cards-row-text { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); overflow-wrap: break-word; }
 .k-cards-row-time { font-size: 12px; color: var(--k-sub); }
 .k-cards-row-value { flex: none; font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); }
 .k-cards-mark { width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: 999px; background: var(--k-ok); }
@@ -188,9 +297,20 @@ html[data-theme='dark'] .k-cards {
     --k-warn: #ffd166;
     --k-switch-off: rgba(255, 255, 255, 0.3);
     --k-cards-line: rgba(255, 255, 255, 0.95);
-    --k-cards-area: rgba(255, 255, 255, 0.2);
     --k-cards-up: #dcffc6;
     --k-cards-down: #ffd9d2;
+    --k-cards-ground: transparent;
+    /* The theme's series, lightened: they read on a dark or bright picture and stay told apart. */
+    --k-series-1: color-mix(in oklab, var(--series-1, #3f7d20) 42%, #ffffff);
+    --k-series-2: color-mix(in oklab, var(--series-2, #006bb4) 42%, #ffffff);
+    --k-series-3: color-mix(in oklab, var(--series-3, #924200) 42%, #ffffff);
+    --k-series-4: color-mix(in oklab, var(--series-4, #d95c81) 42%, #ffffff);
+    --k-series-5: color-mix(in oklab, var(--series-5, #6a69dd) 42%, #ffffff);
+    --k-series-6: color-mix(in oklab, var(--series-6, #007753) 42%, #ffffff);
+    --k-tone-up: #c6f2ad;
+    --k-tone-down: #ffc4b8;
+    --k-tone-flat: rgba(255, 255, 255, 0.72);
+    --k-on-series: #10131a;
     color: #ffffff;
 }
 .k-cards.is-ink-dark {
@@ -211,11 +331,27 @@ html[data-theme='dark'] .k-cards {
     --k-off: rgba(16, 19, 26, 0.4);
     --k-switch-off: rgba(16, 19, 26, 0.2);
     --k-cards-line: rgba(16, 19, 26, 0.85);
-    --k-cards-area: rgba(16, 19, 26, 0.12);
     --k-cards-up: #1d5c12;
     --k-cards-down: #a11c12;
+    --k-cards-ground: transparent;
+    /* The theme's series, darkened toward the ink: they read on a light picture. */
+    --k-series-1: color-mix(in oklab, var(--series-1, #3f7d20) 70%, #10131a);
+    --k-series-2: color-mix(in oklab, var(--series-2, #006bb4) 70%, #10131a);
+    --k-series-3: color-mix(in oklab, var(--series-3, #924200) 70%, #10131a);
+    --k-series-4: color-mix(in oklab, var(--series-4, #d95c81) 70%, #10131a);
+    --k-series-5: color-mix(in oklab, var(--series-5, #6a69dd) 70%, #10131a);
+    --k-series-6: color-mix(in oklab, var(--series-6, #007753) 70%, #10131a);
+    --k-tone-up: #1d5c12;
+    --k-tone-down: #a11c12;
+    --k-tone-flat: rgba(16, 19, 26, 0.6);
+    --k-on-series: #ffffff;
     color: #10131a;
 }
+/* The hint under the finger and a row's red action on a painted card: its own colours, not the theme's. */
+.k-cards.is-ink-light .k-cards-plot-tip { background: rgba(16, 19, 26, 0.86); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24); }
+.k-cards.is-ink-dark .k-cards-plot-tip { background: rgba(255, 255, 255, 0.92); box-shadow: 0 6px 18px rgba(0, 0, 0, 0.12); }
+.k-cards.is-ink-light .k-cards-act.is-danger { color: #ffd9d2; }
+.k-cards.is-ink-dark .k-cards-act.is-danger { color: #a11c12; }
 .k-cards.is-ink-light .k-cards-big { font-size: 40px; line-height: 46px; text-shadow: 0 2px 18px rgba(0, 0, 0, 0.22); }
 .k-cards.is-ink-light .k-cards-tile,
 .k-cards.is-ink-dark .k-cards-tile,

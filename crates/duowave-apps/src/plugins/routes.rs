@@ -52,6 +52,7 @@ pub fn routes<S: crate::plugins::RouteNeeds>() -> Router<S> {
         .route("/api/v1/packages/{id}/call/{function}", post(panel_call))
         .route("/api/v1/packages/{id}/fork", post(fork))
         .route("/panel-plugins/{id}/{version}/{file}", get(panel_file))
+        .route("/app-window/{id}/{version}", get(app_window_page))
         .route("/mcp/plugins", post(mcp_plugins))
         .route("/api/v1/packages/catalog", get(catalog).put(catalog_switch))
         .route("/api/v1/packages/sources", post(add_source).delete(remove_source))
@@ -101,7 +102,7 @@ fn may_handle(caller: &Caller, kind: Option<PackageKind>) -> Result<Option<Actor
     match kind {
         Some(PackageKind::Character) => caller.permitted(PERSONA_EDIT)?,
         Some(PackageKind::Theme | PackageKind::Agent) => caller.permitted(SETTINGS_EDIT)?,
-        Some(PackageKind::Plugin | PackageKind::App) | None => return admin(caller),
+        Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes) | None => return admin(caller),
     };
     Ok(caller.actor())
 }
@@ -343,9 +344,24 @@ pub async fn remove(
     Ok(ok(json!({ "deleted": true })))
 }
 
-async fn list(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResult<PackagesView> {
-    caller.permitted(CONNECTORS_VIEW)?;
-    Ok(ok(plugins.view().await))
+/// Who sees an app's widgets (docs/plans/widgets-apps.md, §8; audience.rs): its panel calls and pictures are refused
+/// to anyone outside.
+fn seen(plugins: &PluginHost, principal: &crate::core::identity::Principal, id: &str) -> Result<(), ApiError> {
+    if !plugins.seen_by(id, principal) {
+        return Err(ApiError::forbidden(crate::tr!("Это приложение показывают не вам.")));
+    }
+    Ok(())
+}
+
+/// The packages. A person who is not an admin does not see the apps whose widgets are not for them; an admin sees
+/// every package, to manage it, while its widgets stay closed to them (audience.rs).
+pub async fn list(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResult<PackagesView> {
+    let principal = caller.permitted(CONNECTORS_VIEW)?.clone();
+    let mut view = plugins.view().await;
+    if principal.role != Some(Role::Admin) {
+        view.packages.retain(|package| plugins.seen_by(&package.id, &principal));
+    }
+    Ok(ok(view))
 }
 
 /// The themes of the installed packages, for «Вид пульта». Whoever sees the panel picks a theme.
@@ -355,20 +371,24 @@ async fn themes(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResu
 }
 
 /// The plugins' panel parts to load: every panel that sees the station loads them.
-async fn panel_parts(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResult<Value> {
-    caller.permitted(STATION_VIEW)?;
-    Ok(ok(json!({ "parts": plugins.panel_parts() })))
+/// An app whose widgets are not for this person is left out (docs/plans/widgets-apps.md, §8).
+pub async fn panel_parts(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiResult<Value> {
+    let principal = caller.permitted(STATION_VIEW)?.clone();
+    let parts: Vec<_> =
+        plugins.panel_parts().into_iter().filter(|part| plugins.seen_by(&part.id, &principal)).collect();
+    Ok(ok(json!({ "parts": parts })))
 }
 
 /// A plugin's panel part calls its backend (`useApi`): whoever may use the plugins, with the function's input. The
 /// backend acts in that person's chain on the bus (src/bus/trail.rs): what it reaches, it reaches as them.
-async fn panel_call(
+pub async fn panel_call(
     Uses(plugins): Uses<Arc<PluginHost>>,
     caller: Caller,
     Path((id, function)): Path<(String, String)>,
     Body(input): Body<Value>,
 ) -> ApiResult<Value> {
     let principal = caller.permitted(&use_of(CapabilityName::Plugins))?.clone();
+    seen(&plugins, &principal, &id)?;
     let call = plugins.panel_call(&id, &function, input);
     // Outside the home the household's folders are closed unless ticked «и вне дома».
     let trail = crate::bus::Trail::principal(&principal).from_afar(caller.zone == crate::platform::http::Zone::Remote);
@@ -411,6 +431,38 @@ async fn panel_file(
     // origins. The file is the app's public panel code, no secret in it.
     headers.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
     Ok(response)
+}
+
+/// An app's HTML window (docs/plans/widgets-apps.md, stage 6): its `window.html` with the storage and the helper in
+/// it, under a content policy of no network (plugins/app_window.rs). The panel's frame sends no key: the page is the
+/// app's public code like `panel.js`, and its data comes only through the app's calls, which ask who calls. Outside the
+/// home only while the panel is open there (`PANEL_REMOTE`), as an outside server's view.
+async fn app_window_page(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    caller: Caller,
+    Path((id, version)): Path<(String, String)>,
+) -> Response {
+    let outside = caller.zone_at_least(Zone::Home).is_err() && !caller.gate().panel_remote();
+    let served = if outside { None } else { plugins.window_page(&id, &version) }
+        .map(|html| super::app_window::served(&html, &id, &version));
+    let Some((page, policy)) = served else {
+        let mut gone = (axum::http::StatusCode::NOT_FOUND, crate::tr!("Окошко уже закрыто.")).into_response();
+        gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
+        return gone;
+    };
+    let mut response = page.into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    match HeaderValue::from_str(&policy) {
+        Ok(policy) => {
+            headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+        }
+        // A policy that cannot be a header is no page at all.
+        Err(_) => return axum::http::StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+    response
 }
 
 /// The plugins' tools as the gateway's MCP server (docs/plans/plugins.md, «MCP в обе стороны»): what the plugins that
@@ -488,8 +540,15 @@ async fn resources(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller) -> ApiR
     Ok(ok(plugins.resources().await))
 }
 
-async fn one(Uses(plugins): Uses<Arc<PluginHost>>, caller: Caller, Path(id): Path<String>) -> ApiResult<PackageView> {
-    caller.permitted(CONNECTORS_VIEW)?;
+pub async fn one(
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<PackageView> {
+    let principal = caller.permitted(CONNECTORS_VIEW)?;
+    if principal.role != Some(Role::Admin) && !plugins.seen_by(&id, principal) {
+        return Err(ApiError::not_found(crate::tr!("Нет приложения «{id}».", id = id)));
+    }
     plugins.rescan();
     Ok(ok(plugins.view_one(&id).await?))
 }
@@ -577,7 +636,7 @@ async fn files_view(
     caller: Caller,
     Path(id): Path<String>,
 ) -> ApiResult<Value> {
-    caller.permitted(CONNECTORS_VIEW)?;
+    seen(&plugins, caller.permitted(CONNECTORS_VIEW)?, &id)?;
     let room = plugins.installed(&id).map_or(1, |package| package.manifest.budget.storage_mb);
     Ok(ok(files.view(&id, room)))
 }
@@ -585,12 +644,13 @@ async fn files_view(
 /// A plugin's picture for its part of the panel (`useFile`): with the panel's key, never an open link; it goes out
 /// through the media engine (gateway/media) — its type by its bytes, nothing a browser runs.
 async fn file(
+    Uses(plugins): Uses<Arc<PluginHost>>,
     Uses(files): Uses<Arc<PluginFiles>>,
     caller: Caller,
     Path((id, name)): Path<(String, String)>,
     request: axum::extract::Request,
 ) -> Result<Response, ApiError> {
-    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    seen(&plugins, caller.permitted(&use_of(CapabilityName::Plugins))?, &id)?;
     let picture = files
         .picture(&id, &name)
         .ok_or_else(|| ApiError::not_found(crate::tr!("Нет картинки {name}.", name = name)))?;
@@ -620,6 +680,9 @@ async fn share(
     Path(id): Path<String>,
     Body(body): Body<ShareBody>,
 ) -> ApiResult<Value> {
+    if let Some(principal) = caller.principal() {
+        seen(&plugins, principal, &id)?;
+    }
     let shared = crate::capabilities::routes::SharedBody { app: Some(id), to: body.to, file: body.file };
     Ok(ok(crate::capabilities::routes::noted(&plugins, &publishers, &files, &bus, &caller, shared).await?))
 }
@@ -633,7 +696,7 @@ async fn recording(
     Path(id): Path<String>,
     body: axum::body::Bytes,
 ) -> ApiResult<Value> {
-    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    seen(&plugins, caller.permitted(&use_of(CapabilityName::Plugins))?, &id)?;
     if plugins.installed(&id).is_none() {
         return Err(ApiError::not_found(format!("Нет приложения «{id}».")));
     }

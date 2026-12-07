@@ -8,6 +8,8 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { DraftStage, DraftView, WorkshopAgentModel, api, can } from '../api';
 import { usePoll } from '../poll';
+import { type DeskKey, deskOfDraft } from '../shell/desk-repair';
+import type { Role } from '../shell/role';
 
 type Listener = (draft: string, change: string) => void;
 
@@ -51,9 +53,11 @@ const WORKING_MS = 3000;
 
 /**
  * Черновики для стола: сразу, по каждой перемене мастерской и, пока агент работает, раз в три секунды. Только у того,
- * кто может мастерскую (plugins.manage): у остальных плитки нет.
+ * кто может мастерскую (plugins.manage): у остальных плитки нет. With a desk named, the tile and the installed ones are
+ * only of the drafts that land there (`deskOfDraft`: made in a project's chat, on that project's desk), so a widget
+ * being made stands where it will land; `landed` stays of all, for the showcase.
  */
-export function useDeskDrafts(): DeskDrafts {
+export function useDeskDrafts(desk?: DeskKey, role?: Role): DeskDrafts {
     const allowed = can('plugins.manage');
     const [drafts, setDrafts] = useState<DraftView[]>([]);
     const [version, setVersion] = useState(0);
@@ -69,11 +73,13 @@ export function useDeskDrafts(): DeskDrafts {
                 if (!signal.aborted) setDrafts(view.drafts);
             }),
     });
-    const { tile, more } = deskDrafts(drafts);
+    const here = desk && role ? drafts.filter((draft) => deskOfDraft(draft, role) === desk) : drafts;
+    const { tile, more } = deskDrafts(here);
     // Любая поставленная вещь, не только виджет: игра «на стол» голосом тоже садится плиткой (замечание 6 теста 19.11);
     // у чего плитки нет (навык), landingsOf и так не ставит.
-    const installed = drafts.filter((draft) => draft.meta.stage === 'installed').map((draft) => draft.id);
-    return { tile, more, reload, landed: installed.length > 0, installed };
+    const installedOf = (list: DraftView[]) => list.filter((draft) => draft.meta.stage === 'installed').map((draft) => draft.id);
+    const installed = installedOf(here);
+    return { tile, more, reload, landed: installedOf(drafts).length > 0, installed };
 }
 
 /** Где работает агент мастерской: модель в облаке (янтарь) или дома. null — не знаем. */

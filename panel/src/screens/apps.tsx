@@ -25,16 +25,9 @@ import { OwnFrame } from './helper-pc';
 import { WorkshopScreen } from './workshop';
 import '../kit/areas/apps.css';
 
-export type AppsView = 'desk' | 'list' | 'catalog';
+import { VIEWS, appsViewOf, type AppsView } from './apps-view';
 
-const VIEWS: AppsView[] = ['desk', 'list', 'catalog'];
-
-export const isAppsView = (tab: string | undefined): tab is AppsView => VIEWS.includes(tab as AppsView);
-
-/** The view of «Приложения» in the address; the desk when none. */
-export function appsViewOf(tab: string | undefined): AppsView {
-    return isAppsView(tab) ? tab : 'desk';
-}
+export { appsShowsDesk, appsViewOf, isAppsView, type AppsView } from './apps-view';
 
 /** «Стол · Список · Каталог». The list carries the number of updates: the update stands on top of it (board `PcList`). */
 function Switch({ fill }: { fill?: boolean }) {
@@ -73,19 +66,23 @@ function PhoneSwitch() {
     );
 }
 
-/** «Сделать своё»: what the person wants made is said in the chat (board `PcDesk`). */
-function MakeOwn({ wide }: { wide?: boolean }) {
+/** «Сделать своё»: what the person wants made is said in the chat (board `PcDesk`); on a project's desk, in its chat. */
+function MakeOwn({ wide, project }: { wide?: boolean; project?: string }) {
     const panel = usePanel();
     return (
-        <Button kind="dark" wide={wide} icon={<KPlus size={16} />} onClick={() => panel.go('chat')}>
+        <Button kind="dark" wide={wide} icon={<KPlus size={16} />} onClick={() => (project ? panel.go('projects', project) : panel.go('chat'))}>
             {tr.apps.makeOwn}
         </Button>
     );
 }
 
-/** The desk in the one interface: the ring leads to the settings, the DiVi to the short setup. */
+/**
+ * The desk in the one interface: the ring leads to the settings, the DiVi to the short setup. `#/apps/desk/<thread>` is
+ * a project's desk (docs/plans/widgets-apps.md, stage 2): no scene, so no ring and no DiVi.
+ */
 function Desk() {
     const panel = usePanel();
+    const project = appsViewOf(panel.link.tab) === 'desk' ? panel.link.item || undefined : undefined;
     const wide = useMedia(DESK_WIDE);
     const computer = useOnComputer();
     const name = useFaceName(panel.version, tr.onbTry.wake.computer, can('station.view'));
@@ -96,10 +93,12 @@ function Desk() {
     };
     // The DiVi stands in the centre on a computer; a speaker's drawing keeps showing the question's path.
     const figure = computer ? { open: openPersona, label: t.figureLabel(name) } : undefined;
+    // Each desk its own screen: a move between desks starts it afresh (its view, the places it gave).
+    const ways = project ? {} : { orbit, figure };
     if (wide)
         return (
             <Boundary key="desk" name="стол" fallback={<p class="k-sub">{tr.core.sectionFailed(tr.one.desk)}</p>}>
-                <DeskScreen ways={{ orbit, figure, make: <MakeOwn /> }} />
+                <DeskScreen key={project ?? 'mine'} project={project} ways={{ ...ways, make: <MakeOwn /> }} />
             </Boundary>
         );
     return (
@@ -107,12 +106,12 @@ function Desk() {
             <PhoneSwitch />
             <div class="k-apps-desk-scroll">
                 <Boundary key="desk" name="стол" fallback={<p class="k-sub">{tr.core.sectionFailed(tr.one.desk)}</p>}>
-                    <DeskScreen ways={{ orbit, figure, list: true }} />
+                    <DeskScreen key={project ?? 'mine'} project={project} ways={{ ...ways, list: true }} />
                 </Boundary>
                 <p class="k-apps-desk-hint">{t.deskHint}</p>
             </div>
             <div class="k-apps-make-row">
-                <MakeOwn wide />
+                <MakeOwn wide project={project} />
             </div>
         </div>
     );

@@ -467,7 +467,10 @@ impl Bus {
                 who = question.to_title,
                 danger = danger.title()
             ),
-            _ => crate::tr!("{verb} «{who}»", verb = level.verb(to.kind()), who = question.to_title),
+            _ => decision
+                .provider
+                .asking(to, &decision.handle.name, level)
+                .unwrap_or_else(|| crate::tr!("{verb} «{who}»", verb = level.verb(to.kind()), who = question.to_title)),
         };
         question.root = trail.root.title();
         question

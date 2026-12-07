@@ -167,6 +167,33 @@ pub struct DraftMeta {
     /// доделано: модель думала слишком долго», not «ничего не поменялось».
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub overthought: bool,
+    /// The chat it was asked in (docs/plans/widgets-apps.md, stage 3): the work reports back there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    /// The desk it lands on: `project:<thread>` for a project's chat; none for the person's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub desk: Option<String>,
+    /// What «Чутьё» `shape` decided it becomes: `widget`, `desk` (one widget of a set), `app`, `service`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    /// The recipe picked for it, an id of «Рецепты».
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recipe: Option<String>,
+    /// The parts the kit lacks for it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing: Vec<String>,
+    /// A desk's set this widget is one of, and its place in it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set: Vec<crate::talk::shape::SetItem>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub step: usize,
+    /// Who builds it when not the Workshop's own agent (docs/plans/widgets-apps.md, §10): a builder's id, `codex`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub builder: Option<String>,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 fn kept() -> bool {
@@ -194,6 +221,14 @@ impl DraftMeta {
             work: None,
             unchanged: false,
             overthought: false,
+            thread: None,
+            desk: None,
+            shape: None,
+            recipe: None,
+            missing: Vec::new(),
+            set: Vec::new(),
+            step: 0,
+            builder: None,
         }
     }
 }
@@ -368,5 +403,32 @@ mod tests {
         }))
         .unwrap();
         assert!(read.kept);
+        assert_eq!((read.thread, read.shape, read.step), (None, None, 0), "a card before stage 3");
+    }
+
+    /// What «Чутьё» `shape` decided stays with the draft: the chat it reports to, its recipe, its place in a set.
+    #[test]
+    fn a_card_keeps_its_chat_its_recipe_and_its_place_in_a_set() {
+        let mut card = DraftMeta::known(None, None, 1);
+        card.thread = Some("t-cafe".into());
+        card.desk = Some("project:t-cafe".into());
+        card.shape = Some("desk".into());
+        card.recipe = Some("work-panel".into());
+        card.missing = vec!["funnel".into()];
+        card.set = vec![
+            crate::talk::shape::SetItem { title: "Выручка".into(), kind: "number".into() },
+            crate::talk::shape::SetItem { title: "Гости за неделю".into(), kind: "chart".into() },
+        ];
+        card.step = 1;
+        let json = serde_json::to_value(&card).unwrap();
+        assert_eq!((json["thread"].as_str(), json["recipe"].as_str()), (Some("t-cafe"), Some("work-panel")));
+        let read: DraftMeta = serde_json::from_value(json).unwrap();
+        assert_eq!(read.thread.as_deref(), Some("t-cafe"));
+        assert_eq!(read.recipe.as_deref(), Some("work-panel"));
+        assert_eq!((read.set.len(), read.step, read.missing.len()), (2, 1, 1));
+        let plain = serde_json::to_value(DraftMeta::known(None, None, 1)).unwrap();
+        for absent in ["thread", "desk", "shape", "recipe", "missing", "set", "step"] {
+            assert!(plain.get(absent).is_none(), "{absent} is not written when there is none");
+        }
     }
 }

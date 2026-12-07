@@ -1,0 +1,72 @@
+{
+  "schema": 1,
+  "kind": "plugin",
+  "id": "p-bedb6749dbc6",
+  "version": "1.0.0",
+  "title": "Выручка",
+  "description": "Пример рабочей панели: выручка за сегодня, продажи по дням и неделям рядом с прошлым периодом, доли каналов продаж. Данные выдуманные.",
+  "api": "^2",
+  "runs": [
+    "pc",
+    "station",
+    "stationServer"
+  ],
+  "budget": {
+    "memoryMb": 2,
+    "storageMb": 1
+  },
+  "permissions": [],
+  "languages": [
+    "ru",
+    "en"
+  ],
+  "locales": {
+    "en": {
+      "title": "Revenue",
+      "description": "An example work panel: today's revenue, sales by days and weeks beside the period before, the share of each sales channel. The data is made up.",
+      "cards": {
+        "today": "Revenue today",
+        "sales": "Sales",
+        "channels": "Sales channels"
+      }
+    }
+  },
+  "contributes": {
+    "panel": {
+      "calls": [
+        "todayCard",
+        "salesCard",
+        "channelsCard"
+      ],
+      "cards": [
+        {
+          "id": "today",
+          "title": "Выручка сегодня",
+          "function": "todayCard",
+          "size": "small",
+          "initial": true,
+          "icon": "coins",
+          "refreshS": 300
+        },
+        {
+          "id": "sales",
+          "title": "Продажи",
+          "function": "salesCard",
+          "size": "large",
+          "initial": true,
+          "icon": "coins",
+          "refreshS": 900
+        },
+        {
+          "id": "channels",
+          "title": "Каналы продаж",
+          "function": "channelsCard",
+          "size": "small",
+          "initial": true,
+          "icon": "coins",
+          "refreshS": 900
+        }
+      ]
+    }
+  }
+}

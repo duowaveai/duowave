@@ -130,6 +130,8 @@ export default {
     outsideAnswersSub: 'После них модель в этом ответе ничего не меняет.',
     agentsAllowed: 'Агенту можно',
     agentsAllowedSub: 'Агент берёт его инструменты через DuoWave. Ключ сервера остаётся здесь.',
+    appsAllowed: 'Приложениям можно',
+    appsAllowedSub: 'Приложения дома зовут его инструменты. В первый раз спрашивают человека. Ключ сервера остаётся здесь.',
     isCapabilitySpeaker: 'Это возможность колонки',
     isCapabilityOwn: 'Это возможность DuoWave',
     capabilitySub: 'Тогда действуют её маршрут и запреты.',

@@ -1158,6 +1158,7 @@
   "Агенту: пользоваться серверами из «Подключений»": "For an agent: use the servers from “Connections”",
   "Агенту: ставить себе напоминания и следить за чем-то по расписанию": "For an agent: set itself reminders and watch things on a schedule",
   "Агенту: читать и пополнять память дома": "For an agent: read and add to the home's memory",
+  "Агенту: строить приложения в Мастерской, без установки": "For an agent: build apps in the Workshop, without installing",
   "Настройку «Мышления» не прочитать: {error}": "The Thinking setting cannot be read: {error}",
   "Схема {schema} новее этой версии шлюза.": "Schema {schema} is newer than this version of the gateway.",
   "Привычные инструменты": "Usual tools",
@@ -1261,5 +1262,17 @@
   "Рабочих папок нет.": "There are no work folders.",
   "За день в рабочих папках ничего не было.": "Nothing happened in the work folders during the day.",
   "Такого решения об уроке нет.": "There is no such decision about a lesson.",
-  "Такого вида урока нет.": "There is no such kind of lesson."
+  "Такого вида урока нет.": "There is no such kind of lesson.",
+  "Этому подключению не разрешено звать его из приложений.": "Apps are not allowed to call this connection.",
+  "Подключение сейчас не на связи.": "The connection is not reachable now.",
+  "Этот инструмент сейчас выключен.": "This tool is off now.",
+  "Подключение не ответило: {why}": "The connection did not answer: {why}",
+  "нет ни одной": "none",
+  "Такой вашей карточки на столе нет: {id}. Обновлять можно только свою карточку, которую человек поставил на стол. Ваши: {yours}.": "No card of yours on a desk is {id}. You may update only your own card a person pinned to a desk. Yours: {yours}.",
+  "Карточка не сохранилась.": "The card was not saved.",
+  "Такой карточки на столе уже нет.": "That card is no longer on the desk.",
+  "Такой карточки на столе нет.": "There is no such card on the desk.",
+  "Карточка должна быть объектом JSON.": "The card must be a JSON object.",
+  "Карточка больше 64 КБ.": "The card is over 64 KB.",
+  "Поле {field} слишком длинное.": "The field {field} is too long."
 }

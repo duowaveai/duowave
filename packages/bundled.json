@@ -69,5 +69,10 @@
     "folder": "whats-next",
     "origin": "bundled",
     "enabled": true
+  },
+  "p-bbf7a007b6cb": {
+    "folder": "recipes",
+    "origin": "system",
+    "enabled": true
   }
 }

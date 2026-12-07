@@ -50,5 +50,7 @@
   "{name} спрашивает: {question}. Разрешить? Ответьте в «Работах».": "{name} asks: {question}. Allow? Answer in «Works».",
   "Машину агента сменили во время задачи.": "The agent's machine was changed during the task.",
   "Такой машины нет.": "There is no such machine.",
-  "Эта машина ещё не выпущена для этого Mac.": "This machine is not released for this Mac yet."
+  "Эта машина ещё не выпущена для этого Mac.": "This machine is not released for this Mac yet.",
+  "Карточка в чате": "A card in the chat",
+  "Мышление показывает найденное карточкой под ответом": "Thinking shows what it found as a card under the answer"
 }

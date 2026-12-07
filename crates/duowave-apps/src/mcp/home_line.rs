@@ -8,6 +8,9 @@
 //! `agent.timers`, for an agent that takes tasks (connected by its address): a timer that comes is its task
 //! (talk/agent_events.rs). It sees and cancels only its own timers.
 //!
+//! A card a person pinned to a desk (docs/plans/widgets-apps.md, §9) is the agent's to update with `card_update`, by
+//! `agent.desk`: only its own pinned cards, offered only while it has one; it never pins a card by itself.
+//!
 //! An agent's results come as cards (docs/plans/own-agent/result-cards.md): `show_card` takes what it found in a fixed
 //! format (agent_cards.rs), its pictures and file are taken into the work's folder (agent_media.rs), and the card is
 //! kept with the work. `ask_choice` is the work's question with options. The format is in the tools' descriptions,
@@ -108,6 +111,8 @@ pub struct HomeLine {
     /// The home's memory (docs/plans/always-on.md, section 9): `recall`, `remember`, `forget` by `agent.memory`, with
     /// the key's own viewer, so other people's private records never reach the agent.
     memory: OnceLock<Weak<crate::memory::MemoryService>>,
+    /// The database and the events of the cards pinned to desks (talk/pinned.rs): `card_update`. None: not offered.
+    desk: OnceLock<(Arc<crate::storage::Db>, crate::core::events::EventBus)>,
 }
 
 /// A tool's grant.
@@ -117,7 +122,7 @@ fn grant_of(tool: &str) -> Option<&'static str> {
         "ask_yes_no" | "ask_choice" => Some(AGENT_ASK),
         "notify" => Some(AGENT_NOTIFY),
         // A card is a desk card's kin: the agents connected before get it without connecting again.
-        "desk_card" | "task_step" | "show_card" => Some(AGENT_DESK),
+        "desk_card" | "task_step" | "show_card" | "card_update" => Some(AGENT_DESK),
         "follow_up" | "watch" | "every" | "timers" | "cancel_timer" => Some(AGENT_TIMERS),
         "recall" | "remember" | "forget" | "folder_lessons" | "propose_lesson" => Some(AGENT_MEMORY),
         _ => None,
@@ -143,7 +148,19 @@ impl HomeLine {
             clock: OnceLock::new(),
             outbox: OnceLock::new(),
             memory: OnceLock::new(),
+            desk: OnceLock::new(),
         })
+    }
+
+    /// The cards pinned to desks: an agent updates its own with `card_update`.
+    pub fn set_desk(&self, db: &Arc<crate::storage::Db>, events: &crate::core::events::EventBus) {
+        let _ = self.desk.set((db.clone(), events.clone()));
+    }
+
+    /// The cards this caller's agent has pinned (`agent-<key id>`, a work's `system`), the newest first, at most 8.
+    fn pinned_of(&self, principal: &Principal) -> Vec<crate::talk::pinned::Pinned> {
+        let Some((db, _)) = self.desk.get() else { return Vec::new() };
+        crate::talk::pinned::of_agent(db, &crate::talk::pinned::agent_id(&principal.id), 8).unwrap_or_default()
     }
 
     /// The memory the agents' `recall`, `remember` and `forget` use.
@@ -375,6 +392,9 @@ impl HomeLine {
             show_card_tool(),
             ask_choice_tool(),
         ];
+        // Only while a person has pinned one of its cards.
+        let pinned = self.pinned_of(principal);
+        let update = (!pinned.is_empty()).then(|| card_update_tool(&pinned));
         let clock = self.clock_for(principal).is_some();
         let timers = crate::clock::tools::specs().into_iter().filter(|_| clock);
         let memory = self.memory_tools().into_iter().map(|contribution| {
@@ -393,7 +413,7 @@ impl HomeLine {
         ]
         .into_iter()
         .filter(|_| self.lessons_memory().is_some());
-        let own = all.into_iter().chain(timers).chain(memory).chain(lessons).filter(|tool| {
+        let own = all.into_iter().chain(update).chain(timers).chain(memory).chain(lessons).filter(|tool| {
             let name = tool["name"].as_str().unwrap_or_default();
             grant_of(name).is_some_and(|grant| crate::core::identity::can(Some(principal), grant))
         });
@@ -529,6 +549,7 @@ impl HomeLine {
                 })
             }
             "show_card" => self.show_card(principal, args).await,
+            "card_update" => self.card_update(principal, args),
             _ => Err(crate::tr!("Такого инструмента нет: {tool}.", tool = tool)),
         }
     }
@@ -692,6 +713,64 @@ impl HomeLine {
         Ok("shown".into())
     }
 
+    /// `card_update` (docs/plans/widgets-apps.md, §9): a new look of a card a person pinned to a desk, in show_card's
+    /// format; only the agent's own card. Its pictures and file are left out: a desk card has no work's folder. The
+    /// panels showing it read it again (`desk.card`), and the log gets `card.updated`, never the card.
+    fn card_update(&self, principal: &Principal, args: &Map<String, Value>) -> Result<String, String> {
+        use crate::talk::pinned;
+        let (db, events) = self.desk.get().ok_or_else(|| crate::tr!("DuoWave ещё не готов показывать карточки."))?;
+        let id = args.get("id").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+        if id.is_empty() {
+            return Err(crate::tr!("Нужно поле {field}.", field = "id"));
+        }
+        let agent = pinned::agent_id(&principal.id);
+        let found = pinned::pinned(db, id).ok().flatten().filter(|card| card.agent == agent);
+        let Some(card) = found else {
+            let yours: Vec<String> = self.pinned_of(principal).iter().map(|card| card.id.clone()).collect();
+            let yours = if yours.is_empty() { crate::tr!("нет ни одной") } else { yours.join(", ") };
+            return Err(crate::tr!(
+                "Такой вашей карточки на столе нет: {id}. Обновлять можно только свою карточку, которую человек поставил на стол. Ваши: {yours}.",
+                id = id,
+                yours = yours
+            ));
+        };
+        let Some(given) = args.get("card").and_then(Value::as_object) else {
+            return Err(crate::tr!("Нужно поле {field}.", field = "card"));
+        };
+        if serde_json::to_string(given).map_or(usize::MAX, |text| text.len()) > agent_cards::CALL_MAX {
+            return Err(crate::tr!("Карточка больше 32 КБ: сократите её."));
+        }
+        let mut shaped = agent_cards::shape(given, false).map_err(|problems| problems.join("\n"))?;
+        let left_out = !shaped.pictures.is_empty() || shaped.file.is_some();
+        shaped.pictures.clear();
+        shaped.file = None;
+        let title = args
+            .get("title")
+            .and_then(Value::as_str)
+            .map(|title| title.trim().chars().take(pinned::TITLE_MAX).collect::<String>())
+            .filter(|title| !title.is_empty())
+            .or_else(|| shaped.title.clone());
+        let parts = Value::Object(shaped.parts);
+        let problems = crate::bus::cards::check(&parts);
+        if !problems.is_empty() {
+            return Err(problems.join("\n"));
+        }
+        let at = pinned::update(db, &card.id, &parts, title.as_deref())
+            .map_err(|error| {
+                tracing::warn!(target: "mcp", "a pinned card {} was not updated: {error}", card.id);
+                crate::tr!("Карточка не сохранилась.")
+            })?
+            .ok_or_else(|| crate::tr!("Такой карточки на столе уже нет."))?;
+        events.emit(crate::core::events::GatewayEvent::DeskCard { card: card.id.clone(), at });
+        {
+            use crate::course::{self, kinds, Event, How};
+            let event = Event::new(course::current().unwrap_or_default(), kinds::CARD_UPDATED, agent, How::Told)
+                .data(json!({ "card": card.id, "desk": card.desk }));
+            db.course().write(event);
+        }
+        Ok(if left_out { "updated; pictures and files are left out of a desk card".into() } else { "updated".into() })
+    }
+
     /// A card's pictures and file taken into its work's folder; what could not be taken is left out, and the log says
     /// why.
     async fn take(&self, work: &str, shaped: &mut agent_cards::Shaped, own: bool) {
@@ -794,6 +873,24 @@ XLSX, DOCX, TXT or MD.", "properties": {
                 "title": text("Its title.") } },
             "buttons": { "type": "array", "maxItems": 3, "description": "Up to 3 replies; each sends you its words.",
                 "items": { "type": "object", "required": ["text"], "properties": { "text": text("Up to 40 characters.") } } } } } })
+}
+
+/// `card_update` as `tools/list` gives it: the agent's pinned cards by id, their titles in the description.
+fn card_update_tool(pinned: &[crate::talk::pinned::Pinned]) -> Value {
+    let ids: Vec<&str> = pinned.iter().map(|card| card.id.as_str()).collect();
+    let named: Vec<String> = pinned
+        .iter()
+        .map(|card| match &card.title {
+            Some(title) => format!("{} «{title}»", card.id),
+            None => card.id.clone(),
+        })
+        .collect();
+    json!({ "name": "card_update",
+        "description": "Change your card a person pinned to their desk. You never pin one yourself.",
+        "inputSchema": { "type": "object", "required": ["id", "card"], "properties": {
+            "id": { "type": "string", "enum": ids, "description": format!("Your pinned card: {}.", named.join(", ")) },
+            "card": { "type": "object", "description": "The card as show_card takes it, without task." },
+            "title": { "type": "string", "description": "A new title." } } } })
 }
 
 /// `ask_choice` as `tools/list` gives it.
@@ -1205,6 +1302,8 @@ mod tests {
         said: Arc<Mutex<Vec<(String, String)>>>,
         sent: Arc<Mutex<Vec<String>>>,
         quiet: Arc<std::sync::atomic::AtomicBool>,
+        db: Arc<crate::storage::Db>,
+        events: EventBus,
     }
 
     fn bench() -> Bench {
@@ -1226,7 +1325,9 @@ mod tests {
             }),
             Arc::new(move || is_quiet.load(Ordering::Relaxed)),
         );
-        Bench { layer, line, said, sent, quiet }
+        let (db, events) = (Arc::new(crate::storage::Db::memory()), EventBus::new());
+        line.set_desk(&db, &events);
+        Bench { layer, line, said, sent, quiet, db, events }
     }
 
     fn args(value: Value) -> Map<String, Value> {
@@ -1430,6 +1531,74 @@ mod tests {
         assert!(bench.line.call(&key(&[AGENT_SAY]), "timers", &Map::new()).await.is_err());
         bench.line.call(&agent, "cancel_timer", &args(json!({"id": id}))).await.unwrap();
         assert!(clock.get(&id).is_none());
+    }
+
+    /// docs/plans/widgets-apps.md, §9: `card_update` is offered only while a person has pinned one of the agent's
+    /// cards, changes only the agent's own, leaves pictures out, tells the panels and the log — never the card.
+    #[tokio::test]
+    async fn an_agent_updates_only_its_own_pinned_card() {
+        use crate::talk::pinned::{self, NewPinned};
+        let bench = bench();
+        let agent = key(&["agent.*"]);
+        let names = |principal: &Principal| -> Vec<String> {
+            bench.line.tools(principal).iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+        };
+        assert!(!names(&agent).contains(&"card_update".to_string()), "nothing pinned: not offered");
+        let pin = |agent: &str| {
+            let new = NewPinned {
+                agent: agent.into(),
+                desk: "gateway:u-barista".into(),
+                title: Some("Выручка".into()),
+                card: json!({ "big": { "value": "12 400" } }),
+                origin: None,
+                created_by: "person-u-barista".into(),
+            };
+            pinned::pin(&bench.db, new).unwrap().0
+        };
+        let own = pin("agent-a1b2c3d4e5f6");
+        let other = pin("agent-ffffffffffff");
+        let listed = bench.line.tools(&agent);
+        let update = listed.iter().find(|tool| tool["name"] == "card_update").expect("offered now");
+        assert_eq!(update["inputSchema"]["properties"]["id"]["enum"], json!([own.id]));
+        assert!(!names(&key(&[AGENT_SAY])).contains(&"card_update".to_string()), "by agent.desk only");
+
+        let mut events = bench.events.subscribe();
+        let card = json!({ "numbers": [{ "label": "Выручка", "value": "13 000 ₽" }] });
+        let done = bench.line.call(&agent, "card_update", &args(json!({ "id": own.id, "card": card }))).await;
+        assert_eq!(done.as_deref(), Ok("updated"));
+        let kept = pinned::pinned(&bench.db, &own.id).unwrap().unwrap();
+        assert_ne!(kept.card, own.card);
+        assert_eq!(kept.title.as_deref(), Some("Выручка"), "the title stays when none is given");
+        let told: Vec<(String, String)> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| match &*event {
+                crate::core::events::GatewayEvent::DeskCard { card, at } => Some((card.clone(), at.clone())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(told, [(own.id.clone(), kept.updated_at.clone())]);
+        let filter = crate::course::Filter { kinds: vec!["card.updated".into()], ..Default::default() };
+        let logged = crate::course::read(&bench.db, &filter).unwrap();
+        assert_eq!(logged.len(), 1);
+        assert_eq!(logged[0].event.who, "agent-a1b2c3d4e5f6");
+        assert_eq!(logged[0].event.data, Some(json!({ "card": own.id, "desk": "gateway:u-barista" })));
+
+        // Another agent's card, or one that is not there: refused in words, nothing changes.
+        for id in [other.id.as_str(), "pc-000000000000"] {
+            let refused = bench.line.call(&agent, "card_update", &args(json!({ "id": id, "card": card }))).await;
+            let refused = refused.unwrap_err();
+            assert!(refused.contains(&own.id), "{refused}");
+        }
+        assert_eq!(pinned::pinned(&bench.db, &other.id).unwrap().unwrap().card, other.card);
+        // A wrong card: its problems; a picture: left out.
+        let wrong = args(json!({ "id": own.id, "card": { "items": [] } }));
+        assert!(bench.line.call(&agent, "card_update", &wrong).await.is_err());
+        let pictured =
+            json!({ "title": "Новинки", "items": [{ "title": "Латте", "picture": "https://shop.example/latte.jpg" }] });
+        let done = bench.line.call(&agent, "card_update", &args(json!({ "id": own.id, "card": pictured }))).await;
+        assert_eq!(done.as_deref(), Ok("updated; pictures and files are left out of a desk card"));
+        let kept = pinned::pinned(&bench.db, &own.id).unwrap().unwrap();
+        assert_eq!(kept.title.as_deref(), Some("Новинки"));
+        assert!(kept.card["items"][0].get("picture").is_none());
     }
 
     /// Each tool by its grant: a key sees and calls only what it was given, and a refusal says why in words.

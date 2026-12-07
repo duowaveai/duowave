@@ -5,6 +5,8 @@
  */
 
 import type { AvailabilityView, Placement } from './availability';
+import type { DeskKey } from './shell/desk-repair';
+import type { CardData } from './cards/parts';
 import { VIA, gw, noteAnswer, ownNow, toOwn } from './via';
 import { language, tr } from './i18n';
 
@@ -620,6 +622,8 @@ export interface McpServer {
     outside: boolean;
     /** «Агенту можно»: agents use its tools through DuoWave. */
     agents: boolean;
+    /** «Приложениям можно»: the home's apps call its tools over the bus (`call:mcp/<id>`), widgets-apps §7. */
+    apps: boolean;
     cloud: boolean;
     state: McpState;
     detail?: string;
@@ -704,6 +708,7 @@ export interface McpServerInput {
     enabled?: boolean;
     outside?: boolean;
     agents?: boolean;
+    apps?: boolean;
 }
 
 /** Событие проверочного чата «Спросить мозг». */
@@ -1808,7 +1813,18 @@ export type TalkEvent =
      * фраза окна, которую шлюз не принял (docs/plans/audio-interface-2.md, «К2», «К3»).
      */
     | { type: 'done'; said: string; by: 'home' | 'cloud'; ms: number; work?: string; asks?: boolean; remind?: string; dropped?: boolean }
+    /**
+     * «Чутьё» took the phrase as one of the panel's actions on screen (`TalkTurn.screen`, docs/plans/widgets-apps.md,
+     * §4, «Commands in any language»): the panel runs it as if its phrase had been said, if it is still on screen.
+     */
+    | { type: 'action'; id: string }
     | { type: 'error'; message: string };
+
+/** An action on the panel's screen now: its id for this page session and its first phrase, as compared (plain). */
+export interface OnScreenAction {
+    id: string;
+    words: string;
+}
 
 /**
  * Откуда фраза (gateway/src/talk/origin.rs): чем открыта — слово-активатор, кнопка, ответ на вопрос, набранный текст —
@@ -1821,6 +1837,8 @@ export interface TalkOrigin {
     who?: string;
     device: string;
     via: 'voice' | 'text';
+    /** The chat the phrase was said in: the general chat or a project (`t-…`). */
+    thread?: string;
 }
 
 /**
@@ -1861,7 +1879,10 @@ export interface WorkView {
     kind: string;
     face?: DraftFace;
     executor: string;
-    /** Система работ, что её ведёт (docs/plans/work-systems.md): `claude-code`, `bb`; нет — свой исполнитель. */
+    /**
+     * Система работ, что её ведёт (docs/plans/work-systems.md): `claude-code`, `bb`; нет — свой исполнитель. For an app
+     * work: its builder (`workshop`, `agent`, a harness or a system); none while it waits for anyone.
+     */
     system?: string;
     /** Начата не здесь, в самой системе руками: тихая, пока за ней не следят. */
     outside?: boolean;
@@ -2000,6 +2021,8 @@ export interface SystemCan {
     result: boolean;
     places: boolean;
     open: boolean;
+    /** Builds apps in the Workshop (stage 5 of docs/plans/widgets-apps.md). */
+    build?: boolean;
 }
 
 /** Система работ (docs/plans/work-systems.md): кто она, что умеет, готова ли. */
@@ -2018,6 +2041,39 @@ export interface WorkSystemView {
 export interface WorkSystemsSetup {
     default?: string;
     folders?: Record<string, string>;
+    /** «Кто строит»: a builder id; none means «Автоматически». */
+    builds?: string | null;
+    /** Per builder: the answer to «Что поручать …?» for apps; missing means «Только когда назову». */
+    buildModes?: Record<string, BuildMode>;
+    /** Per builder: builds at once, 1 to 4; missing means 1. */
+    buildPlaces?: Record<string, number>;
+    /** The picked builder that was removed, said once. */
+    buildsGone?: { id: string; title: string } | null;
+}
+
+/** Which apps a builder gets with «Автоматически»: all, only big ones, only when named. */
+export type BuildMode = 'all' | 'big' | 'named';
+
+/** One who builds apps (docs/plans/widgets-apps.md, section 10): the Workshop, «Агент», an AI tool or a system. */
+export interface BuilderView {
+    id: string;
+    title: string;
+    kind: 'workshop' | 'agent' | 'harness' | 'system';
+    mode: BuildMode;
+    places: number;
+    going: number;
+    ready: boolean;
+    why?: string;
+    /** Its mode and places are not set here (the Workshop). */
+    fixed?: boolean;
+}
+
+/** «Кто строит» and every builder, in the automatic order with the Workshop last. */
+export interface BuildersView {
+    builds: string | null;
+    gone: { id: string; title: string } | null;
+    loaded: boolean;
+    builders: BuilderView[];
 }
 
 /** Как наша система делает работу (docs/plans/work-systems.md, этап 6): с проверкой или с планом; нет — сразу. */
@@ -2359,6 +2415,11 @@ export interface TalkTurn {
     files?: string[];
     /** Файлы закрытой папки дома, которые человек отдал модели в облаке: один раз, этот файл. */
     given?: string[];
+    /**
+     * The panel's actions on screen when no phrase on screen took this one (at most 30, the newest first): «Чутьё» may
+     * pick one, and the stream then sends `{type: 'action', id}`. A gateway before stage 3 ignores it.
+     */
+    screen?: OnScreenAction[];
 }
 
 /** Вид файла для миниатюры: картинка, документ, другой файл. */
@@ -3113,7 +3174,26 @@ export type ChatCardView =
      * and «Да». With `card.ask`, «Распределитель»'s question (section 6) and «Да», «Нет», «Всегда так». `reaction`: the
      * person's answer, once (`answer:yes` for the question).
      */
-    | { kind: 'outbox'; id: string; source: string; quiet: boolean; card?: { wish?: string; topic?: string; ask?: string; agent?: boolean; title?: string } | null; reaction?: string };
+    | {
+          kind: 'outbox';
+          id: string;
+          source: string;
+          quiet: boolean;
+          /**
+           * `shape`: «Распределитель» asks before the Workshop makes a desk, an app or a service
+           * (docs/plans/widgets-apps.md, §4, the careful mode). Such a card has no `agent` key: its text is the hub's.
+           */
+          card?: { wish?: string; topic?: string; ask?: string; agent?: boolean; title?: string; shape?: ShapeAsked } | null;
+          reaction?: string;
+      }
+    /**
+     * A one-time look Thinking made with `show_card` (docs/plans/widgets-apps.md, §4, `card`): the kit's parts in the
+     * chat, nothing installed and no app behind it. `text` is empty when the words are not kept.
+     */
+    | { kind: 'result'; title?: string; parts: CardData; text?: string };
+
+/** What «Распределитель» asks about before the Workshop makes it (the careful mode of `shape`). */
+export type ShapeAsked = 'desk' | 'app' | 'service';
 
 /** The answers to «Распределитель»'s question. */
 export type DispatchAnswer = 'yes' | 'no' | 'always';
@@ -3423,7 +3503,8 @@ export interface PersonaInfo {
 }
 
 /** Вид пакета: плагин (код в шлюзе), приложение (своя программа рядом), персонаж и тема (данные без кода). */
-export type PackageKind = 'plugin' | 'app' | 'character' | 'theme' | 'agent';
+/** `recipes`: «Рецепты», data only, a system package every builder reads (docs/plans/widgets-apps.md, §3). */
+export type PackageKind = 'plugin' | 'app' | 'character' | 'theme' | 'agent' | 'recipes';
 
 /**
  * Карточка агента (вид пакета `agent`, docs/plans/router-and-works.md, 7б): какую программу поставить и как, как её
@@ -3548,6 +3629,22 @@ export interface PanelPart {
     /** Не вписанный обязательный ключ: плитки приложения — «ждёт ключ». */
     waits?: string[];    /** Ключи, которым сервис отказал после того, как их вписали: плитки — «ключ отказал». */
     refused?: string[];
+    /** Its `window.html` (`contributes.panel.window`): an MCP Apps page, a screen and/or a desk tile (mcp-view/app-window.tsx). */
+    window?: PanelWindow;
+    /** The languages the app speaks (its manifest's `languages`), for its window's `duowave_language`. */
+    languages?: string[];
+}
+
+/** An app's HTML window as the gateway offers it: the page's path, its icon, a screen, a tile. */
+export interface PanelWindow {
+    /** `ui://<app id>/window.html`. */
+    uri: string;
+    /** `/app-window/<id>/<version>`: the page with its content policy. */
+    page: string;
+    icon?: string;
+    screen: boolean;
+    tile?: { size: 'small' | 'large'; initial: boolean };
+    prefersBorder?: boolean;
 }
 
 /** Карточка приложения в манифесте: какую функцию звать за данными, как называется, какого размера. */
@@ -3562,6 +3659,8 @@ export interface CardSpec {
     /** Стоит на столе сразу. */
     initial?: boolean;
     icon?: string;
+    /** Drawn without its `look`, in the theme: the person picked «Просто, в теме» in «Примерка». */
+    plain?: boolean;
 }
 
 // ——— Шина «Связи» (docs/plans/bus.md; gateway/src/bus) ———
@@ -3927,6 +4026,70 @@ export interface KeptDesk<T> {
     at: string | null;
 }
 
+/**
+ * Why a desk is written (docs/plans/widgets-apps.md, stage 2): the gateway writes the event `desk.change` for a hand
+ * move of these widgets, for «Расставить заново» and for «Вернуть как было». Other changes it finds itself.
+ */
+export interface DeskWhy {
+    kind: 'move' | 'reset' | 'restore';
+    widgets?: string[];
+}
+
+/**
+ * An agent's card pinned on a desk (docs/plans/widgets-apps.md, §9): the parts of its `show_card`, kept by the gateway
+ * under its own id. The desk draws it under the key `pinned.<id>`; the agent may update it by that id (`card_update`).
+ */
+export interface PinnedCardView {
+    id: string;
+    /** The agent that showed it: a work system's id. */
+    agent: string;
+    title?: string;
+    card: Record<string, unknown>;
+    at: string;
+}
+
+/** «Поставить на стол» under an agent's card: on the person's desk or on a project's. */
+export interface PinCardInput {
+    card: Record<string, unknown>;
+    title?: string;
+    agent: string;
+    desk: 'gateway' | `project:${string}`;
+    /** Where it was shown: the work's id. */
+    from?: string;
+}
+
+/** The gateway takes at most this many widget keys in one `why=move`. */
+const DESK_WHY_WIDGETS = 20;
+
+/** The address of a desk: `gateway`, `helper` or `project:<thread>`, with why it is written. */
+export function deskPath(key: DeskKey, why?: DeskWhy | null): string {
+    const path = `/api/v1/desk/${encodeURIComponent(key)}`;
+    if (!why) return path;
+    const query = new URLSearchParams({ why: why.kind });
+    const widgets = why.kind === 'move' ? (why.widgets ?? []).slice(0, DESK_WHY_WIDGETS) : [];
+    if (widgets.length) query.set('widget', widgets.join(','));
+    return `${path}?${query}`;
+}
+
+/**
+ * «Что ушло из дома» (GET /api/v1/router/places): who answered this month, home, own cloud or cloud, as calls and
+ * percents. `money` only for an admin, and only when the home has a cloud model to compare with.
+ */
+export interface RouterPlaces {
+    from: number;
+    to: number;
+    thread: string | null;
+    total: number;
+    places: Array<{ place: 'home' | 'mine' | 'cloud'; calls: number; percent: number }>;
+    money: {
+        spentUsdMicro: number;
+        unpriced: number;
+        compare: { provider: string; model: string; title: string };
+        /** null: the compare model has no known price. */
+        savedUsdMicro: number | null;
+    } | null;
+}
+
 export interface DraftView {
     id: string;
     kind?: PackageKind | null;
@@ -3946,6 +4109,8 @@ export interface DraftView {
     needs: DraftNeed[];
     /** «Готово: виджет «…». Ему нужен ключ Todoist. Примерите — или сразу на стол?» — собирает шлюз из манифеста. */
     readyLine?: string | null;
+    /** Made in a project's chat: the project (`t-…`), whose desk it lands on. */
+    project?: string | null;
 }
 
 /** Лицо черновика для людей: виджет на столе, навык (фразы колонке), игра, тема. */
@@ -4064,6 +4229,8 @@ export interface CheckReport {
     warnings: string[];
     /** Чего не хватает в переводах (docs/plans/i18n.md): совет автору, не ошибка. */
     languages?: string[];
+    /** The parts the draft's cards name and the kit does not have (docs/plans/widgets-apps.md, §1); `warnings` say it in words. */
+    kitMissing?: Array<{ card: string; part: string }>;
     ms: number;
 }
 
@@ -4344,6 +4511,10 @@ export interface ClockTimerView {
     untilAt: number | null;
     enabled: boolean;
     failures: number;
+    /** The chat it was set in, when that is a project. */
+    thread?: string;
+    /** May the caller switch it: only in the list of a project (`?thread=`). */
+    mayChange?: boolean;
 }
 
 /** A task offered and not yet taken («Утренняя сводка»): «Включить» writes it, on. */
@@ -4834,7 +5005,7 @@ export interface QuietHours {
 export type OutboxJudge = 'off' | 'shadow' | 'careful' | 'full';
 
 /** «Распределитель»'s kinds of pick (docs/plans/always-on.md, section 6). */
-export type DispatchKind = 'hands' | 'thinking' | 'agent' | 'system' | 'app' | 'workshop';
+export type DispatchKind = 'hands' | 'thinking' | 'agent' | 'system' | 'app' | 'workshop' | 'shape.desk' | 'shape.app' | 'shape.service';
 
 /** The careful mode asks «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» before a noticeable pick, the full one gives it away when sure. */
 export type DispatchMode = 'careful' | 'full';
@@ -4885,7 +5056,7 @@ export interface JudgeNumbers {
 
 /** A model step of «Чутьё» in one language, for one kind of question. */
 export interface SenseStepNumbers {
-    question: 'route' | 'speak';
+    question: 'route' | 'speak' | 'shape' | 'command';
     lang: string;
     by: 'small' | 'model';
     shadow: boolean;
@@ -4906,6 +5077,19 @@ export interface DispatchNumbers {
     speak: JudgeNumbers[];
     steps: SenseStepNumbers[];
     kinds: DispatchKindMode[];
+    /**
+     * «Чутьё»'s `shape` picks by value (`desk`, `app`, `service`, …), with the answers to the careful mode's question.
+     * A gateway before stage 3 has none.
+     */
+    shape?: Record<string, ShapeNumbers>;
+}
+
+/** One value of `shape`: how often it was asked about, the answers, and how often it acted at once. */
+export interface ShapeNumbers {
+    asked?: number;
+    yes?: number;
+    no?: number;
+    atOnce?: number;
 }
 
 /** What the export of the event log sends: `course` the shape of what happened (no texts, commands or paths), `texts` all of it. */
@@ -6318,8 +6502,13 @@ export const api = {
     workDo: (id: string, action: 'status' | 'details' | 'show' | 'desk' | 'park' | 'stop' | 'continue') =>
         post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action }),
     /** «Работы»: работы групп (через запятую: going, queued, asking, recent; без групп — все), с группой и причиной. */
-    worksIn: (groups: WorkGroup[], signal?: AbortSignal) =>
-        get<WorkView[]>(`/api/v1/works${groups.length ? `?group=${groups.join(',')}` : ''}`, signal),
+    worksIn: (groups: WorkGroup[], signal?: AbortSignal, thread?: string) => {
+        const query = new URLSearchParams();
+        if (groups.length) query.set('group', groups.join(','));
+        if (thread) query.set('thread', thread);
+        const text = query.toString().replace(/%2C/g, ',');
+        return get<WorkView[]>(`/api/v1/works${text ? `?${text}` : ''}`, signal);
+    },
     /** Ответ на вопрос работы кнопкой — тот же, что голосом. Ничего не спрашивает — 409. */
     workAnswer: (id: string, answer: WorkAnswer, to?: string) =>
         post<{ said: string }>(`/api/v1/works/${encodeURIComponent(id)}/do`, { action: 'answer', answer, to }),
@@ -6381,6 +6570,13 @@ export const api = {
     setWorkSystemsSetup: (setup: WorkSystemsSetup) => put<WorkSystemsSetup>('/api/v1/work-systems/setup', setup),
     assignWorkSystem: (id: string, mode: AssignMode) =>
         put<WorkSystemsSetup>(`/api/v1/work-systems/${encodeURIComponent(id)}/assign`, { mode }),
+    /** Who builds apps: «Кто строит» and the builders with their places. */
+    builders: (signal?: AbortSignal) => get<BuildersView>('/api/v1/builders', signal),
+    /** «Кто строит» (admin only): a builder id, or null for «Автоматически». */
+    setBuilds: (builds: string | null) => put<BuildersView>('/api/v1/builders', { builds }),
+    /** A builder's «Что поручать …?» for apps and its builds at once. */
+    setBuilder: (id: string, change: { mode?: BuildMode; places?: number }) =>
+        put<BuildersView>(`/api/v1/builders/${encodeURIComponent(id)}`, change),
     setClaudeCode: (change: ClaudeCodeChange) => put<HarnessView>('/api/v1/harnesses/claude-code', change),
     /** Где программа агента карточки; пусто — искать по имени. */
     setAgentPath: (id: string, path: string) => put<HarnessView>(`/api/v1/harnesses/${encodeURIComponent(id)}`, { path }),
@@ -6399,11 +6595,20 @@ export const api = {
     /** «В черновики»: черновик уходит со стола и ждёт в мастерской. */
     parkDraft: (id: string) => post<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/park`),
     /** Стол человека на шлюзе для роли пульта (gateway/src/panel/desk.rs); `layout: null` — пульт раскладывает стартовый. */
-    desk: <T>(role: 'gateway' | 'helper') => get<KeptDesk<T>>(`/api/v1/desk/${role}`),
-    /** Стол целиком; до 64 КБ. Ключу API стола не положено — 403. */
-    saveDesk: (role: 'gateway' | 'helper', layout: unknown) => put<{ at: string }>(`/api/v1/desk/${role}`, layout),
+    desk: <T>(key: DeskKey) => get<KeptDesk<T>>(deskPath(key)),
+    /** Стол целиком; до 64 КБ. Ключу API стола не положено — 403; проекта, которого не видно, — 404. */
+    saveDesk: (key: DeskKey, layout: unknown, why?: DeskWhy | null) => put<{ at: string }>(deskPath(key, why), layout),
+    /** Pin an agent's card on a desk: the gateway keeps it and adds `pinned.<id>` to that desk's layout. */
+    pinDeskCard: (input: PinCardInput) => post<{ id: string; key: string }>('/api/v1/desk/cards', input),
+    /** A pinned card as it is now: 404 once it is gone. */
+    deskCard: (id: string) => get<PinnedCardView>(`/api/v1/desk/cards/${encodeURIComponent(id)}`),
+    /** «Убрать со стола» of a pinned card: the gateway forgets it. */
+    removeDeskCard: (id: string) => del<void>(`/api/v1/desk/cards/${encodeURIComponent(id)}`),
     /** «Расставить заново» с нуля: хранимого стола больше нет. */
-    resetDesk: (role: 'gateway' | 'helper') => del<void>(`/api/v1/desk/${role}`),
+    resetDesk: (key: DeskKey, why?: DeskWhy | null) => del<void>(deskPath(key, why)),
+    /** «Что ушло из дома» this month: of a project (`thread`), else of the whole home. */
+    routerPlaces: (thread?: string, signal?: AbortSignal) =>
+        get<RouterPlaces>(`/api/v1/router/places${thread ? `?thread=${encodeURIComponent(thread)}` : ''}`, signal),
     /** Что пульт помнит о человеке (docs/plans/menu-scheme.md): место в «Папках», слой разработчика. */
     panelMemory: () => get<{ state: Record<string, unknown>; at: string | null }>('/api/v1/panel/state'),
     /** Дописать ключи; `null` — забыть ключ. */
@@ -6411,10 +6616,12 @@ export const api = {
         call<{ state: Record<string, unknown>; at: string }>('PATCH', '/api/v1/panel/state', changes, undefined, keepalive),
     createDraft: (body: { id?: string; kind?: 'plugin' | 'quiz' | 'theme' | 'widget'; title?: string; openapi?: string }) => post<DraftView>('/api/v1/workshop/drafts', body),
     /** Адрес части пульта черновика — показать виджет до установки (docs/plans/desk.md, этап 5). */
-    draftPreview: (id: string) => post<{ module: string; styles?: string | null }>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/preview`),
+    draftPreview: (id: string) => post<{ module?: string | null; styles?: string | null; window?: string | null }>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/preview`),
     /** «Открыть в мастерской»: черновик, а нет его — из своего поставленного пакета. */
     openDraft: (id: string) => post<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/open`),
     workshopDraft: (id: string) => get<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}`),
+    /** «Примерка», two looks of a card: `plain` draws its cards in the theme, `dressy` with their `look`. The draft back. */
+    pickDraftLook: (id: string, pick: 'plain' | 'dressy') => post<DraftView>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/look`, { pick }),
     deleteDraft: (id: string) => del<unknown>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}`),
     readDraftFile: (id: string, path: string) =>
         get<{ path: string; content: string }>(`/api/v1/workshop/drafts/${encodeURIComponent(id)}/files/${path.split('/').map(encodeURIComponent).join('/')}`),
@@ -6446,7 +6653,8 @@ export const api = {
     setSchedulesSwitch: (on: boolean) => put<SchedulesSwitch>('/api/v1/packages/schedules', { on }),
     laterCommands: () => get<LaterCommandView[]>('/api/v1/later'),
     /** «Расписание» as one list (docs/plans/always-on.md, section 13). */
-    clockSchedule: (signal?: AbortSignal) => get<ClockSchedule>('/api/v1/clock/timers', signal),
+    clockSchedule: (signal?: AbortSignal, thread?: string) =>
+        get<ClockSchedule>(`/api/v1/clock/timers${thread ? `?thread=${encodeURIComponent(thread)}` : ''}`, signal),
     switchClockTimer: (id: string, on: boolean) => post<ClockTimerView>(`/api/v1/clock/timers/${encodeURIComponent(id)}`, { on }),
     removeClockTimer: (id: string) => del<boolean>(`/api/v1/clock/timers/${encodeURIComponent(id)}`),
     /** «Запустить сейчас»: the line runs at once, as at its time (a watch, a regular task, a once). */

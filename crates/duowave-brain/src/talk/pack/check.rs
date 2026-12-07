@@ -82,6 +82,9 @@ fn rules(pack: &Pack) -> Vec<Rule> {
     for (at, choice) in answers.choices.iter().enumerate() {
         all.push(rule(&format!("work.rules.answers.choices.{at}"), &[*choice], &[], &[]));
     }
+    if let Some(desk) = chat.desk {
+        all.push(rule("chat.desk", desk, &["name"], &["name"]));
+    }
     for (place, pattern) in chat.places {
         all.push(rule(&format!("chat.places.{place}"), &[*pattern], &[], &[]));
     }

@@ -140,6 +140,11 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         persona: agent.prompt.clone(),
         viewer: agent.own().then(|| agent.id.clone()).flatten(),
         note: super::agent::note_of(agent),
+        // In a project's chat: what its desk shows, by the apps' names (docs/plans/widgets-apps.md, stage 2).
+        desk: turn.origin.thread.as_deref().and_then(|thread| {
+            let titles = titles.as_deref().map(|titles| titles as &dyn Fn(&str) -> Option<String>);
+            parts.talk.chat()?.desk_note(thread, titles)
+        }),
         ..DialogContext::default()
     };
     // The model's profile: today's rule by the phrase where the station's chain had it, and why, for the router's
@@ -170,8 +175,9 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     // «Распределитель» on the same phrase (R3): asking the person, its question is the answer; with the task given to
     // an agent, the reader begins nothing of its own (the hand check of 05.12: a widget began beside the question).
     let reader = match reader {
-        Some(reader) => match parts.talk.beside(&device).await {
-            crate::talk::Beside::Asked(question) => return asked_end(&trip, out, turn.voice, question),
+        Some(reader) => match parts.talk.beside(&device, crate::talk::Gate::Start).await {
+            crate::talk::Beside::Asked(question) => return asked_end(parts, &trip, out, turn.voice, question, &device),
+            crate::talk::Beside::Took(said) => return took_end(parts, &trip, out, turn.voice, said),
             crate::talk::Beside::Begun(_) => None,
             crate::talk::Beside::Free => Some(reader),
         },
@@ -323,10 +329,16 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
                 // question (the hand check of 05.12).
                 if !gated {
                     gated = true;
-                    match parts.talk.beside(&device).await {
+                    match parts.talk.beside(&device, crate::talk::Gate::Word).await {
                         crate::talk::Beside::Asked(question) => {
                             answering.cancel();
-                            break asked_end(&trip, out, turn.voice, question);
+                            break asked_end(parts, &trip, out, turn.voice, question, &device);
+                        }
+                        // A command no pattern took was done beside the turn («Чутьё» `command`): its words, or
+                        // none for the panel's action, are the answer.
+                        crate::talk::Beside::Took(said) => {
+                            answering.cancel();
+                            break took_end(parts, &trip, out, turn.voice, said);
                         }
                         // The task is an agent's work already. The model began before it knew and promises the task
                         // in DuoWave's own name (the hand check of 05.12: «Принято: через две минуты проверю…» before
@@ -405,8 +417,9 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
 }
 
 /// The end of a turn «Распределитель» asks about: its question in the chat is the answer, with its buttons, so the
-/// chat keeps the phrase and no answer of the turn's own. Aloud, the question's words.
-fn asked_end(trip: &RequestHandle, out: &Out, voice: bool, question: String) -> Ended {
+/// chat keeps the phrase and no answer of the turn's own. Aloud, the question's words; while the device's question is
+/// open (a shape's «Делать?», stage 3 of docs/plans/widgets-apps.md) the device listens for «да».
+fn asked_end(parts: &Parts, trip: &RequestHandle, out: &Out, voice: bool, question: String, device: &str) -> Ended {
     trip.finish_unclaimed(RequestStatus::Answered, None);
     let said = if voice {
         out.say(&question);
@@ -414,8 +427,27 @@ fn asked_end(trip: &RequestHandle, out: &Out, voice: bool, question: String) -> 
     } else {
         String::new()
     };
+    let open = parts.talk.asked.open(device);
+    if voice && open.is_some_and(|asked| asked.kind == crate::talk::asked::Kind::Shape) {
+        let outcome = ask_and_end(out, Some(Why::Question), Expects::YesNo, String::new());
+        return Ended { outcome, said, work: None, error: None };
+    }
     out.end_said(Outcome::Answered, None, String::new(), None);
     Ended { outcome: Outcome::Answered, said, work: None, error: None }
+}
+
+/// The end of a turn whose phrase a command took beside it: its words, if any, are the answer.
+fn took_end(parts: &Parts, trip: &RequestHandle, out: &Out, voice: bool, said: String) -> Ended {
+    if said.is_empty() {
+        trip.finish_unclaimed(RequestStatus::Answered, None);
+        out.end_said(Outcome::Answered, None, String::new(), None);
+        return Ended { outcome: Outcome::Answered, said, work: None, error: None };
+    }
+    speaking(parts, trip, voice);
+    trip.answered(&said);
+    trip.finish_unclaimed(RequestStatus::Answered, None);
+    out.say(&said);
+    end_of_answer(parts, out, said, None, false, None)
 }
 
 /// The end of a turn whose task «Распределитель» gave to an agent beside it: the hand-off's line, and the work's card.

@@ -439,6 +439,8 @@ pub struct PluginHost {
     /// Whether the model of «Мозг» is in the cloud: its calls of the apps' tools carry that in their chain, and a
     /// folder without «Модель может читать» gives such a chain nothing (docs/plans/shared-folders.md).
     cloud_model: std::sync::OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
+    /// What the audience of an app's widgets is computed from (audience.rs): the home's connections and projects.
+    audience: std::sync::OnceLock<Arc<dyn super::audience::Facts>>,
     /// The faces whose code the Турбо did not install (home/apps.rs): why in its words, and when (ms) — said when
     /// the face is called, and the install not asked again for a while.
     turbo_notes: Mutex<HashMap<String, (String, u64)>>,
@@ -536,6 +538,7 @@ impl PluginHost {
         let host = Arc::new_cyclic(|me| PluginHost {
             gate: std::sync::OnceLock::new(),
             cloud_model: std::sync::OnceLock::new(),
+            audience: std::sync::OnceLock::new(),
             turbo_notes: Mutex::new(HashMap::new()),
             wake_offer: std::sync::OnceLock::new(),
             config,
@@ -942,6 +945,19 @@ impl PluginHost {
         path.is_file().then_some(path)
     }
 
+    /// The HTML window of an app that is on, of the version in force (`GET /app-window/{id}/{version}`): its
+    /// `window.html` when the manifest declares a window and the file is plain text of at most `PAGE_MAX`.
+    pub fn window_page(&self, id: &str, version: &str) -> Option<String> {
+        let package = self.package(id).filter(|package| package.version() == version)?;
+        package.manifest.window()?;
+        let path = package.dir.join(super::app_window::FILE);
+        let meta = std::fs::symlink_metadata(&path).ok()?;
+        if !meta.is_file() || meta.len() > crate::mcp::mcp_views::PAGE_MAX as u64 {
+            return None;
+        }
+        std::fs::read_to_string(path).ok()
+    }
+
     /// The panel parts of the plugins that are on: what every panel loads (its module and styles), with the settings
     /// as the panel sees them — a secret one only as «••••••» (whoever sees the station loads these).
     pub fn panel_parts(&self) -> Vec<PanelPart> {
@@ -964,6 +980,17 @@ impl PluginHost {
                 };
                 let module = part("panel.js");
                 let styles = part("panel.css");
+                let window =
+                    package.manifest.window().filter(|_| package.dir.join(super::app_window::FILE).is_file()).map(
+                        |spec| WindowPart {
+                            uri: super::app_window::uri(&plugin.id),
+                            page: format!("/app-window/{}/{}", plugin.id, package.version()),
+                            icon: spec.icon,
+                            screen: spec.screen,
+                            tile: spec.tile.map(|tile| WindowTileView { size: tile.size, initial: tile.initial }),
+                            prefers_border: spec.prefers_border,
+                        },
+                    );
                 let cards = package.manifest.cards_in(&languages);
                 let settings = package
                     .manifest
@@ -975,13 +1002,14 @@ impl PluginHost {
                     .filter(|spec| spec.waited(settings.contains_key(&spec.key)))
                     .map(|spec| spec.title)
                     .collect();
-                (module.is_some() || styles.is_some() || !cards.is_empty()).then(|| PanelPart {
+                (module.is_some() || styles.is_some() || window.is_some() || !cards.is_empty()).then(|| PanelPart {
                     id: plugin.id.clone(),
                     title: package.manifest.title_in(&languages),
                     languages: package.manifest.languages.clone(),
                     version: package.version(),
                     module,
                     styles,
+                    window,
                     settings,
                     cards,
                     waits,
@@ -1104,6 +1132,12 @@ impl PluginHost {
         &self.settings
     }
 
+    /// The gateway's database: the Workshop writes its events to the log (`kit.missing`, `look.picked`) and reads the
+    /// home's taste from it.
+    pub fn db(&self) -> &Arc<Db> {
+        &self.db
+    }
+
     pub fn packages_dir(&self) -> &std::path::Path {
         &self.config.packages_dir
     }
@@ -1159,6 +1193,39 @@ impl PluginHost {
     /// The installer's news on the bus: installed, updated, removed.
     pub fn announce(&self, id: &str, change: &str, version: Option<String>, actor: Option<Actor>) {
         self.changed(id, change, version, None, actor);
+    }
+
+    /// An app put in or brought to a new version, into the event log (`app.update`): `from` is None for a first
+    /// install, `by` is person, builder, catalog or bundled. `system` names the builder, `work` the build that did it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn note_update(
+        &self,
+        app: &str,
+        from: Option<String>,
+        to: &str,
+        by: &str,
+        actor: Option<&Actor>,
+        system: Option<&str>,
+        work: Option<&str>,
+    ) {
+        let who = actor.map(|actor| crate::course::person(&actor.id)).unwrap_or_else(|| crate::course::DUOWAVE.into());
+        let course = crate::course::current()
+            .or_else(|| work.and_then(|work| crate::course::course_of(&self.db, crate::course::Owner::Work, work)))
+            .unwrap_or_else(|| crate::course::NONE.to_string());
+        // The installed version's title: a package of data («Рецепты») is never on.
+        let title =
+            self.installed(app).map(|package| package.manifest.title.clone()).unwrap_or_else(|| app.to_string());
+        let mut event =
+            crate::course::Event::new(course, crate::course::kinds::APP_UPDATE, who, crate::course::How::Seen)
+                .text(format!("{title} {to}"))
+                .data(json!({ "app": app, "from": from, "to": to, "by": by }));
+        if let Some(system) = system {
+            event = event.system(system.to_string());
+        }
+        if let Some(work) = work {
+            event = event.work(work.to_string());
+        }
+        self.db.course().write(event);
     }
 
     /// Where the apps' own folders are (`files/app/<id>`, plugins/files.rs): a starting app is told its own.
@@ -1257,6 +1324,29 @@ impl PluginHost {
     }
 
     /// How the apps' tools learn whether the model calling them is in the cloud.
+    /// The home's connections and projects, for who sees an app's widgets (audience.rs).
+    pub fn set_audience_facts(&self, facts: Arc<dyn super::audience::Facts>) {
+        let _ = self.audience.set(facts);
+    }
+
+    /// Who sees an app's widgets (docs/plans/widgets-apps.md, §8): from the rights of its version in force, else of
+    /// the one installed; a package the host does not know is everyone's (it has no widgets to show). Without the
+    /// home's facts every connection and project is unknown, and the narrowest wins.
+    pub fn audience_of(&self, id: &str) -> super::audience::Audience {
+        let Some(package) = self.package(id).or_else(|| self.installed(id)) else {
+            return super::audience::Audience::default();
+        };
+        match self.audience.get() {
+            Some(facts) => super::audience::of(&package.manifest.permissions, facts.as_ref()),
+            None => super::audience::of(&package.manifest.permissions, &super::audience::NoFacts),
+        }
+    }
+
+    /// Whether this caller sees the app's widgets.
+    pub fn seen_by(&self, id: &str, principal: &crate::core::identity::Principal) -> bool {
+        self.audience_of(id).admits(principal)
+    }
+
     pub fn set_cloud_model(&self, cloud: Arc<dyn Fn() -> bool + Send + Sync>) {
         let _ = self.cloud_model.set(cloud);
     }
@@ -3037,11 +3127,15 @@ impl PluginHost {
             .unwrap_or_default();
         // The keys a service refused since they were saved (key_refusal.rs).
         let refusals = super::key_refusal::of(&plugin.id);
+        // A package of data (a theme, a character, an agent's card, the recipes) never starts: that it is no plugin is
+        // what it is, not a fault. One on — the built-in «Рецепты» — is in force, not broken.
+        let data = manifest.as_ref().is_some_and(|manifest| manifest.kind.is_data());
+        let problem = problem.filter(|_| !data);
         let state = if self.config.disabled {
             "safeMode"
         } else if !enabled {
             "off"
-        } else if package.is_none() {
+        } else if package.is_none() && !data {
             "error"
         } else if loaded.is_some() {
             "loaded"
@@ -3451,6 +3545,10 @@ pub struct PanelPart {
     /// through the panel's bridge (docs/plans/bus.md, «Окошки»); its styles load in that window.
     pub module: Option<String>,
     pub styles: Option<String>,
+    /// Its HTML window (`window.html`, docs/plans/widgets-apps.md, stage 6): an MCP Apps view with no network, its
+    /// data through its functions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<WindowPart>,
     /// The values of its settings, for `useSettings`: a secret one only as «••••••».
     pub settings: Map<String, Value>,
     /// Its cards (`contributes.panel.cards`: id, title, function, size…): the panel draws them with its own parts, the
@@ -3463,6 +3561,30 @@ pub struct PanelPart {
     /// Its keys a service refused since they were saved (setting keys): the tiles say «ключ отказал».
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refused: Vec<String>,
+}
+
+/// An app's HTML window as the panel shows it: its resource, the page's address, its icon, a screen of its own, a tile
+/// on the desk, its border.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowPart {
+    pub uri: String,
+    /// `/app-window/<id>/<version>`.
+    pub page: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+    pub screen: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tile: Option<WindowTileView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prefers_border: Option<bool>,
+}
+
+/// A window's tile on the desk.
+#[derive(Debug, Clone, Serialize)]
+pub struct WindowTileView {
+    pub size: manifest::TileSize,
+    pub initial: bool,
 }
 
 /// A theme of a package, for the panel's choice.
@@ -4111,6 +4233,25 @@ mod tests {
         assert!(refused.message.contains("персонаж — не приложение"), "{}", refused.message);
     }
 
+    /// The built-in «Рецепты» are on from the start and run nothing: in force, not an app that failed — no problem,
+    /// no «error» for the apps' connection to count.
+    #[tokio::test]
+    async fn a_package_of_data_switched_on_is_in_force_not_failing() {
+        use crate::plugins::recipes;
+        let dir = tempfile::tempdir().unwrap();
+        let recipes: Value = serde_json::from_str(include_str!("../../../../packages/recipes/manifest.json")).unwrap();
+        write_package(dir.path(), &recipes, None);
+        let db = Arc::new(Db::memory());
+        registry::set_enabled(&db, recipes::ID, true, None, None).unwrap();
+        let host = host_on(dir.path(), db, false, Placement::Pc).host;
+        let view = host.view_one(recipes::ID).await.unwrap();
+        assert_eq!((view.kind, view.enabled, view.state), (Some(PackageKind::Recipes), true, "ready"));
+        assert_eq!(view.problem, None);
+        assert!(!host.is_active(recipes::ID), "nothing of it runs");
+        let installed = recipes::Recipes::of(&host);
+        assert_eq!(installed.ids(), recipes::Recipes::built_in().ids(), "no recipe of its own: the build's");
+    }
+
     /// A small plugin of its own id: one phrase, its own `memoryMb`, the echo's code.
     fn small(id: &str, memory_mb: u64) -> Value {
         json!({
@@ -4337,6 +4478,47 @@ mod tests {
         let pc = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc).host;
         assert!(!pc.resources().await.enforced);
         assert!(pc.enable("big", None).await.unwrap().loaded);
+    }
+
+    /// An app's HTML window (docs/plans/widgets-apps.md, stage 6) joins its panel part beside `panel.js`; an app with
+    /// `panel.js` alone gets the part it had; a page past `PAGE_MAX` or of another version is not served.
+    #[tokio::test]
+    async fn an_apps_window_joins_its_panel_part_and_panel_js_stays_as_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut both = echo("1.0.0");
+        both["contributes"]["panel"] =
+            json!({ "calls": ["say"], "window": { "icon": "list", "tile": { "size": "small" } } });
+        write_package(dir.path(), &both, Some(CODE));
+        std::fs::write(dir.path().join("echo/1.0.0/panel.js"), "export default {};").unwrap();
+        std::fs::write(dir.path().join("echo/1.0.0/window.html"), "<p>Эхо</p>").unwrap();
+        let mut old = echo("1.0.0");
+        old["id"] = json!("old");
+        old["contributes"] = json!({ "panel": { "calls": ["say"] } });
+        write_package(dir.path(), &old, Some(CODE));
+        std::fs::write(dir.path().join("old/1.0.0/panel.js"), "export default {};").unwrap();
+        let host = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc).host;
+        host.enable("echo", None).await.unwrap();
+        host.enable("old", None).await.unwrap();
+        let parts = host.panel_parts();
+        let part = |id: &str| serde_json::to_value(parts.iter().find(|part| part.id == id).unwrap()).unwrap();
+        let echo = part("echo");
+        assert_eq!(echo["module"], "/panel-plugins/echo/1.0.0/panel.js");
+        assert_eq!(
+            echo["window"],
+            json!({
+                "uri": "ui://echo/window.html", "page": "/app-window/echo/1.0.0", "icon": "list", "screen": true,
+                "tile": { "size": "small", "initial": false }
+            })
+        );
+        let old = part("old");
+        assert_eq!(old["module"], "/panel-plugins/old/1.0.0/panel.js");
+        assert!(old.get("window").is_none(), "panel.js alone: the part as it was");
+        assert_eq!(host.window_page("echo", "1.0.0").as_deref(), Some("<p>Эхо</p>"));
+        assert_eq!(host.window_page("echo", "0.9.0"), None);
+        assert_eq!(host.window_page("old", "1.0.0"), None, "no window declared");
+        let big = "x".repeat(crate::mcp::mcp_views::PAGE_MAX + 1);
+        std::fs::write(dir.path().join("echo/1.0.0/window.html"), big).unwrap();
+        assert_eq!(host.window_page("echo", "1.0.0"), None);
     }
 
     #[tokio::test]

@@ -385,6 +385,50 @@ mod tests {
         assert!(shadow.ms.unwrap() >= 300, "{shadow:?}");
     }
 
+    /// `shape`: a make-like phrase passes the words to the seat; its pick stands among the seven values, and its
+    /// detail (the recipe, the set) goes to the journal's course event.
+    #[tokio::test]
+    async fn a_shape_pick_of_the_seat_stands_with_its_detail() {
+        struct Shaper;
+        #[async_trait]
+        impl ModelStep for Shaper {
+            fn by(&self) -> By {
+                By::Model
+            }
+            fn mode(&self, kind: Kind) -> Mode {
+                if kind == Kind::Shape {
+                    Mode::On
+                } else {
+                    Mode::Off
+                }
+            }
+            async fn ask(&self, _question: &Question) -> Option<Answer> {
+                Some(Answer {
+                    pick: Some("desk".into()),
+                    p: vec![("desk".into(), 0.9)],
+                    detail: Some(serde_json::json!({ "recipe": "work-panel" })),
+                    ..Answer::default()
+                })
+            }
+        }
+        let db = Arc::new(Db::memory());
+        let journal = Arc::new(Journal::new(db.clone(), 100));
+        let sense =
+            Sense::new(vec![Box::new(WordsStep)]).with_models(vec![Arc::new(Shaper)]).with_journal(journal.clone());
+        let mut question = Question::new(Kind::Shape, "сделай стол для кофейни");
+        question.lang = Some("ru".into());
+        question.state.data = serde_json::json!({ "builder": true });
+        question.about = Some("d-1".into());
+        let answer = sense.ask_async(&question).await;
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("desk"), By::Model));
+        assert_eq!(answer.detail.as_ref().unwrap()["recipe"], "work-panel");
+        let rows = journal.rows(Kind::Shape, 5);
+        assert_eq!((rows.len(), rows[0].pick.as_deref()), (1, Some("desk")));
+        // A plain phrase is the words': the seat is not asked.
+        question.text = "который час".into();
+        assert_eq!(sense.ask_async(&question).await.by, By::Words);
+    }
+
     /// The audio side's kinds keep the synchronous way: a model step on for every kind is never asked by it, and the
     /// time of a thousand questions stays as it was.
     #[test]

@@ -19,12 +19,15 @@
 //! | `answer`, `work`, `quick`, `groups`, `profile` | Thinking | — | Thinking's own (thinking/sense.rs) |
 //! | `route` | «Распределитель» | who takes this: the hands, Thinking, an agent, a work's system | the cards' names |
 //! | `speak` | the outbox's judge | an item rules A let through: `say`, `later`, `merge`, `quiet` | none |
+//! | `shape` | «Распределитель» | what a request to make something becomes: `words`, `card`, `widget`, `desk`, `app`, `service`, `agent` | shape.rs |
+//! | `command` | «Распределитель» | a command no pattern took, in any language: a server command, a panel action, or none | none |
 //!
 //! Every question goes to the log (target `sense`): the kind, the answer, the step, the time. The kinds that opt in
-//! (`route`, `speak`) and any kind with a step in shadow go to the journal in the database too (journal.rs).
+//! (`route`, `speak`, `shape`, `command`) and any kind with a step in shadow go to the journal in the database too (journal.rs).
 
 pub mod journal;
 pub mod models;
+pub mod shape;
 pub mod thought;
 pub mod words;
 
@@ -54,10 +57,15 @@ pub enum Kind {
     Route,
     /// The outbox's judge: whether an item goes now, later, merged or quiet (D8).
     Speak,
+    /// What a request to make something becomes (docs/plans/widgets-apps.md, §4).
+    Shape,
+    /// A command no pattern took, in any language: a server command with its name, a panel action, or none
+    /// (docs/plans/widgets-apps.md, §4, «Commands in any language»).
+    Command,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 10] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Finished,
         Kind::ForUs,
         Kind::Window,
@@ -68,6 +76,8 @@ impl Kind {
         Kind::Profile,
         Kind::Route,
         Kind::Speak,
+        Kind::Shape,
+        Kind::Command,
     ];
 
     /// Its name, as the settings, the line and the journal write it.
@@ -83,6 +93,8 @@ impl Kind {
             Kind::Profile => "profile",
             Kind::Route => "route",
             Kind::Speak => "speak",
+            Kind::Shape => "shape",
+            Kind::Command => "command",
         }
     }
 
@@ -92,13 +104,14 @@ impl Kind {
 
     /// It writes every answer to the journal in the database, not only when a step of it is in shadow.
     pub fn journals(self) -> bool {
-        matches!(self, Kind::Route | Kind::Speak)
+        matches!(self, Kind::Route | Kind::Speak | Kind::Shape | Kind::Command)
     }
 
     /// Its own options, when a question gives none.
     pub fn options(self) -> &'static [&'static str] {
         match self {
             Kind::Speak => &["say", "later", "merge", "quiet"],
+            Kind::Shape => &shape::SHAPES,
             _ => &[],
         }
     }
@@ -257,6 +270,7 @@ impl Step for WordsStep {
                 });
                 WordsStep::sure(if theirs { "station" } else { "us" })
             }
+            Kind::Shape => shape::rules(question, words),
             _ => None,
         }
     }
@@ -388,6 +402,21 @@ mod tests {
         assert_eq!(sense.window("и ещё кнопку", Some("ru")), Window::Phrase);
         let answer = sense.ask(&Question::new(Kind::Groups, "что у меня завтра"));
         assert_eq!((answer.pick, answer.by), (None, By::Words), "Thinking's kinds have no step yet");
+    }
+
+    #[test]
+    fn shape_and_command_are_kinds_that_journal_and_shape_has_seven_options() {
+        assert_eq!(Kind::parse("shape"), Some(Kind::Shape));
+        assert_eq!(Kind::parse("command"), Some(Kind::Command));
+        assert!(Kind::Shape.journals() && Kind::Command.journals() && !Kind::Finished.journals());
+        assert_eq!(Kind::Shape.options().len(), 7);
+        assert!(!Kind::Shape.options().contains(&"window"), "a window is an app's, never a value");
+        let mut question = Question::new(Kind::Shape, "сделай стол для кофейни");
+        question.lang = Some("ru".into());
+        question.state.data = serde_json::json!({ "builder": true });
+        let answer = home().ask(&question);
+        assert_eq!(answer.pick, None, "make-like: the words pass it to the model steps");
+        assert_eq!(home().ask(&Question::new(Kind::Command, "öffne den Schreibtisch")).pick, None);
     }
 
     #[test]

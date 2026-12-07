@@ -518,6 +518,8 @@ mod acp {
             cost: 0.0,
         };
         let protocol = stub.read("protocol", "1");
+        // `http-mcp` says `yes`: it takes an MCP server over HTTP (the Workshop's bench).
+        let http = stub.read("http-mcp", "no") == "yes";
         while let Some(message) = agent.receive() {
             let id = message.get("id").cloned();
             let params = message.get("params").cloned().unwrap_or(Value::Null);
@@ -540,13 +542,18 @@ mod acp {
                         send(json!({"id": id, "result": {
                             "protocolVersion": 2,
                             "info": {"name": "stub", "title": "Stub", "version": "0.2.0"},
-                            "capabilities": {"session": {"prompt": {}, "mcp": {"stdio": {}}}},
+                            "capabilities": {"session": {"prompt": {}, "mcp": if http {
+                                json!({"stdio": {}, "http": {}})
+                            } else {
+                                json!({"stdio": {}})
+                            }}},
                             "authMethods": [],
                         }}));
                     } else {
                         send(json!({"id": id, "result": {
                             "protocolVersion": version,
-                            "agentCapabilities": {"loadSession": mode != "noload", "promptCapabilities": {}},
+                            "agentCapabilities": {"loadSession": mode != "noload", "promptCapabilities": {},
+                                "mcpCapabilities": {"http": http, "sse": false}},
                             "authMethods": if mode == "junie" {
                                 json!([{"type": "agent", "id": "jetbrains-account", "name": "Junie Account"}])
                             } else {
@@ -561,6 +568,7 @@ mod acp {
                     let session = format!("acp-{}-{}", std::process::id(), agent.sessions);
                     let cwd = params["cwd"].as_str().unwrap_or_default();
                     stub.append("calls.log", &format!("new {session} in {cwd}"));
+                    stub.append("calls.log", &format!("mcp {}", params["mcpServers"]));
                     if agent.v2 {
                         send(json!({"id": id, "result": {"sessionId": session, "configOptions": [
                             {"configId": "model", "name": "Model", "category": "model", "type": "select",
@@ -747,6 +755,18 @@ mod acp {
                 }
                 "junie" => {
                     self.prompt_junie(id, &session);
+                    return;
+                }
+                // A build at the Workshop's bench: the bench's tool is allowed, another tool and a command are not.
+                "bench" => {
+                    self.ask(&session, "duowave-workshop: write_file", "other", json!({}), None);
+                    self.ask(&session, "other-server: delete_all", "other", json!({}), None);
+                    self.ask(&session, "npm test", "execute", json!({"command": "npm test"}), None);
+                    update(
+                        &session,
+                        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": "Built."}}),
+                    );
+                    send(json!({"id": id, "result": {"stopReason": "end_turn"}}));
                     return;
                 }
                 _ => {}

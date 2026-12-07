@@ -13,7 +13,7 @@ import { closeFace } from '../face/state';
 import { foldersChanged } from '../folders/state';
 import { tr } from '../i18n';
 import { Back } from '../kit/frame';
-import { KFile, KFolder, KPlus, type KIconProps } from '../kit/icons';
+import { KApps, KFile, KFolder, KPlus, type KIconProps } from '../kit/icons';
 import { Button, Field, Input, RowGroup, Section, Tile } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
@@ -240,6 +240,12 @@ function ProjectHead({ thread, chip, onChanged }: { thread: ThreadView; chip: bo
                 {chip && address && (
                     <Button size="sm" icon={<KFolder size={16} />} onClick={() => panel.go('folders', address)}>
                         {t.folderChip(total)}
+                    </Button>
+                )}
+                {/* The project's own desk (docs/plans/widgets-apps.md, stage 2): its cards and widgets, one for all who see it. */}
+                {panel.role.role === 'gateway' && (
+                    <Button size="sm" icon={<KApps size={16} />} onClick={() => panel.go('apps', 'desk', thread.id)}>
+                        {tr.desk.projectDesk}
                     </Button>
                 )}
             </div>

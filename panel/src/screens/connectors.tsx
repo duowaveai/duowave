@@ -13,6 +13,8 @@ import {
     AgentFreedom,
     AgentLinkView,
     AssignMode,
+    BuildMode,
+    BuildersView,
     ClaudePluginView,
     ConnectorSettings,
     ConnectorState,
@@ -46,6 +48,7 @@ import { onComputer } from '../voice-input';
 import { byMode } from '../words';
 import { usePanel } from '../shell/context';
 import { NewsSheet } from './news';
+import { BUILD_PLACES, buildChoiceOf } from './builders-model';
 import '../kit/areas/set-agent.css';
 
 // ─── Marks and states ─────────────────────────────────────────
@@ -851,6 +854,62 @@ function AssignChoice({ system, setup, onAssigned }: { system: WorkSystemView; s
     );
 }
 
+// ─── Apps for a builder ───────────────────────────────────────
+
+/**
+ * Which apps a builder gets with «Автоматически» and how many it builds at once (docs/plans/widgets-apps.md, section
+ * 10). Shown only when `id` is a builder. Acts at once; without `settings.edit` it is read only.
+ */
+export function BuildChoice({ id, title, legend }: { id: string | undefined; title: string; legend?: string }) {
+    const t = tr.connectors;
+    const [view, setView] = useState<BuildersView | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    useEffect(() => {
+        if (!id) return;
+        const abort = new AbortController();
+        api.builders(abort.signal)
+            .then((fresh) => !abort.signal.aborted && setView(fresh))
+            .catch(() => undefined);
+        return () => abort.abort();
+    }, [id]);
+    const builder = buildChoiceOf(view, id);
+    if (!builder) return null;
+    const off = busy || !can('settings.edit');
+    const change = (body: { mode?: BuildMode; places?: number }) => {
+        setBusy(true);
+        setError(null);
+        api.setBuilder(builder.id, body)
+            .then(setView)
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <>
+            <RadioRows
+                legend={legend ?? t.buildsQuestion(title)}
+                value={builder.mode}
+                disabled={off}
+                onChange={(mode) => change({ mode: mode as BuildMode })}
+                options={[
+                    { value: 'all', title: t.buildsAll },
+                    { value: 'big', title: t.buildsBig, sub: t.buildsBigSub },
+                    { value: 'named', title: t.buildsNamed },
+                ]}
+            />
+            <RadioRows
+                legend={t.buildPlaces}
+                value={String(builder.places)}
+                disabled={off}
+                onChange={(places) => change({ places: Number(places) })}
+                options={BUILD_PLACES.map((n) => ({ value: String(n), title: String(n) }))}
+            />
+            <p class="k-sub">{t.buildPlacesSub}</p>
+            <Problem text={error} />
+        </>
+    );
+}
+
 /** What a system can, in words: start, show its works, take words after, stop, open at its place. */
 export function canLine(system: WorkSystemView): string {
     const c = system.can;
@@ -937,6 +996,7 @@ export function AgentLinkWindow({
                 </WinSection>
             )}
             {system && <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />}
+            {link.own && <BuildChoice id="agent" title={name} legend={t.buildsQuestion(name)} />}
             <AgentSpeaks link={link} />
             {!link.own && mayLink && (
                 <WinSection title={tr.ui.danger} group>
@@ -1186,6 +1246,7 @@ export function SystemWindow({
                 <Row title={canLine(system)} compact />
             </WinSection>
             <AssignChoice system={system} setup={setup} onAssigned={onAssigned} />
+            <BuildChoice id={system.id} title={system.title} legend={t.buildsQuestion(system.title)} />
         </Sheet>
     );
 }
@@ -1343,6 +1404,7 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
                     {t.terms(harness.title)}
                 </a>
             )}
+            <BuildChoice id={harness.id} title={harness.title} legend={t.assignQuestion(harness.title)} />
             {builtin && <ByHand old={harness.pluginOld} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
             <Problem text={error} />
         </Sheet>

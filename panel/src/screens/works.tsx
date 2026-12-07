@@ -417,8 +417,11 @@ export function useSystems(ids: string): WorkSystemView[] | null {
     return systems;
 }
 
-/** Работы, перечитанные на перемены и, пока что-то идёт, раз в несколько секунд. */
-export function useWorks(groups: WorkGroup[], on = true): { works: WorkView[] | null; problem: string | null; reread: () => void } {
+/**
+ * Работы, перечитанные на перемены и, пока что-то идёт, раз в несколько секунд. With `thread`: only the works started in
+ * that chat (a project's desk).
+ */
+export function useWorks(groups: WorkGroup[], on = true, thread?: string): { works: WorkView[] | null; problem: string | null; reread: () => void } {
     const panel = usePanel();
     const [works, setWorks] = useState<WorkView[] | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
@@ -428,10 +431,10 @@ export function useWorks(groups: WorkGroup[], on = true): { works: WorkView[] | 
         every: live ? WORKS_POLL_MS : 0,
         version: panel.version,
         settle: 1000,
-        deps: [groups.join(',')],
+        deps: [groups.join(','), thread],
         read: (signal) =>
             api
-                .worksIn(groups, signal)
+                .worksIn(groups, signal, thread)
                 .then((list) => {
                     if (signal.aborted) return;
                     setWorks(list);

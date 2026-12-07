@@ -651,10 +651,11 @@ mod tests {
         let system = ClaudeByHand::new(Arc::new(|| None));
         assert_eq!(system.plugin_old(), None, "no hook yet");
         system.heard_plugin(None);
-        assert_eq!(system.plugin_old(), Some(PluginOld { heard: "1.0.0".into(), need: "1.1.0".into() }));
+        let need = super::super::plugin::PLUGIN_VERSION.to_string();
+        assert_eq!(system.plugin_old(), Some(PluginOld { heard: "1.0.0".into(), need: need.clone() }));
         system.plugin_updated();
         assert_eq!(system.plugin_old(), None);
-        system.heard_plugin(Some("1.1.0"));
+        system.heard_plugin(Some(&need));
         assert_eq!(system.plugin_old(), None);
     }
 }

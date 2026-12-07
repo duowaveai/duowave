@@ -236,6 +236,16 @@ pub trait Executor: Send + Sync {
     fn resumes(&self, _work: &Work) -> bool {
         false
     }
+    /// Who builds its things now (docs/plans/widgets-apps.md, §10): the builders in the automatic order, the Workshop
+    /// last. Only the Workshop has builders; by default the list is empty and the layer counts the Workshop alone.
+    fn builders(&self) -> crate::router::who::BuildersNow {
+        crate::router::who::BuildersNow { loaded: true, list: Vec::new() }
+    }
+    /// Stops the work's run to pass it to another builder: no end is reported, the thing stays as it is. Why not, in
+    /// words.
+    fn pass<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Why an answer to a system's question was not taken.
@@ -272,6 +282,12 @@ pub mod fake {
         pub started: Mutex<Vec<String>>,
         /// Whether it is at a thing now, by its id; a thing not here — it cannot tell.
         pub at: Mutex<HashMap<String, bool>>,
+        /// Its builders, when a test gives them; none — the Workshop alone.
+        pub builders: Mutex<Option<crate::router::who::BuildersNow>>,
+        /// The works it started, with the builder each was given (`system`).
+        pub built: Mutex<Vec<(String, Option<String>)>>,
+        /// The works passed to another builder.
+        pub passed: Mutex<Vec<String>>,
     }
 
     impl Shelf {
@@ -295,6 +311,7 @@ pub mod fake {
         fn listen(&self, _reports: Reporter) {}
         fn start(&self, work: &Work) -> Result<Started, String> {
             self.started.lock().unwrap().push(work.brief.clone());
+            self.built.lock().unwrap().push((work.id.clone(), work.system.clone()));
             let target = work.target.clone().unwrap_or_else(|| format!("thing-{}", work.id));
             self.put(&target, &work.title, Presence::Draft);
             Ok(Started { target, title: work.title.clone(), note: None })
@@ -341,6 +358,17 @@ pub mod fake {
         }
         fn running(&self, work: &Work) -> Option<bool> {
             self.at.lock().unwrap().get(work.target.as_deref()?).copied()
+        }
+        fn builders(&self) -> crate::router::who::BuildersNow {
+            self.builders
+                .lock()
+                .unwrap()
+                .clone()
+                .unwrap_or(crate::router::who::BuildersNow { loaded: true, list: Vec::new() })
+        }
+        fn pass<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Result<(), String>> {
+            self.passed.lock().unwrap().push(work.id.clone());
+            Box::pin(async { Ok(()) })
         }
     }
 }

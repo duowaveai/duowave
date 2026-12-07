@@ -1,7 +1,34 @@
 // Починка раскладки стола без DOM (проверка начисто 18.11, п. 47): отдельно от shell/widgets.ts, чтобы её проверял
-// panel-check.
+// panel-check. Here too, DOM-free: which desk a key names (docs/plans/widgets-apps.md, stage 2, project desks).
 
+import type { DraftView } from '../api';
+import type { Role } from './role';
 import type { DeskLayout, DeskWidget } from './widgets';
+
+/**
+ * A desk: the person's own for the panel's role (`gateway`, `helper`) or a project's (`project:<thread>`), one for
+ * everyone who sees the project.
+ */
+export type DeskKey = Role | `project:${string}`;
+
+/** The desk shown: a project's when the role is the hub's and a project is named, else the role's own. */
+export function deskKeyOf(role: Role, project?: string | null): DeskKey {
+    return role === 'gateway' && project ? `project:${project}` : role;
+}
+
+export function isProjectDesk(key: DeskKey): key is `project:${string}` {
+    return key.startsWith('project:');
+}
+
+/** The project of a project desk; null for a personal one. */
+export function threadOfDesk(key: DeskKey): string | null {
+    return isProjectDesk(key) ? key.slice('project:'.length) || null : null;
+}
+
+/** Where a draft lands: on its project's desk when it was made in a project's chat, else on the role's own. */
+export function deskOfDraft(draft: Pick<DraftView, 'project'>, role: Role): DeskKey {
+    return role === 'gateway' && draft.project ? `project:${draft.project}` : role;
+}
 
 /**
  * Плитка пакета, которую стол рисует, вместо ключа, которого у него нет (проверка начисто 18.11, п. 47): «На стол»

@@ -161,6 +161,14 @@ export default {
     journalNoted: 'Отметил',
     // Что поручать
     assignQuestion: (title: string) => `Что поручать ${title === 'Агент' ? 'агенту' : title}?`,
+    // Что поручать в Мастерской
+    buildsQuestion: (title: string) => `Какие приложения поручать ${title === 'Агент' ? 'агенту' : title}?`,
+    buildsAll: 'Все приложения',
+    buildsBig: 'Только большие',
+    buildsBigSub: 'Приложения с окном, сервисы и столы, без виджетов и карточек.',
+    buildsNamed: 'Только когда назову',
+    buildPlaces: 'Сколько строек сразу',
+    buildPlacesSub: 'Когда все места заняты, следующее приложение ждёт или уходит другому.',
     // Системы работ
     systemReady: 'готова',
     systemNotReady: 'не готова',

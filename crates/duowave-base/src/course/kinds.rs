@@ -16,8 +16,9 @@ kinds! {
         how=said, who=person-…, text: the phrase, data: channel, station, request; ref requests:<id>.";
     ANSWER = "answer" => "The hub's answer to a phrase. how=seen, who=duowave, text: the answer's start, data: request.";
     REQUEST_END = "request.end" => "A request ended. how=seen, data: status, ms, kind; ref requests:<id>.";
-    ROUTE = "route" => "«Распределитель» chose who takes a task (the hands, Thinking, an agent, a work system). \
-        how=guessed, data: executor, why.";
+    ROUTE = "route" => "«Распределитель» chose who takes a task (the hands, Thinking, an agent, a work system), or \
+        a build got its builder. how=guessed, or seen for a name or a rule's choice; data: executor, why; a build \
+        also system and text (the builder and its title), data waits, big, kind=build.";
     SENSE = "sense" => "«Чутьё» judged a phrase or a message. how=guessed, data: question, verdict, model, ms.";
     MODEL = "model" => "A model call ended. how=told (the provider's numbers), data: seat, provider, model, place, \
         tokens in and out, ms, outcome; work when it served a work; ref deals:<id>.";
@@ -37,7 +38,7 @@ kinds! {
     WORK_END = "work.end" => "A work ended. how=told, work, data: outcome (done, failed, unfinished, stopped, \
         handed), text: the result's start.";
     HANDOFF = "handoff" => "A work was handed to another system or resumed. how=seen, work: the one left, \
-        data: to_work, to_system, way (resume, brief), bytes.";
+        data: to_work, to_system, way (resume, brief, bench), bytes.";
     STEP_BEGIN = "step.begin" => "A run of a work began. how=seen, work, system, data: run, model.";
     STEP_SAYS = "step.says" => "A run said something (a line of text). how=told, work, text.";
     STEP_THINKS = "step.thinks" => "A run's retelling of its thinking. how=told, work, text.";
@@ -63,6 +64,23 @@ kinds! {
         event.";
     EXPORT_FAILED = "export.failed" => "The export could not send a batch. how=seen, who=duowave, data: status, \
         error, events.";
+    KIT_MISSING = "kit.missing" => "A draft's card named a part the kit does not have (the Workshop's check), once \
+        a draft and part. how=seen, who=duowave, work when a work builds it, text: the part and the app's title, \
+        data: part, app (its title), draft (its id), card.";
+    LOOK_PICKED = "look.picked" => "A person picked one of a draft's two looks in «Примерка». how=said, \
+        who=person-…, work when a work built it, text: the pick and the app's title, data: app (its title), draft \
+        (its id), pick (plain, dressy), use (work: made in a project's chat; home).";
+    DESK_CHANGE = "desk.change" => "A desk changed: a widget added, landed, removed, moved, made full width or \
+        normal again; an agent's card pinned or unpinned; the desk locked, unlocked, laid out again or put back. \
+        how=said (by hand) or seen (landed), who=person-… or household, data: desk (gateway, helper or \
+        project:<thread>), what, widget; agent for a pin.";
+    CARD_UPDATED = "card.updated" => "An agent updated its card pinned to a desk (`card_update` on /mcp/home). \
+        how=told, who=agent-…, data: card (its id), desk (its row); never the card.";
+    APP_UPDATE = "app.update" => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
+        system: the builder, work when a build installed it, data: app, from (null for a first install), to, by \
+        (person, builder, catalog, bundled).";
+    APP_OFFER = "app.offer" => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
+        who=duowave, data: app, what (fix, look, remove), why, night.";
     LOG_DROPPED = "log.dropped" => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }

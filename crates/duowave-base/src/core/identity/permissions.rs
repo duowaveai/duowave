@@ -48,6 +48,9 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     // with the key's own view.
     ("agent.timers", "Агенту: ставить себе напоминания и следить за чем-то по расписанию"),
     ("agent.memory", "Агенту: читать и пополнять память дома"),
+    // The Workshop's bench `/mcp/workshop` for a builder (docs/plans/widgets-apps.md, §10): it writes and checks drafts,
+    // the install stays the owner's.
+    ("agent.build", "Агенту: строить приложения в Мастерской, без установки"),
 ];
 
 pub const STATION_VIEW: &str = "station.view";
@@ -78,6 +81,7 @@ pub const AGENT_MODEL: &str = "agent.model";
 pub const AGENT_SERVERS: &str = "agent.servers";
 pub const AGENT_TIMERS: &str = "agent.timers";
 pub const AGENT_MEMORY: &str = "agent.memory";
+pub const AGENT_BUILD: &str = "agent.build";
 
 /// The use of a capability: by voice through the router, or as the model's tool.
 pub fn use_of(capability: CapabilityName) -> String {
@@ -148,5 +152,6 @@ mod tests {
         assert!(!covers("use:music", "use:radio"));
         assert!(is_grant(AGENT_MODEL) && is_grant("agent.*"));
         assert!(covers("agent.*", AGENT_MODEL));
+        assert!(is_grant(AGENT_BUILD) && covers("agent.*", AGENT_BUILD) && covers("*", AGENT_BUILD));
     }
 }

@@ -324,7 +324,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:mach|erstell|baue|bau|zeichne|schreib|schreibe) (?:mir |uns )?(?:ein |eine |einen )?(?:neues |neue |neuer |neuen )?(?P<what>widget|skill|plugin|spiel|quiz|theme|app)(?: (?P<ask>.+))?$"
+        "^(?:mach|erstell|baue|bau|zeichne|schreib|schreibe) (?:mir |uns )?(?:ein |eine |einen )?(?:neues |neue |neuer |neuen )?(?P<what>widget|skill|plugin|spiel|quiz|theme)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -540,6 +540,18 @@
       "same": "Diese Arbeit läuft schon bei {system}.",
       "no_folder": "Diese Arbeit ist in keinem Arbeitsordner. Nur {system} kann sie fortsetzen.",
       "lessons": "Was wir über diesen Ordner wissen:"
+    },
+    "build": {
+      "started": "„{title}“: {builder} baut es. Ich sage Bescheid, wenn es fertig ist.",
+      "busy": "{builder}: alle Plätze sind belegt. „{title}“ beginnt nach „{after}“.",
+      "later": "{builder} kann gerade nicht bauen. „{title}“ beginnt, sobald es geht.",
+      "gone": "{builder} ist nicht mehr verbunden. Wer baut, wird jetzt automatisch gewählt.",
+      "handed": "„{title}“ baut jetzt {builder}.",
+      "same": "„{title}“ baut schon {builder}.",
+      "no_builder": "{name} baut nicht in der Werkstatt.",
+      "updated": "„{title}“: die neue Version ist schon auf dem Tisch.",
+      "workshop_names": ["werkstatt", "die werkstatt", "der werkstatt"],
+      "workshop_to": "die Werkstatt"
     }
   },
   "store": {
@@ -623,6 +635,9 @@
         "^(?:(?:öffne|offne|zeig(?: mir)?|geh(?: zurück)?(?: auf)?|zurück|zurueck) )?(?:den |meinen )?tisch$"
       ]
     ],
+    "desk": [
+      "^(?:(?:öffne|offne|zeig(?: mir)?|geh(?: zurück)?(?: auf| zu)?|zurück zu|zurueck zu) )?(?:den )?tisch (?:des |der |vom |von |für |fuer )?(?:projekts |projektes |projekt )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "Das Projekt „{title}“ ist angelegt: eigener Chat, Ordner und regelmäßige Aufgaben.",
       "exists": "Ein Projekt „{title}“ gibt es schon.",
@@ -641,7 +656,8 @@
         ["projects", "deine Projekte"],
         ["desk", "den Tisch"]
       ],
-      "no_panel": "Das Panel ist gerade nicht offen."
+      "no_panel": "Das Panel ist gerade nicht offen.",
+      "desk_opened": "Den Tisch „{title}“ geöffnet."
     }
   },
   "files": {
@@ -666,6 +682,7 @@
     "chat.places.chat": ["öffne den chat", "chat"],
     "chat.places.projects": ["zeig mir meine projekte"],
     "chat.places.desk": ["geh auf den tisch", "tisch"],
+    "chat.desk": ["öffne den tisch des projekts umzug", "zeig mir den tisch von umzug"],
     "store.open": ["öffne den laden", "geh zu google play"],
     "store.install": ["installiere die app neuigkeiten", "hol die news aus dem laden"],
     "store.character": ["installiere die figur arthur"],

@@ -93,19 +93,26 @@ first.
 |---|---|---|
 | Requests | `phrase` (`who` the person or `household`, at the request's start), `answer`, `request.end` (`ref` to `requests`) | `crates/duowave-ears/src/requests/service.rs` |
 | Router | `model` (seat, provider, model, place, tokens, ms, outcome; `ref` to `model_deals`) | `crates/duowave-brain/src/router/deals.rs` |
-| «Чутьё» | `sense` (`how` = `guessed`; `ref` to `sense_journal`) | `crates/duowave-sense/src/sense/journal.rs` |
+| «Чутьё» | `sense` (`how` = `guessed`; data `question`: route, speak, shape or command, `pick`, `p`, `by`, `ms`, `acted`, `about`, `detail` (cut to 1 KB: `shape`'s recipe, missing parts, set and data, `command`'s name); `ref` to `sense_journal`) | `crates/duowave-sense/src/sense/journal.rs` |
 | «Распределитель» | `route` (`guessed` unless the executor was named) | `crates/duowave-brain/src/inbox/worker.rs` |
+| Who builds | `route` for a build (`seen`: the choice is a rule's; `system` the builder, `text` its title; data `executor`, `why`: named, project, setting or auto, `waits`, `big`, `kind`: build), at each choice and hand-over | `crates/duowave-brain/src/talk/builds.rs` |
 | Inbox | `inbox.in`, `inbox.taken` | `crates/duowave-brain/src/inbox/mod.rs` |
 | Outbox | `outbox.sent`, `outbox.held` | `crates/duowave-brain/src/outbox/mod.rs` |
 | Works | `work.start`, `work.state`, `work.question`, `work.answer`, `work.end` | `crates/duowave-brain/src/talk/layer.rs` (`course_event`) |
-| Handoff | `handoff` (`to_work`, `to_system`, `way`: resume or brief, `bytes`); the brief is read from the log | `crates/duowave-brain/src/talk/handoff.rs` |
+| Handoff | `handoff` (`to_work`, `to_system`, `way`: resume or brief, `bytes`); the brief is read from the log. A build passed to another builder: the same work, `way` bench, `from_system`, `bytes` 0 | `crates/duowave-brain/src/talk/handoff.rs`, `crates/duowave-brain/src/talk/builds.rs` (`hand_build`) |
 | Work systems | `step.says` from a system's line (a repeat of the work's last line is skipped), `step.limit` from its limit | `crates/duowave-brain/src/talk/systems.rs` (`heard`) |
-| Bus | `bus.call` (who to whom, outcome, never the letter; `ref` to `bus_journal`) | `crates/duowave-rights/src/rights/journal.rs` |
+| Bus | `bus.call` (who to whom, outcome, never the letter; `ref` to `bus_journal`); apps' calls of the home's MCP connections (`mcp/<id>`) too | `crates/duowave-rights/src/rights/journal.rs`; the provider `crates/duowave-apps/src/bus/providers/mcp.rs` |
 | Runs of our runner and the systems | `step.*` from each `Step` (names, paths, commands, `ok`; never outputs or diffs; `ref` to `steps:<work>/<n>#<seq>`) | `crates/duowave-pc/src/works/events.rs`, `runner.rs` |
 | Claude Code by hand | `step.*` from its hooks (PreToolUse, PostToolUse, PostToolUseFailure), `work.answer`, `step.end` | `crates/duowave-pc/src/works/plugs/claude/course.rs` |
 | Command plug | `step.says` from its status lines | `crates/duowave-pc/src/works/plugs/command.rs` |
 | Watch rules | `rule` (the rule, its action: mark, ask, stop) | `crates/duowave-pc/src/works/watch/` |
 | Export | `export.failed` (at most once in 10 minutes) | `crates/duowave-pc/src/works/export.rs` |
+| Workshop's check | `kit.missing` (each part a draft's card names and the kit lacks, once a draft; `who` duowave; data `part`, `app` (the title), `draft` (the id), `card`) | `crates/duowave-apps/src/plugins/workshop/mod.rs` (`Workshop::check`) |
+| «Примерка»'s two looks | `look.picked` (`who` the person; data `app` (the title), `draft` (the id), `pick`: plain or dressy, `use`: work when the draft was made in a project's chat, else home); the builder's line of the home's taste reads each draft's last pick | `crates/duowave-apps/src/plugins/workshop/mod.rs` (`Workshop::pick_look`, route `look` in `workshop/routes.rs`), `workshop/home.rs` (`taste`) |
+| App updates | `app.update` (`who` the person or duowave; `system` the builder; `work` when a build installed it; data `app`, `from`, `to`, `by`: person, builder, catalog or bundled) | `crates/duowave-apps/src/plugins/controller.rs` (`PluginHost::note_update`), called by `workshop/mod.rs` (`install_draft`) and `catalog.rs`; `bundled.rs` (`lay_out`) writes its own when a new version is laid beside an older one; a system package's newer signed version from the catalog (`by` catalog, `who` duowave; `PackageCatalog::update_shelf`) |
+| The night's «Приложения» | `app.offer` (`who` duowave; data `app`, `what`: fix, look or remove, `why`, `night`) | `crates/duowave-apps/src/plugins/night.rs` |
+| The desk | `desk.change` (data `desk`, `what`, `widget`; `what` `pin` or `unpin` with `agent` for an agent's card pinned or taken away) | `gateway/src/panel/desk.rs` (`write`, `reset`, `pin`, `unpin`); the diff in `crates/duowave-brain/src/talk/desks.rs` (`changes`) |
+| Pinned agents' cards | `card.updated` (`who` the agent, `agent-<key id>`; how=told; data `card` (its id), `desk` (its row); never the card) | `crates/duowave-apps/src/mcp/home_line.rs` (`card_update`) |
 | Memory | `memory.change` (never the record's text) | `crates/duowave-brain/src/memory/service.rs` |
 | Lessons of folders | `lesson.proposed`, `lesson.review`, `lesson.used` | `crates/duowave-brain/src/memory/lessons.rs` |
 | The night's «Уроки работ» | `lesson.proposed` (reads `work.*`, `handoff`, `rule`, failed and limited steps) | `crates/duowave-brain/src/sleep/work_lessons.rs` |

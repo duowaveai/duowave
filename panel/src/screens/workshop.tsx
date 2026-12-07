@@ -12,6 +12,7 @@ import {
     AgentJob,
     AgentStep,
     BrainView,
+    BuildersView,
     CheckReport,
     DraftView,
     InstallPlan,
@@ -74,6 +75,8 @@ import { HistoryCard, HistoryRoomLine } from './history';
 import { CodeEditor } from '../ui/code-editor';
 import { byMode, device, examplePhrase } from '../words';
 import '../kit/areas/windows.css';
+import { builderBusy, pickedBuilder } from './builders-model';
+import { RadioRows } from './connectors';
 
 const PREVIEW = 'workshop.preview';
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
@@ -107,6 +110,73 @@ function takeTeaching(draft: string): string {
     const task = teaching.get(draft) ?? '';
     teaching.delete(draft);
     return task;
+}
+
+/** «Кто строит» as the gateway has it now, read again on the home's changes. */
+function useBuilders(): [BuildersView | null, (view: BuildersView) => void] {
+    const version = useSettledVersion();
+    const [view, setView] = useState<BuildersView | null>(null);
+    useEffect(() => {
+        const abort = new AbortController();
+        api.builders(abort.signal)
+            .then((fresh) => !abort.signal.aborted && setView(fresh))
+            .catch(() => undefined);
+        return () => abort.abort();
+    }, [version]);
+    return [view, setView];
+}
+
+/**
+ * «Кто строит» (docs/plans/widgets-apps.md, decision 13): «Автоматически», the Workshop, then the other builders in the
+ * automatic order, a busy one marked. Only an admin changes it.
+ */
+function WhoBuilds() {
+    const t = tr.workshop;
+    const [view, setView] = useBuilders();
+    const [busy, setBusy] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    if (!view) return null;
+    const workshop = view.builders.filter((builder) => builder.kind === 'workshop');
+    const others = view.builders.filter((builder) => builder.kind !== 'workshop');
+    const pick = (id: string) => {
+        setBusy(true);
+        setError(null);
+        api.setBuilds(id === '' ? null : id)
+            .then(setView)
+            .catch((e) => setError(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <Section title={t.buildsTitle}>
+            {view.gone && <Note>{t.buildsGone(view.gone.title)}</Note>}
+            <RadioRows
+                legend={<span class="k-hide">{t.buildsTitle}</span>}
+                value={pickedBuilder(view)?.id ?? ''}
+                disabled={busy || !isAdmin()}
+                onChange={pick}
+                options={[
+                    { value: '', title: t.buildsAuto, sub: t.buildsAutoSub },
+                    ...[...workshop, ...others].map((builder) => ({
+                        value: builder.id,
+                        title: builderBusy(builder) ? `${builder.title} ${t.buildsBusy}` : builder.title,
+                        sub: builder.ready ? undefined : builder.why,
+                    })),
+                ]}
+            />
+            {error && (
+                <Note tone="danger">
+                    <span role="alert">{error}</span>
+                </Note>
+            )}
+        </Section>
+    );
+}
+
+/** «Строит: …» for those who see the Workshop without changing it. */
+function BuildsNow() {
+    const [view] = useBuilders();
+    if (!view) return null;
+    return <p class="k-sub">{tr.workshop.buildsNow(pickedBuilder(view)?.title ?? null)}</p>;
 }
 
 /** Черновики и новый черновик. */
@@ -156,6 +226,7 @@ function DraftList({ drafts, onOpen, onMade }: { drafts: DraftView[]; onOpen: (i
     return (
         <>
             <PageHead title={tr.workshop.title} lead={tr.workshop.draftsAbout} />
+            <WhoBuilds />
             <Section title={tr.workshop.drafts} aside={drafts.length > 0 ? String(drafts.length) : undefined}>
                 {drafts.length === 0 ? (
                     <p class="k-sub">{tr.workshop.draftsEmpty}</p>
@@ -1775,7 +1846,13 @@ export function WorkshopScreen() {
     useEffect(() => {
         if (isAdmin()) void read();
     }, [version]);
-    if (!isAdmin()) return <Note>{tr.workshop.adminOnly}</Note>;
+    if (!isAdmin())
+        return (
+            <>
+                <Note>{tr.workshop.adminOnly}</Note>
+                <BuildsNow />
+            </>
+        );
     return (
         <>
             {error && (

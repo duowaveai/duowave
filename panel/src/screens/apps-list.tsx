@@ -28,6 +28,9 @@ import '../kit/areas/apps.css';
 
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
 
+/** What the list of apps shows: not a character, a theme or «Рецепты», each chosen or kept elsewhere. */
+const isApp = (kind?: PackageKind | null): boolean => kind !== 'character' && kind !== 'theme' && kind !== 'recipes';
+
 /** The glyph of what has no picture of its own: a character, a theme, an agent. */
 const KIND_GLYPHS: Partial<Record<PackageKind, KIcon>> = { character: KCharacter, theme: KPalette, agent: KAgent };
 
@@ -121,7 +124,8 @@ export function AppsList({ extra }: { extra: Array<{ key: string; title: string 
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
     const station = installed?.placement === 'station' || installed?.placement === 'stationServer';
     // Персонажи и темы — не приложения: их выбирают в «Персонаже» и в «Оформлении» (docs/plans/menu-scheme.md).
-    const all = (installed?.packages ?? []).filter((entry) => entry.kind !== 'character' && entry.kind !== 'theme');
+    // «Рецепты» are not one either: data the builders read, always on (docs/plans/widgets-apps.md, §3).
+    const all = (installed?.packages ?? []).filter((entry) => isApp(entry.kind));
     const widgetsOf = (id: string): DeskWidget[] => widgets.filter((widget) => widget.plugin === `package.${id}`);
     const onDeskOf = (id: string): boolean => widgetsOf(id).some((widget) => onDesk(widget, layout));
     const asked = query.trim().toLowerCase();
@@ -401,7 +405,7 @@ function OtherDevices() {
     return (
         <>
             {others.map((place) => {
-                const apps = (answer?.apps ?? []).filter((app) => app.place.device === place.device && app.kind !== 'character' && app.kind !== 'theme');
+                const apps = (answer?.apps ?? []).filter((app) => app.place.device === place.device && isApp(app.kind));
                 return (
                     <Section key={place.device} title={tr.apps.onDevice(place.name)} group>
                         {!place.reached ? (

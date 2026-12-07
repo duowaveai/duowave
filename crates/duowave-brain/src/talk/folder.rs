@@ -712,7 +712,7 @@ pub(super) fn way_said(pack: &super::pack::Pack, task: &str) -> (Option<String>,
 }
 
 /// The answers of a question in a row: «Подождать, остановить или передать bb».
-fn choices(words: &FolderWords, all: Vec<String>) -> String {
+pub(super) fn choices(words: &FolderWords, all: Vec<String>) -> String {
     match all.split_last() {
         Some((last, rest)) if !rest.is_empty() => format!("{}{}{last}", rest.join(", "), words.choice_or),
         Some((last, _)) => last.clone(),

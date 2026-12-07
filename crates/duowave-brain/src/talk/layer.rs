@@ -107,6 +107,8 @@ pub struct TalkLayer {
     hand_off: OnceLock<HandOff>,
     /// What «Распределитель» did with a device's last phrase, once it decided (R3).
     beside: OnceLock<BesideOf>,
+    /// «Распределитель» as the shapes' desk (shape.rs): its verdict, a shape named, the answer to «Делать?».
+    pub(super) shapes: OnceLock<std::sync::Weak<dyn super::shape::ShapeDesk>>,
 }
 
 /// What «Распределитель» says of Thinking's `work_start` with no folder (docs/plans/always-on.md, R1).
@@ -134,10 +136,22 @@ pub enum Beside {
     Begun(String),
     /// It asks the person in the chat «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» (these words): the question is the answer.
     Asked(String),
+    /// A command no pattern took was done («Чутьё» `command`): these words are the answer, none for a panel's action.
+    Took(String),
+}
+
+/// Who waits for «Распределитель» (docs/plans/widgets-apps.md, stage 3): Thinking's first word waits for the route
+/// only, never for `shape`; what begins a thing (the reader, `work_start`) waits for `shape` too, at most its deadline;
+/// a tool that sets a timer waits as before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    Word,
+    Start,
+    Tool,
 }
 
 /// The hook «Распределитель» gives the layer: what it did with a device's last phrase, waited for while it decides.
-pub type BesideOf = Arc<dyn Fn(&str) -> futures::future::BoxFuture<'static, Beside> + Send + Sync>;
+pub type BesideOf = Arc<dyn Fn(&str, Gate) -> futures::future::BoxFuture<'static, Beside> + Send + Sync>;
 
 /// A tool's answer while the person is asked whether to give the phrase's task away: the model's words, never said.
 pub const NOT_STARTED: &str = "Not started: the person is asked in the chat whether to give this task to the agent. \
@@ -198,6 +212,7 @@ impl TalkLayer {
             outbox: OnceLock::new(),
             hand_off: OnceLock::new(),
             beside: OnceLock::new(),
+            shapes: OnceLock::new(),
         });
         // A question nobody answered in its time ends silent: the work's question says so, and waits.
         let me = Arc::downgrade(&layer);
@@ -382,9 +397,9 @@ impl TalkLayer {
 
     /// What «Распределитель» did with the device's last phrase: waited for while it still decides, at most its own
     /// deadline. With no «Распределитель», nothing.
-    pub async fn beside(&self, device: &str) -> Beside {
+    pub async fn beside(&self, device: &str, gate: Gate) -> Beside {
         match self.beside.get() {
-            Some(beside) => beside(device).await,
+            Some(beside) => beside(device, gate).await,
             None => Beside::Free,
         }
     }
@@ -549,15 +564,30 @@ impl TalkLayer {
         let mut waiting = self.works.all(None, Some(WorkState::Queued));
         waiting.sort_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)));
         for work in waiting {
-            match self.works.may_start_kind(&work.kind, &work.origin, work.again, now_ms()) {
+            // A desk's widget after the first waits for the one before, and holds nothing back (shape.rs).
+            let follows = super::shape::follows(&work.brief);
+            if follows && self.waits_for_its_turn(&work) {
+                continue;
+            }
+            match self.works.may_start_kind(&work.kind, &work.origin, work.again || follows, now_ms()) {
                 Ok(()) => {
+                    // A thing's build starts when its builder is free, or the choice made again starts it
+                    // (builds.rs).
+                    let work = if work.kind == APP && work.executor == super::works::WORKSHOP {
+                        match self.build_leaves_queue(&work) {
+                            Some(work) => work,
+                            None => continue,
+                        }
+                    } else {
+                        work
+                    };
                     let id = work.id.clone();
                     if let Err(refusal) = self.launch(work) {
                         tracing::warn!(target: "talk", "work {id} could not leave the queue: {refusal:?}");
                     }
                 }
                 Err(super::works::Refused::TooSoon(wait)) => self.later(wait),
-                // Two at once: a work's end moves the queue.
+                // A work in a folder at a time: a work's end moves the queue.
                 Err(_) => {}
             }
         }
@@ -931,6 +961,14 @@ impl TalkLayer {
                         self.told(&twin, "closed");
                     }
                 }
+                // A build put on the desk at once (the full mode) is told in one line: «…: новая версия уже на столе.»
+                let line = match line {
+                    None if state == WorkState::Done && work.kind == super::works::APP => {
+                        let title = title.clone().unwrap_or_else(|| work.title.clone());
+                        Some(pack::fill(pack::of(self.lang_of_work(work)).work.build.updated, &[("title", &title)]))
+                    }
+                    line => line,
+                };
                 let changed = self.works.update(&work.id, |work| {
                     work.state = state;
                     if let Some(line) = line {
@@ -947,6 +985,11 @@ impl TalkLayer {
                 // A run that ended with something to say: its line, its question, said where it was asked.
                 if matches!(state, WorkState::Ready | WorkState::Unfinished | WorkState::Failed) {
                     self.finished(work);
+                } else if state == WorkState::Done && work.result.is_some() {
+                    // Done by itself with its line (a new version put on the desk at once, the full mode): said,
+                    // nothing asked.
+                    self.told(&work, "done");
+                    self.ready_aloud(&work);
                 } else {
                     self.told(&work, state.as_str());
                 }

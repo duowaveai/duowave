@@ -1,6 +1,7 @@
 //! The workshop over HTTP: `/api/v1/workshop/…` for the panel's «Мастерская», and `/mcp/workshop` — the same tools as
 //! an MCP server (streamable HTTP, JSON answers) for Claude Code. All of it is the admin's at home: a draft is code that
-//! runs in the gateway once installed. The agent's chat streams as server-sent events, like «Спросить мозг».
+//! runs in the gateway once installed. The MCP server is a builder's bench too: a key with `agent.build` writes and
+//! checks drafts, never installs. The agent's chat streams as server-sent events, like «Спросить мозг».
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Instant;
@@ -21,9 +22,11 @@ use super::activity::{Job, Step};
 use super::agent::{self, ChatStep};
 use super::{CheckReport, DraftView, InstallPlan, InstallReport, PhraseReport, RunReport, Trying};
 use crate::characters::CharactersService;
+use crate::core::identity::permissions::AGENT_BUILD;
+use crate::core::identity::PrincipalKind;
 use crate::dialog::brain::BrainService;
 use crate::dialog::DialogService;
-use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses};
+use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::plugins::history::{Author, Who};
 use crate::plugins::routes::admin;
 use crate::plugins::workshop::Workshop;
@@ -58,6 +61,7 @@ pub fn routes<S: crate::plugins::RouteNeeds>() -> Router<S> {
         .route("/api/v1/workshop/drafts/{id}/park", post(park))
         .route("/api/v1/workshop/make", post(make))
         .route("/api/v1/workshop/drafts/{id}/preview", post(preview))
+        .route("/api/v1/workshop/drafts/{id}/look", post(look))
         .route("/panel-preview/{token}/{file}", get(preview_file))
         .route("/mcp/workshop", post(mcp).get(mcp_get))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
@@ -116,11 +120,34 @@ async fn remove(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): P
     Ok(ok(json!({ "deleted": true })))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct LookBody {
+    /// «Просто, в теме» (`plain`) or «Нарядно» (`dressy`).
+    pub pick: String,
+}
+
+/// «Примерка»'s pick of a draft's two looks (docs/plans/widgets-apps.md, §2): its cards in the theme or with their own
+/// look. The draft as `GET …/drafts/{id}` gives it.
+pub async fn look(
+    Uses(workshop): Uses<Arc<Workshop>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<LookBody>,
+) -> ApiResult<DraftView> {
+    let actor = admin(&caller)?;
+    let plain = match body.pick.as_str() {
+        "plain" => true,
+        "dressy" => false,
+        _ => return Err(ApiError::field("pick", crate::tr!("plain или dressy"))),
+    };
+    Ok(ok(workshop.pick_look(&id, plain, actor.as_ref())?))
+}
+
 /// The draft's panel part to look at before installing (docs/plans/desk.md, stage 5): an address with a token.
 async fn preview(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
     admin(&caller)?;
-    let (module, styles) = workshop.preview(&id)?;
-    Ok(ok(json!({ "module": module, "styles": styles })))
+    let preview = workshop.preview(&id)?;
+    Ok(ok(json!({ "module": preview.module, "styles": preview.styles, "window": preview.window })))
 }
 
 /// The previewed file: JavaScript or CSS, only from this gateway's own panel (the panel's content policy).
@@ -129,9 +156,25 @@ pub async fn preview_file(
     Path((token, file)): Path<(String, String)>,
 ) -> Result<axum::response::Response, ApiError> {
     use axum::response::IntoResponse;
-    let text = workshop.preview_file(&token, &file).ok_or_else(|| ApiError::not_found("Not Found"))?;
-    let kind = if file.ends_with(".css") { "text/css; charset=utf-8" } else { "text/javascript; charset=utf-8" };
+    let (id, text) = workshop.preview_file(&token, &file).ok_or_else(|| ApiError::not_found("Not Found"))?;
     use axum::http::header;
+    // A draft's HTML window: served as an installed app's (plugins/routes.rs, `app_window_page`), its policy of no
+    // network on it, never across origins.
+    if file == crate::plugins::app_window::FILE {
+        let (page, policy) = crate::plugins::app_window::served(&text, &id, "draft");
+        let policy = axum::http::HeaderValue::from_str(&policy).map_err(ApiError::internal)?;
+        return Ok((
+            [
+                (header::CONTENT_TYPE, axum::http::HeaderValue::from_static("text/html; charset=utf-8")),
+                (header::CACHE_CONTROL, axum::http::HeaderValue::from_static("no-store")),
+                (header::X_CONTENT_TYPE_OPTIONS, axum::http::HeaderValue::from_static("nosniff")),
+                (header::CONTENT_SECURITY_POLICY, policy),
+            ],
+            page,
+        )
+            .into_response());
+    }
+    let kind = if file.ends_with(".css") { "text/css; charset=utf-8" } else { "text/javascript; charset=utf-8" };
     // An app's window is a sandboxed frame of no origin (docs/plans/bus.md, «Окошки»): it imports the draft's part
     // across origins, like an installed app's (plugins/routes.rs, `panel_file`). The address carries a short-lived
     // random token; the file is the draft's panel code, no secret in it.
@@ -561,14 +604,44 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
+/// Who calls the bench: the admin with every tool, or a builder (docs/plans/widgets-apps.md, §10).
+enum Bench {
+    Admin,
+    /// A key with `agent.build`: its name, and the draft it is bound to when it is a build's own key.
+    Builder {
+        name: String,
+        scope: Option<String>,
+    },
+}
+
+/// The admin first (the full set, as before); else a key with the right to build, from the home network. Anyone else
+/// hears 401 or 403.
+fn bench_caller(caller: &Caller, workshop: &Workshop) -> Result<Bench, ApiError> {
+    let admin_refused = match admin(caller) {
+        Ok(_) => return Ok(Bench::Admin),
+        Err(refused) => refused,
+    };
+    caller.zone_at_least(Zone::Home)?;
+    let principal = caller.permitted(AGENT_BUILD)?;
+    if principal.kind != PrincipalKind::ApiKey {
+        return Err(admin_refused);
+    }
+    Ok(Bench::Builder { name: principal.name.clone(), scope: workshop.build_of_key(&principal.id) })
+}
+
 /// The workshop as an MCP server: `initialize`, `tools/list`, `tools/call`, `ping`. The admin's key (a panel key with
-/// the right to plugins) goes in `Authorization: Bearer`.
+/// the right to plugins) goes in `Authorization: Bearer` and gets every tool; a builder's key (`agent.build`) gets the
+/// bench without the install, and a build's own key only its draft.
 pub async fn mcp(
     Uses(workshop): Uses<Arc<Workshop>>,
     caller: Caller,
     Body(request): Body<Value>,
 ) -> Result<Response, ApiError> {
-    admin(&caller)?;
+    let bench = bench_caller(&caller, &workshop)?;
+    let scope = match &bench {
+        Bench::Builder { scope, .. } => scope.clone(),
+        Bench::Admin => None,
+    };
     let id = request.get("id").cloned().unwrap_or(Value::Null);
     let method = request.get("method").and_then(Value::as_str).unwrap_or_default();
     // A notification has no id and gets no answer.
@@ -591,7 +664,11 @@ pub async fn mcp(
         }
         "ping" => rpc_result(&id, json!({})),
         "tools/list" => {
-            let tools: Vec<Value> = agent::tools(true)
+            let tools = match bench {
+                Bench::Admin => agent::tools(true),
+                Bench::Builder { .. } => agent::builder_tools(scope.is_none()),
+            };
+            let tools: Vec<Value> = tools
                 .into_iter()
                 .map(|tool| json!({ "name": tool.name, "description": tool.description, "inputSchema": tool.parameters }))
                 .collect();
@@ -600,11 +677,27 @@ pub async fn mcp(
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             let arguments = params.get("arguments").and_then(Value::as_object).cloned().unwrap_or_default();
-            let draft = arguments.get("draft").and_then(Value::as_str).unwrap_or_default().to_string();
-            let (text, failed) = agent::run_tool(&workshop, &draft, name, &arguments).await;
-            // Claude Code's saves are steps of the draft's history, as the panel's by hand.
+            // A build's own key names no draft: its tools take none.
+            let draft = arguments
+                .get("draft")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .or_else(|| scope.clone())
+                .unwrap_or_default();
+            let (text, failed, author) = match &bench {
+                Bench::Admin => {
+                    let (text, failed) = agent::run_tool(&workshop, &draft, name, &arguments).await;
+                    (text, failed, Author { who: Who::Mcp, name: None, via: Some("mcp".into()) })
+                }
+                Bench::Builder { name: who, scope } => {
+                    let (text, failed) =
+                        agent::run_builder_tool(&workshop, &draft, name, &arguments, scope.as_deref()).await;
+                    (text, failed, Author { who: Who::Mcp, name: Some(who.clone()), via: Some("builder".into()) })
+                }
+            };
+            // The saves of Claude Code and of a builder are steps of the draft's history, as the panel's by hand.
             if !failed && matches!(name, "write_file" | "append_file" | "edit_file" | "delete_file") {
-                workshop.hand_edited(&draft, Author { who: Who::Mcp, name: None, via: Some("mcp".into()) });
+                workshop.hand_edited(&draft, author);
             }
             rpc_result(&id, json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
         }
@@ -613,4 +706,204 @@ pub async fn mcp(
     let mut response = axum::Json(answer).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::PluginsConfig;
+    use crate::core::availability::Placement;
+    use crate::core::events::EventBus;
+    use crate::core::identity::principal::{api_key_principal, user_principal, Principal, Restrictions};
+    use crate::core::identity::Role;
+    use crate::plugins::controller::PluginsDeps;
+    use crate::plugins::quickjs::QuickJs;
+    use crate::plugins::PluginHost;
+    use crate::skills::media::sources::MediaSources;
+    use crate::storage::Db;
+
+    /// The gateway around the handler: the caller is given, never read from a key.
+    struct Gateless;
+
+    impl crate::platform::http::Gate for Gateless {
+        fn home_networks(&self) -> &[String] {
+            &[]
+        }
+        fn panel_remote(&self) -> bool {
+            false
+        }
+        fn peer_key(&self) -> Option<&str> {
+            None
+        }
+        fn knows_person(&self, _id: &str) -> bool {
+            false
+        }
+        fn authenticate(&self, _authorization: Option<&str>) -> Result<Option<Principal>, ApiError> {
+            Ok(None)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    fn workshop(dir: &std::path::Path) -> Arc<Workshop> {
+        let db = Arc::new(Db::memory());
+        let events = EventBus::new();
+        let host = PluginHost::new(PluginsDeps {
+            config: PluginsConfig {
+                packages_dir: dir.join("packages"),
+                disabled: false,
+                idle_unload_s: 600,
+                feed_url: None,
+                catalog_dir: dir.join("packages-catalog"),
+                dev_dir: dir.join("packages-dev"),
+                catalog_key: None,
+                reserve_mb: Some(40),
+                storage_reserve_mb: Some(15),
+                pressure_action: crate::plugins::budget::PressureAction::Sleep,
+                bundled: false,
+                schedules: true,
+                node_dir: std::path::PathBuf::from("node"),
+                own_node: None,
+                node_mirror: None,
+                mirrors: None,
+            },
+            db: db.clone(),
+            settings: Arc::new(SettingsService::new(db, events.clone())),
+            events,
+            media: MediaSources::new(Vec::new()),
+            placement: Arc::new(|| Placement::Pc),
+            runtime: Arc::new(QuickJs),
+            memory: crate::plugins::budget::fake::plenty(),
+            gauge: Default::default(),
+            bundled: Vec::new(),
+            player: None,
+            watch: None,
+            home: None,
+            gateway_url: "http://127.0.0.1:9".into(),
+            services: None,
+            secrets: Arc::new(SecretsService::new(Arc::new(Db::memory()), None).unwrap()),
+        });
+        Workshop::new(dir.join("packages-dev"), host)
+    }
+
+    /// A JSON-RPC call to the bench as this principal: the answer's result, or the refusal's status.
+    async fn call(
+        workshop: &Arc<Workshop>,
+        who: Option<&Principal>,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, u16> {
+        let caller = Caller::local(Arc::new(Gateless), who.cloned());
+        let request = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+        let response =
+            mcp(Uses(workshop.clone()), caller, Body(request)).await.map_err(|error| error.status.as_u16())?;
+        let body = axum::body::to_bytes(response.into_body(), 1 << 20).await.unwrap();
+        let answer: Value = serde_json::from_slice(&body).unwrap();
+        Ok(answer["result"].clone())
+    }
+
+    /// docs/plans/widgets-apps.md, stage 6: a draft with only `window.html` is previewed as a window; its page comes
+    /// by the token with the policy of no network and without leave to be read across origins.
+    #[tokio::test]
+    async fn a_drafts_html_window_is_previewed_under_its_policy() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        let id = workshop.new_draft_id(None).unwrap();
+        workshop.create(&id, Some("plugin"), Some("Список"), None).unwrap();
+        assert_eq!(
+            workshop.preview(&id).unwrap_err().message,
+            "В черновике нет ни panel.js, ни window.html. Показывать нечего."
+        );
+        assert!(super::super::draft_path("window.html").is_ok());
+        std::fs::write(workshop.dir().join(&id).join("window.html"), "<p>Список</p>").unwrap();
+        let preview = workshop.preview(&id).unwrap();
+        assert_eq!((preview.module.as_deref(), preview.styles.as_deref()), (None, None));
+        let window = preview.window.unwrap();
+        let token = window.trim_start_matches("/panel-preview/").trim_end_matches("/window.html").to_string();
+        assert_eq!(window, format!("/panel-preview/{token}/window.html"));
+        let response =
+            preview_file(Uses(workshop.clone()), Path((token.clone(), "window.html".to_string()))).await.unwrap();
+        let headers = response.headers();
+        let policy = headers[axum::http::header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+        assert!(policy.contains("connect-src 'none'") && policy.contains("default-src 'none'"), "{policy}");
+        assert_eq!(headers[axum::http::header::CONTENT_TYPE], "text/html; charset=utf-8");
+        assert!(headers.get(axum::http::header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let page = String::from_utf8(body.to_vec()).unwrap();
+        assert!(page.ends_with("<p>Список</p>") && page.contains("window.duowave"), "{page}");
+        assert!(preview_file(Uses(workshop), Path((token, "backend.js".into()))).await.is_err());
+    }
+
+    fn names(listed: &Value) -> Vec<String> {
+        listed["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
+    }
+
+    /// docs/plans/widgets-apps.md, §10: a key with `agent.build` writes and checks drafts and never installs; the admin
+    /// keeps every tool; a key without the right is refused; a build's own key works only on its draft.
+    #[tokio::test]
+    async fn a_builder_s_key_builds_and_never_installs() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        let cafe = workshop.new_draft_id(None).unwrap();
+        workshop.create(&cafe, Some("plugin"), Some("Кофейня"), None).unwrap();
+        let bar = workshop.new_draft_id(None).unwrap();
+        workshop.create(&bar, Some("plugin"), Some("Бар"), None).unwrap();
+
+        let admin = user_principal("u1", "Администратор", Role::Admin, None);
+        let all = names(&call(&workshop, Some(&admin), "tools/list", json!({})).await.unwrap());
+        for tool in agent::OWNER_ONLY {
+            assert!(all.iter().any(|name| name == tool), "the admin has {tool}");
+        }
+
+        let cook = api_key_principal("k1", "Повар", &[AGENT_BUILD.to_string()]);
+        let listed = call(&workshop, Some(&cook), "tools/list", json!({})).await.unwrap();
+        let building = names(&listed);
+        assert_eq!(building.len(), all.len() - agent::OWNER_ONLY.len(), "{building:?}");
+        for tool in agent::OWNER_ONLY {
+            assert!(!building.iter().any(|name| name == tool), "no {tool} for a builder");
+            let called =
+                call(&workshop, Some(&cook), "tools/call", json!({ "name": tool, "arguments": { "draft": cafe } }))
+                    .await
+                    .unwrap();
+            assert_eq!(called["isError"], true, "{tool}");
+            assert!(called["content"][0]["text"].as_str().unwrap().contains("только хозяин"), "{called}");
+        }
+        let write =
+            json!({ "name": "write_file", "arguments": { "draft": bar, "path": "README.md", "content": "Бар" } });
+        let written = call(&workshop, Some(&cook), "tools/call", write).await.unwrap();
+        assert_eq!(written["isError"], false, "{written}");
+        assert_eq!(workshop.read(&bar, "README.md").unwrap(), "Бар");
+
+        let cashier = api_key_principal("k2", "Кассир", &["station.view".to_string()]);
+        assert_eq!(call(&workshop, Some(&cashier), "tools/list", json!({})).await, Err(403));
+        assert_eq!(call(&workshop, None, "tools/list", json!({})).await, Err(401));
+        let allowed = Restrictions { allow: Some(vec![AGENT_BUILD.to_string()]), deny: None };
+        let barista = user_principal("u2", "Бариста", Role::Member, Some(&allowed));
+        assert_eq!(call(&workshop, Some(&barista), "tools/list", json!({})).await, Err(403), "a person, not a key");
+
+        // A build's own key: its draft only, its tools take none.
+        workshop.note_build_key("k3", &cafe);
+        let build = api_key_principal("k3", "Стройка «Кофейня»", &[AGENT_BUILD.to_string()]);
+        let listed = call(&workshop, Some(&build), "tools/list", json!({})).await.unwrap();
+        let own = names(&listed);
+        assert!(!own.iter().any(|name| name == "list_drafts" || name == "new_draft"), "{own:?}");
+        assert!(listed["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|tool| tool["inputSchema"]["properties"]["draft"].is_null()));
+        let here = json!({ "name": "write_file", "arguments": { "path": "README.md", "content": "Кофе" } });
+        assert_eq!(call(&workshop, Some(&build), "tools/call", here).await.unwrap()["isError"], false);
+        assert_eq!(workshop.read(&cafe, "README.md").unwrap(), "Кофе");
+        let there = json!({ "name": "read_file", "arguments": { "draft": bar, "path": "README.md" } });
+        let refused = call(&workshop, Some(&build), "tools/call", there).await.unwrap();
+        assert_eq!(refused["isError"], true);
+        assert!(refused["content"][0]["text"].as_str().unwrap().contains(&cafe), "{refused}");
+        let listing = json!({ "name": "list_drafts", "arguments": {} });
+        assert_eq!(call(&workshop, Some(&build), "tools/call", listing).await.unwrap()["isError"], true);
+        workshop.forget_build_key("k3");
+        assert_eq!(workshop.build_of_key("k3"), None);
+        assert_eq!(names(&call(&workshop, Some(&build), "tools/list", json!({})).await.unwrap()), building);
+    }
 }

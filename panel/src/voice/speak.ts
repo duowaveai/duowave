@@ -8,6 +8,7 @@
 
 import { TalkEvent, TalkTurn, WindowWhy, problemOf, talk, talkSpeech } from '../api';
 import { startedHere } from './works';
+import { runAction } from './actions';
 import { playToEnd, stopAudio } from '../audio';
 import { tr } from '../i18n';
 import { hideStrip, onStripClosed, showStrip, updateStrip } from './strip';
@@ -183,6 +184,8 @@ export function answerTo(turn: TalkTurn, after?: (why: WindowWhy) => void, voice
             ask(answer);
             void speak(answer);
         }
+        // «Чутьё» took the phrase as a button on screen: run it as if its phrase had been said (gone by now: nothing).
+        if (event.type === 'action') runAction(event.id);
         if (event.type === 'error') fail(event.message);
         if (event.type === 'done') {
             if (event.work) startedHere(event.work);

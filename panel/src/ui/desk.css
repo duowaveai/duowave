@@ -397,6 +397,7 @@ html[data-theme='dark'] .widget.music { background: color-mix(in srgb, var(--mus
     transition: opacity 0.15s;
     touch-action: none;
 }
+.desk-placed.is-tall .desk-resize { cursor: nwse-resize; }
 .desk-placed:hover .desk-resize,
 .desk-placed.is-moving .desk-resize { opacity: 1; }
 /* Поверх стола у правого края — то, что не на поле и места у виджетов не берёт (карточка Турбо, screens/dashboard.tsx). */
@@ -1088,3 +1089,74 @@ span.waiting-pill:hover { border-color: var(--glass-border); }
 .desk-scene-spot .home-strip,
 .desk-scene-spot .home-notes { margin-bottom: 16px; }
 
+
+/* ─── A project's desk (screens/desk-switch.tsx, desk-system.tsx; docs/plans/widgets-apps.md, stage 2) ──────────
+   Over the desk, top and centre: the switch of desks and, on a project's desk, its top line. On the free desk they
+   stand in the banner's box (.desk-canvas-banner); in the list, first. */
+.desk-head { display: flex; flex-direction: column; align-items: center; gap: 10px; min-width: 0; width: 100%; }
+.desk-head:empty { display: none; }
+.desk-switch { display: flex; align-items: center; justify-content: center; gap: 6px; max-width: 100%; min-width: 0; }
+.desk-switch > .k-seg { min-width: 0; max-width: 100%; overflow: hidden; }
+.desk-switch .k-seg-item { min-width: 0; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.desk-top-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 12px; width: 100%; min-width: 0; }
+.desk-top-title { margin: 0; max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; line-height: 24px; font-weight: 600; color: var(--text); }
+.desk-top-count { font-size: 13px; line-height: 18px; color: var(--sub); white-space: nowrap; }
+.desk-top-count.is-yours { color: var(--text); font-weight: 500; }
+.desk-top-lines { width: 100%; padding-bottom: 0; }
+.desk-empty-hint { margin: 0; font-size: 13px; line-height: 18px; color: var(--sub); text-align: center; }
+.desk-missing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 64px 16px; text-align: center; }
+.desk-too-big { margin: 0; padding: 10px 14px; font-size: 13px; line-height: 18px; }
+/* A widget across the whole row: no resize corner, its width is the columns'. */
+.desk-placed.is-full .desk-resize { display: none; }
+
+/* «Вернуть как было»: for 10 seconds after «Расставить заново», bottom and centre, above the dock. */
+.desk-undo {
+    position: absolute;
+    left: 50%;
+    bottom: calc(var(--dock-gap) + var(--dock-h) + 16px + env(safe-area-inset-bottom));
+    z-index: 8;
+    transform: translateX(-50%);
+    animation: desk-undo-in 0.2s ease-out;
+}
+.desk-undo-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    background: var(--ink-bg);
+    color: var(--ink-fg);
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 500;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.16);
+}
+.desk-undo-btn:hover { background: var(--ink-hi); }
+.desk-undo-btn:focus-visible { outline: 2px solid var(--bar-agent); outline-offset: 2px; }
+@keyframes desk-undo-in {
+    from { opacity: 0; transform: translate(-50%, 8px); }
+    to { opacity: 1; transform: translate(-50%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+    .desk-undo { animation: none; }
+}
+
+/* System cards: a row with its answers under it, times at the right, the shares of «Что ушло из дома». */
+.desk-sys-row { gap: 8px; }
+.desk-sys-row > .w-row { padding: 0; }
+.desk-sys-time { flex: none; white-space: nowrap; }
+.desk-away-bar { display: flex; gap: 2px; height: 10px; border-radius: 999px; overflow: hidden; background: var(--track); }
+.desk-away-bar > span { min-width: 4px; }
+.desk-away-bar > .is-home,
+.desk-away-dot.is-home { background: var(--bar-own); }
+.desk-away-bar > .is-mine,
+.desk-away-dot.is-mine { background: var(--bar-agent); }
+.desk-away-bar > .is-cloud,
+.desk-away-dot.is-cloud { background: var(--bar-yandex); }
+.desk-away-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.desk-away-part { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; line-height: 18px; }
+.desk-away-part > .w-text { flex: none; }
+.desk-away-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.desk-away-money { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 18px; }
+.desk-away-money > .w-text { white-space: normal; overflow: visible; }

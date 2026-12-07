@@ -1,0 +1,46 @@
+{
+  "schema": 1,
+  "kind": "plugin",
+  "id": "p-7e2e514f80cd",
+  "version": "1.0.0",
+  "title": "Дела дома",
+  "description": "Пример окошка на HTML: список дел с полем и кнопками, своя разметка и цвета темы пульта, данные через функции приложения. Большая плитка на столе и свой экран.",
+  "api": "^2",
+  "runs": [
+    "pc",
+    "station",
+    "stationServer"
+  ],
+  "budget": {
+    "memoryMb": 2,
+    "storageMb": 1
+  },
+  "permissions": [],
+  "languages": [
+    "ru",
+    "en"
+  ],
+  "locales": {
+    "en": {
+      "title": "Home chores",
+      "description": "An example of an HTML window: a list of chores with a field and buttons, its own markup in the panel's theme colours, data through the app's functions. A large tile on the desk and a screen of its own."
+    }
+  },
+  "contributes": {
+    "panel": {
+      "calls": [
+        "list",
+        "add",
+        "done"
+      ],
+      "window": {
+        "icon": "list",
+        "screen": true,
+        "tile": {
+          "size": "large",
+          "initial": false
+        }
+      }
+    }
+  }
+}

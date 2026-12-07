@@ -7,10 +7,14 @@
 //! (`connectors.view`) sees the apps' rhythms, the delayed commands and the home's own; a person sees and changes the
 //! timers of their own chain — their regular tasks, the watches they asked for. A delayed command is cancelled from
 //! home, as by voice.
+//!
+//! `GET /api/v1/clock/timers?thread=<id>`: a project's «Правила» (docs/plans/widgets-apps.md, stage 2) — the timers that
+//! say into that chat, for everyone who sees the project (404 otherwise), each with `mayChange`; no offers.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::Path;
+use axum::extract::{Path, Query};
 use axum::routing::{get, post};
 use axum::Router;
 use serde::{Deserialize, Serialize};
@@ -117,8 +121,31 @@ fn morning_task() -> String {
     )
 }
 
-async fn list(Uses(clock): Uses<Arc<Clock>>, caller: Caller) -> ApiResult<Schedule> {
+async fn list(
+    Uses(clock): Uses<Arc<Clock>>,
+    Uses(chat): Uses<Arc<Chat>>,
+    caller: Caller,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Schedule> {
     let principal = caller.signed_in()?;
+    if let Some(wanted) = query.get("thread").map(|thread| thread.trim()).filter(|thread| !thread.is_empty()) {
+        let thread = chat.thread_for(principal, Some(wanted))?;
+        let mine: Vec<(String, bool)> = clock
+            .all()
+            .into_iter()
+            .filter(|timer| timer.thread().as_deref() == Some(thread.id.as_str()))
+            .map(|timer| (timer.id.clone(), may_change(&caller, &timer).is_ok()))
+            .collect();
+        let timers = clock
+            .views()
+            .into_iter()
+            .filter_map(|view| {
+                let (_, may) = mine.iter().find(|(id, _)| *id == view.id)?;
+                Some(TimerView { may_change: Some(*may), ..view })
+            })
+            .collect();
+        return Ok(ok(Schedule { timers, offers: Vec::new() }));
+    }
     let seen: Vec<String> =
         clock.all().into_iter().filter(|timer| sees(timer, principal)).map(|timer| timer.id).collect();
     let timers = clock.views().into_iter().filter(|view| seen.contains(&view.id)).collect();
@@ -220,5 +247,61 @@ mod tests {
         assert_eq!(offers_for(&clock, &boris).len(), 1, "still offered to another");
         assert!(sees(&timer, &anna) && !sees(&timer, &boris));
         assert_eq!(timer.next_at.map(|next| next > 0), Some(true));
+    }
+
+    /// docs/plans/widgets-apps.md, stage 2: a project's «Правила» are the timers that say into its chat, shown to
+    /// everyone who sees the project, each saying whether this person may change it; anyone else gets 404.
+    #[tokio::test]
+    async fn a_projects_timers_show_to_who_sees_the_project() {
+        use crate::core::identity::principal::household_principal;
+        let db = Arc::new(Db::memory());
+        let events = crate::core::events::EventBus::new();
+        let talk = crate::talk::layer::TalkLayer::new(Some(db.clone()), events.clone());
+        let chat = Chat::new(db.clone(), events, talk, None);
+        let clock =
+            Clock::new(db.clone(), Inbox::new(db, false), Arc::new(|| chrono_tz::Europe::Moscow), Arc::new(|| true));
+        let barista = user_principal("u-barista", "Бариста", Role::Member, None);
+        let cook = user_principal("u-cook", "Повар", Role::Member, None);
+        let admin = user_principal("u-admin", "Администратор", Role::Admin, None);
+        let cafe = chat.create_project(&household_principal(Role::Admin, None), "Кофейня").unwrap();
+        let own = chat.create_project(&barista, "Своё").unwrap();
+        let rule = |thread: &str, task: &str| {
+            clock
+                .set(NewTimer {
+                    data: json!({ "thread": thread }),
+                    root: "person-u-barista".into(),
+                    ..NewTimer::every(
+                        "person-u-barista",
+                        &crate::inbox::keys::thread(thread),
+                        TimerKind::Every,
+                        morning_rhythm(),
+                        task,
+                    )
+                })
+                .unwrap()
+        };
+        let stock = rule(&cafe.id, "Проверь остатки");
+        rule(&own.id, "Своё");
+        let list_of = |who: &Principal, thread: &str| {
+            let caller = Caller::local(Arc::new(crate::talk::routes::tests::Gateless), Some(who.clone()));
+            let query = HashMap::from([("thread".to_string(), thread.to_string())]);
+            list(Uses(clock.clone()), Uses(chat.clone()), caller, Query(query))
+        };
+        for (who, may) in [(&barista, true), (&cook, false), (&admin, true)] {
+            let shown = list_of(who, &cafe.id).await.unwrap().1;
+            let seen: Vec<(&str, Option<bool>)> =
+                shown.timers.iter().map(|view| (view.id.as_str(), view.may_change)).collect();
+            assert_eq!(seen, [(stock.id.as_str(), Some(may))], "{}", who.name);
+            assert!(shown.offers.is_empty());
+        }
+        let shape = serde_json::to_value(&list_of(&cook, &cafe.id).await.unwrap().1.timers[0]).unwrap();
+        assert_eq!((shape["thread"].as_str(), shape["mayChange"].as_bool()), (Some(cafe.id.as_str()), Some(false)));
+        let refused = list_of(&cook, &own.id).await.err().map(|refused| refused.status.as_u16());
+        assert_eq!(refused, Some(404), "another person's project");
+        // Without a thread: the usual list, no `mayChange`.
+        let caller = Caller::local(Arc::new(crate::talk::routes::tests::Gateless), Some(barista.clone()));
+        let all = list(Uses(clock.clone()), Uses(chat.clone()), caller, Query(HashMap::new())).await.unwrap().1;
+        assert_eq!(all.timers.len(), 2);
+        assert!(all.timers.iter().all(|view| view.may_change.is_none()));
     }
 }

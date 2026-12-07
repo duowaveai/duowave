@@ -597,6 +597,9 @@ impl TalkLayer {
     /// Who a work can be handed to now: the systems that take a brief and our runner's agents, for a work in a folder;
     /// its own system too once it ended (it goes on). A work with no folder goes on only with its own system.
     pub fn takers_of(&self, work: &Work) -> Vec<TakerItem> {
+        if work.kind == super::works::APP && work.executor == super::works::WORKSHOP {
+            return self.build_takers(work);
+        }
         let mut takers: Vec<TakerItem> = Vec::new();
         if !matches!(work.kind.as_str(), FOLDER | SYSTEM) {
             return takers;
@@ -846,7 +849,10 @@ impl TalkLayer {
     /// работу»).
     pub(super) async fn hand_said(&self, origin: Origin, to: Option<&str>) -> Result<String, Refusal> {
         let words = &pack::of(self.lang_of_origin(&origin)).work.handoff;
-        let handed = |work: &Work| matches!(work.kind.as_str(), FOLDER | SYSTEM) && !work.removed();
+        // A build going or waiting is handed to another builder too («передай Мастерской», builds.rs).
+        let build =
+            |work: &Work| to.is_some() && work.kind == super::works::APP && (work.going() || work.state.queued());
+        let handed = |work: &Work| (matches!(work.kind.as_str(), FOLDER | SYSTEM) || build(work)) && !work.removed();
         let focus = match self.works.focus(&origin.device, now_ms()) {
             Focus::One(work) => Some(work).filter(handed),
             Focus::Many(works) => {
@@ -881,6 +887,10 @@ impl TalkLayer {
         let work = self.works.get(id).ok_or(Refusal::NoThing)?;
         let pack = pack::of(self.lang_of_origin(&origin));
         let words = &pack.work.handoff;
+        // A thing's build goes to another builder at the same bench (builds.rs).
+        if work.kind == super::works::APP && work.executor == super::works::WORKSHOP {
+            return self.hand_build(origin, &work, to).await;
+        }
         if !matches!(work.kind.as_str(), FOLDER | SYSTEM) {
             return Err(Refusal::Said(words.nothing.to_string()));
         }

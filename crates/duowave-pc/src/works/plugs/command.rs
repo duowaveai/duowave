@@ -15,6 +15,10 @@
 //!
 //! A work's status line, when it changes, is a `step.says` event of the brain's work (docs/plans/course-and-lessons.md,
 //! «Who writes what»): what the system tells of itself.
+//!
+//! A card with a block `bench` builds at the Workshop's bench (docs/plans/widgets-apps.md, §10): a build's place is its
+//! draft's folder, and the bench's MCP server is written as the card says, into a file in the place or a file whose
+//! path is the argument `{bench}`. The file holds the build's key: the person's own (0600), gone when the work ends.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
@@ -29,8 +33,8 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 
 use crate::talk::system::{
-    About, Can, McpCaller, OpenIn, Outcome, Place, Refusal, Seen, Spend, Status, SystemEvent, SystemListener,
-    SystemReady, SystemState, When, WorkSystem,
+    About, BenchLink, Can, McpCaller, OpenIn, Outcome, Place, Refusal, Seen, Spend, Status, SystemEvent,
+    SystemListener, SystemReady, SystemState, When, WorkSystem,
 };
 
 /// How long a command may take.
@@ -198,6 +202,40 @@ pub struct SystemCard {
     /// working.
     #[serde(default)]
     pub states: BTreeMap<String, String>,
+    /// How it takes the Workshop's bench, when it builds there.
+    #[serde(default)]
+    pub bench: Option<CardBench>,
+}
+
+/// How a system takes the Workshop's bench as an MCP server: `file` — the config written into the place under this
+/// name (`.mcp.json`); `arg` — the argument `{bench}` is the path of a file with it.
+#[derive(Debug, Clone, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CardBench {
+    #[serde(default)]
+    pub file: Option<String>,
+    #[serde(default)]
+    pub arg: bool,
+}
+
+/// The bench as an MCP server's config, as Claude Code and others read `.mcp.json`.
+pub fn bench_config(bench: &BenchLink) -> Value {
+    serde_json::json!({ "mcpServers": { "duowave-workshop": {
+        "type": "http",
+        "url": bench.url,
+        "headers": { "Authorization": format!("Bearer {}", bench.bearer) },
+    }}})
+}
+
+/// A file only its owner reads: a build's key is in it.
+fn write_private(path: &std::path::Path, text: &str) -> std::io::Result<()> {
+    std::fs::write(path, text)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    }
+    Ok(())
 }
 
 fn one() -> u32 {
@@ -219,6 +257,13 @@ impl SystemCard {
         ]
         .into_iter()
         .flatten()
+    }
+}
+
+/// Files written for a build, gone.
+fn remove_all(files: &[PathBuf]) {
+    for file in files {
+        let _ = std::fs::remove_file(file);
     }
 }
 
@@ -251,6 +296,8 @@ pub struct CommandSystem {
     db: OnceLock<Arc<crate::storage::Db>>,
     /// The status line last written as an event, by work.
     said: Mutex<HashMap<String, String>>,
+    /// The bench's config files a build wrote, by work: removed when it ends.
+    bench_files: Mutex<HashMap<String, Vec<PathBuf>>>,
 }
 
 impl CommandSystem {
@@ -277,7 +324,37 @@ impl CommandSystem {
             listeners: Mutex::new(Vec::new()),
             db: OnceLock::new(),
             said: Mutex::new(HashMap::new()),
+            bench_files: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// The bench's config for a build, as the card takes it: the files written, and the path for `{bench}`.
+    fn write_bench(&self, bench: &BenchLink, place: &str) -> Result<(Vec<PathBuf>, Option<String>), Refusal> {
+        let Some(card) = &self.card.bench else { return Err(Refusal::cannot("build")) };
+        let text = serde_json::to_string_pretty(&bench_config(bench)).unwrap_or_default() + "\n";
+        let mut files = Vec::new();
+        let failed = |error: std::io::Error| Refusal::because(error.to_string());
+        if let Some(name) = card.file.as_deref() {
+            // Only a plain file name in the place: never a path out of it.
+            let plain = !name.is_empty() && std::path::Path::new(name).file_name() == Some(std::ffi::OsStr::new(name));
+            if !plain || place.is_empty() {
+                return Err(Refusal::because(format!("the card's bench file «{name}» is not a plain name")));
+            }
+            let path = std::path::Path::new(place).join(name);
+            write_private(&path, &text).map_err(failed)?;
+            files.push(path);
+        }
+        let mut arg = None;
+        if card.arg {
+            let path = std::env::temp_dir().join(format!("duowave-bench-{}.json", crate::utils::ids::random_hex(8)));
+            if let Err(error) = write_private(&path, &text) {
+                remove_all(&files);
+                return Err(failed(error));
+            }
+            arg = Some(path.display().to_string());
+            files.push(path);
+        }
+        Ok((files, arg))
     }
 
     /// The event log its works' status lines go to.
@@ -353,6 +430,11 @@ impl CommandSystem {
     }
 
     fn emit(&self, event: SystemEvent) {
+        if let SystemEvent::Ended { work, .. } = &event {
+            if let Some(files) = locked(&self.bench_files).remove(work) {
+                remove_all(&files);
+            }
+        }
         let listeners: Vec<SystemListener> = locked(&self.listeners).clone();
         for listener in listeners {
             listener(&self.id, event.clone());
@@ -610,6 +692,7 @@ impl WorkSystem for CommandSystem {
             open: card.open.as_ref().is_some_and(|open| !by_mcp(open)),
             actions: false,
             anywhere: false,
+            build: card.bench.is_some() && self.has(&card.start),
         }
     }
 
@@ -632,12 +715,39 @@ impl WorkSystem for CommandSystem {
         let verb = self.card.start.as_ref().filter(|verb| self.usable(verb)).ok_or_else(|| Refusal::cannot("start"))?;
         let place = start.place.clone().unwrap_or_default();
         let model = start.model.clone().unwrap_or_default();
-        let values = [("place", place.as_str()), ("model", model.as_str())];
-        let answer = self.run(verb, &values, Some(start.task.as_str())).await?;
-        let id = verb
-            .id
-            .text(&answer)
-            .ok_or_else(|| Refusal::because(format!("{}: no id in the answer", self.program_name)))?;
+        // A build: its place is the draft's folder, known for this one start; the bench is written as the card says.
+        let (files, bench_arg) = match &start.bench {
+            Some(bench) => self.write_bench(bench, &place)?,
+            None => (Vec::new(), None),
+        };
+        let mut lent = Vec::new();
+        if start.bench.is_some() {
+            let mut known = locked(&self.known);
+            for value in std::iter::once(place.clone()).chain(bench_arg.clone()) {
+                if !value.is_empty() && known.insert(value.clone()) {
+                    lent.push(value);
+                }
+            }
+        }
+        let mut values = vec![("place", place.as_str()), ("model", model.as_str())];
+        if let Some(path) = bench_arg.as_deref() {
+            values.push(("bench", path));
+        }
+        let answer = self.run(verb, &values, Some(start.task.as_str())).await;
+        {
+            let mut known = locked(&self.known);
+            for value in &lent {
+                known.remove(value);
+            }
+        }
+        let answer = answer.inspect_err(|_| remove_all(&files))?;
+        let Some(id) = verb.id.text(&answer) else {
+            remove_all(&files);
+            return Err(Refusal::because(format!("{}: no id in the answer", self.program_name)));
+        };
+        if !files.is_empty() {
+            locked(&self.bench_files).insert(id.clone(), files);
+        }
         locked(&self.known).insert(id.clone());
         locked(&self.watched).insert(id.clone(), SystemState::Working);
         self.keep_watching();
@@ -750,6 +860,42 @@ mod tests {
         let into = heard.clone();
         system.listen(Arc::new(move |_, event| into.lock().unwrap().push(event)));
         (system, heard)
+    }
+
+    /// A card with a block `bench` builds: the bench's config goes into its place under the card's name, or into a
+    /// file for `{bench}`; the person's own (0600), and gone with the work.
+    #[tokio::test]
+    async fn a_card_with_a_bench_writes_its_config_and_takes_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (plain, _) = bb(dir.path());
+        assert!(!plain.can().build, "the bundled card builds nowhere");
+        let mut card = super::super::cards::bundled().into_iter().find(|card| card.id == "bb").unwrap().card;
+        card.bench = Some(CardBench { file: Some(".mcp.json".into()), arg: true });
+        let system = CommandSystem::new("bb", "bb", "bb", card, Arc::new(|| None), Arc::new(Vec::new));
+        assert!(system.can().build);
+        let bench = BenchLink { url: "http://127.0.0.1:7780/mcp/workshop".into(), bearer: "vgw_build".into() };
+        let place = dir.path().join("draft");
+        std::fs::create_dir_all(&place).unwrap();
+        let (files, arg) = system.write_bench(&bench, &place.display().to_string()).unwrap();
+        assert_eq!(files.len(), 2);
+        assert_eq!(files[0], place.join(".mcp.json"));
+        assert_eq!(arg.as_deref(), Some(files[1].display().to_string().as_str()));
+        for file in &files {
+            let written: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+            assert_eq!(written["mcpServers"]["duowave-workshop"]["headers"]["Authorization"], "Bearer vgw_build");
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                assert_eq!(std::fs::metadata(file).unwrap().permissions().mode() & 0o777, 0o600);
+            }
+        }
+        locked(&system.bench_files).insert("w1".into(), files.clone());
+        system.emit(SystemEvent::Ended { work: "w1".into(), state: SystemState::Ready, outcome: Outcome::default() });
+        assert!(files.iter().all(|file| !file.exists()), "gone with the work");
+        let mut card = super::super::cards::bundled().into_iter().find(|card| card.id == "bb").unwrap().card;
+        card.bench = Some(CardBench { file: Some("../out.json".into()), arg: false });
+        let system = CommandSystem::new("bb", "bb", "bb", card, Arc::new(|| None), Arc::new(Vec::new));
+        assert!(system.write_bench(&bench, &place.display().to_string()).is_err(), "never out of the place");
     }
 
     fn log(dir: &std::path::Path, name: &str) -> String {

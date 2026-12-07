@@ -25,6 +25,7 @@ import { HistoryCard } from './history';
 import { saveLabel } from '../via';
 import { LinksBlock } from '../bus/links-block';
 import { rightTitle } from '../bus/rights';
+import { useMcpTitles } from '../bus/mcp-titles';
 import { byMode } from '../words';
 import '../kit/areas/apps.css';
 
@@ -550,6 +551,7 @@ export function InstalledPackageSheet({
     const pinned = shortcuts.includes(view.id);
     const hosts = view.permissions.filter((permission) => permission.startsWith('net:')).map((host) => host.slice(4));
     const rights = view.permissions.filter((permission) => !permission.startsWith('net:'));
+    useMcpTitles(rights);
     const forkable = admin && (origin === 'bundled' || origin === 'catalog') && (kind === 'plugin' || kind === 'theme');
     const editable = admin && (view.editable ?? origin === 'user') && (kind === 'plugin' || kind === 'theme');
     const canDisable = admin && runs && view.enabled && (view.canDisable ?? true);

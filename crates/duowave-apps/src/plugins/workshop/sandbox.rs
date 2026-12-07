@@ -488,7 +488,20 @@ pub struct CheckReport {
     /// Languages (docs/plans/i18n.md): what is not translated yet — advice to the author, not a fault.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub languages: Vec<String>,
+    /// The parts the draft's cards name and the kit does not have (docs/plans/widgets-apps.md, §1): the Workshop
+    /// writes each as `kit.missing`, and the warnings tell the builder to make a window instead.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub kit_missing: Vec<KitMissing>,
     pub ms: u64,
+}
+
+/// A part a draft's card named and the kit does not have.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KitMissing {
+    /// The card's id in `contributes.panel.cards`.
+    pub card: String,
+    /// The field the card named.
+    pub part: String,
 }
 
 /// «Запустить».
@@ -947,6 +960,10 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
             report.code = Some(crate::tr!("нужен backend.js: его функции обслуживают то, что плагин даёт"))
         }
         (false, true) => {}
+        // «Рецепты» are texts for the builders: nothing of them runs.
+        (true, _) if manifest.kind == PackageKind::Recipes => {
+            report.code = Some(crate::tr!("у рецептов нет кода: это тексты для строителей, backend.js им не нужен"))
+        }
         // An app is checked by its own start under the supervisor, not in the plugins' sandbox: here only that its
         // program is in the folder.
         (true, _) if manifest.kind == PackageKind::App => {
@@ -1001,6 +1018,7 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
         && cards.is_empty()
         && !folder.join("panel.js").is_file()
         && !folder.join("panel.css").is_file()
+        && !folder.join(crate::plugins::app_window::FILE).is_file()
     {
         report.warnings.push(
             crate::tr!("contributes.panel без карточек и без panel.js: в пульте приложению нечего показать (карточка — contributes.panel.cards)."),
@@ -1016,10 +1034,17 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
             crate::tr!("карточка «{name}»", name = name)
         };
         if !crate::plugins::manifest::identifier(name) {
-            report.manifest.push(crate::tr!("{label}: id — латиница, цифры, «_» и «-»", label = label));
+            report.manifest.push(crate::tr!("{label}: id — латиница, цифры и «_», не с цифры", label = label));
         }
         if spec.get("size").and_then(Value::as_str).is_some_and(|size| !matches!(size, "small" | "large")) {
             report.warnings.push(crate::tr!("{label}: size — small или large", label = label));
+        }
+        // «Просто, в теме» picked in «Примерка»: the panel draws the card without its `look`.
+        if spec.get("plain").is_some_and(|plain| !plain.is_boolean()) {
+            report.warnings.push(crate::tr!(
+                "{label}: plain бывает true или false, с true карточка рисуется в теме, без её look",
+                label = label
+            ));
         }
         let Some(function) = spec.get("function").and_then(Value::as_str) else {
             report
@@ -1044,6 +1069,14 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
                 let card = crate::bus::cards::unwrap(ran.result);
                 for problem in crate::bus::cards::check(&card) {
                     report.warnings.push(format!("{label}: {problem}"));
+                }
+                let missing = crate::bus::cards::missing(&card);
+                if !missing.is_empty() {
+                    let parts = missing.iter().map(|part| format!("«{part}»")).collect::<Vec<_>>().join(", ");
+                    report.warnings.push(crate::tr!("{label}: в наборе нет детали {parts}. Если ни одна деталь набора не подходит, сделайте окошко (window.html или panel.js) и одной фразой скажите человеку почему. Например: «В карточке нет детали для воронки, сделаю окошко».", label = label, parts = parts));
+                    report
+                        .kit_missing
+                        .extend(missing.into_iter().map(|part| KitMissing { card: name.to_string(), part }));
                 }
                 for tapped in crate::bus::cards::functions(&card) {
                     if !calls.contains(&tapped) {
@@ -1086,9 +1119,84 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
             });
         }
     }
+    window_checks(folder, &manifest, &calls, &mut report);
     report.ok = report.manifest.is_empty() && report.code.is_none() && report.missing.is_empty();
     report.ms = began.elapsed().as_millis() as u64;
     report
+}
+
+/// An HTML window at most this big for the station.
+const STATION_PAGE_MOST: u64 = 512 * 1024;
+
+/// The HTML window (`window.html`, docs/plans/widgets-apps.md, stage 6): declared and there together, small enough,
+/// text; what in it reaches the network does not work, and its data needs the app's calls.
+fn window_checks(folder: &Path, manifest: &Manifest, calls: &[String], report: &mut CheckReport) {
+    let file = folder.join(crate::plugins::app_window::FILE);
+    let declared = manifest.window().is_some();
+    let size = std::fs::symlink_metadata(&file).ok().filter(|meta| meta.is_file()).map(|meta| meta.len());
+    let Some(size) = size else {
+        if declared {
+            report
+                .manifest
+                .push(crate::tr!("contributes.panel.window объявлено, а файла window.html в черновике нет."));
+        }
+        return;
+    };
+    if !declared {
+        report.manifest.push(crate::tr!(
+            "В черновике есть window.html, а в манифесте нет contributes.panel.window. Пульт его не покажет."
+        ));
+    }
+    if size > crate::mcp::mcp_views::PAGE_MAX as u64 {
+        report
+            .manifest
+            .push(crate::tr!("window.html больше {most} КБ.", most = crate::mcp::mcp_views::PAGE_MAX / 1024));
+        return;
+    }
+    if size > STATION_PAGE_MOST && manifest.runs.contains(&crate::core::availability::Placement::Station) {
+        report.manifest.push(crate::tr!(
+            "window.html больше 512 КБ: на колонке такое окошко не откроется. Уберите station из runs или сделайте страницу меньше."
+        ));
+    }
+    let Ok(page) = std::fs::read_to_string(&file) else {
+        report.manifest.push(crate::tr!("window.html не читается как текст UTF-8."));
+        return;
+    };
+    let lower = page.to_ascii_lowercase();
+    let mut network: Vec<&str> = Vec::new();
+    let tags = |tag: &str| -> Vec<&str> {
+        lower.match_indices(tag).filter_map(|(at, _)| lower[at..].find('>').map(|end| &lower[at..at + end])).collect()
+    };
+    if tags("<script").iter().any(|tag| tag.contains(" src") || tag.contains("\tsrc") || tag.contains("\nsrc")) {
+        network.push("<script src>");
+    }
+    if tags("<link")
+        .iter()
+        .any(|tag| ["href=\"http", "href='http", "href=http", "href=\"//"].iter().any(|h| tag.contains(h)))
+    {
+        network.push("<link href>");
+    }
+    for (word, what) in [
+        ("fetch(", "fetch()"),
+        ("XMLHttpRequest", "XMLHttpRequest"),
+        ("WebSocket", "WebSocket"),
+        ("EventSource", "EventSource"),
+    ] {
+        if page.contains(word) {
+            network.push(what);
+        }
+    }
+    if !network.is_empty() {
+        report.warnings.push(crate::tr!(
+            "У окошка нет своей сети: {what} не сработает. Данные берите функцией приложения: duowave.call(…).",
+            what = network.join(", ")
+        ));
+    }
+    if page.contains("duowave.call") && calls.is_empty() {
+        report.warnings.push(crate::tr!(
+            "Окошко зовёт duowave.call, а contributes.panel.calls пуст. Впишите туда функции, которые оно зовёт."
+        ));
+    }
 }
 
 /// What Host API 2 says of the code (docs/plans/bus.md, «Один способ»): the older `host.*` names are gone, every
@@ -1295,6 +1403,71 @@ mod tests {
         std::fs::create_dir_all(dir).unwrap();
         std::fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
         std::fs::write(dir.join("backend.js"), code).unwrap();
+    }
+
+    /// docs/plans/widgets-apps.md, stage 6: an HTML window is declared and there together, small and text; what in it
+    /// reaches the network is warned of, and so is `duowave.call` without calls.
+    #[tokio::test]
+    async fn an_html_window_is_checked_for_its_file_its_size_and_its_network() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("tally");
+        let declared = |calls: Value| {
+            json!({
+                "schema": 1, "id": "tally", "version": "1.0.0", "title": "Счёт", "api": "^2", "runs": ["pc", "station"],
+                "permissions": [], "contributes": { "panel": { "calls": calls, "window": true } }
+            })
+        };
+        let code = "export function list() { return []; }";
+        draft(&folder, declared(json!(["list"])), code);
+        let checked = check(&folder, "tally", None).await;
+        assert!(
+            checked.manifest.iter().any(|problem| problem.contains("файла window.html в черновике нет")),
+            "{checked:?}"
+        );
+        std::fs::write(folder.join("window.html"), "<p>0</p><script>duowave.call('list')</script>").unwrap();
+        let checked = check(&folder, "tally", None).await;
+        assert!(checked.ok && checked.warnings.is_empty(), "{checked:?}");
+
+        let page = "<link rel=stylesheet href=\"https://cdn.example/a.css\"><script src=\"https://cdn.example/a.js\"></script>\
+                    <script>fetch('/x'); new WebSocket('wss://x'); duowave.call('list')</script>";
+        std::fs::write(folder.join("window.html"), page).unwrap();
+        draft(&folder, declared(json!([])), code);
+        let checked = check(&folder, "tally", None).await;
+        assert!(checked.warnings.contains(&"У окошка нет своей сети: <script src>, <link href>, fetch(), WebSocket не сработает. Данные берите функцией приложения: duowave.call(…).".to_string()), "{checked:?}");
+        assert!(checked.warnings.iter().any(|warning| warning.starts_with("Окошко зовёт duowave.call")), "{checked:?}");
+
+        std::fs::write(folder.join("window.html"), "x".repeat(600 * 1024)).unwrap();
+        draft(&folder, declared(json!(["list"])), code);
+        let checked = check(&folder, "tally", None).await;
+        assert!(checked.manifest.iter().any(|problem| problem.contains("больше 512 КБ")), "{checked:?}");
+        std::fs::write(folder.join("window.html"), [0xff, 0xfe, b'<']).unwrap();
+        let checked = check(&folder, "tally", None).await;
+        assert!(checked.manifest.iter().any(|problem| problem.contains("UTF-8")), "{checked:?}");
+
+        let mut undeclared = declared(json!(["list"]));
+        undeclared["contributes"]["panel"] = json!({ "calls": ["list"] });
+        draft(&folder, undeclared, code);
+        std::fs::write(folder.join("window.html"), "<p>0</p>").unwrap();
+        let checked = check(&folder, "tally", None).await;
+        assert!(checked.manifest.iter().any(|problem| problem.contains("нет contributes.panel.window")), "{checked:?}");
+    }
+
+    /// «Рецепты»'s example of an HTML window passes the check as it is.
+    #[tokio::test]
+    async fn the_recipes_window_example_passes() {
+        let dir = tempfile::tempdir().unwrap();
+        let prefix = "recipes/examples/window-tally/";
+        let paths = crate::plugins::bundled::embedded_paths(prefix);
+        assert!(paths.iter().any(|path| path.ends_with("/window.html")), "{paths:?}");
+        for path in &paths {
+            let file = dir.path().join(path.strip_prefix(prefix).unwrap());
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, crate::plugins::bundled::embedded_text(path).unwrap()).unwrap();
+        }
+        let manifest: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.path().join("manifest.json")).unwrap()).unwrap();
+        let checked = check(dir.path(), manifest["id"].as_str().unwrap(), None).await;
+        assert!(checked.ok && checked.warnings.is_empty(), "{checked:?}");
     }
 
     fn manifest() -> Value {

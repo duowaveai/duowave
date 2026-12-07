@@ -59,6 +59,7 @@ async fn follows_the_cards_and_a_restart_interrupts_the_work_going_on() {
         work: None,
         unchanged: false,
         overthought: false,
+        ..DraftMeta::known(None, None, 0)
     };
     app.workshop.keep_card("golos-vidzhet-1", card, Some("made")).unwrap();
     let work = app.talk.works().of_target("workshop", "golos-vidzhet-1").expect("a work for the run");

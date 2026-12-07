@@ -4,15 +4,24 @@
 //! person installs and removes it with the commands the panel shows; DuoWave never edits Claude Code's settings itself.
 //! The plugin sits in a local marketplace (Claude Code installs a plugin from a marketplace only), in DuoWave's data
 //! folder. The hooks carry this system's key; without DuoWave running they fail quietly (an http hook that cannot
-//! reach its address is no decision), and Claude Code works as it always did.
+//! reach its address is no decision), and Claude Code works as it always did. Since 1.2.0 the plugin brings the
+//! Workshop's bench too (`.mcp.json`, docs/plans/widgets-apps.md, §10): Claude Code builds drafts there with its own
+//! key, which may write and check drafts and never install.
 
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 use serde_json::{json, Value};
 
+use crate::talk::system::BenchLink;
+
 /// The secret that a hook shows: this system's key for events in.
 pub const KEY_SECRET: &str = "work-system:claude-code:hooks";
+/// The bench's key the plugin carries (`agent.build`), and its id among the home's keys.
+pub const BENCH_SECRET: &str = "work-system:claude-code:bench";
+pub const BENCH_ID_SECRET: &str = "work-system:claude-code:bench-id";
+/// The bench's name among Claude Code's MCP servers.
+pub const BENCH_SERVER: &str = "duowave-bench";
 /// The marketplace's and the plugin's names, as Claude Code's commands take them.
 pub const MARKETPLACE: &str = "duowave-local";
 pub const PLUGIN: &str = "duowave";
@@ -20,7 +29,7 @@ pub const PLUGIN: &str = "duowave";
 pub const HOOKS_PATH: &str = "/api/v1/work-systems/claude-code/hooks";
 /// The plugin's version: a new one for each change of its hooks, so that `claude plugin update` takes it. The hooks
 /// carry it in a header (`VERSION_HEADER`), so the gateway hears which plugin a session has; 1.0.0 posted without it.
-pub const PLUGIN_VERSION: &str = "1.1.0";
+pub const PLUGIN_VERSION: &str = "1.2.0";
 /// The header a hook names its plugin's version in.
 pub const VERSION_HEADER: &str = "X-DuoWave-Plugin";
 /// The version of a plugin whose hooks post without the header: the first.
@@ -63,9 +72,9 @@ fn hook(url: &str, key: &str, timeout: u64) -> Value {
     }]}])
 }
 
-/// The plugin's files under `dir`: the marketplace, the plugin's manifest, its hooks. Written again each time (a new
-/// key or port goes in); the commands to install and remove it.
-pub fn write(dir: &Path, port: u16, key: &str) -> std::io::Result<PluginView> {
+/// The plugin's files under `dir`: the marketplace, the plugin's manifest, its hooks, and with a bench its MCP server
+/// (`.mcp.json`). Written again each time (a new key or port goes in); the commands to install and remove it.
+pub fn write(dir: &Path, port: u16, key: &str, bench: Option<&BenchLink>) -> std::io::Result<PluginView> {
     let url = format!("http://127.0.0.1:{port}{HOOKS_PATH}");
     let plugin = dir.join(PLUGIN);
     std::fs::create_dir_all(dir.join(".claude-plugin"))?;
@@ -102,11 +111,29 @@ pub fn write(dir: &Path, port: u16, key: &str) -> std::io::Result<PluginView> {
     std::fs::write(dir.join(".claude-plugin/marketplace.json"), pretty(&marketplace))?;
     std::fs::write(plugin.join(".claude-plugin/plugin.json"), pretty(&manifest))?;
     std::fs::write(plugin.join("hooks/hooks.json"), pretty(&hooks))?;
+    let servers = plugin.join(".mcp.json");
+    match bench {
+        Some(bench) => {
+            let mcp = json!({ "mcpServers": { BENCH_SERVER: {
+                "type": "http",
+                "url": bench.url,
+                "headers": { "Authorization": format!("Bearer {}", bench.bearer) },
+            }}});
+            std::fs::write(&servers, pretty(&mcp))?;
+        }
+        None => {
+            let _ = std::fs::remove_file(&servers);
+        }
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        // The key is in it: the person's own.
-        let _ = std::fs::set_permissions(plugin.join("hooks/hooks.json"), std::fs::Permissions::from_mode(0o600));
+        // The keys are in them: the person's own.
+        for file in [plugin.join("hooks/hooks.json"), servers] {
+            if file.exists() {
+                let _ = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o600));
+            }
+        }
     }
     let shown = dir.display().to_string();
     let quoted = crate::works::harness::claude_code::quoted(&shown);
@@ -153,7 +180,8 @@ mod tests {
     #[test]
     fn the_plugin_posts_its_events_here_with_the_key_and_says_how_to_install_it() {
         let dir = tempfile::tempdir().unwrap();
-        let view = write(dir.path(), 7780, "k-123").unwrap();
+        let bench = BenchLink { url: "http://127.0.0.1:7780/mcp/workshop".into(), bearer: "vgw_bench".into() };
+        let view = write(dir.path(), 7780, "k-123", Some(&bench)).unwrap();
         let read = |path: &str| -> Value {
             serde_json::from_str(&std::fs::read_to_string(dir.path().join(path)).unwrap()).unwrap()
         };
@@ -161,18 +189,32 @@ mod tests {
         assert_eq!(marketplace["name"], MARKETPLACE);
         assert_eq!(marketplace["plugins"][0]["source"], "./duowave");
         assert_eq!(read("duowave/.claude-plugin/plugin.json")["name"], PLUGIN);
-        assert_eq!(read("duowave/.claude-plugin/plugin.json")["version"], "1.1.0");
+        assert_eq!(read("duowave/.claude-plugin/plugin.json")["version"], "1.2.0");
         let hooks = read("duowave/hooks/hooks.json");
         let stop = &hooks["hooks"]["Stop"][0]["hooks"][0];
         assert_eq!(stop["type"], "http");
         assert_eq!(stop["url"], "http://127.0.0.1:7780/api/v1/work-systems/claude-code/hooks");
-        assert_eq!(stop["headers"]["X-DuoWave-Plugin"], "1.1.0");
+        assert_eq!(stop["headers"]["X-DuoWave-Plugin"], "1.2.0");
         assert_eq!(stop["headers"]["Authorization"], "Bearer k-123");
         assert!(hooks["hooks"]["PermissionRequest"][0]["hooks"][0]["timeout"].as_u64().unwrap() > 120);
         for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
             assert_eq!(hooks["hooks"][event][0]["hooks"][0]["url"], stop["url"], "{event}");
             assert_eq!(hooks["hooks"][event][0]["hooks"][0]["timeout"], 5, "{event}");
         }
+        // The Workshop's bench, with its own key, readable by the person only.
+        let mcp = read("duowave/.mcp.json");
+        let server = &mcp["mcpServers"]["duowave-bench"];
+        assert_eq!((server["type"].as_str(), server["url"].as_str()), (Some("http"), Some(bench.url.as_str())));
+        assert_eq!(server["headers"]["Authorization"], "Bearer vgw_bench");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = |path: &str| std::fs::metadata(dir.path().join(path)).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode("duowave/.mcp.json"), 0o600);
+            assert_eq!(mode("duowave/hooks/hooks.json"), 0o600);
+        }
+        write(dir.path(), 7780, "k-123", None).unwrap();
+        assert!(!dir.path().join("duowave/.mcp.json").exists(), "no bench, no server");
         assert_eq!(view.install[1], "claude plugin install duowave@duowave-local");
         assert!(view.install[0].starts_with("claude plugin marketplace add "));
         assert_eq!(view.remove.len(), 2);

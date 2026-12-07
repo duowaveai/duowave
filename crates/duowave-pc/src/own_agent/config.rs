@@ -5,13 +5,18 @@
 //!
 //! - The model is DuoWave's door at 127.0.0.1:7781 inside the machine, a relay to DuoWave over vsock: «Мозг» answers
 //!   with its own key. The key Hermes sends there is a placeholder; no key of an outside service is in the machine.
-//! - DuoWave's home line (`/mcp/home`) is its MCP server, through the same door.
+//! - DuoWave's home line (`/mcp/home`) is its MCP server, through the same door; the Workshop's bench
+//!   (`/mcp/workshop`) another, open while its key carries the right to build.
 //! - The terminal runs inside the machine; dangerous commands wait for a yes (`approvals: manual`), never `off`.
 //! - The API server listens on 127.0.0.1:8642 inside; DuoWave reaches it over vsock with the key it made.
 //! - The skill `duowave-cards` (`CARDS_SKILL`): examples of DuoWave's cards, written into Hermes's home before each
 //!   start (docs/plans/own-agent/result-cards.md, «Teaching the agent»).
+//! - The skill `duowave-recipes` beside it: «Рецепты», the principles, recipes and examples every builder reads
+//!   (docs/plans/widgets-apps.md, §3), written anew with it.
 
 use std::path::Path;
+
+use crate::plugins::recipes::Recipes;
 
 /// The door inside the machine (agent-box/init, port 7781).
 pub const DOOR: &str = "http://127.0.0.1:7781";
@@ -31,7 +36,7 @@ pub fn config_yaml() -> String {
          context_length: {CONTEXT}\n\
          terminal:\n  backend: local\n\
          approvals:\n  mode: manual\n\
-         mcp_servers:\n  duowave:\n    url: {DOOR}/mcp/home\n"
+         mcp_servers:\n  duowave:\n    url: {DOOR}/mcp/home\n  workshop:\n    url: {DOOR}/mcp/workshop\n"
     )
 }
 
@@ -105,14 +110,70 @@ One number is drawn big; two to four are tiles. A trend with labels and up to 12
 ```
 "#;
 
-/// DuoWave's skill into the agent's home at `path` (its box's place: boxes.rs, `skill`), written anew before each
-/// start: a change by the agent does not stay.
-pub fn write_skills(home: &Path, path: &str) -> std::io::Result<()> {
+/// The folder of the cards skill, and of «Рецепты» beside it.
+const CARDS_FOLDER: &str = "duowave-cards";
+const RECIPES_FOLDER: &str = "duowave-recipes";
+
+/// DuoWave's skills into the agent's home: the cards' at `path` (its box's place: boxes.rs, `skill`) and «Рецепты» in
+/// the folder beside it, written anew before each start: a change by the agent does not stay. `recipes` — this home's
+/// (a newer one from the catalog reaches the agent at its next start).
+pub fn write_skills(home: &Path, path: &str, recipes: &Recipes) -> std::io::Result<()> {
     let skill = home.join(path);
     if let Some(folder) = skill.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    std::fs::write(skill, CARDS_SKILL)
+    std::fs::write(&skill, CARDS_SKILL)?;
+    let cards = skill.parent().filter(|folder| folder.file_name().is_some_and(|name| name == CARDS_FOLDER));
+    match cards.and_then(Path::parent) {
+        Some(skills) => write_recipes(&skills.join(RECIPES_FOLDER), recipes),
+        None => Ok(()),
+    }
+}
+
+/// «Рецепты» as a skill: its SKILL.md, the principles, the recipes and the examples. What was there goes first, so a
+/// recipe the build no longer has is gone too; without principles nothing is written.
+fn write_recipes(folder: &Path, recipes: &Recipes) -> std::io::Result<()> {
+    if folder.is_dir() {
+        std::fs::remove_dir_all(folder)?;
+    }
+    let Some(principles) = recipes.principles() else { return Ok(()) };
+    let (ids, examples) = (recipes.ids(), recipes.examples());
+    std::fs::create_dir_all(folder.join("recipes"))?;
+    std::fs::write(folder.join("SKILL.md"), recipes_skill(&ids, &examples))?;
+    std::fs::write(folder.join("principles.md"), principles)?;
+    for id in &ids {
+        if let Some(text) = recipes.recipe(id) {
+            std::fs::write(folder.join("recipes").join(format!("{id}.md")), text)?;
+        }
+    }
+    for name in &examples {
+        for (path, text) in recipes.example_files(name) {
+            let file = folder.join("examples").join(name).join(path);
+            if let Some(parent) = file.parent() {
+                std::fs::create_dir_all(parent)?;
+            }
+            std::fs::write(file, text)?;
+        }
+    }
+    Ok(())
+}
+
+/// The SKILL.md of «Рецепты»: when to read it and what is in its folder. Like the cards skill, its model sees the
+/// name and the start of the description only.
+fn recipes_skill(ids: &[String], examples: &[String]) -> String {
+    let list = |names: &[String]| names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
+    format!(
+        "---\nname: {RECIPES_FOLDER}\ndescription: How DuoWave widgets, desks and apps should look\n---\n\n\
+         # How DuoWave widgets, desks and apps look\n\n\
+         Read this before you build a widget, a desk or an app for DuoWave, a card for `show_card` too. It holds \
+         principles, not looks to choose from: a look starts from the task and from the home it goes to.\n\n\
+         - `principles.md`: how a look starts from the task and the home. Read it first.\n\
+         - `recipes/<id>.md`: a recipe for a kind of thing: {}.\n\
+         - `examples/<name>/`: an app's files with the cards it returns: {}.\n\n\
+         The words on a card come out in the home's language.\n",
+        list(ids),
+        list(examples)
+    )
 }
 
 /// Both files into the folder the machine sees as `duowave-policy`.
@@ -141,6 +202,8 @@ mod tests {
             "  backend: local",
             "  mode: manual",
             "    url: http://127.0.0.1:7781/mcp/home",
+            "  workshop:",
+            "    url: http://127.0.0.1:7781/mcp/workshop",
         ] {
             assert!(yaml.lines().any(|have| have == line), "{line:?} in\n{yaml}");
         }
@@ -160,12 +223,42 @@ mod tests {
         let skill = dir.path().join(place);
         std::fs::create_dir_all(skill.parent().unwrap()).unwrap();
         std::fs::write(&skill, "changed by the agent").unwrap();
-        write_skills(dir.path(), place).unwrap();
+        write_skills(dir.path(), place, &Recipes::built_in()).unwrap();
         let written = std::fs::read_to_string(&skill).unwrap();
         assert!(written.starts_with("---\nname: duowave-cards\n"), "{written}");
         let description = written.lines().find_map(|line| line.strip_prefix("description: ")).unwrap();
         assert!(description.chars().count() <= 60, "Hermes's model sees 60 characters of it: {description}");
         assert!(written.contains("show_card") && written.contains("ask_choice"));
+    }
+
+    /// «Рецепты» go beside the cards skill in both boxes, anew: whatever was in their folder before is gone.
+    #[test]
+    fn the_recipes_skill_is_written_beside_the_cards_skill_anew() {
+        let recipes = Recipes::built_in();
+        for kind in [super::super::boxes::HERMES, super::super::boxes::LIGHT] {
+            let dir = tempfile::tempdir().unwrap();
+            let skill = dir.path().join(kind.skill);
+            let folder = skill.parent().unwrap().parent().unwrap().join(RECIPES_FOLDER);
+            std::fs::create_dir_all(folder.join("recipes")).unwrap();
+            std::fs::write(folder.join("recipes/old.md"), "a recipe the build no longer has").unwrap();
+            write_skills(dir.path(), kind.skill, &recipes).unwrap();
+            assert!(!folder.join("recipes/old.md").exists(), "{}", kind.id);
+            if recipes.principles().is_none() {
+                continue;
+            }
+            let written = std::fs::read_to_string(folder.join("SKILL.md")).unwrap();
+            assert!(written.starts_with("---\nname: duowave-recipes\n"), "{written}");
+            let description = written.lines().find_map(|line| line.strip_prefix("description: ")).unwrap();
+            assert!(description.chars().count() <= 60, "its model sees 60 characters of it: {description}");
+            assert_eq!(std::fs::read_to_string(folder.join("principles.md")).ok(), recipes.principles());
+            for id in recipes.ids() {
+                assert!(written.contains(&format!("`{id}`")), "{id} named");
+                assert_eq!(std::fs::read_to_string(folder.join(format!("recipes/{id}.md"))).ok(), recipes.recipe(&id));
+            }
+            for name in recipes.examples() {
+                assert!(folder.join(format!("examples/{name}/manifest.json")).is_file(), "{name}");
+            }
+        }
     }
 
     #[test]
