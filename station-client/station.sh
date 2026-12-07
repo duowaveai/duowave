@@ -105,12 +105,12 @@ main() {
     old_kb=0
     if [ -f "$BIN" ]; then
         if [ "$(cat "$DIR/managed-by" 2>/dev/null)" = yam ]; then
-            die "DuoWave здесь поставлен пакетом YAM. Обновляйте его так же: yam install duowave/gateway. Ничего не менял." \
+            die "DuoWave здесь установлен пакетом YAM. Обновляйте его так же: yam install duowave/gateway. Ничего не менял." \
                 "DuoWave was installed here by the YAM package. Update it the same way: yam install duowave/gateway. Nothing changed."
         fi
         installed=$("$BIN" version </dev/null 2>/dev/null | head -n 1 || true)
         old_kb=$(($(wc -c <"$BIN") / 1024))
-        say "DuoWave уже стоит (${installed:-версия неизвестна}). Поставлю поверх, данные останутся." \
+        say "DuoWave уже стоит (${installed:-версия неизвестна}). Установлю поверх, данные останутся." \
             "DuoWave is here already (${installed:-version unknown}). It goes over it, the data stays."
     fi
 

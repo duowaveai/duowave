@@ -529,7 +529,7 @@
       "changes": "Последние изменения «{title}». {lines}",
       "change": "{at}, {what}.",
       "asked": "просили «{asked}»",
-      "installed": "поставлена версия {version}",
+      "installed": "установлена версия {version}",
       "catalog": "обновление из каталога",
       "restored": "возврат к прежней версии",
       "merged": "объединение версий",

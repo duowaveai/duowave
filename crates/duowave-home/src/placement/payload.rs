@@ -85,7 +85,7 @@ pub fn info(config: &Config) -> PayloadInfo {
         None => PayloadInfo {
             source: PayloadSource::None,
             version,
-            note: crate::tr!("В этой сборке DuoWave нет сборки для колонки, и лента выпусков не задана: укажите файл STATION_PAYLOAD_FILE или поставьте выпуск."),
+            note: crate::tr!("В этой сборке DuoWave нет сборки для колонки, и лента выпусков не задана: укажите файл STATION_PAYLOAD_FILE или установите выпуск."),
         },
     }
 }

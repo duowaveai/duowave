@@ -742,7 +742,7 @@ impl Workshop {
             copy_dir(&installed.dir, &folder).map_err(ApiError::internal)?;
             self.first_step(
                 id,
-                crate::tr!("черновик из поставленной версии {version}", version = installed.version()),
+                crate::tr!("черновик из установленной версии {version}", version = installed.version()),
                 true,
             );
             return Ok(self.view_of(id, &folder));
@@ -1201,7 +1201,7 @@ impl Workshop {
         if draft.kind == PackageKind::Plugin {
             self.host
                 .room_for(crate::operations::system_memory::folder_mb(&folder))
-                .map_err(|why| ApiError::conflict(crate::tr!("Не поставить: {why}.", why = why)))?;
+                .map_err(|why| ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)))?;
         }
         // The version: the draft's, or the next patch when it is taken.
         let root = self.host.packages_dir().to_path_buf();
@@ -1237,14 +1237,14 @@ impl Workshop {
         }
         prune(&root, id, KEPT_VERSIONS, self.history().map(Arc::as_ref));
         let version = version.to_string();
-        self.host.note_line(id, "load", &crate::tr!("мастерская поставила версию {version}", version = version));
+        self.host.note_line(id, "load", &crate::tr!("мастерская установила версию {version}", version = version));
         self.host.announce(
             id,
             if installed.is_some() { "updated" } else { "installed" },
             Some(version.clone()),
             actor.clone(),
         );
-        let mut message = crate::tr!("Версия {version} поставлена.", version = version);
+        let mut message = crate::tr!("Версия {version} установлена.", version = version);
         if draft.kind == PackageKind::Plugin {
             let enabled = self.host.view_one(id).await.map(|view| view.enabled).unwrap_or(false);
             let started = if enabled {

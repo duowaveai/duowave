@@ -134,7 +134,7 @@ impl History {
                     version = parsed.version,
                     version2 = package.version()
                 ),
-                None => crate::tr!("Код: версия {version} снова поставлена.", version = parsed.version),
+                None => crate::tr!("Код: версия {version} снова установлена.", version = parsed.version),
             });
         }
         let data = if what.data() { self.data_for(app, record) } else { None };

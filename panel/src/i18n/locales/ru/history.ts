@@ -11,7 +11,7 @@ export default {
 
     kindStep: 'шаг',
     kindTrial: (version: string) => `проба ${version}`,
-    kindInstalled: (version: string) => `поставлена ${version}`,
+    kindInstalled: (version: string) => `установлена ${version}`,
     kindDraftReturned: 'черновик возвращён',
     kindRestoreData: 'возврат данных',
     kindRestoreCode: (version: string) => `возврат к ${version}`,
@@ -68,7 +68,7 @@ export default {
     viaAgent: 'Через агента',
     upstreamInstalled: (title: string) => `Вышла новая версия «${title}»: объединить её с этой копией можно в мастерской.`,
     empty: 'Истории пока нет: она начнётся с первого шага или установки.',
-    restoreInstalledDraft: 'вернуть поставленную…',
+    restoreInstalledDraft: 'вернуть установленную…',
     restoreShort: 'вернуть…',
     restoreData: 'вернуть данные…',
     working: 'работает',

@@ -223,7 +223,10 @@ async fn setup(config: &Config, address: &str, shell: &dyn StationShell, yes: bo
     if !installed.trim().is_empty() {
         println!(
             "{}",
-            crate::tr!("DuoWave уже стоит ({version}): поставлю поверх, данные останутся.", version = installed.trim())
+            crate::tr!(
+                "DuoWave уже стоит ({version}): установлю поверх, данные останутся.",
+                version = installed.trim()
+            )
         );
     }
 

@@ -18,6 +18,7 @@ import { usePoll } from '../poll';
 import { useLinkedItem, usePanel } from '../shell/context';
 import { DeskWidget, onDesk, useDeskLayout, useWidgets } from '../shell/widgets';
 import { appIconOf } from '../ui/app-icon';
+import { BuiltinGlyph, hasBuiltinLogo } from '../ui/builtin-logos';
 import { useMediaUrl } from '../ui/media';
 import { Sheet } from '../ui/sheet';
 import { onComputer } from '../voice-input';
@@ -32,7 +33,8 @@ const KIND_GLYPHS: Partial<Record<PackageKind, KIcon>> = { character: KCharacter
 
 /**
  * The tile of an app in a row (36 points, board `PcList`) or on a card of the catalog (`lg`, 40 points, white): its
- * picture, else the icon of its window or widget in the panel, else the glyph of its kind, else its first letter.
+ * picture, else the colour icon of a built-in app, else the icon of its window or widget in the panel, else the glyph of
+ * its kind, else its first letter.
  */
 export function AppTile({ id, title, image, kind, large }: { id: string; title: string; image?: string | null; kind?: PackageKind | null; large?: boolean }) {
     const src = useMediaUrl(image);
@@ -40,7 +42,7 @@ export function AppTile({ id, title, image, kind, large }: { id: string; title: 
     const Kind = kind ? KIND_GLYPHS[kind] : undefined;
     return (
         <span class={`k-apps-tile${large ? ' is-lg' : ''}`} aria-hidden="true">
-            {src ? <img src={src} alt="" /> : Glyph ? <Glyph size={18} /> : Kind ? <Kind size={18} /> : <span class="k-apps-tile-letter">{title.trim().slice(0, 1).toUpperCase()}</span>}
+            {src ? <img src={src} alt="" /> : hasBuiltinLogo(id) ? <BuiltinGlyph id={id} size={large ? 26 : 23} /> : Glyph ? <Glyph size={18} /> : Kind ? <Kind size={18} /> : <span class="k-apps-tile-letter">{title.trim().slice(0, 1).toUpperCase()}</span>}
         </span>
     );
 }

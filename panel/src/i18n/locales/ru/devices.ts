@@ -49,8 +49,8 @@ export default {
     turboRemove: 'Убрать из дома',
     roomLead: 'По комнатам отличаются только имя, режим Алисы, громкость и кто отвечает здесь. Память, люди и приложения — общие для дома.',
     gives: 'Даёт дому',
-    voiceMissing: 'не поставлен',
-    voiceInstall: 'Поставить',
+    voiceMissing: 'не установлен',
+    voiceInstall: 'Установить',
     voiceInstallThere: 'ставится на самом компьютере',
     givesNone: 'Пока ничего не даёт: он не на связи или его силы выключены.',
     stateLine: (state: string, since: string) => `${state} · ${since}`,
@@ -122,7 +122,7 @@ export default {
     earCodeWhere: (name: string) => `Их говорит колонка «${name}»; не расслышали — откройте её пульт: там тот же код и «Разрешить».`,
     earCodeLabel: 'Код с колонки',
     earJoined: 'Колонка в доме и слышит для хаба. Выберите её комнату.',
-    earNeedsRoot: 'нужен root: без него DuoWave на колонку не поставить',
+    earNeedsRoot: 'нужен root: без него DuoWave на колонку не установить',
     earCancel: 'Отмена',
 
     // «Подключено к компьютерам» (docs/plans/turbo-devices.md, «Пульт»; решение владельца 8): по видам, у каждой вещи

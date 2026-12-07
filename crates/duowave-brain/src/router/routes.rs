@@ -178,7 +178,7 @@ async fn set_seats(
                 if !port.agents().iter().any(|(id, _)| id == agent) {
                     return Err(ApiError::field(
                         "worker.agent",
-                        crate::tr!("Такого агента нет: поставьте его карточку."),
+                        crate::tr!("Такого агента нет: установите его карточку."),
                     ));
                 }
             }

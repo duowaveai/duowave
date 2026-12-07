@@ -646,7 +646,7 @@ check('the_panel_shows_the_computers_way_not_only_its_own_build', () => {
     const house = source('src/screens/house.tsx');
     expect(/stationUpdateStep\(computer, offer\?\.version\)/.test(house), 'the station window decides by the computer’s view');
     expect(/api\.updateStationFromComputer\(VIA, offer\?\.version\)/.test(house), 'it says the computer which version the station saw');
-    expect(/!VIA && status\.canInstallAlone/.test(house), '«Поставить без компьютера» — only in the station’s own panel');
+    expect(/!VIA && status\.canInstallAlone/.test(house), '«Установить без компьютера» — only in the station’s own panel');
     const places = source('src/screens/places.tsx');
     expect(/\{VIA && <Updates own title=\{tr\.core\.tabThisComputer\} \/>\}/.test(places), 'the window of the home shows the computer’s own updates');
     // The computer's own device in the station's window shows its own version, not the station's.

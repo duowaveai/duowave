@@ -35,7 +35,9 @@ import { KClose, KPlus } from '../kit/icons';
 import { Button, Chip, DangerRow, Field, IconButton, Input, Note, Row, State, Tile, Toggle, type Tone } from '../kit/parts';
 import { TimeField } from '../kit/time-field';
 import { timeAgo } from '../time';
+import { APP_EMOJI } from '../app-icons';
 import { BrandMark } from '../ui/brand';
+import { Emoji } from '../ui/builtin-logos';
 import { ask } from '../ui/confirm';
 import { type ContactDraft, contactsInput } from '../ui/fields';
 import { SaveBar, Sheet, type SheetMenuItem, SkeletonRows, WinSection } from '../ui/sheet';
@@ -57,21 +59,30 @@ const CONNECTOR_BRANDS: Record<string, BrandId> = {
     news: 'rss',
     'piper-registry': 'huggingface',
     'claude-code': 'claude',
+    // Агенты для кода из каталога: id пакета (README каталога).
+    'p-b0b62ae09a9c': 'junie',
+    'p-084018193fe5': 'codex',
+    'p-032c4039185a': 'opencode',
 };
 
-export const brandOf = (id: string, brand?: string): string | undefined => brand ?? CONNECTOR_BRANDS[id];
+export const brandOf = (id: string, brand?: string): string | undefined => brand ?? CONNECTOR_BRANDS[id.replace(/^package\./, '')];
 
-/** A connection's mark: its brand, or the first letter of its name (as the boards draw it). */
-export function ConnectionMark({ brand, title, large }: { brand?: string; title: string; large?: boolean }) {
+/**
+ * A connection's mark: its brand, else the colour icon of what it is (`icon`: the weather, an agent; scripts/app-icons.mjs),
+ * else the first letter of its name (as the boards draw it).
+ */
+export function ConnectionMark({ brand, title, large, icon }: { brand?: string; title: string; large?: boolean; icon?: string }) {
     if (brand && brand in BRANDS) return <BrandMark id={brand as BrandId} size={large ? 22 : 16} />;
+    const emoji = icon && Object.hasOwn(APP_EMOJI, icon) ? APP_EMOJI[icon] : undefined;
+    if (emoji) return <Emoji icon={emoji} size={large ? 24 : 18} />;
     return <span class={`k-set-agent-mark${large ? ' is-lg' : ''}`}>{(title.trim()[0] ?? '·').toUpperCase()}</span>;
 }
 
 /** The mark in a round 32-point tile: the icon of a row. */
-export function ConnectionTile({ brand, title }: { brand?: string; title: string }) {
+export function ConnectionTile({ brand, title, icon }: { brand?: string; title: string; icon?: string }) {
     return (
         <Tile round>
-            <ConnectionMark brand={brand} title={title} />
+            <ConnectionMark brand={brand} icon={icon} title={title} />
         </Tile>
     );
 }
@@ -426,7 +437,7 @@ export function ConnectorWindow({
             .catch((e) => setError(problemOf(e)));
     }, [id]);
     if (id === 'news') return <NewsSheet onClose={onClose} onChanged={onChanged} />;
-    const mark = <ConnectionMark brand={brandOf(id, brand)} title={view?.title ?? title ?? id} large />;
+    const mark = <ConnectionMark brand={brandOf(id, brand)} icon={id} title={view?.title ?? title ?? id} large />;
     if (!view)
         return (
             <Sheet title={title ?? tr.connectors.sheetTitle} icon={mark} onClose={onClose}>
@@ -910,7 +921,7 @@ export function AgentLinkWindow({
     return (
         <Sheet
             title={name}
-            icon={<ConnectionMark title={name} large />}
+            icon={<ConnectionMark icon="agent" title={name} large />}
             meta={<State tone={link.home ? 'ok' : 'warn'}>{link.home ? t.atHome : t.viaInternet}</State>}
             onClose={onClose}
         >
@@ -1165,7 +1176,7 @@ export function SystemWindow({
     return (
         <Sheet
             title={system.title}
-            icon={<ConnectionMark title={system.title} large />}
+            icon={<ConnectionMark icon="agent" title={system.title} large />}
             meta={<State tone={ready ? 'ok' : 'danger'}>{ready ? t.systemReady : t.systemNotReady}</State>}
             onClose={onClose}
         >
@@ -1267,7 +1278,7 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
     return (
         <Sheet
             title={harness.title}
-            icon={<ConnectionMark brand={brandOf(harness.id)} title={harness.title} large />}
+            icon={<ConnectionMark brand={brandOf(harness.id)} icon="agent" title={harness.title} large />}
             meta={<State tone={ok ? 'ok' : 'danger'}>{ok ? t.toolReady : t.toolNotReady}</State>}
             onClose={onClose}
             footer={dirty || busy === 'save' ? <SaveBar dirty={dirty} busy={busy === 'save'} what={t.unsaved} onRevert={revert} onSave={save} /> : undefined}

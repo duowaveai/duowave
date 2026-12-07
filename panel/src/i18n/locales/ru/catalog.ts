@@ -24,8 +24,8 @@ export default {
     needFile: (title: string) => `файл ${title}`,
     needLine: (what: string, size: string | null, optional: boolean) =>
         `Понадобится ${what}${size ? ` — ~${size} на диске` : ''}${optional ? '; без неё говорит запасной голос' : ''}.`,
-    installedNote: 'Поставлен.',
-    installedOnNote: 'Поставлен и включён.',
+    installedNote: 'Установлен.',
+    installedOnNote: 'Установлен и включён.',
     switchedOnNote: 'Включён.',
     updatedNote: 'Обновлён.',
     removedNote: 'Удалён.',
@@ -48,7 +48,7 @@ export default {
     statusDisabled: 'Каталог не загружается — показаны установленные.',
     statusOffline: 'Каталог недоступен, показаны установленные.',
     feedOffline: (title: string, cached: boolean) => `Лента «${title}» недоступна${cached ? ' — её приложения показаны по последней копии' : ''}.`,
-    sourceClosed: 'Закрыт: из него больше ничего нет, поставленное из него скрыто.',
+    sourceClosed: 'Закрыт: из него больше ничего нет, установленное из него скрыто.',
     sourceOffline: (cached: boolean) => `Недоступен${cached ? ' — показано то, что было в нём в последний раз' : ''}.`,
     sourceCount: (n: number) => `в нём: ${n}`,
     sourceFetched: (count: string, ago: string) => `${count} · обновлён ${ago}`,
@@ -60,7 +60,7 @@ export default {
         'ставятся только персонажи и темы, без кода; убрать его можно здесь же.',
     add: 'Добавить',
     removeSourceTitle: (title: string) => `Убрать источник «${title}»?`,
-    removeSourceText: 'Всё из него уйдёт из каталога. Поставленное из него останется как есть.',
+    removeSourceText: 'Всё из него уйдёт из каталога. Установленное из него останется как есть.',
     removeSource: 'Убрать',
     ownSources: 'Свои источники',
     ownSourcesNote: 'Свой репозиторий приложений по ссылке, которую вам дали лично. Что в нём, никто не проверял.',
@@ -73,18 +73,18 @@ export default {
     noCatalogNote: 'Запрос каталога сообщает нашему сайту адрес хаба. Выключите — хаб не будет ходить за ним.',
     openCharacter: 'Открыть персонажа',
     // Пакеты-пара: персонаж и его слово (позже — голос).
-    pairTitle: (name: string) => `Поставить и «${name}»?`,
-    installTitle: (name: string) => `Поставить «${name}»?`,
-    installRights: (list: string) => `Права: ${list}. «Поставить» — это и ваше «да» на них: потом спрашивать не будет.`,
+    pairTitle: (name: string) => `Установить и «${name}»?`,
+    installTitle: (name: string) => `Установить «${name}»?`,
+    installRights: (list: string) => `Права: ${list}. «Установить» — это и ваше «да» на них: потом спрашивать не будет.`,
     pairCost: (sizeMb: number | null, memoryMb: number | null, station: boolean) =>
         [sizeMb ? `около ${sizeMb} МБ памяти` : null, memoryMb ? `до ${memoryMb} МБ ОЗУ${station ? ' колонки' : ''}` : null]
             .filter(Boolean)
             .join(' и ')
             .replace(/^./, (first) => `Займёт ${first}`)
             .concat(sizeMb || memoryMb ? '.' : ''),
-    pairOk: 'Поставить',
+    pairOk: 'Установить',
     pairLater: 'Не сейчас',
-    pairCannot: (name: string, reason: string) => `«${name}» пока не поставить: ${reason}`,
+    pairCannot: (name: string, reason: string) => `«${name}» пока не установить: ${reason}`,
     pairRemoveTitle: (name: string) => `Убрать и «${name}»?`,
     pairRemoveText: 'Он шёл в паре с удалённым. Вернуть можно из каталога.',
     pairHead: 'В паре',

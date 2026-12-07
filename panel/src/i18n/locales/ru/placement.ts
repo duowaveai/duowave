@@ -6,7 +6,7 @@ export default {
     stepTitles: {
         check: 'Проверить процессор, память и ОЗУ колонки',
         copy: 'Сохранить путь назад: копию адресов и restore.sh',
-        install: 'Поставить на колонку DuoWave этого компьютера',
+        install: 'Установить на колонку DuoWave этого компьютера',
         settings: 'Перенести настройки',
         point: 'Направить голос колонки в хаб и перезагрузить её',
         arrive: 'Дождаться, когда колонка выйдет на связь',
@@ -99,7 +99,7 @@ export default {
     updatesSection: 'Обновления',
     duowaveOnStation: 'DuoWave на колонке',
     newerGateway: (version: string) => `Для колонки есть DuoWave новее: ${version}.`,
-    newerRelease: (version: string) => `Вышла версия ${version}. Сначала обновится DuoWave на этом компьютере, потом он сам поставит её колонке.`,
+    newerRelease: (version: string) => `Вышла версия ${version}. Сначала обновится DuoWave на этом компьютере, потом он сам установит её колонке.`,
     stationAhead: (station: string, computer: string) =>
         `На колонке стоит DuoWave ${station}, он новее, чем на этом компьютере (${computer}). Обновите DuoWave на компьютере.`,
     followsComputer: (version: string) => `Колонка обновится до ${version} сама, когда компьютер запустит новую версию.`,
@@ -122,9 +122,9 @@ export default {
     runsOnStation: 'Хаб работает на самой колонке',
     homeDevices: 'Устройства дома',
     managedTitle: 'Откуда обновления',
-    managedPc: 'Обновления ставит компьютер, который поставил DuoWave.',
-    managedYam: 'DuoWave поставлен через YAM. Чтобы обновить его, введите на колонке yam install duowave/gateway@<версия>.',
-    managedYse: 'DuoWave поставлен через yse, и обновляет его yse.',
+    managedPc: 'Обновления ставит компьютер, который установил DuoWave.',
+    managedYam: 'DuoWave установлен через YAM. Чтобы обновить его, введите на колонке yam install duowave/gateway@<версия>.',
+    managedYse: 'DuoWave установлен через yse, и обновляет его yse.',
     managedFeed: 'Обновления приходят из ленты выпусков.',
     safetyFired: (at: string) => `Страховка сработала в ${at}: `,
     safetyPrevious: 'вернулась прежняя версия.',
@@ -263,9 +263,9 @@ export default {
     // Что с DuoWave на колонке
     inspectTitle: 'Что с DuoWave на колонке',
     inspectAbout: 'Колонка рассказывает о себе по SSH.',
-    notInstalled: 'DuoWave на колонке нет: её сбросили или его удалили. Перенос хаба на колонку поставит его заново.',
+    notInstalled: 'DuoWave на колонке нет: её сбросили или его удалили. Перенос хаба на колонку установит его заново.',
     programMissing:
-        'Программы DuoWave на колонке нет. Похоже, свет выключили, пока обновление её записывало. Кнопка «Попробовать снова» поставит её заново.',
+        'Программы DuoWave на колонке нет. Похоже, свет выключили, пока обновление её записывало. Кнопка «Попробовать снова» установит её заново.',
     running: 'DuoWave запущен.',
     disabledBySafety: 'DuoWave выключен страховкой. Кнопка «Попробовать снова» включит его.',
     notRunning: 'DuoWave не запущен.',

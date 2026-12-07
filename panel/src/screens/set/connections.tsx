@@ -51,6 +51,8 @@ interface Item {
     title: string;
     sub: string;
     brand?: string;
+    /** The colour icon of what it is when it has no brand (scripts/app-icons.mjs): `weather`, `agent`. */
+    icon?: string;
     connected: boolean;
     /** Where it stands among the available. */
     group: 'services' | 'tools';
@@ -90,6 +92,7 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
             title: manifest.title,
             sub: connected ? (status.detail ?? about) : about,
             brand: brandOf(manifest.id),
+            icon: manifest.id,
             connected,
             group: 'services',
             state: connected ? connectorState(status.state) : undefined,
@@ -103,13 +106,14 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
             key: `agent:${builtIn.id}`,
             title: tr.agentConnect.own.name,
             sub: own ? ownAgentLine(own) : builtIn.address,
+            icon: 'agent',
             connected: true,
             group: 'tools',
             state: own?.phase === 'failed' ? { tone: 'danger', word: tr.agentConnect.own.pillFailed } : undefined,
             opens: true,
         });
     for (const link of connectedApart(links ?? [], own).filter((link) => link !== builtIn))
-        items.push({ key: `agent:${link.id}`, title: link.title, sub: link.address, connected: true, group: 'tools', opens: true });
+        items.push({ key: `agent:${link.id}`, title: link.title, sub: link.address, icon: 'agent', connected: true, group: 'tools', opens: true });
     for (const harness of harnesses ?? []) {
         const ready = !harness.ready.not;
         items.push({
@@ -117,6 +121,7 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
             title: harness.title,
             sub: harnessLine(harness),
             brand: brandOf(harness.id),
+            icon: 'agent',
             connected: ready,
             group: 'tools',
             state: ready ? { tone: 'ok', word: tr.connectors.toolReady } : undefined,
@@ -131,6 +136,7 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
             key: `system:${system.id}`,
             title: system.title,
             sub: ready ? canLine(system) : (system.ready.why ?? canLine(system)),
+            icon: 'agent',
             connected: ready,
             group: 'tools',
             state: ready ? { tone: 'ok', word: tr.connectors.systemReady } : undefined,
@@ -262,7 +268,7 @@ export function ConnectionsList() {
             return (
                 <Row
                     key={item.key}
-                    icon={<ConnectionTile brand={item.brand} title={item.title} />}
+                    icon={<ConnectionTile brand={item.brand} icon={item.icon} title={item.title} />}
                     title={item.title}
                     sub={item.sub}
                     value={item.state && <State tone={item.state.tone}>{item.state.word}</State>}
@@ -274,7 +280,7 @@ export function ConnectionsList() {
         return (
             <Row
                 key={item.key}
-                icon={<ConnectionTile brand={item.brand} title={item.title} />}
+                icon={<ConnectionTile brand={item.brand} icon={item.icon} title={item.title} />}
                 title={item.title}
                 sub={item.sub}
                 value={item.soon ? tr.connectors.stateSoon : undefined}

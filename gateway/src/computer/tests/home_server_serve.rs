@@ -581,7 +581,7 @@ async fn the_package_from_the_centre_installs_only_when_its_sha256_matches() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(
         body["message"],
-        "Не поставлено: архив «arthur» от хаба не совпал по sha256 — он подменён или испорчен."
+        "Не установлено: архив «arthur» от хаба не совпал по sha256 — он подменён или испорчен."
     );
     assert!(app.plugins.installed("arthur").is_none(), "nothing installed");
     assert!(!app.config.plugins.packages_dir.join("arthur").join("1.2.0").exists());

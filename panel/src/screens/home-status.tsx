@@ -18,7 +18,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { FoundStation, HomeStatusRow, HomeStatusView, api, can, problemOf, stationCall } from '../api';
+import { FoundStation, HomeStatusRow, HomeStatusView, api, can, problemOf, Station, stationCall } from '../api';
 import { useOwnHealth } from '../home-devices';
 import { tr } from '../i18n';
 import { Button, Note, Row, RowGroup, Section, StatusDot } from '../kit/parts';
@@ -38,7 +38,12 @@ function centreOf(panel: Panel): string | undefined {
 
 /** Состояние дома у центра — раз в 20 с, — и колонки в сети не в доме. `centre` — ключ колонки-центра, если известен
  *  раньше, чем пульт узнал роль (компьютер только что вошёл в дом). */
-export function useHomeStatus(centre?: string): { view: HomeStatusView | null; error: string | null; found: FoundStation[]; reread: () => void } {
+export function useHomeStatus(centre?: string): {
+    view: HomeStatusView | null;
+    error: string | null;
+    found: FoundStation[];
+    reread: () => void;
+} {
     const panel = usePanel();
     const via = centre ?? centreOf(panel);
     const [view, setView] = useState<HomeStatusView | null>(null);
@@ -70,12 +75,24 @@ export function useHomeStatus(centre?: string): { view: HomeStatusView | null; e
     useEffect(() => {
         if (VIA || !can('stations.manage') || role !== 'pc') return;
         let alive = true;
-        void api
-            .discoverStations()
-            .then(({ stations }) => {
+        // В доме — и колонки со шлюзом этого компьютера, и одобренные колонки дома (их последний адрес и id): колонка,
+        // что говорит с хабом без своего шлюза, не «новая» при каждом поиске.
+        void Promise.all([api.discoverStations(), api.stations().catch(() => [] as Station[])])
+            .then(([{ stations }, home]) => {
                 if (!alive) return;
-                const inHome = new Set(known.split(',').filter(Boolean));
-                setFound(stations.filter((station) => !inHome.has(station.address)));
+                const bare = (address: string): string => address.replace(/^::ffff:/, '');
+                const approved = home.filter((station) => station.status === 'approved');
+                const inHome = new Set([
+                    ...known.split(',').filter(Boolean).map(bare),
+                    ...approved.flatMap((station) => (station.lastAddress ? [bare(station.lastAddress)] : [])),
+                ]);
+                const devices = new Set(approved.map((station) => station.device));
+                setFound(
+                    stations.filter(
+                        (station) =>
+                            !inHome.has(bare(station.address)) && !Object.values(station.txt ?? {}).some((value) => devices.has(value)),
+                    ),
+                );
             })
             .catch(() => undefined);
         return () => {
@@ -206,7 +223,13 @@ export function HomeStatusRows({
         row.state !== 'ok' &&
         row.action &&
         !(row.action === 'firewall' && onTurboOf(row)) && (
-            <button type="button" class={look === 'desk' ? 'w-btn' : 'btn-ghost'} disabled={busy !== null} aria-busy={busy === row.id || undefined} onClick={() => void act(row)}>
+            <button
+                type="button"
+                class={look === 'desk' ? 'w-btn' : 'btn-ghost'}
+                disabled={busy !== null}
+                aria-busy={busy === row.id || undefined}
+                onClick={() => void act(row)}
+            >
                 {t.statusFix[row.action]}
             </button>
         );
@@ -250,7 +273,12 @@ export function HomeStatusRows({
                                                     </Button>
                                                 )}
                                                 {canFix && !opens && (
-                                                    <Button size="sm" busy={busy === row.id} disabled={busy !== null} onClick={() => void act(row)}>
+                                                    <Button
+                                                        size="sm"
+                                                        busy={busy === row.id}
+                                                        disabled={busy !== null}
+                                                        onClick={() => void act(row)}
+                                                    >
                                                         {row.action && t.statusFix[row.action]}
                                                     </Button>
                                                 )}

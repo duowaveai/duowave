@@ -18,7 +18,7 @@ export default {
     pendingTight: (title: string, reason: string) => (reason ? `Всё встало. ${reason} Включить «${title}» всё равно?` : `Всё встало, но ОЗУ впритык. Включить «${title}» всё равно?`),
     verbDownload: 'скачать',
     verbImprint: 'снять',
-    verbInstall: 'поставить',
+    verbInstall: 'установить',
     pendingFailed: (verb: string, what: string, reason: string) => `Не вышло ${verb} ${what}${reason ? `: ${reason}` : '.'}`,
     pendingDownloading: (what: string, title: string) => `Скачиваю ${what}. «${title}» включится сам, когда файл скачается.`,
     pendingInstalling: (what: string, title: string) => `Ставлю ${what}. «${title}» включится сам, когда она встанет.`,

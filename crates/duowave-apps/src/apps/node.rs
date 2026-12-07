@@ -131,7 +131,7 @@ impl NodeHome {
         };
         if !sha256.eq_ignore_ascii_case(&build.sha256) {
             let _ = std::fs::remove_file(&archive);
-            return Err(format!("{name}: хеш не совпал — файл подменён или испорчен, Node не поставлен"));
+            return Err(format!("{name}: хеш не совпал — файл подменён или испорчен, Node не установлен"));
         }
         tell(&format!("Распаковываю Node {}", self.version));
         let (dir, version, zip) = (self.dir.clone(), self.version.clone(), build.file.ends_with(".zip"));
@@ -157,7 +157,7 @@ impl NodeHome {
         if std::fs::read_to_string(&mark).is_ok_and(|text| text.trim() == of_lock) {
             return Ok(());
         }
-        let npm = node.npm.as_ref().ok_or("рядом с Node нет npm — зависимости приложения не поставить")?;
+        let npm = node.npm.as_ref().ok_or("рядом с Node нет npm — зависимости приложения не установить")?;
         tell("Ставлю зависимости приложения из package-lock.json (npm ci, без их сценариев установки)");
         let home = self.dir.join("home");
         let cache = self.dir.join("npm-cache");

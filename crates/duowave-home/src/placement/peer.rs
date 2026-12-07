@@ -174,7 +174,7 @@ pub const ARCHIVE_SINCE_PEER_API: u64 = 2;
 
 /// Said of a station's gateway too old to take an update from the computer that way.
 pub fn old_station() -> String {
-    crate::tr!("DuoWave на колонке старше 0.5.1: такое обновление с компьютера он не примет. Поставьте новую версию на колонку вручную — дальше она будет обновляться отсюда.")
+    crate::tr!("DuoWave на колонке старше 0.5.1: такое обновление с компьютера он не примет. Установите новую версию на колонку вручную — дальше она будет обновляться отсюда.")
 }
 
 /// A station's answer, unwrapped from the API's envelope ({message, code}); a failure as the station said it.
