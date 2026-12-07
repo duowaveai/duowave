@@ -95,7 +95,13 @@ fn wake_computer(
         return skipped("stale");
     }
     let before = wake.preroll().map(|(pcm, _)| pcm).unwrap_or_default();
-    channel.woken(crate::channel::Woken { word: wake.title, heard: wake.heard, agent: wake.character, before });
+    channel.woken(crate::channel::Woken {
+        word: wake.title,
+        heard: wake.heard,
+        agent: wake.character,
+        before,
+        at_ms: Some(wake.at_ms),
+    });
     Ok(serde_json::json!({ "started": true }))
 }
 

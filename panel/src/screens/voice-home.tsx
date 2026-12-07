@@ -29,7 +29,7 @@ import { HearingModelsWindow, HomeVoiceChoice, OwnVoiceWindow, VoicesWindow, lis
 import { SaySheet } from './say';
 import { useVariants } from './variants';
 import { KPackage, KSound } from './voice-icons';
-import { MicKeySection, RadioRows } from './voice-input';
+import { AlwaysMicRow, MicKeySection, RadioRows } from './voice-input';
 import { ListenButton } from './voice-lab';
 import { useWhereChoice } from './where-choice';
 import '../kit/areas/set-voice.css';
@@ -336,6 +336,7 @@ function HearingSection({ anchor }: { anchor?: preact.Ref<HTMLDivElement> }) {
                     onClick={() => setOpen('models')}
                 />
                 <WordRow onOpen={() => setOpen('word')} />
+                <AlwaysMicRow />
                 <WhereNowRow ability="hearing" onCloud={() => setOpen('cloud')} />
             </Section>
             {problem && <Note tone="danger">{problem}</Note>}

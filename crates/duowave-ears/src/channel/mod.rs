@@ -93,6 +93,9 @@ const NO_SOUND: Duration = Duration::from_secs(20);
 const NO_SOUND_YET: Duration = Duration::from_secs(60);
 /// The first sound after this long a wait (macOS asked): the «слушаю» tone again — now it hears.
 const LATE_SOUND: Duration = Duration::from_millis(1500);
+/// The plain sound kept while «Микрофон всегда включён» is on: the thought an app's word opens takes what came after
+/// the word from it, the room's noise from what came before.
+const HEARD_KEEP_MS: i64 = 3_000;
 
 /// What the channel does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -352,6 +355,9 @@ pub struct Woken {
     pub heard: Vec<String>,
     pub agent: Option<String>,
     pub before: Vec<i16>,
+    /// When the word ended (unix ms, the word app's clock): the thought takes the computer's own sound from then on,
+    /// and `before` only when the channel kept none. None — `before` only.
+    pub at_ms: Option<i64>,
 }
 
 /// What the echo check found.
@@ -443,6 +449,7 @@ impl VoiceChannel {
             level_at: Instant::now(),
             window_until: None,
             word_on: false,
+            heard: VecDeque::new(),
             owner: journal::new_owner(),
             saying: None,
             problem: None,
@@ -677,6 +684,8 @@ struct Actor {
     window_until: Option<Instant>,
     /// «Слушать слово» as the capture last followed it: the frames go to the word's program then.
     word_on: bool,
+    /// The last HEARD_KEEP_MS of that sound, with when each frame came (unix ms).
+    heard: VecDeque<(i64, Vec<i16>)>,
     /// The channel's claim on its trips: Thinking going on in one does not end it, the channel does once it is said.
     owner: Owner,
     /// The answer's phrase that sounds now (`View::saying`).
@@ -862,7 +871,13 @@ impl Actor {
     fn follow_capture(&mut self) {
         let word = self.voice_settings().word && !self.deps.port.mic_busy();
         self.word_on = word;
+        // A thought the word opened keeps the plain capture: switching to voice processing restarts the engine, and the
+        // command said right after the word would fall into that gap.
+        let by_word = self.ear.as_ref().is_some_and(|ear| ear.opened == Opened::Word);
         let wanted = match self.state {
+            State::Listening | State::Recognizing if by_word && word && self.capture == Capture::Plain => {
+                Capture::Plain
+            }
             State::Listening | State::Window | State::Recognizing if self.ear.is_some() => Capture::Voice,
             State::Speaking if self.barge.is_some() || self.check.is_some() => Capture::Voice,
             _ if word => Capture::Plain,
@@ -891,6 +906,13 @@ impl Actor {
     fn frame(&mut self, frame: Vec<i16>) {
         if self.word_on {
             let _ = self.sound.send(Arc::new(frame.clone()));
+            let now = now_ms() as i64;
+            while self.heard.front().is_some_and(|(at, _)| now - at > HEARD_KEEP_MS) {
+                self.heard.pop_front();
+            }
+            self.heard.push_back((now, frame.clone()));
+        } else {
+            self.heard.clear();
         }
         if let Some(check) = self.check.as_mut() {
             check.sound.extend_from_slice(&frame);
@@ -916,7 +938,8 @@ impl Actor {
         // A new try: what went wrong before is not shown any more.
         self.problem = None;
         let window = opened == Opened::Window;
-        let tone = self.talk_sound(tones::listen).unwrap_or_default();
+        // After an app's word no tone: the plain capture has no echo cancelling, the tone would be heard as speech.
+        let tone = if opened == Opened::Word { None } else { self.talk_sound(tones::listen) }.unwrap_or_default();
         let tone_ms = tone.ms().min(tones::QUIET_MS);
         if !tone.samples.is_empty() {
             mouth::sound(&self.deps.port, tone);
@@ -1532,12 +1555,25 @@ impl Actor {
         }
         self.drop_ear();
         let before = woken.before.clone();
+        // The sound the channel kept: before the word's end the room (and the word), after it the command.
+        let (room, after): (Vec<_>, Vec<_>) = match woken.at_ms {
+            Some(at) => std::mem::take(&mut self.heard).into_iter().partition(|(came, _)| *came < at),
+            None => Default::default(),
+        };
         self.listen(Opened::Word, None, None, None);
-        if let Some(ear) = self.ear.as_mut() {
-            ear.word = Some(woken);
+        let Some(ear) = self.ear.as_mut() else { return };
+        ear.word = Some(woken);
+        if room.is_empty() && after.is_empty() {
+            if !before.is_empty() {
+                self.ear_frame(&before);
+            }
+            return;
         }
-        if !before.is_empty() {
-            self.ear_frame(&before);
+        let room: Vec<i16> = room.into_iter().flat_map(|(_, frame)| frame).collect();
+        ear.endpoint.noise_from(&room);
+        let after: Vec<i16> = after.into_iter().flat_map(|(_, frame)| frame).collect();
+        if !after.is_empty() {
+            self.ear_frame(&after);
         }
     }
 

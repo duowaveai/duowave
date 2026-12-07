@@ -23,6 +23,7 @@ front() {
     rm -f "$OUT/docs/open-source/$1"
 }
 front README.md README.md
+front README.ru.md README.ru.md
 front LICENSE LICENSE
 front NOTICE NOTICE
 front TRADEMARKS.md TRADEMARKS.md

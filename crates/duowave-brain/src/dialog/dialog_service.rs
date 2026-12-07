@@ -747,6 +747,16 @@ pub struct DialogService {
 /// The chosen character's catchphrases as its feed gives them now; none — none.
 pub type CatchphraseSource = Arc<dyn Fn() -> Option<Catchphrases> + Send + Sync>;
 
+/// What every character's answer is told last: the phrase's language wins over the character's.
+const ANSWER_LANGUAGE: &str = "Answer in the language of the person's last message, whatever the language of your \
+     character and of earlier messages.";
+
+/// Whether a catchphrase is in the letters of the question: a Russian one is not said after a Hindi or an English
+/// answer (07.12). Letters that are neither Cyrillic nor Latin count as one kind.
+fn same_letters(catchphrase: &str, question: &str) -> bool {
+    crate::locale::letters(catchphrase) == crate::locale::letters(question)
+}
+
 /// The block «Сейчас» of a device (src/talk/now.rs), in the language the talk speaks there; empty when nothing goes
 /// on.
 pub type NowSource = Arc<dyn Fn(&str) -> String + Send + Sync>;
@@ -1399,7 +1409,7 @@ impl DialogService {
         let mut speaker = Speaker::new(y);
         // The character's catchphrase now and then, word for word: at the start — just before the first phrase; at
         // the end — after the last, once the answer is whole. Never told to the model.
-        let catchphrase = self.catchphrase(context);
+        let catchphrase = self.catchphrase(context).filter(|(text, _)| same_letters(text, question));
         if let Some((text, PhraseAt::Start)) = &catchphrase {
             speaker.opening = Some(text.clone());
         }
@@ -1918,8 +1928,13 @@ impl DialogService {
             (Some(now), Some(device)) if !own_system => Some(now(device)).filter(|block| !block.is_empty()),
             _ => None,
         };
-        let tail: Vec<String> =
-            [Some(time_context(Utc::now(), context.timezone.as_deref())), now, facts].into_iter().flatten().collect();
+        // A character's text in one language and a phrase in another: the model kept the character's (an English
+        // phrase to a Russian character got a Russian answer, 07.12). Not for an instruction of its own.
+        let language = (!own_system).then(|| ANSWER_LANGUAGE.to_string());
+        let tail: Vec<String> = [Some(time_context(Utc::now(), context.timezone.as_deref())), now, facts, language]
+            .into_iter()
+            .flatten()
+            .collect();
         // The limits' times are said where the station is (docs/plans/provider-limits.md).
         crate::dialog::llm::limits::set_timezone(context.timezone.as_deref());
         let base = context.system.clone().filter(|system| !system.is_empty()).unwrap_or(prompt.text);
@@ -2703,6 +2718,28 @@ pub mod tests {
         let workshop = DialogContext { system: Some("Пиши код.".into()), ..DialogContext::default() };
         let said = collect(service.answer("device-9", "Сделай", workshop, CancellationToken::new(), None)).await;
         assert_eq!(said, ["Код."], "the workshop's agent has no catchphrase");
+    }
+
+    /// A phrase in another language than the character's: the model is told to answer in the phrase's, and a
+    /// catchphrase in other letters is not said after it (07.12: English and Hindi phrases to a Russian character).
+    #[tokio::test]
+    async fn answers_in_the_phrase_s_language_and_says_no_catchphrase_in_other_letters() {
+        let llm = chat().await;
+        let service = dialog(config(Some(&llm.url)));
+        let lines = vec![("Как пожелаете, сэр.".to_string(), PhraseAt::End)];
+        service.attach_catchphrases(Arc::new(move || Some(Catchphrases { every: 1, lines: lines.clone() })));
+        llm.reply("पाँच मिनट का टाइमर सेट है।");
+        let said = collect(service.answer(
+            "device-5",
+            "पाँच मिनट का टाइमर",
+            DialogContext::default(),
+            CancellationToken::new(),
+            None,
+        ))
+        .await;
+        assert_eq!(said, ["पाँच मिनट का टाइमर सेट है।"]);
+        assert!(llm.last()["messages"][0]["content"].as_str().unwrap().contains(ANSWER_LANGUAGE));
+        assert!(same_letters("Как пожелаете.", "Включи свет") && !same_letters("Как пожелаете.", "set a timer"));
     }
 
     #[tokio::test]

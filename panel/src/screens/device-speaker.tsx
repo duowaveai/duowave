@@ -152,9 +152,23 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
         if (!(await ask({ title: t.keepOutTitle(name), text: t.keepOutText, ok: t.keepOutOk, danger: true }))) return;
         keepOut();
     };
+    // «Забыть без подключения»: a speaker given back already (the emergency words, a reset) is out of SSH's reach —
+    // the home forgets it, nothing is tried on it (live 07.12: «Убрать» stopped at «unreachable» for good).
+    const forget = async (): Promise<void> => {
+        if (!(await ask({ title: t.forgetTitle(name), text: t.forgetText, ok: t.forgetOk, danger: true }))) return;
+        if (address) {
+            await act('forget', async () => setJob(await api.startMove({ to: 'forget', address, station: device.device })));
+            return;
+        }
+        if (!station) return;
+        await act('forget', () => api.forgetStation(station.device));
+        onClose();
+    };
     const removing = job?.status === 'running';
     // A speaker waiting for a yes has «Не пускать»; one kept out can still be taken off, when there is where to go.
     const removable = !centre && manage && (station ? station.status === 'approved' || (station.status === 'blocked' && !!address) : !!address);
+    // Forgetting needs nothing of the speaker: a kept-out one without an address goes from the list too.
+    const forgettable = !centre && manage && (station ? station.status !== 'pending' : !!address);
     // The state line: a speaker that asks to join, one kept out, one away.
     const state =
         station?.status === 'pending' ? (
@@ -243,6 +257,17 @@ export function SpeakerWindow({ device, devices, centre, sub, onClose }: { devic
                         <DangerRow disabled={busy !== null || removing} onClick={() => void remove()}>
                             {t.removeFromHome}
                         </DangerRow>
+                    )}
+                    {forgettable && (
+                        <Row
+                            title={t.forgetRow}
+                            sub={t.forgetRowSub}
+                            end={
+                                <Button size="sm" busy={busy === 'forget'} disabled={busy !== null || removing} onClick={() => void forget()}>
+                                    {t.forgetOk}
+                                </Button>
+                            }
+                        />
                     )}
                     {job?.status === 'failed' && manage && station?.status === 'approved' && (
                         <Row

@@ -433,6 +433,7 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 .k-row-main { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; }
 .k-row-t { font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
 .k-row-s { font-size: 13px; line-height: 19px; color: var(--k-sub); overflow-wrap: anywhere; }
+.k-row-note { display: block; margin-top: 2px; font-size: 11px; line-height: 15px; color: var(--k-sub); opacity: 0.8; }
 .k-row-value { flex: none; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .k-row-chev { flex: none; color: var(--k-sub); }
 .k-row-end { flex: none; display: inline-flex; align-items: center; gap: 8px; }

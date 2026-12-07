@@ -309,6 +309,11 @@ impl TalkLayer {
         crate::locale::packs::intern(&pack::Language::code(letters))
     }
 
+    /// The language of the device's latest phrase, if one was heard.
+    pub fn spoken(&self, device: &str) -> Option<&'static str> {
+        self.works.spoken(device)
+    }
+
     /// A phrase in this language on the device: the talk's words follow it.
     pub fn heard_in(&self, device: &str, language: &str) {
         self.works.heard_in(device, language);
