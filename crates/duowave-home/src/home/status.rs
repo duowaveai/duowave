@@ -94,6 +94,9 @@ pub struct Facts {
     /// with no Turbo, the Turbos' row would speak of what the home never had (the owner, 01.12: a home whose first
     /// steps were closed without a choice is one computer).
     pub computer_only: bool,
+    /// A computer centre: a speaker of the home is coming back after the centre's restart (its presence
+    /// «reconnecting»), so «not connected» is not told yet. Its socket opens at the first word or within minutes.
+    pub station_returning: bool,
 }
 
 /// The Turbo's voice did not speak: Windows' application control kept its engine from starting (WinError 4551, Smart
@@ -206,6 +209,9 @@ fn voice_row(facts: &Facts) -> Row {
             crate::tr!("Голос колонки идёт мимо DuoWave — прямо к Яндексу."),
             Some("pointLocal"),
         ),
+        (Some(false), false) if facts.station_returning => {
+            row("voice", RowState::Ok, crate::tr!("Колонка подключается к хабу."), None)
+        }
         (Some(false), false) => {
             row("voice", RowState::Warn, crate::tr!("Колонка сейчас не на связи с этим хабом."), Some("station"))
         }
@@ -256,7 +262,8 @@ pub fn rows(facts: &Facts) -> Vec<Row> {
             Some("brain"),
         ),
     });
-    if !(facts.computer_only && facts.turbos.is_empty()) {
+    // A computer centre does the Turbo's work itself (character's voice, hearing): no Turbo is missing there.
+    if !(facts.turbos.is_empty() && !facts.on_station) {
         rows.push(turbo_row(&facts.turbos));
     }
     rows.push(if let Some(failed) = &facts.voice_failed {
@@ -425,7 +432,19 @@ pub fn facts(parts: &Parts) -> Facts {
         mode: parts.modes.current(),
         wifi: if on_station { wifi_fact() } else { None },
         computer_only: !on_station && talks_by_this_computer(parts) && !parts.stations.any_approved(),
+        station_returning: !on_station && station_returning(parts),
     }
+}
+
+/// A station of the home heard lately and coming back now, or alive by another channel: the devices' list says
+/// «на связи» for it, so the status does not say «не на связи».
+fn station_returning(parts: &Parts) -> bool {
+    use crate::core::stations::presence::PresenceState;
+    parts.stations.list().into_iter().any(|entry| {
+        parts.presence.of(&entry.view.device).is_some_and(|presence| {
+            matches!(presence.state, PresenceState::Reconnecting | PresenceState::Alive | PresenceState::Voice)
+        })
+    })
 }
 
 /// «Как говорить с DuoWave» is this computer's microphone (the first steps' «Начать»).
@@ -526,6 +545,7 @@ mod tests {
             mode: PanelMode::Own,
             wifi: None,
             computer_only,
+            station_returning: false,
         }
     }
 
@@ -533,9 +553,24 @@ mod tests {
     fn a_home_of_one_computer_hears_nothing_of_a_speaker_or_a_turbo() {
         let ids = |facts: &Facts| rows(facts).into_iter().map(|row| row.id).collect::<Vec<_>>();
         let with_a_speaker = ids(&facts(false));
-        assert!(with_a_speaker.contains(&"voice") && with_a_speaker.contains(&"turbo"), "{with_a_speaker:?}");
+        assert!(with_a_speaker.contains(&"voice"), "{with_a_speaker:?}");
         let one_computer = ids(&facts(true));
         assert!(!one_computer.contains(&"voice") && !one_computer.contains(&"turbo"), "{one_computer:?}");
         assert!(one_computer.contains(&"brain"), "{one_computer:?}");
+    }
+
+    #[test]
+    fn a_computer_hub_is_its_own_turbo() {
+        let hub = rows(&facts(false));
+        assert!(!hub.iter().any(|row| row.id == "turbo"), "a computer centre does the Turbo's work");
+        let station = rows(&Facts { on_station: true, voice: Some(true), ..facts(false) });
+        assert!(station.iter().any(|row| row.id == "turbo" && row.state == RowState::Warn));
+    }
+
+    #[test]
+    fn a_speaker_coming_back_after_a_restart_is_not_told_away() {
+        let voice = |facts: &Facts| rows(facts).into_iter().find(|row| row.id == "voice").unwrap();
+        assert_eq!(voice(&facts(false)).state, RowState::Warn);
+        assert_eq!(voice(&Facts { station_returning: true, ..facts(false) }).state, RowState::Ok);
     }
 }

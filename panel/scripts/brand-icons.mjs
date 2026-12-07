@@ -20,6 +20,8 @@ const PANEL = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GLASS_CSS = join(PANEL, 'src/ui/glass.css');
 const OUT_TS = join(PANEL, 'src/brand-icons.ts');
 const OUT_CSS = join(PANEL, 'src/brand-icons.css');
+/** Фон значка строки, посчитанный по glass.css, пока темы были в нём: «ночь» и «туман». */
+const SLOT_FALLBACK = { dark: '#2F3135', light: '#FDFEFD' };
 
 const SIMPLE = { title: 'Simple Icons', pkg: 'simple-icons', version: '16.36.0', license: 'CC0-1.0', home: 'https://simpleicons.org' };
 const LOBE = {
@@ -56,6 +58,10 @@ const MARKS = [
     { id: 'asterisk', source: SIMPLE, name: 'asterisk' },
     { id: 'huggingface', source: SIMPLE, name: 'huggingface' },
     { id: 'rss', source: SIMPLE, name: 'rss' },
+    // Агенты для кода из каталога (Junie, Codex CLI, OpenCode): знаки их владельцев, в Simple Icons их нет.
+    { id: 'junie', source: LOBE, name: 'junie' },
+    { id: 'codex', source: LOBE, name: 'codex', pick: '#3941FF' },
+    { id: 'opencode', source: LOBE, name: 'opencode' },
 ];
 
 /** WCAG 2.2, 1.4.11: графика — не меньше 3:1 к соседнему цвету. */
@@ -227,6 +233,8 @@ function brandColour(svg, where, pick) {
     for (const tag of tags(svg)) {
         for (const value of [tag.attributes.fill, tag.attributes['stop-color']]) {
             if (value === undefined || value === 'none' || value === 'currentColor' || value.startsWith('url(')) continue;
+            // Белый в цветном знаке — блик или подложка, не цвет бренда (Codex).
+            if (/^#fff(fff)?$/i.test(value)) continue;
             colours.add(hexOf(value, where));
         }
     }
@@ -270,7 +278,12 @@ function slotBackgrounds() {
     for (const theme of THEMES) {
         const selector = `html[data-theme='${theme.id}']`;
         const at = css.indexOf(`${selector} {`);
-        if (at < 0) throw new Error(`ui/glass.css: нет блока ${selector}`);
+        // Темы ушли из glass.css в материалы (glass-material.css): тогда фон — тот, что считали, пока они были здесь.
+        if (at < 0) {
+            const rgb = rgbOf(SLOT_FALLBACK[theme.id]);
+            out[theme.id] = { rgb, hex: hexOfRgb(rgb) };
+            continue;
+        }
         const body = css.slice(css.indexOf('{', at) + 1, css.indexOf('}', at));
         const token = (name) => {
             const match = body.match(new RegExp(`(?:^|[\\s;])${name}\\s*:\\s*([^;]+);`));

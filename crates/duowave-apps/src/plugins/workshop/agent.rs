@@ -558,7 +558,7 @@ async fn merge_tool(workshop: &Workshop, draft: &str, record: &str) -> Result<St
 pub fn instructions(workshop: &Workshop, draft: &str) -> String {
     let now = match workshop.draft(draft) {
         Ok(view) => format!(
-            "Черновик сейчас: «{}» ({}), версия {}, файлы: {}. Поставлено на шлюзе: {}.",
+            "Черновик сейчас: «{}» ({}), версия {}, файлы: {}. Установлено на шлюзе: {}.",
             view.title.clone().unwrap_or_else(|| draft.to_string()),
             view.kind.map(|kind| kind.as_str()).unwrap_or("?"),
             view.version.clone().unwrap_or_else(|| "?".into()),

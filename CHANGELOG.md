@@ -3,6 +3,15 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.30.1 — 08.12.2026
+
+- **Colour icons for built-in apps**, on a glass tile in "My apps", on the desk, in lists and in the catalog. Connected
+  coding agents show their own marks, the weather a sun.
+- **Home status with a computer as the hub.** No "no Turbo" line, since the computer does the Turbo's work. A speaker
+  coming back after the hub restarts reads "The speaker is connecting to the hub" instead of a yellow "not in touch".
+  "Found another speaker" no longer counts the home's own speaker.
+- Russian texts say «установить» for installing an app, not «поставить».
+
 ## 0.30.0 — 07.12.2026
 
 - **Windows and Linux: the app has its own microphone and voice.** The talk key, "Microphone always on" and

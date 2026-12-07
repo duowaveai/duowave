@@ -2735,7 +2735,7 @@ impl PackageCatalog {
             // the same as the version installed. What it needs in truth is counted once the archive is here.
             let least = if installed.is_some() { 0 } else { entry.archive().size / 1_048_576 };
             if let Err(why) = self.host.room_for(least) {
-                return Err(ApiError::conflict(crate::tr!("Не поставить: {why}.", why = why)));
+                return Err(ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)));
             }
             match self.download(&entry.archive().url, MAX_ARCHIVE, ARCHIVE_TIMEOUT).await {
                 Ok(bytes) => break (feed, entry, bytes),
@@ -2789,10 +2789,10 @@ impl PackageCatalog {
             })
             .await
             .map_err(ApiError::internal)?
-            .map_err(|error| ApiError::bad_request(crate::tr!("Не поставлено: {error}.", error = error)))?
+            .map_err(|error| ApiError::bad_request(crate::tr!("Не установлено: {error}.", error = error)))?
         };
         if let Err(why) = self.host.room_for(beside.changed_mb()) {
-            return Err(ApiError::conflict(crate::tr!("Не поставить: {why}.", why = why)));
+            return Err(ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)));
         }
         let placed = {
             let (root, id, version, sha256) = (root.clone(), entry.id.clone(), version.clone(), archive.sha256.clone());
@@ -2805,19 +2805,19 @@ impl PackageCatalog {
             .map_err(ApiError::internal)?
         };
         let placed =
-            placed.map_err(|error| ApiError::bad_request(crate::tr!("Не поставлено: {error}.", error = error)))?;
+            placed.map_err(|error| ApiError::bad_request(crate::tr!("Не установлено: {error}.", error = error)))?;
         // A voice of no known origin comes only from an own source the admin added, never from the catalog.
         let own = entry.extra.as_ref().is_some_and(|extra| extra.own);
         if !own && unknown_voice(&placed.dir) {
             let _ = std::fs::remove_dir_all(&placed.dir);
             self.host.rescan();
-            return Err(ApiError::bad_request(crate::tr!("Не поставлено: у «{entry}» голос неизвестного происхождения (voiceOrigin unknown) — из каталога такое не ставится.", entry = entry.title)));
+            return Err(ApiError::bad_request(crate::tr!("Не установлено: у «{entry}» голос неизвестного происхождения (voiceOrigin unknown) — из каталога такое не ставится.", entry = entry.title)));
         }
         if placed.kind != entry.kind {
             let _ = std::fs::remove_dir_all(&placed.dir);
             self.host.rescan();
             return Err(ApiError::bad_request(crate::tr!(
-                "Не поставлено: в каталоге это {kind}, а в архиве — {kind2}.",
+                "Не установлено: в каталоге это {kind}, а в архиве — {kind2}.",
                 kind = entry.kind.as_str(),
                 kind2 = placed.kind.as_str()
             )));
@@ -2927,7 +2927,7 @@ impl PackageCatalog {
         let mut reread = false;
         let not_pinned = || {
             ApiError::forbidden(crate::tr!(
-                "Не поставлено: каталог этого компьютера не проверял «{id}» из ленты хаба — код из неё здесь не ставится.",
+                "Не установлено: каталог этого компьютера не проверял «{id}» из ленты хаба — код из неё здесь не ставится.",
                 id = id
             ))
         };
@@ -2996,7 +2996,7 @@ impl PackageCatalog {
         }
         let least = if installed.is_some() { 0 } else { archive.size / 1_048_576 };
         if let Err(why) = self.host.room_for(least) {
-            return Err(ApiError::conflict(crate::tr!("Не поставить: {why}.", why = why)));
+            return Err(ApiError::conflict(crate::tr!("Не установить: {why}.", why = why)));
         }
         let bytes = self
             .download(&archive.url, MAX_ARCHIVE, ARCHIVE_TIMEOUT)
@@ -3037,7 +3037,7 @@ impl PackageCatalog {
             .map_err(|failed| ApiError::bad_gateway(crate::tr!("Не скачалось: {error}", error = failed.message)))?;
         if !hex::encode(sha2::Sha256::digest(&bytes)).eq_ignore_ascii_case(sha256.trim()) {
             return Err(ApiError::bad_request(crate::tr!(
-                "Не поставлено: архив «{id}» от хаба не совпал по sha256 — он подменён или испорчен.",
+                "Не установлено: архив «{id}» от хаба не совпал по sha256 — он подменён или испорчен.",
                 id = id
             )));
         }
@@ -3053,12 +3053,15 @@ impl PackageCatalog {
             })
             .await
             .map_err(ApiError::internal)?
-            .map_err(|error| ApiError::bad_request(crate::tr!("Не поставлено: {error}.", error = error)))?
+            .map_err(|error| ApiError::bad_request(crate::tr!("Не установлено: {error}.", error = error)))?
         };
         let refused = if placed.kind != PackageKind::Character {
-            Some(crate::tr!("Не поставлено: от хаба так ставятся только персонажи."))
+            Some(crate::tr!("Не установлено: от хаба так ставятся только персонажи."))
         } else if !vouched && unknown_voice(&placed.dir) {
-            Some(crate::tr!("Не поставлено: у «{id}» голос неизвестного происхождения (voiceOrigin unknown).", id = id))
+            Some(crate::tr!(
+                "Не установлено: у «{id}» голос неизвестного происхождения (voiceOrigin unknown).",
+                id = id
+            ))
         } else {
             None
         };
@@ -3107,7 +3110,7 @@ impl PackageCatalog {
         }
         self.host.enable(id, actor).await.map_err(|error| {
             tracing::warn!(target: "plugins", "{id}: installed, not switched on: {}", error.message);
-            ApiError::conflict(crate::tr!("Поставлено. {why}", why = error.message))
+            ApiError::conflict(crate::tr!("Установлено. {why}", why = error.message))
         })
     }
 

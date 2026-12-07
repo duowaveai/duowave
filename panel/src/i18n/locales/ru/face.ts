@@ -25,8 +25,8 @@ export default {
     ranHours: (hours: number, minutes: number) => (minutes ? `${hours} ч ${minutes} мин` : `${hours} ч`),
     // Установка и голос в «Идёт»
     installStep: (done: number, total: number) => `Ставится, готово ${done} из ${total}.`,
-    installDone: 'Поставлено.',
-    pendingWaits: 'Поставлю, когда колонка будет готова.',
+    installDone: 'Установлено.',
+    pendingWaits: 'Установлю, когда колонка будет готова.',
     pendingPreparing: 'Готовлю установку у колонки.',
     blockedTitle: (name: string) => `Не ставить «${name}»?`,
     blockedDrop: 'Не ставить',

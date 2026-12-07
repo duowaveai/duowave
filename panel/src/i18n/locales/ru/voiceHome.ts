@@ -31,7 +31,7 @@ export default {
     modelSub: (computer: string) => `Звучит на «${computer}»`,
     modelNow: (engine: string, state: string) => `Сейчас ${engine}, ${state}`,
     modelApply: (engine: string) => `Перевести на ${engine}`,
-    modelApplied: 'Выбор сохранён: модель поставится на компьютере, а голос переключится сам.',
+    modelApplied: 'Выбор сохранён: модель установится на компьютере, а голос переключится сам.',
     modelAway: 'Компьютер с голосом не на связи. Модель можно выбрать, когда он вернётся.',
     modelNone: 'На компьютере нет модели, на которой этот голос может звучать, поэтому говорит запасной.',
     modelNoRoom: (list: string, free: string) => `На диск не помещаются: ${list}. Свободно ${free} ГБ.`,

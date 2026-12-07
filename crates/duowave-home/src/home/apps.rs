@@ -236,7 +236,7 @@ fn refusal(status: u16, text: &str) -> String {
         .ok()
         .and_then(|body| body.get("message").and_then(Value::as_str).map(str::to_string))
         .filter(|message| !message.trim().is_empty())
-        .unwrap_or_else(|| crate::tr!("Турбо не поставил его код (HTTP {status})", status = status))
+        .unwrap_or_else(|| crate::tr!("Турбо не установил его код (HTTP {status})", status = status))
 }
 
 pub fn newer_or_same(theirs: &str, ours: &str) -> bool {
@@ -397,9 +397,9 @@ mod tests {
     /// What the Турбо said when it did not install a face's code is kept in its words: the face says it when called.
     #[test]
     fn the_turbos_refusal_is_kept_in_its_words() {
-        let said = json!({ "code": 403, "message": "Не поставлено: каталог этого компьютера не проверял «youtube»." });
-        assert_eq!(refusal(403, &said.to_string()), "Не поставлено: каталог этого компьютера не проверял «youtube».");
-        assert_eq!(refusal(502, "Bad Gateway"), "Турбо не поставил его код (HTTP 502)");
-        assert_eq!(refusal(500, r#"{"message": " "}"#), "Турбо не поставил его код (HTTP 500)");
+        let said = json!({ "code": 403, "message": "Не установлено: каталог этого компьютера не проверял «youtube»." });
+        assert_eq!(refusal(403, &said.to_string()), "Не установлено: каталог этого компьютера не проверял «youtube».");
+        assert_eq!(refusal(502, "Bad Gateway"), "Турбо не установил его код (HTTP 502)");
+        assert_eq!(refusal(500, r#"{"message": " "}"#), "Турбо не установил его код (HTTP 500)");
     }
 }

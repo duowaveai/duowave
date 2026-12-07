@@ -445,7 +445,7 @@ impl UpdatesService {
                 .failed
                 .as_ref()
                 .map(|(version, error)| {
-                    crate::tr!("Версия {version} не поставилась: {error}", version = version, error = error)
+                    crate::tr!("Версия {version} не установилась: {error}", version = version, error = error)
                 })
                 .or_else(|| state.error.clone()),
             managed_by: self.managed(),
@@ -495,16 +495,16 @@ impl UpdatesService {
             Some("pc") => (
                 false,
                 Some(
-                    crate::tr!("DuoWave на колонке обновляет компьютер, который его поставил: в его пульте «Настройки» → «Обновления и копии» → «Обновить до …»."),
+                    crate::tr!("DuoWave на колонке обновляет компьютер, который его установил: в его пульте «Настройки» → «Обновления и копии» → «Обновить до …»."),
                 ),
             ),
             Some("yam") => (
                 false,
                 Some(
-                    crate::tr!("DuoWave поставлен через YAM: обновите его на колонке — yam install duowave/gateway@<версия>."),
+                    crate::tr!("DuoWave установлен через YAM: обновите его на колонке — yam install duowave/gateway@<версия>."),
                 ),
             ),
-            Some("yse") => (false, Some(crate::tr!("DuoWave поставлен через yse: обновите его — yse upgrade duowave."))),
+            Some("yse") => (false, Some(crate::tr!("DuoWave установлен через yse: обновите его — yse upgrade duowave."))),
             Some("docker") => (false, Some(crate::tr!("Обновите образ: docker compose pull && docker compose up -d"))),
             Some("home-assistant") => (false, Some(crate::tr!("Обновите дополнение в Home Assistant."))),
             Some("desktop") => (false, Some(crate::tr!("Обновите приложение из меню в трее."))),
@@ -1372,7 +1372,7 @@ mod tests {
         }
         let failed = updates.status();
         assert!(!failed.installing);
-        assert_eq!(failed.error.as_deref(), Some("Версия 99.0.0 не поставилась: подпись не сошлась"));
+        assert_eq!(failed.error.as_deref(), Some("Версия 99.0.0 не установилась: подпись не сошлась"));
         assert!(failed.can_install, "may try again");
 
         let checked = updates.check().await.unwrap();
@@ -1573,7 +1573,7 @@ mod tests {
         assert!(status.available.unwrap().critical, "urgent for this version");
         assert!(!status.can_install, "«Обновить» is the computer's");
         assert!(status.hint.unwrap().contains("компьютер"), "the panel says who updates it");
-        assert!(status.can_install_alone, "«Поставить без компьютера» is offered");
+        assert!(status.can_install_alone, "«Установить без компьютера» is offered");
         assert!(updates.install().is_err(), "«Обновить» does not install it here");
         assert!(!updates.install_if_critical(), "urgent or not, never by itself");
         tokio::time::sleep(Duration::from_millis(700)).await;

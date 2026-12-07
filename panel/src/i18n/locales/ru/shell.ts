@@ -175,7 +175,7 @@ export default {
     autoNote: (now: string) => `Как в системе: днём светлый, вечером и в темноте — тёмный. Сейчас — ${now}.`,
     themePanelLabel: 'Тема пульта',
     makeOwnTheme: 'Сделать свою тему',
-    makeOwnThemeAbout: (title: string) => `Черновик в мастерской на основе «${title}»: поменяйте цвета, примерьте, поставьте.`,
+    makeOwnThemeAbout: (title: string) => `Черновик в мастерской на основе «${title}»: поменяйте цвета, примерьте, установите.`,
     themeMinimalTitle: 'Минимал',
     themeMinimalAbout: 'Тонкие линии, светлые карточки, лайм — только у «Сказать»',
     themeMinimalDark: 'Тёмный',

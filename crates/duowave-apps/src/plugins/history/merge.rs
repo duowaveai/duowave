@@ -475,7 +475,7 @@ impl Workshop {
             let step = history.step(id, meta);
             return Ok(MergeReport {
                 state: "merged",
-                message: crate::tr!("Объединено само, проверка прошла. Поставить можно кнопкой «Поставить»."),
+                message: crate::tr!("Объединено само, проверка прошла. Установить можно кнопкой «Установить»."),
                 record: step,
                 merge: None,
             });
@@ -592,7 +592,7 @@ impl Workshop {
         history.step(id, meta);
         forget(&history, id);
         history.tell(id, "merge");
-        Ok("Объединение закончено и записано в историю. Поставить — кнопкой «Поставить» в пульте.".into())
+        Ok("Объединение закончено и записано в историю. Установить — кнопкой «Установить» в пульте.".into())
     }
 
     /// The agent's question: the merge waits for the owner's answer.

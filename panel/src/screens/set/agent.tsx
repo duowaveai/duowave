@@ -258,7 +258,7 @@ export function AgentPage() {
                     {others.map((link: AgentLinkView) => (
                         <Row
                             key={link.id}
-                            icon={<ConnectionTile title={link.title} />}
+                            icon={<ConnectionTile icon="agent" title={link.title} />}
                             title={link.title}
                             sub={link.address}
                             value={link.home ? tr.connectors.atHome : tr.connectors.viaInternet}

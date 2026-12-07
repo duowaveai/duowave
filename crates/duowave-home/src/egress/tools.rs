@@ -136,7 +136,7 @@ fn answer(egress: &Egress, action: Action, actor: Option<Actor>) -> anyhow::Resu
 }
 
 fn not_installed() -> String {
-    crate::tr!("VPN не поставлен: приложение «VPN» ставят из каталога.")
+    crate::tr!("VPN не установлен: приложение «VPN» ставят из каталога.")
 }
 
 fn off_line() -> String {

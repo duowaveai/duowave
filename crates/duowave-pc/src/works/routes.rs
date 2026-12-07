@@ -276,7 +276,7 @@ async fn update_folder(
 fn check_agent(works: &FolderWorks, agent: Option<&str>) -> Result<(), ApiError> {
     match agent.map(str::trim).filter(|agent| !agent.is_empty()) {
         Some(agent) if works.harness(agent).is_none() => {
-            Err(ApiError::field("agent", crate::tr!("Такого агента нет: поставьте его карточку из каталога.")))
+            Err(ApiError::field("agent", crate::tr!("Такого агента нет: установите его карточку из каталога.")))
         }
         _ => Ok(()),
     }
@@ -455,12 +455,10 @@ async fn set_agent_path(
 ) -> ApiResult<HarnessView> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let card = works
-        .agents
-        .cards()
-        .into_iter()
-        .find(|card| card.id == id)
-        .ok_or_else(|| ApiError::not_found(crate::tr!("Такого агента нет: поставьте его карточку из каталога.")))?;
+    let card =
+        works.agents.cards().into_iter().find(|card| card.id == id).ok_or_else(|| {
+            ApiError::not_found(crate::tr!("Такого агента нет: установите его карточку из каталога."))
+        })?;
     let mut paths = settings.get(&HARNESS_PATHS, None).unwrap_or_default();
     match asked.path.as_deref().map(str::trim).filter(|path| !path.is_empty()) {
         Some(path) if super::harness::find_program(path).is_none() => {

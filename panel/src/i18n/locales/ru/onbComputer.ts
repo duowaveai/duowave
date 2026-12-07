@@ -77,7 +77,7 @@ export default {
             n > 0
                 ? `DuoWave уже видит ${n} ${plural(n, { one: 'открытую сессию', few: 'открытые сессии', many: 'открытых сессий', other: 'открытой сессии' })}. Плагин добавляет вопросы и ответы голосом.`
                 : 'Плагин добавляет вопросы и ответы голосом.',
-        plugin: 'Поставить плагин',
+        plugin: 'Установить плагин',
         pluginRemove: 'Убрать плагин',
         pluginShow: 'DuoWave выполнит две команды:',
         pluginRun: 'Выполнить',
@@ -86,7 +86,7 @@ export default {
         pluginDone: 'Плагин стоит. Новые сессии Claude Code задают вопросы и через DuoWave.',
         pluginRemoved: 'Плагин убран.',
         pluginByHand: 'Выполните их сами в терминале:',
-        pluginElsewhere: (path: string) => `Claude Code уже знает другой плагин DuoWave из папки ${path}. Уберите его в терминале командами claude plugin uninstall duowave@duowave-local и claude plugin marketplace remove duowave-local, потом поставьте этот.`,
+        pluginElsewhere: (path: string) => `Claude Code уже знает другой плагин DuoWave из папки ${path}. Уберите его в терминале командами claude plugin uninstall duowave@duowave-local и claude plugin marketplace remove duowave-local, потом установите этот.`,
         copy: 'Скопировать',
         copied: 'Скопировано',
         found: 'Установлен на этом компьютере.',
