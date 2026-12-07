@@ -22,6 +22,7 @@ fn good() -> Facts {
         mode: PanelMode::Gateway,
         wifi: None,
         computer_only: false,
+        station_returning: false,
     }
 }
 
