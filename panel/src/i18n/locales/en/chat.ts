@@ -77,6 +77,9 @@ const en: Translation<typeof ru> = {
     thingRemoved: 'Deleted',
     tryOn: 'Try on',
     toDesk: 'Put on the desk',
+    // An agent's card pinned on a desk (screens/pinned-card.tsx).
+    pinnedOnDesk: 'The card is on the desk.',
+    openDesk: 'Open the desk',
     fix: 'Change',
     fixHint: (title: string) => `What to change in «${title}»?`,
     fixHintShort: 'What to change?',
@@ -117,6 +120,9 @@ const en: Translation<typeof ru> = {
     askGiven: 'Handed over',
     askKept: 'Not handed over',
     askAlwaysGiven: 'Handed over. Tasks like this now go there at once',
+    shapeGiven: 'Making it',
+    shapeKept: 'Not making it',
+    shapeAlwaysGiven: 'Making it. Things like this I now make at once',
 
     fitting: 'Try-on',
     fittingClose: 'Close the try-on',

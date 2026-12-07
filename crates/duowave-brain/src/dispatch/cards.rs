@@ -5,6 +5,9 @@
 //! - **The agents** come from the systems registry (`talk/systems.rs`): the systems that take a task with no folder.
 //!   Only a person who may give an agent a task sees their cards (the home's admin, or the household by the setting
 //!   «Агенту голосом»).
+//! - **The Workshop** (docs/plans/widgets-apps.md, stage 3): what the home makes, a widget, a desk, an app, a service.
+//!   Offered to a person who may have things made. «Чутьё» `shape` picks it, never `route`: the address and the route
+//!   model leave it out, the home's words may name it with its shape.
 //! - A `route` question offers at most `MAX_CARDS`.
 
 use serde::{Deserialize, Serialize};
@@ -16,6 +19,8 @@ pub const MAX_CARDS: usize = 10;
 pub const HANDS: &str = "hands";
 /// Our Thinking: the worker's default executor.
 pub const THINKING: &str = crate::inbox::worker::THINKING;
+/// The shapes the Workshop takes, as a pick's `how`.
+pub const WORKSHOP_HOWS: [&str; 4] = ["widget", "desk", "app", "service"];
 /// The characters of a card's `can` kept.
 const CAN_CHARS: usize = 200;
 
@@ -188,8 +193,35 @@ impl Card {
         }
     }
 
-    /// How it takes a task: `now` for the quick ones, else as a background work.
+    /// The Workshop: what the home makes.
+    pub fn workshop() -> Card {
+        Card {
+            id: crate::talk::works::WORKSHOP.to_string(),
+            kind: CardKind::Workshop,
+            title: crate::tr!("Мастерская"),
+            can: crate::tr!(
+                "Делает вещи для дома: виджет на стол, стол из нескольких виджетов, приложение с окном, службу по расписанию"
+            ),
+            names: vec![
+                crate::tr!("мастерская"),
+                crate::tr!("мастерской"),
+                crate::tr!("мастерскую"),
+                "workshop".to_string(),
+            ],
+            takes: Takes::Minutes,
+            cost: Cost::Low,
+            place: "centre".to_string(),
+            available: Available::Here,
+            needs: Vec::new(),
+            risk: Risk::Reversible,
+        }
+    }
+
+    /// How it takes a task: `now` for the quick ones, else as a background work; the Workshop makes a widget.
     pub fn how(&self) -> &'static str {
+        if self.kind == CardKind::Workshop {
+            return WORKSHOP_HOWS[0];
+        }
         match self.takes {
             Takes::Now => "now",
             Takes::Minutes | Takes::Hours => "work",
@@ -225,5 +257,6 @@ mod tests {
         assert_eq!(Card::agent("agent-k1", "Агент", Vec::new(), Available::Here).how(), "work");
         assert_eq!(Card::hands().how(), "now");
         assert_eq!(Card::thinking().view()["kind"], "thinking");
+        assert_eq!((Card::workshop().how(), CardKind::of_id(&Card::workshop().id)), ("widget", CardKind::Workshop));
     }
 }

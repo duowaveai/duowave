@@ -400,6 +400,47 @@ impl Deals {
         })
     }
 
+    /// The deals from `from` to `to` (ms, `to` not included) summed by where the model was (`home`, `mine`, `cloud`):
+    /// all of the home's, or only a chat's (`thread`) — the deals of a work or a request whose origin names it. A work
+    /// older than the deal is another one with the same id. «Что ушло из дома» on a desk (docs/plans/widgets-apps.md,
+    /// stage 2).
+    pub fn by_place(&self, from: u64, to: u64, thread: Option<&str>) -> rusqlite::Result<Vec<(String, Sums)>> {
+        self.db.with(|c| {
+            let mut statement = c.prepare(
+                "SELECT d.place, COUNT(*), SUM(d.tokens_in), SUM(d.tokens_out), SUM(d.tokens_cache_read),
+                        SUM(d.tokens_cache_write), SUM(d.rounds), SUM(d.ms), SUM(d.usd_micro), SUM(d.usd_micro IS NULL)
+                 FROM model_deals d
+                 WHERE d.at >= ?1 AND d.at < ?2
+                   AND (?3 IS NULL
+                        OR EXISTS (SELECT 1 FROM works w
+                                   WHERE w.id = d.work AND w.started_at <= d.at
+                                     AND (CASE WHEN json_valid(w.origin) THEN json_extract(w.origin, '$.thread') END) = ?3)
+                        OR EXISTS (SELECT 1 FROM requests r
+                                   WHERE r.id = d.request
+                                     AND (CASE WHEN json_valid(r.origin) THEN json_extract(r.origin, '$.thread') END) = ?3))
+                 GROUP BY d.place",
+            )?;
+            let rows = statement.query_map(params![from as i64, to as i64, thread], |row| {
+                let sum = |index: usize| -> rusqlite::Result<u64> {
+                    Ok(row.get::<_, Option<i64>>(index)?.unwrap_or(0).max(0) as u64)
+                };
+                Ok((
+                    row.get::<_, String>(0)?,
+                    Sums {
+                        of: Default::default(),
+                        deals: sum(1)?,
+                        tokens: Tokens { input: sum(2)?, output: sum(3)?, cache_read: sum(4)?, cache_write: sum(5)? },
+                        rounds: sum(6)?,
+                        ms: sum(7)?,
+                        usd_micro: sum(8)?,
+                        unpriced: sum(9)?,
+                    },
+                ))
+            })?;
+            rows.collect()
+        })
+    }
+
     /// The old ones go: deals older than 90 days, days older than a year. How many of each went.
     pub fn prune(&self, now: u64) -> rusqlite::Result<(usize, usize)> {
         let deals_before = now.saturating_sub(KEEP_DEALS_DAYS * DAY_MS) as i64;
@@ -485,6 +526,75 @@ mod tests {
     const DAY: u64 = 86_400_000;
     /// 2026-11-15 00:00 UTC.
     const NOV_15: u64 = 1_794_700_800_000;
+
+    /// docs/plans/widgets-apps.md, stage 2: a project's deals are those of its works and of its requests; a work with
+    /// the same id begun after the deal is not it; the window holds.
+    #[test]
+    fn deals_are_summed_by_place_for_the_home_or_a_chat() {
+        let db = Arc::new(Db::memory());
+        let deals = Deals::new(db.clone());
+        let origin =
+            |thread: &str| format!(r#"{{"activator":"text","device":"computer","via":"text","thread":"{thread}"}}"#);
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO works (id, kind, executor, title, brief, state, origin, device, started_at, updated_at)
+                 VALUES ('w-1', 'app', 'workshop', 'Выручка', 'Выручка', 'done', ?1, 'computer', ?2, ?2)",
+                params![origin("t-cafe"), NOV_15 as i64],
+            )?;
+            c.execute(
+                "INSERT INTO works (id, kind, executor, title, brief, state, origin, device, started_at, updated_at)
+                 VALUES ('w-late', 'app', 'workshop', 'Потом', 'Потом', 'done', ?1, 'computer', ?2, ?2)",
+                params![origin("t-cafe"), (NOV_15 + DAY) as i64],
+            )?;
+            c.execute(
+                "INSERT INTO requests (id, device, kind, mode, status, started_at, origin)
+                 VALUES ('r-cafe', 'computer', 'text', 'own', 'answered', '2026-11-15T00:00:00Z', ?1)",
+                [origin("t-cafe")],
+            )?;
+            c.execute(
+                "INSERT INTO requests (id, device, kind, mode, status, started_at, origin)
+                 VALUES ('r-bad', 'computer', 'text', 'own', 'answered', '2026-11-15T00:00:00Z', 'not json')",
+                [],
+            )
+        })
+        .unwrap();
+        let t = |input| Tokens { input, output: 0, cache_read: 0, cache_write: 0 };
+        let at = |place: &str, work: Option<&str>, request: Option<&str>, at: u64, usd: Option<u64>| Deal {
+            place: place.into(),
+            work: work.map(str::to_string),
+            request: request.map(str::to_string),
+            ..deal(at, "fast", "m", usd, t(100))
+        };
+        for deal in [
+            at("home", Some("w-1"), None, NOV_15 + 10, Some(0)),
+            at("cloud", None, Some("r-cafe"), NOV_15 + 20, Some(500)),
+            at("cloud", Some("w-late"), None, NOV_15 + 30, None),
+            at("mine", None, Some("r-bad"), NOV_15 + 40, Some(7)),
+            at("cloud", None, Some("r-other"), NOV_15 + 50, Some(9)),
+            at("home", None, None, NOV_15 - 1, Some(0)),
+        ] {
+            deals.write(&deal).unwrap();
+        }
+        let summed = |thread: Option<&str>| -> Vec<(String, u64, u64, u64)> {
+            deals
+                .by_place(NOV_15, NOV_15 + DAY, thread)
+                .unwrap()
+                .into_iter()
+                .map(|(place, sums)| (place, sums.deals, sums.usd_micro, sums.unpriced))
+                .collect()
+        };
+        assert_eq!(
+            summed(None),
+            [("cloud".into(), 3, 509, 1), ("home".into(), 1, 0, 0), ("mine".into(), 1, 7, 0)],
+            "the home's: the window only"
+        );
+        assert_eq!(
+            summed(Some("t-cafe")),
+            [("cloud".into(), 1, 500, 0), ("home".into(), 1, 0, 0)],
+            "through its work and its request; the later work is another"
+        );
+        assert!(summed(Some("t-none")).is_empty());
+    }
 
     #[test]
     fn writes_a_deal_with_its_day_and_reads_it_back() {

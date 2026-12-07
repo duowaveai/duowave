@@ -11,6 +11,7 @@ import { PublisherCard, api, can, problemOf, uploadAppRecording, uploadFolderRec
 import { tr } from '../i18n';
 import { rightWords as busRightWords } from '../bus/rights';
 import { rightWords } from '../plugins/rights';
+import { mcpTitlesFor } from '../bus/mcp-titles';
 import { Recorder, recordingSupport } from '../recorder';
 import { Button, Chip, Note } from '../kit/parts';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
@@ -75,6 +76,8 @@ const LEVELS = ['see', 'listen', 'call', 'edit'];
 export async function rightsOfApp(app: string): Promise<AppRights & { title: string }> {
     const [packages, links] = await Promise.all([api.packages(), api.busLinks()]);
     const own = packages.packages.find((entry) => entry.id === app);
+    // A right to call a home's MCP connection is worded with the connection's title.
+    await mcpTitlesFor(own?.permissions ?? []);
     const asked = (own?.permissions ?? [])
         .filter((right) => /^(see|listen|call|edit):/.test(right))
         .map((right) => {

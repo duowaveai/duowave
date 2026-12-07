@@ -1,0 +1,52 @@
+{
+  "schema": 1,
+  "kind": "plugin",
+  "id": "p-68bfabf38b30",
+  "version": "1.0.0",
+  "title": "Ждёт вашего «да»",
+  "description": "Пример рабочей панели: просьбы команды, которые ждут решения. У каждой две кнопки, «Одобрить» и «Отклонить», решение можно вернуть. Данные выдуманные.",
+  "api": "^2",
+  "runs": [
+    "pc",
+    "station",
+    "stationServer"
+  ],
+  "budget": {
+    "memoryMb": 2,
+    "storageMb": 1
+  },
+  "permissions": [],
+  "languages": [
+    "ru",
+    "en"
+  ],
+  "locales": {
+    "en": {
+      "title": "Needs your OK",
+      "description": "An example work panel: the team's requests waiting for a decision. Each has two buttons, Approve and Decline, and a decision can be taken back. The data is made up.",
+      "cards": {
+        "waiting": "Needs your OK"
+      }
+    }
+  },
+  "contributes": {
+    "panel": {
+      "calls": [
+        "waitingCard",
+        "decide",
+        "undo"
+      ],
+      "cards": [
+        {
+          "id": "waiting",
+          "title": "Ждёт вашего «да»",
+          "function": "waitingCard",
+          "size": "small",
+          "initial": true,
+          "icon": "list",
+          "refreshS": 120
+        }
+      ]
+    }
+  }
+}

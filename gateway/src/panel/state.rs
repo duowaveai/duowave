@@ -17,6 +17,7 @@ use serde_json::{json, Map, Value};
 use crate::app::App;
 use crate::core::identity::principal::PrincipalKind;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller};
+use crate::storage::Db;
 use crate::utils::time::now_iso;
 
 /// Its rows in the `state` table: `panel`, `<person>`.
@@ -40,8 +41,8 @@ fn row_of(caller: &Caller) -> Result<String, ApiError> {
 }
 
 /// What is kept for the row and when; nothing kept — an empty object.
-fn kept(app: &App, row: &str) -> Result<(Map<String, Value>, Option<String>), ApiError> {
-    let found: Option<(String, String)> = app.db.with(|c| {
+pub(super) fn kept(db: &Db, row: &str) -> Result<(Map<String, Value>, Option<String>), ApiError> {
+    let found: Option<(String, String)> = db.with(|c| {
         c.query_row(
             "SELECT items, updated_at FROM state WHERE kind = ?1 AND device = ?2",
             params![KIND, row],
@@ -61,7 +62,7 @@ fn kept(app: &App, row: &str) -> Result<(Map<String, Value>, Option<String>), Ap
 /// Everything the panel remembers about the caller.
 async fn read(State(app): State<Arc<App>>, caller: Caller) -> ApiResult<Value> {
     let row = row_of(&caller)?;
-    let (state, at) = kept(&app, &row)?;
+    let (state, at) = kept(&app.db, &row)?;
     Ok(ok(json!({ "state": state, "at": at })))
 }
 
@@ -71,7 +72,7 @@ async fn change(State(app): State<Arc<App>>, caller: Caller, Body(patch): Body<V
     let Value::Object(patch) = patch else {
         return Err(ApiError::bad_request(crate::tr!("Память пульта — объект JSON.")));
     };
-    let (mut state, _) = kept(&app, &row)?;
+    let (mut state, _) = kept(&app.db, &row)?;
     for (key, value) in patch {
         if value.is_null() {
             state.remove(&key);

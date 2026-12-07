@@ -321,8 +321,8 @@
         "extra": 2
       },
       "start": [
-        "^(?:yap|oluştur|çiz|yaz|kur)(?: bana| bize)?(?: yeni)?(?: bir)? (?P<what>widget|uygulama|beceri|eklenti|oyun|quiz|tema)(?: (?P<ask>.+))?$",
-        "^(?:(?P<ask>.+) )?(?:yeni bir |bir |yeni )?(?P<what>widget|uygulama|beceri|eklenti|oyun|quiz|tema) yap$"
+        "^(?:yap|oluştur|çiz|yaz|kur)(?: bana| bize)?(?: yeni)?(?: bir)? (?P<what>widget|beceri|eklenti|oyun|quiz|tema)(?: (?P<ask>.+))?$",
+        "^(?:(?P<ask>.+) )?(?:yeni bir |bir |yeni )?(?P<what>widget|beceri|eklenti|oyun|quiz|tema) yap$"
       ],
       "things": [
         ["widget", 0],
@@ -535,6 +535,18 @@
       "same": "Bu iş zaten {system} üzerinde sürüyor.",
       "no_folder": "Bu iş bir çalışma klasöründe değil. Yalnızca {system} sürdürebilir.",
       "lessons": "Bu klasör hakkında bildiklerimiz:"
+    },
+    "build": {
+      "started": "«{title}»: {builder} yapıyor. Hazır olunca söylerim.",
+      "busy": "{builder}: tüm yerler dolu. «{title}», «{after}» bitince başlar.",
+      "later": "{builder} şu an yapamıyor. «{title}» mümkün olunca başlar.",
+      "gone": "{builder} artık bağlı değil. Kimin yapacağı artık otomatik seçiliyor.",
+      "handed": "«{title}» artık {builder} tarafından yapılıyor.",
+      "same": "«{title}» zaten {builder} tarafından yapılıyor.",
+      "no_builder": "{name} Atölyede yapım yapmıyor.",
+      "updated": "«{title}»: yeni sürüm zaten masada.",
+      "workshop_names": ["atölye", "atölyeye", "atölyede"],
+      "workshop_to": "Atölye"
     }
   },
   "store": {
@@ -608,6 +620,9 @@
       ["projects", "^(?:(?:aç|göster|git) )?(?:projeler|projelerim|proje listesi)$"],
       ["desk", "^(?:(?:aç|göster|git|dön) )?(?:masa|masaya)(?:ya)?(?: dön| geri dön)?$"]
     ],
+    "desk": [
+      "^(?P<name>.+?)(?:n?[ıiuü]n)?(?: projesi(?:nin)?)? masası(?:nı|na)?(?: (?:aç|göster|git|dön))?$"
+    ],
     "say": {
       "created": "«{title}» projesi kuruldu: kendi sohbeti, klasörü ve düzenli işleri var.",
       "exists": "«{title}» adında bir proje zaten var.",
@@ -626,7 +641,8 @@
         ["projects", "projelerinizi"],
         ["desk", "masayı"]
       ],
-      "no_panel": "Panel şu an açık değil."
+      "no_panel": "Panel şu an açık değil.",
+      "desk_opened": "«{title}» masasını açtım."
     }
   },
   "files": {
@@ -651,6 +667,7 @@
     "chat.places.chat": ["aç sohbet", "sohbet"],
     "chat.places.projects": ["göster projeler", "projeler"],
     "chat.places.desk": ["masaya dön", "masa"],
+    "chat.desk": ["taşınma projesinin masasını aç", "taşınmanın masasını göster"],
     "store.open": ["mağaza", "mağazayı aç", "git google play"],
     "store.install": ["yükle uygulamayı haber akışı", "indir haber akışını mağazadan"],
     "store.character": ["yükle karakteri arthur"],

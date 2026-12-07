@@ -6,18 +6,21 @@
 // «На стол» (лайм — только у микрофона); пустой обязательный ключ — вместо неё «Вставить ключ». Первую установку и новые права одобряют рукой:
 // янтарная плашка «Станет: …» и «Одобрить и поставить · Enter» (голос можно подделать). Без новых прав «На стол» ставит
 // сразу. Поставили — плитка садится на своё место настоящим листом с меткой «новый», и только теперь в ней ваши данные.
+// A card with its own look stands twice, «Просто, в теме» and «Нарядно», and one tap picks; a window gets one look and
+// «Другой вид», asked of the workshop's agent (docs/plans/widgets-apps.md, «Two looks in «Примерка»»).
 
+import type { ComponentChildren, VNode } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { DraftView, InstallPlan, InstallReport, PhraseReport, api, can, problemOf } from '../api';
-import { KLock, KMicOff, KPlay } from '../kit/icons';
-import { Button, Chip, Chips, IconButton, Input, Kbd, Note, PageHead, Section, Segments, StatusDot } from '../kit/parts';
+import { DraftTrying, DraftView, InstallPlan, InstallReport, PhraseReport, api, can, problemOf, workshopChat } from '../api';
+import { KCheck, KLock, KMicOff, KPlay } from '../kit/icons';
+import { Button, Chip, ChipButton, Chips, IconButton, Input, Kbd, Note, PageHead, Section, Segments, StatusDot } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { registerPlugin, unregisterPlugin } from '../shell/registry';
 import type { SlotContribution } from '../shell/slot';
 import { currentTheme, setTheme, useTheme } from '../shell/theme';
 import { draftTheme, takeDraftTheme } from '../shell/theme-apply';
-import { deskActions, useWidgets } from '../shell/widgets';
+import { deskActions, deskOfDraft, shownDesk, useWidgets } from '../shell/widgets';
 import { ask } from '../ui/confirm';
 import { PermissionLines } from '../ui/rights-lines';
 import { SettingInput } from '../ui/settings-fields';
@@ -26,8 +29,10 @@ import { onWorkshopChange, useAgentPlace } from '../voice/drafts';
 import { useMicHold, useVoiceAction } from '../voice/phrases';
 import { hideStrip, stripNow } from '../voice/strip';
 import { placeOnCanvas } from './desk-canvas';
-import { DraftWidgetPreview, madeByVoice, mayRunDraft, trustOwnDraft, trustedCode } from './draft-preview';
-import { DraftCardPreview } from '../cards/draft-card';
+import { DraftWidgetPreview, madeByVoice, mayRunDraft, trustOwnDraft, trustedCode, windowFileOf } from './draft-preview';
+import { type CardData, plainCard } from '../cards/card';
+import { DraftCardBox, useDraftCard } from '../cards/draft-card';
+import { lookOf } from '../cards/look';
 import { faceWord } from './draft-tile';
 import { formatList, tr } from '../i18n';
 import { byMode } from '../words';
@@ -93,6 +98,10 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     /** Примеренная тема: её временный id и тема до неё — для уборки, когда окно закрывают. */
     const trial = useRef<{ id: string; before: string } | null>(null);
     const [version, setVersion] = useState(0);
+    // A card with its own look stands twice: the look picked here (before the manifest is read again), and whether
+    // the stand shows two looks now.
+    const [lookPick, setLookPick] = useState<LookPick | null>(null);
+    const [looks, setLooks] = useState(false);
     const keyField = useRef<HTMLDivElement>(null);
     const askedYes = useRef(false);
     // Личное — только руками: пока поле ключа открыто, пульт не слушает.
@@ -122,10 +131,14 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     }, [id, version]);
     // Код виджета работает в своём окошке, без прав пульта (docs/plans/bus.md, «Окошки»): показ без вопроса — и
     // у черновика, попрошенного у колонки.
+    // A window of either kind: panel.js, else window.html.
+    const windowFile = draft ? windowFileOf(draft.files) : null;
     useEffect(() => {
-        if (!draft || !draft.files.some((file) => file.path === 'panel.js')) return;
-        void trustedCode(id).then((known) => known ?? trustOwnDraft(id)).then(setCode);
-    }, [draft?.meta.updated]);
+        if (!draft || !windowFile) return;
+        void trustedCode(id, windowFile)
+            .then((known) => known ?? trustOwnDraft(id, windowFile))
+            .then(setCode);
+    }, [draft?.meta.updated, version, windowFile]);
     // Тема на примерке уходит вместе с окном: закрыли, не поставив, — прежняя тема на месте (а не тема по умолчанию:
     // выбор оставался на временной, которой больше нет). Поставили — выбор уже на настоящей (shell/theme-apply.ts).
     // «Готово…» на полосе своё сказало: окно открыто.
@@ -158,17 +171,21 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
         }
     };
 
-    /** Посадка: на стол на место плитки, метка «новый»; полоса — что колонка теперь знает. */
+    /**
+     * Посадка: на стол на место плитки, метка «новый»; полоса — что колонка теперь знает. Made in a project's chat: on
+     * that project's desk, at the tile only when that desk is the one on screen.
+     */
     const land = (report: InstallReport) => {
         if (!draft || !plan) return;
+        const desk = deskOfDraft(draft, role);
         if (draft.meta.kind === 'widget') {
             // Ключ той плитки, которую стол рисует (п. 47): примерка её знает — её; нет — плитка пакета на столе; ещё нет
             // и её — `main`, и стол переведёт запись на настоящую плитку, когда она появится (shell/widgets.ts repairedLayout).
             const key = widget
                 ? `package.${id}.${widget.id}`
                 : (deskWidgets.find((entry) => entry.key.startsWith(`package.${id}.`))?.key ?? `package.${id}.main`);
-            const spot = placeOnCanvas(document.querySelector('.draft-tile, .draft-slot'));
-            deskActions(role).land(key, spot ? { ...spot, w: WIDTHS[width] } : undefined);
+            const spot = shownDesk() === desk ? placeOnCanvas(document.querySelector('.draft-tile, .draft-slot')) : null;
+            deskActions(desk).land(key, spot ? { ...spot, w: WIDTHS[width] } : undefined);
         }
         announceLanded(title, plan.phrases.map(shown), {
             remove: () => void api.removePackage(id).catch(() => undefined),
@@ -176,7 +193,8 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
             again: () => panel.openAdd(),
         });
         void report;
-        panel.go('home');
+        if (draft.project && desk !== role) panel.go('apps', 'desk', draft.project);
+        else panel.go('home');
     };
 
     /** Поставить: настройки — с установкой, до первого запуска; новые права — только с `approve` (нажатие). */
@@ -266,18 +284,51 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
         setThemeBefore(null);
         trial.current = null;
     };
+    /**
+     * One tap picks a card's look (docs/plans/widgets-apps.md, «Two looks in «Примерка»»): the gateway marks the
+     * draft's cards `plain` or not and keeps the pick for the home's taste. The same pick twice is asked once.
+     */
+    const pickLook = (pick: LookPick) => {
+        if (pick === lookPick || busy !== null) return;
+        const before = lookPick;
+        setLookPick(pick);
+        void act('look', async () => {
+            try {
+                setDraft(await api.pickDraftLook(id, pick));
+                setVersion((n) => n + 1);
+            } catch (e) {
+                setLookPick(before);
+                throw e;
+            }
+        });
+    };
+    /** «Другой вид» of a window: the agent makes its look again and keeps its data and what it does. */
+    const otherLook = () =>
+        act('other-look', async () => {
+            let refused = '';
+            try {
+                await workshopChat(id, tr.fitting.otherLookAsk, false, (event) => {
+                    if (event.type === 'error') refused = event.message;
+                });
+            } finally {
+                setVersion((n) => n + 1);
+            }
+            if (refused) throw new Error(refused);
+        });
 
     // Что на кнопках — то и говорите. «Одобрить и поставить» и поле ключа голосу недоступны.
     const ready = !!draft && !!plan && !consent;
-    useVoiceAction(ready && !keyMissing ? ['на стол', 'поставь'] : [], toDesk);
-    useVoiceAction(ready ? ['в черновики'] : [], () => void park());
-    useVoiceAction(ready ? ['переделай', 'переделать'] : [], (rest) => (rest ? void again(rest) : setRedoOpen(true)));
-    useVoiceAction(ready && !keyMissing ? ['только фразы'] : [], () => (plan && needsYes(plan) ? setConsent(true) : void install(false, true)));
-    useVoiceAction(ready ? ['попробуй', 'попробовать'] : [], () => plan?.phrases[0] && void tryPhrase(plan.phrases[0]));
-    useVoiceAction(ready ? ['узкий', 'сделай уже'] : [], () => setWidth('narrow'), false);
-    useVoiceAction(ready ? ['обычный'] : [], () => setWidth('normal'), false);
-    useVoiceAction(ready ? ['широкий', 'сделай шире'] : [], () => setWidth('wide'), false);
-    useVoiceAction(consent ? ['отменить', 'отмена'] : [], () => setConsent(false));
+    useVoiceAction(ready && !keyMissing ? tr.fitting.voice.toDesk : [], toDesk);
+    useVoiceAction(ready ? tr.fitting.voice.park : [], () => void park());
+    useVoiceAction(ready ? tr.fitting.voice.redo : [], (rest) => (rest ? void again(rest) : setRedoOpen(true)));
+    useVoiceAction(ready && !keyMissing ? tr.fitting.voice.onlyPhrases : [], () => (plan && needsYes(plan) ? setConsent(true) : void install(false, true)));
+    useVoiceAction(ready ? tr.fitting.voice.tryIt : [], () => plan?.phrases[0] && void tryPhrase(plan.phrases[0]));
+    useVoiceAction(ready ? tr.fitting.voice.narrow : [], () => setWidth('narrow'), false);
+    useVoiceAction(ready ? tr.fitting.voice.normal : [], () => setWidth('normal'), false);
+    useVoiceAction(ready ? tr.fitting.voice.wide : [], () => setWidth('wide'), false);
+    useVoiceAction(consent ? tr.fitting.voice.cancel : [], () => setConsent(false));
+    const windowed = !!draft && draft.meta.kind !== 'theme' && windowFile !== null;
+    useVoiceAction(ready && windowed ? tr.fitting.voice.otherLook : [], () => void otherLook());
     // Обычные настройки голосом: «проект — Дом», «показывай три», — по названию настройки (основа его первого слова).
     const stems = plain.map((need) => {
         const first = need.title.toLowerCase().split(/\s+/)[0] ?? '';
@@ -301,6 +352,11 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
     const face = draft.meta.kind;
     const asked = draft.meta.by === 'voice' ? byMode(tr.fitting.askedSpeaker, tr.fitting.askedVoice) : null;
     const seconds = draft.meta.stage === 'ready' ? null : draft.meta.stage;
+    const tile = (body: ComponentChildren) => (
+        <div class="k-apps-fit-tile" style={{ width: asWindow ? '100%' : `${face === 'widget' ? WIDTHS[width] : 340}px` }}>
+            {body}
+        </div>
+    );
 
     return (
         <div class="k-apps-fitting">
@@ -333,15 +389,22 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                     items={(Object.keys(WIDTHS) as Width[]).map((entry) => ({ id: entry, label: widthWords()[entry] }))}
                                 />
                             )}
-                            <span class="k-small k-apps-stand-say">{asWindow ? tr.fitting.standWindow : face === 'widget' ? tr.fitting.standWidget : tr.fitting.standSample}</span>
+                            <span class="k-small k-apps-stand-say">
+                                {asWindow ? tr.fitting.standWindow : looks ? tr.fitting.standLooks : face === 'widget' ? tr.fitting.standWidget : tr.fitting.standSample}
+                            </span>
+                            {windowed && (
+                                <Button size="sm" busy={busy === 'other-look'} disabled={busy !== null} onClick={() => void otherLook()}>
+                                    {busy === 'other-look' ? tr.fitting.otherLookBusy : tr.fitting.otherLook}
+                                </Button>
+                            )}
                             {hasWindow && (
                                 <Button size="sm" aria-pressed={asWindow} onClick={() => setAsWindow(!asWindow)}>
                                     {asWindow ? tr.fitting.collapse : tr.fitting.expand}
                                 </Button>
                             )}
                         </div>
-                        <div class="k-apps-fit-tile" style={{ width: asWindow ? '100%' : `${face === 'widget' ? WIDTHS[width] : 340}px` }}>
-                            {face === 'theme' ? (
+                        {face === 'theme' ? (
+                            tile(
                                 <div class="k-apps-stack">
                                     <p class="k-small">{tr.fitting.themeVisible}</p>
                                     {themeBefore ? (
@@ -353,8 +416,10 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                             {tr.fitting.tryTheme}
                                         </Button>
                                     )}
-                                </div>
-                            ) : code ? (
+                                </div>,
+                            )
+                        ) : code ? (
+                            tile(
                                 <DraftWidgetPreview
                                     id={id}
                                     nonce={draft.meta.updated + version}
@@ -363,26 +428,34 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                                     onWidget={setWidget}
                                     window={asWindow}
                                     onWindow={setHasWindow}
-                                />
-                            ) : draft.files.some((file) => file.path === 'panel.js') ? (
+                                />,
+                            )
+                        ) : windowFile ? (
+                            tile(
                                 <div class="k-apps-stack">
                                     <p class="k-small">{asked ? byMode(tr.fitting.askedSpeakerCode, tr.fitting.askedVoiceCode) : tr.fitting.loading}</p>
                                     {asked && (
-                                        <Button size="sm" onClick={() => void mayRunDraft(id).then(setCode)}>
+                                        <Button size="sm" onClick={() => void mayRunDraft(id, windowFile).then(setCode)}>
                                             {tr.fitting.show}
                                         </Button>
                                     )}
-                                </div>
-                            ) : (
-                                <DraftCardPreview
-                                    id={id}
-                                    nonce={draft.meta.updated + version}
-                                    trying={{ example: true, settings: plainValues }}
-                                    onWidget={setWidget}
-                                    fallback={<p class="k-small">{(draft.meta.kind === 'theme' ? tr.fitting.noWidgetTheme : tr.fitting.noWidgetThing)(byMode(tr.fitting.onlyPhrasesSpeaker, tr.fitting.onlyPhrasesVoice))}</p>}
-                                />
-                            )}
-                        </div>
+                                </div>,
+                            )
+                        ) : (
+                            <FittingCard
+                                id={id}
+                                nonce={draft.meta.updated + version}
+                                trying={{ example: true, settings: plainValues }}
+                                onWidget={setWidget}
+                                fallback={<p class="k-small">{(draft.meta.kind === 'theme' ? tr.fitting.noWidgetTheme : tr.fitting.noWidgetThing)(byMode(tr.fitting.onlyPhrasesSpeaker, tr.fitting.onlyPhrasesVoice))}</p>}
+                                tile={tile}
+                                picked={lookPick}
+                                onPick={pickLook}
+                                onLooks={setLooks}
+                                disabled={busy !== null}
+                                voice={ready}
+                            />
+                        )}
                         <span class="k-small k-apps-stand-note">{tr.fitting.sampleNote}</span>
                     </div>
                     {plan.phrases.length > 0 && (
@@ -571,6 +644,70 @@ function Fitting({ id, yes, redo }: { id: string; yes: boolean; redo: boolean })
                 </Button>
             </div>
             {trouble && <Note tone="danger">{trouble}</Note>}
+        </div>
+    );
+}
+
+type LookPick = 'plain' | 'dressy';
+
+/**
+ * The draft's card on the stand (cards/draft-card.tsx). A card with its own `look` stands twice (docs/plans/
+ * widgets-apps.md, «Two looks in «Примерка»»): «Просто, в теме» without the look and «Нарядно» as it was made, the same
+ * data and taps in both. A tap on a look's chip picks it. Before any pick the card stands as its manifest says: dressy,
+ * or plain when its spec has `plain`. `picked`: the pick just made, before the manifest is read again.
+ */
+function FittingCard({
+    id,
+    nonce,
+    trying,
+    onWidget,
+    fallback,
+    tile,
+    picked,
+    onPick,
+    onLooks,
+    disabled,
+    voice,
+}: {
+    id: string;
+    nonce: number;
+    trying: DraftTrying;
+    onWidget: (contribution: SlotContribution) => void;
+    fallback: ComponentChildren;
+    tile: (body: ComponentChildren) => VNode;
+    picked: LookPick | null;
+    onPick: (pick: LookPick) => void;
+    onLooks: (two: boolean) => void;
+    disabled: boolean;
+    voice: boolean;
+}) {
+    const { spec, card, error, busy, tap } = useDraftCard(id, nonce, trying, onWidget);
+    // Two looks only when the card's look paints something: an empty or broken one would stand twice the same.
+    const two = !!spec && !!card && lookOf(card.look) !== null;
+    useEffect(() => {
+        onLooks(two);
+        return () => onLooks(false);
+    }, [two]);
+    useVoiceAction(two && voice ? tr.fitting.voice.plain : [], () => onPick('plain'));
+    useVoiceAction(two && voice ? tr.fitting.voice.dressy : [], () => onPick('dressy'));
+    if (spec === undefined) return tile(<p class="k-small">{tr.cards.loadingCard}</p>);
+    if (spec === null) return tile(fallback);
+    if (!two || !card) return tile(<DraftCardBox id={id} card={card && spec.plain ? plainCard(card) : card} error={error} busy={busy} tap={tap} />);
+    const now: LookPick = picked ?? (spec.plain ? 'plain' : 'dressy');
+    const looks: Array<{ pick: LookPick; label: string; card: CardData }> = [
+        { pick: 'plain', label: tr.fitting.lookPlain, card: plainCard(card) },
+        { pick: 'dressy', label: tr.fitting.lookDressy, card },
+    ];
+    return (
+        <div class="k-apps-looks" role="group" aria-label={tr.fitting.looksLabel}>
+            {looks.map((look) => (
+                <div key={look.pick} class={`k-apps-look${now === look.pick ? ' is-picked' : ''}`}>
+                    <ChipButton selected={now === look.pick} icon={now === look.pick ? <KCheck size={14} /> : undefined} disabled={disabled} onClick={() => onPick(look.pick)}>
+                        {look.label}
+                    </ChipButton>
+                    {tile(<DraftCardBox id={id} card={look.card} error={error} busy={busy} tap={tap} />)}
+                </div>
+            ))}
         </div>
     );
 }

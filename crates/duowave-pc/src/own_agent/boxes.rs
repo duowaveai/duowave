@@ -36,7 +36,7 @@ pub struct BoxKind {
     pub machine: &'static str,
     pub home: &'static str,
     pub notes: &'static str,
-    /// Where DuoWave's cards skill goes in its home (config.rs, `CARDS_SKILL`).
+    /// Where DuoWave's cards skill goes in its home (config.rs, `CARDS_SKILL`); «Рецепты» go in the folder beside it.
     pub skill: &'static str,
     /// Its agent asks DuoWave before a dangerous command (Hermes's approvals); the light box does not (D1).
     pub approvals: bool,

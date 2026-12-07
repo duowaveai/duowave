@@ -317,7 +317,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:buat|bikin|buatkan|bikinkan|gambar|tulis) (?:buat )?(?:aku |kami )?(?:sebuah |si )?(?P<what>widget|skill|keterampilan|plugin|game|permainan|kuis|tema|aplikasi)(?: (?:tentang |yang )?(?P<ask>.+))?$"
+        "^(?:buat|bikin|buatkan|bikinkan|gambar|tulis) (?:buat )?(?:aku |kami )?(?:sebuah |si )?(?P<what>widget|skill|keterampilan|plugin|game|permainan|kuis|tema)(?: (?:tentang |yang )?(?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -538,6 +538,18 @@
       "same": "Kerja ini sudah berjalan di {system}.",
       "no_folder": "Kerja ini tidak ada di folder kerja. Hanya {system} yang bisa melanjutkannya.",
       "lessons": "Apa yang kita tahu tentang folder ini:"
+    },
+    "build": {
+      "started": "«{title}»: dibuat oleh {builder}. Nanti kukabari kalau sudah siap.",
+      "busy": "{builder}: semua tempat terisi. «{title}» mulai setelah «{after}».",
+      "later": "{builder} belum bisa membuat sekarang. «{title}» mulai begitu bisa.",
+      "gone": "{builder} tidak terhubung lagi. Sekarang pembuatnya dipilih otomatis.",
+      "handed": "«{title}» sekarang dibuat oleh {builder}.",
+      "same": "«{title}» memang sedang dibuat oleh {builder}.",
+      "no_builder": "{name} tidak membuat di Bengkel.",
+      "updated": "«{title}»: versi barunya sudah di meja.",
+      "workshop_names": ["bengkel", "ke bengkel"],
+      "workshop_to": "Bengkel"
     }
   },
   "store": {
@@ -609,6 +621,9 @@
       ["projects", "^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?(?:proyek|project|proyekku|proyek saya)$"],
       ["desk", "^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?(?:meja|mejaku|meja saya)$"]
     ],
+    "desk": [
+      "^(?:(?:buka|tampilkan|masuk ke|kembali ke|pergi ke) )?meja (?:proyek )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "Proyek «{title}» dibuat: chat sendiri, folder, dan tugas rutin.",
       "exists": "Proyek «{title}» sudah ada.",
@@ -627,7 +642,8 @@
         ["projects", "proyek-proyekmu"],
         ["desk", "meja"]
       ],
-      "no_panel": "Panelnya sedang tidak terbuka."
+      "no_panel": "Panelnya sedang tidak terbuka.",
+      "desk_opened": "Meja «{title}» sudah dibuka."
     }
   },
   "files": {
@@ -652,6 +668,7 @@
     "chat.places.chat": ["buka chat", "chat"],
     "chat.places.projects": ["tampilkan proyek"],
     "chat.places.desk": ["meja", "kembali ke meja"],
+    "chat.desk": ["buka meja proyek pindahan", "tampilkan meja pindahan"],
     "store.open": ["buka toko", "masuk ke play store", "google play"],
     "store.install": ["pasang aplikasi linimassa", "unduh lini berita dari toko"],
     "store.character": ["pasang karakter arthur"],

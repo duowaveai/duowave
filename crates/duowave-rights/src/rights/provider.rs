@@ -221,6 +221,13 @@ pub trait Provider: Send + Sync {
         self.handles(address).into_iter().find(|handle| handle.name == name)
     }
 
+    /// A question's words for reaching one of its participants («звать подключение «Касса»»), when the provider
+    /// words it itself; none: the bus's own (the step's verb and the participant's title).
+    fn asking(&self, address: &Address, handle: &str, level: Level) -> Option<String> {
+        let _ = (address, handle, level);
+        None
+    }
+
     /// What `from` (one of this provider's participants) asked for itself towards `to`: an app's manifest rights.
     /// Only what was asked for may be asked of a person (decision 8).
     fn declared(&self, from: &Address, to: &Address) -> Level {

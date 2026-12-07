@@ -7,6 +7,7 @@
 //! - A row of a step in shadow (`shadow` 1) changed nothing. Its `acted` says what would have been of it: `late` past
 //!   the deadline, `unsure` short of its threshold, `passed` with no answer; none when it would have stood.
 //! - The numbers are per language (`lang`): thresholds fitted on one do not hold for another.
+//! - The `sense` course event carries the answer's `detail` (cut to 1 KB): `shape`'s recipe and set, `command`'s name.
 //! - At most 5000 rows on a computer and 500 on a station: the oldest go.
 
 use std::sync::Arc;
@@ -26,6 +27,22 @@ pub const COMPUTER_ROWS: u64 = 5000;
 pub const STATION_ROWS: u64 = 500;
 /// The characters of a question's text kept.
 const TEXT_CHARS: usize = 500;
+/// The bytes of an answer's detail a course event keeps.
+const DETAIL_BYTES: usize = 1024;
+
+/// An answer's detail as the course event keeps it: whole up to 1 KB, else its text cut.
+fn detail_cut(detail: Option<&Value>) -> Value {
+    let Some(detail) = detail else { return Value::Null };
+    let text = detail.to_string();
+    if text.len() <= DETAIL_BYTES {
+        return detail.clone();
+    }
+    let mut end = DETAIL_BYTES;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    Value::String(text[..end].to_string())
+}
 
 /// A row of the journal.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -197,6 +214,7 @@ impl Journal {
                     "ms": answer.ms,
                     "acted": acted,
                     "about": about,
+                    "detail": detail_cut(answer.detail.as_ref()),
                 }))
                 .reference(format!("sense:{id}")),
         );
@@ -225,6 +243,26 @@ mod tests {
         assert_eq!(rows.first().and_then(|row| row.about.as_deref()), Some("batch-7"));
         assert_eq!(rows.last().and_then(|row| row.about.as_deref()), Some("batch-3"));
         assert_eq!((rows[0].p, rows[0].ms, rows[0].by.as_deref()), (Some(0.75), Some(12), Some("model")));
+    }
+
+    #[test]
+    fn the_course_event_carries_the_detail_cut() {
+        let db = Arc::new(Db::memory());
+        let journal = Journal::new(db.clone(), 5);
+        let mut shaped = answer("desk");
+        shaped.detail = Some(json!({ "recipe": "work-panel", "set": [{ "title": "Выручка", "kind": "number" }] }));
+        journal.write(&Question::new(Kind::Shape, "сделай стол для кофейни"), "ru", &shaped, false, Some("asked"));
+        let filter = duowave_base::course::Filter {
+            kinds: vec![duowave_base::course::kinds::SENSE.to_string()],
+            ..Default::default()
+        };
+        let events = duowave_base::course::read(&db, &filter).unwrap();
+        let data = events[0].event.data.clone().expect("its data");
+        assert_eq!(data["question"], "shape");
+        assert_eq!(data["detail"]["recipe"], "work-panel");
+        let long = json!({ "why": "я".repeat(2000) });
+        assert!(detail_cut(Some(&long)).as_str().is_some_and(|cut| cut.len() <= DETAIL_BYTES));
+        assert_eq!(detail_cut(None), Value::Null);
     }
 
     #[test]

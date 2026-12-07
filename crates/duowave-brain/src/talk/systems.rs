@@ -1236,6 +1236,10 @@ impl super::TalkLayer {
     /// turn says in place of its own answer. None: the work is gone.
     pub fn given_said(&self, device: &str, work: &str) -> Option<String> {
         let work = self.works.get(work)?;
+        // A thing «Распределитель» gave to the Workshop: «Делаю: …», as a new thing is said (shape.rs).
+        if work.executor == super::works::WORKSHOP {
+            return Some(self.workshop_said(device, &work));
+        }
         let system = work.system.clone().unwrap_or_default();
         let pack = pack::of(self.lang(device));
         let who = self.systems().and_then(|executor| executor.to_in(&work, pack)).unwrap_or(system);
@@ -1524,7 +1528,16 @@ async fn set_setup(
         Some(ours) => ours.places().await.into_iter().map(|place| place.id).collect(),
         None => Vec::new(),
     };
-    let mut setup = crate::router::who::WorkSystemsSetup::default();
+    // «Кто строит» and the builders' answers are set by their own routes (talk/builds.rs): kept as they are.
+    let kept: crate::router::who::WorkSystemsSetup =
+        settings.get(&crate::router::who::WORK_SYSTEMS, None).unwrap_or_default();
+    let mut setup = crate::router::who::WorkSystemsSetup {
+        builds: kept.builds,
+        build_modes: kept.build_modes,
+        build_places: kept.build_places,
+        builds_gone: kept.builds_gone,
+        ..Default::default()
+    };
     if let Some(default) = asked.default.as_deref().map(str::trim).filter(|id| !id.is_empty()) {
         if !begins(default) {
             return Err(ApiError::field("default", crate::tr!("Такой системы нет.")));

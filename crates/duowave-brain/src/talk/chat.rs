@@ -70,7 +70,12 @@ struct ChatRules {
     what: Vec<Regex>,
     now: Vec<Regex>,
     places: Vec<(&'static str, Regex)>,
+    /// «открой стол кофейни»: a project's desk (`name`).
+    desk: Vec<Regex>,
 }
+
+/// An app's name for people by its id (the apps' floor gives it, thinking/catalog.rs `AppTitles`).
+pub type AppTitle<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 /// Whether a panel listens now (the live channel has one).
 pub type PanelsOpen = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -118,6 +123,7 @@ fn rules_of(words: &'static pack::ChatWords) -> Arc<ChatRules> {
                 what: compile(words.what),
                 now: compile(words.now),
                 places,
+                desk: compile(words.desk.unwrap_or(&[])),
             })
         })
         .clone()
@@ -527,8 +533,8 @@ impl Chat {
         Ok(())
     }
 
-    /// A project this person may change: their own, or the home's.
-    fn own_project(&self, principal: &Principal, id: &str) -> Result<Thread, ApiError> {
+    /// A project this person may change: their own, or the home's. Anyone else is told there is no such project.
+    pub fn own_project(&self, principal: &Principal, id: &str) -> Result<Thread, ApiError> {
         threads::thread(&self.db, id)
             .map_err(store_error)?
             .filter(|thread| thread.kind == ThreadKind::Project && self.sees(principal, thread))
@@ -556,6 +562,13 @@ impl Chat {
         // «Открой проекты» on the talk key or to a station: the panel's own place, never a work named so.
         if let Some((place, _)) = rules.places.iter().find(|(_, rule)| rule.is_match(normalized)) {
             return Some(Heard::Place { place: place.to_string() });
+        }
+        // «Открой стол кофейни»: only a project there is; else the phrase goes on (docs/plans/widgets-apps.md, stage 2).
+        if let Some(name) = rules.desk.iter().find_map(|rule| rule.captures(normalized)?.name("name")) {
+            let name = name.as_str().trim();
+            if !name.is_empty() && self.project_said(None, name).is_some() {
+                return Some(Heard::ProjectDesk { name: name.to_string() });
+            }
         }
         if rules.now.iter().any(|rule| rule.is_match(normalized)) {
             return Some(Heard::Now);
@@ -585,6 +598,79 @@ impl Chat {
         }
         let name = say.places.iter().find(|(id, _)| *id == place).map_or(place, |(_, name)| *name);
         pack::fill(say.opened, &[("place", name)])
+    }
+
+    /// «Открой стол кофейни»: the open panels go to the project's desk (`talk.place` `desk:<thread>`; each panel opens
+    /// it only when its person sees it), the app's window comes up for the computer's own ear. Only a project the
+    /// speaker sees is named: the chat's owner's, else the person who said it, else on the computer any (its panel
+    /// opens only what its person sees), else the home's for a station.
+    pub fn open_desk(&self, origin: &Origin, name: &str, pack: &Pack) -> String {
+        let say = &pack.chat.say;
+        let owner = origin
+            .thread
+            .as_deref()
+            .and_then(|id| threads::thread(&self.db, id).ok().flatten())
+            .map(|thread| thread.owner)
+            .or_else(|| origin.who.clone())
+            .or_else(|| (origin.device != COMPUTER).then(|| HOUSEHOLD.to_string()));
+        let Some(project) = self.project_said(owner.as_deref(), name) else {
+            return pack::fill(say.unknown, &[("title", &as_title(name))]);
+        };
+        let device = origin.device.as_str();
+        self.events.emit(GatewayEvent::TalkPlace { place: format!("desk:{}", project.id), device: device.to_string() });
+        let window = if device == COMPUTER { WINDOW.get() } else { None };
+        if let Some(show) = window {
+            show();
+        }
+        if window.is_none() && !self.panels.get().is_some_and(|open| open()) {
+            return say.no_panel.to_string();
+        }
+        match say.desk_opened {
+            Some(opened) => pack::fill(opened, &[("title", &project.title)]),
+            None => pack::fill(say.opened, &[("place", &project.title)]),
+        }
+    }
+
+    /// The apps a project's desk shows (docs/plans/widgets-apps.md, stage 2): none for a thread that is no project.
+    pub fn desk_apps(&self, thread: &str) -> Vec<super::desks::DeskApp> {
+        let project =
+            threads::thread(&self.db, thread).ok().flatten().filter(|found| found.kind == ThreadKind::Project);
+        if project.is_none() {
+            return Vec::new();
+        }
+        match super::desks::kept(&self.db, &super::desks::project_row(thread)) {
+            Ok(Some((layout, _))) if layout.is_object() => super::desks::apps_on(&layout),
+            _ => Vec::new(),
+        }
+    }
+
+    /// What a turn in a project's chat is told of its desk: the apps on it, by their names when `titles` gives them,
+    /// and how to read a card. None: the thread is no project, or its desk shows no app.
+    pub fn desk_note(&self, thread: &str, titles: Option<AppTitle<'_>>) -> Option<String> {
+        let apps = self.desk_apps(thread);
+        if apps.is_empty() {
+            return None;
+        }
+        let project = threads::thread(&self.db, thread).ok().flatten()?;
+        let listed: Vec<String> = apps
+            .iter()
+            .map(|app| {
+                let kind = if app.card.is_some() { "card" } else { "window" };
+                match titles.and_then(|titles| titles(&app.app)) {
+                    Some(title) => format!("{title} [{}] ({kind})", app.app),
+                    None => format!("[{}] ({kind})", app.app),
+                }
+            })
+            .collect();
+        let mut note =
+            format!("This chat is the project «{}». Its desk shows these apps: {}.", project.title, listed.join(", "));
+        if apps.iter().any(|app| app.card.is_some()) {
+            note.push_str(
+                " When asked what they show, read the card with the tool app_card (the id in brackets) and answer \
+                 from it.",
+            );
+        }
+        Some(note)
     }
 
     /// «Заведи проект „Переезд“»: whoever said it owns it — the person on their panel, the home for a station.
@@ -1559,6 +1645,78 @@ mod tests {
             })
             .collect();
         assert_eq!(asked, ["kitchen:projects", "kitchen:desk"], "the panels are asked either way");
+    }
+
+    /// docs/plans/widgets-apps.md, stage 2: «открой стол кофейни» opens a project's desk only when there is such a
+    /// project and the speaker sees it; Thinking in the project's chat is told what its desk shows.
+    #[test]
+    fn a_project_s_desk_is_heard_opened_and_told_to_thinking() {
+        let chat = chat();
+        let pack = crate::talk::pack::of(crate::memory::text::Lang::Ru);
+        let heard = |text: &str| chat.hear(pack, &crate::skills::text::normalize(text));
+        assert_eq!(heard("открой стол кофейни"), None, "no such project: the phrase goes on");
+        let station = Origin::station("kitchen", true);
+        chat.create_by_voice(&station, Some("Кофейня"), pack);
+        let cafe = chat.project_said(None, "Кофейня").expect("the project");
+        assert_eq!(heard("Открой стол кофейни"), Some(Heard::ProjectDesk { name: "кофейни".into() }));
+        assert_eq!(heard("покажи стол проекта кофейня"), Some(Heard::ProjectDesk { name: "кофейня".into() }));
+        assert_eq!(heard("открой стол"), Some(Heard::Place { place: "desk".into() }), "the person's own desk");
+        let en = crate::talk::pack::of(crate::memory::text::Lang::En);
+        chat.create_by_voice(&station, Some("Coffee shop"), en);
+        assert_eq!(
+            chat.hear(en, "open the desk of coffee shop"),
+            Some(Heard::ProjectDesk { name: "coffee shop".into() })
+        );
+        assert_eq!(chat.hear(en, "show the coffee shop desk"), Some(Heard::ProjectDesk { name: "coffee shop".into() }));
+        assert_eq!(chat.hear(en, "go to the desk"), Some(Heard::Place { place: "desk".into() }));
+
+        let mut events = chat.events.subscribe();
+        assert_eq!(chat.open_desk(&station, "кофейни", pack), "Пульт сейчас не открыт.", "no panel listens");
+        chat.set_panels(Arc::new(|| true));
+        assert_eq!(chat.open_desk(&station, "кофейни", pack), "Открыла стол «Кофейня».");
+        assert_eq!(chat.open_desk(&station, "отпуска", pack), "Проекта «Отпуска» нет.");
+        // A person's own project is not named to a station.
+        chat.create_project(&person("u-1"), "Ремонт").unwrap();
+        assert_eq!(chat.open_desk(&station, "ремонт", pack), "Проекта «Ремонт» нет.");
+        // On the computer, and in the person's own words, it is (hand check 2.6, 08.12): the panel opens it for its
+        // person only.
+        let computer = Origin::computer(crate::core::origin::Activator::Button);
+        assert_eq!(chat.open_desk(&computer, "ремонт", pack), "Открыла стол «Ремонт».");
+        let typed = Origin::station("kitchen", true).by(Some("u-1".into()));
+        assert_eq!(chat.open_desk(&typed, "ремонт", pack), "Открыла стол «Ремонт».");
+        let other = Origin::station("kitchen", true).by(Some("u-2".into()));
+        assert_eq!(chat.open_desk(&other, "ремонт", pack), "Проекта «Ремонт» нет.");
+        let asked: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|event| match &*event {
+                GatewayEvent::TalkPlace { place, .. } => Some(place.clone()),
+                _ => None,
+            })
+            .collect();
+        let desk = format!("desk:{}", cafe.id);
+        let repair = format!("desk:{}", chat.project_said(None, "Ремонт").expect("the person's project").id);
+        assert_eq!(
+            asked,
+            [desk.clone(), desk, repair.clone(), repair],
+            "the panels are asked either way, only of a project there is"
+        );
+
+        // What the desk shows, for Thinking in the project's chat.
+        assert_eq!(chat.desk_note(&cafe.id, None), None, "an empty desk says nothing");
+        let layout = json!([{ "v": 1, "added": ["core.notes", "package.p-0123456789ab.card.sales", "package.p-ba9876543210.main"] }]);
+        chat.db
+            .with(|c| {
+                c.execute(
+                    "INSERT INTO state (kind, device, items, updated_at) VALUES ('desk', ?1, ?2, 'now')",
+                    [super::super::desks::project_row(&cafe.id), layout.to_string()],
+                )
+            })
+            .unwrap();
+        let titles = |id: &str| (id == "p-0123456789ab").then(|| "Выручка".to_string());
+        let note = chat.desk_note(&cafe.id, Some(&titles)).expect("a note");
+        assert!(note.starts_with("This chat is the project «Кофейня»."), "{note}");
+        assert!(note.contains("Выручка [p-0123456789ab] (card), [p-ba9876543210] (window)."), "{note}");
+        assert!(note.contains("app_card"), "{note}");
+        assert!(chat.desk_apps(&chat.household().unwrap().id).is_empty(), "a general chat has no desk of its own");
     }
 
     #[test]

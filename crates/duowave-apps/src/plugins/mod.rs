@@ -9,6 +9,8 @@
 //! are copied in by hand.
 
 pub mod agent_files;
+pub mod app_window;
+pub mod audience;
 pub mod budget;
 pub mod bundled;
 pub mod catalog;
@@ -22,9 +24,11 @@ pub mod key_refusal;
 pub mod manifest;
 pub mod mcp_runtime;
 pub mod media;
+pub mod night;
 pub mod phrases;
 pub mod quickjs;
 mod quickjs_memory;
+pub mod recipes;
 pub mod registry;
 pub mod routes;
 pub mod runtime;

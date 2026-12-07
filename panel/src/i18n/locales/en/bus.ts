@@ -96,6 +96,11 @@ const en: Translation<typeof ru> = {
     netRight: (host: string) => `Go online: ${host}`,
     folderRight: (verb: string, folder: string) => `${verb} “${folder}”`,
     appRight: (verb: string, id: string) => `${verb} app ${id}`,
+    // An app's right to call a home's MCP connection (mcp-titles.ts).
+    mcpRight: (title: string) => `Call the connection “${title}”`,
+    mcpToolRight: (tool: string, title: string) => `Call “${tool}” of the connection “${title}”`,
+    mcpPattern: (title: string) => `Connection “${title}”`,
+    mcpToolPattern: (tool: string, title: string) => `“${tool}” of the connection “${title}”`,
 
     // links-block.tsx
     patternAll: 'everything',

@@ -30,11 +30,12 @@ use crate::talk::folder::{deal_key, FolderCheck, FolderDoing, FolderEnd, FolderW
 use crate::utils::time::now_ms;
 
 /// A short limit of a service: waits before trying again.
-const BUSY_WAITS: [Duration; 3] = [Duration::from_secs(60), Duration::from_secs(300), Duration::from_secs(900)];
+pub(super) const BUSY_WAITS: [Duration; 3] =
+    [Duration::from_secs(60), Duration::from_secs(300), Duration::from_secs(900)];
 /// A plan's limit without its time: tried again every half hour.
-const LIMIT_RETRY: Duration = Duration::from_secs(30 * 60);
+pub(super) const LIMIT_RETRY: Duration = Duration::from_secs(30 * 60);
 /// A plan's limit waited out this many times at most; then the work is «не доделано».
-const LIMIT_TIMES: u32 = 100;
+pub(super) const LIMIT_TIMES: u32 = 100;
 /// A command of the folder (preparation, a check) at most this long.
 const COMMAND_WAIT: Duration = Duration::from_secs(20 * 60);
 /// What a check keeps of its output: its end.
@@ -248,6 +249,7 @@ impl FolderWorks {
             session: if fresh { None } else { record.session.clone() },
             recap: record.last.clone(),
             read_only: false,
+            bench: None,
         };
         let session = match harness.open(open).await {
             Ok(session) => session,
@@ -380,6 +382,7 @@ impl FolderWorks {
                             session: None,
                             recap: None,
                             read_only: false,
+                            bench: None,
                         };
                         match harness.open(open).await {
                             Ok(opened) => session = Some(opened),
@@ -659,6 +662,7 @@ impl FolderWorks {
             session: None,
             recap: None,
             read_only: true,
+            bench: None,
         };
         let mut session = match harness.open(open).await {
             Ok(session) => session,

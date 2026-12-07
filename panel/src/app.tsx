@@ -33,7 +33,7 @@ import { DeviceWindowHost } from './screens/device-window';
 import { DeviceMark, HubAwayNotice, HubChatPage } from './shell/device-mark';
 import { SpeakerCard, useEarOf } from './screens/speaker-card';
 import { OwnPage } from './screens/helper-pc';
-import { AppsSwitch, appsViewOf } from './screens/apps';
+import { AppsSwitch, appsShowsDesk } from './screens/apps';
 import { Boundary, Slot } from './shell/slot';
 import { useTheme } from './shell/theme';
 import { DIVI_DRAWING, drawingOf } from './stations';
@@ -69,7 +69,9 @@ import { leaving, mayLeave } from './shell/leave';
 import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, VIA_LINK, WINDOW } from './via';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
-import { goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { goDesk, goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { noteDeskChange } from './shell/widgets';
+import { notePinnedCard } from './screens/pinned-card';
 import { windowKey as appWindowKey } from './window-key';
 import { UpdateWindow } from './ui/update-window';
 
@@ -277,6 +279,10 @@ export function App() {
         noteTalkChange(name, change);
         // «Открой проекты» по клавише «Сказать» или колонке: пульт идёт в это место (shell/places.tsx).
         noteTalkPlace(name, subject);
+        // A project's desk written in another panel: read it again (shell/widgets.ts).
+        noteDeskChange(name, subject, change);
+        // An agent's card pinned on a desk, updated or deleted: read it again (screens/pinned-card.tsx).
+        notePinnedCard(name, subject);
         // «Показать» и «Открыть» в пилюле: окно открылось, пульт идёт в чат у карточки дела или туда, где окно инструмента.
         noteTalkOpen(name, subject, change);
         // Файлы, брошенные на окно приложения: значки над строкой открытого чата (chat/attach.ts).
@@ -623,9 +629,9 @@ export function App() {
     const linkTab = tabs[tabKey(section, opened.query)];
     // Where the panel is now: the chat, a project, the desk (chat/state.ts mirrors the address for the voice and cards).
     useEffect(() => {
-        const shown = section === 'chat' ? 'chat' : section === 'projects' ? 'projects' : section === 'apps' && appsViewOf(linkTab) === 'desk' ? 'desk' : null;
-        notePlaceShown(shown, section === 'projects' ? (linkTab ?? null) : null);
-    }, [section, linkTab]);
+        const shown = section === 'chat' ? 'chat' : section === 'projects' ? 'projects' : section === 'apps' && appsShowsDesk(linkTab) ? 'desk' : null;
+        notePlaceShown(shown, section === 'projects' ? (linkTab ?? null) : shown === 'desk' ? (opened.item ?? null) : null);
+    }, [section, linkTab, opened.item]);
     // A place asked by a phrase, a card or a button (chat/state.ts): the router moves there.
     const goRef = useRef(go);
     goRef.current = go;
@@ -634,12 +640,12 @@ export function App() {
             onPlaceRequest((to, project) => {
                 if (to === 'chat') goRef.current('chat');
                 else if (to === 'projects') goRef.current('projects', project ?? '');
-                else goRef.current('apps', 'desk');
+                else goRef.current('apps', 'desk', project ?? undefined);
             }),
         [],
     );
     // «Открой проекты» by the talk key or a speaker (`talk.place`): what the panel does not hear itself.
-    useEffect(() => onPlaceAsked((next) => goPlace(next)), []);
+    useEffect(() => onPlaceAsked((next, project) => (next === 'desk' && project ? goDesk(project) : goPlace(next))), []);
     // «Работы» without a work (`#/works`): the character's panel over the chat.
     useEffect(() => {
         if (section !== 'works' || linkTab) return;
@@ -853,7 +859,7 @@ export function App() {
     );
 
     // The one interface (docs/plans/one-interface.md): the character on top, the place, the dock.
-    const desk = section === 'apps' && appsViewOf(link.tab) === 'desk';
+    const desk = section === 'apps' && appsShowsDesk(link.tab);
     // On a second computer whose hub's chat does not come through the pass, «Чат» and «Проекты» say that the talk goes on
     // at the hub (the owner's decision 5).
     const onHub = second && !hubChat && (section === 'chat' || section === 'projects');

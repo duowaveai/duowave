@@ -240,3 +240,213 @@ async fn the_rights_approved_with_an_install_are_given_before_the_package_is_swi
         "{links:?}"
     );
 }
+
+/// docs/plans/widgets-apps.md, §8: who sees an app's widgets is computed from its rights, and the gateway enforces
+/// it — the panel's app list leaves the app out for anyone outside, and their calls for its cards are refused.
+#[tokio::test]
+async fn an_apps_widgets_are_shown_and_called_only_inside_its_audience() {
+    use crate::mcp::mcp_service::McpServerInput;
+    use crate::plugins::registry::tests::write_package;
+    let dir = tempfile::tempdir().unwrap();
+    let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
+    let env = Env::from_pairs([
+        ("STATE_DIR", String::new()),
+        ("PACKAGES_DIR", text("packages")),
+        ("VOICE_LAB_DIR", text("voice-lab")),
+        ("TTS_MODELS_DIR", text("voices")),
+        ("DATA_DIR", text("data")),
+    ]);
+    let app = crate::app::App::build(Config::for_tests(&env)).unwrap();
+    // The admins' connection «Касса», off: nothing connects in a test.
+    let input: McpServerInput = serde_json::from_value(json!({
+        "title": "Касса", "transport": "http", "url": "https://cash.example.invalid/mcp", "adminOnly": true,
+        "enabled": false, "apps": true
+    }))
+    .unwrap();
+    let cash = app.mcp.add(&input, None).unwrap();
+    assert!(cash.apps && cash.admin_only);
+    let app_of = |id: &str, right: String| {
+        json!({
+            "schema": 1, "id": id, "version": "1.0.0", "title": id, "api": "^2",
+            "runs": ["pc", "station", "stationServer"],
+            "permissions": [right],
+            "contributes": { "panel": { "calls": ["today"], "cards": [{ "id": "sales", "function": "today" }] } }
+        })
+    };
+    let code = "export function today() { return { big: { value: \"12 400\" } }; }";
+    let packages = dir.path().join("packages");
+    write_package(&packages, &app_of("p-0000000000a1", format!("call:mcp/{}", cash.id)), Some(code));
+    write_package(&packages, &app_of("p-0000000000b2", "call:files/person/u-cook".into()), Some(code));
+    write_package(&packages, &app_of("p-0000000000c3", "call:system/notify".into()), Some(code));
+    app.plugins.rescan();
+    for id in ["p-0000000000a1", "p-0000000000b2", "p-0000000000c3"] {
+        app.plugins.enable(id, None).await.unwrap();
+    }
+    let person =
+        |id: &str, name: &str, role: Role| Caller::local(app.clone(), Some(user_principal(id, name, role, None)));
+    let admin = || person("u-admin", "Администратор", Role::Admin);
+    let cook = || person("u-cook", "Повар", Role::Member);
+    let barista = || person("u-barista", "Бариста", Role::Member);
+    let parts = |caller: Caller| {
+        let app = app.clone();
+        async move {
+            let answer = panel_parts(Uses::of(&app), caller).await.unwrap().1;
+            let mut ids: Vec<String> = answer["parts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|part| part["id"].as_str().map(str::to_string))
+                .filter(|id| id.starts_with("p-00000000"))
+                .collect();
+            ids.sort();
+            ids
+        }
+    };
+    assert_eq!(parts(admin()).await, ["p-0000000000a1", "p-0000000000c3"]);
+    assert_eq!(parts(cook()).await, ["p-0000000000b2", "p-0000000000c3"]);
+    assert_eq!(parts(barista()).await, ["p-0000000000c3"]);
+    let call = |caller: Caller, id: &str| {
+        let app = app.clone();
+        let id = id.to_string();
+        async move { status(panel_call(Uses::of(&app), caller, Path((id, "today".into())), Body(json!({}))).await) }
+    };
+    assert_eq!(call(barista(), "p-0000000000a1").await, StatusCode::FORBIDDEN, "the admins' connection");
+    assert_eq!(call(barista(), "p-0000000000b2").await, StatusCode::FORBIDDEN, "the cook's own folder");
+    assert_eq!(call(admin(), "p-0000000000b2").await, StatusCode::FORBIDDEN, "an admin is not the cook");
+    assert_eq!(call(admin(), "p-0000000000a1").await, StatusCode::OK);
+    assert_eq!(call(cook(), "p-0000000000b2").await, StatusCode::OK);
+    assert_eq!(call(barista(), "p-0000000000c3").await, StatusCode::OK);
+    // The list: a member does not see the apps outside; an admin sees every package to manage it.
+    let listed = |caller: Caller| {
+        let app = app.clone();
+        async move {
+            let view = list(Uses::of(&app), caller).await.unwrap().1;
+            let mut ids: Vec<String> = view
+                .packages
+                .iter()
+                .map(|package| package.id.clone())
+                .filter(|id| id.starts_with("p-00000000"))
+                .collect();
+            ids.sort();
+            ids
+        }
+    };
+    assert_eq!(listed(barista()).await, ["p-0000000000c3"]);
+    assert_eq!(listed(admin()).await.len(), 3);
+    assert_eq!(status(one(Uses::of(&app), barista(), Path("p-0000000000a1".into())).await), StatusCode::NOT_FOUND);
+    // The connection no longer for admins only: everyone's.
+    let open: McpServerInput = serde_json::from_value(json!({ "adminOnly": false })).unwrap();
+    app.mcp.update(&cash.id, &open, None).unwrap();
+    assert_eq!(call(barista(), "p-0000000000a1").await, StatusCode::OK);
+}
+
+/// docs/plans/widgets-apps.md, stage 6: an app's HTML window is served to the panel's frame without a key, under a
+/// content policy of no network, the storage and the helper first in its head; only for the version on, with its
+/// file, at home. The page reaches the app's own calls only, and a person outside the app's audience gets no window.
+#[tokio::test]
+async fn an_app_window_has_no_network_and_reaches_only_its_own_functions() {
+    use crate::mcp::mcp_service::McpServerInput;
+    use crate::plugins::registry::tests::write_package;
+    use axum::extract::ConnectInfo;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+    let dir = tempfile::tempdir().unwrap();
+    let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
+    let env = Env::from_pairs([
+        ("STATE_DIR", String::new()),
+        ("PACKAGES_DIR", text("packages")),
+        ("VOICE_LAB_DIR", text("voice-lab")),
+        ("TTS_MODELS_DIR", text("voices")),
+        ("DATA_DIR", text("data")),
+    ]);
+    let app = crate::app::App::build(Config::for_tests(&env)).unwrap();
+    let input: McpServerInput = serde_json::from_value(json!({
+        "title": "Касса", "transport": "http", "url": "https://cash.example.invalid/mcp", "adminOnly": true,
+        "enabled": false, "apps": true
+    }))
+    .unwrap();
+    let cash = app.mcp.add(&input, None).unwrap();
+    let windowed = |id: &str, rights: serde_json::Value| {
+        json!({
+            "schema": 1, "id": id, "version": "1.0.0", "title": "Дела", "api": "^2",
+            "runs": ["pc", "station", "stationServer"], "permissions": rights,
+            "contributes": { "panel": { "calls": ["list"], "window": { "tile": { "size": "large" } } } }
+        })
+    };
+    let code = "export function list() { return { chores: [] }; } export function other() { return 1; }";
+    let packages = dir.path().join("packages");
+    let (tally, till) = ("p-0000000000d4", "p-0000000000e5");
+    let page = "<!doctype html><html><head><title>Дела</title></head><body><script>duowave.call('list')</script></body></html>";
+    for (id, rights) in [(tally, json!([])), (till, json!([format!("call:mcp/{}", cash.id)]))] {
+        let folder = write_package(&packages, &windowed(id, rights), Some(code));
+        std::fs::write(folder.join("window.html"), page).unwrap();
+    }
+    app.plugins.rescan();
+    for id in [tally, till] {
+        app.plugins.enable(id, None).await.unwrap();
+    }
+    let router = crate::app::router(app.clone());
+    let get = |uri: String, from: [u8; 4]| {
+        let router = router.clone();
+        async move {
+            let mut request = axum::http::Request::builder().uri(uri).body(axum::body::Body::empty()).unwrap();
+            request.extensions_mut().insert(ConnectInfo(std::net::SocketAddr::from((from, 5000))));
+            let response = router.oneshot(request).await.unwrap();
+            let (status, headers) = (response.status(), response.headers().clone());
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (status, headers, String::from_utf8_lossy(&bytes).into_owned())
+        }
+    };
+    let home = [127, 0, 0, 1];
+    let (code, headers, served) = get(format!("/app-window/{tally}/1.0.0"), home).await;
+    assert_eq!(code, StatusCode::OK, "{served}");
+    assert_eq!(headers[header::CONTENT_TYPE], "text/html; charset=utf-8");
+    let policy = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap().to_string();
+    for directive in
+        ["sandbox allow-scripts allow-forms", "default-src 'none'", "connect-src 'none'", "frame-src 'none'"]
+    {
+        assert!(policy.split("; ").any(|said| said == directive), "{directive} in {policy}");
+    }
+    let scripts = policy.split("; ").find_map(|said| said.strip_prefix("script-src ")).unwrap();
+    let hashes: Vec<&str> = scripts.split(' ').collect();
+    assert!(hashes.len() == 3 && hashes.iter().all(|hash| hash.starts_with("'sha256-")), "{scripts}");
+    let head = served.split("<head>").nth(1).unwrap();
+    assert!(head.starts_with("<script>(function(){function S()"), "the storage first: {head}");
+    assert!(
+        head.contains("window.duowave=duowave") && head.find("window.duowave").unwrap() < head.find("<title>").unwrap()
+    );
+    for uri in [format!("/app-window/{tally}/0.9.0"), "/app-window/p-0000000000ff/1.0.0".to_string()] {
+        assert_eq!(get(uri.clone(), home).await.0, StatusCode::NOT_FOUND, "{uri}");
+    }
+    assert_eq!(get(format!("/app-window/{tally}/1.0.0"), [8, 8, 8, 8]).await.0, StatusCode::NOT_FOUND, "outside");
+    std::fs::remove_file(packages.join(till).join("1.0.0/window.html")).unwrap();
+    assert_eq!(get(format!("/app-window/{till}/1.0.0"), home).await.0, StatusCode::NOT_FOUND, "no file");
+    app.plugins.disable(tally, None).await.unwrap();
+    assert_eq!(get(format!("/app-window/{tally}/1.0.0"), home).await.0, StatusCode::NOT_FOUND, "off");
+    app.plugins.enable(tally, None).await.unwrap();
+    std::fs::write(packages.join(till).join("1.0.0/window.html"), page).unwrap();
+
+    // Its calls: only those it lists; a person outside its audience gets neither the window nor the call.
+    let person =
+        |id: &str, name: &str, role: Role| Caller::local(app.clone(), Some(user_principal(id, name, role, None)));
+    let call = |caller: Caller, id: &str, function: &str| {
+        let app = app.clone();
+        let (id, function) = (id.to_string(), function.to_string());
+        async move { status(panel_call(Uses::of(&app), caller, Path((id, function)), Body(json!({}))).await) }
+    };
+    let barista = || person("u-barista", "Бариста", Role::Member);
+    assert_eq!(call(barista(), tally, "list").await, StatusCode::OK);
+    assert_eq!(call(barista(), tally, "other").await, StatusCode::FORBIDDEN, "not among its calls");
+    assert_eq!(call(barista(), till, "list").await, StatusCode::FORBIDDEN, "the admins' connection");
+    let answer = panel_parts(Uses::of(&app), barista()).await.unwrap().1;
+    let windows: Vec<&str> = answer["parts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|part| part.get("window").is_some())
+        .filter_map(|part| part["id"].as_str())
+        .collect();
+    assert_eq!(windows, [tally]);
+    let part = answer["parts"].as_array().unwrap().iter().find(|part| part["id"] == tally).unwrap();
+    assert_eq!(part["window"]["page"], format!("/app-window/{tally}/1.0.0"));
+}

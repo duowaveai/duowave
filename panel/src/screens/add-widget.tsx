@@ -9,16 +9,18 @@ import { tr } from '../i18n';
 import { KApps, KPlus } from '../kit/icons';
 import { Button } from '../kit/parts';
 import { usePanel } from '../shell/context';
-import { DeskWidget, onDesk, useDeskLayout, useWidgets } from '../shell/widgets';
+import { DeskWidget, onDesk, useDeskLayout, useShownDesk, useWidgets } from '../shell/widgets';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 
 export function AddWidgetPanel({ onClose, children }: { onClose: () => void; children?: ComponentChildren }) {
     const panel = usePanel();
     const role = panel.role.role;
-    const widgets = useWidgets(role, panel.health);
-    const [layout, actions] = useDeskLayout(role);
+    // The desk on screen: a project's desk gets what is put here.
+    const desk = useShownDesk(role);
+    const widgets = useWidgets(role, panel.health, desk);
+    const [layout, actions] = useDeskLayout(desk);
     const t = tr.apps;
-    const off = widgets.filter((widget) => !onDesk(widget, layout));
+    const off = widgets.filter((widget) => !onDesk(widget, layout, desk));
     const put = (widget: DeskWidget) => {
         actions.add(widget.key);
         onClose();

@@ -28,7 +28,7 @@ use super::origin::{Origin, Via};
 use crate::storage::Db;
 use crate::utils::time::now_ms;
 
-/// Works going on at once.
+/// The Workshop's own builds going on at once (docs/plans/widgets-apps.md, §10): another builder has its own places.
 pub const AT_ONCE: usize = 2;
 /// A new work by voice at most this often from one device.
 pub const NEW_EVERY_MS: u64 = 2 * 60_000;
@@ -560,7 +560,7 @@ impl Works {
         self.list.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// How many works may go on at once.
+    /// How many builds the Workshop's own builder takes at once.
     pub fn at_once(&self) -> usize {
         self.at_once.load(Ordering::Relaxed) as usize
     }
@@ -570,8 +570,32 @@ impl Works {
         self.at_once.store(at_once as u64, Ordering::Relaxed);
     }
 
-    /// Whether a new work may start now from this origin: how many go on, and for a new one by voice how often and how
-    /// many today.
+    /// The Workshop's own places (`AT_ONCE`; a test raises it).
+    pub fn workshop_places(&self) -> usize {
+        self.at_once()
+    }
+
+    /// The builds going on with a builder: works of kind `app` whose `system` is it; one with none is the Workshop's.
+    pub fn builds_going(&self, builder: &str) -> usize {
+        self.list()
+            .iter()
+            .filter(|work| work.kind == APP && work.going())
+            .filter(|work| work.system.as_deref().unwrap_or(crate::router::who::WORKSHOP_BUILDER) == builder)
+            .count()
+    }
+
+    /// The oldest build going on with a builder: a waiting build starts after it.
+    pub fn oldest_build(&self, builder: &str) -> Option<Work> {
+        self.list()
+            .iter()
+            .filter(|work| work.kind == APP && work.going())
+            .filter(|work| work.system.as_deref().unwrap_or(crate::router::who::WORKSHOP_BUILDER) == builder)
+            .min_by_key(|work| work.started_at)
+            .cloned()
+    }
+
+    /// Whether a new work may start now from this origin: for a new one by voice how often and how many today. How
+    /// many builds go on is each builder's own count (talk/builds.rs).
     pub fn may_start(&self, origin: &Origin, again: bool, now: u64) -> Result<(), Refused> {
         self.may_start_kind(APP, origin, again, now)
     }
@@ -586,8 +610,8 @@ impl Works {
             1 => return Ok(()),
             _ => {}
         }
-        let at_once = if pool == 3 { FOLDERS_AT_ONCE } else { self.at_once() };
-        if list.iter().filter(|work| work.going()).count() >= at_once {
+        // The things made have their builders' places (talk/builds.rs); works in folders one at a time.
+        if pool == 3 && list.iter().filter(|work| work.going()).count() >= FOLDERS_AT_ONCE {
             return Err(Refused::Busy);
         }
         if again || origin.via != Via::Voice {
@@ -601,6 +625,8 @@ impl Works {
         let new_by_voice: Vec<&Work> = list
             .iter()
             .filter(|work| work.by_voice() && !work.again && !work.state.queued() && work.started_at > day_ago)
+            // A desk's widgets after the first are one wish (shape.rs).
+            .filter(|work| !super::shape::follows(&work.brief))
             .collect();
         if new_by_voice.len() >= NEW_PER_DAY {
             return Err(Refused::Enough);
@@ -1157,9 +1183,11 @@ mod tests {
         assert_eq!(works.may_start(&Origin::station("hall", true), false, now), Ok(()), "another device");
         assert_eq!(works.may_start(&kitchen, false, now + NEW_EVERY_MS + 1000), Ok(()));
         works.create(new("hall", "Два", Via::Voice));
-        assert_eq!(works.may_start(&Origin::computer(Activator::Text), false, now), Err(Refused::Busy), "two go on");
-        works.update(&first.id, |work| work.state = WorkState::Ready);
+        // Two go on: the places are the builders' to count (talk/builds.rs), not the limits'.
         assert_eq!(works.may_start(&Origin::computer(Activator::Text), false, now), Ok(()), "typed is not by voice");
+        assert_eq!(works.builds_going(crate::router::who::WORKSHOP_BUILDER), 2);
+        works.update(&first.id, |work| work.state = WorkState::Ready);
+        assert_eq!(works.builds_going(crate::router::who::WORKSHOP_BUILDER), 1);
         for n in 0..8 {
             let work = works.create(new(&format!("room-{n}"), "Ещё", Via::Voice));
             works.update(&work.id, |work| work.state = WorkState::Done);
@@ -1210,7 +1238,7 @@ mod folders {
         works.create(thing("Часы"));
         assert_eq!(works.may_start(&typed, false, now), Ok(()), "the workshop's second");
         works.create(thing("Погода"));
-        assert_eq!(works.may_start(&typed, false, now), Err(Refused::Busy), "the workshop's two go on");
+        assert_eq!(works.builds_going(crate::router::who::WORKSHOP_BUILDER), 2, "the workshop's two go on");
         assert_eq!(works.may_start_kind(TOOL, &typed, false, now), Ok(()), "a background tool is not held");
         let ids: Vec<String> = works.list().iter().map(|work| work.id.clone()).collect();
         for id in ids {

@@ -94,6 +94,11 @@ export default {
     netRight: (host: string) => `Ходить в интернет: ${host}`,
     folderRight: (verb: string, folder: string) => `${verb} «${folder}»`,
     appRight: (verb: string, id: string) => `${verb} приложение ${id}`,
+    // An app's right to call a home's MCP connection (mcp-titles.ts).
+    mcpRight: (title: string) => `Звать подключение «${title}»`,
+    mcpToolRight: (tool: string, title: string) => `Звать «${tool}» у подключения «${title}»`,
+    mcpPattern: (title: string) => `Подключение «${title}»`,
+    mcpToolPattern: (tool: string, title: string) => `«${tool}» у подключения «${title}»`,
 
     // links-block.tsx
     patternAll: 'всё',

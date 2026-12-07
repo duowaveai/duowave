@@ -17,8 +17,12 @@ pub mod asked;
 pub mod attach;
 /// Our Thinking in the background lane: a turn nobody waits for (docs/plans/always-on.md, sections 1, 3 and 9).
 pub mod background;
+/// Who builds a thing: the Workshop or another builder at its bench (docs/plans/widgets-apps.md, §10).
+pub mod builds;
 /// The chat: a person's general chat and their projects (docs/plans/own-agent/home-agent.md, stages 6 and 8).
 pub mod chat;
+/// The panel's desks as kept: their rows, what changed, the apps a project's desk shows.
+pub mod desks;
 pub mod door;
 pub mod executor;
 pub mod folder;
@@ -26,6 +30,7 @@ pub mod folder;
 pub mod handoff;
 /// One's own words for the actions on works (docs/plans/work-systems.md, stage 7).
 pub mod own_words;
+pub mod pinned;
 /// The voice input — the station or the computer's microphone — is the ear contract's (src/ear/input.rs).
 pub use crate::ear::input;
 pub mod layer;
@@ -44,6 +49,7 @@ pub mod routes;
 pub mod rules;
 /// The works and the chat in the home's search, and the model's `find` and `open` (docs/architecture/search.md).
 pub mod search_sources;
+pub mod shape;
 pub mod store;
 pub mod system;
 pub mod systems;
@@ -67,7 +73,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-pub use layer::{Beside, BesideOf, HandOff, Handed, TalkLayer, NOT_STARTED};
+pub use layer::{Beside, BesideOf, Gate, HandOff, Handed, TalkLayer, NOT_STARTED};
 
 /// Whether this gateway runs on the station itself — the voice input is chosen there differently (ear/input.rs): the
 /// gateway gives it per request from its placement (src/links/http.rs).
@@ -119,6 +125,7 @@ crate::route_needs!(
     OnStation,
     Arc<crate::ear::mode::ModeService>,
     Arc<crate::thinking::OurThinking>,
+    Arc<crate::dispatch::Dispatch>,
 );
 
 /// A request's start → its handle in the journal, answered by our side.
@@ -184,6 +191,9 @@ pub enum TalkEvent {
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         dropped: bool,
     },
+    /// The panel's own action «Чутьё» `command` picked among the phrases on its screen (docs/plans/widgets-apps.md,
+    /// stage 3): the panel runs it as if its phrase was said. Only the talk route sends it, before `done`.
+    Action { id: String },
     Error {
         message: String,
         /// The failure's own words, when it has them (`SpokenFailure`: no model on the line, the plan's limit): said
@@ -319,7 +329,9 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
         brain: brain.clone(),
         kind: turn.tools,
     });
-    let context = answer_context();
+    // In a project's chat: what its desk shows, by the apps' ids (docs/plans/widgets-apps.md, stage 2).
+    let desk = turn.origin.thread.as_deref().and_then(|thread| parts.talk.chat()?.desk_note(thread, None));
+    let context = DialogContext { desk, ..answer_context() };
     // The message's pictures go to the model only when it sees them (docs/plans/chat-attach.md, section 8).
     let pictured = turn.files.iter().any(|file| file.content == attach::Content::Picture);
     let sees = pictured && parts.dialog.sees_pictures(&context);

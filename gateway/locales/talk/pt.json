@@ -323,7 +323,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:faça|fazer|crie|criar|monte|montar|desenhe|desenhar|escreva|escrever) (?:me |para mim |nos |para nos )?(?:um |uma )?(?:novo |nova )?(?P<what>widget|habilidade|skill|plugin|extensão|jogo|quiz|tema|aplicativo|aplicação|app)(?: (?P<ask>.+))?$"
+        "^(?:faça|fazer|crie|criar|monte|montar|desenhe|desenhar|escreva|escrever) (?:me |para mim |nos |para nos )?(?:um |uma )?(?:novo |nova )?(?P<what>widget|habilidade|skill|plugin|extensão|jogo|quiz|tema)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -553,6 +553,18 @@
       "same": "Este trabalho já está rodando no {system}.",
       "no_folder": "Este trabalho não está numa pasta de trabalho. Só o {system} pode continuar.",
       "lessons": "O que sabemos sobre esta pasta:"
+    },
+    "build": {
+      "started": "«{title}»: quem constrói é {builder}. Aviso quando estiver pronto.",
+      "busy": "{builder}: todos os lugares estão ocupados. «{title}» começa depois de «{after}».",
+      "later": "{builder} não pode construir agora. «{title}» começa assim que der.",
+      "gone": "{builder} não está mais conectado. Agora quem constrói é escolhido automaticamente.",
+      "handed": "Agora quem constrói «{title}» é {builder}.",
+      "same": "«{title}» já está com {builder}.",
+      "no_builder": "{name} não constrói na Oficina.",
+      "updated": "«{title}»: a nova versão já está na mesa.",
+      "workshop_names": ["oficina", "a oficina", "para a oficina"],
+      "workshop_to": "a Oficina"
     }
   },
   "store": {
@@ -632,6 +644,9 @@
       ],
       ["desk", "^(?:(?:abra|abrir|mostre|mostre me|vá para|ir para|volte para) )?(?:a |minha )?mesa$"]
     ],
+    "desk": [
+      "^(?:(?:abra|abrir|mostre|mostre me|vá para|va para|ir para|volte para) )?(?:a )?mesa (?:do |da |dos |das |de |para )(?:projeto )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "O projeto «{title}» está criado: chat, pasta e tarefas regulares próprios.",
       "exists": "Já existe um projeto «{title}».",
@@ -650,7 +665,8 @@
         ["projects", "seus projetos"],
         ["desk", "a mesa"]
       ],
-      "no_panel": "O painel não está aberto agora."
+      "no_panel": "O painel não está aberto agora.",
+      "desk_opened": "Abri a mesa «{title}»."
     }
   },
   "files": {
@@ -675,6 +691,7 @@
     "chat.places.chat": ["abra o chat", "chat"],
     "chat.places.projects": ["mostre meus projetos"],
     "chat.places.desk": ["vá para a mesa"],
+    "chat.desk": ["abra a mesa do projeto mudança", "mostre a mesa de mudança"],
     "store.open": ["abra a loja", "vá para o google play"],
     "store.install": ["instale o app feed de notícias", "baixe o feed da loja"],
     "store.character": ["instale o personagem arthur"],

@@ -96,6 +96,9 @@ pub struct Can {
     /// the flag sends none: no.
     #[serde(default)]
     pub anywhere: bool,
+    /// It builds at the Workshop's bench (`/mcp/workshop`, docs/plans/widgets-apps.md, §10): a draft is its work.
+    #[serde(default)]
+    pub build: bool,
 }
 
 /// A system as people and the journal know it: its title, the names it is said by, its plug and the protocol agreed.
@@ -184,6 +187,24 @@ pub struct Start {
     /// for a system that can `tell_after` and works `anywhere`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// A build's way to the Workshop's bench: its address and the build's key. Never serialized, so never sent over
+    /// the home link.
+    #[serde(skip)]
+    pub bench: Option<BenchLink>,
+}
+
+/// The Workshop's bench as a builder reaches it: the MCP server's address and the key it sends as `Bearer`.
+#[derive(Clone, PartialEq, Eq)]
+pub struct BenchLink {
+    pub url: String,
+    pub bearer: String,
+}
+
+impl std::fmt::Debug for BenchLink {
+    /// The key stays out of logs.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BenchLink").field("url", &self.url).finish_non_exhaustive()
+    }
 }
 
 /// A work as a system shows it: its id there, title, place, state and one line, when it last changed, and whether it

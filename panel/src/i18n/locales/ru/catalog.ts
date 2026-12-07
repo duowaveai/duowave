@@ -10,6 +10,7 @@ export default {
     kindAppStation: 'на колонке',
     kindTheme: 'тема',
     kindAgent: 'агент',
+    kindRecipes: 'рецепты',
     placeNetwork: 'в сети',
     pillOwnSource: 'свой источник',
     pillSigned: 'Подписано DuoWave',

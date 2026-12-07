@@ -246,6 +246,9 @@ async fn pretend_station_on(asked: Arc<Mutex<Vec<String>>>, port: u16) -> u16 {
         .route("/mcp-view/fenced", axum::routing::get(fenced))
         .route("/mcp-view/bare", axum::routing::get(bare))
         .route("/mcp-view/gone", axum::routing::get(gone))
+        .route("/app-window/p-0123456789ab/1.0.0", axum::routing::get(fenced))
+        .route("/app-window/p-0123456789ab/0.9.0", axum::routing::get(bare))
+        .route("/panel-preview/t0k3n/window.html", axum::routing::get(fenced))
         .fallback(echo);
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -333,6 +336,34 @@ async fn a_stations_window_passes_by_its_id_and_keeps_its_content_policy() {
     let before = asked.lock().unwrap().len();
     assert_eq!(send(&app, home, "GET", "/station/h:kitchen/mcp-view/%2e%2e/debug", "").await.0, StatusCode::NOT_FOUND);
     assert_eq!(asked.lock().unwrap().len(), before);
+}
+
+/// docs/plans/widgets-apps.md, stage 6: an app's HTML window on a station, and a draft's, open in the computer's
+/// panel through the pass as an MCP server's window does: without a key, keeping the station's content policy, never
+/// as a file to fetch across origins; one that comes without its policy is not served.
+#[tokio::test]
+async fn a_stations_app_window_passes_and_keeps_its_content_policy() {
+    assert!(passable("app-window/p-0123456789ab/1.0.0") && window_page("app-window/p-0123456789ab/1.0.0"));
+    assert!(window_page("panel-preview/t0k3n/window.html") && !public_file("panel-preview/t0k3n/window.html"));
+    assert!(!window_page("panel-preview/t0k3n/panel.js") && public_file("panel-preview/t0k3n/panel.js"));
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let port = pretend_station(asked.clone()).await;
+    let state = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([("STATE_DIR", state.path().to_string_lossy().into_owned())]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    app.secrets.set(&crate::placement::peer::station_secret("h:kitchen"), Some(PAIR)).unwrap();
+    app.pc.station_gateway.watch("h:kitchen").set_record(Some(&kitchen(port, SettingsHome::Station)), None).unwrap();
+    let home = "192.168.1.20";
+    for page in
+        ["/station/h:kitchen/app-window/p-0123456789ab/1.0.0", "/station/h:kitchen/panel-preview/t0k3n/window.html"]
+    {
+        let (status, headers, _) = send(&app, home, "GET", page, "").await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        assert_eq!(headers[header::CONTENT_SECURITY_POLICY], WINDOW_POLICY, "{page}");
+        assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none(), "{page}");
+    }
+    let bare = "/station/h:kitchen/app-window/p-0123456789ab/0.9.0";
+    assert_eq!(send(&app, home, "GET", bare, "").await.0, StatusCode::BAD_GATEWAY);
 }
 
 /// Rehearsal 16.11: an away station was named by its device id («Колонка «h:…» не на связи»).

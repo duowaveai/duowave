@@ -3,6 +3,26 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.31.0 — 08.12.2026
+
+- **Widgets look like the task.** The kit draws the cards, and a widget takes its look from what it is for instead of
+  one fixed style.
+- **Project desks.** Each project has its own desk, the same desk without the scene, with system cards; "Open the desk
+  …" by voice finds the project you mean.
+- **Apps can use the home's MCP connections.** A connection has an "Apps may use it" switch; apps and builders call
+  it over the bus, and "Check" warns of a direct network call to a connection's host.
+- **Agent cards on the desk.** A work's agent card can be pinned to the desk and stays there.
+- **Who builds.** The Workshop has a "Who builds" setting: its own model, Codex or the Agent. Builders read only an
+  app's error lines, with the home's data masked.
+- **App windows in HTML.** An app can bring its own window as a page; its tile height on the desk can be dragged and
+  is kept.
+- **Recipes 1.1.0** is built in and updates itself from the signed main catalog.
+- **Desk voice commands in all 14 languages.**
+- The Workshop and an app's tab scroll again; only the desk keeps its own scroll.
+- The desk switch leaves archived projects out.
+- "Delete draft" in the Workshop.
+- The router always knows the Workshop's mode.
+
 ## 0.30.1 — 08.12.2026
 
 - **Colour icons for built-in apps**, on a glass tile in "My apps", on the desk, in lists and in the catalog. Connected

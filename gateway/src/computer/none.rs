@@ -123,6 +123,9 @@ impl Building {
     ) {
     }
 
+    /// No agents of the computer build on the station.
+    pub fn bench(&self, _workshop: &crate::plugins::workshop::talk_work::WorkshopExecutor) {}
+
     /// No works in folders on the station: the door has no one to stand before.
     pub fn works_door(&self, _door: crate::talk::folder::WorkerDoor) {}
 

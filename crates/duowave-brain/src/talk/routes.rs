@@ -22,6 +22,8 @@
 //!   (`?group=going,asking` picks groups; the recent ones go by their end, the newest first) — why it waits in the
 //!   queue (`wait`), what its executor is at (`doing`, `step`), and for the admin the model that answers it (`model`)
 //!   and what its deals spent (`spent`).
+//!   `?thread=` keeps a chat's works (a project's desk, docs/plans/widgets-apps.md, stage 2): 404 for a chat the
+//!   caller does not see.
 //! - `GET /api/v1/works/{id}/deals` → `{deals}`: the router's deals of the work, the newest first. The admin's
 //!   (`settings.edit`), as the router's own list.
 //! - `POST /api/v1/works/{id}/said` — the computer said the work's line to its end (the panel's voice): its question
@@ -30,13 +32,19 @@
 //!   `continue` (a work in a folder that ended goes on in the agent's session), and `answer` with `{answer}` — `yes`,
 //!   `fit`, `no`, `park`, `details`: the work's question answered by a button, as if said aloud (a work in a folder
 //!   held by a plan's limit: `yes` waits, `no` stops). Each answers `{said}`, the phrase to say or show. The same
-//!   right.
+//!   right; a work of a project's chat is answered (but `details`) only by who began it or an admin, else 403.
 //! - `GET /api/v1/works/{id}/hand` → `{takers: [{id, title}]}`: who the work can be handed to now (its own system too,
 //!   once it ended: it goes on). `POST /api/v1/works/{id}/hand {to, cloud?}` → `{said, asks?}`: the work goes to `to` (a
 //!   taker's id, or a system's or an agent's name) as a native resume or with a brief (docs/plans/course-and-lessons.md,
 //!   section 3). A system in the cloud asks first when the folder was only ever worked on at home: `asks: "cloud"`
 //!   and the question in `said`; the same call with `cloud: true` agrees. The same right, and only the home's admin
 //!   hands a work over, as by voice.
+//! - `GET /api/v1/builders` → `{builds, gone, loaded, builders: [{id, title, kind, mode, places, going, ready, why?,
+//!   fixed?}]}`: «Кто строит» and the builders in the automatic order, the Workshop last (docs/plans/widgets-apps.md,
+//!   §10); a picked builder that is gone is let go first. `use:plugins`. `PUT /api/v1/builders {builds}` picks one
+//!   (null: «Автоматически»), only the home's admin; `PUT /api/v1/builders/{id} {mode?, places?}` its answer to «Что
+//!   поручать …?» (`all`, `big`, `named`) and its places (1–4), `settings.edit`; not for the Workshop. For a build
+//!   `GET /api/v1/works/{id}/hand` lists the other builders.
 //! - `POST /api/v1/talk {…, why?}`: a phrase with `via: answer` is the closed window's — `why` the microphone opened
 //!   by itself (`question`, `work`, `ready`; docs/plans/audio-interface-2.md, «К2»); what the window does not take
 //!   answers `dropped`, and nothing keeps it.
@@ -64,6 +72,7 @@ use super::works::{Refused, Work, WorkState, APP};
 use super::OnStation;
 use super::{input, Activator, Heard, Origin, Parts, TalkEvent, Turn, Why, COMPUTER, MAX_TEXT};
 use crate::core::identity::permissions::{use_of, SETTINGS_EDIT, STATION_MODE, STATION_VIEW};
+use crate::core::identity::{can, Principal};
 use crate::core::requests::Place;
 use crate::ear::mode::ModeService;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
@@ -88,6 +97,71 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
         .route("/api/v1/works/{id}/do", post(work_do))
         .route("/api/v1/works/{id}/hand", get(work_takers).post(work_hand))
         .route("/api/v1/works/{id}/deals", get(work_deals))
+        .route("/api/v1/builders", get(builders).put(set_builds))
+        .route("/api/v1/builders/{id}", axum::routing::put(set_builder))
+}
+
+/// «Кто строит» and the builders (docs/plans/widgets-apps.md, §10): whoever may use the apps reads them.
+async fn builders(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller) -> ApiResult<super::builds::BuildersView> {
+    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    Ok(ok(talk.builders_view()))
+}
+
+fn not_set(why: super::builds::NotSet) -> ApiError {
+    use super::builds::NotSet;
+    match why {
+        NotSet::Unknown => ApiError::not_found(crate::tr!("Такого строителя нет.")),
+        NotSet::Bad(why) => ApiError::bad_request(why),
+        NotSet::Failed(why) => ApiError::internal(why),
+    }
+}
+
+/// `PUT /api/v1/builders {builds}`: «Кто строит», only the home's admin (a user, in the home).
+async fn set_builds(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Body(body): Body<Value>,
+) -> ApiResult<super::builds::BuildersView> {
+    use crate::core::identity::PrincipalKind;
+    let only_admin = || ApiError::forbidden(crate::tr!("Кто строит меняет только администратор."));
+    caller.zone_at_least(crate::platform::http::Zone::Home).map_err(|_| only_admin())?;
+    let principal = caller.permitted(SETTINGS_EDIT).map_err(|_| only_admin())?;
+    if principal.kind != PrincipalKind::User || principal.role != Some(crate::core::identity::Role::Admin) {
+        return Err(only_admin());
+    }
+    let builds = match body.get("builds") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) => Some(id.as_str()),
+        Some(_) => return Err(ApiError::field("builds", crate::tr!("Такого строителя нет."))),
+    };
+    talk.set_builds(builds, caller.actor()).map_err(|why| match why {
+        super::builds::NotSet::Unknown => ApiError::bad_request(crate::tr!("Такого строителя нет.")),
+        other => not_set(other),
+    })?;
+    Ok(ok(talk.builders_view()))
+}
+
+/// `PUT /api/v1/builders/{id} {mode?, places?}`: «Что поручать …?» and «Сколько строек сразу».
+async fn set_builder(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<Value>,
+) -> ApiResult<super::builds::BuildersView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let mode = match body.get("mode") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(mode)) => Some(mode.as_str()),
+        Some(_) => return Err(ApiError::bad_request(crate::tr!("Что поручать: all, big или named."))),
+    };
+    let places = match body.get("places") {
+        None | Some(Value::Null) => None,
+        Some(places) => {
+            Some(places.as_u64().ok_or_else(|| ApiError::bad_request(crate::tr!("Строек сразу: от 1 до 4.")))?)
+        }
+    };
+    talk.set_builder(&id, mode, places, caller.actor()).map_err(not_set)?;
+    Ok(ok(talk.builders_view()))
 }
 
 /// What a work's action says.
@@ -134,10 +208,13 @@ async fn work_do(
     Path(id): Path<String>,
     Body(body): Body<Value>,
 ) -> ApiResult<WorkSaid> {
-    caller.permitted(&use_of(CapabilityName::Plugins))?;
-    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let principal = caller.permitted(&use_of(CapabilityName::Plugins))?;
+    let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
     let action = body.get("action").and_then(Value::as_str).unwrap_or_default();
     let pack = super::pack::of(talk.lang(COMPUTER));
+    if action == "answer" && body.get("answer").and_then(Value::as_str) != Some("details") {
+        may_answer(&talk, principal, &work)?;
+    }
     if action == "answer" {
         // A system's question that expects a choice or words (docs/plans/onboarding-computer.md, part I).
         let reply = match body.get("answer").and_then(Value::as_str).unwrap_or_default() {
@@ -188,6 +265,41 @@ async fn work_do(
     }
     let said = talk.act(&typed(&caller), action, Some(&id)).await.unwrap_or_else(|refusal| refusal.for_person(pack));
     Ok(ok(WorkSaid { said }))
+}
+
+/// Whether this person may answer a work's question («да» and the rest; «подробнее» is anyone's): a work of a
+/// project's chat is answered by who began it or by an admin (docs/plans/widgets-apps.md, stage 2). A work begun with
+/// no person (a station's voice, a timer) and any work outside a project is anyone's who may use the apps.
+fn may_answer(talk: &TalkLayer, principal: &Principal, work: &Work) -> Result<(), ApiError> {
+    let Some(thread) = work.origin.thread.as_deref() else { return Ok(()) };
+    let project = talk
+        .chat()
+        .and_then(|chat| super::threads::thread(chat.db(), thread).ok().flatten())
+        .is_some_and(|thread| thread.kind == super::threads::ThreadKind::Project);
+    let starter = work.origin.who.as_deref();
+    if !project || can(Some(principal), SETTINGS_EDIT) || starter.is_none_or(|who| who == principal.name) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(crate::tr!("Ответить может тот, кто начал работу, или администратор.")))
+}
+
+/// The chat `?thread=` names, when the caller sees it (none asked: none). Not seen: 404, as for any chat.
+fn thread_asked(
+    talk: &TalkLayer,
+    caller: &Caller,
+    query: &HashMap<String, String>,
+) -> Result<Option<String>, ApiError> {
+    let Some(wanted) = query.get("thread").map(|thread| thread.trim()).filter(|thread| !thread.is_empty()) else {
+        return Ok(None);
+    };
+    let principal = caller.signed_in()?;
+    let chat = talk.chat().ok_or_else(|| ApiError::not_found(crate::tr!("Такого чата нет.")))?;
+    Ok(Some(chat.thread_for(principal, Some(wanted))?.id))
+}
+
+/// Whether a work was asked for in this chat (none: any work).
+fn in_thread(work: &Work, thread: Option<&str>) -> bool {
+    thread.is_none_or(|thread| work.origin.thread.as_deref() == Some(thread))
 }
 
 /// Who a work can be handed to.
@@ -287,9 +399,13 @@ async fn works(
     caller.permitted(&use_of(CapabilityName::Plugins))?;
     // A work whose run ended without its end reaching the record is settled before it is shown.
     parts.talk.settle();
+    // A project's works (`?thread=`): its desk's cards (docs/plans/widgets-apps.md, stage 2).
+    let thread = thread_asked(&parts.talk, &caller, &query)?;
+    let thread = thread.as_deref();
     let shelf = Shelf::new(&parts, &caller);
     if query.get("waiting").is_some_and(|waiting| waiting == "1" || waiting == "true") {
-        return Ok(ok(parts.talk.waiting().into_iter().map(|work| shelf.item(work)).collect()));
+        let waiting = parts.talk.waiting().into_iter().filter(|work| in_thread(work, thread));
+        return Ok(ok(waiting.map(|work| shelf.item(work)).collect()));
     }
     let device = query.get("device").map(String::as_str).filter(|device| !device.is_empty());
     let state = match query.get("state").map(String::as_str).filter(|state| !state.is_empty()) {
@@ -314,6 +430,7 @@ async fn works(
         .works()
         .all(device, state)
         .into_iter()
+        .filter(|work| in_thread(work, thread))
         .filter(|work| groups.is_empty() || groups.contains(&shelf.group(work)))
         .map(|work| shelf.item(work))
         .collect();
@@ -455,6 +572,8 @@ impl<'a> Shelf<'a> {
             self.queued.iter().take_while(|other| other.id != work.id).filter(|other| other.kind == work.kind).count();
         let (why, until) = match self.parts.talk.works().may_start_kind(&work.kind, &work.origin, work.again, now_ms())
         {
+            // A build waits for its builder's place (builds.rs).
+            Ok(()) if work.kind == APP && !self.parts.talk.build_could_start(work) => ("busy", None),
             Ok(()) => ("next", None),
             Err(Refused::Busy) => ("busy", None),
             Err(Refused::TooSoon(ms)) => ("soon", Some(now_ms() + ms)),
@@ -593,6 +712,9 @@ async fn set_voice_input(
 struct Said {
     said: String,
     by: &'static str,
+    /// The panel's action «Чутьё» `command` picked among the phrases on its screen.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    action: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     work: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -671,6 +793,7 @@ async fn talk(
     Uses(parts): Uses<Parts>,
     Uses(thinking): Uses<Arc<crate::thinking::OurThinking>>,
     Uses(chat): Uses<Arc<super::chat::Chat>>,
+    Uses(dispatch): Uses<Arc<crate::dispatch::Dispatch>>,
     caller: Caller,
     headers: HeaderMap,
     Body(body): Body<Value>,
@@ -702,10 +825,20 @@ async fn talk(
     let place = crate::thinking::settings::Where::of(crate::door::Kind::Computer, turn.voice);
     let ours =
         card.is_none() && thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
-    let mut talk = if ours && parts.dialog.enabled() {
+    let ours = ours && parts.dialog.enabled();
+    // The panel's phrases on screen (docs/plans/widgets-apps.md, stage 3): «Чутьё» `command` beside Thinking may pick
+    // one, and its action comes back before the answer's end.
+    let screen = crate::dispatch::command::screen_of(body.get("screen"));
+    let device = turn.origin.device.clone();
+    let watch = (ours && !screen.is_empty()).then(|| dispatch.screen(&device, screen));
+    let talk = if ours {
         crate::thinking::panel::talk(&thinking, &principal, &turn)
     } else {
         super::begin(&parts, &principal, turn)?
+    };
+    let mut talk = match watch {
+        Some((token, actions)) => with_actions(talk, actions, dispatch.clone(), device, token),
+        None => talk,
     };
     let stream = headers
         .get(header::ACCEPT)
@@ -714,13 +847,15 @@ async fn talk(
     if !stream {
         // The caller going away drops the guard, and that stops the answer.
         let _guard = talk.cancel.clone().drop_guard();
+        let mut action = None;
         while let Some(event) = talk.events.recv().await {
             if let TalkEvent::Start { request, .. } = &event {
                 chat.note_start(request, from_phone, card.clone());
             }
             match event {
+                TalkEvent::Action { id } => action = Some(id),
                 TalkEvent::Done { said, by, work, asks, remind, dropped, .. } => {
-                    return Ok(ok(Said { said, by, work, asks, remind, dropped }).into_response())
+                    return Ok(ok(Said { said, by, action, work, asks, remind, dropped }).into_response())
                 }
                 TalkEvent::Error { message, .. } => return Err(ApiError::bad_gateway(message)),
                 _ => {}
@@ -745,8 +880,57 @@ async fn talk(
     Ok(response)
 }
 
+/// How long the answer's end waits for «Чутьё» `command` past the talk's start.
+const ACTION_WAIT: std::time::Duration = std::time::Duration::from_millis(crate::dispatch::command::COMMAND_MS + 500);
+
+/// The talk's events with the panel's actions among them: an action as soon as it is picked, and the answer's end held
+/// until the command settled (its receiver closed), at most `ACTION_WAIT` from the start.
+fn with_actions(
+    mut talk: super::Talk,
+    mut actions: tokio::sync::mpsc::UnboundedReceiver<String>,
+    dispatch: Arc<crate::dispatch::Dispatch>,
+    device: String,
+    token: String,
+) -> super::Talk {
+    let (sender, events) = tokio::sync::mpsc::unbounded_channel();
+    let until = tokio::time::Instant::now() + ACTION_WAIT;
+    let mut inner = std::mem::replace(&mut talk.events, events);
+    tokio::spawn(async move {
+        let mut open = true;
+        loop {
+            tokio::select! {
+                event = inner.recv() => {
+                    let Some(event) = event else { break };
+                    if matches!(event, TalkEvent::Done { .. } | TalkEvent::Error { .. }) {
+                        // Nothing took the screen (no phrase was decided on): it goes, and its receiver closes.
+                        dispatch.unscreen(&device, &token);
+                        while open {
+                            match tokio::time::timeout_at(until, actions.recv()).await {
+                                Ok(Some(id)) => {
+                                    let _ = sender.send(TalkEvent::Action { id });
+                                }
+                                _ => open = false,
+                            }
+                        }
+                    }
+                    if sender.send(event).is_err() {
+                        break;
+                    }
+                }
+                action = actions.recv(), if open => match action {
+                    Some(id) => {
+                        let _ = sender.send(TalkEvent::Action { id });
+                    }
+                    None => open = false,
+                },
+            }
+        }
+    });
+    talk
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use serde_json::json;
 
     use super::*;
@@ -808,7 +992,7 @@ mod tests {
     }
 
     /// The gateway around a handler, as a test sees it: nobody signs in by a key.
-    struct Gateless;
+    pub(crate) struct Gateless;
 
     impl crate::platform::http::Gate for Gateless {
         fn home_networks(&self) -> &[String] {
@@ -898,6 +1082,115 @@ mod tests {
 
     fn principal() -> crate::core::identity::Principal {
         crate::core::identity::principal::user_principal("u1", "Админ", crate::core::identity::Role::Admin, None)
+    }
+
+    /// A home with a database and its chat: a project of the household's (made at a station) and one person's own,
+    /// and works begun in them by people.
+    fn home_with_projects() -> (Arc<TalkLayer>, Arc<crate::talk::chat::Chat>, String, String) {
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = crate::core::events::EventBus::new();
+        let layer = TalkLayer::new(Some(db.clone()), events.clone());
+        let chat = crate::talk::chat::Chat::new(db, events, layer.clone(), None);
+        let household = crate::core::identity::principal::household_principal(crate::core::identity::Role::Admin, None);
+        let cafe = chat.create_project(&household, "Кофейня").unwrap().id;
+        let own = chat.create_project(&person("u-barista", "Бариста"), "Своё").unwrap().id;
+        (layer, chat, cafe, own)
+    }
+
+    fn person(id: &str, name: &str) -> crate::core::identity::Principal {
+        crate::core::identity::principal::user_principal(id, name, crate::core::identity::Role::Member, None)
+    }
+
+    fn begun(layer: &TalkLayer, by: &crate::core::identity::Principal, thread: Option<&str>) -> Work {
+        layer.works().create(crate::talk::works::NewWork {
+            kind: "app",
+            face: None,
+            executor: "workshop".into(),
+            target: None,
+            title: "Выручка".into(),
+            brief: "Выручка за день".into(),
+            origin: Origin::computer(Activator::Text).of(by).in_thread(thread.map(str::to_string)),
+            again: false,
+        })
+    }
+
+    /// docs/plans/widgets-apps.md, stage 2: a project's desk reads its works by `?thread=`, only by who sees it.
+    #[test]
+    fn works_of_a_thread_only_for_who_sees_it() {
+        let (layer, _chat, cafe, own) = home_with_projects();
+        let barista = person("u-barista", "Бариста");
+        let cook = person("u-cook", "Повар");
+        let at_cafe = begun(&layer, &barista, Some(&cafe));
+        let at_own = begun(&layer, &barista, Some(&own));
+        let anywhere = begun(&layer, &cook, None);
+        let caller = |who: &crate::core::identity::Principal| Caller::local(Arc::new(Gateless), Some(who.clone()));
+        let asked = |thread: &str| HashMap::from([("thread".to_string(), thread.to_string())]);
+        let shown = |who: &crate::core::identity::Principal, thread: &str| -> Result<Vec<String>, u16> {
+            let thread =
+                thread_asked(&layer, &caller(who), &asked(thread)).map_err(|refused| refused.status.as_u16())?;
+            Ok(layer
+                .works()
+                .all(None, None)
+                .into_iter()
+                .filter(|work| in_thread(work, thread.as_deref()))
+                .map(|work| work.id)
+                .collect())
+        };
+        assert_eq!(shown(&cook, &cafe), Ok(vec![at_cafe.id.clone()]), "the home's project: everyone's");
+        assert_eq!(shown(&barista, &own), Ok(vec![at_own.id.clone()]));
+        assert_eq!(shown(&cook, &own), Err(404), "another person's project");
+        assert_eq!(shown(&cook, "t-000000000000"), Err(404));
+        assert_eq!(thread_asked(&layer, &caller(&cook), &HashMap::new()).unwrap(), None, "no thread: every work");
+        assert!(in_thread(&anywhere, None) && !in_thread(&anywhere, Some(&cafe)));
+        let nobody = thread_asked(&layer, &Caller::local(Arc::new(Gateless), None), &asked(&cafe));
+        assert_eq!(nobody.err().map(|refused| refused.status.as_u16()), Some(401));
+    }
+
+    /// docs/plans/widgets-apps.md, stage 2: a project's work is answered by who began it or by an admin; «подробнее»
+    /// by anyone; a work outside a project, or begun by nobody, by anyone who may use the apps.
+    #[tokio::test]
+    async fn only_the_starter_or_an_admin_answers_a_project_work() {
+        let (layer, _chat, cafe, _) = home_with_projects();
+        let barista = person("u-barista", "Бариста");
+        let cashier = person("u-cashier", "Кассир");
+        let admin = principal();
+        let at_cafe = begun(&layer, &barista, Some(&cafe));
+        let at_home = begun(&layer, &barista, None);
+        let by_station = layer.works().create(crate::talk::works::NewWork {
+            origin: Origin::station("kitchen", true).in_thread(Some(cafe.clone())),
+            ..crate::talk::works::NewWork {
+                kind: "app",
+                face: None,
+                executor: "workshop".into(),
+                target: None,
+                title: "Остатки".into(),
+                brief: "Остатки".into(),
+                origin: Origin::computer(Activator::Text),
+                again: false,
+            }
+        });
+        let answer = |who: &crate::core::identity::Principal, work: &str, answer: &str| {
+            let caller = Caller::local(Arc::new(Gateless), Some(who.clone()));
+            work_do(
+                Uses(layer.clone()),
+                caller,
+                Path(work.to_string()),
+                Body(json!({ "action": "answer", "answer": answer })),
+            )
+        };
+        let status = |result: ApiResult<WorkSaid>| result.err().map_or(200, |refused| refused.status.as_u16());
+        // Nothing is asked here: 409 says the rule let the answer through.
+        assert_eq!(status(answer(&barista, &at_cafe.id, "yes").await), 409, "who began it");
+        assert_eq!(status(answer(&admin, &at_cafe.id, "no").await), 409, "an admin");
+        let refused = answer(&cashier, &at_cafe.id, "yes").await.err().unwrap();
+        assert_eq!(
+            (refused.status.as_u16(), refused.message.as_str()),
+            (403, "Ответить может тот, кто начал работу, или администратор.")
+        );
+        assert_eq!(status(answer(&cashier, &at_cafe.id, "choice").await), 403, "a choice is an answer too");
+        assert_ne!(status(answer(&cashier, &at_cafe.id, "details").await), 403, "«подробнее» is anyone's");
+        assert_eq!(status(answer(&cashier, &at_home.id, "yes").await), 409, "outside a project: anyone's");
+        assert_eq!(status(answer(&cashier, &by_station.id, "yes").await), 409, "begun by nobody: anyone's");
     }
 
     /// «Передать…» on the work page (docs/plans/course-and-lessons.md, section 3): the takers listed; a system in the

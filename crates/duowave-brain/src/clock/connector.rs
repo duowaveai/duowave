@@ -156,7 +156,7 @@ fn run_of(
                 false => None,
             };
             if let (Some(talk), Some(origin)) = (talk.filter(|_| sets), context.origin.as_ref()) {
-                match talk.beside(&origin.device).await {
+                match talk.beside(&origin.device, crate::talk::Gate::Tool).await {
                     crate::talk::Beside::Begun(_) => {
                         return Err(ModelWords(
                             "Not set: an agent took this task as a work and keeps its own time. Tell the person in \
@@ -167,6 +167,11 @@ fn run_of(
                     }
                     crate::talk::Beside::Asked(_) => {
                         return Err(ModelWords(crate::talk::NOT_STARTED.to_string()).into())
+                    }
+                    crate::talk::Beside::Took(_) => {
+                        return Err(
+                            ModelWords("Not set: the phrase was a command and is done already.".to_string()).into()
+                        )
                     }
                     crate::talk::Beside::Free => {}
                 }

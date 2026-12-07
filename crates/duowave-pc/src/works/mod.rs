@@ -11,6 +11,8 @@
 //! pushes only when the folder's allowed commands list `git push` (decision 21).
 
 pub mod agents;
+/// Builds by the computer's agents at the Workshop's bench (docs/plans/widgets-apps.md, §10).
+pub mod bench;
 pub mod events;
 pub mod export;
 pub mod folders;
@@ -55,7 +57,8 @@ crate::route_needs!(
     Arc<crate::talk::TalkLayer>,
     Arc<crate::secrets::SecretsService>,
     Option<Arc<plugs::claude::ClaudeByHand>>,
-    Arc<crate::config::Config>
+    Arc<crate::config::Config>,
+    Arc<crate::access::AccessService>
 );
 
 /// A work's record and its journals are kept this long after its end, as the talk's record.

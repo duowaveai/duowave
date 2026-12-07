@@ -16,7 +16,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
+import { AppTaskLog, ApiError, BuildersView, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
 import { openFace, takeWorkFrom } from '../face/state';
 import { formatDate, tr } from '../i18n';
 import { Back } from '../kit/frame';
@@ -27,6 +27,7 @@ import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { dealsMoney, moneyOf, outcomeWord, reasonWord, seatWord } from './spend';
 import { AgentLog } from './workshop';
+import { builderTitleOf } from './builders-model';
 import { CourseStory } from './work-course';
 import { Journal, useFolderRuns } from './work-journal';
 import {
@@ -136,6 +137,21 @@ export function WorkPage({ id }: { id: string }) {
     );
 }
 
+/** Who builds an app work: its builder's title, the Workshop when none is bound. Not an app work: null. */
+function useBuilderTitle(work: WorkView): string | null {
+    const app = work.kind === 'app';
+    const [view, setView] = useState<BuildersView | null>(null);
+    useEffect(() => {
+        if (!app || !work.system || work.system === 'workshop') return;
+        const abort = new AbortController();
+        api.builders(abort.signal)
+            .then((fresh) => !abort.signal.aborted && setView(fresh))
+            .catch(() => undefined);
+        return () => abort.abort();
+    }, [app, work.system]);
+    return app ? builderTitleOf(work.system, view, tr.workshop.title) : null;
+}
+
 /** Название системы работ, что умеет показать свою работу у себя («открой»); не умеет или не система — null. */
 function useOpenIn(system: string | undefined): string | null {
     const [title, setTitle] = useState<string | null>(null);
@@ -181,8 +197,10 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
     // «Открыть в bb»: работу системы — в ней самой, её командой на компьютере, где она стоит (проверка руками 27.11).
     const openIn = useOpenIn(work.system);
     // «Передать…» (docs/plans/course-and-lessons.md, section 3): a work in a folder or a system's, to another system or
-    // agent, any time. The new work gets the brief, this one stops.
-    const mayHand = folder || work.kind === 'system';
+    // agent, any time. The new work gets the brief, this one stops. A build goes to another builder while it is going or
+    // waits (docs/plans/widgets-apps.md, section 10).
+    const mayHand = folder || work.kind === 'system' || (work.kind === 'app' && (going || queued));
+    const builder = useBuilderTitle(work);
     const [handOpen, setHandOpen] = useState(false);
     const act = (key: string, job: () => Promise<{ said: string }>) => {
         setBusy(key);
@@ -235,6 +253,7 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
             />
             <Chips>
                 <Chip tone="outline">{who}</Chip>
+                {builder && <Chip tone="outline">{builder}</Chip>}
                 {work.outside && <Chip tone="outline">{tr.router.beganOutside}</Chip>}
                 <ModelChip model={work.model} />
             </Chips>
@@ -670,9 +689,12 @@ function Where({ work }: { work: WorkView }) {
         };
     }, [target]);
     const station = panel.health?.placement?.role === 'station';
+    const builder = useBuilderTitle(work);
     const who =
         work.kind === 'app'
-            ? tr.router.whoWorkshop
+            ? work.system && work.system !== 'workshop'
+                ? (builder ?? tr.router.whoWorkshop)
+                : tr.router.whoWorkshop
             : work.kind === 'tool'
               ? tr.router.whoTool
               : work.kind === 'task'

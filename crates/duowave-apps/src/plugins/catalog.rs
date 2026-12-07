@@ -7,7 +7,8 @@
 //! The feed comes from PACKAGES_FEED_URL, else the one built in at release (DUOWAVE_PACKAGES_FEED); `off` keeps the
 //! gateway off the network for it, and so does the owner's switch (setting `packages_catalog`). HTTPS only (HTTP for
 //! this computer, to try a catalog), and every file it names from the same origin. Nothing installs by itself: a
-//! person with the right presses the button. Until the catalog is signed (stage 8), plugins and apps in it are listed
+//! person with the right presses the button. The one exception is the shelf (`update_shelf`): a system package of
+//! data («Рецепты») takes its newer version from the signed main feed by itself and stays a system one. Until the catalog is signed (stage 8), plugins and apps in it are listed
 //! and never installed — only packages without code.
 //!
 //! The main feed may name extra feeds (`feeds`, up to 4: docs/plans/catalog-feeds.md) — our store, a partner's. Each is
@@ -73,6 +74,11 @@ const DEMO_MARK: &str = "demo-seeded";
 pub const FEED_FORMAT: u64 = 1;
 /// The feed is read again after this long.
 const FRESH: Duration = Duration::from_secs(6 * 3600);
+/// The system packages that take a newer signed version from the catalog by themselves (the shelf, stage 6 of
+/// docs/plans/widgets-apps.md); other built-ins later.
+const SHELF_KINDS: &[PackageKind] = &[PackageKind::Recipes];
+/// The shelf's first look after the start.
+const SHELF_FIRST: Duration = Duration::from_secs(90);
 /// A copy through the home server that came older than `FRESH` is asked again this often.
 const HOME_AGAIN: Duration = Duration::from_secs(15 * 60);
 const FEED_TIMEOUT: Duration = Duration::from_secs(20);
@@ -958,12 +964,12 @@ pub fn code_allowed(entry: &Entry, signed: bool) -> bool {
 }
 
 /// Whether what needs the signature may come from where this entry comes: code as `code_allowed` says; an agent's card
-/// — it names a program to run on this computer — only from the signed main feed, never pinned from another; the rest
-/// from anywhere.
+/// — it names a program to run on this computer — and the recipes — every builder of the home reads them as its
+/// instructions — only from the signed main feed, never pinned from another; the rest from anywhere.
 fn signed_kind_allowed(entry: &Entry, signed: bool) -> bool {
     match entry.kind {
         PackageKind::Plugin | PackageKind::App => code_allowed(entry, signed),
-        PackageKind::Agent => signed && entry.extra.is_none(),
+        PackageKind::Agent | PackageKind::Recipes => signed && entry.extra.is_none(),
         _ => true,
     }
 }
@@ -2418,11 +2424,14 @@ impl PackageCatalog {
         let node_missing = crate::apps::node::needs_download(&self.node_dir, self.own_node.as_deref());
         let show_hidden = self.show_hidden();
         let sleeping = self.host.sleeping();
+        // A system package updates itself from the feed (`update_shelf`): no card of its own here.
+        let system = super::bundled::system_ids();
         let packages = feed
             .as_ref()
             .map(|feed| {
                 feed.newest()
                     .into_iter()
+                    .filter(|entry| !system.contains(&entry.id))
                     // An unlisted package shows while the hidden developer option is on, or once it is installed
                     // here: its updates and its card are the household's.
                     .filter(|entry| !entry.unlisted || show_hidden || installed.contains_key(&entry.id))
@@ -2822,21 +2831,41 @@ impl PackageCatalog {
                 kind2 = placed.kind.as_str()
             )));
         }
+        // «Рецепты» are every builder's instructions: a version that is not whole is not put beside the build's.
+        if placed.kind == PackageKind::Recipes {
+            if let Err(why) = super::recipes::check(&placed.dir) {
+                tracing::warn!(target: "plugins", "{id} {version} from the catalog: the recipes do not pass: {why}");
+                let _ = std::fs::remove_dir_all(&placed.dir);
+                self.host.rescan();
+                return Err(ApiError::bad_request(crate::tr!(
+                    "Не установлено: «Рецепты» не прошли проверку: {why}.",
+                    why = why
+                )));
+            }
+        }
         // Vouched for: the feed says so (an extra one's only when the main allows), and code only from a signed main.
         // Noted before the history: on the station a catalog's version is kept there without its big files.
         let signed = match entry.kind {
-            PackageKind::Agent => signed && entry.extra.is_none(),
+            PackageKind::Agent | PackageKind::Recipes => signed && entry.extra.is_none(),
             _ => code_allowed(&entry, signed),
         };
         let vouched = entry.verified
-            && (signed || !matches!(entry.kind, PackageKind::Plugin | PackageKind::App | PackageKind::Agent));
-        registry::set_installed(
-            &self.db,
-            id,
-            registry::SOURCE_CATALOG,
-            vouched,
-            actor.as_ref().map(|actor| actor.name.as_str()),
-        )?;
+            && (signed
+                || !matches!(
+                    entry.kind,
+                    PackageKind::Plugin | PackageKind::App | PackageKind::Agent | PackageKind::Recipes
+                ));
+        // A built-in keeps its source: a newer version of it from the catalog does not make it removable, and no feed
+        // hides it.
+        let built_in = registry::choices(&self.db)
+            .get(id)
+            .filter(|choice| choice.source == registry::SOURCE_SYSTEM || choice.source == registry::SOURCE_BUNDLED)
+            .map(|choice| (choice.source.clone(), choice.verified));
+        let (source, vouched) = match &built_in {
+            Some((source, verified)) => (source.as_str(), vouched || *verified),
+            None => (registry::SOURCE_CATALOG, vouched),
+        };
+        registry::set_installed(&self.db, id, source, vouched, actor.as_ref().map(|actor| actor.name.as_str()))?;
         // The version in the app's history (docs/plans/package-history.md), with the plugin's data just before it;
         // on the station with the archive it came from, where its big files are taken from again.
         if let Some(history) = self.host.history() {
@@ -2865,7 +2894,7 @@ impl PackageCatalog {
         }
         // Only the feed it came from may hide it.
         let from = entry.extra.as_ref().map(|extra| extra.url.clone());
-        if let Some(from) = from.or_else(|| self.url().and_then(Result::ok)) {
+        if let Some(from) = from.or_else(|| self.url().and_then(Result::ok)).filter(|_| built_in.is_none()) {
             registry::set_feed(&self.db, id, from.as_str())?;
         }
         // A plugin that is on takes the new version: it starts beside the old one, which stays if it does not.
@@ -2889,6 +2918,8 @@ impl PackageCatalog {
         self.host.rescan();
         let change = if installed.is_some() { "updated" } else { "installed" };
         tracing::info!(target: "plugins", "{id} {version}: {change} from the catalog");
+        let from = installed.as_ref().map(ToString::to_string);
+        self.host.note_update(id, from, &version, "catalog", actor.as_ref(), None, None);
         self.host.announce(id, change, Some(version), actor);
         self.host.view_one(id).await
     }
@@ -3085,6 +3116,8 @@ impl PackageCatalog {
         self.host.rescan();
         let change = if installed.is_some() { "updated" } else { "installed" };
         tracing::info!(target: "plugins", "{id} {version}: {change} from the centre's archive");
+        let from = installed.as_ref().map(ToString::to_string);
+        self.host.note_update(id, from, version, "catalog", actor.as_ref(), None, None);
         self.host.announce(id, change, Some(version.to_string()), actor);
         self.host.view_one(id).await
     }
@@ -3215,6 +3248,68 @@ impl PackageCatalog {
     }
 
     /// A package removed, every version of it and its row; a plugin's code stops first.
+    /// The shelf (docs/plans/widgets-apps.md, stage 6): a system package of a kind in `SHELF_KINDS` takes a newer
+    /// version from the signed main feed by itself, vouched for there; it stays a system one. Nothing while the catalog
+    /// is not configured or is switched off. The ids brought to a newer version; what fails is logged, and the version
+    /// there stays.
+    pub async fn update_shelf(&self) -> Vec<String> {
+        if !matches!(self.source, FeedSource::Url(_)) || !self.enabled() {
+            return Vec::new();
+        }
+        let shelf: Vec<String> = super::bundled::packages()
+            .into_iter()
+            .filter(|package| package.source == registry::SOURCE_SYSTEM)
+            .filter(|package| {
+                let manifest = package.files.iter().find(|(path, _)| path == "manifest.json");
+                manifest
+                    .and_then(|(_, bytes)| super::manifest::parse(&String::from_utf8_lossy(bytes)).ok())
+                    .is_some_and(|manifest| SHELF_KINDS.contains(&manifest.kind))
+            })
+            .map(|package| package.id)
+            .collect();
+        if shelf.is_empty() {
+            return Vec::new();
+        }
+        let Some(feed) = self.feed(false).await else { return Vec::new() };
+        let mut brought = Vec::new();
+        for id in shelf {
+            self.host.rescan();
+            let installed = self.host.installed(&id).map(|package| package.manifest.version.clone());
+            let Some(entry) = feed.find(&id, None).filter(|entry| entry.extra.is_none()) else { continue };
+            if !feed.signed
+                || !entry.verified
+                || installed.as_ref().is_some_and(|installed| *installed >= entry.version)
+            {
+                continue;
+            }
+            let version = entry.version.to_string();
+            match self.install(&id, Some(&version), installed.is_some(), None).await {
+                Ok(_) => {
+                    tracing::info!(target: "plugins", "{id} {version}: the shelf took it from the catalog");
+                    brought.push(id);
+                }
+                Err(error) => {
+                    tracing::warn!(target: "plugins", "{id} {version} from the catalog: not taken, the version here stays: {}", error.message)
+                }
+            }
+        }
+        brought
+    }
+
+    /// `update_shelf` in the background: first a while after the start, then as often as the feed may be read again.
+    pub fn spawn_shelf(self: &Arc<Self>) {
+        let me = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(SHELF_FIRST).await;
+            loop {
+                let Some(catalog) = me.upgrade() else { return };
+                catalog.update_shelf().await;
+                drop(catalog);
+                tokio::time::sleep(FRESH).await;
+            }
+        });
+    }
+
     pub async fn remove(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         let _turn = self.installing.lock().await;
         self.host.rescan();
@@ -3543,13 +3638,24 @@ pub mod tests {
         home: Option<Arc<dyn crate::plugins::controller::HomeLink>>,
         memory: Arc<crate::plugins::budget::fake::FixedMemory>,
     ) -> Fixture {
-        fixture_full(source, placement, key, home, memory, None)
+        fixture_full(source, placement, key, home, memory, None, Vec::new())
     }
 
     /// The same with mirrors (MIRRORS, utils/mirrors.rs).
     pub fn fixture_mirrored(source: FeedSource, placement: Placement, mirrors: &str) -> Fixture {
         let memory = crate::plugins::budget::fake::plenty();
-        fixture_full(source, placement, None, None, memory, Some(mirrors.to_string()))
+        fixture_full(source, placement, None, None, memory, Some(mirrors.to_string()), Vec::new())
+    }
+
+    /// The same with the catalog's key and the build's «Рецепты» laid out, as a gateway starts.
+    fn fixture_shelf(source: FeedSource, key: Option<String>) -> Fixture {
+        let recipes: Vec<_> = crate::plugins::bundled::packages()
+            .into_iter()
+            .filter(|package| package.id == crate::plugins::recipes::ID)
+            .collect();
+        assert_eq!(recipes.len(), 1);
+        let memory = crate::plugins::budget::fake::plenty();
+        fixture_full(source, Placement::Pc, key, None, memory, None, recipes)
     }
 
     fn fixture_full(
@@ -3559,6 +3665,7 @@ pub mod tests {
         home: Option<Arc<dyn crate::plugins::controller::HomeLink>>,
         memory: Arc<crate::plugins::budget::fake::FixedMemory>,
         mirrors: Option<String>,
+        bundled: Vec<crate::plugins::bundled::BundledPackage>,
     ) -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let db = Arc::new(Db::memory());
@@ -3592,7 +3699,7 @@ pub mod tests {
             runtime: Arc::new(QuickJs),
             memory,
             gauge: Default::default(),
-            bundled: Vec::new(),
+            bundled,
             player: None,
             watch: None,
             home: None,
@@ -5891,5 +5998,170 @@ pub mod tests {
         assert!(!moved.catalog.has_copy_for_station() && moved.catalog.export_for_station().is_none());
         // No feed at all.
         assert!(!fixture(FeedSource::Missing, Placement::Pc).catalog.has_copy_for_station());
+    }
+
+    /// A version of «Рецепты» newer than the build's.
+    const NEWER: &str = "90.0.0";
+
+    /// The build's «Рецепты» version.
+    fn build_recipes_version() -> String {
+        crate::plugins::bundled::packages()
+            .into_iter()
+            .find(|package| package.id == crate::plugins::recipes::ID)
+            .unwrap()
+            .version
+    }
+
+    /// The build's «Рецепты» as a version for the catalog: their files, the manifest's version `version`, `more`
+    /// files beside; its feed entry.
+    fn recipes_release(version: &str, more: &[(&str, &str)]) -> (Value, Vec<u8>) {
+        let dir = tempfile::tempdir().unwrap();
+        crate::plugins::recipes::tests::lay_build(dir.path(), version);
+        for (path, text) in more {
+            std::fs::write(dir.path().join(path), text).unwrap();
+        }
+        let mut files = Vec::new();
+        let mut stack = vec![dir.path().to_path_buf()];
+        while let Some(at) = stack.pop() {
+            for entry in std::fs::read_dir(at).unwrap().flatten() {
+                if entry.file_type().unwrap().is_dir() {
+                    stack.push(entry.path());
+                } else {
+                    let inside = entry.path().strip_prefix(dir.path()).unwrap().to_string_lossy().replace('\\', "/");
+                    files.push((inside, std::fs::read(entry.path()).unwrap()));
+                }
+            }
+        }
+        files.sort();
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default()));
+        for (path, bytes) in &files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            builder.append_data(&mut header, path, bytes.as_slice()).unwrap();
+        }
+        let entry = json!({
+            "id": crate::plugins::recipes::ID, "kind": "recipes", "version": version, "title": "Рецепты",
+            "api": "^2", "runs": ["pc", "station", "stationServer"], "verified": true
+        });
+        (entry, builder.into_inner().unwrap().finish().unwrap())
+    }
+
+    /// The site's feed signed by `keys`.
+    fn sign_feed(site: &Site, keys: &minisign::KeyPair) {
+        let text = lock(&site.feed).clone();
+        let signature = minisign::sign(Some(&keys.pk), &keys.sk, std::io::Cursor::new(text.as_bytes()), None, None);
+        lock(&site.files).insert("catalog.json.minisig".into(), signature.unwrap().to_string().into_bytes());
+    }
+
+    /// The `app.update` events: their `from` and `by`.
+    fn updates(host: &PluginHost) -> Vec<(Value, Value)> {
+        let filter = crate::course::Filter {
+            kinds: vec![crate::course::kinds::APP_UPDATE.into()],
+            ..crate::course::Filter::default()
+        };
+        crate::course::read(host.db(), &filter)
+            .unwrap()
+            .into_iter()
+            .map(|stored| {
+                let data = stored.event.data.unwrap_or_default();
+                (data["from"].clone(), data["by"].clone())
+            })
+            .collect()
+    }
+
+    /// The shelf (docs/plans/widgets-apps.md, stage 6): a newer «Рецепты» of the signed main feed installs by itself,
+    /// beside the build's; it stays a system package (not removable, no feed hides it), its update is in the event log,
+    /// and every builder reads its new recipe. The store lists no card for it.
+    #[tokio::test]
+    async fn a_signed_newer_recipes_replaces_the_built_in_and_stays_system() {
+        use crate::plugins::recipes::{Recipes, ID};
+        let build = build_recipes_version();
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let site = site().await;
+        site.publish(&[recipes_release(NEWER, &[("recipes/kitchen.md", "# Recipe: kitchen\n")])]);
+        sign_feed(&site, &keys);
+        let shelf = fixture_shelf(FeedSource::Url(site.url.clone()), Some(keys.pk.to_base64()));
+        assert_eq!(shelf.host.installed(ID).unwrap().manifest.version.to_string(), build);
+
+        assert_eq!(shelf.catalog.update_shelf().await, [ID]);
+        assert_eq!(shelf.host.installed(ID).unwrap().manifest.version.to_string(), NEWER);
+        assert!(shelf.root.join(ID).join(&build).is_dir(), "the build's stays beside");
+        let row = crate::plugins::registry::choices(shelf.host.db())[ID].clone();
+        assert_eq!((row.source.as_str(), row.feed), (crate::plugins::registry::SOURCE_SYSTEM, None));
+        assert_eq!(shelf.catalog.remove(ID, None).await.unwrap_err().status, StatusCode::CONFLICT);
+        assert_eq!(updates(&shelf.host), [(json!(build), json!("catalog"))]);
+        assert!(Recipes::of(&shelf.host).ids().contains(&"kitchen".to_string()));
+        let workshop = crate::plugins::workshop::Workshop::new(shelf.root.join("../packages-dev"), shelf.host.clone());
+        let doc = crate::plugins::workshop::agent::docs(&workshop, "recipes", "kitchen");
+        assert_eq!(doc, "# Recipe: kitchen\n");
+        assert!(!ids(&shelf.catalog.view(false).await).contains(&ID), "no card in the store");
+        assert!(shelf.catalog.update_shelf().await.is_empty(), "once");
+    }
+
+    /// The shelf takes nothing that is not a signed, vouched, newer «Рецепты» of the main feed, and nothing while the
+    /// catalog is off; a version whose content does not pass is removed, and the build's is read.
+    #[tokio::test]
+    async fn a_broken_or_unsigned_shelf_leaves_the_built_in() {
+        use crate::plugins::recipes::{Recipes, ID};
+        let build = build_recipes_version();
+        let keys = minisign::KeyPair::generate_unencrypted_keypair().unwrap();
+        let kitchen = [("recipes/kitchen.md", "# Recipe: kitchen\n")];
+        let built_in = || Recipes::built_in().ids();
+        // Unsigned: nothing installed.
+        let unsigned = site().await;
+        unsigned.publish(&[recipes_release(NEWER, &kitchen)]);
+        let shelf = fixture_shelf(FeedSource::Url(unsigned.url.clone()), Some(keys.pk.to_base64()));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert!(!shelf.root.join(ID).join(NEWER).exists());
+
+        // Signed, but its content does not pass: refused, removed, the build's read.
+        let broken = site().await;
+        broken.publish(&[recipes_release(NEWER, &[("cards.json", "[{\"id\": \"no-such\", \"title\": \"Нет\"}]")])]);
+        sign_feed(&broken, &keys);
+        let shelf = fixture_shelf(FeedSource::Url(broken.url.clone()), Some(keys.pk.to_base64()));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        let refused = shelf.catalog.install(ID, Some(NEWER), true, None).await.unwrap_err();
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+        assert!(refused.message.contains("«Рецепты» не прошли проверку"), "{}", refused.message);
+        assert!(!shelf.root.join(ID).join(NEWER).exists());
+        assert_eq!(Recipes::of(&shelf.host).ids(), built_in());
+
+        // Signed, but its archive is not the one the feed names: refused.
+        let changed = site().await;
+        changed.publish(&[recipes_release(NEWER, &kitchen)]);
+        let archive = format!("packages/{ID}-{NEWER}.vgp");
+        lock(&changed.files).get_mut(&archive).unwrap().push(0);
+        sign_feed(&changed, &keys);
+        let shelf = fixture_shelf(FeedSource::Url(changed.url.clone()), Some(keys.pk.to_base64()));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert!(!shelf.root.join(ID).join(NEWER).exists());
+
+        // A newer one of an extra feed: never taken.
+        let (main, store) = (site().await, site().await);
+        main.publish(&[]);
+        store.publish(&[recipes_release(NEWER, &kitchen)]);
+        main.name_feeds(json!([{ "url": store.url, "publisher": "duowave", "verified": true }]));
+        sign_feed(&main, &keys);
+        let shelf = fixture_shelf(FeedSource::Url(main.url.clone()), Some(keys.pk.to_base64()));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert!(!shelf.root.join(ID).join(NEWER).exists());
+
+        // The catalog switched off, then the same version as the build's: nothing.
+        let good = site().await;
+        good.publish(&[recipes_release(NEWER, &kitchen)]);
+        sign_feed(&good, &keys);
+        let shelf = fixture_shelf(FeedSource::Url(good.url.clone()), Some(keys.pk.to_base64()));
+        shelf.catalog.set_enabled(false, None).unwrap();
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert_eq!(good.reads.load(Ordering::SeqCst), 0, "not even read");
+        let same = site().await;
+        same.publish(&[recipes_release(&build, &kitchen)]);
+        sign_feed(&same, &keys);
+        let shelf = fixture_shelf(FeedSource::Url(same.url.clone()), Some(keys.pk.to_base64()));
+        assert!(shelf.catalog.update_shelf().await.is_empty());
+        assert_eq!(Recipes::of(&shelf.host).ids(), built_in());
+        assert!(updates(&shelf.host).is_empty());
     }
 }

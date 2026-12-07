@@ -1,7 +1,7 @@
 //! «Распределитель»'s tests (docs/plans/always-on.md, stage 9): the question in the chat and the agent's work on «Да»,
 //! the plain command that never leaves the hands, the ladder with every model step off, the journal of each decision.
 
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use super::*;
@@ -13,6 +13,7 @@ use crate::outbox::{Channels, Item};
 use crate::sense::{Journal, Mode, ModelStep, Step};
 use crate::storage::Db;
 use crate::talk::agent_events::{AgentEvents, AGENT};
+use crate::talk::executor::fake::Shelf;
 use crate::talk::system::stand_in::StandIn;
 use crate::talk::system::Can;
 use crate::talk::systems::{SystemExecutor, Systems};
@@ -74,6 +75,66 @@ impl ModelStep for Script {
     }
 }
 
+/// The seat «Чутьё» for `shape` and `command` as a script: a coffee shop's desk, an app, a service every morning, the
+/// weather as a widget; «по-другому» is the panel's «другой вид», the coffee shop's desk a project's.
+#[derive(Default)]
+struct Shaper {
+    calls: AtomicUsize,
+    commands: AtomicUsize,
+    /// How long it thinks, ms.
+    ms: AtomicU64,
+}
+
+#[async_trait]
+impl ModelStep for Shaper {
+    fn by(&self) -> By {
+        By::Model
+    }
+
+    fn mode(&self, kind: Kind) -> Mode {
+        if matches!(kind, Kind::Shape | Kind::Command) {
+            Mode::On
+        } else {
+            Mode::Off
+        }
+    }
+
+    async fn ask(&self, question: &Question) -> Option<Answer> {
+        tokio::time::sleep(Duration::from_millis(self.ms.load(Ordering::SeqCst))).await;
+        let text = question.text.as_str();
+        let (pick, detail) = if question.kind == Kind::Command {
+            self.commands.fetch_add(1, Ordering::SeqCst);
+            match () {
+                _ if text.contains("по-другому") => ("panel:a1", json!({})),
+                _ if text.contains("кофейн") => ("chat.desk", json!({ "name": "кофейня" })),
+                _ => ("none", json!({})),
+            }
+        } else {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            match () {
+                _ if text.contains("кофейн") => (
+                    "desk",
+                    json!({
+                        "recipe": "work-panel",
+                        "set": [
+                            {"title": "Выручка", "kind": "number"},
+                            {"title": "График за неделю", "kind": "chart"},
+                            {"title": "Заказы", "kind": "number"},
+                            {"title": "Гости", "kind": "number"}
+                        ],
+                        "why": "несколько чисел бизнеса"
+                    }),
+                ),
+                _ if text.contains("приложение") => ("app", json!({ "why": "нужно окно" })),
+                _ if text.contains("каждое утро") => ("service", json!({ "data": "из кассы" })),
+                _ if text.contains("погод") => ("widget", json!({})),
+                _ => ("words", json!({})),
+            }
+        };
+        Some(Answer { pick: Some(pick.into()), p: vec![(pick.into(), 0.9)], detail: Some(detail), ..Answer::default() })
+    }
+}
+
 /// The chat as a test sees it: its lines, and the answers its lines keep.
 #[derive(Default)]
 struct Chat {
@@ -123,28 +184,62 @@ struct Bench {
     chat: Arc<Chat>,
     thinking: Arc<Took>,
     journal: Arc<Journal>,
-    _keep: (Arc<SystemExecutor>, Arc<Outbox>),
+    shaper: Arc<Shaper>,
+    shelf: Arc<Shelf>,
+    _keep: (Arc<SystemExecutor>, Arc<Outbox>, Option<Arc<crate::talk::chat::Chat>>),
+}
+
+fn people_of() -> People {
+    Arc::new(|_: Option<&str>| admin())
 }
 
 fn admin() -> Principal {
-    user_principal("p1", "Аня", Role::Admin, None)
+    user_principal("p1", "Администратор", Role::Admin, None)
+}
+
+/// What the home of a test has.
+#[derive(Clone, Copy)]
+struct Home {
+    /// An agent of its own (`agent-k1`).
+    agents: bool,
+    /// The Workshop (a stand-in that keeps what it was asked).
+    workshop: bool,
+    /// The chat with its projects.
+    chat: bool,
 }
 
 /// The home: an agent of its own (`agent-k1`), «Чутьё» with the plain commands and the scripted seat, the inbox, the
 /// outbox into the chat, the worker with the agent's family and Thinking.
 fn bench() -> Bench {
+    bench_with(Home { agents: true, workshop: false, chat: false })
+}
+
+fn bench_with(home: Home) -> Bench {
     let db = Arc::new(Db::memory());
     let events = EventBus::new();
     let settings = Arc::new(SettingsService::new(db.clone(), events.clone()));
-    let talk = TalkLayer::new(None, events);
+    let talk = TalkLayer::new(home.chat.then(|| db.clone()), events.clone());
     let systems = Systems::new();
-    systems.add(Arc::new(StandIn::new("agent-k1", Can { start: true, list: true, anywhere: true, ..Can::default() })));
+    if home.agents {
+        let can = Can { start: true, list: true, anywhere: true, ..Can::default() };
+        systems.add(Arc::new(StandIn::new("agent-k1", can)));
+    }
     let executor = SystemExecutor::new(&talk, &systems, false);
+    let shelf = Arc::new(Shelf::default());
+    if home.workshop {
+        talk.add_executor(shelf.clone());
+    }
+    let chats = home.chat.then(|| {
+        let chats = crate::talk::chat::Chat::new(db.clone(), events.clone(), talk.clone(), None);
+        talk.set_chat(Arc::downgrade(&chats));
+        chats
+    });
     let script = Arc::new(Script::default());
+    let shaper = Arc::new(Shaper::default());
     let journal = Arc::new(Journal::new(db.clone(), 100));
     let sense = Arc::new(
         Sense::new(vec![Box::new(Plain)])
-            .with_models(vec![script.clone() as Arc<dyn ModelStep>])
+            .with_models(vec![script.clone() as Arc<dyn ModelStep>, shaper.clone() as Arc<dyn ModelStep>])
             .with_journal(journal.clone()),
     );
     let inbox = Inbox::new(db.clone(), false);
@@ -152,7 +247,7 @@ fn bench() -> Bench {
     let outbox = Outbox::new(db, settings.clone(), false, zone, Arc::new(|| None));
     let chat = Arc::new(Chat::default());
     outbox.set_channels(chat.clone());
-    let people: People = Arc::new(|_: Option<&str>| admin());
+    let people = people_of();
     let dispatch = Dispatch::new(&settings, &sense, &talk, &inbox, &outbox, people.clone());
     // Thinking's `work_start` with no folder asks it, as the gateway sets it (R1).
     let handing = Arc::downgrade(&dispatch);
@@ -163,7 +258,21 @@ fn bench() -> Bench {
     worker.register(THINKING, thinking.clone());
     worker.register(AGENT, AgentEvents::new(&talk, people));
     worker.register(ANSWERED, Arc::new(Answered));
-    Bench { dispatch, settings, inbox, talk, worker, script, chat, thinking, journal, _keep: (executor, outbox) }
+    worker.register(WORKSHOP, workshop::WorkshopTasks::new(&talk, people_of()));
+    Bench {
+        dispatch,
+        settings,
+        inbox,
+        talk,
+        worker,
+        script,
+        chat,
+        thinking,
+        journal,
+        shaper,
+        shelf,
+        _keep: (executor, outbox, chats),
+    }
 }
 
 fn said(text: &str) -> Task {
@@ -174,6 +283,8 @@ fn said(text: &str) -> Task {
         lang: Some("ru".to_string()),
         live: true,
         timer: false,
+        speaker: false,
+        at: now_ms(),
     }
 }
 
@@ -377,18 +488,19 @@ async fn with_the_model_off_the_address_and_the_words_still_answer_and_thinking_
 #[tokio::test]
 async fn the_full_mode_is_switched_per_kind_and_gives_a_sure_pick_away_with_no_question() {
     let bench = bench();
-    let careful = |kind| policy::KindMode { kind, mode: policy::Mode::Careful };
-    assert_eq!(bench.dispatch.modes(&[]), [careful(CardKind::Agent)]);
+    let careful = |kind: &str| policy::KindMode { kind: kind.into(), mode: policy::Mode::Careful };
+    assert_eq!(bench.dispatch.modes(&[]), [careful("agent")]);
     assert_eq!(
-        bench.dispatch.set_mode(CardKind::Agent, policy::Mode::Full, None).unwrap(),
-        policy::KindMode { kind: CardKind::Agent, mode: policy::Mode::Full }
+        bench.dispatch.set_mode("agent", policy::Mode::Full, None).unwrap(),
+        policy::KindMode { kind: "agent".into(), mode: policy::Mode::Full }
     );
     assert_eq!(
         bench.dispatch.modes(&[CardKind::System, CardKind::Hands]),
-        [policy::KindMode { kind: CardKind::Agent, mode: policy::Mode::Full }, careful(CardKind::System)],
+        [policy::KindMode { kind: "agent".into(), mode: policy::Mode::Full }, careful("system")],
         "the kinds picked are shown, ours never"
     );
-    assert!(bench.dispatch.set_mode(CardKind::Hands, policy::Mode::Full, None).is_err(), "ours have no mode");
+    assert!(bench.dispatch.set_mode("hands", policy::Mode::Full, None).is_err(), "ours have no mode");
+    assert!(bench.dispatch.set_mode("shape.lamp", policy::Mode::Full, None).is_err(), "no such kind");
 
     let (tell, hints) = heard();
     let given = bench.dispatch.beside_now(said(TICKETS), Some("t1".into()), tell).await;
@@ -399,7 +511,7 @@ async fn the_full_mode_is_switched_per_kind_and_gives_a_sure_pick_away_with_no_q
     assert!(lock(&bench.chat.lines).is_empty(), "no question");
     assert_eq!(bench.row(&given.id).acted.as_deref(), Some("acted"));
 
-    bench.dispatch.set_mode(CardKind::Agent, policy::Mode::Careful, None).unwrap();
+    bench.dispatch.set_mode("agent", policy::Mode::Careful, None).unwrap();
     assert!(bench.settings.get(&DISPATCH_MODE, None).unwrap_or_default().is_empty(), "the default is not kept");
     let (tell, _) = heard();
     let asked = bench.dispatch.beside_now(said(TICKETS), Some("t1".into()), tell).await;
@@ -442,24 +554,24 @@ async fn a_background_batch_waits_for_the_answer_and_a_timer_is_never_asked_abou
 async fn thinking_waits_for_the_decision_beside_it_and_the_question_is_the_answer() {
     let bench = bench();
     let gating = Arc::downgrade(&bench.dispatch);
-    bench.talk.set_beside(Arc::new(move |device: &str| {
+    bench.talk.set_beside(Arc::new(move |device: &str, gate: Gate| {
         let (gating, device) = (gating.clone(), device.to_string());
-        Box::pin(async move { gating.upgrade().unwrap().gate(&device).await })
+        Box::pin(async move { gating.upgrade().unwrap().gate(&device, gate).await })
     }));
     let device = said("x").origin.device;
-    assert_eq!(bench.talk.beside(&device).await, Beside::Free, "nothing decided on: at once");
+    assert_eq!(bench.talk.beside(&device, Gate::Word).await, Beside::Free, "nothing decided on: at once");
 
     let (tell, hints) = heard();
     bench.dispatch.beside(said(TICKETS), Some("t1".into()), tell);
     // Asked before the decision: the answer waits for it.
-    let beside = bench.talk.beside(&device).await;
+    let beside = bench.talk.beside(&device, Gate::Word).await;
     assert_eq!(beside, Beside::Asked("Агент может заняться этим в фоне и написать, когда закончит. Поручить?".into()));
     assert_eq!(lock(&hints).len(), 1, "Thinking's next round hears it too");
 
     // A short answer to us is not decided on: nothing to wait for, and the question is no longer this phrase's.
     let (tell, _) = heard();
     bench.dispatch.beside(said("ага"), Some("t1".into()), tell);
-    assert_eq!(bench.talk.beside(&device).await, Beside::Free);
+    assert_eq!(bench.talk.beside(&device, Gate::Word).await, Beside::Free);
 }
 
 /// Hand check 05.12: «следи за ценой биткоина» got «Это надолго. Поручить агенту?». A watch is the home's own clock:
@@ -472,5 +584,308 @@ async fn a_watch_is_never_asked_about() {
     assert_eq!((decision.found.is_none(), decision.act), (true, Act::Default));
     assert_eq!(bench.script.calls.load(Ordering::SeqCst), 1);
     assert!(lock(&hints).is_empty());
-    assert_eq!(bench.dispatch.gate(&said("x").origin.device).await, Beside::Free);
+    assert_eq!(bench.dispatch.gate(&said("x").origin.device, Gate::Word).await, Beside::Free);
+}
+
+// Stage 3 of docs/plans/widgets-apps.md: «Чутьё» `shape` and the Workshop, `command`.
+
+const APP: &str = "сделай приложение для заказов";
+const DESK: &str = "сделай стол для кофейни";
+
+impl Bench {
+    fn workshop_works(&self) -> Vec<crate::talk::works::Work> {
+        let mut works: Vec<_> =
+            self.talk.works().all(None, None).into_iter().filter(|work| work.executor == WORKSHOP).collect();
+        works.sort_by_key(|work| work.id.parse::<u64>().unwrap_or(0));
+        works
+    }
+
+    fn shape_row(&self, about: &str) -> crate::sense::journal::Row {
+        let rows = self.journal.rows(Kind::Shape, 50);
+        rows.into_iter().find(|row| row.about.as_deref() == Some(about)).expect("the shape's row")
+    }
+
+    fn shaped_of(work: &crate::talk::works::Work) -> Shaped {
+        crate::talk::shape::note_of(&work.brief).1.expect("the shape's note")
+    }
+}
+
+fn builder_home() -> Bench {
+    bench_with(Home { agents: false, workshop: true, chat: false })
+}
+
+/// A plain phrase is never shaped: no `shape` call, no row; a long task with no make words runs the route as before.
+#[tokio::test]
+async fn a_plain_phrase_is_never_shaped_and_an_agent_s_task_runs_the_route() {
+    let bench = bench_with(Home { agents: true, workshop: true, chat: false });
+    for text in ["который час", "расскажи про погоду на марсе"] {
+        let (tell, hints) = heard();
+        let decision = bench.dispatch.beside_now(said(text), Some("t1".into()), tell).await;
+        assert!(decision.found.as_ref().is_none_or(|found| found.card.kind != CardKind::Workshop), "{text}");
+        assert!(lock(&hints).is_empty(), "{text}: {:?}", lock(&hints));
+    }
+    let (tell, _) = heard();
+    let tickets = "сделай подборку и найди билеты подешевле на следующую неделю";
+    let agent = bench.dispatch.beside_now(said(tickets), Some("t1".into()), tell).await;
+    assert_eq!((agent.found.as_ref().unwrap().card.id.as_str(), agent.act), ("agent-k1", Act::Ask));
+    assert_eq!(bench.shaper.calls.load(Ordering::SeqCst), 0, "no shape call");
+    assert!(bench.journal.rows(Kind::Shape, 50).is_empty());
+    assert!(bench.dispatch.cards(&said("x")).iter().any(|card| card.kind == CardKind::Workshop));
+}
+
+/// `shape` never delays Thinking's first word: with no agents and a two-second model, the word's gate passes at once;
+/// a start waits for the verdict, and an app's is the question.
+#[tokio::test]
+async fn the_first_word_never_waits_for_shape_and_a_start_does() {
+    let bench = builder_home();
+    bench.shaper.ms.store(2_000, Ordering::SeqCst);
+    let (tell, _) = heard();
+    bench.dispatch.beside(said(APP), Some("t1".into()), tell);
+    let device = said("x").origin.device;
+    let started = std::time::Instant::now();
+    assert_eq!(bench.dispatch.gate(&device, Gate::Word).await, Beside::Free);
+    assert!(started.elapsed() < Duration::from_millis(50), "{:?}", started.elapsed());
+    let question = "Это лучше сделать приложением. Делать?".to_string();
+    assert_eq!(bench.dispatch.gate(&device, Gate::Start).await, Beside::Asked(question));
+    assert!(started.elapsed() >= Duration::from_millis(1_900), "the start waited for the verdict");
+}
+
+/// An app is asked about in the chat, and made on «Да» with its shape; the journal keeps both.
+#[tokio::test]
+async fn an_app_is_asked_about_and_made_on_yes() {
+    let bench = bench_with(Home { agents: true, workshop: true, chat: false });
+    let (tell, hints) = heard();
+    let decision = bench.dispatch.beside_now(said(APP), Some("t1".into()), tell).await;
+    let found = decision.found.clone().unwrap();
+    assert_eq!((found.card.kind, found.how.as_str(), decision.act), (CardKind::Workshop, "app", Act::Ask));
+    until("the question in the chat", || !lock(&bench.chat.lines).is_empty()).await;
+    let line = lock(&bench.chat.lines)[0].clone();
+    assert_eq!(line.text, "Это лучше сделать приложением. Делать?");
+    assert_eq!(line.card, Some(json!({ "ask": decision.id, "shape": "app" })));
+    assert!(lock(&hints).iter().any(|hint| hint.contains("whether to make this as an app")), "{:?}", lock(&hints));
+    assert!(bench.workshop_works().is_empty(), "nothing begun before the answer");
+    let device = said("x").origin.device;
+    assert_eq!(bench.talk.asked.open(&device).map(|question| question.kind), Some(crate::talk::asked::Kind::Shape));
+
+    let said_back = bench.dispatch.answer_with(&decision.id, "yes", &admin(), "").unwrap();
+    assert!(said_back.is_some_and(|said| !said.is_empty()));
+    let works = bench.workshop_works();
+    assert_eq!(works.len(), 1);
+    assert_eq!(Bench::shaped_of(&works[0]).shape, Shape::App);
+    assert_eq!(crate::talk::works::brief_of_person(&works[0].brief), APP, "the person sees their words");
+    assert_eq!(works[0].origin.thread.as_deref(), Some("t1"));
+    assert_ne!(bench.talk.asked.open(&device).map(|question| question.kind), Some(crate::talk::asked::Kind::Shape));
+    bench.round().await;
+    let row = bench.shape_row(&decision.id);
+    assert_eq!(
+        (row.pick.as_deref(), row.acted.as_deref(), row.outcome.as_deref()),
+        (Some("app"), Some("asked"), Some("yes"))
+    );
+    bench.dispatch.work_changed(&works[0].id, "stopped");
+    assert_eq!(bench.shape_row(&decision.id).outcome.as_deref(), Some("stopped"));
+}
+
+/// A desk is its set of widgets, asked with the data's question; on «да, из кассы» they are made one after another, in
+/// order, with the data.
+#[tokio::test]
+async fn a_desk_set_runs_one_after_another_in_order() {
+    let bench = builder_home();
+    bench.dispatch.set_facts(Arc::new(|_: &Principal| Facts {
+        recipes: vec![shape::RecipeCard {
+            id: "work-panel".into(),
+            title: "Рабочая панель".into(),
+            good_for: "a business".into(),
+            shapes: vec!["desk".into()],
+        }],
+        ..Facts::default()
+    }));
+    let (tell, _) = heard();
+    let decision = bench.dispatch.beside_now(said(DESK), Some("t1".into()), tell).await;
+    assert_eq!(decision.act, Act::Ask);
+    until("the question in the chat", || !lock(&bench.chat.lines).is_empty()).await;
+    assert_eq!(
+        lock(&bench.chat.lines)[0].text,
+        "Сделаю 4 виджета: выручка, заказы, гости и график за неделю. Откуда брать данные? Скажите, или начну с \
+         примерных. Делать?"
+    );
+    let device = said("x").origin.device;
+    let made = bench.talk.shapes().unwrap().answer(&said("x").origin, &decision.id, true, "да из кассы").unwrap();
+    assert!(made.starts_with("Делаю 4 виджета: выручка, заказы, гости и график за неделю."), "{made}");
+    assert_ne!(
+        bench.talk.asked.open(&device).map(|question| question.kind == crate::talk::asked::Kind::Shape),
+        Some(true)
+    );
+    let works = bench.workshop_works();
+    assert_eq!(works.len(), 4);
+    let steps: Vec<usize> = works.iter().map(|work| Bench::shaped_of(work).step).collect();
+    assert_eq!(steps, [0, 1, 2, 3]);
+    let first = Bench::shaped_of(&works[0]);
+    assert_eq!((first.data.as_deref(), first.recipe.as_deref(), first.of), (Some("из кассы"), Some("work-panel"), 4));
+    assert_eq!(works[1].title, "Заказы");
+    assert_eq!(lock(&bench.shelf.started).len(), 1, "one at a time");
+    for step in 1..4 {
+        let before = bench.talk.works().get(&works[step - 1].id).unwrap();
+        let target = before.target.clone().unwrap();
+        bench.talk.heard(
+            "workshop",
+            crate::talk::executor::Report::Ended {
+                target,
+                state: crate::talk::works::WorkState::Ready,
+                line: None,
+                title: None,
+            },
+        );
+        until("the next of the set", || lock(&bench.shelf.started).len() == step + 1).await;
+    }
+    let started: Vec<usize> =
+        lock(&bench.shelf.started).iter().map(|brief| crate::talk::shape::note_of(brief).1.unwrap().step).collect();
+    assert_eq!(started, [0, 1, 2, 3], "in order");
+}
+
+/// A widget sure enough begins at once beside Thinking, and Thinking's start gets that same work.
+#[tokio::test]
+async fn a_widget_acts_at_once_and_the_start_gets_the_same_work() {
+    let bench = builder_home();
+    let (tell, hints) = heard();
+    let decision = bench.dispatch.beside_now(said("хочу видеть на столе погоду"), Some("t1".into()), tell).await;
+    assert_eq!((decision.found.as_ref().unwrap().how.as_str(), decision.act), ("widget", Act::Go));
+    let works = bench.workshop_works();
+    assert_eq!(works.len(), 1);
+    assert!(lock(&hints)[0].contains("given to the Workshop"), "{:?}", lock(&hints));
+    let origin = said("x").origin;
+    assert_eq!(bench.dispatch.gate(&origin.device, Gate::Start).await, Beside::Begun(works[0].id.clone()));
+    assert!(matches!(bench.dispatch.hand_off(&origin, "погода"), Some(Handed::Begun(work)) if work == works[0].id));
+    assert_eq!(bench.talk.given_said(&origin.device, &works[0].id).map(|said| said.starts_with("Делаю")), Some(true));
+    assert_eq!(bench.shape_row(&decision.id).acted.as_deref(), Some("acted"));
+    assert!(lock(&bench.chat.lines).is_empty(), "no question");
+}
+
+/// The talk pack's fast path takes «сделай виджет …» with no model: the journal says `fast`, nothing is begun here.
+#[tokio::test]
+async fn the_fast_path_is_not_asked_about() {
+    let bench = builder_home();
+    let (tell, hints) = heard();
+    let decision = bench.dispatch.beside_now(said("сделай виджет курса доллара"), Some("t1".into()), tell).await;
+    assert_eq!(bench.shaper.calls.load(Ordering::SeqCst), 0, "no model");
+    assert!(bench.workshop_works().is_empty() && lock(&hints).is_empty());
+    let row = bench.shape_row(&decision.id);
+    assert_eq!(
+        (row.pick.as_deref(), row.by.as_deref(), row.acted.as_deref()),
+        (Some("widget"), Some("words"), Some("fast"))
+    );
+}
+
+/// The full mode is per shape: an app's makes it at once, a service is still asked; the switches list the shapes.
+#[tokio::test]
+async fn the_full_mode_is_per_shape() {
+    let bench = builder_home();
+    let careful = |kind: &str| policy::KindMode { kind: kind.into(), mode: policy::Mode::Careful };
+    assert_eq!(
+        bench.dispatch.modes(&[]),
+        [careful("agent"), careful("workshop"), careful("shape.desk"), careful("shape.app"), careful("shape.service")],
+        "the Workshop is listed while it is here, though nothing picked it yet"
+    );
+    bench.dispatch.set_mode("shape.app", policy::Mode::Full, None).unwrap();
+    let (tell, _) = heard();
+    let app = bench.dispatch.beside_now(said(APP), Some("t1".into()), tell).await;
+    assert_eq!(app.act, Act::Go);
+    assert_eq!(bench.workshop_works().len(), 1);
+    let (tell, _) = heard();
+    let service = "сделай, чтобы каждое утро собиралась сводка заказов и приходила кассиру";
+    let asked = bench.dispatch.beside_now(said(service), Some("t1".into()), tell).await;
+    assert_eq!((asked.found.as_ref().unwrap().how.as_str(), asked.act), ("service", Act::Ask));
+    until("the question in the chat", || !lock(&bench.chat.lines).is_empty()).await;
+    assert_eq!(
+        lock(&bench.chat.lines)[0].text,
+        "Это лучше сделать службой: она будет работать сама, по расписанию, даже без окна. Делать?"
+    );
+}
+
+/// «Всегда так» keeps the words for the Workshop with the shape: the next such phrase is made at once, with no model.
+#[tokio::test]
+async fn always_so_skips_the_model_next_time() {
+    let bench = builder_home();
+    let (tell, _) = heard();
+    let asked = bench.dispatch.beside_now(said(APP), Some("t1".into()), tell).await;
+    bench.dispatch.answer_with(&asked.id, "always", &admin(), "").unwrap();
+    let own = bench.settings.get(&ROUTE_WORDS, None).unwrap();
+    assert_eq!((own[0].card.as_str(), own[0].how.as_deref()), (WORKSHOP, Some("app")));
+    bench.round().await;
+    assert_eq!(bench.shape_row(&asked.id).outcome.as_deref(), Some("always"));
+    let calls = bench.shaper.calls.load(Ordering::SeqCst);
+    let (tell, _) = heard();
+    let next = bench.dispatch.beside_now(said("сделай приложение для доставки"), Some("t1".into()), tell).await;
+    let found = next.found.unwrap();
+    assert_eq!((found.step, found.how.as_str(), next.act), (ladder::Step::Words, "app", Act::Go));
+    assert_eq!(bench.shaper.calls.load(Ordering::SeqCst), calls, "no model");
+    assert_eq!(bench.workshop_works().len(), 2);
+    let row = bench.shape_row(&next.id);
+    assert_eq!((row.by.as_deref(), row.acted.as_deref()), (Some("words"), Some("acted")));
+}
+
+/// A verdict after Thinking's first word begins nothing and is no turn's answer: the question lands in the chat only,
+/// and the device's question opens for a spoken «да».
+#[tokio::test]
+async fn a_late_verdict_lands_only_in_the_chat() {
+    let bench = builder_home();
+    bench.shaper.ms.store(300, Ordering::SeqCst);
+    let (tell, hints) = heard();
+    let task = said(APP);
+    let device = task.origin.device.clone();
+    bench.dispatch.beside(task, Some("t1".into()), tell);
+    assert_eq!(bench.dispatch.gate(&device, Gate::Word).await, Beside::Free);
+    until("the question in the chat", || !lock(&bench.chat.lines).is_empty()).await;
+    assert_eq!(bench.dispatch.gate(&device, Gate::Word).await, Beside::Free, "no turn's answer");
+    assert_eq!(bench.talk.asked.open(&device).map(|question| question.kind), Some(crate::talk::asked::Kind::Shape));
+    assert!(bench.workshop_works().is_empty());
+    let row = bench.journal.rows(Kind::Shape, 50).pop().unwrap();
+    assert_eq!((row.pick.as_deref(), row.acted.as_deref()), (Some("app"), Some("late")));
+    assert!(lock(&hints).iter().any(|hint| hint.contains("If they say yes")), "{:?}", lock(&hints));
+}
+
+/// `command` on the panel's screen: «покажи по-другому» is «другой вид»; its action comes back and the screen closes,
+/// the turn's answer is the action's (no words). A phrase the hands take is never asked about.
+#[tokio::test]
+async fn a_command_picks_the_panel_s_action() {
+    let bench = bench_with(Home { agents: false, workshop: false, chat: false });
+    let device = said("x").origin.device;
+    let screen = || {
+        vec![
+            command::OnScreen { id: "a1".into(), words: "другой вид".into() },
+            command::OnScreen { id: "a2".into(), words: "назад".into() },
+        ]
+    };
+    let (_, mut actions) = bench.dispatch.screen(&device, screen());
+    let (tell, _) = heard();
+    bench.dispatch.beside(said("покажи по-другому"), Some("t1".into()), tell);
+    assert_eq!(actions.recv().await.as_deref(), Some("a1"));
+    assert_eq!(actions.recv().await, None, "settled: the screen closes");
+    assert_eq!(bench.dispatch.gate(&device, Gate::Word).await, Beside::Took(String::new()));
+    let row = bench.journal.rows(Kind::Command, 50).pop().unwrap();
+    assert_eq!((row.pick.as_deref(), row.acted.as_deref()), (Some("panel:a1"), Some("acted")));
+
+    let (token, mut actions) = bench.dispatch.screen(&device, screen());
+    let (tell, _) = heard();
+    bench.dispatch.beside(said("который час"), Some("t1".into()), tell);
+    assert_eq!(actions.recv().await, None, "the hands take it: nothing asked");
+    assert_eq!(bench.shaper.commands.load(Ordering::SeqCst), 1);
+    bench.dispatch.unscreen(&device, &token);
+}
+
+/// `command` with a server command: the project's desk said in other words opens it as `chat.desk` would.
+#[tokio::test]
+async fn a_command_runs_a_server_command_as_its_pattern_would() {
+    let bench = bench_with(Home { agents: false, workshop: false, chat: true });
+    let chats = bench._keep.2.clone().unwrap();
+    chats.create_project(&admin(), "Кофейня").unwrap();
+    let device = said("x").origin.device;
+    let (tell, _) = heard();
+    bench.dispatch.beside(said("давай глянем кофейню"), Some("t1".into()), tell);
+    until("the command", || !bench.journal.rows(Kind::Command, 50).iter().all(|row| row.acted.is_none())).await;
+    let row = bench.journal.rows(Kind::Command, 50).pop().unwrap();
+    assert_eq!((row.pick.as_deref(), row.acted.as_deref()), (Some("chat.desk"), Some("acted")));
+    match bench.dispatch.gate(&device, Gate::Word).await {
+        Beside::Took(said) => assert!(!said.is_empty()),
+        other => panic!("{other:?}"),
+    }
 }

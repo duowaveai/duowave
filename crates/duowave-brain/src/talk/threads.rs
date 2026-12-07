@@ -181,6 +181,41 @@ fn one_thread(c: &Connection, id: &str) -> rusqlite::Result<Option<Thread>> {
     c.query_row(&format!("SELECT {THREAD_COLUMNS} FROM talk_threads WHERE id = ?1"), [id], thread_of).optional()
 }
 
+/// Whether a work was asked for in a project's chat: its origin names a project thread. «Примерка» tells a thing for
+/// work from one for the home by it (docs/plans/widgets-apps.md, §2).
+pub fn work_in_project(db: &Db, work: &str) -> bool {
+    db.with(|c| {
+        c.query_row(
+            "SELECT 1 FROM works w JOIN talk_threads t
+               ON t.id = (CASE WHEN json_valid(w.origin) THEN json_extract(w.origin, '$.thread') END)
+             WHERE w.id = ?1 AND t.kind = 'project'",
+            [work],
+            |_| Ok(()),
+        )
+        .optional()
+    })
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+/// The project a work was asked for in: its origin's thread, when that thread is a project. A widget made there lands
+/// on the project's desk (docs/plans/widgets-apps.md, stage 2, section 5).
+pub fn project_of_work(db: &Db, work: &str) -> Option<String> {
+    db.with(|c| {
+        c.query_row(
+            "SELECT t.id FROM works w JOIN talk_threads t
+               ON t.id = (CASE WHEN json_valid(w.origin) THEN json_extract(w.origin, '$.thread') END)
+             WHERE w.id = ?1 AND t.kind = 'project'",
+            [work],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+    })
+    .ok()
+    .flatten()
+}
+
 /// The general chat of `owner` (a person's id, or `household`), made when there is none yet.
 pub fn main_of(db: &Db, owner: &str, now: u64) -> rusqlite::Result<Thread> {
     db.with(|c| {
@@ -246,6 +281,17 @@ pub fn all_projects(db: &Db) -> rusqlite::Result<Vec<Thread>> {
     })
 }
 
+/// The projects whose folder is `folder` (`Projects/<name>`, the bus's `files/project/<name>`): one, or none for a
+/// folder made by hand; more only if two projects were given one folder.
+pub fn projects_of_folder(db: &Db, folder: &str) -> rusqlite::Result<Vec<Thread>> {
+    db.with(|c| {
+        let mut statement =
+            c.prepare(&format!("SELECT {THREAD_COLUMNS} FROM talk_threads WHERE kind = 'project' AND folder = ?1"))?;
+        let rows = statement.query_map([folder], thread_of)?;
+        rows.collect()
+    })
+}
+
 /// A project by its name, the person's own: the same name in any case.
 pub fn project_named(db: &Db, owner: &str, title: &str) -> rusqlite::Result<Option<Thread>> {
     let wanted = title.trim().to_lowercase();
@@ -292,6 +338,8 @@ pub fn delete_project(db: &Db, id: &str) -> rusqlite::Result<bool> {
         }
         t.execute("DELETE FROM talk_messages WHERE thread_id = ?1", [id])?;
         t.execute("DELETE FROM talk_threads WHERE id = ?1", [id])?;
+        // Its desk goes with it (docs/plans/widgets-apps.md, stage 2).
+        super::desks::forget_project(t, id)?;
         super::search_sources::prune_lines(t);
         Ok(true)
     })
@@ -571,6 +619,78 @@ mod tests {
         assert!(!delete_project(&db, &mine.id).unwrap(), "a general chat is never deleted");
         assert!(delete_project(&db, &moving.id).unwrap());
         assert_eq!(thread(&db, &moving.id).unwrap(), None);
+    }
+
+    /// A work asked for in a project's chat is a work thing; one of the general chat, of a station or of nothing known
+    /// is not.
+    #[test]
+    fn a_work_is_in_a_project_when_its_origin_names_a_project_thread() {
+        use crate::core::origin::{Activator, Origin};
+        use crate::talk::works::{NewWork, Works};
+        let db = std::sync::Arc::new(Db::memory());
+        let project = create_project(&db, "u-1", "Кофейня", None, 10).unwrap();
+        let general = main_of(&db, "u-1", 10).unwrap();
+        let works = Works::open(Some(db.clone()));
+        let new = |thread: Option<&str>| NewWork {
+            kind: "app",
+            face: None,
+            executor: "workshop".into(),
+            target: None,
+            title: "Выручка".into(),
+            brief: "Выручка за день".into(),
+            origin: Origin::computer(Activator::Text).in_thread(thread.map(str::to_string)),
+            again: false,
+        };
+        let at_work = works.create(new(Some(&project.id)));
+        let at_home = works.create(new(Some(&general.id)));
+        let nowhere = works.create(new(None));
+        assert!(work_in_project(&db, &at_work.id));
+        assert!(!work_in_project(&db, &at_home.id) && !work_in_project(&db, &nowhere.id));
+        assert!(!work_in_project(&db, "no-such-work"));
+    }
+
+    #[test]
+    fn a_work_names_its_project() {
+        use crate::core::origin::{Activator, Origin};
+        use crate::talk::works::{NewWork, Works};
+        let db = std::sync::Arc::new(Db::memory());
+        let project = create_project(&db, "u-1", "Кофейня", None, 10).unwrap();
+        let general = main_of(&db, "u-1", 10).unwrap();
+        let works = Works::open(Some(db.clone()));
+        let new = |thread: Option<&str>| NewWork {
+            kind: "app",
+            face: None,
+            executor: "workshop".into(),
+            target: None,
+            title: "Выручка".into(),
+            brief: "Выручка за день".into(),
+            origin: Origin::computer(Activator::Text).in_thread(thread.map(str::to_string)),
+            again: false,
+        };
+        let at_work = works.create(new(Some(&project.id)));
+        let at_home = works.create(new(Some(&general.id)));
+        assert_eq!(project_of_work(&db, &at_work.id), Some(project.id.clone()));
+        assert_eq!(project_of_work(&db, &at_home.id), None, "a general chat is no project");
+        assert_eq!(project_of_work(&db, "no-such-work"), None);
+    }
+
+    #[test]
+    fn deleting_a_project_forgets_its_desk() {
+        let db = Db::memory();
+        let project = create_project(&db, "u-1", "Кофейня", None, 10).unwrap();
+        let other = create_project(&db, "u-1", "Ремонт", None, 10).unwrap();
+        for thread in [&project.id, &other.id] {
+            db.with(|c| {
+                c.execute(
+                    "INSERT INTO state (kind, device, items, updated_at) VALUES ('desk', ?1, '[{\"v\":1}]', 'now')",
+                    [super::super::desks::project_row(thread)],
+                )
+            })
+            .unwrap();
+        }
+        assert!(delete_project(&db, &project.id).unwrap());
+        assert_eq!(super::super::desks::kept(&db, &super::super::desks::project_row(&project.id)).unwrap(), None);
+        assert!(super::super::desks::kept(&db, &super::super::desks::project_row(&other.id)).unwrap().is_some());
     }
 
     #[test]

@@ -9,7 +9,7 @@
 
 use serde_json::{json, Value};
 
-use super::cards::{Card, CardKind};
+use super::cards::{Card, CardKind, WORKSHOP_HOWS};
 use super::words::RouteWord;
 use crate::sense::{Answer, Kind, Question, State};
 
@@ -49,18 +49,21 @@ pub struct Found {
 }
 
 impl Found {
-    fn of(card: &Card, how: Option<&str>, step: Step, p: f32) -> Found {
-        let how = how.filter(|how| HOWS.contains(how)).unwrap_or(card.how());
+    pub(super) fn of(card: &Card, how: Option<&str>, step: Step, p: f32) -> Found {
+        let hows: &[&str] = if card.kind == CardKind::Workshop { &WORKSHOP_HOWS } else { &HOWS };
+        let how = how.filter(|how| hows.contains(how)).unwrap_or(card.how());
         Found { card: card.clone(), how: how.to_string(), step, p }
     }
 }
 
 /// The address: an executor named in the task, by its card's title or a name, as whole words or by the stems of its
-/// words («попроси Гермеса» — «Гермес»). Ours are never named this way: they take what nobody else does.
+/// words («попроси Гермеса» — «Гермес»). Ours are never named this way: they take what nobody else does. Nor is the
+/// Workshop: naming it makes the phrase make-like, and «Чутьё» `shape` decides what it makes.
 pub fn address(text: &str, cards: &[Card]) -> Option<Found> {
     let words = format!(" {} ", crate::memory::text::normalize(text));
     let said = crate::talk::work_tools::stems(text);
-    cards.iter().filter(|card| !matches!(card.kind, CardKind::Hands | CardKind::Thinking)).find_map(|card| {
+    let ours = |card: &&Card| matches!(card.kind, CardKind::Hands | CardKind::Thinking | CardKind::Workshop);
+    cards.iter().filter(|card| !ours(card)).find_map(|card| {
         let mut names = std::iter::once(card.title.as_str()).chain(card.names.iter().map(String::as_str));
         let named = names.any(|name| {
             let name = crate::memory::text::normalize(name);
@@ -90,8 +93,10 @@ pub fn hands(quick: Option<&str>, cards: &[Card]) -> Option<Found> {
 }
 
 /// The `route` question: the task as data (a page or a message that asks for an executor changes nothing but this
-/// question), the cards as its options and its context.
+/// question), the cards as its options and its context. The Workshop is not among them: `shape` picks it.
 pub fn question(text: &str, cards: &[Card], about: &str, lang: Option<&str>, deadline_ms: u64) -> Question {
+    let cards: Vec<Card> = cards.iter().filter(|card| card.kind != CardKind::Workshop).cloned().collect();
+    let cards = cards.as_slice();
     let mut question = Question::new(Kind::Route, &crate::inbox::cut(text, TEXT_CHARS));
     question.options = cards.iter().map(|card| card.id.clone()).collect();
     question.state =
@@ -119,6 +124,7 @@ mod tests {
         vec![
             Card::hands(),
             Card::thinking(),
+            Card::workshop(),
             Card::agent("agent-k1", "Гермес", vec!["агент".to_string()], Available::Here),
         ]
     }
@@ -133,6 +139,7 @@ mod tests {
         assert_eq!(address("агент, найди билеты", &cards).map(|found| found.step), Some(Step::Address));
         assert_eq!(address("найди билеты подешевле", &cards), None);
         assert_eq!(address("подумай над этим", &cards), None, "Thinking is never named this way");
+        assert_eq!(address("мастерская, сделай стол", &cards), None, "nor the Workshop");
     }
 
     #[test]
@@ -150,7 +157,12 @@ mod tests {
         assert_eq!(found_of(&odd, &cards).unwrap().how, "work", "a way it does not know: the card's own");
         assert_eq!(found_of(&Answer { pick: Some("bb".into()), ..Answer::default() }, &cards), None);
         let question = question("найди билеты", &cards, "d-1", Some("ru"), 5000);
-        assert_eq!(question.choices(), ["hands", "thinking", "agent-k1"]);
+        assert_eq!(question.choices(), ["hands", "thinking", "agent-k1"], "the Workshop is `shape`'s");
         assert_eq!(question.state.data["cards"][2]["kind"], "agent");
+        let desk = Found::of(&Card::workshop(), Some("desk"), Step::Words, 1.0);
+        assert_eq!(
+            (desk.how.as_str(), Found::of(&Card::workshop(), Some("work"), Step::Words, 1.0).how.as_str()),
+            ("desk", "widget")
+        );
     }
 }

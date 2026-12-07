@@ -903,6 +903,13 @@ pub struct TimerView {
     pub until_at: Option<u64>,
     pub enabled: bool,
     pub failures: u32,
+    /// The chat it says into, when it names one (a project's «Правила», docs/plans/widgets-apps.md, stage 2).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub thread: Option<String>,
+    /// Whether the caller may switch or remove it: only in a project's list (`?thread=`), where everyone who sees the
+    /// project sees its timers.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub may_change: Option<bool>,
 }
 
 impl TimerView {
@@ -924,6 +931,8 @@ impl TimerView {
             until_at: timer.until_at,
             enabled: timer.enabled,
             failures: timer.failures,
+            thread: timer.thread(),
+            may_change: None,
         }
     }
 }

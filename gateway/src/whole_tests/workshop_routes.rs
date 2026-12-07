@@ -129,6 +129,7 @@ async fn a_drafts_card_says_who_asked_and_where_it_is_and_the_panel_hears_which_
         work: None,
         unchanged: false,
         overthought: false,
+        ..DraftMeta::known(None, None, 0)
     };
     app.workshop.keep_card("widget-1", card, Some("made")).unwrap();
     let run = app.workshop.activity().begin("widget-1", By::Panel, "мои дела", &CancellationToken::new());
@@ -707,7 +708,7 @@ async fn serves_a_drafts_preview_to_the_apps_window_across_origins_and_nothing_w
     let app = crate::app::App::build(Config::for_tests(&env)).unwrap();
     app.workshop.create("waves", Some("plugin"), Some("Волны"), None).unwrap();
     app.workshop.write("waves", "panel.js", "export default {};\n").unwrap();
-    let (module, _) = app.workshop.preview("waves").unwrap();
+    let module = app.workshop.preview("waves").unwrap().module.unwrap();
     let token = module.trim_start_matches("/panel-preview/").trim_end_matches("/panel.js").to_string();
 
     // The app's window is a sandboxed frame of no origin: its `import()` is across origins and needs the allowance.
@@ -722,4 +723,107 @@ async fn serves_a_drafts_preview_to_the_apps_window_across_origins_and_nothing_w
     // Only its two parts, only by a live token.
     assert!(preview_file(Uses::of(&app), Path((token, "manifest.json".into()))).await.is_err());
     assert!(preview_file(Uses::of(&app), Path(("0".repeat(32), "panel.js".into()))).await.is_err());
+}
+
+/// A part the kit lacks is written once a draft, and the check sends the builder to a window. «Примерка»'s pick puts
+/// `plain` on every card of the draft or takes it off, and is written as the person's `look.picked`. The builder is
+/// told the home: the theme kept for it, what stands on its desk.
+#[tokio::test]
+async fn writes_a_missing_part_once_picks_a_look_for_every_card_and_tells_the_builder_the_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
+    let env = Env::from_pairs([
+        ("STATE_DIR", String::new()),
+        ("PACKAGES_DIR", text("packages")),
+        ("DATA_DIR", text("data")),
+        ("VOICE_LAB_DIR", text("voice-lab")),
+        ("TTS_MODELS_DIR", text("voices")),
+    ]);
+    let app = crate::app::App::build(Config::for_tests(&env)).unwrap();
+    let admin = || Caller::local(app.clone(), Some(user_principal("u1", "Администратор", Role::Admin, None)));
+    let events = |kind: &str| {
+        let filter = crate::course::Filter { kinds: vec![kind.into()], ..crate::course::Filter::default() };
+        crate::course::read(&app.db, &filter).unwrap()
+    };
+
+    app.workshop.create("widget-funnel", Some("widget"), Some("Воронка"), None).unwrap();
+    app.workshop
+        .write(
+            "widget-funnel",
+            "backend.js",
+            "export function panelData() { return { big: \"12\", funnel: [30, 12, 4] }; }\nexport function mark() { return panelData(); }\n",
+        )
+        .unwrap();
+    let report = app.workshop.check("widget-funnel").await.unwrap();
+    let parts: Vec<&str> = report.kit_missing.iter().map(|missing| missing.part.as_str()).collect();
+    assert_eq!(parts, ["funnel"], "{report:?}");
+    assert!(report.warnings.iter().any(|warning| warning.contains("сделайте окошко")), "{report:?}");
+    app.workshop.check("widget-funnel").await.unwrap();
+    let missing = events(crate::course::kinds::KIT_MISSING);
+    assert_eq!(missing.len(), 1, "once a draft: {missing:?}");
+    let event = &missing[0].event;
+    assert_eq!(
+        (event.who.as_str(), event.field("part"), event.field("draft")),
+        ("duowave", Some("funnel"), Some("widget-funnel"))
+    );
+    assert_eq!((event.field("app"), event.field("card")), (Some("Воронка"), Some("main")));
+
+    // «Просто, в теме»: `plain` on every card; «Нарядно»: off again. Each pick is the person's.
+    let pick =
+        |pick: &str| look(Uses::of(&app), admin(), Path("widget-funnel".into()), Body(LookBody { pick: pick.into() }));
+    let card = || -> Value {
+        let manifest: Value =
+            serde_json::from_str(&app.workshop.read("widget-funnel", "manifest.json").unwrap()).unwrap();
+        manifest["contributes"]["panel"]["cards"][0].clone()
+    };
+    let view = pick("plain").await.unwrap().1;
+    assert_eq!(view.id, "widget-funnel");
+    assert_eq!(card()["plain"], json!(true));
+    pick("dressy").await.unwrap();
+    assert!(card().get("plain").is_none(), "{}", card());
+    let picks = events(crate::course::kinds::LOOK_PICKED);
+    let said: Vec<(Option<&str>, Option<&str>)> =
+        picks.iter().map(|picked| (picked.event.field("pick"), picked.event.field("use"))).collect();
+    assert_eq!(said, [(Some("plain"), Some("home")), (Some("dressy"), Some("home"))]);
+    assert!(picks.iter().all(|picked| picked.event.who == crate::course::person("u1")));
+    assert_eq!(pick("fancy").await.err().unwrap().status, StatusCode::BAD_REQUEST);
+    app.workshop.create("skill-hello", Some("plugin"), Some("Привет"), None).unwrap();
+    let no_card = look(Uses::of(&app), admin(), Path("skill-hello".into()), Body(LookBody { pick: "plain".into() }));
+    assert_eq!(no_card.await.err().unwrap().status, StatusCode::CONFLICT, "a look is picked for a card");
+
+    // The home: unknown before the panel keeps a theme; then its colours, and the app beside on the desk.
+    let told = agent::instructions(&app.workshop, "widget-funnel", None);
+    assert!(told.contains("## Дом") && told.contains("Тема пульта неизвестна"), "{told}");
+    app.workshop.create("widget-wash", Some("widget"), Some("Стирка"), None).unwrap();
+    let done = install(
+        Uses::of(&app),
+        Uses::of(&app),
+        admin(),
+        Path("widget-wash".into()),
+        Body(InstallBody { approve: true, ..InstallBody::default() }),
+    )
+    .await
+    .unwrap()
+    .1;
+    assert!(done.installed, "{}", done.message);
+    let look_kept = json!({ "theme-look": { "id": "glass", "style": "glass",
+        "light": { "bg": "#f4f1ea", "text": "#1c1b1a", "accent": "#3a6df0" } } });
+    let desk = json!([{ "v": 1, "hidden": [], "added": ["package.widget-wash.card.main", "package.widget-funnel.card.main"],
+        "places": {}, "order": [] }]);
+    app.db
+        .with(|c| {
+            c.execute(
+                "INSERT INTO state (kind, device, items, updated_at) VALUES ('panel', 'household', ?1, 'now'), \
+                 ('desk', 'gateway:household', ?2, 'now')",
+                rusqlite::params![look_kept.to_string(), desk.to_string()],
+            )
+        })
+        .unwrap();
+    let told = agent::instructions(&app.workshop, "widget-funnel", Some("tracker"));
+    assert!(told.contains("фон #f4f1ea, текст #1c1b1a, акцент #3a6df0"), "{told}");
+    assert!(told.contains("На столе, куда встанет виджет: «Стирка». "), "the app beside, not the draft: {told}");
+    let recipes = crate::plugins::recipes::Recipes::built_in();
+    if recipes.recipe("tracker").is_some() {
+        assert!(told.contains("«recipes/tracker»"), "{told}");
+    }
 }

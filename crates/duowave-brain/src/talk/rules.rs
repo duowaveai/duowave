@@ -132,6 +132,10 @@ pub enum Heard {
     Place {
         place: String,
     },
+    /// «Открой стол кофейни» (chat.rs): the open panels go to a project's desk; only a project there is.
+    ProjectDesk {
+        name: String,
+    },
     /// «Передай эту работу Codex», «пусть дальше Claude» (`to`), «продолжи вчерашнюю работу» (none: its own system):
     /// a handoff any time (docs/plans/course-and-lessons.md, section 3).
     Hand {
@@ -283,6 +287,21 @@ impl TalkRules {
             return Some("details");
         }
         first(&rules.status, text, "thing").map(|_| "status")
+    }
+
+    /// The fast path of a new thing alone («сделай виджет курса доллара»): the face its words name, with none of
+    /// `hear`'s side effects. None: the pack's `start` rule does not take the phrase; Some(None): it does with an empty
+    /// wish (the workshop's door).
+    pub fn start_of(&self, normalized: &str, device: &str) -> Option<Option<Face>> {
+        let layer = self.layer.upgrade()?;
+        let lang = layer.lang(device);
+        let words = words_of(normalized);
+        let found = compiled(lang).start.iter().find_map(|rule| rule.captures(&words))?;
+        let ask = found.name("ask").map(|ask| ask.as_str().trim()).unwrap_or_default();
+        if ask.is_empty() {
+            return Some(None);
+        }
+        Some(Some(found.name("what").and_then(|what| face_of(pack::of(lang), what.as_str())).unwrap_or(Face::Widget)))
     }
 
     /// What the layer's rules hear in a phrase (normalized) on a device; None — not the layer's.
@@ -492,6 +511,12 @@ impl TalkRules {
             Heard::Place { place } => {
                 return Some(match layer.chat() {
                     Some(chat) => chat.open_place(&device, &place, pack),
+                    None => pack.chat.say.no_panel.to_string(),
+                });
+            }
+            Heard::ProjectDesk { name } => {
+                return Some(match layer.chat() {
+                    Some(chat) => chat.open_desk(&origin, &name, pack),
                     None => pack.chat.say.no_panel.to_string(),
                 });
             }
@@ -738,6 +763,21 @@ mod tests {
         );
         assert_eq!(hear("сделай игру"), Some(Heard::DoorOpen), "nothing to make yet: the door asks what");
         assert_eq!(hear("какая погода"), None);
+    }
+
+    /// Stage 3 of docs/plans/widgets-apps.md: «сделай приложение …» is no longer the fast path, so «Чутьё» `shape`
+    /// decides it; «сделай виджет …» still starts at once, and `start_of` reads it with no side effects.
+    #[test]
+    fn an_app_is_not_the_fast_path_and_a_widget_is() {
+        let (layer, rules) = layer_with("Испанский: слова дня");
+        assert_eq!(rules.hear("сделай приложение для заказов", "kitchen"), None);
+        assert_eq!(rules.start_of("сделай приложение для заказов", "kitchen"), None);
+        assert_eq!(rules.start_of("сделай виджет курса доллара", "kitchen"), Some(Some(Face::Widget)));
+        assert_eq!(rules.start_of("сделай игру", "kitchen"), Some(None));
+        assert_eq!(rules.start_of("сделай стол для кофейни", "kitchen"), None);
+        let before = layer.last_heard.lock().unwrap().get("cafe").cloned();
+        rules.start_of("сделай виджет курса доллара", "cafe");
+        assert_eq!(layer.last_heard.lock().unwrap().get("cafe").cloned(), before, "nothing kept");
     }
 
     #[test]

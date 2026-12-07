@@ -82,28 +82,34 @@ pub(crate) fn client() -> reqwest::Client {
         .clone()
 }
 
-/// What may pass: the panel's API, its health, the station's plugins' panel parts, the workshop's previews, its media
-/// and the windows of its MCP servers' tools — nothing else.
+/// What may pass: the panel's API, its health, the station's plugins' panel parts, the workshop's previews, its media,
+/// the windows of its MCP servers' tools and its apps' HTML windows — nothing else.
 pub fn passable(rest: &str) -> bool {
     rest == "health"
-        || ["api/v1/", "panel-plugins/", "panel-preview/", "media/", "mcp-view/"]
+        || ["api/v1/", "panel-plugins/", "panel-preview/", "media/", "mcp-view/", "app-window/"]
             .iter()
             .any(|prefix| rest.starts_with(prefix))
 }
 
-/// A window of a station's MCP server (docs/plans/mcp-apps.md): its page, by the view's random id. The panel's frame
-/// sends no key, so the id is the pass, as on the station itself. The page's content policy is the window's fence: it
+/// A window's page: of a station's MCP server (docs/plans/mcp-apps.md), by the view's random id; an app's HTML window
+/// (`app-window/<id>/<version>`) and a draft's (`panel-preview/<token>/window.html`, docs/plans/widgets-apps.md, stage
+/// 6). The panel's frame sends no key, as on the station itself. The page's content policy is the window's fence: it
 /// goes on with the page, and a page that comes without one is not served.
 pub fn window_page(rest: &str) -> bool {
     rest.starts_with("mcp-view/")
+        || rest.starts_with("app-window/")
+        || (rest.starts_with("panel-preview/") && rest.ends_with("/window.html"))
 }
 
 /// What the station serves without a key: its plugins' panel parts, the workshop's previews by their token, and a
 /// photo, a video or a sound by the media engine's key (`media/v/<key>`, gateway/media — the key is the pass). The
 /// panel's `import()`, `<link>`, `<img>` and `<video>` send no key, so these pass without the session check — from
-/// home only, on the same whitelist.
+/// home only, on the same whitelist. A window's page is not one of them: it keeps its policy (`window_page`).
 pub fn public_file(rest: &str) -> bool {
-    ["panel-plugins/", "panel-preview/", "media/v/", "media/folder/"].iter().any(|prefix| rest.starts_with(prefix))
+    !window_page(rest)
+        && ["panel-plugins/", "panel-preview/", "media/v/", "media/folder/"]
+            .iter()
+            .any(|prefix| rest.starts_with(prefix))
 }
 
 /// A plugin's call (`api/v1/packages/<id>/call/<function>`): the plugin's widgets read their data with it, so here it

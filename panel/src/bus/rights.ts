@@ -4,6 +4,7 @@
 
 import { tr } from '../i18n';
 import { byMode } from '../words';
+import { mcpRightWords } from './mcp-titles';
 
 /** Участники, которых люди знают по имени. Читаются при обращении: язык меняется без перезагрузки. `out` — что-то
  *  уходит из дома (облачный голос): строка янтарём. */
@@ -130,6 +131,9 @@ export function rightWords(name: string): { title: string; note: string; out: bo
     const bus = /^(see|listen|call|edit):(.+)$/.exec(name);
     if (!bus) return { title: name, note: '', out: false };
     const [, level, pattern] = bus;
+    // A home's MCP connection (docs/plans/widgets-apps.md, §7): its title, amber when it is reached over the internet.
+    const mcp = mcpRightWords(name);
+    if (mcp) return { title: mcp.title, note: '', out: mcp.out };
     const known = KNOWN[pattern];
     if (known) return { title: known.title, note: known.note, out: known.out ?? false };
     if (pattern.startsWith('files/')) {

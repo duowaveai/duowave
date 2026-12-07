@@ -35,6 +35,19 @@
     --k-own: var(--bar-own, #84cc16);
     --k-out: var(--bar-yandex, #f59e0b);
     --k-agent: var(--bar-agent, #8b5cf6);
+    /* Data (shell/data-colors.ts): six series and three meanings made from the theme's colours, with 3:1 against its
+       cards. A chart's first series is the accent's family. `on-series`: a letter on a series colour (an initial). The
+       fallbacks are the glass theme's, for a page without theme tokens. */
+    --k-series-1: var(--series-1, #5f9510);
+    --k-series-2: var(--series-2, #006bb4);
+    --k-series-3: var(--series-3, #924200);
+    --k-series-4: var(--series-4, #d95c81);
+    --k-series-5: var(--series-5, #6a69dd);
+    --k-series-6: var(--series-6, #007753);
+    --k-tone-up: var(--tone-up, #2f7700);
+    --k-tone-down: var(--tone-down, #b84000);
+    --k-tone-flat: var(--tone-flat, #656969);
+    --k-on-series: #ffffff;
     /* Radii */
     --k-r-pill: 999px;
     --k-r-card: 16px;
@@ -58,6 +71,16 @@
 
 html[data-theme='dark'] {
     --k-scrim: rgba(0, 0, 0, 0.56);
+    --k-series-1: var(--series-1, #6ea524);
+    --k-series-2: var(--series-2, #007dd0);
+    --k-series-3: var(--series-3, #dd5880);
+    --k-series-4: var(--series-4, #8a89ff);
+    --k-series-5: var(--series-5, #00996c);
+    --k-series-6: var(--series-6, #c45b00);
+    --k-tone-up: var(--tone-up, #47981a);
+    --k-tone-down: var(--tone-down, #e75710);
+    --k-tone-flat: var(--tone-flat, #86868a);
+    --k-on-series: #10131a;
     --k-ok: #84cc16;
     --k-warn: #f59e0b;
     --k-danger: #f87171;

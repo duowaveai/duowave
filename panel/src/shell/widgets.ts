@@ -5,15 +5,25 @@
 // дома — у центра (docs/plans/home-and-devices.md, этап 2): окно дома на компьютере (`?via=`) пишет его центру через
 // проход, под id человека, — на компьютере и на телефоне стол один. Браузер держит только копию для первой отрисовки
 // (`desk-layout-<роль>[@<центр>]`); без связи и у ключа API стол живёт в ней. Ничего не хранится — стартовый стол.
+//
+// A project has its own desk too (docs/plans/widgets-apps.md, stage 2): `project:<thread>`, one for everyone who sees
+// the project, kept the same way. It has no scene: its system cards (screens/desk-system.tsx) and the widgets put
+// there. Its writes say why (a hand move, «Расставить заново», «Вернуть как было») for the gateway's events, and the
+// live event `desk.changed` reads it again in the other panels showing it.
 
-import { useEffect, useState } from 'preact/hooks';
+import { createContext } from 'preact';
+import { useContext, useEffect, useState } from 'preact/hooks';
 
-import { ApiError, api, sessionStore } from '../api';
-import type { Health, KeptDesk } from '../api';
+import { ApiError, api, deskPath, sessionStore } from '../api';
+import type { DeskWhy, Health, KeptDesk, ThreadView, WorkView } from '../api';
 import { VIA, gw } from '../via';
-import { repairedLayout } from './desk-repair';
+import { type DeskKey, deskKeyOf, deskOfDraft, isProjectDesk, repairedLayout, threadOfDesk } from './desk-repair';
+import { withoutKey } from './pinned-model';
 import type { Role } from './role';
 import { PlacedContribution, useSlot } from './slot';
+
+export type { DeskKey };
+export { deskKeyOf, deskOfDraft, isProjectDesk, threadOfDesk };
 
 export type WidgetSize = 'small' | 'large';
 
@@ -32,6 +42,10 @@ export interface WidgetPlace {
     y: number;
     w?: number;
     h?: number;
+    /** A desk without the scene (a project's): the widget takes the whole row. */
+    full?: true;
+    /** The height a person dragged a tall widget (an app's window) to; none, its own. */
+    tall?: number;
 }
 
 export interface DeskLayout {
@@ -103,8 +117,8 @@ export function isFresh(layout: DeskLayout, key: string, now = Date.now()): bool
 }
 
 const EMPTY: DeskLayout = { v: 1, hidden: [], added: [], places: {}, order: [] };
-const layoutKey = (role: Role): string => `desk-layout-${role}${VIA ? `@${VIA}` : ''}`;
-const markKey = (role: Role): string => `desk-kept-${role}${VIA ? `@${VIA}` : ''}`;
+const layoutKey = (key: DeskKey): string => `desk-layout-${key}${VIA ? `@${VIA}` : ''}`;
+const markKey = (key: DeskKey): string => `desk-kept-${key}${VIA ? `@${VIA}` : ''}`;
 /** Правки подряд (тащат виджет, листают поле) уходят на шлюз одной записью — когда человек остановился. */
 const SAVE_AFTER = 600;
 
@@ -135,7 +149,14 @@ function parse(raw: unknown): DeskLayout | null {
     if (value.places && typeof value.places === 'object')
         for (const [id, place] of Object.entries(value.places as Record<string, Partial<Record<keyof WidgetPlace, unknown>> | null>))
             if (place && finite(place.x) && finite(place.y))
-                places[id] = { x: place.x, y: place.y, w: finite(place.w) ? place.w : undefined, h: finite(place.h) ? place.h : undefined };
+                places[id] = {
+                    x: place.x,
+                    y: place.y,
+                    w: finite(place.w) ? place.w : undefined,
+                    h: finite(place.h) ? place.h : undefined,
+                    ...(place.full === true ? { full: true as const } : {}),
+                    ...(finite(place.tall) ? { tall: place.tall } : {}),
+                };
     const pan = value.pan as { x?: unknown; y?: unknown } | null | undefined;
     const fresh: Record<string, number> = {};
     if (value.fresh && typeof value.fresh === 'object')
@@ -184,10 +205,14 @@ function starting(layout: DeskLayout): boolean {
 
 const same = (a: DeskLayout, b: DeskLayout): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
 
-const layouts = new Map<Role, DeskLayout>();
+const layouts = new Map<DeskKey, DeskLayout>();
 const listeners = new Set<() => void>();
 
-export function deskLayout(role: Role): DeskLayout {
+function notify(): void {
+    for (const listener of [...listeners]) listener();
+}
+
+export function deskLayout(role: DeskKey): DeskLayout {
     let layout = layouts.get(role);
     if (!layout) {
         layout = parse(stored(layoutKey(role))) ?? { ...EMPTY };
@@ -197,10 +222,10 @@ export function deskLayout(role: Role): DeskLayout {
 }
 
 /** Раскладку — на экран и в копию браузера. */
-function show(role: Role, next: DeskLayout): void {
+function show(role: DeskKey, next: DeskLayout): void {
     layouts.set(role, next);
     store(layoutKey(role), next);
-    for (const listener of [...listeners]) listener();
+    notify();
 }
 
 // ─── Стол на шлюзе ───────────────────────────────────────────────
@@ -217,9 +242,9 @@ interface Mark {
     seen: boolean;
 }
 
-const marks = new Map<Role, Mark>();
+const marks = new Map<DeskKey, Mark>();
 
-function markOf(role: Role): Mark {
+function markOf(role: DeskKey): Mark {
     let mark = marks.get(role);
     if (!mark) {
         const raw = stored(markKey(role)) as Partial<Mark> | null;
@@ -234,7 +259,7 @@ function markOf(role: Role): Mark {
     return mark;
 }
 
-function setMark(role: Role, mark: Mark): void {
+function setMark(role: DeskKey, mark: Mark): void {
     marks.set(role, mark);
     store(markKey(role), mark);
 }
@@ -264,30 +289,45 @@ interface Sync {
     flushed?: DeskLayout;
     /** Сколько ответов записей учтено в отметке: по нему видно, что ответ пришёл не по порядку (wrote). */
     answers: number;
+    /** Why the waiting edit is written (for the gateway's events): cleared by a write that went through. */
+    why: DeskWhy | null;
+    /** A project desk the gateway refused: 404 (no such project for this person), 400 (over 64 KB), 403. */
+    refusal: number | null;
 }
 
-const syncs = new Map<Role, Sync>();
+const syncs = new Map<DeskKey, Sync>();
+
+const WHY_RANK: Record<DeskWhy['kind'], number> = { move: 0, reset: 1, restore: 2 };
+
+/** Two reasons for one write: «Вернуть как было» beats «Расставить заново», which beats a move; moves add up. */
+function mergeWhy(a: DeskWhy | null, b: DeskWhy | null | undefined): DeskWhy | null {
+    if (!b) return a;
+    if (!a) return b;
+    if (WHY_RANK[a.kind] !== WHY_RANK[b.kind]) return WHY_RANK[a.kind] > WHY_RANK[b.kind] ? a : b;
+    if (a.kind !== 'move') return a;
+    return { kind: 'move', widgets: [...new Set([...(a.widgets ?? []), ...(b.widgets ?? [])])] };
+}
 
 /** Сверка для этого входа; null — стол живёт только в этом браузере (вход не выполнен). */
-function syncOf(role: Role): Sync | null {
+function syncOf(role: DeskKey): Sync | null {
     const token = sessionStore.get()?.token;
     if (!token) return null;
     let sync = syncs.get(role);
     if (!sync || sync.token !== token) {
         if (sync) window.clearTimeout(sync.timer);
-        sync = { token, read: false, reading: false, writing: false, refused: false, queued: [], backoff: 0, answers: 0 };
+        sync = { token, read: false, reading: false, writing: false, refused: false, queued: [], backoff: 0, answers: 0, why: null, refusal: null };
         syncs.set(role, sync);
     }
     return sync;
 }
 
-const live = (role: Role, sync: Sync): boolean => syncs.get(role) === sync;
+const live = (role: DeskKey, sync: Sync): boolean => syncs.get(role) === sync;
 
 /**
  * Стол роли со шлюза: при входе, при смене роли и когда вкладку снова показали. Пока своя правка не дошла до шлюза,
  * перечитывать нечего — своя новее.
  */
-function pull(role: Role): void {
+function pull(role: DeskKey): void {
     const sync = syncOf(role);
     if (!sync || sync.refused || sync.reading) return;
     if (sync.read && (sync.writing || sync.timer !== undefined || markOf(role).pending)) return;
@@ -311,7 +351,7 @@ function pull(role: Role): void {
 }
 
 /** Стол со шлюза пришёл: чей новее — свой, не дошедший до шлюза, или тот, что там. */
-function settle(role: Role, sync: Sync, kept: KeptDesk<unknown>): void {
+function settle(role: DeskKey, sync: Sync, kept: KeptDesk<unknown>): void {
     const local = deskLayout(role);
     const mark = markOf(role);
     const theirs = parse(kept.layout);
@@ -334,12 +374,14 @@ function settle(role: Role, sync: Sync, kept: KeptDesk<unknown>): void {
         send = !same(next, base);
     }
     setMark(role, { at: kept.at, pending: send, who: whoAmI(), seen: true });
+    // Nothing goes to the gateway: the reason of edits that changed nothing is moot.
+    if (!send) sync.why = null;
     if (!same(next, local)) show(role, next);
     if (send) schedule(role, 0);
 }
 
 /** Записать стол на шлюз через `delay` мс: правки подряд уходят одной записью. */
-function schedule(role: Role, delay = SAVE_AFTER): void {
+function schedule(role: DeskKey, delay = SAVE_AFTER): void {
     const sync = syncOf(role);
     if (!sync || sync.refused || !sync.read) return;
     window.clearTimeout(sync.timer);
@@ -358,7 +400,7 @@ function schedule(role: Role, delay = SAVE_AFTER): void {
  * времени, которое он поставил раньше (часы шагнули назад, колонка ещё не сверила их после загрузки), — и тогда каждый
  * ответ казался бы старым, а запись уходила бы снова и снова.
  */
-function wrote(role: Role, sync: Sync, before: number, at: string | null, layout: DeskLayout): void {
+function wrote(role: DeskKey, sync: Sync, before: number, at: string | null, layout: DeskLayout): void {
     const mark = markOf(role);
     if (sync.answers !== before && at !== null && mark.at !== null && Date.parse(at) < Date.parse(mark.at)) return;
     sync.answers += 1;
@@ -369,22 +411,28 @@ function wrote(role: Role, sync: Sync, before: number, at: string | null, layout
  * Стол — на шлюз целиком. Стартовый там не хранится: шлюз его забывает (api.resetDesk), и везде — стартовый. Пока стол
  * читают, запись ждёт: правки этого времени лягут поверх прочитанного, и запись уйдёт после сверки (settle).
  */
-async function push(role: Role, sync: Sync): Promise<void> {
+async function push(role: DeskKey, sync: Sync): Promise<void> {
     if (!live(role, sync) || sync.refused || sync.reading || sync.writing || !markOf(role).pending) return;
     const layout = deskLayout(role);
     // Правки, что ждали прочитанного стола (а чтение сорвалось), уходят в нём же: накладывать их больше не на что.
     sync.queued.length = 0;
     sync.writing = true;
     const before = sync.answers;
+    const why = sync.why;
+    sync.why = null;
     try {
         let at: string | null = null;
-        if (starting(layout)) await api.resetDesk(role);
-        else at = (await api.saveDesk(role, layout)).at;
+        if (starting(layout)) await api.resetDesk(role, why);
+        else at = (await api.saveDesk(role, layout, why)).at;
         if (!live(role, sync)) return;
         sync.backoff = 0;
         wrote(role, sync, before, at, layout);
     } catch (error) {
-        if (live(role, sync)) failed(role, sync, error);
+        if (live(role, sync)) {
+            // Not written: the reason waits for the next write.
+            sync.why = mergeWhy(why, sync.why);
+            failed(role, sync, error);
+        }
         return;
     } finally {
         sync.writing = false;
@@ -396,12 +444,17 @@ async function push(role: Role, sync: Sync): Promise<void> {
  * Шлюз не принял или не ответил. Отказ (4xx) — стол живёт в этом браузере, тихо; нет связи или шлюз занят — повтор
  * позже, всё дольше, а правка ждёт в копии браузера.
  */
-function failed(role: Role, sync: Sync, error: unknown): void {
+function failed(role: DeskKey, sync: Sync, error: unknown): void {
     const status = error instanceof ApiError ? error.status : 0;
     window.clearTimeout(sync.timer);
     sync.timer = undefined;
     if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
         sync.refused = true;
+        // A personal desk lives on in this browser, quietly. A project's desk says so: no such project, too big.
+        if (isProjectDesk(role)) {
+            sync.refusal = status;
+            notify();
+        }
         return;
     }
     sync.backoff = Math.min(sync.backoff ? sync.backoff * 2 : 5_000, 120_000);
@@ -426,18 +479,24 @@ function flush(): void {
         sync.flushed = layout;
         const remove = starting(layout);
         const before = sync.answers;
-        void fetch(gw(`/api/v1/desk/${role}`), {
+        const why = sync.why;
+        sync.why = null;
+        const unsent = () => {
+            if (live(role, sync)) sync.why = mergeWhy(why, sync.why);
+        };
+        void fetch(gw(deskPath(role, why)), {
             method: remove ? 'DELETE' : 'PUT',
             keepalive: true,
             headers: { Accept: 'application/json', Authorization: `Bearer ${sync.token}`, ...(remove ? {} : { 'Content-Type': 'application/json' }) },
             body: remove ? undefined : JSON.stringify(layout),
         })
             .then(async (response) => {
-                if (!response.ok || !live(role, sync)) return;
+                if (!response.ok) return unsent();
+                if (!live(role, sync)) return;
                 const at = remove ? null : (((await response.json()) as { message?: { at?: string } | null }).message?.at ?? null);
                 wrote(role, sync, before, at, layout);
             })
-            .catch(() => undefined);
+            .catch(unsent);
     }
 }
 
@@ -445,7 +504,7 @@ function flush(): void {
  * Вкладку снова показали или вернулась связь: своя правка, что ждёт, — на шлюз сейчас; нет её — стол со шлюза: его
  * могли поменять в другом браузере.
  */
-function resume(role: Role): void {
+function resume(role: DeskKey): void {
     const sync = syncOf(role);
     if (!sync || sync.refused) return;
     sync.backoff = 0;
@@ -471,7 +530,7 @@ if (typeof window !== 'undefined') {
  * Правка стола: сразу — на экран и в копию браузера, потом — на шлюз. Правка стола по новому стартовому набору ставит
  * ему отметку `start: 2`: иначе изменённый стол без неё жил бы по прежнему набору.
  */
-function update(role: Role, edit: (layout: DeskLayout) => DeskLayout, delay = SAVE_AFTER): void {
+function update(role: DeskKey, edit: (layout: DeskLayout) => DeskLayout, delay = SAVE_AFTER, why?: DeskWhy): void {
     const change = (layout: DeskLayout): DeskLayout => {
         const next = edit(layout);
         return next.start === 2 || oldDesk(layout) || same(next, layout) ? next : { ...next, start: 2 };
@@ -483,6 +542,7 @@ function update(role: Role, edit: (layout: DeskLayout) => DeskLayout, delay = SA
     const sync = syncOf(role);
     if (!sync || sync.refused) return;
     setMark(role, { ...markOf(role), pending: true, who: whoAmI() });
+    sync.why = mergeWhy(sync.why, why);
     if (sync.read && !sync.reading) {
         schedule(role, delay);
         return;
@@ -498,9 +558,12 @@ function update(role: Role, edit: (layout: DeskLayout) => DeskLayout, delay = SA
  * Стоит ли виджет на столе: убранный — нет, поставленный — да; остальные — по стартовому набору стола: прежнему у
  * столов, которые меняли раньше, новому (только встроенные с `start`) — у остальных.
  */
-export function onDesk(widget: DeskWidget, layout: DeskLayout): boolean {
+export function onDesk(widget: DeskWidget, layout: DeskLayout, desk?: DeskKey): boolean {
     if (layout.hidden.includes(widget.key)) return false;
     if (layout.added.includes(widget.key)) return true;
+    // A project's desk starts with the system cards only (`project`): no old set, no scene's start set.
+    if (desk && isProjectDesk(desk)) return widget.plugin === 'core' && !!widget.project;
+    if (widget.project === 'only') return false;
     return oldDesk(layout) ? widget.initial : widget.plugin === 'core' && !!widget.start;
 }
 
@@ -509,7 +572,7 @@ export interface DeskActions {
     hide: (id: string) => void;
     /** Поставить на стол из «+». */
     add: (id: string) => void;
-    /** Место на свободном столе. */
+    /** Место на свободном столе: moved by hand (dragged, made wider or narrower). */
     place: (id: string, place: WidgetPlace) => void;
     /** Места сразу у нескольких: стол дал новым места или отодвинул выросшим соседей. */
     places: (places: Record<string, WidgetPlace>) => void;
@@ -519,10 +582,17 @@ export interface DeskActions {
     /** Закрепить свободный стол или открепить. */
     lock: (on: boolean) => void;
     /**
-     * Расставить заново: места, порядок и вид — как сначала, убранное и поставленное остаются. Остался стартовый стол —
-     * шлюз хранимый забывает (api.resetDesk), иначе хранит остаток. На шлюз — сразу.
+     * Расставить заново: места и вид — как сначала, порядок — `order` (by kind, shell/desk-order.ts), убранное и
+     * поставленное остаются. Остался стартовый стол — шлюз хранимый забывает (api.resetDesk), иначе хранит остаток. На
+     * шлюз — сразу.
      */
-    reset: () => void;
+    reset: (order?: string[]) => void;
+    /** A desk without the scene: full width (`on`) at this place, or back to a column's width. On the gateway at once. */
+    full: (id: string, on: boolean, place: WidgetPlace) => void;
+    /** «Расставить заново» on a desk without the scene: these places and this order, all at once. */
+    relayout: (places: Record<string, WidgetPlace>, order: string[]) => void;
+    /** «Вернуть как было»: the desk as before the rearrange; what came since keeps its place. */
+    restore: (before: DeskBefore) => void;
     /** Посадка из «Примерки»: на стол, на это место (на свободном столе), с меткой «новый» на сутки. На шлюз — сразу. */
     land: (id: string, place?: WidgetPlace) => void;
     /** Ярлыки стола — весь список по порядку (docs/plans/menu-scheme.md). На шлюз — сразу. */
@@ -533,13 +603,29 @@ export interface DeskActions {
     offer: (id: string) => void;
     /** Раскладка, починенная целиком (repairedLayout). На шлюз — сразу. */
     repair: (widgets: DeskWidget[]) => void;
+    /**
+     * A widget that is gone for good (a pinned card taken off or deleted, docs/plans/widgets-apps.md, §9): out of the
+     * layout entirely, its place free, nothing for «+». On the gateway at once.
+     */
+    forget: (id: string) => void;
 }
 
 
 export { repairedLayout };
 
-export function deskActions(role: Role): DeskActions {
-    const change = (next: (layout: DeskLayout) => DeskLayout, delay?: number) => update(role, next, delay);
+/** The desk as it was when «Расставить заново» was pressed: for «Вернуть как было». */
+export interface DeskBefore {
+    places: Record<string, WidgetPlace>;
+    order: string[];
+    zoom?: number;
+    pan?: { x: number; y: number };
+    /** The widgets on the desk then: a place of one that came later is kept. */
+    shown: string[];
+}
+
+export function deskActions(role: DeskKey): DeskActions {
+    const change = (next: (layout: DeskLayout) => DeskLayout, delay?: number, why?: DeskWhy) => update(role, next, delay, why);
+    const project = isProjectDesk(role);
     return {
         hide: (id) =>
             change((layout) => ({
@@ -554,7 +640,7 @@ export function deskActions(role: Role): DeskActions {
                 hidden: layout.hidden.filter((entry) => entry !== id),
                 added: [...layout.added.filter((entry) => entry !== id), id],
             })),
-        place: (id, place) => change((layout) => ({ ...layout, places: { ...layout.places, [id]: place } })),
+        place: (id, place) => change((layout) => ({ ...layout, places: { ...layout.places, [id]: place } }), undefined, { kind: 'move', widgets: [id] }),
         places: (places) => change((layout) => ({ ...layout, places: { ...layout.places, ...places } })),
         move: (id, step, visible) =>
             change((layout) => {
@@ -567,7 +653,25 @@ export function deskActions(role: Role): DeskActions {
             }),
         view: (zoom, pan) => change((layout) => ({ ...layout, zoom, pan })),
         lock: (on) => change((layout) => ({ ...layout, locked: on ? true : undefined }), 0),
-        reset: () => change((layout) => ({ ...layout, places: {}, order: [], zoom: undefined, pan: undefined }), 0),
+        reset: (order) => change((layout) => ({ ...layout, places: {}, order: order ?? [], zoom: undefined, pan: undefined }), 0, { kind: 'reset' }),
+        full: (id, on, place) =>
+            change((layout) => ({ ...layout, places: { ...layout.places, [id]: on ? { ...place, full: true } : { x: place.x, y: place.y, w: undefined } } }), 0),
+        relayout: (places, order) => change((layout) => ({ ...layout, places, order }), 0, { kind: 'reset' }),
+        restore: (before) =>
+            change(
+                (layout) => {
+                    const since = Object.fromEntries(Object.entries(layout.places).filter(([key]) => !before.shown.includes(key)));
+                    return {
+                        ...layout,
+                        places: { ...since, ...before.places },
+                        order: before.order,
+                        // A project's desk keeps no view: everyone opens it at its top.
+                        ...(project ? {} : { zoom: before.zoom, pan: before.pan }),
+                    };
+                },
+                0,
+                { kind: 'restore' },
+            ),
         land: (id, place) =>
             change(
                 (layout) => ({
@@ -588,6 +692,7 @@ export function deskActions(role: Role): DeskActions {
             }, 0),
         shortcutsBar: (on) => change((layout) => ({ ...layout, shortcutsBar: on || undefined }), 0),
         repair: (widgets) => change((layout) => repairedLayout(layout, widgets) ?? layout, 0),
+        forget: (id) => change((layout) => withoutKey(layout, id), 0),
         offer: (id) =>
             change((layout) => {
                 if (layout.offered?.includes(id)) return layout;
@@ -602,7 +707,7 @@ export function deskActions(role: Role): DeskActions {
 }
 
 /** Раскладка стола роли — с перерисовкой, когда её меняют здесь, в «+» или она пришла со шлюза. */
-export function useDeskLayout(role: Role): [DeskLayout, DeskActions] {
+export function useDeskLayout(role: DeskKey): [DeskLayout, DeskActions] {
     const [, rerender] = useState(0);
     useEffect(() => {
         const update = () => rerender((n) => n + 1);
@@ -620,19 +725,27 @@ export function useDeskLayout(role: Role): [DeskLayout, DeskActions] {
  * Виджеты, которые видит этот вход в этой роли: `desk.widgets` и карточки `home.cards` (большие, в своей рамке).
  * Встроенные стоят на столе сразу; виджеты плагинов — если плагин так сказал, иначе их ставят из «+».
  */
-export function useWidgets(role: Role, health: Health | null): DeskWidget[] {
-    const desk = useSlot('desk.widgets');
+export function useWidgets(role: Role, health: Health | null, desk?: DeskKey): DeskWidget[] {
+    const slot = useSlot('desk.widgets');
     const cards = useSlot('home.cards');
     const widgets: DeskWidget[] = [
-        ...desk.map((entry) => ({ ...entry, size: entry.size ?? 'small', initial: entry.initial ?? entry.plugin === 'core' })),
+        ...slot.map((entry) => ({ ...entry, size: entry.size ?? 'small', initial: entry.initial ?? entry.plugin === 'core' })),
         ...cards.map((entry) => ({ ...entry, size: 'large' as const, initial: entry.initial ?? true, bare: entry.bare ?? true })),
     ];
-    return widgets.filter((widget) => (!widget.roles || widget.roles.includes(role)) && (!widget.available || widget.available(health)));
+    // A project's desk has no scene: nothing that stands under it (the showcase). Cards only for projects stay off a
+    // personal desk and its «+».
+    const project = !!desk && isProjectDesk(desk);
+    return widgets.filter(
+        (widget) =>
+            (!widget.roles || widget.roles.includes(role)) &&
+            (!widget.available || widget.available(health)) &&
+            (project ? !widget.under : widget.project !== 'only'),
+    );
 }
 
 /** Виджеты на столе по порядку: переставленные руками — как их поставили, остальные — по порядку вкладов. */
-export function orderedOnDesk(widgets: DeskWidget[], layout: DeskLayout): DeskWidget[] {
-    const shown = widgets.filter((widget) => onDesk(widget, layout));
+export function orderedOnDesk(widgets: DeskWidget[], layout: DeskLayout, desk?: DeskKey): DeskWidget[] {
+    const shown = widgets.filter((widget) => onDesk(widget, layout, desk));
     // Не переставленные руками — по порядку вкладов, но те, что прячутся, пока пусты (`hideWhileEmpty`), — после
     // остальных: появившись, такой встаёт в конец своего столбца или ленты и никого не сдвигает.
     const rank = (widget: DeskWidget): number => {
@@ -640,4 +753,79 @@ export function orderedOnDesk(widgets: DeskWidget[], layout: DeskLayout): DeskWi
         return at >= 0 ? at : layout.order.length + (widget.hideWhileEmpty ? shown.length : 0) + shown.indexOf(widget);
     };
     return [...shown].sort((a, b) => rank(a) - rank(b));
+}
+
+/** The desk refused by the gateway (a project's only): 404, 400, 403; null while it is not. */
+export function useDeskRefusal(key: DeskKey): number | null {
+    const [, rerender] = useState(0);
+    useEffect(() => {
+        const update = () => rerender((n) => n + 1);
+        listeners.add(update);
+        return () => {
+            listeners.delete(update);
+        };
+    }, []);
+    return syncs.get(key)?.refusal ?? null;
+}
+
+/**
+ * The live channel (app.tsx): `desk.changed` names a project desk written elsewhere (its subject is the key, its change
+ * the new time, or empty after a delete): this panel reads it again, unless that write is the one it knows. After
+ * `hello` (the channel opened again) every project desk is read again: a change may have been missed.
+ */
+export function noteDeskChange(name: string, subject?: string | null, change?: string | null): void {
+    if (name === 'desk.changed') {
+        const key = subject as DeskKey | null | undefined;
+        if (!key || !syncs.has(key)) return;
+        if (markOf(key).at !== (change || null)) resume(key);
+        return;
+    }
+    if (name === 'hello') for (const key of [...syncs.keys()]) if (isProjectDesk(key)) resume(key);
+}
+
+// ─── The desk on screen ──────────────────────────────────────────
+
+/** The desk on screen now (DeskScreen sets it): «+» puts there, the fitting lands at the tile there. */
+let shown: DeskKey | null = null;
+const shownListeners = new Set<() => void>();
+
+export function setShownDesk(key: DeskKey | null): void {
+    if (shown === key) return;
+    shown = key;
+    for (const listener of [...shownListeners]) listener();
+}
+
+export function shownDesk(): DeskKey | null {
+    return shown;
+}
+
+/** The desk on screen, else the role's own. */
+export function useShownDesk(role: Role): DeskKey {
+    const [, rerender] = useState(0);
+    useEffect(() => {
+        const update = () => rerender((n) => n + 1);
+        shownListeners.add(update);
+        return () => {
+            shownListeners.delete(update);
+        };
+    }, []);
+    return shown ?? role;
+}
+
+/**
+ * What a desk shows besides its layout (DeskScreen provides it): its project, and the project's works, read once for
+ * the top line and the system cards. A personal desk has no thread and no works.
+ */
+export interface DeskContextValue {
+    key: DeskKey;
+    thread: ThreadView | null;
+    works: WorkView[] | null;
+    worksProblem: string | null;
+    reread: () => void;
+}
+
+export const DeskContext = createContext<DeskContextValue | null>(null);
+
+export function useDeskContext(): DeskContextValue | null {
+    return useContext(DeskContext);
 }

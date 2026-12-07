@@ -158,3 +158,75 @@ export function underTop(base: number, half: number, rects: Rect[], gap: number)
     for (const rect of rects) if (rect.x < half && rect.x + rect.w > -half && rect.y < base && rect.y + rect.h + gap > top) top = rect.y + rect.h + gap;
     return top;
 }
+
+// ─── A desk without the scene: a project's (docs/plans/widgets-apps.md, stage 2) ────────────────────────────────
+
+/** The width of a column of widgets, and the gap between columns. */
+export const COLUMN_WIDTH = 300;
+export const COLUMN_GAP = 40;
+
+/**
+ * A full-width widget takes a whole row: for laying out it is this wide each way, so nothing stands beside it and
+ * whatever lies on it moves down. It does not depend on the screen: two people with different screens agree.
+ */
+export const FULL_REACH = 100_000;
+
+export interface WideGrid {
+    /** Left edges of the columns, left to right. */
+    columns: number[];
+    /** The left edge of the first column: where a full-width widget starts. */
+    left: number;
+    /** From the first column's left edge to the last one's right edge: a full-width widget's width. */
+    total: number;
+    width: number;
+}
+
+/**
+ * Columns across the window, centred on the desk's middle: as many as fit between the margins, 1 to 6. `viewW` is the
+ * window's width at zoom 1.
+ */
+export function wideColumns(viewW: number, width = COLUMN_WIDTH, gap = COLUMN_GAP, margin = 24): WideGrid {
+    const n = Math.min(6, Math.max(1, Math.floor((viewW - 2 * margin + gap) / (width + gap))));
+    const total = n * width + (n - 1) * gap;
+    const left = -Math.round(total / 2);
+    return { columns: Array.from({ length: n }, (_, i) => left + i * (width + gap)), left, total, width };
+}
+
+/** A widget for «Расставить заново» on a desk without the scene: its height now (0: hidden while empty). */
+export interface DashItem {
+    key: string;
+    full?: boolean;
+    height?: number;
+}
+
+export interface DashPlace {
+    x: number;
+    y: number;
+    h: number;
+    full?: true;
+}
+
+/**
+ * Lay a desk out again as a dashboard, in the given order: each widget into the shortest column (the leftmost on a
+ * tie), at its bottom, its own width dropped; a full-width widget below everything so far, on a row of its own. A
+ * widget hidden while empty is skipped: it takes a free place when it shows up. An unknown height counts as `guess`.
+ */
+export function dashboard(items: readonly DashItem[], grid: WideGrid, top: number, gap: number, guess: number): Record<string, DashPlace> {
+    const bottoms = grid.columns.map(() => top);
+    const places: Record<string, DashPlace> = {};
+    for (const item of items) {
+        if (item.height === 0) continue;
+        const h = Math.round(item.height ?? guess);
+        if (item.full) {
+            const y = Math.max(...bottoms);
+            places[item.key] = { x: grid.left, y, h, full: true };
+            bottoms.fill(y + h + gap);
+            continue;
+        }
+        let at = 0;
+        for (let i = 1; i < bottoms.length; i++) if (bottoms[i] < bottoms[at]) at = i;
+        places[item.key] = { x: grid.columns[at], y: bottoms[at], h };
+        bottoms[at] += h + gap;
+    }
+    return places;
+}

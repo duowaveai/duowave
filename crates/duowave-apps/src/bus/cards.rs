@@ -13,6 +13,16 @@
 //! Two parts came with the agents' cards (docs/plans/own-agent/result-cards.md, «New card parts»), for everyone: `items`,
 //! the things found — films, goods, tickets — each a row with its picture, its link and one button, and `file`, a file
 //! of the home's folders that the computer opens with its own program or that goes into «Документы» as a copy.
+//!
+//! Kit 2 (docs/plans/widgets-apps.md, §1) took the landing's desks apart: `series` (named series over time with the
+//! previous period, in tabs), `donut` (shares in a ring), `feed` (who said what, when), rows with a person's initial,
+//! two actions or a switch, things with progress and two buttons, and a `tone` on `line` and `bars`. A tone is a
+//! meaning (`up` good, `down` bad, `flat` neutral), never a colour: the colours are the theme's.
+//!
+//! A field that is no part is what a builder asked of the kit and did not find (`missing`): the Workshop writes each as
+//! the event `kit.missing`, and the parts asked for most join the kit.
+use std::ops::RangeInclusive;
+
 use serde_json::{Map, Value};
 
 /// The parts a card may have, with what each is for: the workshop's agent reads this list.
@@ -20,8 +30,19 @@ pub const PARTS: &[(&str, &str)] = &[
     ("big", "крупное число или слово: «92,40 ₽», «+7°»"),
     ("delta", "изменение: {text, tone: up|down|flat}"),
     ("cap", "подпись под числом"),
-    ("line", "линия: {points: [числа], area?: true} — до 200 точек"),
-    ("bars", "столбики: {points: [числа], labels?: [строки]} — до 60"),
+    (
+        "line",
+        "линия: {points: [числа], area?: true, tone?: up|down|flat} — до 200 точек; цвет из темы, tone — только когда \
+цвет что-то значит",
+    ),
+    ("bars", "столбики: {points: [числа], labels?: [строки], tone?: up|down|flat} — до 60"),
+    (
+        "series",
+        "ряды во времени: {kind?: line|bars|stacked, unit?: «₽», labels?: [строки], lines: [{name, points: [числа], \
+previous?: [числа] — прошлый период пунктиром, tone?: up|down|flat}] — 1–4} или вместо labels и lines tabs: [{name, \
+labels?, lines}] — 2–3 вкладки; точек до 200 у line, до 60 у bars и stacked; у stacked нет previous; значение \
+видно под пальцем",
+    ),
     ("tiles", "плитки: [{label, value}] — до 8, как дни погоды"),
     ("picture", "картинка: из своей папки {name} или из папки дома по связи {address: files/…}, caption?"),
     (
@@ -32,11 +53,23 @@ pub const PARTS: &[(&str, &str)] = &[
     ("clocks", "часы: [{label, offset: минуты от UTC}] — до 6, тикают в пульте"),
     ("rings", "кольца с отсчётом: [{label, endsAt: время ISO, total?: секунды}] — до 6"),
     ("shares", "полоса долей: {parts: [{label, value}]} — до 6"),
-    ("rows", "строки: [{text, value?, time?, delta?, mark?, tap?, with?}] — до 50"),
+    ("donut", "кольцо долей: {parts: [{label, value: число от 0, tone?}] — 1–6, value?: крупно в середине, text?: подпись под ним}"),
+    (
+        "rows",
+        "строки: [{text, value?, time?, delta?, mark?, who?: имя — кружок с первой буквой, actions?: [{text, tap: \
+функция, with?, tone?: main|danger}] — до 2 кнопок в конце строки, или toggle?: {on, tap: функция, with?} — \
+переключатель, tap?, with?}] — до 50",
+    ),
+    (
+        "feed",
+        "лента: [{who, text, time?, picture?: {name} или {address: files/…}, count?: целое от 0, tap?: функция, with?}] — \
+до 20, как новости команды",
+    ),
     (
         "items",
         "вещи с картинкой и ссылкой: [{title, sub?, value?, picture?: {name} или {address: files/…}, link?: https://…, \
-button?: {text, tap: функция, with?}}] — до 10, как фильмы, товары, билеты",
+progress?: 0…1, button?: {text, tap: функция, with?} или buttons?: [{text, tap, with?}] — до 2}] — до 10, как фильмы, \
+товары, билеты, заказы",
     ),
     ("file", "файл из папок дома, его открывают на компьютере и кладут в «Документы»: {address: files/…, title?, size?: байты}"),
     ("progress", "полоска: {value: 0…1, text?}"),
@@ -53,20 +86,21 @@ button?: {text, tap: функция, with?}}] — до 10, как фильмы, 
     ),
 ];
 
-/// The living scenes behind a card (`look.scene`), drawn by the panel, with what each suits.
+/// The living scenes behind a card (`look.scene`), drawn by the panel, each with what it shows. A hint says what is
+/// drawn, never which topic a scene suits: the look starts from the task (docs/plans/widgets-apps.md, §2).
 pub const SCENES: &[(&str, &str)] = &[
-    ("sun", "солнце с лучами и бликами — ясно, утро, лето, хорошие новости"),
-    ("clouds", "плывущие облака — облачно, спокойно"),
-    ("rain", "дождь"),
-    ("storm", "гроза: ливень и вспышки молний"),
-    ("snow", "снег"),
-    ("fog", "туман"),
-    ("stars", "мерцающие звёзды и падающая — ночь, вечер, сон"),
-    ("aurora", "северное сияние — музыка, отдых, медитация"),
-    ("waves", "волны — звук, радио, море, ровный поток"),
-    ("bubbles", "всплывающие пузырьки — покупки, вода, лёгкие списки"),
-    ("sparkles", "искры — деньги, награды, праздник"),
-    ("grid", "неоновая сетка и закат — ретро, аркада, техника; когда неон к месту"),
+    ("sun", "солнце с лучами и бликами"),
+    ("clouds", "плывущие облака"),
+    ("rain", "капли дождя"),
+    ("storm", "ливень и вспышки молний"),
+    ("snow", "падающий снег"),
+    ("fog", "плывущий туман"),
+    ("stars", "мерцающие звёзды и падающая звезда"),
+    ("aurora", "переливы северного сияния"),
+    ("waves", "бегущие волны"),
+    ("bubbles", "всплывающие пузырьки"),
+    ("sparkles", "вспыхивающие искры"),
+    ("grid", "неоновая сетка и закат"),
 ];
 
 /// `#rgb` or `#rrggbb`.
@@ -180,8 +214,253 @@ fn function_ok(value: &Value) -> bool {
     value.as_str().is_some_and(crate::plugins::manifest::identifier)
 }
 
+/// A meaning of data, drawn in the theme's colours: good (`up`), bad (`down`), neutral (`flat`).
+fn tone_ok(value: &Value) -> bool {
+    matches!(value.as_str(), Some("up" | "down" | "flat"))
+}
+
+fn tones_said() -> String {
+    crate::tr!("up, down или flat")
+}
+
+/// A list of `most` numbers at most.
+fn numbers_ok(value: &Value, most: usize) -> bool {
+    value.as_array().is_some_and(|numbers| numbers.len() <= most && numbers.iter().all(Value::is_number))
+}
+
+/// The labels under a chart: `most` at most, each a short string.
+fn labels_ok(value: &Value, most: usize) -> bool {
+    value
+        .as_array()
+        .is_some_and(|labels| labels.len() <= most && labels.iter().all(|label| text_ok(label, SERIES_LABEL_MOST)))
+}
+
+fn labels_said(most: usize) -> String {
+    crate::tr!("до {max} подписей, каждая до {chars} знаков", max = most, chars = SERIES_LABEL_MOST)
+}
+
+/// A switch: `{on, tap, with?}`; the tap gets `{on, ...with}`.
+fn switch_ok(value: &Value) -> bool {
+    value.get("on").is_some_and(Value::is_boolean) && value.get("tap").is_some_and(function_ok)
+}
+
+/// The most points of a line (`line`, `series` of kind line) and of bars (`bars`, `series` of kind bars or stacked).
+const LINE_POINTS_MOST: usize = 200;
+const BARS_POINTS_MOST: usize = 60;
+/// How many named series one set of `series` has, and how many sets its tabs switch.
+const SERIES_LINES: RangeInclusive<usize> = 1..=4;
+const SERIES_TABS: RangeInclusive<usize> = 2..=3;
+/// The longest name of a series, of a tab, of an x label and of the unit, in characters.
+const SERIES_NAME_MOST: usize = 40;
+const SERIES_TAB_MOST: usize = 20;
+const SERIES_LABEL_MOST: usize = 20;
+const SERIES_UNIT_MOST: usize = 12;
+
+/// What is wrong with a card's `series`, the first thing found, in words for the builder; None — the panel draws it.
+fn series_problem(series: &Value) -> Option<String> {
+    let Some(fields) = series.as_object() else {
+        return Some(crate::tr!(
+            "series: {kind?, unit?, labels?, lines: [{name, points, previous?, tone?}]} или {kind?, unit?, tabs: [{name, labels?, lines}]}"
+        ));
+    };
+    let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
+    let kind = given("kind").map_or(Some("line"), Value::as_str);
+    let most = match kind {
+        Some("line") => LINE_POINTS_MOST,
+        Some("bars" | "stacked") => BARS_POINTS_MOST,
+        _ => return Some(crate::tr!("series.kind: line, bars или stacked")),
+    };
+    let stacked = kind == Some("stacked");
+    if given("unit").is_some_and(|unit| !text_ok(unit, SERIES_UNIT_MOST)) {
+        return Some(format!("series.unit: {}", crate::tr!("строка до {max} знаков", max = SERIES_UNIT_MOST)));
+    }
+    match (given("lines"), given("tabs")) {
+        (Some(lines), None) => {
+            if given("labels").is_some_and(|labels| !labels_ok(labels, most)) {
+                return Some(format!("series.labels: {}", labels_said(most)));
+            }
+            lines_problem(lines, most, stacked).map(|why| format!("series.lines{why}"))
+        }
+        (None, Some(tabs)) => {
+            // The labels belong to a set: with tabs, each tab has its own.
+            if given("labels").is_some() {
+                return Some(crate::tr!("series.labels: у вкладок свои labels"));
+            }
+            let Some(tabs) = tabs.as_array().filter(|tabs| SERIES_TABS.contains(&tabs.len())) else {
+                return Some(crate::tr!("series.tabs: 2–3 вкладки {name, labels?, lines}"));
+            };
+            tabs.iter().enumerate().find_map(|(index, tab)| {
+                let given = |name: &str| tab.get(name).filter(|value| !value.is_null());
+                if !given("name").is_some_and(|name| words_ok(name, SERIES_TAB_MOST)) {
+                    let why = crate::tr!("нужна строка до {max} знаков", max = SERIES_TAB_MOST);
+                    return Some(format!("series.tabs[{index}].name: {why}"));
+                }
+                if given("labels").is_some_and(|labels| !labels_ok(labels, most)) {
+                    return Some(format!("series.tabs[{index}].labels: {}", labels_said(most)));
+                }
+                match given("lines") {
+                    Some(lines) => {
+                        lines_problem(lines, most, stacked).map(|why| format!("series.tabs[{index}].lines{why}"))
+                    }
+                    None => Some(format!("series.tabs[{index}].lines: {}", lines_said())),
+                }
+            })
+        }
+        _ => Some(crate::tr!("series: нужно что-то одно, lines или tabs")),
+    }
+}
+
+fn lines_said() -> String {
+    crate::tr!("1–4 ряда {name, points, previous?, tone?}")
+}
+
+/// What is wrong with the named series of one set: the place after `lines` and why («[1].points: до 60 чисел»).
+fn lines_problem(lines: &Value, most: usize, stacked: bool) -> Option<String> {
+    let Some(lines) = lines.as_array().filter(|lines| SERIES_LINES.contains(&lines.len())) else {
+        return Some(format!(": {}", lines_said()));
+    };
+    lines.iter().enumerate().find_map(|(index, line)| {
+        if !line.is_object() {
+            return Some(format!("[{index}]: {}", lines_said()));
+        }
+        let given = |name: &str| line.get(name).filter(|value| !value.is_null());
+        let numbers = || crate::tr!("до {max} чисел", max = most);
+        if !given("name").is_some_and(|name| words_ok(name, SERIES_NAME_MOST)) {
+            return Some(format!(
+                "[{index}].name: {}",
+                crate::tr!("нужна строка до {max} знаков", max = SERIES_NAME_MOST)
+            ));
+        }
+        if !given("points").is_some_and(|points| numbers_ok(points, most)) {
+            return Some(format!("[{index}].points: {}", numbers()));
+        }
+        match given("previous") {
+            Some(_) if stacked => {
+                return Some(format!("[{index}].previous: {}", crate::tr!("у stacked прошлого периода нет")))
+            }
+            Some(previous) if !numbers_ok(previous, most) => return Some(format!("[{index}].previous: {}", numbers())),
+            _ => {}
+        }
+        given("tone").filter(|tone| !tone_ok(tone)).map(|_| format!("[{index}].tone: {}", tones_said()))
+    })
+}
+
+/// How many parts a `donut` has, and the longest texts in its middle.
+const DONUT_PARTS: RangeInclusive<usize> = 1..=6;
+const DONUT_LABEL_MOST: usize = 40;
+const DONUT_VALUE_MOST: usize = 20;
+const DONUT_TEXT_MOST: usize = 40;
+
+/// What is wrong with a card's `donut`, the first thing found; None — the panel draws it.
+fn donut_problem(donut: &Value) -> Option<String> {
+    let shape = || crate::tr!("donut: {parts: [{label, value, tone?}] — 1–6, value?, text?}");
+    let Some(fields) = donut.as_object() else { return Some(shape()) };
+    let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
+    let Some(parts) = given("parts").and_then(Value::as_array).filter(|parts| DONUT_PARTS.contains(&parts.len()))
+    else {
+        return Some(shape());
+    };
+    for (index, part) in parts.iter().enumerate() {
+        let fine = part.get("label").is_some_and(|label| text_ok(label, DONUT_LABEL_MOST))
+            && part.get("value").and_then(Value::as_f64).is_some_and(|value| value >= 0.0);
+        if !fine {
+            return Some(format!("donut.parts[{index}]: {}", crate::tr!("{label, value: число от 0, tone?}")));
+        }
+        if part.get("tone").filter(|tone| !tone.is_null()).is_some_and(|tone| !tone_ok(tone)) {
+            return Some(format!("donut.parts[{index}].tone: {}", tones_said()));
+        }
+    }
+    for (name, max) in [("value", DONUT_VALUE_MOST), ("text", DONUT_TEXT_MOST)] {
+        if given(name).is_some_and(|text| !text_ok(text, max)) {
+            return Some(format!("donut.{name}: {}", crate::tr!("строка до {max} знаков", max = max)));
+        }
+    }
+    None
+}
+
+/// The most entries of a `feed`, and the longest who, text and time of one.
+const FEED_MOST: usize = 20;
+const FEED_WHO_MOST: usize = 60;
+const FEED_TEXT_MOST: usize = 300;
+const TIME_MOST: usize = 40;
+
+/// What is wrong with one entry of a `feed`, the first thing found: the field (none: the entry as a whole) and why.
+fn entry_problem(entry: &Value) -> Option<(Option<&'static str>, String)> {
+    let Some(fields) = entry.as_object() else {
+        return Some((None, crate::tr!("{who, text, time?, picture?, count?, tap?, with?}")));
+    };
+    let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
+    for (name, max) in [("who", FEED_WHO_MOST), ("text", FEED_TEXT_MOST)] {
+        if !given(name).is_some_and(|text| words_ok(text, max)) {
+            return Some((Some(name), crate::tr!("нужна строка до {max} знаков", max = max)));
+        }
+    }
+    if given("time").is_some_and(|time| !text_ok(time, TIME_MOST)) {
+        return Some((Some("time"), crate::tr!("строка до {max} знаков", max = TIME_MOST)));
+    }
+    if given("picture").is_some_and(|picture| !picture_ok(picture)) {
+        return Some((Some("picture"), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
+    }
+    if given("count").is_some_and(|count| count.as_u64().is_none()) {
+        return Some((Some("count"), crate::tr!("целое число от 0")));
+    }
+    if given("tap").is_some_and(|tap| !function_ok(tap)) {
+        return Some((Some("tap"), crate::tr!("имя функции")));
+    }
+    None
+}
+
+/// The most rows, the most actions at the end of one, the longest words of an action and of a row's `who`.
+const ROWS_MOST: usize = 50;
+const ROW_ACTIONS_MOST: usize = 2;
+const ROW_ACTION_MOST: usize = 24;
+const ROW_WHO_MOST: usize = 60;
+
+/// What is wrong with one of `rows`, the first thing found: the place in the row (none: the row as a whole) and why.
+/// A row that is no object is left as it was before Kit 2: the panel skips it.
+fn row_problem(row: &Value) -> Option<(Option<String>, String)> {
+    let fields = row.as_object()?;
+    let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
+    if fields.get("tap").is_some_and(|tap| !function_ok(tap)) {
+        return Some((None, crate::tr!("tap — имя функции")));
+    }
+    if !fields.get("text").is_some_and(|text| text_ok(text, 200)) {
+        return Some((None, crate::tr!("{text, value?, time?, mark?, tap?}")));
+    }
+    if given("who").is_some_and(|who| !words_ok(who, ROW_WHO_MOST)) {
+        return Some((Some("who".into()), crate::tr!("нужна строка до {max} знаков", max = ROW_WHO_MOST)));
+    }
+    match (given("actions"), given("toggle")) {
+        (Some(_), Some(_)) => Some((None, crate::tr!("нужно что-то одно, actions или toggle"))),
+        (Some(actions), None) => match actions.as_array() {
+            Some(actions) if actions.len() <= ROW_ACTIONS_MOST => {
+                actions.iter().enumerate().find_map(|(index, action)| {
+                    let tone = action.get("tone").filter(|tone| !tone.is_null());
+                    let fine = action.get("text").is_some_and(|text| words_ok(text, ROW_ACTION_MOST))
+                        && action.get("tap").is_some_and(function_ok)
+                        && tone.is_none_or(|tone| matches!(tone.as_str(), Some("main" | "danger")));
+                    (!fine).then(|| {
+                        let why = crate::tr!(
+                            "{text до {max} знаков, tap: функция, with?, tone?: main|danger}",
+                            max = ROW_ACTION_MOST
+                        );
+                        (Some(format!("actions[{index}]")), why)
+                    })
+                })
+            }
+            _ => Some((Some("actions".into()), crate::tr!("список до {max}", max = ROW_ACTIONS_MOST))),
+        },
+        (None, Some(toggle)) => {
+            (!switch_ok(toggle)).then(|| (Some("toggle".into()), crate::tr!("{on: да/нет, tap: функция, with?}")))
+        }
+        (None, None) => None,
+    }
+}
+
 /// The most things `items` lists: a few to choose from, not a catalogue.
 const ITEMS_MOST: usize = 10;
+/// The most buttons of one thing (`buttons`).
+const THING_BUTTONS_MOST: usize = 2;
 /// The longest title of a thing, its line under it, its value and its button's words, in characters.
 const THING_TITLE_MOST: usize = 120;
 const THING_SUB_MOST: usize = 200;
@@ -205,35 +484,47 @@ fn link_ok(value: &Value) -> bool {
 
 /// What is wrong with one of `items`, the first thing found: the field and why (none: the item as a whole). One line an
 /// item, as the other lists say it: «items[2].link: только https://».
-fn thing_problem(item: &Value) -> Option<(Option<&'static str>, String)> {
+fn thing_problem(item: &Value) -> Option<(Option<String>, String)> {
     let Some(fields) = item.as_object() else {
         return Some((None, crate::tr!("{title, sub?, value?, picture?, link?, button?}")));
     };
     // A field left out or `null` is not given.
     let given = |name: &str| fields.get(name).filter(|value| !value.is_null());
     if !given("title").is_some_and(|title| words_ok(title, THING_TITLE_MOST)) {
-        return Some((Some("title"), crate::tr!("нужна строка до {max} знаков", max = THING_TITLE_MOST)));
+        return Some((Some("title".into()), crate::tr!("нужна строка до {max} знаков", max = THING_TITLE_MOST)));
     }
     for (name, max) in [("sub", THING_SUB_MOST), ("value", THING_VALUE_MOST)] {
         if given(name).is_some_and(|text| !text_ok(text, max)) {
-            return Some((Some(name), crate::tr!("строка до {max} знаков", max = max)));
+            return Some((Some(name.into()), crate::tr!("строка до {max} знаков", max = max)));
         }
     }
     if given("picture").is_some_and(|picture| !picture_ok(picture)) {
-        return Some((Some("picture"), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
+        return Some((Some("picture".into()), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
     }
     if given("link").is_some_and(|link| !link_ok(link)) {
-        return Some((Some("link"), crate::tr!("только https://")));
+        return Some((Some("link".into()), crate::tr!("только https://")));
+    }
+    if given("progress").is_some_and(|progress| !progress.as_f64().is_some_and(|share| (0.0..=1.0).contains(&share))) {
+        return Some((Some("progress".into()), crate::tr!("число от 0 до 1")));
     }
     let button_ok = |button: &Value| {
         button.get("text").is_some_and(|text| words_ok(text, THING_BUTTON_MOST))
             && button.get("tap").is_some_and(function_ok)
     };
-    if given("button").is_some_and(|button| !button_ok(button)) {
-        let why = crate::tr!("{text до {max} знаков, tap: функция, with?}", max = THING_BUTTON_MOST);
-        return Some((Some("button"), why));
+    let button_said = || crate::tr!("{text до {max} знаков, tap: функция, with?}", max = THING_BUTTON_MOST);
+    match (given("button"), given("buttons")) {
+        (Some(_), Some(_)) => Some((None, crate::tr!("нужно что-то одно, button или buttons"))),
+        (Some(button), None) => (!button_ok(button)).then(|| (Some("button".into()), button_said())),
+        (None, Some(buttons)) => match buttons.as_array() {
+            Some(buttons) if buttons.len() <= THING_BUTTONS_MOST => {
+                buttons.iter().enumerate().find_map(|(index, button)| {
+                    (!button_ok(button)).then(|| (Some(format!("buttons[{index}]")), button_said()))
+                })
+            }
+            _ => Some((Some("buttons".into()), crate::tr!("список до {max}", max = THING_BUTTONS_MOST))),
+        },
+        (None, None) => None,
     }
-    None
 }
 
 /// Whether an address is a file of the home's folders, `files/<place>/<folder>/…/<name>`, of no app's and no person's
@@ -293,17 +584,54 @@ pub fn check(card: &Value) -> Vec<String> {
                 }
             }
             "line" | "bars" => {
-                let max = if name == "line" { 200 } else { 60 };
-                let points = value.get("points").and_then(Value::as_array);
-                if !points.is_some_and(|points| points.len() <= max && points.iter().all(Value::is_number)) {
+                let max = if name == "line" { LINE_POINTS_MOST } else { BARS_POINTS_MOST };
+                if !value.get("points").is_some_and(|points| numbers_ok(points, max)) {
                     problem(crate::tr!("{name}: points — до {max} чисел", name = name, max = max));
                 }
+                if value.get("tone").filter(|tone| !tone.is_null()).is_some_and(|tone| !tone_ok(tone)) {
+                    problem(format!("{name}.tone: {}", tones_said()));
+                }
             }
-            "tiles" | "clocks" | "rings" | "rows" | "buttons" => {
+            "series" => {
+                if let Some(why) = series_problem(value) {
+                    problem(why);
+                }
+            }
+            "donut" => {
+                if let Some(why) = donut_problem(value) {
+                    problem(why);
+                }
+            }
+            "feed" => match value.as_array() {
+                Some(entries) if entries.len() <= FEED_MOST => {
+                    for (index, entry) in entries.iter().enumerate() {
+                        if let Some((field, why)) = entry_problem(entry) {
+                            problem(match field {
+                                Some(field) => format!("feed[{index}].{field}: {why}"),
+                                None => format!("feed[{index}]: {why}"),
+                            });
+                        }
+                    }
+                }
+                _ => problem(crate::tr!("{name}: список до {max}", name = name, max = FEED_MOST)),
+            },
+            "rows" => match value.as_array() {
+                Some(rows) if rows.len() <= ROWS_MOST => {
+                    for (index, row) in rows.iter().enumerate() {
+                        if let Some((place, why)) = row_problem(row) {
+                            problem(match place {
+                                Some(place) => format!("rows[{index}].{place}: {why}"),
+                                None => format!("rows[{index}]: {why}"),
+                            });
+                        }
+                    }
+                }
+                _ => problem(crate::tr!("{name}: список до {max}", name = name, max = ROWS_MOST)),
+            },
+            "tiles" | "clocks" | "rings" | "buttons" => {
                 let max = match name.as_str() {
                     "tiles" => 8,
                     "clocks" | "rings" => 6,
-                    "rows" => 50,
                     _ => 4,
                 };
                 match value.as_array() {
@@ -401,6 +729,17 @@ pub fn check(card: &Value) -> Vec<String> {
     problems
 }
 
+/// Whether a card's field is a part of the kit.
+fn is_part(name: &str) -> bool {
+    PARTS.iter().any(|(part, _)| *part == name)
+}
+
+/// The card's fields that are no parts of the kit, the ones `check` refuses as «нет такой детали»: what a builder asked
+/// of the kit and did not find. The Workshop writes each as `kit.missing`.
+pub fn missing(card: &Value) -> Vec<String> {
+    card.as_object().into_iter().flat_map(Map::keys).filter(|name| !is_part(name)).cloned().collect()
+}
+
 fn item_problem(part: &str, item: &Value) -> Option<String> {
     let fields = item.as_object()?;
     let tap = fields.get("tap");
@@ -417,15 +756,19 @@ fn item_problem(part: &str, item: &Value) -> Option<String> {
         "rings" => (!fields.get("label").is_some_and(|text| text_ok(text, 40))
             || !fields.get("endsAt").is_some_and(Value::is_string))
         .then(|| crate::tr!("{label, endsAt: время ISO}")),
-        "rows" => (!fields.get("text").is_some_and(|text| text_ok(text, 200)))
-            .then(|| crate::tr!("{text, value?, time?, mark?, tap?}")),
         "buttons" => (!fields.get("text").is_some_and(|text| text_ok(text, 40)) || tap.is_none())
             .then(|| crate::tr!("{text, tap: функция}")),
         _ => None,
     }
 }
 
-/// The functions a card's buttons, rows, things, field and switches call: each must be among the app's `panel.calls`.
+/// The entries of a list field; none when it is no list.
+fn list(value: Option<&Value>) -> impl Iterator<Item = &Value> {
+    value.and_then(Value::as_array).into_iter().flatten()
+}
+
+/// The functions a card's buttons, rows (with their actions and switches), things (with their buttons), feed entries,
+/// field and switches call: each must be among the app's `panel.calls`.
 pub fn functions(card: &Value) -> Vec<String> {
     let mut found = Vec::new();
     let mut take = |value: Option<&Value>| {
@@ -435,13 +778,24 @@ pub fn functions(card: &Value) -> Vec<String> {
             }
         }
     };
-    for list in ["rows", "buttons"] {
-        for item in card.get(list).and_then(Value::as_array).into_iter().flatten() {
-            take(item.get("tap"));
+    for row in list(card.get("rows")) {
+        take(row.get("tap"));
+        for action in list(row.get("actions")) {
+            take(action.get("tap"));
+        }
+        take(row.get("toggle").and_then(|toggle| toggle.get("tap")));
+    }
+    for button in list(card.get("buttons")) {
+        take(button.get("tap"));
+    }
+    for item in list(card.get("items")) {
+        take(item.get("button").and_then(|button| button.get("tap")));
+        for button in list(item.get("buttons")) {
+            take(button.get("tap"));
         }
     }
-    for item in card.get("items").and_then(Value::as_array).into_iter().flatten() {
-        take(item.get("button").and_then(|button| button.get("tap")));
+    for entry in list(card.get("feed")) {
+        take(entry.get("tap"));
     }
     take(card.get("input").and_then(|input| input.get("submit")));
     take(card.get("choice").and_then(|choice| choice.get("tap")));
@@ -498,6 +852,96 @@ impl Reader {
             Reader::Model => 4000,
         }
     }
+
+    /// Entries of a feed read, at most: theirs are longer texts.
+    fn entries(self) -> usize {
+        match self {
+            Reader::Voice => 3,
+            Reader::Model => 10,
+        }
+    }
+}
+
+/// A number as a card's reader takes it: whole without a fraction, else two digits after the point at most; a comma
+/// in Russian.
+fn number_said(value: f64) -> String {
+    let rounded = (value * 100.0).round() / 100.0;
+    let said = if rounded.fract() == 0.0 && rounded.abs() < 1e15 {
+        format!("{}", rounded as i64)
+    } else {
+        format!("{rounded}")
+    };
+    let russian = crate::locale::text::language_now().is_none_or(|code| code == crate::locale::SOURCE);
+    if russian {
+        said.replace('.', ",")
+    } else {
+        said
+    }
+}
+
+/// The card's `series` in words: each named series with its last value and the unit; with tabs, those of the first
+/// tab after its name: «Неделя: Выручка — 7 ₽, Расходы — 3 ₽».
+fn series_said(card: &Value) -> Option<String> {
+    let series = card.get("series")?;
+    let unit = text(series.get("unit"));
+    let (tab, lines) = match series.get("tabs").and_then(Value::as_array).and_then(|tabs| tabs.first()) {
+        Some(tab) => (text(tab.get("name")), tab.get("lines")),
+        None => (None, series.get("lines")),
+    };
+    let said: Vec<String> = list(lines)
+        .filter_map(|line| {
+            let name = text(line.get("name"))?;
+            let last = number_said(line.get("points")?.as_array()?.last()?.as_f64()?);
+            Some(match unit {
+                Some(unit) => format!("{name} — {last} {unit}"),
+                None => format!("{name} — {last}"),
+            })
+        })
+        .collect();
+    if said.is_empty() {
+        return None;
+    }
+    let said = said.join(", ");
+    Some(match tab {
+        Some(tab) => format!("{tab}: {said}"),
+        None => said,
+    })
+}
+
+/// The card's `donut` in words: each part with its share in percent, «Дома — 72 %, Облако — 28 %». Nothing to share
+/// (all zero) — nothing said.
+fn donut_said(card: &Value) -> Option<String> {
+    let parts: Vec<(&str, f64)> = list(card.get("donut").and_then(|donut| donut.get("parts")))
+        .filter_map(|part| Some((text(part.get("label"))?, part.get("value")?.as_f64()?.max(0.0))))
+        .collect();
+    let total: f64 = parts.iter().map(|(_, value)| value).sum();
+    if total <= 0.0 {
+        return None;
+    }
+    let said: Vec<String> = parts
+        .iter()
+        .map(|(label, value)| {
+            crate::tr!("{label} — {percent} %", label = label, percent = (value / total * 100.0).round() as i64)
+        })
+        .collect();
+    Some(said.join(", "))
+}
+
+/// The card's `feed` in words: its first entries, who and what, «Бариста: Закрыла смену; Повар: …»; the model gets
+/// their time too.
+fn feed_said(card: &Value, reader: Reader) -> Option<String> {
+    let entries: Vec<String> = list(card.get("feed"))
+        .filter_map(|entry| {
+            let who = text(entry.get("who"))?;
+            let words = text(entry.get("text"))?;
+            Some(match (reader, text(entry.get("time"))) {
+                (Reader::Model, Some(time)) => format!("{time} {who}: {words}"),
+                _ => format!("{who}: {words}"),
+            })
+        })
+        .take(reader.entries())
+        .collect();
+    (!entries.is_empty()).then(|| entries.join("; "))
 }
 
 /// A text of a card, trimmed; none when it is empty.
@@ -534,14 +978,16 @@ fn things_said(card: &Value, reader: Reader) -> Option<String> {
         .take(reader.things())
         .map(|(item, title)| {
             let title = crate::tr!("«{title}»", title = title);
+            let progress = || {
+                let share = item.get("progress")?.as_f64()?;
+                Some(crate::tr!("готово на {percent} %", percent = (share * 100.0).round() as i64))
+            };
             match reader {
                 Reader::Voice => title,
                 Reader::Model => std::iter::once(title)
-                    .chain(
-                        ["sub", "value", "link"]
-                            .into_iter()
-                            .filter_map(|field| text(item.get(field)).map(String::from)),
-                    )
+                    .chain(["sub", "value"].into_iter().filter_map(|field| text(item.get(field)).map(String::from)))
+                    .chain(progress())
+                    .chain(text(item.get("link")).map(String::from))
                     .collect::<Vec<_>>()
                     .join(" — "),
             }
@@ -570,10 +1016,10 @@ fn file_said(card: &Value, reader: Reader) -> Option<String> {
     })
 }
 
-/// What a card shows, in sentences: the title with the number and its change, the caption, the rows (or what it says
-/// when it shows nothing), the things, the tiles, the file; as many rows, things and characters as the reader takes.
-/// The things follow the title when no number stands there, as one names them: «Фильмы на вечер: «Тихий берег»,
-/// «Звёздный почтальон» и «Последний рейс»».
+/// What a card shows, in sentences: the title with the number and its change, the caption, the series and the ring of
+/// shares, the rows (or what it says when it shows nothing), the feed, the things, the tiles, the file; as many rows,
+/// entries, things and characters as the reader takes. The things follow the title when no number stands there, as one
+/// names them: «Фильмы на вечер: «Тихий берег», «Звёздный почтальон» и «Последний рейс»».
 fn shown(title: &str, card: &Value, reader: Reader) -> String {
     let mut parts: Vec<String> = Vec::new();
     let big = text(card.get("big"));
@@ -596,18 +1042,22 @@ fn shown(title: &str, card: &Value, reader: Reader) -> String {
     if let Some(cap) = text(card.get("cap")) {
         parts.push(cap.to_string());
     }
+    let charts: Vec<String> = [series_said(card), donut_said(card)].into_iter().flatten().collect();
+    let shows_charts = !charts.is_empty();
+    parts.extend(charts);
     let file = file_said(card, reader);
-    let rows: Vec<String> = card
-        .get("rows")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
+    let feed = feed_said(card, reader);
+    let rows: Vec<String> = list(card.get("rows"))
         .take(reader.things())
         .filter_map(|row| {
             let words = text(row.get("text"))?;
+            let words = match text(row.get("who")) {
+                Some(who) => format!("{who}: {words}"),
+                None => words.to_string(),
+            };
             let mut line = match text(row.get("time")) {
                 Some(time) => format!("{time} {words}"),
-                None => words.to_string(),
+                None => words,
             };
             if let Some(value) = text(row.get("value")) {
                 line = format!("{line} — {value}");
@@ -617,14 +1067,22 @@ fn shown(title: &str, card: &Value, reader: Reader) -> String {
             if mark.and_then(Value::as_bool) == Some(true) || mark.and_then(Value::as_str) == Some("done") {
                 line = format!("{line}, готово");
             }
+            match row.get("toggle").and_then(|toggle| toggle.get("on")).and_then(Value::as_bool) {
+                Some(true) => line = format!("{line}, {}", crate::tr!("включено")),
+                Some(false) => line = format!("{line}, {}", crate::tr!("выключено")),
+                None => {}
+            }
             Some(line)
         })
         .collect();
     if !rows.is_empty() {
         parts.push(rows.join("; "));
-    } else if let Some(empty) = text(card.get("empty")).filter(|_| !listed && file.is_none()) {
+    } else if let Some(empty) =
+        text(card.get("empty")).filter(|_| !listed && file.is_none() && feed.is_none() && !shows_charts)
+    {
         parts.push(empty.to_string());
     }
+    parts.extend(feed);
     parts.extend(things);
     let tiles: Vec<String> = card
         .get("tiles")
@@ -903,5 +1361,273 @@ mod tests {
         assert_eq!(for_model("Сделай PDF", &file), "Сделай PDF. Файл «Фильмы на вечер»: files/work/17/films.pdf");
         let untitled = json!({"file": {"address": "files/home/Agent/отчёт.xlsx"}, "empty": "Пусто"});
         assert_eq!(speech("Отчёт", &untitled), "Отчёт. Файл «отчёт.xlsx»");
+    }
+
+    /// The one problem a card with this part has, or a failure that shows them all.
+    fn one_problem(part: &str, value: Value) -> String {
+        let problems = check(&json!({ part: value }));
+        assert_eq!(problems.len(), 1, "{value}: {problems:?}");
+        problems[0].clone()
+    }
+
+    /// Kit 2 `series` (docs/plans/widgets-apps.md, §1): one set of 1–4 named series or 2–3 tabs of sets; a line takes
+    /// 200 points, bars 60; stacked bars have no previous period; the first thing wrong is named with its place.
+    #[test]
+    fn a_series_is_one_set_or_two_to_three_tabs_of_named_lines() {
+        let week: Vec<i64> = (1..=7).collect();
+        for good in [
+            json!({"lines": [{"name": "Выручка", "points": week, "previous": [1, 1, 2], "tone": "up"}]}),
+            json!({"kind": "bars", "unit": "₽", "labels": ["Пн", "Вт"], "lines": [
+                {"name": "Выручка", "points": [5, 7]}, {"name": "Расходы", "points": [3, 2], "tone": null}
+            ]}),
+            json!({"kind": "stacked", "tabs": [
+                {"name": "Неделя", "labels": ["Пн", "Вт"], "lines": [{"name": "Зал", "points": [5, 7]}]},
+                {"name": "Месяц", "lines": [{"name": "Зал", "points": [30, 41]}, {"name": "Доставка", "points": [3, 4]}]}
+            ]}),
+            json!({"kind": "line", "lines": [{"name": "Пусто", "points": []}]}),
+        ] {
+            assert_eq!(check(&json!({"series": good})), Vec::<String>::new(), "{good}");
+        }
+        let line = |points: Value| json!({"name": "Выручка", "points": points});
+        let sixty_one: Vec<i64> = (0..61).collect();
+        let lines: Vec<Value> = (0..5).map(|n| line(json!([n]))).collect();
+        let tab = |name: &str| json!({"name": name, "lines": [line(json!([1]))]});
+        for (wrong, about) in [
+            (json!([1, 2]), "series: {kind?"),
+            (json!({"kind": "pie", "lines": [line(json!([1]))]}), "series.kind: line, bars или stacked"),
+            (json!({"unit": "рублей в сутки", "lines": [line(json!([1]))]}), "series.unit: строка до 12 знаков"),
+            (json!({"points": [1, 2]}), "series: нужно что-то одно, lines или tabs"),
+            (json!({"lines": [line(json!([1]))], "tabs": [tab("А"), tab("Б")]}), "series: нужно что-то одно"),
+            (json!({"lines": []}), "series.lines: 1–4 ряда"),
+            (json!({"lines": lines}), "series.lines: 1–4 ряда"),
+            (json!({"lines": ["Выручка"]}), "series.lines[0]: 1–4 ряда"),
+            (json!({"lines": [{"points": [1]}]}), "series.lines[0].name: нужна строка до 40 знаков"),
+            (json!({"lines": [line(json!(["1"]))]}), "series.lines[0].points: до 200 чисел"),
+            (json!({"kind": "bars", "lines": [line(json!(sixty_one))]}), "series.lines[0].points: до 60 чисел"),
+            (
+                json!({"kind": "stacked", "lines": [{"name": "Зал", "points": [1], "previous": [1]}]}),
+                "series.lines[0].previous: у stacked прошлого периода нет",
+            ),
+            (json!({"lines": [{"name": "Зал", "points": [1], "previous": "вчера"}]}), "series.lines[0].previous"),
+            (json!({"lines": [{"name": "Зал", "points": [1], "tone": "green"}]}), "series.lines[0].tone: up, down"),
+            (json!({"labels": ["x".repeat(21)], "lines": [line(json!([1]))]}), "series.labels: до 200 подписей"),
+            (json!({"labels": ["Пн"], "tabs": [tab("А"), tab("Б")]}), "series.labels: у вкладок свои labels"),
+            (json!({"tabs": [tab("А")]}), "series.tabs: 2–3 вкладки"),
+            (json!({"tabs": [tab("А"), tab("Б"), tab("В"), tab("Г")]}), "series.tabs: 2–3 вкладки"),
+            (json!({"tabs": [tab("А"), {"name": "", "lines": []}]}), "series.tabs[1].name: нужна строка до 20 знаков"),
+            (json!({"tabs": [tab("А"), {"name": "Б"}]}), "series.tabs[1].lines: 1–4 ряда"),
+            (
+                json!({"kind": "bars", "tabs": [tab("А"), {"name": "Б", "lines": [line(json!(sixty_one))]}]}),
+                "series.tabs[1].lines[0].points: до 60 чисел",
+            ),
+        ] {
+            let problem = one_problem("series", wrong.clone());
+            assert!(problem.starts_with(about), "{wrong}: {problem}");
+        }
+    }
+
+    /// Kit 2 `donut`: 1–6 parts, each a label and a value not below zero, with a short value and text in the middle.
+    #[test]
+    fn a_donut_has_one_to_six_parts_of_values_not_below_zero() {
+        let good = json!({"parts": [{"label": "Дома", "value": 72}, {"label": "Облако", "value": 28.5, "tone": "flat"}],
+                          "value": "72 %", "text": "дома"});
+        assert_eq!(check(&json!({"donut": good})), Vec::<String>::new());
+        let part = |n: i64| json!({"label": format!("Часть {n}"), "value": n});
+        let seven: Vec<Value> = (0..7).map(part).collect();
+        for (wrong, about) in [
+            (json!({"parts": []}), "donut: {parts"),
+            (json!({"parts": seven}), "donut: {parts"),
+            (json!([part(1)]), "donut: {parts"),
+            (json!({"parts": [{"label": "Минус", "value": -1}]}), "donut.parts[0]: {label, value: число от 0"),
+            (json!({"parts": [part(1), {"label": "x".repeat(41), "value": 1}]}), "donut.parts[1]: {label"),
+            (json!({"parts": [{"label": "Да", "value": "72"}]}), "donut.parts[0]: {label"),
+            (json!({"parts": [{"label": "Да", "value": 1, "tone": "red"}]}), "donut.parts[0].tone: up, down"),
+            (json!({"parts": [part(1)], "value": "x".repeat(21)}), "donut.value: строка до 20 знаков"),
+            (json!({"parts": [part(1)], "text": 5}), "donut.text: строка до 40 знаков"),
+        ] {
+            let problem = one_problem("donut", wrong.clone());
+            assert!(problem.starts_with(about), "{wrong}: {problem}");
+        }
+    }
+
+    /// Kit 2 `feed`: up to 20 entries, each who and what with words in them, a short time, a picture as elsewhere, a
+    /// whole count and a function to tap.
+    #[test]
+    fn a_feed_lists_up_to_twenty_entries_of_who_and_what() {
+        let good = json!([
+            {"who": "Бариста", "text": "Закрыла смену", "time": "2026-12-07T10:05:00Z", "count": 3,
+             "picture": {"name": "a.jpg"}, "tap": "open", "with": {"id": 1}},
+            {"who": "Повар", "text": "Привезли молоко", "picture": {"address": "files/home/Photos/milk.jpg"}, "count": 0}
+        ]);
+        assert_eq!(check(&json!({"feed": good})), Vec::<String>::new());
+        let entry = json!({"who": "Кассир", "text": "Касса открыта"});
+        let many: Vec<Value> = (0..21).map(|_| entry.clone()).collect();
+        assert_eq!(check(&json!({"feed": many})), vec!["feed: список до 20"]);
+        assert_eq!(check(&json!({"feed": entry.clone()})), vec!["feed: список до 20"]);
+        for (wrong, about) in [
+            (json!("Кассир"), "feed[0]: {who, text"),
+            (json!({"who": " ", "text": "Касса"}), "feed[0].who: нужна строка до 60 знаков"),
+            (json!({"who": "Кассир"}), "feed[0].text: нужна строка до 300 знаков"),
+            (json!({"who": "Кассир", "text": "x".repeat(301)}), "feed[0].text: нужна строка до 300 знаков"),
+            (json!({"who": "Кассир", "text": "Касса", "time": 1700000000}), "feed[0].time: строка до 40 знаков"),
+            (json!({"who": "Кассир", "text": "Касса", "picture": {}}), "feed[0].picture: {name"),
+            (json!({"who": "Кассир", "text": "Касса", "count": -1}), "feed[0].count: целое число от 0"),
+            (json!({"who": "Кассир", "text": "Касса", "count": 1.5}), "feed[0].count: целое число от 0"),
+            (json!({"who": "Кассир", "text": "Касса", "tap": "open it"}), "feed[0].tap: имя функции"),
+        ] {
+            let problem = one_problem("feed", json!([wrong.clone()]));
+            assert!(problem.starts_with(about), "{wrong}: {problem}");
+        }
+    }
+
+    /// Kit 2 rows: a person's initial, up to two actions or one switch (never both), each tapping a function.
+    #[test]
+    fn a_row_has_two_actions_or_a_switch_and_a_round_initial() {
+        let good = json!([
+            {"text": "Счёт за молоко", "value": "4 200 ₽", "who": "Повар", "actions": [
+                {"text": "Да", "tap": "approve", "with": {"id": 7}, "tone": "main"},
+                {"text": "Нет", "tap": "decline", "tone": "danger"}
+            ]},
+            {"text": "Напоминать о смене", "toggle": {"on": true, "tap": "remind", "with": {"rule": 2}}, "tap": "open"},
+            {"text": "Без кнопок", "actions": null, "toggle": null}
+        ]);
+        assert_eq!(check(&json!({"rows": good})), Vec::<String>::new());
+        let action = json!({"text": "Да", "tap": "approve"});
+        for (wrong, about) in [
+            (json!({"text": "Счёт", "who": ""}), "rows[0].who: нужна строка до 60 знаков"),
+            (json!({"text": "Счёт", "actions": [action, action, action]}), "rows[0].actions: список до 2"),
+            (json!({"text": "Счёт", "actions": action}), "rows[0].actions: список до 2"),
+            (
+                json!({"text": "Счёт", "actions": [{"text": "Да", "tap": "approve", "tone": "green"}]}),
+                "rows[0].actions[0]: {text",
+            ),
+            (
+                json!({"text": "Счёт", "actions": [{"text": "Подтвердить и закрыть смену", "tap": "approve"}]}),
+                "rows[0].actions[0]",
+            ),
+            (json!({"text": "Счёт", "actions": [{"text": "Да"}]}), "rows[0].actions[0]: {text до 24 знаков"),
+            (json!({"text": "Счёт", "toggle": {"on": "да", "tap": "remind"}}), "rows[0].toggle: {on: да/нет"),
+            (json!({"text": "Счёт", "toggle": {"on": true}}), "rows[0].toggle: {on: да/нет"),
+            (
+                json!({"text": "Счёт", "actions": [action], "toggle": {"on": true, "tap": "remind"}}),
+                "rows[0]: нужно что-то одно, actions или toggle",
+            ),
+        ] {
+            let problem = one_problem("rows", json!([wrong.clone()]));
+            assert!(problem.starts_with(about), "{wrong}: {problem}");
+        }
+        let fifty_one: Vec<Value> = (0..51).map(|n| json!({"text": format!("Строка {n}")})).collect();
+        assert_eq!(check(&json!({"rows": fifty_one})), vec!["rows: список до 50"]);
+    }
+
+    /// Kit 2 things: progress from 0 to 1 and up to two buttons, next to the old one button but never with it; a tone
+    /// on `line` and `bars` is a meaning.
+    #[test]
+    fn a_thing_has_progress_and_two_buttons_and_a_line_has_a_tone() {
+        let good = json!([
+            {"title": "Заказ 12", "progress": 0.4, "buttons": [{"text": "Готово", "tap": "done"}, {"text": "Позже", "tap": "later"}]},
+            {"title": "Заказ 13", "progress": 1, "button": {"text": "Открыть", "tap": "open"}}
+        ]);
+        assert_eq!(check(&json!({"items": good})), Vec::<String>::new());
+        let button = json!({"text": "Да", "tap": "done"});
+        for (wrong, about) in [
+            (json!({"title": "Заказ", "progress": 1.5}), "items[0].progress: число от 0 до 1"),
+            (json!({"title": "Заказ", "progress": "40%"}), "items[0].progress: число от 0 до 1"),
+            (json!({"title": "Заказ", "buttons": [button, button, button]}), "items[0].buttons: список до 2"),
+            (
+                json!({"title": "Заказ", "buttons": [button, {"text": "Нет"}]}),
+                "items[0].buttons[1]: {text до 40 знаков",
+            ),
+            (json!({"title": "Заказ", "button": button, "buttons": [button]}), "items[0]: нужно что-то одно, button"),
+        ] {
+            let problem = one_problem("items", json!([wrong.clone()]));
+            assert!(problem.starts_with(about), "{wrong}: {problem}");
+        }
+        for part in ["line", "bars"] {
+            assert_eq!(check(&json!({ part: {"points": [1, 2], "tone": "down"} })), Vec::<String>::new());
+            assert_eq!(
+                one_problem(part, json!({"points": [1], "tone": "#ff0000"})),
+                format!("{part}.tone: up, down или flat")
+            );
+        }
+    }
+
+    /// Every new tap of Kit 2 is a function the app must have among its `panel.calls`.
+    #[test]
+    fn the_functions_of_kit_2_are_its_actions_switches_buttons_and_entries() {
+        let card = json!({
+            "rows": [
+                {"text": "Счёт", "tap": "open", "actions": [{"text": "Да", "tap": "approve"}, {"text": "Нет", "tap": "decline"}]},
+                {"text": "Правило", "toggle": {"on": false, "tap": "rule"}}
+            ],
+            "items": [{"title": "Заказ", "buttons": [{"text": "Готово", "tap": "done"}, {"text": "Открыть", "tap": "open"}]}],
+            "feed": [{"who": "Бариста", "text": "Закрыла смену", "tap": "entry"}]
+        });
+        assert_eq!(check(&card), Vec::<String>::new());
+        assert_eq!(functions(&card), vec!["open", "approve", "decline", "rule", "done", "entry"]);
+    }
+
+    /// Kit 2 said aloud: a series by its names and last values, a donut by its parts in percents, a feed by its first
+    /// entries, a row with its person and its switch; the model hears a thing's progress too.
+    #[test]
+    fn kit_2_parts_are_said_by_their_names_values_and_entries() {
+        let series = json!({"series": {"unit": "₽", "lines": [
+            {"name": "Выручка", "points": [5, 7.25]}, {"name": "Расходы", "points": [3, 2]}
+        ]}});
+        assert_eq!(speech("Кафе", &series), "Кафе. Выручка — 7,25 ₽, Расходы — 2 ₽");
+        let tabs = json!({"series": {"kind": "bars", "tabs": [
+            {"name": "Неделя", "lines": [{"name": "Гости", "points": [40, 52]}]},
+            {"name": "Месяц", "lines": [{"name": "Гости", "points": [900]}]}
+        ]}, "empty": "Пусто"});
+        assert_eq!(speech("Кафе", &tabs), "Кафе. Неделя: Гости — 52");
+        let donut = json!({"donut": {"parts": [{"label": "Дома", "value": 72}, {"label": "Облако", "value": 28}], "value": "72 %"}});
+        assert_eq!(speech("Где думает", &donut), "Где думает. Дома — 72 %, Облако — 28 %");
+        let zero = json!({"donut": {"parts": [{"label": "Дома", "value": 0}]}, "empty": "Пока ничего"});
+        assert_eq!(speech("Где думает", &zero), "Где думает. Пока ничего");
+        let entries: Vec<Value> = ["Бариста", "Повар", "Кассир", "Администратор"]
+            .iter()
+            .map(|who| json!({"who": who, "text": "на месте", "time": "10:05"}))
+            .collect();
+        let feed = json!({"feed": entries});
+        assert_eq!(speech("Команда", &feed), "Команда. Бариста: на месте; Повар: на месте; Кассир: на месте");
+        assert!(
+            for_model("Команда", &feed).ends_with("10:05 Администратор: на месте"),
+            "{}",
+            for_model("Команда", &feed)
+        );
+        let rows = json!({"rows": [
+            {"text": "Счёт за молоко", "who": "Повар", "value": "4 200 ₽", "actions": [{"text": "Да", "tap": "approve"}]},
+            {"text": "Напоминать о смене", "toggle": {"on": true, "tap": "remind"}},
+            {"text": "Ночной режим", "toggle": {"on": false, "tap": "night"}}
+        ]});
+        assert_eq!(
+            speech("Ждут ответа", &rows),
+            "Ждут ответа. Повар: Счёт за молоко — 4 200 ₽; Напоминать о смене, включено; Ночной режим, выключено"
+        );
+        let things = json!({"items": [{"title": "Заказ 12", "value": "3 шт.", "progress": 0.4, "link": "https://example.com/12"}]});
+        assert_eq!(
+            for_model("Заказы", &things),
+            "Заказы: «Заказ 12» — 3 шт. — готово на 40 % — https://example.com/12"
+        );
+    }
+
+    /// `missing` names exactly the fields `check` refuses as no part: every part of `PARTS` is one, anything else is
+    /// asked of the kit and not found.
+    #[test]
+    fn missing_names_the_fields_that_are_no_parts() {
+        for (part, _) in PARTS {
+            assert!(missing(&json!({ *part: null })).is_empty(), "{part}");
+            let problems = check(&json!({ *part: null }));
+            assert!(!problems.iter().any(|problem| problem.contains("нет такой детали")), "{part}: {problems:?}");
+        }
+        let card = json!({"big": "12", "funnel": {"steps": [1, 2]}, "series": {"lines": [{"name": "А", "points": [1]}]}, "map": {}});
+        let mut asked = missing(&card);
+        asked.sort();
+        assert_eq!(asked, vec!["funnel", "map"]);
+        let refused: Vec<String> =
+            check(&card).into_iter().filter(|problem| problem.starts_with("нет такой детали")).collect();
+        assert_eq!(refused.len(), 2, "{refused:?}");
+        assert!(missing(&json!("не карточка")).is_empty());
+        assert!(missing(&json!({"big": "1"})).is_empty());
     }
 }

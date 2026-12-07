@@ -5,10 +5,12 @@
 // (frame/sdk.tsx); типы для авторов — docs/plugins/panel-sdk.d.ts.
 
 import * as preact from 'preact';
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, FunctionComponent } from 'preact';
 import * as hooks from 'preact/hooks';
 
 import { DraftTrying as DraftTryingValue, PackagesView, PanelMode, RequestView, StationPresence, api, fetchPluginFile, stationCall } from '../api';
+import { panelMedia } from '../cards/media';
+import { CardMediaContext, DonutPartView, FeedPartView, Parts as PartsView, RowsPartView, SeriesPartView } from '../cards/parts';
 import { IconCoins, IconGlobe, IconHeart, IconList, IconMusic, IconPackage, IconSparkle, IconSpeaker, IconTimer, IconWeather } from '../icons';
 import { tr } from '../i18n';
 import { enabledHere, onPackageSettings, packageSettings } from '../plugins/loader';
@@ -229,6 +231,33 @@ export function Note({ tone = 'meta', children }: { tone?: 'meta' | 'warning' | 
 export function Pill({ tone = 'off', children }: { tone?: 'own' | 'yandex' | 'agent' | 'off'; children?: ComponentChildren }) {
     return <span class={`pill pill-${tone}`}>{children}</span>;
 }
+
+/**
+ * The kit's card parts for a plugin's own screens (docs/plans/widgets-apps.md, §1): the same drawing as the cards
+ * (cards/parts.tsx), with the plugin's own pictures and the home's by its links.
+ */
+function withPluginMedia<P>(View: FunctionComponent<P>): FunctionComponent<P> {
+    return (props: P) => {
+        const plugin = hooks.useContext(PluginScope);
+        const draft = hooks.useContext(DraftPreview);
+        return (
+            <CardMediaContext.Provider value={panelMedia(plugin ?? draft ?? 'client')}>
+                <View {...(props as P & object)} />
+            </CardMediaContext.Provider>
+        );
+    };
+}
+
+/** Any card object, drawn by the kit; `onTap(fn, with)` gets the taps of its buttons, rows, switches and field. */
+export const Parts = withPluginMedia(PartsView);
+/** The part `series` (`series={{ kind, unit, labels, lines }}` or with `tabs`). */
+export const Series = withPluginMedia(SeriesPartView);
+/** The part `donut` (`donut={{ parts, value, text }}`). */
+export const Donut = withPluginMedia(DonutPartView);
+/** The part `rows` (`rows={[…]}`): actions or a switch at a row's end, a round initial at its start. */
+export const Rows = withPluginMedia(RowsPartView);
+/** The part `feed` (`feed={[…]}`): who, when, the text, a small picture, a count. */
+export const Feed = withPluginMedia(FeedPartView);
 
 // Языки для приложений (docs/plans/i18n.md): язык пульта и тексты приложения по нему — те же, что в окошке.
 export { useLocale, useT, translate as t, pickText as pick } from '../i18n/app';

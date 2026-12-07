@@ -227,14 +227,27 @@ impl TalkLayer {
             return self.finish_folder(work, executor);
         }
         let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let mut offers = Vec::new();
         let (line, kind, end) = match work.state {
             WorkState::Failed => {
                 let why = executor.facts(&work).await.failure.as_deref().and_then(|error| failure_why(error, say));
-                let line = match why {
-                    Some(why) => fill(say.failed_why_line, &[("title", &title), ("why", why)]),
-                    None => fill(say.failed_line, &[("title", &title)]),
+                let line = match (why, work.result.as_ref().map(|result| result.line.trim())) {
+                    (Some(why), _) => fill(say.failed_why_line, &[("title", &title), ("why", why)]),
+                    // A builder that did not begin said why in its end (builds by an outside builder).
+                    (None, Some(said)) if !said.is_empty() => {
+                        fill(say.failed_why_line, &[("title", &title), ("why", said.trim_end_matches('.'))])
+                    }
+                    _ => fill(say.failed_line, &[("title", &title)]),
                 };
-                (line, None, None)
+                // A failed build offers another builder: «Передать Мастерской?».
+                match self.build_offer(&work) {
+                    Some(offer) => {
+                        let handoff = &pack.work.handoff;
+                        offers = vec![offer.clone()];
+                        (format!("{line} {}", fill(handoff.offer, &[("system", &offer.title)])), Some(Kind::Hand), None)
+                    }
+                    None => (line, None, None),
+                }
             }
             WorkState::Unfinished => {
                 let facts = executor.facts(&work).await;
@@ -297,7 +310,11 @@ impl TalkLayer {
             }
         };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
-        let question = kind.map(|kind| Question::new(line.clone(), until, kind));
+        let question = kind.map(|kind| {
+            let mut question = Question::new(line.clone(), until, kind);
+            question.offers = offers;
+            question
+        });
         let state = work.state;
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult { line: line.clone(), end, ..WorkResult::default() });
@@ -650,6 +667,17 @@ impl TalkLayer {
                     Some(executor) => executor.answer_paid(origin, id, yes),
                     None => say.what.to_string(),
                 };
+            }
+            // «Это лучше сделать приложением. Делать?» — «Распределитель»'s question (shape.rs): `id` is its decision.
+            // The words said with the answer («да, из кассы») go with it: a desk's data.
+            (Kind::Shape, answer) => {
+                let yes = matches!(answer, Answer::Yes | Answer::Fit | Answer::New);
+                let said =
+                    self.last_heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&device).cloned();
+                return self
+                    .shapes()
+                    .and_then(|desk| desk.answer(&origin, id, yes, said.as_deref().unwrap_or_default()))
+                    .unwrap_or_else(|| say.what.to_string());
             }
             // «… спрашивает: …. Разрешить?» — a work system's question of rights: «да» allows, «нет» refuses; only the
             // home's admin answers, and a dangerous one only by a tap (D3 of docs/plans/work-systems.md).

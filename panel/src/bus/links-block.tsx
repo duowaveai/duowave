@@ -11,6 +11,7 @@ import { tr } from '../i18n';
 import { Button, ChipButton, Chips, Note, Select, Toggle } from '../kit/parts';
 import { timeAgo } from '../time';
 import { SkeletonRows, WinRow, WinSection } from '../ui/sheet';
+import { mcpPatternTitle, mcpRightWords, useMcpTitles } from './mcp-titles';
 import { busChanged, useBusVersion } from './state';
 import { KIND_TITLES, LEVELS, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, SOURCE_TITLES, levelWord } from './words';
 import '../kit/areas/windows.css';
@@ -20,6 +21,8 @@ export function patternTitle(pattern: string, titles: Map<string, string>): stri
     const known = titles.get(pattern);
     if (known) return known;
     if (pattern === '*') return tr.bus.patternAll;
+    const mcp = mcpPatternTitle(pattern);
+    if (mcp) return mcp;
     const base = pattern.endsWith('/*') ? pattern.slice(0, -2) : pattern;
     const named = titles.get(base);
     if (base === 'files/home') return tr.bus.patternHomeFolders;
@@ -33,6 +36,9 @@ export function patternTitle(pattern: string, titles: Map<string, string>): stri
 
 /** Право шины из манифеста словами: `call:app/notes` → «звать app/notes». */
 function askedWords(right: string, titles: Map<string, string>): string {
+    // A home's MCP connection: «Звать подключение «…»», with its title from the connections' list.
+    const mcp = mcpRightWords(right);
+    if (mcp) return mcp.title;
     const [level, pattern] = right.split(/:(.*)/s, 2) as [BusLevel, string];
     const name = patternTitle(pattern, titles);
     const files = pattern.startsWith('files/');
@@ -145,6 +151,8 @@ export function LinksBlock({ id }: { id: string }) {
     const [busy, setBusy] = useState(false);
     const [journal, setJournal] = useState(false);
     const [nonce, setNonce] = useState(0);
+    // Its links and asked rights may name a home's MCP connection: drawn with the connection's title.
+    useMcpTitles([...(view?.asked ?? []), ...(view?.links.map((link) => `call:${link.from === me ? link.to : link.from}`) ?? [])]);
     useEffect(() => {
         let alive = true;
         Promise.all([api.busApp(id), api.bus()])

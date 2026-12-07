@@ -3,7 +3,8 @@
 //! of the kind, the question with its options and what the caller put in its state, and one JSON object back.
 //!
 //! - **The seat** stands on the fast seat's model until the router's table names another (R2). It is on for `route`
-//!   and `speak` from the start (D7, D8); the other kinds keep it off.
+//!   and `speak` from the start (D7, D8), and for `shape` and `command` (docs/plans/widgets-apps.md, stage 3); the
+//!   other kinds keep it off. `shadow` for `shape` or `command` keeps today's behaviour and only writes the journal.
 //! - **The small model** is a model of a provider added in the panel: Jev in the cloud, or a local one on a Турбо or a
 //!   Mac at an OpenAI-compatible address. No kind has it on until the person puts it, in shadow first to try it beside
 //!   the seat. The gateway gives it on a computer only, never on a station.
@@ -46,7 +47,12 @@ pub struct Small {
 impl Default for SenseModels {
     fn default() -> SenseModels {
         SenseModels {
-            seat: BTreeMap::from([("route".to_string(), Mode::On), ("speak".to_string(), Mode::On)]),
+            seat: BTreeMap::from([
+                ("route".to_string(), Mode::On),
+                ("speak".to_string(), Mode::On),
+                ("shape".to_string(), Mode::On),
+                ("command".to_string(), Mode::On),
+            ]),
             small: None,
         }
     }
@@ -104,6 +110,28 @@ pub fn instructions(kind: Kind) -> String {
              or against their wishes); it stays in the chat with no sound. The context gives the local time, the \
              person's wishes, what was said to them today and what this source said before. When unsure, pick \
              `say`."
+        }
+        Kind::Shape => {
+            "You are «Чутьё», a judge inside DuoWave, a home assistant. A person asked to make or see something. \
+             Decide what it becomes. `words`: an answer in words is enough, nothing to make. `card`: a one-time look \
+             in the chat (a table, a chart, a list), nothing installed. `widget`: one live card on the desk, made of \
+             the kit's parts (`parts`). `desk`: several widgets that together watch one business, team or project. \
+             `app`: a thing with its own window (forms, many screens, a game). `service`: it works by itself on a \
+             schedule or on events, even with no window open, and tells someone. `agent`: a long task done once in the \
+             background (find, compare, collect), not a thing to keep. A widget that needs a part the kit lacks is an \
+             app; name the missing parts in \"missing\". Never pick `card` when `where` is `speaker`: it has no \
+             screen. You may add: \"recipe\": the id of one of `recipes` that fits (only an id from the list); \
+             \"missing\": [part names the kit lacks]; \"set\": for `desk` only, 2 to 8 items {\"title\": short, \
+             \"kind\": \"number\"|\"chart\"|\"list\"}; \"data\": where the data comes from, when the text or the \
+             context says (`connected` lists what the home has)."
+        }
+        Kind::Command => {
+            "You are «Чутьё», a judge inside DuoWave, a home assistant. A short phrase, in any language, that no \
+             pattern took. Decide whether it is one of the commands in the context, said in other words or another \
+             language. `commands` are the server's: each has its key, an example and the names it takes; `screen` \
+             lists the phrases on the person's screen now, each with its id (the option `panel:<id>`). Pick the \
+             command it is, and add \"name\": the name it takes, exactly as the context writes it. Pick `none` when \
+             the phrase is a question, a request for something else or talk: only a clear command is one."
         }
         _ => {
             "You are «Чутьё», a judge inside DuoWave, a home assistant. Pick the option that fits the text best; the \
@@ -244,6 +272,21 @@ mod tests {
         assert_eq!(read("{\"choice\": \"say\"}", By::Model, &choices()), None);
         let free = read("{\"pick\": \"agent:p-1\"}", By::Model, &[]).unwrap();
         assert_eq!(free.pick.as_deref(), Some("agent:p-1"), "no options given: any pick");
+    }
+
+    #[test]
+    fn the_seat_is_on_for_shape_and_command_and_the_instructions_name_every_value() {
+        let models = SenseModels::default();
+        assert_eq!(models.mode(By::Model, Kind::Shape), Mode::On);
+        assert_eq!(models.mode(By::Model, Kind::Command), Mode::On);
+        assert_eq!(models.mode(By::Small, Kind::Shape), Mode::Off);
+        let text = instructions(Kind::Shape);
+        for value in crate::sense::shape::SHAPES {
+            assert!(text.contains(&format!("`{value}`")), "{value}");
+        }
+        assert!(text.contains("\"recipe\"") && text.contains("\"missing\"") && text.contains("\"set\""));
+        assert!(text.ends_with(ANSWER_SHAPE));
+        assert!(instructions(Kind::Command).contains("panel:<id>"));
     }
 
     #[test]

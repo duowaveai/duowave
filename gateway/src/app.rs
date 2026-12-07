@@ -191,6 +191,9 @@ impl App {
     /// did: the update checks, the model catalog seeded and the stored choices restored. The program and the
     /// desktop app both call it after `build`.
     pub async fn start(self: &Arc<Self>) -> anyhow::Result<()> {
+        // The built-in agent's skill reads this home's «Рецепты», a newer one from the catalog at its next start.
+        #[cfg(feature = "pc")]
+        self.pc.own_agent.set_packages_dir(self.plugins.packages_dir().to_path_buf());
         // The language packs before anything hears a phrase.
         self.start_language_packs();
         // The event log (docs/plans/course-and-lessons.md): what the parts queue is written once a second and kept
@@ -265,6 +268,9 @@ impl App {
         }
         // The plugins' idle unloading and the events they follow; their schedules' tick.
         self.plugins.start();
+        // The shelf (docs/plans/widgets-apps.md, stage 6): «Рецепты» take a newer signed version from the catalog by
+        // themselves.
+        self.catalog.spawn_shelf();
         // The apps' long tasks: a cancel nobody answered, an app that fell silent, results kept long enough.
         self.tasks.watch();
         self.schedules.start();
@@ -906,6 +912,12 @@ impl App {
             let services: Arc<dyn crate::plugins::host_api::HostServices> = plugin_services.clone();
             system.set_services(Arc::downgrade(&services));
             bus.register(system);
+            // The home's MCP connections with «Приложениям можно»: an app calls their tools with `call:mcp/<id>`, and
+            // the gateway calls the server with its own keys (docs/plans/widgets-apps.md, §7).
+            bus.register(Arc::new(crate::bus::providers::mcp::Mcp::new(&mcp)));
+            // Who sees an app's widgets is computed from its rights over these connections and the projects' folders
+            // (docs/plans/widgets-apps.md, §8).
+            plugins.set_audience_facts(Arc::new(crate::plugins::audience::HomeFacts::new(&mcp, &db)));
             plugin_services.set_bus(&bus);
             // Folders: DATA_DIR/files and the household's music and tales; an app's own folder within its budget.
             // The home folder is a person's own folder in the app (HOME_FILES: `~/DuoWave`), the data's elsewhere.
@@ -1065,6 +1077,11 @@ impl App {
         workshop.set_folders(placement.role() != crate::placement::service::Role::Station);
         // A keyboard or folders at a Турбо are the home's too (docs/plans/turbo-devices.md).
         workshop.set_house(house.clone());
+        // The builder is told the theme and the desk of whoever asked (docs/plans/widgets-apps.md, §2).
+        workshop.set_home_look(Arc::new(crate::panel::look::PanelLook::new(db.clone())));
+        // Builders are told the home's MCP connections and call them over the bus, never with `net:` to their hosts.
+        let servers = Arc::downgrade(&mcp);
+        workshop.set_connections(Arc::new(move || servers.upgrade().map(|mcp| mcp.for_builders()).unwrap_or_default()));
         // The agent's steps reach the panel as `workshop.changed` (the plaque «Делаю виджет», the workshop's log).
         workshop.attach_events(events.clone());
         // A trial left running before a restart is still taken back on its time; a run the restart cut is interrupted.
@@ -1122,7 +1139,11 @@ impl App {
                 bus.upgrade().is_some_and(|bus| bus.any_dangerous(rights))
             }));
         }
-        talk.add_executor(workshop_executor);
+        // A build by another builder (docs/plans/widgets-apps.md, §10): its questions and limits reach the talk, its
+        // key is one of the home's.
+        workshop_executor.set_layer(&talk);
+        workshop_executor.set_keys(access.keys.clone());
+        talk.add_executor(workshop_executor.clone());
         // MCP tools marked «В фоне» run as works (docs/plans/long-tools.md): the executor joins the layer and takes
         // the servers' background calls.
         crate::mcp::talk_work::ToolExecutor::new(&talk, &mcp, Some(&dialog));
@@ -1134,6 +1155,8 @@ impl App {
         // The work systems: the works of every system but ours go through their executor, by the contract.
         let systems = crate::talk::systems::Systems::new();
         let system_executor = crate::talk::systems::SystemExecutor::new(&talk, &systems, config.app.poll_systems);
+        // The systems that build are builders at the Workshop's bench.
+        workshop_executor.set_systems(&systems);
         system_executor.set_settings(settings.clone());
         // One's own words for the actions on works (stage 7): kept in the settings.
         talk.keep_words_in(settings.clone());
@@ -1146,6 +1169,8 @@ impl App {
         }
         let system_tools = Arc::new(crate::mcp::for_systems::SystemTools(mcp.clone()));
         pc.works(&base, &folder_executor, &plugins, &helpers, &systems, system_tools);
+        // The computer's agents build at the Workshop's bench too (docs/plans/widgets-apps.md, §10).
+        pc.bench(&workshop_executor);
         {
             // «…: готово.» of a work synthesized ahead, while it is made: its title is known from the start.
             let voice = voice.clone();
@@ -1505,6 +1530,11 @@ impl App {
         if let Err(error) = connectors.register(Arc::new(crate::egress::tools::VpnConnector::new(&egress))) {
             tracing::error!("{error}");
         }
+        // Thinking's one-time look in the chat: `show_card` (docs/plans/widgets-apps.md, stage 3).
+        if let Err(error) = connectors.register(Arc::new(crate::mcp::thinking_card::ThinkingCardConnector::new(&talk)))
+        {
+            tracing::error!("{error}");
+        }
 
         // The home's «Чутьё» with Thinking's words steps first (docs/plans/thinking.md, §13): the computer's channel
         // and the stations ask the same one. Its model steps and its journal (docs/plans/always-on.md, section 7): the
@@ -1773,6 +1803,69 @@ impl App {
             spine.clock.ride(&later);
             schedules.set_outbox(&spine.outbox);
         }
+        // «Приложения» at night (docs/plans/widgets-apps.md, «Updates»): a card of offers in each admin's general chat,
+        // through the outbox as an app's offers go (links/plugins.rs).
+        {
+            let (chat, outbox, access) = (Arc::downgrade(&chat), Arc::downgrade(&spine.outbox), access.clone());
+            let cards: crate::plugins::night::OfferCards = Arc::new(move |offers| {
+                use crate::talk::offers;
+                let (Some(chat), Some(outbox)) = (chat.upgrade(), outbox.upgrade()) else {
+                    return Err("closing".to_string());
+                };
+                let (now, zone) = (crate::utils::time::now_ms(), crate::talk::chat::home_zone());
+                let people: Vec<offers::Person> = access
+                    .users
+                    .list()
+                    .map_err(|error| error.message)?
+                    .into_iter()
+                    .filter(|person| {
+                        person.role == crate::core::identity::Role::Admin
+                            && person.status == crate::access::users_repository::UserStatus::Active
+                    })
+                    .map(|person| offers::Person { id: person.id, name: person.name })
+                    .collect();
+                const SOURCE: &str = "sleep.apps";
+                let gate = |thread: &str, words: &str| -> Result<(), String> {
+                    use crate::outbox::{fuses, sources, Channel, NewItem, Why};
+                    let key = crate::inbox::keys::thread(thread);
+                    let item = NewItem::new(&key, sources::SYSTEM, Why::Offer, crate::door::Urgency::Whenever, words)
+                        .fuse(fuses::offers(SOURCE))
+                        .no_chat();
+                    outbox
+                        .said_by(item, Channel::Chat, "chat:card")
+                        .map_err(|reason| crate::tr!("не сейчас: {why}", why = reason.words()))
+                };
+                let title = crate::tr!("Приложения");
+                let mut lines = Vec::new();
+                for person in &people {
+                    let thread = crate::talk::threads::main_of(chat.db(), &person.id, now)
+                        .map_err(|error| error.to_string())?
+                        .id;
+                    let items: Vec<serde_json::Value> = offers
+                        .iter()
+                        .map(|offer| {
+                            serde_json::json!({
+                                "title": offer.title, "phrase": offer.phrase, "why": offer.why, "thread": thread,
+                            })
+                        })
+                        .collect();
+                    let input = serde_json::json!({ "thread": thread, "items": items });
+                    let answer = offers::offer_through(
+                        &chat,
+                        SOURCE,
+                        &title,
+                        std::slice::from_ref(person),
+                        &input,
+                        now,
+                        zone,
+                        &gate,
+                    )?;
+                    lines.extend(answer["line"].as_i64());
+                }
+                Ok(lines)
+            });
+            sleep.register(Arc::new(crate::plugins::night::AppsNight::new(plugins.clone(), cards)));
+        }
         // The live lane's right of way: a phrase stops the background turn of its conversation at its next step.
         {
             let (worker, chats, people) =
@@ -1802,6 +1895,44 @@ impl App {
         );
         spine.worker.set_picker(dispatch.clone());
         spine.worker.register(crate::dispatch::ANSWERED, Arc::new(crate::dispatch::Answered));
+        // What «Чутьё» `shape` reads (docs/plans/widgets-apps.md, §4): the kit's parts, the recipes' cards and what
+        // the home has connected, as the person may see it. The brain knows none of them itself.
+        {
+            let (host, servers, talking) = (Arc::downgrade(&plugins), Arc::downgrade(&mcp), Arc::downgrade(&talk));
+            dispatch.set_facts(Arc::new(move |principal: &crate::core::identity::Principal| {
+                let parts =
+                    crate::bus::cards::PARTS.iter().map(|(name, what)| (name.to_string(), what.to_string())).collect();
+                let host = host.upgrade();
+                let recipes = host
+                    .as_ref()
+                    .map(|host| crate::plugins::recipes::Recipes::of(host).cards())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(|card| crate::dispatch::shape::RecipeCard {
+                        id: card.id,
+                        title: card.title,
+                        good_for: card.good_for,
+                        shapes: card.shapes,
+                    })
+                    .collect();
+                let mcp = servers.upgrade().map(|mcp| mcp.titles_for(principal)).unwrap_or_default();
+                let agents: Vec<String> = talking
+                    .upgrade()
+                    .map(|talk| talk.agents().into_iter().map(|agent| agent.title).collect())
+                    .unwrap_or_default();
+                let apps = host.map_or(0, |host| host.visible_all().len());
+                crate::dispatch::shape::Facts {
+                    parts,
+                    recipes,
+                    connected: serde_json::json!({ "mcp": mcp, "agents": agents, "apps": apps }),
+                }
+            }));
+        }
+        // A batch the home's words gave to the Workshop (docs/plans/widgets-apps.md, stage 3).
+        spine.worker.register(
+            crate::talk::works::WORKSHOP,
+            crate::dispatch::workshop::WorkshopTasks::new(&talk, crate::links::thinking::people(&access)),
+        );
         {
             let (beside, chats) = (Arc::downgrade(&dispatch), Arc::downgrade(&chat));
             thinking.set_beside(Arc::new(move |phrase: &crate::door::Phrase, principal, nudge| {
@@ -1818,11 +1949,12 @@ impl App {
             talk.set_hand_off(Arc::new(move |origin, task| handing.upgrade()?.hand_off(origin, task)));
             // Thinking's first word and the tools that begin something wait for its decision on the phrase (R3).
             let gating = Arc::downgrade(&dispatch);
-            talk.set_beside(Arc::new(move |device: &str| {
+            // «Чутьё» `shape` holds only what begins a thing, never the first word (docs/plans/widgets-apps.md, stage 3).
+            talk.set_beside(Arc::new(move |device: &str, gate: crate::talk::Gate| {
                 let (gating, device) = (gating.clone(), device.to_string());
                 Box::pin(async move {
                     match gating.upgrade() {
-                        Some(dispatch) => dispatch.gate(&device).await,
+                        Some(dispatch) => dispatch.gate(&device, gate).await,
                         None => crate::talk::Beside::Free,
                     }
                 })
@@ -1839,6 +1971,8 @@ impl App {
         }
         // An agent's cards are kept with its works (docs/plans/own-agent/result-cards.md).
         home_line.set_talk(&talk);
+        // The cards a person pinned to a desk: their agent updates them (docs/plans/widgets-apps.md, §9).
+        home_line.set_desk(&db, &events);
         // Their pictures and files: copies in the work's folder (`files/work/<id>`), taken from https addresses outside
         // the home network or from the built-in agent's shared folders. The folders of the works the table dropped as
         // it opened go now, before any new work.
@@ -2252,6 +2386,8 @@ pub async fn serve(
         // On its one address when BIND_ADDRESS names it (a pretend station), else on this machine's loopback.
         let host = if address.ip().is_unspecified() { "127.0.0.1".to_string() } else { address.ip().to_string() };
         app.plugins.set_gateway_url(format!("http://{host}:{}", address.port()));
+        // Builders outside the Workshop reach its bench here (docs/plans/widgets-apps.md, §10).
+        app.workshop.set_bench_url(format!("http://{host}:{}/mcp/workshop", address.port()));
         app.helpers.set_local_port(address.port());
         // imprint.py hears the words of a take through this gateway when recognition is inside it.
         app.pc.listening(address.port());

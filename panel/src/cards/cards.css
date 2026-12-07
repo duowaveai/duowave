@@ -52,6 +52,26 @@
 .k-cards-item-value { font-size: 14px; line-height: 20px; font-weight: 500; font-variant-numeric: tabular-nums; color: var(--k-text); text-align: right; overflow-wrap: anywhere; }
 .k-cards-item-end > .k-btn { max-width: 100%; }
 .k-cards-item-button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* An item's progress, a thin bar under its title in the theme's first series colour (green when done), and its two
+   buttons side by side. */
+.k-cards-item-bar { display: block; height: 4px; margin: 4px 0 2px; border-radius: 999px; background: var(--k-tabs); overflow: hidden; }
+/* The fill is the whole bar moved back by what is left (`--k-share`, 0 to 1): it moves without a new layout and keeps
+   its round end. Right to left it comes from the right. */
+.k-cards-item-bar > i {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--k-series-1);
+    transform: translateX(calc((var(--k-share, 0) - 1) * 100%));
+    transition: transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+html[dir='rtl'] .k-cards-item-bar > i { transform: translateX(calc((1 - var(--k-share, 0)) * 100%)); }
+.k-cards-item-bar > i.is-done { background: var(--k-tone-up); }
+@media (prefers-reduced-motion: reduce) {
+    .k-cards-item-bar > i { transition: none; }
+}
+.k-cards-item-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; max-width: 100%; }
+.k-cards-item-buttons > .k-btn { max-width: 100%; }
 
 /* `file`: the chat's file chip (kit/file-thumb.tsx), its own title above it when it has one, its buttons under it. */
 .k-cards-file { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }

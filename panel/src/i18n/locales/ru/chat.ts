@@ -84,6 +84,9 @@ export default {
     thingRemoved: 'Удалено',
     tryOn: 'Примерить',
     toDesk: 'Поставить на стол',
+    // An agent's card pinned on a desk (screens/pinned-card.tsx).
+    pinnedOnDesk: 'Карточка на столе.',
+    openDesk: 'Открыть стол',
     fix: 'Поправить',
     fixHint: (title: string) => `Что поправить в «${title}»?`,
     fixHintShort: 'Что поправить?',
@@ -126,6 +129,9 @@ export default {
     askGiven: 'Поручено',
     askKept: 'Не поручено',
     askAlwaysGiven: 'Поручено. Такие задачи теперь поручаю сразу',
+    shapeGiven: 'Делаю',
+    shapeKept: 'Не делаю',
+    shapeAlwaysGiven: 'Делаю. Такое теперь делаю сразу',
 
     // Примерка справа.
     fitting: 'Примерка',

@@ -470,6 +470,9 @@ pub struct DialogContext {
     pub profile: Option<ModelProfile>,
     /// Data for this answer (a lookup's result) that the model puts into words.
     pub facts: Option<String>,
+    /// What a project's desk shows (docs/plans/widgets-apps.md, stage 2): its apps, for a turn in that project's chat
+    /// (talk/chat.rs, `desk_note`). Apart from `facts`, which also go into the history's note.
+    pub desk: Option<String>,
     /// Instructions of its own in place of the household's character: the workshop's agent writes code, not answers
     /// for a voice (src/plugins/workshop).
     pub system: Option<String>,
@@ -1928,13 +1931,16 @@ impl DialogService {
             (Some(now), Some(device)) if !own_system => Some(now(device)).filter(|block| !block.is_empty()),
             _ => None,
         };
+        // The project's desk, for its chat: not for an instruction of its own (the workshop's).
+        let desk = context.desk.clone().filter(|desk| !desk.is_empty() && !own_system);
         // A character's text in one language and a phrase in another: the model kept the character's (an English
         // phrase to a Russian character got a Russian answer, 07.12). Not for an instruction of its own.
         let language = (!own_system).then(|| ANSWER_LANGUAGE.to_string());
-        let tail: Vec<String> = [Some(time_context(Utc::now(), context.timezone.as_deref())), now, facts, language]
-            .into_iter()
-            .flatten()
-            .collect();
+        let tail: Vec<String> =
+            [Some(time_context(Utc::now(), context.timezone.as_deref())), now, desk, facts, language]
+                .into_iter()
+                .flatten()
+                .collect();
         // The limits' times are said where the station is (docs/plans/provider-limits.md).
         crate::dialog::llm::limits::set_timezone(context.timezone.as_deref());
         let base = context.system.clone().filter(|system| !system.is_empty()).unwrap_or(prompt.text);
@@ -2718,6 +2724,19 @@ pub mod tests {
         let workshop = DialogContext { system: Some("Пиши код.".into()), ..DialogContext::default() };
         let said = collect(service.answer("device-9", "Сделай", workshop, CancellationToken::new(), None)).await;
         assert_eq!(said, ["Код."], "the workshop's agent has no catchphrase");
+    }
+
+    /// docs/plans/widgets-apps.md, stage 2: a turn in a project's chat knows what its desk shows, in the part that
+    /// changes with every question; the workshop's own instructions never get it.
+    #[test]
+    fn a_projects_desk_goes_into_the_changing_part_of_the_instructions() {
+        let service = dialog(config(None));
+        let note = "This chat is the project «Кофейня». Its desk shows these apps: Выручка [p-0123456789ab] (card).";
+        let desk = DialogContext { desk: Some(note.into()), ..DialogContext::default() };
+        let (system, tail) = service.instructions("device-7", &desk, &[], None);
+        assert!(tail.contains(note) && !system.contains(note), "{tail}");
+        let workshop = DialogContext { system: Some("Пиши код.".into()), ..desk };
+        assert!(!service.instructions("device-7", &workshop, &[], None).1.contains(note));
     }
 
     /// A phrase in another language than the character's: the model is told to answer in the phrase's, and a

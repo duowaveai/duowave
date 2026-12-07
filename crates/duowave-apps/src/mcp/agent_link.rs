@@ -36,8 +36,8 @@ use super::home_line::{AgentLine, HomeLine, Notify, OURS, PATH as HOME_PATH};
 use crate::access::AccessService;
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{
-    AGENT_ASK, AGENT_DESK, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS, AGENT_TIMERS,
-    CONNECTORS_MANAGE, USERS_MANAGE,
+    AGENT_ASK, AGENT_BUILD, AGENT_DESK, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS,
+    AGENT_TIMERS, CONNECTORS_MANAGE, USERS_MANAGE,
 };
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
@@ -105,6 +105,28 @@ const ENDED_KEPT: usize = 50;
 /// allowed it (agent_servers.rs), nothing else.
 const GRANTS: [&str; 8] =
     [AGENT_SAY, AGENT_ASK, AGENT_NOTIFY, AGENT_DESK, AGENT_MODEL, AGENT_SERVERS, AGENT_TIMERS, AGENT_MEMORY];
+/// DuoWave's own agent's: the same and the Workshop's bench (docs/plans/widgets-apps.md, §10), where it builds and
+/// checks drafts; the install stays the owner's.
+const OWN_GRANTS: [&str; 9] = [
+    AGENT_SAY,
+    AGENT_ASK,
+    AGENT_NOTIFY,
+    AGENT_DESK,
+    AGENT_MODEL,
+    AGENT_SERVERS,
+    AGENT_TIMERS,
+    AGENT_MEMORY,
+    AGENT_BUILD,
+];
+
+/// The grants a connection's key gets.
+fn grants_of(own: bool) -> &'static [&'static str] {
+    if own {
+        &OWN_GRANTS
+    } else {
+        &GRANTS
+    }
+}
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -1175,6 +1197,8 @@ impl WorkSystem for LinkedAgent {
             questions: true,
             result: true,
             anywhere: true,
+            // DuoWave's own agent builds at the Workshop's bench, through its door.
+            build: self.link.own,
             ..Can::default()
         }
     }
@@ -1446,13 +1470,15 @@ impl AgentLinks {
         self.connect_as(keys, None, address, key, None, true).await
     }
 
-    /// Whether a connection's key has every grant a new key gets. The built-in agent connects anew when it has not,
-    /// so a grant added later (`agent.servers`) reaches it with no step of the person. Unknown — yes.
+    /// Whether a connection's key has every grant a new key of its kind gets (the own agent's has `agent.build`
+    /// too). The built-in agent connects anew when it has not, so a grant added later (`agent.servers`) reaches it with
+    /// no step of the person. Unknown — yes.
     pub fn has_all_grants(&self, keys: &crate::access::ApiKeysService, id: &str) -> bool {
         let Ok(all) = keys.list() else { return true };
+        let own = self.links().iter().any(|link| link.id == id && link.own);
         all.iter()
             .find(|key| key.id == id && !key.revoked)
-            .is_some_and(|key| GRANTS.iter().all(|grant| key.grants.iter().any(|given| given == grant)))
+            .is_some_and(|key| grants_of(own).iter().all(|grant| key.grants.iter().any(|given| given == grant)))
     }
 
     /// A connection made before as DuoWave's own agent's: known as «Агент» from now on (the built-in agent's first
@@ -1497,8 +1523,10 @@ impl AgentLinks {
         let model = model.map(str::trim).filter(|model| !model.is_empty()).map(str::to_string);
         let model = model.unwrap_or_else(|| found.model.clone());
         let title = if own { crate::tr!("Агент") } else { found.kind.title() };
-        let made =
-            keys.create(json!({ "name": title, "grants": GRANTS }).as_object().expect("an object"), actor.clone())?;
+        let made = keys.create(
+            json!({ "name": title, "grants": grants_of(own) }).as_object().expect("an object"),
+            actor.clone(),
+        )?;
         let id = made.key.id.clone();
         // A key made for a connection that was not kept is revoked again, with its secret.
         let undo = |error: ApiError| {
@@ -2245,7 +2273,7 @@ mod tests {
         );
         assert_eq!(secrets.get(&secret_id(&id)).as_deref(), Some("k-1"));
         assert_eq!(links.links().len(), 1);
-        assert!(systems.get(&format!("agent-{id}")).is_some_and(|system| system.can().anywhere));
+        assert!(systems.get(&format!("agent-{id}")).is_some_and(|system| system.can().anywhere && !system.can().build));
         let snippet = connected.snippet.unwrap();
         assert_eq!(snippet.url, "http://127.0.0.1:7780/mcp/home");
         assert!(keys.verify(&snippet.token).is_some_and(|principal| principal.id == id), "the token is the key");
@@ -2283,6 +2311,20 @@ mod tests {
         assert!(keys.list().unwrap().iter().all(|key| key.revoked));
         let gone = links.disconnect(&keys, None, &again.link.id).unwrap_err();
         assert_eq!(gone.status, StatusCode::NOT_FOUND);
+
+        // DuoWave's own agent builds at the Workshop's bench too (docs/plans/widgets-apps.md, §10): its key has the
+        // right, and a key of it made before lacks a grant, so it connects anew.
+        let own = links.connect_own(&keys, &address, "k-1").await.unwrap();
+        let made = keys.list().unwrap().into_iter().find(|key| key.id == own.link.id).unwrap();
+        assert!(made.grants.iter().any(|grant| grant == "agent.build"), "{:?}", made.grants);
+        assert!(links.has_all_grants(&keys, &own.link.id));
+        assert!(systems.get(&own.link.system).is_some_and(|system| system.can().build));
+        let older =
+            keys.create(json!({ "name": "Агент", "grants": GRANTS }).as_object().expect("an object"), None).unwrap();
+        let mut kept = links.links();
+        kept[0].id = older.key.id.clone();
+        settings.set(&AGENT_LINKS, &kept, None).unwrap();
+        assert!(!links.has_all_grants(&keys, &older.key.id), "an own agent's key without agent.build");
     }
 
     /// Hermes asks to allow a command: the work's question, said with «Разрешить?»; a «да» by voice does not allow it,

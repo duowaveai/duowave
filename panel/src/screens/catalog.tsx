@@ -19,6 +19,7 @@ import { PlayButton, useMediaUrl } from '../ui/media';
 import { needsSize } from '../ui/needs';
 import { defaultEngine, planGb, usableEngines } from '../ui/voice-plan';
 import { rightWords } from '../plugins/rights';
+import { mcpTitlesFor, useMcpTitles } from '../bus/mcp-titles';
 import { Sheet, WinRow, WinSection } from '../ui/sheet';
 import { ask } from '../ui/confirm';
 import '../kit/areas/apps.css';
@@ -42,6 +43,9 @@ export const KIND_TITLES: Record<PackageKind, string> = {
     },
     get agent() {
         return tr.catalog.kindAgent;
+    },
+    get recipes() {
+        return tr.catalog.kindRecipes;
     },
 };
 
@@ -289,6 +293,8 @@ export function usePackageActions(onChanged: () => void, station?: string): Pack
             }
         }
         const rights = busRights(entry).length > 0;
+        // A right to call a home's MCP connection is worded with the connection's title.
+        if (rights && !approved) await mcpTitlesFor(entry.permissions ?? []);
         if (rights && !approved && !(await ask({ title: tr.catalog.installTitle(entry.title), text: installText(entry), ok: tr.catalog.pairOk })))
             return false;
         const done = await run(entry.id, 'install', () => api.installPackage(entry.id, entry.version, true, rights), (view) =>
@@ -358,6 +364,7 @@ async function offerPairs(
             continue;
         }
         // Тот же один вопрос, что у установки: «Поставить» — и «да» на его права.
+        await mcpTitlesFor(other.permissions ?? []);
         if (await ask({ title: tr.catalog.pairTitle(other.title), text: installText(other, pair.why), ok: tr.catalog.pairOk, cancel: tr.catalog.pairLater }))
             await install(other, true);
     }
@@ -488,6 +495,7 @@ export function CatalogEntrySheet({
     const installed = isInstalled(entry);
     const blocked = isBlocked(entry) && !installed;
     const rights = entry.permissions ?? [];
+    useMcpTitles(rights);
     const words = rightsLines(entry);
     // Персонаж: размер модели — из плана Турбо через центр, тот же, что покажет мастер. Плана нет — каталожный.
     const [voicePlan, setVoicePlan] = useState<HomeVoicePlan | null>(null);

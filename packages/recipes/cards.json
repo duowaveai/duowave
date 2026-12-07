@@ -1,0 +1,44 @@
+[
+  {
+    "id": "work-panel",
+    "title": "Рабочая панель",
+    "en": "Work panel",
+    "for": "A business, a team or a project watches its numbers, its charts and what waits for a decision, many times a day.",
+    "shapes": ["desk", "widget"]
+  },
+  {
+    "id": "tracker",
+    "title": "Трекер",
+    "en": "Tracker",
+    "for": "One person counts something of their own over days: water, habits, reading, sleep, money spent.",
+    "shapes": ["widget", "service"]
+  },
+  {
+    "id": "study",
+    "title": "Учёба",
+    "en": "Study",
+    "for": "One person learns on their own (a language, a course, an exam): what is due today, how far, a quick quiz.",
+    "shapes": ["widget", "app"]
+  },
+  {
+    "id": "home",
+    "title": "Дом",
+    "en": "Home",
+    "for": "Things of the whole home that everyone sees: chores and whose turn it is, reminders, countdowns, the home's news.",
+    "shapes": ["widget", "desk", "service"]
+  },
+  {
+    "id": "game",
+    "title": "Игра",
+    "en": "Game",
+    "for": "Play: a game in a window, a voice game on the speaker, a riddle of the day, a scoreboard.",
+    "shapes": ["app", "widget"]
+  },
+  {
+    "id": "teacher",
+    "title": "Учитель",
+    "en": "Teacher",
+    "for": "A guide teaches through practice, lesson by lesson: an instrument, a language by voice, a craft in steps.",
+    "shapes": ["app", "widget", "service"]
+  }
+]

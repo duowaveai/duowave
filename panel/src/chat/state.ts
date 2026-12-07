@@ -66,6 +66,8 @@ export function onPhone(): boolean {
  */
 let place: PlaceId | null = null;
 let project: string | null = read(PROJECT_KEY);
+/** The project whose desk is shown (`#/apps/desk/<thread>`); null on the personal desk and elsewhere. */
+let deskProject: string | null = null;
 const placeListeners = new Set<() => void>();
 /** The router of the panel (app.tsx): it moves to a place asked by a phrase, a card or a button. */
 const requestListeners = new Set<(to: PlaceId, project: string | null) => void>();
@@ -79,15 +81,17 @@ export function placeNow(): PlaceId | null {
     return place;
 }
 
-/** The router says where the panel is now. */
+/** The router says where the panel is now: for the projects the open one, for the desk its project (none: personal). */
 export function notePlaceShown(next: PlaceId | null, shownProject: string | null = null): void {
     const nextProject = next === 'projects' ? shownProject : project;
+    const nextDesk = next === 'desk' ? shownProject : null;
     if (next === 'projects') {
         write(PROJECT_KEY, shownProject);
     }
-    if (place === next && project === nextProject) return;
+    if (place === next && project === nextProject && deskProject === nextDesk) return;
     place = next;
     project = nextProject;
+    deskProject = nextDesk;
     write(PLACE_KEY, next);
     tell();
 }
@@ -103,6 +107,11 @@ export function onPlaceRequest(listener: (to: PlaceId, project: string | null) =
 /** Go to a place: the chat, the projects (the last open project) or the desk. */
 export function goPlace(next: PlaceId): void {
     for (const listener of [...requestListeners]) listener(next, next === 'projects' ? project : null);
+}
+
+/** Go to a project's desk. */
+export function goDesk(id: string): void {
+    for (const listener of [...requestListeners]) listener('desk', id);
 }
 
 /** Open project (in «Проекты»); null — the list. */
@@ -130,8 +139,12 @@ export function usePlace(): { place: PlaceId | null; project: string | null } {
     return { place, project };
 }
 
-/** The chat a phrase of the panel's microphone goes to: the open project when it is on screen, else the general chat. */
+/**
+ * The chat a phrase of the panel's microphone goes to: the open project when it is on screen, the project whose desk
+ * is on screen, else the general chat.
+ */
 export function talkThread(): string | undefined {
+    if (place === 'desk') return deskProject ?? undefined;
     return place === 'projects' && project ? project : undefined;
 }
 
@@ -151,7 +164,7 @@ export function noteTalkChange(name: string, change?: string | null): void {
     for (const listener of [...versionListeners]) listener(version);
 }
 
-const askedListeners = new Set<(place: PlaceId) => void>();
+const askedListeners = new Set<(place: PlaceId, project?: string) => void>();
 
 /**
  * «Показать» в пилюле поверх окон (`talk.open`, docs/plans/own-agent/result-cards.md, решение 7): окно DuoWave
@@ -178,15 +191,28 @@ export function noteTalkOpen(name: string, subject?: string | null, change?: str
 /**
  * Голос попросил место пульта (`talk.place`, src/talk/chat.rs): «открой проекты» по клавише «Сказать» или колонке —
  * то, что слышит не сам пульт. Телефон от этих фраз не прыгает: свой голос он сверяет сам (voice/phrases.ts).
+ * «Открой стол кофейни» asks `desk:<thread>`: every open panel hears it, so the panel first asks the gateway for that
+ * desk and goes there only when this person sees it.
  */
 export function noteTalkPlace(name: string, subject?: string | null): void {
     const asked = subject ?? null;
-    if (name !== 'talk.place' || !isPlace(asked) || onPhone()) return;
+    if (name !== 'talk.place' || !asked || onPhone()) return;
+    if (asked.startsWith('desk:')) {
+        const id = asked.slice('desk:'.length);
+        if (!id) return;
+        api.desk(`project:${id}`)
+            .then(() => {
+                for (const listener of [...askedListeners]) listener('desk', id);
+            })
+            .catch(() => undefined);
+        return;
+    }
+    if (!isPlace(asked)) return;
     for (const listener of [...askedListeners]) listener(asked);
 }
 
-/** Слушать просьбы голоса о месте; возвращает отписку. */
-export function onPlaceAsked(listener: (place: PlaceId) => void): () => void {
+/** Слушать просьбы голоса о месте; возвращает отписку. `project` — the project whose desk was asked. */
+export function onPlaceAsked(listener: (place: PlaceId, project?: string) => void): () => void {
     askedListeners.add(listener);
     return () => {
         askedListeners.delete(listener);

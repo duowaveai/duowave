@@ -75,7 +75,7 @@ const STYLES: Array<[McpUiStyleVariableKey, string]> = [
 ];
 
 /** The kit's tokens as they are now, in the theme and the mode on screen. */
-function stylesNow(): McpUiStyles {
+export function stylesNow(): McpUiStyles {
     const css = getComputedStyle(document.documentElement);
     const variables: Partial<McpUiStyles> = {};
     for (const [spec, ours] of STYLES) {
@@ -87,10 +87,22 @@ function stylesNow(): McpUiStyles {
 
 const media = (query: string): boolean => typeof matchMedia === 'function' && matchMedia(query).matches;
 
-/** What the window is told about its host: theme and palette, language, time zone, its size and modes. */
-function contextOf(info: McpWindowView, mode: Mode, dark: boolean, language: string, fullHeight: number): McpUiHostContext {
+/** What a window is told about its host: theme and palette, language, time zone, its size and modes. */
+export function hostContext({
+    mode,
+    dark,
+    language,
+    fullHeight,
+    toolInfo,
+}: {
+    mode: Mode;
+    dark: boolean;
+    language: string;
+    fullHeight: number;
+    toolInfo?: Record<string, unknown> | null;
+}): McpUiHostContext {
     return {
-        ...(info.toolInfo ? { toolInfo: { tool: info.toolInfo as unknown as Tool } } : {}),
+        ...(toolInfo ? { toolInfo: { tool: toolInfo as unknown as Tool } } : {}),
         theme: dark ? 'dark' : 'light',
         styles: { variables: stylesNow() },
         displayMode: mode,
@@ -103,6 +115,10 @@ function contextOf(info: McpWindowView, mode: Mode, dark: boolean, language: str
         deviceCapabilities: { touch: media('(pointer: coarse)'), hover: media('(hover: hover)') },
     };
 }
+
+/** A tool call's window: its tool's description goes with the context. */
+const contextOf = (info: McpWindowView, mode: Mode, dark: boolean, language: string, fullHeight: number): McpUiHostContext =>
+    hostContext({ mode, dark, language, fullHeight, toolInfo: info.toolInfo });
 
 /** A tool's answer that did not run, for the window. */
 const refused = (text: string): CallToolResult => ({ content: [{ type: 'text', text }], isError: true });

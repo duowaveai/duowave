@@ -216,6 +216,12 @@ const en: Translation<typeof ru> = {
 
     adminOnly: 'The workshop is open to the administrator: a draft becomes code in DuoWave.',
     historyTitle: 'App history',
+    buildsTitle: 'Who builds',
+    buildsAuto: 'Automatically',
+    buildsAutoSub: 'First the one given apps, then the Workshop',
+    buildsBusy: '· busy',
+    buildsGone: (title: string) => `${title} was removed. Apps are built automatically now.`,
+    buildsNow: (title: string | null) => (title ? `Builds: ${title}` : 'Builds: automatically'),
     historyAbout: 'Every step and every version is kept: the draft and what’s installed can be restored to any entry.',
 };
 

@@ -12,6 +12,11 @@
 //! `thought.hanging` — what a thought may end with and not be over; `thought.wait` — «give me a moment», at the end or
 //! the start of a piece; `window.close` — whole phrases. Every entry is compared word by word after the same
 //! normalization as the heard text: lower case, the folds, no punctuation.
+//!
+//! `shape` (optional, docs/plans/widgets-apps.md, §4): the words of a request to make something, for «Чутьё»'s kind
+//! `shape`. `make` — «сделай», «хочу»; `things` — what is made or where («виджет», «стол», «каждое утро»); `see` — «хочу
+//! видеть»; `card` — «карточкой». A phrase is make-like with a `make` or a `see` entry and a `things` entry anywhere in
+//! it; it asks for a card with a `card` entry. A language without them: every phrase is plain words.
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, Once};
@@ -49,6 +54,20 @@ struct File {
     thought: ThoughtFile,
     #[serde(default)]
     window: WindowFile,
+    #[serde(default)]
+    shape: ShapeFile,
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ShapeFile {
+    #[serde(default)]
+    make: Vec<String>,
+    #[serde(default)]
+    things: Vec<String>,
+    #[serde(default)]
+    see: Vec<String>,
+    #[serde(default)]
+    card: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -75,6 +94,10 @@ pub struct Words {
     hanging: Vec<Vec<String>>,
     wait: Vec<Vec<String>>,
     close: Vec<Vec<String>>,
+    make: Vec<Vec<String>>,
+    things: Vec<Vec<String>>,
+    see: Vec<Vec<String>>,
+    card: Vec<Vec<String>>,
 }
 
 impl Words {
@@ -92,6 +115,10 @@ impl Words {
         words.hanging = entries(&words, file.thought.hanging);
         words.wait = entries(&words, file.thought.wait);
         words.close = entries(&words, file.window.close);
+        words.make = entries(&words, file.shape.make);
+        words.things = entries(&words, file.shape.things);
+        words.see = entries(&words, file.shape.see);
+        words.card = entries(&words, file.shape.card);
         Ok(words)
     }
 
@@ -156,6 +183,23 @@ impl Words {
         Words::whole(&self.close, &self.split(text))
     }
 
+    /// Whether an entry of a list stands anywhere in the words, whole.
+    fn anywhere(list: &[Vec<String>], words: &[String]) -> bool {
+        list.iter().any(|entry| words.windows(entry.len()).any(|window| window == entry.as_slice()))
+    }
+
+    /// A request to make something (`shape`): a make or see entry and a thing anywhere in the phrase.
+    pub fn makes(&self, text: &str) -> bool {
+        let words = self.split(text);
+        (Words::anywhere(&self.make, &words) || Words::anywhere(&self.see, &words))
+            && Words::anywhere(&self.things, &words)
+    }
+
+    /// A request for a one-time look as a card («покажи выручку карточкой»).
+    pub fn asks_card(&self, text: &str) -> bool {
+        Words::anywhere(&self.card, &self.split(text))
+    }
+
     /// Whether the language has any words at all.
     pub fn is_empty(&self) -> bool {
         self.short.is_empty() && self.hanging.is_empty() && self.wait.is_empty() && self.close.is_empty()
@@ -195,6 +239,10 @@ mod tests {
                 ("thought.hanging", &words.hanging),
                 ("thought.wait", &words.wait),
                 ("window.close", &words.close),
+                ("shape.make", &words.make),
+                ("shape.things", &words.things),
+                ("shape.see", &words.see),
+                ("shape.card", &words.card),
             ] {
                 assert!(!list.is_empty(), "{code}: {name} is empty");
             }

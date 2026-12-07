@@ -11,6 +11,9 @@ export const { useTask, useMedia, mediaUrl, openMedia, share, record, rights, as
 // Общий 3D-просмотр (.glb своей папки; docs/plans/models-3d.md). Окну, которое работает и со старым пультом, лучше
 // брать его из `sdk` по умолчанию: `import sdk from "@duowave/panel-sdk"; const Model3D = sdk.Model3D;`.
 export const { Model3D } = sdk;
+// The kit's card parts (docs/plans/widgets-apps.md, §1): any card object (`Parts`) and four parts by name, drawn as the
+// panel draws cards. An older panel has none: take them from `sdk` and check, `const Parts = sdk.Parts;`.
+export const { Parts, Series, Donut, Rows, Feed } = sdk;
 // Языки (docs/plans/i18n.md): язык пульта и тексты приложения по нему — src/i18n/app.ts.
 export const { useLocale, useT, t, pick } = sdk;
 export default sdk;

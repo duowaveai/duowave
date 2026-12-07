@@ -17,7 +17,7 @@ import { flyComet } from '../ui/comet';
 import { askToMake, failed } from '../voice/creation';
 import { useAgentPlace } from '../voice/drafts';
 import { useVoiceAction } from '../voice/phrases';
-import { DraftWidgetPreview, madeByVoice, trustOwnDraft, trustedCode } from './draft-preview';
+import { DraftWidgetPreview, madeByVoice, trustOwnDraft, trustedCode, windowFileOf } from './draft-preview';
 import { DraftCardPreview } from '../cards/draft-card';
 import { tr } from '../i18n';
 import { byMode } from '../words';
@@ -97,18 +97,20 @@ export function Example({ draft }: { draft: DraftView }) {
     const [code, setCode] = useState<string | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const voice = madeByVoice(draft.id) || draft.meta.by === 'voice';
-    const hasPanel = draft.files.some((file) => file.path === 'panel.js');
+    // A window of either kind: panel.js, else window.html.
+    const file = windowFileOf(draft.files);
+    const hasPanel = file !== null;
     useEffect(() => {
         setCode(null);
         setProblem(null);
-        if (!hasPanel) return;
+        if (!file) return;
         // Код черновика работает в своём окошке, без прав пульта (docs/plans/bus.md, «Окошки»): показ не переспрашивает,
         // даже если черновик попросили у колонки.
-        trustedCode(draft.id)
-            .then((known) => known ?? trustOwnDraft(draft.id))
+        trustedCode(draft.id, file)
+            .then((known) => known ?? trustOwnDraft(draft.id, file))
             .then(setCode)
             .catch((e) => setProblem(problemOf(e)));
-    }, [draft.id, draft.version, draft.meta.updated, hasPanel]);
+    }, [draft.id, draft.version, draft.meta.updated, file]);
     // Без окошка — карточка, если она есть (её рисует пульт), иначе фразы навыка.
     if (!hasPanel) return <DraftCardPreview id={draft.id} nonce={draft.meta.updated} trying={{ example: true }} fallback={<Phrases draft={draft} />} />;
     if (problem) return <p class="w-cap m-0">{problem}</p>;
@@ -191,10 +193,10 @@ export function DraftTile({ draft, more }: { draft: DraftView; more: number }) {
     const ended = stage === 'failed' || stage === 'stopped' || stage === 'unfinished' || stage === 'interrupted';
     const halfway = stage === 'unfinished' || stage === 'interrupted';
     // Что на кнопках — то и говорите.
-    useVoiceAction(ready ? ['примерить', 'покажи', 'примерь'] : [], fit);
-    useVoiceAction(ready ? ['на стол', 'поставь', 'включить'] : [], put);
-    useVoiceAction(stage !== 'working' ? ['переделай', 'переделать'] : [], (rest) => again(rest));
-    useVoiceAction(stage !== 'working' ? ['в черновики'] : [], () => void act('park', () => api.parkDraft(draft.id)));
+    useVoiceAction(ready ? tr.drafts.voice.fit : [], fit);
+    useVoiceAction(ready ? tr.drafts.voice.put : [], put);
+    useVoiceAction(stage !== 'working' ? tr.drafts.voice.redo : [], (rest) => again(rest));
+    useVoiceAction(stage !== 'working' ? tr.drafts.voice.park : [], () => void act('park', () => api.parkDraft(draft.id)));
 
     // Плитка поднялась на стенд «Примерки»: её место на столе ждёт пунктиром.
     if (panel.link.section === 'fitting' && panel.link.tab === draft.id)
@@ -352,7 +354,7 @@ export function DraftTile({ draft, more }: { draft: DraftView; more: number }) {
 
 /** «Новый виджет» — пунктирная плитка: открывает «+». Рядом с черновиком — меньше: она сдвигается дальше. */
 export function AddTile({ onAdd, small }: { onAdd: () => void; small?: boolean }) {
-    useVoiceAction(['новый виджет'], onAdd);
+    useVoiceAction(tr.drafts.voice.newWidget, onAdd);
     return (
         <button class={`desk-add-tile${small ? ' is-small' : ''}`} onClick={onAdd}>
             <span class="flex items-center gap-6">

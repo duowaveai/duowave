@@ -13,7 +13,11 @@ import { CardSpec, PanelPart, api } from '../api';
 import { AppCard } from '../cards/card';
 import { tr, language } from '../i18n';
 import { framedPlugin, probeShape, probeState } from '../frame/host';
+import { IconPackage } from '../icons';
+import { AppWindow } from '../mcp-view/app-window';
+import { windowContributions } from '../mcp-view/app-window-model';
 import { icons } from '../sdk';
+import type { SectionDef } from '../shell/sections';
 import type { SlotContribution } from '../shell/slot';
 import { PanelPlugin, registerPlugin, unregisterPlugin } from '../shell/registry';
 import { normalizeTheme } from '../shell/themes';
@@ -118,6 +122,35 @@ function cardWidgets(part: PanelPart): SlotContribution[] {
         }));
 }
 
+/** An app's HTML window (`window.html`): a screen of its own, opened by a link, and a desk tile. */
+function windowParts(part: PanelPart): { sections: SectionDef[]; widgets: SlotContribution[] } {
+    const own = part.window;
+    const { section, tile } = windowContributions(part);
+    if (!own) return { sections: [], widgets: [] };
+    const icon = (own.icon && (icons as Record<string, SlotContribution['icon']>)[own.icon]) || undefined;
+    const props = { app: part.id, page: own.page, title: part.title, prefersBorder: own.prefersBorder, languages: part.languages };
+    return {
+        sections: section
+            ? [{ id: section.id, title: section.title, icon: (icon ?? IconPackage) as SectionDef['icon'], order: 500, nav: section.nav, Screen: () => h(AppWindow, { ...props, mode: 'screen' }) }]
+            : [],
+        widgets: tile
+            ? [
+                  {
+                      id: tile.id,
+                      title: tile.title,
+                      icon,
+                      size: tile.size,
+                      // Its height is dragged on the desk and kept: a page that fills its frame has none of its own.
+                      tall: true,
+                      initial: tile.initial,
+                      source: tr.core.sourceApp,
+                      Component: (() => h(AppWindow, { ...props, mode: 'tile' })) as SlotContribution['Component'],
+                  },
+              ]
+            : [],
+    };
+}
+
 /** Модуль пульта приложения — всегда в его окошке: пульт узнаёт разведкой, что он приносит, и рисует окошками. */
 async function moduleOf(part: PanelPart): Promise<PanelPlugin> {
     if (!part.module) return { id: pluginKey(part.id) };
@@ -164,7 +197,7 @@ async function syncParts(): Promise<void> {
         if (JSON.stringify(packageSettings.get(part.id) ?? null) !== JSON.stringify(values)) settingsChanged = true;
         packageSettings.set(part.id, values);
         // Язык пульта — в подписи: сменили язык — разведка окошка заново, подписи разделов и виджетов на новом языке.
-        const signature = JSON.stringify([language(), part.title, part.module ?? null, part.styles ?? null, part.cards ?? []]);
+        const signature = JSON.stringify([language(), part.title, part.module ?? null, part.styles ?? null, part.cards ?? [], part.window ?? null, part.languages ?? []]);
         if (loaded.get(part.id) === signature) continue;
         loaded.set(part.id, signature);
         let plugin: PanelPlugin = { id: pluginKey(part.id) };
@@ -177,7 +210,10 @@ async function syncParts(): Promise<void> {
             failed = true;
         }
         const cards = cardWidgets(part);
+        const windows = windowParts(part);
+        cards.push(...windows.widgets);
         if (cards.length > 0) plugin = { ...plugin, slots: { ...plugin.slots, 'desk.widgets': [...(plugin.slots?.['desk.widgets'] ?? []), ...cards] } };
+        if (windows.sections.length > 0) plugin = { ...plugin, sections: [...(plugin.sections ?? []), ...windows.sections] };
         const brings = (plugin.sections?.length ?? 0) > 0 || Object.values(plugin.slots ?? {}).some((list) => list.length > 0) || (plugin.themes?.length ?? 0) > 0;
         if (brings) registerPlugin(scoped(part.id, plugin));
         else unregisterPlugin(pluginKey(part.id));

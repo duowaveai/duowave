@@ -14,6 +14,7 @@ import {
     type DispatchKind,
     type DispatchNumbers,
     type OutboxJudge,
+    type SenseStepNumbers,
     type ThinkingSettingsView,
     type ThinkingStats,
     type WorksExport,
@@ -410,8 +411,55 @@ function kindName(kind: DispatchKind): string {
             return t.kindSystem;
         case 'app':
             return t.kindApp;
+        case 'shape.desk':
+            return t.kindShapeDesk;
+        case 'shape.app':
+            return t.kindShapeApp;
+        case 'shape.service':
+            return t.kindShapeService;
         default:
             return t.kindWorkshop;
+    }
+}
+
+/** A value of «Чутьё»'s `shape` by its name; one this panel does not know, as the gateway wrote it. */
+function shapeName(value: string): string {
+    const t = tr.places;
+    switch (value) {
+        case 'words':
+            return t.shapeWords;
+        case 'card':
+            return t.shapeCard;
+        case 'widget':
+            return t.shapeWidget;
+        case 'desk':
+            return t.kindShapeDesk;
+        case 'app':
+            return t.kindShapeApp;
+        case 'service':
+            return t.kindShapeService;
+        case 'agent':
+            return t.kindAgent;
+        default:
+            return value;
+    }
+}
+
+/** A `shape.<value>` key of the full mode: its value. */
+const shapeOfKind = (kind: DispatchKind): string | null => (kind.startsWith('shape.') ? kind.slice('shape.'.length) : null);
+
+/** A model step of «Чутьё» by its question. */
+function stepName(question: SenseStepNumbers['question']): string {
+    const t = tr.places;
+    switch (question) {
+        case 'route':
+            return t.stepRoute;
+        case 'shape':
+            return t.stepShape;
+        case 'command':
+            return t.stepCommand;
+        default:
+            return t.stepSpeak;
     }
 }
 
@@ -474,11 +522,23 @@ function DispatchOptions() {
     const languages = new Set([...(numbers?.route ?? []), ...(numbers?.speak ?? []), ...(numbers?.steps ?? [])].map((row) => row.lang));
     const titled = (title: string, lang: string) => (languages.size > 1 ? `${title} (${lang})` : title);
     const answered = (kind: DispatchKind) => {
-        const rows = numbers?.route.filter((row) => row.kind === kind) ?? [];
-        const yes = rows.reduce((sum, row) => sum + row.yes + row.always, 0);
-        const of = yes + rows.reduce((sum, row) => sum + row.no, 0);
+        const shape = shapeOfKind(kind);
+        let yes = 0;
+        let no = 0;
+        if (shape) {
+            // The careful mode's question about a desk, an app or a service: its answers are counted per value.
+            const row = numbers?.shape?.[shape];
+            yes = row?.yes ?? 0;
+            no = row?.no ?? 0;
+        } else {
+            const rows = numbers?.route.filter((row) => row.kind === kind) ?? [];
+            yes = rows.reduce((sum, row) => sum + row.yes + row.always, 0);
+            no = rows.reduce((sum, row) => sum + row.no, 0);
+        }
+        const of = yes + no;
         return of ? t.dispatchYes(yes, of, percent(yes / of)) : t.dispatchNoAnswers;
     };
+    const shapes = Object.entries(numbers?.shape ?? {});
     const judgeNow = judge === 'off' ? t.judgeOff : judge === 'shadow' ? t.judgeShadow : judge === 'full' ? t.judgeFullNow : t.judgeCareful;
     const loading = !numbers && !problem && <p class="k-sub">{tr.common.loading}</p>;
     return (
@@ -523,6 +583,26 @@ function DispatchOptions() {
                         ))}
                     </div>
                 )}
+                {shapes.length > 0 && (
+                    <>
+                        <p class="k-sub">{t.shapeAbout}</p>
+                        <div class="k-group">
+                            {shapes.map(([value, row]) => (
+                                <Row
+                                    key={value}
+                                    title={shapeName(value)}
+                                    value={countCell((row.atOnce ?? 0) + (row.asked ?? 0))}
+                                    sub={counted([
+                                        [t.pickActed, row.atOnce ?? 0],
+                                        [t.pickAsked, row.asked ?? 0],
+                                        [t.pickYes, row.yes ?? 0],
+                                        [t.pickNo, row.no ?? 0],
+                                    ])}
+                                />
+                            ))}
+                        </div>
+                    </>
+                )}
             </Section>
             <Section title={t.judgeTitle}>
                 <p class="k-sub">{t.judgeAbout}</p>
@@ -558,7 +638,7 @@ function DispatchOptions() {
                     {numbers.steps.length ? (
                         <div class="k-group">
                             {numbers.steps.map((step) => {
-                                const name = [step.question === 'route' ? t.stepRoute : t.stepSpeak, step.by === 'small' ? t.stepSmall : t.stepModel];
+                                const name = [stepName(step.question), step.by === 'small' ? t.stepSmall : t.stepModel];
                                 if (step.shadow) name.push(t.stepShadow);
                                 const time = (ms: number | null) => (ms === null ? '—' : ms < 1000 ? t.msShort(formatNumber(ms)) : seconds(ms));
                                 const sub = [t.stepTimes(time(step.medianMs), time(step.p95Ms), step.answers)];

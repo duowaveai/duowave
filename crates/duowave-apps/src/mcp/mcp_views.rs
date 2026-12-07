@@ -252,7 +252,25 @@ fn is_window_type(mime: &str) -> bool {
 
 /// The page with the storage first in its `<head>` (or right after `<html>`, or the doctype, or at the start).
 pub fn with_storage(html: &str) -> String {
-    let script = format!("<script>{STORAGE_SCRIPT}</script>");
+    with_scripts(html, &[])
+}
+
+/// The page as a window is served: the storage first in its `<head>` and each of `extra` right after it, line ends
+/// as the browser reads them (`\n`, so the hashes are of what it reads), and its content policy from `domains` and
+/// the inline scripts' hashes.
+pub fn page_and_policy(html: &str, domains: &Domains, extra: &[&str]) -> (String, String) {
+    let page = with_scripts(html, extra).replace("\r\n", "\n").replace('\r', "\n");
+    let scripts = script_hashes(&page);
+    let policy = policy(domains, &scripts);
+    (page, policy)
+}
+
+/// The page with the storage and then `extra`, each an inline script, first in its `<head>`.
+fn with_scripts(html: &str, extra: &[&str]) -> String {
+    let mut script = format!("<script>{STORAGE_SCRIPT}</script>");
+    for more in extra {
+        script.push_str(&format!("<script>{more}</script>"));
+    }
     let lower = html.to_ascii_lowercase();
     let after = |tag: &str| -> Option<usize> {
         let mut from = 0;
@@ -606,10 +624,7 @@ impl Views {
             kept.used = Instant::now();
             (kept.html.clone(), allowed)
         };
-        // The browser reads a page's line ends as `\n`: the scripts' hashes must be of what it reads.
-        let page = with_storage(&html.replace("\r\n", "\n").replace('\r', "\n"));
-        let scripts = script_hashes(&page);
-        Some((page, policy(&allowed, &scripts)))
+        Some(page_and_policy(&html, &allowed, &[]))
     }
 
     /// The view closed; the view as it was.

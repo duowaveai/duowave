@@ -37,12 +37,14 @@ use super::harness::claude_code::{Auth, CLAUDE_CODE, KEY_SECRET};
 use super::harness::Ready;
 use super::runs;
 use super::{FolderWorks, Record};
-use crate::core::identity::permissions::SETTINGS_EDIT;
+use crate::access::{AccessService, ApiKeysService};
+use crate::core::identity::permissions::{AGENT_BUILD, SETTINGS_EDIT};
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::secrets::SecretsService;
 use crate::settings::definitions::{WorkFolder, HARNESS_CLAUDE_AUTH, HARNESS_CLAUDE_PATH, HARNESS_PATHS};
 use crate::settings::SettingsService;
 use crate::talk::folder::{FolderAsk, FOLDER_EXECUTOR};
+use crate::talk::system::BenchLink;
 use crate::talk::{Activator, Origin, TalkLayer};
 
 pub fn routes<S: crate::works::RouteNeeds>() -> Router<S> {
@@ -95,11 +97,49 @@ async fn hooks(
     axum::Json(claude.hook(&input, super::plugs::claude::ASK_WAIT).await).into_response()
 }
 
+/// The plugin's key to the Workshop's bench (`agent.build`, docs/plans/widgets-apps.md, §10): the one made before
+/// while it is still a key of the home, else a new one.
+fn bench_key(secrets: &SecretsService, keys: &ApiKeysService) -> Result<String, ApiError> {
+    use super::plugs::plugin::{BENCH_ID_SECRET, BENCH_SECRET};
+    let kept = secrets.get(BENCH_SECRET).filter(|key| !key.is_empty());
+    let id = secrets.get(BENCH_ID_SECRET);
+    let alive = |id: &str| keys.list().is_ok_and(|all| all.iter().any(|key| key.id == id && !key.revoked));
+    if let (Some(key), Some(id)) = (kept, id.as_deref()) {
+        if alive(id) {
+            return Ok(key);
+        }
+    }
+    let made = keys.create(
+        serde_json::json!({ "name": crate::tr!("Claude Code: Мастерская"), "grants": [AGENT_BUILD] })
+            .as_object()
+            .expect("an object"),
+        None,
+    )?;
+    secrets.set(BENCH_SECRET, Some(&made.secret))?;
+    secrets.set(BENCH_ID_SECRET, Some(&made.key.id))?;
+    Ok(made.secret)
+}
+
+/// The plugin's bench key revoked with the plugin, and forgotten.
+fn drop_bench_key(secrets: &SecretsService, keys: &ApiKeysService) {
+    use super::plugs::plugin::{BENCH_ID_SECRET, BENCH_SECRET};
+    if let Some(id) = secrets.get(BENCH_ID_SECRET) {
+        if let Err(error) = keys.revoke(&id, None) {
+            tracing::info!(target: "works", "the plugin's bench key was not revoked: {}", error.message);
+        }
+    }
+    let _ = secrets.delete(BENCH_SECRET);
+    let _ = secrets.delete(BENCH_ID_SECRET);
+}
+
 /// The plugin's files written now with this system's key and this gateway's port: where it lies and its commands.
+/// `bench`: with the Workshop's bench and its key (not for the plugin's removal).
 fn plugin_files(
     works: &FolderWorks,
     secrets: &SecretsService,
+    keys: &ApiKeysService,
     port: u16,
+    bench: bool,
 ) -> Result<super::plugs::plugin::PluginView, ApiError> {
     let key = match secrets.get(super::plugs::plugin::KEY_SECRET).filter(|key| !key.is_empty()) {
         Some(key) => key,
@@ -110,8 +150,14 @@ fn plugin_files(
             key
         }
     };
+    let bench = match bench {
+        true => {
+            Some(BenchLink { url: format!("http://127.0.0.1:{port}/mcp/workshop"), bearer: bench_key(secrets, keys)? })
+        }
+        false => None,
+    };
     let dir = super::plugs::plugin::dir_of(&works.dir);
-    let mut view = super::plugs::plugin::write(&dir, port, &key).map_err(ApiError::internal)?;
+    let mut view = super::plugs::plugin::write(&dir, port, &key, bench.as_ref()).map_err(ApiError::internal)?;
     view.elsewhere = super::home().and_then(|home| super::plugs::plugin::other_marketplace(&home, &dir));
     Ok(view)
 }
@@ -123,11 +169,12 @@ async fn plugin(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(config): Uses<Arc<crate::config::Config>>,
+    Uses(access): Uses<Arc<AccessService>>,
     caller: Caller,
 ) -> ApiResult<super::plugs::plugin::PluginView> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    Ok(ok(plugin_files(&works, &secrets, config.app.port)?))
+    Ok(ok(plugin_files(&works, &secrets, &access.keys, config.app.port, true)?))
 }
 
 /// How long one of Claude Code's commands may take.
@@ -147,12 +194,13 @@ async fn plugin_run(
     Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(config): Uses<Arc<crate::config::Config>>,
+    Uses(access): Uses<Arc<AccessService>>,
     caller: Caller,
     Path(action): Path<String>,
 ) -> ApiResult<serde_json::Value> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let view = plugin_files(&works, &secrets, config.app.port)?;
+    let view = plugin_files(&works, &secrets, &access.keys, config.app.port, action != "remove")?;
     let Some(program) = works.claude.program() else {
         return Err(ApiError::conflict(crate::tr!("Claude Code не найден на этом компьютере.")));
     };
@@ -204,6 +252,10 @@ async fn plugin_run(
         if let Some(by_hand) = &by_hand {
             by_hand.plugin_updated();
         }
+    }
+    // The plugin is gone: its key to the bench goes with it.
+    if action == "remove" {
+        drop_bench_key(&secrets, &access.keys);
     }
     Ok(ok(serde_json::json!({ "done": true })))
 }

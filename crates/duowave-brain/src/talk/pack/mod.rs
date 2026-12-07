@@ -104,6 +104,9 @@ words! {
         /// «открой проекты», «покажи стол», «чат»: a place of the panel, as (`chat` | `projects` | `desk`, pattern).
         /// The panel matches its own microphone's words itself; these are for the computer's own ear and a station's.
         pub places: &'static [(&'static str, &'static str)],
+        /// «открой стол кофейни», «покажи стол проекта ремонт»: a project's desk (`name`), only when a project has
+        /// that name (docs/plans/widgets-apps.md, stage 2). None: the language has no such words yet.
+        pub desk: Option<&'static [&'static str]>,
         pub say: ChatSay,
     }
 
@@ -137,6 +140,8 @@ words! {
         pub places: &'static [(&'static str, &'static str)],
         /// A place asked for while no panel is open.
         pub no_panel: &'static str,
+        /// `{title}`: the open panels went to a project's desk; none — `opened` with the title.
+        pub desk_opened: Option<&'static str>,
     }
 
     /// MagicPlace by voice (talk/store.rs, docs/plans/magicplace.md, «Голос»): regular expressions over the
@@ -324,6 +329,32 @@ words! {
         pub system: SystemWords,
         /// A handoff (docs/plans/course-and-lessons.md, section 3): the brief's parts and what is said around it.
         pub handoff: HandoffWords,
+        /// Who builds a thing (docs/plans/widgets-apps.md, §10): the Workshop or another builder.
+        pub build: BuildWords,
+    }
+
+    /// The builds' words: `{title}` the thing's title, `{builder}` the builder's.
+    pub struct BuildWords {
+        /// A build started with a builder, in a home with more than one.
+        pub started: &'static str,
+        /// `{after}`: the named builder is busy, the build starts after that one.
+        pub busy: &'static str,
+        /// The named builder cannot build now: the build waits for it.
+        pub later: &'static str,
+        /// The builder picked went away: said once before the next build's words.
+        pub gone: &'static str,
+        /// The build went to another builder.
+        pub handed: &'static str,
+        /// The build is with that builder already.
+        pub same: &'static str,
+        /// `{name}`: said, but not a builder.
+        pub no_builder: &'static str,
+        /// A new version went on the desk at once (the full mode).
+        pub updated: &'static str,
+        /// What the Workshop's own builder is called by: «мастерская».
+        pub workshop_names: &'static [&'static str],
+        /// The Workshop's own builder as these lines name it: «Мастерская».
+        pub workshop_to: &'static str,
     }
 
     /// A handoff's words. The brief's parts go to the next system in the work's language; the rest is said to the

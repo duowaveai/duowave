@@ -711,6 +711,8 @@ export function McpServerWindow({ server, onClose, onChanged }: { server: McpSer
                                         ['adminOnly', t.adminOnly, t.adminOnlySub, server.adminOnly],
                                         ['outside', t.outsideAnswers, t.outsideAnswersSub, server.outside],
                                         ['agents', t.agentsAllowed, t.agentsAllowedSub, server.agents],
+                                        // Older gateways send no `apps`: the switch reads off until they do.
+                                        ['apps', t.appsAllowed, t.appsAllowedSub, server.apps === true],
                                     ] as const
                                 ).map(([key, title, sub, on]) => (
                                     <Row

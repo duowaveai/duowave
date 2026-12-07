@@ -23,7 +23,7 @@ type Memory = Record<string, unknown>;
  * Ключи, которые копия этого браузера не несёт на шлюз сама: у разных людей они разные. Вошёл другой человек, а его тема
  * ещё не записана, — тема прежнего из копии ему не достаётся (shell/theme.ts).
  */
-const OWN_TO_PERSON = new Set(['theme']);
+const OWN_TO_PERSON = new Set(['theme', 'theme-look']);
 
 let memory: Memory = (() => {
     try {

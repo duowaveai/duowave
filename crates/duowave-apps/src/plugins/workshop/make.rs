@@ -339,7 +339,7 @@ impl Workshop {
         };
         let install = by == By::Panel;
         let work = work.map(str::to_string);
-        self.launch(&dialog, Launch { id, words, by, who, kind, title, work, install })
+        self.launch(&dialog, Launch { id, words, by, who, kind, title, work, install, shape: DraftShape::default() })
             .map(|made| Made { note, ..made })
     }
 
@@ -354,6 +354,22 @@ impl Workshop {
         by: By,
         who: Option<String>,
         work: Option<&str>,
+    ) -> Result<Made, ApiError> {
+        self.begin_shaped(face, title, brief, by, who, work, DraftShape::default())
+    }
+
+    /// `begin` with what «Чутьё» `shape` decided (docs/plans/widgets-apps.md, stage 3): the card keeps it, the builder
+    /// is told, a desk's widget may go on the desk by itself.
+    #[allow(clippy::too_many_arguments)]
+    pub fn begin_shaped(
+        self: &Arc<Self>,
+        face: Face,
+        title: Option<&str>,
+        brief: &str,
+        by: By,
+        who: Option<String>,
+        work: Option<&str>,
+        shape: DraftShape,
     ) -> Result<Made, ApiError> {
         let brief: String = brief.trim().chars().take(4000).collect();
         let dialog = self.dialog.get().cloned().filter(|dialog| dialog.enabled()).ok_or_else(|| {
@@ -373,7 +389,9 @@ impl Workshop {
         };
         self.create(&id, Some(template), Some(&title), None)?;
         let work = work.map(str::to_string);
-        self.launch(&dialog, Launch { id, words: brief, by, who, kind: face, title, work, install: false })
+        // A desk's widget goes on the desk when it is ready: the person said «да» to the whole set.
+        let install = !shape.set.is_empty();
+        self.launch(&dialog, Launch { id, words: brief, by, who, kind: face, title, work, install, shape })
             .map(|made| Made { note, ..made })
     }
 
@@ -381,7 +399,13 @@ impl Workshop {
     /// the draft's own, so «переделай» goes on from what it did. Nothing waits for the phrases: the card hears the
     /// work end.
     fn launch(self: &Arc<Self>, dialog: &Arc<crate::dialog::DialogService>, launch: Launch) -> Result<Made, ApiError> {
-        let Launch { id, words, by, who, kind, title, work, install } = launch;
+        let Launch { id, words, by, who, kind, title, work, install, shape } = launch;
+        // New words on a draft keep what was decided for it: its shape, its recipe, its place in a desk's set.
+        let shape = match self.kept_card(&id) {
+            Some(kept) if shape.shape.is_none() => shape.or_kept(&kept),
+            _ => shape,
+        };
+        let recipe = shape.recipe.clone();
         let card = DraftMeta {
             by,
             who,
@@ -394,6 +418,14 @@ impl Workshop {
             work,
             unchanged: false,
             overthought: false,
+            thread: shape.thread,
+            desk: shape.desk,
+            shape: shape.shape,
+            recipe: shape.recipe,
+            missing: shape.missing,
+            set: shape.set,
+            step: shape.step,
+            builder: None,
         };
         self.keep_card(&id, card, Some("made"))?;
         tracing::info!(target: "plugins", "workshop: {} asked to make {id} ({})", match by { By::Voice => "a station", By::Panel => "the panel" }, kind.word());
@@ -408,7 +440,7 @@ impl Workshop {
                 &key,
                 &id,
                 &words,
-                agent::Work { by, rules: Some(BACKGROUND_RULES), install, told: None },
+                agent::Work { by, rules: Some(BACKGROUND_RULES), install, told: None, recipe },
                 CancellationToken::new(),
             )
         };
@@ -419,6 +451,76 @@ impl Workshop {
                 }
             }
         });
+        Ok(Made { draft: id, kind, title, noted: false, note: None })
+    }
+}
+
+impl Workshop {
+    /// A thing another builder makes at the bench (docs/plans/widgets-apps.md, §10): a new draft of the face from its
+    /// template, or with `draft` new work on that one, its card written as working with `builder` named on it. No
+    /// agent of ours starts and no model is needed: the builder's run is followed by its system's events.
+    #[allow(clippy::too_many_arguments)]
+    pub fn begin_outside(
+        self: &Arc<Self>,
+        face: Face,
+        title: Option<&str>,
+        brief: &str,
+        draft: Option<&str>,
+        by: By,
+        who: Option<String>,
+        work: Option<&str>,
+        shape: DraftShape,
+        builder: &str,
+    ) -> Result<Made, ApiError> {
+        let brief: String = brief.trim().chars().take(4000).collect();
+        if brief.is_empty() {
+            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "Скажите, что сделать."));
+        }
+        let (id, kind, title, words) = match draft.map(str::trim).filter(|draft| !draft.is_empty()) {
+            Some(id) => {
+                let view = self.draft(id)?;
+                let words = with_earlier(&brief, &self.card(id).asked);
+                (id.to_string(), view.meta.kind, view.title.unwrap_or_else(|| id.to_string()), words)
+            }
+            None => {
+                let request = Request { face, ask: brief.clone() };
+                let template = template_of(&request, &brief);
+                let id = self.new_id();
+                let title = match title.map(str::trim).filter(|title| !title.is_empty()) {
+                    Some(title) => title.chars().take(60).collect(),
+                    None => title_of(face, &brief),
+                };
+                self.create(&id, Some(template), Some(&title), None)?;
+                (id, face, title, brief)
+            }
+        };
+        let shape = match self.kept_card(&id) {
+            Some(kept) if shape.shape.is_none() => shape.or_kept(&kept),
+            _ => shape,
+        };
+        let card = DraftMeta {
+            by,
+            who,
+            asked: words,
+            kind,
+            stage: Stage::Working,
+            updated: 0,
+            note: None,
+            kept: true,
+            work: work.map(str::to_string),
+            unchanged: false,
+            overthought: false,
+            thread: shape.thread,
+            desk: shape.desk,
+            shape: shape.shape,
+            recipe: shape.recipe,
+            missing: shape.missing,
+            set: shape.set,
+            step: shape.step,
+            builder: Some(builder.to_string()),
+        };
+        self.keep_card(&id, card, Some("made"))?;
+        tracing::info!(target: "plugins", "workshop: {id} is built by {builder}");
         Ok(Made { draft: id, kind, title, noted: false, note: None })
     }
 }
@@ -434,6 +536,50 @@ struct Launch {
     title: String,
     work: Option<String>,
     install: bool,
+    shape: DraftShape,
+}
+
+/// What «Чутьё» `shape` decided for a draft (docs/plans/widgets-apps.md, stage 3), with the chat it was asked in.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DraftShape {
+    pub thread: Option<String>,
+    pub desk: Option<String>,
+    /// `widget`, `desk`, `app`, `service`.
+    pub shape: Option<String>,
+    pub recipe: Option<String>,
+    pub missing: Vec<String>,
+    /// A desk's set and this widget's place in it.
+    pub set: Vec<crate::talk::shape::SetItem>,
+    pub step: usize,
+}
+
+impl DraftShape {
+    /// The shape a work's note carries, with the chat of the work.
+    pub fn of(shaped: Option<crate::talk::shape::Shaped>, thread: Option<String>) -> DraftShape {
+        let Some(shaped) = shaped else { return DraftShape { thread, ..DraftShape::default() } };
+        DraftShape {
+            thread,
+            desk: shaped.desk,
+            shape: Some(shaped.shape.as_str().to_string()),
+            recipe: shaped.recipe,
+            missing: shaped.missing,
+            set: shaped.set,
+            step: shaped.step,
+        }
+    }
+
+    /// Nothing new decided: the draft's card's own, with this chat where one is given.
+    fn or_kept(self, kept: &DraftMeta) -> DraftShape {
+        DraftShape {
+            thread: self.thread.or_else(|| kept.thread.clone()),
+            desk: kept.desk.clone(),
+            shape: kept.shape.clone(),
+            recipe: kept.recipe.clone(),
+            missing: kept.missing.clone(),
+            set: kept.set.clone(),
+            step: kept.step,
+        }
+    }
 }
 
 #[cfg(test)]

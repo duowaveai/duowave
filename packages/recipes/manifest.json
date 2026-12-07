@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "kind": "recipes",
+  "id": "p-bbf7a007b6cb",
+  "version": "1.1.0",
+  "title": "Рецепты",
+  "description": "Принципы вида, рецепты и примеры виджетов, столов и приложений. Их читает каждый, кто строит в «Мастерской».",
+  "api": "^2",
+  "runs": ["pc", "station", "stationServer"],
+  "languages": ["ru", "en"],
+  "locales": {
+    "en": {
+      "title": "Recipes",
+      "description": "Design principles, recipes and examples of widgets, desks and apps. Everyone who builds in the Workshop reads them."
+    }
+  }
+}

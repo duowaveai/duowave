@@ -358,9 +358,18 @@ await host.bus.call("system/device", "history", { device, minutes }) // see:syst
 await host.bus.call("system/chat", "context", { days })             // call:system/chat → что люди дома делали (ниже, «Чат человека»)
 await host.bus.call("system/chat", "offer", { thread, text, items }) // call:system/chat → карточка дел в общем чате человека
 await host.bus.call("app/p-ad07a08e06e1", "weather_now", { place })  // call:app/<id пакета> → инструмент другого приложения («Погода»)
+await host.bus.call("mcp/wiki", "ask_question", { repoName, question })  // call:mcp/<id> → инструмент подключения MCP дома
 ```
 
 Ответ `model` у фразы (модель шлюза говорит словами приложения) — по связи `call:system/brain`.
+
+**Подключения MCP дома — только через шину.** Сервис, к которому дом уже подключён в «Подключениях» (DeepWiki,
+календарь, почта), приложение зовёт письмом `mcp/<id>` с правом `call:mcp/<id>` (или `call:mcp/<id>/<инструмент>`),
+а не само по сети: без `net:` к его адресу. Шлюз зовёт сервер своими ключами, человека спрашивают в первый раз.
+Подключения дома, их инструменты и аргументы — `docs` «connections»; к закрытому для приложений подключению
+(«Приложениям можно» выключено) не ходите в обход, попросите владельца его открыть. Ответ — как у MCP: `content`
+(текст в `content[i].text`), `structuredContent`, `isError`. Отказ или сбой — исключение: покажите короткую строку, не
+слова сервера как есть. «Проверить» предупреждает о `net:` к адресу подключения.
 
 ### Чат человека — `system/chat`
 

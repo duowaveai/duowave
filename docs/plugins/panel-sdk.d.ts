@@ -299,6 +299,94 @@ declare module "@duowave/panel-sdk" {
     }>;
     export const Switch: FunctionComponent<{ on: boolean; label: string; disabled?: boolean; onChange: (on: boolean) => void }>;
     export const Sheet: FunctionComponent<{ title: string; about?: string; onClose: () => void; children?: ComponentChildren }>;
+
+    // ── The kit's card parts (docs/plans/widgets-apps.md, §1; the parts themselves: docs/plugins/cards.md) ──
+    //
+    // A window draws the same parts as a card, in the theme's colours, light and dark: `Parts` takes any card object,
+    // the four named components take one part under its own name. A tap of a button, a row, an action, a switch, a feed
+    // entry or the field calls `onTap(fn, with)` with the part's function and what it gives (a switch: `{ ...with, on }`;
+    // the field: `{ text }`; a choice: `{ id }`); without `onTap` they do nothing. A card's `look` is the desk frame's
+    // paint: a window draws without it. Pictures: the app's own (`name`) or the home's by its links (`address`).
+    //
+    //   const { call } = useApi("p-…");
+    //   <Series series={{ kind: "bars", unit: "₽", labels: ["Пн", "Вт"], lines: [{ name: "Выручка", points: [5, 7], previous: [4, 6] }] }} />
+    //   <Rows rows={[{ text: "Счёт на 1 200 ₽", who: "Кассир", actions: [{ text: "Одобрить", tap: "approve", tone: "main" }] }]}
+    //         onTap={(fn, input) => call(fn, input).then(reload)} />
+    //
+    // A window that must run in an older panel takes them from `sdk` and checks: `const Parts = sdk.Parts;`.
+
+    /** A meaning, not a colour: `up` green (good), `down` red (bad), `flat` grey. Without it, the theme's colour by place. */
+    export type Tone = "up" | "down" | "flat";
+    export type PartTap = (fn: string, input: unknown) => void;
+    export interface PartPicture {
+        name?: string;
+        address?: string;
+    }
+    export interface SeriesLine {
+        name: string;
+        points: number[];
+        /** The period before: dashed under a line, a ghost behind a bar. Not with `stacked`. */
+        previous?: number[];
+        tone?: Tone;
+    }
+    export interface SeriesPart {
+        kind?: "line" | "bars" | "stacked";
+        /** After each value under the finger: «₽», «%». Up to 12 characters. */
+        unit?: string;
+        labels?: string[];
+        /** 1–4 series. Or `tabs` instead: 2–3 sets switched above the chart. */
+        lines?: SeriesLine[];
+        tabs?: Array<{ name: string; labels?: string[]; lines: SeriesLine[] }>;
+    }
+    export interface DonutPart {
+        /** 1–6 parts; a legend with each part's per cent. */
+        parts: Array<{ label: string; value: number; tone?: Tone }>;
+        /** Big, in the middle: «72 %». */
+        value?: string;
+        /** Small, under it: «дома». */
+        text?: string;
+    }
+    export interface RowPart {
+        text: string;
+        value?: string;
+        /** ISO (shown as «14:05» or «12 нояб.») or words. */
+        time?: string;
+        delta?: { text: string; tone?: Tone };
+        /** A dot before the text: `"done"` a ring, `"warn"`, `"off"`; anything else green. */
+        mark?: string | boolean;
+        /** The row's own tap: its text is a button. */
+        tap?: string;
+        with?: unknown;
+        /** A round initial at the start. */
+        who?: string;
+        /** Up to two buttons at the end: `main` filled, `danger` red. Not with `toggle`. */
+        actions?: Array<{ text: string; tap: string; with?: unknown; tone?: "main" | "danger" }>;
+        /** A switch at the end; its tap gets `{ ...with, on }`. */
+        toggle?: { on: boolean; tap: string; with?: unknown };
+    }
+    export interface FeedEntry {
+        who: string;
+        text: string;
+        time?: string;
+        picture?: PartPicture;
+        /** A small number beside: replies, likes. */
+        count?: number;
+        /** Makes the entry a button. */
+        tap?: string;
+        with?: unknown;
+    }
+    /** A card object: any of the kit's parts (docs/plugins/cards.md); `series`, `donut`, `rows` and `feed` as above. */
+    export type CardParts = {
+        series?: SeriesPart;
+        donut?: DonutPart;
+        rows?: RowPart[];
+        feed?: FeedEntry[];
+    } & Record<string, unknown>;
+    export const Parts: FunctionComponent<{ card: CardParts; onTap?: PartTap; busy?: boolean }>;
+    export const Series: FunctionComponent<{ series: SeriesPart; onTap?: PartTap; busy?: boolean }>;
+    export const Donut: FunctionComponent<{ donut: DonutPart; onTap?: PartTap; busy?: boolean }>;
+    export const Rows: FunctionComponent<{ rows: RowPart[]; onTap?: PartTap; busy?: boolean }>;
+    export const Feed: FunctionComponent<{ feed: FeedEntry[]; onTap?: PartTap; busy?: boolean }>;
     /**
      * A question before something that cannot be undone, in the panel's own sheet (window.confirm shows nothing in the
      * desktop app): true for the confirming button, false for «Отмена», Esc or a tap outside. `danger` paints the button
@@ -471,4 +559,75 @@ declare module "@duowave/panel-sdk" {
 
     /** `noteName(60)` → «до первой октавы»; `noteName(60, true)` → «до». */
     export function noteName(note: number, short?: boolean): string;
+}
+
+// ── Окошко на HTML (window.html), не panel.js ──────────────────────────────────────────────────────────────────────
+// Это API страницы `window.html` (contributes.panel.window), а не модуля panel.js: пульт сам кладёт в страницу
+// помощника `window.duowave`. Сети у страницы нет, данные — функции приложения из contributes.panel.calls.
+//
+//   <script>
+//     duowave.ready.then(async (context) => {
+//       document.documentElement.lang = context.locale ?? "ru";
+//       const { chores } = await duowave.call("list", {});
+//       const logo = await duowave.call("duowave_file", { name: "logo.png" });
+//       document.querySelector("img").src = logo.url;
+//     });
+//   </script>
+
+/** Что пульт говорит окошку (MCP Apps `hostContext`): язык, тема, CSS-переменные. */
+interface DuowaveWindowContext {
+    locale?: string;
+    theme?: "light" | "dark";
+    displayMode?: "inline" | "fullscreen" | "pip";
+    /** `variables` — CSS-переменные пульта (`--color-background-primary`, `--color-text-primary`, …): помощник уже
+     *  поставил их на `:root`. */
+    styles?: { variables?: Record<string, string | undefined> };
+    [key: string]: unknown;
+}
+
+/** `duowave_theme`: тема пульта целиком. */
+interface DuowaveTheme {
+    mode: "light" | "dark";
+    theme: string;
+    glass: boolean;
+    /** Токены набора пульта: `{"--k-text": "#…", …}`. */
+    tokens: Record<string, string>;
+    /** Цвета рядов графиков по порядку. */
+    series: string[];
+}
+
+/** `duowave_language`: язык пульта и языки приложения, свой первым. */
+interface DuowaveLanguage {
+    locale: string;
+    languages: string[];
+}
+
+/** `duowave_file`: своя картинка пакета; `url` — data-адрес для `img.src`. */
+interface DuowaveFile {
+    name: string;
+    mimeType: string;
+    url: string;
+}
+
+interface DuowaveWindow {
+    /** Пульт ответил на знакомство: его контекст. */
+    ready: Promise<DuowaveWindowContext>;
+    /** Последний контекст; null до `ready`. */
+    context: DuowaveWindowContext | null;
+    /** Функция своего приложения (имя из contributes.panel.calls) или инструмент пульта. Ответ — то, что вернула
+     *  функция; отказ — Error с её словами. */
+    call(name: "duowave_theme"): Promise<DuowaveTheme>;
+    call(name: "duowave_language"): Promise<DuowaveLanguage>;
+    call(name: "duowave_file", args: { name: string }): Promise<DuowaveFile>;
+    call(name: string, args?: Record<string, unknown>): Promise<unknown>;
+    /** Тема или язык сменились: `fn` с новым контекстом; вернёт отписку. */
+    on(event: "context", fn: (context: DuowaveWindowContext) => void): () => void;
+    /** Во весь экран и обратно; ответ — что пульт сделал. */
+    fullscreen(on: boolean): Promise<"inline" | "fullscreen">;
+}
+
+interface Window {
+    duowave: DuowaveWindow;
+    /** Страница со своим классом `App` из ext-apps ставит true до загрузки: помощник тогда молчит. */
+    DUOWAVE_OWN_BRIDGE?: boolean;
 }

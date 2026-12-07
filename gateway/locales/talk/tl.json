@@ -320,7 +320,7 @@
         "extra": 2
       },
       "start": [
-        "^(?:gumawa|lumikha|umarko|sumulat|gawin)(?: ng| ang)?(?: bagong)? (?P<what>widget|skill|plugin|laro|pagsusulit|tema|app)(?: (?P<ask>.+))?$"
+        "^(?:gumawa|lumikha|umarko|sumulat|gawin)(?: ng| ang)?(?: bagong)? (?P<what>widget|skill|plugin|laro|pagsusulit|tema)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -531,6 +531,18 @@
       "same": "Umaatakbo na ang trabahong ito sa {system}.",
       "no_folder": "Hindi sa working folder ang trabahong ito. {system} lang ang maaaring magpatuloy nito.",
       "lessons": "Ang alam natin tungkol sa folder na ito:"
+    },
+    "build": {
+      "started": "«{title}»: ginagawa ito ng {builder}. Sasabihin ko kapag handa na.",
+      "busy": "{builder}: puno na ang lahat ng puwesto. Magsisimula ang «{title}» pagkatapos ng «{after}».",
+      "later": "Hindi pa makagawa ang {builder} ngayon. Magsisimula ang «{title}» kapag kaya na.",
+      "gone": "Hindi na konektado ang {builder}. Awtomatiko na ngayong pinipili kung sino ang gagawa.",
+      "handed": "Ang {builder} na ang gumagawa ng «{title}».",
+      "same": "Ang {builder} na talaga ang gumagawa ng «{title}».",
+      "no_builder": "Hindi gumagawa ang {name} sa Workshop.",
+      "updated": "«{title}»: nasa desk na ang bagong bersyon.",
+      "workshop_names": ["workshop", "sa workshop"],
+      "workshop_to": "Workshop"
     }
   },
   "store": {
@@ -601,6 +613,9 @@
       ["projects", "^(?:(?:buksan|ipakita(?: sa akin)?|punta sa|bumalik sa) )?(?:ang |aking )?mga proyekto$"],
       ["desk", "^(?:(?:buksan|ipakita(?: sa akin)?|punta sa|bumalik sa) )?(?:ang |aking )?desk$"]
     ],
+    "desk": [
+      "^(?:(?:buksan|ipakita(?: sa akin)?|punta sa|bumalik sa) )?(?:ang )?desk (?:ng |para sa )(?:proyektong |proyekto ng |proyekto )?(?P<name>.+)$"
+    ],
     "say": {
       "created": "Nagawa ang proyektong «{title}»: sariling chat, folder at regular na gawa.",
       "exists": "May proyektong «{title}» na.",
@@ -619,7 +634,8 @@
         ["projects", "ang mga proyekto mo"],
         ["desk", "ang desk"]
       ],
-      "no_panel": "Hindi bukas ang panel ngayon."
+      "no_panel": "Hindi bukas ang panel ngayon.",
+      "desk_opened": "Binuksan ko ang desk ng «{title}»."
     }
   },
   "files": {
@@ -644,6 +660,7 @@
     "chat.places.chat": ["buksan ang chat", "chat"],
     "chat.places.projects": ["ipakita ang mga proyekto"],
     "chat.places.desk": ["punta sa desk"],
+    "chat.desk": ["buksan ang desk ng proyektong lipat", "ipakita ang desk ng lipat"],
     "store.open": ["buksan ang tindahan", "punta sa google play"],
     "store.install": ["i-install ang app na balita", "kunin ang balita mula sa tindahan"],
     "store.character": ["i-install ang character na arthur"],

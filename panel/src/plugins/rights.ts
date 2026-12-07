@@ -1,6 +1,7 @@
 // Права приложения словами — в каталоге до установки и в листе «Разрешить всё» окна приложения (этап 9 плана «Ленты»).
 // Слова — из словаря (`tr.share.right*`), читаются при обращении: язык меняется без перезагрузки.
 
+import { mcpRightWords } from '../bus/mcp-titles';
 import { tr } from '../i18n';
 
 function words(right: string): string | undefined {
@@ -36,5 +37,6 @@ function words(right: string): string | undefined {
 
 /** Одно право словами: «модель «Мозга»: пишет тексты», «сеть: api.example.com». */
 export function rightWords(right: string): string {
-    return right.startsWith('net:') ? tr.share.rightNet(right.slice(4)) : words(right) ?? right;
+    if (right.startsWith('net:')) return tr.share.rightNet(right.slice(4));
+    return words(right) ?? mcpRightWords(right)?.title ?? right;
 }

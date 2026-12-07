@@ -54,8 +54,8 @@ pub const PLUGIN_EVENTS: &[&str] = &[
 ];
 
 /// What a package is. One format for every kind — the catalog will carry them all, by `kind`: a plugin runs its code
-/// in the gateway; an app is a program of its own beside it (stage 9 of the plan); a character and a theme carry data
-/// and need no code.
+/// in the gateway; an app is a program of its own beside it (stage 9 of the plan); a character, a theme, an agent's
+/// card and the recipes carry data and need no code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum PackageKind {
@@ -67,11 +67,20 @@ pub enum PackageKind {
     /// Client Protocol, how to check its sign-in. Data: the host never switches it on, the socket of the works runs
     /// the program the person installed.
     Agent,
+    /// «Рецепты» (docs/plans/widgets-apps.md, §3): design principles, recipes and examples every builder reads. Data:
+    /// no backend, no panel, no rights; the host never runs anything of it.
+    Recipes,
 }
 
 impl PackageKind {
-    pub const ALL: [PackageKind; 5] =
-        [PackageKind::Plugin, PackageKind::App, PackageKind::Character, PackageKind::Theme, PackageKind::Agent];
+    pub const ALL: [PackageKind; 6] = [
+        PackageKind::Plugin,
+        PackageKind::App,
+        PackageKind::Character,
+        PackageKind::Theme,
+        PackageKind::Agent,
+        PackageKind::Recipes,
+    ];
 
     pub fn parse(text: &str) -> Option<PackageKind> {
         PackageKind::ALL.into_iter().find(|kind| kind.as_str() == text)
@@ -84,12 +93,13 @@ impl PackageKind {
             PackageKind::Character => "character",
             PackageKind::Theme => "theme",
             PackageKind::Agent => "agent",
+            PackageKind::Recipes => "recipes",
         }
     }
 
-    /// Data, nothing of it runs in the host: a character, a theme, an agent's card.
+    /// Data, nothing of it runs in the host: a character, a theme, an agent's card, the recipes.
     pub fn is_data(self) -> bool {
-        matches!(self, PackageKind::Character | PackageKind::Theme | PackageKind::Agent)
+        matches!(self, PackageKind::Character | PackageKind::Theme | PackageKind::Agent | PackageKind::Recipes)
     }
 
     /// Why the plugin host does not switch a package of this kind on; none for a plugin and an app (its program runs
@@ -104,6 +114,9 @@ impl PackageKind {
             PackageKind::Agent => Some(crate::tr!(
                 "агент — не приложение: его выбирают в «Работы» → «Рабочие папки», а не включают здесь"
             )),
+            PackageKind::Recipes => {
+                Some(crate::tr!("рецепты не приложение: их читают строители в «Мастерской», включать их не нужно"))
+            }
         }
     }
 }
@@ -1013,6 +1026,12 @@ impl Manifest {
             .collect()
     }
 
+    /// Its HTML window (`contributes.panel.window`, the page `window.html`), when it declares one.
+    pub fn window(&self) -> Option<WindowSpec> {
+        let panel = self.contributes.panel.as_ref()?;
+        window_of(panel, &mut Vec::new())
+    }
+
     /// Its cards (`contributes.panel.cards`) with their titles in the language of `preferences`.
     pub fn cards_in(&self, preferences: &[String]) -> Vec<Value> {
         let cards = self.contributes.panel.as_ref().and_then(|panel| panel.get("cards")).and_then(Value::as_array);
@@ -1524,6 +1543,18 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
         }
     }
 
+    // «Рецепты» are texts every builder reads: no rights, no settings, nothing on the desk or for the voice.
+    if kind == PackageKind::Recipes {
+        if !permissions.is_empty() {
+            problems.push(crate::tr!("permissions: у рецептов нет прав, это тексты для строителей"));
+        }
+        if !settings.is_empty() {
+            problems.push(crate::tr!("settings: у рецептов нет настроек"));
+        }
+        if root.get("contributes").is_some_and(|given| given.as_object().is_none_or(|given| !given.is_empty())) {
+            problems.push(crate::tr!("contributes: рецепты ничего не дают столу и голосу, это тексты для строителей"));
+        }
+    }
     let agent = (kind == PackageKind::Agent).then(|| agent_card(root, &mut problems)).flatten();
     if !problems.is_empty() {
         return Err(ManifestError { problems });
@@ -1912,6 +1943,123 @@ pub fn asks(permissions: &[Permission], address: &str, level: crate::bus::Level)
     })
 }
 
+/// A tile's size on the desk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TileSize {
+    Small,
+    Large,
+}
+
+/// An HTML window's tile on the desk: its size, and whether a new desk shows it at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowTile {
+    pub size: TileSize,
+    pub initial: bool,
+}
+
+/// An app's HTML window (`contributes.panel.window`, docs/plans/widgets-apps.md, stage 6): the page `window.html` at
+/// the package's root, served as an MCP Apps view with no network of its own. `true` is `{}`: a screen of its own and
+/// no tile.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowSpec {
+    pub icon: Option<String>,
+    pub screen: bool,
+    pub tile: Option<WindowTile>,
+    pub prefers_border: Option<bool>,
+}
+
+/// `contributes.panel.window` read, its problems told; none without one (or `false`).
+fn window_of(panel: &Value, problems: &mut Vec<String>) -> Option<WindowSpec> {
+    let given = panel.get("window")?;
+    let fields = match given {
+        Value::Bool(false) => return None,
+        Value::Bool(true) => Map::new(),
+        Value::Object(fields) => fields.clone(),
+        _ => {
+            problems.push(crate::tr!("contributes.panel.window: true или объект {icon, screen, tile, prefersBorder}"));
+            return None;
+        }
+    };
+    let before = problems.len();
+    for key in fields.keys() {
+        match key.as_str() {
+            "icon" | "screen" | "tile" | "prefersBorder" => {}
+            "csp" | "connectDomains" | "resourceDomains" | "frameDomains" | "baseUriDomains" | "permissions"
+            | "domain" => problems.push(crate::tr!(
+                "contributes.panel.window: у окошка нет своей сети. Данные идут через функции приложения (contributes.panel.calls)."
+            )),
+            other => problems.push(crate::tr!(
+                "contributes.panel.window: поля «{other}» нет. Есть icon, screen, tile, prefersBorder.",
+                other = other
+            )),
+        }
+    }
+    let flag = |key: &str, problems: &mut Vec<String>, at: &str| -> Option<bool> {
+        let value = fields.get(key)?;
+        let flag = value.as_bool();
+        if flag.is_none() {
+            problems.push(crate::tr!("{at}.{key}: true или false", at = at, key = key));
+        }
+        flag
+    };
+    let icon = match fields.get("icon") {
+        None => None,
+        Some(Value::String(icon))
+            if !icon.is_empty()
+                && icon.len() <= 40
+                && icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') =>
+        {
+            Some(icon.clone())
+        }
+        Some(_) => {
+            problems.push(crate::tr!("contributes.panel.window.icon: имя значка латиницей, например list"));
+            None
+        }
+    };
+    let screen = flag("screen", problems, "contributes.panel.window").unwrap_or(true);
+    let prefers_border = flag("prefersBorder", problems, "contributes.panel.window");
+    let tile = match fields.get("tile") {
+        None => None,
+        Some(Value::Object(tile)) => {
+            if tile.keys().any(|key| !matches!(key.as_str(), "size" | "initial")) {
+                problems.push(crate::tr!("contributes.panel.window.tile: только size и initial"));
+            }
+            let size = match tile.get("size").map(|size| size.as_str()) {
+                None | Some(Some("large")) => TileSize::Large,
+                Some(Some("small")) => TileSize::Small,
+                Some(_) => {
+                    problems.push(crate::tr!("contributes.panel.window.tile.size: small или large"));
+                    TileSize::Large
+                }
+            };
+            let initial = match tile.get("initial") {
+                None => false,
+                Some(value) => value.as_bool().unwrap_or_else(|| {
+                    problems.push(crate::tr!("contributes.panel.window.tile.initial: true или false"));
+                    false
+                }),
+            };
+            Some(WindowTile { size, initial })
+        }
+        Some(_) => {
+            problems.push(crate::tr!("contributes.panel.window.tile: объект {size, initial}"));
+            None
+        }
+    };
+    if !screen && tile.is_none() {
+        problems.push(crate::tr!("contributes.panel.window: окошку нужно место. Оставьте screen или добавьте tile."));
+    }
+    let calls = panel.get("calls").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+    for call in calls.filter(|call| call.starts_with("duowave_")) {
+        problems.push(crate::tr!(
+            "contributes.panel.calls: имена на duowave_ заняты пультом для окошка ({call})",
+            call = call
+        ));
+    }
+    (problems.len() == before).then_some(WindowSpec { icon, screen, tile, prefers_border })
+}
+
 fn list<'a>(contributes: &'a Map<String, Value>, key: &str, problems: &mut Vec<String>) -> &'a [Value] {
     match contributes.get(key) {
         None => &[],
@@ -1935,6 +2083,9 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
         characters: contributes.get("characters").cloned(),
         ..Contributes::default()
     };
+    if let Some(panel) = &out.panel {
+        window_of(panel, problems);
+    }
 
     let intents = list(contributes, "intents", problems);
     let mut phrases_seen = 0;
@@ -2244,6 +2395,54 @@ mod tests {
 
     fn problems(manifest: Value) -> Vec<String> {
         check(&manifest).unwrap_err().problems
+    }
+
+    /// An app's HTML window (docs/plans/widgets-apps.md, stage 6): `true`, `{}` and the whole form read; a window
+    /// with a network of its own, an unknown field, no place to show it, or a call that takes the panel's names is
+    /// refused.
+    #[test]
+    fn the_window_field() {
+        let window =
+            |window: Value| with(radio(), "/contributes/panel", json!({ "calls": ["list"], "window": window }));
+        let plain = WindowSpec { icon: None, screen: true, tile: None, prefers_border: None };
+        assert_eq!(check(&window(json!(true))).unwrap().window(), Some(plain.clone()));
+        assert_eq!(check(&window(json!({}))).unwrap().window(), Some(plain));
+        assert_eq!(check(&window(json!(false))).unwrap().window(), None);
+        assert_eq!(check(&radio()).unwrap().window(), None);
+        let full = json!({ "icon": "list", "screen": false, "tile": { "size": "small", "initial": true }, "prefersBorder": false });
+        assert_eq!(
+            check(&window(full)).unwrap().window(),
+            Some(WindowSpec {
+                icon: Some("list".into()),
+                screen: false,
+                tile: Some(WindowTile { size: TileSize::Small, initial: true }),
+                prefers_border: Some(false),
+            })
+        );
+        let tile = check(&window(json!({ "tile": {} }))).unwrap().window().unwrap().tile;
+        assert_eq!(tile, Some(WindowTile { size: TileSize::Large, initial: false }));
+        let network = "contributes.panel.window: у окошка нет своей сети. Данные идут через функции приложения (contributes.panel.calls).";
+        assert_eq!(problems(window(json!({ "csp": { "connectDomains": ["https://api.example.com"] } }))), [network]);
+        assert_eq!(problems(window(json!({ "connectDomains": ["https://api.example.com"] }))), [network]);
+        assert_eq!(
+            problems(window(json!({ "title": "Список" }))),
+            ["contributes.panel.window: поля «title» нет. Есть icon, screen, tile, prefersBorder."]
+        );
+        assert_eq!(
+            problems(window(json!({ "screen": false }))),
+            ["contributes.panel.window: окошку нужно место. Оставьте screen или добавьте tile."]
+        );
+        assert_eq!(
+            problems(window(json!({ "icon": "../list" }))),
+            ["contributes.panel.window.icon: имя значка латиницей, например list"]
+        );
+        let taken = with(radio(), "/contributes/panel", json!({ "calls": ["list", "duowave_x"], "window": true }));
+        assert_eq!(
+            problems(taken),
+            ["contributes.panel.calls: имена на duowave_ заняты пультом для окошка (duowave_x)"]
+        );
+        // Without a window, a call of that name is the app's own business.
+        assert!(check(&with(radio(), "/contributes/panel", json!({ "calls": ["duowave_x"] }))).is_ok());
     }
 
     /// Packages that go with this one: other ids, each once, with the words of the offer.
@@ -2574,7 +2773,7 @@ mod tests {
         let unknown = with(character.clone(), "/kind", json!("skin"));
         assert_eq!(
             problems(unknown),
-            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent"]
+            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes"]
         );
         let mut talking = character.clone();
         talking["permissions"] = json!([]);
@@ -2779,6 +2978,28 @@ mod tests {
         assert_eq!(agent.acp.command, ["--acp", "true", "--skip-update-check"]);
         assert_eq!((agent.acp.protocol, agent.model.choose, agent.asks), (1, false, None));
         assert_eq!(agent.resume.as_deref(), Some("junie --resume --session-id {session}"));
+    }
+
+    /// «Рецепты» as the build carries them is data: no plugin, no rights, no settings, nothing on the desk.
+    #[test]
+    fn the_recipes_are_texts_with_no_rights_settings_or_parts() {
+        let mut recipes: Value =
+            serde_json::from_str(include_str!("../../../../packages/recipes/manifest.json")).unwrap();
+        let manifest = check(&recipes).unwrap();
+        assert_eq!(manifest.kind, PackageKind::Recipes);
+        assert!(manifest.kind.is_data() && manifest.kind.not_a_plugin().is_some());
+        assert_eq!(PackageKind::parse("recipes"), Some(PackageKind::Recipes));
+        recipes["contributes"] = json!({});
+        assert!(check(&recipes).is_ok(), "an empty contributes is nothing");
+        for (field, value) in [
+            ("permissions", json!(["net:example.com"])),
+            ("settings", json!([{ "key": "city", "type": "string", "title": "Город" }])),
+            ("contributes", json!({ "panel": { "cards": [{ "id": "main", "title": "Рецепты", "call": "card" }] } })),
+        ] {
+            let mut wrong = recipes.clone();
+            wrong[field] = value;
+            assert!(check(&wrong).unwrap_err().problems.iter().any(|problem| problem.starts_with(field)), "{field}");
+        }
     }
 
     #[test]

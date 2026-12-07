@@ -221,6 +221,19 @@ events! {
         place: String,
         device: String,
     }
+    /// A project's desk was written (gateway/src/panel/desk.rs): the panels showing it read it again. Never the
+    /// layout. `desk` — the desk's key (`project:<thread>`), `at` — when it was kept, empty when it was taken away.
+    DeskChanged = "desk.changed" {
+        desk: String,
+        at: String,
+    }
+    /// An agent's card pinned to a desk changed (gateway/src/panel/desk.rs, crates/duowave-apps/src/mcp/home_line.rs,
+    /// docs/plans/widgets-apps.md, §9): the panels showing it read it again. Never the card. `card` — its id, `at` —
+    /// when it changed.
+    DeskCard = "desk.card" {
+        card: String,
+        at: String,
+    }
     /// The pill over the windows asked for DuoWave's window: «Показать» at a work's card (`kind` `work`,
     /// docs/plans/own-agent/result-cards.md, decision 7), «Открыть» where a tool's window stands (`kind` `place`, `id`
     /// `chat` or a project's thread, docs/plans/mcp-apps.md, decision 1). The panels of this computer open the chat

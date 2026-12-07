@@ -27,6 +27,9 @@ use super::settings::{CardVariant, Settings};
 
 /// The tool that opens groups (more.rs).
 pub const OPEN: &str = "open";
+/// The tool that reads an app's cards. The apps' floor names it (`CARD_TOOL` in
+/// crates/duowave-apps/src/plugins/controller.rs); this floor does not depend on that one.
+const DESK_CARD_TOOL: &str = "app_card";
 
 /// What a card is made for: the turn's parts, who speaks, the phrase and the place's hands.
 pub struct Input<'a> {
@@ -208,6 +211,13 @@ fn works_in_the_talk(parts: &Parts, device: &str) -> bool {
         || parts.talk.works.all(None, None).iter().any(|work| work.going() || work.awaiting())
 }
 
+/// Whether the turn is in a project's chat whose desk shows an app's card (docs/plans/widgets-apps.md, stage 2): the
+/// tool that reads cards is then on its card, so «как там выручка?» is answered from the desk.
+fn desk_shows_cards(parts: &Parts, origin: &Origin) -> bool {
+    let Some(thread) = origin.thread.as_deref() else { return false };
+    parts.talk.chat().is_some_and(|chat| chat.desk_apps(thread).iter().any(|app| app.card.is_some()))
+}
+
 /// The start card for these tools.
 pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> StartCard {
     let settings = input.settings;
@@ -227,6 +237,9 @@ pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> Star
         push(find(name), &mut tools);
     }
     push(Some(open_tool(caps.open)), &mut tools);
+    if desk_shows_cards(input.parts, &input.origin) {
+        push(find(DESK_CARD_TOOL), &mut tools);
+    }
     let fixed = tools.len();
     // The groups the phrase's words pick: the language's, then the home's own.
     let mut picked: Vec<String> =

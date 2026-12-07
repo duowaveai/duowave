@@ -74,6 +74,10 @@ pub const RELAYED: &[&str] = &[
     "talk.changed",
     // A place of the panel asked for by voice (src/talk/chat.rs): the panel goes to it.
     "talk.place",
+    // A project's desk was written (src/panel/desk.rs): the panels showing it read it again.
+    "desk.changed",
+    // An agent's card pinned to a desk changed (docs/plans/widgets-apps.md, §9): the panels showing it read it again.
+    "desk.card",
     // The pill over the windows asked for DuoWave's window at a work's card or at a tool's window: the panel goes there.
     "talk.open",
     // An answer made a tool's window (src/talk/chat.rs): the pill gives that answer «Открыть».
@@ -231,6 +235,10 @@ fn subject_of(event: &GatewayEvent) -> (Option<String>, Option<String>) {
         GatewayEvent::TalkDropped { files } => (Some(files.clone()), None),
         // Which place of the panel the voice asked for: `chat`, `projects`, `desk`.
         GatewayEvent::TalkPlace { place, .. } => (Some(place.clone()), None),
+        // Which project's desk was written, and when it was kept (empty: taken away).
+        GatewayEvent::DeskChanged { desk, at } => (Some(desk.clone()), Some(at.clone())),
+        // Which pinned card changed, and when.
+        GatewayEvent::DeskCard { card, at } => (Some(card.clone()), Some(at.clone())),
         // Where the pill asked DuoWave's window to open: a work's card, or the place of a tool's window.
         GatewayEvent::TalkOpen { kind, id } => (Some(id.clone()), Some(kind.clone())),
         // Which request's answer made a tool's window, and where its line stands.

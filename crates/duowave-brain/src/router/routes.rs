@@ -26,6 +26,13 @@
 //! - `PUT /api/v1/router/prices/{provider}/{model}` — `{input, output, cacheRead?, cacheWrite?, context?}` in dollars
 //!   per million tokens; `{}` takes the written price away. The model may hold slashes (`anthropic/claude-…`). The
 //!   answer is the same as `GET`'s.
+//! - `GET /api/v1/router/places?thread=` → `{from, to, thread, total, places: [{place, calls, percent}], money}`:
+//!   «Что ушло из дома» on a desk (docs/plans/widgets-apps.md, stage 2). This month's deals (from the 1st, on the
+//!   home's clock) by where the model was — `home`, `mine`, `cloud`, always the three, the percents adding up to 100
+//!   (all 0 with no deal) —, of the whole home or of a chat the caller sees (404 otherwise). The right to talk
+//!   (`use:chat`). `money` — `{spentUsdMicro, unpriced, compare: {provider, model, title}, savedUsdMicro}` — only for
+//!   the admin and only when the home has a cloud model to compare with: what was spent, and about what the answers
+//!   at home and in one's own cloud would have cost on that model (null: its price is unknown).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -44,9 +51,11 @@ use super::pool::{Price, PriceSource, Written};
 use super::seats::Seats;
 use super::settings::{BUDGETS, ROUTER_SEATS, ROUTER_TABLE};
 use super::Seat;
-use crate::core::identity::permissions::SETTINGS_EDIT;
+use crate::core::identity::permissions::{use_of, SETTINGS_EDIT};
+use crate::core::identity::policy::can;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
 use crate::settings::SettingsService;
+use crate::skills::capabilities::CapabilityName;
 use crate::talk::TalkLayer;
 
 /// The biggest price one may write: dollars per million tokens.
@@ -57,7 +66,11 @@ const DAY_MS: u64 = 86_400_000;
 /// work's budget is set on a work it knows.
 pub fn routes<S>() -> Router<S>
 where
-    S: RouteState + Provides<Arc<super::Router>> + Provides<Arc<SettingsService>> + Provides<Arc<TalkLayer>>,
+    S: RouteState
+        + Provides<Arc<super::Router>>
+        + Provides<Arc<SettingsService>>
+        + Provides<Arc<TalkLayer>>
+        + Provides<Arc<crate::dialog::DialogService>>,
 {
     Router::new()
         .route("/api/v1/router", get(router_view))
@@ -69,6 +82,7 @@ where
         .route("/api/v1/works/{id}/budget", put(set_work_budget))
         .route("/api/v1/router/deals", get(deals))
         .route("/api/v1/router/stats", get(stats))
+        .route("/api/v1/router/places", get(places))
         .route("/api/v1/router/prices/{provider}/{*model}", get(price_now).put(price))
 }
 
@@ -331,6 +345,150 @@ async fn deals(
     Ok(ok(DealList { deals: router.deals.list(&asked)? }))
 }
 
+/// A place's share of this month's answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PlaceShare {
+    place: &'static str,
+    calls: u64,
+    percent: u64,
+}
+
+/// The cloud model the answers at home are compared with.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Compare {
+    provider: String,
+    model: String,
+    title: String,
+}
+
+/// The money of this month's answers: the admin's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Money {
+    spent_usd_micro: u64,
+    unpriced: u64,
+    compare: Compare,
+    saved_usd_micro: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Places {
+    from: u64,
+    to: u64,
+    thread: Option<String>,
+    total: u64,
+    places: Vec<PlaceShare>,
+    money: Option<Money>,
+}
+
+/// The 1st of this month, 00:00, on the home's clock, in ms.
+fn month_start(now: u64, zone: chrono_tz::Tz) -> u64 {
+    use chrono::{Datelike, TimeZone};
+    let Some(local) = zone.timestamp_millis_opt(now as i64).single() else { return 0 };
+    let first = local.date_naive().with_day(1).and_then(|day| day.and_hms_opt(0, 0, 0));
+    first
+        .and_then(|first| zone.from_local_datetime(&first).earliest())
+        .map(|start| start.timestamp_millis().max(0) as u64)
+        .unwrap_or(0)
+}
+
+/// Percents of the counts that add up to 100 (the largest remainders get the points left), all 0 with none.
+fn percents(counts: &[u64]) -> Vec<u64> {
+    let total: u64 = counts.iter().sum();
+    if total == 0 {
+        return vec![0; counts.len()];
+    }
+    let mut out: Vec<u64> = counts.iter().map(|count| count * 100 / total).collect();
+    let mut order: Vec<usize> = (0..counts.len()).collect();
+    // The largest remainder first; the earlier place on a tie.
+    order.sort_by_key(|at| std::cmp::Reverse(counts[*at] * 100 % total));
+    let left = 100 - out.iter().sum::<u64>();
+    for at in order.into_iter().take(left as usize) {
+        out[at] += 1;
+    }
+    out
+}
+
+/// The home's cloud model to compare with: «умная», else «быстрая», when it is in someone else's cloud; and its
+/// price, when it is known.
+fn compare_of(
+    router: &super::Router,
+    profiles: &crate::dialog::llm::brain::BrainProfiles,
+) -> Option<(Compare, Option<Price>)> {
+    let profile = [profiles.smart.as_ref(), profiles.fast.as_ref()]
+        .into_iter()
+        .flatten()
+        .find(|profile| profile.cloud && router.place_of(&profile.provider, true) == super::Place::Cloud)?;
+    let book = router.pool.book(&profile.provider);
+    let price = router.pool.price(&profile.provider, book.preset.as_deref(), &profile.model);
+    let compare =
+        Compare { provider: profile.provider.clone(), model: profile.model.clone(), title: profile.title.clone() };
+    Some((compare, price))
+}
+
+/// The shares and, given the model to compare with, the money: what was spent everywhere, and what the answers at home
+/// and in one's own cloud would have cost on that model, less what they cost (none: no price).
+fn places_view(
+    from: u64,
+    to: u64,
+    thread: Option<String>,
+    sums: &[(String, Sums)],
+    compare: Option<(Compare, Option<Price>)>,
+) -> Places {
+    let all = [super::Place::Home, super::Place::Mine, super::Place::Cloud];
+    let of = |place: super::Place| sums.iter().find(|(name, _)| name == place.as_str()).map(|(_, sums)| sums);
+    let counts: Vec<u64> = all.iter().map(|place| of(*place).map_or(0, |sums| sums.deals)).collect();
+    let shares = all
+        .iter()
+        .zip(&counts)
+        .zip(percents(&counts))
+        .map(|((place, calls), percent)| PlaceShare { place: place.as_str(), calls: *calls, percent })
+        .collect();
+    let money = compare.map(|(compare, price)| {
+        let near: Vec<&Sums> = [super::Place::Home, super::Place::Mine].into_iter().filter_map(of).collect();
+        let tokens = near.iter().fold(super::Tokens::default(), |sum, sums| super::Tokens {
+            input: sum.input + sums.tokens.input,
+            output: sum.output + sums.tokens.output,
+            cache_read: sum.cache_read + sums.tokens.cache_read,
+            cache_write: sum.cache_write + sums.tokens.cache_write,
+        });
+        let spent_near: u64 = near.iter().map(|sums| sums.usd_micro).sum();
+        Money {
+            spent_usd_micro: sums.iter().map(|(_, sums)| sums.usd_micro).sum(),
+            unpriced: sums.iter().map(|(_, sums)| sums.unpriced).sum(),
+            compare,
+            saved_usd_micro: price.and_then(|price| price.cost(&tokens)).map(|cost| cost.saturating_sub(spent_near)),
+        }
+    });
+    Places { from, to, thread, total: counts.iter().sum(), places: shares, money }
+}
+
+/// «Что ушло из дома»: this month's answers by place, of the home or of a chat.
+async fn places(
+    Uses(router): Uses<Arc<super::Router>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(dialog): Uses<Arc<crate::dialog::DialogService>>,
+    caller: Caller,
+    Query(query): Query<HashMap<String, String>>,
+) -> ApiResult<Places> {
+    let principal = caller.permitted(&use_of(CapabilityName::Chat))?;
+    let thread = match query.get("thread").map(|thread| thread.trim()).filter(|thread| !thread.is_empty()) {
+        Some(wanted) => {
+            let chat = talk.chat().ok_or_else(|| ApiError::not_found(crate::tr!("Такого чата нет.")))?;
+            Some(chat.thread_for(principal, Some(wanted))?.id)
+        }
+        None => None,
+    };
+    let now = crate::utils::time::now_ms();
+    let (from, to) = (month_start(now, crate::talk::chat::home_zone()), now + 1);
+    let sums = router.deals.by_place(from, to, thread.as_deref())?;
+    let compare = can(Some(principal), SETTINGS_EDIT).then(|| compare_of(&router, &dialog.brain().profiles)).flatten();
+    Ok(ok(places_view(from, to, thread, &sums, compare)))
+}
+
 #[derive(Debug, Serialize)]
 struct Stats {
     by: Vec<&'static str>,
@@ -496,6 +654,94 @@ mod tests {
         assert_eq!(moment("2026-11-15", true).unwrap(), 1_794_700_800_000 + DAY_MS);
         assert_eq!(moment("2026-11-15T03:00:00+03:00", false).unwrap(), 1_794_700_800_000);
         assert!(moment("вчера", false).is_err());
+    }
+
+    /// docs/plans/widgets-apps.md, stage 2: «Что ушло из дома» — the month's answers by place, the percents adding up to
+    /// 100; the money only for the admin and only with a cloud model to compare with, saved at its price.
+    #[tokio::test]
+    async fn shares_by_place_this_month_and_money_only_for_admins() {
+        use crate::core::identity::principal::{user_principal, Principal};
+        use crate::core::identity::Role;
+        use crate::dialog::llm::brain::{BrainProfile, BrainProfiles};
+        use crate::router::Tokens;
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = crate::core::events::EventBus::new();
+        let settings = Arc::new(SettingsService::new(db.clone(), events.clone()));
+        let env = super::super::pool::EnvModel { kind: crate::config::DialogProvider::None, base_url: None };
+        let router = super::super::Router::new(db.clone(), settings, events.clone(), env);
+        let talk = TalkLayer::new(Some(db.clone()), events.clone());
+        let chat = crate::talk::chat::Chat::new(db, events, talk.clone(), None);
+        let cashier = user_principal("u-cashier", "Кассир", Role::Member, None);
+        let admin = user_principal("u-admin", "Администратор", Role::Admin, None);
+        let own = chat.create_project(&admin, "Касса").unwrap();
+        let (_, dialog) = crate::dialog::dialog_service::tests::scripted(Box::new(|_, _| Vec::new()));
+        let asked = |who: &Principal, thread: Option<&str>| {
+            let caller = Caller::local(Arc::new(crate::talk::routes::tests::Gateless), Some(who.clone()));
+            let query: HashMap<String, String> =
+                thread.map(|thread| ("thread".to_string(), thread.to_string())).into_iter().collect();
+            places(Uses(router.clone()), Uses(talk.clone()), Uses(dialog.clone()), caller, Query(query))
+        };
+        let home = asked(&cashier, None).await.unwrap().1;
+        assert_eq!((home.thread.as_deref(), home.total, home.money.as_ref()), (None, 0, None));
+        assert!(home.from <= home.to && home.places.iter().all(|share| share.percent == 0));
+        let shape = serde_json::to_value(&home).unwrap();
+        assert_eq!(shape["places"][1], json!({ "place": "mine", "calls": 0, "percent": 0 }));
+        assert_eq!((shape["thread"].clone(), shape["money"].clone()), (Value::Null, Value::Null));
+        assert_eq!(asked(&cashier, Some(&own.id)).await.err().map(|refused| refused.status.as_u16()), Some(404));
+        let mine = asked(&admin, Some(&own.id)).await.unwrap().1;
+        assert_eq!((mine.thread, mine.money), (Some(own.id.clone()), None), "no cloud model: no money line");
+
+        // The numbers: 2 at home, 1 in one's own cloud, 4 in the cloud.
+        let sums = |deals: u64, input: u64, usd: u64, unpriced: u64| Sums {
+            deals,
+            tokens: Tokens { input, output: input / 2, cache_read: 0, cache_write: 0 },
+            usd_micro: usd,
+            unpriced,
+            ..Sums::default()
+        };
+        let counted = [
+            ("cloud".to_string(), sums(4, 4000, 3000, 1)),
+            ("home".to_string(), sums(2, 2000, 0, 0)),
+            ("mine".to_string(), sums(1, 1000, 100, 0)),
+        ];
+        let compare = Compare { provider: "openrouter".into(), model: "big".into(), title: "OpenRouter".into() };
+        // A hand-written price: 1 $ the million in, 2 $ out: 3000 in and 1500 out are 6000 millionths.
+        let price = Price {
+            input: Some(1.0),
+            output: Some(2.0),
+            cache_read: None,
+            cache_write: None,
+            from: PriceSource::Manual,
+        };
+        let view = places_view(1, 2, None, &counted, Some((compare.clone(), Some(price))));
+        let shares: Vec<(&str, u64, u64)> =
+            view.places.iter().map(|share| (share.place, share.calls, share.percent)).collect();
+        assert_eq!(shares, [("home", 2, 29), ("mine", 1, 14), ("cloud", 4, 57)]);
+        assert_eq!(view.places.iter().map(|share| share.percent).sum::<u64>(), 100);
+        assert_eq!(
+            view.money,
+            Some(Money { spent_usd_micro: 3100, unpriced: 1, compare: compare.clone(), saved_usd_micro: Some(5900) })
+        );
+        assert_eq!(places_view(1, 2, None, &counted, Some((compare, None))).money.unwrap().saved_usd_micro, None);
+        assert_eq!(percents(&[1, 1, 1]), [34, 33, 33]);
+
+        // The model to compare with: the smart one in someone else's cloud, priced by hand.
+        router
+            .pool
+            .write("openrouter", "big", Some(&Written { input: Some(1.0), output: Some(2.0), ..Written::default() }))
+            .unwrap();
+        let profile = |model: &str, cloud: bool| BrainProfile {
+            provider: "openrouter".into(),
+            kind: crate::config::DialogProvider::OpenAi,
+            title: "OpenRouter".into(),
+            model: model.into(),
+            cloud,
+        };
+        let profiles = BrainProfiles { fast: Some(profile("small", true)), smart: Some(profile("big", true)) };
+        let (found, price) = compare_of(&router, &profiles).expect("a cloud model");
+        assert_eq!((found.model.as_str(), price.and_then(|price| price.input)), ("big", Some(1.0)));
+        let home_only = BrainProfiles { fast: Some(profile("small", false)), smart: None };
+        assert!(compare_of(&router, &home_only).is_none());
     }
 
     #[test]

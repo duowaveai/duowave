@@ -5,8 +5,10 @@
 //! - `GET /api/v1/dispatch/numbers?from=` → the numbers of «Чутьё»'s journal (numbers.rs) and `kinds`, the kinds of
 //!   pick the full mode is for, with their modes. `from` is ms since the epoch, the last 30 days by default. For
 //!   whoever may read the journal.
-//! - `PUT /api/v1/dispatch/mode` with `{kind, mode}`, `careful` or `full`: the owner's switch of a kind of pick. The
-//!   answer is the kind with its mode. For whoever may change the gateway's settings.
+//! - `PUT /api/v1/dispatch/mode` with `{kind, mode}`, `careful` or `full`: the owner's switch of a kind of pick (`agent`)
+//!   or of a shape the Workshop makes (`shape.desk`, `shape.app`, `shape.service`). The answer is the kind with its
+//!   mode. For whoever may change the gateway's settings.
+//! - The answer to a shape's question «…Делать?» says what was begun (`said`).
 
 use std::sync::Arc;
 
@@ -20,7 +22,7 @@ use super::numbers::Numbers;
 use super::policy::{KindMode, Mode};
 use super::Dispatch;
 use crate::core::identity::permissions::{JOURNAL_VIEW, SETTINGS_EDIT};
-use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
+use crate::platform::http::{ok, ApiResult, Body, Caller, Uses};
 use crate::utils::time::now_ms;
 
 /// The days the numbers count by default.
@@ -44,6 +46,9 @@ struct AnswerBody {
 #[derive(Debug, Serialize)]
 struct Answered {
     answer: String,
+    /// A shape's question: what was begun, or why not.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said: Option<String>,
 }
 
 async fn answer(
@@ -54,8 +59,8 @@ async fn answer(
 ) -> ApiResult<Answered> {
     let principal = caller.signed_in()?;
     let answer = body.answer.trim().to_lowercase();
-    dispatch.answer(&id, &answer, principal)?;
-    Ok(ok(Answered { answer }))
+    let said = dispatch.answer_with(&id, &answer, principal, "")?;
+    Ok(ok(Answered { answer, said }))
 }
 
 #[derive(Debug, Serialize)]
@@ -94,7 +99,5 @@ async fn set_mode(
     Body(change): Body<ModeChange>,
 ) -> ApiResult<KindMode> {
     caller.permitted(SETTINGS_EDIT)?;
-    let kind = CardKind::parse(change.kind.trim())
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("Такого вида исполнителей нет.")))?;
-    Ok(ok(dispatch.set_mode(kind, change.mode, caller.actor())?))
+    Ok(ok(dispatch.set_mode(change.kind.trim(), change.mode, caller.actor())?))
 }

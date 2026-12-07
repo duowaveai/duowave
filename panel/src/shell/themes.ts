@@ -5,6 +5,7 @@
 // здесь русские и без словаря: на язык их переводит пульт по `id` темы (shell.themeNames), см. themeTitle в theme-picker.tsx.
 
 import { SCENES, SceneName } from '../cards/scenes';
+import { dataTokensOf, solidOver } from './data-colors';
 import { Anchors, glassPaletteFromAnchors, isHex, isLight, mix, paletteFromAnchors } from './theme-colors';
 
 /** Режим внутри темы: тёмный или светлый. */
@@ -495,10 +496,23 @@ export function themeDeclarations(theme: Theme, mode: Mode, background?: string 
         'r-panel-desk': `${theme.radius.large}px`,
         'r-bar': `${theme.radius.bar}px`,
     };
+    // The colours of data, made from the mode's own (data-colors.ts): `series-1…6`, `tone-up/down/flat`.
+    Object.assign(tokens, dataTokensOf(tokens));
     const lines = Object.entries(tokens)
         .filter(([name]) => /^[a-z][a-z0-9-]*$/.test(name))
         .map(([name, value]) => `--${name}: ${safe(value)};`);
     return [`color-scheme: ${mode};`, ...lines].join(' ');
+}
+
+/** The three colours of a theme's mode as `#rrggbb`, its picked background laid in: what a widget's builder is told. */
+export function threeColors(theme: Theme, mode: Mode, background?: string | null): { accent: string; bg: string; text: string } {
+    const picked = theme.backgrounds ? backgroundOf(theme, mode, background) : null;
+    const tokens: Record<string, string> = { ...theme.palette[mode], ...(picked ? picked[mode] : {}) };
+    const ground = mode === 'light' ? '#ffffff' : '#000000';
+    const bg = solidOver(tokens.bg, ground) ?? ground;
+    const text = solidOver(tokens.text, bg) ?? (mode === 'light' ? '#000000' : '#ffffff');
+    // Keys in the order the gateway keeps them (theme.ts compares what it wrote with what it reads back).
+    return { accent: solidOver(tokens.accent, bg) ?? text, bg, text };
 }
 
 /**

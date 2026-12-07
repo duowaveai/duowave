@@ -375,6 +375,9 @@ pub struct OwnAgent {
     /// start and as seen at the last look.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     servers: Mutex<ServersSeen>,
+    /// Where the packages lie: «Рецепты» for its skill are this home's, the build's while unset.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    packages_dir: Mutex<Option<PathBuf>>,
 }
 
 /// The list of outside servers' tools, each as one line (agent_servers.rs, `signature`).
@@ -432,7 +435,13 @@ impl OwnAgent {
             #[cfg(target_os = "macos")]
             running: tokio::sync::Mutex::new(None),
             servers: Mutex::new(ServersSeen::default()),
+            packages_dir: Mutex::new(None),
         })
+    }
+
+    /// Where the packages lie (PACKAGES_DIR): the skill's «Рецепты» are read from there.
+    pub fn set_packages_dir(&self, dir: PathBuf) {
+        *locked(&self.packages_dir) = Some(dir);
     }
 
     fn setting(&self) -> OwnAgentSetting {
@@ -677,6 +686,7 @@ impl OwnAgent {
         setting.port = None;
         self.keep(&setting);
         self.door.set_key(None);
+        self.door.set_builds(false);
         let _ = self.secrets.delete(HOME_KEY);
         let _ = self.secrets.delete(API_KEY);
         for kind in boxes::ALL {
@@ -853,6 +863,7 @@ impl OwnAgent {
         self.phase(Phase::Stopping);
         run.halt(grace).await;
         self.door.set_key(None);
+        self.door.set_builds(false);
         self.phase(Phase::Off);
         tracing::info!(target: "own_agent", "the agent's machine stopped");
     }
@@ -901,15 +912,22 @@ impl OwnAgent {
         for folder in [home.clone(), self.paths.agent_folder(), self.paths.projects_folder(), self.paths.logs()] {
             std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
-        // The cards' examples (docs/plans/own-agent/result-cards.md): anew before each start.
-        config::write_skills(&home, kind.skill).map_err(|error| format!("the agent's skill: {error}"))?;
+        // The cards' examples (docs/plans/own-agent/result-cards.md) and «Рецепты» (docs/plans/widgets-apps.md, §3):
+        // anew before each start.
+        let recipes = match locked(&self.packages_dir).clone() {
+            Some(packages) => crate::plugins::recipes::Recipes::at(&packages),
+            None => crate::plugins::recipes::Recipes::built_in(),
+        };
+        config::write_skills(&home, kind.skill, &recipes).map_err(|error| format!("the agent's skill: {error}"))?;
         let root = install::root_disk(&self.paths.machine(kind), &files)?;
         let mut setting = self.setting();
         // A connection kept from an earlier start: its key is on the door before Hermes starts, so Hermes finds
         // DuoWave's tools at its start (a server it could not reach then, it tries again only after 5 minutes).
         if let Some(port) = setting.port {
-            if self.kept_link(&format!("http://127.0.0.1:{port}")).is_some() {
+            if let Some(link) = self.kept_link(&format!("http://127.0.0.1:{port}")) {
                 self.door.set_key(self.secrets.get(HOME_KEY));
+                // The Workshop's bench too, when the kept key already carries the right to build.
+                self.door.set_builds(self.links.has_all_grants(&self.access.keys, &link.id));
             }
         }
         let run = run::Running::start(run::Start {
@@ -1045,6 +1063,7 @@ impl OwnAgent {
                     }
                 }
                 self.door.set_key(Some(home_key));
+                self.door.set_builds(true);
                 return Ok(false);
             }
         }
@@ -1063,6 +1082,7 @@ impl OwnAgent {
             .ok_or_else(|| "the connection gave no key of the home line".to_string())?;
         self.secrets.set(HOME_KEY, Some(&token)).map_err(|error| error.message)?;
         self.door.set_key(Some(token));
+        self.door.set_builds(true);
         setting.link = Some(connected.link.id);
         self.keep(&setting);
         Ok(true)

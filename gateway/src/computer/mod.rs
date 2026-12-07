@@ -497,6 +497,14 @@ impl Building {
         self.works = Some(works);
     }
 
+    /// The computer's agents as builders at the Workshop's bench (works/bench.rs, docs/plans/widgets-apps.md, §10):
+    /// the Workshop's executor takes them.
+    pub fn bench(&self, workshop: &crate::plugins::workshop::talk_work::WorkshopExecutor) {
+        if let Some(works) = &self.works {
+            workshop.set_bench(works::bench::BenchRuns::new(works));
+        }
+    }
+
     /// The router's door before each run of a work in a folder (app.rs): the works made above take it.
     pub fn works_door(&self, door: crate::talk::folder::WorkerDoor) {
         if let Some(works) = &self.works {

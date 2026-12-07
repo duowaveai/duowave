@@ -22,6 +22,9 @@ export interface WidgetMenu {
     /** Свободный стол: шире или уже. */
     wider?: () => void;
     narrower?: () => void;
+    /** A desk without the scene (a project's): the whole row, or back to a column's width. */
+    full?: () => void;
+    normal?: () => void;
     /** Свободный стол закреплён: пункты раскладки видны, но не нажимаются. */
     locked?: boolean;
 }
@@ -36,6 +39,17 @@ const WidgetEmpty = createContext<((empty: boolean) => void) | null>(null);
 export function useWidgetEmpty(empty: boolean): void {
     const tell = useContext(WidgetEmpty);
     useEffect(() => tell?.(empty), [tell, empty]);
+}
+
+/**
+ * A widget the gateway refuses to this person (docs/plans/widgets-apps.md, §8, «Who sees a widget»): an app's card
+ * answers 403 when the person is outside its audience. The frame is not drawn, and its place on the desk stays empty.
+ */
+const WidgetRefused = createContext<((refused: boolean) => void) | null>(null);
+
+export function useWidgetRefused(refused: boolean): void {
+    const tell = useContext(WidgetRefused);
+    useEffect(() => tell?.(refused), [tell, refused]);
 }
 
 /** An item of a «⋯» menu: a button, or a link opened in a new tab (`href`). */
@@ -122,6 +136,8 @@ function Menu({ title, menu }: { title: string; menu: WidgetMenu }) {
         [tr.ui.moveLater, menu.later],
         [tr.ui.wider, menu.wider],
         [tr.ui.narrower, menu.narrower],
+        [tr.ui.fullWidth, menu.full],
+        [tr.ui.normalWidth, menu.normal],
         [tr.ui.removeFromDesk, menu.hide],
     ] as const;
     for (const [label, act] of all) if (act) items.push({ label, act, disabled: menu.locked && act !== menu.hide });
@@ -148,10 +164,13 @@ export function WidgetFrame({
     const [paint, setPaint] = useState<{ app: string; look: CardLook } | null>(null);
     // Пустой виджет с `hideWhileEmpty` не виден, но отрисован: он читает своё и скажет, когда появится что показать.
     const [empty, setEmpty] = useState(!!widget.hideWhileEmpty);
-    const hidden = !!widget.hideWhileEmpty && empty;
+    const [refused, setRefused] = useState(false);
+    const hidden = (!!widget.hideWhileEmpty && empty) || refused;
     const body = (
         <Boundary name={widget.key} fallback={<p class="t-caption m-0">{tr.ui.widgetFailed}</p>}>
-            <WidgetEmpty.Provider value={widget.hideWhileEmpty ? setEmpty : null}>{children}</WidgetEmpty.Provider>
+            <WidgetRefused.Provider value={setRefused}>
+                <WidgetEmpty.Provider value={widget.hideWhileEmpty ? setEmpty : null}>{children}</WidgetEmpty.Provider>
+            </WidgetRefused.Provider>
         </Boundary>
     );
     if (widget.bare)

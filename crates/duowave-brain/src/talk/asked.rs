@@ -92,6 +92,9 @@ pub enum Kind {
     /// «В облако уйдут задача и изменения. Отдать работу …?»: before a handoff to a system that works in the cloud,
     /// when the folder was only ever worked on at home. `pending.text` is the system; the question's `work` the work.
     Cloud,
+    /// «Это лучше сделать приложением. Делать?»: «Распределитель» asks before the Workshop makes a desk, an app or a
+    /// service (docs/plans/widgets-apps.md, §4). The question's `work` is the decision's id (`d-…`), no work yet.
+    Shape,
 }
 
 /// What was asked for before the question, done once it is answered: the wish of «Поправить … или новую?», the change
