@@ -61,7 +61,7 @@
  "Только для компьютера пары.": "Only for the pair's computer.",
  "Это не набор настроек DuoWave.": "This is not a DuoWave settings package.",
  "У DuoWave здесь нет папки данных: настройки не сохранить.": "DuoWave has no data folder here: the settings can't be saved.",
- "to: station, stationServer, pc, yandex, ear или away": "to: station, stationServer, pc, yandex, ear or away",
+ "to: station, stationServer, pc, yandex, ear, away или forget": "to: station, stationServer, pc, yandex, ear, away or forget",
  "address: адрес колонки, IPv4": "address: the speaker's IPv4 address",
  "gateway: адрес[:порт]": "gateway: address[:port]",
  "id: какая копия": "id: which copy",

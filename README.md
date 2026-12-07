@@ -1,112 +1,89 @@
 <p align="center">
-  <a href="https://duowave.ai"><picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/media/desk-dark.gif">
-    <img src="docs/media/desk-light.gif" alt="Стол DuoWave: в центре колонка отвечает на вопрос, вокруг виджеты: биткоин, погода, таймеры, музыка, календарь и змейка, сделанная голосом" width="100%">
-  </picture></a>
+  <a href="https://duowave.ai"><img src="docs/media/readme-cover.png" alt="DuoWave, the open-source alternative to Big Tech's AI agents. Like Grok Bot. But yours. Your boundless intelligence. At home, not in someone's cloud." width="100%"></a>
 </p>
 
 <h1 align="center">DuoWave</h1>
 
 <p align="center">
-  Открытый голосовой помощник для Яндекс Станции и компьютера. Отвечает любая модель, голос можно выбрать или
-  записать свой, а приложения и виджеты собираются по просьбе голосом.
-</p>
-
-<p align="center">
-  An open-source voice assistant for a rooted Yandex Station and your computer: any AI model, your own voice, apps
-  built by voice. Apache-2.0.
+  <b>The open-source alternative to Big Tech's AI agents.</b><br>
+  A personal AI agent that lives on your own computer, not in someone's cloud, and works with any AI you choose.
 </p>
 
 <p align="center">
   <a href="https://duowave.ai">duowave.ai</a> ·
-  <a href="#поставить">Поставить</a> ·
-  <a href="#как-вернуть-как-было">Как вернуть как было</a> ·
-  <a href="docs/plugins/AUTHORING.md">Написать приложение</a> ·
-  <a href="https://t.me/+NhXi1k_GYH00YWE1">Telegram</a>
+  <a href="#install">Install</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="README.ru.md">По-русски</a>
 </p>
 
-> Проект не связан с Яндексом. Root на колонке делается по вики сообщества hackalice, на риск владельца колонки.
-> «Яндекс», «Алиса» и «Яндекс Станция» — товарные знаки их владельцев.
-
-## Что умеет
-
-- **Любая модель.** Claude, ChatGPT, Gemini, DeepSeek, YandexGPT и другие: по своему ключу, через OpenRouter или по
-  подписке ChatGPT. Можно и модель у себя дома: Ollama, LM Studio.
-- **Алиса остаётся.** Чего DuoWave не умеет, делает Алиса: музыка, сказки и умный дом работают как раньше. Кто
-  отвечает, выбирается одной кнопкой: «Алиса», «Алиса + ваш ИИ» или «Ваш ИИ».
-- **Свой голос и персонажи.** Голос записывается прямо в пульте, хватит минуты чтения вслух. У персонажа свой
-  характер, голос и слово для вызова.
-- **Приложения голосом.** Скажите «Алиса, сделай виджет с курсом биткоина», и он появится на столе. Готовые
-  приложения ставятся одной кнопкой из магазина MagicPlace: AirPlay, YouTube, VPN, персонажи, темы.
-- **Колонка и компьютер вместе.** DuoWave живёт на колонке. Компьютер, пока включён, берёт тяжёлое: распознаёт речь,
-  говорит вашим голосом, запускает модели. Выключили его, и колонка отвечает через облако.
-- **Вы решаете, что уходит из дома.** Облачная модель получает только текст вопроса, не звук. Можно держать всё дома.
+It will know your whole life. So it should be yours. DuoWave runs on your computer with the AI you choose, does the
+work, and adapts to you and your habits. It is free, and the code is open under Apache-2.0.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/voice-widget-dark.gif"><img src="docs/media/voice-widget-light.gif" alt="«Алиса, сделай виджет с курсом биткоина»: из колонки к плитке летит комета агента, агент пишет файлы и проверяет их, и на столе появляется готовый виджет курса биткоина" width="720"></picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/media/desk-landing-dark.gif">
+    <img src="docs/media/desk-landing-light.gif" alt="DuoWave's desk as duowave.ai shows it: “Make a widget with the bitcoin price”, Deevi thinks with Claude, and the widget appears beside the weather, timers, a snake game and a piano teacher made by voice" width="100%">
+  </picture>
 </p>
+
+## What it does
+
+- **It does the work, not just answers.** Say or type what you need. Something that takes time runs in the
+  background, and DuoWave tells you when it is done.
+- **Apps on request.** "Make a widget with the bitcoin price", and it is on your desk. Change it the same way, with
+  words. Apps can act on time, every morning at nine or every two hours, and message you on Telegram.
+- **Any AI.** Claude, ChatGPT, Gemini, DeepSeek, Mistral, Groq or OpenRouter with your own key, or a model on your
+  computer through Ollama or LM Studio. Switch any time, and what it knows about you stays.
+- **Your agents in one place.** Claude Code, Codex CLI, OpenCode and Factory Droid work in your git folders, each job
+  on its own branch. Hermes or OpenClaw on a server of yours connect by address and key. You connect each agent once,
+  then give it tasks by voice or in the panel; "every morning at 8 …" in a project starts a job on time.
+- **An agent in a box of its own.** DuoWave's built-in agent plans the steps and opens the websites it needs. It works
+  in a separate Linux machine on your Mac and sees only its two folders. By default it stays out of your home network
+  and asks before it runs a command.
+- **One key, any program.** Hold a key, speak, and your words are typed where the cursor is. On a Mac a small pill at
+  the notch shows what it heard and the whole answer.
+- **Works with the apps you already use.** Any MCP server becomes a tool of the AI you chose: mail, a calendar,
+  notes, Home Assistant. Every tool is off until you turn it on.
+- **It speaks first.** Every morning it looks at what you were busy with and puts one thing to do today into your
+  chat, with a line on why now.
+- **It remembers, and you see what.** People, pets, rooms and who is who: every entry is in front of you and can be
+  undone. Ask about the past: "what did the agent find yesterday?"
+- **You decide what leaves home.** For each ability you choose who handles it: your own computer or a cloud AI. A cloud
+  AI gets the text of a request, not the sound. With a model on your computer, nothing leaves.
 
 <p align="center">
-  <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/magicplace-dark.png"><img src="docs/media/magicplace-light.png" alt="MagicPlace, магазин приложений: YouTube, AirPlay, VPN и другие" width="720"></picture>
+  <img src="docs/media/tasks-landing.gif" alt="The cards from duowave.ai, “Say what you need”: on a phone DuoWave books two seats at the cinema, plans four days in Lisbon, watches the price of headphones and writes down a call, and before each step that matters it asks; then the Proactive card, where at 9:00 it tells you the weather and your day without being asked" width="100%">
 </p>
 
-## Поставить
+### Not there yet
 
-Нужна Яндекс Станция с root и SSH. Как их получить, написано в [вики hackalice](https://hackalice.me/start/).
-DuoWave root не делает. Мы проверяем всё на Станции Лайт 2. Если у вас другая модель, расскажите в
-[issues](https://github.com/duowaveai/duowave/issues), как прошло.
+It does not look at your screen yet. The built-in agent runs on a Mac; Windows and Linux are planned. Apps for
+Android and iPhone are coming.
 
-### На колонку одной командой
+## Install
 
-Выполните на любом компьютере в той же сети Wi-Fi. macOS и Linux, в Терминале:
+### The app for your computer
 
-```sh
-curl -fsSL https://github.com/duowaveai/duowave/releases/latest/download/install.sh | sh
-```
+Download it for macOS, Windows or Linux from [duowave.ai/download](https://duowave.ai/download) or the
+[latest release](https://github.com/duowaveai/duowave/releases/latest). The first steps set it up on the computer, no
+speaker needed. The installers are not signed by Apple or Microsoft yet, so the system asks you to confirm the first
+start.
 
-Windows, в PowerShell:
+DuoWave itself needs about 200 MB of RAM. Speech recognition and voices on the computer take 2–4 GB more, your own
+voice from a recording 3–8 GB.
 
-```powershell
-irm https://github.com/duowaveai/duowave/releases/latest/download/install.ps1 | iex
-```
+### Other ways
 
-Команда найдёт колонку, покажет, что изменит, и после вашего «да» поставит DuoWave. В конце она попросит придумать
-пароль пульта и покажет адрес пульта: входите с этим паролем. Без пароля команда покажет код первой настройки, его
-спросит пульт. Компьютер после этого можно выключить.
-
-Если колонка не находится сама, команда спросит её адрес. На Windows его можно дать заранее:
-`$env:DUOWAVE_STATION = '192.168.1.23'; irm https://github.com/duowaveai/duowave/releases/latest/download/install.ps1 | iex`.
-
-### Прямо на колонке, без компьютера
-
-Если вы уже зашли на колонку по SSH, введите там одну команду:
-
-```sh
-wget -qO- http://get.duowave.app/station.sh | sh
-```
-
-Колонка сама скачает DuoWave, сверит контрольную сумму, покажет, что изменит, и после вашего «да» поставит его. В
-конце команда попросит придумать пароль пульта и спросит, направить ли голос колонки в DuoWave. Адрес начинается с
-`http`, потому что `wget` на колонке не умеет HTTPS. Подпись сборки мы проверяем до того, как она попадает на сайт, а
-колонка сверяет контрольную сумму. Подробнее в [station-client/README.md](station-client/README.md#одна-команда-на-самой-колонке).
-
-### Приложение для компьютера
-
-Установщики для macOS, Windows и Linux лежат в
-[последнем выпуске](https://github.com/duowaveai/duowave/releases/latest). При первом запуске выберите, где живёт
-DuoWave: на колонке, на компьютере или на обоих. Установщики пока без подписи, поэтому система предупредит при первом
-запуске.
-
-Самому DuoWave хватает 200 МБ ОЗУ. Распознавание речи и голос на компьютере просят ещё 2–4 ГБ, свой голос по записи
-3–8 ГБ.
-
-### Другие способы
-
-- **Docker** (домашний сервер, NAS, Raspberry Pi): `git clone https://github.com/duowaveai/duowave && cd duowave &&
-  docker compose up -d`. Пульт откроется на порту 7780, настройки в начале [compose.yaml](compose.yaml).
-- **Пакет YAM** прямо на колонке: [station-client/README.md](station-client/README.md#пакет-yam-шлюз-на-самой-колонке).
-- **Служба Linux** без Docker: [deploy/linux](deploy/linux).
-- **Из исходников:** Rust, Node.js 26 и pnpm 11.
+- **Docker** on a home server, a NAS or a Raspberry Pi 4 or 5: `git clone https://github.com/duowaveai/duowave && cd
+  duowave && docker compose up -d`. The panel opens on port 7780; the settings are at the top of
+  [compose.yaml](compose.yaml).
+- **Home Assistant add-on:** [deploy/home-assistant](deploy/home-assistant) (in Russian).
+- **A Linux service** without Docker: [deploy/linux](deploy/linux) (in Russian).
+- **A smart speaker in the room.** DuoWave listens and speaks through the Yandex Station family once the community
+  has opened it up with root. DuoWave does not provide root and is not affiliated with Yandex. How to install it and
+  how to undo it: [README.ru.md](README.ru.md#поставить) (in Russian).
+- **From source:** Rust, Node.js 26 and pnpm 11.
 
   ```sh
   pnpm install && pnpm --filter panel build
@@ -114,42 +91,27 @@ DuoWave: на колонке, на компьютере или на обоих. 
   target/release/duowave serve
   ```
 
-## Как вернуть как было
+## Updates
 
-DuoWave не трогает файлы прошивки. Поверх настроек колонки он подключает свою копию, в которой изменены только два
-адреса. Всё своё он хранит в `/data/opt/duowave`.
+The panel tells you about a new version, and it installs with one button. Every release is signed, and DuoWave checks
+the signature before it installs. In Docker: `docker compose pull && docker compose up -d`.
 
-- **Вернуть ответы Алисе:** в пульте «Кто отвечает» → «Алиса» или голосом «Алиса, аварийный возврат к Яндексу».
-- **Без пульта:** `ssh -p 2222 root@<колонка> sh /data/opt/duowave/restore.sh`.
-- **Удалить DuoWave совсем:** `ssh -p 2222 root@<колонка> sh /data/opt/duowave/uninstall.sh`.
-- **Сброс колонки кнопками** тоже возвращает обычную Алису.
+## For developers
 
-Если DuoWave на колонке упадёт, она сама вернётся к Яндексу. Обновление от Яндекса может закрыть root, поэтому
-отключите обновления по вики.
+- How it is built: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Apps, characters and themes: [docs/plugins/AUTHORING.md](docs/plugins/AUTHORING.md) (in Russian).
+- How to propose changes: [CONTRIBUTING.md](CONTRIBUTING.md) (in Russian).
 
-## Обновления
+## License
 
-О новой версии пульт скажет сам, ставится она одной кнопкой. Каждый выпуск подписан, и DuoWave проверяет подпись
-перед установкой. В Docker: `docker compose pull && docker compose up -d`.
+The code is under [Apache-2.0](LICENSE), the documentation under [CC BY 4.0](docs/LICENSE). The home version is
+complete and free. Third-party libraries and models keep their own licences, and some are for non-commercial use only:
+[THIRD_PARTY.md](THIRD_PARTY.md). The code's licence does not cover the name DuoWave and its mark:
+[TRADEMARKS.md](TRADEMARKS.md).
 
-## Разработчикам
+## Community
 
-- Как всё устроено: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
-- Приложения, персонажи и темы: [docs/plugins/AUTHORING.md](docs/plugins/AUTHORING.md).
-- Как предложить изменения: [CONTRIBUTING.md](CONTRIBUTING.md).
-
-## Лицензия
-
-Код под [Apache-2.0](LICENSE), документация под [CC BY 4.0](docs/LICENSE). Домашняя версия полная и бесплатная.
-У чужих библиотек и моделей свои лицензии, некоторые только некоммерческие: [THIRD_PARTY.md](THIRD_PARTY.md). Имя
-DuoWave и его знак лицензия кода не покрывает: [TRADEMARKS.md](TRADEMARKS.md).
-
-## Сообщество
-
-- Новости: канал [@DuoWaveAi](https://t.me/+NhXi1k_GYH00YWE1).
-- Вопросы и разговоры: [чат](https://t.me/+3HQjqPeBP0xkZThl).
-- Вики и чат по колонкам: [hackalice.me](https://hackalice.me) и [@hackalice](https://t.me/hackalice).
-- Ошибки и новые модели колонок: [issues](https://github.com/duowaveai/duowave/issues). Уязвимости присылайте по
-  [SECURITY.md](SECURITY.md), не в issues.
-
-<sub>DuoWave в Telegram: [t.me/DuoWaveAi](https://t.me/DuoWaveAi)</sub>
+- Bugs and ideas: [issues](https://github.com/duowaveai/duowave/issues). Report vulnerabilities by
+  [SECURITY.md](SECURITY.md), not in issues.
+- News: the Telegram channel [@DuoWaveAi](https://t.me/+NhXi1k_GYH00YWE1), and a [chat](https://t.me/+3HQjqPeBP0xkZThl)
+  for questions (both in Russian).

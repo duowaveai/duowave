@@ -601,8 +601,35 @@ export function RadioRows<T extends string>({
 }
 
 /** A row with a switch: its title, a line under it, the switch. */
-function ToggleRow({ title, text, on, disabled = false, onChange }: { title: string; text: string; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
+function ToggleRow({ title, text, on, disabled = false, onChange }: { title: string; text: preact.ComponentChildren; on: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
     return <Row title={title} sub={text} end={<Toggle checked={on} label={title} disabled={disabled} onChange={onChange} />} />;
+}
+
+/** The switch's words, and below them, small, that it is an experiment. */
+function WordText({ on }: { on: boolean }) {
+    const t = tr.voiceInput;
+    return (
+        <>
+            {on ? t.wordOnText : t.wordText}
+            <span class="k-row-note">{t.wordExperimental}</span>
+        </>
+    );
+}
+
+/**
+ * «Микрофон всегда включён» (docs/plans/audio-interface-3.md, К10) beside «Слово-активатор» in «Слух»: the computer
+ * waits for an activator app's word as a speaker does. Only in the app on this computer, once such an app stands.
+ */
+export function AlwaysMicRow() {
+    const t = tr.voiceInput;
+    const voice = useAppVoice();
+    if (!voice?.port || !voice.here || !(voice.wordApp || voice.word)) return null;
+    const change = (word: boolean) =>
+        void api
+            .setTalkVoice({ word })
+            .then(() => readAppVoice())
+            .catch(() => undefined);
+    return <ToggleRow title={t.wordTitle} text={<WordText on={voice.word} />} on={voice.word} disabled={!can('station.mode')} onChange={change} />;
 }
 
 /** The window «Клавиша разговора»: the key and, with the app's ear, how it works. Opened by «Изменить», it listens at once. */
@@ -672,7 +699,7 @@ export function AppVoiceCard({ inPage = false }: { inPage?: boolean }) {
             {!inPage && <ToggleRow title={t.stripTitle} text={t.stripText} on={voice.strip} disabled={!admin} onChange={(on) => change({ strip: on })} />}
             {voice.strip && <ToggleRow title={t.stripSpeakerTitle} text={t.stripSpeakerText} on={speakerOnStrip} onChange={setStripSpeaker} />}
             {(voice.wordApp || voice.word) && (
-                <ToggleRow title={t.wordTitle} text={voice.word ? t.wordOnText : t.wordText} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
+                <ToggleRow title={t.wordTitle} text={<WordText on={voice.word} />} on={voice.word} disabled={!admin} onChange={(word) => change({ word })} />
             )}
         </RowGroup>
     );

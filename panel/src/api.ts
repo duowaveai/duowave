@@ -1361,7 +1361,8 @@ export interface StationUpdateStarted {
 
 /** `ear` — «Ещё колонка» (этап 5 плана home-setup-flow): DuoWave на вторую колонку сразу ухом центра. */
 /** `away` — «Убрать из дома»: DuoWave off the speaker (uninstall.sh), its voice back with Yandex, the home forgets it. */
-export type MoveTo = 'station' | 'stationServer' | 'pc' | 'yandex' | 'ear' | 'away';
+/** `forget` — «Забыть без подключения»: only the home forgets the speaker, nothing changes on it. */
+export type MoveTo = 'station' | 'stationServer' | 'pc' | 'yandex' | 'ear' | 'away' | 'forget';
 export type MoveStepId = 'check' | 'copy' | 'install' | 'settings' | 'point' | 'arrive' | 'stop' | 'remove' | 'forget';
 
 export interface MoveJob {
@@ -5810,6 +5811,8 @@ export const api = {
     },
     updateStation: (device: string, change: { status?: Station['status']; name?: string; model?: string | null; color?: string | null; sticker?: boolean | null }) =>
         patch<Station>(`/api/v1/stations/${encodeURIComponent(device)}`, change),
+    /** Забыть колонку в списке, ничего не меняя на ней: её адрес неизвестен, перехода `forget` не сделать. */
+    forgetStation: (device: string) => del<unknown>(`/api/v1/stations/${encodeURIComponent(device)}`),
     // Подключение колонки из пульта (gateway/src/stations/connect)
     /** gateway — адреса этого шлюза в домашней сети, как их наберёт колонка (пусто в Docker). */
     /** port — на какой порт колонка пойдёт, если адрес шлюза введён без порта: порт самого шлюза. */
@@ -6709,7 +6712,15 @@ export interface EgressView {
 export function problemOf(error: unknown): string {
     if (!(error instanceof ApiError)) return tr.common.gatewayUnavailable;
     try {
-        return String(JSON.parse(error.body)?.message ?? error.body).slice(0, 200);
+        const body = JSON.parse(error.body);
+        // «Validation Exception» says nothing to a person: the field's own problem does («в папке нет git»).
+        if (body?.message === 'Validation Exception' && body.errors && typeof body.errors === 'object') {
+            for (const problems of Object.values(body.errors as Record<string, unknown>)) {
+                const first = Array.isArray(problems) ? problems.find((problem) => typeof problem === 'string') : typeof problems === 'string' ? problems : undefined;
+                if (first) return String(first).slice(0, 200);
+            }
+        }
+        return String(body?.message ?? error.body).slice(0, 200);
     } catch {
         return error.body.slice(0, 200) || tr.common.errorCode(error.status);
     }

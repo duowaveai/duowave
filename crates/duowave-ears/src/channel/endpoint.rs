@@ -133,6 +133,19 @@ impl Endpoint {
         }
     }
 
+    /// The room's noise, measured from sound heard before the microphone opened (the sound around an app's word): its
+    /// quietest windows, so the word in it does not count. Speech is then judged from the first window pushed.
+    pub fn noise_from(&mut self, samples: &[i16]) {
+        let mut levels: Vec<f64> =
+            samples.as_chunks::<WINDOW>().0.iter().map(|window| level(window)).filter(|db| db.is_finite()).collect();
+        if levels.is_empty() {
+            return;
+        }
+        levels.sort_by(f64::total_cmp);
+        levels.truncate(NOISE_WINDOWS);
+        self.noise = levels;
+    }
+
     /// Who ends the thought from now.
     pub fn keyed(&mut self, keyed: Keyed) {
         self.keyed = keyed;
@@ -310,6 +323,19 @@ mod tests {
                 Step::Level(_) => "level".to_string(),
             })
             .collect()
+    }
+
+    /// 07.12, the word on the Mac: the thought an app's word opens begins with the command itself. The room is
+    /// measured from the sound before (the word in it is loud and does not count), so the command is speech at once.
+    #[test]
+    fn the_room_heard_before_the_word_lets_the_command_count_from_its_first_window() {
+        let mut ear = Endpoint::new(0, START_WAIT_MS);
+        ear.noise_from(&[silence(900), voice(700, -18.0), silence(100)].concat());
+        let steps = run(&mut ear, &[voice(1200, -24.0), silence(500)].concat());
+        assert_eq!(kinds(&steps), ["speech", "piece 1"]);
+        let mut unmeasured = Endpoint::new(0, START_WAIT_MS);
+        let steps = run(&mut unmeasured, &[voice(1200, -24.0), silence(500)].concat());
+        assert!(!kinds(&steps).contains(&"piece 1".to_string()), "measured from the command, the room is the command");
     }
 
     #[test]

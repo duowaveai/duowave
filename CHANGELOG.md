@@ -3,6 +3,25 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.30.0 — 07.12.2026
+
+- **Windows and Linux: the app has its own microphone and voice.** The talk key, "Microphone always on" and
+  activator words work there through the app itself, not the panel window's microphone. There is no echo cancelling
+  there yet, so an answer cannot be cut by voice.
+- **Activator word on the computer (experimental).** Turn on "Microphone always on" under "Voice and hearing →
+  Hearing", and a word app such as Glados hears its word on the device. The command said right after the word is
+  heard. Off by default.
+- **Answers follow the language of your phrase** even when the character speaks another. A one- or two-word answer
+  keeps the device's language, and a Russian catchphrase no longer follows an answer in another language.
+- **Forget a speaker without connecting.** "Danger" on a speaker has "Forget without connecting" for a speaker that
+  was given back and can no longer be reached over SSH: the home forgets it, the speaker is not touched.
+- **A new README in English**, after the duowave.ai landing, with the desk and the task cards. The speaker's README
+  in Russian is beside it, README.ru.md.
+- If macOS refuses the chosen microphone, the system microphone listens until another one is chosen.
+- A failed move or removal of a speaker is said in words, not an error code.
+- When a request is refused for a field's problem (a work started in a folder without git), the panel shows that
+  problem instead of "Validation Exception".
+
 ## 0.29.0 — 07.12.2026
 
 - **DuoWave answers in the language you speak.** Each phrase is answered in its own language. English has the main

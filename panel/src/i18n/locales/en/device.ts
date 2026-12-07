@@ -170,6 +170,11 @@ const device: Translation<typeof ru> = {
     keepOutText:
         'The speaker cannot be reached over SSH, so it cannot be returned to stock from here. DuoWave stops answering it at once, and the speaker stays silent while its voice comes here.',
     keepOutOk: 'Keep out',
+    forgetRow: 'Forget without connecting',
+    forgetRowSub: 'When the speaker is back to stock already, by voice or a reset. Nothing changes on the speaker itself.',
+    forgetTitle: (name) => `Forget «${name}» without connecting?`,
+    forgetText: 'DuoWave forgets the speaker in the home and does not connect to it. If its voice still comes here, it asks to join again.',
+    forgetOk: 'Forget',
     keepOutOnly: 'Only keep it out',
     keepOutOnlySub: 'The speaker stays silent while its voice comes here',
     phrasesTitle: 'Give it back by voice',

@@ -102,6 +102,8 @@ struct Engine {
     format: Retained<AVAudioFormat>,
     voice: bool,
     tapped: bool,
+    /// The input node was taken before the engine last started: only then does the engine open the microphone.
+    input: bool,
 }
 
 // SAFETY: AVAudioEngine and its nodes may be used from any thread, one call at a time; every call is under the lock.
@@ -134,6 +136,9 @@ pub struct MacPort {
     /// heard without voice processing: Apple's echo cancelling takes the system's devices, and set on another one it
     /// may move the sound out too (28.11).
     input: Mutex<Option<String>>,
+    /// The chosen microphone the engine refused: the system's listens until another is chosen (07.12: a refused one
+    /// left the engine unable to start, and the capture tried again twice a second, deaf).
+    refused: Mutex<Option<String>>,
     /// The chosen microphone changed while the engine ran: it is built anew once it rests.
     stale: AtomicBool,
     app: AppHandle,
@@ -155,6 +160,7 @@ impl MacPort {
             revived_at: Mutex::new(None),
             revived_told: AtomicBool::new(false),
             input: Mutex::new(None),
+            refused: Mutex::new(None),
             stale: AtomicBool::new(false),
             app,
         });
@@ -233,7 +239,7 @@ impl MacPort {
         // The voice processing first, the tap after it: switching it on changes the input, and a tap put on before
         // gave nothing (27.11, the trial of main: every start over stayed silent after «Разрешить»).
         let restarted = self.engine(&mut slot).and_then(|engine| {
-            let started = self.run(engine, voice);
+            let started = self.run(engine, voice, true);
             let tapped = self.tap(engine);
             started.and_then(|started| tapped.map(|()| started))
         });
@@ -325,6 +331,7 @@ impl MacPort {
                     format,
                     voice: false,
                     tapped: false,
+                    input: false,
                 })
             })??;
             *slot = Some(made);
@@ -335,7 +342,7 @@ impl MacPort {
     /// The engine runs, with voice processing as asked: switching it stops the engine for a moment. True — it was
     /// started now: the player is reset then (after the engine stopped, a player kept its old timeline: a buffer given
     /// to it did not sound, or sounded «from the middle», and its end never came — 27.11, the trial of main).
-    fn run(&self, engine: &mut Engine, voice: bool) -> Result<bool, String> {
+    fn run(&self, engine: &mut Engine, voice: bool, listen: bool) -> Result<bool, String> {
         let chosen = self.chosen_device();
         // A chosen microphone is heard plainly: no voice processing, so no echo cancelling (speaking over the
         // computer is by the key then).
@@ -351,6 +358,7 @@ impl MacPort {
                     engine.engine.stop();
                 }
                 let input = engine.engine.inputNode();
+                engine.input = true;
                 match input.setVoiceProcessingEnabled_error(voice) {
                     Ok(()) => {
                         engine.voice = voice;
@@ -376,6 +384,16 @@ impl MacPort {
                     }
                 }
             }
+            if listen && !engine.input {
+                // The input node taken before the start: an engine started without it never opens the microphone, and
+                // a tap put on it later gets nothing (07.12, «Слушать слово»: the capture without voice processing,
+                // on an engine built fresh, stayed silent; the voice processing's switch had always taken it).
+                if engine.engine.isRunning() {
+                    engine.engine.stop();
+                }
+                let _ = engine.engine.inputNode();
+                engine.input = true;
+            }
             if !engine.engine.isRunning() {
                 if let Some((device, name)) = &chosen {
                     let unit = engine.engine.inputNode().audioUnit();
@@ -388,9 +406,12 @@ impl MacPort {
                         std::mem::size_of::<AudioObjectID>() as u32,
                     );
                     if status != 0 {
+                        // The engine cannot start after this: the next one is built without the choice.
+                        *self.refused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(name.clone());
                         self.note(&format!(
-                            "the microphone «{name}» was not taken ({status}): the system's one listens"
+                            "the microphone «{name}» was not taken ({status}): the system's one listens until another is chosen"
                         ));
+                        return Err(format!("the microphone «{name}» was not taken ({status})"));
                     }
                 }
                 engine.engine.prepare();
@@ -496,6 +517,15 @@ impl MacPort {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()?;
+        if self
+            .refused
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .as_deref()
+            == Some(name.as_str())
+        {
+            return None;
+        }
         input_devices().into_iter().find(|(_, found)| *found == name)
     }
 
@@ -682,6 +712,7 @@ impl AudioPort for MacPort {
             }
             *chosen = name;
         }
+        *self.refused.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         // The engine is built anew with it: at its next use if it rests, after it stops if it runs.
         self.stale.store(true, Ordering::SeqCst);
         self.note("another microphone was chosen: the next capture takes it");
@@ -697,6 +728,11 @@ impl AudioPort for MacPort {
         *self.capture.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
         *self.capture_at.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Instant::now());
         let mut slot = self.lock();
+        // From voice processing to the plain capture («Слушать слово» after a talk): a fresh engine, not the switch —
+        // the input switched off on a running engine gave no sound (07.12). Not while something plays: it would be cut.
+        if !voice && slot.as_ref().is_some_and(|engine| engine.voice) && self.playing.load(Ordering::SeqCst) == 0 {
+            self.discard(&mut slot);
+        }
         let started = self.engine(&mut slot).and_then(|engine| {
             // The voice processing switched first, the tap after it: a tap put on before the switch gives nothing.
             if engine.voice != voice && engine.tapped {
@@ -706,7 +742,7 @@ impl AudioPort for MacPort {
                 })?;
                 engine.tapped = false;
             }
-            self.run(engine, voice)?;
+            self.run(engine, voice, true)?;
             self.tap(engine)
         });
         if let Err(error) = started {
@@ -750,7 +786,7 @@ impl AudioPort for MacPort {
         let scheduled = {
             let mut slot = self.lock();
             let voice = slot.as_ref().is_some_and(|engine| engine.voice);
-            let started = match self.engine(&mut slot).and_then(|engine| self.run(engine, voice)) {
+            let started = match self.engine(&mut slot).and_then(|engine| self.run(engine, voice, false)) {
                 Ok(started) => started,
                 Err(error) => {
                     self.note(&format!("the computer's voice: {error}"));

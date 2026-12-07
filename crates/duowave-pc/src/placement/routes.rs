@@ -65,8 +65,9 @@ pub mod pc {
         Body(body): Body<Value>,
     ) -> ApiResult<MoveJob> {
         caller.permitted(STATIONS_MANAGE)?;
-        let to: MoveTo = serde_json::from_value(body.get("to").cloned().unwrap_or(Value::Null))
-            .map_err(|_| ApiError::bad_request(crate::tr!("to: station, stationServer, pc, yandex, ear или away")))?;
+        let to: MoveTo = serde_json::from_value(body.get("to").cloned().unwrap_or(Value::Null)).map_err(|_| {
+            ApiError::bad_request(crate::tr!("to: station, stationServer, pc, yandex, ear, away или forget"))
+        })?;
         let picked = body.get("station").and_then(Value::as_str);
         let record = station_gateway.pick(picked).and_then(|station| station.record());
         let address = body
@@ -83,7 +84,7 @@ pub mod pc {
                     .ok_or_else(|| ApiError::bad_request(crate::tr!("gateway: адрес[:порт]")))?,
             ),
             // Nobody typed it: this computer's address in the station's network.
-            None if !matches!(to, MoveTo::Yandex | MoveTo::Away) => {
+            None if !matches!(to, MoveTo::Yandex | MoveTo::Away | MoveTo::Forget) => {
                 let addresses = station_connect.home_addresses(
                     &crate::stations::connect::station_connect::host_interfaces(),
                     crate::stations::connect::station_connect::in_container(),
@@ -93,7 +94,7 @@ pub mod pc {
             None => None,
         };
         // «Убрать из дома» takes everything of ours off the station, its data too: never the home's own hub.
-        if to == MoveTo::Away {
+        if matches!(to, MoveTo::Away | MoveTo::Forget) {
             let hub = crate::home::devices::centre_elsewhere(&station_gateway).and_then(|centre| centre.record());
             if hub.is_some_and(|hub| plain_address(&hub.address).as_deref() == Some(address.as_str())) {
                 return Err(ApiError::conflict(crate::tr!(

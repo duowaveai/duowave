@@ -86,6 +86,9 @@ pub enum MoveTo {
     /// «Убрать из дома»: the station as if DuoWave had never been on it — an ear whose voice comes here (the connect
     /// wizard's) or a station with a gateway of its own — then out of this home: its record, its key, its link here.
     Away,
+    /// «Забыть без подключения»: only the home forgets the station — nothing on it changes, no SSH. For a station given
+    /// back already (the emergency words, a reset) or out of reach for good.
+    Forget,
 }
 
 impl MoveTo {
@@ -97,6 +100,7 @@ impl MoveTo {
             MoveTo::Yandex => "yandex",
             MoveTo::Ear => "ear",
             MoveTo::Away => "away",
+            MoveTo::Forget => "forget",
         }
     }
 }
@@ -288,6 +292,7 @@ impl MovesService {
             MoveTo::Pc => &[MoveStep::Check, MoveStep::Settings, MoveStep::Point, MoveStep::Arrive, MoveStep::Stop],
             MoveTo::Yandex => &[MoveStep::Check, MoveStep::Point, MoveStep::Stop],
             MoveTo::Away => &[MoveStep::Check, MoveStep::Remove, MoveStep::Forget],
+            MoveTo::Forget => &[MoveStep::Forget],
         };
         let job = {
             let mut jobs = self.jobs();
@@ -361,6 +366,7 @@ impl MovesService {
             MoveTo::Pc => self.to_pc(&id, &request, actor.clone(), &mut shell).await,
             MoveTo::Yandex => self.to_yandex(&id, &request, actor.clone(), &mut shell).await,
             MoveTo::Away => self.away(&id, &request, actor.clone(), &mut shell).await,
+            MoveTo::Forget => self.forget(&id, &request, actor.clone()).map(|_| false),
         };
         if let Some(shell) = shell.take() {
             shell.close().await;
@@ -983,7 +989,6 @@ impl MovesService {
         shell: &mut Option<Box<dyn StationShell>>,
     ) -> anyhow::Result<bool> {
         let address = request.address.as_str();
-        let watch = self.watch_for(address);
         self.step(id, MoveStep::Check, StepState::Running);
         *shell = Some(self.open(address).await?);
         let station = shell.as_deref().unwrap();
@@ -1019,6 +1024,15 @@ impl MovesService {
         let _ = station.run(STEPS.reboot, None).await;
         self.step(id, MoveStep::Remove, StepState::Done);
 
+        self.forget(id, request, actor)?;
+        Ok(false)
+    }
+
+    /// The home forgets the station: its key revoked, its placement and record gone (its sockets with them), its link's
+    /// gateway cleared. Nothing on the station: a station whose voice still comes here asks to join again.
+    fn forget(&self, id: &str, request: &MoveRequest, actor: Option<Actor>) -> anyhow::Result<()> {
+        let address = request.address.as_str();
+        let watch = self.watch_for(address);
         self.step(id, MoveStep::Forget, StepState::Running);
         // The station's key and its own addresses stay: «Добавить устройство» finds it as it knew it.
         self.keep_link(address, |link| {
@@ -1039,7 +1053,7 @@ impl MovesService {
             self.deps.stations.forget(&device, actor);
         }
         self.step(id, MoveStep::Forget, StepState::Done);
-        Ok(false)
+        Ok(())
     }
 
     /// This computer's choice of voice when it gives a voice of its own (`own`, `mixed`), as it speaks now: what the
@@ -2175,6 +2189,32 @@ mod tests {
         );
         assert!(station.commands.lock().unwrap().is_empty());
         assert!(computer.records.forgotten.lock().unwrap().is_empty());
+    }
+
+    /// «Забыть без подключения»: a station given back by the emergency words, out of reach now — the home forgets it,
+    /// nothing is tried on it (live 07.12: «unreachable», and no way to take it out of the home).
+    #[tokio::test]
+    async fn forget_takes_a_station_out_of_the_home_without_reaching_it() {
+        let (computer, station) = setup().await;
+        let link = StationLink {
+            fingerprint: "SHA256:another".into(),
+            original: None,
+            previous: None,
+            gateway: Some("ws://192.0.2.10:7780/uni.ws".into()),
+            device: Some("dev1".into()),
+            connected_at: Some(now_iso()),
+        };
+        computer.settings.set(&STATION_LINKS, &BTreeMap::from([("127.0.0.1".to_string(), link)]), None).unwrap();
+        let mut request = away(Some("dev1"));
+        request.to = MoveTo::Forget;
+        let job = computer.moves.start(request, None).unwrap();
+        let job = finished(&computer.moves, &job.id).await;
+        assert_eq!(job.status, MoveStatus::Done, "{:?}", job.error);
+        assert_eq!(states(&job), vec![(MoveStep::Forget, StepState::Done)]);
+        assert!(station.commands.lock().unwrap().is_empty(), "nothing tried on the station");
+        assert_eq!(*computer.records.forgotten.lock().unwrap(), vec!["dev1".to_string()]);
+        let links = computer.moves.links().unwrap();
+        assert_eq!((&links["127.0.0.1"].gateway, &links["127.0.0.1"].connected_at), (&None, &None));
     }
 
     fn shopping_list(db: &Db, list: &str) {

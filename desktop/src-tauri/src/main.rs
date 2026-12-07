@@ -14,7 +14,9 @@ mod envfile;
 mod guide;
 // The key «Сказать» from any program («К4»).
 mod hotkey;
+// The computer's own ear and voice on Windows and Linux (and on a Mac with DUOWAVE_PC_PORT, to try it).
 mod lang;
+mod pc_port;
 // Call notes' ears: the microphone and what the computer plays (docs/plans/hearing-core-and-apps.md, stage 3).
 mod meetings;
 // «Разрешения»: the microphone as the system sees it, the guide window (docs/plans/permissions.md).
@@ -170,8 +172,15 @@ fn main() {
             // The computer's screen: a window of its own for each photo, video or sound the gateway shows.
             screen::follow(&handle);
             // The computer's own ear and voice: the gateway's voice channel stands on this port (audio_port.rs).
+            // Windows and Linux stand on cpal (pc_port.rs); a Mac on it too when DUOWAVE_PC_PORT is set.
             #[cfg(target_os = "macos")]
-            duowave::ear::port::set_port(audio_port::MacPort::new(handle.clone()));
+            if std::env::var_os("DUOWAVE_PC_PORT").is_some() {
+                duowave::ear::port::set_port(pc_port::PcPort::new(handle.clone()));
+            } else {
+                duowave::ear::port::set_port(audio_port::MacPort::new(handle.clone()));
+            }
+            #[cfg(not(target_os = "macos"))]
+            duowave::ear::port::set_port(pc_port::PcPort::new(handle.clone()));
             // «Разрешения»: what only the app can tell the gateway's list — the microphone, the guide window.
             duowave::computer::permissions::set_port(permissions::AppPermissions::new(handle.clone()));
             // Dictation in any program: the gateway decides, the app gives the key, the microphone and the paste.

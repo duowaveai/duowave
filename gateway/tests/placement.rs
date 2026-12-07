@@ -404,7 +404,16 @@ async fn the_bots_messages_reach_the_station_the_computer_helps_while_it_takes_m
         [("Мама пишет: Скоро буду".to_string(), 0), ("Голосовое сообщение: мама.".to_string(), 4096)]
     );
     assert!(file.exists(), "the computer's inbox keeps it");
-    let served = duowave::home_server::serve::served_today();
+    // The computer counts a message once the station answered its send, a moment after the station spoke: a slow
+    // runner (Windows CI) read the count before the second one was in.
+    let mut served = duowave::home_server::serve::served_today();
+    for _ in 0..300 {
+        if served["messages"]["count"].as_u64().unwrap_or_default() >= 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        served = duowave::home_server::serve::served_today();
+    }
     assert!(served["messages"]["count"].as_u64().unwrap_or_default() >= 2, "{served}");
 
     // «Сообщения» off on the station: the computer reads it from its /health and hands nothing on.

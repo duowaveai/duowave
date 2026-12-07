@@ -288,7 +288,13 @@ async fn a_press_while_speaking_cuts_the_answer_and_listens() {
 async fn a_hanging_thought_waits_and_the_next_press_goes_on_with_it() {
     let rig = rig(Script::saying("Делаю."), &["сделай виджет чтобы", "показывал курс доллара"]);
     // The pause judged by «Чутьё» is the word's (and the window's): a thought the key began is the key's to end.
-    rig.channel.woken(Woken { word: "Компьютер".into(), heard: Vec::new(), agent: None, before: Vec::new() });
+    rig.channel.woken(Woken {
+        word: "Компьютер".into(),
+        heard: Vec::new(),
+        agent: None,
+        before: Vec::new(),
+        at_ms: None,
+    });
     until("the microphone opens", || rig.port.capturing().is_some()).await;
     rig.port.hear(&[silence(400), voice(900), silence(4_200)].concat());
     until("«Жду.»", || spoken(&rig).iter().any(|line| line == "Жду.")).await;
@@ -631,7 +637,11 @@ fn what_the_computer_says_never_holds_a_station_s_word() {
 #[test]
 fn the_word_is_cut_off_the_thought_it_woke() {
     let woken = Woken {
-        word: "Компьютер".into(), heard: vec!["компутер".into()], agent: None, before: Vec::new()
+        word: "Компьютер".into(),
+        heard: vec!["компутер".into()],
+        agent: None,
+        before: Vec::new(),
+        at_ms: None,
     };
     assert_eq!(strip_word("Компьютер, который час", Some(&woken)), "который час");
     assert_eq!(strip_word("компутер включи свет", Some(&woken)), "включи свет");

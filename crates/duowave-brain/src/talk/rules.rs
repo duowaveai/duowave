@@ -591,6 +591,12 @@ impl TalkRules {
     /// The phrase's language on its device, before the layer's rules read it: they are the language's.
     fn heard_in(&self, input: &RouteInput) {
         if let Some(layer) = self.layer.upgrade() {
+            // One or two words told by their letters only («widget» to a Russian question) keep the device's
+            // language: an answer to a question, not a new language (07.12).
+            let short = input.text.split_whitespace().count() <= 2;
+            if short && input.heard_language.is_none() && layer.spoken(&input.device_tag).is_some() {
+                return;
+            }
             let language = crate::locale::of_phrase(None, input.heard_language.as_deref(), &input.text);
             layer.heard_in(&input.device_tag, &language);
         }
@@ -766,6 +772,22 @@ mod tests {
         assert_eq!(rules.hear("open the workshop", "kitchen"), Some(Heard::DoorOpen));
         assert_eq!(rules.hear("how is the widget", "kitchen"), None, "steering is the reader's");
         assert_eq!(rules.hear("сделай виджет мои дела", "kitchen"), None, "the device's language only");
+    }
+
+    #[test]
+    fn a_word_or_two_in_answer_keeps_the_device_s_language() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        layer.set_langs(Arc::new(|_| Lang::Ru));
+        let rules = TalkRules::new(&layer);
+        let input =
+            |text: &str| RouteInput { text: text.into(), device_tag: "kitchen".into(), ..RouteInput::default() };
+        let said = |text: &str| rules.matched_with(&crate::skills::text::normalize(text), &input(text));
+        said("передай эту работу другой программе");
+        assert_eq!(layer.lang("kitchen"), "ru");
+        said("widget");
+        assert_eq!(layer.lang("kitchen"), "ru", "«widget» answers a Russian question");
+        said("make a widget my tasks for today");
+        assert_eq!(layer.lang("kitchen"), "en", "a whole English phrase is English");
     }
 
     #[test]

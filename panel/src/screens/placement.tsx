@@ -14,7 +14,7 @@ import { Host, Who, solve } from '../truth';
 import { ask } from '../ui/confirm';
 import { RelinkFields } from '../ui/relink-fields';
 import { Sheet, WinSection } from '../ui/sheet';
-import { Command, STATION_INSTALL_COMMAND } from './connect';
+import { Command, STATION_INSTALL_COMMAND, problemText } from './connect';
 import { DashData, ourBrain, scenarioOf } from './dash-model';
 import { NodeIcon, PlacementMap } from './placement-map';
 import '../kit/areas/set-home-place.css';
@@ -678,7 +678,7 @@ export function MoveProgress({ job, onReplace }: { job: MoveJob; onReplace?: () 
                         <span class="k-set-home-place-step-mark" aria-hidden="true">
                             {(STEP_MARK[step.state] ?? STEP_MARK.pending)(at + 1)}
                         </span>
-                        <span class="k-set-home-place-step-t">{t.stepTitles[step.id]}</span>
+                        <span class="k-set-home-place-step-t">{step.id === 'check' && job.to === 'away' ? t.stepReach : t.stepTitles[step.id]}</span>
                         <span class={`k-set-home-place-step-state${step.state === 'pending' ? ' k-hide' : ''}`}>{t.stepStates[step.state]}</span>
                     </li>
                 ))}
@@ -686,7 +686,7 @@ export function MoveProgress({ job, onReplace }: { job: MoveJob; onReplace?: () 
             {(job.note || job.error || replaceable) && (
                 <div class="k-set-home-place-move-foot">
                     {job.note && <p class="k-sub">{job.note}</p>}
-                    {job.error && <Note tone="danger">{job.error}</Note>}
+                    {job.error && <Note tone="danger">{problemText(job.error)}</Note>}
                     {replaceable && (
                         <div class="k-chips">
                             <Button onClick={() => void replace()}>{t.replaceHome}</Button>
