@@ -397,6 +397,13 @@ pub struct Work {
     pub updated_at: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<u64>,
+    /// The course it belongs to (docs/plans/course-and-lessons.md): the phrase, message or event it began from. Its
+    /// events in the event log carry it; a work handed on passes it to the next.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub course: Option<String>,
+    /// The work it continues, when it was handed over from another (a handoff).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from_work: Option<String>,
 }
 
 impl Work {
@@ -471,6 +478,9 @@ pub struct Works {
     at_once: AtomicU64,
     /// The works the last stop cut, by id: the layer takes them once (`cut_at_start`).
     cut: Mutex<Vec<String>>,
+    /// The language of each device's latest phrase (the talk's rules hear it first): what the talk says follows it,
+    /// and a work begun keeps it in its origin.
+    spoken: Mutex<std::collections::HashMap<String, &'static str>>,
 }
 
 fn short(text: &str, max: usize) -> String {
@@ -517,7 +527,26 @@ impl Works {
         }
         let next = list.iter().filter_map(|work| work.id.parse::<u64>().ok()).max().unwrap_or(0) + 1;
         let cut = Mutex::new(cut.into_iter().map(|work| work.id).collect());
-        Works { db, list: Mutex::new(list), next: AtomicU64::new(next), at_once: AtomicU64::new(AT_ONCE as u64), cut }
+        Works {
+            db,
+            list: Mutex::new(list),
+            next: AtomicU64::new(next),
+            at_once: AtomicU64::new(AT_ONCE as u64),
+            cut,
+            spoken: Mutex::new(std::collections::HashMap::new()),
+        }
+    }
+
+    /// A phrase in this language on the device: the talk's words follow it from now on.
+    pub fn heard_in(&self, device: &str, language: &str) {
+        let Some(code) = crate::locale::normalize(language) else { return };
+        let code = crate::locale::packs::intern(&code);
+        self.spoken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device.to_string(), code);
+    }
+
+    /// The language of the device's latest phrase, if one was heard since the start.
+    pub fn spoken(&self, device: &str) -> Option<&'static str> {
+        self.spoken.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(device).copied()
     }
 
     /// The works the last stop cut (docs/plans/always-on.md, section 10), as they are now: once, for the layer that
@@ -604,16 +633,46 @@ impl Works {
             result: None,
             question: None,
             card: None,
-            origin: new.origin,
+            // The language it was asked in: its phrase's, else the device's latest.
+            origin: Origin {
+                language: new.origin.language.clone().or_else(|| self.spoken(&new.origin.device).map(str::to_string)),
+                ..new.origin
+            },
             said_at: None,
             tokens: Tokens::default(),
             started_at: now,
             updated_at: now,
             ended_at: None,
+            course: None,
+            from_work: None,
         };
+        // The course of the beginning it came from: this task's, or its device's last phrase; a beginning of its own
+        // otherwise (a timer, a work begun outside).
+        let course = match &self.db {
+            Some(db) => db.course().now_of(&work.origin.device),
+            None => crate::course::current(),
+        };
+        let work = Work { course: Some(crate::course::course_or_new(course.as_deref())), ..work };
         self.list().push(work.clone());
         self.keep(&work);
         work
+    }
+
+    /// The database the works are kept in: the event log's writer is its (crate::course).
+    pub fn db(&self) -> Option<&Arc<Db>> {
+        self.db.as_ref()
+    }
+
+    /// Ties a work to the course it belongs to and the work it continues (a handoff): kept, and its events carry it.
+    pub fn link(&self, id: &str, course: Option<String>, from_work: Option<String>) -> Option<Work> {
+        self.update(id, |work| {
+            if let Some(course) = course.filter(|course| crate::course::valid_course(course)) {
+                work.course = Some(course);
+            }
+            if from_work.is_some() {
+                work.from_work = from_work;
+            }
+        })
     }
 
     fn keep(&self, work: &Work) {
@@ -736,9 +795,9 @@ fn save(db: &Db, work: &Work) {
         c.execute(
             "INSERT INTO works (id, kind, face, executor, target, title, state, brief, notes, result, question, origin,
                  device, said_at, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at,
-                 updated_at, ended_at, again, system, outside, watched, card)
+                 updated_at, ended_at, again, system, outside, watched, card, course, from_work)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-                 ?23, ?24, ?25, ?26, ?27)
+                 ?23, ?24, ?25, ?26, ?27, ?28, ?29)
              ON CONFLICT (id) DO UPDATE SET face = excluded.face, target = excluded.target, title = excluded.title,
                  system = excluded.system, outside = excluded.outside, watched = excluded.watched,
                  state = excluded.state, brief = excluded.brief, notes = excluded.notes, result = excluded.result,
@@ -746,7 +805,8 @@ fn save(db: &Db, work: &Work) {
                  tokens_in = excluded.tokens_in,
                  tokens_out = excluded.tokens_out, tokens_cache_read = excluded.tokens_cache_read,
                  tokens_cache_write = excluded.tokens_cache_write, rounds = excluded.rounds,
-                 updated_at = excluded.updated_at, ended_at = excluded.ended_at",
+                 updated_at = excluded.updated_at, ended_at = excluded.ended_at, course = excluded.course,
+                 from_work = excluded.from_work",
             params![
                 work.id,
                 work.kind,
@@ -775,6 +835,8 @@ fn save(db: &Db, work: &Work) {
                 work.outside,
                 work.watched,
                 work.card.as_ref().map(json),
+                work.course,
+                work.from_work,
             ],
         )?;
         // The search's row of the work, on the same connection (docs/architecture/search.md).
@@ -791,7 +853,7 @@ fn load(db: &Db) -> Vec<Work> {
         let mut statement = c.prepare(
             "SELECT id, kind, face, executor, target, title, state, brief, notes, result, question, origin, said_at,
                  tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at, updated_at, ended_at, again,
-                 system, outside, watched, card
+                 system, outside, watched, card, course, from_work
              FROM works ORDER BY started_at, id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -813,6 +875,7 @@ fn load(db: &Db) -> Vec<Work> {
                 Tokens { input: number(13)?, output: number(14)?, cache_read: number(15)?, cache_write: number(16)?, rounds: number(17)? },
                 (number(18)?, number(19)?, maybe(20)?, row.get::<_, bool>(21)?),
                 (text(22)?, row.get::<_, bool>(23)?, row.get::<_, bool>(24)?, text(25)?),
+                (text(26)?, text(27)?),
             ))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -841,6 +904,7 @@ fn load(db: &Db) -> Vec<Work> {
                 tokens,
                 (started_at, updated_at, ended_at, again),
                 (system, outside, watched, card),
+                (course, from_work),
             )| {
                 Some(Work {
                     id,
@@ -865,6 +929,8 @@ fn load(db: &Db) -> Vec<Work> {
                     started_at,
                     updated_at,
                     ended_at,
+                    course,
+                    from_work,
                 })
             },
         )

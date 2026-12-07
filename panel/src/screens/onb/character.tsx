@@ -20,7 +20,7 @@ import { installProgress, onInstallProgress, showInstallWizard } from '../../mag
 import { goesHere, recommendedHere, shownAlone } from '../../magicplace/filters';
 import { canManage, isBlocked, isInstalled, useCatalog, usePackageActions } from '../catalog';
 import { linkActive, linkNow, moveNow, useSpeakerLink } from './speaker';
-import { useOnboarding } from './nav';
+import { useOnboarding, useStepNav } from './nav';
 import '../../ui/onb-character.css';
 
 /** Ключ звука этого шага: уходя со шага, его звук останавливаем. */
@@ -32,6 +32,10 @@ type Face = 'face-divi' | 'face-violet' | 'face-warm' | 'face-cool';
 const CYCLE: Face[] = ['face-cool', 'face-violet', 'face-warm'];
 /** Сколько персонажей каталога показать рядом с поставленными: остальные — в MagicPlace. */
 const SHOW_OFFERS = 7;
+/** Grey cards while the list and the catalog load (owner, 07.12: the offers came late and the page jumped under the finger). */
+const GHOSTS = 4;
+/** The longest the step holds «Дальше» for the catalog: a catalog that never answers must not lock the steps. */
+const HOLD_MS = 15000;
 
 /** Оттенок (0–360) и насыщенность (0–1) цвета #RRGGBB; не цвет — null. */
 function hueOf(color?: string | null): { hue: number; sat: number } | null {
@@ -71,6 +75,27 @@ function faceOf(character: CharacterView, at: number): Face {
 function FaceImage({ src }: { src?: string | null }) {
     const url = useMediaUrl(src);
     return url ? <img class="onb-ch-img" src={url} alt="" /> : null;
+}
+
+/** A face with no picture and no mark: the first letter of the name, large (no description on the picture: owner, 07.12). */
+function Monogram({ title }: { title: string }) {
+    const letter = title.trim().charAt(0).toUpperCase();
+    return letter ? (
+        <span class="onb-ch-letter" aria-hidden="true">
+            {letter}
+        </span>
+    ) : null;
+}
+
+/** A grey card while loading: the same size as a real one, so nothing jumps when it comes. */
+function GhostCard() {
+    return (
+        <div class="pcard onb-ch-ghost" aria-hidden="true">
+            <span class="face" />
+            <span class="onb-ch-ghost-line" />
+            <span class="onb-ch-ghost-line is-short" />
+        </div>
+    );
 }
 
 /** Порядок карточек: встроенный первым, потом остальные как прислал шлюз; не разобравшиеся — только если он выбран. */
@@ -156,11 +181,10 @@ function OfferCard(props: {
         <div class={`pcard onb-ch-offer${props.busy ? ' is-busy' : ''}`}>
             <button type="button" class="pcard-pick" aria-label={t.offerAria(entry.title)} disabled={props.disabled} onClick={props.onInstall}>
                 <span class={`face ${props.face}${props.image ? ' onb-ch-has-img' : ''}`}>
-                    <FaceImage src={props.image} />
-                    <span class="face-line">{entry.description}</span>
+                    {props.image ? <FaceImage src={props.image} /> : <Monogram title={entry.title} />}
                 </span>
                 <span class="pcard-name">
-                    {entry.title}
+                    <span class="onb-ch-title">{entry.title}</span>
                     <span class="onb-ch-get">{props.busy ? t.offerInstalling : t.offerInstall}</span>
                 </span>
                 <span class={`pcard-about${props.problem ? ' onb-ch-bad' : ''}`}>{props.problem ?? entry.description}</span>
@@ -420,6 +444,15 @@ export function CharacterStep() {
     const offers = [...offered.filter(recommendedHere), ...offered.filter((entry) => !recommendedHere(entry))].slice(0, SHOW_OFFERS);
     const offersLoading = !catalog.view && !catalog.error && !catalog.absent;
     const footNote: Note = note ?? (mayEdit ? null : { text: tr.onbCharacter.onlyEditors });
+    // While the list or the catalog loads, «Дальше» waits with a spinner and the grid holds grey cards: before, the
+    // offers came in late, the page moved and people pressed «Дальше» past them (owner, 07.12). At most HOLD_MS.
+    const [held, setHeld] = useState(false);
+    useEffect(() => {
+        const timer = setTimeout(() => setHeld(true), HOLD_MS);
+        return () => clearTimeout(timer);
+    }, []);
+    const loading = !error && (!view || offersLoading) && !held;
+    useStepNav(loading ? { busy: true } : {}, [loading]);
 
     return (
         <div class="onb-ch">
@@ -463,11 +496,17 @@ export function CharacterStep() {
                 </div>
             )}
 
-            {!view ? (
-                <p class="small onb-ch-p" role={error ? 'alert' : 'status'}>
-                    {error ?? tr.onbCharacter.reading}
+            {!view && error ? (
+                <p class="small onb-ch-p" role="alert">
+                    {error}
                 </p>
-            ) : list.length === 0 ? (
+            ) : !view ? (
+                <div class="onb-ch-grid" role="status" aria-label={tr.onbCharacter.reading}>
+                    {Array.from({ length: GHOSTS }, (_, at) => (
+                        <GhostCard key={at} />
+                    ))}
+                </div>
+            ) : list.length === 0 && !offersLoading ? (
                 <p class="small onb-ch-p">{tr.onbCharacter.none}</p>
             ) : (
                 <div class="onb-ch-grid">
@@ -475,7 +514,6 @@ export function CharacterStep() {
                     {list.map((character) => {
                         const face = faceOf(character, isDivi(character) ? 0 : others++);
                         const on = selected === character.id;
-                        const sample = character.samples[0];
                         const sounding = fake === character.id || audio.playing === SOUND + character.id;
                         return (
                             <div key={character.id} class={`pcard${on ? ' on' : ''}${busy === character.id ? ' is-busy' : ''}`}>
@@ -488,9 +526,7 @@ export function CharacterStep() {
                                 >
                                     <span class={`face ${face}${character.avatar ? ' onb-ch-has-img' : markOf(character) === 'voice' ? ' onb-ch-has-mark' : ''}`}>
                                         <FaceImage src={character.avatar} />
-                                        <span class="face-line">
-                                            {sample?.text ? tr.onbCharacter.quoted(sample.text) : character.description}
-                                        </span>
+                                        {!character.avatar && markOf(character) !== 'voice' && face !== 'face-divi' && <Monogram title={character.title} />}
                                         {!character.avatar && markOf(character) === 'voice' && (
                                             <span class="onb-ch-mark" aria-hidden="true">
                                                 <VoiceMark />
@@ -505,7 +541,7 @@ export function CharacterStep() {
                                         )}
                                     </span>
                                     <span class="pcard-name">
-                                        {character.title}
+                                        <span class="onb-ch-title">{character.title}</span>
                                         <span class="radio" />
                                     </span>
                                     <span class="pcard-about">
@@ -519,35 +555,39 @@ export function CharacterStep() {
                                         {tr.onbCharacter.installingShow}
                                     </button>
                                 )}
-                                <button
-                                    type="button"
-                                    class="listen"
-                                    aria-pressed={sounding}
-                                    aria-label={sounding ? tr.onbCharacter.stop : tr.onbCharacter.listenTo(character.title)}
-                                    onClick={() => listen(character)}
-                                >
-                                    {sounding ? (
-                                        <>
-                                            <span class="wave" aria-hidden="true">
-                                                <i />
-                                                <i />
-                                                <i />
-                                                <i />
-                                            </span>
-                                            {tr.onbCharacter.playing}
-                                        </>
-                                    ) : (
-                                        <>
-                                            <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
-                                                <path d="M8 5v14l11-7z" />
-                                            </svg>
-                                            {tr.onbCharacter.listen}
-                                        </>
-                                    )}
-                                </button>
+                                {/* Alice's voice lives only on the speaker: no «Послушать» on her card (owner, 07.12). */}
+                                {markOf(character) !== 'voice' && (
+                                    <button
+                                        type="button"
+                                        class="listen"
+                                        aria-pressed={sounding}
+                                        aria-label={sounding ? tr.onbCharacter.stop : tr.onbCharacter.listenTo(character.title)}
+                                        onClick={() => listen(character)}
+                                    >
+                                        {sounding ? (
+                                            <>
+                                                <span class="wave" aria-hidden="true">
+                                                    <i />
+                                                    <i />
+                                                    <i />
+                                                    <i />
+                                                </span>
+                                                {tr.onbCharacter.playing}
+                                            </>
+                                        ) : (
+                                            <>
+                                                <svg class="ico ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+                                                    <path d="M8 5v14l11-7z" />
+                                                </svg>
+                                                {tr.onbCharacter.listen}
+                                            </>
+                                        )}
+                                    </button>
+                                )}
                             </div>
                         );
                     })}
+                    {offersLoading && Array.from({ length: GHOSTS }, (_, at) => <GhostCard key={`ghost-${at}`} />)}
                     {offers.map((entry, at) => (
                         <OfferCard
                             key={entry.id}

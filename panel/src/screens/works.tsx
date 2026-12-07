@@ -260,6 +260,10 @@ export function answersOf(work: WorkView): Array<{ answer: WorkAnswer; label: st
                 ...offers,
                 { answer: 'no', label: tr.router.answerStop, danger: true },
             ];
+        // «…: не получилось. Передать bb?» (docs/plans/course-and-lessons.md, раздел 3): передать, прочесть больше или
+        // оставить как есть.
+        case 'hand':
+            return [...offers, { answer: 'details', label: tr.router.answerDetails }, { answer: 'no', label: tr.router.answerKeep }];
         // «С планом»: план готов — делать по нему или не надо.
         case 'plan':
             return [

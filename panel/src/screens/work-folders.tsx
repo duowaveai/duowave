@@ -6,7 +6,21 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { ApiError, HarnessView, ModelSet, SetsView, WorkFolderInput, WorkFolderView, WorkSystemView, WorkSystemsSetup, api, problemOf } from '../api';
+import {
+    ApiError,
+    HarnessView,
+    Lesson,
+    LessonKind,
+    ModelSet,
+    SetsView,
+    WorkFolderInput,
+    WorkFolderView,
+    WorkSystemView,
+    WorkSystemsSetup,
+    api,
+    can,
+    problemOf,
+} from '../api';
 import { IconChevronLeft } from '../icons';
 import { tr } from '../i18n';
 import { usePoll } from '../poll';
@@ -59,6 +73,26 @@ export function useWorkFolders(): { folders: WorkFolderView[] | null; problem: s
                 .catch((e) => !signal.aborted && setProblem(e instanceof ApiError && e.status === 404 ? tr.router.foldersOnlyHere : problemOf(e))),
     });
     return { folders, problem, reread };
+}
+
+/**
+ * Уроки рабочих папок (docs/plans/course-and-lessons.md, section 4): все текущие, одним запросом для всех папок; null —
+ * ещё не прочитаны или их не видно (нет права, у шлюза колонки их нет).
+ */
+function useFolderLessons(): { lessons: Lesson[] | null; reread: () => void } {
+    const panel = usePanel();
+    const [lessons, setLessons] = useState<Lesson[] | null>(null);
+    const reread = usePoll({
+        on: can('memory.view'),
+        version: panel.version,
+        settle: 1500,
+        read: (signal) =>
+            api
+                .memoryLessons({}, signal)
+                .then((answer) => !signal.aborted && setLessons(answer))
+                .catch(() => !signal.aborted && setLessons(null)),
+    });
+    return { lessons, reread };
 }
 
 /** Строки поля «по одной в строке» и обратно. */
@@ -213,6 +247,7 @@ export function WorkFoldersPage() {
     const { folders, problem, reread } = useWorkFolders();
     const agents = useHarnesses();
     const systems = useWorkSystems();
+    const lessons = useFolderLessons();
     const [adding, setAdding] = useState(false);
     return (
         <div class="wk-page">
@@ -256,7 +291,15 @@ export function WorkFoldersPage() {
                 {folders && folders.length > 0 && (
                     <ul class="wk-rows">
                         {folders.map((folder) => (
-                            <FolderRow key={folder.id} folder={folder} harnesses={agents.harnesses} systems={systems} onChanged={reread} />
+                            <FolderRow
+                                key={folder.id}
+                                folder={folder}
+                                harnesses={agents.harnesses}
+                                systems={systems}
+                                lessons={lessons.lessons?.filter((lesson) => lesson.folder === folder.id) ?? null}
+                                onLessons={lessons.reread}
+                                onChanged={reread}
+                            />
                         ))}
                     </ul>
                 )}
@@ -270,11 +313,16 @@ function FolderRow({
     folder,
     harnesses,
     systems,
+    lessons,
+    onLessons,
     onChanged,
 }: {
     folder: WorkFolderView;
     harnesses: HarnessView[] | null;
     systems: ReturnType<typeof useWorkSystems>;
+    /** The folder's current lessons; null: not read. */
+    lessons: Lesson[] | null;
+    onLessons: () => void;
     onChanged: () => void;
 }) {
     const [editing, setEditing] = useState(false);
@@ -323,6 +371,7 @@ function FolderRow({
                     {folder.about && <span class="wk-meta">{folder.about}</span>}
                     <span class="wk-meta">{facts.join(' · ')}</span>
                     {folder.allow.some((rule) => rule.includes('git push')) && <span class="wk-meta">{tr.router.folderPushOn}</span>}
+                    {lessons && <FolderLessons folder={folder} lessons={lessons} onChanged={onLessons} />}
                     {others.length > 0 && (
                         <label class="flex items-center gap-8 wk-meta">
                             <span>{tr.router.folderSystem}</span>
@@ -380,6 +429,136 @@ function FolderRow({
                 />
             )}
         </li>
+    );
+}
+
+/** Вид урока словами. */
+function kindWord(kind: LessonKind): string {
+    const words: Record<LessonKind, string> = {
+        workflow: tr.router.lessonWorkflow,
+        correction: tr.router.lessonCorrection,
+        gotcha: tr.router.lessonGotcha,
+        convention: tr.router.lessonConvention,
+        debugging: tr.router.lessonDebugging,
+    };
+    return words[kind];
+}
+
+/**
+ * «Уроки» папки: сколько их, список по нажатию, «Принять» и «Отклонить» у предложенных, «Больше не так» у принятых,
+ * поле «Записать урок». Урок человека принят сразу.
+ */
+function FolderLessons({ folder, lessons, onChanged }: { folder: WorkFolderView; lessons: Lesson[]; onChanged: () => void }) {
+    const manage = can('memory.manage');
+    const [open, setOpen] = useState(false);
+    const [text, setText] = useState('');
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    const approved = lessons.filter((lesson) => lesson.review === 'approved').length;
+    const waiting = lessons.filter((lesson) => lesson.review === 'proposed').length;
+    const act = (job: () => Promise<unknown>, then?: () => void) => {
+        setBusy(true);
+        setProblem(null);
+        job()
+            .then(() => {
+                then?.();
+                onChanged();
+            })
+            .catch((e) => setProblem(problemOf(e)))
+            .finally(() => setBusy(false));
+    };
+    const shown = lessons.filter((lesson) => lesson.review !== 'rejected');
+    return (
+        <div class="flex flex-col gap-6 mt-6">
+            <button type="button" class="sp-link wk-meta" aria-expanded={open} onClick={() => setOpen(!open)}>
+                {tr.router.folderLessons(approved, waiting)}
+            </button>
+            {open && (
+                <>
+                    {shown.length === 0 && <span class="wk-meta">{tr.router.folderLessonsNone}</span>}
+                    {shown.length > 0 && (
+                        <ul class="m-0 flex flex-col gap-6">
+                            {shown.map((lesson) => (
+                                <li key={lesson.id} class="flex flex-col gap-2">
+                                    <span>{lesson.text}</span>
+                                    <span class="wk-meta">
+                                        {[
+                                            kindWord(lesson.kind),
+                                            lesson.review === 'proposed'
+                                                ? tr.router.lessonWaits
+                                                : lesson.how === 'said'
+                                                  ? tr.router.lessonSaid
+                                                  : tr.router.lessonApproved,
+                                        ].join(' · ')}
+                                    </span>
+                                    {manage && (
+                                        <span class="flex flex-wrap gap-6">
+                                            {lesson.review === 'proposed' && (
+                                                <button
+                                                    type="button"
+                                                    class="pill pill-own"
+                                                    disabled={busy}
+                                                    onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'approved'))}
+                                                >
+                                                    {tr.router.lessonApprove}
+                                                </button>
+                                            )}
+                                            {lesson.review === 'proposed' && (
+                                                <button
+                                                    type="button"
+                                                    class="pill"
+                                                    disabled={busy}
+                                                    onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'rejected'))}
+                                                >
+                                                    {tr.router.lessonReject}
+                                                </button>
+                                            )}
+                                            {lesson.review === 'approved' && (
+                                                <button
+                                                    type="button"
+                                                    class="pill"
+                                                    disabled={busy}
+                                                    onClick={() => act(() => api.closeMemoryLesson(lesson.id))}
+                                                >
+                                                    {tr.router.lessonClose}
+                                                </button>
+                                            )}
+                                        </span>
+                                    )}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {manage && (
+                        <form
+                            class="flex items-center gap-8"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                const said = text.trim();
+                                if (said) act(() => api.addMemoryLesson(folder.id, said), () => setText(''));
+                            }}
+                        >
+                            <input
+                                class="field min-w-0"
+                                aria-label={tr.router.lessonWrite}
+                                placeholder={tr.router.lessonPlaceholder}
+                                maxLength={300}
+                                value={text}
+                                onInput={(event) => setText(event.currentTarget.value)}
+                            />
+                            <button type="submit" class="pill pill-own" disabled={busy || !text.trim()}>
+                                {tr.router.lessonWrite}
+                            </button>
+                        </form>
+                    )}
+                    {problem && (
+                        <p class="w-cap m-0 c-dot-offline" role="alert">
+                            {problem}
+                        </p>
+                    )}
+                </>
+            )}
+        </div>
     );
 }
 

@@ -214,7 +214,7 @@ export function useModels({ every = 1500, own = false }: { every?: number; own?:
     const needs = useNeedsFlow((message) => {
         if (askedFor.current) say(askedFor.current, { notice: message });
         refreshView();
-    });
+    }, src);
     /** A voice lacks a model or a file: the window «нужна модель», «Скачать и включить» is the same choice with install. */
     const askModel = (id: string, modelId: string, voiceId: string | undefined, wanted: VoiceNeeds): void => {
         const card = view?.tts.find((entry) => entry.id === id);
@@ -912,9 +912,10 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
                 onChanged={m.refreshView}
                 sampleOf={(card) => {
                     const url = m.sampleOf(card.id);
-                    return url ? () => api.media(url) : null;
+                    return url ? () => m.api.media(url) : null;
                 }}
                 fixed
+                at={m.api}
             />
         </WinSection>
     );
@@ -1069,6 +1070,7 @@ export function VoicesList({ m, page = false, onOwn }: { m: Models; page?: boole
             {!view.ownVoiceServer && <p class="k-set-voice-note">{byMode(t.noOwnServerSpeaker, t.noOwnServerComputer)}</p>}
             {wizard && (
                 <VoiceWizard
+                    at={m.api}
                     onClose={() => {
                         setWizard(false);
                         m.refreshView();
@@ -1105,6 +1107,7 @@ function OwnVoicesPart({ m, onRecord }: { m: Models; onRecord: () => void }) {
                 tightFor={m.tightFor}
                 onChanged={m.refreshView}
                 onRecord={onRecord}
+                at={m.api}
             />
         </WinSection>
     );
@@ -1273,6 +1276,7 @@ export function OwnVoiceWindow({ onClose, own = false }: { onClose: () => void; 
                             tightFor={m.tightFor}
                             onChanged={m.refreshView}
                             onRecord={() => setWizard(true)}
+                            at={m.api}
                         />
                         {!m.isAdmin && <p class="k-set-voice-note">{tr.models.adminOnly}</p>}
                     </>
@@ -1281,6 +1285,7 @@ export function OwnVoiceWindow({ onClose, own = false }: { onClose: () => void; 
             </Sheet>
             {wizard && (
                 <VoiceWizard
+                    at={m.api}
                     onClose={() => {
                         setWizard(false);
                         m.refreshView();
@@ -1298,10 +1303,10 @@ export function listenOf(m: Models, phrase: () => Promise<Blob>): { id: string; 
     const card = view.tts.find((entry) => entry.active);
     if (card?.own && card.own.samples > 0) {
         const own = card.own;
-        return { id: `sample:${card.id}`, load: () => api.sampleAudio(own.id, 1) };
+        return { id: `sample:${card.id}`, load: () => m.api.sampleAudio(own.id, 1) };
     }
     const sample = card ? m.sampleOf(card.id) : null;
-    if (sample) return { id: `media:${card!.id}`, load: () => api.media(sample) };
+    if (sample) return { id: `media:${card!.id}`, load: () => m.api.media(sample) };
     // No sample: a phrase through `/api/v1/talk/speech`, which speaks in the voice that answers now; Alice's cannot.
     if (view.voice !== 'own' || !card || card.engine === 'yandex') return null;
     return { id: `phrase:${card.id}`, load: phrase };

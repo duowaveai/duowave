@@ -82,6 +82,8 @@ const PRELUDE: &str = r#"
         ok: answer.status >= 200 && answer.status < 300,
         url: answer.url,
         headers: Object.freeze(answer.headers),
+        // A service refused one of the app's keys: the hub's words for the person (key_refusal.rs).
+        refused: answer.refused ? Object.freeze(answer.refused) : undefined,
         text: async () => answer.body,
         json: async () => JSON.parse(answer.body),
       });

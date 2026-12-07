@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use axum::body::Body as HttpBody;
 use axum::extract::ConnectInfo;
-use axum::http::{header, HeaderMap, Request, StatusCode};
+use axum::http::{header, HeaderMap, Method, Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
 use serde_json::{json, Map, Value};
@@ -61,6 +61,62 @@ fn a_phrase_said_to_the_home_is_not_a_change() {
     }
 }
 
+/// «Чат» and «Проекты» of a second computer are the hub's (docs/plans/one-interface-later.md, item 1, variant А of
+/// 07.12): the person's own talk, not the station's settings; a phrase waits for its whole answer.
+#[test]
+fn the_chat_at_the_hub_is_the_persons_own_and_a_phrase_waits_for_its_answer() {
+    for rest in [
+        "api/v1/talk/threads",
+        "api/v1/talk/threads/t-1",
+        "api/v1/talk/threads/t-1/messages",
+        "api/v1/talk/threads/t-1/key",
+        "api/v1/talk/focus",
+        "api/v1/talk/offers/42",
+        "api/v1/talk/files",
+        "api/v1/talk/files/a-0123456789ab",
+    ] {
+        assert!(chat_row(rest) && personal(rest), "{rest}");
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            assert!(!changes_settings(&method, rest), "{method} {rest}");
+        }
+    }
+    for rest in [
+        "api/v1/talk",
+        "api/v1/talk/input",
+        "api/v1/talk/voice",
+        "api/v1/talk/threadsx",
+        "api/v1/talk/offers/",
+        "api/v1/talk/filesystem",
+        "api/v1/brain",
+    ] {
+        assert!(!chat_row(rest), "{rest}");
+    }
+    assert!(personal("api/v1/desk/gateway") && personal("api/v1/panel/state") && !personal("api/v1/requests"));
+    assert!(changes_settings(&Method::PUT, "api/v1/talk/input"), "how the computer listens is a setting");
+    assert!(changes_settings(&Method::PUT, "api/v1/brain"));
+    assert!(!changes_settings(&Method::POST, "api/v1/talk") && !changes_settings(&Method::GET, "api/v1/brain"));
+    assert!(!changes_settings(&Method::POST, "api/v1/packages/calendar/call/today"));
+
+    let talk = wait_for(&Method::POST, "api/v1/talk");
+    let change = wait_for(&Method::PUT, "api/v1/brain");
+    let read = wait_for(&Method::GET, "api/v1/talk/threads");
+    assert!(talk >= Duration::from_secs(600), "the hub's model may think for minutes: {talk:?}");
+    assert!(talk > change && change > read);
+    assert_eq!(wait_for(&Method::POST, "api/v1/talk/threads"), change, "a project made waits as a change");
+    assert_eq!(wait_for(&Method::POST, "api/v1/packages/calendar/call/today"), read, "a widget's call stays short");
+
+    // One person's copy is theirs; without a person the name is as before, so the copies kept stay found.
+    let mine = copy_name(Role::Member, Some("u1"), "api/v1/talk/threads", None);
+    assert_ne!(mine, copy_name(Role::Member, Some("u2"), "api/v1/talk/threads", None));
+    assert_ne!(mine, copy_name(Role::Member, None, "api/v1/talk/threads", None));
+    use sha2::Digest;
+    let before = hex::encode(sha2::Sha256::digest(b"api/v1/requests?limit=4"));
+    assert_eq!(
+        copy_name(Role::Member, None, "api/v1/requests", Some("limit=4")),
+        format!("member-{}.json", &before[..32])
+    );
+}
+
 #[test]
 fn a_path_that_would_lead_out_of_the_whitelist_does_not_pass() {
     for path in [
@@ -107,7 +163,7 @@ fn the_station_gives_a_person_their_own_role_a_key_a_guests_and_each_role_its_ow
         denies: Vec::new(),
     };
     assert_eq!(helper_role(&key), Role::Guest, "a key, even with every right");
-    let name = |role| copy_name(role, "api/v1/requests", Some("limit=4"));
+    let name = |role| copy_name(role, None, "api/v1/requests", Some("limit=4"));
     assert_ne!(name(Role::Admin), name(Role::Member));
     assert!(name(Role::Member).starts_with("member-"));
 }
@@ -409,6 +465,84 @@ async fn an_away_station_is_not_tried_on_every_request() {
     assert!(watch.away_since().is_none() && watch.live().reachable);
 }
 
+/// Variant А of 07.12 (docs/plans/one-interface-later.md, item 1): «Чат» and «Проекты» of a second computer go through
+/// the pass to the hub that is a station. A member writes their own chat there, while a change of the station's
+/// settings stays the admin's. While the hub is away the talk is not queued: the person is told the line did not go.
+/// The last copy of a chat is its person's alone.
+#[tokio::test]
+async fn the_hubs_chat_passes_as_the_persons_own_and_is_never_queued() {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let port = pretend_station(asked.clone()).await;
+    let state = tempfile::tempdir().unwrap();
+    let env = Env::from_pairs([
+        ("STATE_DIR", state.path().to_string_lossy().into_owned()),
+        ("PANEL_REMOTE", "true".to_string()),
+    ]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    let admin = app.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap().token;
+    let mut members = Vec::new();
+    for name in ["Аня", "Боря"] {
+        let person = json!({"name": name, "role": "member", "password": "member-password-1"});
+        app.access.users.create(person.as_object().unwrap(), None).await.unwrap();
+        let LoginResult::Ok(signed) = app.access.auth.login(Some(name), "member-password-1", "test").await.unwrap()
+        else {
+            panic!("{name} signs in")
+        };
+        members.push(signed.token);
+    }
+    let (anya, borya) = (&members[0], &members[1]);
+    app.secrets.set(&crate::placement::peer::station_secret("h:kitchen"), Some(PAIR)).unwrap();
+    let watch = app.pc.station_gateway.watch("h:kitchen");
+    watch.set_record(Some(&kitchen(port, SettingsHome::Station)), None).unwrap();
+    let home = "192.168.1.20";
+    let at = |rest: &str| format!("/station/h:kitchen/{rest}");
+
+    // A member makes, renames and removes a project, points the focus, answers a card and reads their chat.
+    for (method, rest) in [
+        ("POST", "api/v1/talk/threads"),
+        ("PATCH", "api/v1/talk/threads/t-1"),
+        ("DELETE", "api/v1/talk/threads/t-1"),
+        ("PUT", "api/v1/talk/focus"),
+        ("POST", "api/v1/talk/offers/7"),
+        ("POST", "api/v1/talk"),
+        ("GET", "api/v1/talk/threads"),
+        ("GET", "api/v1/talk/threads/t-2/messages?limit=60"),
+    ] {
+        let (status, _, body) = send(&app, home, method, &at(rest), anya).await;
+        assert_eq!(status, StatusCode::OK, "{method} {rest}: {body}");
+        assert_eq!(
+            (body["message"]["role"].as_str(), body["message"]["person"].as_str()),
+            (Some("member"), Some("Аня"))
+        );
+    }
+    // How the hub listens is its setting: the admin's.
+    assert_eq!(send(&app, home, "PUT", &at("api/v1/talk/input"), anya).await.0, StatusCode::FORBIDDEN);
+
+    // The hub goes away: nobody listens on its port.
+    watch.set_record(Some(&kitchen(9, SettingsHome::Station)), None).unwrap();
+    let threads = at("api/v1/talk/threads");
+    let (status, headers, body) = send(&app, home, "GET", &threads, anya).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(headers.contains_key(COPY_AT));
+    assert_eq!(body["message"]["person"], "Аня");
+    let (status, _, _) = send(&app, home, "GET", &threads, borya).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "another member of the same role never gets Аня's chat");
+    for (method, rest) in [
+        ("POST", "api/v1/talk"),
+        ("POST", "api/v1/talk/threads"),
+        ("PATCH", "api/v1/talk/threads/t-1"),
+        ("PUT", "api/v1/talk/focus"),
+    ] {
+        let (status, _, body) = send(&app, home, method, &at(rest), &admin).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{method} {rest}: {body}");
+        assert_eq!(body["message"], talk_away("127.0.0.1"), "{method} {rest}");
+    }
+    assert!(crate::home::queue::list(&app.db).is_empty(), "nothing of the talk waits in the queue");
+    // A change of the hub's settings is kept for it, as before.
+    let (status, _, body) = send(&app, home, "PUT", &at("api/v1/brain"), &admin).await;
+    assert_eq!((status, body["queued"].as_bool()), (StatusCode::ACCEPTED, Some(true)));
+}
+
 #[tokio::test]
 async fn the_pass_carries_the_persons_role_stays_at_home_and_keeps_each_roles_copies() {
     let asked = Arc::new(Mutex::new(Vec::new()));
@@ -513,7 +647,7 @@ async fn the_pass_carries_the_persons_role_stays_at_home_and_keeps_each_roles_co
     // A big answer is not copied.
     let (status, _, _) = send(&app, home, "GET", "/station/h:kitchen/api/v1/big", &admin).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!copy_path(&app.config, "h:kitchen", Role::Admin, "api/v1/big", None).unwrap().exists());
+    assert!(!copy_path(&app.config, "h:kitchen", Role::Admin, None, "api/v1/big", None).unwrap().exists());
 
     // The station away: each role gets its own copy, nobody another's.
     watch.set_record(Some(&kitchen(9, SettingsHome::Station)), None).unwrap();

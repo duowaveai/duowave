@@ -210,7 +210,12 @@ fn run_recall(memory: &Arc<MemoryService>) -> ToolRun {
             if found.is_empty() {
                 return Ok("Nothing remembered about that.".to_string());
             }
-            Ok(found.iter().map(|view| format!("- {}", view.fact.text)).collect::<Vec<_>>().join("\n"))
+            // A guess nobody confirmed is said as one (docs/plans/course-and-lessons.md, stage 2).
+            let line = |view: &super::service::FactView| match view.how {
+                crate::course::How::Guessed => format!("- {} (a guess, not confirmed)", view.fact.text),
+                _ => format!("- {}", view.fact.text),
+            };
+            Ok(found.iter().map(line).collect::<Vec<_>>().join("\n"))
         })
     })
 }

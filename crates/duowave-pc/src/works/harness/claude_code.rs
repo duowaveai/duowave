@@ -522,13 +522,15 @@ impl Reader {
                         if parent.is_none() {
                             self.last_text = Some(text.to_string());
                         }
-                        self.out.step(parent, Step::Says { text: cut(text) });
+                        self.out.step(parent, Step::says(cut(text)));
                     }
                 }
                 Some("thinking") => {
                     let text = block.get("thinking").and_then(Value::as_str).unwrap_or_default();
                     if !text.trim().is_empty() {
-                        self.out.step(parent, Step::Thinks { text: cut(text) });
+                        // Claude's thinking comes as a summary of it, not word for word: told.
+                        let how = Some(crate::course::How::Told);
+                        self.out.step(parent, Step::Thinks { text: cut(text), how });
                     }
                 }
                 Some("tool_use") => self.tool_use(block, parent),

@@ -474,7 +474,7 @@ pub struct DialogConfig {
     pub anthropic_base_url: Option<String>,
     pub max_tokens: u32,
     /// WORKSHOP_MAX_TOKENS: the output limit of the workshop agent's turns, which write files; LLM_MAX_TOKENS is for
-    /// spoken answers.
+    /// spoken answers. A service that says its model's limit (DuoWave's list of models) is asked that instead.
     pub workshop_max_tokens: u32,
     /// Claude only: thinking depth (low, medium, high, xhigh, max).
     pub effort: String,
@@ -733,6 +733,10 @@ pub struct UpdatesConfig {
     /// UPDATE_AUTO_CRITICAL: an urgent release (the feed's critical_below) installs by itself, without «Обновить»,
     /// where the gateway installs its own updates; false leaves it to a click like any other. On by default.
     pub auto_critical: bool,
+    /// LANGUAGE_PACKS_URL: where the language packs of every kind come from beside the built-in `ru` and `en`
+    /// (docs/plans/multilingual-speech.md); `off`: never. Not set: ours in a release build (one with the packages'
+    /// feed built in), none in a local build or a test.
+    pub language_packs_url: Option<String>,
 }
 
 /// Where the gateway runs (src/placement, docs/plans/station-placement.md).
@@ -1144,6 +1148,7 @@ fn build(env: &Env) -> Config {
             check_hours: env.integer("UPDATE_CHECK_HOURS", 1),
             public_key: env.optional("UPDATE_PUBKEY"),
             auto_critical: env.flag("UPDATE_AUTO_CRITICAL", true),
+            language_packs_url: env.optional("LANGUAGE_PACKS_URL").map(|url| url.trim().to_string()),
         },
         placement: PlacementConfig {
             station_payload_file: env.get("STATION_PAYLOAD_FILE").map(PathBuf::from),

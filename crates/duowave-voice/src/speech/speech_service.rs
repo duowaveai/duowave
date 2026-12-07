@@ -39,6 +39,10 @@ pub struct Recognition {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub restarted: bool,
     pub latency_ms: u64,
+    /// The language the recognizer heard, when it tells one (docs/plans/multilingual-speech.md, the language of a
+    /// phrase); it is held in this home from now on (`locale::packs`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -202,10 +206,20 @@ impl SpeechService {
         let Some(recognizer) = &self.recognizer else { bail!("recognition is off (ASR_PROVIDER=none)") };
         let started = Instant::now();
         self.asked_at.store(now_ms(), Ordering::Relaxed);
-        let raw = recognizer.recognize(&audio.pcm, SPEECH_SAMPLE_RATE, cancel).await?;
+        let heard = recognizer.recognize_spoken(&audio.pcm, SPEECH_SAMPLE_RATE, cancel).await?;
         let wake_words: Vec<String> = self.config.asr.wake_words.iter().chain(extra_wake_words).cloned().collect();
-        let Transcript { text, restarted } = read_transcript(&raw, &wake_words);
-        Ok(Recognition { raw, text, restarted, latency_ms: js_round(started.elapsed().as_secs_f64() * 1000.0) as u64 })
+        let Transcript { text, restarted } = read_transcript(&heard.text, &wake_words);
+        let language = heard.language.as_deref().and_then(crate::locale::normalize);
+        if let Some(language) = &language {
+            crate::locale::packs::hold(language);
+        }
+        Ok(Recognition {
+            raw: heard.text,
+            text,
+            restarted,
+            latency_ms: js_round(started.elapsed().as_secs_f64() * 1000.0) as u64,
+            language,
+        })
     }
 
     /// Whether anything recognises now: the panel's voice says «Слух» is off when nothing does.

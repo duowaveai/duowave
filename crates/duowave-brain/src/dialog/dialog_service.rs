@@ -35,19 +35,20 @@ use crate::config::{DialogConfig, DialogProvider, ModelProfile};
 use crate::router::policy::Ask;
 use crate::router::{Answerer, Outcome, Reason, Seat, Tally};
 
-/// Spoken when the model fails before saying anything.
-pub const ERROR_PHRASE: &str = "Не получилось получить ответ.";
+/// The reply id of what is said when the model fails before saying anything (the command packs' `say`).
+pub const ERROR_PHRASE: &str = "dialog.error";
 
 /// For long texts told aloud: no lists, no markup, a voice that tells.
-const NARRATOR_PROMPT: &str = "Ты рассказываешь вслух: каждое слово будет озвучено голосом.\n\
-Пиши по-русски простыми предложениями средней длины, без списков, заголовков, разметки и эмодзи.\n\
-Числа и имена пиши так, как их естественно произнести.";
+const NARRATOR_PROMPT: &str = "You tell a text aloud: every word will be spoken by a voice.\n\
+Write in the language you are asked to, in plain sentences of middle length, with no lists, headings, markup or \
+emoji.\n\
+Write numbers and names the way they are naturally said.";
 
 /// How answers from real data stand in the history: the model must not take them for its guesses.
-const SKILL_SOURCE: &str = "Ответ дан навыком колонки по настоящим данным.";
+const SKILL_SOURCE: &str = "The answer was given by the speaker's skill from real data.";
 
 fn facts_source(facts: &str) -> String {
-    format!("Ответ дан по настоящим данным: {facts}")
+    format!("The answer was given from real data: {facts}")
 }
 
 /// Tool rounds per answer unless the toolbox says otherwise: a lookup, then words; more would only add waiting.
@@ -73,6 +74,49 @@ const MAX_CUTS: usize = 3;
 /// `reasoning_effort: "low"`, as its gateway advises, with the same limit); cut so again, the answer ends.
 const MAX_THOUGHT_CUTS: usize = 1;
 
+/// What a turn cut at its output limit before any call held, for the log: its output tokens, how much of it was words
+/// and how much the provider's own reasoning, and how the words begin. On 06.12 the workshop on `duowave-smart` ran
+/// three such turns of ~3 minutes and wrote nothing, and the log could not tell whether the model wrote the file as
+/// words or spent the limit thinking (owner, 07.12).
+fn cut_turn_trace(turn: Option<&AssistantTurn>) -> String {
+    let Some(turn) = turn else { return "no turn".to_string() };
+    let output = turn.usage.as_ref().map(|usage| usage.output.to_string()).unwrap_or_else(|| "?".to_string());
+    let reasoning = reasoning_chars(turn);
+    let start: String =
+        turn.content.chars().take(160).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ");
+    format!(
+        "output tokens {output}, words {} chars, reasoning {reasoning} chars, words begin: {start:?}",
+        turn.content.chars().count()
+    )
+}
+
+/// Words shorter than this, in a turn cut at its limit with no call, are no answer: the thinking took the turn. On
+/// 06.12 `duowave-smart` gave 15 998 tokens of reasoning and one character of words, four times, and the turn was
+/// taken for words cut short, so the retries thought as much as the first (the DuoWave cloud's journal, 07.12).
+const THOUGHT_WORDS: usize = 40;
+
+/// Whether the thinking took the turn: no call, and its words are a few characters or a tenth of its reasoning at most.
+fn thought_took(turn: &AssistantTurn) -> bool {
+    let words = turn.content.trim().chars().count();
+    turn.tool_calls.is_empty() && (words < THOUGHT_WORDS || words * 10 <= reasoning_chars(turn))
+}
+
+/// The provider's own reasoning in a turn, in characters: `reasoning` of a chat-completions turn, the `thinking`
+/// blocks of an Anthropic one.
+fn reasoning_chars(turn: &AssistantTurn) -> usize {
+    match turn.native.as_ref() {
+        Some(serde_json::Value::Object(native)) => {
+            native.get("reasoning").and_then(serde_json::Value::as_str).map_or(0, |text| text.chars().count())
+        }
+        Some(serde_json::Value::Array(blocks)) => blocks
+            .iter()
+            .filter_map(|block| block.get("thinking").and_then(serde_json::Value::as_str))
+            .map(|text| text.chars().count())
+            .sum(),
+        _ => 0,
+    }
+}
+
 /// The pauses before a round the connection failed is asked again (`ToolBox::retries`), one per try: a moment for a
 /// network that blinked, longer for one coming back.
 const RETRY_PAUSES_MS: [u64; 3] = [3_000, 10_000, 30_000];
@@ -81,15 +125,29 @@ const RETRY_PAUSES_MS: [u64; 3] = [3_000, 10_000, 30_000];
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Filler {
     pub phrase: Cow<'static, str>,
+    /// The phrase's reply id in the command packs: the answer says that line, in its question's language, instead.
+    pub id: Option<&'static str>,
     pub after_ms: u64,
     /// Said as well when a round of the model has written nothing for this long: a model that thinks first, or
     /// writes a whole file (the workshop's), keeps the person waiting in silence otherwise.
     pub thinking_ms: Option<u64>,
 }
 
+impl Filler {
+    /// The filler as said in a language: its reply id's line, else its phrase.
+    pub fn said_in(&self, language: &str) -> String {
+        match self.id {
+            Some(id) => crate::skills::commands::say(language, id, &[]),
+            None => self.phrase.to_string(),
+        }
+    }
+}
+
 /// Said while a slow lookup runs and nothing of the answer has been said: the jingle alone is a long wait.
 pub const LOOKUP_FILLER: Filler =
-    Filler { phrase: Cow::Borrowed("Сейчас посмотрю."), after_ms: 1000, thinking_ms: None };
+    Filler {
+        phrase: Cow::Borrowed("Сейчас посмотрю."), id: Some("dialog.lookup"), after_ms: 1000, thinking_ms: None
+    };
 
 /// What a tool returned: its text for the model, whether it failed, whether the text came from outside the house.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -195,6 +253,10 @@ pub struct ToolBox {
     /// How long one round may write nothing before it fails (LLM_TIMEOUT_MS by default). A streamed call comes only
     /// whole, so a model that writes a whole file in one call (the workshop's) needs much longer than a lookup.
     pub round_ms: Option<u64>,
+    /// Each round asks as long an answer as the service gives the model, where it says so (`LlmClient::output_cap`:
+    /// DuoWave's list of models), instead of the context's `max_tokens`, and `round_ms` grows with it. The workshop's
+    /// agent: DuoWave's advice (07.12) is to take the plan's limit rather than a fixed 16 000.
+    pub up_to_cap: bool,
     /// How to use these tools: added to the stable part of the instructions while they are offered.
     pub instructions: Option<String>,
     /// The tools still offered after a tainted result (those that change nothing); all of them without it.
@@ -249,6 +311,7 @@ impl ToolBox {
             rounds: None,
             budget_ms: None,
             round_ms: None,
+            up_to_cap: false,
             instructions: None,
             safe_after_taint: None,
             cut_note: None,
@@ -557,8 +620,13 @@ impl<'a> Speaker<'a> {
 
 /// Phrases of an answer; when they fail before any was said, the error phrase instead — or the failure's own words,
 /// when the owner can do something about it (`SpokenFailure`: the ChatGPT plan's limit). `on_error` hears every
-/// failure except a cancellation.
-pub fn with_error_phrase<F>(phrases: PhraseStream, cancel: CancellationToken, on_error: F) -> BoxStream<'static, String>
+/// failure except a cancellation. The error phrase is said in `language`: the question's.
+pub fn with_error_phrase<F>(
+    phrases: PhraseStream,
+    language: String,
+    cancel: CancellationToken,
+    on_error: F,
+) -> BoxStream<'static, String>
 where
     F: FnOnce(anyhow::Error) + Send + 'static,
 {
@@ -578,13 +646,18 @@ where
                     let phrase = error.downcast_ref::<SpokenFailure>().map(|failure| failure.phrase.clone());
                     on_error(error);
                     if !said {
-                        y.send(phrase.unwrap_or_else(|| ERROR_PHRASE.to_string())).await;
+                        y.send(phrase.unwrap_or_else(|| error_phrase(&language))).await;
                     }
                     return;
                 }
             }
         }
     })
+}
+
+/// The error phrase in a language.
+fn error_phrase(language: &str) -> String {
+    crate::skills::commands::say(language, ERROR_PHRASE, &[])
 }
 
 /// The results of a turn's calls in the turn's order, with the ones nobody answered marked as not run.
@@ -674,8 +747,9 @@ pub struct DialogService {
 /// The chosen character's catchphrases as its feed gives them now; none — none.
 pub type CatchphraseSource = Arc<dyn Fn() -> Option<Catchphrases> + Send + Sync>;
 
-/// The block «Сейчас» of a device (src/talk/now.rs), in the character's language; empty when nothing goes on.
-pub type NowSource = Arc<dyn Fn(&str, crate::memory::text::Lang) -> String + Send + Sync>;
+/// The block «Сейчас» of a device (src/talk/now.rs), in the language the talk speaks there; empty when nothing goes
+/// on.
+pub type NowSource = Arc<dyn Fn(&str) -> String + Send + Sync>;
 
 /// Where the model's spending goes: each round with its conversation's key, provider, model and seat; each answer,
 /// once it is over, as the deal to close (src/router).
@@ -1347,6 +1421,8 @@ impl DialogService {
             true
         };
         let mut offered = toolbox.as_ref().map(|toolbox| toolbox.tools.clone()).unwrap_or_default();
+        // The filler is said in the question's language: its letters, else the household's (`locale::of_phrase`).
+        let language = crate::locale::of_phrase(None, None, question);
         let mut filler_said = false;
         let mut cuts = 0;
         // Of them, turns the thinking took whole (`MAX_THOUGHT_CUTS`): the rounds after one think less.
@@ -1403,7 +1479,20 @@ impl DialogService {
                     let mut request = self.request(slot, key, &messages, context, offer.as_ref());
                     request.cache_history = toolbox.as_ref().is_some_and(|toolbox| toolbox.cache_history);
                     request.think_less = thought_cuts > 0;
-                    let round_ms = toolbox.as_ref().and_then(|toolbox| toolbox.round_ms);
+                    let mut round_ms = toolbox.as_ref().and_then(|toolbox| toolbox.round_ms);
+                    // The service's own limit for the model, where it says so: the wait was sized for the limit
+                    // asked, a longer answer waits in proportion.
+                    if let Some(cap) = toolbox
+                        .as_ref()
+                        .filter(|toolbox| toolbox.up_to_cap)
+                        .and_then(|_| slot.client.output_cap(&slot.model))
+                        .filter(|cap| *cap > 0)
+                    {
+                        if let Some(asked) = request.max_tokens.filter(|asked| *asked > 0 && cap > *asked) {
+                            round_ms = round_ms.map(|ms| ms.saturating_mul(u64::from(cap)) / u64::from(asked));
+                        }
+                        request.max_tokens = Some(cap);
+                    }
                     let parts = steer.seen.as_ref().map(|_| parts_of(&request));
                     let asked_at = Instant::now();
                     let mut first_at: Option<u64> = None;
@@ -1416,7 +1505,7 @@ impl DialogService {
                         .filter(|_| !filler_said && speaker.said.is_empty())
                         .and_then(|filler| {
                             let at = Instant::now() + Duration::from_millis(filler.thinking_ms?);
-                            Some((filler.phrase.to_string(), at))
+                            Some((filler.said_in(&language), at))
                         });
                     let mut turn = None;
                     loop {
@@ -1526,9 +1615,8 @@ impl DialogService {
                     // not run: only its words stay.
                     speaker.flush().await;
                     let out_of_tokens = ended.as_ref().is_some_and(|turn| turn.out_of_tokens);
-                    // Nothing came out of it but the thinking: no word, no call.
-                    let thought_only =
-                        ended.as_ref().is_some_and(|turn| turn.content.trim().is_empty() && turn.tool_calls.is_empty());
+                    // Nothing came out of it but the thinking: no call, and no words to speak of (`thought_took`).
+                    let thought_only = ended.as_ref().is_some_and(thought_took);
                     // The limit cut the turn before any call: the model hears it and goes on — the cut turn is
                     // dropped, as a cut call's is. Past `MAX_CUTS` (or on the last round) the run ends half-way; a turn
                     // the thinking took whole goes on `MAX_THOUGHT_CUTS` times only.
@@ -1541,14 +1629,16 @@ impl DialogService {
                                     thought_cuts += 1;
                                     tracing::info!(
                                         target: "dialog",
-                                        "{}: the thinking took the whole answer: the model goes on, thinking less",
-                                        slot.model
+                                        "{}: the thinking took the whole answer: the model goes on, thinking less ({})",
+                                        slot.model,
+                                        cut_turn_trace(ended.as_ref())
                                     );
                                 } else {
                                     tracing::info!(
                                         target: "dialog",
-                                        "{}: the turn ran out of tokens before any call: the model goes on, told to write in parts",
-                                        slot.model
+                                        "{}: the turn ran out of tokens before any call: the model goes on, told to write in parts ({})",
+                                        slot.model,
+                                        cut_turn_trace(ended.as_ref())
                                     );
                                 }
                                 messages.push(LlmMessage::User(note.to_string()));
@@ -1561,12 +1651,20 @@ impl DialogService {
                                 if thought_only {
                                     tracing::info!(
                                         target: "dialog",
-                                        "{}: the thinking took the whole answer again: the answer ends",
-                                        slot.model
+                                        "{}: the thinking took the whole answer again: the answer ends ({})",
+                                        slot.model,
+                                        cut_turn_trace(ended.as_ref())
                                     );
                                     if let Some(thought_away) = toolbox.thought_away.as_ref() {
                                         thought_away.store(true, std::sync::atomic::Ordering::Relaxed);
                                     }
+                                } else {
+                                    tracing::info!(
+                                        target: "dialog",
+                                        "{}: the turn ran out of tokens before any call again: the answer ends ({})",
+                                        slot.model,
+                                        cut_turn_trace(ended.as_ref())
+                                    );
                                 }
                             }
                             None => {}
@@ -1619,7 +1717,7 @@ impl DialogService {
                         outcomes = &mut running => outcomes,
                         _ = tokio::time::sleep(Duration::from_millis(filler.after_ms)) => {
                             filler_said = true;
-                            y.send(Ok(filler.phrase.to_string())).await;
+                            y.send(Ok(filler.said_in(&language))).await;
                             running.await
                         }
                     }
@@ -1813,13 +1911,11 @@ impl DialogService {
             .facts
             .as_deref()
             .filter(|facts| !facts.is_empty())
-            .map(|facts| format!("Данные для ответа (перескажи их коротко и по-человечески):\n{facts}"));
+            .map(|facts| format!("Data for the answer (retell it briefly, the way people talk):\n{facts}"));
         let own_system = context.system.as_deref().is_some_and(|system| !system.is_empty());
         // What goes on now, for the device of this conversation: not for an instruction of its own (the workshop's).
         let now = match (self.now.get(), device_of(key)) {
-            (Some(now), Some(device)) if !own_system => {
-                Some(now(device, crate::memory::text::lang_of(&prompt.text))).filter(|block| !block.is_empty())
-            }
+            (Some(now), Some(device)) if !own_system => Some(now(device)).filter(|block| !block.is_empty()),
             _ => None,
         };
         let tail: Vec<String> =
@@ -2484,10 +2580,10 @@ pub mod tests {
         let cancel = CancellationToken::new();
         let phrases = service.answer("device-3", "Вопрос", DialogContext::default(), cancel.clone(), None);
         let said: Vec<String> =
-            with_error_phrase(phrases, cancel, move |error| heard.lock().unwrap().push(error.to_string()))
+            with_error_phrase(phrases, "ru".into(), cancel, move |error| heard.lock().unwrap().push(error.to_string()))
                 .collect()
                 .await;
-        assert_eq!(said, vec![ERROR_PHRASE]);
+        assert_eq!(said, vec!["Не получилось получить ответ."]);
         let errors = errors.lock().unwrap();
         assert!(errors[0].contains("Модель test-llm не начала отвечать за 0.1 с"), "{errors:?}");
     }
@@ -2535,7 +2631,7 @@ pub mod tests {
         let phrases: PhraseStream = futures::stream::iter(vec![Err(failure)]).boxed();
         let errors = Arc::new(Mutex::new(Vec::<String>::new()));
         let heard = errors.clone();
-        let said: Vec<String> = with_error_phrase(phrases, CancellationToken::new(), move |error| {
+        let said: Vec<String> = with_error_phrase(phrases, "ru".into(), CancellationToken::new(), move |error| {
             heard.lock().unwrap().push(error.to_string())
         })
         .collect()
@@ -2560,7 +2656,7 @@ pub mod tests {
         let heard = errors.clone();
         let phrases = service.answer("device-4", "Вопрос", DialogContext::default(), cancel.clone(), None);
         let said: Vec<String> =
-            with_error_phrase(phrases, cancel, move |error| heard.lock().unwrap().push(error.to_string()))
+            with_error_phrase(phrases, "ru".into(), cancel, move |error| heard.lock().unwrap().push(error.to_string()))
                 .collect()
                 .await;
         assert!(said.is_empty());
@@ -2622,15 +2718,15 @@ pub mod tests {
         assert!(llm.last()["messages"][0]["content"]
             .as_str()
             .unwrap()
-            .contains("Данные для ответа (перескажи их коротко и по-человечески):\nМосква: сейчас +10, ясно."));
+            .contains("Data for the answer (retell it briefly, the way people talk):\nМосква: сейчас +10, ясно."));
         llm.reply("Пожалуйста.");
         collect(service.answer("device-7", "Спасибо", DialogContext::default(), CancellationToken::new(), None)).await;
         assert_eq!(
             llm.last()["messages"].as_array().unwrap()[1..5],
             [
-                json!({"role": "user", "content": "Который час?\n\n(Ответ дан навыком колонки по настоящим данным.)"}),
+                json!({"role": "user", "content": "Который час?\n\n(The answer was given by the speaker's skill from real data.)"}),
                 json!({"role": "assistant", "content": "01:43."}),
-                json!({"role": "user", "content": "Какая погода?\n\n(Ответ дан по настоящим данным: Москва: сейчас +10, ясно.)"}),
+                json!({"role": "user", "content": "Какая погода?\n\n(The answer was given from real data: Москва: сейчас +10, ясно.)"}),
                 json!({"role": "assistant", "content": "Москва: плюс десять, ясно."}),
             ]
         );
@@ -2654,7 +2750,7 @@ pub mod tests {
             llm.last()["messages"][1],
             json!({
                 "role": "user",
-                "content": "Передай папе, что я задержусь.\n\n(Ответ дан навыком колонки по настоящим данным. Сделано: контакту «папа» отправлено сообщение.)",
+                "content": "Передай папе, что я задержусь.\n\n(The answer was given by the speaker's skill from real data. Сделано: контакту «папа» отправлено сообщение.)",
             })
         );
     }
@@ -2669,8 +2765,7 @@ pub mod tests {
             tokio::time::sleep(Duration::from_millis(200)).await;
             Ok(ToolOutcome::from("Тест прошёл."))
         });
-        toolbox.filler =
-            Some(Filler { phrase: "Сейчас посмотрю.".into(), after_ms: 50, thinking_ms: None });
+        toolbox.filler = Some(Filler { after_ms: 50, ..LOOKUP_FILLER });
         assert_eq!(
             collect(service.answer(
                 "device-5",
@@ -2694,6 +2789,31 @@ pub mod tests {
     }
 
     #[tokio::test]
+    async fn says_the_lookup_filler_in_the_language_of_the_question() {
+        let llm = chat().await;
+        let service = dialog(config(Some(&llm.url)));
+        llm.calls(&[("get_news", json!({}))]);
+        llm.reply("The test passed.");
+        let mut toolbox = ToolBox::new(vec![tool("get_news")], |_, _| async {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+            Ok(ToolOutcome::from("The test passed."))
+        });
+        toolbox.filler = Some(Filler { after_ms: 50, ..LOOKUP_FILLER });
+        let answer = service.answer(
+            "device-41",
+            "What's new?",
+            DialogContext::default(),
+            CancellationToken::new(),
+            Some(toolbox),
+        );
+        assert_eq!(collect(answer).await, vec!["Let me check.", "The test passed."]);
+        assert_eq!(LOOKUP_FILLER.said_in("ru"), "Сейчас посмотрю.");
+        let own =
+            Filler { phrase: "Работаю над этим.".into(), id: None, after_ms: 50, thinking_ms: None };
+        assert_eq!(own.said_in("en"), "Работаю над этим.", "a filler of its own is said as it is");
+    }
+
+    #[tokio::test]
     async fn gives_a_round_that_writes_a_whole_file_the_toolboxs_time_and_says_the_filler_once_while_it_thinks() {
         let llm = chat().await;
         let mut quick = config(Some(&llm.url));
@@ -2712,7 +2832,9 @@ pub mod tests {
         toolbox.rounds = Some(4);
         toolbox.round_ms = Some(2_000);
         toolbox.filler =
-            Some(Filler { phrase: "Работаю над этим.".into(), after_ms: 50, thinking_ms: Some(120) });
+            Some(Filler {
+                phrase: "Работаю над этим.".into(), id: None, after_ms: 50, thinking_ms: Some(120)
+            });
         assert_eq!(
             collect(service.answer(
                 "device-12",
@@ -2840,8 +2962,7 @@ pub mod tests {
         llm.calls(&[("get_news", json!({}))]);
         llm.reply("Новостей нет.");
         let mut toolbox = ToolBox::new(vec![tool("get_news")], |_, _| async { Ok(ToolOutcome::from("Ничего.")) });
-        toolbox.filler =
-            Some(Filler { phrase: "Сейчас посмотрю.".into(), after_ms: 300, thinking_ms: None });
+        toolbox.filler = Some(Filler { after_ms: 300, ..LOOKUP_FILLER });
         assert_eq!(
             collect(service.answer(
                 "device-6",
@@ -3119,10 +3240,12 @@ pub mod tests {
         assert!(!service.reachable(ModelProfile::Fast));
         let cancel = CancellationToken::new();
         let phrases = service.answer("device-31", "Который час?", DialogContext::default(), cancel.clone(), None);
-        let said: Vec<String> =
-            tokio::time::timeout(Duration::from_secs(1), with_error_phrase(phrases, cancel, |_| {}).collect())
-                .await
-                .expect("in under a second, not after a connection's ten");
+        let said: Vec<String> = tokio::time::timeout(
+            Duration::from_secs(1),
+            with_error_phrase(phrases, "ru".into(), cancel, |_| {}).collect(),
+        )
+        .await
+        .expect("in under a second, not after a connection's ten");
         assert_eq!(said, vec!["Компьютер дома не на связи, а запасной модели нет."]);
     }
 
@@ -3206,7 +3329,7 @@ pub mod tests {
         });
         let cancel = CancellationToken::new();
         let phrases = service.answer("device-32", "Который час?", DialogContext::default(), cancel.clone(), None);
-        let said: Vec<String> = with_error_phrase(phrases, cancel, |_| {}).collect().await;
+        let said: Vec<String> = with_error_phrase(phrases, "ru".into(), cancel, |_| {}).collect().await;
         assert_eq!(said, vec!["Компьютер дома: модель сейчас не отвечает, а запасной модели нет."]);
         assert_eq!(primary.calls.load(Ordering::SeqCst), 1);
         let logged = String::from_utf8(logs.lock().unwrap().clone()).unwrap();
@@ -3325,12 +3448,13 @@ pub mod tests {
         let (_, failed) = listen(&quiet);
         let said: Vec<String> = with_error_phrase(
             quiet.answer("device-26", "Вопрос", DialogContext::default(), CancellationToken::new(), None),
+            "ru".into(),
             CancellationToken::new(),
             |_| {},
         )
         .collect()
         .await;
-        assert_eq!(said, vec![ERROR_PHRASE]);
+        assert_eq!(said, vec!["Не получилось получить ответ."]);
         let failed = failed.lock().unwrap();
         assert_eq!((failed.len(), failed[0].outcome, failed[0].by.seat), (1, Outcome::Failed, Seat::Fast));
     }
@@ -3341,15 +3465,15 @@ pub mod tests {
         llm.reply("Не должно прозвучать.");
         let cancel = CancellationToken::new();
         let phrases = service.answer("device-22", "Вопрос", DialogContext::default(), cancel.clone(), None);
-        let said: Vec<String> = with_error_phrase(phrases, cancel, |_| {}).collect().await;
-        assert_eq!(said, vec![ERROR_PHRASE]);
+        let said: Vec<String> = with_error_phrase(phrases, "ru".into(), cancel, |_| {}).collect().await;
+        assert_eq!(said, vec!["Не получилось получить ответ."]);
         assert_eq!((primary.calls.load(Ordering::SeqCst), llm.count()), (1, 0), "the backup was not asked");
 
         let (llm, primary, service) = backed_up(false).await;
         let cancel = CancellationToken::new();
         cancel.cancel();
         let phrases = service.answer("device-23", "Вопрос", DialogContext::default(), cancel.clone(), None);
-        let said: Vec<String> = with_error_phrase(phrases, cancel, |_| {}).collect().await;
+        let said: Vec<String> = with_error_phrase(phrases, "ru".into(), cancel, |_| {}).collect().await;
         assert!(said.is_empty());
         assert_eq!((primary.calls.load(Ordering::SeqCst), llm.count()), (1, 0));
     }
@@ -3415,7 +3539,7 @@ pub mod tests {
         let tale = collect(service.narrate("Сказка про кота.", CancellationToken::new())).await;
         assert_eq!(tale, vec!["Жил-был кот.", "Он любил молоко и спал на печи весь день напролёт."]);
         let told = llm.last();
-        assert!(told["messages"][0]["content"].as_str().unwrap().starts_with("Ты рассказываешь вслух"));
+        assert!(told["messages"][0]["content"].as_str().unwrap().starts_with("You tell a text aloud"));
         assert_eq!(told["messages"].as_array().unwrap().len(), 2);
         llm.reply("Загадка: зимой и летом одним цветом?");
         collect(service.roleplay("game:1", "Ты ведущий игры.", "Начнём", CancellationToken::new(), false)).await;
@@ -3429,7 +3553,11 @@ pub mod tests {
 
     #[tokio::test]
     async fn pictures_go_only_to_a_model_that_sees_and_a_blind_one_gets_their_names() {
-        let llm = Arc::new(Scripted { script: Box::new(|_, _| words("Кот.")), requests: Mutex::new(Vec::new()) });
+        let llm = Arc::new(Scripted {
+            script: Box::new(|_, _| words("Кот.")),
+            requests: Mutex::new(Vec::new()),
+            cap: Default::default(),
+        });
         let model = Arc::new(Mutex::new("deepseek-chat".to_string()));
         let brain = Arc::new(Switching { client: llm.clone(), model: model.clone(), first_word_ms: None });
         let service = Arc::new(DialogService {
@@ -3498,6 +3626,8 @@ pub mod tests {
     pub struct Scripted {
         script: Script,
         pub requests: Mutex<Vec<LlmRequest>>,
+        /// The service's limit for the model (`LlmClient::output_cap`); 0 — it says none.
+        pub cap: std::sync::atomic::AtomicU32,
     }
 
     impl LlmClient for Scripted {
@@ -3515,10 +3645,14 @@ pub mod tests {
             requests.push(request);
             futures::stream::iter(events).boxed()
         }
+
+        fn output_cap(&self, _model: &str) -> Option<u32> {
+            Some(self.cap.load(std::sync::atomic::Ordering::Relaxed)).filter(|cap| *cap > 0)
+        }
     }
 
     pub fn scripted(script: Script) -> (Arc<Scripted>, Arc<DialogService>) {
-        let llm = Arc::new(Scripted { script, requests: Mutex::new(Vec::new()) });
+        let llm = Arc::new(Scripted { script, requests: Mutex::new(Vec::new()), cap: Default::default() });
         let brain = Arc::new(Switching {
             client: llm.clone(),
             model: Arc::new(Mutex::new("test-llm".into())),
@@ -3761,9 +3895,10 @@ pub mod tests {
     /// `MAX_CUTS` the run ends marked as cut by its limits («не доделано»); without the note nothing changes.
     #[tokio::test]
     async fn a_turn_out_of_tokens_before_any_call_goes_on_with_the_note_and_ends_limited_past_the_cuts() {
+        // 19.11: the game's code written in the words, cut short.
         let spent = || {
             vec![Ok(LlmEvent::Turn(AssistantTurn {
-                content: "Думаю, как устроить уровни…".into(),
+                content: format!("Вот код игры:\n```js\n{}", "const level = makeLevel(1);\n".repeat(20)),
                 out_of_tokens: true,
                 ..AssistantTurn::default()
             }))]
@@ -3854,7 +3989,8 @@ pub mod tests {
         // A turn its words filled (not its thinking) is no reason to think less.
         let (llm, service) = scripted(Box::new(move |n, _| match n {
             0 => vec![Ok(LlmEvent::Turn(AssistantTurn {
-                content: "Сейчас напишу".into(),
+                content: format!("Вот код:\n```js\n{}", "const price = await fetchPrice();\n".repeat(20)),
+                native: Some(json!({ "reasoning": "Нужна карточка с ценой." })),
                 out_of_tokens: true,
                 ..AssistantTurn::default()
             }))],
@@ -3863,6 +3999,48 @@ pub mod tests {
         let (limited, thought_away) = flags();
         collect(answer_with(&service, toolbox(&limited, &thought_away))).await;
         assert_eq!(thinking_less(&llm), [false, false]);
+
+        // 06.12, the bitcoin widget on GLM 5.3: 15 998 tokens of reasoning and one character of words is the thinking's
+        // turn too — the second try thinks less, and taken again the answer ends thought away.
+        let (llm, service) = scripted(Box::new(move |_, _| {
+            vec![Ok(LlmEvent::Turn(AssistantTurn {
+                content: "\u{2026}".into(),
+                native: Some(json!({ "reasoning": "const BACKEND = `…`;\n".repeat(2000) })),
+                out_of_tokens: true,
+                ..AssistantTurn::default()
+            }))]
+        }));
+        let (limited, thought_away) = flags();
+        collect(answer_with(&service, toolbox(&limited, &thought_away))).await;
+        assert_eq!(thinking_less(&llm), [false, true]);
+        assert!(limited.load(Relaxed) && thought_away.load(Relaxed));
+    }
+
+    /// 07.12, DuoWave's advice: the workshop's rounds ask the limit the service gives the model (its list of models)
+    /// instead of a fixed WORKSHOP_MAX_TOKENS; another toolbox keeps the context's, and so does a service that says none.
+    #[tokio::test]
+    async fn a_toolbox_up_to_the_cap_asks_the_services_limit_for_the_model() {
+        use std::sync::atomic::Ordering::Relaxed;
+        let asked = |llm: &Scripted| llm.requests.lock().unwrap().iter().map(|r| r.max_tokens).collect::<Vec<_>>();
+        let up_to_cap = || {
+            let mut toolbox = writer(None);
+            toolbox.up_to_cap = true;
+            toolbox
+        };
+
+        let (llm, service) = scripted(Box::new(|_, _| words("Записала.")));
+        llm.cap.store(16_384, Relaxed);
+        collect(answer_with(&service, up_to_cap())).await;
+        assert_eq!(asked(&llm), [Some(16_384)]);
+
+        let (llm, service) = scripted(Box::new(|_, _| words("Записала.")));
+        llm.cap.store(16_384, Relaxed);
+        collect(answer_with(&service, writer(None))).await;
+        assert_eq!(asked(&llm), [None], "not asked for: the context's");
+
+        let (llm, service) = scripted(Box::new(|_, _| words("Записала.")));
+        collect(answer_with(&service, up_to_cap())).await;
+        assert_eq!(asked(&llm), [None], "the service says none: the context's");
     }
 
     fn broken() -> anyhow::Result<LlmEvent> {

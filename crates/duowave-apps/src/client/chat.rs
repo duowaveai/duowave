@@ -165,6 +165,10 @@ pub enum LineCard {
         /// The workshop's draft it makes: the panel draws it live («Примерить», «На стол»).
         #[serde(skip_serializing_if = "Option::is_none")]
         draft: Option<Box<DraftCard>>,
+        /// Where a workshop thing is now, read when the line is drawn: `desk` (installed), `draft` (only its draft:
+        /// taken off the desk or never put there), `gone` (deleted). The chat follows it, not what the work recorded.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        placed: Option<&'static str>,
     },
     /// A day of the general chat in one line.
     Day { day: String },
@@ -432,6 +436,7 @@ fn draw(
                         card_of(work, asking.contains(&work.id), step, opens, client)
                     });
                     let draft = work.as_ref().filter(|_| !folded).and_then(|work| draft_of(workshop, work));
+                    let placed = work.as_ref().filter(|_| !folded).and_then(|work| placed_of(workshop, work));
                     LineCard::Work {
                         work: id,
                         title,
@@ -439,6 +444,7 @@ fn draw(
                         folded,
                         card: drawn.map(Box::new),
                         draft: draft.map(Box::new),
+                        placed,
                     }
                 }),
                 Some("day") => line
@@ -583,13 +589,32 @@ fn draft_of(workshop: &Workshop, work: &Work) -> Option<DraftCard> {
     let draft = workshop.draft(id).ok()?;
     let stage = serde_json::to_value(draft.meta.stage).ok().and_then(|stage| stage.as_str().map(str::to_string))?;
     let face = serde_json::to_value(draft.meta.kind).ok().and_then(|face| face.as_str().map(str::to_string))?;
+    // Only the keys not in the safe: one typed here, in the app's settings or kept from before takes its field away
+    // (07.12: «Ключ … нужен» stayed after the key was given).
+    let secrets = workshop.host().secrets();
     let keys = draft
         .needs
         .iter()
         .filter(|need| need.secret && need.required)
+        .filter(|need| !secrets.has(&crate::secrets::plugin_secret(id, &need.key)))
         .map(|need| KeyNeed { key: need.key.clone(), title: need.title.clone(), description: need.description.clone() })
         .collect();
     Some(DraftCard { id: id.to_string(), stage, face, nonce: draft.meta.updated, keys })
+}
+
+/// Where a workshop work's thing is now: on the desk, only a draft, or gone. None for another executor's work.
+fn placed_of(workshop: &Workshop, work: &Work) -> Option<&'static str> {
+    if work.executor != WORKSHOP {
+        return None;
+    }
+    let id = work.target.as_deref()?;
+    Some(if workshop.host().installed(id).is_some() {
+        "desk"
+    } else if workshop.draft(id).is_ok() {
+        "draft"
+    } else {
+        "gone"
+    })
 }
 
 async fn focus(Uses(chat): Uses<Arc<Chat>>, caller: Caller, Body(body): Body<Value>) -> ApiResult<Value> {

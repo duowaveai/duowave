@@ -113,7 +113,7 @@ small trait (the upper floor implements it) or a hook (`utils::http`). No module
 take only what they need (`Uses`, `Provides` from Base's `platform/http/state.rs`, the example is `locale/mod.rs`), and
 what a module needs from the hub after the build comes from `links/` (for example, `src/links/helpers.rs`).
 
-## Three rules
+## Four rules
 
 1. **New things go in their own place, the core does not change.** A new feature is first tried as a package or an app.
 2. **Up goes through a trait.** If a module needs a floor above, it declares a small trait of what it needs, `links/`
@@ -121,6 +121,14 @@ what a module needs from the hub after the build comes from `links/` (for exampl
 3. **A small device gets only what it needs.** What a speaker does not need is on the Computer only floor
    (`crates/duowave-pc`, feature `pc`). A Yandex Station Lite 2, for example, has ~120 MB of free RAM and ~34 MB free in `/data`, the program is
    already ~20 MB, and an update needs room for one more.
+4. **What is worth looking back at goes to one event log.** A new part whose actions someone may want to see,
+   analyse, hand over or learn from (a work system, an agent, a background job, an app's long action, a new kind of
+   question or decision) writes short events into `course_events` through the one writer `CourseLog`, with the course
+   it belongs to and how each event is known. Its own table holds only its working state (queues, states, budgets);
+   it starts no journal of its own for history. Screens, the night, rules and exports read the event log, not the
+   parts' tables. New kinds go to `course/kinds.rs`, and the part adds its line to the register in
+   [architecture/course.md](architecture/course.md#who-writes-what). What is not an event:
+   plans/course-and-lessons.md.
 
 Paths `src/…` in the docs are from `gateway/`. A code comment that points at a `.ts` file is about the old Node
 gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md](../gateway/PORTING.md)).
@@ -135,6 +143,7 @@ gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md]
 | The home and devices | [architecture/home.md](architecture/home.md) |
 | Packages and plugins, what we call things and where they run | [architecture/packages.md](architecture/packages.md) |
 | The Links bus | [architecture/bus.md](architecture/bus.md) |
+| The event log and the course: one table for what happened, the writer, the register «Who writes what» | [architecture/course.md](architecture/course.md) |
 | Search in the home: one tool, sources on their floors | [architecture/search.md](architecture/search.md) |
 | Talk without a speaker, the talk layer | [architecture/talk.md](architecture/talk.md) |
 | Always-on and the agent's machines: diagrams of the live and background lanes, the outbox, the machine, the boxes | [architecture/always-on.md](architecture/always-on.md) |

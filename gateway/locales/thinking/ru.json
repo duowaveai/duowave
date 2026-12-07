@@ -1,4 +1,8 @@
 {
+  "language": "ru",
+  "version": 1,
+  "format": 1,
+  "status": "checked",
   "not_that": [
     "не то",
     "не то спросил",

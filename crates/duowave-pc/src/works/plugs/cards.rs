@@ -35,6 +35,8 @@ pub struct CardSystems {
     made: Mutex<HashMap<String, (Value, Arc<CommandSystem>)>>,
     /// The MCP servers, for the verbs `via: "mcp"` (stage 8).
     mcp: std::sync::OnceLock<Arc<dyn McpCaller>>,
+    /// The event log, for the works' status lines.
+    db: std::sync::OnceLock<Arc<crate::storage::Db>>,
 }
 
 impl CardSystems {
@@ -47,6 +49,7 @@ impl CardSystems {
             bundled: HashMap::new(),
             made: Mutex::new(HashMap::new()),
             mcp: std::sync::OnceLock::new(),
+            db: std::sync::OnceLock::new(),
         };
         for bundled in bundled() {
             let system = made.make(bundled.id, bundled.title, bundled.program, bundled.card);
@@ -63,7 +66,18 @@ impl CardSystems {
         if let Some(mcp) = self.mcp.get() {
             system.set_mcp(mcp.clone());
         }
+        if let Some(db) = self.db.get() {
+            system.set_db(db.clone());
+        }
         system
+    }
+
+    /// The event log, for the works' status lines: the bundled systems take it now, those of cards when made.
+    pub fn set_db(&self, db: Arc<crate::storage::Db>) {
+        for system in self.bundled.values() {
+            system.set_db(db.clone());
+        }
+        let _ = self.db.set(db);
     }
 
     /// The MCP servers for the verbs `via: "mcp"`: the bundled systems take them now, those of cards when made.

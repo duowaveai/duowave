@@ -176,6 +176,51 @@ pub async fn fetch_into(folder: &Path, copy: &Path, branch: &str) -> Result<(), 
     git(folder, &["fetch", "--quiet", "--no-tags", &copy.display().to_string(), &refspec]).await.map(|_| ())
 }
 
+/// The files a work changed, for a handoff's brief (docs/plans/course-and-lessons.md, section 3). With a `base`, the
+/// files that differ between it and `head`. With `status`, also what `git status` shows in `dir` now. Each file once,
+/// in the order found. Empty when git cannot say. Blocking: called off the async threads.
+pub fn changed_files(dir: &Path, base: Option<&str>, head: &str, status: bool) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    if let Some(base) = base.filter(|base| !base.is_empty()) {
+        for line in git_now(dir, &["diff", "--name-only", &format!("{base}..{head}")]).lines() {
+            add_file(&mut files, line);
+        }
+    }
+    if status {
+        for line in git_now(dir, &["status", "--porcelain", "--untracked-files=all"]).lines() {
+            // «XY path», or «XY old -> new» for a rename: the path after the two marks and a space.
+            let path = line.get(3..).unwrap_or_default();
+            add_file(&mut files, path.rsplit(" -> ").next().unwrap_or(path));
+        }
+    }
+    files
+}
+
+fn add_file(files: &mut Vec<String>, file: &str) {
+    let file = file.trim().trim_matches('"');
+    if !file.is_empty() && !files.iter().any(|known| known == file) {
+        files.push(file.to_string());
+    }
+}
+
+/// `git` in `dir`, waited for here: what it printed, or nothing when it failed.
+fn git_now(dir: &Path, args: &[&str]) -> String {
+    let output = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "core.quotepath=off"])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    match output {
+        Ok(output) if output.status.success() => String::from_utf8_lossy(&output.stdout).to_string(),
+        _ => String::new(),
+    }
+}
+
 /// A branch's name from a title: Latin letters, digits and dashes, the first words that say something — «Страница
 /// контактов с формой» → `stranitsa-kontaktov-formoy`.
 pub fn slug(title: &str) -> String {
@@ -280,5 +325,32 @@ mod tests {
         // A copy made again from the work's branch in the folder.
         make_copy(&folder, &copy, "duowave/kontakty", Some("duowave/kontakty")).await.unwrap();
         assert!(copy.join("contacts.txt").exists());
+    }
+
+    /// A handoff's brief names the files a work changed: those committed since its base and those changed now.
+    #[tokio::test]
+    async fn the_changed_files_are_the_commits_since_the_base_and_the_status_now() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("site");
+        std::fs::create_dir_all(&folder).unwrap();
+        git(&folder, &["init", "--quiet", "-b", "main"]).await.unwrap();
+        git(&folder, &["config", "user.name", "Owner"]).await.unwrap();
+        git(&folder, &["config", "user.email", "owner@example.com"]).await.unwrap();
+        std::fs::write(folder.join("app.txt"), "one\n").unwrap();
+        std::fs::write(folder.join("old.txt"), "old\n").unwrap();
+        git(&folder, &["add", "-A"]).await.unwrap();
+        git(&folder, &["commit", "--quiet", "-m", "first"]).await.unwrap();
+        let base = head_commit(&folder).await.unwrap();
+        std::fs::write(folder.join("app.txt"), "two\n").unwrap();
+        git(&folder, &["commit", "--quiet", "-am", "second"]).await.unwrap();
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/форма.ts"), "form\n").unwrap();
+        std::fs::write(folder.join("app.txt"), "three\n").unwrap();
+        git(&folder, &["mv", "old.txt", "new.txt"]).await.unwrap();
+
+        let files = changed_files(&folder, Some(&base), "HEAD", true);
+        assert_eq!(files, ["app.txt", "new.txt", "src/форма.ts"], "app.txt once, the rename by its new name");
+        assert_eq!(changed_files(&folder, Some(&base), "HEAD", false), ["app.txt"]);
+        assert!(changed_files(&dir.path().join("nothing"), None, "HEAD", true).is_empty());
     }
 }

@@ -293,7 +293,8 @@ export function TakesRows({ helper, settable, busy, onGive, onMore }: { helper: 
                     />
                 );
             })}
-            {settable && <Row title={t.moreTakes} value={othersTaken.length ? formatList(othersTaken) : t.moreTakesNone} onClick={onMore} />}
+            {/* The list goes under the title: as a one-line value on the right it squeezed «Ещё берёт» to a letter a line (owner, 07.12). */}
+            {settable && <Row title={t.moreTakes} sub={othersTaken.length ? formatList(othersTaken) : t.moreTakesNone} onClick={onMore} />}
         </>
     );
 }

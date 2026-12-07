@@ -1150,6 +1150,7 @@ impl WorkSystem for LinkedAgent {
             plug: "agent-link".into(),
             protocol: Some("OpenAI chat".into()),
             version: None,
+            cloud: false,
         }
     }
 

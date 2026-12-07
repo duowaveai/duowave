@@ -1,0 +1,827 @@
+{
+  "language": "vi",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "commands": {
+    "time": [
+      "mấy giờ (rồi )?(rồi|giờ)",
+      "bây giờ là mấy giờ",
+      "bây giờ mấy giờ",
+      "cho hỏi mấy giờ",
+      "thời gian hiện tại",
+      "hiện tại là mấy giờ"
+    ],
+    "date": [
+      "hôm nay là (ngày )?thứ mấy",
+      "hôm nay ngày (gì|nào|mấy)",
+      "(hôm nay )?ngày (tháng )?bao nhiêu",
+      "hôm nay là ngày gì"
+    ],
+    "louder": [
+      "((cho|làm) )?((to |hơi |một chút |một ít )?to (hơn|một chút|một chút nữa|hơn nữa)?)(?P<again>( to( hơn)?|to hơn nữa)*)?( (lên|thêm) (?P<by>.+))?",
+      "to( lên)?",
+      "tăng (âm lượng|âm thanh|loa)( lên (?P<by>.+))?",
+      "(vặn|bật) (âm lượng|âm thanh) (lên|to lên)",
+      "âm lượng (lên|to hơn)( lên (?P<by>.+))?"
+    ],
+    "quieter": [
+      "((cho|làm) )?((nhỏ|hơi |một chút |một ít )?nhỏ (lại|một chút|một chút nữa)?)(?P<again>( nhỏ( lại)?|nhỏ hơn nữa)*)?( (xuống|bớt) (?P<by>.+))?",
+      "giảm (âm lượng|âm thanh|loa)( xuống (?P<by>.+))?",
+      "(bật|vặn) (âm lượng|âm thanh) (xuống|nhỏ xuống)",
+      "âm lượng (xuống|nhỏ hơn)( xuống (?P<by>.+))?"
+    ],
+    "volumeMax": [
+      "((đặt|bật|cho) )?(âm lượng )?(lên |ở )?(tối đa|to nhất|cực đại)( âm lượng)?",
+      "âm lượng (tối đa|to nhất|max)",
+      "to hết cỡ",
+      "bật (hết cỡ|lên hết cỡ)"
+    ],
+    "volumeSet": [
+      "((đặt|bật|cho) )?âm lượng (ở mức |mức |lên |bằng )?(?P<n>.+)",
+      "(đặt|bật) (âm thanh|loa) (ở mức |bằng )(?P<n>.+)"
+    ],
+    "mute": ["(tắt|im |cắt) (âm thanh|âm lượng|loa|tiếng)", "im lặng", "tắt tiếng"],
+    "unmute": ["(bật|mở lại|khôi phục) (âm thanh|âm lượng|loa|tiếng)", "bật tiếng", "bỏ im lặng"],
+    "volumeStatus": ["(âm lượng|âm thanh) (hiện tại )?(đang )?(là )?(mấy|bao nhiêu|mức nào)", "âm lượng đang ở mức nào"],
+    "stop": [
+      "(dừng( lại)?|tạm dừng|nghỉ|đủ rồi|thôi( rồi)?|im đi|câm đi|tắt( (đi|nó|nhạc|bài hát|đài))?)( (dừng|thôi|tắt))*"
+    ],
+    "resume": ["(tiếp tục|phát tiếp|chạy tiếp|bật lại|phát lại nhạc|phát tiếp nhạc)"],
+    "next": [
+      "(bài (tiếp|kế)|tiếp theo|kế tiếp|bỏ qua|bỏ qua (bài |nó |bài này|đài ))",
+      "(phát |mở )?(bài hát |bản nhạc |đài )?(tiếp theo|kế tiếp|tiếp)"
+    ],
+    "replay": [
+      "(phát|chạy|mở) (nó|bài này|bài hát này|bản nhạc này|lại từ đầu|một lần nữa)( (lại|từ đầu|một lần nữa))?",
+      "phát (lại|từ đầu|một lần nữa)( (nó|bài này|bài hát này|bản nhạc này))?",
+      "(chạy lại|bắt đầu lại) (bài |bản nhạc )?(này|từ đầu)?",
+      "nghe lại (bài này|nó)"
+    ],
+    "previous": ["(quay lại|bài trước|trước đó|lùi lại)", "(phát |mở )?(bài hát |bản nhạc |đài )?(trước|trước đó|vừa rồi)"],
+    "bluetoothOn": [
+      "(bật|kích hoạt|mở) bluetooth",
+      "(kết nối |ghép )?(điện thoại |chiếc điện thoại )?bluetooth",
+      "kết nối điện thoại"
+    ],
+    "bluetoothOff": ["(tắt|ngắt|mở lại không )?tắt bluetooth", "tắt bluetooth"],
+    "timerPause": [
+      "(tạm dừng|dừng|hạ bệ) (đồng hồ |hẹn giờ |bộ đếm )?(hẹn giờ|đồng hồ đếm giờ|bộ đếm giờ)",
+      "(tạm dừng|dừng) (đồng hồ|hẹn giờ)"
+    ],
+    "timerResume": ["(tiếp tục|chạy tiếp|phục hồi) (đồng hồ |hẹn giờ |bộ đếm )?(hẹn giờ|đồng hồ đếm giờ|bộ đếm giờ)"],
+    "timerCancel": ["(hủy|xóa|bỏ|tắt|huỷ) (tất cả |các |những )?(đồng hồ |bộ đếm )?(hẹn giờ|đồng hồ đếm giờ|bộ đếm giờ)"],
+    "timerSet": [
+      "(đặt|hẹn|bật|mở) (một |cái )?(đồng hồ |bộ đếm )?(hẹn giờ|đồng hồ đếm giờ|bộ đếm giờ)( (trong |cho ){timer})?",
+      "(đồng hồ |bộ đếm )?hẹn giờ (trong |cho ){timer}",
+      "(đặt|hẹn|bật) (một |cái )?(đồng hồ |bộ đếm |hẹn giờ )?(?P<timer>[0-9]+ (giây|phút|giờ))( (đồng hồ|hẹn giờ|bộ đếm)( thời gian)?)?",
+      "(đặt|hẹn|bật) (?P<timer>\\p{L}+) (đồng hồ|hẹn giờ|bộ đếm)( thời gian)?"
+    ],
+    "timerNamed": ["(đặt|hẹn|bật) (đồng hồ |bộ đếm )?hẹn giờ (?P<name>\\p{L}+) (trong |cho )?{duration}"],
+    "timerStatus": [
+      "(còn )?(bao lâu|mấy phút|mấy giờ) nữa",
+      "(còn )?bao lâu (nữa )?(trên (đồng hồ|hẹn giờ))?",
+      "đồng hồ hẹn giờ còn bao lâu",
+      "trên (đồng hồ|hẹn giờ) còn gì"
+    ],
+    "alarmIn": [
+      "(đặt|hẹn|bật) (một |cái )?(báo thức|đồng hồ báo thức) (trong |sau ){duration}",
+      "(đánh thức|gọi) (tôi|mình) (dậy )?(trong |sau ){duration}"
+    ],
+    "alarmSet": [
+      "(đặt|hẹn|bật) (một |cái |cho )?(báo thức|đồng hồ báo thức)( (lúc |vào |cho )?{time})?",
+      "(đánh thức|gọi) (tôi|mình) (dậy )?(lúc |vào ){time}",
+      "báo thức (lúc |vào ){time}"
+    ],
+    "alarmCancel": ["(hủy|xóa|huỷ|tắt|bỏ) (tất cả |các |những )?(báo thức|đồng hồ báo thức)( (lúc |vào )?{time})?"],
+    "alarmSnooze": [
+      "(trì hoãn|hoãn|để thêm)( báo thức)?( (thêm |lại thêm )?.+)?",
+      "(cho tôi )?(năm|5|mười|10) phút nữa",
+      "(năm|5|mười|10) phút nữa"
+    ],
+    "alarmStatus": [
+      "(tôi )?(đang )?có (những )?(báo thức|đồng hồ báo thức) nào",
+      "(những |các )?báo thức (nào )?(đang )?(được )?đặt",
+      "báo thức (của tôi )?(được )?đặt (lúc |vào )?(mấy giờ|bao giờ)",
+      "(có|tôi có) (báo thức|đồng hồ báo thức)( nào)? (không)?"
+    ],
+    "dndOn": ["(bật |kích hoạt )?(chế độ )?(đừng|không) làm phiền( tôi| đi)?"],
+    "dndOff": ["(tắt|huỷ )?(chế độ )?(đừng làm phiền|không làm phiền)( đi)?", "tắt chế độ đừng làm phiền"],
+    "radio": [
+      "(mở|phát|bật|nghe) (đài |radio )?(đài|radio)( {station})?",
+      "(mở|phát|bật) (?P<station>.+?) (đài|radio)",
+      "(mở|phát|bật|nghe) radio( {station})?"
+    ],
+    "favorites": [
+      "(mở|phát|bật|nghe) (những |các )?(bài (yêu thích|thích)|nhạc (yêu thích|thích)|danh sách (yêu thích|thích)|những bài tôi thích)"
+    ],
+    "music": [
+      "(mở|phát|bật|nghe) (vài |một ít |một vài )?(nhạc|bài hát|bài|bản nhạc|playlist|danh sách phát)( {query})?",
+      "(phát|mở) (vài |một ít )?{query}"
+    ],
+    "tale": [
+      "(kể( cho tôi| tôi)( nghe)? |đọc( cho tôi)?( nghe)? |phát )(một |câu )?(chuyện cổ tích|truyện cổ tích|chuyện|(câu )?truyện)( (về |xoay quanh )?{topic})?"
+    ],
+    "audiobook": ["(mở|phát|bật) (cuốn |một )?(sách nói|audiobook)( {query})?"],
+    "weather": [
+      "(thời tiết|thời tiết hôm nay|thời tiết hiện tại)( {asked})?",
+      "((cho hỏi |biết |hỏi )?thời tiết)( {asked})?( thế nào| ra sao| như thế nào)?",
+      "(trời )?(có |sẽ )?(mưa|tuyết)( {asked})?( không)?",
+      "(nhiệt độ|trời )?(bây giờ )?(bao nhiêu độ|mấy độ)( {asked})?",
+      "thời tiết (hôm nay|ngày mai)( ở {asked})?( thế nào)?"
+    ],
+    "news": [
+      "((cho hỏi |biết |kể |đọc |phát )?tin tức|tin (nóng|đầu|chính))( {topic})?",
+      "(có |về )?tin tức( {topic})?",
+      "(tin tức|tin)( (về|về chuyện) {topic})?"
+    ],
+    "reminderList": [
+      "(những )?(lời nhắc|việc cần nhắc)( của tôi)?",
+      "tôi có (những )?lời nhắc nào",
+      "(liệt kê|cho xem)( các |những )?lời nhắc"
+    ],
+    "reminderCancel": [
+      "(hủy|xóa|huỷ|bỏ) (các |những |tất cả |tất cả các )?(lời nhắc|việc cần nhắc)( của (tôi|mình))?",
+      "hủy (các |những )?(lời nhắc|việc cần nhắc) của (tôi|mình)"
+    ],
+    "later": ["(sau|trong|lúc|hôm nay lúc|ngày mai lúc) .+"],
+    "laterCancelAll": ["(hủy|xóa|bỏ) (tất cả |các |những )(lệnh|thao tác)( đã)?( trì hoãn| hoãn lại| lên lịch)"],
+    "laterCancel": ["(hủy|xóa|bỏ) (lệnh|thao tác) (đã )?(trì hoãn|hoãn lại|lên lịch)"],
+    "laterList": ["(những )?lệnh (nào )?(đã )?(trì hoãn|hoãn lại|lên lịch)", "(lệnh|thao tác) nào đã (trì hoãn|hoãn lại)"],
+    "reminder": ["(nhắc tôi|nhác) {request}", "(đặt|tạo|lập) (một )?lời nhắc {request}"],
+    "callAnswer": ["(nhấc máy|chấp nhận|trả lời)( máy| cuộc gọi| điện thoại| nó)?", "nghe máy"],
+    "callHangUp": ["(cúp|cúp máy|từ chối|nhấc từ chối|kết thúc cuộc gọi|ngắt máy|dập máy)"],
+    "call": ["(gọi|nhấc máy gọi|quay số) {contact}( (lại|một lần nữa))?", "gọi lại {contact}"],
+    "message": [
+      "(nói với|nhắn|gửi tin) (?P<contact>\\p{L}+) (rằng |là )?{text}",
+      "(nhắn|gửi) (cho )?(?P<contact>\\p{L}+)( rằng |là )?{text}"
+    ],
+    "game": [
+      "(chơi |cùng )?chơi (một )?(trò chơi|game)( (gọi là|tên )?{game})?",
+      "(mở|bắt đầu) (một )?(trò chơi|game)( (gọi là|tên )?{game})?",
+      "chơi {game}"
+    ],
+    "nextWhilePlaying": ["(tiếp theo là gì|bài gì tiếp|rồi sao nữa|tiếp là gì)"],
+    "like": [
+      "(tôi )?(thích|yêu thích|rất thích)( bài này|bản này|nó|bài hát này|bản nhạc này)",
+      "(thích|like)( nó|bài này)?",
+      "(chấm|đánh dấu) thích"
+    ],
+    "dislike": [
+      "(tôi )?(không thích|không ưa|ghét)( bài này|bản này|nó|bài hát này|bản nhạc này)",
+      "(không thích|dislike)( nó|bài này)?",
+      "(chấm|đánh dấu) không thích"
+    ],
+    "stopWhileBusy": ["((ôi|à|ơ|ừ|hừ) ?)?(dừng|dung|thôi|thoi|dun|thui)"],
+    "playAnything": ["(phát|mở|tôi muốn nghe|tôi muốn nghe thử|nghe thử|cùng nghe) {query}"],
+    "memoryPanelOnly": [
+      "(xóa|xóa sạch|tẩy|xóa trắng)( hết)?( toàn bộ )?(bộ nhớ|trí nhớ)( của bạn| của em)?",
+      "(xóa|hủy) (bộ nhớ|trí nhớ)( của bạn)?",
+      "(tắt|đóng) (bộ nhớ|trí nhớ)( của bạn)?",
+      "bật (chế độ )?tự suy ngẫm",
+      "quên (hết|mọi thứ|tất cả)( đi| luôn)?"
+    ],
+    "memoryPause": [
+      "(đừng|không) (nhớ|ghi nhớ) gì( cả)?( hết)?",
+      "dừng (việc )?(nhớ|ghi nhớ)",
+      "((đừng|không) (nhớ|ghi nhớ) gì( cả)?( hết)?|dừng (việc )?(nhớ|ghi nhớ)) (?P<morning>đến sáng|đến mai|tối nay)",
+      "((đừng|không) (nhớ|ghi nhớ) gì( cả)?( hết)?|dừng (việc )?(nhớ|ghi nhớ)) (?P<hour>trong một giờ|trong một tiếng)",
+      "((đừng|không) (nhớ|ghi nhớ) gì( cả)?( hết)?|dừng (việc )?(nhớ|ghi nhớ)) (?P<manual>đến khi tôi bảo|đến khi tôi nói)"
+    ],
+    "memoryResume": ["(bạn )?có thể nhớ lại( rồi)?", "nhớ lại được rồi", "(bắt đầu )?nhớ lại( nhé)?", "bật lại trí nhớ"],
+    "aboutMe": ["bạn (biết|nhớ) gì (về tôi| về tôi)", "(bạn )?nhớ (gì )?về tôi"],
+    "recall": ["bạn (biết|nhớ) gì (về |về chuyện )?{text}", "bạn (biết|nhớ) gì về (?P<text>của tôi .+)"],
+    "thisFolderLesson": ["nhớ cho (thư mục|dự án) này( .+)?"],
+    "folderLesson": ["nhớ cho (thư mục|dự án)( {text})?"],
+    "remember": ["nhớ (rằng )?{text}", "ghi nhớ (rằng )?{text}"],
+    "forget": ["quên ((về|việc|rằng) )?{text}"],
+    "note_placeholder": []
+  },
+  "not": {
+    "music": {
+      "query": "(^| )(trò chơi|game|chuyện|truyện|sách nói|audiobook|tin tức|podcast|đài|radio)( |$)"
+    },
+    "message": {
+      "contact": "^(tôi|ta|bạn|anh ấy|cô ấy|họ|nó|mọi người|tất cả)$"
+    },
+    "game": {
+      "game": "(^| )(nhạc|bài hát|đài|radio|playlist|bản nhạc)( |$)"
+    },
+    "playAnything": {
+      "query": "(^| )(đèn|đèn bàn|đèn trần|báo thức|hẹn giờ|đồng hồ|lời nhắc|âm lượng|âm thanh|bluetooth|radio|đài|chuyện|truyện|sách nói|tin tức|thời tiết|trò chơi|game|chế độ|tiếp theo|trước đó|lại một lần nữa)( |$)"
+    },
+    "remember": {
+      "text": "^(này|đó|nó|cái này|cái đó)$"
+    },
+    "forget": {
+      "text": "^(nó|này|đó|mọi thứ|tất cả)$"
+    }
+  },
+  "examples": {
+    "time": ["Bây giờ là mấy giờ?", "cho hỏi mấy giờ"],
+    "date": ["Hôm nay là thứ mấy?", "hôm nay ngày mấy"],
+    "louder": ["To lên", "to một chút", "to hơn to hơn", "tăng âm lượng", "âm lượng lên"],
+    "quieter": ["nhỏ lại", "giảm âm lượng xuống hai"],
+    "volumeMax": ["âm lượng tối đa", "đặt âm lượng lên tối đa"],
+    "volumeSet": ["âm lượng 5", "đặt âm lượng bằng bảy"],
+    "mute": ["tắt tiếng", "tắt âm thanh"],
+    "unmute": ["bật tiếng"],
+    "volumeStatus": ["âm lượng là mấy"],
+    "stop": ["Dừng.", "tạm dừng", "Dừng. Dừng.", "tắt nhạc"],
+    "resume": ["tiếp tục", "phát tiếp"],
+    "next": ["bài tiếp", "bỏ qua bài này"],
+    "replay": ["phát bài này một lần nữa", "phát lại"],
+    "previous": ["bài trước", "quay lại"],
+    "bluetoothOn": ["bật bluetooth"],
+    "bluetoothOff": ["tắt bluetooth"],
+    "timerPause": ["tạm dừng đồng hồ hẹn giờ"],
+    "timerResume": ["tiếp tục đồng hồ hẹn giờ"],
+    "timerCancel": ["hủy đồng hồ hẹn giờ", "tắt hẹn giờ"],
+    "timerSet": ["đặt hẹn giờ trong 5 phút", "hẹn giờ cho một giờ hai mươi phút", "đặt bộ đếm 10 phút"],
+    "timerNamed": ["đặt hẹn giờ mì 10 phút"],
+    "timerStatus": ["còn bao lâu nữa", "trên đồng hồ còn gì"],
+    "alarmIn": ["đặt báo thức trong 20 phút", "đánh thức tôi trong một giờ"],
+    "alarmSet": ["đặt báo thức lúc 7 giờ sáng", "đánh thức tôi lúc bảy giờ rưỡi", "đặt báo thức"],
+    "alarmCancel": ["hủy báo thức", "tắt báo thức lúc 8 giờ"],
+    "alarmSnooze": ["trì hoãn", "năm phút nữa"],
+    "alarmStatus": ["tôi có báo thức nào", "báo thức đặt lúc mấy giờ"],
+    "dndOn": ["đừng làm phiền", "bật chế độ đừng làm phiền"],
+    "dndOff": ["tắt chế độ đừng làm phiền"],
+    "radio": ["mở đài", "mở đài bbc", "mở đài voovietnam"],
+    "favorites": ["mở nhạc yêu thích"],
+    "music": ["mở nhạc", "mở nhạc trịnh công sơn", "phát một bài của Mỹ Tâm"],
+    "tale": ["kể tôi nghe một chuyện", "đọc chuyện cổ tích về con rồng"],
+    "audiobook": ["mở sách nói"],
+    "weather": ["thời tiết ngày mai thế nào", "trời có mưa không hôm nay", "thời tiết"],
+    "news": ["tin tức hôm nay", "tin tức về bóng đá"],
+    "reminderList": ["tôi có lời nhắc nào"],
+    "reminderCancel": ["hủy lời nhắc của tôi"],
+    "later": ["sau 10 phút tắt đèn", "lúc 6:30 chiều mở đài", "ngày mai lúc 9 giờ mở nhạc"],
+    "laterCancelAll": ["hủy tất cả lệnh đã trì hoãn"],
+    "laterCancel": ["hủy lệnh đã trì hoãn"],
+    "laterList": ["những lệnh nào đã trì hoãn"],
+    "reminder": [
+      "nhắc tôi trong mười phút tắt ấm",
+      "nhắc tôi gọi mẹ trong một giờ",
+      "nhắc tôi ngày mai lúc 12 giờ trưa đăng ký discord"
+    ],
+    "callAnswer": ["nhấc máy", "trả lời cuộc gọi"],
+    "callHangUp": ["cúp máy"],
+    "call": ["gọi mẹ", "gọi bố lại"],
+    "message": ["nói với mẹ rằng tôi về muộn", "nhắn bố cơm sẵn rồi"],
+    "game": ["chơi trò chơi", "chơi đố vui"],
+    "nextWhilePlaying": ["tiếp theo là gì"],
+    "like": ["tôi thích bài này", "like"],
+    "dislike": ["tôi không thích bài này", "dislike"],
+    "stopWhileBusy": ["ôi thôi", "thôi"],
+    "playAnything": ["phát metallica", "tôi muốn nghe gì đó êm"],
+    "memoryPanelOnly": ["Quên hết", "xóa bộ nhớ của bạn"],
+    "memoryPause": ["Đừng nhớ gì đến sáng", "đừng nhớ gì trong một giờ"],
+    "memoryResume": ["Bạn có thể nhớ lại rồi"],
+    "aboutMe": ["Bạn biết gì về tôi?"],
+    "recall": ["Bạn nhớ gì về Lan?"],
+    "thisFolderLesson": ["Nhớ cho thư mục này rằng phép thử chạy bằng make"],
+    "folderLesson": ["Nhớ cho thư mục site: tiêu đề không có dấu chấm", "nhớ cho dự án"],
+    "remember": ["Nhớ rằng Lan dị ứng với hạt"],
+    "forget": ["Quên về hạt đi"]
+  },
+  "words": {
+    "numbers": {
+      "không": 0,
+      "một": 1,
+      "hai": 2,
+      "ba": 3,
+      "bốn": 4,
+      "tư": 4,
+      "năm": 5,
+      "sáu": 6,
+      "bảy": 7,
+      "tám": 8,
+      "chín": 9,
+      "mười": 10,
+      "mười một": 11,
+      "mười hai": 12,
+      "mười ba": 13,
+      "mười bốn": 14,
+      "mười tư": 14,
+      "mười lăm": 15,
+      "mười sáu": 16,
+      "mười bảy": 17,
+      "mười tám": 18,
+      "mười chín": 19,
+      "hai mươi": 20,
+      "hai mươi mốt": 21,
+      "hai mươi hai": 22,
+      "hai mươi ba": 23,
+      "hai mươi bốn": 24,
+      "hai mươi tư": 24,
+      "hai mươi lăm": 25,
+      "hai mươi sáu": 26,
+      "hai mươi bảy": 27,
+      "hai mươi tám": 28,
+      "hai mươi chín": 29,
+      "ba mươi": 30,
+      "ba mươi mốt": 31,
+      "ba mươi hai": 32,
+      "ba mươi ba": 33,
+      "ba mươi bốn": 34,
+      "ba mươi tư": 34,
+      "ba mươi lăm": 35,
+      "ba mươi sáu": 36,
+      "ba mươi bảy": 37,
+      "ba mươi tám": 38,
+      "ba mươi chín": 39,
+      "bốn mươi": 40,
+      "bốn mươi mốt": 41,
+      "bốn mươi hai": 42,
+      "bốn mươi ba": 43,
+      "bốn mươi bốn": 44,
+      "bốn mươi tư": 44,
+      "bốn mươi lăm": 45,
+      "bốn mươi sáu": 46,
+      "bốn mươi bảy": 47,
+      "bốn mươi tám": 48,
+      "bốn mươi chín": 49,
+      "năm mươi": 50,
+      "năm mươi mốt": 51,
+      "năm mươi hai": 52,
+      "năm mươi ba": 53,
+      "năm mươi bốn": 54,
+      "năm mươi tư": 54,
+      "năm mươi lăm": 55,
+      "năm mươi sáu": 56,
+      "năm mươi bảy": 57,
+      "năm mươi tám": 58,
+      "năm mươi chín": 59,
+      "sáu mươi": 60,
+      "trăm": 100
+    },
+    "units": {
+      "hour": ["giờ", "tiếng", "h", "giờ đồng hồ"],
+      "minute": ["phút", "phut", "p"],
+      "second": ["giây", "giay", "s"]
+    },
+    "halves": {
+      "nửa giờ": 1800,
+      "một giờ rưỡi": 5400,
+      "một tiếng rưỡi": 5400,
+      "nửa phút": 30,
+      "một phút rưỡi": 90
+    },
+    "and": ["và", "linh", "lẻ"],
+    "clock": {
+      "am": ["sáng", "rạng sáng", "đêm"],
+      "pm": ["chiều", "tối", "chiều tối", "trưa", "chiều muộn"],
+      "plain": ["giờ", "khuya"],
+      "noon": ["trưa", "buổi trưa", "12 giờ trưa"],
+      "midnight": ["nửa đêm", "đêm muộn"],
+      "not": ["rưỡi", "kém", "hơn", "qua", "sáu", "mười lăm", "ba mươi"]
+    },
+    "after": ["sau", "trong"],
+    "after_last": ["nữa"],
+    "at": ["lúc", "vào"],
+    "days": {
+      "today": ["hôm nay"],
+      "tomorrow": ["ngày mai"],
+      "after_tomorrow": ["ngày mốt", "mốt"]
+    },
+    "fillers": ["khoảng", "chừng", "thấp thoáng", "tầm", "độ"],
+    "about": ["để", "về", "rằng", "cho"],
+    "polite": ["làm ơn", "nhé", "ạ", "giúp", "xin"],
+    "lead": ["vậy", "thế", "ờ", "à", "này", "ukm", "ừm", "bây giờ", "ơi"],
+    "not_names": ["lại", "nữa", "mới", "tôi", "chúng ta", "cái", "của tôi", "nó", "một"],
+    "timer_for": ["cho", "trong"],
+    "not_later": ["nhắc"],
+    "kinds": {
+      "light": ["đèn", "bóng đèn", "đèn trần", "đèn bàn"],
+      "switch": ["đèn", "ổ cắm", "phích", "bình nước", "công tắc", "đèn ngủ"],
+      "climate": ["điều hòa", "máy lạnh", "lò sưởi", "máy sưởi", "nhiệt độ", "máy điều nhiệt"],
+      "cover": ["rèm", "mành", "cửa cuốn", "cổng"],
+      "fan": ["quạt"],
+      "vacuum": ["máy hút bụi"],
+      "lock": ["khóa", "cửa"],
+      "scene": ["kịch bản", "chế độ"],
+      "script": ["kịch bản", "chế độ"]
+    },
+    "wish": ["tôi muốn", "tôi mong", "tôi ước", "ước muốn của tôi", "mong muốn của tôi"],
+    "week": ["tuần"],
+    "place": ["ở", "tại"],
+    "yes": [
+      "vâng",
+      "đúng",
+      "đúng rồi",
+      "đúng vậy",
+      "ừ",
+      "ừ đúng",
+      "phải",
+      "có",
+      "được",
+      "ok",
+      "okay",
+      "vâng đúng",
+      "vâng làm đi",
+      "đi đi"
+    ],
+    "no": ["không", "không phải", "thôi", "thôi bỏ đi", "hủy", "dừng", "hủy bỏ", "không cần"],
+    "lesson_kinds": {
+      "correction": ["không", "chưa", "sai"],
+      "gotcha": ["cẩn thận", "đừng bao giờ", "bị vỡ", "bị lỗi", "hỏng"],
+      "convention": ["luôn luôn", "hãy viết", "đặt tên", "theo quy ước", "phong cách"]
+    }
+  },
+  "model": {
+    "command": [
+      "bật",
+      "tắt",
+      "mở",
+      "đóng",
+      "đặt",
+      "phát",
+      "dừng",
+      "tạm dừng",
+      "tiếp tục",
+      "nhắc",
+      "gọi",
+      "quay số",
+      "hủy",
+      "thêm",
+      "xóa",
+      "tìm",
+      "chuyển",
+      "nhắn",
+      "gửi",
+      "đánh thức",
+      "bỏ qua",
+      "tăng",
+      "giảm",
+      "đặt hàng",
+      "đặt lịch",
+      "hẹn giờ",
+      "kích hoạt"
+    ],
+    "wants": ["(tôi muốn|tôi mong|bạn có thể|bạn có thể giúp|có thể|hãy) (phát|bật|tắt|nghe|mở|đặt|chạy|gọi|nhắc)"],
+    "action": [
+      "hẹn giờ",
+      "báo thức",
+      "âm lượng",
+      "to hơn",
+      "nhỏ hơn",
+      "đài",
+      "radio",
+      "nhạc",
+      "bài hát",
+      "bản nhạc",
+      "đèn",
+      "ổ cắm",
+      "điều hòa",
+      "máy sưởi",
+      "máy hút ẩm",
+      "máy hút bụi",
+      "tivi",
+      "bluetooth",
+      "nhắc",
+      "chuyện",
+      "sách nói"
+    ],
+    "question": [
+      "gì",
+      "thế nào",
+      "ra sao",
+      "tại sao",
+      "sao",
+      "ai",
+      "khi nào",
+      "bao giờ",
+      "đâu",
+      "ở đâu",
+      "cái nào",
+      "nào",
+      "của ai",
+      "là gì",
+      "có không",
+      "có phải",
+      "được không",
+      "bao nhiêu",
+      "mấy",
+      "sẽ",
+      "nên"
+    ],
+    "hard": [
+      "tại sao",
+      "giải thích",
+      "so sánh",
+      "khác gì",
+      "khác nhau thế nào",
+      "cách nào",
+      "làm thế nào",
+      "làm sao để",
+      "khuyên",
+      "tư vấn",
+      "gợi ý",
+      "đề xuất",
+      "nghĩ ra",
+      "viết",
+      "dịch",
+      "tính",
+      "giải",
+      "đặt ra",
+      "mô tả",
+      "kể thêm"
+    ]
+  },
+  "say": {
+    "units": {
+      "hour": {
+        "one": "{n} giờ",
+        "other": "{n} giờ"
+      },
+      "minute": {
+        "one": "{n} phút",
+        "other": "{n} phút"
+      },
+      "second": {
+        "one": "{n} giây",
+        "other": "{n} giây"
+      }
+    },
+    "alarms": {
+      "ask": "Đặt báo thức lúc mấy giờ?",
+      "unclear": "Lúc mấy giờ? Ví dụ: báo thức lúc bảy giờ rưỡi.",
+      "set": "Đã đặt báo thức lúc {time}.",
+      "tomorrow": "{time} ngày mai",
+      "none": "Hiện không có báo thức nào.",
+      "no_such": "Không có báo thức như vậy.",
+      "cancelled_one": "Đã hủy báo thức.",
+      "cancelled_many": "Đã hủy các báo thức.",
+      "list_one": "Có một báo thức {items}.",
+      "list_many": "Có các báo thức {items}.",
+      "item": "lúc {time}",
+      "not_ringing": "Hiện không có báo thức nào đang kêu.",
+      "snoozed": "Được rồi, báo thức lần sau lúc {time}."
+    },
+    "timers": {
+      "ask": "Đặt hẹn giờ bao lâu?",
+      "ask_named": "Đặt hẹn giờ «{name}» bao lâu?",
+      "unclear": "Bao lâu? Ví dụ: hẹn giờ năm phút.",
+      "set": "Được rồi, {duration}. Bắt đầu đếm.",
+      "set_named": "Được rồi, hẹn giờ «{name}» trong {duration}. Bắt đầu đếm.",
+      "none": "Hiện không có hẹn giờ nào.",
+      "cancelled_one": "Đã hủy hẹn giờ.",
+      "cancelled_many": "Đã hủy các hẹn giờ.",
+      "paused": "Đã tạm dừng hẹn giờ.",
+      "none_paused": "Không có hẹn giờ nào đang tạm dừng.",
+      "resumed": "Tiếp tục đếm.",
+      "not_set": "Chưa đặt hẹn giờ nào.",
+      "left": "Còn {duration}.",
+      "left_paused": "Hẹn giờ đang tạm dừng, còn {duration}."
+    },
+    "games": {
+      "no_model": "Trò chơi chưa chạy được: chưa có mô hình.",
+      "bye": "Được rồi, lần khác mình chơi tiếp.",
+      "prompt": "Bạn đang dẫn một trò chơi giọng nói «{game}» với một người chơi trên loa thông minh; mọi thứ bạn viết sẽ được đọc thành tiếng.\nNói bằng tiếng Việt và giữ ngắn gọn: một đến hai câu mỗi lượt, không dùng danh sách hay định dạng. Mỗi lượt hãy kết thúc bằng một câu hỏi\nhoặc lời mời người chơi đi. Tự theo dõi luật chơi và điểm số. Trò chơi tiếp diễn cho đến khi người chơi bảo dừng.",
+      "prompt_sounds": "Bạn có thể thêm âm thanh bằng đánh dấu tổng hợp: <speaker audio=\"alice-sounds-game-win-1.opus\"> cho câu trả lời đúng,\n<speaker audio=\"alice-sounds-game-loss-2.opus\"> cho câu trả lời sai.",
+      "first_move": "Bắt đầu nhé! Nói luật chơi trong một câu và đi nước đầu tiên.",
+      "any_game": "tùy người chơi chọn: đố vui, thành phố hoặc câu đố",
+      "players_choice": "tùy người chơi chọn"
+    },
+    "volume": {
+      "unclear": "Âm lượng bao nhiêu? Ví dụ: âm lượng năm.",
+      "unknown": "Tôi không biết âm lượng hiện tại.",
+      "level": "Âm lượng đang ở mức {level}."
+    },
+    "playback": {
+      "app_unavailable": "Ứng dụng hiện không khả dụng.",
+      "app_silent": "{app} không phản hồi.",
+      "rate_ours_only": "Tôi chỉ có thể đánh giá nhạc của chúng tôi.",
+      "unknown": "Tôi không biết đang phát gì.",
+      "no_replay": "Tôi chưa phát lại từ đầu được."
+    },
+    "bluetooth": {
+      "on": "Đang bật bluetooth.",
+      "off": "Đang tắt bluetooth."
+    },
+    "dnd": {
+      "on": "Đang bật chế độ Đừng làm phiền.",
+      "off": "Đang tắt chế độ Đừng làm phiền."
+    },
+    "led": {
+      "missing": "Không có hiệu ứng tên «{name}»."
+    },
+    "reminders": {
+      "ask": "Nhắc lúc nào? Ví dụ: nhắc tôi trong mười phút tắt ấm.",
+      "set": "Được rồi, tôi sẽ nhắc {when}.",
+      "none": "Bạn chưa có lời nhắc nào.",
+      "list": "Các lời nhắc: {items}.",
+      "item": "{text} {when}",
+      "cancelled": "Đã hủy các lời nhắc.",
+      "fired": "Nhắc bạn: {text}."
+    },
+    "later": {
+      "set": "Được rồi, {when}: «{command}».",
+      "ask": "{when}: «{command}». Đúng không?",
+      "no_such_time": "Không có thời điểm nào như vậy.",
+      "too_soon": "Chỉ có thể trì hoãn lệnh từ một phút trở lên.",
+      "too_far": "Tôi không trì hoãn lệnh quá một ngày. Hãy đặt lời nhắc thay thế.",
+      "nested": "Chỉ có thể trì hoãn chính lệnh đó, không kèm thời gian thứ hai.",
+      "too_many": "Đã có {count} lệnh bị trì hoãn. Hãy hủy bớt trước.",
+      "nothing_asked": "Không có gì để xác nhận.",
+      "confirmed": "Được rồi, đã đặt.",
+      "declined": "Được rồi, tôi không trì hoãn nữa.",
+      "none": "Không có lệnh nào bị trì hoãn.",
+      "cancelled": "Đã hủy: «{command}».",
+      "cancelled_all": {
+        "one": "Đã hủy {n} lệnh bị trì hoãn.",
+        "other": "Đã hủy {n} lệnh bị trì hoãn."
+      },
+      "empty": "Không có gì được trì hoãn.",
+      "list": "Các lệnh bị trì hoãn: {items}.",
+      "item": "«{command}» {when}",
+      "unknown": "Tôi chưa hiểu cần trì hoãn gì.",
+      "not_run": "Lệnh bị trì hoãn «{command}» không chạy: muộn {late}. DuoWave đang tắt hoặc loa đang bận."
+    },
+    "clock": {
+      "weekdays": ["thứ hai", "thứ ba", "thứ tư", "thứ năm", "thứ sáu", "thứ bảy", "chủ nhật"],
+      "months": [
+        "tháng một",
+        "tháng hai",
+        "tháng ba",
+        "tháng tư",
+        "tháng năm",
+        "tháng sáu",
+        "tháng bảy",
+        "tháng tám",
+        "tháng chín",
+        "tháng mười",
+        "tháng mười một",
+        "tháng mười hai"
+      ],
+      "time": "Bây giờ là {time}.",
+      "date": "Hôm nay là {weekday}, {date}.",
+      "day_month": "ngày {day} {month}",
+      "in": "sau {duration}",
+      "today_at": "lúc {time}",
+      "tomorrow_at": "ngày mai lúc {time}",
+      "date_at": "{date} lúc {time}"
+    },
+    "calls": {
+      "already_on": "Chúng ta đang trong cuộc gọi rồi.",
+      "nobody_calling": "Hiện không ai gọi.",
+      "not_connected": "Loa chưa được kết nối với cuộc gọi.",
+      "calling": "Đang gọi {name}.",
+      "offline": "{name} hiện không trực tuyến.",
+      "invited": "Đang gọi {name}. Liên kết cuộc gọi đã gửi qua Telegram.",
+      "no_recipient": "Tôi không biết gửi cho ai.",
+      "sent": "Đã gửi tin nhắn.",
+      "no_answer": "{name} không nghe máy.",
+      "incoming": "{name} đang gọi bạn. Hãy nói: nhấc máy.",
+      "voice_message": "Tin nhắn thoại: {name}.",
+      "text_message": "{name} nhắn: {text}"
+    },
+    "weather": {
+      "no_place": "Tôi không biết cần xem thời tiết ở thành phố nào.",
+      "not_found": "Tôi không tìm thấy thành phố tên {place}.",
+      "here": "Ở đây",
+      "now": "{place}: bây giờ {temperature}, {sky}.",
+      "now_wind": "{place}: bây giờ {temperature}, {sky}, gió {wind}.",
+      "then_today": "Hôm nay {day}.",
+      "today": "{place}: hôm nay {day}.",
+      "tomorrow": "{place}, ngày mai: {day}.",
+      "week": "{place}, tuần này: {days}",
+      "week_day": "{date}: {day}.",
+      "no_forecast": "Không có dự báo cho {place}.",
+      "day": "từ {min} đến {max}, {sky}",
+      "day_rain": "từ {min} đến {max}, {sky}, khả năng mưa {rain}%",
+      "wind": {
+        "one": "{n} mét trên giây",
+        "other": "{n} mét trên giây"
+      },
+      "sky": {
+        "clear": "trời quang",
+        "mostly_clear": "quang, ít mây",
+        "partly_cloudy": "mây rải rác",
+        "overcast": "nhiều mây",
+        "fog": "sương mù",
+        "drizzle": "mưa phùn",
+        "freezing_drizzle": "mưa phùn đóng băng",
+        "light_rain": "mưa nhỏ",
+        "rain": "mưa",
+        "heavy_rain": "mưa lớn",
+        "freezing_rain": "mưa đóng băng",
+        "light_snow": "tuyết nhẹ",
+        "snow": "tuyết",
+        "heavy_snow": "tuyết lớn",
+        "snow_grains": "tuyết hạt",
+        "showers": "mưa rào",
+        "heavy_showers": "mưa rào lớn",
+        "snow_showers": "tuyết rào",
+        "thunderstorm": "giông",
+        "thunderstorm_hail": "giông kèm mưa đá",
+        "unknown": "không rõ thời tiết"
+      }
+    },
+    "news": {
+      "none_about": "Tôi không tìm thấy tin tức về {topic}.",
+      "not_loaded": "Tôi không tải được tin tức.",
+      "headlines": "Các tiêu đề: {list}",
+      "item": "{n}) {title}"
+    },
+    "memory": {
+      "remembered": "Đã hiểu, tôi sẽ nhớ.",
+      "wish_remembered": "Đã hiểu, tôi sẽ làm theo.",
+      "forgot": "Được rồi, đã quên: {fact}.",
+      "nothing_to_forget": "Tôi không nhớ điều gì như vậy.",
+      "recall": "Đây là những gì tôi nhớ. {facts}",
+      "recall_none": "Tôi chưa nhớ gì về điều đó.",
+      "fact": "{fact}.",
+      "who_are_you": "Tôi chưa phân biệt được người nói qua giọng nói. Hãy hỏi tôi về ai đó theo tên.",
+      "paused_hour": "Được rồi. Trong một giờ tôi sẽ không nhớ gì.",
+      "paused_until": "Được rồi. Tôi sẽ không nhớ gì đến {time}.",
+      "paused_manual": "Được rồi. Tôi sẽ không nhớ gì cho đến khi bạn bảo.",
+      "paused_now": "Hiện tôi không nhớ gì: trí nhớ đang tạm dừng.",
+      "paused_now_until": "Hiện tôi không nhớ gì: trí nhớ tạm dừng đến {time}.",
+      "resumed": "Được rồi, tôi lại nhớ được rồi.",
+      "off": "Trí nhớ của tôi đang tắt. Bạn có thể bật lại trong bảng điều khiển.",
+      "panel_only": "Việc đó chỉ làm được trong bảng điều khiển: Trí nhớ, rồi Cài đặt.",
+      "empty": "Không có gì để nhớ.",
+      "too_long": "Quá dài đấy. Hãy nói trong một câu ngắn.",
+      "full": "Trí nhớ đã đầy: hãy xóa bớt thứ không cần trong bảng điều khiển.",
+      "lesson_kept": "Đã hiểu, đó giờ là bài học cho thư mục «{folder}».",
+      "lesson_empty": "Nên nhớ gì cho thư mục «{folder}»?",
+      "no_folder": "Tôi không biết thư mục làm việc nào tên như vậy. Hãy nói: nhớ cho thư mục, tên thư mục, rồi bài học.",
+      "which_folder": "Thư mục nào? Hãy nói: nhớ cho thư mục, tên thư mục, rồi bài học.",
+      "lesson_too_long": "Bài học quá dài: cần một đến hai câu ngắn."
+    },
+    "media": {
+      "no_station": "Tôi không tìm thấy đài đó.",
+      "no_favorites": "Danh sách yêu thích của bạn còn trống. Hãy nói «tôi thích bài này» khi bài hát đang phát.",
+      "no_music": "Chưa có nhạc.",
+      "radio_instead": "Không có trong nhạc của bạn. Đang mở đài «{title}».",
+      "not_found": "Tôi không tìm thấy «{query}».",
+      "no_audiobook": "Tôi không tìm thấy sách nói «{topic}».",
+      "no_audiobooks": "Chưa có sách nói nào.",
+      "no_tales": "Chưa có truyện cổ tích nào.",
+      "only_songs": "Tôi chỉ có thể đánh giá bài hát.",
+      "liked": "Đã thêm vào yêu thích.",
+      "already_liked": "Bài này đã có trong yêu thích rồi.",
+      "disliked": "Được rồi, tôi sẽ không phát nữa.",
+      "playing": "Đang phát «{title}».",
+      "playing_by": "Đang phát «{title}» của {who}.",
+      "last": "Đó là bài cuối cùng rồi.",
+      "first": "Đây là bài đầu tiên.",
+      "nothing_to_play": "Không có gì để phát.",
+      "nothing_to_add": "Không có gì để thêm vào hàng đợi."
+    },
+    "smart_home": {
+      "not_connected": "Nhà thông minh chưa được kết nối.",
+      "no_device": "Tôi không tìm thấy thiết bị «{device}».",
+      "unknown": "không rõ",
+      "on": "Đã bật «{device}».",
+      "off": "Đã tắt «{device}».",
+      "scene": "Đã chạy «{device}».",
+      "brightness": "Độ sáng «{device}» đặt ở {amount}.",
+      "brightness_changed": "Đã đổi độ sáng «{device}».",
+      "temperature": "Nhiệt độ «{device}» đặt ở {amount}.",
+      "temperature_changed": "Đã đổi nhiệt độ «{device}».",
+      "percent": "{value}%",
+      "degrees": {
+        "one": "{n} độ",
+        "other": "{n} độ"
+      },
+      "degrees_fraction": "{value} độ"
+    },
+    "history": {
+      "no_app": "Tôi không tìm thấy ứng dụng «{words}».",
+      "what_to_restore": "Tôi chưa hiểu cần khôi phục gì.",
+      "no_earlier": "Không có phiên bản nào sớm hơn của «{title}» trong lịch sử.",
+      "already": "«{title}» vốn đã như cũ rồi.",
+      "needs_rights": "Phiên bản đó của «{title}» cần quyền mà phiên bản này không có. Hãy xác nhận trong bảng điều khiển, ở lịch sử ứng dụng.",
+      "ask_data_too": "Dạng dữ liệu của «{title}» đã thay đổi từ đó. Khôi phục cả dữ liệu thời điểm đó nhé? Hãy nói «có» hoặc «không».",
+      "when_to_restore": "Tôi chưa hiểu cần khôi phục về thời điểm nào.",
+      "no_snapshot": "Không có bản chụp dữ liệu của «{title}» từ thời điểm đó.",
+      "ask_data": "Khôi phục dữ liệu của «{title}» về như lúc {when}? Những gì xuất hiện sau đó sẽ mất, nhưng việc này có thể hoàn tác. Hãy nói «có» hoặc «không».",
+      "nothing_pending": "Không có gì để khôi phục.",
+      "left": "Được rồi, tôi để nguyên như vậy.",
+      "yes_or_no": "Hãy nói «có» hoặc «không».",
+      "data_back": "Dữ liệu của «{title}» đã trở lại. Để hoàn tác, dùng lịch sử ứng dụng trong bảng điều khiển.",
+      "all_back": "«{title}» đã trở lại cùng dữ liệu. Để hoàn tác, dùng lịch sử ứng dụng trong bảng điều khiển.",
+      "version_back": "Phiên bản cũ của «{title}» đã trở lại. Để hoàn tác, dùng lịch sử ứng dụng trong bảng điều khiển.",
+      "needs_panel": "Cần xác nhận trong bảng điều khiển: phiên bản cũ cần quyền mới.",
+      "failed": "Không thành công: {error}",
+      "no_recent": "Không có bước lùi gần đây nào để hoàn tác.",
+      "gone": "Những gì có trước bước lùi không còn trong lịch sử nữa.",
+      "nothing_yet": "Lịch sử của «{title}» vẫn còn trống.",
+      "changes": "Các thay đổi gần nhất của «{title}». {lines}",
+      "change": "{at}, {what}.",
+      "asked": "đã yêu cầu «{asked}»",
+      "installed": "đã cài phiên bản {version}",
+      "catalog": "cập nhật từ danh mục",
+      "restored": "lùi về phiên bản trước",
+      "merged": "hợp nhất các phiên bản",
+      "edit": "một lần chỉnh sửa"
+    },
+    "dialog": {
+      "lookup": "Để tôi kiểm tra.",
+      "error": "Tôi không lấy được câu trả lời."
+    }
+  }
+}

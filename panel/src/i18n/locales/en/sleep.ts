@@ -61,6 +61,15 @@ const en: Translation<typeof ru> = {
     partsRunning: 'The parts of the sleep are still working…',
     partsSilent: 'The parts of the sleep said nothing.',
     orderGroup: (n: number) => `Order · ${n}`,
+    lessonsGroup: (n: number) => `Lessons of works · ${n}`,
+    lessonsAbout: 'A lesson is used in the folder’s works only once accepted. A rejected one is never proposed again.',
+    lessonAccept: 'Accept',
+    lessonReject: 'Reject',
+    lessonWaits: 'awaiting a decision',
+    lessonAccepted: 'accepted',
+    lessonRejected: 'rejected',
+    lessonClosed: 'no longer so',
+    lessonNoFolder: 'the folder is gone',
     notesGroup: (n: number) => `Day summaries · ${n}`,
     summaryOrDiary: 'A summary or a diary',
     nextStep: 'Conclusions, the characters’ lessons and plans for tomorrow come with the next step of the reflection.',
@@ -108,6 +117,10 @@ const en: Translation<typeof ru> = {
         'Merges duplicates, closes what is outdated, links other names, turns “tomorrow” into dates, moves the past to history and recounts importance.',
     partDay: 'Day summary',
     partDayAbout: 'Writes a short summary for the home and an entry in the diary of the character who spoke, in its voice.',
+    workLessons: 'Lessons of works',
+    workLessonsDefault: 'Off by default.',
+    workLessonsAbout:
+        'At night it reads what happened in the work folders during the day and proposes lessons: how the tests run here, where a trap is, what a person corrected. In the morning they are accepted or rejected in “Overnight”.',
     nextStepShort: 'Conclusions, the characters’ lessons and plans for tomorrow come with the next step.',
 };
 

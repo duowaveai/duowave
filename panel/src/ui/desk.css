@@ -496,6 +496,8 @@ html[data-theme='dark'] .desk-map-item { background: #3a3734; }
     gap: 10px;
     width: 100%;
     min-width: 0;
+    box-sizing: border-box;
+    overflow: hidden;
     padding: 14px 16px 16px;
     border-radius: 18px;
     background: var(--helper-bg);
@@ -513,8 +515,9 @@ html[data-theme='dark'] .desk-map-item { background: #3a3734; }
 .turbo-names > span { font-size: 12px; line-height: 16px; color: var(--helper-sub); }
 .turbo-state { margin-left: auto; flex: none; display: inline-flex; align-items: center; gap: 6px; font-size: 11px; line-height: 14px; color: var(--helper-sub); white-space: nowrap; }
 .turbo-state > i { width: 7px; height: 7px; border-radius: 50%; background: #a3e635; }
-.turbo-chips { display: flex; flex-direction: column; gap: 6px; }
-.turbo-chip { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; border-radius: 10px; background: var(--helper-chip); font-size: 12px; line-height: 16px; min-width: 0; }
+.turbo-chips { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+.turbo-chip { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 10px; border-radius: 10px; background: var(--helper-chip); font-size: 12px; line-height: 16px; width: 100%; min-width: 0; box-sizing: border-box; overflow: hidden; white-space: nowrap; }
+/* A long model or voice id («omnivoice/c-p-…») ends in «…» inside the card instead of pushing the card past the window (owner, 07.12). */
 .turbo-chip > svg { flex: none; color: #c4b5fd; }
 .turbo-chip > em { margin-left: auto; font-style: normal; color: var(--helper-sub); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .turbo-chip.is-idle { color: var(--helper-sub); }

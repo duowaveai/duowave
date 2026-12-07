@@ -119,6 +119,7 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         why,
         // The chat it was said in (a project's): the phrase's context carries it through the door.
         thread: phrase.context.thread.clone(),
+        language: Some(crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text)),
         role: None,
         household: false,
     };

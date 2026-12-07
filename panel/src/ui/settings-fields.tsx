@@ -25,6 +25,12 @@ export interface SettingFieldSpec {
     optional?: boolean;
     /** Что задано сейчас (личное — маской). */
     value?: unknown;
+    /** Права ключа словами самого сервиса, как есть, без перевода (docs/plans/app-key-rights.md). */
+    needs?: string | null;
+    /** Где взять ключ. */
+    where?: string | null;
+    /** Сервис отказал этому ключу после того, как его вписали: когда и что сказать. */
+    refused?: { status: number; host: string; text: string; at: number } | null;
 }
 
 export const isSecret = (field: SettingFieldSpec): boolean => field.type === 'secret' || field.secret === true || field.value === SECRET_MASK;
@@ -99,6 +105,25 @@ function Caption({ field }: { field: SettingFieldSpec }) {
     );
 }
 
+/** Под полем: описание, права ключа и где его взять. */
+function Note({ field }: { field: SettingFieldSpec }) {
+    const lines = [field.description, field.needs && tr.ui.keyNeeds(field.needs), field.where && tr.ui.keyWhere(field.where)].filter(Boolean);
+    if (!lines.length) return null;
+    return (
+        <>
+            {lines.map((line, i) => (
+                <span key={i} style={{ display: 'block' }}>
+                    {line}
+                </span>
+            ))}
+        </>
+    );
+}
+
+/** Сервис отказал ключу: когда и его слова. Уходит, когда вписан новый ключ или ключ снова сработал. */
+const refusal = (field: SettingFieldSpec) =>
+    field.refused ? tr.ui.keyRefused(new Date(field.refused.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), field.refused.text) : undefined;
+
 /** Поля настроек подряд, с подписями: да/нет — строкой с переключателем справа, остальное — полем под подписью. */
 export function SettingsFields({
     fields,
@@ -128,7 +153,7 @@ export function SettingsFields({
                         <SettingInput field={field} value={values[field.key]} busy={busy} onChange={change(field)} onPrivate={onPrivate} />
                     </div>
                 ) : (
-                    <Field key={field.key} label={<Caption field={field} />} note={field.description ?? undefined}>
+                    <Field key={field.key} label={<Caption field={field} />} note={<Note field={field} />} error={refusal(field)}>
                         {(id) => <SettingInput id={id} field={field} value={values[field.key]} busy={busy} onChange={change(field)} onPrivate={onPrivate} />}
                     </Field>
                 ),

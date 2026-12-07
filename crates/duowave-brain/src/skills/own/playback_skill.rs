@@ -9,6 +9,7 @@ use futures::future::BoxFuture;
 
 use crate::ear::Command;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::media::app_playback::AppPlayback;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
@@ -42,8 +43,8 @@ pub trait PlayerControl: Send + Sync {
     fn stopping(&self, device_tag: &str);
     /// «Мне нравится», «не нравится» for what it plays now.
     fn rate(&self, liked: bool, context: &ExecutionContext) -> Option<Outcome>;
-    /// «Что играет» of what it plays: the title and who, in words.
-    fn describe(&self, device_tag: &str) -> Option<String>;
+    /// «Что играет» of what it plays: the title and who, in words, in the language of the question.
+    fn describe(&self, device_tag: &str, language: &str) -> Option<String>;
 }
 
 #[derive(Default)]
@@ -72,33 +73,36 @@ impl PlaybackSkill {
         *self.apps.write().unwrap() = Some(apps);
     }
 
-    /// The command to the app that plays: silent when done, as the station's own pause; in words when not. «Стоп» and
-    /// «пауза» are one command of the station's (a pause and a cleared queue, «продолжи» brings ours back): the app
-    /// pauses too, so that «продолжай» has something to go on with.
-    async fn app_command(&self, app: &str, action: &str) -> Outcome {
+    /// The command to the app that plays: silent when done, as the station's own pause; in words when not, in the
+    /// language of the phrase. «Стоп» and «пауза» are one command of the station's (a pause and a cleared queue,
+    /// «продолжи» brings ours back): the app pauses too, so that «продолжай» has something to go on with.
+    async fn app_command(&self, app: &str, action: &str, language: &str) -> Outcome {
         let action = if action == "stop" { "pause" } else { action };
         let Some(apps) = self.apps.read().unwrap().clone() else {
-            return Outcome::speech("Приложение сейчас недоступно.");
+            return Outcome::speech(commands::say(language, "playback.app_unavailable", &[]));
         };
         match apps.command(app, action).await {
             Ok(()) => Outcome::default(),
             Err(why) => {
                 tracing::warn!(target: "skills", "{app}: {action} — {why}");
-                Outcome::speech(format!("{} не ответил.", apps.title(app)))
+                Outcome::speech(commands::say(language, "playback.app_silent", &[("app", &apps.title(app))]))
             }
         }
     }
 
     fn play(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let device = context.device_tag.as_str();
+        let language = context.language.as_str();
         let ours = self.player().filter(|player| player.owns(device));
         if intent.action == "like" || intent.action == "dislike" {
             let outcome = ours.and_then(|player| player.rate(intent.action == "like", context));
-            return Ok(outcome.unwrap_or_else(|| Outcome::speech("Отметить могу только нашу музыку.")));
+            return Ok(
+                outcome.unwrap_or_else(|| Outcome::speech(commands::say(language, "playback.rate_ours_only", &[])))
+            );
         }
         if intent.action == "what" {
-            let said = ours.and_then(|player| player.describe(device));
-            return Ok(Outcome::speech(said.unwrap_or_else(|| "Не знаю, что сейчас играет.".into())));
+            let said = ours.and_then(|player| player.describe(device, language));
+            return Ok(Outcome::speech(said.unwrap_or_else(|| commands::say(language, "playback.unknown", &[]))));
         }
         if let (Some(action), Some(player)) = (PlayerAction::parse(&intent.action), &ours) {
             if let Some(outcome) = player.control(action, context) {
@@ -119,7 +123,7 @@ impl PlaybackSkill {
             "next" => Outcome::commands(vec![Command::NextTrack]),
             "previous" => Outcome::commands(vec![Command::PreviousTrack]),
             // No command of the station's for it is known: Yandex's player starts its track over itself.
-            "replay" => Outcome::speech("Начать сначала пока не умею."),
+            "replay" => Outcome::speech(commands::say(language, "playback.no_replay", &[])),
             other => anyhow::bail!("playback: unknown action {other}"),
         })
     }
@@ -147,9 +151,38 @@ impl OwnSkill for PlaybackSkill {
     ) -> BoxFuture<'a, anyhow::Result<Outcome>> {
         Box::pin(async move {
             if let Some(app) = intent.params.get("app").and_then(serde_json::Value::as_str) {
-                return Ok(self.app_command(app, &intent.action).await);
+                return Ok(self.app_command(app, &intent.action, &context.language).await);
             }
             self.play(intent, context)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::Utc;
+
+    async fn said(action: &str, language: &str, app: bool) -> Option<String> {
+        let mut intent = Intent::new(CapabilityName::Playback, action);
+        if app {
+            intent.params.insert("app".into(), "airplay".into());
+        }
+        let mut context = ExecutionContext::new("h:test", Utc::now());
+        context.language = language.into();
+        PlaybackSkill::new().execute(&intent, &context).await.unwrap().speech
+    }
+
+    #[tokio::test]
+    async fn says_what_it_cannot_do_in_the_language_of_the_phrase() {
+        assert_eq!(said("like", "ru", false).await.as_deref(), Some("Отметить могу только нашу музыку."));
+        assert_eq!(said("what", "ru", false).await.as_deref(), Some("Не знаю, что сейчас играет."));
+        assert_eq!(said("replay", "ru", false).await.as_deref(), Some("Начать сначала пока не умею."));
+        assert_eq!(said("next", "ru", true).await.as_deref(), Some("Приложение сейчас недоступно."));
+        assert_eq!(said("dislike", "en", false).await.as_deref(), Some("I can only rate our own music."));
+        assert_eq!(said("what", "en", false).await.as_deref(), Some("I don't know what's playing now."));
+        assert_eq!(said("replay", "en", false).await.as_deref(), Some("I can't start it over yet."));
+        assert_eq!(said("next", "en", true).await.as_deref(), Some("The app isn't available right now."));
+        assert_eq!(said("stop", "en", false).await, None);
     }
 }

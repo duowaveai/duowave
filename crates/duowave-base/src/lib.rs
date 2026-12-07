@@ -6,6 +6,7 @@
 
 pub mod config;
 pub mod core;
+pub mod course;
 pub mod locale;
 pub mod operations;
 pub mod platform;

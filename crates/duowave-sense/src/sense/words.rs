@@ -2,10 +2,11 @@
 //! a thought at once («да», «стоп»), that leave it hanging («и», «чтобы»), that ask to wait («подожди»), and that close
 //! the window after our question («хватит», «спасибо»). The frame knows none of them.
 //!
-//! One file per language — `gateway/locales/talk/<code>.json` — and one line in `BUILT_IN`: adding a language, or a
-//! word to a list, touches no code of the frame. The household's language (the setting «Язык», `locale`) picks the
-//! file; a language without one has no words, and the frame still works: every phrase is a plain one. No language set
-//! — the gateway's own, Russian.
+//! One pack per language, the kind `sense` of the language packs (docs/plans/multilingual-speech.md):
+//! `gateway/locales/sense/<code>.json` built in for `ru` and `en`, every other language from our server
+//! (`locale::packs`): adding a language, or a word to a list, touches no code of the frame. The recognizer's language
+//! picks the pack when it reports one, else the household's (the setting «Язык», `locale`); a language without a pack
+//! has no words, and the frame still works: every phrase is a plain one. No language set — the gateway's own, Russian.
 //!
 //! A file: `fold` — letters taken as others before comparing («ё» → «е»); `thought.short` — whole phrases;
 //! `thought.hanging` — what a thought may end with and not be over; `thought.wait` — «give me a moment», at the end or
@@ -13,15 +14,32 @@
 //! normalization as the heard text: lower case, the folds, no punctuation.
 
 use std::collections::HashMap;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Once};
 
 use serde::Deserialize;
 
-/// The files built in, by language code.
+use crate::locale::packs::{self, Kind, Parsed, Spec};
+
+/// The packs built in, by language code.
 const BUILT_IN: &[(&str, &str)] = &[
-    ("ru", include_str!("../../../../gateway/locales/talk/ru.json")),
-    ("en", include_str!("../../../../gateway/locales/talk/en.json")),
+    ("ru", include_str!("../../../../gateway/locales/sense/ru.json")),
+    ("en", include_str!("../../../../gateway/locales/sense/en.json")),
 ];
+
+/// The highest pack format this build reads.
+pub const FORMAT: u32 = 1;
+
+fn parse(text: &str) -> Result<Parsed, String> {
+    Words::read(text).map(packs::leak).map_err(|error| error.to_string())
+}
+
+/// The kind's reader and its built-in packs, in the process's packs; any reader calls it first.
+pub fn register() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        packs::register(Spec { kind: Kind::Sense, format: FORMAT, parse, check: None, built_in: BUILT_IN })
+    });
+}
 
 #[derive(Debug, Default, Deserialize)]
 struct File {
@@ -85,7 +103,7 @@ impl Words {
             text = text.replace(from.as_str(), to);
         }
         text.chars()
-            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .map(|c| if duowave_base::locale::word_char(c) { c } else { ' ' })
             .collect::<String>()
             .split_whitespace()
             .map(str::to_string)
@@ -144,25 +162,12 @@ impl Words {
     }
 }
 
-static LANGUAGES: LazyLock<HashMap<&'static str, Words>> = LazyLock::new(|| {
-    BUILT_IN
-        .iter()
-        .filter_map(|(code, json)| match Words::read(json) {
-            Ok(words) => Some((*code, words)),
-            Err(error) => {
-                tracing::error!(target: "talk", "the talk's words of {code} do not read: {error}");
-                None
-            }
-        })
-        .collect()
-});
-
 static NONE: LazyLock<Words> = LazyLock::new(Words::default);
 
-/// The words of a language code (`ru`, `en-GB`); a language without a file — none.
+/// The words of a language code (`ru`, `en-GB`), the pack in use; a language without a pack — none.
 pub fn of(code: &str) -> &'static Words {
-    let code = crate::locale::normalize(code).unwrap_or_default();
-    LANGUAGES.get(code.as_str()).unwrap_or(&NONE)
+    register();
+    packs::current_static::<Words>(Kind::Sense, code).unwrap_or(&NONE)
 }
 
 /// The words of the household's language (the setting «Язык»); none set — the gateway's own language.
@@ -172,9 +177,8 @@ pub fn household() -> &'static Words {
 
 /// The languages that have words.
 pub fn languages() -> Vec<&'static str> {
-    let mut codes: Vec<&'static str> = LANGUAGES.keys().copied().collect();
-    codes.sort_unstable();
-    codes
+    register();
+    packs::languages(Kind::Sense).iter().map(|code| packs::intern(code)).collect()
 }
 
 #[cfg(test)]

@@ -1,0 +1,42 @@
+{
+  "language": "tr",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": [
+    "öyle değil",
+    "onu sormadım",
+    "bunu demek istemedim",
+    "yanlış anladın",
+    "yanlış",
+    "hayır, şunu demek istedim",
+    "demek istediğim o değildi"
+  ],
+  "groups": {
+    "weather": ["hava", "yağmur", "kar", "derece", "hava durumu", "şemsiye"],
+    "news": ["haber", "gündem"],
+    "smart_home": ["ışık", "lamba", "priz", "akıllı ev", "klima", "ısıtıcı"],
+    "reminders": ["hatırlat", "anımsat"],
+    "games": ["oyun", "oyun oynayalım", "bilmece"],
+    "yandex": ["skill", "yandex"],
+    "memory": ["hatırla", "unut", "neleri hatırlıyorsun", "benim hakkımda ne biliyorsun"],
+    "works": ["widget", "oyun yap", "uygulama", "skill yaz", "masaya", "dene"],
+    "calendar": ["takvim", "toplantı", "randevu", "yarın", "bugün neler var"],
+    "timers": ["sayaç", "zamanlayıcı", "süre tut"],
+    "alarms": ["alarm", "çalar saat", "beni uyandır"],
+    "volume": ["sesi aç", "daha yüksek", "daha kısık", "ses", "kıs"],
+    "playback": ["duraklat", "devam et", "sonraki", "önceki", "müziği durdur"],
+    "radio": ["radyo"],
+    "music": ["müzik", "şarkı", "çal", "çalma listesi"],
+    "tales": ["masal", "hikaye"]
+  },
+  "yes": ["evet", "tabii", "tabi", "tamam", "olur", "tabii ki", "evet lütfen", "yap", "doğru"],
+  "no": ["hayır", "gerek yok", "istemiyorum", "iptal", "dur", "şimdi değil", "vazgeç"],
+  "hands": {
+    "ask_first": "Önce kişiye sor: ne yapacağını söyle ve evet ya da hayır diye sor. Cevap verene kadar yeniden çağırma.",
+    "done": "Tamamlandı.",
+    "refused": "Peki, yapmıyorum.",
+    "no_answer": "Cihaz yanıt vermedi.",
+    "no_device": "Burada böyle bir cihaz yok."
+  }
+}

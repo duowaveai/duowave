@@ -130,6 +130,36 @@ $PACKAGES_DIR/<id>/<версия>/       PACKAGES_DIR по умолчанию �
 в журнале шлюза) прячет известные ключи как «•••», ключи плагинов — от 4 знаков. Значения, записанные шлюзом постарше
 среди настроек, первый же запуск переносит в сейф.
 
+**Права ключа и отказ сервиса** (`docs/plans/app-key-rights.md`). У тайной настройки
+приложения, которое ходит в сеть, два поля сверх обычных:
+
+```json
+{ "key": "token", "type": "string", "secret": true, "title": "Токен Hetzner API",
+  "needs": "Read & Write",
+  "where": "console.hetzner.cloud → Security → API Tokens" }
+```
+
+- `needs` — права ключа **словами самого сервиса**, из его документации, как есть и без перевода (`Read & Write`,
+  `repo, workflow`). Человек увидит в настройках ровно то, что будет искать в консоли сервиса. Приложение только
+  читает — так и пишите (`Read`). До 120 знаков.
+- `where` — где взять ключ, обычным текстом на языке приложения; на других — `locales.<код>.settings.<ключ>.where`.
+- Оба поля — только у `"secret": true`. Без `needs` у приложения с сетью «Проверить» предупреждает.
+
+Шлюз сам видит, какой ключ приложения ушёл в запросе (в заголовке или в адресе). Если сервис ответил на такой запрос
+401 или 403, в ответе `fetch` есть `refused: {setting, status, host, text, at}`. `text` — готовая фраза: какой ключ,
+что сказал сервис и какие права нужны. Говорите её, а не свою догадку: 403 бывает и не про права, и «впишите токен»
+при ключе без прав сбивает с толку.
+
+```js
+const r = await host.http.fetch(`${API}/servers/${id}/actions/reboot`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+if (r.refused) return r.refused.text;          // «Сервис отказал ключу «Токен Hetzner»: … Нужны права: Read & Write.»
+if (!r.ok) throw new Error(`HTTP ${r.status}`);
+```
+
+Если функция после такого отказа бросила ошибку, шлюз сам ответит фразой отказа вместо текста ошибки. В настройках
+приложения у поля ключа появляется отметка «Ключ отказал», на плитках стола — «ключ отказал». Они уходят, когда
+вписан новый ключ или ключ снова сработал.
+
 Настройки вписывают и до первого запуска: «Примерка» отдаёт их установке (`POST /api/v1/workshop/drafts/<id>/install
 {approve, settings}`) — шлюз сверяет каждое с манифестом и пишет до запуска, так что плагин с ключом с первого вызова
 работает с ключом. Пока «да» не дано, ключ живёт только в памяти страницы.
@@ -295,7 +325,7 @@ export function timeUp({ timeout }) {
 сразу.
 
 ```js
-await host.http.fetch(url, { method, headers, body, timeoutMs })  // → {status, ok, url, headers, text(), json()}
+await host.http.fetch(url, { method, headers, body, timeoutMs })  // → {status, ok, url, headers, refused?, text(), json()}
 host.kv.get(key) · host.kv.set(key, value) · host.kv.delete(key) · host.kv.keys(prefix)   // своё хранилище
 host.settings.get(key?)                                           // значения настроек из манифеста
 host.log(...) · console.log / warn / error                        // в журнал шлюза и журнал приложения

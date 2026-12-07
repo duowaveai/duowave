@@ -62,6 +62,10 @@ impl LlmClient for OpenAiChatLlm {
         self.description.clone()
     }
 
+    fn output_cap(&self, model: &str) -> Option<u32> {
+        self.settings.limits.as_ref().and_then(|cell| cell.output_cap(model))
+    }
+
     fn tools(&self) -> bool {
         true
     }

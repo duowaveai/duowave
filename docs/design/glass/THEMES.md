@@ -54,7 +54,8 @@ light in the dark one), headings are Inter 700. The page's background is a gradi
 the stage that shows a widget, and the windows of apps keep an opaque sheet.
 
 «Стекло» itself has six backgrounds to pick in «Оформление»: «Без цвета», «Сирень», «Рассвет», «Мята», «Небо», «Песок»; each
-mode keeps its own, light «Песок» and dark «Мята» by default.
+mode keeps its own. By default both modes are «Без цвета», a flat neutral tone with no gradient; the five gradients
+are a choice.
 
 A theme package goes on glass with one field:
 

@@ -280,7 +280,7 @@ impl OurThinking {
         });
         let usual = usual::Usual::of(&inner.deps.settings);
         let device = phrase.place.device.clone();
-        let lang = phrase.lang.clone().unwrap_or_else(|| parts.talk.lang(&device).as_str().to_string());
+        let lang = crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text);
         let made = card::maker(settings::CardVariant::Card).make(card::Input {
             parts,
             principal: &principal,
@@ -435,7 +435,10 @@ pub fn expects_of(kind: Option<crate::talk::asked::Kind>) -> Expects {
             // «Claude Code спрашивает: …» and «План для «…»: … Делаю?» (docs/plans/work-systems.md, stages 3 and 6).
             | Kind::Permission
             | Kind::Plan
-            | Kind::Project,
+            | Kind::Project
+            // «Передать bb?» after a failed end, «Отдать работу в облако?» (docs/plans/course-and-lessons.md).
+            | Kind::Hand
+            | Kind::Cloud,
         ) => Expects::YesNo,
         Some(Kind::Which | Kind::Talk | Kind::Extra) | None => Expects::Free,
     }
@@ -527,6 +530,10 @@ impl Inner {
         let parts = &self.deps.parts;
         let principal = (self.deps.people)(phrase.who.person.as_deref());
         let turn = turn_of(&phrase);
+        // The talk's words on this device follow the phrase (its language is in the turn's origin).
+        if let Some(language) = &turn.origin.language {
+            parts.talk.heard_in(&turn.origin.device, language);
+        }
         let devices: Vec<door::Device> =
             self.deps.devices.as_ref().map(|devices| devices.devices()).unwrap_or_default();
         let ctx = fast::Ctx {
@@ -612,7 +619,7 @@ impl Inner {
         pending: hands::PendingHand,
     ) -> Ended {
         let parts = &self.deps.parts;
-        let words = words::of(phrase.lang.as_deref().unwrap_or("ru"));
+        let words = words::of_phrase(phrase.lang.as_deref(), &phrase.text);
         if let Ok(intent) = serde_json::from_value::<crate::skills::capabilities::Intent>(pending.args.clone()) {
             if let crate::skills::router::Resolution::Own(skill) =
                 parts.skills.router.resolve(&intent, false, Some(principal))
@@ -658,8 +665,7 @@ impl Inner {
         if after_ms > settings.line.next.watch_ms {
             earlier.line.next = Some(line::Next { after_ms, what: "quiet".into(), heard_chars: None });
         } else {
-            let lang = phrase.lang.clone().unwrap_or_else(|| "ru".to_string());
-            let words = words::of(&lang);
+            let words = words::of_phrase(phrase.lang.as_deref(), &phrase.text);
             earlier.line.next = Some(line::next_of(
                 after_ms,
                 phrase,

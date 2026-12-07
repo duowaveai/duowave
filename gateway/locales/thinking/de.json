@@ -1,0 +1,43 @@
+{
+  "language": "de",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": [
+    "nicht das",
+    "das hab ich nicht gefragt",
+    "das habe ich nicht gemeint",
+    "nicht das, was ich gemeint habe",
+    "das ist falsch",
+    "falsch",
+    "nein, ich meinte",
+    "du hast es falsch verstanden"
+  ],
+  "groups": {
+    "weather": ["wetter", "regen", "schnee", "grad", "wettervorhersage", "regenschirm", "schirm"],
+    "news": ["nachrichten", "schlagzeilen", "news"],
+    "smart_home": ["licht", "lampe", "steckdose", "smart home", "klimaanlage", "heizung", "heizkörper"],
+    "reminders": ["erinner", "erinnerung"],
+    "games": ["spiel", "rätsel"],
+    "yandex": ["skill", "yandex"],
+    "memory": ["merk dir", "merke dir", "vergiss", "was weißt du über mich", "was hast du gemerkt"],
+    "works": ["widget", "app", "schreib einen skill", "auf den tisch", "probier es aus"],
+    "calendar": ["kalender", "termin", "besprechung", "morgen habe ich", "was habe ich"],
+    "timers": ["timer", "stell einen timer", "eieruhr"],
+    "alarms": ["wecker", "weck mich", "alarm"],
+    "volume": ["lauter", "leiser", "lautstärke", "ton"],
+    "playback": ["pause", "weiter", "nächstes lied", "vorheriges lied", "stopp die musik", "musik aus"],
+    "radio": ["radio"],
+    "music": ["musik", "lied", "spiel", "playlist"],
+    "tales": ["märchen", "geschichte"]
+  },
+  "yes": ["ja", "jo", "klar", "ok", "okay", "mach", "gerne", "bitte", "ja bitte", "genau", "alles klar"],
+  "no": ["nein", "nee", "nein danke", "nicht", "abbrechen", "stopp", "lass es", "jetzt nicht", "nicht jetzt"],
+  "hands": {
+    "ask_first": "Frag zuerst nach: Sag, was du tun wirst, und frage ja oder nein. Rufe es nicht erneut auf, bis die Person geantwortet hat.",
+    "done": "Erledigt.",
+    "refused": "Gut, ich lasse es.",
+    "no_answer": "Das Gerät hat nicht geantwortet.",
+    "no_device": "Hier gibt es kein solches Gerät."
+  }
+}

@@ -398,15 +398,20 @@ impl Workshop {
         self.keep_card(&id, card, Some("made"))?;
         tracing::info!(target: "plugins", "workshop: {} asked to make {id} ({})", match by { By::Voice => "a station", By::Panel => "the panel" }, kind.word());
         let key = format!("workshop:make:{id}");
-        let mut phrases = agent::work(
-            dialog,
-            self.clone(),
-            &key,
-            &id,
-            &words,
-            agent::Work { by, rules: Some(BACKGROUND_RULES), install, told: None },
-            CancellationToken::new(),
-        );
+        // The home's first bitcoin widget is the welcome one: played, not left to the model (welcome.rs).
+        let mut phrases = if super::welcome::wanted(self, &words, kind) {
+            self.welcome(&id, &words, by, &title)
+        } else {
+            agent::work(
+                dialog,
+                self.clone(),
+                &key,
+                &id,
+                &words,
+                agent::Work { by, rules: Some(BACKGROUND_RULES), install, told: None },
+                CancellationToken::new(),
+            )
+        };
         tokio::spawn(async move {
             while let Some(phrase) = phrases.next().await {
                 if phrase.is_err() {

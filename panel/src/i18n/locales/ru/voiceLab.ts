@@ -100,6 +100,12 @@ export default {
     speaksYourVoiceSpeaker: 'Колонка говорит вашим голосом.',
     speaksYourVoiceVoice: 'DuoWave говорит вашим голосом.',
     restoreOld: 'Чтобы вернуть прежний, выберите его в «Настройки» → «Голос и слух».',
+    // A Turbo's window of a speaker hub (07.12): the voice is made and on at this computer, the speaker speaks it while
+    // it takes this computer's voice.
+    restoreOldComputer: 'Чтобы вернуть прежний, выберите его в «Этот компьютер» → «Модели и голоса на нём».',
+    hubVoiceAlice: 'Голос включён на этом компьютере. Колонка пока говорит голосом Алисы.',
+    hubVoiceNotGiven: 'Голос включён на этом компьютере. Колонка возьмёт его, когда компьютер начнёт давать ей голос: «Этот компьютер» → «Подключено и чем делится».',
+    hubVoiceUse: 'Говорить им на колонке',
     loadingModel: 'Загружаю модель голоса…',
     enableAnyway: 'Включить всё равно',
     enableVoice: 'Включить этот голос',

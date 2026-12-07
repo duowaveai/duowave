@@ -7,10 +7,12 @@
 //! now; otherwise it says why and records nothing. A night that left nothing behind is tidied away once a later night
 //! has done the work: the morning still sees a night that waited for its model, until one does better.
 //!
-//! The reflection (src/memory/reflect.rs) is the first and so far the only part. Later ones — vectors recounted after
-//! a model change, old things cleaned up, the station's memory copied to the computer — come each with its own switch.
+//! The reflection (src/memory/reflect.rs) is the first part, «Уроки работ» (work_lessons.rs) proposes the lessons of
+//! the work folders. Later ones (vectors recounted after a model change, old things cleaned up, the station's memory
+//! copied to the computer) come each with its own switch.
 
 pub mod controller;
+pub mod work_lessons;
 
 use std::collections::BTreeMap;
 use std::panic::AssertUnwindSafe;
@@ -137,6 +139,12 @@ pub trait SleepPart: Send + Sync {
     fn details(&self, run_id: &str) -> serde_json::Value;
     /// Undoes what it did in a night; how many changes went back.
     fn roll_back(&self, run_id: &str, actor: &Principal) -> Result<usize, String>;
+    /// Its own switch in the sleep's settings (`PUT /api/v1/sleep` with `parts`). A part switched elsewhere (the
+    /// reflection, in the memory's settings) says so.
+    fn switch(&self, on: bool, actor: Option<Actor>) -> Result<(), String> {
+        let _ = (on, actor);
+        Err(crate::tr!("Эту часть сна включают в её настройках."))
+    }
 }
 
 // ───────── Nights ─────────
@@ -263,6 +271,16 @@ impl SleepService {
             return Err(ApiError::bad_request(crate::tr!("Время — ЧЧ:ММ, например 04:00.")));
         }
         self.settings.set(&SLEEP_TIME, &text.to_string(), actor)
+    }
+
+    /// A part's own switch: on or off from the next night.
+    pub fn switch(&self, id: &str, on: bool, actor: Option<Actor>) -> Result<(), ApiError> {
+        let part = self
+            .parts()
+            .into_iter()
+            .find(|part| part.id() == id)
+            .ok_or_else(|| ApiError::not_found(crate::tr!("Такой части сна нет.")))?;
+        part.switch(on, actor).map_err(ApiError::bad_request)
     }
 
     pub fn running(&self) -> Option<String> {
@@ -419,7 +437,7 @@ impl SleepService {
             let can = if part.enabled() {
                 part.work().and_then(|()| part.ready())
             } else {
-                Err(crate::tr!("{part} выключена.", part = part.title()))
+                Err(crate::tr!("Часть «{part}» выключена.", part = part.title()))
             };
             match can {
                 Ok(()) => return Ok(()),
@@ -816,7 +834,7 @@ mod tests {
     async fn the_button_says_why_it_cannot_and_records_no_night() {
         let off = sleep(Fake::new(false, true, vec![PartState::Done]));
         assert!(off.run_now(&admin()).is_err());
-        assert_eq!(off.view().why_not.as_deref(), Some("Проба выключена."));
+        assert_eq!(off.view().why_not.as_deref(), Some("Часть «Проба» выключена."));
         let idle = sleep(Fake::new(true, false, vec![PartState::Done]));
         assert_eq!(idle.view().why_not.as_deref(), Some("Нечего делать."));
         let part = Fake::new(true, true, vec![PartState::Done]);

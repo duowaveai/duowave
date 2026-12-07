@@ -4,7 +4,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { problemOf, talk } from '../api';
+import { problemOf, talk, type TalkTurn } from '../api';
 import { letGoShown, type Taken } from './attach';
 import { noteTalkChange, onPhone } from './state';
 
@@ -49,7 +49,9 @@ export function sendLine(text: string, thread?: string, taken?: Taken): void {
         pending = [...pending];
         tell();
     };
-    talk({ text, via: 'text', thread, from: onPhone() ? 'phone' : undefined, files: files?.files, given: files?.given.length ? files.given : undefined }, (event) => {
+    // In the hub's window on a second computer the line goes to the hub alone (`hubOnly`, api.ts `homeFetch`).
+    const turn: TalkTurn = { text, via: 'text', thread, from: onPhone() ? 'phone' : undefined, files: files?.files, given: files?.given.length ? files.given : undefined };
+    talk(turn, (event) => {
         if (event.type === 'phrase') change((item) => (item.answer = item.answer ? `${item.answer} ${event.text}` : event.text));
         if (event.type === 'done') {
             change((item) => {
@@ -60,7 +62,7 @@ export function sendLine(text: string, thread?: string, taken?: Taken): void {
             window.setTimeout(() => drop(item), KEEP_MS);
         }
         if (event.type === 'error') change((item) => ((item.state = 'failed'), (item.error = event.message)));
-    }).catch((error) => change((item) => ((item.state = 'failed'), (item.error = problemOf(error)))));
+    }, undefined, true).catch((error) => change((item) => ((item.state = 'failed'), (item.error = problemOf(error)))));
 }
 
 /** Набранное в этот чат, что шлюз ещё не записал. */

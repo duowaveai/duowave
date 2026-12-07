@@ -30,6 +30,9 @@ pub struct PromptItem {
     pub mentions: i64,
     pub updated_at: DateTime<Utc>,
     pub layer: PromptLayer,
+    /// A model guessed it and no person confirmed it (docs/plans/course-and-lessons.md, section 2): the prompt says it
+    /// as a guess, «похоже, …», and the assistant does not tell it as a fact.
+    pub guessed: bool,
 }
 
 /// The wake-up: pinned first, then by importance, freshness and how often it came up; stops at either cap.
@@ -73,6 +76,69 @@ pub struct Writing {
     pub recall: bool,
 }
 
+/// Small words a sentence starts with that go lower case after «похоже, » / "it seems ": a name keeps its capital.
+const LOWER_STARTS: &[&str] = &[
+    "the",
+    "a",
+    "an",
+    "there",
+    "they",
+    "we",
+    "every",
+    "on",
+    "in",
+    "at",
+    "for",
+    "his",
+    "her",
+    "their",
+    "our",
+    "this",
+    "по",
+    "на",
+    "во",
+    "со",
+    "за",
+    "до",
+    "из",
+    "от",
+    "мы",
+    "он",
+    "она",
+    "они",
+    "все",
+    "каждый",
+    "каждую",
+    "каждое",
+    "дома",
+    "дом",
+    "в",
+    "у",
+    "с",
+    "к",
+    "о",
+    "об",
+    "и",
+    "а",
+    "не",
+];
+
+/// A guessed record as a guess: «похоже, у Маши аллергия», "it seems the cat sleeps on the sofa".
+pub fn as_guess(lang: Lang, said: &str) -> String {
+    let first = said.split_whitespace().next().unwrap_or_default();
+    let lower = LOWER_STARTS.contains(&first.to_lowercase().trim_matches(|c: char| !c.is_alphanumeric()));
+    let said = if lower {
+        let mut chars = said.chars();
+        chars.next().map(|c| c.to_lowercase().chain(chars).collect::<String>()).unwrap_or_default()
+    } else {
+        said.to_string()
+    };
+    match lang {
+        Lang::En => format!("it seems {said}"),
+        _ => format!("похоже, {said}"),
+    }
+}
+
 /// The memory's block for the system prompt, in the household's language. Empty when there is nothing to say.
 pub fn render(lang: Lang, items: &[PromptItem], writing: Writing) -> String {
     let mut out = String::new();
@@ -83,8 +149,19 @@ pub fn render(lang: Lang, items: &[PromptItem], writing: Writing) -> String {
         });
         for item in items {
             out.push_str("- ");
-            out.push_str(item.text.trim().trim_end_matches('.'));
+            let said = item.text.trim().trim_end_matches('.');
+            if item.guessed {
+                out.push_str(&as_guess(lang, said));
+            } else {
+                out.push_str(said);
+            }
             out.push_str(".\n");
+        }
+        if items.iter().any(|item| item.guessed) {
+            out.push_str(match lang {
+                Lang::En => "Lines with «it seems» are guesses nobody confirmed: don't say them as facts.\n",
+                _ => "Строки с «похоже» — догадки, их никто не подтвердил: не говори их как факт.\n",
+            });
         }
     }
     let rules = match (lang, writing.remember, writing.in_passing) {
@@ -147,6 +224,7 @@ mod tests {
             mentions: 0,
             updated_at: Utc.with_ymd_and_hms(2026, 11, day, 12, 0, 0).unwrap(),
             layer: PromptLayer::Home,
+            guessed: false,
         }
     }
 
@@ -185,6 +263,22 @@ mod tests {
         let en = render(Lang::En, &items, Writing { remember: true, in_passing: false, recall: true });
         assert!(en.starts_with("What you know for sure"));
         assert!(en.contains("only when someone asks"));
+    }
+
+    #[test]
+    fn says_a_guess_as_a_guess() {
+        let mut items =
+            vec![item("a", "У Маши аллергия на орехи.", true, 0, 1), item("b", "Маша любит кофе", false, 0, 2)];
+        items[1].guessed = true;
+        let ru = render(Lang::Ru, &items, Writing { remember: false, in_passing: false, recall: false });
+        assert!(ru.contains("- У Маши аллергия на орехи.\n"), "{ru}");
+        assert!(ru.contains("- похоже, Маша любит кофе.\n"), "{ru}");
+        assert!(ru.contains("не говори их как факт"), "{ru}");
+        assert_eq!(as_guess(Lang::Ru, "У Пети кружок по средам"), "похоже, у Пети кружок по средам");
+        assert_eq!(as_guess(Lang::En, "The cat sleeps on the sofa"), "it seems the cat sleeps on the sofa");
+        assert_eq!(as_guess(Lang::En, "Masha likes coffee"), "it seems Masha likes coffee");
+        let plain = render(Lang::Ru, &items[..1], Writing { remember: false, in_passing: false, recall: false });
+        assert!(!plain.contains("догадки"), "no word about guesses without one: {plain}");
     }
 
     #[test]

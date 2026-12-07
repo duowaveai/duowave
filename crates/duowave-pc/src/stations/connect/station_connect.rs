@@ -35,6 +35,8 @@ pub trait Stations: Send + Sync {
     /// The station (any status) whose last address is this one.
     fn device_for_address(&self, address: &str) -> Option<String>;
     fn expect(&self, address: &str, ms: u64);
+    /// The station out of the list, whatever its status: «Убрать из дома» once DuoWave is off it. Gone already: nothing.
+    fn forget(&self, device: &str, actor: Option<Actor>);
 }
 
 impl Stations for StationsService {
@@ -46,6 +48,9 @@ impl Stations for StationsService {
     }
     fn expect(&self, address: &str, ms: u64) {
         StationsService::expect(self, address, ms)
+    }
+    fn forget(&self, device: &str, actor: Option<Actor>) {
+        let _ = StationsService::remove(self, device, actor);
     }
 }
 
@@ -1478,6 +1483,9 @@ mod tests {
         }
         fn expect(&self, address: &str, _ms: u64) {
             self.expected.lock().unwrap().push(address.to_string());
+        }
+        fn forget(&self, device: &str, _actor: Option<Actor>) {
+            self.records.lock().unwrap().remove(device);
         }
     }
 

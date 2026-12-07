@@ -14,6 +14,7 @@ use super::player::{MediaPlayer, OUR_AUDIO_PLAY_VERIFIED};
 use super::sources::MediaSources;
 use crate::ear::Command;
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands::say;
 use crate::skills::js;
 use crate::skills::own::playback_skill::{PlayerAction, PlayerControl};
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill, PhraseStream};
@@ -21,7 +22,7 @@ use crate::skills::text::normalize;
 use crate::utils::time::now_ms;
 
 /// Writes a tale as phrases for speech: the model, with a prompt for telling stories.
-pub type TaleWriter = Arc<dyn Fn(Option<String>, CancellationToken) -> PhraseStream + Send + Sync>;
+pub type TaleWriter = Arc<dyn Fn(Option<String>, String, CancellationToken) -> PhraseStream + Send + Sync>;
 
 /// Radio from the radio sources — our station list, a plugin's catalog: each station's own stream, as Yandex plays
 /// radio.
@@ -39,10 +40,10 @@ impl RadioSkill {
         let query = js::string_param(&intent.params, "station").map(str::to_string);
         let base = context.media_base_url.clone();
         let Some((source, found)) = self.sources.find(MediaKind::Radio, query, base.clone()).await else {
-            return Ok(Outcome::speech("Не нашла такую станцию."));
+            return Ok(Outcome::speech(say(&context.language, "media.no_station", &[])));
         };
         let Some(first) = found.into_iter().next() else {
-            return Ok(Outcome::speech("Не нашла такую станцию."));
+            return Ok(Outcome::speech(say(&context.language, "media.no_station", &[])));
         };
         // The rest of that source's list after the match: "дальше" switches the station.
         let all = source.search(None, base).await;
@@ -102,7 +103,7 @@ impl MusicSkill {
                 .filter(|item| liked.contains(&item.id))
                 .collect();
             if items.is_empty() {
-                return Ok(Outcome::speech("В любимом пока пусто. Скажите «мне нравится», когда играет песня."));
+                return Ok(Outcome::speech(say(&context.language, "media.no_favorites", &[])));
             }
         } else if let (None, Some(favorites)) = (query.as_ref().filter(|query| !query.is_empty()), &self.favorites) {
             // Asked for anything: what was disliked stays out; asked by name, it plays.
@@ -112,17 +113,20 @@ impl MusicSkill {
         if items.is_empty() {
             let Some(query) = query.filter(|query| !query.is_empty()) else {
                 // Nothing of one's own: Yandex plays music, when it is there.
-                return Ok(Outcome { to_yandex: true, ..Outcome::speech("Музыки пока нет.") });
+                return Ok(Outcome {
+                    to_yandex: true,
+                    ..Outcome::speech(say(&context.language, "media.no_music", &[]))
+                });
             };
             // Not in one's own music, but asked by mood or genre («что-нибудь спокойное»): the radio may have it.
             let radio = self.sources.find(MediaKind::Radio, Some(query.clone()), context.media_base_url.clone()).await;
             if let Some((_, stations)) = radio.filter(|(_, stations)| !stations.is_empty()) {
                 let title = stations[0].title.clone();
                 let mut outcome = Outcome::commands(self.player.play(&context.device_tag, stations, 0, 0));
-                outcome.speech = Some(format!("В своей музыке не нашла — включаю радио «{title}»."));
+                outcome.speech = Some(say(&context.language, "media.radio_instead", &[("title", &title)]));
                 return Ok(outcome);
             }
-            return Ok(Outcome::speech(format!("Не нашла «{query}».")));
+            return Ok(Outcome::speech(say(&context.language, "media.not_found", &[("query", &query)])));
         }
         items.truncate(50);
         Ok(Outcome::commands(self.player.play(&context.device_tag, items, 0, 0)))
@@ -200,17 +204,17 @@ impl TalesSkill {
             }
             if audiobook {
                 return Ok(Outcome::speech(match topic.filter(|topic| !topic.is_empty()) {
-                    Some(topic) => format!("Не нашла аудиокнигу «{topic}»."),
-                    None => "Аудиокниг пока нет.".into(),
+                    Some(topic) => say(&context.language, "media.no_audiobook", &[("topic", &topic)]),
+                    None => say(&context.language, "media.no_audiobooks", &[]),
                 }));
             }
         }
         let Some(writer) = self.writer.as_ref().filter(|_| (self.writing)()) else {
-            return Ok(Outcome::speech("Сказок пока нет."));
+            return Ok(Outcome::speech(say(&context.language, "media.no_tales", &[])));
         };
         let record = self.generated_dir.join(format!("{}.ogg", slug(topic.as_deref())));
         Ok(Outcome {
-            phrases: Some(writer(topic, context.cancel.clone())),
+            phrases: Some(writer(topic, context.language.clone(), context.cancel.clone())),
             record_audio: Some(record),
             ..Outcome::default()
         })
@@ -252,34 +256,35 @@ impl PlayerControl for MediaControl {
     fn rate(&self, liked: bool, context: &ExecutionContext) -> Option<Outcome> {
         let (item, _) = self.player.current(&context.device_tag)?;
         let favorites = self.favorites.as_ref()?;
+        let language = context.language.as_str();
         if item.r#type != "Track" {
-            return Some(Outcome::speech("Отмечать могу только песни."));
+            return Some(Outcome::speech(say(language, "media.only_songs", &[])));
         }
         let changed = favorites.rate(&item, liked, context.now);
         if liked {
-            return Some(Outcome::speech(if changed {
-                "Запомнила, добавлю в любимое."
-            } else {
-                "Эта песня уже в любимом."
-            }));
+            return Some(Outcome::speech(say(
+                language,
+                if changed { "media.liked" } else { "media.already_liked" },
+                &[],
+            )));
         }
         // A dislike skips it too, as on Alice; at the end of the queue the music stops.
         let next = self.player.step(&context.device_tag, 1, 0);
         if next.is_none() {
             self.player.stopping(&context.device_tag, now_ms());
         }
-        Some(Outcome::said("Хорошо, больше не поставлю.", next.unwrap_or_else(|| vec![Command::StopPlayer])))
+        Some(Outcome::said(say(language, "media.disliked", &[]), next.unwrap_or_else(|| vec![Command::StopPlayer])))
     }
 
-    fn describe(&self, device_tag: &str) -> Option<String> {
+    fn describe(&self, device_tag: &str, language: &str) -> Option<String> {
         let (item, _) = self.player.current(device_tag)?;
         let title = item.title.trim();
         if title.is_empty() {
             return None;
         }
         Some(match item.subtitle.as_deref().map(str::trim).filter(|who| !who.is_empty()) {
-            Some(who) => format!("Сейчас играет «{title}», {who}."),
-            None => format!("Сейчас играет «{title}»."),
+            Some(who) => say(language, "media.playing_by", &[("title", title), ("who", who)]),
+            None => say(language, "media.playing", &[("title", title)]),
         })
     }
 
@@ -316,11 +321,11 @@ impl PlayerControl for MediaControl {
                 let delta = if action == PlayerAction::Next { 1 } else { -1 };
                 Some(match self.player.step(device, delta, 0) {
                     Some(directives) => Outcome::commands(directives),
-                    None => Outcome::speech(if action == PlayerAction::Next {
-                        "Это было последнее."
-                    } else {
-                        "Это первое."
-                    }),
+                    None => Outcome::speech(say(
+                        &context.language,
+                        if action == PlayerAction::Next { "media.last" } else { "media.first" },
+                        &[],
+                    )),
                 })
             }
         }
@@ -426,7 +431,7 @@ mod tests {
         let queue: Vec<String> = player.current("h:test").unwrap().1.queue.into_iter().map(|item| item.id).collect();
         assert_eq!(queue, ["studio21", "jazz"]);
         let missing = skill.execute(&intent(CapabilityName::Radio, json!({"station": "нет такой"})), &context()).await;
-        assert_eq!(missing.unwrap().speech.as_deref(), Some("Не нашла такую станцию."));
+        assert_eq!(missing.unwrap().speech.as_deref(), Some("Такой станции не нашлось."));
     }
 
     #[tokio::test]
@@ -457,14 +462,14 @@ mod tests {
         assert_eq!(payload(&next[0])["stream"]["id"], state.queue[1].id.as_str());
         assert!(player.on_event("h:test", PlayerEvent::Finished, "an old play", now_ms()).is_none());
 
-        // Not in one's own music: the radio, when it has it; else «не нашла».
+        // Not in one's own music: the radio, when it has it; else «ничего не нашлось».
         let both = MediaSources::new(vec![content.music(), content.radio()]);
         let skill = MusicSkill::new(both, player.clone(), None);
         let jazz = skill.execute(&intent(CapabilityName::Music, json!({"query": "джаз"})), &context()).await.unwrap();
         assert_eq!(playing(&jazz), "jazz");
-        assert_eq!(jazz.speech.as_deref(), Some("В своей музыке не нашла — включаю радио «Джаз ФМ»."));
+        assert_eq!(jazz.speech.as_deref(), Some("В своей музыке такого нет. Включаю радио «Джаз ФМ»."));
         let none = skill.execute(&intent(CapabilityName::Music, json!({"query": "опера"})), &context()).await.unwrap();
-        assert_eq!(none.speech.as_deref(), Some("Не нашла «опера»."));
+        assert_eq!(none.speech.as_deref(), Some("По запросу «опера» ничего не нашлось."));
         assert!(!none.to_yandex, "asked by name and not found: said so");
 
         // Nothing of one's own at all: Yandex plays music when it is up (docs/plans/speaker-alone.md, stage 2).
@@ -547,7 +552,7 @@ mod tests {
         let empty = skill.execute(&play(json!({"favorites": true})), &context()).await.unwrap();
         assert!(empty.speech.unwrap().starts_with("В любимом пока пусто"));
         let first = playing(&skill.execute(&play(json!({"query": "группа крови"})), &context()).await.unwrap());
-        assert_eq!(control.rate(true, &context()).unwrap().speech.as_deref(), Some("Запомнила, добавлю в любимое."));
+        assert_eq!(control.rate(true, &context()).unwrap().speech.as_deref(), Some("Добавлено в любимое."));
         assert_eq!(control.rate(true, &context()).unwrap().speech.as_deref(), Some("Эта песня уже в любимом."));
         assert_eq!(playing(&skill.execute(&play(json!({"favorites": true})), &context()).await.unwrap()), first);
 
@@ -581,7 +586,7 @@ mod tests {
         let content = Content::new();
         let shelf =
             Content::sources(Arc::new(FolderLibrary::new(content.dir.path().to_path_buf(), "tales", "FairyTale")));
-        let writer: TaleWriter = Arc::new(|topic, _cancel| {
+        let writer: TaleWriter = Arc::new(|topic, _language, _cancel| {
             futures::StreamExt::boxed(futures::stream::iter([Ok(format!("Жил-был {}.", topic.unwrap_or_default()))]))
         });
         let generated = content.dir.path().join("tales/generated");
@@ -602,9 +607,101 @@ mod tests {
         let book = Intent { action: "audiobook".into(), ..tale };
         assert_eq!(
             skill.execute(&book, &context()).await.unwrap().speech.as_deref(),
-            Some("Не нашла аудиокнигу «Ёжика!».")
+            Some("Аудиокниги «Ёжика!» не нашлось.")
         );
         assert_eq!(slug(None), "любая");
         assert_eq!(slug(Some("!!!")), "skazka");
+    }
+
+    fn english() -> ExecutionContext {
+        let mut context = context();
+        context.language = "en".into();
+        context
+    }
+
+    /// A phrase in English is answered in English: the skills' own lines, the names of stations and tracks as they are.
+    #[tokio::test]
+    async fn answers_a_phrase_in_english_in_english() {
+        let content = Content::new();
+        let player = Arc::new(MediaPlayer::new());
+        let radio = RadioSkill::new(Content::sources(content.radio()), player.clone());
+        let missing =
+            radio.execute(&intent(CapabilityName::Radio, json!({"station": "nothing like it"})), &english()).await;
+        assert_eq!(missing.unwrap().speech.as_deref(), Some("I couldn't find that station."));
+
+        let both = MediaSources::new(vec![content.music(), content.radio()]);
+        let music = MusicSkill::new(both, player.clone(), None);
+        let jazz = music.execute(&intent(CapabilityName::Music, json!({"query": "джаз"})), &english()).await.unwrap();
+        assert_eq!(jazz.speech.as_deref(), Some("That's not in your music. Playing the radio station “Джаз ФМ”."));
+        let none = music.execute(&intent(CapabilityName::Music, json!({"query": "opera"})), &english()).await.unwrap();
+        assert_eq!(none.speech.as_deref(), Some("I couldn't find “opera”."));
+        let nothing = MusicSkill::new(MediaSources::new(Vec::new()), player.clone(), None);
+        let empty = nothing.execute(&intent(CapabilityName::Music, json!({})), &english()).await.unwrap();
+        assert_eq!(empty.speech.as_deref(), Some("There's no music yet."));
+
+        let favorites = favorites();
+        let control = MediaControl::new(player.clone(), Some(favorites.clone()));
+        let music = MusicSkill::new(Content::sources(content.music()), player.clone(), Some(favorites));
+        let liked =
+            music.execute(&intent(CapabilityName::Music, json!({"favorites": true})), &english()).await.unwrap();
+        assert_eq!(
+            liked.speech.as_deref(),
+            Some("Your favorites are empty for now. Say “I like this song” while a song is playing.")
+        );
+        music.execute(&intent(CapabilityName::Music, json!({"query": "кино"})), &english()).await.unwrap();
+        let said = |outcome: Option<Outcome>| outcome.and_then(|outcome| outcome.speech);
+        assert_eq!(said(control.rate(true, &english())).as_deref(), Some("Added to favorites."));
+        assert_eq!(said(control.rate(true, &english())).as_deref(), Some("This song is already in your favorites."));
+        assert_eq!(
+            said(control.control(PlayerAction::Previous, &english())).as_deref(),
+            Some("This is the first one.")
+        );
+        assert_eq!(said(control.rate(false, &english())).as_deref(), Some("OK, I won't play it again."));
+        assert_eq!(said(control.control(PlayerAction::Next, &english())).as_deref(), Some("That was the last one."));
+        player.play("h:test", content.radio().search(Some("джаз".into()), None).await, 0, 0);
+        assert_eq!(said(control.rate(true, &english())).as_deref(), Some("I can only rate songs."));
+
+        let shelf =
+            Content::sources(Arc::new(FolderLibrary::new(content.dir.path().to_path_buf(), "tales", "FairyTale")));
+        let generated = content.dir.path().join("tales/generated");
+        let tales = TalesSkill::new(shelf, Arc::new(MediaPlayer::new()), generated, None, None);
+        let book = Intent {
+            capability: CapabilityName::Tales,
+            action: "audiobook".into(),
+            params: json!({"topic": "Peter Pan"}).as_object().cloned().unwrap(),
+        };
+        let said = |outcome: anyhow::Result<Outcome>| outcome.unwrap().speech;
+        assert_eq!(
+            said(tales.execute(&book, &english()).await).as_deref(),
+            Some("I couldn't find the audiobook “Peter Pan”.")
+        );
+        let any_book = Intent { params: serde_json::Map::new(), ..book.clone() };
+        assert_eq!(said(tales.execute(&any_book, &english()).await).as_deref(), Some("There are no audiobooks yet."));
+        let tale = Intent { action: "tell".into(), ..book };
+        assert_eq!(said(tales.execute(&tale, &english()).await).as_deref(), Some("There are no fairy tales yet."));
+    }
+
+    /// «Что играет» reaches `describe` with no phrase: the title and who are said in the household's language.
+    #[tokio::test]
+    async fn says_what_plays_in_the_households_language() {
+        let player = Arc::new(MediaPlayer::new());
+        let control = MediaControl::new(player.clone(), None);
+        let mut track = crate::skills::media::media_types::MediaItem {
+            id: "music/a.mp3".into(),
+            title: "Группа крови".into(),
+            url: "http://gateway.local/media/music/a.mp3".into(),
+            format: "MP3".into(),
+            codec: None,
+            r#type: "Track".into(),
+            subtitle: Some("Кино".into()),
+            image_url: None,
+            duration_ms: None,
+        };
+        player.play("h:test", vec![track.clone()], 0, 0);
+        assert_eq!(control.describe("h:test", "ru").as_deref(), Some("Сейчас играет «Группа крови», Кино."));
+        track.subtitle = None;
+        player.play("h:test", vec![track], 0, 0);
+        assert_eq!(control.describe("h:test", "ru").as_deref(), Some("Сейчас играет «Группа крови»."));
+        assert_eq!(control.describe("h:other", "ru"), None);
     }
 }

@@ -26,11 +26,13 @@ export default {
 
     languageTitle: 'Язык',
     languageLabel: 'Язык пульта',
-    languageWhere: 'пульт и приложения',
-    householdFollows: 'Это и язык дома: на нём говорят приложения, расписания и уведомления.',
-    householdOnlyAdmin: 'Язык пульта в этом браузере. Язык дома для приложений и уведомлений меняет администратор.',
-    householdDiffers: (name: string) => `Язык дома: ${name}. На нём говорят приложения, расписания и уведомления.`,
-    makeHousehold: (name: string) => `Сделать языком дома: ${name}`,
+    languageWhere: 'пульт и речь дома',
+    panelLanguageAbout: 'Только этот пульт, в этом браузере.',
+    speechLabel: 'Язык речи дома',
+    speechAbout:
+        'На нём DuoWave отвечает, когда язык фразы не ясен. На нём же говорят приложения, расписания и уведомления. Фразу на другом языке из списка DuoWave поймёт и ответит на её языке.',
+    speechOnlyAdmin: (name: string) => `Язык речи дома: ${name}. Меняет администратор.`,
+    speechUnset: 'Не выбран',
 
     roleAdmin: 'Администратор',
     roleMember: 'Домашний',

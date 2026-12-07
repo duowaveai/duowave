@@ -7,7 +7,7 @@
 //! «Голос»; the gateway (`duowave`) passes its modules on under their own names.
 
 // The floors below under their own names, as the gateway passes them: `crate::core`, `crate::speech` read as they did.
-pub use duowave_base::{config, core, locale, operations, platform, secrets, settings, storage, utils};
+pub use duowave_base::{config, core, course, locale, operations, platform, secrets, settings, storage, utils};
 pub use duowave_base::{route_needs, tr, ApiError, VERSION};
 pub use duowave_door::door;
 pub use duowave_search::search;
@@ -17,11 +17,14 @@ pub use duowave_voice::{ear, models, speech, voice_lab};
 pub mod characters;
 /// The one clock for everything that wakes by time, and its tools (docs/plans/always-on.md, section 4).
 pub mod clock;
+pub mod courses;
 pub mod dialog;
 /// «Распределитель»: who takes a task and how (docs/plans/always-on.md, section 6).
 pub mod dispatch;
 /// The inbox of events that want a turn and its worker (docs/plans/always-on.md, sections 1–3).
 pub mod inbox;
+/// The language packs this floor reads, and the check of a pack file (docs/plans/multilingual-speech.md).
+pub mod language_packs;
 pub mod memory;
 pub mod oauth;
 /// Everything that wants to reach a person, rules A and the judge (docs/plans/always-on.md, section 5).

@@ -88,6 +88,45 @@ pub const WORK_FOLDERS: SettingDefinition<Vec<WorkFolder>> = SettingDefinition {
     },
 };
 
+/// The watch rules switched off, by their ids (src/works/watch, docs/plans/course-and-lessons.md, section 5): every
+/// built-in rule is on until the admin switches it off. The computer's own: works run here.
+pub const WORKS_WATCH_OFF: SettingDefinition<Vec<String>> = SettingDefinition {
+    key: "works_watch_off",
+    scope: SettingScope::Global,
+    description: "Выключенные правила присмотра за работами",
+    sensitive: false,
+    parse: crate::core::settings::as_string_list,
+};
+
+/// How much of an event the export sends (src/works/export.rs): `course` — kinds, times, systems, models, tokens and
+/// outcomes, no texts and no commands; `texts` — the events' lines and the commands too.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportLevel {
+    #[default]
+    Course,
+    Texts,
+}
+
+/// The event log's export as OpenTelemetry logs (src/works/export.rs, docs/plans/course-and-lessons.md, section 6):
+/// off by default; the address the admin entered (an OTLP/HTTP collector, `/v1/logs` added when missing) and the
+/// level. The computer's own: the export runs only on a computer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WorksExport {
+    pub on: bool,
+    pub url: String,
+    pub level: ExportLevel,
+}
+
+pub const WORKS_EXPORT: SettingDefinition<WorksExport> = SettingDefinition {
+    key: "works_export",
+    scope: SettingScope::Global,
+    description: "Выгрузка событий в OpenTelemetry",
+    sensitive: false,
+    parse: |value| serde_json::from_value(value.clone()).ok(),
+};
+
 /// Where Claude Code's program is, when not on the search path (src/works/harness/claude_code.rs). Local.
 pub const HARNESS_CLAUDE_PATH: SettingDefinition<String> = SettingDefinition {
     key: "harness_claude_path",

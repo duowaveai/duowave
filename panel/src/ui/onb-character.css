@@ -120,3 +120,30 @@
     .onb .onb-ch { gap: 10px; padding-top: 2px; padding-bottom: 2px; }
     .onb .onb-ch-grid { gap: 8px; }
 }
+
+/* ─── Cards, 07.12 (owner): the picture fills the card's width with no words on it; name and «Установить» or the
+   choice circle on one row; the description under it, three lines at most; «Послушать» at the bottom, so cards in a
+   row line up. While loading — grey cards of the same size. ─── */
+.onb .onb-ch .pcard { gap: 12px; padding: 10px 10px 12px; height: 100%; box-sizing: border-box; }
+.onb .onb-ch .pcard-pick { width: 100%; flex: 1 1 auto; gap: 8px; }
+.onb .onb-ch .face { width: 100%; height: auto; aspect-ratio: 16 / 9; box-sizing: border-box; flex: none; justify-content: center; align-items: center; }
+.onb .onb-ch .face .onb-ch-img { object-position: center 30%; }
+.onb .onb-ch .face.onb-ch-has-img::after { content: none; }
+.onb .onb-ch .face.face-divi { justify-content: center; align-items: center; }
+.onb .onb-ch-mark { top: 50%; right: auto; left: 50%; transform: translate(-50%, -50%); width: 56px; height: 56px; }
+.onb .onb-ch-letter { font: 300 56px/1 var(--font-display); letter-spacing: -.03em; opacity: .9; }
+.onb .onb-ch .pcard-name { gap: 10px; padding: 2px 4px 0; min-width: 0; }
+.onb .onb-ch-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.onb .onb-ch .pcard-name .radio,
+.onb .onb-ch-get { flex: none; }
+.onb .onb-ch .pcard-about { min-height: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.onb .onb-ch .listen { margin: 0 4px; }
+.onb .onb-ch-ghost { pointer-events: none; }
+.onb .onb-ch-ghost .face { background: var(--track); animation: onb-pulse 1.4s ease-in-out infinite; }
+.onb .onb-ch-ghost-line { display: block; height: 12px; margin: 0 4px; border-radius: 6px; background: var(--track); animation: onb-pulse 1.4s ease-in-out infinite; }
+.onb .onb-ch-ghost-line.is-short { width: 60%; }
+@media (max-width: 760px) {
+    .onb .onb-ch .face { height: auto; }
+    .onb .onb-ch-mark { width: 40px; height: 40px; top: 50%; right: auto; }
+    .onb .onb-ch-letter { font-size: 40px; }
+}

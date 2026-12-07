@@ -66,7 +66,7 @@ import { useVoiceAction } from './voice/phrases';
 import { onTextToStation } from './voice/strip';
 import { ViaRefused } from './shell/station-window';
 import { leaving, mayLeave } from './shell/leave';
-import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, WINDOW } from './via';
+import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, VIA_LINK, WINDOW } from './via';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
 import { goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
@@ -274,7 +274,7 @@ export function App() {
         // Работы разговора: «Готово…» на полосе и голосом компьютера, заметки на плитке (voice/works.ts).
         if (name === 'work.changed') noteWorkChange(subject, change);
         // Чат и проекты: строка в чате, проект завели или убрали, дело сдвинулось (chat/state.ts).
-        noteTalkChange(name);
+        noteTalkChange(name, change);
         // «Открой проекты» по клавише «Сказать» или колонке: пульт идёт в это место (shell/places.tsx).
         noteTalkPlace(name, subject);
         // «Показать» и «Открыть» в пилюле: окно открылось, пульт идёт в чат у карточки дела или туда, где окно инструмента.
@@ -613,8 +613,11 @@ export function App() {
     }, [auth, windowKey, onboardingOpen]);
     useLeaveWhenNotHelping();
     // A second computer (docs/plans/one-interface-devices.md, D7): the whole home through the pass, in the same shell.
-    // The chat and the projects are not open here yet («Разговор идёт на хабе»); it opens on «Приложения».
     const second = !!VIA || role.role === 'helper';
+    // Its «Чат» and «Проекты» are the hub's, through the pass, when the hub is a speaker (docs/plans/one-interface-later.md,
+    // item 1, variant А of 07.12): the talk is kept at the hub. A hub that is another computer (`link:`) and this
+    // computer's own panel of a Turbo (`?local`, the first steps) still say «Разговор идёт на хабе».
+    const hubChat = !!VIA && !VIA_LINK;
     // A speaker that hears for a hub, opened by its own address: its short page (one-interface-devices.md, D8).
     const earOf = useEarOf(VIA ? null : health);
     const linkTab = tabs[tabKey(section, opened.query)];
@@ -851,8 +854,9 @@ export function App() {
 
     // The one interface (docs/plans/one-interface.md): the character on top, the place, the dock.
     const desk = section === 'apps' && appsViewOf(link.tab) === 'desk';
-    // On a second computer «Чат» and «Проекты» say that the talk goes on at the hub (the owner's decision 5).
-    const onHub = second && (section === 'chat' || section === 'projects');
+    // On a second computer whose hub's chat does not come through the pass, «Чат» and «Проекты» say that the talk goes on
+    // at the hub (the owner's decision 5).
+    const onHub = second && !hubChat && (section === 'chat' || section === 'projects');
     const talking = !onHub && (section === 'chat' || section === 'projects');
     const title =
         section === 'chat' ? tr.one.generalChat : section === 'settings' ? tr.one.settings : section === 'projects' ? tr.one.projects : (active?.title ?? '');

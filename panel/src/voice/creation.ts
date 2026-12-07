@@ -85,6 +85,10 @@ export function announceReady(
     work?: string,
 ): void {
     const face = draft.meta.kind;
+    // Not finished (the run's limits cut it, or it changed nothing): there is nothing to try on or to put on the desk —
+    // only «переделай», «в черновики», «не надо». On 06.12 «на стол» here put the untouched template (a counter) on the
+    // desk instead of «Курс биткоина» (owner, 07.12; the same as 16.11).
+    const unfinished = draft.meta.stage === 'unfinished';
     showStrip({
         kind: 'ready',
         work,
@@ -93,8 +97,12 @@ export function announceReady(
         chip: seconds ? { text: tr.voice.listenMore(seconds), tone: 'own' } : undefined,
         wait: seconds || undefined,
         chips: [
-            { label: tr.voice.chipFit, act: acts.fit },
-            { label: face === 'widget' ? tr.voice.chipDesk : face === 'theme' ? tr.voice.chipApply : tr.voice.chipEnable, act: acts.desk },
+            ...(unfinished
+                ? []
+                : [
+                      { label: tr.voice.chipFit, act: acts.fit },
+                      { label: face === 'widget' ? tr.voice.chipDesk : face === 'theme' ? tr.voice.chipApply : tr.voice.chipEnable, act: acts.desk },
+                  ]),
             { label: tr.voice.chipRedo, act: acts.redo },
             { label: tr.voice.chipPark, act: acts.park },
             { label: tr.voice.chipDrop, act: acts.drop },

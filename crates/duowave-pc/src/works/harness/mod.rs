@@ -19,6 +19,7 @@ use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 
+use crate::course::How;
 use crate::router::Tokens;
 
 /// What a tool call does: the Agent Client Protocol's kinds, which Claude Code's tools map onto.
@@ -127,10 +128,18 @@ pub enum Step {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         prompt: Option<String>,
     },
-    /// What the agent writes.
-    Says { text: String },
-    /// What it thinks, when it gives it (for some models a retelling, not word for word).
-    Thinks { text: String },
+    /// What the agent writes. `how`: how it is known, when the harness knows better than the kind's own (`how()`).
+    Says {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        how: Option<How>,
+    },
+    /// What it thinks, when it gives it (for some models a retelling, not word for word: `told`).
+    Thinks {
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        how: Option<How>,
+    },
     /// A tool call: what it does and on what, what came of it. The same `id` again — the call went on.
     Tool {
         id: String,
@@ -203,6 +212,38 @@ pub enum Step {
 }
 
 impl Step {
+    /// What the agent says, how it is known by default.
+    pub fn says(text: String) -> Step {
+        Step::Says { text, how: None }
+    }
+
+    /// What it thinks, how it is known by default.
+    pub fn thinks(text: String) -> Step {
+        Step::Thinks { text, how: None }
+    }
+
+    /// How the step is known (docs/plans/course-and-lessons.md, section 2): what the harness said for it, else the
+    /// kind's own, as course/kinds.rs says: what the agent writes, thinks, asks, its plan, spend and limit it tells
+    /// about itself; its tool calls, refusals, retries, the gateway's own steps and the ends the hub sees.
+    pub fn how(&self) -> How {
+        match self {
+            Step::Says { how: Some(how), .. } | Step::Thinks { how: Some(how), .. } => *how,
+            Step::Says { .. }
+            | Step::Thinks { .. }
+            | Step::Plan { .. }
+            | Step::Usage { .. }
+            | Step::Limit { .. }
+            | Step::Asks { .. } => How::Told,
+            Step::Begin { .. }
+            | Step::Tool { .. }
+            | Step::Retry { .. }
+            | Step::Denied { .. }
+            | Step::Chore { .. }
+            | Step::Cut
+            | Step::End { .. } => How::Seen,
+        }
+    }
+
     /// A failure worth «только ошибки»: a call that failed, a refusal, a retry, a limit, an end that went wrong.
     pub fn is_trouble(&self) -> bool {
         match self {
@@ -736,7 +777,7 @@ mod tests {
         assert_eq!(json["kind"], "execute");
         assert_eq!(json["state"], "failed");
         assert!(step.is_trouble());
-        assert!(!Step::Says { text: "ok".into() }.is_trouble());
+        assert!(!Step::says("ok".into()).is_trouble());
         let back: Step = serde_json::from_value(json).unwrap();
         assert_eq!(back, step);
         let end = serde_json::to_value(Step::End {

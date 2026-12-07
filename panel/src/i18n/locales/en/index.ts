@@ -89,6 +89,7 @@ import setHome from './setHome';
 import device from './device';
 import dictation from './dictation';
 import meetings from './meetings';
+import course from './course';
 
 const en: Translation<Messages> = {
     common,
@@ -178,6 +179,7 @@ const en: Translation<Messages> = {
     device,
     dictation,
     meetings,
+    course,
 };
 
 export default en;

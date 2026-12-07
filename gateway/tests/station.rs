@@ -419,6 +419,20 @@ async fn keeps_what_the_station_says_about_itself_and_lets_a_person_pick_only_wh
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_station_kept_out_loses_the_socket_it_holds_and_a_new_one_is_refused() {
+    // Live, 06.12: «Убрать» set the station blocked, and its open socket went on being answered for hours. Pairing as
+    // at home: the first station is trusted, the rest asked about («open» lets any in, a blocked one too).
+    let env = env_with(&[("STATION_PAIRING", "tofu")]).await;
+    let (station, _upstream) = env.connected_station("sync-out").await;
+    let device = fakes::encode_uri(env.get("/api/v1/stations").await[0]["device"].as_str().unwrap());
+    let (name, value) = bearer(&env.token);
+    let patch = env.gateway.patch(&format!("/api/v1/stations/{device}")).header(name, value);
+    message(patch.json(&json!({ "status": "blocked" })), StatusCode::OK).await;
+    fakes::until(3000, "the socket of the station kept out closes", || lock(&station.close_code).is_some()).await;
+    assert!(StationClient::connect(&env.url(), STATION_HEADERS).await.is_err(), "a new socket is refused");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn recognises_the_command_after_the_wake_word_and_answers_in_the_order_the_station_expects() {
     let env = env().await;
     let station = env.station(&[]).await;

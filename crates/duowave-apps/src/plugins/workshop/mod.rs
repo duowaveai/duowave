@@ -25,6 +25,7 @@ pub mod sandbox;
 /// The workshop's drafts as works of the talk (was talk/workshop.rs): the talk runs them through its `Executor`.
 pub mod talk_work;
 pub mod templates;
+pub mod welcome;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -388,9 +389,15 @@ impl Workshop {
     }
 
     /// The card the gateway keeps for a draft, if any.
+    /// A card kept as installed whose app is no longer on the desk reads as parked: the desk says where it is (07.12: a
+    /// removed «Hetzner» stayed «установлен» in the workshop and its chat card).
     pub fn kept_card(&self, id: &str) -> Option<DraftMeta> {
         let text = std::fs::read_to_string(self.cards_dir().join(format!("{id}.json"))).ok()?;
-        serde_json::from_str(&text).ok()
+        let card: DraftMeta = serde_json::from_str(&text).ok()?;
+        if card.stage == Stage::Installed && self.host.installed(id).is_none() {
+            return Some(DraftMeta { stage: Stage::Parked, ..card });
+        }
+        Some(card)
     }
 
     /// A draft's card: the one kept, or one read from what is known.

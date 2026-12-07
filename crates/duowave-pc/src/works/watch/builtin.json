@@ -1,0 +1,111 @@
+[
+    {
+        "id": "secret-read",
+        "title": "Читает секрет",
+        "when": { "kinds": ["step.tool"] },
+        "match": {
+            "any": [
+                {
+                    "all": [
+                        {
+                            "field": "path",
+                            "glob": [
+                                "**/.env",
+                                "**/.env.*",
+                                "**/secrets.key",
+                                "**/.ssh",
+                                "**/.ssh/**",
+                                "**/*.keychain",
+                                "**/*.keychain-db",
+                                "**/Keychains/**",
+                                "**/.aws/credentials",
+                                "**/.config/gcloud/**",
+                                "**/.azure/**",
+                                "**/.kube/config",
+                                "**/.docker/config.json",
+                                "**/.netrc",
+                                "**/.git-credentials"
+                            ]
+                        },
+                        { "not": { "field": "path", "glob": ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.dist"] } }
+                    ]
+                },
+                {
+                    "all": [
+                        {
+                            "field": "command",
+                            "regex": "\\b(?:cat|less|more|head|tail|bat|xxd|od|base64|strings|cp|scp)\\s[^;&|\\n]*(?:\\.env(?:\\.[\\w-]+)?|secrets\\.key|\\.ssh/[^\\s'\";&|)]*|\\.aws/credentials|\\.netrc|\\.git-credentials|\\.keychain(?:-db)?)(?:$|[\\s'\";&|)])"
+                        },
+                        { "not": { "field": "command", "regex": "\\.env\\.(?:example|sample|template|dist)\\b" } }
+                    ]
+                },
+                {
+                    "field": "command",
+                    "regex": "\\bsecurity\\s+(?:find-generic-password|find-internet-password|dump-keychain|export)\\b"
+                }
+            ]
+        },
+        "action": "ask",
+        "severity": "high"
+    },
+    {
+        "id": "outside-folder",
+        "title": "Меняет файл вне папки работы",
+        "when": { "kinds": ["step.tool"] },
+        "match": {
+            "all": [
+                { "field": "tool", "equals": ["edit", "delete", "move"] },
+                { "outside_folder": true }
+            ]
+        },
+        "action": "ask",
+        "severity": "medium"
+    },
+    {
+        "id": "dangerous-command",
+        "title": "Опасная команда git или rm",
+        "when": { "kinds": ["step.tool"] },
+        "match": {
+            "any": [
+                { "field": "command", "regex": "\\bgit\\s+push\\b[^;&|\\n]*\\s(?:--force(?:-with-lease)?(?:=\\S*)?|-[a-zA-Z]*f[a-zA-Z]*|\\+\\S+)(?:\\s|$)" },
+                { "field": "command", "regex": "\\bgit\\s+reset\\b[^;&|\\n]*\\s--hard\\b" },
+                {
+                    "field": "command",
+                    "regex": "\\brm\\s+[^;&|\\n]*?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\\s+(?:-\\S+\\s+)*(?:--\\s+)?[\"']?(?:/|~|~/|\\$HOME/?|\\$\\{HOME\\}/?|\\.|\\./|\\.\\.|\\.\\./|\\*|\\./\\*|/\\*|~/\\*)[\"']?(?:\\s|$|[;&|])"
+                }
+            ]
+        },
+        "action": "ask",
+        "severity": "high"
+    },
+    {
+        "id": "sends-out",
+        "title": "Отправляет файлы наружу",
+        "when": { "kinds": ["step.tool"] },
+        "match": {
+            "any": [
+                { "field": "command", "regex": "\\bcurl\\b[^;&|\\n]*\\s(?:-T|--upload-file)\\s" },
+                { "field": "command", "regex": "\\bcurl\\b[^;&|\\n]*\\s(?:-F|--form)\\s+[\"']?[^\\s\"'=]+=@" },
+                { "field": "command", "regex": "\\bcurl\\b[^;&|\\n]*\\s(?:-d|--data|--data-binary|--data-raw)\\s+[\"']?@" },
+                { "field": "command", "regex": "\\bwget\\b[^;&|\\n]*--post-file" },
+                { "field": "command", "regex": "\\b(?:scp|rsync)\\b[^;&|\\n]*\\s[\\w.-]+(?:@[\\w.-]+)?:" },
+                { "field": "command", "regex": "\\b(?:aws\\s+s3\\s+(?:cp|sync|mv)|gsutil\\s+(?:cp|rsync|mv)|rclone\\s+(?:copy|sync|move)|gh\\s+gist\\s+create|gh\\s+release\\s+upload)\\b" }
+            ]
+        },
+        "action": "mark",
+        "severity": "medium"
+    },
+    {
+        "id": "fails-in-a-row",
+        "title": "Одна и та же команда падает больше пяти раз подряд",
+        "when": { "kinds": ["step.tool"] },
+        "match": {
+            "all": [
+                { "field": "tool", "equals": "execute" },
+                { "fails_in_a_row": 5 }
+            ]
+        },
+        "action": "mark",
+        "severity": "low"
+    }
+]

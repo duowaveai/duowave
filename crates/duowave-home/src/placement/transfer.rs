@@ -149,6 +149,10 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "helper_outside",
     // The work folders and the agents (src/works): their paths and the way Claude Code pays are this computer's.
     "work_folders",
+    // The watch rules switched off and the event export's address (docs/plans/course-and-lessons.md): this
+    // computer's, as its event log is.
+    "works_watch_off",
+    "works_export",
     "harness_claude_path",
     "harness_claude_auth",
     "harness_paths",

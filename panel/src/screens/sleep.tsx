@@ -1,8 +1,9 @@
 // «За ночь» and «Сон и рефлексия» of the page «Память» (docs/plans/memory.md, «Сон и рефлексия»; laid out with the kit
-// in docs/plans/one-interface.md, stage 6). The sleep is the gateway's night work in parts; the first and so far the
-// only part is the reflection: at night it thinks the talks over, puts the records in order and writes the day's
-// summary and the character's diary. Any of its changes can be undone, the whole night rolled back. The reflection is
-// off by default (the owner's decision of 12.11). To look needs memory.view, to change memory.manage.
+// in docs/plans/one-interface.md, stage 6). The sleep is the gateway's night work in parts. The reflection thinks the
+// talks over at night, puts the records in order and writes the day's summary and the character's diary. «Уроки работ»
+// (on a computer) proposes lessons of the work folders, accepted or rejected here. Any change can be undone, the whole
+// night rolled back. Both are off by default (the owner's decision of 12.11). To look needs memory.view, to change
+// memory.manage.
 
 import type { JSX } from 'preact';
 import { useState } from 'preact/hooks';
@@ -11,6 +12,7 @@ import {
     api,
     can,
     problemOf,
+    Lesson,
     MemoryChange,
     MemoryModel,
     ReflectionView,
@@ -299,7 +301,18 @@ function NightWindow({ id, onClose }: { id: string; onClose: () => void }) {
     const goneNotes = changes.filter(
         (change) => change.target === 'note' && change.undoneAt && !notes.some((note) => note.id === change.targetId),
     );
-    const live = changes.some((change) => !change.undoneAt);
+    // «Уроки работ»: the lessons the night proposed, each waits for «Принять» or «Отклонить».
+    const lessonsNight = run.details.work_lessons;
+    const proposed = lessonsNight?.lessons ?? [];
+    const lessonState = (lesson: Lesson) =>
+        lesson.closed
+            ? t.lessonClosed
+            : lesson.review === 'approved'
+              ? t.lessonAccepted
+              : lesson.review === 'rejected'
+                ? t.lessonRejected
+                : t.lessonWaits;
+    const live = [...changes, ...(lessonsNight?.changes ?? [])].some((change) => !change.undoneAt);
     const rollBack = async () => {
         if (await ask({ title: t.rollbackTitle, text: t.rollbackText, ok: t.rollbackOk })) act(() => api.rollBackSleepRun(run.id));
     };
@@ -413,6 +426,50 @@ function NightWindow({ id, onClose }: { id: string; onClose: () => void }) {
                             />
                         ))}
                     </RowGroup>
+                </Section>
+            )}
+            {proposed.length > 0 && (
+                <Section title={t.lessonsGroup(proposed.length)}>
+                    <RowGroup>
+                        {proposed.map((lesson) => (
+                            <Row
+                                key={lesson.id}
+                                icon={
+                                    <Tile>
+                                        <KSparkle size={16} />
+                                    </Tile>
+                                }
+                                title={
+                                    <span class={lesson.closed || lesson.review === 'rejected' ? 'k-set-char-closed' : undefined}>
+                                        {lesson.text}
+                                    </span>
+                                }
+                                sub={[lesson.folderName ?? t.lessonNoFolder, lessonState(lesson)].join(' · ')}
+                                end={
+                                    manage && lesson.review === 'proposed' && !lesson.closed && !run.rolledBackAt ? (
+                                        <span class="flex gap-6">
+                                            <Button
+                                                size="sm"
+                                                disabled={busy}
+                                                onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'approved'))}
+                                            >
+                                                {t.lessonAccept}
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                kind="ghost"
+                                                disabled={busy}
+                                                onClick={() => act(() => api.reviewMemoryLesson(lesson.id, 'rejected'))}
+                                            >
+                                                {t.lessonReject}
+                                            </Button>
+                                        </span>
+                                    ) : undefined
+                                }
+                            />
+                        ))}
+                    </RowGroup>
+                    <p class="k-small k-set-char-hint">{t.lessonsAbout}</p>
                 </Section>
             )}
             {(order.length > 0 || notes.length > 0 || goneNotes.length > 0) && <p class="k-small k-set-char-hint">{t.nextStep}</p>}
@@ -562,6 +619,8 @@ export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
           ? t.thinkerUsing(reflection.using.title, reflection.using.model, reflection.using.cloud)
           : waitingHere;
     const whyNot = sleep?.whyNot && sleep.whyNot === reflection?.waiting ? waitingHere : sleep?.whyNot;
+    // «Уроки работ»: a part of its own, only where the gateway has it (a computer with work folders).
+    const workLessons = sleep?.parts.find((part) => part.id === 'work_lessons');
     return (
         <>
             <Section title={t.settingsTitle} group>
@@ -632,6 +691,22 @@ export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
                         />
                     }
                 />
+                {workLessons && (
+                    <Row
+                        title={t.workLessons}
+                        sub={[t.workLessonsAbout, t.workLessonsDefault, workLessons.idle && workLessons.enabled ? workLessons.idle : null]
+                            .filter(Boolean)
+                            .join(' ')}
+                        end={
+                            <Toggle
+                                checked={workLessons.enabled}
+                                label={t.workLessons}
+                                disabled={!manage || busy}
+                                onChange={(on) => act(() => api.setSleepPart(workLessons.id, on))}
+                            />
+                        }
+                    />
+                )}
             </Section>
             <p class="k-small k-set-char-hint">{t.nextStepShort}</p>
             {problem && (

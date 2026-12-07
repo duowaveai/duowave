@@ -1361,6 +1361,7 @@ mod tests {
             outcome: "ok".into(),
             check: None,
             key: Some("agent:k1".into()),
+            course: None,
         };
         stand.router.deals.write(&spent).unwrap();
         let body = json!({ "model": "duowave/smart", "messages": [{ "role": "user", "content": "Hi" }] });

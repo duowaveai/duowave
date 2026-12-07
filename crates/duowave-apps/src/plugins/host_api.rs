@@ -19,6 +19,7 @@ use futures::StreamExt;
 use rusqlite::{params, OptionalExtension};
 use serde_json::{json, Map, Value};
 
+use super::key_refusal;
 use super::manifest::{host_allowed, Manifest};
 use super::runtime::HostApi;
 use crate::core::events::{EventBus, GatewayEvent};
@@ -641,13 +642,94 @@ pub fn storage_used(db: &Db, plugin: &str) -> u64 {
     .unwrap_or(0)
 }
 
+impl PluginHostApi {
+    /// The keys of the app's secret settings that `request` carries (key_refusal.rs).
+    fn carried_keys(&self, request: &Value) -> Vec<String> {
+        let Some(safe) = &self.secrets else { return Vec::new() };
+        let secrets: Vec<(String, String)> = self
+            .manifest
+            .settings
+            .iter()
+            .filter(|setting| setting.secret)
+            .filter_map(|setting| {
+                safe.get(&crate::secrets::plugin_secret(&self.id, &setting.key))
+                    .map(|value| (setting.key.clone(), value))
+            })
+            .collect();
+        if secrets.is_empty() {
+            return Vec::new();
+        }
+        key_refusal::carried(&secrets, request)
+    }
+}
+
+/// A fetch's answer to a request that carried the app's keys: a 401 or 403 is a refusal of the first of them — worded
+/// once by the hub, kept for the panel and put in the answer as `refused`; an answer below 400 clears their marks.
+fn key_answer(
+    plugin: &str,
+    manifest: &Manifest,
+    settings: &SettingsService,
+    secrets: Option<&crate::secrets::SecretsService>,
+    carried: &[String],
+    host: Option<&str>,
+    answer: &mut Value,
+) {
+    let status = answer.get("status").and_then(Value::as_u64).unwrap_or_default() as u16;
+    if status < 400 {
+        for key in carried {
+            key_refusal::clear(plugin, key);
+        }
+        return;
+    }
+    if status != 401 && status != 403 {
+        return;
+    }
+    let Some(key) = carried.first() else { return };
+    let localized = manifest.settings_in(&crate::locale::preferences(settings));
+    let Some(setting) = localized.iter().find(|setting| &setting.key == key) else { return };
+    let says = answer
+        .get("body")
+        .and_then(Value::as_str)
+        .and_then(key_refusal::service_says)
+        .map(|says| secrets.map_or(says.clone(), |safe| safe.redact(&says)));
+    let refusal = key_refusal::Refusal {
+        setting: key.clone(),
+        status,
+        host: host.unwrap_or_default().to_string(),
+        text: key_refusal::phrase(status, setting, says.as_deref()),
+        at: now_ms(),
+    };
+    // The event log's `key.refused` (docs/plans/course-and-lessons.md, «Who writes what»): app, key, status, host,
+    // the service's words; never the key. Written to the gateway's log until CourseLog is in main.
+    tracing::info!(
+        target: "plugins",
+        plugin,
+        setting = %refusal.setting,
+        status,
+        host = %refusal.host,
+        says = says.as_deref().unwrap_or_default(),
+        "key.refused"
+    );
+    if let Some(object) = answer.as_object_mut() {
+        object.insert("refused".into(), serde_json::to_value(&refusal).unwrap_or(Value::Null));
+    }
+    key_refusal::note(plugin, refusal);
+}
+
 impl HostApi for PluginHostApi {
     fn fetch(&self, request: Value) -> BoxFuture<'static, Result<Value, String>> {
         let call = fetch_checked(self.manifest.hosts(), &request, self.handle.clone());
         let id = self.id.clone();
         let host = request.get("url").and_then(Value::as_str).and_then(crate::utils::http::host_of);
+        // Which of the app's keys this request carries: a 401/403 to it is a refusal of that key (key_refusal.rs).
+        let carried = self.carried_keys(&request);
+        let refusing =
+            (!carried.is_empty()).then(|| (self.manifest.clone(), self.settings.clone(), self.secrets.clone()));
         Box::pin(async move {
-            let result = call.await;
+            let mut result = call.await;
+            if let (Ok(answer), Some((manifest, settings, secrets))) = (&mut result, refusing) {
+                key_answer(&id, &manifest, &settings, secrets.as_deref(), &carried, host.as_deref(), answer);
+            }
             // «Выход в интернет» learns what does not open directly from here (src/egress, `note_failure`).
             let why = match &result {
                 Ok(answer) => answer

@@ -105,8 +105,56 @@ text_enum!(
         Character => "character",
         /// A world's canon: `visibility_owner` is the world id.
         World => "world",
+        /// A lesson of a work folder (docs/plans/course-and-lessons.md, section 4): `visibility_owner` is the folder's
+        /// id. No viewer sees it: it never goes into the talk's prompts or people's lists, only into the works of
+        /// that folder.
+        Folder => "folder",
     }
 );
+
+text_enum!(
+    /// Where a record stands in a person's review (docs/plans/course-and-lessons.md, section 4). None for the records
+    /// that need none: everything a person said, and everything before lessons.
+    Review {
+        /// Proposed by the night or a system: waits, and is used nowhere.
+        Proposed => "proposed",
+        /// A person said yes, or said it themselves: used.
+        Approved => "approved",
+        /// A person said no: kept so it is never proposed again.
+        Rejected => "rejected",
+    }
+);
+
+text_enum!(
+    /// What a lesson of a work folder is about, as Beacon's lessons are kept. Stored in the record's `relation`.
+    LessonKind {
+        /// How things are done here: how the tests run, how to build.
+        Workflow => "workflow",
+        /// A person's correction: «нет, коммиты на английском».
+        Correction => "correction",
+        /// A trap: what fails and why.
+        Gotcha => "gotcha",
+        /// A rule of the folder: names, language, style.
+        Convention => "convention",
+        /// A fix that worked.
+        Debugging => "debugging",
+    }
+);
+
+impl LessonKind {
+    pub const ALL: [LessonKind; 5] = [
+        LessonKind::Correction,
+        LessonKind::Gotcha,
+        LessonKind::Convention,
+        LessonKind::Workflow,
+        LessonKind::Debugging,
+    ];
+
+    /// Which goes first in a task's block when the rest is equal: a person's correction, then the traps.
+    pub fn rank(self) -> usize {
+        LessonKind::ALL.iter().position(|kind| *kind == self).unwrap_or(LessonKind::ALL.len())
+    }
+}
 
 text_enum!(
     /// Who said it: the kind of the gateway's `Principal`, or a Telegram contact.
@@ -193,6 +241,12 @@ mod tests {
             assert_eq!(EntityKind::parse(kind.as_str()), Some(kind));
         }
         assert_eq!(Visibility::parse("people"), Some(Visibility::People));
+        assert_eq!(Visibility::parse("folder"), Some(Visibility::Folder));
+        assert_eq!(Review::parse("approved"), Some(Review::Approved));
+        for kind in LessonKind::ALL {
+            assert_eq!(LessonKind::parse(kind.as_str()), Some(kind));
+        }
+        assert!(LessonKind::Correction.rank() < LessonKind::Workflow.rank());
         assert_eq!(SpeakerKind::parse("apiKey"), Some(SpeakerKind::ApiKey));
         assert_eq!(Source::parse("nope"), None);
         assert_eq!(serde_json::to_string(&Audience::Room).unwrap(), "\"room\"");

@@ -5,13 +5,16 @@
 //! - A request's language — the panel's `Accept-Language`: the views of the apps (their titles, descriptions, the
 //!   titles of their settings) answer in it. It lives for the request's task (`request_language`, a middleware), so
 //!   any view built while answering reads it without a parameter through every call.
-//! - `GET /api/v1/language` → `{language}` — open: the sign-in screen shows the household's language before anyone
-//!   signs in. `PUT … {language}` — whoever may edit the settings.
+//! - `GET /api/v1/language` → `{language, speech}` — open: the sign-in screen shows the household's language before
+//!   anyone signs in. `speech`: the languages a home may speak, `[{code, status}]`, `ru` and `en` first — the ones with
+//!   the commands' pack in use and the ones our server has packs of («Настройки» → «Язык речи дома»).
+//!   `PUT … {language}` — whoever may edit the settings; a new language wakes the packs' refresh, so its packs come now.
 //!
 //! The order to look for a text in: the request's language (else the household's), English, the household's, then the
 //! package's own. No language or no translation — English.
 
 pub mod country;
+pub mod packs;
 pub mod text;
 
 use std::sync::Arc;
@@ -44,6 +47,15 @@ tokio::task_local! {
 pub fn normalize(tag: &str) -> Option<String> {
     let base = tag.trim().split(['-', '_']).next()?.to_ascii_lowercase();
     ((2..=3).contains(&base.len()) && base.chars().all(|c| c.is_ascii_lowercase())).then_some(base)
+}
+
+/// A character of a word: a letter, a digit, or a mark on a letter. `char::is_alphanumeric` leaves out the marks that
+/// are not letters themselves (Devanagari's and Bengali's virama and nukta, a combining accent), and a Hindi word falls
+/// apart without them: «अलार्म» → «अल», «र», «म».
+pub fn word_char(c: char) -> bool {
+    static MARK: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"^\p{M}$").expect("a valid pattern"));
+    c.is_alphanumeric() || MARK.is_match(c.encode_utf8(&mut [0; 4]))
 }
 
 /// The first language of an `Accept-Language` header by its weight: `en-US,en;q=0.9,ru;q=0.8` → `en`.
@@ -111,6 +123,12 @@ pub fn current(settings: &SettingsService) -> String {
 pub struct LanguageView {
     /// The household's language; none — never set (the panel takes the system's).
     language: Option<String>,
+    /// The languages a home may speak, `ru` and `en` first.
+    speech: Vec<packs::Spoken>,
+}
+
+fn language_view(language: Option<String>) -> LanguageView {
+    LanguageView { language, speech: packs::global().spoken() }
 }
 
 pub fn routes<S: RouteState + Provides<Arc<SettingsService>>>() -> Router<S> {
@@ -118,7 +136,7 @@ pub fn routes<S: RouteState + Provides<Arc<SettingsService>>>() -> Router<S> {
 }
 
 async fn view(Uses(settings): Uses<Arc<SettingsService>>) -> ApiResult<LanguageView> {
-    Ok(ok(LanguageView { language: household(&settings) }))
+    Ok(ok(language_view(household(&settings))))
 }
 
 async fn set(
@@ -130,11 +148,49 @@ async fn set(
     let Some(code) = body.get("language").and_then(Value::as_str).and_then(normalize) else {
         return Err(ApiError::bad_request(crate::tr!("language: код языка, например ru или en")));
     };
-    if household(&settings).as_deref() != Some(code.as_str()) {
+    let changed = household(&settings).as_deref() != Some(code.as_str());
+    if changed {
         settings.set(&LANGUAGE, &code, caller.actor())?;
     }
     text::remember_household(Some(code.clone()));
-    Ok(ok(LanguageView { language: Some(code) }))
+    if changed {
+        packs::global().wake_refresh();
+    }
+    Ok(ok(language_view(Some(code))))
+}
+
+/// The language of a phrase said to the home (docs/plans/multilingual-speech.md, «The language of a phrase»), the
+/// first that applies: the pack whose rule took the phrase; the language the recognizer reported for it; in a home
+/// whose language is Russian or English, the letters — Cyrillic or Latin; the household's; none set — Russian, as for
+/// every home from before the setting.
+pub fn of_phrase(matched: Option<&str>, heard: Option<&str>, text: &str) -> String {
+    if let Some(code) = matched.and_then(normalize).or_else(|| heard.and_then(normalize)) {
+        return code;
+    }
+    let household = text::household_now().and_then(|code| normalize(&code)).unwrap_or_else(|| SOURCE.to_string());
+    if matches!(household.as_str(), "ru" | "en") {
+        if let Some(code) = letters(text) {
+            return code.to_string();
+        }
+    }
+    household
+}
+
+/// Russian or English by the letters: more Cyrillic than Latin — `ru`, more Latin — `en`; neither — none.
+pub fn letters(text: &str) -> Option<&'static str> {
+    let (mut cyrillic, mut latin) = (0usize, 0usize);
+    for c in text.chars() {
+        if ('\u{0400}'..='\u{04FF}').contains(&c) {
+            cyrillic += 1;
+        } else if c.is_ascii_alphabetic() {
+            latin += 1;
+        }
+    }
+    match (cyrillic, latin) {
+        (0, 0) => None,
+        (cyrillic, latin) if cyrillic >= latin => Some("ru"),
+        _ => Some("en"),
+    }
 }
 
 /// The Russian plural of `n`: one, few (2–4) or many.
@@ -156,6 +212,13 @@ pub fn plural<'a>(n: i64, one: &'a str, few: &'a str, many: &'a str) -> &'a str 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_word_keeps_the_marks_on_its_letters() {
+        assert!("अलार्म".chars().all(word_char));
+        assert!("অ্যালার্ম".chars().all(word_char));
+        assert!(!word_char(' ') && !word_char('!') && !word_char('।'));
+    }
 
     #[test]
     fn a_code_is_the_primary_subtag_in_lower_case() {

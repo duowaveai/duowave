@@ -177,8 +177,12 @@ pub fn interrupt_all(db: &Db) -> usize {
     .unwrap_or(0)
 }
 
-/// A run's journal being written: the raw lines and the steps, up to `RUN_LIMIT`; `heard` hears each step (what the
-/// work is at, the panel's events).
+/// What hears each step of a run: the step, and its place in the steps' file when it was written there (none past the
+/// limit). What the work is at, the panel's events, the step as an event of the work's course (works/events.rs).
+pub type Heard = Box<dyn Fn(&Step, Option<u64>) + Send + Sync>;
+
+/// A run's journal being written: the raw lines and the steps, up to `RUN_LIMIT`; `heard` hears each step once it is
+/// written.
 pub struct RunLog {
     raw: Mutex<Option<File>>,
     steps: Mutex<Option<File>>,
@@ -186,26 +190,15 @@ pub struct RunLog {
     bytes: AtomicU64,
     cut: AtomicBool,
     limit: u64,
-    heard: Box<dyn Fn(&Step) + Send + Sync>,
+    heard: Heard,
 }
 
 impl RunLog {
-    pub fn create(
-        dir: &Path,
-        work: &str,
-        n: u32,
-        heard: Box<dyn Fn(&Step) + Send + Sync>,
-    ) -> std::io::Result<Arc<RunLog>> {
+    pub fn create(dir: &Path, work: &str, n: u32, heard: Heard) -> std::io::Result<Arc<RunLog>> {
         RunLog::create_with_limit(dir, work, n, RUN_LIMIT, heard)
     }
 
-    pub fn create_with_limit(
-        dir: &Path,
-        work: &str,
-        n: u32,
-        limit: u64,
-        heard: Box<dyn Fn(&Step) + Send + Sync>,
-    ) -> std::io::Result<Arc<RunLog>> {
+    pub fn create_with_limit(dir: &Path, work: &str, n: u32, limit: u64, heard: Heard) -> std::io::Result<Arc<RunLog>> {
         std::fs::create_dir_all(runs_dir(dir, work))?;
         let open = |path: PathBuf| OpenOptions::new().create(true).append(true).open(path);
         let raw = open(raw_path(dir, work, n))?;
@@ -236,7 +229,8 @@ impl RunLog {
         self.bytes.fetch_add(line.len() as u64 + 1, Ordering::Relaxed);
     }
 
-    fn write_step(&self, parent: Option<&str>, step: &Step) {
+    /// Writes a step with its place in the file, and gives the place.
+    fn write_step(&self, parent: Option<&str>, step: &Step) -> u64 {
         let n = self.count.fetch_add(1, Ordering::Relaxed);
         let mut value = serde_json::to_value(step).unwrap_or(Value::Null);
         if let Value::Object(map) = &mut value {
@@ -247,6 +241,7 @@ impl RunLog {
             }
         }
         self.write(&self.steps, &value.to_string());
+        n
     }
 
     /// Over the limit now: the step `Cut` once, then only the end.
@@ -269,10 +264,9 @@ impl Out for RunLog {
     }
 
     fn step(&self, parent: Option<&str>, step: Step) {
-        (self.heard)(&step);
-        if matches!(step, Step::End { .. }) || !self.over() {
-            self.write_step(parent, &step);
-        }
+        let written = matches!(step, Step::End { .. }) || !self.over();
+        let at = written.then(|| self.write_step(parent, &step));
+        (self.heard)(&step, at);
     }
 }
 
@@ -337,10 +331,10 @@ mod tests {
         let heard = Arc::new(Mutex::new(0usize));
         let counted = heard.clone();
         let log =
-            RunLog::create_with_limit(dir.path(), "w1", 1, 2000, Box::new(move |_| *counted.lock().unwrap() += 1))
+            RunLog::create_with_limit(dir.path(), "w1", 1, 2000, Box::new(move |_, _| *counted.lock().unwrap() += 1))
                 .unwrap();
         log.raw(r#"{"type":"system","subtype":"init"}"#);
-        log.step(None, Step::Says { text: "Начинаю".into() });
+        log.step(None, Step::says("Начинаю".into()));
         let tool = |state| Step::Tool {
             id: "t1".into(),
             kind: ToolKind::Execute,
@@ -360,7 +354,7 @@ mod tests {
         assert_eq!(only.steps.len(), 1, "only the failed call");
         assert_eq!(read(dir.path(), "w1", 1, 0, 100, false, Some("НАЧИНАЮ")).steps.len(), 1);
         for _ in 0..50 {
-            log.step(None, Step::Says { text: "x".repeat(100) });
+            log.step(None, Step::says("x".repeat(100)));
         }
         assert!(log.was_cut());
         log.step(

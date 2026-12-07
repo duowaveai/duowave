@@ -667,6 +667,33 @@ async fn starts_a_widget_that_passes_the_check_installs_and_shows_its_preview_by
 }
 
 #[tokio::test]
+async fn the_welcome_bitcoin_widget_passes_the_check_and_shows_the_price_on_its_example() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
+    let env = Env::from_pairs([
+        ("STATE_DIR", String::new()),
+        ("PACKAGES_DIR", text("packages")),
+        ("DATA_DIR", text("data")),
+        ("VOICE_LAB_DIR", text("voice-lab")),
+        ("TTS_MODELS_DIR", text("voices")),
+    ]);
+    let app = crate::app::App::build(Config::for_tests(&env)).unwrap();
+    // The files the welcome run writes (welcome.rs), on a draft as the run gets it: they pass the check with no warning.
+    app.workshop.create("widget-btc", Some("widget"), Some("Курс биткоина"), None).unwrap();
+    for (path, content) in crate::plugins::workshop::welcome::widget_files("widget-btc", "Курс биткоина") {
+        app.workshop.write("widget-btc", &path, &content).unwrap();
+    }
+    let report = app.workshop.check("widget-btc").await.unwrap();
+    assert!(report.ok && report.warnings.is_empty(), "{report:?}");
+    // On its example the card shows the price in dollars, the change in a day and the price in roubles.
+    let shown = app.workshop.run("widget-btc", "panelData", json!({}), &Trying::example()).await.unwrap();
+    assert!(shown.ok && crate::bus::cards::check(&shown.result).is_empty(), "{shown:?}");
+    assert_eq!(shown.result["big"], "$97 450", "{shown:?}");
+    assert_eq!(shown.result["delta"]["tone"], "up", "{shown:?}");
+    assert_eq!(shown.result["rows"][0]["value"], "8 870 000 ₽", "{shown:?}");
+}
+
+#[tokio::test]
 async fn serves_a_drafts_preview_to_the_apps_window_across_origins_and_nothing_without_its_token() {
     let dir = tempfile::tempdir().unwrap();
     let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();

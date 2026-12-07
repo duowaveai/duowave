@@ -12,6 +12,8 @@ const en: Translation<typeof ru> = {
         point: 'Send the speaker’s voice to the hub and restart it',
         arrive: 'Wait until the speaker is online',
         stop: 'Stop the hub on the speaker',
+        remove: 'Give the voice back to stock, take DuoWave off the speaker and restart it',
+        forget: 'Forget the speaker in this home',
     },
     stepStates: {
         pending: 'waiting',
@@ -26,6 +28,7 @@ const en: Translation<typeof ru> = {
         pc: 'The hub comes back to the computer',
         yandex: 'The speaker goes back to stock',
         ear: 'The speaker starts to hear for the hub',
+        away: 'The speaker leaves the home',
     },
     moveRunning: 'running',
     moveDone: 'done',

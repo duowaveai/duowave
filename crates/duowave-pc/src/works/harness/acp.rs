@@ -265,10 +265,11 @@ impl Prompting {
 
     fn flush(&mut self) {
         if !self.says.trim().is_empty() {
-            self.out.step(None, Step::Says { text: cut(self.says.trim()) });
+            self.out.step(None, Step::says(cut(self.says.trim())));
         }
         if !self.thinks.trim().is_empty() {
-            self.out.step(None, Step::Thinks { text: cut(self.thinks.trim()) });
+            // The agent's own retelling of its thinking: told, not seen.
+            self.out.step(None, Step::Thinks { text: cut(self.thinks.trim()), how: Some(crate::course::How::Told) });
         }
         self.says.clear();
         self.thinks.clear();

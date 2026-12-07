@@ -511,6 +511,8 @@ pub struct Links {
     pub request: Option<String>,
     pub work: Option<String>,
     pub part: Option<String>,
+    /// The course the call belongs to (docs/plans/course-and-lessons.md); none: the work's, this task's, or its own.
+    pub course: Option<String>,
 }
 
 /// The journal of deals and the prices behind it, the door with its table, frames and budgets, as the gateway holds
@@ -869,6 +871,7 @@ impl Router {
                 request: links.request,
                 work: links.work,
                 part: links.part,
+                course: links.course,
                 tokens: spent.tokens,
                 rounds: spent.rounds,
                 ms: spent.ms,
@@ -902,6 +905,7 @@ impl Router {
             request: links.request,
             work: links.work,
             part: links.part,
+            course: links.course,
             tokens: spent.tokens,
             rounds: spent.rounds,
             ms: spent.ms,

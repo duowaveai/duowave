@@ -92,7 +92,12 @@ impl Journal {
             Ok(id)
         });
         match written {
-            Ok(id) => Some(id),
+            Ok(id) => {
+                if !shadow {
+                    self.course_event(id, question, &text, answer, acted);
+                }
+                Some(id)
+            }
             Err(error) => {
                 tracing::warn!(target: "sense", "the journal: {error}");
                 None
@@ -159,6 +164,42 @@ impl Journal {
             .ok()
             .flatten()
             .map_or(0, |count| count.max(0) as u64)
+    }
+}
+
+impl Journal {
+    /// A verdict as a `sense` event (docs/plans/course-and-lessons.md, «Who writes what»): guessed, in the course of
+    /// what it judged: this task's, or the inbox batch's or the outbox item's it was about.
+    fn course_event(&self, id: i64, question: &Question, text: &str, answer: &Answer, acted: Option<&str>) {
+        use duowave_base::course::{self, kinds, Event, How, Owner};
+        let about = question.about.as_deref();
+        let course = course::current()
+            .or_else(|| {
+                let about = about?;
+                let owner = if about.starts_with("e-") {
+                    Owner::Inbox
+                } else if about.starts_with("o-") {
+                    Owner::Outbox
+                } else {
+                    return None;
+                };
+                course::course_of(&self.db, owner, about)
+            })
+            .unwrap_or_else(|| course::NONE.into());
+        self.db.course().write(
+            Event::new(course, kinds::SENSE, course::DUOWAVE, How::Guessed)
+                .text(text)
+                .data(json!({
+                    "question": question.kind.as_str(),
+                    "pick": answer.pick,
+                    "p": answer.sureness(),
+                    "by": answer.by.as_str(),
+                    "ms": answer.ms,
+                    "acted": acted,
+                    "about": about,
+                }))
+                .reference(format!("sense:{id}")),
+        );
     }
 }
 

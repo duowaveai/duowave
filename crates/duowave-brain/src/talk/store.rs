@@ -22,7 +22,6 @@ use serde::{Deserialize, Serialize};
 use super::pack::{self, Pack, StoreWords};
 use super::ready::Answer;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
-use crate::memory::text::Lang;
 use crate::settings::definitions::TALK_DESK_BY_VOICE;
 use crate::settings::SettingsService;
 
@@ -145,14 +144,12 @@ impl Compiled {
     }
 }
 
-static RU: LazyLock<Compiled> = LazyLock::new(|| Compiled::of(pack::of(Lang::Ru).store));
-static EN: LazyLock<Compiled> = LazyLock::new(|| Compiled::of(pack::of(Lang::En).store));
-
-fn compiled(lang: Lang) -> &'static Compiled {
-    match lang {
-        Lang::En => &EN,
-        Lang::Ru | Lang::Other => &RU,
-    }
+/// A pack's store words compiled, once for each pack: a newer pack from the server is another one.
+fn compiled(language: impl pack::Language) -> &'static Compiled {
+    static COMPILED: LazyLock<Mutex<HashMap<usize, &'static Compiled>>> = LazyLock::new(Default::default);
+    let pack = pack::of(language);
+    let mut compiled = COMPILED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    compiled.entry(pack as *const Pack as usize).or_insert_with(|| Box::leak(Box::new(Compiled::of(pack.store))))
 }
 
 fn matches(rules: &[Regex], text: &str) -> bool {
@@ -170,7 +167,8 @@ fn name_in(rules: &[Regex], text: &str) -> Option<String> {
 /// Whether a phrase as it was said names Yandex: «Яндекс Маркет», «Яндекс, открой маркет» are Yandex's to answer.
 /// The router's text drops a leading «Яндекс» as a wake word, so the store asks the phrase itself.
 pub fn names_yandex(said: &str) -> bool {
-    said.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|word| word == "яндекс" || word == "yandex")
+    let names = pack::words_of_all(|pack| pack.store.yandex);
+    said.to_lowercase().split(|c: char| !crate::locale::word_char(c)).any(|word| names.contains(&word))
 }
 
 /// A question waiting for the device's answer.
@@ -228,7 +226,7 @@ impl Store {
     }
 
     /// What the store hears in a phrase (normalized) on a device speaking `lang`; None — not the store's.
-    pub fn hear(&self, lang: Lang, text: &str) -> Option<StoreHeard> {
+    pub fn hear(&self, lang: impl pack::Language, text: &str) -> Option<StoreHeard> {
         let catalog = self.catalog();
         hear_with(lang, text, |name, character| catalog.as_ref().and_then(|catalog| catalog.named(name, character)))
     }
@@ -270,7 +268,7 @@ impl Store {
     }
 
     /// Acts on what was heard: the phrase to say, and whether it asks a question (the device listens after it).
-    pub async fn act(&self, heard: StoreHeard, device: &str, lang: Lang) -> (String, bool) {
+    pub async fn act(&self, heard: StoreHeard, device: &str, lang: impl pack::Language) -> (String, bool) {
         let pack = pack::of(lang);
         let say = &pack.store.say;
         match heard {
@@ -465,7 +463,11 @@ fn voice_actor(device: &str) -> Actor {
 
 /// What the store hears in a phrase, with the catalog's name lookup given: (id, installed here) of the package these
 /// words name; `character` — characters only.
-pub fn hear_with(lang: Lang, text: &str, named: impl Fn(&str, bool) -> Option<(String, bool)>) -> Option<StoreHeard> {
+pub fn hear_with(
+    lang: impl pack::Language,
+    text: &str,
+    named: impl Fn(&str, bool) -> Option<(String, bool)>,
+) -> Option<StoreHeard> {
     let rules = compiled(lang);
     let text = text.trim();
     if matches(&rules.open, text) {
@@ -526,7 +528,7 @@ fn question(pack: &Pack, entry: &StoreEntry) -> String {
 
 /// «50 мегабайт», «1 megabyte».
 fn megabytes(pack: &Pack, mb: u64) -> String {
-    format!("{mb} {}", pack.store.say.megabytes[(pack.work.say.plural)(mb)])
+    pack.store.say.megabytes.say(pack.language, mb)
 }
 
 /// A description's first sentence, said after the title: up to its first stop, «:» or «;», the first letter small
@@ -560,6 +562,7 @@ fn list(pack: &Pack, titles: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::memory::text::Lang;
     use crate::skills::text::normalize;
 
     /// The catalog of the tests: «Лента» (feed, English «Feed») not installed, «Артур» (a character) installed.

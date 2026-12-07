@@ -161,6 +161,15 @@ impl SessionRegistry {
                     }
                 }
             }
+            // A station kept out or taken out of the home: the socket it holds goes now. Admission looks only at a new
+            // connection, so without this a station blocked mid-conversation went on being served (live, 06.12).
+            if let GatewayEvent::StationUpdated { device, status, .. } = &*event {
+                if status != "approved" {
+                    if let Some(registry) = me.upgrade() {
+                        registry.drop_device(device, "station not let in");
+                    }
+                }
+            }
         });
         tracing::info!(target: "uniproxy", "station voice endpoint: ws://<host>:<port>{}", self.deps.config.uniproxy_path);
     }

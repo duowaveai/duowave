@@ -21,6 +21,7 @@ use serde_json::json;
 use super::restore::local_time;
 use super::{Author, History, Record, RecordKind, What, Who, INSTALLED};
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands::say;
 use crate::skills::quick_commands::QuickMatch;
 use crate::skills::router::{ExtraRules, EXECUTOR};
 use crate::skills::skill::{ContinuationRequest, ExecutionContext, Outcome};
@@ -138,7 +139,7 @@ impl VoiceHistory {
     }
 
     /// «Верни как было» after a new version a device's voice put on the desk: the version before it comes back.
-    async fn rollback(&self, device: &str, app: &str) -> Outcome {
+    async fn rollback(&self, device: &str, app: &str, language: &str) -> Outcome {
         let title = self
             .history
             .host()
@@ -146,15 +147,15 @@ impl VoiceHistory {
             .map(|package| package.manifest.title.clone())
             .unwrap_or_else(|| app.to_string());
         let Some((record, _)) = self.version_before(app, "до последнего изменения") else {
-            return Outcome::speech(format!("В истории «{title}» нет версии раньше этой."));
+            return Outcome::speech(say(language, "history.no_earlier", &[("title", &title)]));
         };
         match self.history.restore_plan(app, &record, What::Code) {
-            Ok(plan) if plan.needs_approval => Outcome::speech(format!(
-                "Той версии «{title}» нужны права, которых нет у этой. Подтвердите в пульте, в истории приложения."
-            )),
+            Ok(plan) if plan.needs_approval => {
+                Outcome::speech(say(language, "history.needs_rights", &[("title", &title)]))
+            }
             Ok(_) => {
                 let _ = device;
-                self.run(app, &title, &record, What::Code).await
+                self.run(app, &title, &record, What::Code, language).await
             }
             Err(error) => Outcome::speech(error.message),
         }
@@ -175,19 +176,19 @@ impl VoiceHistory {
         context: &'a ExecutionContext,
     ) -> BoxFuture<'a, anyhow::Result<Outcome>> {
         Box::pin(async move {
-            let device = context.device_tag.clone();
+            let (device, language) = (context.device_tag.clone(), context.language.as_str());
             if intent.action == "continue" {
                 let text = intent.params.get("text").and_then(|text| text.as_str()).unwrap_or_default();
-                return Ok(self.answer(&device, &normalize(text)).await);
+                return Ok(self.answer(&device, &normalize(text), language).await);
             }
             let param = |key: &str| intent.params.get(key).and_then(|value| value.as_str()).unwrap_or_default();
             Ok(match param("kind") {
-                "restore" => self.restore_code(&device, param("app"), param("when")).await,
-                "data" => self.restore_data(&device, param("app"), param("when")),
-                "changed" => self.changed(param("app")),
-                "undo" => self.undo().await,
-                "rollback" => self.rollback(&device, param("app")).await,
-                _ => Outcome::speech("Не поняла, что вернуть."),
+                "restore" => self.restore_code(&device, param("app"), param("when"), language).await,
+                "data" => self.restore_data(&device, param("app"), param("when"), language),
+                "changed" => self.changed(param("app"), language),
+                "undo" => self.undo(language).await,
+                "rollback" => self.rollback(&device, param("app"), language).await,
+                _ => Outcome::speech(say(language, "history.what_to_restore", &[])),
             })
         })
     }
@@ -208,86 +209,82 @@ impl VoiceHistory {
         }
     }
 
-    async fn restore_code(&self, device: &str, words: &str, when: &str) -> Outcome {
+    async fn restore_code(&self, device: &str, words: &str, when: &str, language: &str) -> Outcome {
         let Some((app, title)) = find_app(&self.history, words) else {
-            return Outcome::speech(format!("Не нашла приложение «{words}»."));
+            return Outcome::speech(say(language, "history.no_app", &[("words", words)]));
         };
         let Some((record, found)) = self.version_before(&app, when) else {
-            return Outcome::speech(format!("В истории «{title}» нет версии раньше этой."));
+            return Outcome::speech(say(language, "history.no_earlier", &[("title", &title)]));
         };
         if self.history.head(&app, INSTALLED).is_some_and(|(_, head)| head.tree == found.tree) {
-            return Outcome::speech(format!("«{title}» и так такое, как было."));
+            return Outcome::speech(say(language, "history.already", &[("title", &title)]));
         }
         let plan = match self.history.restore_plan(&app, &record, What::Code) {
             Ok(plan) => plan,
             Err(error) => return Outcome::speech(error.message),
         };
         if plan.needs_approval {
-            return Outcome::speech(format!(
-                "Той версии «{title}» нужны права, которых нет у этой. Подтвердите в пульте, в истории приложения."
-            ));
+            return Outcome::speech(say(language, "history.needs_rights", &[("title", &title)]));
         }
         if plan.data_version_changed {
             self.pending().insert(
                 device.to_string(),
                 Pending { app, title: title.clone(), record, yes: What::CodeData, no: Some(What::Code) },
             );
-            return asking(format!(
-                "Вид данных «{title}» с тех пор менялся. Вернуть и данные той поры? Скажите «да» или «нет»."
-            ));
+            return asking(say(language, "history.ask_data_too", &[("title", &title)]));
         }
-        self.run(&app, &title, &record, What::Code).await
+        self.run(&app, &title, &record, What::Code, language).await
     }
 
-    fn restore_data(&self, device: &str, words: &str, when: &str) -> Outcome {
+    fn restore_data(&self, device: &str, words: &str, when: &str, language: &str) -> Outcome {
         let Some((app, title)) = find_app(&self.history, words) else {
-            return Outcome::speech(format!("Не нашла приложение «{words}»."));
+            return Outcome::speech(say(language, "history.no_app", &[("words", words)]));
         };
         let Some(cut) = cutoff(when) else {
-            return Outcome::speech("Не поняла, на когда вернуть.");
+            return Outcome::speech(say(language, "history.when_to_restore", &[]));
         };
         let found =
             self.history.line(&app).into_iter().rev().find(|(_, record)| record.data.is_some() && ms(record) < cut);
         let Some((record, snapshot)) = found else {
-            return Outcome::speech(format!("Снимка данных «{title}» той поры в истории нет."));
+            return Outcome::speech(say(language, "history.no_snapshot", &[("title", &title)]));
         };
         self.pending()
             .insert(device.to_string(), Pending { app, title: title.clone(), record, yes: What::Data, no: None });
-        asking(format!(
-            "Вернуть данные «{title}», как были {}? Что появилось потом, пропадёт — но этот возврат можно отменить. Скажите «да» или «нет».",
-            local_time(&snapshot.at)
-        ))
+        asking(say(language, "history.ask_data", &[("title", &title), ("when", &local_time(&snapshot.at))]))
     }
 
-    async fn answer(&self, device: &str, text: &str) -> Outcome {
+    async fn answer(&self, device: &str, text: &str, language: &str) -> Outcome {
         let Some(pending) = self.pending().remove(device) else {
-            return Outcome::speech("Возвращать нечего.");
+            return Outcome::speech(say(language, "history.nothing_pending", &[]));
         };
-        if YES.is_match(text) {
-            return self.run(&pending.app, &pending.title, &pending.record, pending.yes).await;
+        // The history's own words («верни», «не возвращай»), else the yes and no of the answer's language.
+        let words = &crate::skills::commands::pack_or_english(language).words;
+        if YES.is_match(text) || words.says_yes(text) {
+            return self.run(&pending.app, &pending.title, &pending.record, pending.yes, language).await;
         }
-        if NO.is_match(text) {
+        if NO.is_match(text) || words.says_no(text) {
             return match pending.no {
-                Some(what) => self.run(&pending.app, &pending.title, &pending.record, what).await,
-                None => Outcome::speech("Хорошо, не трогаю."),
+                Some(what) => self.run(&pending.app, &pending.title, &pending.record, what, language).await,
+                None => Outcome::speech(say(language, "history.left", &[])),
             };
         }
         self.pending().insert(device.to_string(), pending);
-        asking("Скажите «да» или «нет».".into())
+        asking(say(language, "history.yes_or_no", &[]))
     }
 
-    async fn run(&self, app: &str, title: &str, record: &str, what: What) -> Outcome {
+    async fn run(&self, app: &str, title: &str, record: &str, what: What, language: &str) -> Outcome {
         let by = Author { who: Who::Voice, name: None, via: Some("voice".into()) };
         match self.history.restore_installed(app, record, what, false, by, None).await {
-            Ok(report) if report.restored => Outcome::speech(match what {
-                What::Data => format!("Данные «{title}» вернулись. Передумаете — скажите «верни как было»."),
-                What::CodeData => {
-                    format!("«{title}» вернулось вместе с данными. Передумаете — скажите «верни как было».")
-                }
-                What::Code => format!("Вернула прежнюю версию «{title}». Передумаете — скажите «верни как было»."),
-            }),
-            Ok(_) => Outcome::speech("Нужно подтверждение в пульте: старой версии нужны новые права."),
-            Err(error) => Outcome::speech(format!("Не получилось: {}", error.message)),
+            Ok(report) if report.restored => {
+                let id = match what {
+                    What::Data => "history.data_back",
+                    What::CodeData => "history.all_back",
+                    What::Code => "history.version_back",
+                };
+                Outcome::speech(say(language, id, &[("title", title)]))
+            }
+            Ok(_) => Outcome::speech(say(language, "history.needs_panel", &[])),
+            Err(error) => Outcome::speech(say(language, "history.failed", &[("error", &error.message)])),
         }
     }
 
@@ -308,12 +305,12 @@ impl VoiceHistory {
     }
 
     /// «Верни как было»: the newest step back of the last minutes, undone.
-    async fn undo(&self) -> Outcome {
+    async fn undo(&self, language: &str) -> Outcome {
         let Some((app, record)) = self.recent_restore() else {
-            return Outcome::speech("Недавних возвратов нет — возвращать нечего.");
+            return Outcome::speech(say(language, "history.no_recent", &[]));
         };
         let Some(before) = record.parents.first().cloned() else {
-            return Outcome::speech("Что было до возврата, в истории уже нет.");
+            return Outcome::speech(say(language, "history.gone", &[]));
         };
         let title = self
             .history
@@ -321,12 +318,12 @@ impl VoiceHistory {
             .and_then(|host| host.installed(&app))
             .map(|package| package.manifest.title.clone())
             .unwrap_or_else(|| app.clone());
-        self.run(&app, &title, &before, record.what.unwrap_or(What::Code)).await
+        self.run(&app, &title, &before, record.what.unwrap_or(What::Code), language).await
     }
 
-    fn changed(&self, words: &str) -> Outcome {
+    fn changed(&self, words: &str, language: &str) -> Outcome {
         let Some((app, title)) = find_app(&self.history, words) else {
-            return Outcome::speech(format!("Не нашла приложение «{words}»."));
+            return Outcome::speech(say(language, "history.no_app", &[("words", words)]));
         };
         let feed = self.history.feed(&app, None, 6);
         let lines: Vec<String> = feed
@@ -337,22 +334,23 @@ impl VoiceHistory {
             .map(|view| {
                 let record = &view.record;
                 let what = match (&record.asked, record.kind) {
-                    (Some(asked), _) => format!("просили «{asked}»"),
+                    (Some(asked), _) => say(language, "history.asked", &[("asked", asked)]),
                     (None, RecordKind::Install) => {
-                        format!("поставлена версия {}", record.version.clone().unwrap_or_default())
+                        let version = record.version.clone().unwrap_or_default();
+                        say(language, "history.installed", &[("version", &version)])
                     }
-                    (None, RecordKind::Catalog) => "обновление из каталога".into(),
-                    (None, RecordKind::Restore) => "возврат к прежней версии".into(),
-                    (None, RecordKind::Merge) => "объединение версий".into(),
-                    (None, _) => record.note.clone().unwrap_or_else(|| "правка".into()),
+                    (None, RecordKind::Catalog) => say(language, "history.catalog", &[]),
+                    (None, RecordKind::Restore) => say(language, "history.restored", &[]),
+                    (None, RecordKind::Merge) => say(language, "history.merged", &[]),
+                    (None, _) => record.note.clone().unwrap_or_else(|| say(language, "history.edit", &[])),
                 };
-                format!("{} — {what}", local_time(&record.at))
+                say(language, "history.change", &[("at", &local_time(&record.at)), ("what", &what)])
             })
             .collect();
         if lines.is_empty() {
-            return Outcome::speech(format!("В истории «{title}» пока ничего нет."));
+            return Outcome::speech(say(language, "history.nothing_yet", &[("title", &title)]));
         }
-        Outcome::speech(format!("В «{title}»: {}.", lines.join("; ")))
+        Outcome::speech(say(language, "history.changes", &[("title", &title), ("lines", &lines.join(" "))]))
     }
 }
 
@@ -375,7 +373,7 @@ impl ExtraRules for VoiceHistory {
             intent.params.insert(EXECUTOR.into(), json!(CapabilityName::Plugins.as_str()));
             intent.params.insert("kind".into(), json!("rollback"));
             intent.params.insert("app".into(), json!(app));
-            return Some(QuickMatch { intent, rule: RULE });
+            return Some(QuickMatch::new(intent, RULE));
         }
         self.matched(normalized)
     }
@@ -424,7 +422,7 @@ impl ExtraRules for VoiceHistory {
         } else {
             return None;
         }
-        Some(QuickMatch { intent, rule: RULE })
+        Some(QuickMatch::new(intent, RULE))
     }
 }
 

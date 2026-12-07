@@ -1,0 +1,42 @@
+{
+  "language": "es",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": [
+    "no eso",
+    "eso no es lo que pedí",
+    "no es lo que quise decir",
+    "no es lo que pregunté",
+    "te equivocaste",
+    "mal",
+    "no, quería decir"
+  ],
+  "groups": {
+    "weather": ["tiempo", "clima", "llov", "nev", "grados", "pronóstico", "paraguas", "temperatura"],
+    "news": ["noticias", "titulares"],
+    "smart_home": ["luz", "lámpara", "enchufe", "casa inteligente", "aire acondicionado", "calefactor", "estufa"],
+    "reminders": ["recuérdame", "recuerda", "recordatorio"],
+    "games": ["juego", "jugar", "adivinanza", "trabalenguas"],
+    "yandex": ["skill", "yandex"],
+    "memory": ["recuerda", "olvida", "qué recuerdas", "qué sabes de mí"],
+    "works": ["widget", "haz un juego", "aplicación", "escribe un skill", "en el escritorio", "pruébalo"],
+    "calendar": ["calendario", "reunión", "cita", "agenda", "mañana tengo", "qué tengo"],
+    "timers": ["temporizador", "cronómetro"],
+    "alarms": ["alarma", "despertador", "despiértame"],
+    "volume": ["más fuerte", "más bajo", "volumen", "sonido"],
+    "playback": ["pausa", "continúa", "siguiente", "anterior", "para la música"],
+    "radio": ["radio"],
+    "music": ["música", "canción", "pon la canción", "lista de reproducción"],
+    "tales": ["cuento", "historia"]
+  },
+  "yes": ["sí", "claro", "vale", "ok", "okay", "adelante", "hazlo", "sí por favor", "correcto", "dale"],
+  "no": ["no", "no gracias", "nada", "cancela", "cancelar", "alto", "ahora no"],
+  "hands": {
+    "ask_first": "Primero pregunta a la persona: di qué vas a hacer y pregunta sí o no. No lo llames de nuevo hasta que responda.",
+    "done": "Listo.",
+    "refused": "Está bien, no lo haré.",
+    "no_answer": "El dispositivo no respondió.",
+    "no_device": "Aquí no hay tal dispositivo."
+  }
+}

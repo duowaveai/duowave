@@ -298,7 +298,18 @@ pub struct SettingSpec {
     /// may stay empty, and a secret one is not a key the app waits for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    /// A secret's rights, in the service's own words and as written (`Read & Write`, `repo, workflow`): the panel
+    /// shows them at the field, and a refusal of the key names them. Never translated (docs/plans/app-key-rights.md).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub needs: Option<String>,
+    /// A secret's «where to get it»: plain text in the app's language, `locales.<code>.settings.<key>.where` for others.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub r#where: Option<String>,
 }
+
+/// The longest rights line (`needs`) and «where to get it» line (`where`) of a secret setting.
+const MAX_NEEDS: usize = 120;
+const MAX_WHERE: usize = 300;
 
 impl SettingSpec {
     /// A key the app waits for: a secret that is not optional, has no default and no value yet.
@@ -897,14 +908,22 @@ pub fn agent_card(root: &Map<String, Value>, problems: &mut Vec<String>) -> Opti
     Some(AgentCard { site, terms, program, acp: AgentAcp { command, protocol }, signin, model, resume, asks, system })
 }
 
+/// A setting's texts in one language.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettingTexts {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub r#where: Option<String>,
+}
+
 /// A package's texts in one language (`locales.<code>` of its manifest). What is missing is said in the next language
 /// of the order (`Manifest::texts`), then in its own.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LocaleTexts {
     pub title: Option<String>,
     pub description: Option<String>,
-    /// By setting key: its title and description.
-    pub settings: std::collections::BTreeMap<String, (Option<String>, Option<String>)>,
+    /// By setting key: its title, description and, for a secret, where to get it.
+    pub settings: std::collections::BTreeMap<String, SettingTexts>,
     /// By schedule id: its title.
     pub schedules: std::collections::BTreeMap<String, String>,
     /// By card id (`contributes.panel.cards`): its title.
@@ -978,12 +997,15 @@ impl Manifest {
             .iter()
             .map(|spec| {
                 let mut spec = spec.clone();
-                if let Some((title, description)) = texts.and_then(|texts| texts.settings.get(&spec.key)) {
-                    if let Some(title) = title {
+                if let Some(given) = texts.and_then(|texts| texts.settings.get(&spec.key)) {
+                    if let Some(title) = &given.title {
                         spec.title = title.clone();
                     }
-                    if description.is_some() {
-                        spec.description = description.clone();
+                    if given.description.is_some() {
+                        spec.description = given.description.clone();
+                    }
+                    if given.r#where.is_some() && spec.secret {
+                        spec.r#where = given.r#where.clone();
                     }
                 }
                 spec
@@ -1615,8 +1637,14 @@ fn languages(
                             ));
                             continue;
                         }
-                        out.settings
-                            .insert(key.clone(), (short(text.get("title"), 80), short(text.get("description"), 300)));
+                        out.settings.insert(
+                            key.clone(),
+                            SettingTexts {
+                                title: short(text.get("title"), 80),
+                                description: short(text.get("description"), 300),
+                                r#where: short(text.get("where"), MAX_WHERE),
+                            },
+                        );
                     }
                 }
                 None => problems
@@ -1813,6 +1841,13 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
                 continue;
             }
         };
+        // A secret's rights and where to get it (docs/plans/app-key-rights.md): only on a secret.
+        let needs = field("needs").map(|text| text.chars().take(MAX_NEEDS).collect::<String>());
+        let r#where = field("where").map(|text| text.chars().take(MAX_WHERE).collect::<String>());
+        if (needs.is_some() || r#where.is_some()) && !secret {
+            problems.push(crate::tr!("settings.{key}: needs и where — только у secret", key = key));
+            continue;
+        }
         let spec = SettingSpec {
             key: key.to_string(),
             r#type,
@@ -1822,6 +1857,8 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             options,
             secret,
             optional,
+            needs,
+            r#where,
         };
         if let Some(default) = &spec.default {
             if !spec.accepts(default) {
@@ -2394,6 +2431,28 @@ mod tests {
 
         let word = json!([{ "key": "channel", "type": "string", "title": "Канал", "optional": "yes" }]);
         assert_eq!(problems(with(radio(), "/settings", word)), ["settings.channel: optional — true или false"]);
+    }
+
+    #[test]
+    fn a_secret_names_its_rights_as_the_service_does_and_where_to_get_it() {
+        // docs/plans/app-key-rights.md: the rights stay as written, «where» is said in the app's languages.
+        let settings = json!([
+            { "key": "token", "type": "string", "title": "Токен Hetzner", "secret": true,
+              "needs": "Read & Write", "where": "console.hetzner.cloud → Security → API Tokens" }
+        ]);
+        let mut manifest = with(radio(), "/settings", settings);
+        manifest["languages"] = json!(["ru", "en"]);
+        manifest["locales"] = json!({ "en": { "settings": { "token": { "title": "Hetzner token",
+            "where": "console.hetzner.cloud → Security → API Tokens (project)" } } } });
+        let manifest = check(&manifest).unwrap();
+        assert_eq!(manifest.settings[0].needs.as_deref(), Some("Read & Write"));
+        let english = manifest.settings_in(&["en".to_string()]);
+        assert_eq!(english[0].needs.as_deref(), Some("Read & Write"), "never translated");
+        assert_eq!(english[0].r#where.as_deref(), Some("console.hetzner.cloud → Security → API Tokens (project)"));
+        assert_eq!(serde_json::to_value(&manifest.settings[0]).unwrap()["needs"], "Read & Write");
+
+        let plain = json!([{ "key": "city", "type": "string", "title": "Город", "needs": "Read" }]);
+        assert_eq!(problems(with(radio(), "/settings", plain)), ["settings.city: needs и where — только у secret"]);
     }
 
     #[test]

@@ -215,7 +215,7 @@ impl TalkLayer {
     }
 
     async fn finish(self: Arc<Self>, work: Work) {
-        let pack = pack::of(self.lang(work.device()));
+        let pack = pack::of(self.lang_of_work(&work));
         let say = &pack.work.say;
         let title = work.title.clone();
         let Some(executor) = self.executor(&work.executor) else { return };
@@ -288,7 +288,7 @@ impl TalkLayer {
                     let line = format!(
                         "{}{}{hosts}{}",
                         fill(say.ready_line, &[("title", &title)]),
-                        (say.needs)(&facts.needs),
+                        say.needs.said(&facts.needs),
                         // A theme is applied, not put on the desk: its own question (test 19.11, remark 7).
                         if work.face == Some(Face::Theme) { say.theme_or_fit } else { say.desk_or_fit }
                     );
@@ -322,7 +322,7 @@ impl TalkLayer {
         for work in self.works.cut_at_start() {
             let Some(executor) = self.executor(&work.executor) else { continue };
             if executor.resumes(&work) {
-                let pack = pack::of(self.lang(work.device()));
+                let pack = pack::of(self.lang_of_work(&work));
                 let label = format!("{}{}", pack.work.label, work.id);
                 match self.add(work.origin.clone(), pack.work.folder.resume_prompt, Some(&label), false).await {
                     Ok(_) => {
@@ -340,7 +340,7 @@ impl TalkLayer {
 
     /// «…: работа прервалась. Продолжить?»: the cut work waits as one not finished, and its line goes as «Готово» does.
     fn ask_after_cut(self: &Arc<Self>, work: Work) {
-        let say = &pack::of(self.lang(work.device())).work.say;
+        let say = &pack::of(self.lang_of_work(&work)).work.say;
         let line = fill(say.cut_line, &[("title", &work.title)]);
         let question = Question::new(line.clone(), now_ms() + ANSWER_FOR.as_millis() as u64, Kind::Unfinished);
         let Some(work) = self.works.update(&work.id, |work| {
@@ -360,12 +360,24 @@ impl TalkLayer {
     /// or «не получилось», «подробности в пульте» — and the result in it is the model's retelling. A retelling that was
     /// cut asks «Рассказать подробнее?». Nothing to put anywhere: the work is done once it is said.
     fn finish_background(self: &Arc<Self>, work: Work, executor: Arc<dyn super::executor::Executor>) {
-        let words = &pack::of(self.lang(work.device())).work.background;
+        let words = &pack::of(self.lang_of_work(&work)).work.background;
         let told = executor.told(&work).unwrap_or_default();
         let title = work.title.clone();
         // A work begun outside is quiet unless watched (D1 of docs/plans/work-systems.md): its end is kept, not said.
         let quiet = work.outside && !work.watched;
+        // A system's work that failed or was not finished offers another system that can take it
+        // (docs/plans/course-and-lessons.md, section 3): asked, never done by itself.
+        let offer = (!quiet
+            && work.kind == super::works::SYSTEM
+            && matches!(work.state, WorkState::Failed | WorkState::Unfinished))
+        .then(|| self.offer_of(&work))
+        .flatten();
+        let handoff = &pack::of(self.lang_of_work(&work)).work.handoff;
         let (line, kind) = match (work.state, told.summary.as_deref()) {
+            (WorkState::Unfinished, summary) if offer.is_some() => {
+                let line = fill(handoff.unfinished, &[("title", &title), ("summary", summary.unwrap_or_default())]);
+                (line.trim_end().to_string(), None)
+            }
             (WorkState::Failed, _) => {
                 // A system that refused to begin says why in the end it reported (T3 Code «the project has no default
                 // model», the hand check of 27.11); «жду ответа сервиса» only when nobody said anything.
@@ -388,9 +400,19 @@ impl TalkLayer {
             (_, Some(summary)) => (fill(words.ready, &[("title", &title), ("summary", summary)]), None),
             (_, None) => (fill(words.ready_bare, &[("title", &title)]), None),
         };
+        let (line, kind) = match &offer {
+            Some(offer) => (format!("{line} {}", fill(handoff.offer, &[("system", &offer.title)])), Some(Kind::Hand)),
+            None => (line, kind),
+        };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
-        let question = kind.filter(|_| !quiet).map(|kind| Question::new(line.clone(), until, kind));
+        let question = kind.filter(|_| !quiet).map(|kind| {
+            let mut question = Question::new(line.clone(), until, kind);
+            question.offers = offer.iter().cloned().collect();
+            question
+        });
         let failed = work.state == WorkState::Failed;
+        // An unfinished work offered to another system stays unfinished until the answer.
+        let keep_state = offer.is_some();
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult {
                 line: line.clone(),
@@ -400,7 +422,7 @@ impl TalkLayer {
             });
             work.question = question;
             work.said_at = None;
-            if !failed {
+            if !failed && !keep_state {
                 work.state = WorkState::Done;
             }
             work.ended_at.get_or_insert(now_ms());
@@ -682,8 +704,35 @@ impl TalkLayer {
             (Kind::Wait, Answer::Switch) => {
                 return self.folder_switch(id).unwrap_or_else(|| pack.work.folder.no_switch.to_string());
             }
-            (Kind::Wait | Kind::Budget, Answer::HandTo { to }) => {
+            (Kind::Wait | Kind::Budget | Kind::Hand, Answer::HandTo { to }) => {
                 return self.hand_over(origin, id, &to).await.unwrap_or_else(refused);
+            }
+            // «…: не получилось. Передать bb?» (docs/plans/course-and-lessons.md, section 3): «да» hands the work to
+            // the system offered, «подробнее» reads the agent's last message, «нет» leaves it.
+            (Kind::Hand, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New) => {
+                let offered = self.works.get(id).and_then(|work| work.question).and_then(|question| {
+                    question.offers.into_iter().find(|offer| offer.kind == "hand").map(|offer| offer.id)
+                });
+                let Some(to) = offered else { return say.what.to_string() };
+                return self.hand_over(origin, id, &to).await.unwrap_or_else(refused);
+            }
+            (Kind::Hand, Answer::Details) => {
+                let more = self.works.get(id).and_then(|work| self.more_of(&work));
+                return more.unwrap_or_else(|| pack.work.background.no_more.to_string());
+            }
+            (Kind::Hand, _) => {
+                if let Some(work) = self.works.update(id, |work| work.question = None) {
+                    self.told(&work, "answered");
+                }
+                return pack.work.handoff.kept.to_string();
+            }
+            // «В облако уйдут задача и изменения. Отдать работу …?»: «да» hands it over, anything else keeps it home.
+            (Kind::Cloud, answer) => {
+                let to = pending.as_ref().map(|pending| pending.text.clone()).unwrap_or_default();
+                if to.is_empty() || !matches!(answer, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New) {
+                    return pack.work.handoff.cloud_kept.to_string();
+                }
+                return self.hand(origin, id, Some(&to), true).await.unwrap_or_else(refused);
             }
             // «С планом»: «да» — by the plan; «нет» — stop.
             (Kind::Plan, Answer::Yes | Answer::Fit | Answer::Edit) => {
@@ -858,6 +907,8 @@ impl TalkLayer {
             kind @ (Kind::Ready | Kind::Unfinished | Kind::Apply | Kind::Delete | Kind::More) if work.awaiting() => {
                 kind
             }
+            // «Передать bb?» after a failed or unfinished end.
+            Kind::Hand if !work.going() => Kind::Hand,
             _ => return None,
         };
         self.acted_on(&origin.device, id);

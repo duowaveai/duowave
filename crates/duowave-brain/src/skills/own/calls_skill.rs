@@ -23,6 +23,7 @@ use tokio::task::AbortHandle;
 
 use super::reminders_skill::{AudioClip, Speaker};
 use crate::skills::capabilities::{CapabilityName, Intent};
+use crate::skills::commands;
 use crate::skills::js;
 use crate::skills::skill::{ExecutionContext, Outcome, OwnSkill};
 
@@ -30,8 +31,14 @@ const ANNOUNCE_EVERY: Duration = Duration::from_millis(12_000);
 const ANNOUNCEMENTS: usize = 3;
 /// How long a contact has to open the call's link from Telegram; then the hub rings their page as usual (45 s).
 const INVITE: Duration = Duration::from_millis(90_000);
-/// «передай …» to a name the bot does not know.
+/// «передай …» to a name the bot does not know, in Russian: the words the computer's refusal carries
+/// (home_server/messenger.rs). The skill itself says `calls.no_recipient` in the language of the phrase.
 pub const NO_RECIPIENT: &str = "Не знаю, кому передать.";
+
+/// The household's language, else Russian: what is said with no phrase behind it (a call rings, a message comes).
+fn household() -> String {
+    crate::locale::of_phrase(None, None, "")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PartyKind {
@@ -270,6 +277,9 @@ pub struct CallsSkill {
     entry: RwLock<Option<MessageEntry>>,
     /// By the identity the link lets into the room.
     invites: Mutex<HashMap<String, Invite>>,
+    /// The language of the last call each station asked for: what is said of its call later (nobody answers) is
+    /// said in it.
+    languages: Mutex<HashMap<String, String>>,
 }
 
 /// Writes a contact's message into the inbox: whether it was taken.
@@ -290,6 +300,7 @@ impl CallsSkill {
             relay: RwLock::new(None),
             entry: RwLock::new(None),
             invites: Mutex::new(HashMap::new()),
+            languages: Mutex::new(HashMap::new()),
         })
     }
 
@@ -339,19 +350,21 @@ impl CallsSkill {
 
     async fn run(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
         let station = self.station(&context.device_tag);
+        let language = context.language.as_str();
+        let say = |id: &str, slots: &[(&str, &str)]| Outcome::speech(commands::say(language, id, slots));
         match intent.action.as_str() {
             "answer" => {
                 let call = station.as_ref().and_then(|station| self.hub.call_of(station));
                 // Live 02.11: «ответь» again when the caller heard nothing was told nobody calls.
                 if call.as_ref().is_some_and(|call| call.state == CallState::Active) {
-                    return Ok(Outcome::speech("Мы уже на связи."));
+                    return Ok(say("calls.already_on", &[]));
                 }
                 match (call, station) {
                     (Some(call), Some(station)) if call.state == CallState::Ringing && call.to.id == station => {
                         self.hub.accept(&call.id, &station)?;
                         Ok(Outcome::default())
                     }
-                    _ => Ok(Outcome::speech("Сейчас никто не звонит.")),
+                    _ => Ok(say("calls.nobody_calling", &[])),
                 }
             }
             "hangup" => {
@@ -365,23 +378,24 @@ impl CallsSkill {
             }
             "call" => {
                 let Some(station) = station else {
-                    return Ok(Outcome::speech("Колонка пока не подключена к звонкам."));
+                    return Ok(say("calls.not_connected", &[]));
                 };
+                self.languages.lock().unwrap().insert(station.clone(), language.to_string());
                 let contact = js::string_or_empty(intent.params.get("contact"));
                 if let Some(online) = self.hub.find(&contact, Some(&station)) {
                     self.hub.call(&station, &online.id)?;
-                    return Ok(Outcome::speech(format!("Звоню: {}.", online.name)));
+                    return Ok(say("calls.calling", &[("name", &online.name)]));
                 }
                 if let Some(number) = self.calls.sip_contact(&contact) {
                     let phone = self.calls.dial_sip(number, contact.clone()).await?;
                     self.hub.call(&station, &phone.id)?;
-                    return Ok(Outcome::speech(format!("Звоню: {contact}.")));
+                    return Ok(say("calls.calling", &[("name", &contact)]));
                 }
                 let Some(invited) = self.invite(&contact, &station).await? else {
-                    return Ok(Outcome::speech(format!("{contact} сейчас не на связи.")));
+                    return Ok(say("calls.offline", &[("name", &contact)]));
                 };
                 Ok(Outcome {
-                    speech: Some(format!("Звоню: {invited}. Ссылка на звонок ушла в Telegram.")),
+                    speech: Some(commands::say(language, "calls.invited", &[("name", &invited)])),
                     done: Some(format!("контакту «{invited}» отправлена в Telegram ссылка на звонок с колонки")),
                     ..Outcome::default()
                 })
@@ -391,7 +405,7 @@ impl CallsSkill {
                     return Ok(Outcome::speech(reason));
                 }
                 let Some(recipient) = self.recipient(intent) else {
-                    return Ok(Outcome::speech(NO_RECIPIENT));
+                    return Ok(say("calls.no_recipient", &[]));
                 };
                 let text = js::string_or_empty(intent.params.get("text"));
                 if let Err(error) = self.telegram.send_text(recipient.chat_id, text.clone(), None).await {
@@ -401,7 +415,7 @@ impl CallsSkill {
                     };
                 }
                 Ok(Outcome {
-                    speech: Some("Передала.".into()),
+                    speech: Some(commands::say(language, "calls.sent", &[])),
                     done: Some(format!("контакту «{}» отправлено в Telegram сообщение «{text}»", recipient.name)),
                     ..Outcome::default()
                 })
@@ -492,7 +506,13 @@ impl CallsSkill {
         let Some(mut invite) = self.invites.lock().unwrap().remove(identity) else { return };
         // The timer is this very task: it runs out on its own.
         invite.timer = None;
-        self.say(&invite.station, &format!("{} не отвечает.", invite.name)).await;
+        let text = commands::say(&self.language_of(&invite.station), "calls.no_answer", &[("name", &invite.name)]);
+        self.say(&invite.station, &text).await;
+    }
+
+    /// The language of the station's last call asked for; none asked here, the household's.
+    fn language_of(&self, station: &str) -> String {
+        self.languages.lock().unwrap().get(station).cloned().unwrap_or_else(household)
     }
 
     /// A call rings: one to the station is announced.
@@ -512,7 +532,8 @@ impl CallsSkill {
         }
         if reason == "no answer" {
             let me = self.me.clone();
-            let (station, text) = (call.from.id.clone(), format!("{} не отвечает.", call.to.name));
+            let text = commands::say(&self.language_of(&call.from.id), "calls.no_answer", &[("name", &call.to.name)]);
+            let station = call.from.id.clone();
             tokio::spawn(async move {
                 if let Some(me) = me.upgrade() {
                     me.say(&station, &text).await;
@@ -543,7 +564,7 @@ impl CallsSkill {
     async fn announce(&self, call: CallView) {
         let Some(speaker) = self.speaker().filter(|_| call.to.kind == PartyKind::Station) else { return };
         let device = call.to.id.strip_prefix("station:").unwrap_or(&call.to.id).to_string();
-        let text = format!("Вам звонит {}. Скажите: Алиса, ответь.", call.from.name);
+        let text = commands::say(&household(), "calls.incoming", &[("name", &call.from.name)]);
         for _ in 0..ANNOUNCEMENTS {
             let ringing =
                 self.hub.call_of(&call.to.id).is_some_and(|now| now.id == call.id && now.state == CallState::Ringing);
@@ -605,14 +626,16 @@ impl CallsSkill {
         }
     }
 
-    /// The message on whichever station is at this gateway now: whether one said it.
+    /// The message on whichever station is at this gateway now, in the household's language: whether one said it.
     async fn play(&self, message: &IncomingMessage) -> bool {
         let Some(speaker) = self.speaker() else { return false };
+        let language = household();
         if let Some(file) = &message.file {
             match tokio::fs::read(file).await {
                 Ok(audio) => {
                     let clip = AudioClip { audio: audio.into(), label: format!("voice message from {}", message.from) };
-                    speaker.say("*".into(), format!("Голосовое сообщение: {}.", message.from), Some(clip)).await
+                    let said = commands::say(&language, "calls.voice_message", &[("name", &message.from)]);
+                    speaker.say("*".into(), said, Some(clip)).await
                 }
                 Err(error) => {
                     tracing::warn!(target: "calls", "message from {}: {error}", message.from);
@@ -620,8 +643,11 @@ impl CallsSkill {
                 }
             }
         } else if let Some(text) = message.text.as_deref().filter(|text| !text.is_empty()) {
-            // «Папа пишет: …»: the name as it is, no case to get wrong («от папа»).
-            speaker.say("*".into(), format!("{} пишет: {text}", capitalized(&message.from)), None).await
+            // «Папа пишет: …»: the name as it is, no case to get wrong («от папа»). The text is filled in last, so
+            // braces in it are not taken for slots.
+            let name = capitalized(&message.from);
+            let said = commands::say(&language, "calls.text_message", &[("name", &name), ("text", text)]);
+            speaker.say("*".into(), said, None).await
         } else {
             false
         }
@@ -999,7 +1025,7 @@ mod tests {
         };
         assert!(skill.ours(&message, "default"));
         let outcome = skill.execute(&message, &context()).await.unwrap();
-        assert_eq!(outcome.speech.as_deref(), Some("Передала."));
+        assert_eq!(outcome.speech.as_deref(), Some("Передано."));
         assert_eq!(outcome.done.as_deref(), Some("контакту «мама» отправлено в Telegram сообщение «Я задержусь»"));
         assert_eq!(telegram.sent.lock().unwrap()[0].1, "Я задержусь");
         skill
@@ -1081,5 +1107,80 @@ mod tests {
             *said.0.lock().unwrap(),
             ["Вам звонит Мама. Скажите: Алиса, ответь.", "Вам звонит Мама. Скажите: Алиса, ответь."]
         );
+    }
+
+    fn english() -> ExecutionContext {
+        ExecutionContext { language: "en".into(), ..context() }
+    }
+
+    fn message(contact: &str, text: &str) -> Intent {
+        Intent {
+            capability: CapabilityName::Calls,
+            action: "message".into(),
+            params: json!({"contact": contact, "text": text}).as_object().cloned().unwrap(),
+        }
+    }
+
+    /// What the station says, and says later of a call it asked for, in the language of the phrase.
+    #[tokio::test(start_paused = true)]
+    async fn answers_in_english_to_english() {
+        let SetUp { hub, skill, said, .. } = set_up(true);
+        let speech = |outcome: Outcome| outcome.speech.unwrap_or_default();
+        let answer = Intent::new(CapabilityName::Calls, "answer");
+        assert_eq!(speech(skill.execute(&answer, &english()).await.unwrap()), "Nobody is calling right now.");
+        assert_eq!(speech(skill.execute(&call("Pete"), &english()).await.unwrap()), "Pete isn't available right now.");
+
+        // A contact online: rung; nobody answers, and that is said in English too.
+        hub.register(party("browser:2", "Dad", PartyKind::Browser));
+        assert_eq!(speech(skill.execute(&call("dad"), &english()).await.unwrap()), "Calling Dad.");
+        hub.unregister("browser:2", "no answer");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert_eq!(said.0.lock().unwrap().last().map(String::as_str), Some("Dad isn't answering."));
+
+        // A contact by the link: its expiry is said in the language of the call.
+        let invited = skill.execute(&call("маме"), &english()).await.unwrap();
+        assert_eq!(invited.speech.as_deref(), Some("Calling Мама. The call link went to Telegram."));
+        tokio::time::sleep(Duration::from_millis(90_001)).await;
+        assert_eq!(said.0.lock().unwrap().last().map(String::as_str), Some("Мама isn't answering."));
+
+        assert_eq!(speech(skill.execute(&message("маме", "I'll be late"), &english()).await.unwrap()), "Message sent.");
+        assert_eq!(
+            speech(skill.execute(&message("Pete", "Hi"), &english()).await.unwrap()),
+            "I don't know who to pass it to."
+        );
+        let alone = CallsSkill::new(Arc::new(NoCalls), Arc::new(NoCalls), Arc::new(NoCalls));
+        assert_eq!(
+            speech(alone.execute(&call("dad"), &english()).await.unwrap()),
+            "The speaker isn't connected to calls yet."
+        );
+        assert_eq!(
+            speech(alone.execute(&call("папе"), &context()).await.unwrap()),
+            "Колонка пока не подключена к звонкам."
+        );
+    }
+
+    #[test]
+    fn every_reply_is_in_both_packs_and_the_computers_refusal_says_the_russian_one() {
+        let ids = [
+            "already_on",
+            "nobody_calling",
+            "not_connected",
+            "calling",
+            "offline",
+            "invited",
+            "no_recipient",
+            "sent",
+            "no_answer",
+            "incoming",
+            "voice_message",
+            "text_message",
+        ];
+        for id in ids {
+            for language in ["ru", "en"] {
+                let pack = commands::pack(language).unwrap();
+                assert!(pack.say.line(&format!("calls.{id}")).is_some(), "{language}: calls.{id}");
+            }
+        }
+        assert_eq!(commands::say("ru", "calls.no_recipient", &[]), NO_RECIPIENT);
     }
 }

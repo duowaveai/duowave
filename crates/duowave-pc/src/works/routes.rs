@@ -16,6 +16,11 @@
 //!   copy, session and the command that opens it in a terminal — and its runs. `GET …/runs/{n}/log?after=&limit=&
 //!   trouble=1&find=` → `{steps, next, going}`: the run's common steps from the place `after`, read on while it goes;
 //!   `GET …/runs/{n}/raw` — the raw file of the run, as the agent printed it.
+//! - `GET /api/v1/works/watch-rules` → `{rules}`: the watch rules (works/watch), each on or off;
+//!   `PUT /api/v1/works/watch-rules/{id} {on}` → the rule. `POST /api/v1/works/{id}/watch` → `{hits, events}`:
+//!   «Проверить ход», the rules over the work's events so far, nothing written.
+//! - `GET /api/v1/works/export` → `{on, url, level, sentAt?, error?}`: the event log's export (works/export.rs);
+//!   `PUT {on, url, level}` changes it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -54,6 +59,10 @@ pub fn routes<S: crate::works::RouteNeeds>() -> Router<S> {
         .route(super::plugs::plugin::HOOKS_PATH, post(hooks))
         .route("/api/v1/work-systems/claude-code/plugin", get(plugin))
         .route("/api/v1/work-systems/claude-code/plugin/{action}", post(plugin_run))
+        .route("/api/v1/works/watch-rules", get(watch_rules))
+        .route("/api/v1/works/watch-rules/{id}", put(switch_rule))
+        .route("/api/v1/works/{id}/watch", post(watch_work))
+        .route("/api/v1/works/export", get(export_view).put(set_export))
 }
 
 /// Two keys alike, compared in a time that does not tell how much of them matched.
@@ -80,6 +89,9 @@ async fn hooks(
     if expected.is_empty() || !same(given, &expected) {
         return axum::http::StatusCode::UNAUTHORIZED.into_response();
     }
+    // Which plugin posted: its hooks name its version (plugs/plugin.rs); an old one is offered an update.
+    let version = headers.get(super::plugs::plugin::VERSION_HEADER).and_then(|value| value.to_str().ok());
+    claude.heard_plugin(version);
     axum::Json(claude.hook(&input, super::plugs::claude::ASK_WAIT).await).into_response()
 }
 
@@ -132,6 +144,7 @@ fn done_before(text: &str) -> bool {
 /// `done: false` with its last line, and the panel leaves the commands to be run by hand.
 async fn plugin_run(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(config): Uses<Arc<crate::config::Config>>,
     caller: Caller,
@@ -154,7 +167,13 @@ async fn plugin_run(
             vec!["plugin".into(), "uninstall".into(), plugin],
             vec!["plugin".into(), "marketplace".into(), "remove".into(), marketplace],
         ],
-        _ => return Err(ApiError::bad_request(crate::tr!("Можно install или remove."))),
+        // The plugin's files were written again just now (`plugin_files`): the marketplace reads them, the plugin
+        // takes the new version; sessions begun after it have the new hooks.
+        "update" => vec![
+            vec!["plugin".into(), "marketplace".into(), "update".into(), marketplace],
+            vec!["plugin".into(), "update".into(), plugin],
+        ],
+        _ => return Err(ApiError::bad_request(crate::tr!("Можно install, update или remove."))),
     };
     for args in commands {
         let mut command = tokio::process::Command::new(&program);
@@ -180,6 +199,11 @@ async fn plugin_run(
             return Ok(ok(serde_json::json!({ "done": false, "output": last.chars().take(300).collect::<String>() })));
         }
         tracing::info!(target: "works", "claude {}: done", args.join(" "));
+    }
+    if action == "update" {
+        if let Some(by_hand) = &by_hand {
+            by_hand.plugin_updated();
+        }
     }
     Ok(ok(serde_json::json!({ "done": true })))
 }
@@ -347,6 +371,9 @@ struct HarnessView {
     card: Option<crate::plugins::manifest::AgentCard>,
     #[serde(skip_serializing_if = "Option::is_none")]
     description: Option<String>,
+    /// Claude Code: DuoWave's plugin in its sessions is older than the one written now (plugs/plugin.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plugin_old: Option<super::plugs::claude::PluginOld>,
 }
 
 #[derive(Debug, Serialize)]
@@ -358,6 +385,7 @@ async fn claude_view(
     secrets: &Arc<SecretsService>,
     settings: &Arc<SettingsService>,
     works: &FolderWorks,
+    by_hand: Option<&super::plugs::claude::ClaudeByHand>,
 ) -> HarnessView {
     use super::harness::Harness;
     HarnessView {
@@ -370,6 +398,7 @@ async fn claude_view(
         path_set: settings.get(&HARNESS_CLAUDE_PATH, None).filter(|path| !path.is_empty()),
         card: None,
         description: None,
+        plugin_old: by_hand.and_then(super::plugs::claude::ClaudeByHand::plugin_old),
     }
 }
 
@@ -390,18 +419,20 @@ async fn agent_view(settings: &Arc<SettingsService>, works: &FolderWorks, card: 
         key_set: None,
         card: Some(card.card),
         description: card.description,
+        plugin_old: None,
     }
 }
 
 async fn harnesses(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     Uses(settings): Uses<Arc<SettingsService>>,
     caller: Caller,
 ) -> ApiResult<Harnesses> {
     caller.permitted(SETTINGS_EDIT)?;
     let works = helper(&works_service)?;
-    let mut views = vec![claude_view(&secrets, &settings, &works).await];
+    let mut views = vec![claude_view(&secrets, &settings, &works, by_hand.as_deref()).await];
     for card in works.agents.cards() {
         views.push(agent_view(&settings, &works, card).await);
     }
@@ -463,6 +494,7 @@ struct ClaudeAsked {
 
 async fn set_claude_code(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(by_hand): Uses<Option<Arc<super::plugs::claude::ClaudeByHand>>>,
     Uses(settings): Uses<Arc<SettingsService>>,
     Uses(secrets): Uses<Arc<SecretsService>>,
     caller: Caller,
@@ -494,7 +526,7 @@ async fn set_claude_code(
         let key = key.trim();
         secrets.set(KEY_SECRET, (!key.is_empty()).then_some(key))?;
     }
-    Ok(ok(claude_view(&secrets, &settings, &works).await))
+    Ok(ok(claude_view(&secrets, &settings, &works, by_hand.as_deref()).await))
 }
 
 /// A work in a folder for the panel: the record, the agent's name and the command that opens its session.
@@ -588,4 +620,90 @@ async fn raw(
     let name = format!("attachment; filename=\"duowave-{}-run-{n}.jsonl\"", record.id);
     Ok(([(header::CONTENT_TYPE, "application/x-ndjson".to_string()), (header::CONTENT_DISPOSITION, name)], bytes)
         .into_response())
+}
+
+#[derive(Debug, Serialize)]
+struct WatchRules {
+    rules: Vec<super::watch::RuleView>,
+}
+
+async fn watch_rules(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    caller: Caller,
+) -> ApiResult<WatchRules> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    Ok(ok(WatchRules { rules: works.watch.views() }))
+}
+
+#[derive(Debug, Deserialize)]
+struct Switch {
+    on: bool,
+}
+
+async fn switch_rule(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(switch): Body<Switch>,
+) -> ApiResult<super::watch::RuleView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    Ok(ok(works.watch.switch(&id, switch.on, caller.actor())?))
+}
+
+/// At most this many events of a work are looked at by «Проверить ход».
+const WATCH_EVENTS: usize = 20_000;
+
+#[derive(Debug, Serialize)]
+struct Watched {
+    hits: Vec<super::watch::PastHit>,
+    /// How many events were looked at.
+    events: usize,
+}
+
+/// «Проверить ход»: the rules over a work's events so far, oldest first. Nothing is written.
+async fn watch_work(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Watched> {
+    use crate::course::{self, Filter};
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    let mut events = Vec::new();
+    let mut after = None;
+    while events.len() < WATCH_EVENTS {
+        let page = course::read(&works.db, &Filter { work: Some(id.clone()), after, limit: 5000, ..Filter::default() })
+            .map_err(ApiError::internal)?;
+        let Some(last) = page.last().map(|stored| stored.id) else { break };
+        let full = page.len() == 5000;
+        events.extend(page);
+        after = Some(last);
+        if !full {
+            break;
+        }
+    }
+    Ok(ok(Watched { hits: works.watch.over(&events), events: events.len() }))
+}
+
+async fn export_view(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    caller: Caller,
+) -> ApiResult<super::export::ExportView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    Ok(ok(works.export.view()))
+}
+
+async fn set_export(
+    Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
+    caller: Caller,
+    Body(setting): Body<crate::settings::definitions::WorksExport>,
+) -> ApiResult<super::export::ExportView> {
+    caller.permitted(SETTINGS_EDIT)?;
+    let works = helper(&works_service)?;
+    Ok(ok(works.export.set(setting, caller.actor())?))
 }

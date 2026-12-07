@@ -12,12 +12,13 @@ use serde_json::Value;
 
 use super::commands::PauseSpan;
 use super::context::{self, PromptItem, PromptLayer, Writing, WAKE_UP_ITEMS, WAKE_UP_TOKENS};
-use super::model::{Audience, Channel, EntityKind, FactKind, Origin, Source, SpeakerKind, Viewer, Visibility};
+use super::model::{Audience, Channel, EntityKind, FactKind, Origin, Review, Source, SpeakerKind, Viewer, Visibility};
 use super::store::{self, Change, Counts, Entity, Fact, NewChange, NewEpisode, NewFact, Note};
 use super::text::{self, Lang};
 use crate::characters::{CharactersService, Gender};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::principal::{Principal, PrincipalKind};
+use crate::course::How;
 use crate::dialog::system_prompt::ALICE;
 use crate::dialog::PersonaService;
 use crate::platform::http::ApiError;
@@ -156,6 +157,8 @@ pub struct FactView {
     pub object_name: Option<String>,
     /// home | personal: the panel colours it.
     pub layer: PromptLayer,
+    /// How it is known, by its source (docs/plans/course-and-lessons.md, section 2): a `guessed` one gets «Верно».
+    pub how: How,
 }
 
 /// An entity in the «Дом» list.
@@ -247,9 +250,14 @@ impl MemoryService {
         let _ = self.characters.set(characters);
     }
 
-    /// The memory's tables, for the reflection next door.
-    pub(super) fn db(&self) -> &Arc<Db> {
+    /// The memory's tables, for the reflection next door and the sleep's lessons of works.
+    pub(crate) fn db(&self) -> &Arc<Db> {
         &self.db
+    }
+
+    /// The settings: the work folders the lessons belong to.
+    pub(crate) fn settings(&self) -> &Arc<SettingsService> {
+        &self.settings
     }
 
     // ───────── State ─────────
@@ -413,6 +421,7 @@ impl MemoryService {
                 updated_at: DateTime::parse_from_rfc3339(&fact.updated_at)
                     .map(|at| at.with_timezone(&Utc))
                     .unwrap_or_else(|_| Utc::now()),
+                guessed: How::of_memory_source(fact.source.as_str()) == How::Guessed,
                 id: fact.id,
                 text: fact.text,
                 pinned: fact.pinned,
@@ -451,6 +460,8 @@ impl MemoryService {
                 pinned: false,
                 importance: 2,
                 mentions: 0,
+                // A summary or a diary says what it is in its own first words.
+                guessed: false,
             })
             .collect()
     }
@@ -563,6 +574,7 @@ impl MemoryService {
                     visibility: Visibility::Household,
                     visibility_owner: None,
                     owner_id: None,
+                    review: None,
                 },
             )?;
             let (kind, id) = actor_columns(actor, &origin);
@@ -1023,6 +1035,7 @@ impl MemoryService {
                     visibility: Visibility::Household,
                     visibility_owner: None,
                     owner_id: None,
+                    review: None,
                 },
             )?;
             self.log_person(c, actor, "add", "fact", &fact.id, &fact.text, None, serde_json::to_string(&fact).ok())?;
@@ -1114,6 +1127,39 @@ impl MemoryService {
         Ok(())
     }
 
+    /// «Верно» (docs/plans/course-and-lessons.md, section 2): a person confirms a record a model guessed. It becomes
+    /// theirs (`panel`, said), and the prompt tells it as a fact. Logged, so «Отменить» makes it a guess again. A
+    /// record already said stays as it is.
+    pub fn confirm_fact(&self, id: &str, actor: &Principal) -> Result<FactView, MemoryError> {
+        let found = self.db.transaction(|c| {
+            let Some(before) = store::fact(c, id)?.filter(|fact| !super::lessons::is_lesson(fact)) else {
+                return Ok(None);
+            };
+            let entities = store::entities(c)?;
+            if How::of_memory_source(before.source.as_str()) != How::Guessed {
+                return Ok(Some((false, view_of(&entities, before))));
+            }
+            store::set_source(c, id, Source::Panel)?;
+            let after = store::fact(c, id)?.expect("the fact is there");
+            self.log_person(
+                c,
+                actor,
+                "confirm",
+                "fact",
+                id,
+                &after.text,
+                serde_json::to_string(&before).ok(),
+                serde_json::to_string(&after).ok(),
+            )?;
+            Ok(Some((true, view_of(&entities, after))))
+        })?;
+        let (confirmed, view) = found.ok_or(MemoryError::NotFound)?;
+        if confirmed {
+            self.changed("confirm", "fact", id, Some(actor));
+        }
+        Ok(view)
+    }
+
     /// «Стереть совсем»: the fact and its words in the log are gone; nothing to undo.
     pub fn erase_fact(&self, id: &str, actor: &Principal) -> Result<(), MemoryError> {
         let done = self.db.transaction(|c| {
@@ -1148,23 +1194,33 @@ impl MemoryService {
         Ok(())
     }
 
-    /// «Откатить ночь»: every change of the night undone, the newest first, and what it thought over waits for the
-    /// next night. How many changes went back.
+    /// «Откатить ночь»: every change the reflection made that night undone, the newest first, and what it thought
+    /// over waits for the next night. The lessons of works are their own part's (`roll_back_lessons`). How many
+    /// changes went back.
     pub fn roll_back_run(&self, run_id: &str, actor: &Principal) -> Result<usize, MemoryError> {
         let undone = self.db.transaction(|c| {
-            let changes = store::changes_of_run(c, run_id)?;
-            let mut undone = 0;
-            for change in changes.iter().rev().filter(|change| change.undone_at.is_none()) {
-                if undo_change(c, change)?.is_some() {
-                    store::mark_undone(c, &change.id)?;
-                    undone += 1;
-                }
-            }
+            let undone = undo_run(c, run_id, |change| change.target != "lesson")?;
             store::unmark_reflected(c, run_id)?;
             self.log_person(c, actor, "rollback", "run", run_id, &format!("перемен: {undone}"), None, None)?;
             Ok(undone)
         })?;
         self.changed("rollback", "run", run_id, Some(actor));
+        Ok(undone)
+    }
+
+    /// «Откатить ночь» for the sleep's lessons of works: what it proposed, merged and closed that night, the newest
+    /// first. How many changes went back.
+    pub fn roll_back_lessons(&self, run_id: &str, actor: &Principal) -> Result<usize, MemoryError> {
+        let undone = self.db.transaction(|c| {
+            let undone = undo_run(c, run_id, |change| change.target == "lesson")?;
+            if undone > 0 {
+                self.log_person(c, actor, "rollback", "run", run_id, &format!("уроков: {undone}"), None, None)?;
+            }
+            Ok(undone)
+        })?;
+        if undone > 0 {
+            self.changed("rollback", "run", run_id, Some(actor));
+        }
         Ok(undone)
     }
 
@@ -1204,8 +1260,9 @@ impl MemoryService {
     }
 
     /// Tells the panel and the audit log; a person (signed in, a key) is the actor, the household's voice, the model
-    /// and the night are not.
+    /// and the night are not. Every change is also an event of the log (`memory.change`).
     pub(super) fn changed(&self, action: &str, target: &str, target_id: &str, actor: Option<&Principal>) {
+        self.course_event(action, target, target_id, actor);
         let actor = actor.filter(|p| matches!(p.kind, PrincipalKind::User | PrincipalKind::ApiKey)).map(Actor::from);
         self.events.emit(GatewayEvent::MemoryChanged {
             action: action.to_string(),
@@ -1214,6 +1271,48 @@ impl MemoryService {
             actor,
         });
     }
+
+    /// A change as an event of the log (docs/plans/course-and-lessons.md, «Who writes what»; rule 4): how it is known
+    /// is the record's own, by its source, else `seen`; who did it is the person or the key, else the household's
+    /// voice or the hub. Never the record's words: the log keeps what happened, the memory keeps what is known.
+    fn course_event(&self, action: &str, target: &str, target_id: &str, actor: Option<&Principal>) {
+        use crate::course::{self, kinds, Event};
+        let record = match target {
+            "fact" | "lesson" => self.db.with(|c| store::fact(c, target_id)).ok().flatten(),
+            _ => None,
+        };
+        let how = record.as_ref().map(|fact| How::of_memory_source(fact.source.as_str())).unwrap_or(How::Seen);
+        let who = match actor.map(|principal| (principal.kind, principal.id.as_str())) {
+            Some((PrincipalKind::User, id)) => course::person(id),
+            Some((PrincipalKind::ApiKey, id)) => course::agent(id),
+            Some((PrincipalKind::Household, _)) => course::HOUSEHOLD.to_string(),
+            Some((PrincipalKind::System, _)) => course::DUOWAVE.to_string(),
+            None if record.as_ref().is_some_and(|fact| fact.source == Source::Voice) => course::HOUSEHOLD.to_string(),
+            None => course::DUOWAVE.to_string(),
+        };
+        let kind = record.as_ref().map(|fact| fact.kind.as_str()).unwrap_or(target);
+        let mut event = Event::new(course::current().unwrap_or_default(), kinds::MEMORY_CHANGE, who, how)
+            .data(serde_json::json!({ "id": target_id, "kind": kind, "action": action, "target": target }));
+        if let Some(folder) =
+            record.filter(|fact| fact.visibility == Visibility::Folder).and_then(|fact| fact.visibility_owner)
+        {
+            event = event.folder(folder);
+        }
+        self.db.course().write(event);
+    }
+}
+
+/// Undoes a night's changes that `ours` picks, the newest first. How many went back.
+fn undo_run(c: &Connection, run_id: &str, ours: impl Fn(&Change) -> bool) -> rusqlite::Result<usize> {
+    let changes = store::changes_of_run(c, run_id)?;
+    let mut undone = 0;
+    for change in changes.iter().rev().filter(|change| change.undone_at.is_none() && ours(change)) {
+        if undo_change(c, change)?.is_some() {
+            store::mark_undone(c, &change.id)?;
+            undone += 1;
+        }
+    }
+    Ok(undone)
 }
 
 /// How long the reflection's notes stay in the wake-up.
@@ -1273,6 +1372,41 @@ fn undo_change(c: &Connection, change: &Change) -> rusqlite::Result<Option<Strin
                     };
                     store::set_importance(c, &fact.id, importance)?;
                     Ok(Some(fact.text))
+                }
+                // «Верно» undone: a guess again, as it came in.
+                "confirm" => {
+                    let Some(source) =
+                        before.as_ref().and_then(|b| b.get("source")).and_then(Value::as_str).and_then(Source::parse)
+                    else {
+                        return Ok(None);
+                    };
+                    store::set_source(c, &fact.id, source)?;
+                    Ok(Some(fact.text))
+                }
+                _ => Ok(None),
+            }
+        }
+        // A lesson of a work folder (lessons.rs, the sleep's work_lessons.rs).
+        "lesson" => {
+            let Some(lesson) = store::fact(c, &change.target_id)? else { return Ok(None) };
+            match change.action.as_str() {
+                "add" | "propose" => {
+                    store::erase_fact(c, &lesson.id)?;
+                    Ok(Some(String::new()))
+                }
+                "close" | "merge" => {
+                    store::reopen_fact(c, &lesson.id)?;
+                    Ok(Some(lesson.text))
+                }
+                // A review, or the night's new words: the words and the review it had.
+                "review" | "edit" => {
+                    let Some(before) = before else { return Ok(None) };
+                    if let Some(said) = before.get("text").and_then(Value::as_str).filter(|said| *said != lesson.text) {
+                        store::edit_fact(c, &lesson.id, said)?;
+                    }
+                    let review = before.get("review").and_then(Value::as_str).and_then(Review::parse);
+                    store::set_review(c, &lesson.id, review)?;
+                    Ok(Some(lesson.text))
                 }
                 _ => Ok(None),
             }
@@ -1385,6 +1519,7 @@ fn view_of(entities: &[Entity], fact: Fact) -> FactView {
         subject_kind: entities.iter().find(|e| e.id == fact.subject_id).map(|e| e.kind),
         object_name: fact.object_id.as_deref().and_then(name),
         layer: layer_of(&fact),
+        how: How::of_memory_source(fact.source.as_str()),
         fact,
     }
 }
@@ -1508,6 +1643,46 @@ mod tests {
         assert!(wishes.iter().all(|text| !text.contains("пиццу")));
         let woken: Vec<String> = memory.wake_up(&memory.viewer()).into_iter().map(|item| item.text).collect();
         assert!(woken.iter().any(|text| text.contains("пиццу")) && woken.iter().all(|text| !text.contains("важное")));
+    }
+
+    #[tokio::test]
+    async fn a_guess_is_said_as_one_until_a_person_confirms_it() {
+        let memory = service();
+        let admin = user_principal("u1", "Админ", Role::Admin, None);
+        let household = household_principal(Role::Member, None);
+        let guess =
+            memory.remember(said("По субботам ездим на рынок"), voice(), Source::Model, Some(&household)).unwrap();
+        let id = guess.fact().id.clone();
+        let woken = memory.wake_up(&memory.viewer());
+        assert!(woken.iter().any(|item| item.guessed && item.text.contains("рынок")), "{woken:?}");
+        let entities = memory.db.with(store::entities).unwrap();
+        let stored = memory.db.with(|c| store::fact(c, &id)).unwrap().unwrap();
+        assert_eq!(view_of(&entities, stored).how, How::Guessed);
+
+        let confirmed = memory.confirm_fact(&id, &admin).unwrap();
+        assert_eq!((confirmed.fact.source, confirmed.how), (Source::Panel, How::Said));
+        assert!(memory.wake_up(&memory.viewer()).iter().all(|item| !item.guessed));
+        // A said record needs nothing: no second line in the log.
+        memory.confirm_fact(&id, &admin).unwrap();
+        let confirms: Vec<Change> =
+            memory.changes(20).unwrap().into_iter().filter(|change| change.action == "confirm").collect();
+        assert_eq!(confirms.len(), 1);
+        memory.undo(&confirms[0].id, &admin).unwrap();
+        assert_eq!(memory.db.with(|c| store::fact(c, &id)).unwrap().unwrap().source, Source::Model);
+
+        // Every change is an event: who, how it is known, no words of the record.
+        let filter = crate::course::Filter {
+            kinds: vec![crate::course::kinds::MEMORY_CHANGE.to_string()],
+            ..crate::course::Filter::default()
+        };
+        let events: Vec<_> =
+            crate::course::read(&memory.db, &filter).unwrap().into_iter().map(|stored| stored.event).collect();
+        let added = events.iter().find(|event| event.field("action") == Some("add")).expect("the add");
+        assert_eq!((added.how, added.who.as_str()), (How::Guessed, crate::course::HOUSEHOLD));
+        let confirm = events.iter().find(|event| event.field("action") == Some("confirm")).expect("the confirm");
+        assert_eq!((confirm.how, confirm.who.as_str()), (How::Said, "person-u1"));
+        assert_eq!(confirm.field("id"), Some(id.as_str()));
+        assert!(events.iter().all(|event| event.text.is_none()));
     }
 
     #[tokio::test]

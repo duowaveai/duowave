@@ -43,7 +43,7 @@ impl Step for Words {
 
     fn ask(&self, question: &Question) -> Option<Answer> {
         let data = &question.state.data;
-        let words = super::words::of(question.lang.as_deref().unwrap_or("ru"));
+        let words = super::words::of_phrase(question.lang.as_deref(), &question.text);
         match question.kind {
             Kind::Answer => {
                 if let Some(options) =

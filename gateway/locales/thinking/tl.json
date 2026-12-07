@@ -1,0 +1,41 @@
+{
+  "language": "tl",
+  "version": 1,
+  "format": 1,
+  "status": "draft",
+  "not_that": [
+    "hindi iyon",
+    "hindi iyon ang tinanong ko",
+    "hindi iyon ang ibig kong sabihin",
+    "mali",
+    "mali ang nakuha mo",
+    "hindi, ang ibig kong sabihin"
+  ],
+  "groups": {
+    "weather": ["panahon", "ulan", "niyebe", "degree", "forecast", "payong"],
+    "news": ["balita", "pamagat ng balita"],
+    "smart_home": ["ilaw", "lampara", "soket", "smart home", "aircon", "heater"],
+    "reminders": ["paalala", "ipaalala", "paalalahanan"],
+    "games": ["laro", "maglaro", "bugtong"],
+    "yandex": ["skill", "yandex"],
+    "memory": ["tandaan", "kalimutan", "ano ang naalala mo", "ano ang alam mo tungkol sa akin"],
+    "works": ["widget", "gumawa ng laro", "app", "sumulat ng skill", "sa mesa", "isukat"],
+    "calendar": ["kalendaryo", "miting", "iskedyul", "bukas may", "ano ang meron ako"],
+    "timers": ["timer", "magtakda ng oras"],
+    "alarms": ["alarm", "gisingin mo ako"],
+    "volume": ["palakasin", "pahinaan", "volume", "tunog"],
+    "playback": ["pause", "ipagpatuloy", "susunod", "nauna", "ihinto ang musika"],
+    "radio": ["radyo"],
+    "music": ["musika", "kanta", "i-play ang track", "playlist"],
+    "tales": ["kuwento", "kwento"]
+  },
+  "yes": ["oo", "opo", "sige", "okay", "sige po", "gawin mo", "oo nga", "tama"],
+  "no": ["hindi", "hindi na", "wag", "kanselahin", "hindi muna", "hindi ngayon", "tigil"],
+  "hands": {
+    "ask_first": "Tanungin muna ang tao: sabihin ang gagawin mo at magtanong kung oo o hindi. Huwag tawagin ulit hanggang hindi pa siya sumasagot.",
+    "done": "Tapos na.",
+    "refused": "Sige, hindi ko na gagawin.",
+    "no_answer": "Walang sagot ang device.",
+    "no_device": "Walang ganyang device dito."
+  }
+}

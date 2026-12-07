@@ -65,6 +65,7 @@ impl WorkSystem for DuowaveSystem {
             plug: "runner".into(),
             protocol: None,
             version: Some(crate::VERSION.into()),
+            cloud: false,
         }
     }
 

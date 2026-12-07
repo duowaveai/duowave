@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api } from '../api';
+import { runtimeOnly } from '../plugins/versions';
 
 export type PlaceId = 'chat' | 'projects' | 'desk';
 
@@ -139,9 +140,13 @@ export function talkThread(): string | undefined {
 let version = 0;
 const versionListeners = new Set<(version: number) => void>();
 
-/** Перемена, о которой сказал шлюз: чат и работы (app.tsx). */
-export function noteTalkChange(name: string): void {
-    if (name !== 'talk.changed' && name !== 'work.changed' && name !== 'workshop.changed' && name !== 'client.now' && name !== 'hello') return;
+/**
+ * Перемена, о которой сказал шлюз: чат и работы (app.tsx). Приложение поставили, убрали или вписали ему ключ — карточка
+ * его работы в чате перечитывает, где оно и чего ждёт.
+ */
+export function noteTalkChange(name: string, change?: string | null): void {
+    const packages = name === 'packages.changed' && !runtimeOnly(change ?? undefined);
+    if (!packages && name !== 'talk.changed' && name !== 'work.changed' && name !== 'workshop.changed' && name !== 'client.now' && name !== 'hello') return;
     version += 1;
     for (const listener of [...versionListeners]) listener(version);
 }

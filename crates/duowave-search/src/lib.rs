@@ -5,7 +5,7 @@
 //! the base floor alone; the crates above pass `search` on under its own name.
 
 // The base floor's modules under their own names, as the gateway passes them: `crate::storage` reads as it does.
-pub use duowave_base::{config, core, locale, operations, platform, secrets, settings, storage, utils};
+pub use duowave_base::{config, core, course, locale, operations, platform, secrets, settings, storage, utils};
 pub use duowave_base::{route_needs, tr, ApiError, VERSION};
 
 pub mod search;

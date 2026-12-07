@@ -470,6 +470,69 @@ async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
     gateway.stop().await;
 }
 
+/// The event log (docs/plans/course-and-lessons.md, stage 1): the panel's phrase, the work it began and the work's end
+/// are one course; the work's page and the request's line read the same story from the phrase.
+#[tokio::test]
+async fn a_phrase_and_the_work_it_began_are_one_course() {
+    let llm = ChatStub::start().await;
+    llm.set_responder(|request| {
+        if by_agent(request) {
+            return Some(agent_made(request, "Сделано."));
+        }
+        reads(request)
+            .then(|| read_as(json!({ "act": "new", "text": "курс доллара к рублю", "title": "Курс доллара" })))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+    let said = message(
+        gateway
+            .post("/api/v1/talk")
+            .signed(&admin)
+            .json(&json!({ "text": "Я хочу виджет с курсом доллара", "via": "button", "heard": "home" })),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(said["work"], "1", "{said}");
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
+
+    // The request ends after its answer and the work after its run: read until both are in.
+    let mut story = Value::Null;
+    for _ in 0..100 {
+        story = message(gateway.get("/api/v1/courses?work=1").signed(&admin), StatusCode::OK).await;
+        let kinds = story["events"].to_string();
+        if kinds.contains("\"request.end\"") && kinds.contains("\"work.end\"") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let course = story["course"].as_str().expect("the work has a course").to_string();
+    assert!(course.starts_with("c-"), "{story}");
+    let events = story["events"].as_array().cloned().unwrap_or_default();
+    let kinds: Vec<&str> = events.iter().filter_map(|event| event["kind"].as_str()).collect();
+    for kind in ["phrase", "answer", "request.end", "work.start", "work.end"] {
+        assert!(kinds.contains(&kind), "{kind} in {kinds:?}");
+    }
+    assert!(events.iter().all(|event| event["course"] == course.as_str()), "{story}");
+    assert_eq!(kinds[0], "phrase", "the story begins with the phrase: {kinds:?}");
+    let phrase = &events[0];
+    assert_eq!(
+        (phrase["text"].clone(), phrase["how"].clone()),
+        (json!("Я хочу виджет с курсом доллара"), json!("said"))
+    );
+    assert!(phrase["who"].as_str().is_some_and(|who| who.starts_with("person-")), "{phrase}");
+    let start = events.iter().find(|event| event["kind"] == "work.start").unwrap();
+    assert_eq!(start["work"], "1");
+    assert_eq!(story["works"], json!(["1"]));
+
+    // The request's line finds the same course.
+    let request = phrase["ref"].as_str().and_then(|reference| reference.strip_prefix("requests:")).expect("the ref");
+    let by_request =
+        message(gateway.get(&format!("/api/v1/courses?request={request}")).signed(&admin), StatusCode::OK).await;
+    assert_eq!(by_request["course"], course.as_str());
+    let by_id = message(gateway.get(&format!("/api/v1/courses/{course}")).signed(&admin), StatusCode::OK).await;
+    assert_eq!(by_id["events"].as_array().map(Vec::len), Some(events.len()));
+    gateway.stop().await;
+}
+
 /// Change 4 of the hand check of 14.11: a run that changed nothing is no «готово» — a template no agent touched once
 /// went on the desk as one; «на стол» while the thing is being made puts it there once it is ready, not the template
 /// now.

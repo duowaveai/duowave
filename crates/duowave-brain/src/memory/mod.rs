@@ -10,6 +10,7 @@
 pub mod commands;
 pub mod context;
 pub mod controller;
+pub mod lessons;
 pub mod model;
 pub mod reflect;
 pub mod replies;

@@ -321,6 +321,7 @@ async fn old_deals_go_their_days_stay_and_only_the_admin_reads_them() {
         outcome: "ok".into(),
         check: None,
         key: None,
+        course: None,
     };
     for (age, model) in [(1, "fresh"), (100, "old"), (400, "older")] {
         gateway.app.router.deals.write(&old(age, model)).unwrap();
@@ -438,6 +439,7 @@ async fn an_agents_day_is_summed_by_its_key_against_the_budget_agent() {
         outcome: "ok".into(),
         check: None,
         key: key.map(str::to_string),
+        course: None,
     };
     for (key, usd_micro) in [(Some("agent:k1"), 2_500_000), (Some("agent:k2"), 900_000), (None, 7_000_000)] {
         gateway.app.router.deals.write(&deal(key, usd_micro)).unwrap();

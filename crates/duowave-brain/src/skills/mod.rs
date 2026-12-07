@@ -3,6 +3,7 @@
 //! lookups/, smart_home/) and the service that holds them.
 
 pub mod callbacks;
+pub mod commands;
 /// The catalog of capabilities is the base floor's (core/capabilities.rs): the floors below the brain name them too.
 pub use crate::core::capabilities;
 pub mod js;

@@ -79,11 +79,34 @@ impl Journal {
                     entry.ms as i64,
                     entry.note.map(|note| note.chars().take(300).collect::<String>()),
                 ],
-            )
+            )?;
+            Ok(c.last_insert_rowid())
         });
-        if let Err(error) = written {
-            tracing::warn!(target: "bus", "journal: a line was not written: {error}");
-            return;
+        let seq = match written {
+            Ok(seq) => seq,
+            Err(error) => {
+                tracing::warn!(target: "bus", "journal: a line was not written: {error}");
+                return;
+            }
+        };
+        // The call as a `bus.call` event of the course it was made in (docs/plans/course-and-lessons.md): who called
+        // whom and how it ended, never the letter.
+        {
+            use crate::course::{self, kinds, Event, How};
+            let course = course::current().unwrap_or_else(|| course::NONE.into());
+            self.db.course().write(
+                Event::new(course, kinds::BUS_CALL, entry.from.to_string(), How::Seen)
+                    .data(serde_json::json!({
+                        "kind": entry.kind,
+                        "to": entry.to,
+                        "handle": entry.handle,
+                        "outcome": entry.outcome,
+                        "ms": entry.ms,
+                        "root": entry.root,
+                        "trail": entry.trail,
+                    }))
+                    .reference(format!("bus:{seq}")),
+            );
         }
         if self.added.fetch_add(1, Ordering::Relaxed) + 1 >= TRIM_EVERY {
             self.added.store(0, Ordering::Relaxed);

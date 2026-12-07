@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { api, CloneEngineId, isTight, needsOf, problemOf, TtsCard, VoiceLabEngine, VoiceLabTake, VoiceLabView } from '../api';
+import { api, can, CloneEngineId, HomeVoice, isTight, needsOf, ownApi, problemOf, TtsCard, VoiceLabEngine, VoiceLabTake, VoiceLabView } from '../api';
 import { useAudio } from '../audio';
 import { formatNumber, tr } from '../i18n';
 import { KBackIcon, KChevron, KMic, KPause, KPlay, KTrash, KUser } from '../kit/icons';
@@ -17,6 +17,7 @@ import type { CardNote } from '../ui/cards';
 import { ask } from '../ui/confirm';
 import { useNeedsFlow, voicePill } from '../ui/needs';
 import { MoreMenu, Sheet, SkeletonRows, WinSection } from '../ui/sheet';
+import { VIA, VIA_LINK } from '../via';
 import { byMode } from '../words';
 import { RadioRows } from './voice-input';
 import '../kit/areas/set-voice.css';
@@ -38,6 +39,17 @@ const verdicts = (): Record<VoiceLabTake['verdict'], { text: string; ok: boolean
     noisy: { text: tr.voiceLab.verdictNoisy, ok: false, hint: tr.voiceLab.hintNoisy },
     clipped: { text: tr.voiceLab.verdictClipped, ok: false, hint: tr.voiceLab.hintClipped },
 });
+
+/** The gateway own voices are made, kept and chosen at: the home's (`api`), or this computer's past the pass (`ownApi`). */
+type Gateway = typeof api;
+
+/**
+ * The window shows a speaker hub's home through the pass (a Turbo's main window, `?via=` without `link:`). A speaker has
+ * no voice lab (its build answers 501, crates/duowave-voice/src/voice_lab/mod.rs): the voice is made at this computer,
+ * and the speaker speaks it while it takes this computer's voice (helpers/home_voice.rs, «Голос компьютера»). The
+ * owner's own voice on top of the character's stays when the hub names the same character again (home_server/serve.rs).
+ */
+export const speakerHub = (): boolean => !!VIA && !VIA_LINK;
 
 /** A note of a voice under its row: a hint, a warning one may pass, or the last press's error. */
 function Said({ note }: { note?: CardNote | null }) {
@@ -97,6 +109,7 @@ export function OwnVoiceRows({
     fixed = false,
     onRecord,
     sampleOf,
+    at = api,
 }: {
     cards: TtsCard[];
     isAdmin: boolean;
@@ -112,6 +125,8 @@ export function OwnVoiceRows({
     onRecord?: () => void;
     /** A voice that is not an own one but has a sample (a character's greeting): how to load it for «Послушать». */
     sampleOf?: (card: TtsCard) => (() => Promise<Blob>) | null;
+    /** The gateway the cards come from (`Models.api`): renamed, taken again, deleted and listened to there. */
+    at?: Gateway;
 }) {
     const t = tr.voiceLab;
     const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -123,7 +138,7 @@ export function OwnVoiceRows({
     const rename = async (card: TtsCard) => {
         if (!renaming || !card.own) return;
         try {
-            await api.renameVoice(card.own.id, renaming.name);
+            await at.renameVoice(card.own.id, renaming.name);
             setRenaming(null);
             onChanged();
         } catch (error) {
@@ -134,7 +149,7 @@ export function OwnVoiceRows({
         if (!card.own) return;
         setRetaking(`${card.id}:${engine}`);
         try {
-            await api.reimprintVoice(card.own.id, engine);
+            await at.reimprintVoice(card.own.id, engine);
             setRetaken((all) => ({ ...all, [card.id]: tr.ui.reimprinting }));
             onChanged();
         } catch (error) {
@@ -148,7 +163,7 @@ export function OwnVoiceRows({
         const yes = await ask({ title: t.removeTitle(card.title), text: t.removeText, ok: t.removeOk, danger: true });
         if (!yes) return;
         try {
-            await api.deleteVoice(card.own.id);
+            await at.deleteVoice(card.own.id);
             onChanged();
         } catch (error) {
             setProblems((all) => ({ ...all, [card.id]: problemOf(error) }));
@@ -186,7 +201,7 @@ export function OwnVoiceRows({
                             value={card.active ? <Chip tone="ok">{t.speaksNow}</Chip> : undefined}
                             end={
                                 <>
-                                    {own && own.samples > 0 && <ListenButton size="sm" id={`sample:${card.id}`} label={card.title} load={() => api.sampleAudio(own.id, 1)} />}
+                                    {own && own.samples > 0 && <ListenButton size="sm" id={`sample:${card.id}`} label={card.title} load={() => at.sampleAudio(own.id, 1)} />}
                                     {!own && sample && <ListenButton size="sm" id={`media:${card.id}`} label={card.title} load={sample} />}
                                     {!card.active && isAdmin && card.state !== 'unsupported' && (
                                         <Button size="sm" busy={busy[card.id]} onClick={() => onActivate(card.id)}>
@@ -297,8 +312,10 @@ function rememberedStep(): Step {
 }
 
 /** The wizard «Свой голос»: the model, the takes, the print. */
-export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
+export function VoiceWizard({ onClose: close, at }: { onClose: () => void; at?: Gateway }) {
     const t = tr.voiceLab;
+    /** Where the voice is made: the window's own models' gateway, and always this computer's in a speaker hub's window. */
+    const gate: Gateway = speakerHub() ? ownApi : (at ?? api);
     const [lab, setLab] = useState<VoiceLabView | null>(null);
     const [loadError, setLoadError] = useState<string | null>(null);
     const [step, setStepNow] = useState<Step>(rememberedStep);
@@ -319,7 +336,7 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
 
     const refresh = async () => {
         try {
-            const fresh = await api.voiceLab();
+            const fresh = await gate.voiceLab();
             setLab(fresh);
             setLoadError(null);
             return fresh;
@@ -425,11 +442,11 @@ export function VoiceWizard({ onClose: close }: { onClose: () => void }) {
             ) : !lab.available ? (
                 <Note tone="danger">{lab.reason}</Note>
             ) : step === 1 ? (
-                <EngineStep lab={lab} engine={engine} setEngine={setEngine} working={working} act={act} />
+                <EngineStep gate={gate} lab={lab} engine={engine} setEngine={setEngine} working={working} act={act} />
             ) : step === 2 ? (
-                <RecordStep lab={lab} refresh={refresh} />
+                <RecordStep gate={gate} lab={lab} refresh={refresh} />
             ) : (
-                <ImprintStep lab={lab} engine={engine!} working={working} act={act} setPrimary={setPrimary} />
+                <ImprintStep gate={gate} lab={lab} engine={engine!} working={working} act={act} setPrimary={setPrimary} />
             )}
             {problem && <Note tone="danger">{problem}</Note>}
         </Sheet>
@@ -470,12 +487,14 @@ function JobLine({ label, percent, memoryMb }: { label: string; percent: number;
 }
 
 function EngineStep({
+    gate,
     lab,
     engine,
     setEngine,
     working,
     act,
 }: {
+    gate: Gateway;
     lab: VoiceLabView;
     engine: CloneEngineId | null;
     setEngine: (id: CloneEngineId) => void;
@@ -496,7 +515,7 @@ function EngineStep({
             <WinSection
                 title={t.engineGroupLabel}
                 aside={
-                    <Button size="sm" kind="ghost" onClick={() => void act('recheck', () => api.voiceLabRecheck())}>
+                    <Button size="sm" kind="ghost" onClick={() => void act('recheck', () => gate.voiceLabRecheck())}>
                         {t.recheck}
                     </Button>
                 }
@@ -532,7 +551,7 @@ function EngineStep({
                                                 disabled={job?.state === 'running'}
                                                 onClick={(event) => {
                                                     event.stopPropagation();
-                                                    void act(`install:${entry.id}`, () => api.installEngine(entry.id));
+                                                    void act(`install:${entry.id}`, () => gate.installEngine(entry.id));
                                                 }}
                                             >
                                                 {working === `install:${entry.id}` ? t.starting : t.install}
@@ -546,7 +565,7 @@ function EngineStep({
                                                 size="sm"
                                                 onClick={(event) => {
                                                     event.stopPropagation();
-                                                    void act('stop', () => api.stopVoiceJob());
+                                                    void act('stop', () => gate.stopVoiceJob());
                                                 }}
                                             >
                                                 {t.stopJob}
@@ -564,7 +583,7 @@ function EngineStep({
     );
 }
 
-function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promise<VoiceLabView | null> }) {
+function RecordStep({ gate, lab, refresh }: { gate: Gateway; lab: VoiceLabView; refresh: () => Promise<VoiceLabView | null> }) {
     const t = tr.voiceLab;
     const audio = useAudio();
     const support = recordingSupport();
@@ -588,7 +607,7 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
     const upload = async (wav: Blob) => {
         setUploading(true);
         try {
-            await api.addTake(wav, passage + 1);
+            await gate.addTake(wav, passage + 1);
             await refresh();
             setPassage((current) => Math.min(current + 1, lab.passages.length - 1));
         } catch (error) {
@@ -721,13 +740,13 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
                                 value={<Chip tone={verdict.ok ? 'ok' : 'warn'}>{verdict.text}</Chip>}
                                 end={
                                     <>
-                                        <IconButton label={playing ? t.stop : t.listenTo(t.take(take.n))} icon={playing ? KPause : KPlay} size={16} onClick={() => void audio.toggle(key, () => api.takeAudio(take.n))} />
+                                        <IconButton label={playing ? t.stop : t.listenTo(t.take(take.n))} icon={playing ? KPause : KPlay} size={16} onClick={() => void audio.toggle(key, () => gate.takeAudio(take.n))} />
                                         <IconButton
                                             label={t.removeTake(take.n)}
                                             icon={KTrash}
                                             size={16}
                                             onClick={() =>
-                                                void api
+                                                void gate
                                                     .removeTake(take.n)
                                                     .then(refresh)
                                                     .catch((error) => setProblem(problemOf(error)))
@@ -745,12 +764,14 @@ function RecordStep({ lab, refresh }: { lab: VoiceLabView; refresh: () => Promis
 }
 
 function ImprintStep({
+    gate,
     lab,
     engine,
     working,
     act,
     setPrimary,
 }: {
+    gate: Gateway;
     lab: VoiceLabView;
     engine: CloneEngineId;
     working: string | null;
@@ -779,7 +800,7 @@ function ImprintStep({
         setEnabling('done');
         setProblem(null);
         setPendingNote(message);
-    });
+    }, gate);
     const job = lab.job?.kind === 'imprint' && lab.job.id !== putAside ? lab.job : undefined;
     const voiceId = job?.state === 'done' ? job.result?.voiceId : undefined;
     const voice = voiceId ? lab.voices.find((entry) => entry.id === voiceId) : undefined;
@@ -797,7 +818,7 @@ function ImprintStep({
     const start = () =>
         act('imprint', async () => {
             try {
-                await api.imprint(engine, name.trim() || t.defaultName, anyway);
+                await gate.imprint(engine, name.trim() || t.defaultName, anyway);
                 setWarned(null);
             } catch (error) {
                 if (!isTight(error)) throw error;
@@ -810,7 +831,7 @@ function ImprintStep({
         setProblem(null);
         setEnabling('busy');
         try {
-            await api.activateTts(`own:${voice.id}`, undefined, voiceTight !== null);
+            await gate.activateTts(`own:${voice.id}`, undefined, voiceTight !== null);
             setVoiceTight(null);
             setPendingNote(null);
             setEnabling('done');
@@ -823,7 +844,7 @@ function ImprintStep({
                     who: voice.name,
                     needs: wanted,
                     ownId: voice.id,
-                    retry: ({ install, anyway }) => api.activateTts(`own:${voice.id}`, undefined, anyway, install),
+                    retry: ({ install, anyway }) => gate.activateTts(`own:${voice.id}`, undefined, anyway, install),
                 });
             else setProblem(problemOf(error));
         }
@@ -868,14 +889,16 @@ function ImprintStep({
                             <Row
                                 key={sample.n}
                                 title={sample.text}
-                                end={<ListenButton size="sm" id={`sample:${voice.id}:${sample.n}`} label={sample.text} load={() => api.sampleAudio(voice.id, sample.n)} />}
+                                end={<ListenButton size="sm" id={`sample:${voice.id}:${sample.n}`} label={sample.text} load={() => gate.sampleAudio(voice.id, sample.n)} />}
                             />
                         ))}
                     </RowGroup>
                 )}
-                {enabling === 'done' ? (
+                {enabling === 'done' && speakerHub() && !pendingNote ? (
+                    <HubVoice />
+                ) : enabling === 'done' ? (
                     <p class="k-set-voice-note is-ok" role="status">
-                        {pendingNote ?? byMode(t.speaksYourVoiceSpeaker, t.speaksYourVoiceVoice)} {t.restoreOld}
+                        {pendingNote ?? byMode(t.speaksYourVoiceSpeaker, t.speaksYourVoiceVoice)} {speakerHub() ? t.restoreOldComputer : t.restoreOld}
                     </p>
                 ) : needs.body ? (
                     <div class="k-set-voice-form">{needs.body}</div>
@@ -913,7 +936,7 @@ function ImprintStep({
                 <>
                     <JobLine label={job.label} percent={job.percent} memoryMb={job.memoryMb} />
                     <div class="k-chips">
-                        <Button onClick={() => void act('stop', () => api.stopVoiceJob())}>{t.stopJob}</Button>
+                        <Button onClick={() => void act('stop', () => gate.stopVoiceJob())}>{t.stopJob}</Button>
                     </div>
                 </>
             ) : (
@@ -924,6 +947,56 @@ function ImprintStep({
                     {lab.job?.state === 'running' && <p class="k-set-voice-note">{waitFor(lab, lab.job)}</p>}
                 </>
             )}
+        </>
+    );
+}
+
+/**
+ * The voice is on at this computer, and the speaker hub speaks it only while it takes this computer's voice: what the
+ * speaker speaks now (read through the pass), and one press to make it this voice. Without it the wizard said «Колонка
+ * говорит вашим голосом» while the speaker still spoke Alice's.
+ */
+function HubVoice() {
+    const t = tr.voiceLab;
+    const [hub, setHub] = useState<HomeVoice | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        let alive = true;
+        api.homeVoice()
+            .then((view) => alive && setHub(view))
+            .catch((error) => alive && setProblem(problemOf(error)));
+        return () => {
+            alive = false;
+        };
+    }, []);
+    const use = async () => {
+        setBusy(true);
+        setProblem(null);
+        try {
+            setHub(await api.setHomeVoice('computer'));
+        } catch (error) {
+            setProblem(problemOf(error));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const said = !hub ? null : hub.chosen === 'computer' ? t.speaksYourVoiceSpeaker : hub.offered ? t.hubVoiceAlice : t.hubVoiceNotGiven;
+    return (
+        <>
+            {said && (
+                <p class={`k-set-voice-note${hub?.chosen === 'computer' ? ' is-ok' : ''}`} role="status">
+                    {said} {t.restoreOldComputer}
+                </p>
+            )}
+            {hub && hub.offered && hub.chosen !== 'computer' && can('models.manage') && (
+                <div class="k-chips">
+                    <Button kind="dark" busy={busy} onClick={() => void use()}>
+                        {t.hubVoiceUse}
+                    </Button>
+                </div>
+            )}
+            {problem && <Note tone="danger">{problem}</Note>}
         </>
     );
 }

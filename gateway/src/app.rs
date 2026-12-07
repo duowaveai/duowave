@@ -159,6 +159,8 @@ pub struct App {
     pub presence: Arc<PresenceService>,
     pub station_watch: Arc<StationWatch>,
     pub retention: Arc<RetentionService>,
+    /// The language packs' refresh from our server ends with the gateway (`start_language_packs`).
+    pub language_packs: tokio_util::sync::CancellationToken,
     /// Where this gateway runs, and its state record (src/placement).
     pub placement: Arc<PlacementService>,
     /// What works where, now (src/placement/availability.rs): the panels and the mode switch ask it.
@@ -189,6 +191,11 @@ impl App {
     /// did: the update checks, the model catalog seeded and the stored choices restored. The program and the
     /// desktop app both call it after `build`.
     pub async fn start(self: &Arc<Self>) -> anyhow::Result<()> {
+        // The language packs before anything hears a phrase.
+        self.start_language_packs();
+        // The event log (docs/plans/course-and-lessons.md): what the parts queue is written once a second and kept
+        // within its size hourly.
+        crate::course::spawn_flusher(&self.db);
         // «Выход в интернет» first: its routes stand and its entry for the apps' programs runs before any app starts.
         self.egress.start().await;
         // Background work the stations need: the records' sync listener, the presence tracker, the offline watch,
@@ -729,6 +736,15 @@ impl App {
         reflection.attach_router(router.clone());
         let sleep = Arc::new(crate::sleep::SleepService::new(db.clone(), settings.clone(), events.clone()));
         sleep.register(reflection.clone());
+        // «Уроки работ»: the work folders' lessons from the day's events, on a computer, off until the owner turns it
+        // on (docs/plans/course-and-lessons.md, section 4).
+        if !profile.station {
+            sleep.register(Arc::new(crate::sleep::work_lessons::WorkLessons::new(
+                memory.clone(),
+                reflection.clone(),
+                settings.clone(),
+            )));
+        }
         // Thinking's night part: the places' usual tools from the turns' lines (docs/plans/thinking.md, §4).
         sleep.register(Arc::new(crate::thinking::usual::UsualPart {
             lines: requests.clone(),
@@ -1176,8 +1192,9 @@ impl App {
                     .collect()
             }));
             let layer = Arc::downgrade(&talk);
-            dialog.attach_now(Arc::new(move |device: &str, lang| {
-                layer.upgrade().map(|layer| layer.now(device, lang)).unwrap_or_default()
+            // In the language the talk speaks on the device: its latest phrase's.
+            dialog.attach_now(Arc::new(move |device: &str| {
+                layer.upgrade().map(|layer| layer.now(device, layer.lang(device))).unwrap_or_default()
             }));
             // A phrase about the works is read by the brain's model before the talk (src/talk/reader.rs).
             talk.set_reader(crate::talk::reader::Reader::new(&talk, &dialog));
@@ -1192,6 +1209,7 @@ impl App {
             // request in the journal (docs/plans/audio-interface.md, «Счёт токенов»). Each answer once it is over: a
             // deal of the router, with the request or the work it belongs to (src/router).
             let (layer, journal, deals) = (Arc::downgrade(&talk), Arc::downgrade(&requests), Arc::downgrade(&router));
+            let deals_db = db.clone();
             let usage: crate::router::UsageSink = Arc::new(move |heard: crate::router::Usage<'_>| {
                 let key = match heard {
                     crate::router::Usage::Round { key, .. } => key,
@@ -1249,6 +1267,8 @@ impl App {
                             request: device.and_then(|device| journal.as_ref()?.going(device)),
                             work: work(),
                             part: None,
+                            // The phrase's course: this task's, or the course its device's last phrase opened.
+                            course: device.and_then(|device| deals_db.course().now_of(device)),
                         };
                         // The journal's request shows its deal: seat, model, dollars.
                         if let (Some(deal), Some(journal)) = (deals.close(spent, links), journal) {
@@ -1272,7 +1292,8 @@ impl App {
             let (heard_by, raised_by) = (deals.clone(), deals.clone());
             folder_executor.attach_deals(crate::talk::folder::FolderDeals {
                 close: Arc::new(move |spent: &crate::router::Spent| {
-                    let links = crate::router::Links { request: None, work: closing(&spent.key), part: None };
+                    let links =
+                        crate::router::Links { request: None, work: closing(&spent.key), part: None, course: None };
                     deals.upgrade()?.close(spent, links).map(|deal| deal.id)
                 }),
                 heard: Arc::new(move |key: &str, provider: &str, model: &str| {
@@ -1985,6 +2006,7 @@ impl App {
             presence,
             station_watch,
             retention,
+            language_packs: tokio_util::sync::CancellationToken::new(),
             placement,
             availability,
             helpers,
@@ -2007,6 +2029,33 @@ impl App {
         // The word's apps reach the computer's own ear through the gateway (stage 3, «К10»).
         plugin_services_late.set_app(&app);
         Ok(app)
+    }
+
+    /// The language packs (docs/plans/multilingual-speech.md): the kinds read here with their built-in `ru` and `en`,
+    /// the wake words a command loses, and the packs of other languages from our server, kept in `STATE_DIR/packs` and
+    /// refreshed daily, where a server is named (`language_packs_server`).
+    fn start_language_packs(&self) {
+        crate::skills::commands::register();
+        crate::skills::commands::set_wake_words(&self.config.speech.asr.wake_words);
+        crate::talk::pack::register();
+        crate::thinking::words::register();
+        duowave_brain::sense::words::register();
+        let Some(server) = language_packs_server(self.config.updates.language_packs_url.as_deref()) else { return };
+        let Some(state) = self.config.skills.state_dir.as_deref() else { return };
+        let keys: Vec<String> = self.config.plugins.catalog_key.iter().cloned().collect();
+        let packs = crate::locale::packs::global().clone();
+        match crate::locale::packs::refresh::Refresh::new(
+            packs,
+            state.join("packs"),
+            &server,
+            &keys,
+            crate::utils::http::client(),
+        ) {
+            Ok(refresh) => {
+                refresh.start(self.language_packs.clone());
+            }
+            Err(error) => tracing::warn!(target: "packs", "the language packs are not refreshed: {error}"),
+        }
     }
 
     /// Stops what runs beside the HTTP server: MCP connections and their programs, the skills' tasks.
@@ -2037,6 +2086,7 @@ impl App {
         self.presence.stop();
         self.station_watch.stop();
         self.retention.stop();
+        self.language_packs.cancel();
         self.router.stop();
         // The agents in work folders end their turns: their works are interrupted, «продолжай» goes on.
         self.pc.stop_works();
@@ -2060,6 +2110,16 @@ impl App {
 
 /// The gateway behind a caller — `caller.app()` — for the modules that still take it whole (their `-> app` in
 /// gateway/layers.json). A module whose routes say what they use (src/platform/http/state.rs) stops needing it.
+/// Where the language packs come from: LANGUAGE_PACKS_URL (`off`: nowhere), else ours in a release build, the one
+/// the packages' feed is built into; a local build and the tests ask nobody.
+fn language_packs_server(configured: Option<&str>) -> Option<String> {
+    match configured.map(str::trim).filter(|url| !url.is_empty()) {
+        Some(url) if url.eq_ignore_ascii_case("off") => None,
+        Some(url) => Some(url.to_string()),
+        None => option_env!("DUOWAVE_PACKAGES_FEED").map(|_| crate::locale::packs::refresh::SERVER.to_string()),
+    }
+}
+
 pub trait CallerApp {
     fn app(&self) -> &App;
 }
@@ -2087,6 +2147,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::router::routes::routes())
         .merge(crate::thinking::routes::routes())
         .merge(crate::memory::routes())
+        .merge(crate::courses::routes())
         .merge(crate::sleep::routes())
         .merge(crate::outbox::routes::routes())
         .merge(crate::dispatch::routes::routes())

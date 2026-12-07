@@ -224,7 +224,7 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     };
     let on_provider = super::settings::Where { provider: provider.as_deref(), ..place };
     let delivery = settings.delivery(on_provider);
-    let lang = phrase.lang.clone().unwrap_or_else(|| parts.talk.lang(&device).as_str().to_string());
+    let lang = crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text);
     let made = card::maker(variant).make(card::Input {
         parts,
         principal,
@@ -267,8 +267,15 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
     let policy = settings.rounds_policy(place);
     let limits = super::rounds::Limits::of(settings, place, &phrase.budget);
     let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let steered =
-        super::rounds::steer(policy, settings.shadows("rounds"), limits.clone(), expected, out, decisions.clone());
+    let steered = super::rounds::steer(
+        policy,
+        settings.shadows("rounds"),
+        limits.clone(),
+        expected,
+        &lang,
+        out,
+        decisions.clone(),
+    );
     let mut toolbox = made.toolbox;
     // A turn's later rounds cached too, where the setting says so for this provider.
     if let Some(toolbox) = toolbox.as_mut() {

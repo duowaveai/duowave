@@ -1206,7 +1206,7 @@ function facts(harness: HarnessView): Array<{ title: string; value: string }> {
 /** An AI tool in a row: ready, and a line about it. */
 export function harnessLine(harness: HarnessView): string {
     if (harness.description) return harness.description;
-    if (harness.builtin) return tr.connectors.claudeAbout;
+    if (harness.builtin) return harness.pluginOld ? tr.connectors.byHandOldLine : tr.connectors.claudeAbout;
     return facts(harness)[0]?.value ?? '';
 }
 
@@ -1332,7 +1332,7 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
                     {t.terms(harness.title)}
                 </a>
             )}
-            {builtin && <ByHand />}
+            {builtin && <ByHand old={harness.pluginOld} onUpdated={() => onChanged({ ...harness, pluginOld: undefined })} />}
             <Problem text={error} />
         </Sheet>
     );
@@ -1341,13 +1341,41 @@ export function HarnessWindow({ harness, onClose, onChanged }: { harness: Harnes
 /**
  * Claude Code run by you in the terminal (docs/plans/work-systems.md, stage 3): DuoWave sees its sessions anyway. The
  * plugin of DuoWave for Claude Code brings the rest. You put it in yourself with two commands and take it out the same
- * way.
+ * way. A plugin older than the one the gateway writes (`old`, heard from its hooks) is offered an update: DuoWave runs
+ * the two commands, and when it cannot, shows them.
  */
-function ByHand() {
+function ByHand({ old, onUpdated }: { old?: { heard: string; need: string }; onUpdated: () => void }) {
     const t = tr.connectors;
     const [plugin, setPlugin] = useState<ClaudePluginView | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [updating, setUpdating] = useState(false);
+    const [updated, setUpdated] = useState(false);
+    const [updateByHand, setUpdateByHand] = useState(false);
+    const update = async () => {
+        setUpdating(true);
+        setProblem(null);
+        try {
+            const result = await api.claudePluginRun('update');
+            if (result.done) {
+                setUpdated(true);
+                onUpdated();
+                return;
+            }
+            setProblem(result.output ?? null);
+        } catch (e) {
+            setProblem(problemOf(e));
+        } finally {
+            setUpdating(false);
+        }
+        // Not updated from here: the commands to run by hand.
+        try {
+            setPlugin(plugin ?? (await api.claudePlugin()));
+            setUpdateByHand(true);
+        } catch (e) {
+            setProblem(problemOf(e));
+        }
+    };
     const show = () => {
         setBusy(true);
         setProblem(null);
@@ -1359,6 +1387,31 @@ function ByHand() {
     return (
         <WinSection title={t.byHandTitle}>
             <p class="k-sub">{t.byHandAbout}</p>
+            {old && !updated && (
+                <>
+                    <p class="k-field-note" role="alert">
+                        {t.byHandOld(old.heard, old.need)}
+                    </p>
+                    {!updateByHand && (
+                        <div class="k-set-agent-actions">
+                            <Button size="sm" busy={updating} onClick={() => void update()}>
+                                {t.byHandUpdate}
+                            </Button>
+                        </div>
+                    )}
+                </>
+            )}
+            {updated && (
+                <p class="k-field-note" role="status">
+                    {t.byHandUpdated}
+                </p>
+            )}
+            {updateByHand && plugin && !updated && (
+                <>
+                    <p class="k-field-note">{t.byHandUpdateByHand}</p>
+                    <CopyBlock text={plugin.update.join('\n')} label={t.byHandUpdate} rows={linesOf(plugin.update)} />
+                </>
+            )}
             {!plugin && (
                 <div class="k-set-agent-actions">
                     <Button size="sm" busy={busy} onClick={show}>

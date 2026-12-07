@@ -1385,6 +1385,49 @@ check('meetings_have_their_settings_page_after_dictation', () => {
     expect(!/dangerouslySetInnerHTML|innerHTML/.test(source('src/screens/meetings.tsx')), 'no HTML from the notes');
 });
 
+check('a_turbo_of_a_speaker_hub_opens_the_hubs_chat_and_projects_and_its_lines_stay_at_the_hub', () => {
+    // 07.12, variant А (docs/plans/one-interface-later.md, item 1): «Чат» and «Проекты» of a second computer are the
+    // hub's through the pass. Before, they said «Разговор идёт на хабе» on every second computer.
+    const app = source('src/app.tsx');
+    expect(/const hubChat = !!VIA && !VIA_LINK;/.test(app), 'the hub that is a speaker gives its chat through the pass');
+    expect(/const onHub = second && !hubChat && \(section === 'chat' \|\| section === 'projects'\);/.test(app), 'the placeholder only where the chat does not come');
+    // A typed line goes to the hub alone: the Turbo's own gateway keeps another chat and may have no model.
+    const api = source('src/api.ts');
+    expect(/if \(hubOnly\) return fetch\(gw\(path\), init\);/.test(api), 'no fall back to this computer for the hub’s line');
+    expect(/talk\(turn, \(event\) => \{[\s\S]*?\}, undefined, true\)/.test(source('src/chat/send.ts')), 'the chat’s line asks for the hub alone');
+});
+
+check('a_mode_the_hub_holds_by_itself_becomes_the_persons_when_picked_in_the_first_steps', () => {
+    // 06.12: the hub stood in «Вместе» by itself (its Turbo away), the person picked «Алиса + ваш ИИ» = the same mode, the
+    // step sent nothing, and at the Turbo's return the hub went back to «Своё» by itself (`ModeService::return_by_itself`).
+    const answer = source('src/screens/onb/answer.tsx');
+    expect(/setAuto\(view\.by === 'auto'\)/.test(answer), 'the step knows the hub holds the mode by itself');
+    expect(/if \(mayPick && \(want !== now\.current \|\| now\.auto\)\)/.test(answer), 'the same mode is sent while the hub holds it by itself');
+});
+
+check('an_own_voice_on_a_turbo_of_a_speaker_hub_is_made_at_the_turbo_and_the_speaker_is_asked_to_speak_it', () => {
+    // 07.12: «Этот компьютер» → «Модели и голоса» read the Turbo's voices, but the wizard asked the speaker through the
+    // pass, and the speaker's build answered «Голосовой лаборатории нет в этой сборке».
+    const lab = source('src/screens/voice-lab.tsx');
+    expect(/export const speakerHub = \(\): boolean => !!VIA && !VIA_LINK;/.test(lab), 'a speaker hub’s window is known');
+    expect(/const gate: Gateway = speakerHub\(\) \? ownApi : \(at \?\? api\);/.test(lab), 'the wizard makes the voice at this computer there');
+    expect(!/\bapi\.(voiceLab|voiceLabRecheck|installEngine|stopVoiceJob|addTake|removeTake|takeAudio|imprint|activateTts|sampleAudio|renameVoice|deleteVoice|reimprintVoice)\(/.test(lab), 'no lab call goes past the chosen gateway');
+    expect(/enabling === 'done' && speakerHub\(\) && !pendingNote \? \(\s*<HubVoice \/>/.test(lab), 'the voice on, the speaker’s own choice is shown');
+    expect(/api\.setHomeVoice\('computer'\)/.test(lab), 'one press makes the speaker speak the computer’s voice');
+    const models = source('src/screens/models.tsx');
+    expect((models.match(/<VoiceWizard\s+at=\{m\.api\}/g) ?? []).length === 2, 'the models’ wizards take the models’ gateway');
+    expect((models.match(/at=\{m\.api\}/g) ?? []).length === 5, 'the voice rows take the models’ gateway');
+});
+
+check('an_app_part_that_did_not_load_is_tried_again_and_not_kept_as_loaded', () => {
+    // 07.12: the snake was on at the station, yet missing on the Turbo's desk: a probe that failed through the pass (the
+    // station restarting, a slow answer) left the part marked loaded, never tried again until the window was reopened.
+    const loader = source('src/plugins/loader.ts');
+    expect(/catch \(error\) \{[\s\S]*?loaded\.delete\(part\.id\);\s*failed = true;/.test(loader), 'a failed part is not kept as loaded');
+    expect(/if \(failed\) retryLater\(\);/.test(loader), 'a failed part is tried again after a pause');
+    expect(/const RETRY_MS = \[15_000, 30_000, 60_000, 120_000, 300_000\];/.test(loader), 'the pauses grow and end');
+});
+
 let failed = 0;
 for (const [name, run] of checks) {
     try {

@@ -2,6 +2,7 @@
 //! part so far is the memory's reflection, so looking takes `memory.view`, and setting the hour, starting a night and
 //! rolling one back take `memory.manage`.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, Query};
@@ -32,12 +33,18 @@ async fn view(Uses(sleep): Uses<Arc<SleepService>>, caller: Caller) -> ApiResult
 struct SetBody {
     /// "HH:MM" on the station's clock.
     time: Option<String>,
+    /// Parts' own switches by their ids: `{"work_lessons": true}`.
+    #[serde(default)]
+    parts: BTreeMap<String, bool>,
 }
 
 async fn set(Uses(sleep): Uses<Arc<SleepService>>, caller: Caller, Body(body): Body<SetBody>) -> ApiResult<SleepView> {
     caller.permitted(MEMORY_MANAGE)?;
     if let Some(time) = body.time {
         sleep.set_time(&time, caller.actor())?;
+    }
+    for (part, on) in body.parts {
+        sleep.switch(&part, on, caller.actor())?;
     }
     Ok(ok(sleep.view()))
 }

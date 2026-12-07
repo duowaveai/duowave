@@ -5,7 +5,7 @@
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::Serialize;
 
-use super::model::{EntityKind, FactKind, Origin, Source, Viewer, Visibility};
+use super::model::{EntityKind, FactKind, Origin, Review, Source, Viewer, Visibility};
 use super::text;
 use crate::utils::{ids::uuid, time::now_iso};
 
@@ -52,6 +52,8 @@ pub struct Fact {
     pub owner_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// Where it stands in a person's review: a lesson of a work folder has one, other records none.
+    pub review: Option<Review>,
 }
 
 /// What a new fact says; the store adds the id, the language and the times.
@@ -74,6 +76,7 @@ pub struct NewFact {
     pub visibility: Visibility,
     pub visibility_owner: Option<String>,
     pub owner_id: Option<String>,
+    pub review: Option<Review>,
 }
 
 /// One question and its answer, word for word, for 7 days.
@@ -112,10 +115,11 @@ const FACT_COLUMNS: &str =
     "f.id, f.subject_id, f.relation, f.object_id, f.value, f.text, f.lang, f.kind, f.viewpoint, \
     f.valid_from, f.valid_to, f.closed_reason, f.replaced_by, f.confidence, f.importance, f.pinned, f.mentions, \
     f.source, f.episode_id, f.said_by_kind, f.said_by_id, f.channel, f.station, f.audience, f.heard_by, f.visibility, \
-    f.visibility_owner, f.owner_id, f.created_at, f.updated_at";
+    f.visibility_owner, f.owner_id, f.created_at, f.updated_at, f.review";
 
 /// What a viewer may see of `f` (a fact or an episode aliased as `f`): the household's records, their own, those
-/// shared with them, their character's and their world's. Unknown parameters are NULL and match nothing private.
+/// shared with them, their character's and their world's. Unknown parameters are NULL and match nothing private. A
+/// work folder's lessons (`folder`) are nobody's to see here: they go only to the works of the folder (lessons.rs).
 const VISIBLE: &str = "(f.visibility = 'household' \
     OR (f.visibility = 'person' AND f.visibility_owner = :person) \
     OR (f.visibility = 'people' AND EXISTS (SELECT 1 FROM memory_visible_to v WHERE v.record_id = f.id AND v.person_id = :person)) \
@@ -162,6 +166,7 @@ fn fact_from(row: &Row) -> rusqlite::Result<Fact> {
         owner_id: row.get(27)?,
         created_at: row.get(28)?,
         updated_at: row.get(29)?,
+        review: row.get::<_, Option<String>>(30)?.as_deref().and_then(Review::parse),
     })
 }
 
@@ -317,8 +322,8 @@ pub fn insert_fact(conn: &Connection, new: &NewFact) -> rusqlite::Result<Fact> {
     conn.execute(
         "INSERT INTO memory_facts (id, subject_id, relation, object_id, value, text, lang, kind, viewpoint, valid_from, \
          confidence, importance, pinned, source, episode_id, said_by_kind, said_by_id, channel, station, audience, \
-         heard_by, visibility, visibility_owner, owner_id, created_at, updated_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?25)",
+         heard_by, visibility, visibility_owner, owner_id, created_at, updated_at, review) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?25, ?26)",
         params![
             id,
             new.subject_id,
@@ -345,6 +350,7 @@ pub fn insert_fact(conn: &Connection, new: &NewFact) -> rusqlite::Result<Fact> {
             new.visibility_owner,
             new.owner_id,
             now,
+            new.review.map(Review::as_str),
         ],
     )?;
     fact(conn, &id).map(|f| f.expect("the fact was just written"))
@@ -416,6 +422,41 @@ pub fn edit_fact(conn: &Connection, id: &str, text_: &str) -> rusqlite::Result<u
         "UPDATE memory_facts SET text = ?2, lang = ?3, updated_at = ?4 WHERE id = ?1",
         params![id, text_.trim(), text::lang_of(text_).as_str(), now_iso()],
     )
+}
+
+/// A lesson's review: proposed, approved, rejected.
+pub fn set_review(conn: &Connection, id: &str, review: Option<Review>) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE memory_facts SET review = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, review.map(Review::as_str), now_iso()],
+    )
+}
+
+/// How a record came in: a person's «Верно» makes a guess their own (`panel`).
+pub fn set_source(conn: &Connection, id: &str, source: Source) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE memory_facts SET source = ?2, updated_at = ?3 WHERE id = ?1",
+        params![id, source.as_str(), now_iso()],
+    )
+}
+
+/// The lessons of the work folders (kind `lesson`, visibility `folder`): of one folder or all, in one review state or
+/// any, current ones or closed ones too. The pinned, the most important and the newest first.
+pub fn lessons(
+    conn: &Connection,
+    folder: Option<&str>,
+    review: Option<Review>,
+    current_only: bool,
+) -> rusqlite::Result<Vec<Fact>> {
+    let current = if current_only { "AND f.valid_to IS NULL" } else { "" };
+    let sql = format!(
+        "SELECT {FACT_COLUMNS} FROM memory_facts f WHERE f.kind = 'lesson' AND f.visibility = 'folder' \
+         AND (?1 IS NULL OR f.visibility_owner = ?1) AND (?2 IS NULL OR f.review = ?2) {current} \
+         ORDER BY f.pinned DESC, f.importance DESC, f.updated_at DESC, f.rowid DESC"
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map(params![folder, review.map(Review::as_str)], fact_from)?;
+    rows.collect()
 }
 
 pub fn pin_fact(conn: &Connection, id: &str, pinned: bool) -> rusqlite::Result<usize> {
@@ -833,6 +874,7 @@ mod tests {
             visibility: Visibility::Household,
             visibility_owner: None,
             owner_id: None,
+            review: None,
         }
     }
 
@@ -933,6 +975,44 @@ mod tests {
             assert_eq!(log.len(), 1);
             assert_eq!(log[0].summary, "", "the words are gone from the log too");
             assert!(log[0].after.is_none());
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn a_folders_lessons_stay_out_of_every_viewers_records() {
+        let db = Db::memory();
+        db.with(|c| {
+            let home = household(c, "Дом")?;
+            insert_fact(c, &new_fact(&home, "По пятницам пицца"))?;
+            let mut lesson = new_fact(&home, "Тесты запускаются через make check");
+            lesson.kind = FactKind::Lesson;
+            lesson.relation = Some("workflow".into());
+            lesson.visibility = Visibility::Folder;
+            lesson.visibility_owner = Some("f1".into());
+            lesson.review = Some(Review::Proposed);
+            let lesson = insert_fact(c, &lesson)?;
+            assert_eq!(lesson.review, Some(Review::Proposed));
+            // Nobody sees it among the home's records, whoever asks.
+            let everyone =
+                Viewer { person: Some("p".into()), character: Some("alice".into()), world: Some("w".into()) };
+            for viewer in [Viewer::default(), everyone.clone()] {
+                assert!(visible_facts(c, &viewer, false)?.iter().all(|fact| fact.id != lesson.id));
+                assert!(facts_of(c, &viewer, &home)?.iter().all(|fact| fact.id != lesson.id));
+            }
+            assert_eq!(counts(c, &everyone)?.home, 1);
+            // The lessons' own list sees it, by folder and by review.
+            assert_eq!(lessons(c, Some("f1"), None, true)?.len(), 1);
+            assert!(lessons(c, Some("f2"), None, true)?.is_empty());
+            assert!(lessons(c, None, Some(Review::Approved), true)?.is_empty());
+            set_review(c, &lesson.id, Some(Review::Approved))?;
+            assert_eq!(lessons(c, None, Some(Review::Approved), true)?.len(), 1);
+            close_fact(c, &lesson.id, "больше не так", None)?;
+            assert!(lessons(c, Some("f1"), None, true)?.is_empty());
+            assert_eq!(lessons(c, Some("f1"), None, false)?.len(), 1);
+            // An ordinary record keeps no review.
+            assert_eq!(visible_facts(c, &Viewer::default(), true)?[0].review, None);
             Ok(())
         })
         .unwrap();

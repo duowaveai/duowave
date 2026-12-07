@@ -118,6 +118,10 @@ pub struct About {
     /// The system's own version, as it said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    /// Its works run in the cloud, not in the home: a handoff to it asks first, the first time a folder's task and
+    /// changes would leave the home (docs/plans/course-and-lessons.md, section 3).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cloud: bool,
 }
 
 /// Whether a system can take works now, and why not in words.
@@ -531,10 +535,14 @@ pub mod stand_in {
         pub ready: bool,
         /// Its title after «Передала …» (About::to).
         pub to: Option<String>,
+        /// Its works run in the cloud (About::cloud).
+        pub cloud: bool,
         works: Mutex<HashMap<String, (Seen, Vec<String>)>>,
         listeners: Mutex<Vec<SystemListener>>,
         next: Mutex<u32>,
         replies: Mutex<Vec<(String, Reply)>>,
+        /// The tasks its works began with, in their order.
+        tasks: Mutex<Vec<String>>,
     }
 
     impl StandIn {
@@ -544,10 +552,12 @@ pub mod stand_in {
                 can,
                 ready: true,
                 to: None,
+                cloud: false,
                 works: Mutex::new(HashMap::new()),
                 listeners: Mutex::new(Vec::new()),
                 next: Mutex::new(0),
                 replies: Mutex::new(Vec::new()),
+                tasks: Mutex::new(Vec::new()),
             }
         }
 
@@ -610,6 +620,16 @@ pub mod stand_in {
             self.tell_all(SystemEvent::Ended { work: work.into(), state, outcome });
         }
 
+        /// A step of a work, in a line, as the system tells it.
+        pub fn step(&self, work: &str, line: &str) {
+            self.tell_all(SystemEvent::Step { work: work.into(), line: line.into() });
+        }
+
+        /// A limit holds a work.
+        pub fn limit(&self, work: &str, until: Option<u64>) {
+            self.tell_all(SystemEvent::Limit { work: work.into(), until });
+        }
+
         /// The system asks the person about a work: a question of rights, dangerous or not. Its id.
         pub fn ask(&self, work: &str, text: &str, dangerous: bool) -> String {
             let id = format!("q-{}", self.next_id());
@@ -621,6 +641,11 @@ pub mod stand_in {
         /// The answers it got, by question.
         pub fn replies(&self) -> Vec<(String, Reply)> {
             self.replies.lock().unwrap().clone()
+        }
+
+        /// The tasks its works began with, in their order.
+        pub fn tasks(&self) -> Vec<String> {
+            self.tasks.lock().unwrap().clone()
         }
 
         /// What was told to a work.
@@ -650,6 +675,7 @@ pub mod stand_in {
                 plug: "stand-in".into(),
                 protocol: None,
                 version: Some("1.0.0".into()),
+                cloud: self.cloud,
             }
         }
 
@@ -681,6 +707,7 @@ pub mod stand_in {
                 return Err(Refusal::cannot("start"));
             }
             let id = self.next_id();
+            self.tasks.lock().unwrap().push(start.task.clone());
             let seen = Seen {
                 id: id.clone(),
                 title: start.title.unwrap_or_else(|| start.task.clone()),
