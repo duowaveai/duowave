@@ -32,6 +32,11 @@ fn by_agent(request: &Value) -> bool {
     system_of(request).starts_with("# Мастерская")
 }
 
+/// «Чутьё» deciding what a wish to make something becomes (`shape`): a judge's round, not the brain's.
+fn by_judge(request: &Value) -> bool {
+    system_of(request).starts_with("You are «Чутьё»")
+}
+
 /// A gateway whose brain is the stub, signed in as its admin.
 async fn with_brain(llm: &ChatStub) -> (Gateway, String) {
     let vars = [("DIALOG_PROVIDER", "openai"), ("LLM_BASE_URL", llm.url.as_str()), ("LLM_MODEL", "test-llm")];
@@ -157,7 +162,8 @@ async fn a_wish_in_ones_own_words_starts_one_work_and_nothing_is_dictated() {
         said, "Делаю: испанский: слова дня. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?",
         "the first today: how to add on the way"
     );
-    let brain: Vec<Value> = llm.requests().into_iter().filter(|request| !by_agent(request)).collect();
+    let brain: Vec<Value> =
+        llm.requests().into_iter().filter(|request| !by_agent(request) && !by_judge(request)).collect();
     assert_eq!(brain.len(), 1, "the ready phrase is said as it is: no second round");
     let system = system_of(&brain[0]);
     assert!(system.contains("никогда не диктуй человеку, какую фразу сказать"), "{system}");
@@ -228,7 +234,8 @@ async fn a_wish_like_a_recent_thing_is_a_question_and_the_status_is_the_works_ow
         talk(&gateway, &admin, "Хочу ещё виджет с испанскими словами на каждый день").await,
         "Поправить «Испанский» — или сделать новую?"
     );
-    let rounds = llm.requests().into_iter().skip(before).filter(|request| !by_agent(request)).count();
+    let rounds =
+        llm.requests().into_iter().skip(before).filter(|request| !by_agent(request) && !by_judge(request)).count();
     assert_eq!(rounds, 1, "the call's round only: none to retell the question");
     assert_eq!(works(&gateway, &admin, "").await.len(), 1, "no second work");
     assert_eq!(gateway.app.workshop.drafts().len(), 1, "no second draft");
@@ -242,7 +249,7 @@ async fn a_wish_like_a_recent_thing_is_a_question_and_the_status_is_the_works_ow
     assert_eq!(llm.requests().len(), asked);
 
     // The answer is the layer's too: «новую» makes the wish that waited for it a new thing.
-    let brain = || llm.requests().iter().filter(|request| !by_agent(request)).count();
+    let brain = || llm.requests().iter().filter(|request| !by_agent(request) && !by_judge(request)).count();
     let asked = brain();
     let new = message(
         gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Новую", "via": "answer" })),
