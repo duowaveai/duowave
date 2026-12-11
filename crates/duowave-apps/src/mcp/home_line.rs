@@ -1563,7 +1563,6 @@ impl HomeLine {
         let work = talk
             .system_work(&format!("{}/{task}", line.id))
             .ok_or_else(|| crate::tr!("Такой задачи нет: {task}.", task = task))?;
-        let bare = agent_cards::bare(&shaped);
         let count = shaped.parts.get("items").and_then(Value::as_array).map_or(0, Vec::len);
         self.take(&work.id, &mut shaped, line.own()).await;
         // A file the card carries is a thing the work made (docs/plans/landing-chat-tasks.md §8): at the work's end
@@ -1582,6 +1581,7 @@ impl HomeLine {
                 talk.made(&work.id, thing);
             }
         }
+        let missing = shaped.unpictured();
         let card = shaped.kept(&work.title, crate::utils::time::now_ms());
         let problems = crate::bus::cards::check(&card.parts);
         if !problems.is_empty() {
@@ -1590,12 +1590,13 @@ impl HomeLine {
             return Err(problems.join("\n"));
         }
         talk.show_card(&work.id, card);
-        // Things the agent gave nothing to show by (the hand check of 12.12: the films of a cinema came without their
-        // pages, though the agent had read them): said once a task, the agent's to judge.
-        if bare > 0 && line.remind(task) {
+        // Things left without a picture of their own (the hand checks of 12.12: the films of a cinema came without their
+        // pages, then with pages the site would not give DuoWave, though the agent had read them and their posters):
+        // said once a task, after the pages were looked at, the agent's to judge.
+        if missing > 0 && line.remind(task) {
             return Ok(crate::tr!(
-                "Показано. У {bare} из {count} вещей нет ни картинки, ни ссылки на свою страницу. Если у них есть свой облик и вы читали их страницы, пришлите карточку ещё раз со ссылкой каждой на её страницу или с картинкой: она заменит эту. Иначе ничего делать не нужно.",
-                bare = bare,
+                "Показано. У {missing} из {count} вещей нет своей картинки: у одних нет ссылки на свою страницу, а страницы других не дали картинку DuoWave (сайт не пустил или не назвал её). Если у них есть свой облик и вы видели их картинки на прочитанных страницах, пришлите карточку ещё раз с адресом картинки каждой (picture) или со ссылкой на её страницу: она заменит эту. Иначе ничего делать не нужно.",
+                missing = missing,
                 count = count
             ));
         }
@@ -3654,21 +3655,16 @@ mod tests {
         let card = args(json!({ "task": "t-2", "say": "Нашёл три фильма.", "items": [
             { "title": "Тихий берег", "value": "8,1", "picture": "https://example.com/p.jpg", "button": "Сеансы" }
         ] }));
-        assert_eq!(bench.line.call(&agent, "show_card", &card).await.as_deref(), Ok("shown"));
+        // The hand checks of 12.12: a thing left without its picture (here not taken) is shown, and the agent told once
+        // a task.
+        let told = bench.line.call(&agent, "show_card", &card).await.unwrap();
+        assert!(told != "shown" && told.contains("1") && told.contains("picture"), "{told}");
         let kept = bench.layer.works.get(&work.id).unwrap().card.expect("kept with the work");
         assert_eq!(kept.parts["items"][0]["title"], "Тихий берег");
         assert!(kept.parts["items"][0].get("picture").is_none(), "a picture not taken is left out");
         assert_eq!(kept.say(), Some("Нашёл три фильма."));
         assert!(kept.words.contains("Тихий берег"));
-
-        // The hand check of 12.12: things with no picture and no page of their own are shown, and the agent is told
-        // once a task; a thing given its picture is not counted.
-        let bare = args(json!({ "task": "t-2", "items": [
-            { "title": "Тихий берег", "picture": "https://example.com/p.jpg" }, { "title": "Без страницы" }
-        ] }));
-        let told = bench.line.call(&agent, "show_card", &bare).await.unwrap();
-        assert!(told != "shown" && told.contains('1') && told.contains('2'), "{told}");
-        assert_eq!(bench.line.call(&agent, "show_card", &bare).await.as_deref(), Ok("shown"), "once a task");
+        assert_eq!(bench.line.call(&agent, "show_card", &card).await.as_deref(), Ok("shown"), "once a task");
 
         let wrong = args(json!({ "task": "t-2", "items": [{ "link": "http://example.com" }] }));
         for _ in 0..2 {

@@ -134,6 +134,12 @@ pub struct Shaped {
 }
 
 impl Shaped {
+    /// How many things of the card have no picture of their own: none given, or none came (a site's mark is not one).
+    pub fn unpictured(&self) -> usize {
+        let items = self.parts.get("items").and_then(Value::as_array);
+        items.map_or(0, |items| items.iter().filter(|item| item.get("picture").is_none()).count())
+    }
+
     /// A picture taken: the item shows its copy, as its `picture`, or as its `mark` when it is the site's icon.
     pub fn put_picture(&mut self, item: usize, taken: &Taken) {
         if let Some(Value::Array(items)) = self.parts.get_mut("items") {
@@ -404,28 +410,6 @@ fn pictures_of(items: Vec<(usize, Option<Source>, Option<String>)>) -> Vec<(usiz
             Some((index, source))
         })
         .collect()
-}
-
-/// How many things of a card the agent gave nothing to show by: no picture and no link, or only a link to a page several
-/// of them share (a listing, whose picture is the site's, agent_media.rs). Before the pictures are taken: what the
-/// agent gave, not what came.
-pub fn bare(shaped: &Shaped) -> usize {
-    let count = shaped.parts.get("items").and_then(Value::as_array).map_or(0, Vec::len);
-    fn only_link(source: &Source) -> Option<&str> {
-        match source {
-            Source::Page(page) if page.given.is_none() => Some(page.link.as_str()),
-            _ => None,
-        }
-    }
-    let links: Vec<&str> = shaped.pictures.iter().filter_map(|(_, source)| only_link(source)).collect();
-    let shown = shaped
-        .pictures
-        .iter()
-        .filter(|(_, source)| {
-            only_link(source).is_none_or(|link| links.iter().filter(|one| **one == link).count() == 1)
-        })
-        .count();
-    count.saturating_sub(shown)
 }
 
 /// Format 2: the kit's parts as they are, checked by the kit's rules; the problems one line each.
@@ -715,23 +699,20 @@ mod tests {
 
     /// An item with a link and no picture gets its page's (link_pictures.rs); the card's pages go together; a site's
     /// icon is the item's `mark`, which the kit draws.
-    /// A thing is bare with no picture and no link, or with only a link several things share (a listing).
+    /// A thing without its own picture, after the pictures are taken: a site's mark is not one.
     #[test]
-    fn a_thing_with_nothing_of_its_own_to_show_it_by_is_bare() {
+    fn a_thing_without_its_own_picture_is_counted() {
         let card = args(json!({ "task": "t", "items": [
             { "title": "Свой", "link": "https://site.test/film/1" },
-            { "title": "Картинка", "picture": "https://site.test/p.jpg" },
-            { "title": "Список 1", "link": "https://site.test/list" },
-            { "title": "Список 2", "link": "https://site.test/list" },
-            { "title": "Список и картинка", "link": "https://site.test/list", "picture": "https://site.test/q.jpg" },
+            { "title": "Знак", "link": "https://site.test/film/2" },
             { "title": "Ничего" }
         ] }));
-        assert_eq!(bare(&shape(&card, false).unwrap()), 3);
-        assert_eq!(
-            bare(&shape(&args(json!({ "task": "t", "buttons": ["Да", "Нет"] })), false).unwrap()),
-            0,
-            "no things"
-        );
+        let mut shaped = shape(&card, false).unwrap();
+        assert_eq!(shaped.unpictured(), 3);
+        shaped.put_picture(0, &Taken { address: "files/work/7/p.png".into(), size: None, mark: false });
+        shaped.put_picture(1, &Taken { address: "files/work/7/cat.png".into(), size: None, mark: true });
+        assert_eq!(shaped.unpictured(), 2);
+        assert_eq!(shape(&args(json!({ "task": "t", "buttons": ["Да", "Нет"] })), false).unwrap().unpictured(), 0);
     }
 
     #[test]
