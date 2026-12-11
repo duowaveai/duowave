@@ -16,7 +16,8 @@ What a gateway user can see, release by release. The format follows
   the leader answers, and a question goes to whoever can answer it.
 - **A new chat.** Answers as bubbles with cards inside, one row and one «⋯» per work, the step's sheet before it is
   taken, and under an answer the model that gave it. The chat takes the theme's tint.
-- **Richer cards.** A thing shows a picture from its own page, the site's mark or its first letter.
+- **Richer cards.** A thing shows a picture from its own page, the site's mark or its first letter. When a page
+  gives none, the agent is told once a task which things are left without one and why.
 - **Timers on the computer.** The gateway keeps them, the computer's voice rings them, and «Сейчас», the desk and the
   pill show them.
 - **«Чутьё» learns at night.** What a person did after its decision is recorded; the night's part «Чутьё учится»
