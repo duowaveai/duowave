@@ -234,6 +234,31 @@ async fn a_question_opens_the_window_and_the_reply_goes_back_to_it() {
     assert_eq!(reply.to.by, By::Window);
 }
 
+/// Finding 20 of the hand check of 09.12: a phrase the window let go (not said to the home) got silence. Now a short
+/// sound says it was heard and let go; an answer said to its end gets none.
+#[tokio::test(start_paused = true)]
+async fn a_phrase_the_window_lets_go_gets_a_short_sound_not_silence() {
+    let script = Script::answering(|phrase| {
+        if phrase.context.answer_to.is_some() {
+            vec![Does::end(Outcome::Dropped)]
+        } else {
+            vec![Does::say("Что-то ещё добавить?"), Does::ask("question"), Does::end(Outcome::Asked)]
+        }
+    });
+    let rig = rig(script, &["сделай виджет с курсом валют", "а что на ужин"]);
+    let let_go = tones::let_go(100).samples;
+    let let_go_played = |rig: &Rig| rig.port.played().iter().filter(|(samples, _)| *samples == let_go).count();
+    rig.channel.press();
+    until("the microphone opens", || rig.port.capturing().is_some()).await;
+    rig.port.hear(&said(1200));
+    until("the window opens by itself", || rig.channel.view().state == State::Window).await;
+    assert_eq!(let_go_played(&rig), 0, "an answer gets no such sound");
+    rig.port.hear(&said(800));
+    until("the phrase reaches Thinking", || rig.script.phrases().len() == 2).await;
+    until_in(&rig, "the window lets it go with a sound", || let_go_played(&rig) == 1).await;
+    until("the channel is quiet", || rig.channel.view().state == State::Quiet).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_window_nobody_answers_closes_without_a_word() {
     let script =
@@ -718,4 +743,66 @@ async fn thinking_on_another_gateway_is_named_by_the_ear_s_trip() {
     let think = trip.steps.iter().find(|step| step.phase == RequestPhase::Think).unwrap();
     assert_eq!(think.by, Some(journal::Place::Cloud));
     assert_eq!(trip.status, RequestStatus::Answered);
+}
+
+/// A timer the gateway keeps on this computer, as the skill's scheduler shows it to the channel.
+fn timer(ringing: bool) -> TimerView {
+    TimerView {
+        id: "t-1".into(),
+        name: None,
+        seconds: 180,
+        left: if ringing { 0 } else { 120 },
+        paused: false,
+        ends_at: 1_000_000,
+        source: "computer",
+        ringing,
+    }
+}
+
+/// Stage 6 of docs/plans/agent-first-decisions.md: the pill is shown the timers; one that came due rings through the
+/// app's own sound — its ring, then its line in the computer's voice, then the ring again — until it stops.
+#[tokio::test(start_paused = true)]
+async fn a_timer_that_came_due_rings_says_its_line_and_rings_again_until_it_stops() {
+    let rig = rig(Script::saying("—"), &[]);
+    let length = tones::ring(100).samples.len();
+    let rings = |rig: &Rig| rig.port.played().iter().filter(|(samples, _)| samples.len() == length).count();
+    rig.channel.timers(DEVICE, vec![timer(false)]);
+    until("the pill counts it down", || rig.channel.view().timers == [timer(false)]).await;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(rings(&rig), 0, "a timer going rings nothing");
+
+    rig.channel.timers(DEVICE, vec![timer(true)]);
+    rig.channel.rang(DEVICE, &timer(true), "Таймер на 3 минуты: время вышло.");
+    until_in(&rig, "its line is said after a ring", || spoken(&rig) == ["Таймер на 3 минуты: время вышло."]).await;
+    assert!(rings(&rig) >= 1, "the ring first");
+    assert!(rig.channel.view().timers[0].ringing, "the pill shows it ringing");
+    let loud = rig.port.played().into_iter().find(|(samples, _)| samples.len() == length).unwrap().0;
+    let peak = |samples: &[i16]| samples.iter().map(|sample| sample.unsigned_abs()).max().unwrap_or(0);
+    assert!(peak(&loud) >= peak(&tones::ring(RING_LEAST).samples), "never quieter than half");
+    let before = rings(&rig);
+    until_in(&rig, "it rings again", || rings(&rig) >= before + 2).await;
+    assert_eq!(spoken(&rig).len(), 1, "its line is said once");
+
+    // Stopped (by voice, the pill or «Сейчас»): the skill shows it no more and the ring ends.
+    rig.channel.timers(DEVICE, Vec::new());
+    until("the pill shows no timer", || rig.channel.view().timers.is_empty()).await;
+    let stopped = rings(&rig);
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(rings(&rig), stopped, "no ring after its stop");
+    assert_eq!(rig.channel.view().state, State::Quiet);
+}
+
+/// In a call the ring still sounds, and its line is a notification: the call is not spoken over.
+#[tokio::test(start_paused = true)]
+async fn in_a_call_a_timer_s_line_is_a_notification() {
+    let rig = rig(Script::saying("—"), &[]);
+    rig.port.set_busy(true);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    rig.channel.timers(DEVICE, vec![timer(true)]);
+    rig.channel.rang(DEVICE, &timer(true), "Таймер «чай»: время вышло.");
+    until("a notification", || !rig.port.notified().is_empty()).await;
+    assert_eq!(rig.port.notified()[0].1, "Таймер «чай»: время вышло.");
+    assert!(spoken(&rig).is_empty(), "the call is not spoken over");
+    let length = tones::ring(100).samples.len();
+    assert!(rig.port.played().iter().any(|(samples, _)| samples.len() == length), "the ring sounds");
 }

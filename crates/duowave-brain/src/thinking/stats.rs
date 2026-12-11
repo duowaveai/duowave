@@ -17,7 +17,7 @@ pub struct Query {
     pub from: Option<u64>,
     pub to: Option<u64>,
     pub device: Option<String>,
-    /// A card variant (`all`, `card`, `card_sense`) or a rounds policy (`today`, `by_time`).
+    /// A card variant (`all`, `card`) or a rounds policy (`today`, `by_time`).
     pub variant: Option<String>,
     /// `voice` or `text`.
     pub mode: Option<String>,

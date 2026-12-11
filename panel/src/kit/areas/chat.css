@@ -1,8 +1,24 @@
-/* «Чат» and «Проекты» (screens/chat.tsx, screens/projects.tsx; docs/plans/one-interface.md, stage 3; boards `Main`,
-   `PcProjects`, `PhChat`, `PcFace`). The talk is a column of 760 points in the middle, the line «Напишите или
-   скажите…» under it, the dock below. The person's phrase is a grey bubble on the right with where it was said under
-   it, the character's answer stands at its small mark on the left, a work is a card under the answer. The place
-   scrolls itself: the talk scrolls, the line stays at the bottom. The kit's tokens only. */
+/* «Чат» and «Проекты» (screens/chat.tsx, screens/projects.tsx; docs/plans/one-interface.md, stage 3;
+   docs/plans/landing-chat-tasks.md, stages 3, 5 and 6). The talk is a column of 760 points in the middle, the pill
+   «Напишите или скажите…» under it, the dock below. One column of bubbles: the person's on the right on the ink, the
+   character's on the left on the surface with a ring, its mark at the foot. The line under an answer says who thought
+   it; a short card stands inside the bubble, a longer one under it at the bubble's width. The place scrolls itself:
+   the talk scrolls, the line stays at the bottom. The kit's tokens only. */
+
+/* ─── The chat's corners and its inset (docs/plans/chat-look.md, §6) ─
+   A surface of the chat (a bubble, a card under it, the sheet, a menu) has the bubble's corner; a block inside it has
+   the bubble's corner less 6; buttons and marks are pills. A block inside is one step off its surface: the chip in a
+   flat theme, half of it on glass (ui/glass-material.css), where the bubble is see-through already. A button is one
+   step off whatever it stands on, the bubble or a block in it: the theme's text, thin. A theme whose chip is its
+   surface («Минимал», a theme of three colours) keeps its buttons seen so. Tokens of the theme only: no colour is
+   written here. */
+:root {
+    --k-chat-r: var(--k-r-bubble);
+    --k-chat-r-in: calc(var(--k-r-bubble) - 6px);
+    --k-chat-in: var(--k-chip);
+    --k-chat-btn: color-mix(in srgb, var(--k-text) 9%, transparent);
+    --k-chat-btn-hover: color-mix(in srgb, var(--k-text) 15%, transparent);
+}
 
 /* ─── The place ──────────────────────────────────────────────── */
 .k-chat-place,
@@ -44,7 +60,16 @@
 .k-chat-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 24px 0 8px; }
 
 /* ─── Days ───────────────────────────────────────────────────── */
-.k-chat-day { align-self: center; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--k-sub); }
+.k-chat-day {
+    align-self: center;
+    padding: 3px 10px;
+    border-radius: var(--k-r-pill);
+    background: var(--k-chip);
+    font-size: 12px;
+    line-height: 16px;
+    font-weight: 500;
+    color: var(--k-sub);
+}
 .k-chat-dayline { display: flex; align-items: center; gap: 12px; }
 .k-chat-rule { flex: 1 1 0; height: 1px; background: var(--k-line-soft); }
 .k-chat-daypill {
@@ -63,48 +88,377 @@
 }
 .k-chat-daypill > b { color: var(--k-text); font-weight: 500; white-space: nowrap; }
 
-/* ─── The person: a bubble on the right, where it was said under it ─ */
-.k-chat-person { align-self: flex-end; max-width: min(520px, 80%); display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
-.k-chat-bubble {
-    margin: 0;
-    padding: 10px 16px;
-    border-radius: var(--k-r-card);
-    background: var(--k-card);
-    color: var(--k-text);
-    font-size: 15px;
-    line-height: 22px;
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
+/* ─── Bubbles: one column, the person on the right, the character on the left at its mark ─ */
+.k-chat-lines.is-bubbles { gap: 12px; }
+.k-chat-msg { display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+.k-chat-msg.is-person { justify-content: flex-end; }
+.k-chat-msg.is-char > :is(.k-mark, .k-char-mark) { flex: none; margin-bottom: 2px; }
+.k-chat-msg-body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    min-width: 0;
+    max-width: min(78%, var(--k-bubble-max));
 }
-.k-chat-person.is-pending .k-chat-bubble { opacity: 0.85; }
-.k-chat-from { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--k-sub); }
-.k-chat-from > svg { flex: none; }
+.k-chat-msg-body.is-end { align-items: flex-end; }
+/* A card under the bubble takes the bubble's widest; a server's window takes the column. */
+.k-chat-msg-body.is-wide { width: min(78%, var(--k-bubble-max)); }
+.k-chat-msg-body.is-wide > :is(.k-card, .k-chat-folded, .k-chat-steps, .k-cards-at) { align-self: stretch; }
+.k-chat-msg.is-full > .k-chat-msg-body { flex: 1 1 auto; max-width: none; align-items: stretch; }
+.k-chat-msg-body > .k-card { box-sizing: border-box; max-width: 100%; }
 
-/* ─── The character: its mark, the words, a card under them ───── */
-.k-chat-char { display: grid; grid-template-columns: 24px minmax(0, 1fr); column-gap: 10px; row-gap: 8px; align-items: start; }
-.k-chat-char > .k-mark { grid-column: 1; grid-row: 1; }
-.k-chat-char-text {
-    grid-column: 2;
-    margin: 0;
-    padding-top: 1px;
+.k-chat-bub {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    max-width: 100%;
+    padding: 10px 14px;
+    border-radius: var(--k-r-bubble);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
     font-size: 15px;
     line-height: 22px;
-    color: var(--k-text);
-    overflow-wrap: anywhere;
-    white-space: pre-wrap;
 }
-.k-chat-char-text.is-quiet { color: var(--k-sub); }
-.k-chat-char-text.is-error { color: var(--k-danger); }
-.k-chat-char-card { grid-column: 2; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.k-chat-char-card > .k-card { align-self: stretch; }
+.k-chat-msg.is-char .k-chat-bub { border-bottom-left-radius: var(--k-r-tail); }
+.k-chat-msg.is-person .k-chat-bub { border-bottom-right-radius: var(--k-r-tail); background: var(--k-ink); color: var(--k-on-ink); box-shadow: none; }
+.k-chat-msg.is-person.is-pending .k-chat-bub { opacity: 0.85; }
+/* A tone is the bubble's ring: a quiet line, a failure. */
+.k-chat-bub.is-quiet { color: var(--k-sub); box-shadow: 0 0 0 1px var(--k-line-soft); }
+.k-chat-bub.is-error { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-danger) 45%, var(--k-line)); }
+.k-chat-bub.is-error > .k-chat-words { color: var(--k-danger); }
+.k-chat-words { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+/* The bubble's blocks stand on the inset: a short card, a work's row. With something under it the bubble takes the
+   body's widest, as the card under it does. */
+.k-chat-bub > :is(.k-card, .k-chat-folded, .k-cards-at, .k-cards-inline, .k-chat-work) { align-self: stretch; }
+.k-chat-bub.is-wide { align-self: stretch; }
+
+/* How a phrase came in, at the head of its bubble; «Поправка» in the same place. */
+.k-chat-said { display: flex; align-items: center; gap: 4px; margin-bottom: -6px; font-size: 12px; line-height: 16px; opacity: 0.7; }
+.k-chat-said > svg { flex: none; }
+.k-chat-stamp { font-size: 12px; line-height: 16px; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+
+/* The line under an answer: who thought it and when, «⋯» at its end. */
+.k-chat-meta { display: flex; align-items: center; gap: 4px; min-height: 16px; margin-top: -2px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-chat-meta-words { display: inline-flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+.k-chat-meta-words > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-chat-meta-words.is-press { cursor: pointer; border-radius: 6px; }
+.k-chat-meta-words.is-press:hover { color: var(--k-text); }
+.k-chat-meta-words.is-press:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-chat-meta-alone { padding: 0 4px; }
+.k-chat-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--k-off); }
+.k-chat-dot.is-own { background: var(--k-own); }
+.k-chat-dot.is-out { background: var(--k-out); }
+.k-chat-dot.is-agent { background: var(--k-agent); }
+
+/* While it thinks: three dots of 6, each moving for a second; the tool it called beside them. Still with reduced motion. */
+.k-chat-bub.is-typing { flex-direction: row; align-items: center; gap: 4px; padding: 14px 16px; }
+.k-chat-bub.is-typing > i { width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--k-sub); opacity: 0.35; animation: k-typing 1s ease-in-out infinite; }
+.k-chat-bub.is-typing > i:nth-child(2) { animation-delay: 0.2s; }
+.k-chat-bub.is-typing > i:nth-child(3) { animation-delay: 0.4s; }
+@keyframes k-typing { 0%, 100% { opacity: 0.35; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-2px); } }
+@media (prefers-reduced-motion: reduce) { .k-chat-bub.is-typing > i { animation: none; opacity: 0.6; } }
+.k-chat-typing-step { margin-left: 6px; font-size: 13px; line-height: 18px; color: var(--k-sub); }
+
 .k-chat-system { align-self: center; margin: 0; font-size: 13px; line-height: 18px; color: var(--k-sub); text-align: center; }
 
-/* ─── A work's card ──────────────────────────────────────────── */
-.k-chat-text { margin: 0; font-size: 14px; line-height: 21px; color: var(--k-text); overflow-wrap: anywhere; white-space: pre-wrap; }
-.k-chat-time { flex: none; font-size: 13px; line-height: 18px; color: var(--k-sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.k-chat-error { color: var(--k-danger); }
+/* ─── «⋯» and its items ───────────────────────────────────────── */
+.k-chat-more {
+    flex: none;
+    width: 28px;
+    height: 20px;
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: transparent;
+    color: var(--k-sub);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+}
+.k-chat-more:hover, .k-chat-more[aria-expanded='true'] { background: var(--k-chat-btn); color: var(--k-text); }
+.k-chat-msg:hover .k-chat-more,
+.k-chat-more:focus-visible,
+.k-chat-more[aria-expanded='true'] { opacity: 1; }
+.k-chat-more:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+/* No hover on a phone: the press on the meta opens the items, so «⋯» stays away. */
+@media (hover: none) {
+    .k-chat-meta .k-chat-more { display: none; }
+}
+.k-chat-menu-catch { position: fixed; inset: 0; z-index: 44; }
+.k-chat-menu {
+    position: fixed;
+    z-index: 45;
+    box-sizing: border-box;
+    width: 300px;
+    max-width: calc(100vw - 16px);
+    padding: 6px;
+    border-radius: var(--k-chat-r);
+    background: var(--k-surface);
+    box-shadow: var(--k-shadow-window);
+    display: flex;
+    flex-direction: column;
+}
+.k-chat-menu.is-sheet { position: relative; width: 100%; max-width: none; padding: 4px 8px calc(12px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+.k-chat-menu-scrim { align-items: flex-end; padding: 0; }
+.k-chat-menu-grabber { align-self: center; width: 36px; height: 4px; margin: 6px 0 8px; border-radius: 999px; background: var(--k-switch-off); }
+.k-chat-menu-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: var(--k-chat-r-in);
+    background: transparent;
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 19px;
+    text-align: left;
+    cursor: pointer;
+}
+.k-chat-menu-item > svg { flex: none; color: var(--k-sub); }
+.k-chat-menu-item:hover, .k-chat-menu-item:focus-visible { background: var(--k-chat-in); outline: none; }
+.k-chat-menu-item.is-danger, .k-chat-menu-item.is-danger > svg { color: var(--k-danger); }
+.k-chat-menu-words { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.k-chat-menu-sub { font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-chat-menu-only { flex: none; padding: 1px 6px; border-radius: var(--k-r-pill); background: var(--k-chip); font-size: 11px; line-height: 16px; color: var(--k-sub); white-space: nowrap; }
+.k-chat-data { margin: 0; max-height: 60vh; overflow: auto; padding: 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-family: var(--k-font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* The widget stands on the dotted ground as it will on the desk; on a phone in a quiet grey box. */
+/* ─── «Шаги», opened inside the answer's bubble, under its meta (D3) ─ */
+.k-chat-steps {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--k-line-soft);
+    font-size: 13px;
+    line-height: 18px;
+}
+.k-chat-steps-head { display: flex; align-items: center; gap: 6px; color: var(--k-sub); }
+.k-chat-steps-title { flex: 1 1 auto; color: var(--k-text); font-weight: 500; }
+.k-chat-steps-fold, .k-chat-steps-all { padding: 0; border: 0; background: transparent; color: var(--k-sub); font: inherit; cursor: pointer; }
+.k-chat-steps-fold:hover, .k-chat-steps-all:hover { color: var(--k-text); }
+.k-chat-steps-all { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--k-line); }
+.k-chat-steps-note { margin: 0; color: var(--k-sub); }
+.k-chat-steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.k-chat-steps-list > li, .k-chat-steps-total { display: flex; align-items: center; gap: 8px; }
+.k-chat-steps-what { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.k-chat-steps-time { flex: none; margin-left: auto; color: var(--k-sub); font-variant-numeric: tabular-nums; }
+.k-chat-steps-total { padding-top: 7px; border-top: 1px solid var(--k-line-soft); font-weight: 500; }
+.k-chat-reason { padding: 8px 10px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); }
+.k-chat-reason > summary { cursor: pointer; color: var(--k-sub); }
+.k-chat-reason > p { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.k-chat-said-chip { margin-left: 4px; padding: 1px 6px; border-radius: var(--k-r-pill); background: var(--k-surface); font-size: 11px; line-height: 16px; }
+
+/* ─── A work's row in the bubble (chat/work.ts; docs/plans/chat-look.md, D2) ─
+   One row on the inset, once per work: the title (two lines at most), the hub's step and its bar under it while it
+   goes, the hub's words as chips and the round stop at its end; once it does not go, its state as a word on the right.
+   A narrow bubble puts the chips and the stop under the title, at the right still. */
+.k-chat-work {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: min(260px, 100%);
+    box-sizing: border-box;
+    padding: 10px 10px 10px 12px;
+    border-radius: var(--k-chat-r-in);
+    background: var(--k-chat-in);
+}
+.k-chat-work-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.k-chat-work-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* A going row has its chips and the stop: in a narrow bubble they go under the title, at the right still. A state word
+   is short and stays beside the title, which takes two lines then. */
+.k-chat-work.is-going .k-chat-work-head { flex-wrap: wrap; justify-content: flex-end; }
+.k-chat-work.is-going .k-chat-work-text { flex: 1 1 12em; }
+.k-chat-work-title { font-size: 15px; line-height: 21px; font-weight: 500; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.k-chat-work-step { font-size: 13px; line-height: 18px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-chat-work-bar { display: block; height: 3px; margin-top: 5px; border-radius: var(--k-r-pill); background: var(--k-line-soft); overflow: hidden; }
+.k-chat-work-bar > i { display: block; height: 100%; border-radius: inherit; background: var(--k-own); }
+.k-chat-work-state { flex: none; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; }
+.k-chat-work-state.is-ok { color: color-mix(in srgb, var(--k-ok) 75%, var(--k-text)); }
+.k-chat-work-state.is-danger { color: color-mix(in srgb, var(--k-danger) 80%, var(--k-text)); }
+.k-chat-work-state.is-wait { padding: 3px 10px; border-radius: var(--k-r-pill); background: color-mix(in srgb, var(--k-warn) 18%, transparent); color: color-mix(in srgb, var(--k-warn) 80%, var(--k-text)); }
+.k-chat-work-verbs { display: flex; flex-wrap: wrap; gap: 8px; }
+.k-chat-work > .k-small { margin: 0; }
+
+/* ─── The buttons of a message: four kinds, one look in every theme (docs/plans/chat-look.md, §6) ─
+   A round icon button 32 (the stop of a going work); a chip 32 (`.k-chat-verb`: a word of the hub on a work's row, the doors of a
+   card's line); an action 36 (the kit's buttons in a message: a card's, a question's answers, «На стол»,
+   «Примерить»), the main one in the ink, the others on the chip, never a ring; a decision 44 (the sheet's). */
+.k-chat-round,
+.k-chat-verb {
+    flex: none;
+    box-sizing: border-box;
+    height: 32px;
+    border: 0;
+    background: var(--k-chat-btn);
+    color: var(--k-text);
+    font-family: inherit;
+    cursor: pointer;
+    transition: background-color 0.15s ease, opacity 0.15s ease;
+}
+.k-chat-round { width: 32px; padding: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; }
+.k-chat-verb { padding: 0 12px; border-radius: var(--k-r-pill); font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; }
+.k-chat-round:hover,
+.k-chat-verb:hover { background: var(--k-chat-btn-hover); }
+.k-chat-round:focus-visible,
+.k-chat-verb:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-chat-round:disabled,
+.k-chat-verb:disabled { opacity: 0.5; cursor: default; }
+.k-chat-msg .k-btn { height: 36px; padding: 0 16px; font-size: 14px; }
+.k-chat-msg .k-btn:not(.k-btn-dark, .k-btn-danger, .k-btn-ghost) { background: var(--k-chat-btn); box-shadow: none; }
+.k-chat-msg .k-btn:not(.k-btn-dark, .k-btn-danger, .k-btn-ghost):hover { background: var(--k-chat-btn-hover); }
+.k-chat-msg .k-cards-from-acts .k-btn { height: 32px; padding: 0 12px; font-size: 13px; }
+
+/* ─── What stands under an answer at its width (D1): a big card of the agent, a thing on its stage ─ */
+.k-chat-under {
+    box-sizing: border-box;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: var(--k-chat-r);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+}
+.k-chat-under > .k-small { margin: 0; }
+.k-chat-card-title { margin: 0; font-size: 15px; line-height: 21px; font-weight: 500; overflow-wrap: anywhere; }
+/* A card's big value in a message: the words' font, a number of the talk, not a poster. */
+.k-chat-msg .k-cards-big { font-family: inherit; font-weight: 500; font-size: 28px; line-height: 34px; letter-spacing: -0.01em; }
+
+/* ─── The empty chat: its three phrases as pills ──────────────── */
+.k-chat-starters { display: flex; flex-wrap: wrap; gap: 8px; }
+.k-chat-starter {
+    flex: none;
+    max-width: 100%;
+    height: 36px;
+    box-sizing: border-box;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 18px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.k-chat-starter:hover { background: var(--k-chip); }
+.k-chat-starter:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+@media (pointer: coarse) { .k-chat-starter { height: 44px; } }
+
+/* ─── The sheet that asks before a step (screens/ask-sheet.tsx) ─
+   In the bubbles' look and column (D4): their surface, their corner, the blocks on the inset. */
+.k-chat-msg.is-ask { align-items: flex-start; }
+.k-chat-msg.is-ask > .k-ask { width: min(78%, var(--k-bubble-max)); }
+.k-chat-msg-gap { flex: none; width: 26px; }
+.k-ask {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: var(--k-bubble-max);
+    padding: 14px;
+    border-radius: var(--k-chat-r);
+    background: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+.k-ask-head { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 15px; line-height: 21px; font-weight: 500; }
+.k-ask-head.is-button { width: 100%; padding: 0; border: 0; background: transparent; color: inherit; font-family: inherit; text-align: left; cursor: pointer; }
+.k-ask-head.is-button:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 4px; border-radius: 6px; }
+.k-ask-icon { flex: none; color: var(--k-sub); }
+.k-ask-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-ask-peek { box-sizing: border-box; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); min-width: 0; }
+.k-ask-peek.is-lines { display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 18px; }
+.k-ask-peek.is-lines > p { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-ask-code { margin: 0; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-family: var(--k-font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+.k-ask-total, .k-ask-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); font-size: 14px; line-height: 20px; }
+.k-ask-total > span, .k-ask-row-main { flex: 1 1 auto; min-width: 0; }
+.k-ask-row-main { display: flex; flex-direction: column; }
+.k-ask-row-main > small { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-ask-total > b { flex: none; font-size: 17px; line-height: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.k-ask-more { align-self: flex-start; padding: 0 2px; border: 0; background: transparent; color: var(--k-sub); font-family: inherit; font-size: 13px; line-height: 18px; cursor: pointer; }
+.k-ask-more:hover { color: var(--k-text); }
+.k-ask-more:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; border-radius: 4px; }
+/* «Подробнее» on the left, «Не сейчас» on the right (docs/plans/projects-board.md, §4). */
+.k-ask-more-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.k-ask-later { margin-left: auto; }
+.k-ask-facts { margin: 0; padding: 10px 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 18px; }
+.k-ask-facts > div { display: flex; justify-content: space-between; gap: 12px; }
+.k-ask-facts dt { color: var(--k-sub); }
+.k-ask-facts dd { margin: 0; min-width: 0; font-family: var(--k-font-mono); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.k-ask-always { align-self: flex-start; height: 36px; padding: 0 14px; border: 0; border-radius: var(--k-r-pill); background: var(--k-chat-btn); color: var(--k-text); font-family: inherit; font-size: 13px; cursor: pointer; }
+.k-ask-actions { display: flex; gap: 8px; }
+.k-ask-btn {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: var(--k-r-pill);
+    background: var(--k-chat-btn);
+    color: var(--k-text);
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+    cursor: pointer;
+}
+.k-ask-btn:not(.is-yes):hover { background: var(--k-chat-btn-hover); }
+.k-ask-btn.is-yes { flex: 1.33 1 0; background: var(--k-ink); color: var(--k-on-ink); }
+/* «Сохранить в Документы» and «Открыть»: each as wide as its words, one line each, a row of their own when narrow. */
+.k-ask-actions.is-open { flex-wrap: wrap; }
+.k-ask-actions.is-open > .k-ask-btn { flex: 1 1 auto; white-space: nowrap; }
+.k-ask-btn:disabled { opacity: 0.5; cursor: default; }
+.k-ask-btn:focus-visible, .k-ask-always:focus-visible { outline: 2px solid var(--k-own); outline-offset: 2px; }
+.k-ask-done {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border-radius: var(--k-chat-r-in);
+    background: color-mix(in srgb, var(--k-ok) 14%, transparent);
+    color: color-mix(in srgb, var(--k-ok) 72%, var(--k-text));
+    font-size: 14px;
+    line-height: 20px;
+    font-weight: 500;
+}
+.k-ask-done > svg { flex: none; align-self: flex-start; margin-top: 2px; }
+.k-ask-done > span { min-width: 0; display: flex; flex-direction: column; overflow-wrap: anywhere; }
+/* The agent's own words after the hub's: a grey line, so the hub's tone colours only what the hub knows. */
+.k-ask-done-tail { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--k-sub); }
+.k-ask-done.is-no, .k-ask-done.is-quiet { background: var(--k-chat-in); color: var(--k-sub); }
+.k-ask-done.is-fail { background: color-mix(in srgb, var(--k-danger) 12%, transparent); color: color-mix(in srgb, var(--k-danger) 80%, var(--k-text)); }
+.k-ask-problem { margin: 0; color: var(--k-danger); }
+.k-ask.is-folded { gap: 8px; padding: 10px 12px; }
+.k-ask.is-folded .k-ask-done { min-height: 36px; padding: 8px 12px; font-size: 13px; }
+/* Pinned above the line on a narrow window: the talk scrolls under it. */
+.k-chat-pinned { flex: none; width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 6px 12px 0; }
+.k-ask.is-pinned { max-width: none; }
+
+/* ─── What a work has under its head ─────────────────────────── */
+.k-chat-text { margin: 0; font-size: 15px; line-height: 22px; color: var(--k-text); overflow-wrap: anywhere; white-space: pre-wrap; }
+.k-chat-error { color: var(--k-danger); }
+/* The widget stands alone on the dotted ground as it will on the desk; on a phone in a quiet grey box. */
 .k-chat-widget {
     width: 260px;
     max-width: 100%;
@@ -117,10 +471,8 @@
     flex-direction: column;
     gap: 8px;
 }
-.k-chat-widget-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.k-chat-widget-title { min-width: 0; font-size: 13px; line-height: 18px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.k-chat-widget-word { flex: none; font-size: 11px; line-height: 14px; color: var(--k-sub); }
-.k-chat-preview { padding: 12px; border-radius: var(--k-r-inner); background: var(--k-card); }
+.k-chat-preview { padding: 12px; border-radius: var(--k-chat-r-in); background: var(--k-chat-in); }
+.k-chat-under > .k-stage { border-radius: var(--k-chat-r-in); }
 
 /* The key a widget waits for: typed by hand, it goes straight to the secrets. */
 .k-chat-key { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--k-line-soft); }
@@ -151,9 +503,8 @@
     min-height: 40px;
     box-sizing: border-box;
     padding: 8px 14px 8px 10px;
-    border-radius: var(--k-r-inner);
-    background: var(--k-surface);
-    box-shadow: var(--k-ring);
+    border-radius: var(--k-chat-r-in);
+    background: var(--k-chat-in);
     font-size: 14px;
     line-height: 20px;
     color: var(--k-text);
@@ -228,12 +579,6 @@
 
 .k-chat-project { flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .k-chat-projects:not(.is-three) > .k-chat-project { padding-top: 16px; }
-/* The head stands over the talk's lines, as wide as they are, a thin line under it. */
-.k-chat-project-head { flex: none; display: flex; align-items: flex-start; gap: 12px; margin: 0 24px; padding-bottom: 16px; border-bottom: 1px solid var(--k-line); }
-.k-chat-project-words { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
-.k-chat-project-title { margin: 0; font-family: var(--k-font-head); font-weight: 400; font-size: 22px; line-height: 28px; letter-spacing: -0.01em; color: var(--k-text); overflow-wrap: anywhere; }
-.k-chat-project-words > .k-btn { margin-top: 6px; }
-.k-chat-project-back { flex: none; padding: 0 24px 10px; }
 .k-chat-pick { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; }
 
 /* The pane scrolls, so it clips: the card's ring lies outside its box and needs a little room on every side. */
@@ -290,20 +635,20 @@
 /* ─── Phone and a narrow window: one column, the cards under the answer at full width ─ */
 @media (max-width: 760px) {
     .k-chat-lines { padding: 6px 12px 4px; gap: 12px; }
-    .k-chat-char-card { grid-column: 1 / -1; }
-    .k-chat-char-card > .k-card { padding: 12px 12px 14px 16px; gap: 10px; }
+    /* Bubbles take 86% of the row; the sheet takes the whole row. */
+    .k-chat-msg-body { max-width: 86%; }
+    .k-chat-msg-body.is-wide { width: 86%; }
+    .k-ask { max-width: none; }
+    .k-chat-msg.is-ask .k-chat-msg-gap { display: none; }
+    .k-chat-msg.is-ask > .k-ask { width: 100%; }
+    .k-chat-msg-body > .k-card { padding: 12px 12px 14px 16px; gap: 10px; }
     /* The title gives way in its row: «Стоп», a time or a mark stay at its right. */
-    .k-chat-char-card .k-card-title { flex-basis: 0; }
-    /* A widget ready on the try-on: «Поставить на стол» takes the row, as on `PhChat`. */
-    .k-chat-ready .k-card-actions > .k-btn:first-child { flex: 1 1 auto; }
+    .k-chat-msg-body .k-card-title { flex-basis: 0; }
     /* The line's words at 16 points on a phone, as on `PhChat`: a phone does not zoom into the field. */
     .k-chat-talk .k-line-input,
     .k-chat-project .k-line-input { font-size: 16px; }
     .k-chat-list { padding: 10px 12px; }
     .k-chat-projects:not(.is-three) > .k-chat-project { padding-top: 10px; }
-    .k-chat-project-head { margin: 0 12px; }
-    .k-chat-project-back { padding: 0 12px 10px; }
-    .k-chat-project-title { font-size: 20px; line-height: 26px; }
 }
 
 /* A work's step («bash: cd /tmp; …») stays inside its card: two lines at most, a long word broken, the rest «…». */

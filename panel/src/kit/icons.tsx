@@ -226,3 +226,48 @@ export const KShield = make(<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6
 export const KShieldCheck = make(<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3zM9 12l2.2 2.2L15.5 10" />);
 export const KUpdates = KRefresh;
 export const KCode = make(<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14" />);
+/** A branch of code a work made («Результаты», docs/plans/projects-board.md §8). */
+export const KBranch = make(
+    <>
+        <circle cx="7" cy="5.5" r="2" />
+        <circle cx="7" cy="18.5" r="2" />
+        <circle cx="17" cy="7.5" r="2" />
+        <path d="M7 7.5v9M17 9.5c0 4.5-6 3.5-9.2 7.2" />
+    </>,
+);
+
+// The head of a sheet that asks before a step (docs/plans/landing-chat-tasks.md, §5): what the step is about.
+/** A ticket: its stub split off by a dotted line. */
+export const KTicket = make(
+    <>
+        <path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4V7z" />
+        <path d="M14 7v10" stroke-dasharray="2 2.5" />
+    </>,
+);
+export const KCart = make(
+    <>
+        <path d="M3 4h2l2.2 10.5a1.5 1.5 0 0 0 1.5 1.2h8.6a1.5 1.5 0 0 0 1.5-1.2L20.5 8H6.2" />
+        <circle cx="9.5" cy="19.5" r="1.2" />
+        <circle cx="17" cy="19.5" r="1.2" />
+    </>,
+);
+/** A trip: a suitcase. */
+export const KTrip = make(
+    <>
+        <rect x="4" y="8" width="16" height="11" rx="2" />
+        <path d="M9 8V6a1.5 1.5 0 0 1 1.5-1.5h3A1.5 1.5 0 0 1 15 6v2M9 12v3M15 12v3" />
+    </>,
+);
+export const KLetter = make(
+    <>
+        <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+        <path d="M4 7l8 6 8-6" />
+    </>,
+);
+/** A command the agent's box runs: a prompt. */
+export const KCommand = make(
+    <>
+        <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
+        <path d="M7.5 10l2.5 2-2.5 2M12.5 15h4" />
+    </>,
+);

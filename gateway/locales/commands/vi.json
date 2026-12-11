@@ -573,7 +573,10 @@
       "resumed": "Tiếp tục đếm.",
       "not_set": "Chưa đặt hẹn giờ nào.",
       "left": "Còn {duration}.",
-      "left_paused": "Hẹn giờ đang tạm dừng, còn {duration}."
+      "left_paused": "Hẹn giờ đang tạm dừng, còn {duration}.",
+      "none_named": "Không có hẹn giờ «{name}».",
+      "rang": "Hẹn giờ {duration}: đã hết giờ.",
+      "rang_named": "Hẹn giờ «{name}»: đã hết giờ."
     },
     "games": {
       "no_model": "Trò chơi chưa chạy được: chưa có mô hình.",

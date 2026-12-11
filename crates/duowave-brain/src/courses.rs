@@ -2,6 +2,10 @@
 //! time, a work's course with every work it went through, a request's course, a folder's events. One table, one SQL
 //! (crate::course). Reading is the admin's: the events hold the works' tasks, paths and commands. A person with the
 //! journal's right sees the courses their own phrases began.
+//!
+//! The story people read is the kinds the list marks as shown (`kinds::in_story`): the system's own bookkeeping stays
+//! in the log and out of «Шаги». Who did a step goes out by the name people read (`names`), not by its id (the hand
+//! check of 11.12, N40: «agent-4941e145d195» under the steps of a work).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -17,8 +21,9 @@ use crate::core::identity::roles::Role;
 use crate::course::{self, kinds, Filter, Owner, Stored};
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
 use crate::storage::Db;
+use crate::talk::TalkLayer;
 
-crate::route_needs!(Arc<Db>);
+crate::route_needs!(Arc<Db>, Arc<TalkLayer>);
 
 /// At most this many events in one answer; the panel asks for the next page with `after`.
 const PAGE: usize = 2000;
@@ -39,6 +44,10 @@ pub struct CourseView {
     /// The id to ask for the next page with (`after`), when there are more events.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<i64>,
+    /// The names people read for the systems and agents the events name, by id; an id the home no longer has is not
+    /// here.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub names: HashMap<String, String>,
 }
 
 /// The events of one course, oldest first; `after` pages.
@@ -76,7 +85,8 @@ pub fn of_folder(db: &Db, folder: &str, limit: usize) -> rusqlite::Result<Course
     Ok(view(None, events))
 }
 
-fn view(id: Option<String>, events: Vec<Stored>) -> CourseView {
+/// The story of the events read: the works and the next page by all of them, the events people read by the kinds' list.
+fn view(id: Option<String>, mut events: Vec<Stored>) -> CourseView {
     let mut works: Vec<String> = Vec::new();
     for stored in &events {
         if let Some(work) = &stored.event.work {
@@ -86,7 +96,22 @@ fn view(id: Option<String>, events: Vec<Stored>) -> CourseView {
         }
     }
     let next = (events.len() >= PAGE).then(|| events.iter().map(|stored| stored.id).max()).flatten();
-    CourseView { course: id, events, works, next }
+    events.retain(|stored| kinds::in_story(&stored.event.kind));
+    CourseView { course: id, events, works, next, names: HashMap::new() }
+}
+
+/// The view with the names of the systems its events name: who did a step, whom a work was handed to.
+fn named(mut view: CourseView, names: &HashMap<String, String>) -> CourseView {
+    for stored in &view.events {
+        let event = &stored.event;
+        let to = event.data.as_ref().and_then(|data| data.get("to_system")).and_then(serde_json::Value::as_str);
+        for id in event.system.as_deref().into_iter().chain(to) {
+            if let Some(name) = names.get(id) {
+                view.names.insert(id.to_string(), name.clone());
+            }
+        }
+    }
+    view
 }
 
 /// Who may read a course: the admin (the settings' right) any; a person with the journal's right the courses their
@@ -101,6 +126,7 @@ fn may_read(principal: &Principal, view: &CourseView) -> bool {
 
 async fn one(
     Uses(db): Uses<Arc<Db>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Path(id): Path<String>,
     Query(query): Query<HashMap<String, String>>,
@@ -111,12 +137,13 @@ async fn one(
     }
     let after = query.get("after").and_then(|after| after.parse().ok());
     let view = blocking(move || course(&db, &id, after)).await?;
-    checked(principal, view)
+    checked(principal, named(view, &talk.system_names()))
 }
 
 /// `?work=<id>`, `?request=<id>` or `?folder=<id>`: the course of a work or a request, a folder's last events.
 async fn find(
     Uses(db): Uses<Arc<Db>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Query(query): Query<HashMap<String, String>>,
 ) -> ApiResult<CourseView> {
@@ -133,7 +160,7 @@ async fn find(
     } else {
         return Err(ApiError::bad_request(crate::tr!("Нужна работа, запрос или папка.")));
     };
-    checked(principal, view)
+    checked(principal, named(view, &talk.system_names()))
 }
 
 fn checked(principal: &Principal, view: CourseView) -> ApiResult<CourseView> {
@@ -193,6 +220,34 @@ mod tests {
         assert_eq!(old.events.len(), 1);
         assert_eq!(of_folder(&db, "f1", 10).unwrap().events.len(), 1);
         assert_eq!(of_request(&db, "r-none").unwrap(), None);
+    }
+
+    /// The hand check of 11.12, N40: «Шаги» showed `pick` as it is written, and «agent-4941e145d195» under the steps. The
+    /// story is the kinds the list shows; who did a step goes by the name people read.
+    #[test]
+    fn the_story_is_the_kinds_shown_and_names_who_did_a_step() {
+        let (db, id) = db_with_a_course();
+        let log = db.course();
+        log.write(Event::new(&id, kinds::PICK, course::person("p2"), How::Guessed).work("11").text("сделай").at(1500));
+        log.write(
+            Event::new(&id, kinds::HANDOFF, course::DUOWAVE, How::Seen)
+                .work("7")
+                .system("agent-a1")
+                .data(serde_json::json!({ "to_system": "claude" }))
+                .at(3050),
+        );
+        let view = course(&db, &id, None).unwrap();
+        assert!(view.events.iter().all(|stored| stored.event.kind != kinds::PICK), "the system's own is left out");
+        assert!(view.works.contains(&"11".to_string()), "its work is still the course's");
+        let names = HashMap::from([
+            ("agent-a1".to_string(), "Агент".to_string()),
+            ("claude".to_string(), "Claude Code".to_string()),
+            ("bb".to_string(), "bb".to_string()),
+        ]);
+        let named = named(view, &names);
+        assert_eq!(named.names.get("agent-a1").map(String::as_str), Some("Агент"));
+        assert_eq!(named.names.get("claude").map(String::as_str), Some("Claude Code"), "whom it was handed to");
+        assert!(!named.names.contains_key("bb"), "only the names its events name");
     }
 
     #[test]

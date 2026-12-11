@@ -8,10 +8,12 @@
 //! has done the work: the morning still sees a night that waited for its model, until one does better.
 //!
 //! The reflection (src/memory/reflect.rs) is the first part, «Уроки работ» (work_lessons.rs) proposes the lessons of
-//! the work folders. Later ones (vectors recounted after a model change, old things cleaned up, the station's memory
-//! copied to the computer) come each with its own switch.
+//! the work folders, «Чутьё учится» (sense_lessons.rs) finds examples and threshold moves for «Чутьё» and the open
+//! window in what people corrected. Later ones (vectors recounted after a model change, old things cleaned up, the
+//! station's memory copied to the computer) come each with its own switch.
 
 pub mod controller;
+pub mod sense_lessons;
 pub mod work_lessons;
 
 use std::collections::BTreeMap;
@@ -39,7 +41,7 @@ use crate::storage::Db;
 use crate::utils::ids::uuid;
 use crate::utils::time::{iso, now_iso};
 
-crate::route_needs!(Arc<SleepService>);
+crate::route_needs!(Arc<SleepService>, Arc<SettingsService>, Arc<Db>);
 
 /// The sleep's hour when none is set.
 pub const DEFAULT_TIME: &str = "04:00";

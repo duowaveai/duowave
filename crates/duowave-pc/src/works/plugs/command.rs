@@ -693,6 +693,8 @@ impl WorkSystem for CommandSystem {
             actions: false,
             anywhere: false,
             build: card.bench.is_some() && self.has(&card.start),
+            hub: false,
+            takes: false,
         }
     }
 

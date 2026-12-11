@@ -185,6 +185,20 @@ export function glassAuroraOf(anchors: Anchors, colors?: string[]): string {
 }
 
 /**
+ * What floats on glass (the dock, menus, windows, the sheet), from the page's own `bg`: one step lighter, see-through
+ * where it is blurred. Every glass theme takes its floats from here, the built-in «Стекло» for each of its backgrounds
+ * too, so a menu has the tint of the page it is over and never a colour of its own (docs/plans/chat-look.md, D4).
+ */
+export function floatsOf(bg: string): Palette {
+    if (!isHex(bg)) return {};
+    const light = isLight(bg);
+    return {
+        'float-bg': light ? alpha(mix(bg, '#FFFFFF', 0.6), 0.78) : alpha(mix(bg, '#FFFFFF', 0.08), 0.72),
+        'menu-bg': light ? alpha(mix(bg, '#FFFFFF', 0.85), 0.92) : alpha(mix(bg, '#FFFFFF', 0.08), 0.94),
+    };
+}
+
+/**
  * Glass tokens from three colors: the flat palette (paletteFromAnchors) with see-through surfaces on top, the same
  * names as «Стекло» (shell/themes.ts). A light `bg` gets white glass (56 / 72 / 78 %), a dark one white 7–11 % and
  * floating sheets from `bg`. What is selected is a capsule of the text color. The widgets on the desk and the stage
@@ -210,8 +224,7 @@ export function glassPaletteFromAnchors(anchors: Anchors, base: Palette, colors?
         'strong-hi': 'transparent',
         'strong-shadow': light ? `0 14px 30px ${ink(0.12)}` : '0 18px 40px rgba(0, 0, 0, 0.4)',
         'strong-blur': '26px',
-        'float-bg': light ? alpha(mix(bg, '#FFFFFF', 0.6), 0.78) : alpha(mix(bg, '#FFFFFF', 0.08), 0.72),
-        'menu-bg': light ? alpha(mix(bg, '#FFFFFF', 0.85), 0.92) : alpha(mix(bg, '#FFFFFF', 0.08), 0.94),
+        ...floatsOf(bg),
         divider: ink(light ? 0.08 : 0.1),
         'row-line': ink(light ? 0.06 : 0.07),
         track: ink(light ? 0.06 : 0.07),

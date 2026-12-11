@@ -5,11 +5,11 @@
 
 // The floors below are crates of their own (crates/, docs/plans/modular-gateway.md): their modules are passed on here
 // under their own names, so `crate::config` in the gateway and `duowave::config` outside read as before.
-pub use duowave_apps::{apps, bus, client, connectors, midi, plugins, screen};
+pub use duowave_apps::{agent_skills, agents, apps, bus, client, connectors, midi, plugins, screen};
 pub use duowave_base::{config, core, course, locale, operations, secrets, storage, utils};
 pub use duowave_base::{init_logging, log_file, route_needs, tr, VERSION};
 pub use duowave_brain::{
-    clock, courses, dialog, dispatch, door, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks,
+    clock, courses, dialog, door, first, inbox, memory, oauth, outbox, router, skills, sleep, talk, tasks,
 };
 // Thinking behind the door (docs/plans/thinking.md).
 pub use duowave_brain::thinking;

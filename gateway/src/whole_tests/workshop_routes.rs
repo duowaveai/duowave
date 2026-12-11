@@ -65,7 +65,10 @@ async fn shows_the_admin_what_the_agent_does_on_a_draft_under_its_title_and_stop
     assert_eq!((steps[1]["seq"].clone(), steps[2]["call"].clone()), (json!(call), json!(call)), "its call");
 
     // «Остановить»: the run's token is cancelled, the log ends with it.
-    assert_eq!(stop(Uses::of(&app), admin(), Path("widget-a".into())).await.unwrap().1["stopped"], json!(true));
+    assert_eq!(
+        stop(Uses::of(&app), Uses::of(&app), admin(), Path("widget-a".into())).await.unwrap().1["stopped"],
+        json!(true)
+    );
     assert!(run.cancel.is_cancelled());
     let after = steps[2]["seq"].as_u64().unwrap();
     let log = activity_log(
@@ -79,7 +82,10 @@ async fn shows_the_admin_what_the_agent_does_on_a_draft_under_its_title_and_stop
     .unwrap()
     .1;
     assert_eq!((log["job"]["busy"].clone(), log["steps"][0]["kind"].clone()), (json!(false), json!("stopped")));
-    assert_eq!(stop(Uses::of(&app), admin(), Path("widget-a".into())).await.unwrap().1["stopped"], json!(false));
+    assert_eq!(
+        stop(Uses::of(&app), Uses::of(&app), admin(), Path("widget-a".into())).await.unwrap().1["stopped"],
+        json!(false)
+    );
 }
 
 /// Stage 2 of docs/plans/voice-creation.md: a draft's card says who asked and where it is; the agent's work moves
@@ -297,13 +303,11 @@ async fn installs_a_draft_with_its_settings_and_the_plugin_starts_with_its_key()
     assert_eq!(shown.settings[0].value, Some(json!(crate::plugins::manifest::SECRET_SHOWN)));
 }
 
-/// Stage 5: «сделай…» from the panel — the same road as the station's: a draft of the request's face under the
-/// panel's name, its card with who asked, the agent in the background; words that are not a request — 422.
+/// «Сделай…» from the panel goes to the home's agent through the one hand-over (docs/plans/agent-first.md): the admin's
+/// only, and no draft is made by the panel's words themselves while an agent takes them. Empty words are 422, a draft
+/// that is not there 404.
 #[tokio::test]
-async fn makes_a_draft_from_the_panels_words_and_refuses_what_is_not_a_request() {
-    use crate::plugins::workshop::activity::By;
-    use crate::plugins::workshop::{Face, Stage};
-
+async fn the_panels_words_go_to_the_homes_agent() {
     let dir = tempfile::tempdir().unwrap();
     let text = |sub: &str| dir.path().join(sub).to_string_lossy().into_owned();
     let env = Env::from_pairs([
@@ -318,41 +322,17 @@ async fn makes_a_draft_from_the_panels_words_and_refuses_what_is_not_a_request()
     let admin = || Caller::local(app.clone(), Some(user_principal("u1", "Админ", Role::Admin, None)));
     let member = || Caller::local(app.clone(), Some(user_principal("u2", "Аня", Role::Member, None)));
     let words = |words: &str| Body(MakeBody { words: words.into(), draft: None });
-    assert!(make(Uses::of(&app), member(), words("Сделай виджет: погода")).await.is_err(), "the admin's");
-    let Err(not) = make(Uses::of(&app), admin(), words("Какая погода завтра?")).await else {
-        panic!("not a request, made")
-    };
-    assert_eq!(not.status, StatusCode::UNPROCESSABLE_ENTITY);
-    let made = make(Uses::of(&app), admin(), words("Сделай виджет: мои дела на сегодня из Тудуиста")).await.unwrap().1;
-    // The draft's id is random: who asked and what is its card's, not its id's.
-    assert!(crate::plugins::manifest::random_id(&made.draft), "{}", made.draft);
-    assert_eq!((made.kind, made.title.as_str()), (Face::Widget, "Мои дела на сегодня из тудуиста"));
-    let id = made.draft.as_str();
-    let card = app.workshop.card(id);
-    assert_eq!(
-        (card.by, card.who.as_deref(), card.asked.as_str()),
-        (By::Panel, Some("Админ"), "Сделай виджет: мои дела на сегодня из Тудуиста")
-    );
-    // The agent finishes in the background.
-    for _ in 0..200 {
-        if app.workshop.card(id).stage == Stage::Ready {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-    }
-    assert_eq!(app.workshop.card(id).stage, Stage::Ready);
-    // «Переделай» on the same draft.
-    let again =
-        make(Uses::of(&app), admin(), Body(MakeBody { words: "Переделай: крупнее".into(), draft: Some(id.into()) }))
-            .await
-            .unwrap()
-            .1;
-    assert_eq!(again.draft, id);
-    // The wish the draft was made for rides with it: «переделай» alone does not say what the thing is (19.11).
-    assert_eq!(
-        app.workshop.card(id).asked,
-        "Переделай: крупнее\n\nРаньше об этой вещи просили: «Сделай виджет: мои дела на сегодня из Тудуиста»"
-    );
+    let make = |caller: Caller, body: Body<MakeBody>| make(Uses::of(&app), Uses::of(&app), caller, body);
+    assert!(make(member(), words("Сделай виджет: погода")).await.is_err(), "the admin's");
+    let Err(empty) = make(admin(), words("   ")).await else { panic!("empty words are refused") };
+    assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let gone = Body(MakeBody { words: "крупнее".into(), draft: Some("p-0000000000aa".into()) });
+    let Err(gone) = make(admin(), gone).await else { panic!("a draft that is not there is refused") };
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    let drafts = app.workshop.drafts().len();
+    let made = make(admin(), words("Сделай виджет: мои дела на сегодня")).await.unwrap();
+    assert!(made.1.handed.is_some(), "the simple agent is the home's agent out of the box: handed, not made");
+    assert_eq!(app.workshop.drafts().len(), drafts, "no draft made by the panel's words");
 }
 
 #[tokio::test]
@@ -793,7 +773,10 @@ async fn writes_a_missing_part_once_picks_a_look_for_every_card_and_tells_the_bu
 
     // The home: unknown before the panel keeps a theme; then its colours, and the app beside on the desk.
     let told = agent::instructions(&app.workshop, "widget-funnel", None);
-    assert!(told.contains("## Дом") && told.contains("Тема пульта неизвестна"), "{told}");
+    assert!(told.contains("## The home") && told.contains("The panel's theme is unknown"), "{told}");
+    // The rules are English, the language named in English (finding 29 of the hand check of 09.12).
+    assert!(told.contains("The household's language is ") || told.contains("No household language is set"), "{told}");
+    assert!(!told.contains("Язык дома"), "{told}");
     app.workshop.create("widget-wash", Some("widget"), Some("Стирка"), None).unwrap();
     let done = install(
         Uses::of(&app),
@@ -820,8 +803,8 @@ async fn writes_a_missing_part_once_picks_a_look_for_every_card_and_tells_the_bu
         })
         .unwrap();
     let told = agent::instructions(&app.workshop, "widget-funnel", Some("tracker"));
-    assert!(told.contains("фон #f4f1ea, текст #1c1b1a, акцент #3a6df0"), "{told}");
-    assert!(told.contains("На столе, куда встанет виджет: «Стирка». "), "the app beside, not the draft: {told}");
+    assert!(told.contains("background #f4f1ea, text #1c1b1a, accent #3a6df0"), "{told}");
+    assert!(told.contains("On the desk the widget goes to: «Стирка». "), "the app beside, not the draft: {told}");
     let recipes = crate::plugins::recipes::Recipes::built_in();
     if recipes.recipe("tracker").is_some() {
         assert!(told.contains("«recipes/tracker»"), "{told}");

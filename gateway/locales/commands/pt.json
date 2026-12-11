@@ -508,7 +508,10 @@
       "resumed": "A retomar.",
       "not_set": "Não há temporizador definido.",
       "left": "Faltam {duration}.",
-      "left_paused": "O temporizador está em pausa, faltam {duration}."
+      "left_paused": "O temporizador está em pausa, faltam {duration}.",
+      "none_named": "Não há nenhum temporizador «{name}».",
+      "rang": "Temporizador de {duration}: o tempo acabou.",
+      "rang_named": "Temporizador «{name}»: o tempo acabou."
     },
     "games": {
       "no_model": "Os jogos ainda não funcionam: não há modelo.",

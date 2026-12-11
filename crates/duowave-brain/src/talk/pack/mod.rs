@@ -22,8 +22,9 @@ use crate::locale::packs::{self, Kind, Parsed, Spec};
 use crate::memory::text::Lang;
 use leak::{words, Leak};
 
-/// The highest talk pack format this build reads.
-pub const FORMAT: u32 = 1;
+/// The highest talk pack format this build reads. Format 2 (docs/plans/agent-first.md, stage 5): the hand-over's
+/// lines, the workshop's door and old build words gone; a format 1 pack still reads (`leak::RETIRED`, `leak::ADDED`).
+pub const FORMAT: u32 = 2;
 
 /// The packs built in, by language code.
 const BUILT_IN: &[(&str, &str)] = &[
@@ -263,6 +264,8 @@ words! {
         pub failed: &'static str,
         pub interrupted: &'static str,
         pub unfinished: &'static str,
+        /// Given back by «Ответить быстро»: a quick answer, not a stop (the hand check of 11.12, finding 15).
+        pub handback: &'static str,
     }
 
     /// The works' words. Templates take `{name}` slots (`fill`).
@@ -305,7 +308,6 @@ words! {
         pub turbo: &'static str,
         /// `{n}`: how many are on the desk when the list is cut.
         pub more: &'static str,
-        pub door: &'static str,
         /// `{text}`: what went to the chat without a sound lately (the outbox, docs/plans/always-on.md, section 5): the
         /// brain may mention it when asked what happened.
         pub written: &'static str,
@@ -329,32 +331,14 @@ words! {
         pub system: SystemWords,
         /// A handoff (docs/plans/course-and-lessons.md, section 3): the brief's parts and what is said around it.
         pub handoff: HandoffWords,
-        /// Who builds a thing (docs/plans/widgets-apps.md, §10): the Workshop or another builder.
+        /// A thing's build (talk/builds.rs).
         pub build: BuildWords,
     }
 
-    /// The builds' words: `{title}` the thing's title, `{builder}` the builder's.
+    /// The builds' words: `{title}` the thing's title.
     pub struct BuildWords {
-        /// A build started with a builder, in a home with more than one.
-        pub started: &'static str,
-        /// `{after}`: the named builder is busy, the build starts after that one.
-        pub busy: &'static str,
-        /// The named builder cannot build now: the build waits for it.
-        pub later: &'static str,
-        /// The builder picked went away: said once before the next build's words.
-        pub gone: &'static str,
-        /// The build went to another builder.
-        pub handed: &'static str,
-        /// The build is with that builder already.
-        pub same: &'static str,
-        /// `{name}`: said, but not a builder.
-        pub no_builder: &'static str,
         /// A new version went on the desk at once (the full mode).
         pub updated: &'static str,
-        /// What the Workshop's own builder is called by: «мастерская».
-        pub workshop_names: &'static [&'static str],
-        /// The Workshop's own builder as these lines name it: «Мастерская».
-        pub workshop_to: &'static str,
     }
 
     /// A handoff's words. The brief's parts go to the next system in the work's language; the rest is said to the
@@ -471,6 +455,22 @@ words! {
         /// A task given to an agent of its own, with no folder (docs/plans/own-agent/first-version.md): `{system}`,
         /// `{title}`.
         pub given: &'static str,
+        /// The hand-over (docs/plans/agent-first.md, §3): the phrase went to the home's agent. No gender.
+        pub handed: &'static str,
+        /// The hand-over past the first agent, away (§6): the simple agent or the next takes it. No gender.
+        pub handed_away: &'static str,
+        /// The hand-over of a task with a time (docs/plans/agent-first-decisions.md, stage 2): it waits, and goes to
+        /// the agent then. `{when}`: «в 18:52», the command packs' `clock.today_at`. No gender.
+        pub handed_at: &'static str,
+        /// A waiting work's card: `{when}`.
+        pub starts_at: &'static str,
+        /// The face's picture after «Ответить быстро» (the hand check of 11.12, finding 14), its first line: `{label}`
+        /// the work given back («[р5]»). The face answers the phrase itself, briefly, and starts no work this turn.
+        /// No gender.
+        pub quick: &'static str,
+        /// The result line of a work given back by «Ответить быстро» (the hand check of 11.12, finding 15): the face
+        /// answers here. Neutral, no words of stopping, no gender.
+        pub handback: &'static str,
         /// Words to an agent's ended work go on as a new one: `{system}`, `{title}`.
         pub follows: &'static str,
         /// DuoWave's own agent after «Передала»: «агенту», «the agent», in the line's language (hand check 05.12:
@@ -507,10 +507,13 @@ words! {
         pub working: &'static str,
         /// What it is at when nothing more is known.
         pub waiting_answer: &'static str,
-        /// `{title} {summary}`: done, with the retelling.
-        pub ready: &'static str,
-        /// `{title}`: done, nothing to retell.
-        pub ready_bare: &'static str,
+        /// `{title}`: done, the work named. The spoken «done» is put together of parts (the hand check of 11.12, R2):
+        /// this or `done_plain`, the retelling, and one pointer at most — `more_q` or `in_panel`.
+        pub done: &'static str,
+        /// Done, with no name: the retelling after it says what was done.
+        pub done_plain: &'static str,
+        /// Where the rest is: the pointer to the panel, when nothing more is told aloud and nothing stands there yet.
+        pub in_panel: &'static str,
         /// `{title} {why}`: failed.
         pub failed: &'static str,
         /// After a cut retelling: the question.
@@ -682,9 +685,6 @@ words! {
         pub no_folder: &'static str,
         /// `{name} {agents}`: no agent by that name.
         pub no_agent: &'static str,
-        /// The beginnings of the words that make a phrase about a work folder («папке», «репозиторий»): it is read
-        /// first.
-        pub cues: &'static [&'static str],
         /// A work's name when its task has no words to take one from.
         pub untitled: &'static str,
         /// The beginnings of the words an agent's last message speaks of commits by («коммит», «commit»): DuoWave
@@ -710,17 +710,6 @@ words! {
         pub details: &'static [&'static str],
         /// «отмени виджет», «останови испанский»; `thing`.
         pub stop: &'static [&'static str],
-        /// «мастерская», «открой мастерскую».
-        pub door_open: &'static [&'static str],
-        /// «выйти из мастерской», «закрой мастерскую».
-        pub door_close: &'static [&'static str],
-        /// The door's words in any order and with a word or two more («зайди в мастерскую»).
-        pub door_open_any: Words,
-        /// The exit in any order and with a word or two more: the open door took «выйди из режима мастерской» for a
-        /// wish (live 14.11).
-        pub door_close_any: Words,
-        /// The old template «сделай виджет: …»: `what`, `ask`.
-        pub start: &'static [&'static str],
         /// The words of things and the face each is (its place in `Faces`): «виджет», «игру», «приложение»…
         pub things: &'static [(&'static str, usize)],
         /// «мне», «нам»: whom a thing is made for, after «напиши».
@@ -733,18 +722,6 @@ words! {
         pub unwatch: &'static [&'static str],
         /// «запомни глянь значит как там»: one's own words (`words`) for what the pack's words name (`what`), stage 7.
         pub learn: &'static [&'static str],
-        /// «передай эту работу Codex», «пусть дальше Claude»: the work in focus goes to another system (`to`), any
-        /// time (docs/plans/course-and-lessons.md, section 3).
-        pub hand_work: &'static [&'static str],
-        /// «продолжи вчерашнюю работу»: the last work goes on with its own system.
-        pub go_on: &'static [&'static str],
-    }
-
-    /// A command in any order of its words: every group has a word that begins with one of its stems, and at most
-    /// `extra` other words come with them («выйди из режима мастерской»: «выйд» and «мастерск», two more).
-    pub struct Words {
-        pub all: &'static [&'static [&'static str]],
-        pub extra: usize,
     }
 
     /// The answers to «На стол или примерить?», «Продолжить?», «Применить?», «Удалить черновик?»; what none of them
@@ -830,7 +807,8 @@ words! {
         /// `{title}`: the same, the first time a day on a device — with how to add on the way, in the owner's words
         /// (docs/plans/audio-interface.md, «Доводка после проверки руками 14.11», 6).
         pub started_first: &'static str,
-        /// `{text}`: words added to the work going on.
+        /// `{title}`: words were added to the work going on — the line names that work, never echoes the words (the
+        /// hand check of 11.12, finding 18: «Добавлю: добавь молоко.»).
         pub noted: &'static str,
         /// To «Что-то ещё добавить?» — a lone «да»: what to add.
         pub extra_what: &'static str,
@@ -847,9 +825,6 @@ words! {
         pub nothing: &'static str,
         /// `{title}`: stopped.
         pub stopped: &'static str,
-        /// The workshop's door: open (a question), closed.
-        pub door_open: &'static str,
-        pub door_closed: &'static str,
         /// `{title}`: a thing not in work any more was asked to stop.
         pub not_going: &'static str,
         /// The panel opened «Примерка»; no panel is open — the tile waits on the desk.
@@ -910,6 +885,13 @@ words! {
         pub desk_or_fit: &'static str,
         /// The question after a new theme is ready: a theme is applied, not put on the desk.
         pub theme_or_fit: &'static str,
+        /// `{what}`: what an app or a skill an agent made can do (its description), said before `enable_q`
+        /// (docs/plans/agent-first-decisions.md, stage 3).
+        pub can: &'static str,
+        /// The question after an app or a skill an agent made is ready: it is switched on, not put on the desk.
+        pub enable_q: &'static str,
+        /// An agent's skill switched on by «да».
+        pub switched_on: &'static str,
         /// `{title}`: the run ended half-way.
         pub unfinished_line: &'static str,
         /// `{title}`: a stop of DuoWave cut the work (docs/plans/always-on.md, section 10).
@@ -976,14 +958,26 @@ impl Leak for Examples {
 impl Pack {
     /// A pack's text read: every field there and no other, every pattern compiling and naming only the groups the
     /// talk reads, every template with the English pack's slots. The examples and the forms are checked apart
-    /// (`check`).
+    /// (`check`). A template that does not fit its slots refuses the pack: the check of a pack file and of a draft.
     pub fn read(text: &str) -> Result<Pack, String> {
+        let (pack, unfit) = Pack::fitted(text)?;
+        match unfit.first() {
+            Some(first) => Err(first.clone()),
+            None => Ok(pack),
+        }
+    }
+
+    /// A pack's text read as `read` does, except that a template that does not fit its slots takes the English
+    /// pack's words in its place; the misfits are returned with the pack. A kept or fetched pack made before a
+    /// template's slots changed is still taken, that one line in English.
+    pub fn fitted(text: &str) -> Result<(Pack, Vec<String>), String> {
         let mut object: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(text).map_err(|error| error.to_string())?;
         // The header is the foundation's.
         for key in ["version", "format", "status"] {
             object.remove(key);
         }
+        added_words(&mut object)?;
         let language =
             object.get("language").and_then(serde_json::Value::as_str).ok_or("language: missing")?.to_string();
         if let Some(units) = object
@@ -994,31 +988,85 @@ impl Pack {
         {
             units.insert("language".into(), serde_json::Value::String(language));
         }
-        check::slots(
-            &object,
-            BUILT_IN.iter().find(|(code, _)| *code == crate::locale::FALLBACK).map(|(_, text)| *text),
-        )?;
-        let pack = <Pack as Leak>::leak(object)?;
+        let english = BUILT_IN.iter().find(|(code, _)| *code == crate::locale::FALLBACK).map(|(_, text)| *text);
+        let mut unfit = check::fit_slots(&mut object, english)?;
+        let english: Option<serde_json::Value> = english.and_then(|english| serde_json::from_str(english).ok());
+        // A line the talk reads and the pack has not — one added after the pack was made — takes the English words,
+        // as a line of old slots does: the reader says which line is missing, the English pack gives it, and the
+        // reading goes on. The shape decides what is missing, so a field a language may leave out (a plural form,
+        // the examples) is never filled; the second re-check of 11.12, N46, where a pack without `work.build` was
+        // refused whole.
+        let pack = loop {
+            match <Pack as Leak>::leak(object.clone()) {
+                Ok(pack) => break pack,
+                Err(why) => {
+                    let path: Option<Vec<&str>> = why.strip_suffix(": missing").map(|path| path.split(": ").collect());
+                    let filled = path.as_deref().filter(|_| unfit.len() < MISSING_MAX).and_then(|path| {
+                        english.as_ref().and_then(|english| fill_missing(&mut object, english, path).then_some(path))
+                    });
+                    match filled {
+                        Some(path) => unfit.push(format!("{}: missing, the English words", path.join("."))),
+                        None => return Err(why),
+                    }
+                }
+            }
+        };
         check::patterns(&pack)?;
-        Ok(pack)
+        Ok((pack, unfit))
     }
 }
 
-impl Words {
-    /// Whether the words (normalized, lower case) are this command.
-    pub fn matches(&self, text: &str) -> bool {
-        let words: Vec<&str> = text.split_whitespace().collect();
-        if self.all.is_empty() || words.is_empty() {
-            return false;
-        }
-        let mut used = vec![false; words.len()];
-        for group in self.all {
-            let found = (0..words.len()).find(|&at| !used[at] && group.iter().any(|stem| words[at].starts_with(stem)));
-            let Some(at) = found else { return false };
-            used[at] = true;
-        }
-        used.iter().filter(|used| !**used).count() <= self.extra
+/// Lines a pack may lack and still be taken with the English words for them, at most.
+const MISSING_MAX: usize = 200;
+
+/// The English pack's value at `path` put into `object` at the same place; false when it has none there, or the way
+/// runs through anything but objects.
+fn fill_missing(
+    object: &mut serde_json::Map<String, serde_json::Value>,
+    english: &serde_json::Value,
+    path: &[&str],
+) -> bool {
+    let Some((key, parents)) = path.split_last() else { return false };
+    let mut from = english;
+    let mut at = object;
+    for part in parents {
+        let Some(next) = from.get(*part) else { return false };
+        from = next;
+        let Some(into) = at.get_mut(*part).and_then(serde_json::Value::as_object_mut) else { return false };
+        at = into;
     }
+    match from.get(*key) {
+        Some(words) if !at.contains_key(*key) => {
+            at.insert(key.to_string(), words.clone());
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The fields a format 1 pack has not (`leak::ADDED`) take the English pack's words.
+fn added_words(object: &mut serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let english = BUILT_IN.iter().find(|(code, _)| *code == crate::locale::FALLBACK).map(|(_, text)| *text);
+    let english: serde_json::Value =
+        serde_json::from_str(english.ok_or("no English pack")?).map_err(|error| error.to_string())?;
+    for (path, key) in leak::ADDED {
+        let mut at = Some(&mut *object);
+        for part in *path {
+            at = at.and_then(|at| at.get_mut(*part)).and_then(serde_json::Value::as_object_mut);
+        }
+        let Some(at) = at else { continue };
+        if at.contains_key(*key) {
+            continue;
+        }
+        let mut from = &english;
+        for part in *path {
+            from = &from[*part];
+        }
+        if let Some(words) = from.get(*key) {
+            at.insert(key.to_string(), words.clone());
+        }
+    }
+    Ok(())
 }
 
 impl Forms {
@@ -1081,8 +1129,18 @@ impl SayWords {
     }
 }
 
+/// The packs' reader: a template that no longer fits its slots is said in the log and takes the English words.
 fn parse(text: &str) -> Result<Parsed, String> {
-    Pack::read(text).map(packs::leak)
+    let (pack, unfit) = Pack::fitted(text)?;
+    if !unfit.is_empty() {
+        tracing::warn!(
+            target: "packs",
+            "the talk pack of {}: the English words serve the lines it lacks or that do not fit their slots: {}",
+            pack.language,
+            unfit.join("; ")
+        );
+    }
+    Ok(packs::leak(pack))
 }
 
 fn checked(parsed: &Parsed) -> Result<(), String> {
@@ -1196,6 +1254,53 @@ mod tests {
         }
     }
 
+    /// The capabilities of the catalog a text names: by a name in English, whole («alarms», «do not disturb») or one
+    /// of many («alarm»); by a word of its title in Russian in any of its forms («Будильники»: «будильников»).
+    fn capabilities_named(text: &str) -> Vec<&'static str> {
+        use crate::core::capabilities::CAPABILITY_NAMES;
+        let words: Vec<String> = text
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|word| !word.is_empty())
+            .map(str::to_string)
+            .collect();
+        let spaced = format!(" {} ", words.join(" "));
+        let length = |word: &str| word.chars().count();
+        CAPABILITY_NAMES
+            .iter()
+            .filter(|capability| {
+                let name = capability.as_str().replace('_', " ");
+                let one = name.strip_suffix('s').filter(|one| length(one) > 3).unwrap_or(&name);
+                let english = [name.as_str(), one].iter().any(|form| spaced.contains(&format!(" {form} ")));
+                let title = capability.info().title.to_lowercase();
+                let russian = title.split(|c: char| !c.is_alphabetic()).filter(|word| length(word) >= 4).any(|word| {
+                    let stem: String = word.chars().take(length(word) - 1).collect();
+                    words.iter().any(|said| said.starts_with(&stem) && length(said) <= length(word) + 2)
+                });
+                english || russian
+            })
+            .map(|capability| capability.as_str())
+            .collect()
+    }
+
+    /// The hand check of 11.12 (finding 1) and the owner's rule for its fix: the line every computer prompt carries
+    /// names what the computer has not — it named timers once the computer kept its own, and the face answered «только
+    /// на колонке» with `set_timer` offered. What a device has and lacks is its picture's alone (talk/recent.rs, from
+    /// the hands it declares), so the line names no capability at all: none can clash with the picture again.
+    #[test]
+    fn the_computer_s_line_names_no_capability() {
+        for pack in [of(Lang::Ru), of(Lang::En)] {
+            assert_eq!(capabilities_named(pack.here), Vec::<&str>::new(), "{}", pack.here);
+        }
+        // What the line said before: the check reads such a line.
+        let before = "Ты на компьютере: музыки, радио, будильников, громкости и света здесь нет.";
+        assert_eq!(capabilities_named(before), ["volume", "radio", "music", "alarms"]);
+        assert_eq!(
+            capabilities_named("There is no music, radio, alarm or volume here."),
+            ["volume", "radio", "music", "alarms"]
+        );
+    }
+
     #[test]
     fn says_a_duration_in_the_form_its_number_takes() {
         let ru = &of(Lang::Ru).work.say;
@@ -1266,7 +1371,7 @@ mod tests {
                 ("days", work.days, &["n"]),
                 ("say.started", work.say.started, &["title"]),
                 ("say.started_first", work.say.started_first, &["title"]),
-                ("say.noted", work.say.noted, &["text"]),
+                ("say.noted", work.say.noted, &["title"]),
                 ("say.again", work.say.again, &["title", "version"]),
                 ("say.similar", work.say.similar, &["title"]),
                 ("say.which", work.say.which, &["list"]),
@@ -1293,6 +1398,9 @@ mod tests {
                 ("say.remind", work.say.remind, &["ask", "title"]),
                 ("say.stopped", work.say.stopped, &["title"]),
                 ("say.not_going", work.say.not_going, &["title"]),
+                ("system.handed_at", work.system.handed_at, &["when"]),
+                ("say.can", work.say.can, &["what"]),
+                ("system.starts_at", work.system.starts_at, &["when"]),
                 ("handoff.files", work.handoff.files, &["files", "n"]),
                 ("handoff.folded", work.handoff.folded, &["counts"]),
                 ("handoff.edits", work.handoff.edits, &["files", "n"]),
@@ -1376,7 +1484,44 @@ mod tests {
         }
     }
 
-    /// A pack from the server is refused for a lost or an unknown field, a broken pattern, a group the talk does not
+    /// A pack from the server made before the workshop's door, its old template and the handoff's and the resume's
+    /// rules went still carries their words and examples: it is still taken and passes its check.
+    #[test]
+    fn an_older_pack_with_retired_words_is_still_taken() {
+        let mut older = english();
+        older["work"]["door"] = "- The workshop is open.".into();
+        older["work"]["say"]["door_open"] = "The workshop is open. What shall we make?".into();
+        older["work"]["say"]["door_closed"] = "The workshop is closed.".into();
+        older["work"]["folder"]["cues"] = serde_json::json!(["folder", "repo"]);
+        let rules = &mut older["work"]["rules"];
+        rules["door_open"] = serde_json::json!(["^(?:workshop|open the workshop)$"]);
+        rules["door_close"] = serde_json::json!(["^(?:leave the workshop|close the workshop)$"]);
+        rules["door_open_any"] = serde_json::json!({ "all": [["open"], ["workshop"]], "extra": 2 });
+        rules["door_close_any"] = serde_json::json!({ "all": [["leav"], ["workshop"]], "extra": 2 });
+        rules["start"] = serde_json::json!(["^(?:make) (?P<what>widget)(?: (?P<ask>.+))?$"]);
+        rules["hand_work"] = serde_json::json!(["^let (?P<to>.+?) take over$"]);
+        rules["go_on"] = serde_json::json!(["^continue yesterday s work$"]);
+        older["examples"]["work.rules.door_open"] = serde_json::json!(["workshop"]);
+        older["examples"]["work.rules.start"] = serde_json::json!(["make widget"]);
+        older["examples"]["work.rules.go_on"] = serde_json::json!(["continue yesterday s work"]);
+        // A format 1 pack: the old build words, and no hand-over lines (they take the English ones).
+        for key in ["started", "busy", "later", "gone", "handed", "same", "no_builder", "workshop_names", "workshop_to"]
+        {
+            older["work"]["build"][key] = "{title}".into();
+        }
+        let system = older["work"]["system"].as_object_mut().unwrap();
+        system.remove("handed");
+        system.remove("handed_away");
+        let pack: &'static Pack = Box::leak(Box::new(read(&older).unwrap_or_else(|error| panic!("{error}"))));
+        check::pack(pack).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(pack.work.system.handed, of(Lang::En).work.system.handed);
+
+        let mut misplaced = english();
+        misplaced["work"]["say"]["start"] = serde_json::json!(["^make$"]);
+        assert!(refused(&misplaced).contains("start: no such field"));
+    }
+
+    /// A pack file is refused for a lost or an unknown field, a broken pattern, a group the talk does not
     /// read, a lost slot; its check fails for an example its rule does not take and for forms that miss a number.
     #[test]
     fn a_broken_pack_is_refused() {
@@ -1384,7 +1529,10 @@ mod tests {
 
         let mut lost = english();
         lost["work"]["say"].as_object_mut().unwrap().remove("started");
-        assert!(refused(&lost).contains("work: say: started: missing"));
+        assert!(
+            refused(&lost).contains("work.say.started: missing"),
+            "a file is refused; a kept pack takes the English line"
+        );
 
         let mut unknown = english();
         unknown["chat"]["say"]["creatd"] = "Made.".into();
@@ -1411,5 +1559,75 @@ mod tests {
         forms["work"]["say"]["units"]["seconds"] = serde_json::json!({"one": "{n} second"});
         let pack: &'static Pack = Box::leak(Box::new(read(&forms).unwrap_or_else(|error| panic!("{error}"))));
         assert!(check::pack(pack).unwrap_err().contains("seconds"));
+    }
+
+    /// The second re-check of 11.12, N46: a kept pack made before `work.say.noted` took `{title}` for `{text}` was
+    /// refused whole, and its language fell back to English. A kept or a fetched pack loses only the lines that no
+    /// longer fit their slots: they take the English words, the rest is its own; a pack file's check still fails.
+    #[test]
+    fn a_pack_with_a_line_of_old_slots_is_taken_with_that_line_in_english() {
+        let mut older: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../gateway/locales/talk/id.json")).expect("id is JSON");
+        older["language"] = "zu".into();
+        older["version"] = 99.into();
+        older["work"]["say"]["noted"] = "Akan kutambahkan: {text}.".into();
+        older["work"]["say"]["going_on"] = "Baik, kulanjutkan {who}.".into();
+        let text = older.to_string();
+
+        let (pack, unfit) = Pack::fitted(&text).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(unfit.len(), 2, "{unfit:?}");
+        assert!(unfit.iter().any(|line| line.starts_with("work.say.going_on")), "{unfit:?}");
+        assert!(unfit.iter().any(|line| line.starts_with("work.say.noted") && line.contains("text")), "{unfit:?}");
+        let en = of("en");
+        assert_eq!(pack.work.say.noted, en.work.say.noted);
+        assert_eq!(pack.work.say.going_on, en.work.say.going_on);
+        assert_eq!(pack.work.say.extra_what, "Apa yang mau ditambahkan?", "the rest is its own");
+        let pack: &'static Pack = Box::leak(Box::new(pack));
+        check::pack(pack).unwrap_or_else(|error| panic!("{error}"));
+
+        // Strict where a file or a draft is checked.
+        assert!(Pack::read(&text).err().is_some_and(|why| why.contains("work.say.")));
+        assert!(matches!(
+            crate::language_packs::check(packs::Kind::Talk, "zu", &text),
+            Err(packs::Refusal::Check(why)) if why.contains("work.say.")
+        ));
+
+        // Taken as a kept pack is: in use for its language, the line in English.
+        register();
+        packs::global().offer(packs::Kind::Talk, "zu", &text).unwrap_or_else(|refusal| panic!("{refusal}"));
+        let taken = of("zu");
+        assert_eq!(taken.language, "zu");
+        assert_eq!(taken.work.say.noted, en.work.say.noted);
+        assert_eq!(taken.work.say.extra_what, "Apa yang mau ditambahkan?");
+    }
+
+    /// The third start of 11.12: the kept packs of bn, id, tl and tr were refused whole for `work: build: missing`,
+    /// a part the talk took after they were made. A kept pack that lacks a line takes the English words for it; a
+    /// plural form a language leaves out stays out; a pack file's check still fails.
+    #[test]
+    fn a_pack_without_a_line_added_later_is_taken_with_that_line_in_english() {
+        let mut older: serde_json::Value =
+            serde_json::from_str(include_str!("../../../../../gateway/locales/talk/id.json")).expect("id is JSON");
+        older["language"] = "zv".into();
+        older["version"] = 99.into();
+        older["work"].as_object_mut().expect("work").remove("build");
+        older["work"]["say"].as_object_mut().expect("say").remove("extra_what");
+        let text = older.to_string();
+
+        let (pack, unfit) = Pack::fitted(&text).unwrap_or_else(|error| panic!("{error}"));
+        assert!(unfit.iter().any(|line| line.starts_with("work.build: missing")), "{unfit:?}");
+        assert!(unfit.iter().any(|line| line.starts_with("work.say.extra_what: missing")), "{unfit:?}");
+        assert_eq!(unfit.len(), 2, "only what the shape needs: {unfit:?}");
+        let en = of("en");
+        assert_eq!(pack.work.say.extra_what, en.work.say.extra_what);
+        assert_eq!(pack.work.say.noted, "Akan kutambahkan ke «{title}».", "the rest is its own");
+        let pack: &'static Pack = Box::leak(Box::new(pack));
+        check::pack(pack).unwrap_or_else(|error| panic!("{error}"));
+
+        assert!(Pack::read(&text).err().is_some_and(|why| why.contains("missing")), "a file stays strict");
+
+        register();
+        packs::global().offer(packs::Kind::Talk, "zv", &text).unwrap_or_else(|refusal| panic!("{refusal}"));
+        assert_eq!(of("zv").work.say.extra_what, en.work.say.extra_what);
     }
 }

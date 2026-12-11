@@ -42,9 +42,12 @@ pub trait TurboWake: Send + Sync {
     fn wake_for_voice<'a>(&'a self, helper: &'a str) -> futures::future::BoxFuture<'a, Result<bool, String>>;
 }
 
+/// Switches an agent's skill on or off by its name; why not, in words.
+pub type SkillSwitch = Arc<dyn Fn(&str, bool) -> Result<(), String> + Send + Sync>;
+
 pub struct TalkLayer {
     /// Itself, for what it does later: the queue moves on its own timer.
-    me: Weak<TalkLayer>,
+    pub(super) me: Weak<TalkLayer>,
     /// The works, as the executors of every floor see them (the MCP's background tools: src/mcp/talk_work.rs).
     pub works: Works,
     /// One's own words for the actions on works, and where they are kept (talk/own_words.rs, stage 7).
@@ -58,18 +61,13 @@ pub struct TalkLayer {
     /// The gateway's settings, once they stand (`keep_words_in`): one's own words are kept there, and the admin's
     /// «Поручать агенту» for the household's voice is read there.
     pub(super) settings: OnceLock<Arc<crate::settings::SettingsService>>,
-    /// The workshop's door of each device (door.rs).
-    pub door: super::door::Door,
     /// The question each device was just asked (asked.rs).
     pub asked: super::asked::Asked,
     pub(crate) events: EventBus,
     executors: RwLock<Vec<Arc<dyn Executor>>>,
     pub(super) desk: OnceLock<Desk>,
-    langs: OnceLock<Langs>,
     /// Where a station says «Готово» (ready.rs), once the session registry stands.
     pub(super) turns: RwLock<Option<Arc<dyn crate::ear::TurnStation>>>,
-    /// A line a station did not say to its end: said once more after the device's next conversation.
-    pub(super) unsaid: std::sync::Mutex<std::collections::HashMap<String, String>>,
     /// The last new version a device's voice put on the desk at once, for «верни как было»: the thing and when.
     pub(super) edits: std::sync::Mutex<std::collections::HashMap<String, (String, u64)>>,
     /// Phrases to keep ahead in our own voice (a work's «…: готово.»), once the voice stands.
@@ -89,6 +87,9 @@ pub struct TalkLayer {
     hinted: std::sync::Mutex<std::collections::HashMap<String, u64>>,
     /// What an executor said of a work as it began, until its «Делаю» takes it.
     notes: std::sync::Mutex<std::collections::HashMap<String, String>>,
+    /// The works that wait for an agent (docs/plans/agent-first.md, §6): the work's id → the agent's system. Kept in
+    /// memory: after a restart a queued work is interrupted like any.
+    waiting_for: std::sync::Mutex<std::collections::HashMap<String, String>>,
     /// The home's devices: a sleeping Турбо is woken from here on a «да» (docs/plans/turbo-devices.md).
     house: OnceLock<Weak<dyn TurboWake>>,
     /// MagicPlace by voice (store.rs): its rule, its questions.
@@ -103,55 +104,45 @@ pub struct TalkLayer {
     chat: OnceLock<Weak<super::chat::Chat>>,
     /// The outbox (docs/plans/always-on.md, section 5): a work's «Готово» on a station goes through rules A.
     pub(super) outbox: OnceLock<Weak<crate::outbox::Outbox>>,
-    /// «Распределитель» at Thinking's `work_start` with no folder (docs/plans/always-on.md, R1).
-    hand_off: OnceLock<HandOff>,
-    /// What «Распределитель» did with a device's last phrase, once it decided (R3).
+    /// «Чутьё»'s answer on a device's last phrase, waited for while it decides (docs/plans/agent-first.md, §3).
     beside: OnceLock<BesideOf>,
-    /// «Распределитель» as the shapes' desk (shape.rs): its verdict, a shape named, the answer to «Делать?».
-    pub(super) shapes: OnceLock<std::sync::Weak<dyn super::shape::ShapeDesk>>,
+    /// Switches an agent's skill on or off by its name (src/agent_skills.rs): «да» to «Включить?» after a work that
+    /// made one (stage 3 of docs/plans/agent-first-decisions.md).
+    skills: OnceLock<SkillSwitch>,
+    /// The hand-overs whose buttons stand, and the phrases given back (docs/plans/agent-first.md, §3).
+    pub(super) handovers: super::handover::Handovers,
+    /// The home's devices as Thinking knows them: the computer's picture says which speaker does what it cannot
+    /// (stage 6 of docs/plans/agent-first-decisions.md).
+    devices: OnceLock<Arc<dyn crate::door::Devices>>,
+    /// Where each device's last phrase went, and when (address.rs): a correction soon after that sends the words
+    /// elsewhere is `pick.moved` (stage 7 of docs/plans/agent-first-decisions.md).
+    pub(super) picks: std::sync::Mutex<std::collections::HashMap<String, super::address::Picked>>,
+    /// The ends told, by the work's id: when it ended (`Work.ended_at`). A work ends once — the same end told again
+    /// (two readers settling it at once, the hand check of 11.12, finding 27) is dropped, so its words are said once.
+    ends: std::sync::Mutex<std::collections::HashMap<String, u64>>,
+    /// The works whose question's answer is in the course already: its asking ended with the person's reply on it. The
+    /// question taken off after that tells «answered» again, and that is no second answer (`course_event`).
+    answered: std::sync::Mutex<std::collections::HashSet<String>>,
 }
 
-/// What «Распределитель» says of Thinking's `work_start` with no folder (docs/plans/always-on.md, R1).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Handed {
-    /// The work it began beside the phrase: that one, never a second.
-    Begun(String),
-    /// The agent the home's own words give the task to («Всегда так»).
-    To(String),
-    /// The person is asked in the chat whether to give it away: nothing begins now.
-    Asked,
-}
-
-/// The hook «Распределитель» gives the layer: the phrase's origin and the task.
-pub type HandOff = Arc<dyn Fn(&super::Origin, &str) -> Option<Handed> + Send + Sync>;
-
-/// What «Распределитель» did with the phrase a device said last (docs/plans/always-on.md, R3). Thinking's turn waits
-/// for it before its first word, and the tools that begin something (a work, a timer, a watch) before they begin it:
-/// one phrase gets one answer, never a question above and the model's advice below it (the hand check of 05.12).
+/// «Чутьё»'s answer on the phrase a device said last (docs/plans/agent-first.md, §3, «One gate»). Thinking's first
+/// word and each tool of the face wait for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Beside {
-    /// Nothing of its own: Thinking answers.
+    /// The face answers.
     Free,
-    /// It gave the task to an agent as this work: the agent keeps it, its time too.
-    Begun(String),
-    /// It asks the person in the chat «Агент может заняться этим в фоне и написать, когда закончит. Поручить?» (these words): the question is the answer.
-    Asked(String),
-    /// A command no pattern took was done («Чутьё» `command`): these words are the answer, none for a panel's action.
-    Took(String),
+    /// «Чутьё» said `think`: the face's round is dropped, and the turn starts again on the smart model.
+    Think,
+    /// The hand-over gave the phrase to the home's agent as this work: its line («Передаю агенту.») is the answer.
+    Handed { work: String, said: String },
 }
 
-/// Who waits for «Распределитель» (docs/plans/widgets-apps.md, stage 3): Thinking's first word waits for the route
-/// only, never for `shape`; what begins a thing (the reader, `work_start`) waits for `shape` too, at most its deadline;
-/// a tool that sets a timer waits as before.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Gate {
-    Word,
-    Start,
-    Tool,
-}
+/// The hook the agent-first way gives the layer: its answer on a device's last phrase, waited for while it decides.
+pub type BesideOf = Arc<dyn Fn(&str) -> futures::future::BoxFuture<'static, Beside> + Send + Sync>;
 
-/// The hook «Распределитель» gives the layer: what it did with a device's last phrase, waited for while it decides.
-pub type BesideOf = Arc<dyn Fn(&str, Gate) -> futures::future::BoxFuture<'static, Beside> + Send + Sync>;
+/// A tool's answer when «Чутьё» said `think` (docs/plans/agent-first.md, §3): the turn starts again on the smart
+/// model, so nothing begins now.
+pub const AGAIN: &str = "Not done: the turn starts again on a smarter model. Say nothing.";
 
 /// A tool's answer while the person is asked whether to give the phrase's task away: the model's words, never said.
 pub const NOT_STARTED: &str = "Not started: the person is asked in the chat whether to give this task to the agent. \
@@ -186,15 +177,12 @@ impl TalkLayer {
             last_heard: std::sync::Mutex::new(std::collections::HashMap::new()),
             files: std::sync::Mutex::new(std::collections::HashMap::new()),
             settings: OnceLock::new(),
-            door: super::door::Door::default(),
             asked: super::asked::Asked::default(),
             store: super::store::Store::new(events.clone()),
             events,
             executors: RwLock::new(Vec::new()),
             desk: OnceLock::new(),
-            langs: OnceLock::new(),
             turns: RwLock::new(None),
-            unsaid: std::sync::Mutex::new(std::collections::HashMap::new()),
             edits: std::sync::Mutex::new(std::collections::HashMap::new()),
             warm: OnceLock::new(),
             hold: OnceLock::new(),
@@ -204,15 +192,20 @@ impl TalkLayer {
             planned: std::sync::Mutex::new(std::collections::HashSet::new()),
             hinted: std::sync::Mutex::new(std::collections::HashMap::new()),
             notes: std::sync::Mutex::new(std::collections::HashMap::new()),
+            waiting_for: std::sync::Mutex::new(std::collections::HashMap::new()),
             house: OnceLock::new(),
             background: OnceLock::new(),
             folders: OnceLock::new(),
             systems: OnceLock::new(),
             chat: OnceLock::new(),
             outbox: OnceLock::new(),
-            hand_off: OnceLock::new(),
             beside: OnceLock::new(),
-            shapes: OnceLock::new(),
+            skills: OnceLock::new(),
+            handovers: super::handover::Handovers::default(),
+            devices: OnceLock::new(),
+            picks: std::sync::Mutex::new(std::collections::HashMap::new()),
+            ends: std::sync::Mutex::new(std::collections::HashMap::new()),
+            answered: std::sync::Mutex::new(std::collections::HashSet::new()),
         });
         // A question nobody answered in its time ends silent: the work's question says so, and waits.
         let me = Arc::downgrade(&layer);
@@ -224,9 +217,35 @@ impl TalkLayer {
         layer
     }
 
+    /// The gateway's settings, once they stand (`keep_words_in`).
+    pub fn settings(&self) -> Option<&Arc<crate::settings::SettingsService>> {
+        self.settings.get()
+    }
+
     /// The outbox «Готово» goes through.
     pub fn set_outbox(&self, outbox: &Arc<crate::outbox::Outbox>) {
         let _ = self.outbox.set(Arc::downgrade(outbox));
+    }
+
+    /// The home's devices, once they are known: the computer's picture points to the speaker that can.
+    pub fn set_devices(&self, devices: Arc<dyn crate::door::Devices>) {
+        let _ = self.devices.set(devices);
+    }
+
+    /// The home's devices as Thinking knows them; none known yet — none.
+    pub fn home_devices(&self) -> Vec<crate::door::Device> {
+        self.devices.get().map(|devices| devices.devices()).unwrap_or_default()
+    }
+
+    /// The agents' skills, once they stand: a skill a work made is switched on by the person's «да».
+    pub fn set_skills(&self, switch: SkillSwitch) {
+        let _ = self.skills.set(switch);
+    }
+
+    /// Switches an agent's skill on; why not, in words.
+    pub(super) fn switch_skill(&self, name: &str) -> Result<(), String> {
+        let switch = self.skills.get().ok_or_else(|| "no skills here".to_string())?;
+        switch(name, true)
     }
 
     /// The works whose lines the outbox holds now (`Outbox::held_works`). None without an outbox.
@@ -280,6 +299,28 @@ impl TalkLayer {
         executors.iter().find(|executor| executor.name() == name).cloned()
     }
 
+    /// Who keeps a work's thing, and the work as that keeper reads it (stage 3 of docs/plans/agent-first-decisions.md:
+    /// a result is shown by what it is, not by who made it). A work's own executor and target; an agent's work that
+    /// made a draft at the bench — the Workshop, with that draft as the target and its face: the check, the try-on and
+    /// «На стол?» are the draft's, whoever made it.
+    pub(super) fn keeper(&self, work: &Work) -> Option<(Arc<dyn Executor>, Work)> {
+        if let Some(draft) = work.bench_draft() {
+            let workshop = self.executor(super::works::WORKSHOP)?;
+            let mut view = work.clone();
+            view.target = Some(draft.id.clone());
+            view.face = super::works::made::face(&draft.kind).or(view.face);
+            return Some((workshop, view));
+        }
+        Some((self.executor(&work.executor)?, work.clone()))
+    }
+
+    /// A thing a work made or changed (`Work.made`), told: the chat draws the work's card again with it.
+    pub fn made(&self, work: &str, thing: super::works::Made) -> Option<Work> {
+        let work = self.works.made(work, thing)?;
+        self.told(&work, "made");
+        Some(work)
+    }
+
     /// The apps on the desk, once the plugins stand.
     pub fn set_desk(&self, desk: Desk) {
         let _ = self.desk.set(desk);
@@ -310,18 +351,14 @@ impl TalkLayer {
 
     /// The language of a device's character, once the personas stand.
     pub fn set_langs(&self, langs: Langs) {
-        let _ = self.langs.set(langs);
+        self.works.set_langs(langs);
     }
 
     /// The language the talk speaks on a device (docs/plans/multilingual-speech.md, «The language of a phrase»): its
     /// latest phrase's; none heard yet — its character's letters (the household's when they tell nothing), Russian
     /// until the personas are known.
     pub fn lang(&self, device: &str) -> &'static str {
-        if let Some(spoken) = self.works.spoken(device) {
-            return spoken;
-        }
-        let letters = self.langs.get().map(|langs| langs(device)).unwrap_or(Lang::Ru);
-        crate::locale::packs::intern(&pack::Language::code(letters))
+        self.works.lang(device)
     }
 
     /// The language of the device's latest phrase, if one was heard.
@@ -334,9 +371,10 @@ impl TalkLayer {
         self.works.heard_in(device, language);
     }
 
-    /// The language a work speaks in later, with no phrase behind it: the one it was asked in, else the device's.
+    /// The language a work speaks in later, with no phrase behind it: its own (the one it was asked in), else the
+    /// device's.
     pub fn lang_of_work(&self, work: &Work) -> &'static str {
-        match work.origin.language.as_deref().and_then(crate::locale::normalize) {
+        match crate::locale::normalize(&work.language) {
             Some(code) => crate::locale::packs::intern(&code),
             None => self.lang(work.device()),
         }
@@ -371,6 +409,22 @@ impl TalkLayer {
         }
     }
 
+    /// How far an answer to a work's question reaches, by what the question is (the hand check of 11.12, R1): a
+    /// question of rights, or one whose yes is dangerous, is a permission; the work's own question about its task — a
+    /// choice, words, a plain yes or no — is words to the work, and reaches what a task by voice reaches: a task with
+    /// no folder, or a work in a folder. `kind` is the kind the answer was taken for.
+    pub(super) fn answer_reach(&self, work: &Work, kind: super::asked::Kind) -> AgentReach {
+        let dangerous = work.question.as_ref().is_some_and(|question| question.dangerous);
+        if kind != super::asked::Kind::Question || dangerous {
+            return AgentReach::Permission;
+        }
+        if self.folder_of_work(work).is_some() {
+            AgentReach::Folder
+        } else {
+            AgentReach::NoFolder
+        }
+    }
+
     /// Whether this origin may give an agent a task with no folder: «Распределитель» offers the agents only then.
     pub fn may_give_anywhere(&self, origin: &super::Origin) -> bool {
         self.agent_refused(origin, AgentReach::NoFolder, "").is_none()
@@ -381,25 +435,37 @@ impl TalkLayer {
         self.systems().map(|executor| executor.agents()).unwrap_or_default()
     }
 
-    /// «Распределитель» at Thinking's `work_start` with no folder (R1).
-    pub fn set_hand_off(&self, hand_off: HandOff) {
-        let _ = self.hand_off.set(hand_off);
+    /// «Кто берёт задачи» (docs/plans/agent-first.md, §4), first first.
+    pub fn listed_agents(&self) -> Vec<super::systems::ListedAgent> {
+        self.systems().map(|executor| executor.listed_agents()).unwrap_or_default()
     }
 
-    pub(super) fn handed(&self, origin: &super::Origin, task: &str) -> Option<Handed> {
-        self.hand_off.get().and_then(|hand_off| hand_off(origin, task))
+    /// The names people read for the systems and agents by their ids (`SystemExecutor::names`): «Шаги» name who did a
+    /// step so.
+    pub fn system_names(&self) -> std::collections::HashMap<String, String> {
+        self.systems().map(|executor| executor.names()).unwrap_or_default()
     }
 
-    /// «Распределитель» beside each phrase (R3).
+    /// «Кто берёт задачи» in a new order.
+    pub fn set_agents_order(
+        &self,
+        order: &[String],
+        actor: Option<crate::core::events::Actor>,
+    ) -> Result<Vec<super::systems::ListedAgent>, String> {
+        let executor = self.systems().ok_or("the agents are not ready")?;
+        executor.set_order(order, actor)
+    }
+
+    /// «Чутьё» beside each phrase (docs/plans/agent-first.md, §3).
     pub fn set_beside(&self, beside: BesideOf) {
         let _ = self.beside.set(beside);
     }
 
-    /// What «Распределитель» did with the device's last phrase: waited for while it still decides, at most its own
-    /// deadline. With no «Распределитель», nothing.
-    pub async fn beside(&self, device: &str, gate: Gate) -> Beside {
+    /// «Чутьё»'s answer on the device's last phrase: waited for while it still decides, at most its cap. With none set,
+    /// the face answers.
+    pub async fn beside(&self, device: &str) -> Beside {
         match self.beside.get() {
-            Some(beside) => beside(device, gate).await,
+            Some(beside) => beside(device).await,
             None => Beside::Free,
         }
     }
@@ -468,6 +534,7 @@ impl TalkLayer {
                 work.title = started.title.clone();
             })
             .unwrap_or(work);
+        let work = self.made_draft(work);
         if let Some(note) = started.note {
             self.notes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(work.id.clone(), note);
         }
@@ -558,12 +625,57 @@ impl TalkLayer {
         self.run_queue();
     }
 
+    /// A work that waits for an agent (docs/plans/agent-first.md, §6): queued, its line «ждёт компьютер», started
+    /// once that agent is ready again (`agent_ready`).
+    pub fn wait_for_agent(&self, work: &Work, agent: &str) {
+        self.waiting_for
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(work.id.clone(), agent.to_string());
+        if let Some(work) = self.works.update(&work.id, |work| work.state = WorkState::Queued) {
+            self.told(&work, "queued");
+        }
+    }
+
+    /// The agent a queued work waits for; none — it waits for nothing but the limits.
+    pub fn waits_for(&self, work: &str) -> Option<String> {
+        self.waiting_for.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(work).cloned()
+    }
+
+    /// An agent is ready again: each work that waits for it starts, once.
+    pub fn agent_ready(&self, agent: &str) {
+        let ids: Vec<String> = {
+            let mut waiting = self.waiting_for.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            let ids: Vec<String> =
+                waiting.iter().filter(|(_, waits)| waits.as_str() == agent).map(|(id, _)| id.clone()).collect();
+            for id in &ids {
+                waiting.remove(id);
+            }
+            ids
+        };
+        for id in ids {
+            let Some(work) = self.works.get(&id).filter(|work| work.state == WorkState::Queued) else { continue };
+            tracing::info!(target: "talk", "work {id} waited for {agent}: it starts");
+            if let Err(refusal) = self.launch(work) {
+                tracing::warn!(target: "talk", "work {id} could not start after its wait: {refusal:?}");
+            }
+        }
+    }
+
     /// The queue moves: each work waiting starts when the limits let it — when a work ends (two at once), or once
     /// its device's two minutes passed (a new one by voice).
     pub(super) fn run_queue(&self) {
         let mut waiting = self.works.all(None, Some(WorkState::Queued));
         waiting.sort_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)));
         for work in waiting {
+            // A work that waits for an agent starts when that agent is ready (`agent_ready`), not with the limits.
+            if self.waits_for(&work.id).is_some() {
+                continue;
+            }
+            // A work with a time starts by its own timer when due (due.rs), not with the limits.
+            if work.due_at.is_some() {
+                continue;
+            }
             // A desk's widget after the first waits for the one before, and holds nothing back (shape.rs).
             let follows = super::shape::follows(&work.brief);
             if follows && self.waits_for_its_turn(&work) {
@@ -571,16 +683,10 @@ impl TalkLayer {
             }
             match self.works.may_start_kind(&work.kind, &work.origin, work.again || follows, now_ms()) {
                 Ok(()) => {
-                    // A thing's build starts when its builder is free, or the choice made again starts it
-                    // (builds.rs).
-                    let work = if work.kind == APP && work.executor == super::works::WORKSHOP {
-                        match self.build_leaves_queue(&work) {
-                            Some(work) => work,
-                            None => continue,
-                        }
-                    } else {
-                        work
-                    };
+                    // A thing's build starts when the Workshop has a place (builds.rs).
+                    if work.kind == APP && work.executor == super::works::WORKSHOP && !self.build_could_start() {
+                        continue;
+                    }
                     let id = work.id.clone();
                     if let Err(refusal) = self.launch(work) {
                         tracing::warn!(target: "talk", "work {id} could not leave the queue: {refusal:?}");
@@ -609,9 +715,17 @@ impl TalkLayer {
     /// learn what is left. On the desk — as they were; only its draft — taken off the desk; nothing — gone, and a work
     /// going on it stops. On 15.11 a deleted widget stayed «на столе» for the brain and was still found by its name.
     pub fn recheck(&self, target: &str) {
-        let works: Vec<Work> =
+        let mut works: Vec<Work> =
             self.works.all(None, None).into_iter().filter(|work| work.target.as_deref() == Some(target)).collect();
-        let Some(executor) = works.first().and_then(|work| self.executor(&work.executor)) else { return };
+        // An agent's work keeps the draft it made at the bench by its `made`: the Workshop tells where it is.
+        let made = self.works.made_of(target);
+        let executor = match works.first() {
+            Some(work) => self.executor(&work.executor),
+            None if !made.is_empty() => self.executor(super::works::WORKSHOP),
+            None => None,
+        };
+        works.extend(made);
+        let Some(executor) = executor else { return };
         let presence = executor.presence(target);
         for work in works {
             let end = match presence {
@@ -662,7 +776,10 @@ impl TalkLayer {
             .all(None, None)
             .into_iter()
             .filter(|work| !work.removed())
-            .filter_map(|work| work.target)
+            .flat_map(|work| {
+                let drafts = work.bench_draft().map(|draft| draft.id.clone());
+                work.target.into_iter().chain(drafts)
+            })
             .collect();
         targets.sort();
         targets.dedup();
@@ -688,7 +805,15 @@ impl TalkLayer {
             if executor.running(&work) != Some(false) {
                 continue;
             }
-            if let Some(work) = self.works.update(&work.id, |work| work.state = WorkState::Interrupted) {
+            // Still going as it is changed: another reader may have settled it a moment ago.
+            let mut settled = false;
+            let changed = self.works.update(&work.id, |work| {
+                if work.going() {
+                    work.state = WorkState::Interrupted;
+                    settled = true;
+                }
+            });
+            if let Some(work) = changed.filter(|_| settled) {
                 tracing::warn!(target: "talk", "work {}: going in its record, its executor at nothing on it: interrupted", work.id);
                 self.run_queue();
                 self.told(&work, "interrupted");
@@ -704,6 +829,12 @@ impl TalkLayer {
     /// The reader, when there is one.
     pub fn reader(&self) -> Option<Arc<super::reader::Reader>> {
         self.reader.get().cloned()
+    }
+
+    /// A device's phrase went into a work now, as its words added go (`touched_since`): the answer to its question.
+    pub(super) fn touch(&self, device: &str, work: &str) {
+        let mut touched = self.touched.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        touched.insert(device.to_string(), (work.to_string(), now_ms()));
     }
 
     /// A device's phrase acted on a work now: the history keeps that work's line for the phrase (`fact_since`).
@@ -748,12 +879,20 @@ impl TalkLayer {
 
     /// How the asking of a work's question ended: the record keeps it, the panel hears it.
     pub fn ended_asking(&self, id: &str, outcome: Outcome) {
+        self.ended_answered(id, outcome, None);
+    }
+
+    /// The same with what the person answered (`Question::reply`): the course's `work.answer` carries it.
+    pub fn ended_answered(&self, id: &str, outcome: Outcome, reply: Option<super::system::Reply>) {
         if id.is_empty() {
             return;
         }
         let Some(work) = self.works.update(id, |work| {
             if let Some(question) = work.question.as_mut() {
                 question.outcome = Some(outcome);
+                if reply.is_some() {
+                    question.reply = reply.clone();
+                }
             }
         }) else {
             return;
@@ -771,22 +910,70 @@ impl TalkLayer {
         }
     }
 
-    /// The works whose question waits for the person: ready or not finished, asked, neither answered nor declined —
-    /// «Ждёт вас»; and a work in a folder going on that a plan's limit holds («подождать или остановить?») or its
-    /// budget («добавить ещё или остановить?»).
+    /// A sheet's question ended (docs/plans/landing-chat-tasks.md §7): the chat's line takes the hub's word, and the
+    /// work's course gets `work.outcome` (rule 4).
+    pub fn sheet_ended(&self, work: &str, ask: &str, word: super::sheet::Word, error: Option<&str>) {
+        if let Some(chat) = self.chat() {
+            chat.sheet_ended(work, ask, word, error);
+        }
+        let mut data = serde_json::json!({ "ask": ask, "word": word.as_str() });
+        if let Some(error) = error {
+            data["error"] = serde_json::Value::String(error.chars().take(200).collect());
+        }
+        self.outcome_event(work, crate::course::DUOWAVE.to_string(), crate::course::How::Seen, data);
+    }
+
+    /// The agent's tail of a sheet's outcome (`task_step`'s `outcome`): on the work's last answered sheet.
+    pub fn sheet_tail(&self, work: &str, tail: &str) {
+        let shown = self.chat().is_some_and(|chat| chat.sheet_tail(work, tail));
+        if !shown {
+            return;
+        }
+        let Some(found) = self.works.get(work) else { return };
+        let who = crate::course::system(found.system.as_deref().unwrap_or(&found.executor));
+        let tail: String = tail.trim().chars().take(super::sheet::TAIL_MAX).collect();
+        self.outcome_event(work, who, crate::course::How::Told, serde_json::json!({ "tail": tail }));
+    }
+
+    fn outcome_event(&self, work: &str, who: String, how: crate::course::How, data: serde_json::Value) {
+        use crate::course::{self, kinds, Event};
+        let (Some(db), Some(found)) = (self.works.db(), self.works.get(work)) else { return };
+        let mut event =
+            Event::new(found.course.clone().unwrap_or_else(|| course::NONE.into()), kinds::WORK_OUTCOME, who, how)
+                .work(found.id.clone())
+                .data(data);
+        if let Some(system) = &found.system {
+            event = event.system(system.clone());
+        }
+        db.course().write(event);
+    }
+
+    /// The works whose question waits for the person, neither answered nor declined — «Ждёт вас». Whether a work
+    /// holds its question now is its kind's to say (`asked::Kind::answers`, the one place, the same the cards and a
+    /// tap read): «Готово»'s question once the work ended, a limit, a budget, a permission and a plan's yes while it
+    /// goes, a hand-over while it does not go, a system's own question while it waits (the hand check of 11.12, finding
+    /// 24 and the hub's leftover of finding 9: a hand-over on a failed work was left out).
     pub fn waiting(&self) -> Vec<Work> {
+        use super::asked::Kind;
         let asks = |work: &Work| {
             let question = work.question.as_ref().filter(|question| question.waits());
-            match question.and_then(|question| question.kind) {
-                Some(super::asked::Kind::Wait | super::asked::Kind::Budget) => work.going(),
-                // A system's question of rights and «Делаю?» of a plan hold a going work too (docs/plans/work-systems.md,
-                // stages 3 and 6) — while they can be answered: the system asks in its own place after its time.
-                Some(super::asked::Kind::Permission | super::asked::Kind::Plan) => {
-                    work.going() && question.is_some_and(|question| question.until == 0 || question.until > now_ms())
-                }
-                Some(_) => work.awaiting(),
-                None => false,
+            // A gate put off (docs/plans/projects-board.md, §4) waits for the person while its work is paused; the gate
+            // `publish` of an ended folder work waits too (§5).
+            if work.state.paused() && question.is_some_and(super::works::Question::kept) {
+                return true;
             }
+            if TalkLayer::asks_publish(work) {
+                return true;
+            }
+            let Some((question, kind)) = question.and_then(|question| Some((question, question.kind?))) else {
+                return false;
+            };
+            if !kind.answers(work.face).taken_by(work) {
+                return false;
+            }
+            // A system's question of rights and «Делаю?» of a plan are answered in their time (docs/plans/work-systems.md,
+            // stages 3 and 6): after it, the system asks in its own place.
+            !matches!(kind, Kind::Permission | Kind::Plan) || question.until == 0 || question.until > now_ms()
         };
         self.works.all(None, None).into_iter().filter(asks).collect()
     }
@@ -827,6 +1014,13 @@ impl TalkLayer {
     /// The panel hears a work change: `started`, `working`, `ready`, `failed`, `decided`… The device's conversation is
     /// remembered while the work goes on and half an hour after its last change.
     pub(super) fn told(&self, work: &Work, change: &str) {
+        // A stop of «Ответить быстро», whichever way it came: the work ends given back, not stopped (finding 15).
+        let given_back = (change == "stopped").then(|| self.end_given_back(work)).flatten();
+        let work = given_back.as_ref().unwrap_or(work);
+        if !self.first_end(work, change) {
+            tracing::info!(target: "talk", "work {}: its end ({change}) was told already", work.id);
+            return;
+        }
         if let Some(hold) = self.hold.get() {
             hold(work.device(), if work.going() { u64::MAX } else { now_ms() + REMEMBERED_MS });
         }
@@ -844,6 +1038,21 @@ impl TalkLayer {
         // The clients' feed «Сейчас» is made of the works (src/client): it changed with this one.
         self.events.emit(GatewayEvent::ClientNow { why: "work".into() });
         self.course_event(work, change);
+    }
+
+    /// Whether a change is the work's end told for the first time, or no end at all. A work ends once: the end it
+    /// was told with, by when it ended, is not told again — not to the screens, the chat, nor the course.
+    fn first_end(&self, work: &Work, change: &str) -> bool {
+        let end = matches!(change, "ready" | "unfinished" | "failed" | "stopped" | "interrupted" | "done");
+        let Some(at) = work.ended_at.filter(|_| end && !work.going()) else { return true };
+        let mut ends = self.ends.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if ends.get(&work.id) == Some(&at) {
+            return false;
+        }
+        // Kept a day: a twin of an end comes at once, not later.
+        ends.retain(|_, ended| at.saturating_sub(*ended) < 24 * 60 * 60_000);
+        ends.insert(work.id.clone(), at);
+        true
     }
 
     /// The work folder a work is in, by id: a folder work's, or the one a system's work was given in.
@@ -869,12 +1078,57 @@ impl TalkLayer {
             }
             "started" => Event::new(course::NONE, kinds::WORK_START, person(), How::Said).text(work.title.clone()),
             "asks" => {
+                // A new question: its answer is still to come.
+                self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
                 let question = work.question.as_ref();
+                let mut data = serde_json::json!({ "kind": question.and_then(|question| question.kind).map(|kind| format!("{kind:?}").to_lowercase()) });
+                if let Some(sheet) = question.and_then(|question| question.sheet.as_ref()) {
+                    if let (Some(data), serde_json::Value::Object(more)) =
+                        (data.as_object_mut(), super::sheet::question_data(sheet))
+                    {
+                        data.extend(more);
+                    }
+                }
+                // A gate of the plan (docs/plans/projects-board.md, §4): the entry it holds and its kind.
+                if let (Some(data), Some(question)) = (data.as_object_mut(), question) {
+                    if let Some(entry) = question.entry {
+                        data.insert("entry".into(), entry.into());
+                    }
+                    if let Some(gate) = &question.gate {
+                        data.insert("gate".into(), gate.clone().into());
+                    }
+                }
                 Event::new(course::NONE, kinds::WORK_QUESTION, doer(), How::Told)
                     .text(question.map(|question| question.text.clone()).unwrap_or_default())
-                    .data(serde_json::json!({ "kind": question.and_then(|question| question.kind).map(|kind| format!("{kind:?}").to_lowercase()) }))
+                    .data(data)
             }
-            "answered" | "replied" => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
+            // A question's answer, once (the hand check of 11.12, N40: one answer wrote two bare `work.answer`): where
+            // its asking ended with the person's reply on it, with that reply; the question taken off afterwards
+            // tells «answered» again, and that is no second answer. A «нет» declines as it answers. An answer with no
+            // reply on it (a question taken off by the hub) is written as before, bare.
+            "answered" | "declined" => {
+                let mut answered = self.answered.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+                let reply = work.question.as_ref().and_then(|question| {
+                    question.reply.as_ref().map(|reply| answer_words(reply, question.expects.as_ref()))
+                });
+                match reply {
+                    Some((said, data)) => {
+                        if !answered.insert(work.id.clone()) {
+                            return;
+                        }
+                        let event = Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said).data(data);
+                        match said {
+                            Some(said) => event.text(said),
+                            None => event,
+                        }
+                    }
+                    None if change == "declined" => return,
+                    None if work.question.is_none() && answered.remove(&work.id) => return,
+                    None => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
+                        .data(serde_json::json!({ "change": change })),
+                }
+            }
+            "later" => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
                 .data(serde_json::json!({ "change": change })),
             "note" => Event::new(course::NONE, kinds::WORK_ANSWER, person(), How::Said)
                 .text(work.notes.last().map(|note| note.text.clone()).unwrap_or_default()),
@@ -886,7 +1140,32 @@ impl TalkLayer {
                             .map(|result| result.summary.clone().unwrap_or_else(|| result.line.clone()))
                             .unwrap_or_default(),
                     )
-                    .data(serde_json::json!({ "outcome": state }))
+                    .data(match result.and_then(|result| result.end) {
+                        Some(end) => serde_json::json!({ "outcome": state, "end": end }),
+                        None => serde_json::json!({ "outcome": state }),
+                    })
+            }
+            // The work's plan, whole (docs/plans/projects-board.md, §2): the entry that became current in words.
+            "plan" => {
+                let Some(plan) = work.plan.as_ref() else { return };
+                let how = match plan.from {
+                    super::plans::PlanFrom::Native | super::plans::PlanFrom::Carried | super::plans::PlanFrom::Hub => {
+                        How::Seen
+                    }
+                    super::plans::PlanFrom::Tool => How::Told,
+                };
+                let current =
+                    plan.current().map(|(_, entry)| super::plans::clean(&entry.text, super::plans::EVENT_CHARS));
+                Event::new(course::NONE, kinds::WORK_PLAN, doer(), how)
+                    .text(current.unwrap_or_default())
+                    .data(plan.event_data())
+            }
+            // A thing the work made (stage 3 of docs/plans/agent-first-decisions.md): the newest of its `made`.
+            "made" => {
+                let Some(thing) = work.made.iter().max_by_key(|thing| thing.at) else { return };
+                Event::new(course::NONE, kinds::WORK_MADE, doer(), How::Seen)
+                    .text(thing.title.clone())
+                    .data(serde_json::json!({ "kind": thing.kind, "id": thing.id }))
             }
             "queued" | "working" | "closed" | "decided" | "interrupted" | "stopped" => {
                 Event::new(course::NONE, kinds::WORK_STATE, doer(), How::Seen)
@@ -917,7 +1196,25 @@ impl TalkLayer {
     /// drawn under its card in the chat and «Сейчас»; each new one replaces the last. The work, or None when there is
     /// no such work.
     pub fn show_card(&self, work: &str, card: super::works::WorkCard) -> Option<Work> {
-        let work = self.works.update(work, |work| work.card = Some(card))?;
+        // A work named only by its task's words takes the card's title as its name: the thing is called what its
+        // maker named it (the hand check of 11.12, V3: «Найди три страшных фильма на вечер» showed a card «Три
+        // страшных фильма на вечер»). A name given before stays.
+        let named = card
+            .title
+            .as_deref()
+            .map(|title| super::folder::cut_between_words(title, super::folder::TITLE_MAX))
+            .filter(|title| !title.is_empty());
+        let work = self.works.update(work, |work| {
+            if let Some(named) = named.filter(|_| super::folder::titled_by_words(work)) {
+                work.title = named;
+            }
+            work.card = Some(card);
+        })?;
+        // The card is a thing the work made: its own, by the work's id.
+        let title = work.card.as_ref().and_then(|card| card.title.clone()).unwrap_or_else(|| work.title.clone());
+        let card =
+            super::works::Made { kind: super::works::made::CARD.into(), id: work.id.clone(), title, at: now_ms() };
+        let work = self.works.made(&work.id, card).unwrap_or(work);
         self.told(&work, "card");
         Some(work)
     }
@@ -964,8 +1261,15 @@ impl TalkLayer {
                 // A build put on the desk at once (the full mode) is told in one line: «…: новая версия уже на столе.»
                 let line = match line {
                     None if state == WorkState::Done && work.kind == super::works::APP => {
+                        // «Верни как было» undoes it, as a version put on the desk after «Готово».
+                        self.edited(work.device(), &target);
                         let title = title.clone().unwrap_or_else(|| work.title.clone());
                         Some(pack::fill(pack::of(self.lang_of_work(work)).work.build.updated, &[("title", &title)]))
+                    }
+                    // A draft made at the bench is said once it is checked (`finish_made`): until then no line,
+                    // so «Готово» is not the agent's words before the draft's check (stage 3).
+                    _ if work.bench_draft().is_some() && matches!(state, WorkState::Ready | WorkState::Unfinished) => {
+                        None
                     }
                     line => line,
                 };
@@ -985,7 +1289,11 @@ impl TalkLayer {
                 // A run that ended with something to say: its line, its question, said where it was asked.
                 if matches!(state, WorkState::Ready | WorkState::Unfinished | WorkState::Failed) {
                     self.finished(work);
-                } else if state == WorkState::Done && work.result.is_some() {
+                    return;
+                }
+                // The drafts an agent's work made at the bench end their runs with it (stage 3).
+                self.settle_made(&work);
+                if state == WorkState::Done && work.result.is_some() {
                     // Done by itself with its line (a new version put on the desk at once, the full mode): said,
                     // nothing asked.
                     self.told(&work, "done");
@@ -1010,7 +1318,12 @@ impl TalkLayer {
                 // What became of the thing answers every work of it that waits: the newest one, and an older version
                 // still asking «Доделать?» or «На стол?» — on 19.11 one such stayed «Ждёт вас · 1» after the thing
                 // was on the desk, with nothing to show behind it.
-                let works = self.works.of_thing(executor, &target);
+                let mut works = self.works.of_thing(executor, &target);
+                // An agent's work that made the draft at the bench waits for it too (stage 3).
+                if executor == super::works::WORKSHOP {
+                    works.extend(self.works.made_of(&target));
+                    works.sort_by_key(|work| std::cmp::Reverse(work.started_at));
+                }
                 for (at, work) in works.iter().enumerate() {
                     if at > 0 && !work.awaiting() {
                         continue;
@@ -1034,6 +1347,11 @@ impl TalkLayer {
     /// A run began on a thing: the work the layer started for it, the one going on with it, or a new record — a
     /// run started elsewhere (the panel's workshop) is a work too.
     fn began(&self, executor: &'static str, began: Began) {
+        // A thing an agent's work makes at the bench (a draft with the agent's work on its card): the work is the
+        // agent's, its target stays the agent's task; the bench keeps the draft in the work's `made`.
+        if began.work.as_deref().and_then(|id| self.works.get(id)).is_some_and(|work| work.executor != executor) {
+            return;
+        }
         let known = began
             .work
             .as_deref()
@@ -1048,6 +1366,7 @@ impl TalkLayer {
                     work.title = began.title.clone();
                 }
             }) {
+                let work = self.made_draft(work);
                 self.told(&work, "working");
             }
             return;
@@ -1080,7 +1399,7 @@ impl TalkLayer {
             return;
         }
         let kind = if system.is_some() { super::works::SYSTEM } else { APP };
-        let work = self.works.create(NewWork {
+        let new = NewWork {
             kind,
             face: began.face,
             executor: executor.to_string(),
@@ -1089,19 +1408,30 @@ impl TalkLayer {
             brief: began.brief,
             origin: began.origin,
             again,
-        });
+        };
+        // Begun outside: a course of its own (finding 7 of the hand check of 09.12).
+        let work = if outside { self.works.create_outside(new) } else { self.works.create(new) };
         let work = match system {
-            Some(system) => self
-                .works
-                .update(&work.id, |work| {
-                    work.system = Some(system);
-                    work.outside = outside;
-                })
-                .unwrap_or(work),
-            None => work,
+            Some(system) => self.works.update(&work.id, |work| work.system = Some(system)).unwrap_or(work),
+            None => self.made_draft(work),
         };
         self.supersede(&work);
         self.told(&work, "started");
+    }
+
+    /// The Workshop's work on a draft: the draft is a thing it made (`Work.made`).
+    fn made_draft(&self, work: Work) -> Work {
+        let (Some(target), true) = (work.target.clone(), work.kind == APP && work.executor == super::works::WORKSHOP)
+        else {
+            return work;
+        };
+        let draft = super::works::Made {
+            kind: super::works::made::DRAFT.into(),
+            id: target,
+            title: work.title.clone(),
+            at: now_ms(),
+        };
+        self.works.made(&work.id, draft).unwrap_or(work)
     }
 
     /// A new version of a thing began: the questions its older works still ask («Доделать?», «На стол или
@@ -1137,6 +1467,11 @@ impl TalkLayer {
     /// deal stays the agent's alone.
     pub fn agent_work(&self, key_id: &str) -> Option<super::works::Work> {
         self.works.going_in_system(&format!("agent-{key_id}"))
+    }
+
+    /// The work of an executor's thing, whole: the simple agent's task by its id in the agent (`dw-<id>`).
+    pub fn work_at(&self, executor: &str, target: &str) -> Option<super::works::Work> {
+        self.works.of_target(executor, target)
     }
 
     /// The work of an executor's thing (the workshop's agent on its draft), going or just ended: what a deal belongs
@@ -1230,7 +1565,6 @@ impl TalkLayer {
                 format!("{} [{}]{turbo}", app.title, app.id)
             })
             .collect();
-        let door = self.door.is_open(device);
         let now = now_ms();
         let written = self.outbox.get().and_then(Weak::upgrade).map(|outbox| outbox.now_lines(now)).unwrap_or_default();
         // Who does each work and where, and the projects: the registry's systems, whichever are connected — none,
@@ -1242,7 +1576,6 @@ impl TalkLayer {
             works: &works,
             doing: &doing,
             desk: &desk,
-            door,
             written: &written,
             about: &about,
             projects: &projects,
@@ -1256,6 +1589,98 @@ impl TalkLayer {
             Some(line) => format!("{block}\n{line}"),
             None => block,
         }
+    }
+
+    /// The picture of a device for a model's decision (talk/recent.rs): «Чутьё»'s, or the face's and the window
+    /// reader's with the hot result. The labels are «Сейчас»'s in the device's language.
+    pub fn recent(&self, device: &str, reader: super::recent::Reader) -> String {
+        let works = self.works.all(None, None);
+        let step = |work: &Work| self.executor(&work.executor).and_then(|executor| executor.details(work));
+        let question = self.asked.open_any(device).map(|question| {
+            let text = question.pending.as_ref().and_then(|pending| pending.question.clone()).or_else(|| {
+                self.works.get(&question.work).and_then(|work| work.question.map(|question| question.text))
+            });
+            super::recent::Open {
+                text,
+                work: Some(question.work.clone()).filter(|work| !work.is_empty()),
+                age_ms: question.age().as_millis() as u64,
+            }
+        });
+        let phrases = self.works.phrases_on(device);
+        let pack = pack::of(self.lang(device));
+        let label = pack.work.label;
+        let quick = self.quick_work(device).map(|work| {
+            let line = pack::fill(pack.work.system.quick, &[("label", &format!("[{label}{work}]"))]);
+            (work, line)
+        });
+        // Only the computer's line names a speaker: what it cannot do, a speaker of the home can; and what it can of
+        // the speaker's own (its timers).
+        let home = self.devices.get().filter(|_| device == super::origin::COMPUTER).map(|devices| devices.devices());
+        let speaker = home.as_deref().and_then(|devices| super::recent::speaker_of(devices, device, None));
+        let own = home.as_deref().map(|devices| super::recent::own_of(devices, device)).unwrap_or_default();
+        let sources = super::recent::Sources {
+            device,
+            works: &works,
+            step: &step,
+            question,
+            offer: self.offered_now(device),
+            cut: self.mark_now(device).cut,
+            phrases: &phrases,
+            label,
+            now: now_ms(),
+            speaker,
+            own,
+            judged: self.judged_now(device),
+            quick,
+            ear: self.works.ear_now(device),
+            agents: self
+                .systems()
+                .map(|systems| systems.listed_agents().into_iter().map(|agent| agent.title).collect())
+                .unwrap_or_default(),
+        };
+        super::recent::block(reader, &sources)
+    }
+
+    /// The works the device's picture names (`recent::ids`), for the course's `pick`.
+    pub fn picture_ids(&self, device: &str) -> Vec<String> {
+        let works = self.works.all(None, None);
+        let question = self.asked.open_any(device).map(|question| super::recent::Open {
+            text: None,
+            work: Some(question.work.clone()).filter(|work| !work.is_empty()),
+            age_ms: question.age().as_millis() as u64,
+        });
+        let sources = super::recent::Sources {
+            device,
+            works: &works,
+            step: &|_| None,
+            question,
+            offer: None,
+            cut: false,
+            phrases: &[],
+            label: "",
+            now: now_ms(),
+            speaker: None,
+            own: Vec::new(),
+            judged: None,
+            quick: None,
+            ear: None,
+            agents: Vec::new(),
+        };
+        super::recent::ids(&sources)
+    }
+
+    /// What the face is shown of the works on a device, as their records have them now (`recent::shown`): taken before
+    /// its turn, for the check of its words (thinking/receipts.rs).
+    pub fn shown(&self, device: &str) -> String {
+        let works = self.works.all(None, None);
+        super::recent::shown(&works, &self.picture_ids(device), pack::of(self.lang(device)).work.label)
+    }
+
+    /// A work whole for the face's `work_open`: by its id or its label («[р3]», «р3», «3»).
+    pub fn work_whole(&self, device: &str, work: &str) -> Option<String> {
+        let id: String = work.chars().filter(char::is_ascii_digit).collect();
+        let work = self.works.get(&id)?;
+        Some(super::recent::whole(&work, pack::of(self.lang(device)).work.label, super::recent::OPEN_CHARS))
     }
 
     /// Files attached at the chat's line on a device: kept for «Сейчас» and for a work begun soon after.
@@ -1291,4 +1716,22 @@ impl TalkLayer {
         works.sort_by_key(|work| work.device() != device);
         works
     }
+}
+
+/// A person's reply to a work's question as the course keeps it (`work.answer`): the words they gave — the option they
+/// picked, their own words — and what it was (`reply`: yes, no, choice, words). Yes and no have no words: the panel
+/// says them in its own language.
+pub(super) fn answer_words(
+    reply: &super::system::Reply,
+    expects: Option<&super::system::Expects>,
+) -> (Option<String>, serde_json::Value) {
+    use super::system::{Expects, Reply};
+    let (said, what) = match (reply, expects) {
+        (Reply::Yes, _) => (None, "yes"),
+        (Reply::No, _) => (None, "no"),
+        (Reply::Choice(at), Some(Expects::Choice { options })) => (options.get(*at).cloned(), "choice"),
+        (Reply::Choice(_), _) => (None, "choice"),
+        (Reply::Free(words), _) => (Some(words.trim().to_string()).filter(|words| !words.is_empty()), "words"),
+    };
+    (said, serde_json::json!({ "change": "answered", "reply": what }))
 }

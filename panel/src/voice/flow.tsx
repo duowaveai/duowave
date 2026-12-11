@@ -19,12 +19,10 @@ import { hideStrip, showStrip, stripNow } from './strip';
 import { setWorkShower } from './waiting';
 import { SAID_ON, askedHere, onWorkChange, readWork, speaksHere, workHead } from './works';
 import { appVoiceHere } from './app-voice';
-import { answersOf } from '../screens/works';
+import { answersOf, cardOfWork } from '../cards/answers-model';
 
 /** Перемены работы, после которых её вопрос отвечен (gateway talk/layer.rs, ready.rs, works.rs `told`). */
 const ANSWERED_ON = ['answered', 'declined', 'decided', 'removed', 'closed'];
-/** Вопросы, что держат идущую работу: на полосе с кнопками ответа сразу. */
-const HOLDING: string[] = ['permission', 'plan', 'wait', 'budget'];
 
 /** Сколько пульт слушает ответ на «Готово», если работа — его. */
 export const ANSWER_SECONDS = 6;
@@ -85,7 +83,7 @@ export function CreationFlow() {
     useEffect(() => {
         // Вопрос, что держит идущую работу (лимит, разрешение, план), — на полосе с его кнопками, без голоса.
         setWorkShower(async (work) => {
-            if (work.question && HOLDING.includes(work.question.kind ?? '')) return askHolding(work, true).then(() => true);
+            if (work.question && work.holds) return askHolding(work, true).then(() => true);
             return announce(work, true);
         });
         return () => setWorkShower(null);
@@ -112,23 +110,30 @@ export function CreationFlow() {
         else hideStrip();
     };
     /**
-     * Вопрос, что держит идущую работу, на полосе: кнопки — те же ответы, что в «Работах»; ответ шлюза — строкой. Такую
-     * работу нельзя показать как черновик мастерской: у неё нет черновика (проверка руками 27.11 — полоса молчала).
+     * Вопрос, что держит идущую работу, на полосе: кнопки — ответы хаба, те же, что в чате и «Работах»; ответ шлюза —
+     * строкой. Такую работу нельзя показать как черновик мастерской: у неё нет черновика (проверка руками 27.11 — полоса
+     * молчала).
      */
     const askHolding = async (work: WorkView, quiet = false): Promise<void> => {
         const question = work.question;
-        // Лимит подписки и кончившийся бюджет держат работу так же (этап 5, проверка руками 27.11: кнопки были только
-        // на странице работы).
-        if (!question || !HOLDING.includes(question.kind ?? '')) return;
+        // What holds a work — a permission, a plan, a limit, a budget, an agent's own question — the hub says by the
+        // question's kind (`holds`); nothing here lists the kinds (the hand check of 11.12, finding 24). Where the open
+        // conversation shows the work's card with its buttons, the strip is not drawn over it (voice/strip.tsx).
+        if (!question || !work.holds) return;
         const left = Math.max(5_000, (question.until ?? 0) - Date.now());
-        const chips = answersOf(work).map((entry) => ({
-            label: entry.label,
-            act: () =>
-                void api
-                    .workAnswer(work.id, entry.answer, entry.to)
-                    .then((reply) => showStrip({ kind: 'done', head: workHead(work), text: reply.said }, 6000))
-                    .catch((e) => showStrip({ kind: 'note', head: tr.voice.failedHead, text: failed(e) }, 6000)),
-        }));
+        const answered = (reply: Promise<{ said: string }>) =>
+            void reply
+                .then((reply) => showStrip({ kind: 'done', head: workHead(work), text: reply.said }, 6000))
+                .catch((e) => showStrip({ kind: 'note', head: tr.voice.failedHead, text: failed(e) }, 6000));
+        // The hub's answers, as sent (the stage's hand check of 11.12, finding 9): its buttons, a choice's own options
+        // («Да», «Всегда можно», «Нет»: находка 2 проверки руками 09.12). A field is answered by voice or in the chat.
+        const card = cardOfWork(await api.clientNow().catch(() => null), work.id);
+        const answers = answersOf(card?.card);
+        const tap = (fn: string, input: unknown) => () => card && answered(api.clientTap(card.id, fn, input));
+        const chips = [
+            ...answers.buttons.map((button) => ({ label: button.text, act: tap(button.tap, button.with ?? {}) })),
+            ...(answers.choice?.options ?? []).map((option) => ({ label: option.text, act: tap(answers.choice!.tap, { id: option.id }) })),
+        ];
         showStrip({ kind: 'ready', head: work.title, text: question.text, chips, work: work.id }, Math.min(left, 150_000));
         if (quiet || !speaksHere(work) || appVoiceHere()) return;
         if (await sayAloud(question.text)) listenFor(ANSWER_SECONDS * 1000, 'ready');

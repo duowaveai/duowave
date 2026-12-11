@@ -15,9 +15,16 @@ pub fn station() -> Vec<HandSpec> {
         .collect()
 }
 
-/// The computer's hands: none yet. Later its own — the sound, the player's keys, focus mode, notifications.
-pub fn computer() -> Vec<HandSpec> {
-    Vec::new()
+/// The computer's hands: its countdown timers, which the gateway keeps and rings on it (stage 6 of
+/// docs/plans/agent-first-decisions.md), when something here rings them (`rings`: the computer's voice channel stands
+/// on the app's sound); a gateway without the app's sound (Docker, a server) has none. Only those: alarms, the volume,
+/// the player and the rest stay a station's. Later its own — the sound, the player's keys, focus mode, notifications.
+pub fn computer(rings: bool) -> Vec<HandSpec> {
+    if !rings {
+        return Vec::new();
+    }
+    let timers = crate::core::capabilities::CapabilityName::Timers;
+    vec![HandSpec::group(timers.as_str(), timers.info().title)]
 }
 
 /// A command as the door's hand: its name and the command itself as the arguments.
@@ -35,13 +42,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_station_declares_what_its_commands_reach_and_the_computer_nothing_yet() {
+    fn a_station_declares_what_its_commands_reach_and_the_computer_its_timers_once_it_rings_them() {
         let groups = crate::door::hands::groups(&station());
         for group in ["volume", "playback", "timers", "alarms"] {
             assert!(groups.iter().any(|name| name == group), "the station has no «{group}» in {groups:?}");
         }
         assert!(!groups.iter().any(|name| name == "chat"), "a talk is not a hand");
-        assert!(computer().is_empty());
+        assert_eq!(crate::door::hands::groups(&computer(true)), ["timers"], "the timers and nothing else");
+        assert!(computer(false).is_empty(), "nothing rings here: no timers either");
     }
 
     #[test]

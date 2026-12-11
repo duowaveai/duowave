@@ -282,6 +282,8 @@ impl ClaudeByHand {
                     text: asked_for(&tool, &tool_input),
                     expects: Expects::YesNo,
                     dangerous: dangerous(&tool_input),
+                    sheet: None,
+                    own: false,
                 };
                 let (answer, answered) = oneshot::channel();
                 locked(&self.asked).insert(id.clone(), (session.clone(), question.clone(), answer));
@@ -483,6 +485,11 @@ impl WorkSystem for ClaudeByHand {
         Ok(())
     }
 
+    /// Only a session its hooks hear takes words (for its next turn); one the list alone shows is only watched.
+    fn takes_words(&self, work: &str) -> bool {
+        locked(&self.sessions).contains_key(work)
+    }
+
     async fn questions(&self, work: &str) -> Vec<Question> {
         locked(&self.asked)
             .values()
@@ -582,6 +589,7 @@ mod tests {
         let input = hook("PermissionRequest", json!({"tool_name": "Bash", "tool_input": {"command": "git push"}}));
         assert_eq!(system.hook(&input, Duration::from_millis(50)).await, json!({}));
         // Words after the turn: the turn goes on with them.
+        assert!(system.takes_words("s1"), "a session its hooks hear");
         system.tell("s1", "и в CHANGELOG тоже", When::After).await.unwrap();
         assert!(system.tell("s1", "сейчас", When::Now).await.unwrap_err().cannot);
         let stop = system.hook(&hook("Stop", json!({"last_assistant_message": "Поправил."})), ASK_WAIT).await;
@@ -640,6 +648,10 @@ mod tests {
         assert_eq!(busy.place.as_deref(), Some("/work/site"));
         let idle = listed.iter().find(|seen| seen.id == "s-idle").unwrap();
         assert_eq!(idle.state, SystemState::Ready);
+        // A session the list alone shows is only watched: it takes no words, and says so before any is sent (the
+        // re-check of 11.12, N44).
+        assert!(!system.takes_words("s-hand"));
+        assert!(system.tell("s-hand", "и ещё", When::After).await.is_err());
         assert_eq!(crate::talk::system::check(&system, None).await, Vec::<String>::new());
         // DuoWave's own runs in its works' copies are not works begun outside (the hand check of 27.11).
         system.ours_under(std::path::PathBuf::from("/work/blog"));

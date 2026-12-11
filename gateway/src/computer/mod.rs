@@ -420,6 +420,16 @@ impl Building {
         // port either way.
         let builtin = self.builtin.clone().expect(MADE);
         builtin.set_works(works.clone());
+        // A box of its own takes tasks with no folder: the hub counts this computer's agents too.
+        let registry = Arc::downgrade(systems);
+        builtin.set_boxes(Arc::new(move || {
+            registry.upgrade().is_some_and(|systems| {
+                systems.all().iter().any(|system| {
+                    let can = system.can();
+                    can.anywhere && can.takes && !can.hub && system.id().starts_with("agent-")
+                })
+            })
+        }));
         folder_executor.attach(works.clone());
         // Our runner is the system `duowave` too (works/system.rs): what the contract asks of every system.
         systems.add(works::system::DuowaveSystem::new(works.clone()));

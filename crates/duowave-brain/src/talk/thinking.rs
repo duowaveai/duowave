@@ -120,6 +120,7 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         // The chat it was said in (a project's): the phrase's context carries it through the door.
         thread: phrase.context.thread.clone(),
         language: Some(crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text)),
+        timer: None,
         role: None,
         household: false,
     };
@@ -134,16 +135,17 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         heard,
         voice: phrase.budget.voice,
         fresh: phrase.context.fresh,
-        tools: tools_kind(&phrase.hands),
+        tools: tools_kind(phrase.place.kind, &phrase.hands),
         files: Vec::new(),
     }
 }
 
 /// The hands of the place as today's choice of tools (audio-interface-3.md, «The door to Thinking», point 3): a
-/// station's hands give its commands, no hands the conversation's tools. Thinking's own plan offers the hands of the
-/// place instead.
-pub fn tools_kind(hands: &[String]) -> ToolsKind {
-    if hands.is_empty() {
+/// station's hands give its commands, no hands the conversation's tools. The computer's own hands (its timers, stage 6
+/// of docs/plans/agent-first-decisions.md) are no station's commands: the conversation's tools, with those of its own
+/// groups beside them (talk/tools.rs). Thinking's own plan offers the hands of the place instead.
+pub fn tools_kind(kind: door::Kind, hands: &[String]) -> ToolsKind {
+    if hands.is_empty() || kind == door::Kind::Computer {
         ToolsKind::Conversation
     } else {
         ToolsKind::Command
@@ -165,7 +167,7 @@ fn door_of(parts: &Parts, device: &str, event: TalkEvent) -> Vec<What> {
     match event {
         TalkEvent::Start { request, by } => vec![What::Begun { request, by: by.to_string() }],
         TalkEvent::Phrase { text } => vec![What::Say { text }],
-        TalkEvent::Tool { name } => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: Some(name) }],
+        TalkEvent::Tool { name } => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name }],
         TalkEvent::Action { .. } => Vec::new(),
         TalkEvent::Done { said, ms, work, asks, remind, dropped, .. } => {
             let mut whats = Vec::new();
@@ -637,7 +639,9 @@ impl Turn_ {
             kept,
             on_spoken,
             to_yandex,
+            card,
         } = outcome;
+        crate::skills::skill::show_card(&self.device, card);
         if to_yandex {
             (self.send)(What::Handoff { capability: None, text: None });
         }

@@ -2,24 +2,18 @@
 //! an MCP server (streamable HTTP, JSON answers) for Claude Code. All of it is the admin's at home: a draft is code that
 //! runs in the gateway once installed. The MCP server is a builder's bench too: a key with `agent.build` writes and
 //! checks drafts, never installs. The agent's chat streams as server-sent events, like «Спросить мозг».
-use std::convert::Infallible;
 use std::sync::Arc;
-use std::time::Instant;
 
 use axum::extract::{DefaultBodyLimit, Path};
 use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::Router;
-use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use tokio::sync::mpsc;
-use tokio_stream::wrappers::UnboundedReceiverStream;
-use tokio_util::sync::CancellationToken;
 
 use super::activity::{Job, Step};
-use super::agent::{self, ChatStep};
+use super::agent;
 use super::{CheckReport, DraftView, InstallPlan, InstallReport, PhraseReport, RunReport, Trying};
 use crate::characters::CharactersService;
 use crate::core::identity::permissions::AGENT_BUILD;
@@ -33,12 +27,12 @@ use crate::plugins::workshop::Workshop;
 use crate::secrets::SecretsService;
 use crate::settings::definitions::{BrainPick, WORKSHOP_AGENT};
 use crate::settings::SettingsService;
+use crate::talk::handover::Why as HandWhy;
+use crate::talk::{Activator, Origin, TalkLayer};
 use crate::utils::time::now_ms;
 
 /// A file of a draft is up to 1 MB, sent as JSON.
 const BODY_LIMIT: usize = 2 * 1024 * 1024;
-/// MCP's protocol version this server speaks first.
-const MCP_PROTOCOL: &str = "2025-06-18";
 
 pub fn routes<S: crate::plugins::RouteNeeds>() -> Router<S> {
     Router::new()
@@ -342,9 +336,42 @@ pub async fn activity_log(
 }
 
 /// «Остановить»: the agent's work on the draft ends now, by voice or from the panel alike.
-pub async fn stop(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<Value> {
+pub async fn stop(
+    Uses(workshop): Uses<Arc<Workshop>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> ApiResult<Value> {
     admin(&caller)?;
-    Ok(ok(json!({ "stopped": workshop.stop(&id) })))
+    let mut stopped = workshop.stop(&id);
+    // The agent's work on the draft (the one hand-over, or the work its card names) stops too.
+    let named = workshop.kept_card(&id).and_then(|card| card.work).filter(|work| {
+        talk.works().get(work).is_some_and(|work| work.going() && work.kind == crate::talk::works::SYSTEM)
+    });
+    if let Some(work) = named.or_else(|| agent_work_on(&talk, &id)) {
+        stopped |= talk.act(&origin_of(&caller), "stop", Some(&work)).await.is_ok();
+    }
+    Ok(ok(json!({ "stopped": stopped })))
+}
+
+/// The going work of the home's agent on a draft, given by «Сделать», «Доделать» or the draft's chat.
+fn agent_work_on(talk: &TalkLayer, draft: &str) -> Option<String> {
+    let mark = draft_mark(draft);
+    talk.works().all(None, None).into_iter().find(|work| work.going() && work.brief.contains(&mark)).map(|work| work.id)
+}
+
+/// How a task given to the agent names its draft.
+fn draft_mark(draft: &str) -> String {
+    format!("Draft `{draft}` of the Workshop")
+}
+
+/// The panel's caller as the origin of what it gives the agent.
+fn origin_of(caller: &Caller) -> Origin {
+    let origin = Origin::computer(Activator::Text);
+    match caller.principal() {
+        Some(principal) => origin.of(principal),
+        None => origin,
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -355,17 +382,89 @@ pub struct MakeBody {
     pub draft: Option<String>,
 }
 
-/// «Сделай…» from the panel (docs/plans/voice-creation.md): a draft of the request's face, its card, the agent in the
-/// background — the same road as the station's. Words that are not a request: 422.
+/// «Сделай…» from the panel (docs/plans/voice-creation.md): the words go to the home's agent through the one
+/// hand-over (docs/plans/agent-first.md), which makes the thing at the Workshop's bench. No agent ready: the Workshop
+/// makes it itself, as before the hand-over. Empty words are 422, a draft that is not there 404.
 pub async fn make(
     Uses(workshop): Uses<Arc<Workshop>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Body(body): Body<MakeBody>,
 ) -> ApiResult<super::Made> {
     let actor = admin(&caller)?;
-    let who = actor.map(|actor| actor.name);
-    Ok(created(workshop.make(&body.words, body.draft.as_deref(), super::activity::By::Panel, who)?))
+    let words = words_of(&body.words)
+        .ok_or_else(|| ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, crate::tr!("Напишите, что сделать.")))?;
+    let draft = body.draft.as_deref().map(str::trim).filter(|draft| !draft.is_empty());
+    if let Some(draft) = draft {
+        workshop.draft(draft)?;
+    }
+    let Some(said) = to_agent(&workshop, &talk, &caller, &words, draft).await? else {
+        let who = actor.map(|actor| actor.name);
+        return Ok(created(workshop.make(&words, draft, super::activity::By::Panel, who)?));
+    };
+    let face = super::make::request_of(&words).map(|request| request.face).unwrap_or(super::meta::Face::Widget);
+    Ok(created(super::Made {
+        draft: draft.unwrap_or_default().to_string(),
+        kind: face,
+        title: String::new(),
+        noted: false,
+        note: None,
+        handed: Some(said),
+    }))
 }
+
+/// The words of «Сделать» and of a draft's chat: trimmed, at most 4000 characters; none when empty.
+fn words_of(words: &str) -> Option<String> {
+    let words: String = words.trim().chars().take(4000).collect();
+    (!words.is_empty()).then_some(words)
+}
+
+/// «Сделать», «Доделать» and a draft's chat go to the home's agent through the one hand-over
+/// (docs/plans/agent-first.md), and the Workshop is the agent's bench at `/mcp/workshop`. The line to show
+/// («Передаю агенту.»), or why not; none when no agent is ready to take it — the Workshop makes it itself then.
+async fn to_agent(
+    workshop: &Workshop,
+    talk: &TalkLayer,
+    caller: &Caller,
+    words: &str,
+    draft: Option<&str>,
+) -> Result<Option<String>, ApiError> {
+    let origin = origin_of(caller);
+    let lang = talk.lang_of_origin(&origin);
+    // The agent works on this draft already: the words go to that work, not to a second one beside it.
+    if let Some(work) = draft.and_then(|draft| agent_work_on(talk, draft)) {
+        return talk
+            .add(origin, words.trim(), Some(&work), false)
+            .await
+            .map(Some)
+            .map_err(|refusal| ApiError::conflict(refusal.for_person(crate::talk::pack::of(lang))));
+    }
+    if talk.systems().and_then(|systems| systems.home_agent().agent).is_none() {
+        return Ok(None);
+    }
+    let task = match draft {
+        Some(draft) => format!(
+            "{}\n\n{NOTES_MARK} {}: work on it at the Workshop's bench (MCP `/mcp/workshop`).",
+            words.trim(),
+            draft_mark(draft)
+        ),
+        None => format!(
+            "{}\n\n{NOTES_MARK} Make it in the Workshop: a new draft at its bench (MCP `/mcp/workshop`).",
+            words.trim()
+        ),
+    };
+    let handed = talk
+        .give_to_agent(origin, &task, None, None, HandWhy::Face, None, Default::default())
+        .map_err(|refusal| ApiError::conflict(refusal.for_person(crate::talk::pack::of(lang))))?;
+    // The draft named is the work's at once, whether or not the agent names the task at the bench (bench.rs).
+    if let Some(draft) = draft {
+        workshop.link_work(draft, &handed.work.id, None);
+    }
+    Ok(Some(handed.said))
+}
+
+/// The note under a task the Workshop gives the agent.
+const NOTES_MARK: &str = "Note:";
 
 /// «В черновики»: the draft waits in the workshop, off the desk (docs/plans/voice-creation.md).
 pub async fn park(Uses(workshop): Uses<Arc<Workshop>>, caller: Caller, Path(id): Path<String>) -> ApiResult<DraftView> {
@@ -511,84 +610,41 @@ pub enum WorkshopEvent {
 #[derive(Debug, Default, Deserialize)]
 pub struct ChatBody {
     message: String,
-    /// Start the conversation over.
-    #[serde(default)]
-    fresh: bool,
 }
 
-/// The agent's answer as server-sent events: its words, every tool it calls and what came back.
+/// A draft's chat (docs/plans/agent-first.md): the words go to the home's agent, which works on the draft at the
+/// Workshop's bench; the stream says the hand-over's line. No agent ready: the Workshop works on the draft itself.
 async fn chat(
-    Uses(dialog): Uses<Arc<DialogService>>,
     Uses(workshop): Uses<Arc<Workshop>>,
-    Uses(secrets_service): Uses<Arc<SecretsService>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Path(id): Path<String>,
     Body(body): Body<ChatBody>,
 ) -> Result<Response, ApiError> {
-    admin(&caller)?;
-    let principal = caller.principal().map(|principal| principal.id.clone()).unwrap_or_default();
-    let message: String = body.message.trim().chars().take(4000).collect();
-    if message.is_empty() {
-        return Err(ApiError::bad_request(crate::tr!("Напишите, что сделать.")));
-    }
-    if !dialog.enabled() {
-        return Err(ApiError::conflict(crate::tr!("Модель не выбрана: добавьте её в «Настройки» → «Модель».")));
-    }
-    let key = format!("workshop:{principal}:{id}");
-    if body.fresh {
-        dialog.forget(&key);
-    }
-    let started = Instant::now();
-    let ms = move || started.elapsed().as_millis() as u64;
-    let (events, receiver) = mpsc::unbounded_channel();
-    let answers = dialog.profile_for(&agent::context(&workshop, &id, agent::model_of(&workshop)));
-    let _ = events.send(WorkshopEvent::Start {
-        model: answers.as_ref().map(|answers| answers.model.clone()).unwrap_or_default(),
-        provider: answers.map(|answers| answers.title).unwrap_or_default(),
-    });
-    let told_events = events.clone();
-    let told: Arc<dyn Fn(ChatStep) + Send + Sync> = Arc::new(move |step| {
-        let event = match step {
-            ChatStep::Tool { name, input } => WorkshopEvent::Tool { name, input },
-            ChatStep::Result { name, content, failed } => {
-                WorkshopEvent::Result { name, content, is_error: failed, ms: ms() }
-            }
-        };
-        let _ = told_events.send(event);
-    });
-    // The work goes on when this panel closes (the plaque «Делаю виджет» and the workshop's log follow it):
-    // «Остановить» ends it (activity.rs), not the connection.
-    let mut phrases = agent::chat(&dialog, workshop.clone(), &key, &id, &message, told, CancellationToken::new());
-    let secrets = secrets_service.clone();
-    tokio::spawn(async move {
-        loop {
-            let next = phrases.next().await;
-            match next {
-                Some(Ok(text)) => {
-                    let _ = events.send(WorkshopEvent::Text { text, ms: ms() });
-                }
-                Some(Err(error)) => {
-                    let message = secrets.redact(&format!("{error:#}")).chars().take(300).collect();
-                    let _ = events.send(WorkshopEvent::Error { message });
-                    return;
-                }
-                None => {
-                    let _ = events.send(WorkshopEvent::Done { ms: ms() });
-                    return;
-                }
-            }
+    let actor = admin(&caller)?;
+    let message = words_of(&body.message).ok_or_else(|| ApiError::bad_request(crate::tr!("Напишите, что сделать.")))?;
+    workshop.draft(&id)?;
+    let said = match to_agent(&workshop, &talk, &caller, &message, Some(&id)).await? {
+        Some(said) => said,
+        None => {
+            workshop.make(&message, Some(&id), super::activity::By::Panel, actor.map(|actor| actor.name))?;
+            crate::tr!("Начинаю")
         }
-    });
-    let stream = UnboundedReceiverStream::new(receiver).map(move |event| {
-        let data = serde_json::to_string(&event).unwrap_or_else(|_| "{}".into());
-        Ok::<_, Infallible>(format!("data: {data}\n\n"))
-    });
-    let mut response = (StatusCode::OK, axum::body::Body::from_stream(stream)).into_response();
-    let headers = response.headers_mut();
-    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream; charset=utf-8"));
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache, no-transform"));
-    headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
-    Ok(response)
+    };
+    Ok(handed_stream(said))
+}
+
+/// A draft's chat on the agent-first way: one line, «Передаю агенту.», and the end. The agent's work goes on in the
+/// chat with its card.
+fn handed_stream(said: String) -> Response {
+    let events = [WorkshopEvent::Text { text: said, ms: 0 }, WorkshopEvent::Done { ms: 0 }];
+    let body: String = events
+        .iter()
+        .map(|event| format!("data: {}\n\n", serde_json::to_string(event).unwrap_or_else(|_| "{}".into())))
+        .collect();
+    let mut response = (StatusCode::OK, body).into_response();
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/event-stream; charset=utf-8"));
+    response
 }
 
 /// MCP over streamable HTTP without a stream: the server answers each POST with JSON.
@@ -604,12 +660,18 @@ fn rpc_error(id: &Value, code: i64, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
+/// What an agent at the bench is told of its tasks (stage 3 of docs/plans/agent-first-decisions.md).
+const BENCH_TASKS: &str = "## Tasks\n\nWhen you build for a task DuoWave gave you, pass its id (dw-…) in `task` with \
+every call: `new_draft` and each save. The draft becomes that task's result: when you end the task, DuoWave checks it, \
+shows the person its try-on and asks to put it on the desk (a theme: to apply it; an app: to switch it on). Do not \
+install it yourself.";
+
 /// Who calls the bench: the admin with every tool, or a builder (docs/plans/widgets-apps.md, §10).
 enum Bench {
     Admin,
     /// A key with `agent.build`: its name, and the draft it is bound to when it is a build's own key.
     Builder {
-        name: String,
+        principal: Box<crate::core::identity::Principal>,
         scope: Option<String>,
     },
 }
@@ -626,7 +688,7 @@ fn bench_caller(caller: &Caller, workshop: &Workshop) -> Result<Bench, ApiError>
     if principal.kind != PrincipalKind::ApiKey {
         return Err(admin_refused);
     }
-    Ok(Bench::Builder { name: principal.name.clone(), scope: workshop.build_of_key(&principal.id) })
+    Ok(Bench::Builder { principal: Box::new(principal.clone()), scope: workshop.build_of_key(&principal.id) })
 }
 
 /// The workshop as an MCP server: `initialize`, `tools/list`, `tools/call`, `ping`. The admin's key (a panel key with
@@ -651,14 +713,19 @@ pub async fn mcp(
     let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
     let answer = match method {
         "initialize" => {
-            let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or(MCP_PROTOCOL);
+            let asked = crate::mcp::protocol_answer(params.get("protocolVersion").and_then(Value::as_str));
+            // An agent's key builds for its tasks: the instructions say how a draft becomes a task's result.
+            let instructions = match &bench {
+                Bench::Builder { .. } if scope.is_none() => format!("{}\n\n{BENCH_TASKS}", agent::skill_text()),
+                _ => agent::skill_text().to_string(),
+            };
             rpc_result(
                 &id,
                 json!({
                     "protocolVersion": asked,
                     "capabilities": { "tools": { "listChanged": false } },
                     "serverInfo": { "name": "duowave-workshop", "version": crate::VERSION },
-                    "instructions": agent::skill_text(),
+                    "instructions": instructions,
                 }),
             )
         }
@@ -666,7 +733,10 @@ pub async fn mcp(
         "tools/list" => {
             let tools = match bench {
                 Bench::Admin => agent::tools(true),
-                Bench::Builder { .. } => agent::builder_tools(scope.is_none()),
+                // An agent's key builds for its tasks: each tool takes the task (bench.rs); a build's own key has
+                // its one draft.
+                Bench::Builder { .. } if scope.is_none() => super::bench::with_task(agent::builder_tools(true)),
+                Bench::Builder { .. } => agent::builder_tools(false),
             };
             let tools: Vec<Value> = tools
                 .into_iter()
@@ -684,21 +754,20 @@ pub async fn mcp(
                 .map(str::to_string)
                 .or_else(|| scope.clone())
                 .unwrap_or_default();
-            let (text, failed, author) = match &bench {
+            let (text, failed) = match &bench {
                 Bench::Admin => {
                     let (text, failed) = agent::run_tool(&workshop, &draft, name, &arguments).await;
-                    (text, failed, Author { who: Who::Mcp, name: None, via: Some("mcp".into()) })
+                    // Claude Code's saves are steps of the draft's history, as the panel's by hand.
+                    if !failed && matches!(name, "write_file" | "append_file" | "edit_file" | "delete_file") {
+                        workshop.hand_edited(&draft, Author { who: Who::Mcp, name: None, via: Some("mcp".into()) });
+                    }
+                    (text, failed)
                 }
-                Bench::Builder { name: who, scope } => {
-                    let (text, failed) =
-                        agent::run_builder_tool(&workshop, &draft, name, &arguments, scope.as_deref()).await;
-                    (text, failed, Author { who: Who::Mcp, name: Some(who.clone()), via: Some("builder".into()) })
+                // A builder's: with its task the draft is that work's (bench.rs), its saves steps of the history.
+                Bench::Builder { principal, scope } => {
+                    workshop.bench_call(principal, &draft, name, &arguments, scope.as_deref()).await
                 }
             };
-            // The saves of Claude Code and of a builder are steps of the draft's history, as the panel's by hand.
-            if !failed && matches!(name, "write_file" | "append_file" | "edit_file" | "delete_file") {
-                workshop.hand_edited(&draft, author);
-            }
             rpc_result(&id, json!({ "content": [{ "type": "text", "text": text }], "isError": failed }))
         }
         other => rpc_error(&id, -32601, &format!("method {other} is not here")),
@@ -905,5 +974,30 @@ mod tests {
         workshop.forget_build_key("k3");
         assert_eq!(workshop.build_of_key("k3"), None);
         assert_eq!(names(&call(&workshop, Some(&build), "tools/list", json!({})).await.unwrap()), building);
+    }
+
+    /// The builder is told the home's skills, not its own text or «Рецепты», and reads one with `docs` «skill», a file
+    /// of it too; a skill switched off is neither told nor read.
+    #[test]
+    fn a_builder_is_told_the_home_s_skills_and_reads_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        assert_eq!(agent::skills_line(&workshop), "");
+        let store = crate::agent_skills::SkillStore::new(Some(dir.path().join("skills")), || None);
+        let refs = vec![("refs/beds.md".to_string(), "Raised beds.".to_string())];
+        store.save("garden-care", "Look after the garden", "Water at dawn.", &refs, None).unwrap();
+        workshop.set_skills(&store);
+
+        let line = agent::skills_line(&workshop);
+        assert!(line.contains("`garden-care` (Look after the garden)") && line.contains("`duowave-cards`"), "{line}");
+        assert!(!line.contains("duowave-plugin-authoring") && !line.contains("duowave-recipes"), "{line}");
+        let doc = agent::docs(&workshop, "skill", "garden-care");
+        assert!(doc.contains("Water at dawn.") && doc.contains("name «garden-care/<file>»"), "{doc}");
+        assert_eq!(agent::docs(&workshop, "skill", "garden-care/refs/beds.md"), "Raised beds.");
+        assert!(agent::docs(&workshop, "skill", "no-such").contains("no skill «no-such»"));
+
+        store.switch("garden-care", false).unwrap();
+        assert!(!agent::skills_line(&workshop).contains("garden-care"));
+        assert!(agent::docs(&workshop, "skill", "garden-care").contains("no skill"));
     }
 }

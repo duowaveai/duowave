@@ -18,7 +18,7 @@
 //! - `GET /api/v1/works?device=&state=&group=` → the works, the newest first; `GET /api/v1/works/{id}` → one;
 //!   `GET /api/v1/works?waiting=1` → «Ждёт вас»: the works whose question waits for the person
 //!   (docs/plans/audio-interface-2.md, «К3»). The right to use the apps (`use:plugins`). For the page «Работы»
-//!   (docs/plans/router-and-works.md, decision 17) each work says its `group` — `going`, `queued`, `asking`, `recent`
+//!   (docs/plans/router-and-works.md, decision 17) each work says its `group` — `going`, `queued`, `asking`, `paused`, `recent`
 //!   (`?group=going,asking` picks groups; the recent ones go by their end, the newest first) — why it waits in the
 //!   queue (`wait`), what its executor is at (`doing`, `step`), and for the admin the model that answers it (`model`)
 //!   and what its deals spent (`spent`).
@@ -39,12 +39,6 @@
 //!   section 3). A system in the cloud asks first when the folder was only ever worked on at home: `asks: "cloud"`
 //!   and the question in `said`; the same call with `cloud: true` agrees. The same right, and only the home's admin
 //!   hands a work over, as by voice.
-//! - `GET /api/v1/builders` → `{builds, gone, loaded, builders: [{id, title, kind, mode, places, going, ready, why?,
-//!   fixed?}]}`: «Кто строит» and the builders in the automatic order, the Workshop last (docs/plans/widgets-apps.md,
-//!   §10); a picked builder that is gone is let go first. `use:plugins`. `PUT /api/v1/builders {builds}` picks one
-//!   (null: «Автоматически»), only the home's admin; `PUT /api/v1/builders/{id} {mode?, places?}` its answer to «Что
-//!   поручать …?» (`all`, `big`, `named`) and its places (1–4), `settings.edit`; not for the Workshop. For a build
-//!   `GET /api/v1/works/{id}/hand` lists the other builders.
 //! - `POST /api/v1/talk {…, why?}`: a phrase with `via: answer` is the closed window's — `why` the microphone opened
 //!   by itself (`question`, `work`, `ready`; docs/plans/audio-interface-2.md, «К2»); what the window does not take
 //!   answers `dropped`, and nothing keeps it.
@@ -72,7 +66,7 @@ use super::works::{Refused, Work, WorkState, APP};
 use super::OnStation;
 use super::{input, Activator, Heard, Origin, Parts, TalkEvent, Turn, Why, COMPUTER, MAX_TEXT};
 use crate::core::identity::permissions::{use_of, SETTINGS_EDIT, STATION_MODE, STATION_VIEW};
-use crate::core::identity::{can, Principal};
+use crate::core::identity::Principal;
 use crate::core::requests::Place;
 use crate::ear::mode::ModeService;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
@@ -97,77 +91,136 @@ pub fn routes<S: super::RouteNeeds>() -> Router<S> {
         .route("/api/v1/works/{id}/do", post(work_do))
         .route("/api/v1/works/{id}/hand", get(work_takers).post(work_hand))
         .route("/api/v1/works/{id}/deals", get(work_deals))
-        .route("/api/v1/builders", get(builders).put(set_builds))
-        .route("/api/v1/builders/{id}", axum::routing::put(set_builder))
+        .route("/api/v1/agents", get(agents_list))
+        .route("/api/v1/agents/order", axum::routing::put(agents_order))
+        .route("/api/v1/agent-first", get(agent_first))
+        .route("/api/v1/agent-first/check", post(agent_first_check))
+        .route("/api/v1/agent-first/small", axum::routing::put(set_agent_first_small))
 }
 
-/// «Кто строит» and the builders (docs/plans/widgets-apps.md, §10): whoever may use the apps reads them.
-async fn builders(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller) -> ApiResult<super::builds::BuildersView> {
+/// `GET /api/v1/agents` → `{agents}`: «Кто берёт задачи» (docs/plans/agent-first.md, §4), first first.
+async fn agents_list(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller) -> ApiResult<Value> {
     caller.permitted(&use_of(CapabilityName::Plugins))?;
-    Ok(ok(talk.builders_view()))
+    Ok(ok(serde_json::json!({ "agents": talk.listed_agents() })))
 }
 
-fn not_set(why: super::builds::NotSet) -> ApiError {
-    use super::builds::NotSet;
-    match why {
-        NotSet::Unknown => ApiError::not_found(crate::tr!("Такого строителя нет.")),
-        NotSet::Bad(why) => ApiError::bad_request(why),
-        NotSet::Failed(why) => ApiError::internal(why),
-    }
-}
-
-/// `PUT /api/v1/builders {builds}`: «Кто строит», only the home's admin (a user, in the home).
-async fn set_builds(
-    Uses(talk): Uses<Arc<TalkLayer>>,
-    caller: Caller,
-    Body(body): Body<Value>,
-) -> ApiResult<super::builds::BuildersView> {
-    use crate::core::identity::PrincipalKind;
-    let only_admin = || ApiError::forbidden(crate::tr!("Кто строит меняет только администратор."));
-    caller.zone_at_least(crate::platform::http::Zone::Home).map_err(|_| only_admin())?;
-    let principal = caller.permitted(SETTINGS_EDIT).map_err(|_| only_admin())?;
-    if principal.kind != PrincipalKind::User || principal.role != Some(crate::core::identity::Role::Admin) {
-        return Err(only_admin());
-    }
-    let builds = match body.get("builds") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(id)) => Some(id.as_str()),
-        Some(_) => return Err(ApiError::field("builds", crate::tr!("Такого строителя нет."))),
-    };
-    talk.set_builds(builds, caller.actor()).map_err(|why| match why {
-        super::builds::NotSet::Unknown => ApiError::bad_request(crate::tr!("Такого строителя нет.")),
-        other => not_set(other),
-    })?;
-    Ok(ok(talk.builders_view()))
-}
-
-/// `PUT /api/v1/builders/{id} {mode?, places?}`: «Что поручать …?» and «Сколько строек сразу».
-async fn set_builder(
-    Uses(talk): Uses<Arc<TalkLayer>>,
-    caller: Caller,
-    Path(id): Path<String>,
-    Body(body): Body<Value>,
-) -> ApiResult<super::builds::BuildersView> {
+/// `PUT /api/v1/agents/order {order}` → `{agents}`: the person's order of «Кто берёт задачи».
+async fn agents_order(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller, Body(body): Body<Value>) -> ApiResult<Value> {
     caller.permitted(SETTINGS_EDIT)?;
-    let mode = match body.get("mode") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(mode)) => Some(mode.as_str()),
-        Some(_) => return Err(ApiError::bad_request(crate::tr!("Что поручать: all, big или named."))),
-    };
-    let places = match body.get("places") {
-        None | Some(Value::Null) => None,
-        Some(places) => {
-            Some(places.as_u64().ok_or_else(|| ApiError::bad_request(crate::tr!("Строек сразу: от 1 до 4.")))?)
+    let order: Vec<String> = body
+        .get("order")
+        .and_then(|order| serde_json::from_value(order.clone()).ok())
+        .ok_or_else(|| ApiError::bad_request("order: the agents' ids"))?;
+    let agents = talk.set_agents_order(&order, caller.actor()).map_err(ApiError::bad_request)?;
+    Ok(ok(serde_json::json!({ "agents": agents })))
+}
+
+/// `GET /api/v1/agent-first` → `{numbers, small}`: «Сам или агенту» on the developer page (docs/plans/agent-first.md,
+/// §10): the journal's numbers of the question `agent` (last 30 days), the small model and its check.
+async fn agent_first(Uses(settings): Uses<Arc<SettingsService>>, caller: Caller) -> ApiResult<Value> {
+    caller.permitted(crate::core::identity::permissions::JOURNAL_VIEW)?;
+    Ok(ok(agent_first_view(&settings)))
+}
+
+fn agent_first_view(settings: &SettingsService) -> Value {
+    use std::collections::BTreeMap;
+    let since = now_ms().saturating_sub(30 * 24 * 3_600_000);
+    let rows: Vec<_> = crate::sense::home()
+        .journal()
+        .map(|journal| journal.rows(crate::sense::Kind::Agent, 2_000))
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|row| row.at >= since && !row.shadow)
+        .collect();
+    let mut picks: BTreeMap<String, u64> = BTreeMap::new();
+    let mut acted: BTreeMap<String, u64> = BTreeMap::new();
+    let mut outcomes: BTreeMap<String, u64> = BTreeMap::new();
+    let mut times: BTreeMap<String, Vec<u64>> = BTreeMap::new();
+    for row in &rows {
+        *picks.entry(row.pick.clone().unwrap_or_else(|| "none".into())).or_default() += 1;
+        if let Some(what) = &row.acted {
+            *acted.entry(what.clone()).or_default() += 1;
         }
+        if let Some(what) = &row.outcome {
+            *outcomes.entry(what.clone()).or_default() += 1;
+        }
+        if let (Some(by), Some(ms)) = (&row.by, row.ms) {
+            times.entry(by.clone()).or_default().push(ms);
+        }
+    }
+    let medians: BTreeMap<String, u64> = times
+        .into_iter()
+        .map(|(by, mut ms)| {
+            ms.sort_unstable();
+            (by, ms[ms.len() / 2])
+        })
+        .collect();
+    let small = crate::dialog::sense_models::SenseModels::of(settings).small.map(|small| {
+        let check = small.check.clone().filter(|check| check.of(&small));
+        serde_json::json!({ "provider": small.provider, "model": small.model, "check": check })
+    });
+    serde_json::json!({
+        "numbers": { "asked": rows.len(), "picks": picks, "acted": acted, "outcomes": outcomes, "ms": medians },
+        "small": small,
+    })
+}
+
+/// `POST /api/v1/agent-first/check`: the small model's check again (decision 14), at most a minute.
+async fn agent_first_check(
+    Uses(parts): Uses<Parts>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+) -> ApiResult<Value> {
+    caller.permitted(SETTINGS_EDIT)?;
+    crate::first::check_and_write(&parts.dialog, &settings, talk.works().db())
+        .await
+        .ok_or_else(|| ApiError::not_found(crate::tr!("Малая модель «Чутья» не выбрана.")))?;
+    Ok(ok(agent_first_view(&settings)))
+}
+
+/// `PUT /api/v1/agent-first/small {provider, model}` or `{}`: the small model of «Чутьё», or none. A new model is
+/// checked at once in the background (decision 14): until it passes, it decides nothing. Its other kinds' modes stay.
+async fn set_agent_first_small(
+    Uses(parts): Uses<Parts>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(settings): Uses<Arc<SettingsService>>,
+    caller: Caller,
+    Body(body): Body<Value>,
+) -> ApiResult<Value> {
+    use crate::dialog::sense_models::{SenseModels, Small, SENSE_MODELS};
+    caller.permitted(SETTINGS_EDIT)?;
+    let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty());
+    let mut models = SenseModels::of(&settings);
+    models.small = match (text("provider"), text("model")) {
+        (Some(provider), Some(model)) => {
+            let kinds = models
+                .small
+                .as_ref()
+                .filter(|small| small.provider == provider && small.model == model)
+                .map(|small| small.kinds.clone())
+                .unwrap_or_default();
+            let check = models.small.as_ref().and_then(|small| small.check.clone());
+            Some(Small { provider: provider.to_string(), model: model.to_string(), kinds, check })
+        }
+        _ => None,
     };
-    talk.set_builder(&id, mode, places, caller.actor()).map_err(not_set)?;
-    Ok(ok(talk.builders_view()))
+    settings.set(&SENSE_MODELS, &models, caller.actor()).map_err(|error| ApiError::internal(error.to_string()))?;
+    tracing::info!(target: "first", "the small model of «Чутьё» is now {:?}", models.small.as_ref().map(|small| &small.model));
+    crate::first::check_when_new(&parts.dialog, &settings, talk.works().db().cloned());
+    Ok(ok(agent_first_view(&settings)))
 }
 
 /// What a work's action says.
 #[derive(Debug, Serialize)]
 struct WorkSaid {
     said: String,
+    /// «Сохранить в Документы» (`keep-file`): where the copy is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    saved: Option<String>,
+    /// The copy's own name («sun (2).png»): the panel says «Сохранено в «Документы» как «…»», as a card's file does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
 }
 
 async fn work_said(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<String>) -> ApiResult<WorkItem> {
@@ -179,7 +232,7 @@ async fn work_said(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<Stri
 /// The panel's person on the computer, typing.
 /// A text typed or a button pressed in the panel: who, and their role (a system's question takes only the admin's
 /// answer, docs/plans/work-systems.md, D3).
-fn typed(caller: &Caller) -> Origin {
+pub(super) fn typed(caller: &Caller) -> Origin {
     let origin = Origin::computer(Activator::Text);
     match caller.principal() {
         Some(principal) => origin.of(principal),
@@ -199,7 +252,7 @@ async fn work_notes(
     let pack = super::pack::of(talk.lang(COMPUTER));
     let said =
         talk.add(typed(&caller), text, Some(&id), false).await.unwrap_or_else(|refusal| refusal.for_person(pack));
-    Ok(ok(WorkSaid { said }))
+    Ok(ok(WorkSaid { said, saved: None, name: None }))
 }
 
 async fn work_do(
@@ -212,10 +265,29 @@ async fn work_do(
     let work = talk.works().get(&id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
     let action = body.get("action").and_then(Value::as_str).unwrap_or_default();
     let pack = super::pack::of(talk.lang(COMPUTER));
-    if action == "answer" && body.get("answer").and_then(Value::as_str) != Some("details") {
+    if matches!(action, "answer" | "keep-file") && body.get("answer").and_then(Value::as_str) != Some("details") {
         may_answer(&talk, principal, &work)?;
     }
+    // «Сохранить в Документы» on a sheet of a file the work made (docs/plans/landing-chat-tasks.md §8).
+    if action == "keep-file" {
+        let file = body.get("file").and_then(Value::as_str).map(str::trim).filter(|file| !file.is_empty());
+        let file = file.ok_or_else(|| ApiError::field("file", crate::tr!("file — адрес файла работы")))?;
+        let chat = talk.chat().ok_or_else(|| ApiError::conflict(crate::tr!("Чат ещё не готов.")))?;
+        let remote = caller.zone == crate::platform::http::Zone::Remote;
+        let saved = chat.keep_file(principal, &id, file, remote)?;
+        let name = saved.rsplit('/').next().unwrap_or(&saved).to_string();
+        let said = super::sheet::saved_as(&name);
+        return Ok(ok(WorkSaid { said, saved: Some(saved), name: Some(name) }));
+    }
     if action == "answer" {
+        // «Не сейчас» to a gate (docs/plans/projects-board.md, §4): the question stays, the work pauses where it can.
+        let who = crate::course::person(&super::chat::owner_of(principal));
+        if body.get("answer").and_then(Value::as_str) == Some("later") {
+            let said = talk
+                .put_off(&id, &who)
+                .ok_or_else(|| ApiError::conflict(crate::tr!("Этот вопрос нельзя отложить.")))?;
+            return Ok(ok(WorkSaid { said, saved: None, name: None }));
+        }
         // A system's question that expects a choice or words (docs/plans/onboarding-computer.md, part I).
         let reply = match body.get("answer").and_then(Value::as_str).unwrap_or_default() {
             "choice" => {
@@ -239,48 +311,35 @@ async fn work_do(
                 .reply_work(typed(&caller), &id, reply)
                 .await
                 .ok_or_else(|| ApiError::conflict(crate::tr!("Работа ничего не спрашивает.")))?;
-            return Ok(ok(WorkSaid { said }));
+            return Ok(ok(WorkSaid { said, saved: None, name: None }));
         }
-        let answer = match body.get("answer").and_then(Value::as_str).unwrap_or_default() {
-            "yes" => Answer::Yes,
-            "fit" => Answer::Fit,
-            "no" => Answer::No,
-            "park" => Answer::Park,
-            "details" => Answer::Details,
-            // A limit's question (stage 5 of docs/plans/work-systems.md): a cheaper set, another system (`to`).
-            "switch" => Answer::Switch,
-            "hand" => Answer::HandTo { to: body.get("to").and_then(Value::as_str).unwrap_or_default().to_string() },
-            _ => {
-                return Err(ApiError::field(
-                    "answer",
-                    crate::tr!("ответ — yes, fit, no, park, details, switch, hand, choice или free"),
-                ))
-            }
+        // A limit's question (stage 5 of docs/plans/work-systems.md) also takes a cheaper set and another system (`to`).
+        let word = body.get("answer").and_then(Value::as_str).unwrap_or_default();
+        let Some(answer) = Answer::of_word(word, body.get("to").and_then(Value::as_str)) else {
+            return Err(ApiError::field(
+                "answer",
+                crate::tr!("ответ — yes, fit, no, park, details, switch, hand, later, choice или free"),
+            ));
         };
-        let said = talk
-            .answer_work(typed(&caller), &id, answer)
-            .await
-            .ok_or_else(|| ApiError::conflict(crate::tr!("Работа ничего не спрашивает.")))?;
-        return Ok(ok(WorkSaid { said }));
+        let yes = matches!(answer, Answer::Yes);
+        let said = match talk.answer_work(typed(&caller), &id, answer).await {
+            Some(said) => said,
+            // «Открыть» on a sheet of a thing the work made: the chat's own yes, not a question of the work.
+            None if yes && talk.chat().is_some_and(|chat| chat.opened(&id)) => crate::tr!("Открыто."),
+            None => return Err(ApiError::conflict(crate::tr!("Работа ничего не спрашивает."))),
+        };
+        return Ok(ok(WorkSaid { said, saved: None, name: None }));
     }
     let said = talk.act(&typed(&caller), action, Some(&id)).await.unwrap_or_else(|refusal| refusal.for_person(pack));
-    Ok(ok(WorkSaid { said }))
+    Ok(ok(WorkSaid { said, saved: None, name: None }))
 }
 
 /// Whether this person may answer a work's question («да» and the rest; «подробнее» is anyone's): a work of a
-/// project's chat is answered by who began it or by an admin (docs/plans/widgets-apps.md, stage 2). A work begun with
-/// no person (a station's voice, a timer) and any work outside a project is anyone's who may use the apps.
+/// project's chat is answered by the leader when a person, else by who began it, or by an admin (docs/plans/
+/// projects-board.md, §10; widgets-apps.md, stage 2). A work begun with no person (a station's voice, a timer) and any
+/// work outside a project is anyone's who may use the apps.
 fn may_answer(talk: &TalkLayer, principal: &Principal, work: &Work) -> Result<(), ApiError> {
-    let Some(thread) = work.origin.thread.as_deref() else { return Ok(()) };
-    let project = talk
-        .chat()
-        .and_then(|chat| super::threads::thread(chat.db(), thread).ok().flatten())
-        .is_some_and(|thread| thread.kind == super::threads::ThreadKind::Project);
-    let starter = work.origin.who.as_deref();
-    if !project || can(Some(principal), SETTINGS_EDIT) || starter.is_none_or(|who| who == principal.name) {
-        return Ok(());
-    }
-    Err(ApiError::forbidden(crate::tr!("Ответить может тот, кто начал работу, или администратор.")))
+    talk.may_answer(Some(principal), work).map_err(ApiError::forbidden)
 }
 
 /// The chat `?thread=` names, when the caller sees it (none asked: none). Not seen: 404, as for any chat.
@@ -420,8 +479,9 @@ async fn works(
         if name.is_empty() {
             continue;
         }
-        let group = Group::parse(name)
-            .ok_or_else(|| ApiError::field("group", crate::tr!("группы работ — going, queued, asking, recent")))?;
+        let group = Group::parse(name).ok_or_else(|| {
+            ApiError::field("group", crate::tr!("группы работ — going, queued, asking, paused, recent"))
+        })?;
         groups.push(group);
     }
     // The groups are picked before the rest is looked up: the deals are read only for the works shown.
@@ -461,6 +521,8 @@ enum Group {
     Queued,
     /// Its question waits for the person: «Ждёт вас».
     Asking,
+    /// Held by a person (docs/plans/projects-board.md, §6): «На паузе». One whose question waits is asking.
+    Paused,
     /// Ended: ready and decided, done, failed, stopped, interrupted — kept a month.
     Recent,
 }
@@ -471,6 +533,7 @@ impl Group {
             "going" => Some(Group::Going),
             "queued" => Some(Group::Queued),
             "asking" => Some(Group::Asking),
+            "paused" => Some(Group::Paused),
             "recent" => Some(Group::Recent),
             _ => None,
         }
@@ -503,12 +566,17 @@ struct Spending {
 /// A work as the page «Работы» shows it: the record, and what goes with it now.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WorkItem {
+pub(super) struct WorkItem {
     #[serde(flatten)]
     work: Work,
     group: Group,
     #[serde(skip_serializing_if = "Option::is_none")]
     wait: Option<Wait>,
+    /// Its question holds it while it waits: asked now, and of a kind that holds its work (`Kind::answers`: while it
+    /// goes — a system's permission, a plan, a limit, a budget — or open past its turn — an agent's own question). The
+    /// strip asks it at once with its buttons, whatever the kind (the hand check of 11.12, finding 24).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    holds: bool,
     /// What an app's agent is at: `thinking`, `writing`, `reading`, `checking`, `trying`, `phrase`, `docs`, `journal`.
     #[serde(skip_serializing_if = "Option::is_none")]
     doing: Option<&'static str>,
@@ -523,8 +591,17 @@ struct WorkItem {
     spent: Option<Spending>,
 }
 
+/// Whether a work's question is of a kind that holds its work while it waits, as its kind's answers say.
+fn holds(work: &Work) -> bool {
+    use super::asked::{Answers, Held};
+    work.question
+        .as_ref()
+        .and_then(|question| question.kind)
+        .is_some_and(|kind| matches!(kind.answers(work.face), Answers::Taps { when: Held::Going | Held::Open, .. }))
+}
+
 /// What the works are matched with for the page: the questions waiting, the queue, the router for the admin.
-struct Shelf<'a> {
+pub(super) struct Shelf<'a> {
     parts: &'a Parts,
     asking: std::collections::HashSet<String>,
     queued: Vec<Work>,
@@ -532,7 +609,7 @@ struct Shelf<'a> {
 }
 
 impl<'a> Shelf<'a> {
-    fn new(parts: &'a Parts, caller: &Caller) -> Shelf<'a> {
+    pub(super) fn new(parts: &'a Parts, caller: &Caller) -> Shelf<'a> {
         let asking = parts.talk.waiting().into_iter().map(|work| work.id).collect();
         let mut queued = parts.talk.works().all(None, Some(WorkState::Queued));
         queued.sort_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)));
@@ -548,12 +625,14 @@ impl<'a> Shelf<'a> {
             Group::Going
         } else if work.state.queued() {
             Group::Queued
+        } else if work.state.paused() {
+            Group::Paused
         } else {
             Group::Recent
         }
     }
 
-    fn item(&self, work: Work) -> WorkItem {
+    pub(super) fn item(&self, work: Work) -> WorkItem {
         let group = self.group(&work);
         let wait = (group == Group::Queued).then(|| self.wait(&work));
         let executor = self.parts.talk.executor(&work.executor);
@@ -563,17 +642,22 @@ impl<'a> Shelf<'a> {
             _ => (None, None),
         };
         let (model, spent) = if self.admin { self.spending(&work) } else { (None, None) };
-        WorkItem { work, group, wait, doing, step, model, spent }
+        let holds = group == Group::Asking && holds(&work);
+        WorkItem { work, group, wait, doing, step, model, spent, holds }
     }
 
     /// Why a work waits: what the limits say of it now, as the queue asks them (layer.rs, `run_queue`).
     fn wait(&self, work: &Work) -> Wait {
+        // A work with a time waits for it, not for the limits (due.rs).
+        if let Some(due_at) = work.due_at {
+            return Wait { why: "due", until: Some(due_at), ahead: 0 };
+        }
         let ahead =
             self.queued.iter().take_while(|other| other.id != work.id).filter(|other| other.kind == work.kind).count();
         let (why, until) = match self.parts.talk.works().may_start_kind(&work.kind, &work.origin, work.again, now_ms())
         {
             // A build waits for its builder's place (builds.rs).
-            Ok(()) if work.kind == APP && !self.parts.talk.build_could_start(work) => ("busy", None),
+            Ok(()) if work.kind == APP && !self.parts.talk.build_could_start() => ("busy", None),
             Ok(()) => ("next", None),
             Err(Refused::Busy) => ("busy", None),
             Err(Refused::TooSoon(ms)) => ("soon", Some(now_ms() + ms)),
@@ -793,7 +877,6 @@ async fn talk(
     Uses(parts): Uses<Parts>,
     Uses(thinking): Uses<Arc<crate::thinking::OurThinking>>,
     Uses(chat): Uses<Arc<super::chat::Chat>>,
-    Uses(dispatch): Uses<Arc<crate::dispatch::Dispatch>>,
     caller: Caller,
     headers: HeaderMap,
     Body(body): Body<Value>,
@@ -826,19 +909,10 @@ async fn talk(
     let ours =
         card.is_none() && thinking.settings().implementation(place) == crate::thinking::settings::Implementation::Ours;
     let ours = ours && parts.dialog.enabled();
-    // The panel's phrases on screen (docs/plans/widgets-apps.md, stage 3): «Чутьё» `command` beside Thinking may pick
-    // one, and its action comes back before the answer's end.
-    let screen = crate::dispatch::command::screen_of(body.get("screen"));
-    let device = turn.origin.device.clone();
-    let watch = (ours && !screen.is_empty()).then(|| dispatch.screen(&device, screen));
-    let talk = if ours {
+    let mut talk = if ours {
         crate::thinking::panel::talk(&thinking, &principal, &turn)
     } else {
         super::begin(&parts, &principal, turn)?
-    };
-    let mut talk = match watch {
-        Some((token, actions)) => with_actions(talk, actions, dispatch.clone(), device, token),
-        None => talk,
     };
     let stream = headers
         .get(header::ACCEPT)
@@ -878,55 +952,6 @@ async fn talk(
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache, no-transform"));
     headers.insert("x-accel-buffering", HeaderValue::from_static("no"));
     Ok(response)
-}
-
-/// How long the answer's end waits for «Чутьё» `command` past the talk's start.
-const ACTION_WAIT: std::time::Duration = std::time::Duration::from_millis(crate::dispatch::command::COMMAND_MS + 500);
-
-/// The talk's events with the panel's actions among them: an action as soon as it is picked, and the answer's end held
-/// until the command settled (its receiver closed), at most `ACTION_WAIT` from the start.
-fn with_actions(
-    mut talk: super::Talk,
-    mut actions: tokio::sync::mpsc::UnboundedReceiver<String>,
-    dispatch: Arc<crate::dispatch::Dispatch>,
-    device: String,
-    token: String,
-) -> super::Talk {
-    let (sender, events) = tokio::sync::mpsc::unbounded_channel();
-    let until = tokio::time::Instant::now() + ACTION_WAIT;
-    let mut inner = std::mem::replace(&mut talk.events, events);
-    tokio::spawn(async move {
-        let mut open = true;
-        loop {
-            tokio::select! {
-                event = inner.recv() => {
-                    let Some(event) = event else { break };
-                    if matches!(event, TalkEvent::Done { .. } | TalkEvent::Error { .. }) {
-                        // Nothing took the screen (no phrase was decided on): it goes, and its receiver closes.
-                        dispatch.unscreen(&device, &token);
-                        while open {
-                            match tokio::time::timeout_at(until, actions.recv()).await {
-                                Ok(Some(id)) => {
-                                    let _ = sender.send(TalkEvent::Action { id });
-                                }
-                                _ => open = false,
-                            }
-                        }
-                    }
-                    if sender.send(event).is_err() {
-                        break;
-                    }
-                }
-                action = actions.recv(), if open => match action {
-                    Some(id) => {
-                        let _ = sender.send(TalkEvent::Action { id });
-                    }
-                    None => open = false,
-                },
-            }
-        }
-    });
-    talk
 }
 
 #[cfg(test)]
@@ -1115,6 +1140,27 @@ pub(crate) mod tests {
     }
 
     /// docs/plans/widgets-apps.md, stage 2: a project's desk reads its works by `?thread=`, only by who sees it.
+    /// The hand check of 11.12, finding 24: the strip knew the kinds that hold a work by a list of its own, and an
+    /// agent's own question got no strip. What holds a work comes from its question's kind, as its answers say.
+    #[test]
+    fn a_question_holds_its_work_as_its_kinds_answers_say() {
+        use crate::talk::asked::Kind;
+        let (layer, _, _, _) = home_with_projects();
+        let mut work = begun(&layer, &principal(), None);
+        let of = |work: &mut Work, kind: Kind| {
+            work.question = Some(crate::talk::works::Question::new("?".into(), u64::MAX, kind));
+            holds(work)
+        };
+        for kind in [Kind::Permission, Kind::Plan, Kind::Wait, Kind::Budget, Kind::Question] {
+            assert!(of(&mut work, kind), "{kind:?} holds its work");
+        }
+        for kind in [Kind::Ready, Kind::Unfinished, Kind::Apply, Kind::More, Kind::Hand] {
+            assert!(!of(&mut work, kind), "{kind:?} is said when the work ends, not held");
+        }
+        work.question = None;
+        assert!(!holds(&work));
+    }
+
     #[test]
     fn works_of_a_thread_only_for_who_sees_it() {
         let (layer, _chat, cafe, own) = home_with_projects();

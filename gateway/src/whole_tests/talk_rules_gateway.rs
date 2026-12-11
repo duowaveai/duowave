@@ -52,12 +52,8 @@ async fn say(
     }
 }
 
-fn speech(outcome: &Option<Outcome>) -> String {
-    outcome.as_ref().and_then(|outcome| outcome.speech.clone()).unwrap_or_default()
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn the_works_words_and_the_door_are_the_layers_and_the_stations_controls_stay_its_own() {
+async fn a_wish_is_the_models_and_the_stations_controls_stay_its_own() {
     let dir = tempfile::tempdir().unwrap();
     let app = crate::app::App::build(Config::for_tests(&env(dir.path()))).unwrap();
 
@@ -65,31 +61,19 @@ async fn the_works_words_and_the_door_are_the_layers_and_the_stations_controls_s
     assert_ne!(say(&app, "Алиса, как там виджет?").await.0, Some("talk:works"), "the model's, not a pattern's");
     assert_eq!(say(&app, "Алиса, какая погода?").await.0.filter(|rule| *rule == "talk:works"), None);
 
-    // The door: a phrase without a template becomes a wish.
-    let (_, _, said) = say(&app, "Алиса, мастерская").await;
-    assert_eq!(speech(&said), "Мастерская открыта. Что делаем?");
-    assert!(said.as_ref().is_some_and(|outcome| outcome.listen), "the station listens for the answer");
+    // A wish to make something is no rule of the layer's any more: the model gives it to the home's agent
+    // (docs/plans/agent-first.md); the workshop's door is gone.
+    for wish in ["Алиса, мастерская", "Алиса, сделай виджет часы с секундами", "Алиса, напиши навык будильник для кота"]
+    {
+        assert_ne!(say(&app, wish).await.0, Some("talk:works"), "{wish}");
+    }
+    assert!(app.talk.works().all(Some("kitchen"), None).is_empty(), "nothing begun by a pattern");
     let (rule, capability, _) = say(&app, "Алиса, громче").await;
     assert_ne!(rule, Some("talk:works"), "the station's controls stay its own");
     assert_eq!(capability, CapabilityName::Volume);
-    let (rule, _, said) = say(&app, "Алиса, часы с секундами").await;
-    assert_eq!(rule, Some("talk:works"));
-    assert_eq!(
-        speech(&said),
-        "Делаю: часы с секундами. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?"
-    );
-    let work = app.talk.works().all(Some("kitchen"), None).remove(0);
-    assert_eq!((work.brief.as_str(), work.device()), ("часы с секундами", "kitchen"));
 
-    // Episode B: «как там» with the door open and a work going is still the model's (the reader, since 05.12).
-    assert_ne!(say(&app, "Алиса, как там виджет?").await.0, Some("talk:works"));
-    let (_, _, said) = say(&app, "Алиса, выйти из мастерской").await;
-    assert_eq!(speech(&said), "Мастерская закрыта.");
-    assert!(!app.talk.now("kitchen", crate::memory::text::Lang::Ru).contains("Мастерская открыта."));
-
-    // «Напиши навык…» is a thing to make, not a message to someone.
-    let (rule, capability, _) = say(&app, "Алиса, напиши навык будильник для кота").await;
-    assert_eq!((rule, capability), (Some("talk:works"), CapabilityName::Plugins));
+    // «Напиши навык…» is a thing to make, not a message to someone; «напиши маме…» is a message.
+    assert_ne!(say(&app, "Алиса, напиши навык будильник для кота").await.1, CapabilityName::Calls);
     let (_, capability, _) = say(&app, "Алиса, напиши маме что я задержусь").await;
     assert_eq!(capability, CapabilityName::Calls);
 }

@@ -63,6 +63,10 @@
 
 /* ─── «Подключения»: the search with the segments, the marks ───── */
 .k-set-agent-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
+/* A hint with its words and buttons under them: no web search connected (agent-first, stage 6). */
+.k-set-agent-hint { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
+.k-set-agent-hint > p { margin: 0; }
+.k-set-agent-hint-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .k-set-agent-bar > .k-search { flex: 1 1 260px; }
 .k-set-agent-bar > .k-seg { flex: none; }
 
@@ -151,4 +155,11 @@
     overflow-wrap: anywhere;
     max-height: 60dvh;
     overflow: auto;
+}
+
+/* «Кто берёт задачи»: ready or away beside an agent. */
+.k-set-agent-taker-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
 }

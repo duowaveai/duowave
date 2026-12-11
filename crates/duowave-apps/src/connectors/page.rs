@@ -74,6 +74,7 @@ impl Connector for PageConnector {
     fn tools(&self) -> Vec<ToolContribution> {
         let guard = self.guard;
         vec![ToolContribution {
+            line: None,
             tool: tool(),
             app: None,
             permission: use_of(CapabilityName::Chat),
@@ -269,7 +270,7 @@ fn blocks(html: &str, name: &str) -> Vec<(String, String)> {
 
 /// Where the blocks `<name …>inner</name>` are in a lower-cased page: the opening tag's start, the inner text's start,
 /// the closing tag's start. Byte offsets: lower-casing ASCII keeps them.
-fn spans(lower: &str, name: &str) -> Vec<(usize, usize, usize)> {
+pub(crate) fn spans(lower: &str, name: &str) -> Vec<(usize, usize, usize)> {
     let (open, close) = (format!("<{name}"), format!("</{name}"));
     let mut found = Vec::new();
     let mut from = 0;
@@ -287,8 +288,9 @@ fn spans(lower: &str, name: &str) -> Vec<(usize, usize, usize)> {
     found
 }
 
-/// The opening tags `<name …>`; an empty name — every tag.
-fn tags(html: &str, name: &str) -> Vec<String> {
+/// The opening tags `<name …>`; an empty name — every tag. A card's link pictures read a page's head with these too
+/// (mcp/link_pictures.rs).
+pub(crate) fn tags(html: &str, name: &str) -> Vec<String> {
     let lower = html.to_ascii_lowercase();
     let open = format!("<{name}");
     let mut found = Vec::new();
@@ -306,7 +308,7 @@ fn tags(html: &str, name: &str) -> Vec<String> {
 }
 
 /// An attribute's value in an opening tag, its entities decoded.
-fn attribute(tag: &str, name: &str) -> Option<String> {
+pub(crate) fn attribute(tag: &str, name: &str) -> Option<String> {
     let lower = tag.to_ascii_lowercase();
     let mut from = 0;
     while let Some(at) = lower[from..].find(name).map(|at| at + from) {

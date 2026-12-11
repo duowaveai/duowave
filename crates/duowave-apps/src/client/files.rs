@@ -203,7 +203,12 @@ fn copy_into(source: &Path, folder: &Path, name: &str) -> std::io::Result<PathBu
 }
 
 /// A copy of a card's file in the home folder's «Документы», under a free name: its address there and its name.
-fn keep_copy(files: &Files, principal: &Principal, zone: Zone, address: &str) -> Result<(Address, String), ApiError> {
+pub(crate) fn keep_copy(
+    files: &Files,
+    principal: &Principal,
+    zone: Zone,
+    address: &str,
+) -> Result<(Address, String), ApiError> {
     let (_, source) = card_file(files, principal, zone, address)?;
     let documents = Address::parse(DOCUMENTS).map_err(ApiError::internal)?;
     let not_ready = || ApiError::conflict(crate::tr!("Домашняя папка ещё не готова."));
@@ -268,11 +273,15 @@ async fn save(Uses(bus): Uses<Arc<Bus>>, caller: Caller, Body(asked): Body<FileA
     })
     .await
     .map_err(joined)??;
-    // «Папки» and whoever listens hear of the new file, as of any file put there through the bus.
-    let documents = Address::parse(DOCUMENTS).map_err(ApiError::internal)?;
-    let trail = Trail::principal(&principal).from_afar(zone == Zone::Remote);
-    bus.tell(trail, documents, "file.added", json!({ "file": saved.to_string() }));
+    told_kept(&bus, &principal, zone, &saved);
     Ok(ok(json!({ "address": saved, "name": name })))
+}
+
+/// «Папки» and whoever listens hear of a copy put in «Документы», as of any file put there through the bus.
+pub(crate) fn told_kept(bus: &Arc<Bus>, principal: &Principal, zone: Zone, saved: &Address) {
+    let Ok(documents) = Address::parse(DOCUMENTS) else { return };
+    let trail = Trail::principal(principal).from_afar(zone == Zone::Remote);
+    bus.tell(trail, documents, "file.added", json!({ "file": saved.to_string() }));
 }
 
 #[cfg(test)]

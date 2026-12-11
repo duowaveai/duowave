@@ -96,6 +96,8 @@ impl WorkSystem for DuowaveSystem {
             actions: false,
             anywhere: false,
             build: false,
+            hub: false,
+            takes: false,
         }
     }
 
@@ -200,6 +202,7 @@ impl WorkSystem for DuowaveSystem {
                     let outcome = Outcome { summary: told.and_then(|told| told.last), ..Outcome::default() };
                     SystemEvent::Ended { work: id, state: ended(end), outcome }
                 }
+                PortEvent::Planned { id, entries } => SystemEvent::Plan { work: id, entries, sub: None, own: true },
                 PortEvent::Taken { .. } | PortEvent::Model { .. } => return,
             };
             events(DUOWAVE, event);

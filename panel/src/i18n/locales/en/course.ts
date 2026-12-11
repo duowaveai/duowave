@@ -1,4 +1,4 @@
-// Texts: screens/work-course.tsx, «What happened» of a work and a request (docs/plans/course-and-lessons.md).
+// Texts: screens/work-course.tsx, «Steps» of a work and a request (docs/plans/course-and-lessons.md, docs/plans/landing-chat-tasks.md).
 import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/course';
@@ -6,8 +6,8 @@ import type ru from '../ru/course';
 const steps = (n: number) => plural(n, { one: 'step', other: 'steps' });
 
 const en: Translation<typeof ru> = {
-    title: 'What happened',
-    titleRequest: 'What happened next',
+    title: 'Steps',
+    titleRequest: 'All steps',
     reading: 'Reading the course…',
     empty: 'Nothing is written yet.',
     old: 'The work began before the event log. Only what was written later is here.',
@@ -22,6 +22,20 @@ const en: Translation<typeof ru> = {
     told: 'as the system says',
     inWork: (id: string) => `work ${id}`,
     tokens: (input: number, output: number) => `${input} → ${output} tokens`,
+    seat: (name: string) => `seat “${name}”`,
+    planOf: (done: number, total: number) => `${done} of ${total}`,
+    someEvent: 'Event',
+    answerChanges: {
+        answered: 'Answer',
+        later: 'Not now',
+    },
+    replies: {
+        yes: 'yes',
+        no: 'no',
+    },
+    stateChanges: {
+        resumed: 'resumed',
+    },
     kinds: {
         phrase: 'Phrase',
         answer: 'Answer',
@@ -34,10 +48,17 @@ const en: Translation<typeof ru> = {
         'outbox.sent': 'Said',
         'outbox.held': 'Held back',
         'work.start': 'Work began',
+        'work.waits': 'Waits for its time',
+        'work.due': 'Its time came',
         'work.state': 'Work',
+        'work.plan': 'Plan',
+        'work.made': 'Made',
+        'work.rule': 'Task rule',
         'work.question': 'Question',
+        'work.outcome': 'Question ended',
         'work.answer': 'Added',
         'work.end': 'Work ended',
+        'project.change': 'Project changed',
         handoff: 'Handed over',
         'step.begin': 'Run',
         'step.says': 'Said',
@@ -55,8 +76,27 @@ const en: Translation<typeof ru> = {
         'lesson.review': 'Lesson',
         'lesson.used': 'Folder lessons',
         rule: 'Watch',
-        'export.failed': 'Export failed',
-        'log.dropped': 'The log fell behind',
+        'kit.missing': 'No such part',
+        'look.picked': 'Look picked',
+        'desk.change': 'Desk changed',
+        'card.updated': 'Card updated',
+        'home.call': 'The agent called the home',
+        'skill.change': 'Skill',
+        'app.update': 'App updated',
+        'app.offer': 'An offer about an app',
+        'line.dropped': 'Not said',
+        'window.taken': 'Heard without the wake word',
+        'window.dropped': 'Let go without the wake word',
+        'pick.moved': 'Words sent elsewhere',
+        'offer.open': 'Offered to the agent',
+        'offer.answered': 'Answer to the offer',
+        'receipt.missing': 'Not confirmed',
+        'answer.empty': 'An answer without words',
+        'timer.set': 'Timer set',
+        'timer.rung': 'Timer rang',
+        'timer.stopped': 'Timer stopped',
+        'timer.cancelled': 'Timer cancelled',
+        'timer.missed': 'Timer missed',
     },
     outcomes: {
         ready: 'ready',
@@ -68,6 +108,7 @@ const en: Translation<typeof ru> = {
         handed: 'handed over',
         working: 'going',
         queued: 'queued',
+        paused: 'paused',
     },
 };
 

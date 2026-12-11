@@ -2,7 +2,7 @@
 // часто, когда он строкой карточки «Агент», сколько скачано и чьё подключение не повторять в списке подключённых.
 // Проверяет scripts/panel-check.ts; слова и кнопки — screens/agent-connect.tsx и screens/connectors.tsx.
 
-import type { AgentLinkView, OwnAgentStatus } from '../api';
+import type { AgentLinkView, ListedAgent, OwnAgentStatus } from '../api';
 
 /** Пока идёт перемена, состояние читается так часто. */
 export const OWN_AGENT_MOVING_MS = 1500;
@@ -48,7 +48,17 @@ export function ownAgentPercent(status: OwnAgentStatus): number | null {
     return status.total > 0 ? (status.bytes / status.total) * 100 : null;
 }
 
-/** Подключённые агенты без встроенного: он — в своей карточке, один раз. Шлюз постарше — список как есть. */
+/** Подключённые агенты без встроенного и без простого: они в своих местах, по одному разу. Шлюз постарше — список как есть. */
 export function connectedApart(links: AgentLinkView[], status: OwnAgentStatus | null): AgentLinkView[] {
-    return status?.link ? links.filter((link) => link.id !== status.link) : links;
+    const apart = (link: AgentLinkView) => link.kind === 'simple' || link.id === status?.link;
+    return links.some(apart) ? links.filter((link) => !apart(link)) : links;
+}
+
+/**
+ * The agents with no way to the web (the hand check of 11.12, finding 22): with a web search connected every agent has
+ * one; without it, those with no computer of their own. An agent on its own computer reads the web itself, so it is
+ * never named. Empty: no hint.
+ */
+export function offWeb(agents: ListedAgent[], search: boolean): string[] {
+    return search ? [] : agents.filter((agent) => !agent.computer).map((agent) => agent.title);
 }

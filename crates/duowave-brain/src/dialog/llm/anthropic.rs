@@ -687,6 +687,7 @@ impl Message {
                 name: block.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
                 input: block.get("input").and_then(Value::as_object).cloned().unwrap_or_default(),
                 error: None,
+                written: None,
             });
         }
         let usage = LlmUsage {
@@ -977,6 +978,7 @@ mod tests {
             name: "search".into(),
             input: json!({"q": "кофе"}).as_object().cloned().unwrap(),
             error: None,
+            written: None,
         };
         assert_eq!(out[0], LlmEvent::Tool(call.clone()));
         let LlmEvent::Turn(turn) = out[1].clone() else { panic!("{out:?}") };
@@ -1178,7 +1180,13 @@ mod tests {
         assert_eq!(messages_url("http://proxy:8080/"), "http://proxy:8080/v1/messages");
         let to_tool = to_param(&LlmMessage::Assistant(AssistantTurn {
             content: "Ищу.".into(),
-            tool_calls: vec![ToolCall { id: "t".into(), name: "n".into(), input: Map::new(), error: None }],
+            tool_calls: vec![ToolCall {
+                id: "t".into(),
+                name: "n".into(),
+                input: Map::new(),
+                error: None,
+                written: None,
+            }],
             ..AssistantTurn::default()
         }));
         assert_eq!(

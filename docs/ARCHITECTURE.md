@@ -143,6 +143,7 @@ gateway, which is in git under the tag `node-gateway-last` ([gateway/PORTING.md]
 | The home and devices | [architecture/home.md](architecture/home.md) |
 | Packages and plugins, what we call things and where they run | [architecture/packages.md](architecture/packages.md) |
 | The Links bus | [architecture/bus.md](architecture/bus.md) |
+| The rules of a card: the parts, the places, what only the hub sets, the details behind «⋯» | [architecture/cards.md](architecture/cards.md) |
 | The event log and the course: one table for what happened, the writer, the register «Who writes what» | [architecture/course.md](architecture/course.md) |
 | Search in the home: one tool, sources on their floors | [architecture/search.md](architecture/search.md) |
 | Talk without a speaker, the talk layer | [architecture/talk.md](architecture/talk.md) |

@@ -115,6 +115,10 @@ pub struct Origin {
     /// no phrase behind it, is said in the language it was asked in (docs/plans/multilingual-speech.md).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The timer that began it (docs/plans/projects-board.md, §9): the week, the plan carried from run to run and the
+    /// rule line read it. None — a phrase, a person's task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timer: Option<String>,
     /// The role of who said it, as the phrase came (`of`): a work in a folder begins only an admin's (router-and-works,
     /// stage 5). Not kept in the records: read back, it is unknown.
     #[serde(skip)]
@@ -139,6 +143,7 @@ impl Origin {
             why: None,
             thread: None,
             language: None,
+            timer: None,
             role: None,
             household: false,
         }
@@ -157,6 +162,7 @@ impl Origin {
             why: None,
             thread: None,
             language: None,
+            timer: None,
             role: None,
             household: false,
         }
@@ -177,6 +183,7 @@ impl Origin {
             why: None,
             thread: None,
             language: None,
+            timer: None,
             role: None,
             household: false,
         }

@@ -155,6 +155,22 @@ impl ApiKeysService {
         Ok(())
     }
 
+    /// A live key's grants replaced (an agent put in «Кто берёт задачи» or out of it, docs/plans/agent-first.md, §4).
+    pub fn set_grants(&self, id: &str, grants: &[&str]) -> Result<(), ApiError> {
+        let grants = grants_of(Some(&json!(grants)));
+        if grants.is_empty() {
+            return Err(ApiError::bad_request(crate::tr!("Ключу нужны права: хотя бы одно из каталога.")));
+        }
+        let text = serde_json::to_string(&grants).unwrap_or_else(|_| "[]".into());
+        let changed = self.db.with(|c| {
+            c.execute("UPDATE api_keys SET grants = ?1 WHERE id = ?2 AND revoked_at IS NULL", params![text, id])
+        })?;
+        if changed == 0 {
+            return Err(ApiError::not_found(crate::tr!("Нет такого ключа.")));
+        }
+        Ok(())
+    }
+
     /// The key's principal, for a live, unexpired key whose secret matches; None otherwise.
     pub fn verify(&self, token: &str) -> Option<Principal> {
         self.try_verify(token).unwrap_or(None)

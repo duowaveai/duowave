@@ -7,7 +7,9 @@
 
 import { useState } from 'preact/hooks';
 
-import { ApiError, api, can, problemOf, sessionStore, type ClockTimerView, type FolderItem, type RouterPlaces, type WorkAnswer, type WorkView } from '../api';
+import { ApiError, api, can, sessionStore, type ClockTimerView, type FolderItem, type RouterPlaces, type WorkView } from '../api';
+import { useCardTap, useWorkCard } from '../cards/answers';
+import { answersOf } from '../cards/answers-model';
 import { tr } from '../i18n';
 import { Toggle } from '../kit/parts';
 import { usePoll } from '../poll';
@@ -17,7 +19,7 @@ import { timeAgo } from '../time';
 import { Sheet } from '../ui/sheet';
 import { useWidgetEmpty } from '../ui/widget';
 import { folderOf } from './projects';
-import { answersOf, dollars, dotOf, endWord, kindWord, placeWord, progressLine } from './works';
+import { dollars, dotOf, endWord, kindWord, placeWord, progressLine } from './works';
 
 /** Rows a card shows at most. */
 const SHOWN = 5;
@@ -68,39 +70,38 @@ export function ProjectAskingCard() {
     );
 }
 
+/**
+ * A question of the project's works: its title, its words and the hub's answers as sent (the stage's hand check of
+ * 11.12, finding 9). A choice or a field is answered in the project's chat.
+ */
 function AskingRow({ work, thread, onAnswered }: { work: WorkView; thread: string; onAnswered: () => void }) {
     const panel = usePanel();
     const open = useOpenRow(thread);
-    const [busy, setBusy] = useState<string | null>(null);
-    const [problem, setProblem] = useState<string | null>(null);
+    const item = useWorkCard(work.id);
+    const { busy, problem, tap } = useCardTap(item, { onOpen: () => open(work), onSaid: onAnswered });
     const t = tr.desk;
-    const answers = answersOf(work).slice(0, 2);
-    const expects = work.question?.expects?.kind;
-    const answer = (key: string, choice: WorkAnswer, to?: string) => {
-        setBusy(key);
-        setProblem(null);
-        api.workAnswer(work.id, choice, to)
-            .then(onAnswered)
-            .catch((e) => setProblem(problemOf(e)))
-            .finally(() => setBusy(null));
-    };
+    const answers = item ? answersOf(item.card) : null;
     let acts;
     if (!mayAnswer(work)) acts = <span class="w-cap">{t.waitsFor(work.origin.who ?? '')}</span>;
-    else if (expects === 'choice' || expects === 'free' || answers.length === 0)
+    else if (!answers || answers.choice || answers.input || answers.buttons.length === 0)
         acts = (
             <button type="button" class="w-btn" onClick={() => panel.go('projects', thread)}>
                 {t.openInChat}
             </button>
         );
     else
-        acts = answers.map((entry, at) => {
-            const key = `${entry.answer}${entry.to ?? ''}`;
-            return (
-                <button key={key} type="button" class={`w-btn${at === 0 ? ' w-btn-ink' : ''}`} disabled={busy !== null} aria-busy={busy === key || undefined} onClick={() => answer(key, entry.answer, entry.to)}>
-                    {entry.label}
-                </button>
-            );
-        });
+        acts = answers.buttons.map((button, at) => (
+            <button
+                key={`b${at}`}
+                type="button"
+                class={`w-btn${at === 0 ? ' w-btn-ink' : ''}`}
+                disabled={busy !== null}
+                aria-busy={busy === `b${at}` || undefined}
+                onClick={() => tap(`b${at}`, button.tap, button.with ?? {})}
+            >
+                {button.text}
+            </button>
+        ));
     return (
         <div class="w-row w-row-col desk-sys-row">
             <button type="button" class="w-row w-row-btn wk-widget-row" onClick={() => open(work)}>

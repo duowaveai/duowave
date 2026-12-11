@@ -18,4 +18,26 @@ export default {
     firstWord: (seconds: string) => `Первое слово за ${seconds} с`,
     outsideText: 'текст из интернета',
     waitingServer: 'Жду ответа сервера',
+
+    // Лист, что спрашивает перед важным шагом (screens/ask-sheet.tsx; docs/plans/landing-chat-tasks.md, §5–§7).
+    sheet: {
+        allow: 'Разрешить',
+        decline: 'Отклонить',
+        open: 'Открыть',
+        keep: 'Сохранить в Документы',
+        details: 'Подробнее',
+        fewer: 'Скрыть подробности',
+        always: 'Всегда можно',
+        alwaysNote: 'Такой шаг больше не будет спрашивать.',
+        savedHere: 'Сохранено на этом компьютере',
+        allowed: 'Разрешено',
+        declined: 'Отклонено',
+        failed: 'Не вышло',
+        noAnswer: 'Ответа не было',
+        later: 'Не сейчас',
+        putOff: 'Отложено',
+        unfold: (head: string) => `Развернуть: ${head}`,
+        tapOnly: 'Только нажатием',
+        working: 'Отправляю ответ…',
+    },
 };

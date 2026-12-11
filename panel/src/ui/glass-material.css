@@ -71,13 +71,38 @@ html[data-material='glass'] .k-h1 {
 /* ─── Cards: frosted, a white line, a soft shadow ─────────────── */
 html[data-material='glass'] :is(
     .k-card, .k-group, .k-empty, .k-line, .k-face-line, .k-banner, .k-nav-set,
-    .k-chat-widget, .k-chat-folded, .k-face-ask, .k-face-more, .k-face-steps,
+    .k-chat-widget, .k-face-ask, .k-face-more, .k-face-steps,
     .k-apps-tile.is-lg, .k-apps-cells, .k-apps-block, .k-apps-fit-tile,
     .k-set-agent-head, .k-set-char-form, .k-set-home-steps, .k-set-home-kind, .k-set-home-vpn-hero,
     .k-set-meet-live, .k-set-meet-notes, .k-set-main-total, .k-set-dict-heard, .k-win-x-auth-box
 ) {
     background: var(--glass-bg);
     box-shadow: 0 0 0 1px var(--glass-border), var(--glass-shadow);
+    backdrop-filter: var(--glass-card);
+    -webkit-backdrop-filter: var(--glass-card);
+}
+/* The chat (docs/plans/landing-chat-tasks.md, «Glass»; docs/plans/chat-look.md, D4): the character's bubbles, what
+   stands under them and the sheet are one frosted surface, the blocks inside them stand on half the chip, a step off
+   the glass. The person's bubble stays solid ink. Apart from the list above: these selectors are longer, and in one
+   `:is()` they would lift every card's rule over the kit's own. */
+html[data-material='glass'] { --k-chat-in: color-mix(in srgb, var(--k-chip) 55%, transparent); }
+html[data-material='glass'] .k-chat-msg.is-char .k-chat-bub,
+html[data-material='glass'] .k-chat-under,
+html[data-material='glass'] .k-ask {
+    background: var(--glass-bg);
+    box-shadow: 0 0 0 1px var(--glass-border), var(--glass-shadow);
+    backdrop-filter: var(--glass-card);
+    -webkit-backdrop-filter: var(--glass-card);
+}
+html[data-material='glass'] .k-chat-msg.is-char .k-chat-bub.is-error { box-shadow: 0 0 0 1px color-mix(in srgb, var(--k-danger) 45%, var(--glass-border)), var(--glass-shadow); }
+html[data-material='glass'] .k-chat-menu {
+    background: var(--menu-bg);
+    backdrop-filter: var(--glass-float);
+    -webkit-backdrop-filter: var(--glass-float);
+}
+html[data-material='glass'] .k-chat-starter {
+    background: var(--glass-bg);
+    box-shadow: 0 0 0 1px var(--glass-border);
     backdrop-filter: var(--glass-card);
     -webkit-backdrop-filter: var(--glass-card);
 }
@@ -131,13 +156,14 @@ html[data-material='glass'] .k-seg { --k-r-seg: calc(var(--k-r-inner) - 3px); }
 html[data-material='glass'] .k-seg.is-sm { --k-r-seg: calc(var(--k-r-inner) - 4px); }
 
 /* ─── Fallbacks: no blur ───────────────────────────────────────── */
-/* A browser without backdrop-filter, or a person who asked for less transparency: denser surfaces, the rule
-   «see-through only with blur» still holds. Stronger than the theme's own rule (html:root[data-theme]). */
+/* A browser without backdrop-filter, or a person who asked for less transparency: solid surfaces mixed from the page's
+   own `bg`, so they keep its tint in every theme; the rule «see-through only with blur» still holds. Stronger than the
+   theme's own rule (html:root[data-theme]). */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    html:root[data-material='glass'][data-theme='light'] { --glass-bg: rgba(255, 255, 255, 0.9); --float-bg: rgba(250, 249, 251, 0.96); --strong-bg: rgba(255, 255, 255, 0.94); }
-    html:root[data-material='glass'][data-theme='dark'] { --glass-bg: rgba(34, 33, 38, 0.92); --float-bg: rgba(30, 29, 34, 0.96); --strong-bg: rgba(44, 43, 48, 0.94); }
+    html:root[data-material='glass'][data-theme='light'] { --glass-bg: color-mix(in srgb, var(--bg), #ffffff 85%); --float-bg: color-mix(in srgb, var(--bg), #ffffff 75%); --strong-bg: color-mix(in srgb, var(--bg), #ffffff 90%); }
+    html:root[data-material='glass'][data-theme='dark'] { --glass-bg: color-mix(in srgb, var(--bg), #ffffff 9%); --float-bg: color-mix(in srgb, var(--bg), #ffffff 7%); --strong-bg: color-mix(in srgb, var(--bg), #ffffff 14%); }
 }
 @media (prefers-reduced-transparency: reduce) {
-    html:root[data-material='glass'][data-theme='light'] { --glass-bg: rgba(255, 255, 255, 0.9); --float-bg: rgba(250, 249, 251, 0.96); --strong-bg: rgba(255, 255, 255, 0.94); }
-    html:root[data-material='glass'][data-theme='dark'] { --glass-bg: rgba(34, 33, 38, 0.92); --float-bg: rgba(30, 29, 34, 0.96); --strong-bg: rgba(44, 43, 48, 0.94); }
+    html:root[data-material='glass'][data-theme='light'] { --glass-bg: color-mix(in srgb, var(--bg), #ffffff 85%); --float-bg: color-mix(in srgb, var(--bg), #ffffff 75%); --strong-bg: color-mix(in srgb, var(--bg), #ffffff 90%); }
+    html:root[data-material='glass'][data-theme='dark'] { --glass-bg: color-mix(in srgb, var(--bg), #ffffff 9%); --float-bg: color-mix(in srgb, var(--bg), #ffffff 7%); --strong-bg: color-mix(in srgb, var(--bg), #ffffff 14%); }
 }

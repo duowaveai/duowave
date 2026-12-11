@@ -380,8 +380,9 @@ impl Deals {
             c.query_row(
                 "SELECT COUNT(*), SUM(tokens_in), SUM(tokens_out), SUM(tokens_cache_read), SUM(tokens_cache_write),
                         SUM(rounds), SUM(ms), SUM(usd_micro), SUM(usd_micro IS NULL)
-                 FROM model_deals WHERE key = ?1 AND at >= ?2",
-                params![key, since as i64],
+                 FROM model_deals WHERE (key = ?1 OR key LIKE ?3) AND at >= ?2",
+                // An agent's key counts its tasks' keys too: the simple agent answers each under `agent:<id>:<work>`.
+                params![key, since as i64, format!("{}:%", key.replace(['%', '_'], ""))],
                 |row| {
                     let sum = |index: usize| -> rusqlite::Result<u64> {
                         Ok(row.get::<_, Option<i64>>(index)?.unwrap_or(0).max(0) as u64)

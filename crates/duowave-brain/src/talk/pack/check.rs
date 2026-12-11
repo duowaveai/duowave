@@ -54,14 +54,9 @@ fn rules(pack: &Pack) -> Vec<Rule> {
         rule("work.rules.desk", rules.desk, &["thing"], &[]),
         rule("work.rules.details", rules.details, &[], &[]),
         rule("work.rules.stop", rules.stop, &["thing"], &[]),
-        rule("work.rules.door_open", rules.door_open, &[], &[]),
-        rule("work.rules.door_close", rules.door_close, &[], &[]),
-        rule("work.rules.start", rules.start, &["what", "ask"], &["what"]),
         rule("work.rules.watch", rules.watch, &["thing"], &[]),
         rule("work.rules.unwatch", rules.unwatch, &["thing"], &[]),
         rule("work.rules.learn", rules.learn, &["words", "what"], &["words", "what"]),
-        rule("work.rules.hand_work", rules.hand_work, &["to"], &["to"]),
-        rule("work.rules.go_on", rules.go_on, &[], &[]),
         rule("work.rules.answers.yes", answers.yes, &[], &[]),
         rule("work.rules.answers.fit", answers.fit, &[], &[]),
         rule("work.rules.answers.no", answers.no, &[], &[]),
@@ -124,11 +119,18 @@ pub(super) fn patterns(pack: &Pack) -> Result<(), String> {
     Ok(())
 }
 
+/// The rules a pack had once and the talk reads no more (`leak::RETIRED`): an older pack's examples of them are let go.
+const RETIRED_RULES: &[&str] =
+    &["work.rules.door_open", "work.rules.door_close", "work.rules.start", "work.rules.hand_work", "work.rules.go_on"];
+
 /// A pack's whole check: every rule has examples, every example is taken by its own rule; every form a number may
 /// need is there.
 pub(super) fn pack(pack: &'static Pack) -> Result<(), String> {
     let rules = rules(pack);
     for (path, phrases) in &pack.examples.0 {
+        if RETIRED_RULES.contains(&path.as_str()) {
+            continue;
+        }
         let rule =
             rules.iter().find(|rule| rule.path == *path).ok_or_else(|| format!("examples: {path} is no rule"))?;
         let compiled = compiled(rule)?;
@@ -185,31 +187,37 @@ fn slots_of(value: &Value, into: &mut BTreeSet<String>) {
 
 /// Every template of a pack has the slots of the English pack's at the same place, and no other: a translation that
 /// drops one loses a word, one that invents one shows its braces. A list is compared whole: its items' slots together.
-pub(super) fn slots(pack: &Map<String, Value>, english: Option<&str>) -> Result<(), String> {
-    let Some(english) = english else { return Ok(()) };
+/// A template that does not fit takes the English pack's words in its place, and its path is returned: a pack made
+/// before a template changed its slots (`work.say.noted` took `{title}` for `{text}`) loses that one line, not the
+/// whole language (the second re-check of 11.12, N46). Whoever reads the pack decides what a misfit means: a kept or
+/// a fetched pack is taken with the English lines, a draft's check refuses it.
+pub(super) fn fit_slots(pack: &mut Map<String, Value>, english: Option<&str>) -> Result<Vec<String>, String> {
+    let Some(english) = english else { return Ok(Vec::new()) };
     let english: Value = serde_json::from_str(english).map_err(|error| format!("the English talk pack: {error}"))?;
-    let Some(english) = english.as_object() else { return Ok(()) };
-    compare("", english, pack)
+    let Some(english) = english.as_object() else { return Ok(Vec::new()) };
+    let mut unfit = Vec::new();
+    fit("", english, pack, &mut unfit);
+    Ok(unfit)
 }
 
-fn compare(path: &str, english: &Map<String, Value>, pack: &Map<String, Value>) -> Result<(), String> {
+fn fit(path: &str, english: &Map<String, Value>, pack: &mut Map<String, Value>, unfit: &mut Vec<String>) {
     for (key, reference) in english {
         if path.is_empty() && key == "examples" {
             continue;
         }
-        let Some(value) = pack.get(key) else { continue };
+        let Some(value) = pack.get_mut(key) else { continue };
         let here = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
-        match (reference, value) {
-            (Value::Object(reference), Value::Object(value)) => compare(&here, reference, value)?,
-            (reference, value) => {
-                let (mut wanted, mut found) = (BTreeSet::new(), BTreeSet::new());
+        match (reference, &mut *value) {
+            (Value::Object(reference), Value::Object(value)) => fit(&here, reference, value, unfit),
+            (reference, found) => {
+                let (mut wanted, mut has) = (BTreeSet::new(), BTreeSet::new());
                 slots_of(reference, &mut wanted);
-                slots_of(value, &mut found);
-                if wanted != found {
-                    return Err(format!("{here}: the slots {found:?}, not {wanted:?}"));
+                slots_of(found, &mut has);
+                if wanted != has {
+                    unfit.push(format!("{here}: the slots {has:?}, not {wanted:?}"));
+                    *value = reference.clone();
                 }
             }
         }
     }
-    Ok(())
 }

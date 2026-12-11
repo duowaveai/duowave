@@ -15,6 +15,7 @@ use crate::core::identity::Principal;
 use crate::core::requests::{Place, RequestHandle, RequestKind, RequestPhase, RequestStart, RequestStatus};
 use crate::dialog::DialogContext;
 use crate::door::{Expects, Failure, Kind, Outcome, Phrase, WaitWhy};
+use crate::talk::reader::Verdict;
 use crate::talk::{Brain, Parts, TalkEvent, Turn, Via, Why, NO_MODEL};
 
 use super::card;
@@ -39,6 +40,12 @@ pub(super) fn channel(kind: Kind) -> crate::dialog::Channel {
 }
 
 /// The request of the journal for the brain's answer: where it was heard, where it came from.
+/// The picture's parts that are there, one under another: none — None.
+pub fn joined<const N: usize>(parts: [Option<String>; N]) -> Option<String> {
+    let parts: Vec<String> = parts.into_iter().flatten().filter(|part| !part.trim().is_empty()).collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
 fn trip_of(parts: &Parts, principal: &Principal, turn: &Turn, brain: &Brain) -> Arc<RequestHandle> {
     let kind = if turn.origin.via == Via::Voice { RequestKind::Voice } else { RequestKind::Text };
     let trip = (parts.journal)(RequestStart {
@@ -86,10 +93,11 @@ pub struct Brainwork<'a> {
     pub expected: super::rounds::Expected,
     /// Who it is said to (agent.rs).
     pub agent: &'a super::agent::Agent,
-    /// «Чутьё», asked Thinking's kinds (sense.rs).
-    pub sense: &'a (dyn Fn(crate::sense::Kind, &str, serde_json::Value) -> crate::sense::Answer + Send + Sync),
-    /// «Распределитель»'s line for the next round (docs/plans/always-on.md, R3).
-    pub nudge: super::Nudge,
+    /// A phrase of the open window for its reader (fast.rs, `Taken::Window`): read with the device's picture before
+    /// the request — taken, or dropped with nothing kept.
+    pub window: bool,
+    /// The home's devices: a call this device has no way for says which speaker can.
+    pub devices: &'a [crate::door::Device],
 }
 
 /// The brain answers the turn: the request, the reader, the model. Its events go through `out`, to `end`.
@@ -108,8 +116,8 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         place: hands,
         expected,
         agent,
-        sense,
-        nudge,
+        window,
+        devices,
     } = work;
     let device = turn.origin.device.clone();
     if !parts.dialog.enabled() {
@@ -123,8 +131,6 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         parts.dialog.forget(&key);
     }
     let brain = Brain::of(parts);
-    let trip = trip_of(parts, principal, turn, &brain);
-    out.begun(&trip.id(), brain.place());
     let started = Instant::now();
     let since = crate::utils::time::now_ms();
     let place = Where::of(phrase.place.kind, phrase.budget.voice);
@@ -141,48 +147,80 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         viewer: agent.own().then(|| agent.id.clone()).flatten(),
         note: super::agent::note_of(agent),
         // In a project's chat: what its desk shows, by the apps' names (docs/plans/widgets-apps.md, stage 2).
+        // And the timers set in it: «напоминание про …» finds its timer (the hand check of 11.12, finding 31).
         desk: turn.origin.thread.as_deref().and_then(|thread| {
             let titles = titles.as_deref().map(|titles| titles as &dyn Fn(&str) -> Option<String>);
-            parts.talk.chat()?.desk_note(thread, titles)
+            let desk = parts.talk.chat().and_then(|chat| chat.desk_note(thread, titles));
+            joined([desk, parts.talk.timers_here(thread)])
         }),
         ..DialogContext::default()
     };
-    // The model's profile: today's rule by the phrase where the station's chain had it, and why, for the router's
-    // deal.
+    // The fast model first; «Чутьё»'s `think` moves the turn to the smart one (docs/plans/agent-first.md, §3).
     let station = matches!(phrase.place.kind, Kind::Station | Kind::Box);
-    let profile = if station && settings.senses("profile") {
-        match sense(crate::sense::Kind::Profile, &turn.text, serde_json::json!({"command": false})).pick.as_deref() {
-            Some("smart") => ModelProfile::Smart,
-            _ => ModelProfile::Fast,
-        }
-    } else {
-        ModelProfile::Fast
-    };
-    let context = DialogContext {
+    let profile = ModelProfile::Fast;
+    let mut context = DialogContext {
         profile: Some(profile),
         reason: station.then(|| crate::skills::quick_commands::profile_reason(&turn.text, profile)),
         ..context
     };
     let origin = turn.origin.clone().of(principal);
 
-    // A phrase about the works is read first: the layer does and says it (reader.rs).
+    // The open window (stage 4 of docs/plans/agent-first-decisions.md): its reader decides with the device's picture
+    // whether the phrase is said to the home, before any request — a phrase not taken leaves nothing in the journal.
+    let mut verdict = None;
+    if window {
+        let judged = tokio::select! {
+            _ = cancel.cancelled() => {
+                return Ended { outcome: Outcome::Other, said: out.said(), work: None, error: None };
+            }
+            judged = crate::talk::window::judge(parts, principal, turn, &key, context.clone(), cancel.clone()) => judged,
+        };
+        if matches!(judged, Verdict::Noise | Verdict::Unread) {
+            out.end_said(Outcome::Dropped, None, String::new(), None);
+            return Ended { outcome: Outcome::Dropped, said: String::new(), work: None, error: None };
+        }
+        verdict = Some(judged);
+    }
+    let trip = trip_of(parts, principal, turn, &brain);
+    out.begun(&trip.id(), brain.place());
+    if let Some(Verdict::Did(read)) = verdict.take() {
+        trip.step(RequestPhase::Tool, Some(Place::Own), Some("talk:read"));
+        record.with(|line| line.fast = Some("window".into()));
+        speaking(parts, &trip, turn.voice);
+        trip.answered(&read.said);
+        trip.finish_unclaimed(RequestStatus::Answered, None);
+        out.say(&read.said);
+        let work = parts.talk.touched_since(&device, since);
+        let (asks, remind) = crate::talk::closing(parts, &device, &read.said, turn.voice, false);
+        return end_of_answer(parts, out, read.said, work, asks, remind);
+    }
+
+    // A phrase about the works is read first: the layer does and says it (reader.rs). The window's is read already; a
+    // phrase «Ответить быстро» gave back is the face's own, with no works (the hand check of 11.12, finding 14).
+    let quick = parts.talk.quick_on(&device);
     let reader = settings
         .fast
         .runs("reader", phrase.place.kind)
         .then(|| parts.talk.reader())
         .flatten()
-        .filter(|reader| reader.wants(&device, &turn.text));
-    // «Распределитель» on the same phrase (R3): asking the person, its question is the answer; with the task given to
-    // an agent, the reader begins nothing of its own (the hand check of 05.12: a widget began beside the question).
+        .filter(|reader| !window && !quick && reader.wants(&device, &turn.text));
+    // «Чутьё» on the same phrase (docs/plans/agent-first.md, §3): with the task handed to the agent, its line is the
+    // answer; `think`: the face answers on the smart model, once.
+    let mut again = false;
     let reader = match reader {
-        Some(reader) => match parts.talk.beside(&device, crate::talk::Gate::Start).await {
-            crate::talk::Beside::Asked(question) => return asked_end(parts, &trip, out, turn.voice, question, &device),
-            crate::talk::Beside::Took(said) => return took_end(parts, &trip, out, turn.voice, said),
-            crate::talk::Beside::Begun(_) => None,
+        Some(reader) => match parts.talk.beside(&device).await {
+            crate::talk::Beside::Handed { work, said } => return begun_end(parts, &trip, out, turn.voice, said, work),
+            crate::talk::Beside::Think => {
+                again = true;
+                None
+            }
             crate::talk::Beside::Free => Some(reader),
         },
         None => None,
     };
+    if again {
+        context = smart(parts, &trip, context, station, &turn.text);
+    }
     if let Some(reader) = reader {
         let read = tokio::select! {
             _ = cancel.cancelled() => {
@@ -204,253 +242,404 @@ pub async fn answer(work: Brainwork<'_>) -> Ended {
         }
     }
 
-    // The tools' talk events (a tool at work) are said as `wait`.
-    let (tool_events, mut tool_heard) = mpsc::unbounded_channel::<TalkEvent>();
-    let waits = {
-        let out = out.clone();
-        tokio::spawn(async move {
-            while let Some(event) = tool_heard.recv().await {
-                if let TalkEvent::Tool { name } = event {
-                    out.wait(WaitWhy::Tool, None, Some(name));
-                }
-            }
-        })
-    };
-    let mut variant = settings.card_variant(place);
-    // D7: a model at home keeps every tool.
-    if variant != super::settings::CardVariant::All && brain.by == Place::Own && settings.card.local_all {
-        variant = super::settings::CardVariant::All;
-    }
-    let opened = super::more::Opened::default();
-    // The provider of the fast profile's model: its delivery and its cache's rounds.
-    let provider = match parts.dialog.brain().provider {
-        crate::config::DialogProvider::Anthropic => Some("anthropic".to_string()),
-        crate::config::DialogProvider::OpenAi => Some("openai".to_string()),
-        _ => None,
-    };
-    let on_provider = super::settings::Where { provider: provider.as_deref(), ..place };
-    let delivery = settings.delivery(on_provider);
-    let lang = crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text);
-    let made = card::maker(variant).make(card::Input {
-        parts,
-        principal,
-        text: &turn.text,
-        origin,
-        trip: trip.clone(),
-        events: tool_events,
-        brain: brain.clone(),
-        hands: &phrase.hands,
-        settings,
-        device: &device,
-        lang: &lang,
-        usual: usual.top(&device, settings.card.caps.usual),
-        used: usual.counts(&device),
-        titles,
-        place: hands,
-        opened: Some(opened.clone()),
-        delivery,
-        provider: provider.clone(),
-        picked: settings.senses("groups").then(|| {
-            let answer = sense(crate::sense::Kind::Groups, &turn.text, serde_json::Value::Null);
-            answer.p.into_iter().map(|(group, _)| group).collect()
-        }),
-    });
-    record.with(|line| {
-        line.variants.card = super::line::name_of(&made.variant);
-        if let Some(start) = &made.start {
-            let card = line.card.get_or_insert_with(Default::default);
-            card.groups = start.catalog.groups.len() as u32;
-            card.picked = start.picked.clone();
-            card.from = start.from.clone();
-        }
-    });
-    let shadow_card = made
-        .start
-        .as_ref()
-        .filter(|_| made.variant == super::settings::CardVariant::All)
-        .map(|start| (start.names(), start.tokens()));
-    // The rounds' policy: live, or in shadow beside today's (rounds.rs).
-    let policy = settings.rounds_policy(place);
-    let limits = super::rounds::Limits::of(settings, place, &phrase.budget);
-    let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-    let steered = super::rounds::steer(
-        policy,
-        settings.shadows("rounds"),
-        limits.clone(),
-        expected,
-        &lang,
-        out,
-        decisions.clone(),
-    );
-    let mut toolbox = made.toolbox;
-    // A turn's later rounds cached too, where the setting says so for this provider.
-    if let Some(toolbox) = toolbox.as_mut() {
-        toolbox.cache_history = settings.card.cache_rounds.at(on_provider, &false);
-        // «Распределитель»'s line (R3) at a round's border, as words added on the way are.
-        let before = toolbox.inbox.take();
-        toolbox.inbox =
-            Some(std::sync::Arc::new(move || match (before.as_ref().and_then(|inbox| inbox()), nudge.take()) {
-                (Some(added), Some(nudged)) => Some(format!("{added}\n\n{nudged}")),
-                (added, nudged) => added.or(nudged),
-            }));
-    }
-    let actual = if made.variant == super::settings::CardVariant::All {
-        super::settings::Delivery::Append
-    } else {
-        super::more::delivered(delivery, provider.as_deref())
-    };
-    record.with(|line| line.variants.delivery = super::line::name_of(&actual));
-    if policy == super::settings::RoundsPolicy::ByTime {
-        if let Some(toolbox) = toolbox.as_mut() {
-            // No spoken filler of Thinking's own: the door's `wait` takes its place.
-            toolbox.filler = None;
-            toolbox.rounds = Some(toolbox.rounds.unwrap_or(2).max(limits.ceiling));
-            toolbox.budget_ms = Some(limits.limit_ms);
-        }
-    }
-    let steer =
-        crate::dialog::Steer { before: steered.before, slow: steered.slow, slow_ms: steered.slow_ms, ..record.steer() };
-    // The model's own stop: «Распределитель»'s question takes its place before its first word.
-    let answering = cancel.child_token();
-    let mut phrases = parts.dialog.answer_steered(&key, &turn.text, context, answering.clone(), toolbox, steer);
-    let mut said: Vec<String> = Vec::new();
-    let mut gated = false;
-    let ended = loop {
-        let next = tokio::select! {
-            _ = cancel.cancelled() => {
-                trip.finish_unclaimed(RequestStatus::Cancelled, None);
-                break Ended { outcome: Outcome::Other, said: said.join(" "), work: None, error: None };
-            }
-            next = phrases.next() => next,
-        };
-        match next {
-            Some(Ok(text)) => {
-                // One answer to a phrase: while «Распределитель» asks about it, the model says nothing below the
-                // question (the hand check of 05.12).
-                if !gated {
-                    gated = true;
-                    match parts.talk.beside(&device, crate::talk::Gate::Word).await {
-                        crate::talk::Beside::Asked(question) => {
-                            answering.cancel();
-                            break asked_end(parts, &trip, out, turn.voice, question, &device);
-                        }
-                        // A command no pattern took was done beside the turn («Чутьё» `command`): its words, or
-                        // none for the panel's action, are the answer.
-                        crate::talk::Beside::Took(said) => {
-                            answering.cancel();
-                            break took_end(parts, &trip, out, turn.voice, said);
-                        }
-                        // The task is an agent's work already. The model began before it knew and promises the task
-                        // in DuoWave's own name (the hand check of 05.12: «Принято: через две минуты проверю…» before
-                        // «Агент взял задачу…»): the hand-off's own line is the answer.
-                        crate::talk::Beside::Begun(work) => {
-                            if let Some(given) = parts.talk.given_said(&device, &work) {
-                                answering.cancel();
-                                break begun_end(parts, &trip, out, turn.voice, given, work);
-                            }
-                        }
-                        crate::talk::Beside::Free => {}
+    // What the face is shown of the works, as their records have them before its turn: the check of its words reads a
+    // retelling of a result by it (receipts.rs; the hand check of 11.12, finding 10).
+    let shown = parts.talk.shown(&device);
+    // The face's round, again on the smart model when «Чутьё» says `think` (docs/plans/agent-first.md, §3).
+    let ended = 'turn: loop {
+        // The tools' talk events (a tool at work) are said as `wait`.
+        let (tool_events, mut tool_heard) = mpsc::unbounded_channel::<TalkEvent>();
+        let waits = {
+            let out = out.clone();
+            tokio::spawn(async move {
+                while let Some(event) = tool_heard.recv().await {
+                    if let TalkEvent::Tool { name } = event {
+                        out.tool(name);
                     }
                 }
-                if said.is_empty() {
-                    speaking(parts, &trip, turn.voice);
-                }
-                said.push(text.clone());
-                trip.answered(&said.join(" "));
-                out.say(&text);
+            })
+        };
+        let mut variant = settings.card_variant(place);
+        // D7: a model at home keeps every tool.
+        if variant != super::settings::CardVariant::All && brain.by == Place::Own && settings.card.local_all {
+            variant = super::settings::CardVariant::All;
+        }
+        let opened = super::more::Opened::default();
+        // The provider of the fast profile's model: its delivery and its cache's rounds.
+        let provider = match parts.dialog.brain().provider {
+            crate::config::DialogProvider::Anthropic => Some("anthropic".to_string()),
+            crate::config::DialogProvider::OpenAi => Some("openai".to_string()),
+            _ => None,
+        };
+        let on_provider = super::settings::Where { provider: provider.as_deref(), ..place };
+        let delivery = settings.delivery(on_provider);
+        let lang = crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text);
+        let made = card::maker(variant).make(card::Input {
+            parts,
+            principal,
+            text: &turn.text,
+            origin: origin.clone(),
+            trip: trip.clone(),
+            events: tool_events,
+            brain: brain.clone(),
+            hands: &phrase.hands,
+            settings,
+            device: &device,
+            lang: &lang,
+            usual: usual.top(&device, settings.card.caps.usual),
+            used: usual.counts(&device),
+            titles: titles.clone(),
+            place: hands.clone(),
+            opened: Some(opened.clone()),
+            delivery,
+            provider: provider.clone(),
+            devices,
+        });
+        record.with(|line| {
+            line.variants.card = super::line::name_of(&made.variant);
+            if let Some(start) = &made.start {
+                let card = line.card.get_or_insert_with(Default::default);
+                card.groups = start.catalog.groups.len() as u32;
+                card.picked = start.picked.clone();
+                card.from = start.from.clone();
             }
-            Some(Err(error)) => {
-                if cancel.is_cancelled() {
+        });
+        let shadow_card = made
+            .start
+            .as_ref()
+            .filter(|_| made.variant == super::settings::CardVariant::All)
+            .map(|start| (start.names(), start.tokens()));
+        // The rounds' policy: live, or in shadow beside today's (rounds.rs).
+        let policy = settings.rounds_policy(place);
+        let limits = super::rounds::Limits::of(settings, place, &phrase.budget);
+        let decisions = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let steered = super::rounds::steer(
+            policy,
+            settings.shadows("rounds"),
+            limits.clone(),
+            expected.clone(),
+            &lang,
+            out,
+            decisions.clone(),
+        );
+        let mut toolbox = made.toolbox;
+        // A turn's later rounds cached too, where the setting says so for this provider.
+        if let Some(toolbox) = toolbox.as_mut() {
+            toolbox.cache_history = settings.card.cache_rounds.at(on_provider, &false);
+        }
+        // The model's own stop: «Чутьё»'s `think` and `agent` take its place.
+        let answering = cancel.child_token();
+        // What stopped the face's round at a tool: «Чутьё»'s answer, read when its stream ends.
+        let stopped: std::sync::Arc<std::sync::Mutex<Option<crate::talk::Beside>>> = Default::default();
+        if let Some(toolbox) = toolbox.as_mut() {
+            toolbox.run = gated(
+                toolbox.run.clone(),
+                parts.talk.clone(),
+                device.clone(),
+                answering.clone(),
+                stopped.clone(),
+                again,
+            );
+        }
+        let actual = if made.variant == super::settings::CardVariant::All {
+            super::settings::Delivery::Append
+        } else {
+            super::more::delivered(delivery, provider.as_deref())
+        };
+        record.with(|line| line.variants.delivery = super::line::name_of(&actual));
+        if policy == super::settings::RoundsPolicy::ByTime {
+            if let Some(toolbox) = toolbox.as_mut() {
+                // No spoken filler of Thinking's own: the door's `wait` takes its place.
+                toolbox.filler = None;
+                toolbox.rounds = Some(toolbox.rounds.unwrap_or(2).max(limits.ceiling));
+                toolbox.budget_ms = Some(limits.limit_ms);
+            }
+        }
+        // Every call of the face with what came of it, for the check of its words at the end (receipts.rs).
+        let receipts = std::sync::Arc::new(super::receipts::Receipts::default());
+        let steer = crate::dialog::Steer {
+            before: steered.before,
+            slow: steered.slow,
+            slow_ms: steered.slow_ms,
+            ..super::receipts::steer(&receipts, record)
+        };
+        let mut phrases =
+            parts.dialog.answer_steered(&key, &turn.text, context.clone(), answering.clone(), toolbox, steer);
+        let mut said: Vec<String> = Vec::new();
+        let mut gated = false;
+        let ended = loop {
+            let next = tokio::select! {
+                _ = cancel.cancelled() => {
                     trip.finish_unclaimed(RequestStatus::Cancelled, None);
                     break Ended { outcome: Outcome::Other, said: said.join(" "), work: None, error: None };
                 }
-                let message: String = parts.secrets.redact(&format!("{error:#}")).chars().take(300).collect();
-                trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
-                tracing::info!(target: "thinking", "an answer on {device} broke off: {message}");
-                let pack = crate::talk::pack::of(parts.talk.lang(&device));
-                out.say(&crate::talk::pack::failed_words(pack, crate::talk::pack::spoken_of(&error).as_deref()));
-                out.end_said(Outcome::Failed, Some(Failure::Error), String::new(), Some(message.clone()));
-                break Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(message) };
+                next = phrases.next() => next,
+            };
+            // A tool of the face waited for «Чутьё», and its answer stopped the round.
+            let at_tool =
+                if answering.is_cancelled() { stopped.lock().unwrap_or_else(|p| p.into_inner()).take() } else { None };
+            match at_tool {
+                Some(crate::talk::Beside::Think) if !again => {
+                    again = true;
+                    waits.abort();
+                    context = smart(parts, &trip, context, station, &turn.text);
+                    continue 'turn;
+                }
+                Some(crate::talk::Beside::Handed { work, said }) => {
+                    break begun_end(parts, &trip, out, turn.voice, said, work)
+                }
+                _ => {}
             }
-            None => {
-                let status = if said.is_empty() { RequestStatus::Silent } else { RequestStatus::Answered };
-                trip.finish_unclaimed(status, None);
-                let work = parts.talk.touched_since(&device, since);
-                let said = said.join(" ");
-                // A work's line («Делаю: … Что-то ещё добавить?») is the layer's question, not the brain's.
-                let (asks, remind) = crate::talk::closing(parts, &device, &said, turn.voice, work.is_none());
-                break end_of_answer(parts, out, said, work, asks, remind);
+            match next {
+                Some(Ok(text)) => {
+                    // One answer to a phrase: the face's first word waits for «Чутьё» (docs/plans/agent-first.md,
+                    // §3).
+                    if !gated {
+                        gated = true;
+                        match first_word_gate(parts, out, &device, turn.voice).await {
+                            crate::talk::Beside::Handed { work, said } => {
+                                answering.cancel();
+                                break begun_end(parts, &trip, out, turn.voice, said, work);
+                            }
+                            // Nothing was said or done yet: the round is dropped, and the face starts again on the smart
+                            // model (once).
+                            crate::talk::Beside::Think if !again => {
+                                answering.cancel();
+                                again = true;
+                                waits.abort();
+                                context = smart(parts, &trip, context, station, &turn.text);
+                                continue 'turn;
+                            }
+                            crate::talk::Beside::Think | crate::talk::Beside::Free => {}
+                        }
+                    }
+                    if said.is_empty() {
+                        speaking(parts, &trip, turn.voice);
+                    }
+                    said.push(text.clone());
+                    trip.answered(&said.join(" "));
+                    out.say(&text);
+                }
+                Some(Err(error)) => {
+                    if cancel.is_cancelled() {
+                        trip.finish_unclaimed(RequestStatus::Cancelled, None);
+                        break Ended { outcome: Outcome::Other, said: said.join(" "), work: None, error: None };
+                    }
+                    let message: String = parts.secrets.redact(&format!("{error:#}")).chars().take(300).collect();
+                    trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
+                    tracing::info!(target: "thinking", "an answer on {device} broke off: {message}");
+                    let pack = crate::talk::pack::of(parts.talk.lang(&device));
+                    out.say(&crate::talk::pack::failed_words(pack, crate::talk::pack::spoken_of(&error).as_deref()));
+                    out.end_said(Outcome::Failed, Some(Failure::Error), String::new(), Some(message.clone()));
+                    break Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(message) };
+                }
+                None => {
+                    // No «done» without a receipt (stage 6 of docs/plans/agent-first-decisions.md): the face's own
+                    // words are checked while they are said, before the request ends — the chat's lines are written
+                    // then. A claim no call backs is taken back right after the answer, once. A turn that handed its
+                    // words to a work (started one, or added to one) is not checked.
+                    if !said.is_empty() && parts.talk.touched_since(&device, since).is_none() {
+                        let answer = said.join(" ");
+                        let check = super::receipts::after(
+                            &receipts,
+                            super::receipts::Answered {
+                                parts,
+                                key: &key,
+                                context: &context,
+                                phrase: &turn.text,
+                                answer: &answer,
+                                shown: &shown,
+                                lang: &lang,
+                                origin: &origin,
+                                live: !settings.shadows(super::receipts::PART),
+                                record,
+                                cancel,
+                            },
+                        );
+                        // Cut while the answer is said: it stands as it was, with nothing after it.
+                        let taken_back = tokio::select! {
+                            _ = cancel.cancelled() => None,
+                            words = check => words,
+                        };
+                        if let Some(words) = taken_back.filter(|_| !cancel.is_cancelled()) {
+                            out.say(&words);
+                            said.push(words.clone());
+                            trip.answered(&said.join(" "));
+                            if let Some(chat) = parts.talk.chat() {
+                                chat.note_correction(&trip.id(), &words);
+                            }
+                        }
+                    }
+                    // A turn never ends in silence (the hand check of 11.12, finding 13): the face that said nothing
+                    // and did nothing the person meets (a device's act, a work) is asked once more, with no tools and
+                    // the turn's receipts, to say what happened; else the pack's failure words are said, as when an
+                    // answer broke off.
+                    let answered_otherwise = out.acted() || parts.talk.touched_since(&device, since).is_some();
+                    if said.is_empty() && !answered_otherwise && !cancel.is_cancelled() {
+                        // Its sentence is the turn's first word: it waits for «Чутьё» as any first word does.
+                        if !gated {
+                            match first_word_gate(parts, out, &device, turn.voice).await {
+                                crate::talk::Beside::Handed { work, said } => {
+                                    break begun_end(parts, &trip, out, turn.voice, said, work);
+                                }
+                                crate::talk::Beside::Think if !again => {
+                                    again = true;
+                                    waits.abort();
+                                    context = smart(parts, &trip, context, station, &turn.text);
+                                    continue 'turn;
+                                }
+                                crate::talk::Beside::Think | crate::talk::Beside::Free => {}
+                            }
+                        }
+                        let unsaid = super::receipts::Unsaid {
+                            parts,
+                            key: &key,
+                            context: &context,
+                            phrase: &turn.text,
+                            lang: &lang,
+                            origin: &origin,
+                            cancel,
+                        };
+                        let words = tokio::select! {
+                            _ = cancel.cancelled() => Err(None),
+                            words = super::receipts::unsaid(&receipts, unsaid) => words,
+                        };
+                        match words {
+                            Ok(words) => {
+                                speaking(parts, &trip, turn.voice);
+                                out.say(&words);
+                                said.push(words);
+                                trip.answered(&said.join(" "));
+                            }
+                            Err(_) if cancel.is_cancelled() => {
+                                trip.finish_unclaimed(RequestStatus::Cancelled, None);
+                                break Ended { outcome: Outcome::Other, said: String::new(), work: None, error: None };
+                            }
+                            Err(spoken) => {
+                                let message = "the answer had no words".to_string();
+                                trip.finish_unclaimed(RequestStatus::Failed, Some(&message));
+                                let pack = crate::talk::pack::of(parts.talk.lang(&device));
+                                out.say(&crate::talk::pack::failed_words(pack, spoken.as_deref()));
+                                out.end_said(
+                                    Outcome::Failed,
+                                    Some(Failure::Error),
+                                    String::new(),
+                                    Some(message.clone()),
+                                );
+                                break Ended {
+                                    outcome: Outcome::Failed,
+                                    said: String::new(),
+                                    work: None,
+                                    error: Some(message),
+                                };
+                            }
+                        }
+                    }
+                    let status = if said.is_empty() { RequestStatus::Silent } else { RequestStatus::Answered };
+                    trip.finish_unclaimed(status, None);
+                    let work = parts.talk.touched_since(&device, since);
+                    let said = said.join(" ");
+                    // A work's line («Делаю: … Что-то ещё добавить?») is the layer's question, not the brain's.
+                    let (asks, remind) = crate::talk::closing(parts, &device, &said, turn.voice, work.is_none());
+                    break end_of_answer(parts, out, said, work, asks, remind);
+                }
             }
+        };
+        waits.abort();
+        // The groups the model opened, on the rounds that opened them.
+        let mut opens = opened.all().into_iter();
+        record.with(|line| {
+            for round in line.rounds.iter_mut().filter(|round| round.calls.iter().any(|call| call == super::card::OPEN))
+            {
+                round.opened = opens.next().unwrap_or_default();
+            }
+        });
+        // The rounds' policy's decisions: live, or what it would have done.
+        let decided = decisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if policy == super::settings::RoundsPolicy::ByTime || settings.shadows("rounds") {
+            let live = policy == super::settings::RoundsPolicy::ByTime;
+            record.with(|line| {
+                line.shadow.push(super::line::Shadow {
+                    part: "rounds".into(),
+                    variant: "by_time".into(),
+                    hit: if live { "live" } else { "shadow" }.into(),
+                    decisions: decided,
+                    ..super::line::Shadow::default()
+                })
+            });
         }
+        // The card in shadow: would it have been enough for what was called?
+        if let Some((tools, tokens)) = shadow_card {
+            record.with(|line| {
+                let shadow = super::shadow::card("card", tokens, tools, line);
+                line.shadow.push(shadow);
+            });
+        }
+        break 'turn ended;
     };
-    waits.abort();
-    // The groups the model opened, on the rounds that opened them.
-    let mut opens = opened.all().into_iter();
-    record.with(|line| {
-        for round in line.rounds.iter_mut().filter(|round| round.calls.iter().any(|call| call == super::card::OPEN)) {
-            round.opened = opens.next().unwrap_or_default();
-        }
-    });
-    // The rounds' policy's decisions: live, or what it would have done.
-    let decided = decisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
-    if policy == super::settings::RoundsPolicy::ByTime || settings.shadows("rounds") {
-        let live = policy == super::settings::RoundsPolicy::ByTime;
-        record.with(|line| {
-            line.shadow.push(super::line::Shadow {
-                part: "rounds".into(),
-                variant: "by_time".into(),
-                hit: if live { "live" } else { "shadow" }.into(),
-                decisions: decided,
-                ..super::line::Shadow::default()
-            })
-        });
-    }
-    // The card in shadow: would it have been enough for what was called?
-    if let Some((tools, tokens)) = shadow_card {
-        record.with(|line| {
-            let shadow = super::shadow::card("card", tokens, tools, line);
-            line.shadow.push(shadow);
-        });
-    }
     tracing::debug!(target: "thinking", "the brain answered on {device} in {} ms", started.elapsed().as_millis());
     ended
 }
 
-/// The end of a turn «Распределитель» asks about: its question in the chat is the answer, with its buttons, so the
-/// chat keeps the phrase and no answer of the turn's own. Aloud, the question's words; while the device's question is
-/// open (a shape's «Делать?», stage 3 of docs/plans/widgets-apps.md) the device listens for «да».
-fn asked_end(parts: &Parts, trip: &RequestHandle, out: &Out, voice: bool, question: String, device: &str) -> Ended {
-    trip.finish_unclaimed(RequestStatus::Answered, None);
-    let said = if voice {
-        out.say(&question);
-        question
-    } else {
-        String::new()
-    };
-    let open = parts.talk.asked.open(device);
-    if voice && open.is_some_and(|asked| asked.kind == crate::talk::asked::Kind::Shape) {
-        let outcome = ask_and_end(out, Some(Why::Question), Expects::YesNo, String::new());
-        return Ended { outcome, said, work: None, error: None };
+/// Thinking's first word waits at the gate. A spoken phrase whose wait passes 1 s gets the
+/// door's `wait` (a short sound or light on a speaker: the phrase was taken, docs/plans/agent-first.md, decision 13).
+async fn first_word_gate(parts: &Parts, out: &Out, device: &str, voice: bool) -> crate::talk::Beside {
+    let gate = parts.talk.beside(device);
+    if !voice {
+        return gate.await;
     }
-    out.end_said(Outcome::Answered, None, String::new(), None);
-    Ended { outcome: Outcome::Answered, said, work: None, error: None }
+    tokio::pin!(gate);
+    match tokio::time::timeout(std::time::Duration::from_millis(1_000), &mut gate).await {
+        Ok(verdict) => verdict,
+        Err(_) => {
+            out.wait(WaitWhy::Model, None, None);
+            gate.await
+        }
+    }
 }
 
-/// The end of a turn whose phrase a command took beside it: its words, if any, are the answer.
-fn took_end(parts: &Parts, trip: &RequestHandle, out: &Out, voice: bool, said: String) -> Ended {
-    if said.is_empty() {
-        trip.finish_unclaimed(RequestStatus::Answered, None);
-        out.end_said(Outcome::Answered, None, String::new(), None);
-        return Ended { outcome: Outcome::Answered, said, work: None, error: None };
+/// The context on the smart model, for `think`: the router's deal says why. The request's step names the model that
+/// answers from now on: the line under the answer and its steps say it, not the fast one that was stopped (the hand
+/// check of 11.12, finding 3).
+fn smart(parts: &Parts, trip: &RequestHandle, context: DialogContext, station: bool, text: &str) -> DialogContext {
+    let brain = crate::talk::Brain::smart_of(parts);
+    trip.step(RequestPhase::Think, Some(brain.by), Some(&brain.what));
+    DialogContext {
+        profile: Some(ModelProfile::Smart),
+        reason: station.then(|| crate::skills::quick_commands::profile_reason(text, ModelProfile::Smart)),
+        ..context
     }
-    speaking(parts, trip, voice);
-    trip.answered(&said);
-    trip.finish_unclaimed(RequestStatus::Answered, None);
-    out.say(&said);
-    end_of_answer(parts, out, said, None, false, None)
 }
 
-/// The end of a turn whose task «Распределитель» gave to an agent beside it: the hand-off's line, and the work's card.
+/// The face's tools behind the one gate (docs/plans/agent-first.md, §3): each call waits for «Чутьё»'s answer on the
+/// phrase. Free (or `think` once on the smart model): it runs. Anything else: it does not run, the round stops, and the turn reads why from `stopped`.
+fn gated(
+    run: crate::dialog::ToolRun,
+    talk: std::sync::Arc<crate::talk::TalkLayer>,
+    device: String,
+    answering: CancellationToken,
+    stopped: std::sync::Arc<std::sync::Mutex<Option<crate::talk::Beside>>>,
+    again: bool,
+) -> crate::dialog::ToolRun {
+    std::sync::Arc::new(move |call, cancel| {
+        let (run, talk, device, answering, stopped) =
+            (run.clone(), talk.clone(), device.clone(), answering.clone(), stopped.clone());
+        Box::pin(async move {
+            match talk.beside(&device).await {
+                crate::talk::Beside::Free => run(call, cancel).await,
+                // Already on the smart model: `think` holds nothing more.
+                crate::talk::Beside::Think if again => run(call, cancel).await,
+                verdict => {
+                    *stopped.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(verdict);
+                    answering.cancel();
+                    Err(anyhow::anyhow!("{}", crate::talk::AGAIN))
+                }
+            }
+        })
+    })
+}
+
+/// The end of a turn whose task the hand-over gave to the home's agent: its line, and the work's card.
 fn begun_end(parts: &Parts, trip: &RequestHandle, out: &Out, voice: bool, given: String, work: String) -> Ended {
     speaking(parts, trip, voice);
     trip.answered(&given);

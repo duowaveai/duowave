@@ -88,8 +88,9 @@ export function clockOf(seconds: number): string {
 }
 
 /**
- * «Таймеры»: имя, сколько осталось крупно, полоса прошедшего. Свои и те, что поставил Яндекс. Отсчёт — от того, когда
- * таймер прозвенит (`endsAt`, по часам шлюза): перечитывание его не сбивает. Копия — как было на её время, без отсчёта.
+ * «Таймеры»: имя, сколько осталось крупно, полоса прошедшего. Свои и те, что поставил Яндекс, и таймеры компьютера,
+ * которые шлюз держит и звенит сам (подпись «на компьютере»). Отсчёт — от того, когда таймер прозвенит (`endsAt`, по
+ * часам шлюза): перечитывание его не сбивает. Копия — как было на её время, без отсчёта.
  */
 export function TimersWidget() {
     const panel = usePanel();
@@ -119,6 +120,7 @@ export function TimersWidget() {
                             <span class="w-text">
                                 {timer.name ? timer.name[0].toUpperCase() + timer.name.slice(1) : tr.stationWidgets.timer}
                                 {timer.paused && <span class="w-cap">{tr.stationWidgets.paused}</span>}
+                                {timer.source === 'computer' && <span class="w-cap">{tr.stationWidgets.onComputer}</span>}
                             </span>
                             <span class="w-num">{clockOf(left)}</span>
                         </div>

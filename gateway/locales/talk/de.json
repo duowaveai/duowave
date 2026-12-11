@@ -1,7 +1,7 @@
 {
   "language": "de",
-  "version": 1,
-  "format": 1,
+  "version": 3,
+  "format": 2,
   "status": "draft",
   "name": "Deevi",
   "description": "Der Sprachassistent von DuoWave. Wie sie spricht, stellen Regulatoren ein: Ironie, Wärme, Detail.",
@@ -24,7 +24,7 @@
     "  kamen aus echten Daten, und die Aktionen haben deine Werkzeuge ausgeführt; kommentiere oder korrigiere frühere",
     "  Antworten nicht, außer der Mensch fragt danach."
   ],
-  "here": "Du bist auf einem Computer: Musik, Radio, Timer, Wecker, Lautstärke und Licht gibt es hier nicht — sage, dass du das auf diesem Computer noch nicht kannst.",
+  "here": "Du bist auf einem Computer: Was es hier gibt und was nicht, steht unten in den Zeilen über dieses Gerät — richte dich nur danach; zu dem, was es hier nicht gibt, sage, dass du das auf diesem Computer noch nicht kannst.",
   "work": {
     "head": "Jetzt (behalte es im Kopf, erzähle es nicht nach, außer du wirst gefragt):",
     "label": "a",
@@ -51,12 +51,12 @@
       "stopped": "gestoppt",
       "failed": "hat nicht geklappt",
       "interrupted": "unterbrochen",
-      "unfinished": "nicht fertig"
+      "unfinished": "nicht fertig",
+      "handback": "schnelle Antwort"
     },
     "desk": "- Eingeschaltete Apps: {list}.",
     "turbo": " — auf dem Turbo",
     "more": "… ({n})",
-    "door": "- Die Werkstatt ist offen.",
     "written": "- Ohne Ton in den Chat geschrieben: „{text}“.",
     "seconds": "{n} s",
     "minutes": "{n} Min",
@@ -75,7 +75,7 @@
     "say": {
       "started": "Ich mache es: {title}. Etwa eine Minute. Soll noch etwas dazu?",
       "started_first": "Ich mache es: {title}. Etwa eine Minute. Du kannst unterwegs Details ergänzen. Soll noch etwas dazu?",
-      "noted": "Ich füge hinzu: {text}.",
+      "noted": "Ich füge es zu „{title}“ hinzu.",
       "extra_what": "Was soll ich hinzufügen?",
       "going_on": "Gut, ich mache weiter.",
       "again": "Ich ändere „{title}“: Version {version}. Ich sage Bescheid, wenn es fertig ist.",
@@ -83,8 +83,6 @@
       "ready": "{title}: fertig.",
       "nothing": "Gerade ist nichts in Arbeit.",
       "stopped": "Gestoppt: {title}.",
-      "door_open": "Die Werkstatt ist offen. Was sollen wir machen?",
-      "door_closed": "Die Werkstatt ist zu.",
       "not_going": "{title}: nicht mehr in Arbeit.",
       "shown": "Im Panel geöffnet.",
       "tile_waits": "Die Kachel wartet auf dem Tisch.",
@@ -124,6 +122,9 @@
       "hosts": " Es wird {hosts} erreichen.",
       "desk_or_fit": " Auf den Tisch oder anprobieren?",
       "theme_or_fit": " Das Theme anwenden oder erst anprobieren?",
+      "can": " Es kann: {what}.",
+      "enable_q": " Einschalten?",
+      "switched_on": "Eingeschaltet.",
       "unfinished_line": "{title}: nicht fertig. Weitermachen?",
       "cut_line": "{title}: die Arbeit wurde abgeschnitten. Weitermachen?",
       "overthought_line": "{title}: nicht fertig. Das Modell hat zu lange nachgedacht und keinen Code geschrieben. Weitermachen?",
@@ -181,8 +182,9 @@
       "task_started": "Begonnen: {title}. Ich sage Bescheid, wenn es fertig ist.",
       "working": "{title}: läuft seit {since}. {step}",
       "waiting_answer": "Ich warte auf die Antwort des Dienstes.",
-      "ready": "{title}: fertig. {summary} Die Details stehen im Panel.",
-      "ready_bare": "{title}: fertig. Die Details stehen im Panel.",
+      "done": "{title}: fertig.",
+      "done_plain": "Fertig.",
+      "in_panel": "Die Details stehen im Panel.",
       "failed": "{title}: es hat nicht geklappt — {why}. Die Details stehen im Panel.",
       "more_q": "Soll ich mehr erzählen?",
       "no_more": "Mehr gibt es nicht zu erzählen: alles steht im Panel.",
@@ -284,7 +286,6 @@
       "which_folder": "In welchem Ordner: {folders}?",
       "no_folder": "Einen Ordner „{name}“ gibt es nicht. Es gibt: {folders}.",
       "no_agent": "Einen Agenten „{name}“ gibt es nicht. Es gibt: {agents}.",
-      "cues": ["ordner", "repo"],
       "untitled": "Arbeit",
       "commits": ["commit"],
       "then": ["dann", "danach"],
@@ -306,25 +307,6 @@
       "stop": [
         "^(?:stopp|stoppe|mach nicht|mach keine|lass das) (?:(?:das |die |den )?)(?P<thing>.+)$",
         "^(?:brich|beende) (?:(?:das |die |den )?)(?P<thing>.+?)(?: ab)?$"
-      ],
-      "door_open": ["^(?:werkstatt|öffne die werkstatt|offne die werkstatt|auf zur werkstatt|in die werkstatt)$"],
-      "door_close": ["^(?:aus der werkstatt|verlasse die werkstatt|schließe die werkstatt|schliesse die werkstatt|werkstatt zu)$"],
-      "door_open_any": {
-        "all": [
-          ["öffn", "offn", "auf", "start", "geh", "betritt", "rein"],
-          ["werkstatt"]
-        ],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [
-          ["verlass", "raus", "schließ", "schliess", "schließ", "beend", "stop", "fertig", "weg"],
-          ["werkstatt"]
-        ],
-        "extra": 2
-      },
-      "start": [
-        "^(?:mach|erstell|baue|bau|zeichne|schreib|schreibe) (?:mir |uns )?(?:ein |eine |einen )?(?:neues |neue |neuer |neuen )?(?P<what>widget|skill|plugin|spiel|quiz|theme)(?: (?P<ask>.+))?$"
       ],
       "things": [
         ["widget", 0],
@@ -447,17 +429,7 @@
         "^(?:hör auf zu beobachten|hoer auf zu beobachten|beobachte nicht) (?P<thing>.+)$",
         "^(?:beobachte|folge) (?P<thing>.+?) nicht$"
       ],
-      "learn": ["^(?:merk dir|merke dir)(?: dass)? (?P<words>.+?) (?:heißt|heisst|bedeutet) (?P<what>.+)$"],
-      "hand_work": [
-        "^(?:übergib|uebergib|gib|reich) (?:diese |die |meine )?(?:arbeit )?(?:(?:an|zu) )?(?P<to>.+)$",
-        "^(?:übergib|uebergib|gib) (?:diese|das|es) an (?P<to>.+)$",
-        "^lass (?P<to>.+?) (?:weitermachen|übernehmen|uebernehmen|fertigmachen|fortfahren|weiterführen|weiterfuehren)(?: (?:es|diese arbeit|die arbeit))?$"
-      ],
-      "go_on": [
-        "^(?:mach weiter|setze fort|mache fertig|fortsetzen)(?: mit)? (?:der gestrigen|der letzten|meiner letzten|der vorherigen|dieser) arbeit$",
-        "^(?:mach weiter|setze fort|mache fertig)(?: mit)? der arbeit von gestern$",
-        "^(?:setze|mache|mach) die arbeit von gestern fort$"
-      ]
+      "learn": ["^(?:merk dir|merke dir)(?: dass)? (?P<words>.+?) (?:heißt|heisst|bedeutet) (?P<what>.+)$"]
     },
     "system": {
       "now_outside": "anderswo gestartet",
@@ -480,6 +452,12 @@
       "no_place": "{system} hat kein Projekt für den Ordner „{folder}“.",
       "add_or_new": "Zu „{title}“ hinzufügen oder ein neues starten?",
       "given": "An {system} gegeben: „{title}“. Ich sage Bescheid, wenn es fertig ist.",
+      "handed": "Ich gebe das an den Agenten weiter.",
+      "handed_away": "Der Hauptagent ist gerade nicht erreichbar. Ich gebe das an den einfachen Agenten weiter.",
+      "handed_at": "Ich gebe das {when} an den Agenten weiter.",
+      "starts_at": "Beginnt {when}",
+      "quick": "Die Person hat bei {label} „Schnell antworten“ gedrückt: Beantworte diesen Satz hier selbst, kurz und ohne den Agenten; starte in diesem Zug keine Arbeit.",
+      "handback": "Die Antwort kommt hier, ohne den Agenten.",
       "follows": "An {system} für „{title}“ weitergegeben. Ich sage Bescheid, wenn es antwortet.",
       "agent_to": "an den Agenten",
       "agent_admin_only": "Nur der Admin des Hauses kann einem Agenten etwas geben.",
@@ -542,16 +520,7 @@
       "lessons": "Was wir über diesen Ordner wissen:"
     },
     "build": {
-      "started": "„{title}“: {builder} baut es. Ich sage Bescheid, wenn es fertig ist.",
-      "busy": "{builder}: alle Plätze sind belegt. „{title}“ beginnt nach „{after}“.",
-      "later": "{builder} kann gerade nicht bauen. „{title}“ beginnt, sobald es geht.",
-      "gone": "{builder} ist nicht mehr verbunden. Wer baut, wird jetzt automatisch gewählt.",
-      "handed": "„{title}“ baut jetzt {builder}.",
-      "same": "„{title}“ baut schon {builder}.",
-      "no_builder": "{name} baut nicht in der Werkstatt.",
-      "updated": "„{title}“: die neue Version ist schon auf dem Tisch.",
-      "workshop_names": ["werkstatt", "die werkstatt", "der werkstatt"],
-      "workshop_to": "die Werkstatt"
+      "updated": "„{title}“: die neue Version ist schon auf dem Tisch."
     }
   },
   "store": {
@@ -697,14 +666,9 @@
     "work.rules.desk": ["auf den tisch", "stell das spanische auf den tisch"],
     "work.rules.details": ["mehr details", "was hast du gemacht"],
     "work.rules.stop": ["brich das widget ab", "stoppe das spiel"],
-    "work.rules.door_open": ["werkstatt", "öffne die werkstatt"],
-    "work.rules.door_close": ["aus der werkstatt", "schließe die werkstatt"],
-    "work.rules.start": ["mach ein widget mit einer uhr", "erstell ein neues spiel über das weltall"],
     "work.rules.watch": ["beobachte dieses", "sag bescheid wenn es fertig ist"],
     "work.rules.unwatch": ["hör auf zu beobachten", "beobachte das spanische nicht"],
     "work.rules.learn": ["merk dir schau nach heißt wie geht es"],
-    "work.rules.hand_work": ["übergib diese arbeit codex", "lass claude weitermachen"],
-    "work.rules.go_on": ["mach weiter mit der gestrigen arbeit", "setze die arbeit von gestern fort"],
     "work.rules.answers.yes": ["ja", "stell es auf den tisch"],
     "work.rules.answers.fit": ["probier es an", "zeig mir"],
     "work.rules.answers.no": ["nein", "später"],

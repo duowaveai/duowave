@@ -40,6 +40,7 @@ const en: Translation<typeof ru> = {
     // Why it waits
     waitBusy: 'queue: others go on now',
     waitBusyAhead: (n: number) => `queue: others go on now, ${n} ahead`,
+    waitDue: (time: string) => `starts at ${time}: as asked`,
     waitSoon: (time: string) => `starts at ${time}: a new work by voice can start once in two minutes`,
     waitDay: 'enough for today: ten new by voice a day',
     waitNext: 'starts now',
@@ -62,19 +63,9 @@ const en: Translation<typeof ru> = {
     endFailed: 'failed',
     endStopped: 'stopped',
     endInterrupted: 'interrupted',
-    // Answers to a question: the same as by voice
-    answerDesk: 'On the desk',
-    answerEnable: 'Turn on',
-    answerFit: 'Try on',
-    answerPark: 'To drafts',
-    answerLater: 'Not now',
-    answerGoOn: 'Go on',
-    answerDetails: 'Details',
-    answerApply: 'Apply',
-    answerDelete: 'Delete',
-    answerKeep: 'Keep',
-    answerNoNeed: 'No need',
-    answerAloud: 'This question is answered by voice.',
+    // «Ответить быстро»: the agent is let go and the face answers the phrase itself — not a stop (hand check 11.12, 15).
+    endHandback: 'quick answer',
+    // What the hub said to an answer; the answers themselves are its card's (cards/answers.tsx)
     answered: (said: string) => said,
     saidAbout: (title: string, said: string) => `${title}: ${said.charAt(0).toLowerCase()}${said.slice(1)}`,
     // One work
@@ -308,11 +299,6 @@ const en: Translation<typeof ru> = {
     newWorkStart: 'Start',
     giveAgentTask: 'What should it do?',
     giveAgentSend: 'Assign',
-    // The limit's question and «Go on»
-    answerWait: 'Wait',
-    answerAddBudget: 'Add more',
-    answerAllow: 'Allow',
-    answerDeny: "Don't allow",
     // Work systems (docs/plans/work-systems.md, stage 4)
     assignAll: 'All works',
     assignPlaces: 'Works in its projects',
@@ -337,17 +323,13 @@ const en: Translation<typeof ru> = {
         'A set decides which model the agent does a work on. “Economy” spends less, “Quality” takes the best model. A folder and a phrase (“do it cheaper”) choose a set for their works.',
     setsDefault: "The home's set",
     folderSet: "The folder's model set",
-    answerSwitch: (title: string) => `Switch to “${title}”`,
     // How our system does a work (stage 6)
     wayLabel: 'How to do it',
     wayAtOnce: 'At once',
     wayReview: 'With a review',
     wayPlan: 'With a plan',
-    answerDoPlan: 'Do it by the plan',
-    answerHand: (title: string) => `Hand it to ${title}`,
-    answerStop: 'Stop',
     goOn: 'Go on',
-    openIn: (system: string) => `Open in ${system}`,
+    openIn: (system: string) => `Open in “${system}”`,
     // “Hand over…” (docs/plans/course-and-lessons.md, section 3)
     hand: 'Hand over…',
     handTitle: 'Who to hand the work to',

@@ -7,7 +7,7 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Offset, TimeZone, Timelike
 use chrono_tz::Tz;
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 
 use crate::ear::command::new_timer_id;
 use crate::ear::state::{DeviceState, StationAlarm};
@@ -228,7 +228,20 @@ impl AlarmsSkill {
                     })
                     .collect();
                 let list = if alarms.len() > 1 { "alarms.list_many" } else { "alarms.list_one" };
-                Outcome::speech(commands::say(language, list, &[("items", &items.join(", "))]))
+                // Its card: an alarm a row (docs/plans/landing-chat-tasks.md §4.3).
+                let rows: Vec<Value> = alarms
+                    .iter()
+                    .take(20)
+                    .map(|alarm| {
+                        let time = say_alarm(language, alarm.hours, alarm.minutes, alarm.date, context.now, timezone);
+                        json!({ "text": time })
+                    })
+                    .collect();
+                let card = json!({ "rows": rows });
+                Outcome {
+                    card: Some(card),
+                    ..Outcome::speech(commands::say(language, list, &[("items", &items.join(", "))]))
+                }
             }
             "stop" => Outcome::commands(vec![Command::AlarmStop]),
             "snooze" => self.snooze(device, state, context.now, timezone, language),
@@ -321,7 +334,12 @@ impl AlarmsSkill {
             edit_timestamp: None,
         });
         let time = say_time(language, hours, minutes, !later);
-        Ok(Outcome::said(commands::say(language, "alarms.set", &[("time", &time)]), vec![directive]))
+        let said = commands::say(language, "alarms.set", &[("time", &time)]);
+        // Its card: the time large, the answer under it (docs/plans/landing-chat-tasks.md §4.3). Not `clocks`: those
+        // tick the time of a city now, and an alarm is a time to come.
+        let cap: String = said.trim_end_matches('.').chars().take(120).collect();
+        let card = json!({ "big": format!("{hours}:{minutes:02}"), "cap": cap });
+        Ok(Outcome { card: Some(card), ..Outcome::said(said, vec![directive]) })
     }
 
     /// Ours still to ring, or ringing.
@@ -410,8 +428,10 @@ mod tests {
         assert_eq!((alarm.hours, alarm.minutes, alarm.seconds), (7, 30, 0));
         assert_eq!((alarm.timezone.as_str(), alarm.offset_seconds), ("Asia/Dubai", 14400));
         assert_eq!(alarm.date, Some(CalendarDate { year: 2026, month: 11, day: 2 }));
+        assert_eq!(outcome.card, Some(json!({ "big": "7:30", "cap": "Будильник на 7:30 завтра" })));
         let status = skill.execute(&intent("status", json!({})), &now).await.unwrap();
         assert_eq!(status.speech.as_deref(), Some("Будильник на 7:30 завтра."));
+        assert_eq!(status.card, Some(json!({ "rows": [{ "text": "7:30 завтра" }] })));
     }
 
     // With the alarms the station lists (relay journal, 02.11).

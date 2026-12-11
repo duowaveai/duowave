@@ -38,6 +38,7 @@ const en: Translation<typeof ru> = {
         memory: { title: 'Memory', lead: 'What DuoWave remembers about you and the home.' },
         agent: { title: 'Agent', lead: 'Does works on its own: searches, reads, writes.' },
         connections: { title: 'Connections', lead: 'Services and programs DuoWave may use.' },
+        sense: { title: 'Sense', lead: 'Decides whether to answer itself or give the task to the agent, and learns from your corrections.' },
         devices: { title: 'Devices', lead: 'What there is in the home and what each one does.' },
         access: { title: 'People and access', lead: 'Who signs in to the panel and what they may do.' },
         look: { title: 'Appearance', lead: 'Theme, language and the desk.' },

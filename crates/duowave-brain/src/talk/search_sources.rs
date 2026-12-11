@@ -16,7 +16,7 @@ use super::layer::TalkLayer;
 use super::works::Work;
 use crate::core::identity::permissions::use_of;
 use crate::dialog::connectors::{
-    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ToolContext, ToolContribution, ToolRun,
+    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, LineUse, Mark, ToolContext, ToolContribution, ToolRun,
 };
 use crate::dialog::llm::LlmTool;
 use crate::search::{index, Found, Query, Row, Search, SearchSource, Seeker, HOUSEHOLD, LIMIT_MAX};
@@ -399,6 +399,9 @@ impl Connector for SearchConnector {
 
 fn contribution(tool: LlmTool, run: ToolRun) -> ToolContribution {
     ToolContribution {
+        // The home line gives the search to agents by `agent.search`, with the key's own view (docs/plans/agent-first.md,
+        // §7): both tools only read.
+        line: Some(LineUse { grant: crate::core::identity::permissions::AGENT_SEARCH, mark: Mark::Read }),
         app: None,
         tool,
         // The home's past is what the home remembers: the memory's right (a guest at a speaker has none).

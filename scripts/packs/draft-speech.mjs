@@ -54,9 +54,8 @@ for a language whose words agree with a noun; a language without that: one pair 
     sense: `«Чутьё»'s words, the sense that judges a phrase: short answers, the words a phrase hangs on when it is not
 finished, the words of «wait», the words that close the conversation window. Lists of words and phrases as people say
 them, lower case.`,
-    thinking: `Thinking's words: the phrases that say «not that», the groups of words that pick the tools, yes and no.
-Lists of words and phrases as people say them, lower case; a group's words may be word starts where the language
-changes its endings.`,
+    thinking: `Thinking's words: the phrases that say «not that», yes and no, what the hands say. Lists of words and
+phrases as people say them, lower case.`,
 };
 
 const args = process.argv.slice(2);

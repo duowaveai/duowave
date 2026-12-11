@@ -203,6 +203,26 @@ fn add_file(files: &mut Vec<String>, file: &str) {
     }
 }
 
+/// The files changed between `base` and `head` with their lines added and taken away (`git diff --numstat`): a binary
+/// file counts 0 and 0. Empty when nothing is known.
+pub fn changed_counts(dir: &Path, base: &str, head: &str) -> Vec<(String, u32, u32)> {
+    git_now(dir, &["diff", "--numstat", &format!("{base}..{head}")])
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(3, '\t');
+            let added = fields.next()?.parse().unwrap_or(0);
+            let taken = fields.next()?.parse().unwrap_or(0);
+            let file = fields.next()?.trim().trim_matches('"');
+            (!file.is_empty()).then(|| (file.to_string(), added, taken))
+        })
+        .collect()
+}
+
+/// Whether the folder's repository has a remote to send a branch to.
+pub fn has_remote(dir: &Path) -> bool {
+    !git_now(dir, &["remote"]).trim().is_empty()
+}
+
 /// `git` in `dir`, waited for here: what it printed, or nothing when it failed.
 fn git_now(dir: &Path, args: &[&str]) -> String {
     let output = std::process::Command::new("git")

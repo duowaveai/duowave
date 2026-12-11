@@ -514,7 +514,10 @@
       "resumed": "Ipinagpapatuloy.",
       "not_set": "Walang naka-set na timer.",
       "left": "{duration} na natitira.",
-      "left_paused": "Naka-pause ang timer na may {duration} na natitira."
+      "left_paused": "Naka-pause ang timer na may {duration} na natitira.",
+      "none_named": "Walang timer na «{name}».",
+      "rang": "Timer na {duration}: tapos na ang oras.",
+      "rang_named": "Timer na «{name}»: tapos na ang oras."
     },
     "games": {
       "no_model": "Hindi pa gumagana ang mga laro: walang modelo.",

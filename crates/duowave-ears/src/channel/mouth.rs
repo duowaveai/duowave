@@ -235,6 +235,35 @@ pub mod tones {
     pub fn heard(volume: u8) -> Sound {
         at(Tone::Stop, volume)
     }
+
+    /// «Не мне»: the open window heard a phrase that was not said to the home (talk/window.rs) — a short sound, not
+    /// silence, so the person knows it was heard and let go.
+    pub fn let_go(volume: u8) -> Sound {
+        at(Tone::Nothing, volume)
+    }
+
+    /// How much higher a timer's strikes are than «слушаю»: a fifth.
+    const RING_HIGHER: f64 = 1.5;
+    /// One strike of a timer's ring, and the pause after it, in ms.
+    const RING_STRIKE_MS: u64 = 220;
+    const RING_GAP_MS: u64 = 90;
+    /// Strikes in one ring.
+    const RING_STRIKES: usize = 3;
+
+    /// A timer rings (stage 6 of docs/plans/agent-first-decisions.md): three quick strikes of the marimba a fifth
+    /// above «слушаю», apart from every talk sound; the channel plays it again and again until the timer stops.
+    pub fn ring(volume: u8) -> Sound {
+        let strike =
+            marimba(Tone::Start).higher(RING_HIGHER).cut(RING_STRIKE_MS).at(f32::from(volume.min(100)) / 100.0);
+        let gap = vec![0.0; (u64::from(strike.rate) * RING_GAP_MS / 1000) as usize];
+        let mut samples = Vec::new();
+        for _ in 0..RING_STRIKES {
+            samples.extend_from_slice(&strike.samples);
+            samples.extend_from_slice(&gap);
+        }
+        let clip = duowave_dictation::sounds::Clip { samples, rate: strike.rate };
+        Sound { samples: clip.pcm(), rate: clip.rate }
+    }
 }
 
 /// A sound played and forgotten: the tones go on while the channel goes on.
@@ -258,6 +287,10 @@ mod tests {
         assert!(peak(&listen) > 10_000, "listen {}", peak(&listen));
         let half = peak(&tones::listen(50));
         assert!(half.abs_diff(peak(&listen) / 2) <= 1, "half {half}");
+        // A timer's ring: three short strikes, under a second, at the volume asked.
+        let ring = tones::ring(100);
+        assert_eq!((ring.rate, ring.ms()), (44_100, 930));
+        assert!(peak(&ring) > 5_000 && peak(&tones::ring(0)) == 0, "ring {}", peak(&ring));
         assert_eq!(peak(&tones::listen(0)), 0);
         assert_eq!(tones::listen(250), listen, "no louder than as made");
         // After the ear's quiet stretch the marimba is down to its tail.

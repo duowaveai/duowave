@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dialog::{RequestParts, Seen, Steer};
+use crate::dialog::{RequestParts, Seen};
 
 /// The line's version.
 pub const V: u32 = 1;
@@ -98,6 +98,25 @@ pub struct Round {
     /// The last round: words only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub words: bool,
+    /// Its calls with what came of each (stage 6 of docs/plans/agent-first-decisions.md), in the calls' order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub receipts: Vec<Receipt>,
+}
+
+/// A call's receipt: it went through, or how not — `error`, `refused` (it did nothing), `not_run`. No words of the
+/// call: the journal's row has the phrase, the course has the rest.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Receipt {
+    pub call: String,
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+impl Receipt {
+    pub fn of(called: &crate::dialog::Called) -> Receipt {
+        Receipt { call: called.name.clone(), ok: called.failed.is_none(), why: called.failed.map(str::to_string) }
+    }
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -124,6 +143,7 @@ impl Round {
             opened,
             tools: seen.parts.offered,
             words: seen.words,
+            receipts: Vec::new(),
         }
     }
 }
@@ -163,6 +183,9 @@ pub struct Shadow {
     /// The policy's decisions, in shadow.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub decisions: Vec<String>,
+    /// What the part's own step took (the check of receipts).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ms: u64,
 }
 
 /// An answer of «Чутьё» this turn, as Thinking got it.
@@ -248,10 +271,13 @@ impl Record {
         });
     }
 
-    /// The rounds' watcher that keeps this line.
-    pub fn steer(&self) -> Steer {
-        let record = self.clone();
-        Steer { seen: Some(Arc::new(move |seen: &Seen| record.seen(seen))), ..Steer::default() }
+    /// A round's calls ran: their receipts on the round they were called in, the last one seen.
+    pub fn ran(&self, called: &[crate::dialog::Called]) {
+        self.with(|line| {
+            if let Some(round) = line.rounds.last_mut() {
+                round.receipts.extend(called.iter().map(Receipt::of));
+            }
+        });
     }
 }
 
@@ -306,8 +332,12 @@ mod tests {
                 input: 3900,
                 out: 42,
                 cache_read: 3600,
-                calls: vec!["get_weather".into()],
+                calls: vec!["get_weather".into(), "set_alarm".into()],
                 tools: 31,
+                receipts: vec![
+                    Receipt { call: "get_weather".into(), ok: true, why: None },
+                    Receipt { call: "set_alarm".into(), ok: false, why: Some("refused".into()) },
+                ],
                 ..Round::default()
             }],
             first_word_ms: Some(1450),
@@ -320,6 +350,8 @@ mod tests {
         let written = serde_json::to_value(&line).unwrap();
         assert_eq!(written["agent"]["as"], "alice");
         assert_eq!(written["rounds"][0]["in"], 3900);
+        assert_eq!(written["rounds"][0]["receipts"][0], json!({"call": "get_weather", "ok": true}));
+        assert_eq!(written["rounds"][0]["receipts"][1], json!({"call": "set_alarm", "ok": false, "why": "refused"}));
         assert_eq!(written["next"]["what"], "quiet");
         assert!(written.get("fast").is_none() && written.get("shadow").is_none(), "{written}");
         assert_eq!(serde_json::from_value::<Line>(written).unwrap(), line);

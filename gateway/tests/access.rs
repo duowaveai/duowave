@@ -455,7 +455,11 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
     let tools = rpc(&agent, 2, "tools/list", json!({})).await;
     let names: Vec<&str> =
         tools["result"]["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["say", "ask_yes_no", "notify", "desk_card", "task_step", "show_card", "ask_choice"]);
+    // agent.desk also opens the desks' list of the home line; changing a desk is a taking agent's (agent.screen).
+    assert_eq!(
+        names,
+        ["say", "ask_yes_no", "notify", "desk_card", "task_step", "task_plan", "show_card", "ask_choice", "desks_list"]
+    );
     let card = json!({"name": "desk_card", "arguments": {"task": "t-1", "title": "Билеты в Казань", "line": "цены"}});
     let shown = rpc(&agent, 3, "tools/call", card).await;
     assert_eq!(
@@ -579,4 +583,91 @@ async fn without_the_apps_key_there_is_no_window_and_the_sign_in_takes_json_only
     assert_eq!(state["configured"], false, "nobody was made");
     let login = gateway.post("/api/v1/auth/login").header("content-type", "text/plain").body(r#"{"password":"x"}"#);
     assert_eq!(status(login).await, StatusCode::UNSUPPORTED_MEDIA_TYPE);
+}
+
+/// The stage's hand check of 11.12 (docs/reviews/2026-12-11-stage-hand-check.md, finding 9): «Сейчас» needed the right
+/// to use the apps, so a person who may answer a work's question without it saw no answers. Now each person reads what
+/// they may see and answer: a member who leads a project, without the right to the apps, reads its work's question with
+/// its answers and answers it; a member with no claim on it reads nothing of it and taps nothing; the admin reads all.
+#[tokio::test]
+async fn the_feed_gives_each_person_the_works_they_may_see_and_answer() {
+    use duowave::core::identity::principal::household_principal;
+    use duowave::core::identity::roles::Role;
+    use duowave::talk::asked::Kind;
+    use duowave::talk::threads::{set_field, Field};
+    use duowave::talk::works::{NewWork, Question, WorkResult, WorkState};
+    use duowave::talk::{Activator, Origin};
+
+    let gateway = Gateway::start(ENV).await;
+    let admin = setup(&gateway, "admin-password-1").await;
+    let mut tokens = Vec::new();
+    for (name, password, deny) in
+        [("Лена", "lena-password", json!(["use:plugins"])), ("Олег", "oleg-password", json!([]))]
+    {
+        let person = json!({ "name": name, "password": password, "role": "member" });
+        assert_eq!(status(gateway.post("/api/v1/users").signed(&admin).json(&person)).await, StatusCode::CREATED);
+        let id = person_id(&gateway, &admin, name).await;
+        let change = json!({ "restrictions": { "deny": deny } });
+        assert_eq!(
+            status(gateway.patch(&format!("/api/v1/users/{id}")).signed(&admin).json(&change)).await,
+            StatusCode::OK
+        );
+        let login = gateway.post("/api/v1/auth/login").json(&json!({ "name": name, "password": password }));
+        tokens.push((id, message(login, StatusCode::OK).await["token"].as_str().unwrap().to_string()));
+    }
+    let [(lena_id, lena), (_, oleg)] = <[(String, String); 2]>::try_from(tokens).unwrap();
+    // A project of the home led by Лена, and a work in it that asks once it ended; another outside any project.
+    let chat = &gateway.app.chat;
+    let cafe = chat.create_project(&household_principal(Role::Admin, None), "Кофейня").unwrap().id;
+    set_field(chat.db(), &cafe, &Field::Leader(Some(format!("person:{lena_id}")))).unwrap();
+    let asking = |thread: Option<&str>| {
+        let works = gateway.app.talk.works();
+        let work = works.create(NewWork {
+            kind: duowave::talk::works::SYSTEM,
+            face: None,
+            executor: "system".into(),
+            target: None,
+            title: "Курс биткоина".into(),
+            brief: "Проверь курс биткоина".into(),
+            origin: Origin::computer(Activator::Text).in_thread(thread.map(str::to_string)),
+            again: false,
+        });
+        let question = Question::new("Курс биткоина: готово. Рассказать подробнее?".into(), u64::MAX, Kind::More);
+        let result = WorkResult { line: question.text.clone(), ..WorkResult::default() };
+        works
+            .update(&work.id, |work| {
+                work.state = WorkState::Ready;
+                work.result = Some(result);
+                work.question = Some(question);
+            })
+            .unwrap()
+            .id
+    };
+    let led = asking(Some(&cafe));
+    let anyones = asking(None);
+    let cards = |token: &str| {
+        let request = gateway.get("/api/v1/client/now").signed(token);
+        async move {
+            let now = message(request, StatusCode::OK).await;
+            let sections = now["sections"].as_array().cloned().unwrap_or_default();
+            sections.iter().flat_map(|section| section["cards"].as_array().cloned().unwrap_or_default()).collect()
+        }
+    };
+    let ids = |cards: &[Value]| cards.iter().map(|card| card["from"]["id"].as_str().unwrap().to_string()).collect();
+
+    let lenas: Vec<Value> = cards(&lena).await;
+    assert_eq!(ids(&lenas), vec![led.clone()], "her project's work; not one that needs the apps: {lenas:?}");
+    let answers: Vec<&str> =
+        lenas[0]["card"]["buttons"].as_array().unwrap().iter().filter_map(|button| button["text"].as_str()).collect();
+    assert_eq!(answers, ["Подробнее", "Не надо"]);
+    let tap = json!({ "card": format!("work:{led}"), "tap": "answer", "with": { "answer": "no" } });
+    assert_eq!(status(gateway.post("/api/v1/client/tap").signed(&oleg).json(&tap)).await, StatusCode::NOT_FOUND);
+    let said = message(gateway.post("/api/v1/client/tap").signed(&lena).json(&tap), StatusCode::OK).await;
+    assert!(said["said"].as_str().is_some_and(|said| !said.is_empty()), "{said}");
+
+    let olegs: Vec<Value> = cards(&oleg).await;
+    assert_eq!(ids(&olegs), vec![anyones.clone()], "no claim on the project's work: {olegs:?}");
+    let all: Vec<String> = ids(&cards(&admin).await);
+    assert!(all.contains(&led) && all.contains(&anyones), "the admin reads all: {all:?}");
+    gateway.stop().await;
 }

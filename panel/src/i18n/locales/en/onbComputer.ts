@@ -91,7 +91,7 @@ const en: Translation<typeof ru> = {
         found: 'Installed on this computer.',
         connect: 'Connect',
         connected: 'Connected',
-        ask: (title: string) => `What should ${title} take on?`,
+        ask: (title: string) => `What should “${title}” take on?`,
         other: 'Another tool',
         otherSub: 'An agent from the catalog or an MCP server by its address.',
         add: 'Add',

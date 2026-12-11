@@ -969,7 +969,7 @@ pub fn code_allowed(entry: &Entry, signed: bool) -> bool {
 fn signed_kind_allowed(entry: &Entry, signed: bool) -> bool {
     match entry.kind {
         PackageKind::Plugin | PackageKind::App => code_allowed(entry, signed),
-        PackageKind::Agent | PackageKind::Recipes => signed && entry.extra.is_none(),
+        PackageKind::Agent | PackageKind::Recipes | PackageKind::Skill => signed && entry.extra.is_none(),
         _ => true,
     }
 }
@@ -2843,17 +2843,33 @@ impl PackageCatalog {
                 )));
             }
         }
+        // A skill is read by every agent of the home as its instructions: one that is not whole is not kept.
+        if placed.kind == PackageKind::Skill {
+            if let Err(why) = crate::agent_skills::check_package(&placed.dir) {
+                tracing::warn!(target: "plugins", "{id} {version} from the catalog: the skill does not pass: {why}");
+                let _ = std::fs::remove_dir_all(&placed.dir);
+                self.host.rescan();
+                return Err(ApiError::bad_request(crate::tr!(
+                    "Не установлено: скилл не прошёл проверку: {why}.",
+                    why = why
+                )));
+            }
+        }
         // Vouched for: the feed says so (an extra one's only when the main allows), and code only from a signed main.
         // Noted before the history: on the station a catalog's version is kept there without its big files.
         let signed = match entry.kind {
-            PackageKind::Agent | PackageKind::Recipes => signed && entry.extra.is_none(),
+            PackageKind::Agent | PackageKind::Recipes | PackageKind::Skill => signed && entry.extra.is_none(),
             _ => code_allowed(&entry, signed),
         };
         let vouched = entry.verified
             && (signed
                 || !matches!(
                     entry.kind,
-                    PackageKind::Plugin | PackageKind::App | PackageKind::Agent | PackageKind::Recipes
+                    PackageKind::Plugin
+                        | PackageKind::App
+                        | PackageKind::Agent
+                        | PackageKind::Recipes
+                        | PackageKind::Skill
                 ));
         // A built-in keeps its source: a newer version of it from the catalog does not make it removable, and no feed
         // hides it.

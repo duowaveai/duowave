@@ -182,6 +182,10 @@ pub struct Made {
     /// сейчас спит…», docs/plans/turbo-devices.md).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// The agent-first way (docs/plans/agent-first.md, stage 4): no draft began here, the task went to the home's
+    /// agent. The line to show: «Передаю агенту.»
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub handed: Option<String>,
 }
 
 /// The title until the agent gives its own: what was asked, from a capital, up to some 40 letters.
@@ -207,20 +211,23 @@ fn title_of(face: Face, ask: &str) -> String {
     chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-/// What the agent is told besides the skill when it works in the background (docs/plugins/skill/SKILL.md, «Работа в
-/// фоне»): its last words go on the tile and to «подробнее»; «Готово» itself is the gateway's line
-/// (docs/plans/audio-interface.md, «Честное «Готово»»).
-pub const BACKGROUND_RULES: &str = "## Работа в фоне
+/// What the agent is told besides the skill when it works in the background (docs/plugins/skill/SKILL.md, «Working in
+/// the background»): its last words go on the tile and to «подробнее»; «Готово» itself is the gateway's line
+/// (docs/plans/audio-interface.md, «Честное «Готово»»). In English, as all DuoWave's rules for agents (finding 29 of
+/// the hand check of 09.12).
+pub const BACKGROUND_RULES: &str = "## Working in the background
 
-Ты работаешь в фоне: человек попросил и занят своим, по ходу он не отвечает. Не задавай вопросов по ходу: чего не \
-хватает — реши разумно сам. Когда закончишь, скажи одной-двумя короткими фразами, что сделал и что решил сам; вопрос, \
-если без него никак, — один и в самом конце. Без списков, кода, разметки и ссылок: последние слова покажет плитка и \
-скажет колонка по слову «подробнее»; «Готово» шлюз скажет сам, после своей проверки. По ходу могут прийти слова \
-человека «Вдогонку: …» — это дополнение к этой же работе: учти их в ней, заново не начинай. Ставить сам не пытайся: на \
-стол ставит человек — нажатием или своим «да». Ходит в сеть — сразу напиши пример \
-(examples.json) и проверь run_function с example: true: до «да» плитка показывает пример. Виджет стола — карточка \
-(contributes.panel.cards): данные из деталей пульта отдаёт её функция в backend.js, рисует пульт (docs: cards). \
-Своё окошко (panel.js) — только когда карточки мало: своё рисование, игра, клавиши на экране, MIDI, звук, движение.";
+You work in the background: the person asked and is busy with their own things; they do not answer on the way. Ask \
+no questions on the way: decide what is missing sensibly yourself. When you finish, say in one or two short sentences \
+what you did and what you decided yourself; a question, if there is no way without one, only one and at the very \
+end. No lists, code, markup or links: the tile shows your last words, and the speaker says them on «подробнее» \
+(\"more\"); the gateway says «Готово» (\"Done\") itself, after its own check. Words of the person may come on the way \
+as «Вдогонку: …» (\"Also: …\"): they add to this same work, so take them into it and do not start over. Do not try to \
+install it yourself: the person puts it on the desk, by a tap or their «да» (\"yes\"). If it goes to the network, \
+write an example at once (examples.json) and check run_function with example: true: until the «да» the tile shows the \
+example. A desk's widget is a card (contributes.panel.cards): its function in backend.js gives the data of the \
+panel's parts, and the panel draws it (docs: cards). A window of its own (panel.js) only when a card is not enough: \
+its own drawing, a game, keys on the screen, MIDI, sound, motion.";
 
 impl Workshop {
     /// Whether this gateway hears MIDI keyboards (src/midi).
@@ -307,7 +314,14 @@ impl Workshop {
                 let title = view.title.unwrap_or_else(|| id.to_string());
                 if self.note(id, &words) {
                     tracing::info!(target: "plugins", "workshop: words added to the work on {id}");
-                    return Ok(Made { draft: id.to_string(), kind: view.meta.kind, title, noted: true, note: None });
+                    return Ok(Made {
+                        draft: id.to_string(),
+                        kind: view.meta.kind,
+                        title,
+                        noted: true,
+                        note: None,
+                        handed: None,
+                    });
                 }
                 words = with_earlier(&words, &self.card(id).asked);
                 (id.to_string(), view.meta.kind, title)
@@ -451,77 +465,7 @@ impl Workshop {
                 }
             }
         });
-        Ok(Made { draft: id, kind, title, noted: false, note: None })
-    }
-}
-
-impl Workshop {
-    /// A thing another builder makes at the bench (docs/plans/widgets-apps.md, §10): a new draft of the face from its
-    /// template, or with `draft` new work on that one, its card written as working with `builder` named on it. No
-    /// agent of ours starts and no model is needed: the builder's run is followed by its system's events.
-    #[allow(clippy::too_many_arguments)]
-    pub fn begin_outside(
-        self: &Arc<Self>,
-        face: Face,
-        title: Option<&str>,
-        brief: &str,
-        draft: Option<&str>,
-        by: By,
-        who: Option<String>,
-        work: Option<&str>,
-        shape: DraftShape,
-        builder: &str,
-    ) -> Result<Made, ApiError> {
-        let brief: String = brief.trim().chars().take(4000).collect();
-        if brief.is_empty() {
-            return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "Скажите, что сделать."));
-        }
-        let (id, kind, title, words) = match draft.map(str::trim).filter(|draft| !draft.is_empty()) {
-            Some(id) => {
-                let view = self.draft(id)?;
-                let words = with_earlier(&brief, &self.card(id).asked);
-                (id.to_string(), view.meta.kind, view.title.unwrap_or_else(|| id.to_string()), words)
-            }
-            None => {
-                let request = Request { face, ask: brief.clone() };
-                let template = template_of(&request, &brief);
-                let id = self.new_id();
-                let title = match title.map(str::trim).filter(|title| !title.is_empty()) {
-                    Some(title) => title.chars().take(60).collect(),
-                    None => title_of(face, &brief),
-                };
-                self.create(&id, Some(template), Some(&title), None)?;
-                (id, face, title, brief)
-            }
-        };
-        let shape = match self.kept_card(&id) {
-            Some(kept) if shape.shape.is_none() => shape.or_kept(&kept),
-            _ => shape,
-        };
-        let card = DraftMeta {
-            by,
-            who,
-            asked: words,
-            kind,
-            stage: Stage::Working,
-            updated: 0,
-            note: None,
-            kept: true,
-            work: work.map(str::to_string),
-            unchanged: false,
-            overthought: false,
-            thread: shape.thread,
-            desk: shape.desk,
-            shape: shape.shape,
-            recipe: shape.recipe,
-            missing: shape.missing,
-            set: shape.set,
-            step: shape.step,
-            builder: Some(builder.to_string()),
-        };
-        self.keep_card(&id, card, Some("made"))?;
-        tracing::info!(target: "plugins", "workshop: {id} is built by {builder}");
-        Ok(Made { draft: id, kind, title, noted: false, note: None })
+        Ok(Made { draft: id, kind, title, noted: false, note: None, handed: None })
     }
 }
 

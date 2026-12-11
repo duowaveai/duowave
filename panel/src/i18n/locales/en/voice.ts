@@ -84,7 +84,8 @@ const en: Translation<typeof ru> = {
     waitingTitle: 'Questions of works nobody has answered yet',
     answer: 'Answer',
     thinking: 'Thinking…',
-    looking: (name: string) => `Checking: ${name}…`,
+    /** A tool at work, by its name for people; a tool with none — a plain «Checking…». */
+    looking: (name?: string) => (name ? `Checking: ${name}…` : 'Checking…'),
     answering: 'Answering',
 
     // strip.tsx
@@ -136,6 +137,10 @@ const en: Translation<typeof ru> = {
     pillThinkingTitle: 'The AI did not answer',
     pillThinkingText: 'No answer for a minute. Try again or choose another AI.',
     pillVoiceText: 'This computer has no voice of its own, so the answer is text only.',
+    pillTimerFor: (clock: string) => `Timer for ${clock}`,
+    pillTimeUp: "Time's up",
+    pillTimerRings: 'ringing',
+    pillTimerLeft: (clock: string) => `Timer: ${clock} left`,
 };
 
 export default en;

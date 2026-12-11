@@ -594,6 +594,17 @@ impl Words {
         })
     }
 
+    /// A «when» said first or last in a phrase (normalized): «через минуту найди три рецепта», «find recipes in ten
+    /// minutes», «в 18:30» alone (a task given to an agent with a time, docs/plans/agent-first-decisions.md, stage 2);
+    /// none without one.
+    pub fn when_in(&self, text: &str) -> Option<When> {
+        let words: Vec<&str> = text.split(' ').filter(|word| !word.is_empty()).collect();
+        if let Some((when, _)) = self.when_first(&words) {
+            return Some(when);
+        }
+        self.when_last(&words).map(|(_, when)| when)
+    }
+
     /// The text without the word between the time and what to remind of: «что пора идти» → «пора идти».
     pub fn without_about<'a>(&self, words: &'a [&'a str]) -> &'a [&'a str] {
         match words.split_first() {

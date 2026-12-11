@@ -14,6 +14,7 @@
 //! - A restart: held items stay held. An item cut while being sent (`sending`) is decided again.
 
 pub mod judge;
+pub mod numbers;
 pub mod routes;
 pub mod rules;
 

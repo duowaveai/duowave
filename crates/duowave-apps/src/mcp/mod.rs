@@ -22,6 +22,8 @@ pub mod ask_controller;
 pub mod for_systems;
 /// `/mcp/home`: DuoWave's MCP server for an agent on this computer (docs/plans/own-agent.md, stage 1).
 pub mod home_line;
+/// The picture an item's page names for itself, for an agent's card (docs/plans/own-agent/result-cards.md).
+pub mod link_pictures;
 pub mod mcp_background;
 pub mod mcp_connection;
 pub mod mcp_controller;
@@ -34,6 +36,7 @@ pub mod mcp_service;
 pub mod mcp_tools;
 /// The windows of the servers' tools (MCP Apps, docs/plans/mcp-apps.md): views, their pages, their content policy.
 pub mod mcp_views;
+pub mod sheet;
 /// The servers' background tools as works of the talk (was talk/tool_work.rs).
 pub mod talk_work;
 /// Thinking's `show_card`: a one-time look in the chat (docs/plans/widgets-apps.md, stage 3).
@@ -47,6 +50,15 @@ pub use mcp_service::{Cancelled, McpOffer, McpService, OfferOptions, OfferServer
 
 crate::route_needs!(Arc<McpService>, Arc<crate::connectors::ConnectorsService>, Arc<crate::secrets::SecretsService>);
 
+/// The MCP protocol versions our own servers (/mcp/home, /mcp/workshop, /mcp/plugins) implement, the newest first.
+pub const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The version an `initialize` is answered with (docs/plans/agent-first.md, §7): the one asked when we implement it,
+/// else our newest, so a client never reads that we speak a version we do not.
+pub fn protocol_answer(asked: Option<&str>) -> &'static str {
+    asked.and_then(|asked| PROTOCOLS.iter().find(|known| **known == asked)).copied().unwrap_or(PROTOCOLS[0])
+}
+
 /// The largest body these routes read: Express's default for JSON, as the Node gateway had it. A body is read before
 /// the route asks who is calling, so its size is the bound on what anyone who reaches the port can make us parse.
 pub const BODY_LIMIT: usize = 100 * 1024;
@@ -54,4 +66,16 @@ pub const BODY_LIMIT: usize = 100 * 1024;
 /// `/api/v1/mcp/…` and the check chat, `/api/v1/brain/ask`.
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     mcp_controller::routes().merge(ask_controller::routes()).layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
+
+    #[test]
+    fn a_version_we_do_not_speak_is_answered_with_our_newest() {
+        assert_eq!(protocol_answer(Some("2025-03-26")), "2025-03-26");
+        assert_eq!(protocol_answer(Some("2099-01-01")), "2025-06-18");
+        assert_eq!(protocol_answer(None), "2025-06-18");
+    }
 }

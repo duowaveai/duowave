@@ -161,6 +161,24 @@ fn english_reads_durations_and_clock_times() {
     assert_eq!(words.parse_clock("in 5 minutes"), None, "a length, not a time");
 }
 
+/// A task for an agent with a time in it: the time first, last or alone (docs/plans/agent-first-decisions.md, stage 2).
+#[test]
+fn a_task_says_its_time_first_last_or_alone() {
+    let clock = |hours, minutes| ClockTime { hours, minutes };
+    let ru = &ru().words;
+    assert_eq!(ru.when_in("через минуту найди три рецепта"), Some(When::After(60)));
+    assert_eq!(ru.when_in("найди три рецепта через 10 минут"), Some(When::After(600)));
+    assert_eq!(ru.when_in("в 18:52"), Some(When::At { day: 0, clock: clock(18, 52) }));
+    assert_eq!(ru.when_in("найди три рецепта"), None);
+    let en = &en().words;
+    assert_eq!(en.when_in("in a minute find three dinner recipes"), Some(When::After(60)));
+    assert_eq!(
+        en.when_in("find three dinner recipes tomorrow at 7 pm"),
+        Some(When::At { day: 1, clock: clock(19, 0) })
+    );
+    assert_eq!(en.when_in("find three dinner recipes"), None);
+}
+
 #[test]
 fn a_reminder_says_its_time_first_or_last() {
     let clock = |hours, minutes| ClockTime { hours, minutes };

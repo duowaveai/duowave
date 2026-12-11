@@ -82,7 +82,8 @@ export default {
     waitingTitle: 'Вопросы работ, на которые ещё не ответили',
     answer: 'Ответ',
     thinking: 'Думаю…',
-    looking: (name: string) => `Смотрю: ${name}…`,
+    /** A tool at work, by its name for people; a tool with none — a plain «Смотрю…». */
+    looking: (name?: string) => (name ? `Смотрю: ${name}…` : 'Смотрю…'),
     answering: 'Отвечаю',
 
     // strip.tsx
@@ -135,4 +136,9 @@ export default {
     pillThinkingTitle: 'ИИ не ответил',
     pillThinkingText: 'Ответа нет уже минуту. Попробуйте ещё раз или выберите другой ИИ.',
     pillVoiceText: 'У компьютера нет своего голоса, поэтому ответ только текстом.',
+    // Таймеры компьютера (этап 6 docs/plans/agent-first-decisions.md): звенящий на острове, отсчёт на линии.
+    pillTimerFor: (clock: string) => `Таймер на ${clock}`,
+    pillTimeUp: 'Время вышло',
+    pillTimerRings: 'звенит',
+    pillTimerLeft: (clock: string) => `Таймер: осталось ${clock}`,
 };

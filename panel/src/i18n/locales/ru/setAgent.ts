@@ -5,6 +5,30 @@ export default {
     // «Агент»
     turnOn: 'Включить',
     removeAgent: 'Удалить агента',
+    // «Скиллы» (screens/set/agent-skills.tsx)
+    takersTitle: 'Кто берёт задачи',
+    takersNote: 'Задачу без имени агента берёт первый, кто готов. Если он не на связи, её берёт следующий.',
+    takerReady: 'Готов',
+    takerAway: 'Не на связи',
+    takerBox: 'Встроенный агент с компьютером',
+    takerTurbo: 'Агент на Турбо',
+    takerLinked: 'Подключён по адресу',
+    takerSimple: 'Простой агент',
+    takerSimpleSub: 'Всегда готов. Компьютера у него нет: он ищет, пишет и открывает приложения.',
+    takerSimpleOff: 'Выключен. Задачи без готового агента не возьмёт никто.',
+    takerUp: 'Выше',
+    takerUpLabel: (title: string) => `Поднять «${title}» выше`,
+    skillsTitle: 'Скиллы',
+    skillsNote: 'Агенты читают их, когда берутся за задачу. Агент может написать свой скилл, он сработает со следующей задачи.',
+    skillBundled: 'Встроенный',
+    skillCatalog: 'Из каталога',
+    skillPerson: 'Ваш',
+    skillAgent: 'Написал агент',
+    skillRemove: 'Убрать',
+    skillRemoveTitle: (name: string) => `Убрать скилл «${name}»?`,
+    skillRemoveText: 'Агенты перестанут его читать. Его можно будет вернуть ниже.',
+    skillsRemoved: 'Убранные',
+    skillRestore: 'Вернуть',
     notHere: 'Нет на этом компьютере',
     failed: 'Не запустился',
     notHereNote: 'Встроенный агент работает только на Mac. Здесь можно подключить своего агента по адресу и ключу.',
@@ -68,6 +92,11 @@ export default {
     connectThe: (name: string) => `Подключить ${name}`,
     toolsOverLimit: (on: number, limit: number) =>
         `Включено инструментов: ${on}. Когда их больше ${limit}, модель читает их на каждый вопрос и отвечает медленнее. Выключите лишние.`,
+    /** The agents with no way to the web, by name (the hand check of 11.12, finding 22). */
+    noWebSearch: (names: string[]) => {
+        const quoted = names.map((name) => `«${name}»`);
+        return `Поиска в интернете нет: ${quoted.length > 1 ? `${quoted.slice(0, -1).join(', ')} и ${quoted[quoted.length - 1]} отвечают` : `${quoted[0]} отвечает`} по памяти, и факты могут быть устаревшими. Подключите поиск и включите у него «Агенту можно».`;
+    },
     nothingFound: 'Ничего не нашлось.',
     foundConnected: (n: number) => `Найдено в «Подключено»: ${n}`,
     foundAvailable: (n: number) => `Найдено в «Доступно»: ${n}`,

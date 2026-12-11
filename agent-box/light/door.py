@@ -6,11 +6,15 @@ gives every agent its tasks (crates/duowave-apps/src/mcp/agent_link.rs). Standar
 - A task runs `freehand -p - --json` with the conversation as its task text. Its `text` deltas are the answer's chunks,
   each `tool_start` a step (an event with `toolCallId`, as DuoWave reads a tool at work), `result` the end, with its
   tokens in a last chunk's `usage`.
-- Words after an answer (the same talk with one more message) go on in the same FreeHand session (`--resume`): the
-  door keeps which session answered which talk (`sessions.json` in FreeHand's home).
+- Words after an answer (the same talk with one more message) go on in the same FreeHand session (`--resume`), with
+  DuoWave's notes of that request (a follow-up is a task of its own, with its own id): the door keeps which session
+  answered which talk (`sessions.json` in FreeHand's home).
 - With nothing to send for 10 s, a `: keepalive` line: DuoWave ends a work it hears nothing from for 15 minutes.
 - The model is DuoWave's door at 127.0.0.1:7781 (the machine's line), DuoWave's home line its MCP server.
 - Every request carries the key DuoWave made (`API_SERVER_KEY` in /etc/duowave/.env, written by DuoWave).
+- A call of DuoWave's home line may run as long as DuoWave says (`DUOWAVE_CALL_S` in the same .env): FreeHand reaches
+  the line from bash, so it becomes FreeHand's `bash_timeout_s`, and the line's waits are made for the same number
+  (crates/duowave-apps/src/mcp/home_line.rs, `AGENT_CALL`).
 - A client that leaves («Стоп») ends the task: FreeHand's process group is killed.
 """
 from __future__ import annotations
@@ -56,8 +60,15 @@ def settings() -> dict[str, str]:
     return found
 
 
-def prepare() -> None:
-    """FreeHand's own settings: DuoWave's home line as its MCP server. Kept in its home, which DuoWave shares."""
+def prepare(found: dict[str, str] | None = None) -> None:
+    """FreeHand's own settings: DuoWave's home line and the Workshop's bench as its MCP servers, as Hermes has them
+    (docs/plans/agent-first.md, §7). The door opens the bench only while the agent's key may build. Kept in its home,
+    which DuoWave shares.
+
+    A command runs for DuoWave's time of a call (`DUOWAVE_CALL_S`, `found` from `settings()`) when the model does not
+    say: the agent calls the line with `freehand mcp call …`, and a question's call waits on the person within that
+    time. Cut sooner, the agent asked the same question again (the re-check of 11.12, N38). A DuoWave that says no time
+    leaves FreeHand's own."""
     FREEHAND_HOME.mkdir(parents=True, exist_ok=True)
     WORKDIR.mkdir(parents=True, exist_ok=True)
     path = FREEHAND_HOME / "config.json"
@@ -67,7 +78,11 @@ def prepare() -> None:
         config = {}
     servers = config.get("mcp_servers") if isinstance(config.get("mcp_servers"), dict) else {}
     servers["duowave"] = {"url": f"{DOOR}/mcp/home"}
+    servers["workshop"] = {"url": f"{DOOR}/mcp/workshop"}
     config["mcp_servers"] = servers
+    call = (found or {}).get("DUOWAVE_CALL_S", "")
+    if call.isdigit() and int(call) > 0:
+        config["bash_timeout_s"] = int(call)
     path.write_text(json.dumps(config, indent=2) + "\n")
 
 
@@ -114,14 +129,23 @@ def read_sessions() -> dict[str, str]:
 
 
 def session_for(messages: list[dict]) -> tuple[str | None, str]:
-    """The FreeHand session to go on in, and the text to give it: the newest message when the talk before it is one a
-    session answered, else the whole conversation for a new session."""
+    """The FreeHand session to go on in, and the text to give it: DuoWave's notes of this request and the newest message
+    when the talk before it is one a session answered, else the whole conversation for a new session.
+
+    Words after an answer are often a new task in DuoWave with its own id (a follow-up of an ended one): the session
+    knows only the notes of its first task, so without this request's notes the agent called DuoWave's tools with the
+    ended task's id and was refused (the re-check of 11.12, N41: «Карточка уже не показывается — задача в DuoWave
+    закрылась»). The notes go again each time: they are the task's id, its language and its rules now."""
     talk = [m for m in messages if m.get("role") in ("user", "assistant")]
     if len(talk) >= 3 and talk[-1].get("role") == "user":
         with SESSIONS_LOCK:
             found = read_sessions().get(talk_key(talk[:-1]))
         if found:
-            return found, words(talk[-1])
+            notes = [words(m) for m in messages if m.get("role") == "system"]
+            if not notes:
+                return found, words(talk[-1])
+            head = "DuoWave's notes for this task (they replace the earlier ones):\n" + "\n\n".join(notes)
+            return found, head + "\n\n" + words(talk[-1])
     return None, task_text(messages)
 
 
@@ -327,7 +351,7 @@ def main() -> None:
     Door.key = found.get("API_SERVER_KEY", "")
     if not Door.key:
         print("[door] no API_SERVER_KEY: every request is refused", flush=True)
-    prepare()
+    prepare(found)
     host = found.get("API_SERVER_HOST", "127.0.0.1")
     port = int(found.get("API_SERVER_PORT", "8642"))
     server = ThreadingHTTPServer((host, port), Door)

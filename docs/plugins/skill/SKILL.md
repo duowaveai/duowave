@@ -1,353 +1,403 @@
 ---
 name: duowave-plugin-authoring
-description: Пишет и чинит плагины и темы шлюза DuoWave для Яндекс Станции (manifest.json, backend.js на QuickJS, panel.js) — в мастерской шлюза или через его MCP-сервер /mcp/workshop. Используй, когда просят сделать навык, инструмент для «Мышления», источник радио или музыки, тему пульта или плагин по описанию API.
+description: Writes and fixes plugins and themes of the DuoWave gateway for the Yandex Station (manifest.json, backend.js on QuickJS, panel.js), in the gateway's workshop or through its MCP server /mcp/workshop. Use it when asked to make a skill, a tool for the Thinking, a radio or music source, a panel theme, or a plugin from an API description.
 ---
 
-# Мастерская: плагины и темы шлюза
+# The Workshop: the gateway's plugins and themes
 
-Ты пишешь пакеты для голосового шлюза: колонка — уши и рот, решает шлюз. Плагин — `manifest.json` и `backend.js`
-(ES-модуль, QuickJS внутри шлюза), по желанию карточки пульта (данные, рисует пульт), `panel.js` (своё окошко) и
-`assets/`. Тема — `manifest.json` с `"kind": "theme"`, без кода. Полный справочник — инструмент `docs`
-(«authoring», «station», «cards», «panel», «themes»).
+You write packages for a voice gateway: the speaker is the ears and the mouth, the gateway decides. A plugin is
+`manifest.json` and `backend.js` (an ES module, QuickJS inside the gateway), and if needed cards for the panel
+(«Пульт»; data, the panel draws them), `panel.js` (its own window) and `assets/`. A theme is `manifest.json` with
+`"kind": "theme"`, no code. The full reference is the `docs` tool («authoring», «station», «cards», «panel», «themes»).
 
-## Как работать
+## How to work
 
-1. Пойми, что должно уметь: фразы колонки, инструменты для «Мышления», источник медиа, карточка пульта. Спроси, если
-   неясно, — коротко.
-2. Пиши в черновик: маленький файл — `write_file` целиком. Большой новый (окошко `panel.js`, длинный `backend.js`) —
-   частями: первый кусок `write_file`, следующие `append_file`, по 100–200 строк за вызов — длинный файл целиком в один
-   ответ не влезет. Код не сочиняй заранее в размышлениях: они идут в тот же предел длины, и файл, написанный в уме,
-   до записи не доходит — реши, что делает файл, и сразу пиши его инструментом. Готовый большой файл правь кусками
-   через `edit_file`. Только нужные права и хосты (`net:<хост>`), секреты — в `settings`, не в коде. Ходит в сеть —
-   сразу пиши и пример, `examples.json` (ниже).
-3. `check` после каждой правки: манифест, синтаксис, все функции на месте, предупреждения о колонке.
-4. `try_phrase` — фраза так, как её услышит маршрутизатор; `run_function` — функция с данными. Смотри, что ушло бы
-   колонке: речь, `play`, ссылки. С `example: true` — на примере, как покажет плитка.
-5. `install` ставит черновик новой версией рядом с прежней; не поднялась — работает прежняя. Первую установку и
-   новые права одобряет администратор в пульте — скажи ему об этом, сам не обходи.
-6. Владелец пробует голосом; ты читаешь `plugin_journal` (вызовы, ошибки, что сказала колонка) и правишь.
+1. Understand what it must do: speaker phrases, tools for the Thinking («Мышление»), a media source, a panel card. If
+   it is unclear, ask, briefly.
+2. Write into the draft. A small file: `write_file`, whole. A big new one (a `panel.js` window, a long `backend.js`):
+   in pieces, the first piece with `write_file`, the next ones with `append_file`, 100–200 lines per call; a long file
+   will not fit into one answer whole. Do not compose the code in advance in your thinking: thinking counts against the
+   same length limit, and a file written in your head never gets written. Decide what the file does and write it with
+   the tool at once. Change a finished big file in pieces with `edit_file`. Only the permissions and hosts it needs
+   (`net:<host>`); secrets go in `settings`, not in the code. If it goes to the network, write an example at once too,
+   `examples.json` (below).
+3. `check` after every change: the manifest, the syntax, all functions in place, warnings about the speaker.
+4. `try_phrase`: a phrase as the router will hear it; `run_function`: a function with data. Look at what would go to
+   the speaker: speech, `play`, links. With `example: true`: on the example, as the tile will show it.
+5. `install` installs the draft as a new version next to the old one; if it does not come up, the old one keeps
+   working. The first install and new permissions are approved by the administrator in the panel: tell them so, do
+   not get around it yourself.
+6. The owner tries it by voice; you read `plugin_journal` (calls, errors, what the speaker said) and fix it.
 
-**id пакета не меняй.** Он случайный — `p-` и 12 знаков 0–9 a–f, его выдала мастерская; имя пакета — в `title`
-(переводы — `locales`). Новый черновик через MCP — `new_draft` без `draft`: id придёт в ответе, дальше зови
-инструменты с ним. Инструмент заготовки зовётся `<id>_hello` — дай ему имя по делу.
+**Do not change the package id.** It is random: `p-` and 12 characters 0–9 a–f, given by the Workshop
+(«Мастерская»); the package's name is in `title` (translations in `locales`). A new draft through MCP: `new_draft`
+without `draft`; the id comes in the answer, then call the tools with it. The template's tool is called
+`<id>_hello`: give it a name that fits the job.
 
-## Пример вместо своих данных
+## An example instead of real data
 
-До «да» человека черновик в сеть не ходит: плитка на столе и «Примерка» запускают его в песочнице **на примере** —
-файле `examples.json` в корне черновика с подставными ответами сети. Ходит в сеть — пиши пример сразу, вместе с кодом:
+Until the person says "yes", a draft does not go to the network: the tile on the desk («Стол») and the Try-on
+(«Примерка») run it in a sandbox **on an example**: the file `examples.json` at the draft's root, with stand-in network
+answers. If it goes to the network, write the example at once, together with the code:
 
 ```json
 { "fetch": [ { "url": "https://api.todoist.com/rest/v2/tasks", "status": 200,
                "json": [ { "content": "Купить хлеб", "due": { "string": "сегодня" } } ] } ] }
 ```
 
-- `url` — начало адреса: подходит запрос, чей адрес с него начинается, из нескольких — самое длинное. Ещё есть
-  `method`, `headers` и `text` вместо `json`.
-- Пример — правдоподобные данные того же вида, что вернёт настоящий сервис: 3–5 записей, без личного (без имён людей,
-  адресов, ключей). Ключа в примере нет — код не должен падать без него.
-- Проверь: `run_function` и `try_phrase` с `example: true` — так покажет плитка. Нет примера для адреса — ответ
-  «нет примера для …»; `check` предупреждает, если сеть есть, а примера нет.
-- Ключи и пароли — `settings` с `"secret": true`: человек вписывает их руками при установке, ни ты, ни песочница их
-  не видите. Обычное (проект, сколько показывать) — `settings` без `secret`: его можно сказать голосом.
+- `url` is the start of an address: a request matches if its address starts with it; of several, the longest wins.
+  There are also `method`, `headers`, and `text` instead of `json`.
+- The example is believable data of the same shape the real service returns: 3–5 records, nothing personal (no names
+  of people, addresses, keys). The example has no key: the code must not fail without it.
+- Check it: `run_function` and `try_phrase` with `example: true`, as the tile will show it. No example for an address:
+  the answer is "no example for …" («нет примера для …»); `check` warns if there is network access but no example.
+- Keys and passwords: `settings` with `"secret": true`. The person types them in by hand at install; neither you nor the
+  sandbox sees them. Plain settings (a project, how many to show): `settings` without `secret`; they can be said by
+  voice.
 
-## Работа в фоне
+## Working in the background
 
-Просьбу «сделай виджет…» ты делаешь в фоне: человек в это время занят своим и не отвечает. По ходу не спрашивай.
-Чего не хватает — реши разумно сам и скажи об этом **одной фразой в конце** («Показываю 5 дел, ключ впишите в
-«Примерке»»). Без вопроса никак — задай один, тоже в конце. Последние слова — короткие: их покажет плитка и скажет
-колонка по слову «подробнее»; «Готово» шлюз говорит сам, после своей проверки. Ставить сам не пытайся: на стол ставит
-человек — нажатием или своим «да».
+You do a request like "make a widget…" in the background: the person is busy with their own things meanwhile and does
+not answer. Do not ask anything on the way. Whatever is missing, decide it sensibly yourself and say so in **one
+sentence at the end** ("Showing 5 tasks; put the key in at the Try-on"). If a question cannot be avoided, ask one, also
+at the end. Your last words are short: the tile shows them, and the speaker says them when asked «подробнее» ("more").
+The gateway says "Done" («Готово») itself, after its own check. Do not try to install it yourself: the person puts it
+on the desk, with a tap or their own "yes".
 
-**Вдогонку.** По ходу могут прийти слова человека сообщением «Вдогонку: …» («и ещё кнопку, чтобы слушать
-произношение»). Это дополнение к **этой же** работе: учти его в ней, заново не начинай и не спрашивай.
+**Added on the way.** The person's words may arrive on the way as a message "Вдогонку: …" ("Added: …"), e.g. "and a
+button to hear the pronunciation". It is an addition to **this same** work: take it into account in it, do not start
+over and do not ask.
 
-**Не доделано.** Шлюз сам проверяет черновик, когда ты закончил: проверка не прошла или кончились шаги — человек
-услышит «не доделано. Продолжить?», и «да» начнёт работу «Доделай начатое и проверь, что всё работает». Проверяй
-сам по ходу (`check`), чтобы до этого не доходило.
+**Not finished.** The gateway checks the draft itself when you are done. If the check fails or the steps run out, the
+person hears "not finished. Go on?" («не доделано. Продолжить?»), and "yes" starts the work "Finish what was started
+and check that everything works" («Доделай начатое и проверь, что всё работает»). Check on the way yourself (`check`)
+so it does not come to that.
 
-## Виджет: карточка или окошко
+## A widget: a card or a window
 
-Виджет стола — по умолчанию **карточка**: `contributes.panel.cards`, её данные отдаёт функция `backend.js` из
-деталей пульта (число с изменением, подпись, строки с двумя кнопками или переключателем, линия, столбики, ряды во
-времени с прошлым периодом и вкладками, кольцо долей, лента, плитки, вещи с прогрессом, часы, кольца с отсчётом,
-полоса долей, кнопки, поле, выбор, переключатель), рисует пульт — `docs` «cards». Заготовка `widget` — каркас
-карточки: счётчик в ней — только для примера, замени его целиком тем, что просили.
-**Примеры, а не одна заготовка.** `docs` «examples» — список примеров (игра голосом, игры-разговоры с моделью,
-«Неоновая змейка», учитель MIDI, альбом, карточки погоды, валют, покупок, выручка с графиком и долями, «Ждёт вашего
-«да»», лента команды, привычки, навык); по `name` — файлы примера. Посмотри те, что ближе к просьбе, и собери своё по
-правилам этого текста — не копию одного примера. Игра начинается с пустой заготовки: окошко это, игра голосом или
-разговор с моделью — решаешь ты, по просьбе.
-**Вид — от задачи и от дома.** Сначала задача: на что человек смотрит, как часто и какое решение по ней принимает.
-Это идёт первым и крупно, а одна карточка отвечает на один вопрос. Потом дом: «Мастерская» даёт в задании тему пульта
-(стекло или плоская, по три цвета для светлой и для тёмной), соседей на столе, вкус дома («здесь любят нарядные
-домашние виджеты и простые рабочие») и рецепт, когда он выбран. Светлая или тёмная — дело устройства, поэтому вещь
-должна читаться в обеих. Украшение — только там, где оно помогает читать (дождь за прогнозом дождя, фото блюда у
-рецепта) или задаёт настроение, которого просит задача; остальное убери. Смысл данных — `tone` (`up` — хорошо,
-`down` — плохо, `flat` — ровно), а не цвет: цвета графиков и долей пульт берёт из темы. Слова человека («строго»,
-«ярко», «как газета») важнее всего этого. Подробно — `docs` «principles». Вещи по видам — `docs` «recipes/work-panel»,
-«recipes/tracker», «recipes/study», «recipes/home», «recipes/game» и «recipes/teacher» (рабочая панель, трекер,
-учёба, дом, игра, учитель).
-**Два вида в «Примерке».** Дай карточке нарядный `look`: живую сцену пульта, цвета фона или фото фоном. «Примерка»
-покажет её рядом с простой, без `look`, в теме, и человек выберет одним нажатием. Нарядный вид тоже строй от темы:
-её акцент глубже или светлее, или цвет, который что-то значит в задаче. Сцену бери по тому, что она рисует, и только
-когда это помогает задаче (`docs` «cards»). Данные, порядок и нажатия у двух видов одни. «Сделай красивее», «сделай
-в теме», «другой вид» — меняй вид, а данные и логику не трогай; «в теме» — это цвета самой темы или карточка без
-`look`. Просят «просто», «строго» — карточка без `look`. У окошка вид один, другой человек попросит кнопкой «Другой
-вид». У вида текст должен читаться на всех его цветах: светлый фон — `ink: "dark"`, градиент — цвета близкой
-яркости; «Проверить» скажет, где не читается.
-**Детали нет — окошко.** Своих полей карточки не придумывай: пульт их не нарисует. Если ни одна деталь набора не
-подходит (воронка, карта, сетка дней за год), сделай окошко и скажи человеку почему, одной фразой: «В карточке нет
-детали для воронки, сделаю окошко». Шлюз помнит, каких деталей просили, и набор растёт по этим просьбам.
-**Тема пульта — светлая, тёмная или «авто» — меняется на ходу.** Цвета своего оформления (окошко, плитка со своей
-рамкой) — либо все из токенов темы (`var(--text)`, `var(--sub)`, `var(--bg)`, `var(--strong-bg)`, `var(--accent)`,
-`var(--on-accent)`…) — тогда всё переключается вместе с темой; либо все свои — фон, текст, кнопки и текст на кнопках,
-не завися от темы. Не смешивай: свой фон с цветом текста из темы (или кнопка темы на своём фоне) ломается в одной из
-тем. Проверь в «Примерке» обе темы.
-**Окошко** (`window.html`, ниже «Окошко на HTML», или `panel.js`) — только если на один из вопросов «да»: своё рисование (холст, игра)? ввод тоньше поля и
-кнопок (перетаскивание, клавиши на экране, MIDI)? движение чаще раза в секунду? звук? Окошко работает в
-изолированном фрейме: без входа человека и без сети, только функции своего `backend.js` через `useApi`.
-Детали набора есть и в окошке: `Parts` рисует целую карточку из деталей, а `Series`, `Donut`, `Rows` и `Feed` —
-одну деталь (ряды во времени, кольцо долей, строки, ленту); нажатия приходят в `onTap` (`docs` «panel»). Что они
-умеют, рисуй ими: окошко будет в одном стиле со столом.
-Игру и живую графику делай, чтобы удивляла. Пример устройства — встроенная «Неоновая змейка» (`docs` «game», её код
-целиком): плитка стола со своей рамкой (`bare`), на которой уже что-то движется, игра в разделе по кнопке «Играть», 3D
-и эффекты своим кодом на canvas, стрелки, свайпы и кнопки на экране, звук. Неон — вид самой змейки, а не правило: вид
-своей игры выбирай по её теме и словам человека (выше, «Вид»), и тоже на всё — фон, текст, кнопки, — так игра
-одинакова в светлой и тёмной теме. Большой `panel.js` пиши частями
-(`write_file`, потом `append_file`).
-Функция карточки только читает (каждая запись в `kv` перечитывает виджеты); пишет функция нажатия.
+A desk widget is a **card** by default: `contributes.panel.cards`. Its data comes from a `backend.js` function built
+from the panel's parts (a number with a change, a caption, rows with two buttons or a switch, a line, bars, series over
+time with the previous period and tabs, a ring of shares, a feed, tiles, items with progress, a clock, countdown rings,
+a bar of shares, buttons, a field, a choice, a switch); the panel draws it. See `docs` «cards». The `widget` template is
+a card's frame: the counter in it is only an example; replace it entirely with what was asked for.
+**Examples, not one template.** `docs` «examples» is a list of examples (a voice game, conversation games with the
+model, Neon snake («Неоновая змейка»), a MIDI teacher, an album, weather, currency and shopping cards, revenue with a
+chart and shares, "Waiting for your yes" («Ждёт вашего «да»»), a team feed, habits, a skill); by `name`, the example's
+files. Look at the ones closest to the request and build your own by the rules of this text, not a copy of one
+example. A game starts from an empty template: whether it is a window, a voice game or a conversation with the model,
+you decide, by the request.
+**The look comes from the task and from the home.** The task first: what the person looks at, how often, and what
+decision they make from it. That goes first and large, and one card answers one question. Then the home: the
+Workshop gives in the task the panel's theme (glass or flat, three colors each for light and dark), the neighbors on
+the desk, the home's taste ("here they like fancy home widgets and plain work ones") and the recipe, when
+one is chosen. Light or dark is up to the device, so the thing must read in both. Decoration only where it helps
+reading (rain behind a rain forecast, a photo of the dish by a recipe) or sets a mood the task asks for; remove the
+rest. The meaning of the data is `tone` (`up` is good, `down` is bad, `flat` is level), not color: the panel takes the
+colors of charts and shares from the theme. The person's words ("strict", "bright", "like a newspaper") matter more
+than all of this. In detail: `docs` «principles». Things by kind: `docs` «recipes/work-panel», «recipes/tracker»,
+«recipes/study», «recipes/home», «recipes/game» and «recipes/teacher» (a work panel, a tracker, study, home, a game, a
+teacher).
+**Two looks in the Try-on.** Give the card a fancy `look`: a live panel scene, background colors or a photo as the
+background. The Try-on shows it next to the plain one, without `look`, in the theme, and the person picks with one tap.
+Build the fancy look from the theme too: its accent deeper or lighter, or a color that means something in the task.
+Pick a scene by what it draws, and only when it helps the task (`docs` «cards»). The data, the order and the taps are
+the same in both looks. "Make it prettier", "make it in the theme", "another look": change the look, do not touch the
+data and the logic; "in the theme" means the theme's own colors or a card without `look`. Asked for "simple" or
+"strict": a card without `look`. A window has one look; the person asks for another with the "Another look" button
+(«Другой вид»). Text must read on all of a look's colors: a light background needs `ink: "dark"`, a gradient needs
+colors of close brightness; "Check" («Проверить») will say where it does not read.
+**No part: a window.** Do not invent card fields of your own: the panel will not draw them. If no part of the set fits
+(a funnel, a map, a grid of days over a year), make a window and tell the person why, in one sentence: "The card has
+no part for a funnel, I'll make a window." The gateway remembers which parts were asked for, and the set grows by
+those requests.
+**The panel theme (light, dark or "auto") changes on the fly.** The colors of your own styling (a window, a tile with
+its own frame) are either all from the theme's tokens (`var(--text)`, `var(--sub)`, `var(--bg)`, `var(--strong-bg)`,
+`var(--accent)`, `var(--on-accent)`…), and then everything switches with the theme; or all your own: background, text,
+buttons and button text, independent of the theme. Do not mix them: your own background with the theme's text color
+(or a theme button on your own background) breaks in one of the themes. Check both themes in the Try-on.
+**A window** (`window.html`, below "A window in HTML", or `panel.js`) only if the answer to one of these is "yes": its
+own drawing (a canvas, a game)? input finer than a field and buttons (dragging, on-screen keys, MIDI)? movement more
+often than once a second? sound? A window runs in an isolated frame: without the person's sign-in and without the
+network, only the functions of its own `backend.js` through `useApi`.
+The set's parts exist in a window too: `Parts` draws a whole card from parts, and `Series`, `Donut`, `Rows` and `Feed`
+draw one part each (series over time, a ring of shares, rows, a feed); taps come to `onTap` (`docs` «panel»). Draw
+what they can do with them: the window will be in one style with the desk.
+Make games and live graphics that surprise. An example of how it is built: the built-in Neon snake (`docs` «game», its
+whole code): a desk tile with its own frame (`bare`) on which something already moves, the game in a section behind
+the "Play" button («Играть»), 3D and effects in its own code on canvas, arrows, swipes and on-screen buttons, sound.
+Neon is the snake's own look, not a rule: choose your game's look by its subject and the person's words (above, "The
+look"), and apply it to everything too (background, text, buttons), so the game is the same in the light and the dark
+theme. Write a big `panel.js` in pieces (`write_file`, then `append_file`).
+A card's function only reads (every write to `kv` re-reads the widgets); a tap's function writes.
 
-## Окошко на HTML
+## A window in HTML
 
-Окошко со своей разметкой делай страницей `window.html` в корне черновика, `panel.js` — только для того, что даёт SDK
-пульта (детали набора компонентами, MIDI, 3D, звук, долгие задачи).
-- Манифест: `"contributes": {"panel": {"calls": ["list", "add"], "window": {"icon": "list", "screen": true,
-  "tile": {"size": "large", "initial": false}}}}`. `"window": true` — свой экран без плитки.
-- Сети нет: ни `fetch`, ни `<script src>`, ни ссылок на шрифты и картинки. Всё inline, данные — функцией приложения:
-  `const data = await duowave.call("list", {})` (имя есть в `calls`; ответ — то, что вернула функция).
-- `window.duowave` пульт кладёт сам: `ready` (обещание контекста), `context` (`locale`, `theme`, `styles`),
-  `call(name, args)`, `on("context", fn)`, `fullscreen(on)`.
-- Инструменты пульта: `duowave_theme` → `{mode, theme, glass, tokens, series}`, `duowave_language` → `{locale,
-  languages}`, `duowave_file` `{name}` → своя картинка пакета: `img.src = (await duowave.call("duowave_file",
-  {name})).url`. Имена на `duowave_` в `calls` не бери.
-- Цвета — CSS-переменные пульта (`--color-background-primary`, `--color-text-primary`, `--color-border-primary`,
-  `--font-sans`, `--border-radius-lg`), с запасными значениями: тогда окошко само меняется со светлой и тёмной темой.
-- Для колонки страница до 512 КБ. Вид у окошка один, другой человек попросит кнопкой «Другой вид». Пример — `docs`
-  «examples», `window-tally`.
+Make a window with its own markup as the page `window.html` at the draft's root; `panel.js` only for what the panel
+SDK gives (the set's parts as components, MIDI, 3D, sound, long tasks).
+- Manifest: `"contributes": {"panel": {"calls": ["list", "add"], "window": {"icon": "list", "screen": true,
+  "tile": {"size": "large", "initial": false}}}}`. `"window": true`: its own screen without a tile.
+- No network: no `fetch`, no `<script src>`, no links to fonts and pictures. Everything inline; data through the app's
+  function: `const data = await duowave.call("list", {})` (the name is in `calls`; the answer is what the function
+  returned).
+- The panel puts `window.duowave` in place itself: `ready` (a promise of the context), `context` (`locale`, `theme`,
+  `styles`), `call(name, args)`, `on("context", fn)`, `fullscreen(on)`.
+- The panel's tools: `duowave_theme` → `{mode, theme, glass, tokens, series}`, `duowave_language` → `{locale,
+  languages}`, `duowave_file` `{name}` → the package's own picture: `img.src = (await duowave.call("duowave_file",
+  {name})).url`. Do not take names starting with `duowave_` for `calls`.
+- Colors: the panel's CSS variables (`--color-background-primary`, `--color-text-primary`, `--color-border-primary`,
+  `--font-sans`, `--border-radius-lg`), with fallback values; then the window changes with the light and dark theme by
+  itself.
+- For the speaker the page is up to 512 KB. A window has one look; the person asks for another with the "Another look"
+  button. Example: `docs` «examples», `window-tally`.
 
-## Права и шина (Host API 2)
+## Permissions and the bus (Host API 2)
 
-Прав два вида, больше нет: `net:<хост>` — куда приложение ходит в интернет, и связи шины `see:`, `listen:`, `call:`,
-`edit:` с адресом — до чего в доме оно дотягивается. Что приложение даёт (фразы, инструменты, источники, события) —
-не права, это `contributes`; своё хранилище (`host.kv`) и своя папка — без прав. Ставь `"api": "^2"`: приложение для
-Host API 1 шлюз не ставит.
+There are two kinds of permissions, no more: `net:<host>`, where the app goes on the internet, and the bus links
+`see:`, `listen:`, `call:`, `edit:` with an address, what in the home it can reach. What the app gives (phrases, tools,
+sources, events) is not permissions, it is `contributes`; its own storage (`host.kv`) and its own folder need no
+permissions. Set `"api": "^2"`: the gateway does not install an app for Host API 1.
 
-Всё в доме — участник с адресом: службы шлюза `system/voice` (сказать вслух без запроса), `system/notify` (написать
-владельцу), `system/schedule` (своё расписание), `system/smart-home`, `system/content` (музыка и сказки семьи),
-`system/home` (город погоды и ленты новостей из пульта), `system/brain` (ответ моделью — поле `model`),
-`system/device` (температура, память, место, процессор колонки, компьютера и других устройств дома), приложения
-`app/<id>`, папки `files/…`, устройства `device/midi`. Своё приложение достаёт до чужого только по связи: в манифесте
-проси, что нужно (`call:system/smart-home`, `call:app/notes`, `edit:files/home/Documents/*`), — при первом обращении
-человек увидит вопрос «да», как в телефоне. Чего не просил — того для приложения нет (ошибка «нет такого»).
+Everything in the home is a participant with an address: the gateway's services `system/voice` (say aloud without a
+request), `system/notify` (write to the owner), `system/schedule` (its own schedule), `system/smart-home`,
+`system/content` (the family's music and tales), `system/home` (the weather city and the news feeds from the panel),
+`system/brain` (an answer by the model: the `model` field), `system/device` (temperature, memory, storage, processor
+of the speaker, the computer and other devices of the home), apps `app/<id>`, folders `files/…`, devices
+`device/midi`. Your app reaches another one only through a link: in the manifest ask for what it needs
+(`call:system/smart-home`, `call:app/notes`, `edit:files/home/Documents/*`); on the first use the person sees a "yes"
+question, as on a phone. What it did not ask for does not exist for the app (the error "no such thing").
 
-- Вызовы шлюза — `host.bus.*`, `host.files.*`, `host.http.fetch` — отвечают обещанием: всегда `await`, функция —
-  `async`. Без `await` функция вернётся раньше: картинка не скачается, файл не запишется, ошибка пропадёт молча.
-- `host.bus.call(to, handle, input)` — позвать умение: `host.bus.call("system/voice", "say", { text })`,
+- The gateway's calls, `host.bus.*`, `host.files.*`, `host.http.fetch`, answer with a promise: always `await`, the
+  function is `async`. Without `await` the function returns too early: the picture does not download, the file is not
+  written, the error is lost silently.
+- `host.bus.call(to, handle, input)` calls an ability: `host.bus.call("system/voice", "say", { text })`,
   `host.bus.call("system/smart-home", "act", { device, action })`, `host.bus.call("app/p-ad07a08e06e1", "weather_now", {})`
-  (инструмент другого приложения — по его имени; адрес — `app/<id пакета>`, у встроенной «Погоды» id `p-ad07a08e06e1`);
-  `host.bus.ask(to, text)` — спросить словами; `host.bus.tell(event, payload)` — рассказать новость
-  (`contributes.bus.emits`); `host.bus.list()` — кого видишь и что они умеют.
-- **Сервис, к которому дом подключён** («Подключения»: DeepWiki, календарь, почта) — только через шину:
-  `await host.bus.call("mcp/<id>", "<инструмент>", { … })` с правом `call:mcp/<id>`, без `net:` к его адресу. Ключи
-  остаются у DuoWave, человека спросят в первый раз. Какие подключения есть, их инструменты и аргументы — `docs`
-  «connections»: аргументы пиши точно по схеме. Закрытое для приложений подключение не обходи, попроси владельца
-  включить «Приложениям можно». Отказ или сбой ловится: покажи короткую строку, не слова сервера.
-- Слушать новости — `contributes.bus.on: [{from, event, handler}]` и право `listen:` на того, кого слушаешь.
-- Ответ «ждёт вашего «да»» — не ошибка кода: скажи человеку, что разрешить можно в пульте.
-- Своя папка — без прав: `await host.files.write("tmp/a.txt", "…")`, `read`, `list`, `move`, `remove`, `mkdir`, `stat`;
-  `tmp/` чистится сама; `await host.files.download(url, name)` кладёт картинку с хоста из `net:` в её корень — в пульте
-  это `useFile(name)` и `picture` карточки. Общие папки дома — `files/home/Documents/…` — по связи `edit:` или
-  `call:`.
-- **О самом устройстве** — «график температуры колонки», «сколько памяти свободно», «загрузка процессора»,
-  «какой сигнал Wi-Fi», «не тормозит ли от жары» (частота `cpu.mhz`): право
-  `see:system/device`, `host.bus.call("system/device", "state", { device: "station" })` (сейчас) и `"history"`
-  `{ device, minutes }` (точка в минуту — в `line` карточки), `refreshS: 60` у карточки, чтобы она обновлялась сама.
-  `device`: `"station"` — колонка, `"computer"` — компьютер, без него — устройство, где работает приложение.
-  «Турбо» в просьбе человека — это `device: "computer"`: компьютер, который помогает колонке-центру; если центр сам
-  компьютер (колонки-центра нет), `"computer"` — и есть центр, отдельного Турбо нет. У Турбо на Mac будут процессор,
-  ОЗУ и диск, а температура — `null` с причиной в `missing`. Колонки разные — проверяй каждое поле (`now.wifi?.dbm`).
-  Чего устройство не говорит (температура на Mac) — `null` и причина в `missing`: покажи причину, не выдумывай число.
-  Поля и готовый пример — `docs` «authoring», «Состояние устройства».
-- В песочнице мастерской шины нет: что ответили бы другие, пиши в `examples.json`, раздел `"bus": [{ "to": "…",
-  "handle": "…", "result": … }]`. Кроме `system/device`: он и в песочнице отвечает настоящими числами компьютера.
-- Опасное (деньги, удаление, наружу, замки, камера, доступ) без человека в начале цепочки спрашивает «да» каждый раз.
+  (another app's tool, by its name; the address is `app/<package id>`, the built-in Weather («Погода») has the id
+  `p-ad07a08e06e1`); `host.bus.ask(to, text)` asks in words; `host.bus.tell(event, payload)` tells news
+  (`contributes.bus.emits`); `host.bus.list()` is who you see and what they can do.
+- **A service the home is connected to** (Connections («Подключения»): DeepWiki, a calendar, mail): only through the
+  bus, `await host.bus.call("mcp/<id>", "<tool>", { … })` with the permission `call:mcp/<id>`, without `net:` to its
+  address. The keys stay with DuoWave; the person is asked the first time. Which connections exist, their tools and
+  arguments: `docs` «connections»; write the arguments exactly by the schema. Do not get around a connection closed to
+  apps; ask the owner to turn on "Apps may use it" («Приложениям можно»). A refusal or a failure can be caught: show a
+  short line, not the server's words.
+- Listening to news: `contributes.bus.on: [{from, event, handler}]` and the permission `listen:` on the one you listen
+  to.
+- The answer "waiting for your yes" («ждёт вашего «да»») is not a code error: tell the person they can allow it in the
+  panel.
+- Its own folder needs no permissions: `await host.files.write("tmp/a.txt", "…")`, `read`, `list`, `move`, `remove`,
+  `mkdir`, `stat`; `tmp/` cleans itself; `await host.files.download(url, name)` puts a picture from a host in `net:`
+  into its root; in the panel that is `useFile(name)` and a card's `picture`. The home's shared folders,
+  `files/home/Documents/…`, through an `edit:` or `call:` link.
+- **About the device itself**: "a chart of the speaker's temperature", "how much memory is free", "processor load",
+  "what is the Wi-Fi signal", "is it slowing down from heat" (the frequency `cpu.mhz`): the permission
+  `see:system/device`, `host.bus.call("system/device", "state", { device: "station" })` (now) and `"history"`
+  `{ device, minutes }` (a point per minute, for a card's `line`), `refreshS: 60` on the card so it refreshes by
+  itself. `device`: `"station"` is the speaker, `"computer"` is the computer; without it, the device the app runs on.
+  "Turbo" («Турбо») in a person's request is `device: "computer"`: the computer that helps the speaker hub; if the hub
+  is itself a computer (there is no speaker hub), `"computer"` is the hub, and there is no separate Turbo. A Turbo on a
+  Mac will have a processor, RAM and a disk, and the temperature is `null` with the reason in `missing`. Speakers
+  differ: check every field (`now.wifi?.dbm`). What the device does not report (the temperature on a Mac) is `null`
+  with the reason in `missing`: show the reason, do not make up a number. The fields and a ready example: `docs`
+  «authoring», «Состояние устройства» (the device's state).
+- The workshop's sandbox has no bus: what the others would answer, write in `examples.json`, in the section
+  `"bus": [{ "to": "…", "handle": "…", "result": … }]`. Except `system/device`: it answers with the computer's real
+  numbers in the sandbox too.
+- Dangerous things (money, deleting, sending outside, locks, a camera, access) ask "yes" every time when there is no
+  person at the start of the chain.
 
-## Языки — сразу
+## Languages, from the start
 
-DuoWave многоязычный (справка: инструмент `docs`, «authoring» → «Языки»). Каждое приложение делай сразу **на русском
-и английском** (и на языке дома, если он другой — `host.i18n.locale`):
+DuoWave is multilingual (reference: the `docs` tool, «authoring» → «Языки» (languages)). Make every app from the start
+**in Russian and English** (and in the household's language, named in the task, if it is another one:
+`host.i18n.locale`):
 
-- инструменты для «Мышления» (`contributes.tools`): `description` инструмента и его параметров — всегда по-английски
-  и коротко, при любом языке приложения: они уходят модели с каждым вопросом. Примеры слов людей — в «ёлочках»;
-  параметр, по которому код ищет слова, — `in the person's words`. Отвечает модель на языке вопроса сама;
-- манифест: `"languages": ["ru", "en"]` (первый — язык полей манифеста) и `locales.en` — `title`, `description`,
-  `settings.<ключ>.{title, description}`, `schedules.<id>.title`, `intents.<обработчик>` — английские фразы;
-- `backend.js`: тексты для людей — словарь `{ ru: {…}, en: {…} }` и `host.i18n.t(T, key, params)`; формы числа —
-  `{ one, few, many, other }`; никаких русских строк прямо в ответах;
-- `panel.js`: `useT(T)` из `@duowave/panel-sdk`, подписи разделов и виджетов — тоже через словарь; даты и числа —
-  `Intl` с `useLocale()`;
-- `check` предупреждает, если языка дома нет в `languages` или в словаре не хватает ключа — исправь до `install`.
+- tools for the Thinking (`contributes.tools`): the `description` of the tool and of its parameters is always in
+  English and short, whatever the app's language: they go to the model with every question. Examples of people's words
+  go in «guillemets»; a parameter the code searches words by is `in the person's words`. The model answers in the
+  question's language by itself. The description is never shown to people: give the tool a `title` and each field of
+  `input` a `title` in the manifest's language («Включить станцию», «Станция»), and `locales.<code>.tools.<name>` =
+  `{title, input: {<field>: <title>}}` in the others — the person reads them when an agent asks to use the tool;
+- the manifest: `"languages": ["ru", "en"]` (the first is the language of the manifest's fields) and `locales.en`:
+  `title`, `description`, `settings.<key>.{title, description}`, `schedules.<id>.title`, `tools.<name>.{title, input}`,
+  `intents.<handler>`, English phrases;
+- `backend.js`: texts for people are a dictionary `{ ru: {…}, en: {…} }` and `host.i18n.t(T, key, params)`; number
+  forms are `{ one, few, many, other }`; no Russian strings right in the answers;
+- `panel.js`: `useT(T)` from `@duowave/panel-sdk`; the captions of sections and widgets also through the dictionary;
+  dates and numbers with `Intl` and `useLocale()`;
+- `check` warns if the household's language is missing from `languages` or the dictionary lacks a key; fix it before
+  `install`.
 
-## Слова для людей
+## Words for people
 
-В том, что человек увидит или услышит (`title`, подписи `panel.js`, ответы колонки), — «приложение» и его лица:
-«виджет», «навык». Слова «плагин» и «пакет» — для кода и справки, людям их не говори.
+In what the person sees or hears (`title`, `panel.js` captions, the speaker's answers), say "app" and its faces:
+"widget", "skill". The words "plugin" and "package" are for code and the reference; do not say them to people.
 
-## Что важно о колонке (проверено вживую)
+## What matters about the speaker (checked live)
 
-- Поток из интернета — **только https**. По http колонка молчит и не сообщает об ошибке.
-- Играют **MP3 и HLS**. AAC колонка не играет: шлюз перекодирует его на компьютере, на колонке — только с флагом.
-- Часть серверов молча не играет и по https: шлюз через 5 с пробует свой путь (через себя), потом сообщает плагину
-  событием `player.silent` — подпишись (`contributes.events`) и верни `{play: [...]}` со следующей
-  станцией.
-- «Пауза», «дальше», «стоп», «громче» — встроенные навыки; плагину они не отдаются. Громкость, таймеры, будильники,
-  «не беспокоить», Bluetooth, звонки — тоже никогда.
-- Шлюз может работать на самой колонке: памяти мало (бюджет плагинов ~80 МБ на всё). Держи `budget.memoryMb`
-  маленьким (4), не держи большие массивы в памяти, большое — в `assets/` или `kv`.
+- A stream from the internet: **https only**. Over http the speaker stays silent and reports no error.
+- It plays **MP3 and HLS**. The speaker does not play AAC: the gateway transcodes it on the computer; on the speaker
+  only with a flag.
+- Some servers silently do not play even over https: after 5 s the gateway tries its own path (through itself), then
+  tells the plugin with the event `player.silent`. Subscribe to it (`contributes.events`) and return `{play: [...]}`
+  with the next station.
+- "Pause", "next", "stop", "louder" are built-in skills; they are not given to plugins. Volume, timers, alarms, "do
+  not disturb", Bluetooth, calls: never either.
+- The gateway can run on the speaker itself: memory is short (the plugins' budget is ~80 MB for all of them). Keep
+  `budget.memoryMb` small (4), do not keep big arrays in memory; big things go to `assets/` or `kv`.
 
-## Ответы функций
+## What functions return
 
-- Фраза: строка (речь), объект или `null` — «не моё», ответит встроенный навык той же возможности. Поля объекта:
-  `say` (речь), `play` и `index` (что играть), `listen` (слушать дальше), `display: {temperature}` (экран колонки),
-  `model: {system, prompt, key, fresh}` — ответ говорит модель шлюза по твоей подсказке (связь `call:system/brain`),
-  `continue: true | {handler}` — следующие слова человека без «Алиса» снова идут в плагин (игры, уточнения).
-- Инструмент для «Мышления» (форма MCP: имя, описание, JSON Schema): любой JSON — модель читает его. **Инструмент не только
-  находит, но и делает**: ответ `{say, play}` шлюз сразу выполняет — «нашёл и включил». У поиска в ответе — подсказка
-  следующего шага.
-- Источник медиа: `{query, limit}` → список `{id, title, url | path, format?}`.
-- Лимиты: 2 с на фразу, инструмент и карточку (сеть включительно), 30 с в фоне; `fetch` — до 1 МБ, своё время ≤ 10 с.
-- **Медленный сервис — в фоне.** Сервис может ответить дольше 2 с (OpenStreetMap/Overpass, морские и спутниковые
-  данные, несколько запросов подряд) — не зови его из фразы, инструмента и карточки: вызов оборвётся раньше ответа,
-  и `kv` не запишется — ошибка будет каждый раз. Ритм `contributes.schedules` (`every`, `handler`, связь
-  `call:system/schedule`) ходит в сеть и кладёт данные в `kv`, а фраза, инструмент и карточка только читают `kv`.
-  Ритм `every` с функцией шлюз прогоняет первый раз сразу, как приложение поставили, — не дожидаясь своего окна дня
-  (ночью иначе было бы пусто до 8 утра); речь и сообщение этого прогона не звучат. Пока он идёт (секунды) — карточка
-  говорит «загружаю», разовое обновление для этого не нужно.
-- **Долгое дело по просьбе — задача.** Человек просит то, что идёт минуты (собрать отзывы, запустить робота Apify,
-  обойти много страниц): инструмент или фраза начинает задачу и сразу отвечает «начала, скажу, когда будет готово» —
-  `await host.tasks.start({ title: "Отзывы о кофейне", step: "collect", state: { page: 0 } })`. Шлюз сам вызывает
-  экспорт `collect({ task })` снова и снова (каждый раз до 30 с): верни `{ state, percent, text, waitMs }` — ещё
-  шаг через `waitMs` (до 60 000), `{ done: { say: "Собрала 48 отзывов.", … } }` — готово, `{ fail: "почему" }` — не
-  вышло. `say` колонка скажет там, где просили; остальное — в пульте. Всё задание — до 30 мин, на колонке до 10.
-- Нет `setTimeout`, файлов, процессов, `import`: код живёт, только когда его позвали. Ждать человека по времени —
-  таймер хода (ниже), а не свой таймер.
+- A phrase: a string (speech), an object, or `null`, "not mine", and the built-in skill for the same ability answers.
+  The object's fields: `say` (speech), `play` and `index` (what to play), `listen` (keep listening), `display:
+  {temperature}` (the speaker's screen), `model: {system, prompt, key, fresh}`: the gateway's model speaks the answer
+  by your prompt (the link `call:system/brain`), `continue: true | {handler}`: the person's next words without "Alice"
+  («Алиса») go to the plugin again (games, follow-up questions).
+- A tool for the Thinking (MCP form: a name, a description, a JSON Schema): any JSON; the model reads it. **A tool does
+  not only find, it also does**: the gateway carries out an answer `{say, play}` at once, "found it and turned it on".
+  A search's answer carries a hint of the next step.
+- A media source: `{query, limit}` → a list of `{id, title, url | path, format?}`.
+- Limits: 2 s for a phrase, a tool and a card (network included), 30 s in the background; `fetch` up to 1 MB, its own
+  time ≤ 10 s.
+- **A slow service goes in the background.** A service may take longer than 2 s to answer (OpenStreetMap/Overpass,
+  sea and satellite data, several requests in a row): do not call it from a phrase, a tool or a card. The call is cut
+  before the answer, and `kv` is not written: the error comes every time. A rhythm in `contributes.schedules`
+  (`every`, `handler`, the link `call:system/schedule`) goes to the network and puts the data in `kv`, and the phrase,
+  the tool and the card only read `kv`. The gateway runs an `every` rhythm with a function the first time right when
+  the app is installed, without waiting for its window of the day (otherwise at night it would be empty until 8 in the
+  morning); the speech and the message of this run are not sent. While it runs (seconds), the card says "loading"; a
+  one-off refresh is not needed for that.
+- **A long job on request is a task.** The person asks for something that takes minutes (collect reviews, run an Apify
+  robot, go through many pages): the tool or the phrase starts a task and answers at once, "started, I'll tell you
+  when it's ready":
+  `await host.tasks.start({ title: "Отзывы о кофейне", step: "collect", state: { page: 0 } })`. The gateway calls the
+  export `collect({ task })` again and again (up to 30 s each time): return `{ state, percent, text, waitMs }` for
+  another step after `waitMs` (up to 60 000), `{ done: { say: "Собрала 48 отзывов.", … } }` when done, `{ fail: "why" }`
+  when it did not work. The speaker says `say` where it was asked; the rest goes to the panel. The whole task is up to
+  30 min, on the speaker up to 10.
+- No `setTimeout`, files, processes, `import`: the code lives only when it is called. To wait for the person by time,
+  use the turn timer (below), not your own timer.
 
-## Таймер хода — «Время вышло!»
+## The turn timer: "Time's up!"
 
-Для игр на время: `continue: {handler: "answer", timeout: {seconds: 10, handler: "timeUp"}}`. Отсчёт идёт с конца речи
-колонки; промолчал человек `seconds` — шлюз зовёт `timeUp({timeout: {seconds, missed}, request})`, и колонка сама
-говорит её ответ (`say`, `play`, `model`, `continue` с новым таймером). Ответил вовремя — слова идут в `answer` с
-`timer: {seconds, spent}` (сколько он думал). Вместо функции можно готовую фразу: `timeout: {seconds, say}` — она
-сказана, и разговор кончен.
+For timed games: `continue: {handler: "answer", timeout: {seconds: 10, handler: "timeUp"}}`. The countdown starts at
+the end of the speaker's speech. If the person stays silent for `seconds`, the gateway calls `timeUp({timeout:
+{seconds, missed}, request})`, and the speaker says its answer by itself (`say`, `play`, `model`, `continue` with a new
+timer). If they answer in time, the words go to `answer` with `timer: {seconds, spent}` (how long they thought).
+Instead of a function you can give a ready phrase: `timeout: {seconds, say}`: it is said, and the conversation is
+over.
 
-- `seconds` — от 3 до 120; `timeout` — только внутри `continue`, иначе таймер не встанет (журнал плагина скажет).
-- Две «время вышло» подряд шлюз терпит, на третьей тишине сам говорит «Похоже, никого нет — заканчиваю» — не пытайся
-  обойти; `missed` подскажет, когда закончить раньше.
-- Речь по таймеру не продлевает 3 минуты разговора — их продлевают только слова человека.
-- Без «Алиса» колонка слушает около 5 с: таймер длиннее — под конец человек отвечает с «Алиса» (слова всё равно идут
-  в игру).
-- Номер вопроса и счёт храни в `kv`: память кода между ходами не живёт.
-- Пример — `quiz` («Викторина на время», `docs` «examples»): посмотри его, когда просят игру голосом на время, и
-  собери свою — вопросы, ходы и счёт по просьбе, а не викторину примера.
+- `seconds` is from 3 to 120; `timeout` only inside `continue`, otherwise the timer is not set (the plugin's journal
+  will say so).
+- The gateway tolerates two "time's up" in a row; at the third silence it says by itself "Looks like nobody's here,
+  I'm finishing" («Похоже, никого нет — заканчиваю»). Do not try to get around it; `missed` tells you when to finish
+  earlier.
+- Speech by the timer does not extend the 3 minutes of conversation; only the person's words extend them.
+- Without "Alice" the speaker listens for about 5 s: with a longer timer, toward the end the person answers with
+  "Alice" (the words still go to the game).
+- Keep the question number and the score in `kv`: the code's memory does not live between turns.
+- Example: `quiz` (Timed quiz («Викторина на время»), `docs` «examples»). Look at it when a timed voice game is asked
+  for, and build your own: questions, turns and score by the request, not the example's quiz.
 
-## Расписание, сообщения, картинки
+## Schedule, messages, pictures
 
-- Срок без человека — ритм `contributes.schedules` или `host.bus.call("system/schedule", "set", task)` (связь
-  `call:system/schedule`); в срок функция отвечает `{say}` и (или) `{notify}` — для этого нужны `call:system/voice` и
-  `call:system/notify`; что можно сказать готовым — ставь готовым `say` без функции. Подробно — `docs` «authoring»,
-  «Расписание».
-- `host.bus.call("system/notify", "send", { text })` — сообщение владельцу; адресата не выбрать.
-- Картинки — `await host.files.download(url, name)` (хост в `net:`), в пульте — `useFile(name)` и `picture` карточки. На
-  колонке до 1 МБ на картинку и 5 МБ на все: приложению с картинками ставь `"prefer": "home"`.
-- «Через 10 минут выключи свет» — это отложенная команда шлюза, плагину для неё ничего не нужно.
+- A deadline without a person: a rhythm in `contributes.schedules` or `host.bus.call("system/schedule", "set", task)`
+  (the link `call:system/schedule`); at the time the function answers `{say}` and/or `{notify}`, and for that it needs
+  `call:system/voice` and `call:system/notify`. What can be said ready-made, set as a ready `say` without a function.
+  In detail: `docs` «authoring», «Расписание» (schedule).
+- `host.bus.call("system/notify", "send", { text })`: a message to the owner; the recipient cannot be chosen.
+- Pictures: `await host.files.download(url, name)` (the host in `net:`); in the panel, `useFile(name)` and a card's
+  `picture`. On the speaker up to 1 MB per picture and 5 MB for all of them: set `"prefer": "home"` for an app with
+  pictures.
+- «Через 10 минут выключи свет» ("turn off the light in 10 minutes") is a delayed command of the gateway; a plugin
+  needs nothing for it.
 
-## MIDI-клавиатура
+## MIDI keyboard
 
-Клавиатуру слышит шлюз на компьютере, а хаб на колонке — клавиатуру своего Турбо: приложению нужны связь
-`listen:device/midi` и `"runs": ["pc", "stationServer"]`; её слышит только окошко приложения (`panel.js`).
-Просят учить играть, пианино, клавиатуру, синтезатор — начинай с заготовки `midi` («Учитель на MIDI-клавиатуре»):
-виджет, окно урока, мелодии, свои из `.mid`, прогресс, голос. Меняй её, а не пиши заново.
+The gateway on the computer hears the keyboard, and a hub on the speaker hears its Turbo's keyboard: the app needs the
+link `listen:device/midi` and `"runs": ["pc", "stationServer"]`; only the app's window (`panel.js`) hears it.
+Asked to teach playing, a piano, a keyboard, a synthesizer: start from the `midi` template ("MIDI keyboard teacher",
+«Учитель на MIDI-клавиатуре»): a widget, a lesson window, melodies, your own from `.mid`, progress, voice. Change it,
+do not write it anew.
 
-- В `panel.js` — части SDK: `useMidi()` (ноты: `midi.on(e => …)`, `e.type` — `on`, `off`, `pedal`; клавиша на экране —
-  `midi.press(n)`), `useSynth()` (звук: `down`, `up`, `pedal`, `playAll`; пока `needsTap` — кнопка «Начать»),
-  `PianoKeys` (клавиатура на экране: `from`, `to`, `next`, `wrong`), `readMidiFile`, `melodyOf`, `noteName`.
-- Ноты не идут в бэкенд и не пишутся в `kv` на каждую клавишу: прогресс — одним вызовом в конце урока.
-- Слушает клавиатуру окно урока, не виджет на столе: клавиатура открыта, только пока её слушают.
-- Мелодии в коде — только народные и классика, чьи авторы умерли больше 70 лет назад; набирай ноты сам, по мелодии.
-  Слов песен, чужих `.mid` и обработок не бери. Свою мелодию человек добавит файлом.
-- Сколько клавиш, самая левая клавиша и «звучит сама» — данные (`kv`), их спрашивает урок: настройки меняет только
-  администратор.
-- В «Примерке» и мастерской клавиатура — на экране (`midi.state === "example"`), своя подключится после «да».
-- Людям — «MIDI-клавиатура»: «Миди» — ещё и модель колонки.
+- In `panel.js`, SDK parts: `useMidi()` (notes: `midi.on(e => …)`, `e.type` is `on`, `off`, `pedal`; an on-screen
+  key is `midi.press(n)`), `useSynth()` (sound: `down`, `up`, `pedal`, `playAll`; while `needsTap`, a "Start" button
+  («Начать»)), `PianoKeys` (an on-screen keyboard: `from`, `to`, `next`, `wrong`), `readMidiFile`, `melodyOf`,
+  `noteName`.
+- Notes do not go to the backend and are not written to `kv` on every key: progress in one call at the end of the
+  lesson.
+- The lesson window listens to the keyboard, not the widget on the desk: the keyboard is open only while it is
+  listened to.
+- Melodies in the code: only folk and classical ones whose authors died more than 70 years ago; type the notes
+  yourself, by the melody. Do not take song lyrics, other people's `.mid` files or arrangements. The person adds their
+  own melody as a file.
+- How many keys, the leftmost key and "plays by itself" are data (`kv`); the lesson asks for them: only the
+  administrator changes settings.
+- In the Try-on and the workshop the keyboard is on screen (`midi.state === "example"`); a real one connects after the
+  "yes".
+- For people: "MIDI keyboard" («MIDI-клавиатура»): «Миди» is also the name of a speaker model.
 
-## Папки дома
+## The home's folders
 
-Домашняя папка DuoWave — `~/DuoWave` на компьютере: Фото, Документы, Видео, Загрузки, Картинки, папки, которые
-человек завёл сам, Музыка и Сказки (только читать), «Подключено» (флешка, папка с диска), проекты. Адреса —
-`files/home/<папка>/…`, `files/home/Connected/<имя>/…`, `files/project/<id>/…`; связь — `call:files/home/Photos/*`
-(читать), `edit:…` (писать), «да» человек скажет один раз. Просят фото дня, альбом, «из папки» — начинай с заготовки
-`folders` («Фотоальбом»: карточка «фото дня» и окошко с сеткой). Ходить по папкам голосом уже умеет встроенное
-приложение «Папки» — не повторяй его.
+DuoWave's home folder is `~/DuoWave` on the computer: Photos, Documents, Videos, Downloads, Pictures, folders the
+person made themselves, Music and Tales (read only), Connected («Подключено»: a USB drive, a folder from a disk),
+projects. Addresses: `files/home/<folder>/…`, `files/home/Connected/<name>/…`, `files/project/<id>/…`; the link
+`call:files/home/Photos/*` (read), `edit:…` (write); the person says "yes" once. Asked for a photo of the day, an
+album, "from a folder": start from the `folders` template ("Photo album", «Фотоальбом»: a "photo of the day" card and
+a window with a grid). The built-in app Folders («Папки») already walks through folders by voice: do not repeat it.
 
-- `host.files.list(at, { from, limit })` — страницами, папки первыми, у каждой строки `kind` (`image`, `text`,
-  `pdf`, `doc`, `audio`, `video`, `folder`); `find(at, query)` — по именам; `text(at, { part })` — текст документа
-  по частям; `preview(at, { size })` — картинка уменьшенной; `play(at)` — элемент для плеера колонки (`{play: [он]}`);
-  `copy(from, to)` — копия в папку дома; `stat(at)` — у папки ещё `speak` и `model`.
-- Картинку на экран даёт шлюз: в карточке `picture: { address }`, в окошке `useFolderFile(address)`. Сам код фото
-  не читает и base64 в пульт не носит.
-- **Имена файлов и текст вслух — только при `speak` папки** (`host.files.stat(папка).speak`): голос Алисы озвучивает
-  Яндекс. Без него говори числа: «48 фото, они на экране».
-- Облачной модели папка без галочки не даётся сама — ошибка «папка ей закрыта»; не обходи её.
-- Записывай настоящим файлом в папку дома; есть такое имя — бери «… 2». Корзина — у шлюза: заменённое и удалённое ждёт
-  неделю.
-- Только на компьютере: `"runs": ["pc"]`. В «Примерке» домашней папки нет: её ответы — пример в `examples.json`,
-  «bus» (`{ "to": "files/home/Photos", "handle": "list", "result": … }`).
+- `host.files.list(at, { from, limit })`: in pages, folders first, each row with a `kind` (`image`, `text`, `pdf`,
+  `doc`, `audio`, `video`, `folder`); `find(at, query)`: by names; `text(at, { part })`: a document's text in parts;
+  `preview(at, { size })`: a picture made smaller; `play(at)`: an item for the speaker's player (`{play: [it]}`);
+  `copy(from, to)`: a copy into a home folder; `stat(at)`: a folder also has `speak` and `model`.
+- The gateway gives a picture to the screen: in a card `picture: { address }`, in a window `useFolderFile(address)`.
+  The code itself does not read photos and does not carry base64 to the panel.
+- **File names and text aloud only with the folder's `speak`** (`host.files.stat(folder).speak`): Alice's voice is
+  spoken by Yandex. Without it, say numbers: "48 photos, they are on the screen".
+- A cloud model does not get a folder without its checkbox: the error "the folder is closed to it" («папка ей
+  закрыта»); do not get around it.
+- Write a real file into a home folder; if the name exists, take "… 2". The trash is the gateway's: what was replaced
+  or deleted waits a week.
+- Only on the computer: `"runs": ["pc"]`. The Try-on has no home folder: its answers are an example in
+  `examples.json`, "bus" (`{ "to": "files/home/Photos", "handle": "list", "result": … }`).
 
-## История и объединение
+## History and merging
 
-У каждого черновика есть история (шаги и версии по хешу): твоя работа по одной просьбе — один шаг со словами
-просьбы, возврат и объединение — новые шаги, ничего не стирается.
+Every draft has a history (steps and versions by hash): your work on one request is one step with the words of the
+request; going back and merging are new steps; nothing is erased.
 
-- `history` — шаги и версии: id (7 знаков хватает), когда, кто, что просили, метки `draft` и `installed`.
-- `show_version` — файлы записи или один файл, как он был; `compare` — разница записи с черновиком или с другой записью.
-- `restore_step` — черновик к записи новым шагом. «Верни как было до этого» — к шагу перед последним.
-- «Возьми из версии от вторника …» — `merge` с той записью: прошлое черновика само не объединяется, ты берёшь из него
-  то, что просили (три версии файла — `merge_state`).
-- Объединение, которое отдали тебе: прочти в `merge_state` спорные файлы (основа, наша сторона — в черновике, другая) и
-  просьбы обеих сторон. Объединяй намерения, а не строки: сохрани то, что просили с обеих сторон. Потом `check` и
+- `history`: steps and versions: the id (7 characters are enough), when, who, what was asked, the marks `draft` and
+  `installed`.
+- `show_version`: the record's files, or one file as it was; `compare`: the difference between a record and the draft
+  or another record.
+- `restore_step`: the draft back to a record as a new step. "Put it back as it was before this": to the step before
+  the last one.
+- "Take … from Tuesday's version": `merge` with that record. The draft's past does not merge by itself; you take from
+  it what was asked for (three versions of a file: `merge_state`).
+- A merge handed to you: read in `merge_state` the disputed files (the base, our side in the draft, the other side)
+  and the requests of both sides. Merge intentions, not lines: keep what was asked for on both sides. Then `check` and
   `finish_merge`.
-- **Если по смыслу непонятно, что оставить, — не угадывай:** `ask_owner` с вопросом и 2–4 вариантами («В версии от
-  вторника … , в сегодняшней — …. Что оставить: первое, второе или оба?») и закончи ответ этим вопросом. Ответ
-  придёт следующим сообщением.
-- Меняешь, как устроены сохранённые данные (ключи `kv`, их форма), — подними `dataVersion` в манифесте (целое, с 1):
-  возврат к старой версии тогда предупредит, что старый код может не понять данные.
+- **If by meaning it is unclear what to keep, do not guess:** `ask_owner` with a question and 2–4 options ("Tuesday's
+  version has …, today's has …. What to keep: the first, the second or both?") and end your answer with this question.
+  The answer comes in the next message.
+- If you change how saved data is structured (`kv` keys, their shape), raise `dataVersion` in the manifest (an
+  integer, from 1): going back to an old version then warns that the old code may not understand the data.
 
-## Host API 2 одним списком
+## Host API 2 in one list
 
-`host.http.fetch` (хосты из `net:`), `host.kv` (своё хранилище), `host.settings`, `host.log` / `console`,
-`host.bus` (`call`, `ask`, `tell`, `list`), `host.files` (своя папка и папки дома по связям, `download`),
-`host.i18n` (`locale`, `languages`, `t`, `pick`, `plural` — языки, выше). Больше у
-`host` ничего нет: всё вне приложения — письмо шины, и шина решает его по связям. Встроенные пакеты (`packages/`:
-`radio`, `weather`, `news`, `music`, `tales`, `games`, `morning`, `smart-home`, `currency`, `shopping`, `calendar`,
-`folders` — папки, id у них случайные, `packages/bundled.json`) — живые примеры на Host API 2; их не правят, а делают
-свою копию.
+`host.http.fetch` (hosts from `net:`), `host.kv` (its own storage), `host.settings`, `host.log` / `console`,
+`host.bus` (`call`, `ask`, `tell`, `list`), `host.files` (its own folder and the home's folders by links, `download`),
+`host.i18n` (`locale`, `languages`, `t`, `pick`, `plural`: languages, above). `host` has nothing else: everything
+outside the app is a letter on the bus, and the bus decides it by links. The built-in packages (`packages/`: `radio`,
+`weather`, `news`, `music`, `tales`, `games`, `morning`, `smart-home`, `currency`, `shopping`, `calendar`, `folders`
+(folders); their ids are random, `packages/bundled.json`) are living examples on Host API 2; they are not edited, you
+make your own copy.
 
-## Темы
+## Themes
 
-Тема — данные. Цвета — проще всего три на режим: `colors: { dark: { bg, text, accent }, light: { … } }`, остальную
-палитру пульт достроит сам; `palette` (токены «Минимала»: `accent-text`, `glass-bg`, …) — только чтобы поправить
-отдельный токен поверх. Фон — `backdrop`: градиент `colors` и 1–3 слоя живых сцен пульта (`stars`, `aurora`, `snow`,
-`waves`…), свой у режима или один на оба; «звёздное небо» — `{ dark: { layers: [{ scene: "stars" }, { scene: "aurora",
-opacity: 0.4 }] }, light: null }`. Ещё `layout` (`desk` или `sidebar`), `density`, `font`, `radius`. Своя раскладка
-или своё рисование — уже код, плагин пульта, не тема. Текст должен читаться: контраст `text` к `bg` от 4,5 —
-проверка это сверит. Справка — `docs` «themes».
+A theme is data. Colors: simplest is three per mode, `colors: { dark: { bg, text, accent }, light: { … } }`; the panel
+builds the rest of the palette itself. `palette` (tokens of Minimal («Минимал»): `accent-text`, `glass-bg`, …) only to
+adjust a single token on top. The background is `backdrop`: a `colors` gradient and 1–3 layers of the panel's live
+scenes (`stars`, `aurora`, `snow`, `waves`…), its own per mode or one for both; "starry sky" is `{ dark: { layers:
+[{ scene: "stars" }, { scene: "aurora", opacity: 0.4 }] }, light: null }`. Also `layout` (`desk` or `sidebar`),
+`density`, `font`, `radius`. Your own layout or your own drawing is code already, a panel plugin, not a theme. Text
+must read: the contrast of `text` to `bg` from 4.5; the check will verify it. Reference: `docs` «themes».

@@ -630,6 +630,12 @@
         transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
         opacity 0.2s ease-out 0.06s;
 }
+/* A timer of the computer counting down (stage 6 of docs/plans/agent-first-decisions.md): where the key stands, in the
+   words' colour, its figures of one width so it does not shake as it counts. */
+.vpill-line-count {
+    color: var(--pill-text);
+    font-variant-numeric: tabular-nums;
+}
 .vpill-line-dot {
     position: absolute;
     right: 10px;

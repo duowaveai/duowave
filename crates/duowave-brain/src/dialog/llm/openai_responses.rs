@@ -312,7 +312,9 @@ async fn run(
                         begun.retain(|(id, _, _)| id != field("id"));
                         let id = Some(field("call_id")).filter(|id| !id.is_empty()).unwrap_or(field("id"));
                         let (input, error) = parse_arguments(field("arguments"));
-                        calls.push(ToolCall { id: id.to_string(), name: field("name").to_string(), input, error });
+                        let written = error.is_some().then(|| field("arguments").to_string());
+                        let (id, name) = (id.to_string(), field("name").to_string());
+                        calls.push(ToolCall { id, name, input, error, written });
                     }
                 }
                 "response.completed" => {
@@ -492,6 +494,7 @@ mod tests {
                 name: "set_volume".into(),
                 input: Map::new(),
                 error: None,
+                written: None,
             }],
             native: None,
             usage: None,
@@ -523,7 +526,8 @@ mod tests {
         assert_eq!(got[1], LlmEvent::Text("сделаю.".into()));
         let mut level = Map::new();
         level.insert("level".into(), json!(5));
-        let call = ToolCall { id: "call_7".into(), name: "set_volume".into(), input: level, error: None };
+        let call =
+            ToolCall { id: "call_7".into(), name: "set_volume".into(), input: level, error: None, written: None };
         assert_eq!(got[2], LlmEvent::Tool(call.clone()));
         let LlmEvent::Turn(turn) = &got[3] else { panic!("{got:?}") };
         assert_eq!((turn.content.as_str(), turn.tool_calls.clone()), ("Сейчас сделаю.", vec![call]));

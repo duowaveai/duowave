@@ -63,6 +63,65 @@ pub struct Thread {
     pub archived: bool,
     pub created_at: u64,
     pub updated_at: u64,
+    /// The line under the title, the person's own (docs/plans/projects-board.md, §11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sub: Option<String>,
+    /// Who leads its works (§7): `agent:<id>`, `system:<id>` or `person:<id>`; none — the home's order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub leader: Option<String>,
+    /// Its rule line (§5); none — the home's rights decide.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<Value>,
+    /// When it was paused (§6): its works and timers are held.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused_at: Option<u64>,
+    /// The work folder its tasks go to, by id (§11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub work_folder: Option<String>,
+    /// Who made it: a person's id; none — a station, an agent, or before the board.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
+}
+
+impl Thread {
+    /// A project of the whole home: every person sees it.
+    pub fn shared(&self) -> bool {
+        self.owner == HOUSEHOLD
+    }
+
+    /// A project's folder by its own name, `<name>` of `Projects/<name>`; none for a folder elsewhere.
+    pub fn folder_name(&self) -> Option<String> {
+        let folder = self.folder.as_deref()?.strip_prefix(super::chat::PROJECTS)?.strip_prefix('/')?;
+        (!folder.is_empty() && !folder.contains('/')).then(|| folder.to_string())
+    }
+}
+
+/// A field of a project the board sets (docs/plans/projects-board.md, §11): its column and its new value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Field {
+    Sub(Option<String>),
+    Leader(Option<String>),
+    Rules(Option<Value>),
+    Paused(Option<u64>),
+    WorkFolder(Option<String>),
+    MadeBy(Option<String>),
+    /// The thread's owner: `household` when shared, a person when back to one's own.
+    Owner(String),
+}
+
+impl Field {
+    /// The field's name in the event log (`project.change`).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Field::Sub(_) => "sub",
+            Field::Leader(_) => "leader",
+            Field::Rules(_) => "rules",
+            Field::Paused(_) => "paused",
+            Field::WorkFolder(_) => "work_folder",
+            Field::MadeBy(_) => "made_by",
+            Field::Owner(_) => "shared",
+        }
+    }
 }
 
 /// Who a line is of.
@@ -113,6 +172,10 @@ pub struct Message {
     pub request: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub episode_id: Option<String>,
+    /// How a phrase came in, who thought an answer (migration 0031, docs/plans/landing-chat-tasks.md §1). None: an
+    /// old line, or a work's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub meta: Option<Value>,
 }
 
 /// A line to keep.
@@ -128,10 +191,12 @@ pub struct NewMessage {
     pub said_by: Option<String>,
     pub request: Option<String>,
     pub episode_id: Option<String>,
+    pub meta: Option<Value>,
 }
 
-const THREAD_COLUMNS: &str = "id, kind, owner, title, folder, archived, created_at, updated_at";
-const MESSAGE_COLUMNS: &str = "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id";
+const THREAD_COLUMNS: &str =
+    "id, kind, owner, title, folder, archived, created_at, updated_at, sub, leader, rules, paused_at, work_folder, made_by";
+const MESSAGE_COLUMNS: &str = "id, thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta";
 
 fn number(row: &Row, index: usize) -> rusqlite::Result<u64> {
     row.get::<_, i64>(index).map(|value| value.max(0) as u64)
@@ -147,6 +212,12 @@ fn thread_of(row: &Row) -> rusqlite::Result<Thread> {
         archived: row.get::<_, i64>(5)? != 0,
         created_at: number(row, 6)?,
         updated_at: number(row, 7)?,
+        sub: row.get(8)?,
+        leader: row.get(9)?,
+        rules: row.get::<_, Option<String>>(10)?.and_then(|rules| serde_json::from_str(&rules).ok()),
+        paused_at: row.get::<_, Option<i64>>(11)?.map(|at| at.max(0) as u64),
+        work_folder: row.get(12)?,
+        made_by: row.get(13)?,
     })
 }
 
@@ -164,6 +235,7 @@ fn message_of(row: &Row) -> rusqlite::Result<Message> {
         said_by: row.get(8)?,
         request: row.get(9)?,
         episode_id: row.get(10)?,
+        meta: row.get::<_, Option<String>>(11)?.and_then(|meta| serde_json::from_str(&meta).ok()),
     })
 }
 
@@ -327,6 +399,53 @@ pub fn update_project(
     })
 }
 
+/// A field of a project set (docs/plans/projects-board.md, §11): the project as it is now, or None when there is no
+/// such project.
+pub fn set_field(db: &Db, id: &str, field: &Field) -> rusqlite::Result<Option<Thread>> {
+    db.with(|c| {
+        let at = |value: Option<u64>| value.map(|at| at as i64);
+        match field {
+            Field::Sub(value) => {
+                c.execute("UPDATE talk_threads SET sub = ?2 WHERE id = ?1 AND kind = 'project'", params![id, value])?
+            }
+            Field::Leader(value) => {
+                c.execute("UPDATE talk_threads SET leader = ?2 WHERE id = ?1 AND kind = 'project'", params![id, value])?
+            }
+            Field::Rules(value) => c.execute(
+                "UPDATE talk_threads SET rules = ?2 WHERE id = ?1 AND kind = 'project'",
+                params![id, value.as_ref().map(Value::to_string)],
+            )?,
+            Field::Paused(value) => c.execute(
+                "UPDATE talk_threads SET paused_at = ?2 WHERE id = ?1 AND kind = 'project'",
+                params![id, at(*value)],
+            )?,
+            Field::WorkFolder(value) => c.execute(
+                "UPDATE talk_threads SET work_folder = ?2 WHERE id = ?1 AND kind = 'project'",
+                params![id, value],
+            )?,
+            Field::MadeBy(value) => c.execute(
+                "UPDATE talk_threads SET made_by = ?2 WHERE id = ?1 AND kind = 'project'",
+                params![id, value],
+            )?,
+            Field::Owner(owner) => {
+                c.execute("UPDATE talk_threads SET owner = ?2 WHERE id = ?1 AND kind = 'project'", params![id, owner])?
+            }
+        };
+        one_thread(c, id)
+    })
+}
+
+/// The projects that are paused: the clock holds their timers (docs/plans/projects-board.md, §6).
+pub fn paused_projects(db: &Db) -> Vec<String> {
+    db.with(|c| {
+        let mut statement =
+            c.prepare("SELECT id FROM talk_threads WHERE kind = 'project' AND paused_at IS NOT NULL")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+        rows.collect::<rusqlite::Result<Vec<String>>>()
+    })
+    .unwrap_or_default()
+}
+
 /// A project and its lines go. A general chat is never deleted.
 pub fn delete_project(db: &Db, id: &str) -> rusqlite::Result<bool> {
     db.transaction(|t| {
@@ -349,10 +468,12 @@ pub fn delete_project(db: &Db, id: &str) -> rusqlite::Result<bool> {
 pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
     let who = line.who.unwrap_or(Who::Character);
     let card = line.card.as_ref().map(|card| card.to_string());
+    let meta = line.meta.as_ref().filter(|meta| !meta.is_null()).map(|meta| meta.to_string());
     db.transaction(|t| {
         let added = t.execute(
-            "INSERT INTO talk_messages (thread_id, at, who, text, card, channel, device, said_by, request, episode_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+            "INSERT INTO talk_messages
+                 (thread_id, at, who, text, card, channel, device, said_by, request, episode_id, meta)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
              ON CONFLICT DO NOTHING",
             params![
                 line.thread,
@@ -365,6 +486,7 @@ pub fn append(db: &Db, line: NewMessage) -> rusqlite::Result<Option<Message>> {
                 line.said_by,
                 line.request,
                 line.episode_id,
+                meta,
             ],
         )?;
         if added == 0 {
@@ -403,6 +525,38 @@ pub fn messages(db: &Db, threads: &[String], before: Option<i64>, limit: usize) 
     })
 }
 
+/// The lines of one work in the threads (docs/plans/projects-board.md, §12, `?work=`): those whose card names it, the
+/// newest `limit`, before `before`.
+pub fn messages_of_work(
+    db: &Db,
+    threads: &[String],
+    work: &str,
+    before: Option<i64>,
+    limit: usize,
+) -> rusqlite::Result<Vec<Message>> {
+    if threads.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = (0..threads.len()).map(|at| format!("?{}", at + 4)).collect::<Vec<_>>().join(", ");
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE thread_id IN ({marks}) AND (?1 IS NULL OR id < ?1)
+               AND card IS NOT NULL AND json_valid(card) AND json_extract(card, '$.work') = ?3
+             ORDER BY at DESC, id DESC LIMIT ?2"
+        ))?;
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![before.map(rusqlite::types::Value::Integer).unwrap_or(rusqlite::types::Value::Null)];
+        values.push(rusqlite::types::Value::Integer(limit as i64));
+        values.push(rusqlite::types::Value::Text(work.to_string()));
+        values.extend(threads.iter().map(|thread| rusqlite::types::Value::Text(thread.clone())));
+        let rows = statement.query_map(rusqlite::params_from_iter(values), message_of)?;
+        let mut found: Vec<Message> = rows.collect::<rusqlite::Result<_>>()?;
+        found.reverse();
+        Ok(found)
+    })
+}
+
 /// The last line of a thread.
 pub fn last_line(db: &Db, thread: &str) -> rusqlite::Result<Option<Message>> {
     db.with(|c| {
@@ -427,6 +581,26 @@ pub fn line(db: &Db, id: i64) -> rusqlite::Result<Option<Message>> {
 /// A line's card changes in place (an answer to it); its words and its time stay. False — no such line.
 pub fn set_card(db: &Db, id: i64, card: &Value) -> rusqlite::Result<bool> {
     db.with(|c| Ok(c.execute("UPDATE talk_messages SET card = ?2 WHERE id = ?1", params![id, card.to_string()])? > 0))
+}
+
+/// A line says something else now, at `at`: a work's question asked again in other words takes its unanswered line's
+/// place (the hand check of 11.12, finding 24). False — no such line.
+pub fn set_line(db: &Db, id: i64, text: &str, card: &Value, at: u64) -> rusqlite::Result<bool> {
+    db.transaction(|t| {
+        let changed = t.execute(
+            "UPDATE talk_messages SET text = ?2, card = ?3, at = ?4 WHERE id = ?1",
+            params![id, text, card.to_string(), at as i64],
+        )? > 0;
+        if changed {
+            t.execute(
+                "UPDATE talk_threads SET updated_at = MAX(updated_at, ?2)
+                 WHERE id = (SELECT thread_id FROM talk_messages WHERE id = ?1)",
+                params![id, at as i64],
+            )?;
+            super::search_sources::index_line(t, id);
+        }
+        Ok(changed)
+    })
 }
 
 /// `?first, ?first+1, …` for a list of `count` values.
@@ -492,12 +666,14 @@ pub fn app_cards(
     })
 }
 
-/// The lines that carry a card of this work, in time order: the last one is drawn whole, the earlier ones fold.
+/// The lines that carry a card of this work, in time order: the last one is drawn whole, the earlier ones fold. Only
+/// the work's own cards: a sheet of its question (`sheet`) is a line beside them.
 pub fn work_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
     db.with(|c| {
         let mut statement = c.prepare(&format!(
             "SELECT {MESSAGE_COLUMNS} FROM talk_messages
-             WHERE card IS NOT NULL AND json_extract(card, '$.work') = ?1 ORDER BY at, id"
+             WHERE card IS NOT NULL AND json_extract(card, '$.work') = ?1
+               AND COALESCE(json_extract(card, '$.kind'), 'work') = 'work' ORDER BY at, id"
         ))?;
         let rows = statement.query_map([work], message_of)?;
         rows.collect()
@@ -514,6 +690,62 @@ pub fn outbox_lines(db: &Db, item: &str) -> rusqlite::Result<Vec<Message>> {
         ))?;
         let rows = statement.query_map([item], message_of)?;
         rows.collect()
+    })
+}
+
+/// A request's answer line (`who = character`), if the chat kept it; and whether a card of the kit's parts (`result`)
+/// already stands right under it — one card an answer (docs/plans/landing-chat-tasks.md §4.3).
+pub fn answer_of(db: &Db, request: &str) -> rusqlite::Result<Option<(Message, bool)>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages WHERE request = ?1 AND who = 'character' ORDER BY id LIMIT 1"
+        ))?;
+        let Some(answer) = statement.query_map([request], message_of)?.next().transpose()? else { return Ok(None) };
+        let carded: bool = c.query_row(
+            "SELECT EXISTS (SELECT 1 FROM talk_messages
+             WHERE thread_id = ?1 AND at > ?2 AND at <= ?2 + 50 AND card IS NOT NULL
+               AND json_extract(card, '$.kind') = 'result')",
+            params![answer.thread, answer.at as i64],
+            |row| row.get(0),
+        )?;
+        Ok(Some((answer, carded)))
+    })
+}
+
+/// The sheet lines of a work (`card.kind` `sheet`), oldest first. A work has few: no index.
+pub fn sheet_lines(db: &Db, work: &str) -> rusqlite::Result<Vec<Message>> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {MESSAGE_COLUMNS} FROM talk_messages
+             WHERE card IS NOT NULL AND json_extract(card, '$.kind') = 'sheet' AND json_extract(card, '$.work') = ?1
+             ORDER BY at, id"
+        ))?;
+        let rows = statement.query_map([work], message_of)?;
+        rows.collect()
+    })
+}
+
+/// A computer's timer is gone (docs/plans/landing-chat-tasks.md §4.4): its line (`card.kind` `timer`, `card.timer`)
+/// keeps how it ended — `rang` at `at`, `cancelled`, `missed` — as a work's line keeps `then`. The threads whose line
+/// changed. A timer is rare: no index.
+pub fn end_timer_line(db: &Db, timer: &str, end: &str, at: u64) -> rusqlite::Result<Vec<String>> {
+    db.with(|c| {
+        let mut statement = c.prepare(
+            "SELECT id, thread_id, card FROM talk_messages
+             WHERE card IS NOT NULL AND json_extract(card, '$.kind') = 'timer' AND json_extract(card, '$.timer') = ?1",
+        )?;
+        let found = statement
+            .query_map([timer], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?, row.get::<_, String>(2)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let mut changed = Vec::new();
+        for (id, thread, card) in found {
+            let Ok(mut card) = serde_json::from_str::<Value>(&card) else { continue };
+            card["end"] = Value::String(end.to_string());
+            card["endAt"] = Value::from(at);
+            c.execute("UPDATE talk_messages SET card = ?2 WHERE id = ?1", params![id, card.to_string()])?;
+            changed.push(thread);
+        }
+        Ok(changed)
     })
 }
 

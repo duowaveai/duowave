@@ -5,7 +5,7 @@ import type ru from '../ru/voiceInput';
 const en: Translation<typeof ru> = {
     toComputerTitle: 'Talk with this computer’s microphone?',
     toComputerText:
-        'The speaker will leave the panel, and the mode becomes “Your AI”. There is no music, radio, timers or alarms on the computer yet. You can bring it all back right here by choosing “Through the speaker”.',
+        'The speaker will leave the panel, and the mode becomes “Your AI”. What only the speaker can do will not work on the computer. You can bring it all back right here by choosing “Through the speaker”.',
     toComputerOk: 'Switch to the microphone',
     toStationTitle: 'Bring back the speaker?',
     toStationText: 'The panel will show the speaker again, and the mode returns to what it was. You can choose this computer’s microphone again right here.',

@@ -9,6 +9,7 @@ export default {
     // «Работы»
     waiting: 'Ждёт вас',
     going: 'Идёт',
+    paused: 'На паузе',
     doneToday: 'Готово сегодня',
     askWho: (who: string, what: string) => `${who}, ${what}`,
     inProject: (title: string) => `проект ${title}`,
@@ -23,6 +24,8 @@ export default {
     ranSeconds: 'меньше минуты',
     ranMinutes: (n: number) => `${n} мин`,
     ranHours: (hours: number, minutes: number) => (minutes ? `${hours} ч ${minutes} мин` : `${hours} ч`),
+    // Таймер компьютера в «Идёт» (этап 6 docs/plans/agent-first-decisions.md).
+    timerLeft: (clock: string) => `Осталось ${clock}`,
     // Установка и голос в «Идёт»
     installStep: (done: number, total: number) => `Ставится, готово ${done} из ${total}.`,
     installDone: 'Установлено.',
@@ -65,7 +68,7 @@ export default {
     newWork: 'Новая работа в папке',
     newWorkSub: 'Агент сделает её в рабочей папке на этом компьютере.',
     giveAgent: 'Поручить агенту',
-    giveTo: (title: string) => `Поручить ${title}`,
+    giveTo: (title: string) => `Поручить «${title}»`,
     giveSub: 'Задание уйдёт агенту так, как вы его напишете.',
     foldersSub: 'Папки, в которых агент делает работы',
     modelAt: (model: string, place: string) => `${model}, ${place}`,

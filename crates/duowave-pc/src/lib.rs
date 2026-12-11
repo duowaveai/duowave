@@ -8,7 +8,7 @@
 #![cfg(feature = "pc")]
 
 // The floors below under their own names, as the gateway passes them: `crate::core`, `crate::talk` read as they did.
-pub use duowave_apps::{apps, bus, client, connectors, midi, plugins, screen};
+pub use duowave_apps::{agent_skills, apps, bus, client, connectors, midi, plugins, screen};
 pub use duowave_base::{config, core, course, locale, operations, secrets, storage, utils};
 pub use duowave_base::{log_file, route_needs, tr, ApiError, VERSION};
 pub use duowave_brain::{clock, dialog, inbox, memory, oauth, outbox, router, search, skills, sleep, talk, tasks};

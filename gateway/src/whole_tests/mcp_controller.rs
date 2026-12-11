@@ -203,7 +203,13 @@ async fn opens_a_tools_window_for_the_panel_and_keeps_it_to_its_own_server() {
     let principal = user_principal("u1", "admin", Role::Admin, None);
     let offer = app.mcp.offer(&principal, crate::mcp::OfferOptions::default()).unwrap();
     let input = json!({ "city": "Казань" }).as_object().unwrap().clone();
-    let call = crate::dialog::llm::ToolCall { id: "c1".into(), name: "mcp_charts__chart".into(), input, error: None };
+    let call = crate::dialog::llm::ToolCall {
+        id: "c1".into(),
+        name: "mcp_charts__chart".into(),
+        input,
+        error: None,
+        written: None,
+    };
     let origin = crate::talk::Origin::computer(crate::talk::Activator::Text);
     let cancel = tokio_util::sync::CancellationToken::new();
     let outcome = offer.run(&call, &cancel, Some(origin)).await.unwrap();

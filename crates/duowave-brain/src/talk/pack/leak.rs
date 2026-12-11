@@ -86,9 +86,43 @@ pub fn field<T: Leak>(object: &mut Map<String, Value>, key: &str) -> Result<T, S
     T::leak(owned).map_err(|error| format!("{key}: {error}"))
 }
 
-/// An object read whole: a key the shape has no field for is refused, as a misspelled one would lose its words.
-pub fn done(object: Map<String, Value>) -> Result<(), String> {
-    match object.keys().next() {
+/// The fields a pack had once and the talk reads no more, by the struct they were in: a pack from the server made
+/// before they went (the workshop's door, its old template, the handoff's and the resume's rules:
+/// docs/plans/agent-first.md, «What goes») still carries them and is still taken; its words for them are dropped.
+pub const RETIRED: &[(&str, &[&str])] = &[
+    (
+        "BuildWords",
+        &["started", "busy", "later", "gone", "handed", "same", "no_builder", "workshop_names", "workshop_to"],
+    ),
+    ("WorkWords", &["door"]),
+    ("SayWords", &["door_open", "door_closed"]),
+    ("FolderWords", &["cues"]),
+    // The background's «done» was one template with its pointer inside; it is put together of parts now (R2 of the
+    // hand check of 11.12).
+    ("BackgroundWords", &["ready", "ready_bare"]),
+    ("RuleWords", &["door_open", "door_close", "door_open_any", "door_close_any", "start", "hand_work", "go_on"]),
+];
+
+/// The fields added after format 1 packs were made (the hand-over's lines, docs/plans/agent-first.md, §3), by their
+/// place in the pack: a format 1 pack without them takes the English pack's words.
+pub const ADDED: &[(&[&str], &str)] = &[
+    (&["work", "system"], "handed"),
+    (&["work", "system"], "handed_away"),
+    (&["work", "system"], "handed_at"),
+    (&["work", "system"], "starts_at"),
+    (&["work", "system"], "quick"),
+    (&["work", "system"], "handback"),
+    (&["work", "ends"], "handback"),
+    (&["work", "say"], "can"),
+    (&["work", "say"], "enable_q"),
+    (&["work", "say"], "switched_on"),
+];
+
+/// An object read whole: a key the shape has no field for is refused, as a misspelled one would lose its words; a
+/// retired one (`RETIRED`) is let go.
+pub fn done(name: &str, object: Map<String, Value>) -> Result<(), String> {
+    let retired = RETIRED.iter().find(|(of, _)| *of == name).map_or(&[][..], |(_, keys)| *keys);
+    match object.keys().find(|key| !retired.contains(&key.as_str())) {
         Some(key) => Err(format!("{key}: no such field")),
         None => Ok(()),
     }
@@ -112,7 +146,7 @@ macro_rules! words {
             type Owned = serde_json::Map<String, serde_json::Value>;
             fn leak(mut owned: Self::Owned) -> Result<Self, String> {
                 let read = $name { $( $field: $crate::talk::pack::leak::field(&mut owned, stringify!($field))?, )* };
-                $crate::talk::pack::leak::done(owned)?;
+                $crate::talk::pack::leak::done(stringify!($name), owned)?;
                 Ok(read)
             }
         }

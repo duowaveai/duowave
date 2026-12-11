@@ -11,24 +11,6 @@
     "errado",
     "não, eu quis dizer"
   ],
-  "groups": {
-    "weather": ["tempo", "chuva", "neve", "graus", "previsão", "guarda-chuva", "faz frio", "faz calor"],
-    "news": ["notícia", "manchete", "o que há de novo"],
-    "smart_home": ["luz", "lâmpada", "tomada", "casa inteligente", "ar-condicionado", "aquecedor"],
-    "reminders": ["lembra", "lembrete", "me lembra"],
-    "games": ["jogo", "jogar", "adivinha", "adivinhação"],
-    "yandex": ["skill", "yandex"],
-    "memory": ["lembra de", "esquece", "o que você lembra", "o que você sabe sobre mim"],
-    "works": ["widget", "fazer um jogo", "app", "aplicativo", "criar uma skill", "na tela", "experimentar"],
-    "calendar": ["agenda", "calendário", "reunião", "amanhã eu tenho", "o que eu tenho"],
-    "timers": ["temporizador", "cronômetro", "timer"],
-    "alarms": ["alarme", "despertador", "me acorda"],
-    "volume": ["mais alto", "mais baixo", "volume", "som"],
-    "playback": ["pausa", "continua", "próxima", "anterior", "para a música"],
-    "radio": ["rádio"],
-    "music": ["música", "tocar música", "playlist"],
-    "tales": ["história", "conto", "fábula"]
-  },
   "yes": ["sim", "pode", "pode fazer", "claro", "ok", "tá", "está bem", "com certeza", "sim por favor", "isso"],
   "no": ["não", "não precisa", "não quero", "cancela", "cancelar", "para", "agora não"],
   "hands": {
@@ -37,5 +19,31 @@
     "refused": "Tudo bem, não vou fazer.",
     "no_answer": "O aparelho não respondeu.",
     "no_device": "Não tem esse aparelho aqui."
+  },
+  "tools": {
+    "weather": "clima",
+    "news": "notícias",
+    "smart_home": "casa inteligente",
+    "reminders": "lembretes",
+    "wake": "agenda",
+    "games": "jogos",
+    "yandex": "Yandex",
+    "memory": "memória",
+    "works": "tarefas",
+    "screen": "janelas",
+    "devices": "aparelhos da casa",
+    "volume": "volume",
+    "playback": "reprodução",
+    "bluetooth": "Bluetooth",
+    "timers": "temporizadores",
+    "alarms": "alarmes",
+    "do_not_disturb": "não perturbe",
+    "radio": "rádio",
+    "music": "música",
+    "tales": "contos",
+    "calls": "chamadas",
+    "music_recognition": "o que está tocando",
+    "morning_show": "programa da manhã",
+    "recall": "memória"
   }
 }

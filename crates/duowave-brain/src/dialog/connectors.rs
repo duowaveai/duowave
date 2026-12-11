@@ -179,6 +179,51 @@ pub struct ToolContribution {
     /// What the history keeps of a spoken answer instead of the phrase (the talk's works: the work's line), asked after
     /// the run with when it began; None keeps the phrase.
     pub kept: Option<ToolKept>,
+    /// The home line gives it to agents too (docs/plans/agent-first.md, §7): the grant their key needs and its mark.
+    /// None: the face's only.
+    pub line: Option<LineUse>,
+}
+
+impl ToolContribution {
+    /// The same tool, given to agents on the home line by `grant`, with its `mark`.
+    pub fn for_line(mut self, grant: &'static str, mark: Mark) -> ToolContribution {
+        self.line = Some(LineUse { grant, mark });
+        self
+    }
+}
+
+/// The permission of a tool given to agents on the home line only (`home_brief`, the projects' and works' tools): the
+/// face never gets it.
+pub const LINE_ONLY: &str = "line-only";
+
+/// What a tool does to the home, for the one control at the home line's door (docs/plans/agent-first.md, §7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mark {
+    /// It only reads.
+    Read,
+    /// It acts, and the act can be undone: a widget placed, a window opened, a work started.
+    Change,
+    /// It sends something outside the home, spends money, or writes what other people share: it asks «Разрешить?»
+    /// unless the person allowed this agent this tool.
+    Outward,
+}
+
+impl Mark {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Mark::Read => "read",
+            Mark::Change => "change",
+            Mark::Outward => "outward",
+        }
+    }
+}
+
+/// A tool on the home line: the grant an agent's key needs, and what the tool does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineUse {
+    pub grant: &'static str,
+    pub mark: Mark,
 }
 
 /// What the history keeps of a spoken tool's answer: asked with the call's context and when it began (ms).
@@ -196,6 +241,19 @@ impl std::fmt::Display for ModelWords {
 }
 
 impl std::error::Error for ModelWords {}
+
+/// The answer of a spoken tool that did nothing (a refusal the person hears as it is: «Не получилось: …»): said as a
+/// ready phrase, and the turn's receipt of the call is `err` (stage 6 of docs/plans/agent-first-decisions.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonWords(pub String);
+
+impl std::fmt::Display for PersonWords {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PersonWords {}
 
 /// The tools the connectors give, as the dialog asks for them per speaker (the station's conversations, the
 /// panel's check chat).
@@ -277,9 +335,16 @@ impl ContributedOffer {
                 ..ToolOutcome::spoken(text)
             },
             Ok(text) => ToolOutcome::from(text),
-            Err(error) => match error.downcast_ref::<ModelWords>() {
-                Some(words) => ToolOutcome::from(words.0.clone()),
-                None => ToolOutcome::error(format!("error: {error}")),
+            // A refusal: the same words as before, and nothing done.
+            Err(error) => match (error.downcast_ref::<ModelWords>(), error.downcast_ref::<PersonWords>()) {
+                (Some(words), _) => ToolOutcome::refused(words.0.clone()),
+                (None, Some(words)) if contribution.spoken => ToolOutcome {
+                    refused: true,
+                    kept: contribution.kept.as_ref().and_then(|kept| kept(&kept_of, since)),
+                    ..ToolOutcome::spoken(words.0.clone())
+                },
+                (None, Some(words)) => ToolOutcome::refused(words.0.clone()),
+                (None, None) => ToolOutcome::error(format!("error: {error}")),
             },
         }
     }
@@ -351,11 +416,22 @@ impl ConnectorRegistry {
         futures::future::join_all(checks).await
     }
 
-    /// The tools the connectors give, of those the principal may use.
+    /// The tools the connectors give agents on the home line, of those the key's grants open.
+    pub fn line_tools(&self, principal: &Principal) -> Vec<ToolContribution> {
+        self.list()
+            .iter()
+            .flat_map(|connector| connector.tools())
+            .filter(|contribution| contribution.line.is_some_and(|line| can(Some(principal), line.grant)))
+            .collect()
+    }
+
+    /// The tools the connectors give, of those the principal may use. A tool of the agents' line only is never the
+    /// face's, not even for an admin's «*».
     pub fn tools(&self, principal: &Principal) -> Vec<ToolContribution> {
         self.list()
             .iter()
             .flat_map(|connector| connector.tools())
+            .filter(|contribution| contribution.permission != LINE_ONLY)
             .filter(|contribution| can(Some(principal), &contribution.permission))
             .collect()
     }
@@ -406,6 +482,7 @@ mod tests {
         fn tools(&self) -> Vec<ToolContribution> {
             self.tool_permission
                 .map(|permission| ToolContribution {
+                    line: None,
                     app: None,
                     tool: LlmTool {
                         name: format!("{}_tool", self.id),
@@ -480,6 +557,7 @@ mod tests {
         answer: Result<&'static str, &'static str>,
     ) -> ToolContribution {
         ToolContribution {
+            line: None,
             app: None,
             tool: LlmTool { name: name.into(), description: String::new(), parameters: Value::Null },
             permission: "use:plugins".into(),
@@ -494,7 +572,7 @@ mod tests {
     }
 
     fn call(name: &str) -> ToolCall {
-        ToolCall { id: "1".into(), name: name.into(), input: Map::new(), error: None }
+        ToolCall { id: "1".into(), name: name.into(), input: Map::new(), error: None, written: None }
     }
 
     #[tokio::test]
@@ -521,5 +599,33 @@ mod tests {
         assert_eq!(failed, ToolOutcome::error("error: упал"));
         let missing = offer.run(&call("nothing"), &system(), CancellationToken::new()).await;
         assert!(missing.is_error);
+    }
+
+    /// Stage 6 of docs/plans/agent-first-decisions.md: a refusal in words is read as before, and marked as nothing
+    /// done; a spoken tool's refusal for the person is still said as it is.
+    #[tokio::test]
+    async fn a_refusal_in_words_is_marked_as_nothing_done() {
+        let refusing = |name: &str, spoken: bool, error: fn() -> anyhow::Error| ToolContribution {
+            run: Arc::new(move |_, _| async move { Err(error()) }.boxed()),
+            spoken,
+            ..contribution(name, false, false, Ok(""))
+        };
+        let offer = ContributedOffer::new(
+            vec![
+                refusing("ask_back", false, || ModelWords("Which work?".into()).into()),
+                refusing("say_no", true, || PersonWords("Не получилось: нечего добавить.".into()).into()),
+                refusing("say_no_quietly", false, || PersonWords("Нечего добавить.".into()).into()),
+            ],
+            &[],
+        )
+        .unwrap();
+        let asked = offer.run(&call("ask_back"), &system(), CancellationToken::new()).await;
+        assert_eq!(asked, ToolOutcome::refused("Which work?"));
+        assert!(!asked.is_error && !asked.spoken);
+        let said = offer.run(&call("say_no"), &system(), CancellationToken::new()).await;
+        assert!(said.refused && said.spoken && !said.is_error, "{said:?}");
+        assert_eq!(said.content, "Не получилось: нечего добавить.");
+        let quiet = offer.run(&call("say_no_quietly"), &system(), CancellationToken::new()).await;
+        assert_eq!(quiet, ToolOutcome::refused("Нечего добавить."));
     }
 }

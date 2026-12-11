@@ -46,6 +46,38 @@ pub fn kept(db: &Db, row: &str) -> rusqlite::Result<Option<(Value, String)>> {
     }))
 }
 
+/// Every desk kept: its row and its layout (`null`: the panel lays out its starting desk).
+pub fn rows(db: &Db) -> rusqlite::Result<Vec<(String, Value)>> {
+    let found: Vec<(String, String)> = db.with(|c| {
+        let mut statement = c.prepare("SELECT device, items FROM state WHERE kind = ?1 ORDER BY device")?;
+        let rows = statement.query_map(params![KIND], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        rows.collect()
+    })?;
+    Ok(found
+        .into_iter()
+        .map(|(row, items)| {
+            let layout = serde_json::from_str::<Vec<Value>>(&items).ok().and_then(|mut items| items.pop());
+            (row, layout.unwrap_or(Value::Null))
+        })
+        .collect())
+}
+
+/// A desk's layout changed in one transaction (`change` gets the kept one, none when there is none): the old one, the
+/// new one and when it was kept.
+pub fn rewrite(
+    db: &Db,
+    row: &str,
+    change: impl FnOnce(Option<Value>) -> Value,
+) -> rusqlite::Result<(Option<Value>, Value, String)> {
+    let at = crate::utils::time::now_iso();
+    db.transaction(|t| {
+        let old = super::pinned::layout_in(t, row)?;
+        let new = change(old.clone());
+        super::pinned::keep_layout(t, row, &new, &at)?;
+        Ok((old, new, at.clone()))
+    })
+}
+
 /// A project's desk goes with the project, its pinned cards with it (inside its deletion's transaction). How many
 /// desk rows went.
 pub fn forget_project(c: &Connection, thread: &str) -> rusqlite::Result<usize> {
@@ -216,6 +248,17 @@ pub fn apps_on(layout: &Value) -> Vec<DeskApp> {
         }
     }
     apps
+}
+
+/// Whether an app stands on a person's own desk now (`gateway:<person>` or `helper:<person>`): its card under an
+/// answer offers «Поставить на стол» while it does not (docs/plans/landing-chat-tasks.md, §4.3).
+pub fn app_on(db: &Db, person: &str, app: &str) -> bool {
+    ["gateway", "helper"].iter().any(|role| {
+        kept(db, &format!("{role}:{person}"))
+            .ok()
+            .flatten()
+            .is_some_and(|(layout, _)| apps_on(&layout).iter().any(|on| on.app == app))
+    })
 }
 
 #[cfg(test)]

@@ -339,6 +339,9 @@ pub(crate) struct Going {
     pub(crate) nudge: tokio::sync::Notify,
     /// When the panel last heard a step of it: at most once a second.
     told_at: AtomicU64,
+    /// This run may push its branch (docs/plans/projects-board.md, §5): the person said yes to the gate `publish`.
+    /// For this run only, never kept: a restart forgets it.
+    pub(crate) push: std::sync::atomic::AtomicBool,
 }
 
 impl Going {
@@ -349,6 +352,7 @@ impl Going {
             doing: Mutex::new(Some(FolderDoing::Begins)),
             nudge: tokio::sync::Notify::new(),
             told_at: AtomicU64::new(0),
+            push: std::sync::atomic::AtomicBool::new(false),
         })
     }
 }
@@ -598,9 +602,15 @@ impl FolderWorks {
 
     /// A job for a work: its first prompt and what it is; the job goes on its own task.
     fn spawn(&self, id: &str, first: String, what: What, resume: String) -> Result<(), String> {
+        self.spawn_with(id, first, what, resume, false)
+    }
+
+    /// The same; `push` — this run may push its branch (the yes to the gate `publish`).
+    fn spawn_with(&self, id: &str, first: String, what: What, resume: String, push: bool) -> Result<(), String> {
         let me = self.me.upgrade().ok_or("the helper is closing")?;
         let handle = tokio::runtime::Handle::try_current().map_err(|_| "no runtime for a work")?;
         let going = Going::new();
+        going.push.store(push, Ordering::Relaxed);
         {
             let mut all = locked(&self.going);
             if all.contains_key(id) {
@@ -859,6 +869,37 @@ impl WorksPort for FolderWorks {
 
     /// A work's changed files: in its copy, the commits since its base and what is changed now; with the copy gone,
     /// its branch in the folder against the base. A work folder's id: what `git status` shows there now.
+    fn changed_counts(&self, id: &str) -> Vec<(String, u32, u32)> {
+        let Some(record) = self.record(id) else { return Vec::new() };
+        let Some(base) = record.base_commit.as_deref().filter(|base| !base.is_empty()) else { return Vec::new() };
+        if let Some(copy) = record.copy.as_deref().map(std::path::Path::new).filter(|copy| copy.exists()) {
+            return git::changed_counts(copy, base, "HEAD");
+        }
+        let Some(folder) = folders::get(&self.settings, &record.folder) else { return Vec::new() };
+        git::changed_counts(std::path::Path::new(&folder.path), base, &record.branch)
+    }
+
+    fn has_remote(&self, id: &str) -> bool {
+        let Some(record) = self.record(id) else { return false };
+        folders::get(&self.settings, &record.folder)
+            .is_some_and(|folder| git::has_remote(std::path::Path::new(&folder.path)))
+    }
+
+    fn again_pushing(&self, id: &str, text: &str) -> Result<(), String> {
+        if self.going_of(id).is_some() {
+            return Err("the work goes on".into());
+        }
+        let mut record = self.record(id).ok_or("no such work")?;
+        folders::get(&self.settings, &record.folder).ok_or("its folder is gone")?;
+        record.state = State::Working;
+        record.why = None;
+        record.error = None;
+        record.wait_until = None;
+        record.ended_at = None;
+        self.keep(&mut record);
+        self.spawn_with(id, text.to_string(), What::Note, String::new(), true)
+    }
+
     fn changed_files(&self, id: &str) -> Vec<String> {
         if let Some(record) = self.record(id) {
             let base = record.base_commit.as_deref();

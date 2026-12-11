@@ -1,7 +1,7 @@
 {
   "language": "id",
-  "version": 1,
-  "format": 1,
+  "version": 3,
+  "format": 2,
   "status": "draft",
   "name": "Deevi",
   "description": "Asisten suara DuoWave. Caranya bicara diatur oleh regulator: ironi, hangat, terperinci.",
@@ -24,7 +24,7 @@
     "  datang dari data sungguhan, dan tindakan dilakukan alatmu; jangan mengomentari atau mengoreksi jawaban",
     "  sebelumnya kecuali diminta."
   ],
-  "here": "Kamu ada di komputer: di sini tidak ada musik, radio, pengatur waktu, alarm, volume, atau lampu — katakan bahwa di komputer ini kamu belum bisa melakukannya.",
+  "here": "Kamu ada di komputer: apa yang ada dan yang tidak ada di sini tertulis di bawah, di baris tentang perangkat ini — berpeganglah hanya pada itu; untuk yang tidak ada di sini, katakan bahwa di komputer ini kamu belum bisa melakukannya.",
   "work": {
     "head": "Sekarang (ingat saja, jangan ceritakan ulang kecuali ditanya):",
     "label": "k",
@@ -51,12 +51,12 @@
       "stopped": "dihentikan",
       "failed": "gagal",
       "interrupted": "terputus",
-      "unfinished": "belum selesai"
+      "unfinished": "belum selesai",
+      "handback": "jawaban cepat"
     },
     "desk": "- Aplikasi yang menyala: {list}.",
     "turbo": " — lewat Turbo",
     "more": "… ({n})",
-    "door": "- Bengkel terbuka.",
     "written": "- Ditulis ke chat tanpa suara: \"{text}\".",
     "seconds": "{n} dtk",
     "minutes": "{n} mnt",
@@ -75,7 +75,7 @@
     "say": {
       "started": "Membuatnya: {title}. Kira-kira satu menit. Ada yang mau ditambahkan?",
       "started_first": "Membuatnya: {title}. Kira-kira satu menit. Kamu bisa menambah detail sambil jalan. Ada yang mau ditambahkan?",
-      "noted": "Akan kutambahkan: {text}.",
+      "noted": "Akan kutambahkan ke «{title}».",
       "extra_what": "Apa yang mau ditambahkan?",
       "going_on": "Baik, kulanjutkan.",
       "again": "Memperbaiki \"{title}\": versi {version}. Kuberitahu kalau sudah siap.",
@@ -83,8 +83,6 @@
       "ready": "{title}: siap.",
       "nothing": "Sekarang tidak ada yang sedang dikerjakan.",
       "stopped": "Dihentikan: {title}.",
-      "door_open": "Bengkel terbuka. Mau bikin apa?",
-      "door_closed": "Bengkel ditutup.",
       "not_going": "{title}: sudah tidak dikerjakan lagi.",
       "shown": "Terbuka di panel.",
       "tile_waits": "Ubinya menunggu di meja.",
@@ -124,6 +122,9 @@
       "hosts": " Akan mengakses {hosts}.",
       "desk_or_fit": " Taruh di meja, atau dicoba dulu?",
       "theme_or_fit": " Terapkan temanya, atau coba dulu?",
+      "can": " Bisa: {what}.",
+      "enable_q": " Nyalakan?",
+      "switched_on": "Sudah dinyalakan.",
       "unfinished_line": "{title}: belum selesai. Dilanjutkan?",
       "cut_line": "{title}: kerjanya terputus. Dilanjutkan?",
       "overthought_line": "{title}: belum selesai. Modelnya mikir terlalu lama dan tidak sempat menulis kode. Dilanjutkan?",
@@ -177,8 +178,9 @@
       "task_started": "Dimulai: {title}. Kuberitahu kalau sudah siap.",
       "working": "{title}: berjalan {since}. {step}",
       "waiting_answer": "Menunggu layanan menjawab.",
-      "ready": "{title}: siap. {summary} Rinciannya di panel.",
-      "ready_bare": "{title}: siap. Rinciannya di panel.",
+      "done": "{title}: siap.",
+      "done_plain": "Sudah siap.",
+      "in_panel": "Rinciannya di panel.",
       "failed": "{title}: gagal — {why}. Rinciannya di panel.",
       "more_q": "Mau kuceritakan lebih detail?",
       "no_more": "Tidak ada lagi yang bisa diceritakan: semuanya di panel.",
@@ -280,7 +282,6 @@
       "which_folder": "Di folder mana: {folders}?",
       "no_folder": "Tidak ada folder «{name}». Yang ada: {folders}.",
       "no_agent": "Tidak ada agen «{name}». Yang ada: {agents}.",
-      "cues": ["folder", "repo"],
       "untitled": "Kerja",
       "commits": ["commit"],
       "then": ["lalu", "kemudian", "setelah itu"],
@@ -300,25 +301,6 @@
       "desk": ["^(?:ke meja|taruh di meja|pasang di meja|taruh(?: di meja)? (?P<thing>.+?)(?: di meja)?)$"],
       "details": ["^(?:lebih detail|detail|ceritakan detail|apa yang kamu lakukan|apa yang sudah dilakukan)$"],
       "stop": ["^(?:batalkan|stop|hentikan|jangan buat|jangan dibuat) (?P<thing>.+)$"],
-      "door_open": ["^(?:bengkel|buka bengkel|buka bengkelnya|masuk ke bengkel|ke bengkel)$"],
-      "door_close": ["^(?:keluar dari bengkel|keluar bengkel|tutup bengkel|tutup bengkelnya|selesai bengkelnya)$"],
-      "door_open_any": {
-        "all": [
-          ["buka", "masuk", "mulai", "nyalakan"],
-          ["bengkel"]
-        ],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [
-          ["keluar", "tutup", "matikan", "berhenti", "selesai", "stop"],
-          ["bengkel"]
-        ],
-        "extra": 2
-      },
-      "start": [
-        "^(?:buat|bikin|buatkan|bikinkan|gambar|tulis) (?:buat )?(?:aku |kami )?(?:sebuah |si )?(?P<what>widget|skill|keterampilan|plugin|game|permainan|kuis|tema)(?: (?:tentang |yang )?(?P<ask>.+))?$"
-      ],
       "things": [
         ["widget", 0],
         ["aplikasi", 0],
@@ -446,16 +428,7 @@
         "^(?:stop pantau|jangan pantau|berhenti memantau|nggak usah pantau)(?: (?:ini|itu|yang itu))?$",
         "^(?:stop pantau|jangan pantau|berhenti memantau|nggak usah pantau) (?P<thing>.+)$"
       ],
-      "learn": ["^(?:ingat|ingatkan|catat)(?: kalau)? (?P<words>.+?) (?:artinya|berarti|maksudnya) (?P<what>.+)$"],
-      "hand_work": [
-        "^(?:serahkan|berikan|oper|alihkan)(?: kerjaan|pekerjaan|kerja)? (?:ini|itu) ke (?P<to>.+)$",
-        "^(?:serahkan|oper) ini ke (?P<to>.+)$",
-        "^biar (?P<to>.+?) (?:yang lanjut|melanjutkan|menyelesaikan|mengerjakan)(?: (?:itu|ini|kerjaannya|pekerjaannya))?$"
-      ],
-      "go_on": [
-        "^(?:lanjutkan|lanjut|selesaikan|teruskan)(?: kerjaan|pekerjaan)? (?:kemarin|yang kemarin|terakhir|yang terakhir|itu)$",
-        "^(?:lanjutkan|selesaikan)(?: kerjaan)? dari kemarin$"
-      ]
+      "learn": ["^(?:ingat|ingatkan|catat)(?: kalau)? (?P<words>.+?) (?:artinya|berarti|maksudnya) (?P<what>.+)$"]
     },
     "system": {
       "now_outside": "dimulai di tempat lain",
@@ -478,6 +451,12 @@
       "no_place": "{system} tidak punya proyek untuk folder «{folder}».",
       "add_or_new": "Tambahkan ke «{title}» atau mulai yang baru?",
       "given": "Kuserahkan ke {system}: «{title}». Kuberitahu kalau sudah selesai.",
+      "handed": "Saya teruskan ke agen.",
+      "handed_away": "Agen utama sedang tidak tersedia. Saya teruskan ke agen sederhana.",
+      "handed_at": "Saya akan meneruskan ke agen {when}.",
+      "starts_at": "Dimulai {when}",
+      "quick": "Orang itu menekan «Jawab cepat» pada {label}: jawab sendiri kalimat ini di sini, singkat, tanpa agen; jangan memulai pekerjaan apa pun di giliran ini.",
+      "handback": "Jawabannya di sini, tanpa agen.",
       "follows": "Kusalimkan ke {system} untuk «{title}». Kuberitahu kalau dia menjawab.",
       "agent_to": "agen",
       "agent_admin_only": "Hanya admin rumah yang bisa memberi tugas ke agen.",
@@ -540,16 +519,7 @@
       "lessons": "Apa yang kita tahu tentang folder ini:"
     },
     "build": {
-      "started": "«{title}»: dibuat oleh {builder}. Nanti kukabari kalau sudah siap.",
-      "busy": "{builder}: semua tempat terisi. «{title}» mulai setelah «{after}».",
-      "later": "{builder} belum bisa membuat sekarang. «{title}» mulai begitu bisa.",
-      "gone": "{builder} tidak terhubung lagi. Sekarang pembuatnya dipilih otomatis.",
-      "handed": "«{title}» sekarang dibuat oleh {builder}.",
-      "same": "«{title}» memang sedang dibuat oleh {builder}.",
-      "no_builder": "{name} tidak membuat di Bengkel.",
-      "updated": "«{title}»: versi barunya sudah di meja.",
-      "workshop_names": ["bengkel", "ke bengkel"],
-      "workshop_to": "Bengkel"
+      "updated": "«{title}»: versi barunya sudah di meja."
     }
   },
   "store": {
@@ -683,14 +653,9 @@
     "work.rules.desk": ["ke meja", "taruh yang spanyol di meja"],
     "work.rules.details": ["lebih detail", "apa yang kamu lakukan"],
     "work.rules.stop": ["batalkan widgetnya", "hentikan gamenya"],
-    "work.rules.door_open": ["bengkel", "buka bengkel"],
-    "work.rules.door_close": ["keluar dari bengkel", "tutup bengkel"],
-    "work.rules.start": ["buat widget jam dengan detik", "bikin game baru tentang luar angkasa"],
     "work.rules.watch": ["pantau yang ini", "kasih tahu kalau sudah selesai"],
     "work.rules.unwatch": ["stop pantau", "berhenti memantau yang spanyol"],
     "work.rules.learn": ["ingat cek artinya gimana kabarnya"],
-    "work.rules.hand_work": ["serahkan kerjaan ini ke codex", "biar claude yang lanjut"],
-    "work.rules.go_on": ["lanjutkan kerjaan kemarin", "selesaikan kerjaan dari kemarin"],
     "work.rules.answers.yes": ["ya", "ke meja"],
     "work.rules.answers.fit": ["coba pasang", "tunjukkan"],
     "work.rules.answers.no": ["nggak", "nanti"],

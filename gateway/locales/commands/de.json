@@ -539,7 +539,10 @@
       "resumed": "Es geht weiter.",
       "not_set": "Es ist kein Timer gestellt.",
       "left": "Noch {duration}.",
-      "left_paused": "Der Timer ist pausiert, noch {duration}."
+      "left_paused": "Der Timer ist pausiert, noch {duration}.",
+      "none_named": "Es gibt keinen Timer „{name}“.",
+      "rang": "Timer auf {duration}: Die Zeit ist um.",
+      "rang_named": "Timer „{name}“: Die Zeit ist um."
     },
     "games": {
       "no_model": "Spiele gehen noch nicht: Es fehlt ein Modell.",

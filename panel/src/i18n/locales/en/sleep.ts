@@ -1,5 +1,5 @@
 // Texts: screens/sleep.tsx («Overnight» and «Sleep and reflection» on the page «Memory»).
-import { plural } from '../../format';
+import { formatList, plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/sleep';
 
@@ -43,7 +43,12 @@ const en: Translation<typeof ru> = {
 
     nightTitle: 'Night',
     rollbackTitle: 'Roll the night back?',
-    rollbackText: 'Everything the reflection did this night returns as it was, and its talks wait for the reflection again.',
+    rollbackText: (parts: string[]) =>
+        parts.length === 0
+            ? 'Everything done this night returns as it was, and what the night read, the next night reads again.'
+            : parts.length === 1
+              ? `Everything the sleep part “${parts[0]}” did this night returns as it was, and what it read, the next night reads again.`
+              : `Everything the sleep parts ${formatList(parts.map((part) => `“${part}”`))} did this night returns as it was, and what they read, the next night reads again.`,
     rollbackOk: 'Roll back',
     undone: 'undone',
     undo: 'Undo',
@@ -56,7 +61,7 @@ const en: Translation<typeof ru> = {
     thought: (n: number) => `thought over: ${conversations(n)}`,
     rollBackNight: 'Roll the night back',
     rolledBackAt: (time: string) =>
-        `The night was rolled back at ${time}. Everything it did is returned, and its talks wait for the reflection again.`,
+        `The night was rolled back at ${time}. Everything it did is returned, and what it read, the next night reads again.`,
     parts: 'Parts of the sleep',
     partsRunning: 'The parts of the sleep are still working…',
     partsSilent: 'The parts of the sleep said nothing.',
@@ -121,6 +126,22 @@ const en: Translation<typeof ru> = {
     workLessonsDefault: 'Off by default.',
     workLessonsAbout:
         'At night it reads what happened in the work folders during the day and proposes lessons: how the tests run here, where a trap is, what a person corrected. In the morning they are accepted or rejected in “Overnight”.',
+    senseLessons: 'Sense learns',
+    senseLessonsDefault: 'Off by default.',
+    senseLessonsAbout:
+        'At night it looks in the event log for where you corrected Sense and the conversation window, and proposes examples and threshold moves. They are accepted in Settings → Sense.',
+    senseGroup: (n: number) => `Sense learns · ${n}`,
+    senseAbout: 'What it found is used only once accepted in Settings → Sense (or with “Apply by itself” on there).',
+    senseStates: {
+        proposed: 'awaiting a decision',
+        applied: 'in use',
+        rejected: 'rejected',
+        removed: 'removed',
+        reset: 'put back as it was',
+        rolled_back: 'rolled back',
+        gone: 'no longer kept',
+    },
+    senseWindow: 'window',
     nextStepShort: 'Conclusions, the characters’ lessons and plans for tomorrow come with the next step.',
 };
 

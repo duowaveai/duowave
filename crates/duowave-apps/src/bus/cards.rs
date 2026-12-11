@@ -11,8 +11,9 @@
 //! the panel draws — rain, snow, the sun, stars, waves. The scenes are the panel's too: an app names one, never draws it.
 //!
 //! Two parts came with the agents' cards (docs/plans/own-agent/result-cards.md, «New card parts»), for everyone: `items`,
-//! the things found — films, goods, tickets — each a row with its picture, its link and one button, and `file`, a file
-//! of the home's folders that the computer opens with its own program or that goes into «Документы» as a copy.
+//! the things found — films, goods, tickets — each a row with its picture (or its site's small mark), its link and one
+//! button, and `file`, a file of the home's folders that the computer opens with its own program or that goes into
+//! «Документы» as a copy.
 //!
 //! Kit 2 (docs/plans/widgets-apps.md, §1) took the landing's desks apart: `series` (named series over time with the
 //! previous period, in tabs), `donut` (shares in a ring), `feed` (who said what, when), rows with a person's initial,
@@ -67,9 +68,15 @@ labels?, lines}] — 2–3 вкладки; точек до 200 у line, до 60 
     ),
     (
         "items",
-        "вещи с картинкой и ссылкой: [{title, sub?, value?, picture?: {name} или {address: files/…}, link?: https://…, \
-progress?: 0…1, button?: {text, tap: функция, with?} или buttons?: [{text, tap, with?}] — до 2}] — до 10, как фильмы, \
-товары, билеты, заказы",
+        "вещи с картинкой и ссылкой: [{title, sub?, value?, picture?: {name} или {address: files/…}, mark?: значок \
+сайта вместо картинки, маленький, как picture, link?: https://…, progress?: 0…1, picked?: true — выбранная, одна на \
+список, button?: {text, tap: функция, with?} или buttons?: [{text, tap, with?}] — до 2}] — до 10, как фильмы, товары, \
+билеты, заказы",
+    ),
+    (
+        "table",
+        "таблица для сравнения: {head: [строки] — до 6 столбцов, rows: [[строки]] — до 12 строк по столько же ячеек, \
+picked?: номер выбранной строки с нуля}, как пылесосы по шуму, заряду и цене",
     ),
     ("file", "файл из папок дома, его открывают на компьютере и кладут в «Документы»: {address: files/…, title?, size?: байты}"),
     ("progress", "полоска: {value: 0…1, text?}"),
@@ -466,6 +473,10 @@ const THING_TITLE_MOST: usize = 120;
 const THING_SUB_MOST: usize = 200;
 const THING_VALUE_MOST: usize = 40;
 const THING_BUTTON_MOST: usize = 40;
+/// A table's columns, rows and a cell's words (docs/plans/projects-board.md, §8).
+const TABLE_COLUMNS_MOST: usize = 6;
+const TABLE_ROWS_MOST: usize = 12;
+const TABLE_CELL_MOST: usize = 60;
 /// The longest link of a thing, in characters.
 const LINK_MOST: usize = 2000;
 /// The longest title of a `file`.
@@ -498,14 +509,20 @@ fn thing_problem(item: &Value) -> Option<(Option<String>, String)> {
             return Some((Some(name.into()), crate::tr!("строка до {max} знаков", max = max)));
         }
     }
-    if given("picture").is_some_and(|picture| !picture_ok(picture)) {
-        return Some((Some("picture".into()), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
+    // `mark`: the site's own icon, drawn small where a picture of the thing is not (mcp/link_pictures.rs).
+    for name in ["picture", "mark"] {
+        if given(name).is_some_and(|picture| !picture_ok(picture)) {
+            return Some((Some(name.into()), crate::tr!("{name: имя файла в своей папке} или {address: files/…}")));
+        }
     }
     if given("link").is_some_and(|link| !link_ok(link)) {
         return Some((Some("link".into()), crate::tr!("только https://")));
     }
     if given("progress").is_some_and(|progress| !progress.as_f64().is_some_and(|share| (0.0..=1.0).contains(&share))) {
         return Some((Some("progress".into()), crate::tr!("число от 0 до 1")));
+    }
+    if given("picked").is_some_and(|picked| !picked.is_boolean()) {
+        return Some((Some("picked".into()), crate::tr!("да или нет")));
     }
     let button_ok = |button: &Value| {
         button.get("text").is_some_and(|text| words_ok(text, THING_BUTTON_MOST))
@@ -646,6 +663,9 @@ pub fn check(card: &Value) -> Vec<String> {
                 }
             }
             "items" => match value.as_array() {
+                Some(items) if items.iter().filter(|item| picked(item)).count() > 1 => {
+                    problem(crate::tr!("items: выбранная вещь одна, picked у одной"))
+                }
                 Some(items) if items.len() <= ITEMS_MOST => {
                     for (index, item) in items.iter().enumerate() {
                         if let Some((field, why)) = thing_problem(item) {
@@ -660,6 +680,11 @@ pub fn check(card: &Value) -> Vec<String> {
             },
             "file" => {
                 if let Some(why) = file_problem(value) {
+                    problem(why);
+                }
+            }
+            "table" => {
+                if let Some(why) = table_problem(value) {
                     problem(why);
                 }
             }
@@ -727,6 +752,44 @@ pub fn check(card: &Value) -> Vec<String> {
         }
     }
     problems
+}
+
+/// Whether a thing of `items` is the one picked.
+fn picked(item: &Value) -> bool {
+    item.get("picked").and_then(Value::as_bool) == Some(true)
+}
+
+/// What is wrong with a `table` (docs/plans/projects-board.md, §8): a head of up to 6 cells, up to 12 rows of as many
+/// cells, a cell a short text, `picked` a row's index.
+fn table_problem(value: &Value) -> Option<String> {
+    let said = || {
+        crate::tr!(
+            "table: {head: [строки] до {columns}, rows: [[строки]] до {rows} по столько же ячеек до {cell} знаков, picked?: номер строки}",
+            columns = TABLE_COLUMNS_MOST,
+            rows = TABLE_ROWS_MOST,
+            cell = TABLE_CELL_MOST
+        )
+    };
+    let cells_ok = |cells: &Value, width: usize| {
+        cells
+            .as_array()
+            .is_some_and(|cells| cells.len() == width && cells.iter().all(|cell| text_ok(cell, TABLE_CELL_MOST)))
+    };
+    let Some(width) = value.get("head").and_then(Value::as_array).map(Vec::len) else { return Some(said()) };
+    if !(1..=TABLE_COLUMNS_MOST).contains(&width) || !cells_ok(&value["head"], width) {
+        return Some(said());
+    }
+    let rows = value.get("rows").and_then(Value::as_array);
+    let Some(rows) = rows.filter(|rows| rows.len() <= TABLE_ROWS_MOST && rows.iter().all(|row| cells_ok(row, width)))
+    else {
+        return Some(said());
+    };
+    match value.get("picked").filter(|picked| !picked.is_null()) {
+        Some(picked) if !picked.as_u64().is_some_and(|at| (at as usize) < rows.len()) => {
+            Some(crate::tr!("table.picked: номер строки с нуля, меньше {rows}", rows = rows.len()))
+        }
+        _ => None,
+    }
 }
 
 /// Whether a card's field is a part of the kit.
@@ -927,6 +990,65 @@ fn donut_said(card: &Value) -> Option<String> {
     Some(said.join(", "))
 }
 
+/// The parts the voice says nothing of (docs/plans/landing-chat-tasks.md, stage 1): the controls, which a voice
+/// cannot press; the look; the card's own phrase and its empty words, said in their own place; a bare trend, whose
+/// number stands in `big`. Every other part of `PARTS` has words (`shown`), and a test holds it.
+pub const SILENT: &[&str] = &["input", "buttons", "choice", "look", "say", "empty", "line", "bars"];
+
+/// The card's `rings` and `clocks` in words: «Чай — до 10:03», «Москва — 14:05», in the home's time.
+fn time_said(card: &Value) -> Option<String> {
+    let zone = crate::talk::chat::home_zone();
+    let rings = list(card.get("rings")).filter_map(|ring| {
+        let label = text(ring.get("label"))?;
+        let ends = chrono::DateTime::parse_from_rfc3339(text(ring.get("endsAt"))?).ok()?;
+        let time = ends.with_timezone(&zone).format("%H:%M");
+        Some(crate::tr!("{label} — до {time}", label = label, time = time))
+    });
+    let now = chrono::Utc::now();
+    let clocks = list(card.get("clocks")).filter_map(|clock| {
+        let label = text(clock.get("label"))?;
+        let offset = chrono::FixedOffset::east_opt(i32::try_from(clock.get("offset")?.as_i64()?).ok()? * 60)?;
+        Some(format!("{label} — {}", now.with_timezone(&offset).format("%H:%M")))
+    });
+    let said: Vec<String> = rings.chain(clocks).take(6).collect();
+    (!said.is_empty()).then(|| said.join(", "))
+}
+
+/// The card's `shares` in words, as the donut's: «своё — 20 %, облако — 80 %».
+fn shares_said(card: &Value) -> Option<String> {
+    let shares = card.get("shares")?;
+    donut_said(&serde_json::json!({ "donut": shares }))
+}
+
+/// The card's `progress` in words: its text, else the share done, «40 %».
+fn progress_said(card: &Value) -> Option<String> {
+    let progress = card.get("progress")?;
+    if let Some(words) = text(progress.get("text")) {
+        return Some(words.to_string());
+    }
+    let value = progress.get("value")?.as_f64()?.clamp(0.0, 1.0);
+    Some(format!("{} %", (value * 100.0).round() as i64))
+}
+
+/// The captions of a card's picture and 3D model, and its switch with its state: what a voice can say of them.
+fn captions_said(card: &Value) -> Option<String> {
+    let mut said: Vec<String> = ["picture", "model3d"]
+        .iter()
+        .filter_map(|part| text(card.get(*part)?.get("caption")).map(str::to_string))
+        .collect();
+    if let Some(toggle) = card.get("toggle") {
+        if let Some(words) = text(toggle.get("text")) {
+            let state = if toggle.get("on").and_then(Value::as_bool) == Some(true) {
+                crate::tr!("включено")
+            } else {
+                crate::tr!("выключено")
+            };
+            said.push(format!("{words}, {state}"));
+        }
+    }
+    (!said.is_empty()).then(|| said.join(". "))
+}
+
 /// The card's `feed` in words: its first entries, who and what, «Бариста: Закрыла смену; Повар: …»; the model gets
 /// their time too.
 fn feed_said(card: &Value, reader: Reader) -> Option<String> {
@@ -962,6 +1084,17 @@ fn in_a_row(names: &[String], more: usize) -> String {
 /// The card's things (`items`) in words: for the voice their titles as one names them, five at most and how many more
 /// there are; for the model each with its line, its value and its link.
 fn things_said(card: &Value, reader: Reader) -> Option<String> {
+    // The picked one, for the voice (docs/plans/projects-board.md, §8): «Выбрано: TAP, 07:10, 424 €».
+    if reader == Reader::Voice {
+        let chosen = list(card.get("items")).find(|item| picked(item));
+        if let Some(chosen) = chosen {
+            let words: Vec<&str> =
+                ["title", "sub", "value"].into_iter().filter_map(|field| text(chosen.get(field))).collect();
+            if !words.is_empty() {
+                return Some(crate::tr!("Выбрано: {words}", words = words.join(", ")));
+            }
+        }
+    }
     // The things with a title, each title without quotes of its own: the words put them around it.
     let things: Vec<(&Value, &str)> = card
         .get("items")
@@ -987,6 +1120,7 @@ fn things_said(card: &Value, reader: Reader) -> Option<String> {
                 Reader::Model => std::iter::once(title)
                     .chain(["sub", "value"].into_iter().filter_map(|field| text(item.get(field)).map(String::from)))
                     .chain(progress())
+                    .chain(picked(item).then(|| crate::tr!("выбрано")))
                     .chain(text(item.get("link")).map(String::from))
                     .collect::<Vec<_>>()
                     .join(" — "),
@@ -1084,6 +1218,7 @@ fn shown(title: &str, card: &Value, reader: Reader) -> String {
     }
     parts.extend(feed);
     parts.extend(things);
+    parts.extend(table_said(card, reader));
     let tiles: Vec<String> = card
         .get("tiles")
         .and_then(Value::as_array)
@@ -1095,9 +1230,57 @@ fn shown(title: &str, card: &Value, reader: Reader) -> String {
     if !tiles.is_empty() {
         parts.push(tiles.join(", "));
     }
+    parts.extend(time_said(card));
+    parts.extend(shares_said(card));
+    parts.extend(progress_said(card));
+    parts.extend(captions_said(card));
     parts.extend(file);
+    parts.retain(|part| !part.is_empty());
     let spoken = parts.join(". ");
     spoken.chars().take(reader.most()).collect()
+}
+
+/// A `table` in words (docs/plans/projects-board.md, §8): the picked row's cells with their heads, «Eufy X8: шум 55 дБ,
+/// цена 389 $»; with none picked, the voice names the rows by their first cell, the model reads them all.
+fn table_said(card: &Value, reader: Reader) -> Option<String> {
+    let table = card.get("table")?;
+    let head: Vec<&str> = list(table.get("head")).filter_map(|cell| text(Some(cell))).collect();
+    let rows: Vec<Vec<&str>> =
+        list(table.get("rows")).map(|row| list(Some(row)).filter_map(|cell| text(Some(cell))).collect()).collect();
+    let row_said = |row: &[&str]| -> Option<String> {
+        let (name, rest) = row.split_first()?;
+        let cells: Vec<String> = rest
+            .iter()
+            .enumerate()
+            .map(|(at, cell)| match head.get(at + 1).filter(|head| !head.trim().is_empty()) {
+                Some(head) => format!("{} {cell}", head.to_lowercase()),
+                None => cell.to_string(),
+            })
+            .collect();
+        Some(if cells.is_empty() { name.to_string() } else { format!("{name}: {}", cells.join(", ")) })
+    };
+    let picked = table.get("picked").and_then(Value::as_u64).map(|at| at as usize).filter(|at| *at < rows.len());
+    match reader {
+        Reader::Voice => {
+            if let Some(at) = picked {
+                return row_said(&rows[at]).map(|said| crate::tr!("Выбрано: {said}", said = said));
+            }
+            let names: Vec<String> =
+                rows.iter().take(reader.things()).filter_map(|row| row.first().map(|name| name.to_string())).collect();
+            (!names.is_empty()).then(|| in_a_row(&names, rows.len().saturating_sub(names.len())))
+        }
+        Reader::Model => {
+            let all: Vec<String> = rows
+                .iter()
+                .enumerate()
+                .filter_map(|(at, row)| {
+                    let said = row_said(row)?;
+                    Some(if picked == Some(at) { format!("{said} ({})", crate::tr!("выбрано")) } else { said })
+                })
+                .collect();
+            (!all.is_empty()).then(|| all.join("; "))
+        }
+    }
 }
 
 /// A card as the panel takes it: an object, or `{card: …}` around one.
@@ -1115,6 +1298,74 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    /// docs/plans/landing-chat-tasks.md, stage 1: every part of the kit has words for the voice, or is named silent
+    /// (`SILENT`) — a new part comes with its words, or the station and the search would lose it.
+    #[test]
+    fn every_part_has_words_for_the_voice_or_is_named_silent() {
+        let samples = json!({
+            "big": "92,40 ₽",
+            "delta": {"text": "+2%", "tone": "up"},
+            "cap": "Доллар",
+            "series": {"lines": [{"name": "Свет", "points": [1, 2]}]},
+            "tiles": [{"label": "Чт", "value": "+9°"}],
+            "picture": {"name": "a.jpg", "caption": "Кухня"},
+            "model3d": {"name": "a.glb", "caption": "Стул"},
+            "clocks": [{"label": "Москва", "offset": 180}],
+            "rings": [{"label": "Чай", "endsAt": "2026-11-13T10:00:00Z", "total": 180}],
+            "shares": {"parts": [{"label": "своё", "value": 20}]},
+            "donut": {"parts": [{"label": "дома", "value": 3}]},
+            "rows": [{"text": "Молоко"}],
+            "feed": [{"who": "Повар", "text": "Готово"}],
+            "items": [{"title": "Тихий берег"}],
+            "table": {"head": ["Пылесос", "Цена"], "rows": [["Ровер", "380 $"]]},
+            "file": {"address": "files/a.pdf", "title": "Список"},
+            "progress": {"value": 0.4},
+            "toggle": {"text": "Звук", "on": true, "tap": "sound"}
+        });
+        for (part, _) in PARTS {
+            if SILENT.contains(part) {
+                continue;
+            }
+            let sample =
+                samples.get(*part).unwrap_or_else(|| panic!("no sample of «{part}»: give it one and its words"));
+            let card = json!({ *part: sample });
+            assert!(!speech("", &card).trim().is_empty(), "«{part}» has no words for the voice");
+        }
+        assert_eq!(speech("", &json!({ "progress": {"value": 0.4} })), "40 %");
+        assert!(speech("", &json!({ "rings": [{"label": "Чай", "endsAt": "2026-11-13T10:00:00Z"}] }))
+            .starts_with("Чай — до "));
+    }
+
+    /// The landing's shapes (docs/plans/projects-board.md, §8): three vacuums by noise and price, one picked; three
+    /// flights, one taken.
+    #[test]
+    fn a_table_and_a_picked_thing_are_checked_and_said() {
+        let vacuums = json!({"table": {
+            "head": ["Модель", "Шум", "Цена"],
+            "rows": [["Eufy X8", "55 дБ", "389 $"], ["Roborock S8", "67 дБ", "499 $"], ["Dreame L10", "62 дБ", "349 $"]],
+            "picked": 0
+        }});
+        assert!(check(&vacuums).is_empty(), "{:?}", check(&vacuums));
+        assert_eq!(speech("Пылесосы", &vacuums), "Пылесосы. Выбрано: Eufy X8: шум 55 дБ, цена 389 $");
+        assert!(for_model("Пылесосы", &vacuums).contains("Eufy X8: шум 55 дБ, цена 389 $ (выбрано); Roborock S8"));
+        let ragged = json!({"table": {"head": ["А", "Б"], "rows": [["1"]]}});
+        assert_eq!(check(&ragged).len(), 1, "a row of another width");
+        let far = json!({"table": {"head": ["А"], "rows": [["1"]], "picked": 3}});
+        assert_eq!(check(&far), vec!["table.picked: номер строки с нуля, меньше 1"]);
+        let wide = json!({"table": {"head": ["1", "2", "3", "4", "5", "6", "7"], "rows": []}});
+        assert_eq!(check(&wide).len(), 1, "seven columns");
+        let flights = json!({"items": [
+            {"title": "TAP", "sub": "07:10", "value": "424 €", "picked": true},
+            {"title": "Iberia", "sub": "09:40", "value": "389 €"}
+        ]});
+        assert!(check(&flights).is_empty(), "{:?}", check(&flights));
+        assert_eq!(speech("Рейсы", &flights), "Рейсы: Выбрано: TAP, 07:10, 424 €");
+        let two = json!({"items": [{"title": "А", "picked": true}, {"title": "Б", "picked": true}]});
+        assert_eq!(check(&two), vec!["items: выбранная вещь одна, picked у одной"]);
+        let word = json!({"items": [{"title": "А", "picked": "да"}]});
+        assert_eq!(check(&word), vec!["items[0].picked: да или нет"]);
+    }
 
     #[test]
     fn a_card_of_known_parts_passes_and_an_unknown_part_is_named() {
@@ -1264,6 +1515,11 @@ mod tests {
             {"title": "Звёздный почтальон", "picture": {"name": "posters/2.png"}, "sub": null}
         ]});
         assert_eq!(check(&films), Vec::<String>::new());
+        // A site's mark (mcp/link_pictures.rs) is a picture's reference, as `picture` is.
+        let marked = json!({"items": [{"title": "Чайник", "mark": {"address": "files/work/17/icon.png"}}]});
+        assert_eq!(check(&marked), Vec::<String>::new());
+        let marked = json!({"items": [{"title": "Чайник", "mark": {"address": "https://shop.test/icon.png"}}]});
+        assert_eq!(check(&marked), vec!["items[0].mark: {name: имя файла в своей папке} или {address: files/…}"]);
         let long_link = format!("https://example.com/{}", "a".repeat(2000));
         let wrong = json!({"items": [
             {"title": "Без шифрования", "link": "http://example.com"},

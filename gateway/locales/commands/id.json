@@ -528,7 +528,10 @@
       "resumed": "Melanjutkan.",
       "not_set": "Timer belum dipasang.",
       "left": "Sisa {duration}.",
-      "left_paused": "Timer dijeda, sisa {duration}."
+      "left_paused": "Timer dijeda, sisa {duration}.",
+      "none_named": "Tidak ada timer {name}.",
+      "rang": "Timer {duration}: waktunya habis.",
+      "rang_named": "Timer {name}: waktunya habis."
     },
     "games": {
       "no_model": "Game belum bisa dimainkan: modelnya belum ada.",

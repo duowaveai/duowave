@@ -226,7 +226,7 @@ pub fn used(call: &ToolCall, all: &[LlmTool]) -> Result<ToolCall, String> {
     if let Some(missing) = required.iter().find(|field| !args.contains_key(**field)) {
         return Err(format!("error: {name} needs {missing}"));
     }
-    Ok(ToolCall { id: call.id.clone(), name: name.to_string(), input: args, error: None })
+    Ok(ToolCall { id: call.id.clone(), name: name.to_string(), input: args, error: None, written: None })
 }
 
 #[cfg(test)]
@@ -260,6 +260,7 @@ mod tests {
             name: OPEN.into(),
             input: json!({"groups": groups}).as_object().cloned().unwrap(),
             error: None,
+            written: None,
         }
     }
 
@@ -291,6 +292,7 @@ mod tests {
             name: USE.into(),
             input: input.as_object().cloned().unwrap(),
             error: None,
+            written: None,
         };
         let made = used(&call(json!({"tool": "set_reminder", "args": {"text": "чайник"}})), &all).unwrap();
         assert_eq!((made.name.as_str(), made.input["text"].as_str()), ("set_reminder", Some("чайник")));

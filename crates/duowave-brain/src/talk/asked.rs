@@ -9,6 +9,13 @@
 //! answer of the brain that ended with a question; the phrase said to it is the brain's. The layer's rules and reader
 //! do not read it (`open`), the closed window does (`open_any`). A question nobody answered in its time ends silent:
 //! `on_silence` hears it — the layer marks the work's question and reminds of it once.
+//!
+//! The face's offer is kept beside the question, apart from it (stage 5 of docs/plans/agent-first-decisions.md,
+//! decision 3): `Kind::Offer` — «Могу поручить агенту собрать план по дням» — with its task and a longer time,
+//! `offer_for`. A bare yes answers it only while it is open; after its time it is a phrase like any other, and the
+//! picture says nothing is open. An offer does not hold the device's window: phrases without the wake word are not
+//! read as its answer. A phrase that cut the answer closes what was asked or offered before that answer
+//! (`close_before`): it answers nothing said before the cut.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -22,6 +29,22 @@ pub const ANSWER_FOR: Duration = Duration::from_secs(20);
 /// On the computer the panel itself closes its window six seconds after it finished saying the question — and it may
 /// say a long answer first: the gateway only lets go of a question forgotten.
 pub const COMPUTER_ANSWER_FOR: Duration = Duration::from_secs(60);
+
+/// The face's offer waits this long for its yes on a speaker (stage 5 of docs/plans/agent-first-decisions.md).
+pub const OFFER_FOR: Duration = Duration::from_secs(2 * 60);
+/// The same on the computer: the person reads the answer and thinks it over.
+pub const COMPUTER_OFFER_FOR: Duration = Duration::from_secs(10 * 60);
+/// An offer past its time is kept this long after it was made, for the picture's «no longer open».
+pub const OFFER_KEPT: Duration = Duration::from_secs(60 * 60);
+
+/// How long the face's offer on a device waits for its yes.
+pub fn offer_for(device: &str) -> Duration {
+    if device == super::origin::COMPUTER {
+        COMPUTER_OFFER_FOR
+    } else {
+        OFFER_FOR
+    }
+}
 
 /// How long a device's question waits for its answer.
 pub fn answer_for(device: &str) -> Duration {
@@ -75,6 +98,11 @@ pub enum Kind {
     /// «…: бюджет $5 кончился, потрачено $5.10. Добавить ещё $5 или остановить?»: a work in a folder waits before its
     /// next run; silence waits too, and spends nothing (docs/plans/router-and-works.md, 5).
     Budget,
+    /// «Могу поручить агенту собрать план по дням.»: the face offered to give a task to the home's agent (stage 5 of
+    /// docs/plans/agent-first-decisions.md). Kept apart from the device's question (`Asked::offer`): `pending.question`
+    /// is the offer as said, `pending.text` the task, `pending.thing` the work it would go on with. A bare yes answers
+    /// it only within `offer_for`.
+    Offer,
     /// «Claude Code спрашивает: …. Разрешить?»: a work system's question of rights (docs/plans/work-systems.md, stage
     /// 3); «да» allows, «нет» refuses, a dangerous one only by a tap (D3).
     Permission,
@@ -92,9 +120,209 @@ pub enum Kind {
     /// «В облако уйдут задача и изменения. Отдать работу …?»: before a handoff to a system that works in the cloud,
     /// when the folder was only ever worked on at home. `pending.text` is the system; the question's `work` the work.
     Cloud,
-    /// «Это лучше сделать приложением. Делать?»: «Распределитель» asks before the Workshop makes a desk, an app or a
-    /// service (docs/plans/widgets-apps.md, §4). The question's `work` is the decision's id (`d-…`), no work yet.
-    Shape,
+    /// «Агент спрашивает: Какой вариант меню оставляем?»: a work system's own question about its task — a choice of
+    /// its options, words, or a plain yes or no (an agent's `ask_choice` and `ask_yes_no` with no sheet) —, not a
+    /// request of rights (the hand check of 11.12, finding 24). It is the work's waiting state: it stays open with the
+    /// person past the system's call, and its answer comes into the work as the person's words.
+    Question,
+}
+
+/// How a question of a kind is answered on a screen (the stage's hand check of 11.12, finding 9). It is the one place
+/// a work's card reads its question's answers from, in the chat, «Сейчас», a work's page, the board, the desk and a
+/// phone. The layer also reads here when a work's question takes a tap (`ready.rs`, `answer_work`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answers {
+    /// A work keeps the question, and a tap answers it while the work is as `when` says. The taps stand in their
+    /// order, and the first is the main one.
+    Taps { taps: Vec<ByTap>, when: Held },
+    /// Only a phrase answers it, said or typed into the chat. It is asked of a device and no work keeps it, so no card
+    /// has buttons for it.
+    Voice,
+}
+
+/// One answer of a question by a tap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ByTap {
+    /// An answer of the kind's own: what it gives the layer, and its button's words.
+    Own(super::ready::Answer, String),
+    /// What the question offers beyond its own answers (`works::Question::offers`): a button for each, in the room the
+    /// kind's own answers leave (`offer_tap`).
+    Offers,
+}
+
+/// While a work holds a question of a kind, so that a tap answers it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// While the work goes: a system's permission, a limit, a budget, a plan.
+    Going,
+    /// Once it ended and nobody said yet what becomes of its thing.
+    Awaiting,
+    /// While it does not go: a hand-over offered after a failed or unfinished end.
+    Idle,
+    /// While the question waits, whatever the work does: a system's own question stays open with the person past the
+    /// system's call and its turn, and its answer comes into the work, or into its follow-up after its end.
+    Open,
+}
+
+impl Held {
+    /// Whether the work is as this says.
+    pub fn of(self, work: &super::works::Work) -> bool {
+        match self {
+            Held::Going => work.going(),
+            Held::Awaiting => work.awaiting(),
+            Held::Idle => !work.going(),
+            Held::Open => true,
+        }
+    }
+}
+
+impl Answers {
+    /// Whether a tap answers a question of this kind on this work now.
+    pub fn taken_by(&self, work: &super::works::Work) -> bool {
+        matches!(self, Answers::Taps { when, .. } if when.of(work))
+    }
+}
+
+impl Kind {
+    /// Every kind, in the order the enum names them. A test reads the enum's source and checks this against it.
+    pub const ALL: &[Kind] = &[
+        Kind::Ready,
+        Kind::Unfinished,
+        Kind::Apply,
+        Kind::Delete,
+        Kind::Similar,
+        Kind::Copy,
+        Kind::Which,
+        Kind::Remake,
+        Kind::Talk,
+        Kind::Run,
+        Kind::More,
+        Kind::Wait,
+        Kind::Extra,
+        Kind::Wake,
+        Kind::Budget,
+        Kind::Offer,
+        Kind::Permission,
+        Kind::Plan,
+        Kind::Project,
+        Kind::Hand,
+        Kind::Cloud,
+        Kind::Question,
+    ];
+
+    /// How a question of this kind is answered on a screen, in the reader's language. `thing` is what the work makes,
+    /// for the words of a yes that puts it in its place. The match has no arm for «the rest»: a new kind does not
+    /// build until it says its answers here, or says that only a phrase answers it.
+    pub fn answers(self, thing: Option<super::works::Face>) -> Answers {
+        use super::ready::Answer;
+        use super::works::Face;
+        let own = |answer: Answer, text: String| ByTap::Own(answer, text);
+        let taps = |taps: Vec<ByTap>, when: Held| Answers::Taps { taps, when };
+        match self {
+            Kind::Ready => {
+                // The yes puts the thing where it lives: a widget or a game on the desk, an app switched on, a theme
+                // applied.
+                let yes = match thing {
+                    Some(Face::Widget | Face::Game) | None => crate::tr!("На стол"),
+                    Some(Face::Skill) => crate::tr!("Включить"),
+                    Some(Face::Theme) => crate::tr!("Применить"),
+                };
+                taps(
+                    vec![
+                        own(Answer::Yes, yes),
+                        own(Answer::Fit, crate::tr!("Примерить")),
+                        own(Answer::Park, crate::tr!("В черновики")),
+                        own(Answer::No, crate::tr!("Не сейчас")),
+                    ],
+                    Held::Awaiting,
+                )
+            }
+            Kind::Unfinished => taps(
+                vec![
+                    own(Answer::Yes, crate::tr!("Продолжить")),
+                    own(Answer::Details, crate::tr!("Подробнее")),
+                    own(Answer::Park, crate::tr!("В черновики")),
+                    own(Answer::No, crate::tr!("Не сейчас")),
+                ],
+                Held::Awaiting,
+            ),
+            Kind::Apply => taps(
+                vec![own(Answer::Yes, crate::tr!("Применить")), own(Answer::No, crate::tr!("Не сейчас"))],
+                Held::Awaiting,
+            ),
+            Kind::More => taps(
+                vec![own(Answer::Yes, crate::tr!("Подробнее")), own(Answer::No, crate::tr!("Не надо"))],
+                Held::Awaiting,
+            ),
+            Kind::Wait => taps(
+                vec![
+                    own(Answer::Yes, crate::tr!("Подождать")),
+                    ByTap::Offers,
+                    own(Answer::No, crate::tr!("Остановить")),
+                ],
+                Held::Going,
+            ),
+            Kind::Budget => taps(
+                vec![
+                    own(Answer::Yes, crate::tr!("Добавить ещё")),
+                    ByTap::Offers,
+                    own(Answer::No, crate::tr!("Остановить")),
+                ],
+                Held::Going,
+            ),
+            // A system's question: its yes and no. One that expects a choice or words is answered by them, a
+            // dangerous one names what it allows, and a sheet has its own words (the clients' cards).
+            Kind::Permission => {
+                taps(vec![own(Answer::Yes, crate::tr!("Да")), own(Answer::No, crate::tr!("Нет"))], Held::Going)
+            }
+            Kind::Plan => taps(
+                vec![own(Answer::Yes, crate::tr!("Делать по плану")), own(Answer::No, crate::tr!("Остановить"))],
+                Held::Going,
+            ),
+            // A system's own question: «Да» and «Нет» of a plain one; one that expects a choice or words is answered by
+            // them (the clients' cards). It holds the work while it waits, past the system's call.
+            Kind::Question => {
+                taps(vec![own(Answer::Yes, crate::tr!("Да")), own(Answer::No, crate::tr!("Нет"))], Held::Open)
+            }
+            // «Передать bb?»: the systems offered are its yes; «Подробнее» reads the agent's last words.
+            Kind::Hand => taps(
+                vec![
+                    ByTap::Offers,
+                    own(Answer::Details, crate::tr!("Подробнее")),
+                    own(Answer::No, crate::tr!("Оставить")),
+                ],
+                Held::Idle,
+            ),
+            // Asked of a device, with what waits for the answer kept beside the question there (`Pending`), never on
+            // a work: «Удалить черновик?» after «удали», «Поправить … или новую?», «Сделать свою копию?», «Какую?»,
+            // «Сделать заново?», a paid run, «Что-то ещё добавить?», «Разбудить?», the face's offer, a project card
+            // found, and «Отдать работу в облако?» (its system waits in `pending`; the work's page asks it in its own
+            // hand-over). The brain's own question is answered by words.
+            Kind::Delete
+            | Kind::Similar
+            | Kind::Copy
+            | Kind::Which
+            | Kind::Remake
+            | Kind::Talk
+            | Kind::Run
+            | Kind::Extra
+            | Kind::Wake
+            | Kind::Offer
+            | Kind::Project
+            | Kind::Cloud => Answers::Voice,
+        }
+    }
+}
+
+/// A button for one thing a question offers beyond its own answers: a cheaper set (`switch`), another system
+/// (`hand`). None for an offer of a kind no tap gives.
+pub fn offer_tap(offer: &super::works::Offer) -> Option<(super::ready::Answer, String)> {
+    use super::ready::Answer;
+    match offer.kind.as_str() {
+        "switch" => Some((Answer::Switch, crate::tr!("Перейти на «{title}»", title = offer.title))),
+        "hand" => Some((Answer::HandTo { to: offer.id.clone() }, crate::tr!("Передать {title}", title = offer.title))),
+        _ => None,
+    }
 }
 
 /// What was asked for before the question, done once it is answered: the wish of «Поправить … или новую?», the change
@@ -136,11 +364,61 @@ pub struct Question {
     asked: Instant,
 }
 
+impl Question {
+    /// How long ago it was asked.
+    pub fn age(&self) -> Duration {
+        self.asked.elapsed()
+    }
+}
+
+/// The face's offer on a device, and whether its end was told already.
+#[derive(Debug, Clone)]
+struct Offered {
+    offer: Question,
+    /// A reply past its time was written down once (`offer_reply`).
+    late_told: bool,
+}
+
 /// The questions of every device.
 #[derive(Default)]
 pub struct Asked {
     open: Arc<Mutex<HashMap<String, Question>>>,
     silence: Arc<OnceLock<OnSilence>>,
+    /// The face's last offer on each device (`Kind::Offer`), kept past its time for `OFFER_KEPT`.
+    offers: Arc<Mutex<HashMap<String, Offered>>>,
+    /// What each device's phrase being answered now is to what was said before it.
+    marks: Arc<Mutex<HashMap<String, Mark>>>,
+}
+
+/// What a device's phrase being answered now is to what was said before it (stage 5 of
+/// docs/plans/agent-first-decisions.md), as it came — before any step answered or let go of a question.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Mark {
+    /// The phrase.
+    pub text: String,
+    /// It was said over the answer before it and cut it.
+    pub cut: bool,
+    /// It is only a yes («угу», «да-да»), or only a no.
+    pub yes: bool,
+    pub no: bool,
+    /// Something waited for an answer when it came: a question, an offer still open, a hand's «да».
+    pub waited: bool,
+}
+
+impl Mark {
+    /// A bare yes to nothing: it agrees to no offer and no question, and starts or adds nothing.
+    pub fn agrees_to_nothing(&self) -> bool {
+        self.yes && !self.waited
+    }
+}
+
+/// The face's offer on a device as the picture and the turn read it: the offer, whether a yes still answers it, and
+/// how long it has left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OfferNow {
+    pub offer: Question,
+    pub open: bool,
+    pub left: Duration,
 }
 
 impl Asked {
@@ -242,6 +520,118 @@ impl Asked {
         self.questions().remove(device);
     }
 
+    fn offers(&self) -> std::sync::MutexGuard<'_, HashMap<String, Offered>> {
+        self.offers.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The face offered on a device to give `task` to the home's agent, said as `text`; `continues` — the work it
+    /// would go on with. It takes the place of the device's earlier offer.
+    pub fn offer(&self, device: &str, text: &str, task: &str, continues: Option<&str>) {
+        let pending = Pending {
+            text: task.to_string(),
+            question: Some(text.to_string()),
+            thing: continues.map(str::to_string),
+            ..Pending::default()
+        };
+        let offer = Question {
+            work: String::new(),
+            kind: Kind::Offer,
+            again: false,
+            pending: Some(pending),
+            asked: Instant::now(),
+        };
+        self.offers().insert(device.to_string(), Offered { offer, late_told: false });
+    }
+
+    /// The device's offer while it is kept: open (a yes answers it) or past its time.
+    pub fn offer_now(&self, device: &str) -> Option<OfferNow> {
+        let mut offers = self.offers();
+        let offered = offers.get(device)?;
+        let age = offered.offer.age();
+        if age >= OFFER_KEPT {
+            offers.remove(device);
+            return None;
+        }
+        let left = offer_for(device).saturating_sub(age);
+        Some(OfferNow { offer: offered.offer.clone(), open: !left.is_zero(), left })
+    }
+
+    /// The device's offer while a yes answers it.
+    pub fn offer_open(&self, device: &str) -> Option<Question> {
+        self.offer_now(device).filter(|now| now.open).map(|now| now.offer)
+    }
+
+    /// A bare yes or no came on the device: its offer as it stands, once for one past its time — None when there is
+    /// none, or its late reply was told already. A no takes an open offer away; a yes leaves it for the face, whose
+    /// `work_start` takes it.
+    pub fn offer_reply(&self, device: &str, yes: bool) -> Option<OfferNow> {
+        let now = self.offer_now(device)?;
+        let mut offers = self.offers();
+        let offered = offers.get_mut(device)?;
+        if !now.open {
+            if offered.late_told {
+                return None;
+            }
+            offered.late_told = true;
+        } else if !yes {
+            offers.remove(device);
+        }
+        Some(now)
+    }
+
+    /// The device's open offer is answered by what was done: taken away.
+    pub fn take_offer(&self, device: &str) -> Option<Question> {
+        let open = self.offer_open(device)?;
+        self.offers().remove(device);
+        Some(open)
+    }
+
+    /// A phrase cut the device's answer, which began at `since`: what was asked or offered there before it is
+    /// closed — the phrase answers nothing said before the cut. What the cut answer itself asked or offered stays. A
+    /// question so closed was not answered: it ends silent, and its reminder comes later as for any other.
+    pub fn close_before(&self, device: &str, since: Instant) {
+        let closed = {
+            let mut questions = self.questions();
+            match questions.get(device) {
+                Some(question) if question.asked < since => questions.remove(device),
+                _ => None,
+            }
+        };
+        {
+            let mut offers = self.offers();
+            if offers.get(device).is_some_and(|offered| offered.offer.asked < since) {
+                offers.remove(device);
+            }
+        }
+        if let (Some(question), Some(hear)) = (closed, self.silence.get()) {
+            hear(device, &question);
+        }
+    }
+
+    /// What the device's phrase being answered now is (set as each phrase comes, before any step).
+    pub fn mark(&self, device: &str, mark: Mark) {
+        self.marks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device.to_string(), mark);
+    }
+
+    /// What the device's phrase `text` is, when it is the phrase marked last there; else nothing is known of it.
+    pub fn mark_of(&self, device: &str, text: &str) -> Mark {
+        let marks = self.marks.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        marks.get(device).filter(|mark| mark.text.trim() == text.trim()).cloned().unwrap_or_default()
+    }
+
+    /// Whether anything said on the device waits for its answer: a question, or an offer still open.
+    pub fn waits(&self, device: &str) -> bool {
+        self.open_any(device).is_some() || self.offer_open(device).is_some()
+    }
+
+    /// For a test: the device's offer was made this long ago.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn set_offer_age(&self, device: &str, age: Duration) {
+        if let (Some(offered), Some(asked)) = (self.offers().get_mut(device), Instant::now().checked_sub(age)) {
+            offered.offer.asked = asked;
+        }
+    }
+
     /// For a test: the device's question was asked this long ago.
     #[cfg(test)]
     pub fn set_age(&self, device: &str, age: Duration) {
@@ -254,6 +644,59 @@ impl Asked {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The kinds as the enum names them, read from this file's source: a kind added there is checked below too.
+    fn kinds_in_source() -> Vec<String> {
+        let source = include_str!("asked.rs");
+        let body = source.split("pub enum Kind {").nth(1).and_then(|rest| rest.split("\n}").next()).expect("the enum");
+        body.lines()
+            .map(str::trim)
+            .filter(|line| !line.starts_with("//") && !line.starts_with('#'))
+            .filter_map(|line| line.strip_suffix(','))
+            .filter(|name| name.chars().next().is_some_and(char::is_uppercase))
+            .map(str::to_string)
+            .collect()
+    }
+
+    /// The stage's hand check of 11.12, finding 9: every kind of question says how it is answered on a screen, in one
+    /// place. A kind a work keeps has its own answers, each one a tap carries and the layer reads back, and says when
+    /// the work takes them; any other says that only a phrase answers it.
+    #[test]
+    fn every_kind_has_its_answers_or_says_only_a_phrase_answers_it() {
+        let named: Vec<String> = Kind::ALL.iter().map(|kind| format!("{kind:?}")).collect();
+        assert_eq!(named, kinds_in_source(), "Kind::ALL is every kind of the enum, in its order");
+        let things = [None, Some(super::super::works::Face::Theme), Some(super::super::works::Face::Skill)];
+        for kind in Kind::ALL {
+            for thing in things {
+                match kind.answers(thing) {
+                    Answers::Voice => {}
+                    Answers::Taps { taps, .. } => {
+                        let own: Vec<_> = taps
+                            .iter()
+                            .filter_map(|tap| match tap {
+                                ByTap::Own(answer, text) => Some((answer, text)),
+                                ByTap::Offers => None,
+                            })
+                            .collect();
+                        assert!(!own.is_empty() || taps.contains(&ByTap::Offers), "{kind:?}: no answers");
+                        assert!(own.len() <= 4, "{kind:?}: more answers than a card has buttons");
+                        assert!(taps.iter().filter(|tap| **tap == ByTap::Offers).count() <= 1, "{kind:?}");
+                        for (answer, text) in own {
+                            assert!(!text.trim().is_empty(), "{kind:?}: {answer:?} has no words");
+                            let word = answer.word().unwrap_or_else(|| panic!("{kind:?}: {answer:?} no tap gives"));
+                            assert_eq!(super::super::ready::Answer::of_word(word, None).as_ref(), Some(answer));
+                        }
+                    }
+                }
+            }
+        }
+        // A question a work keeps after «Готово», a limit's and a hand-over's: answered by taps.
+        for kind in
+            [Kind::Ready, Kind::Unfinished, Kind::Permission, Kind::Wait, Kind::Budget, Kind::Hand, Kind::Question]
+        {
+            assert!(matches!(kind.answers(None), Answers::Taps { .. }), "{kind:?}");
+        }
+    }
 
     #[test]
     fn a_device_has_one_question_for_a_short_while() {
@@ -320,5 +763,59 @@ mod tests {
             ["kitchen"],
             "the station's question was not answered: it is reminded later"
         );
+    }
+
+    /// Stage 5 of docs/plans/agent-first-decisions.md: the face's offer waits two minutes on a speaker and ten on the
+    /// computer, apart from the device's question; past its time a yes answers nothing and it is told once.
+    #[test]
+    fn an_offer_waits_its_own_time_apart_from_the_question_and_a_late_yes_is_told_once() {
+        let asked = Asked::default();
+        asked.offer("kitchen", "Могу поручить агенту собрать план по дням.", "собери план переезда по дням", None);
+        assert_eq!(asked.open_any("kitchen"), None, "an offer holds no window");
+        let open = asked.offer_open("kitchen").expect("open");
+        assert_eq!(open.kind, Kind::Offer);
+        assert_eq!(open.pending.as_ref().map(|pending| pending.text.as_str()), Some("собери план переезда по дням"));
+        assert!(asked.waits("kitchen"));
+        asked.set_offer_age("kitchen", OFFER_FOR);
+        assert_eq!(asked.offer_open("kitchen"), None, "past its time on a speaker");
+        assert!(!asked.waits("kitchen"));
+        let late = asked.offer_reply("kitchen", true).expect("told once");
+        assert!(!late.open);
+        assert_eq!(asked.offer_reply("kitchen", true), None, "a late reply is told once");
+        assert!(asked.offer_now("kitchen").is_some(), "kept for the picture's «no longer open»");
+
+        asked.offer(crate::talk::COMPUTER, "Хотите, я поручу это агенту?", "сравни тарифы", Some("3"));
+        asked.set_offer_age(crate::talk::COMPUTER, OFFER_FOR);
+        assert!(asked.offer_open(crate::talk::COMPUTER).is_some(), "the computer's offer waits longer");
+        assert!(asked.offer_reply(crate::talk::COMPUTER, false).is_some_and(|now| now.open));
+        assert_eq!(asked.offer_now(crate::talk::COMPUTER), None, "a no takes it away");
+        asked.offer(crate::talk::COMPUTER, "Поручить агенту?", "сравни тарифы", None);
+        assert!(asked.take_offer(crate::talk::COMPUTER).is_some());
+        assert_eq!(asked.offer_now(crate::talk::COMPUTER), None);
+    }
+
+    /// A phrase that cut the answer closes what was asked or offered before that answer; what the cut answer asked
+    /// itself stays.
+    #[test]
+    fn a_cut_closes_what_was_asked_and_offered_before_the_cut_answer() {
+        let asked = Asked::default();
+        asked.offer(crate::talk::COMPUTER, "Могу поручить агенту.", "план", None);
+        asked.ask(crate::talk::COMPUTER, "3", Kind::Ready, false);
+        // The cut answer began after both.
+        let began = Instant::now() + Duration::from_millis(1);
+        asked.close_before(crate::talk::COMPUTER, began);
+        assert_eq!(asked.offer_now(crate::talk::COMPUTER), None);
+        assert_eq!(asked.open_any(crate::talk::COMPUTER), None);
+        let began = Instant::now();
+        asked.ask_with(crate::talk::COMPUTER, "", Kind::Talk, Pending::default());
+        asked.offer(crate::talk::COMPUTER, "Поручить агенту?", "план", None);
+        asked.close_before(crate::talk::COMPUTER, began);
+        assert!(asked.open_any(crate::talk::COMPUTER).is_some() && asked.offer_open(crate::talk::COMPUTER).is_some());
+        let mark = Mark { text: "Угу.".into(), cut: true, yes: true, ..Mark::default() };
+        asked.mark(crate::talk::COMPUTER, mark.clone());
+        assert!(!asked.mark_of("kitchen", "Угу.").cut, "another device's phrase");
+        assert_eq!(asked.mark_of(crate::talk::COMPUTER, "Угу."), mark);
+        assert!(mark.agrees_to_nothing());
+        assert_eq!(asked.mark_of(crate::talk::COMPUTER, "Другая фраза"), Mark::default(), "not the phrase marked");
     }
 }

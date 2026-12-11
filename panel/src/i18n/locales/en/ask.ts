@@ -20,6 +20,27 @@ const en: Translation<typeof ru> = {
     firstWord: (seconds: string) => `First word in ${seconds} s`,
     outsideText: 'text from the internet',
     waitingServer: 'Waiting for the server',
+
+    sheet: {
+        allow: 'Allow',
+        decline: 'Decline',
+        open: 'Open',
+        keep: 'Save to Documents',
+        details: 'Details',
+        fewer: 'Hide the details',
+        always: 'Always allowed',
+        alwaysNote: 'Such a step will not ask again.',
+        savedHere: 'Saved on this computer',
+        allowed: 'Allowed',
+        declined: 'Declined',
+        failed: 'Did not work',
+        noAnswer: 'No answer came',
+        later: 'Not now',
+        putOff: 'Put off',
+        unfold: (head: string) => `Unfold: ${head}`,
+        tapOnly: 'By a tap only',
+        working: 'Sending the answer…',
+    },
 };
 
 export default en;

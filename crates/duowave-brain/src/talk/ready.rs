@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 
 use super::asked::{Kind, Pending, ANSWER_FOR};
 use super::executor::{ByVoice, Put};
-use super::layer::{AgentReach, TalkLayer};
+use super::layer::TalkLayer;
 use super::origin::{Origin, COMPUTER};
 use super::pack::{self, fill, Pack};
 use super::work_tools::{in_sentence, Refusal};
@@ -67,6 +67,44 @@ pub enum Answer {
     HandTo {
         to: String,
     },
+}
+
+impl Answer {
+    /// The word a tap carries for this answer (`with.answer`, and `with.to` for a hand-over): a question's buttons
+    /// send it, and `of_word` reads it back. None for an answer only a phrase gives.
+    pub fn word(&self) -> Option<&'static str> {
+        match self {
+            Answer::Yes => Some("yes"),
+            Answer::Fit => Some("fit"),
+            Answer::No => Some("no"),
+            Answer::Park => Some("park"),
+            Answer::Details => Some("details"),
+            Answer::Switch => Some("switch"),
+            Answer::HandTo { .. } => Some("hand"),
+            Answer::Redo { .. }
+            | Answer::Drop
+            | Answer::New
+            | Answer::Edit
+            | Answer::Choice(_)
+            | Answer::Wait
+            | Answer::Stop
+            | Answer::Raise => None,
+        }
+    }
+
+    /// The answer a tap's word gives; `to` is whom «hand» hands the work to. None for a word no tap sends.
+    pub fn of_word(word: &str, to: Option<&str>) -> Option<Answer> {
+        Some(match word {
+            "yes" => Answer::Yes,
+            "fit" => Answer::Fit,
+            "no" => Answer::No,
+            "park" => Answer::Park,
+            "details" => Answer::Details,
+            "switch" => Answer::Switch,
+            "hand" => Answer::HandTo { to: to.unwrap_or_default().to_string() },
+            _ => return None,
+        })
+    }
 }
 
 /// What the pack reads in a phrase said to the question; None — not the question's.
@@ -219,6 +257,10 @@ impl TalkLayer {
         let say = &pack.work.say;
         let title = work.title.clone();
         let Some(executor) = self.executor(&work.executor) else { return };
+        // An agent's work that made a draft at the bench ends by what the draft is (stage 3).
+        if work.bench_draft().is_some() && self.finish_made(&work).await {
+            return;
+        }
         // A work system's work ends as a background one: its summary from the system, «подробнее» for the rest.
         if matches!(work.kind.as_str(), super::works::TOOL | super::works::TASK | super::works::SYSTEM) {
             return self.finish_background(work, executor);
@@ -227,27 +269,18 @@ impl TalkLayer {
             return self.finish_folder(work, executor);
         }
         let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
-        let mut offers = Vec::new();
         let (line, kind, end) = match work.state {
             WorkState::Failed => {
                 let why = executor.facts(&work).await.failure.as_deref().and_then(|error| failure_why(error, say));
                 let line = match (why, work.result.as_ref().map(|result| result.line.trim())) {
                     (Some(why), _) => fill(say.failed_why_line, &[("title", &title), ("why", why)]),
-                    // A builder that did not begin said why in its end (builds by an outside builder).
+                    // The run's own words of why it ended, when it said them.
                     (None, Some(said)) if !said.is_empty() => {
                         fill(say.failed_why_line, &[("title", &title), ("why", said.trim_end_matches('.'))])
                     }
                     _ => fill(say.failed_line, &[("title", &title)]),
                 };
-                // A failed build offers another builder: «Передать Мастерской?».
-                match self.build_offer(&work) {
-                    Some(offer) => {
-                        let handoff = &pack.work.handoff;
-                        offers = vec![offer.clone()];
-                        (format!("{line} {}", fill(handoff.offer, &[("system", &offer.title)])), Some(Kind::Hand), None)
-                    }
-                    None => (line, None, None),
-                }
+                (line, None, None)
             }
             WorkState::Unfinished => {
                 let facts = executor.facts(&work).await;
@@ -310,11 +343,7 @@ impl TalkLayer {
             }
         };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
-        let question = kind.map(|kind| {
-            let mut question = Question::new(line.clone(), until, kind);
-            question.offers = offers;
-            question
-        });
+        let question = kind.map(|kind| Question::new(line.clone(), until, kind));
         let state = work.state;
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult { line: line.clone(), end, ..WorkResult::default() });
@@ -330,12 +359,151 @@ impl TalkLayer {
         self.ready_aloud(&work);
     }
 
+    /// An agent's work that made a draft at the bench ends by what the draft is (stage 3 of
+    /// docs/plans/agent-first-decisions.md; decision 7 of the hand check of 09.12): the gateway checks the draft as it
+    /// checks the Workshop's own run, and asks what the Workshop's work asks — a widget or a game «На стол или
+    /// примерить?», a theme «Применить тему?», an app «Включить?» with what it can do and asks for — or says «не
+    /// доделано», «ничего не поменялось». The line and its question go where the work was asked, by voice on a speaker;
+    /// the answer is the draft's (`keeper`). False: nothing of the draft's to say (the agent failed, the draft is
+    /// gone): the background end says it.
+    async fn finish_made(self: &Arc<Self>, work: &Work) -> bool {
+        let Some((keeper, view)) = self.keeper(work) else { return false };
+        let Some(draft) = work.bench_draft().cloned() else { return false };
+        let told = self.executor(&work.executor).and_then(|executor| executor.told(work)).unwrap_or_default();
+        // Every draft it made ends its run; the last is the thing shown.
+        for other in work.made.iter().filter(|made| super::works::made::is_draft(&made.kind) && made.id != draft.id) {
+            keeper.settle(&other.id, work.state, None).await;
+        }
+        let Some(settled) = keeper.settle(&draft.id, work.state, told.summary.as_deref()).await else { return false };
+        let facts = keeper.facts(&view).await;
+        // A task that failed is said as failed, unless the thinking took the agent's answer: its draft says why.
+        if work.state == WorkState::Failed && !(settled == WorkState::Unfinished && facts.overthought) {
+            return false;
+        }
+        let pack = pack::of(self.lang_of_work(work));
+        let say = &pack.work.say;
+        // The thing is called what its maker named it.
+        let title = Some(draft.title.trim()).filter(|title| !title.is_empty()).unwrap_or(&work.title).to_string();
+        let by = ByVoice { device: work.device().to_string(), who: work.origin.who.clone() };
+        let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let theme = view.face == Some(Face::Theme);
+        let (line, kind, end, state) = match settled {
+            // A new version put on the desk at once (the full mode).
+            WorkState::Done => {
+                self.edited(work.device(), &draft.id);
+                (fill(pack.work.build.updated, &[("title", &title)]), None, Some(End::Desk), WorkState::Done)
+            }
+            WorkState::Unfinished => {
+                let line = if facts.overthought {
+                    fill(say.overthought_line, &[("title", &title)])
+                } else if facts.unchanged {
+                    fill(say.unchanged_line, &[("title", &title)])
+                } else {
+                    fill(say.unfinished_line, &[("title", &title)])
+                };
+                let kind = (!facts.unchanged || facts.overthought).then_some(Kind::Unfinished);
+                (line, kind, None, WorkState::Unfinished)
+            }
+            WorkState::Ready => {
+                let ready = fill(say.ready_line, &[("title", &title)]);
+                let hosts = match facts.hosts.as_slice() {
+                    [] => String::new(),
+                    hosts => fill(say.hosts, &[("hosts", &hosts.join(", "))]),
+                };
+                let clean = facts.rights.is_empty() && facts.hosts.is_empty() && !facts.dangerous;
+                if planned || (facts.installed && clean) {
+                    // «На стол» said while it was made, or a new version of a thing on the desk that asks for nothing
+                    // new: there at once.
+                    match keeper.put(&view, End::Desk, by).await {
+                        Ok(put) => {
+                            if facts.installed {
+                                self.edited(work.device(), &draft.id);
+                            }
+                            let (words, on_desk) = desk_words(say, put, theme);
+                            let end = on_desk.then_some(End::Desk);
+                            let state = if on_desk { WorkState::Done } else { WorkState::Ready };
+                            (format!("{ready} {words}"), None, end, state)
+                        }
+                        Err(why) => (
+                            format!("{ready} {}", fill(say.failed, &[("why", &super::work_tools::clause(&why))])),
+                            None,
+                            None,
+                            WorkState::Ready,
+                        ),
+                    }
+                } else if facts.installed {
+                    (format!("{ready}{hosts}{}", say.apply), Some(Kind::Apply), None, WorkState::Ready)
+                } else {
+                    // An app is switched on, with what it can do; a theme applied; a widget or a game put on the desk.
+                    let app = draft.kind == super::works::made::APP;
+                    let can = match facts.about.as_deref().map(str::trim).filter(|about| !about.is_empty()) {
+                        Some(about) if app => fill(say.can, &[("what", &in_sentence(about.trim_end_matches('.')))]),
+                        _ => String::new(),
+                    };
+                    let question = if theme {
+                        say.theme_or_fit
+                    } else if app {
+                        say.enable_q
+                    } else {
+                        say.desk_or_fit
+                    };
+                    let line = format!("{ready}{can}{}{hosts}{question}", say.needs.said(&facts.needs));
+                    (line, Some(Kind::Ready), None, WorkState::Ready)
+                }
+            }
+            // Failed or stopped at the bench: the background end says it.
+            _ => return false,
+        };
+        let until = now_ms() + ANSWER_FOR.as_millis() as u64;
+        let question = kind.map(|kind| Question::new(line.clone(), until, kind));
+        let Some(work) = self.works.update(&work.id, |work| {
+            work.title = title.clone();
+            work.result =
+                Some(WorkResult { line: line.clone(), end, summary: told.summary.clone(), data: told.data.clone() });
+            work.question = question;
+            work.said_at = None;
+            work.state = state;
+            work.ended_at.get_or_insert(now_ms());
+        }) else {
+            return true;
+        };
+        self.told(&work, if end.is_some() { "done" } else { work.state.as_str() });
+        self.ready_aloud(&work);
+        true
+    }
+
+    /// The drafts an agent's work made at the bench, once the work ended with nothing to ask (stopped, cut): their runs
+    /// end too, so no tile says «делаю» of a work that is over.
+    pub(super) fn settle_made(self: &Arc<Self>, work: &Work) {
+        if work.bench_draft().is_none() {
+            return;
+        }
+        let (Some((keeper, _)), Ok(handle)) = (self.keeper(work), tokio::runtime::Handle::try_current()) else {
+            return;
+        };
+        let (state, drafts): (WorkState, Vec<String>) = (
+            work.state,
+            work.made
+                .iter()
+                .filter(|made| super::works::made::is_draft(&made.kind))
+                .map(|made| made.id.clone())
+                .collect(),
+        );
+        handle.spawn(async move {
+            for draft in drafts {
+                keeper.settle(&draft, state, None).await;
+            }
+        });
+    }
+
     /// After a start (docs/plans/always-on.md, section 10): the works the stop cut. One whose executor resumes its own
     /// session goes on by itself, where it was, as «продолжай» goes on with it: an agent in a folder by `--resume`, an
     /// agent of its own by its session. A thing of the workshop is asked about once, as a work not finished is:
     /// «…: работа прервалась. Продолжить?», and «да» finishes it. The rest stay `interrupted`: a background tool's paid
     /// run, an app's task, a work with no thing yet are not run again unasked.
     pub async fn restarted(self: &Arc<Self>) {
+        // The works that wait for their time (talk/due.rs) get their timers again.
+        self.due_after_restart();
         for work in self.works.cut_at_start() {
             let Some(executor) = self.executor(&work.executor) else { continue };
             if executor.resumes(&work) {
@@ -373,9 +541,9 @@ impl TalkLayer {
         self.ready_aloud(&work);
     }
 
-    /// A background work's «Готово» (docs/plans/long-tools.md, point 3): the frame is the pack's — the title, «готово»
-    /// or «не получилось», «подробности в пульте» — and the result in it is the model's retelling. A retelling that was
-    /// cut asks «Рассказать подробнее?». Nothing to put anywhere: the work is done once it is said.
+    /// A background work's «Готово» (docs/plans/long-tools.md, point 3): the frame is the pack's — the name, «готово»
+    /// or «не получилось», one pointer — and the result in it is the model's retelling (`done_line`). A retelling with
+    /// more behind it asks «Рассказать подробнее?». Nothing to put anywhere: the work is done once it is said.
     fn finish_background(self: &Arc<Self>, work: Work, executor: Arc<dyn super::executor::Executor>) {
         let words = &pack::of(self.lang_of_work(&work)).work.background;
         let told = executor.told(&work).unwrap_or_default();
@@ -410,15 +578,33 @@ impl TalkLayer {
             // An agent's own timer's news is its result alone: the task's words are the agent's own note, not the
             // person's (the hand check of 05.12: «Проверь курс биткоина и сообщи его человеку…» in the journal).
             (_, Some(summary)) if agent_source(&work).is_some() => (capitalized(summary.trim()), None),
-            (_, Some(summary)) if told.more.is_some() => {
-                let ready = fill(words.ready, &[("title", &title), ("summary", summary)]);
-                (format!("{ready} {}", words.more_q), Some(Kind::More))
+            (_, summary) => {
+                let more = told.more.as_deref().is_some_and(|more| !more.trim().is_empty());
+                let pointer = match (more, work.card.is_some()) {
+                    (true, _) => Pointer::More,
+                    // The agent's card stands in the chat: the result is on the screen already, and its words may
+                    // say so — no second pointer there.
+                    (false, true) => Pointer::None,
+                    (false, false) => Pointer::Panel,
+                };
+                let named = (!super::folder::titled_by_words(&work)).then_some(title.as_str());
+                let line = done_line(words, named, summary, pointer);
+                (line, (pointer == Pointer::More).then_some(Kind::More))
             }
-            (_, Some(summary)) => (fill(words.ready, &[("title", &title), ("summary", summary)]), None),
-            (_, None) => (fill(words.ready_bare, &[("title", &title)]), None),
         };
         let (line, kind) = match &offer {
             Some(offer) => (format!("{line} {}", fill(handoff.offer, &[("system", &offer.title)])), Some(Kind::Hand)),
+            None => (line, kind),
+        };
+        // A skill the agent wrote for the person's task waits off for their «да» (stage 3): what it can do, «Включить?».
+        let skill = made_skill(&work).filter(|_| offer.is_none() && work.state != WorkState::Failed);
+        let (line, kind) = match skill {
+            Some(skill) => {
+                let say = &pack::of(self.lang_of_work(&work)).work.say;
+                let what = in_sentence(skill.title.trim().trim_end_matches('.'));
+                let can = if what.is_empty() { String::new() } else { fill(say.can, &[("what", &what)]) };
+                (format!("{}{can}{}", line.trim_end(), say.enable_q), Some(Kind::Ready))
+            }
             None => (line, kind),
         };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
@@ -428,8 +614,8 @@ impl TalkLayer {
             question
         });
         let failed = work.state == WorkState::Failed;
-        // An unfinished work offered to another system stays unfinished until the answer.
-        let keep_state = offer.is_some();
+        // An unfinished work offered to another system stays unfinished until the answer; one asking «Включить?» ready.
+        let keep_state = offer.is_some() || skill.is_some();
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult {
                 line: line.clone(),
@@ -472,8 +658,11 @@ impl TalkLayer {
             return true;
         }
         let why = if asks_for_real(work) { Why::Question } else { Why::News };
+        // A question goes to whoever answers it (docs/plans/projects-board.md, §10).
+        let answerer = (why == Why::Question).then(|| self.answerer(work));
         let mut item = NewItem::new(&crate::inbox::keys::work(&work.id), &source, why, crate::door::Urgency::Now, line)
             .device(Some(work.device()))
+            .person(answerer.as_ref().and_then(super::people::Answerer::person))
             .card(serde_json::json!({ "work": work.id }));
         if let Some(watch) = super::agent_events::watch_of(&work.origin) {
             item = item.fuse(fuses::watch(watch));
@@ -515,10 +704,15 @@ impl TalkLayer {
     /// rules A decide at once and «Журнал» shows it. In quiet hours and under «Не беспокоить» it is not said: the work's
     /// card is in the chat. An agent's own timer's work is its news, under its freedom. True: say it.
     pub fn door_says(&self, work: &Work, line: &str, asks: bool) -> bool {
+        let asks = asks && asks_for_real(work);
+        // «Напоминать вслух» off (docs/plans/projects-board.md, §5): a project's timer's lines come into the chat
+        // silently. A question is still said: it waits for a person.
+        if !asks && work.origin.timer.is_some() && self.rules_for(work).aloud == Some(false) {
+            return false;
+        }
         let Some(outbox) = self.outbox.get().and_then(std::sync::Weak::upgrade) else { return true };
         use crate::outbox::{sources, NewItem, Why};
         let own = super::agent_events::own_timer(&work.origin);
-        let asks = asks && asks_for_real(work);
         let why = if asks {
             Why::Question
         } else if own {
@@ -527,8 +721,11 @@ impl TalkLayer {
             Why::Asked
         };
         let key = crate::inbox::keys::work(&work.id);
+        // A question goes to whoever answers it (docs/plans/projects-board.md, §10).
+        let answerer = asks.then(|| self.answerer(work));
         let item = NewItem::new(&key, &sources::work(&work.id), why, crate::door::Urgency::Now, line)
             .device(Some(COMPUTER))
+            .person(answerer.as_ref().and_then(super::people::Answerer::person))
             .card(serde_json::json!({ "work": work.id }))
             .idem("door")
             .no_chat();
@@ -541,7 +738,7 @@ impl TalkLayer {
     }
 
     /// «Верни как было» may undo this one: the device's voice put a new version of `target` on the desk now.
-    fn edited(&self, device: &str, target: &str) {
+    pub(super) fn edited(&self, device: &str, target: &str) {
         let mut edits = self.edits.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         edits.insert(device.to_string(), (target.to_string(), now_ms()));
     }
@@ -557,7 +754,8 @@ impl TalkLayer {
         *self.turns.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(turns);
     }
 
-    /// The device's next conversation ends: a line its station did not say to its end is said once more.
+    /// The device's next conversation ends: a line a work could not say there in time (kept on the work's `lines`) is
+    /// said once more — unless it is stale by now (`stale_line`), then it is dropped and written as `line.dropped`.
     pub fn follow_requests(self: &Arc<Self>) {
         let me = Arc::downgrade(self);
         self.events.on("talk.unsaid", move |event| {
@@ -566,16 +764,114 @@ impl TalkLayer {
             if request.status == RequestStatus::Active || request.kind == RequestKind::Say {
                 return;
             }
-            let pending = layer.unsaid.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&request.device);
-            if let Some(work) = pending {
+            if let Some(work) = layer.late_line(&request.device, now_ms()) {
                 layer.say_on_station(work, false);
             }
         });
     }
 
-    /// The work's line on its station, once the station is free; `again` — not said to its end, it waits for the
-    /// device's next conversation (once).
+    /// The work whose line waits on the device to be said late, once the stale ones are dropped: the newest line that
+    /// is still the news. An older one waiting beside it is dropped as well — one late line after a talk at most.
+    pub(super) fn late_line(&self, device: &str, now: u64) -> Option<String> {
+        use super::works::lines;
+        let all = self.works.all(None, None);
+        let mut waiting: Vec<(&Work, &super::works::WorkLine)> = all
+            .iter()
+            .flat_map(|work| {
+                work.lines.iter().filter(|line| line.device == device && line.waits()).map(move |line| (work, line))
+            })
+            .collect();
+        waiting.sort_by_key(|(_, line)| std::cmp::Reverse(line.at));
+        let mut said = None;
+        for (work, line) in waiting {
+            let reason = match stale_line(&all, work, line, now) {
+                Some(reason) => reason,
+                None if said.is_none() => {
+                    said = Some(work.id.clone());
+                    continue;
+                }
+                None => lines::NEWER_LINE,
+            };
+            self.drop_line(&work.id, device, &line.text, reason);
+        }
+        said
+    }
+
+    /// The line a work means to say on a device, kept on the work until it is said (`Work.lines`): the one waiting
+    /// already with these words, else a new one.
+    fn line_meant(&self, id: &str, device: &str, text: &str) {
+        self.works.change_lines(id, |lines| {
+            let known = lines.iter().any(|line| {
+                line.device == device && line.text == text && line.said_at.is_none() && line.dropped.is_none()
+            });
+            if !known {
+                lines.push(super::works::WorkLine {
+                    device: device.to_string(),
+                    text: text.to_string(),
+                    at: now_ms(),
+                    said_at: None,
+                    missed: None,
+                    dropped: None,
+                });
+            }
+        });
+    }
+
+    /// The work's line on the device: said now, not said in time (`missed`, it waits for the device's next talk), or
+    /// dropped for good.
+    fn line_ended(&self, id: &str, device: &str, text: &str, end: LineEnd) {
+        if let LineEnd::Dropped(reason) = end {
+            self.drop_line(id, device, text, reason);
+            return;
+        }
+        self.works.change_lines(id, |lines| {
+            let open = |line: &&mut super::works::WorkLine| {
+                line.device == device && line.text == text && line.said_at.is_none() && line.dropped.is_none()
+            };
+            if let Some(line) = lines.iter_mut().rev().find(open) {
+                match end {
+                    LineEnd::Said => line.said_at = Some(now_ms()),
+                    LineEnd::Missed(reason) => line.missed = Some(reason.to_string()),
+                    LineEnd::Dropped(_) => {}
+                }
+            }
+        });
+    }
+
+    /// A line of a work that will not be said: kept on the work with the reason, and written as `line.dropped`.
+    fn drop_line(&self, id: &str, device: &str, text: &str, reason: &str) {
+        let mut missed = None;
+        let work = self.works.change_lines(id, |lines| {
+            let open = |line: &&mut super::works::WorkLine| {
+                line.device == device && line.text == text && line.said_at.is_none() && line.dropped.is_none()
+            };
+            if let Some(line) = lines.iter_mut().rev().find(open) {
+                line.dropped = Some(reason.to_string());
+                missed = line.missed.clone();
+            }
+        });
+        tracing::info!(target: "talk", "work {id}: its line on {device} is not said late ({reason})");
+        let (Some(work), Some(db)) = (work, self.works.db()) else { return };
+        use crate::course::{self, kinds, Event, How};
+        let mut event = Event::new(
+            work.course.clone().unwrap_or_else(|| course::NONE.into()),
+            kinds::LINE_DROPPED,
+            course::DUOWAVE,
+            How::Seen,
+        )
+        .work(work.id.clone())
+        .text(text.to_string())
+        .data(serde_json::json!({ "device": device, "reason": reason, "missed": missed }));
+        if let Some(system) = &work.system {
+            event = event.system(system.clone());
+        }
+        db.course().write(event);
+    }
+
+    /// The work's line on its station, once the station is free; `again` — not said in time, it waits on the work for
+    /// the device's next conversation (once). A late one (`again` false) not said is dropped.
     pub fn say_on_station(self: &Arc<Self>, id: String, again: bool) {
+        use super::works::lines;
         let turns = self.turns.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         let (Some(turns), Ok(handle)) = (turns, tokio::runtime::Handle::try_current()) else { return };
         let Some(work) = self.works.get(&id) else { return };
@@ -584,13 +880,16 @@ impl TalkLayer {
             // Where it was touched last (Н1): the device its last phrase came from, else where it began.
             let device = touched_on(&work).to_string();
             let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
+            layer.line_meant(&id, &device, &line);
+            let not_said = |reason: &'static str| match again {
+                true => LineEnd::Missed(reason),
+                false => LineEnd::Dropped(lines::UNSAID_AGAIN),
+            };
             let began = Instant::now();
             while turns.busy(&device) {
                 if began.elapsed() > READY_WAITS {
                     tracing::info!(target: "talk", "work {id}: {device} was busy for 10 minutes — the tile waits");
-                    if again {
-                        layer.unsaid.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device, id);
-                    }
+                    layer.line_ended(&id, &device, &line, not_said(lines::BUSY));
                     return;
                 }
                 tokio::time::sleep(BUSY_POLL).await;
@@ -609,12 +908,15 @@ impl TalkLayer {
             };
             let spoken = turns.ask(&device, intent.intent, format!("«готово» · работа {id}"), still).await;
             if spoken {
+                layer.line_ended(&id, &device, &line, LineEnd::Said);
                 if let Some(work) = layer.works.update(&id, |work| work.said_at = Some(now_ms())) {
                     layer.told(&work, "said");
                 }
-            } else if again {
-                tracing::info!(target: "talk", "work {id}: «готово» was not said to its end on {device}: once more after its next talk");
-                layer.unsaid.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(device, id);
+            } else {
+                if again {
+                    tracing::info!(target: "talk", "work {id}: «готово» was not said to its end on {device}: once more after its next talk");
+                }
+                layer.line_ended(&id, &device, &line, not_said(lines::UNSAID));
             }
         });
     }
@@ -635,9 +937,21 @@ impl TalkLayer {
             self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(work.id.clone());
             return Ok(say.desk_later.to_string());
         }
-        let executor = self.executor(&work.executor).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
+        // A skill an agent wrote for this work: «да» switches it on (stage 3).
+        if let Some(skill) = made_skill(work).filter(|_| work.bench_draft().is_none()) {
+            self.switch_skill(&skill.id).map_err(Refusal::Failed)?;
+            if let Some(work) = self.works.update(&work.id, |work| {
+                work.question = None;
+                work.state = WorkState::Done;
+            }) {
+                self.told(&work, "decided");
+            }
+            return Ok(say.switched_on.to_string());
+        }
+        // The thing's keeper: an agent's draft is the Workshop's to put (stage 3).
+        let (executor, work) = self.keeper(work).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
         let by = ByVoice { device: origin.device.clone(), who: origin.who.clone() };
-        let put = executor.put(work, End::Desk, by).await.map_err(Refusal::Failed)?;
+        let put = executor.put(&work, End::Desk, by).await.map_err(Refusal::Failed)?;
         Ok(desk_words(say, put, work.face == Some(Face::Theme)).0)
     }
 
@@ -650,7 +964,24 @@ impl TalkLayer {
         // answers the question open); a button on the page «Работы» answers its own work and leaves another be.
         let pending = self.asked.take_of(&device, id).and_then(|question| question.pending);
         // «Нет» is the person's «not now»: what was named for it, nothing more; any other answer goes where it was meant.
-        self.ended_asking(id, if answer == Answer::No { Outcome::Declined } else { Outcome::Answered });
+        // The course keeps the person's yes or no as they gave it (`Question::reply`); other answers are the work's own.
+        let reply = match answer {
+            Answer::Yes | Answer::Fit => Some(super::system::Reply::Yes),
+            Answer::No => Some(super::system::Reply::No),
+            _ => None,
+        };
+        // Who may answer, and how, is decided before anything of the answer is kept: a refused answer leaves the
+        // work's question waiting, and the course says nothing of it.
+        if let Some(refused) = self.answer_refused(&origin, id, kind, &answer) {
+            return refused;
+        }
+        // A question asked of the device about the work («Удалить черновик?», «Добавить туда или начать новую?») is
+        // never one a work keeps (`asked::Kind::answers`: only a phrase answers it): its answer leaves a question the
+        // work holds waiting. The kinds a work keeps are its question's.
+        let of_work = self.works.get(id).is_some_and(|work| kind.answers(work.face) != super::asked::Answers::Voice);
+        if of_work {
+            self.ended_answered(id, if answer == Answer::No { Outcome::Declined } else { Outcome::Answered }, reply);
+        }
         let refused = |refusal: Refusal| refusal.for_person(pack);
         // A wish or a change that waited for this answer: it is done now.
         match (kind, answer.clone()) {
@@ -668,34 +999,27 @@ impl TalkLayer {
                     None => say.what.to_string(),
                 };
             }
-            // «Это лучше сделать приложением. Делать?» — «Распределитель»'s question (shape.rs): `id` is its decision.
-            // The words said with the answer («да, из кассы») go with it: a desk's data.
-            (Kind::Shape, answer) => {
-                let yes = matches!(answer, Answer::Yes | Answer::Fit | Answer::New);
-                let said =
-                    self.last_heard.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&device).cloned();
-                return self
-                    .shapes()
-                    .and_then(|desk| desk.answer(&origin, id, yes, said.as_deref().unwrap_or_default()))
-                    .unwrap_or_else(|| say.what.to_string());
-            }
             // «… спрашивает: …. Разрешить?» — a work system's question of rights: «да» allows, «нет» refuses; only the
-            // home's admin answers, and a dangerous one only by a tap (D3 of docs/plans/work-systems.md).
-            (Kind::Permission, answer) => {
+            // home's admin answers, and a dangerous one only by a tap (D3 of docs/plans/work-systems.md). A system's own
+            // question (finding 24 of the hand check of 11.12) goes the same way: its answer is passed on.
+            (Kind::Permission | Kind::Question, answer) => {
                 let words = &pack.work.system;
                 let Some(work) = self.works.get(id) else { return words.gone.to_string() };
-                if let Some(refused) = self.agent_refused(&origin, AgentReach::Permission, words.admin_only) {
-                    return refused;
-                }
                 let Some(executor) = self.executor(&work.executor) else { return words.gone.to_string() };
                 let yes = matches!(answer, Answer::Yes | Answer::Fit);
                 let by_voice = origin.via == super::origin::Via::Voice;
                 return match executor.answer_question(&work, yes, by_voice) {
                     Ok(()) => {
-                        if let Some(work) = self.works.update(id, |work| work.question = None) {
+                        let reply = if yes { super::system::Reply::Yes } else { super::system::Reply::No };
+                        if let Some(work) = self.works.update(id, |work| work.answered(Some(&reply))) {
                             self.told(&work, "answered");
                         }
-                        (if yes { words.allowed } else { words.denied }).to_string()
+                        let said = match (kind, yes) {
+                            (Kind::Question, _) => words.answered,
+                            (_, true) => words.allowed,
+                            (_, false) => words.denied,
+                        };
+                        said.to_string()
                     }
                     Err(super::executor::NotAnswered::Dangerous) => words.tap_only.to_string(),
                     Err(super::executor::NotAnswered::Gone) => {
@@ -918,27 +1242,70 @@ impl TalkLayer {
         }
     }
 
+    /// Whether an answer to the work `id`'s question is refused by who gives it and how (`answer`, before any of it is
+    /// kept): a system's question, of rights or its own, as far as the origin reaches the work (`answer_reach`), a
+    /// dangerous yes only by a tap; an answer that hands the work over as far as a hand-over may (`hand_refused`).
+    /// The words of the refusal; None — it may be taken.
+    fn answer_refused(&self, origin: &Origin, id: &str, kind: Kind, answer: &Answer) -> Option<String> {
+        let work = self.works.get(id)?;
+        let hands = |answer: &Answer| matches!(answer, Answer::Yes | Answer::Fit | Answer::Edit | Answer::New);
+        match (kind, answer) {
+            (Kind::Permission | Kind::Question, answer) => {
+                let words = &pack::of(self.lang(&origin.device)).work.system;
+                // Judged by what it asks: a permission as one, the work's own question as words to the work.
+                if let Some(refused) = self.agent_refused(origin, self.answer_reach(&work, kind), words.admin_only) {
+                    return Some(refused);
+                }
+                let yes = matches!(answer, Answer::Yes | Answer::Fit);
+                let dangerous = work.question.as_ref().is_some_and(|question| question.dangerous);
+                (yes && dangerous && origin.via == super::origin::Via::Voice).then(|| words.tap_only.to_string())
+            }
+            (Kind::Wait | Kind::Budget | Kind::Hand, Answer::HandTo { .. }) => self.hand_refused(origin, &work),
+            (Kind::Hand | Kind::Cloud, answer) if hands(answer) => self.hand_refused(origin, &work),
+            _ => None,
+        }
+    }
+
     /// A work's question answered by a button on the page «Работы» (docs/plans/router-and-works.md, decision 17): the
     /// same answer as one said aloud — «да», «примерить», «в черновики», «подробнее», «нет» — to the question its
     /// record waits on. None — the work asks nothing a button answers: the questions that wait for words (which one,
     /// a new one or this one) are answered aloud.
     pub async fn answer_work(&self, origin: Origin, id: &str, answer: Answer) -> Option<String> {
         let work = self.works.get(id)?;
-        let question = work.question.as_ref().filter(|question| question.waits())?;
-        let kind = match question.kind? {
-            // A work in a folder going on asks it: wait for the limit, or stop.
-            Kind::Wait if work.going() => Kind::Wait,
-            Kind::Plan if work.going() => Kind::Plan,
-            // A system's question of rights holds its going work (docs/plans/work-systems.md, stage 3): the panel's buttons.
-            Kind::Permission if work.going() => Kind::Permission,
-            Kind::Budget if work.going() => Kind::Budget,
-            kind @ (Kind::Ready | Kind::Unfinished | Kind::Apply | Kind::Delete | Kind::More) if work.awaiting() => {
-                kind
+        // A gate kept on a paused work (by «Не сейчас» or by silence, docs/plans/projects-board.md §4): the answer goes
+        // to it as words, and it goes on. Only the home's admin answers; a dangerous yes only by a tap.
+        if work.state.paused() && work.question.as_ref().is_some_and(super::works::Question::kept) {
+            let words = &pack::of(self.lang(&origin.device)).work.system;
+            let kind = work.question.as_ref().and_then(|question| question.kind).unwrap_or(Kind::Permission);
+            if let Some(refused) = self.agent_refused(&origin, self.answer_reach(&work, kind), words.admin_only) {
+                return Some(refused);
             }
-            // «Передать bb?» after a failed or unfinished end.
-            Kind::Hand if !work.going() => Kind::Hand,
-            _ => return None,
-        };
+            let yes = matches!(answer, Answer::Yes | Answer::Fit);
+            let dangerous = work.question.as_ref().is_some_and(|question| question.dangerous);
+            if yes && dangerous && origin.via == super::origin::Via::Voice {
+                return Some(words.tap_only.to_string());
+            }
+            if !matches!(answer, Answer::Yes | Answer::Fit | Answer::No) {
+                return None;
+            }
+            self.acted_on(&origin.device, id);
+            let who =
+                origin.who.as_deref().map(crate::course::person).unwrap_or_else(|| crate::course::HOUSEHOLD.into());
+            return self.answer_kept(id, yes, &who);
+        }
+        // The gate `publish` of an ended folder work (docs/plans/projects-board.md, §5): the hub's own question.
+        if Self::asks_publish(&work) {
+            self.acted_on(&origin.device, id);
+            return match answer {
+                Answer::Yes => self.publish_answer(id, true),
+                Answer::No => self.publish_answer(id, false),
+                _ => None,
+            };
+        }
+        let question = work.question.as_ref().filter(|question| question.waits())?;
+        // The kind says when a work's question of it takes a tap (`asked::Kind::answers`): a system's permission, a
+        // limit or a plan while the work goes, «Готово»'s question once it ended, «Передать bb?» while it does not go.
+        let kind = question.kind.filter(|kind| kind.answers(work.face).taken_by(&work))?;
         self.acted_on(&origin.device, id);
         Some(self.answer(origin, id, kind, false, answer).await)
     }
@@ -947,37 +1314,118 @@ impl TalkLayer {
     /// it goes to the work's executor as it is. Only the home's admin answers; a dangerous «yes» only by a tap. None —
     /// the work asks nothing of the kind now.
     pub async fn reply_work(&self, origin: Origin, id: &str, reply: super::system::Reply) -> Option<String> {
+        let words = &pack::of(self.lang(&origin.device)).work.system;
+        Some(match self.reply_to_question(origin, id, reply)? {
+            Replied::Answered(said) | Replied::Refused(said) => said,
+            Replied::Not(super::executor::NotAnswered::Dangerous) => words.tap_only.to_string(),
+            Replied::Not(super::executor::NotAnswered::Gone) => words.gone.to_string(),
+        })
+    }
+
+    /// The same, with what became of it. The question is answered — its reply kept for the course's one
+    /// `work.answer` — only once its executor took the reply. None — the work asks nothing of the kind now.
+    fn reply_to_question(&self, origin: Origin, id: &str, reply: super::system::Reply) -> Option<Replied> {
         let work = self.works.get(id)?;
         let question = work.question.as_ref().filter(|question| question.waits())?;
-        if question.kind != Some(Kind::Permission) || !work.going() {
+        // A system's question, of rights or its own, while its kind says the work holds it (`asked::Kind::answers`): a
+        // permission while the work goes, its own question while it waits.
+        let kind = question.kind.filter(|kind| matches!(kind, Kind::Permission | Kind::Question))?;
+        if !kind.answers(work.face).taken_by(&work) {
             return None;
         }
         self.acted_on(&origin.device, id);
         let pack = pack::of(self.lang(&origin.device));
         let words = &pack.work.system;
-        if let Some(refused) = self.agent_refused(&origin, AgentReach::Permission, words.admin_only) {
-            return Some(refused);
+        // Judged by what it asks (the hand check of 11.12, R1): the household's voice answers the work's own question
+        // as the admin's «Поручать агенту» lets it reach the work, and a permission only as one.
+        if let Some(refused) = self.agent_refused(&origin, self.answer_reach(&work, kind), words.admin_only) {
+            return Some(Replied::Refused(refused));
         }
-        let Some(executor) = self.executor(&work.executor) else { return Some(words.gone.to_string()) };
+        let Some(executor) = self.executor(&work.executor) else {
+            return Some(Replied::Refused(words.gone.to_string()));
+        };
         let by_voice = origin.via == super::origin::Via::Voice;
-        self.ended_asking(id, Outcome::Answered);
-        Some(match executor.answer_reply(&work, reply, by_voice) {
+        Some(match executor.answer_reply(&work, reply.clone(), by_voice) {
             Ok(()) => {
-                if let Some(work) = self.works.update(id, |work| work.question = None) {
+                self.ended_answered(id, Outcome::Answered, Some(reply.clone()));
+                if let Some(work) = self.works.update(id, |work| work.answered(Some(&reply))) {
                     self.told(&work, "answered");
                 }
-                words.answered.to_string()
+                Replied::Answered(words.answered.to_string())
             }
-            Err(super::executor::NotAnswered::Dangerous) => words.tap_only.to_string(),
-            Err(super::executor::NotAnswered::Gone) => words.gone.to_string(),
+            Err(not) => Replied::Not(not),
         })
+    }
+
+    /// Words said or typed to a work that waits on its own question which takes words (a choice or words, not a
+    /// dangerous one): they are its answer, whatever way they came — «Чутьё», the reader, the face, the work's
+    /// field — and go the way of the button (the re-check of 11.12, N49: «из Москвы» typed to «Из какого города?»
+    /// was added as words, the question stayed open and the agent's call waited out its time). Words that are one of
+    /// its options are that option; any others are the answer in the person's words, which the agent reads. The words
+    /// for the person; None — the work waits on no such question, or its executor took no answer: the words are added
+    /// as before.
+    pub(super) fn words_answer(&self, origin: &Origin, work: &Work, text: &str) -> Option<String> {
+        let question = work.question.as_ref().filter(|question| question.waits() && question.takes_words())?;
+        let reply = super::works::reply_of_words(text, question.expects.as_ref());
+        match self.reply_to_question(origin.clone(), &work.id, reply)? {
+            Replied::Answered(said) => {
+                // The phrase went into the work, as words added do.
+                self.touch(&origin.device, &work.id);
+                Some(said)
+            }
+            Replied::Refused(said) => Some(said),
+            Replied::Not(why) => {
+                tracing::info!(target: "talk", "work {}: its question took no words ({why:?}): they are added", work.id);
+                None
+            }
+        }
     }
 
     /// Puts a work's thing where the person said, by the device's voice.
     async fn put_by(&self, work: &Work, device: &str, end: End) -> Result<Put, Refusal> {
-        let executor = self.executor(&work.executor).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
-        executor.put(work, end, ByVoice { device: device.to_string(), who: None }).await.map_err(Refusal::Failed)
+        let (executor, work) = self.keeper(work).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
+        executor.put(&work, end, ByVoice { device: device.to_string(), who: None }).await.map_err(Refusal::Failed)
     }
+}
+
+/// What became of a reply to a work's question.
+enum Replied {
+    /// Its executor took it: the words that say so.
+    Answered(String),
+    /// The person may not give it (the home's admin answers), or nobody leads the work: why, in words.
+    Refused(String),
+    /// Its executor took no answer.
+    Not(super::executor::NotAnswered),
+}
+
+/// How a work's line on a station ended this time.
+#[derive(Debug, Clone, Copy)]
+enum LineEnd {
+    Said,
+    /// Not said in time: it waits for the device's next talk.
+    Missed(&'static str),
+    /// It will not be said.
+    Dropped(&'static str),
+}
+
+/// Why a line not said in time is not said late (the hand check of 09.12, findings 17, 18): it is older than a few
+/// minutes; a later work with the same words began since (it is answered, or being answered, another way — «Основной
+/// агент недоступен» and the next agent's result); or the work changed meanwhile (decided, said, a new line). None:
+/// it is still the news.
+pub(super) fn stale_line(works: &[Work], work: &Work, line: &super::works::WorkLine, now: u64) -> Option<&'static str> {
+    use super::works::{lines, same_words};
+    if now.saturating_sub(line.at) > lines::LATE_MS {
+        return Some(lines::OLD);
+    }
+    if work.said_at.is_some() || work.result.as_ref().is_none_or(|result| result.line != line.text) {
+        return Some(lines::CHANGED);
+    }
+    let words = |work: &Work| work.said.clone().unwrap_or_else(|| work.brief.clone());
+    let newer = works
+        .iter()
+        .filter(|later| later.id != work.id && later.started_at > work.started_at)
+        .any(|later| same_words(&words(later), &words(work)));
+    newer.then_some(lines::NEWER_WORK)
 }
 
 /// The device a work was touched on last (docs/plans/audio-interface-3.md, «Н1»): where its last phrase came from —
@@ -989,6 +1437,14 @@ pub fn touched_on(work: &Work) -> &str {
         .chain([(work.device(), work.started_at)])
         .max_by_key(|(_, at)| *at)
         .map_or(work.device(), |(device, _)| device)
+}
+
+/// The skill an agent's work wrote last, kept off until the person's «да» (stage 3 of
+/// docs/plans/agent-first-decisions.md): its name is the id, what it can do the title.
+fn made_skill(work: &Work) -> Option<&super::works::Made> {
+    (work.kind == super::works::SYSTEM)
+        .then(|| work.made.iter().rev().find(|made| made.kind == super::works::made::SKILL))
+        .flatten()
 }
 
 /// The first letter in upper case.
@@ -1009,12 +1465,104 @@ fn asks_for_real(work: &Work) -> bool {
     work.question.as_ref().and_then(|question| question.kind).is_some_and(|kind| kind != Kind::More)
 }
 
+/// The one pointer a spoken «done» may end with (the hand check of 11.12, R2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pointer {
+    /// More is told aloud on a «да»: «Рассказать подробнее?».
+    More,
+    /// The rest is in the panel: «Подробности в пульте.»
+    Panel,
+    /// None: the result stands on a screen already (the agent's card in the chat).
+    None,
+}
+
+/// A background work's spoken «done», put together of parts (the hand check of 11.12, R2: «Пусть агент составит три
+/// варианта ужина и спросит меня, како…: готово. Вот три варианта ужина … Подробности в пульте. Рассказать
+/// подробнее?»): what tells which work it was, the retelling, one pointer at most.
+///
+/// Decided by what the parts are, never by what their words say, so it holds in every language:
+/// - A retelling (the agent's own words, written to be said) names the work itself: «Готово. {retelling}».
+/// - No retelling: the work's name, when it has one (`named`: given by a model or a card, not only the task's words,
+///   `folder::titled_by_words`) — «{name}: готово.»; the person's own words are no name to say back to them: «Готово.».
+/// - The pointer is the one `pointer` says.
+pub(super) fn done_line(
+    words: &pack::BackgroundWords,
+    named: Option<&str>,
+    summary: Option<&str>,
+    pointer: Pointer,
+) -> String {
+    let summary = summary.map(str::trim).filter(|summary| !summary.is_empty());
+    let named = named.map(str::trim).filter(|name| !name.is_empty());
+    let head = match (summary, named) {
+        (None, Some(name)) => fill(words.done, &[("title", name)]),
+        _ => words.done_plain.to_string(),
+    };
+    let tail = match pointer {
+        Pointer::More => words.more_q,
+        Pointer::Panel => words.in_panel,
+        Pointer::None => "",
+    };
+    [head.as_str(), summary.unwrap_or_default(), tail]
+        .iter()
+        .map(|part| part.trim())
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::events::EventBus;
     use crate::talk::origin::Activator;
-    use crate::talk::works::{NewWork, FOLDER};
+    use crate::talk::works::{lines, NewWork, WorkLine, FOLDER};
+
+    /// R2 of the hand check of 11.12: the spoken «done» is the retelling when there is one, else the work's name when
+    /// it has one, and one pointer at most — decided by what the parts are, in every pack.
+    #[test]
+    fn the_spoken_done_is_the_retelling_else_the_name_and_one_pointer() {
+        let ru = &pack::of(crate::memory::text::Lang::Ru).work.background;
+        // Work 408: its title was the person's own words; the agent's retelling says what it is.
+        let dinner = "Вот три варианта ужина: паста с креветками, куриная грудка с овощами и веган-карри.";
+        assert_eq!(done_line(ru, None, Some(dinner), Pointer::More), format!("Готово. {dinner} Рассказать подробнее?"));
+        // A work with a name and a retelling: the retelling tells which work it was, whatever its words.
+        let films = "Карточка уже в чате.";
+        assert_eq!(
+            done_line(ru, Some("Три страшных фильма на вечер"), Some(films), Pointer::None),
+            format!("Готово. {films}")
+        );
+        assert_eq!(
+            done_line(ru, Some("Медленное дело"), Some("Найдено три позиции."), Pointer::Panel),
+            "Готово. Найдено три позиции. Подробности в пульте."
+        );
+        // No retelling: the name, when the work has one; the person's own words are never said back.
+        assert_eq!(
+            done_line(ru, Some("Медленное дело"), None, Pointer::Panel),
+            "Медленное дело: готово. Подробности в пульте."
+        );
+        assert_eq!(done_line(ru, None, None, Pointer::Panel), "Готово. Подробности в пульте.");
+        assert_eq!(done_line(ru, None, Some("  "), Pointer::None), "Готово.");
+        assert_eq!(done_line(ru, Some(" "), None, Pointer::None), "Готово.", "a blank name is none");
+        // The same parts in English, and in a pack read from its file.
+        let en = &pack::of(crate::memory::text::Lang::En).work.background;
+        assert_eq!(
+            done_line(en, Some("Three films"), Some("Here are three films."), Pointer::More),
+            "Done. Here are three films. Shall I tell you more?"
+        );
+        for file in ["de", "tr", "vi"] {
+            let text = std::fs::read_to_string(format!(
+                "{}/../../gateway/locales/talk/{file}.json",
+                env!("CARGO_MANIFEST_DIR")
+            ))
+            .unwrap();
+            let pack = Pack::read(&text).unwrap();
+            let words = &pack.work.background;
+            let line = done_line(words, Some("X"), Some("Y."), Pointer::Panel);
+            assert_eq!(line, format!("{} Y. {}", words.done_plain, words.in_panel), "{file}");
+            let line = done_line(words, Some("X"), None, Pointer::None);
+            assert_eq!(line, fill(words.done, &[("title", "X")]), "{file}");
+        }
+    }
 
     fn work(timer: bool, system: Option<&str>, kind: Option<Kind>) -> Work {
         let layer = TalkLayer::new(Some(Arc::new(crate::storage::Db::memory())), EventBus::new());
@@ -1048,6 +1596,173 @@ mod tests {
         assert_eq!(agent_source(&work(true, Some("agent-k1"), None)).as_deref(), Some("agent-k1"));
         assert_eq!(agent_source(&work(false, Some("agent-k1"), None)), None, "a person's task");
         assert_eq!(agent_source(&work(true, None, None)), None, "no agent");
+    }
+
+    /// A station that says nothing to its end (no callback in 5 s): how often it was asked.
+    struct Mute(std::sync::atomic::AtomicUsize);
+
+    impl crate::ear::TurnStation for Mute {
+        fn ask(
+            &self,
+            _: &str,
+            _: crate::core::capabilities::Intent,
+            _: String,
+            _: Arc<dyn Fn() -> bool + Send + Sync>,
+        ) -> futures::future::BoxFuture<'static, bool> {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(async { false })
+        }
+
+        fn hearing(&self, _: &str) -> bool {
+            false
+        }
+
+        fn ringing(&self, _: &str) -> bool {
+            false
+        }
+    }
+
+    fn agent_task(layer: &TalkLayer, brief: &str, state: WorkState, line: &str) -> Work {
+        let work = layer.works.create(NewWork {
+            kind: crate::talk::works::SYSTEM,
+            face: None,
+            executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+            target: None,
+            title: brief.into(),
+            brief: brief.into(),
+            origin: Origin::station("kitchen", true),
+            again: false,
+        });
+        layer
+            .works
+            .update(&work.id, |work| {
+                work.state = state;
+                work.result = Some(WorkResult { line: line.into(), ..WorkResult::default() });
+            })
+            .unwrap()
+    }
+
+    async fn until(what: &str, check: impl Fn() -> bool) {
+        let end = std::time::Instant::now() + Duration::from_secs(5);
+        while !check() {
+            assert!(std::time::Instant::now() < end, "timed out waiting: {what}");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Findings 17 and 18 of the hand check of 09.12: a failure the station did not say (no callback) stays on the
+    /// work as a line with the reason; after the device's next talk it is not said, since a later work with the same
+    /// words began meanwhile — it is dropped and written as `line.dropped`.
+    #[tokio::test]
+    async fn a_line_not_said_in_time_is_kept_and_dropped_once_a_later_work_has_the_same_words() {
+        let db = Arc::new(crate::storage::Db::memory());
+        let layer = TalkLayer::new(Some(db.clone()), EventBus::new());
+        let station = Arc::new(Mute(Default::default()));
+        layer.set_turns(station.clone());
+        let failed = agent_task(&layer, "Найди три фильма на вечер", WorkState::Failed, "не получилось");
+        layer.say_on_station(failed.id.clone(), true);
+        let line = || layer.works.get(&failed.id).unwrap().lines.first().cloned();
+        until("kept as missed", || line().is_some_and(|line| line.missed.as_deref() == Some(lines::UNSAID))).await;
+        assert!(line().unwrap().waits());
+        assert_eq!(layer.late_line("hall", now_ms()), None, "another device has nothing to say");
+
+        // The task said again went to the next agent, and its result came.
+        agent_task(&layer, "найди три фильма на вечер", WorkState::Done, "готово");
+        assert_eq!(layer.late_line("kitchen", now_ms()), None, "the old failure is not said");
+        assert_eq!(line().unwrap().dropped.as_deref(), Some(lines::NEWER_WORK));
+        let updated = layer.works.get(&failed.id).unwrap().updated_at;
+        assert_eq!(updated, failed.updated_at, "a dropped line brings the old work into no focus");
+        crate::course::flush(&db);
+        let filter =
+            crate::course::Filter { kinds: vec![crate::course::kinds::LINE_DROPPED.into()], ..Default::default() };
+        let dropped = crate::course::read(&db, &filter).unwrap();
+        assert_eq!(dropped.len(), 1);
+        assert_eq!(dropped[0].event.work.as_deref(), Some(failed.id.as_str()));
+        assert_eq!(dropped[0].event.data.as_ref().unwrap()["reason"], "newer_work");
+        assert_eq!(dropped[0].event.data.as_ref().unwrap()["missed"], "unsaid");
+        assert_eq!(station.0.load(std::sync::atomic::Ordering::SeqCst), 1, "asked once, not late");
+    }
+
+    /// A line not said in time is said after the next talk while it is the news; one older than five minutes, or of a
+    /// work decided meanwhile, is not; of two waiting on a device only the newer is said.
+    #[test]
+    fn a_late_line_is_said_only_while_it_is_the_news() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let wait = |work: &Work, at: u64| {
+            layer.works.update(&work.id, |work| {
+                let text = work.result.as_ref().unwrap().line.clone();
+                let missed = Some(lines::UNSAID.to_string());
+                let line = WorkLine { device: "kitchen".into(), text, at, said_at: None, missed, dropped: None };
+                work.lines.push(line);
+            });
+        };
+        let now = now_ms();
+        let weather = agent_task(&layer, "Погода на выходные", WorkState::Done, "Погода: готово");
+        wait(&weather, now - 1_000);
+        let all = layer.works.all(None, None);
+        let fresh = layer.works.get(&weather.id).unwrap();
+        assert_eq!(stale_line(&all, &fresh, &fresh.lines[0], now), None);
+        assert_eq!(stale_line(&all, &fresh, &fresh.lines[0], now + lines::LATE_MS + 2_000), Some(lines::OLD));
+        let mut decided = fresh.clone();
+        decided.said_at = Some(now);
+        assert_eq!(stale_line(&all, &decided, &fresh.lines[0], now), Some(lines::CHANGED));
+
+        let films = agent_task(&layer, "Три фильма", WorkState::Done, "Фильмы: готово");
+        wait(&films, now - 500);
+        assert_eq!(layer.late_line("kitchen", now).as_deref(), Some(films.id.as_str()), "the newer one");
+        let weather = layer.works.get(&weather.id).unwrap();
+        assert_eq!(weather.lines[0].dropped.as_deref(), Some(lines::NEWER_LINE));
+    }
+
+    /// The stage's hand check of 11.12, finding 9: a tap reaches a work's question only as its kind says
+    /// (`asked::Kind::answers`), in the state it names; a kind only a phrase answers takes no tap at all.
+    #[tokio::test]
+    async fn a_tap_answers_a_question_only_as_its_kind_says() {
+        let layer = TalkLayer::new(Some(Arc::new(crate::storage::Db::memory())), EventBus::new());
+        let admin =
+            crate::core::identity::principal::user_principal("u1", "Админ", crate::core::identity::Role::Admin, None);
+        for kind in Kind::ALL {
+            for state in [WorkState::Working, WorkState::Ready, WorkState::Failed] {
+                let work = agent_task(&layer, "Курс биткоина", state, "Курс биткоина: готово.");
+                let work = layer
+                    .works
+                    .update(&work.id, |work| work.question = Some(Question::new("Ну что?".into(), u64::MAX, *kind)))
+                    .unwrap();
+                let taken = kind.answers(None).taken_by(&work);
+                let origin = Origin::computer(Activator::Text).of(&admin);
+                let said = layer.answer_work(origin, &work.id, Answer::Details).await;
+                assert_eq!(said.is_some(), taken, "{kind:?} on a work {}", state.as_str());
+            }
+        }
+    }
+
+    /// The hand check of 11.12, finding 24, and the hub's leftover of finding 9: «Ждёт вас» reads the same source as a
+    /// tap — a work's question waits as its kind says (`asked::Kind::answers`). A hand-over on a failed work waits; a
+    /// system's own question waits whether its work goes or ended; a permission waits only while its work goes, in its
+    /// time.
+    #[test]
+    fn waiting_is_what_a_questions_kind_says_its_work_holds() {
+        let layer = TalkLayer::new(Some(Arc::new(crate::storage::Db::memory())), EventBus::new());
+        let asking = |kind: Kind, state: WorkState, until: u64| {
+            let work = agent_task(&layer, "Меню на неделю", state, "Меню на неделю: готово.");
+            let work = layer
+                .works
+                .update(&work.id, |work| work.question = Some(Question::new("Какой вариант?".into(), until, kind)))
+                .unwrap();
+            let waits = layer.waiting().iter().any(|waiting| waiting.id == work.id);
+            (work, waits)
+        };
+        for kind in Kind::ALL {
+            for state in [WorkState::Working, WorkState::Ready, WorkState::Failed] {
+                let (work, waits) = asking(*kind, state, u64::MAX);
+                assert_eq!(waits, kind.answers(None).taken_by(&work), "{kind:?} on a work {}", state.as_str());
+            }
+        }
+        assert!(asking(Kind::Hand, WorkState::Failed, u64::MAX).1, "a hand-over on a failed work");
+        assert!(asking(Kind::Question, WorkState::Working, now_ms() - 1).1, "an own question past the call");
+        assert!(asking(Kind::Question, WorkState::Ready, u64::MAX).1, "an own question after the turn's end");
+        assert!(!asking(Kind::Permission, WorkState::Working, now_ms() - 1).1, "a permission past its time");
+        assert!(!asking(Kind::Permission, WorkState::Ready, u64::MAX).1, "a permission of an ended work");
     }
 
     /// «Рассказать подробнее?» only offers more: it passes no quiet hours and no freedom as a question would.

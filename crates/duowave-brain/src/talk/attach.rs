@@ -12,7 +12,9 @@
 //!
 //! A message with files goes to the model itself: the talk's rules, the closed window and the reader do not take it.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::time::SystemTime;
 
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -22,6 +24,32 @@ use super::threads::Thread;
 use crate::core::identity::Principal;
 use crate::dialog::llm::LlmPicture;
 use crate::platform::http::ApiError;
+
+/// A project's folder as one work sees it (decision 10): the project's folder name, the time the work ran, from its
+/// start to its end (now, while it goes), and what the folder held when it began.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Output {
+    pub project: String,
+    pub from: u64,
+    pub to: u64,
+    /// The folder at the work's start (`TalkFiles::snapshot`): none when the hub did not see it begin (a restart since)
+    /// or the folder was too big to see whole.
+    pub before: Option<Snapshot>,
+}
+
+/// What a project's folder holds at a moment: each file the folder shows, by its path below the folder, with its size
+/// and when it was last written. Two of them, at a work's start and at its end, tell what the work made or changed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Snapshot {
+    pub files: HashMap<String, Stamp>,
+}
+
+/// A file as a snapshot holds it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    pub size: u64,
+    pub written: Option<SystemTime>,
+}
 
 /// A message carries this many files at most.
 pub const MOST_FILES: usize = 5;
@@ -119,6 +147,41 @@ pub trait TalkFiles: Send + Sync {
         ids: &[String],
         given: &[String],
     ) -> Result<Vec<AttachedFile>, ApiError>;
+    /// A file a work made, by its bus address (docs/plans/landing-chat-tasks.md §8): its name, its folder as people
+    /// read it, the first lines of a text. None: no such file here.
+    fn glance(&self, _address: &str) -> Option<Glance> {
+        None
+    }
+    /// The files new in a work's own folder, or for a project's work those new or changed in the project's folder
+    /// since its start (docs/plans/projects-board.md, decision 10): their addresses and names.
+    fn made_in(&self, _work: &str, _output: Option<&Output>) -> Vec<(String, String)> {
+        Vec::new()
+    }
+    /// What a project's folder holds now, by its folder name, as a work begins in it. None: a folder too big to see
+    /// whole, or no files' floor.
+    fn snapshot(&self, _project: &str) -> Option<Snapshot> {
+        None
+    }
+    /// How many files a project's `output` holds (docs/plans/projects-board.md, decision 10), by the project's folder
+    /// name. None: no such folder yet.
+    fn output_count(&self, _project: &str) -> Option<usize> {
+        None
+    }
+    /// «Сохранить в Документы»: a copy of the file at `address` in the home's «Документы»; the place it got there.
+    /// `remote`: asked from outside the home, where a folder kept at home stays closed.
+    fn keep(&self, _principal: &Principal, _address: &str, _remote: bool) -> Result<String, ApiError> {
+        Err(ApiError::conflict(crate::tr!("Домашняя папка ещё не готова.")))
+    }
+}
+
+/// A look at a file a work made, for its sheet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Glance {
+    pub name: String,
+    /// Its folder as people read it: «Works/dw-1a2b3c4d», «Agent».
+    pub folder: String,
+    /// The first lines of a text, at most a few; none for other files.
+    pub lines: Vec<String>,
 }
 
 /// A size as people read it: «340 КБ», «2,1 МБ».

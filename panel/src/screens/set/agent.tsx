@@ -21,6 +21,8 @@ import { AgentLinkWindow, ConnectionTile, Problem } from '../connectors';
 import { connectedApart, ownAgentMoving, ownAgentPercent, ownAgentShown } from '../own-agent-model';
 import { useWorkSystems } from '../work-folders';
 import { BoxesSection, MachineRows, RightsSection, useAgentMachine, useAgentRights } from './agent-machine';
+import { SkillsSection } from './agent-skills';
+import { TakersSection } from './agent-takers';
 import '../../kit/areas/set-agent.css';
 
 // Two icons of the board the kit has no part for: the terminal and the house.
@@ -253,6 +255,8 @@ export function AgentPage() {
                 </>
             )}
 
+            {mayManage && read.known && <TakersSection links={agents.links} onLinks={agents.reread} />}
+
             {mayManage && read.known && (
                 <Section title={t.ownTitle} group>
                     {others.map((link: AgentLinkView) => (
@@ -283,6 +287,8 @@ export function AgentPage() {
                     />
                 </Section>
             )}
+
+            {can('settings.edit') && <SkillsSection />}
 
             {removable && mayLink && (
                 <button type="button" class="k-set-agent-remove" disabled={waiting} onClick={() => void remove()}>

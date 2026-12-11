@@ -365,6 +365,21 @@ pub fn mcp_preset(id: Option<&str>) -> Option<&'static McpPreset> {
     MCP_PRESETS.iter().find(|preset| preset.id == id)
 }
 
+/// The presets whose servers reach the web: search and read a page (finding 21 of the hand check of 09.12). With none
+/// connected «Подключения» suggests one, and an agent with none of their tools says it answers from memory.
+pub const WEB_SEARCH: &[&str] = &["tavily", "brave", "exa", "apify"];
+/// Words in a tool's name that say it searches the web, whatever its server (one added by hand).
+const SAYS_WEB_SEARCH: &[&str] = &["web_search", "web-search", "websearch", "search_web", "search-web"];
+
+/// Whether a server's tool reaches the web: a tool a web search preset switches on at first sight (`tavily-search`,
+/// `web_fetch_exa`; not Apify's store of robots), or one whose name says it searches the web.
+pub fn searches_the_web(preset: Option<&str>, tool: &str) -> bool {
+    let name = tool.to_ascii_lowercase();
+    let of_preset = mcp_preset(preset.filter(|preset| WEB_SEARCH.contains(preset)))
+        .is_some_and(|preset| preset.enable.names.contains(&tool));
+    of_preset || SAYS_WEB_SEARCH.iter().any(|word| name.contains(word))
+}
+
 /// A preset's text with the addresses the gateway knows filled in; None while one is unknown.
 pub fn filled(text: &str, ha_url: Option<&str>) -> Option<String> {
     if !text.contains("{HA_URL}") {
@@ -404,6 +419,22 @@ pub fn preset_view(preset: &McpPreset, ha_url: Option<&str>) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_tool_reaches_the_web_by_its_preset_or_its_name() {
+        assert!(
+            searches_the_web(Some("tavily"), "tavily-search") && searches_the_web(Some("tavily"), "tavily-extract")
+        );
+        assert!(searches_the_web(Some("exa"), "web_fetch_exa") && searches_the_web(Some("brave"), "brave_news_search"));
+        assert!(searches_the_web(Some("apify"), "apify--web-search"));
+        assert!(!searches_the_web(Some("apify"), "search-actors"), "Apify's store of robots is no web search");
+        assert!(!searches_the_web(Some("todoist"), "find-tasks") && !searches_the_web(None, "search_code"));
+        assert!(searches_the_web(None, "Web_Search") && searches_the_web(Some("notion"), "search-web"));
+        for id in WEB_SEARCH {
+            let preset = mcp_preset(Some(id)).expect("a preset");
+            assert!(preset.outside && preset.enable.names.iter().any(|name| searches_the_web(Some(id), name)), "{id}");
+        }
+    }
 
     #[test]
     fn fills_the_home_assistant_address_or_says_why_a_preset_waits() {

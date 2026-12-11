@@ -122,6 +122,7 @@ impl Connector for ClockConnector {
                 let read_only = tool.name == tools::TIMERS;
                 let run = run_of(self.clock.clone(), self.thread_of.clone(), self.talk.clone(), tool.name.clone());
                 ToolContribution {
+                    line: None,
                     app: None,
                     tool,
                     // Whoever may talk to Thinking may ask it to come back later.
@@ -156,24 +157,17 @@ fn run_of(
                 false => None,
             };
             if let (Some(talk), Some(origin)) = (talk.filter(|_| sets), context.origin.as_ref()) {
-                match talk.beside(&origin.device, crate::talk::Gate::Tool).await {
-                    crate::talk::Beside::Begun(_) => {
+                match talk.beside(&origin.device).await {
+                    crate::talk::Beside::Handed { .. } => {
                         return Err(ModelWords(
-                            "Not set: an agent took this task as a work and keeps its own time. Tell the person in \
-                             a few words that the agent took it."
+                            "Not set: the home's agent took this task as a work and keeps its own time. Say nothing \
+                             more."
                                 .to_string(),
                         )
                         .into())
                     }
-                    crate::talk::Beside::Asked(_) => {
-                        return Err(ModelWords(crate::talk::NOT_STARTED.to_string()).into())
-                    }
-                    crate::talk::Beside::Took(_) => {
-                        return Err(
-                            ModelWords("Not set: the phrase was a command and is done already.".to_string()).into()
-                        )
-                    }
-                    crate::talk::Beside::Free => {}
+                    // `think`: the turn's own gate stops the fast round, and on the smart one the tool runs.
+                    crate::talk::Beside::Think | crate::talk::Beside::Free => {}
                 }
             }
             let thread = context
@@ -190,6 +184,7 @@ fn run_of(
                 root: root_of(&context.principal),
                 executor,
                 keys: Vec::new(),
+                data: Value::Null,
             };
             tools::call(&clock, &asker, &name, &Value::Object(input))
                 .map(|answer| answer.to_string())

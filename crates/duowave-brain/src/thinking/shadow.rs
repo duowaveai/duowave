@@ -36,7 +36,7 @@ pub fn judge(card: &[String], called: &[String]) -> &'static str {
 /// The card's shadow entry for a turn's line.
 pub fn card(variant: &str, tokens: u32, tools: Vec<String>, line: &Line) -> Shadow {
     let hit = judge(&tools, &called(line)).to_string();
-    Shadow { part: "card".into(), variant: variant.into(), tokens, tools, hit, decisions: Vec::new() }
+    Shadow { part: "card".into(), variant: variant.into(), tokens, tools, hit, ..Shadow::default() }
 }
 
 #[cfg(test)]

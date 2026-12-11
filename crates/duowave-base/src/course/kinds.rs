@@ -1,87 +1,209 @@
 //! The kinds of events, one list (docs/architecture/course.md): what each means and which fields it fills. A new kind
 //! is one line here, with its meaning, and the part that writes it adds its line to the register «Who writes what».
 //! The writer refuses nothing, but a debug build stops at a kind that is not here.
+//!
+//! Each kind also says, once, whether it is a step of the story people read in «Шаги» (`Shown`) or the system's own
+//! (`Hidden`): the story's reader (duowave-brain's courses.rs) leaves the hidden ones out, and the panel's check holds
+//! that every shown kind has its people's name in each language (the hand check of 11.12, N40: «Шаги» showed `pick`
+//! and `work.plan` as they are written).
+
+/// Whether a kind is a step of the story people read in «Шаги».
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Story {
+    /// A step from the phrase to the result: the panel names it in the person's language.
+    Shown,
+    /// The system's own bookkeeping, or a step another one already tells: kept in the log, left out of the story.
+    Hidden,
+}
 
 macro_rules! kinds {
-    ($($(#[$meta:meta])* $name:ident = $kind:literal => $line:literal;)+) => {
+    ($($(#[$meta:meta])* $name:ident = $kind:literal, $story:ident => $line:literal;)+) => {
         $($(#[$meta])* pub const $name: &str = $kind;)+
 
         /// Every kind with its one line.
         pub const KINDS: &[(&str, &str)] = &[$(($kind, $line),)+];
+
+        /// Every kind with its place in the story.
+        const STORIES: &[(&str, Story)] = &[$(($kind, Story::$story),)+];
     };
 }
 
 kinds! {
-    PHRASE = "phrase" => "A person's phrase or message came in at a door of the hub (station, panel, Telegram, API). \
-        how=said, who=person-…, text: the phrase, data: channel, station, request; ref requests:<id>.";
-    ANSWER = "answer" => "The hub's answer to a phrase. how=seen, who=duowave, text: the answer's start, data: request.";
-    REQUEST_END = "request.end" => "A request ended. how=seen, data: status, ms, kind; ref requests:<id>.";
-    ROUTE = "route" => "«Распределитель» chose who takes a task (the hands, Thinking, an agent, a work system), or \
+    PHRASE = "phrase", Shown => "A person's phrase or message came in at a door of the hub (station, panel, Telegram, API). \
+        how=said, who=person-…, text: the phrase, data: device, kind, via, activator (word, button, answer, text: what \
+        opened it), why (what opened the window, for an answer), thread, language; ref requests:<id>.";
+    ANSWER = "answer", Shown => "The hub's answer to a phrase. how=seen, who=duowave, text: the answer's start, data: request.";
+    REQUEST_END = "request.end", Shown => "A request ended. how=seen, data: status, ms, kind; ref requests:<id>.";
+    ROUTE = "route", Shown => "«Распределитель» chose who takes a task (the hands, Thinking, an agent, a work system), or \
         a build got its builder. how=guessed, or seen for a name or a rule's choice; data: executor, why; a build \
-        also system and text (the builder and its title), data waits, big, kind=build.";
-    SENSE = "sense" => "«Чутьё» judged a phrase or a message. how=guessed, data: question, verdict, model, ms.";
-    MODEL = "model" => "A model call ended. how=told (the provider's numbers), data: seat, provider, model, place, \
+        also system and text (the builder and its title), data waits, big, kind=build; a task that went past agents \
+        away also system and text (the taker and who was away), data skipped, why=away, kind=agent. The hand-over \
+        (docs/plans/agent-first.md, §3): system, text (the taker's title), data executor, why (first, named, \
+        leader), by (sense, face, named, background), kind=agent; taken back: data why (handback, cancelled), \
+        kind=agent.";
+    SENSE = "sense", Shown => "«Чутьё» judged a phrase or a message. how=guessed, text: the phrase, data: question, pick, \
+        p, by, ms, acted, about, detail; for a phrase also device, lang and top (the option the numbers favour when no \
+        pick stood).";
+    MODEL = "model", Shown => "A model call ended. how=told (the provider's numbers), data: seat, provider, model, place, \
         tokens in and out, ms, outcome; work when it served a work; ref deals:<id>.";
-    INBOX_IN = "inbox.in" => "An event came into the inbox (a timer, an outside message, a work's result). \
+    INBOX_IN = "inbox.in", Shown => "An event came into the inbox (a timer, an outside message, a work's result). \
         how=seen, data: key, source, kind.";
-    INBOX_TAKEN = "inbox.taken" => "The inbox worker took an event for a turn. how=seen, data: key, executor, tries.";
-    OUTBOX_SENT = "outbox.sent" => "The outbox delivered what the home said first. how=seen, data: key, channel.";
-    OUTBOX_HELD = "outbox.held" => "The outbox held a message back (quiet hours, a limit, «Чутьё»'s judge). \
+    INBOX_TAKEN = "inbox.taken", Shown => "The inbox worker took an event for a turn. how=seen, data: key, executor, tries.";
+    OUTBOX_SENT = "outbox.sent", Shown => "The outbox delivered what the home said first. how=seen, data: key, channel.";
+    OUTBOX_HELD = "outbox.held", Shown => "The outbox held a message back (quiet hours, a limit, «Чутьё»'s judge). \
         how=seen, data: key, reason.";
-    WORK_START = "work.start" => "A work began. how=said (a person's task) or seen, work, system, folder, \
+    WORK_START = "work.start", Shown => "A work began. how=said (a person's task) or seen, work, system, folder, \
         text: the title, data: from_work, outside.";
-    WORK_STATE = "work.state" => "A work's state changed. how=seen or told, work, data: from, to.";
-    WORK_QUESTION = "work.question" => "A work asked a person (a limit, a budget, a permission, a choice). \
-        how=told, work, text: the question, data: kind.";
-    WORK_ANSWER = "work.answer" => "A person answered a work's question or added words to it. how=said, work, \
-        text: the words.";
-    WORK_END = "work.end" => "A work ended. how=told, work, data: outcome (done, failed, unfinished, stopped, \
-        handed), text: the result's start.";
-    HANDOFF = "handoff" => "A work was handed to another system or resumed. how=seen, work: the one left, \
+    WORK_WAITS = "work.waits", Shown => "A work given with a time to start («через минуту найди …») waits for it \
+        (docs/plans/agent-first-decisions.md, stage 2). how=said, work, system, text: the time on the home's clock, \
+        data: due_at (ms), from (face, phrase: where the time was read).";
+    WORK_DUE = "work.due", Shown => "A waiting work's time came: it starts, or is let go when the gateway was off past it by \
+        more than half an hour. how=seen, work, system, data: due_at, late_ms, started (true, false).";
+    WORK_STATE = "work.state", Shown => "A work's state changed. how=seen or told, work, data: from, to. A person's pause \
+        and its end (docs/plans/projects-board.md, §6): how=said, who, to paused, or to the state it had (resumed).";
+    WORK_MADE = "work.made", Shown => "A work made or changed a thing: a draft at the bench (widget, game, theme, app), an \
+        agent's skill written for the task (docs/plans/agent-first-decisions.md, stage 3), or a folder work's branch \
+        fetched into the folder (kind branch, docs/plans/projects-board.md, §8). how=seen, work, system, text: the \
+        thing's title, data: kind, id.";
+    WORK_PLAN = "work.plan", Shown => "The plan of a work was set or changed, whole (docs/plans/projects-board.md, §2). \
+        how=seen (the harness's own, carried from the work before, or the hub's entry) or told (the agent's \
+        task_plan), work, system, text: the entry that became current; data: from (native, tool, carried, hub), done, \
+        total, entries (each cut to 80 characters, with its state).";
+    PROJECT_CHANGE = "project.change", Shown => "A field of a project changed: the leader, a rule, the pause, the work \
+        folder, the line under the title, shared or one's own (docs/plans/projects-board.md, §11). how=said (a \
+        person) or told (an agent), who, data: thread, field, from, to.";
+    WORK_RULE = "work.rule", Shown => "A rule of a task's rule line was switched (docs/plans/projects-board.md, §5): \
+        ask.send, ask.publish, aloud, or timer (the task's own timer on or off, §9). how=said, who, work, data: rule, \
+        on.";
+    WORK_QUESTION = "work.question", Shown => "A work asked a person (a limit, a budget, a permission, a choice). \
+        how=told, work, text: the question, data: kind, and with a sheet before an action its wants, sum and yes; a \
+        gate of the plan (docs/plans/projects-board.md, §4) its entry and gate.";
+    WORK_OUTCOME = "work.outcome", Shown => "How a sheet before an action ended (docs/plans/landing-chat-tasks.md §7): the \
+        hub's first word, or the agent's tail. how=seen (the hub's word, who=duowave) or told (the tail, who=the \
+        system), work, data: ask, word (allowed, done, failed, declined, none, opened, saved), error, or tail.";
+    WORK_ANSWER = "work.answer", Shown => "A person answered a work's question or added words to it. how=said, work, \
+        text: the words; an answer once per question, as the person gave it (the hand check of 11.12, N40): text the \
+        option picked or their words, none for a yes or a no, data change answered, reply (yes, no, choice, words); \
+        «Не сейчас» to a gate (docs/plans/projects-board.md, §4): data change later.";
+    WORK_END = "work.end", Shown => "A work ended. how=told, work, data: outcome (done, failed, unfinished, stopped, \
+        handed), end when a person ended it (handback: given back by «Ответить быстро», a quick answer, not a stop; \
+        a thing's desk, fitting, parked, declined, removed), text: the result's start.";
+    HANDOFF = "handoff", Shown => "A work was handed to another system or resumed. how=seen, work: the one left, \
         data: to_work, to_system, way (resume, brief, bench), bytes.";
-    STEP_BEGIN = "step.begin" => "A run of a work began. how=seen, work, system, data: run, model.";
-    STEP_SAYS = "step.says" => "A run said something (a line of text). how=told, work, text.";
-    STEP_THINKS = "step.thinks" => "A run's retelling of its thinking. how=told, work, text.";
-    STEP_TOOL = "step.tool" => "A run used a tool. how=seen, work, data: tool, path, command, ok; ref steps:….";
-    STEP_DENIED = "step.denied" => "A tool call was refused (a permission, a watch rule). how=seen, work, \
+    STEP_BEGIN = "step.begin", Shown => "A run of a work began. how=seen, work, system, data: run, model.";
+    STEP_SAYS = "step.says", Shown => "A run said something (a line of text). how=told, work, text.";
+    STEP_THINKS = "step.thinks", Shown => "A run's retelling of its thinking. how=told, work, text.";
+    STEP_TOOL = "step.tool", Shown => "A run used a tool. how=seen, work, data: tool, path, command, ok; ref steps:….";
+    STEP_DENIED = "step.denied", Shown => "A tool call was refused (a permission, a watch rule). how=seen, work, \
         data: tool, why.";
-    STEP_RETRY = "step.retry" => "A run retried after an error. how=seen, work, data: why, attempt.";
-    STEP_LIMIT = "step.limit" => "A run hit a limit (turns, time, tokens, the provider's). how=told, work, \
+    STEP_RETRY = "step.retry", Shown => "A run retried after an error. how=seen, work, data: why, attempt.";
+    STEP_LIMIT = "step.limit", Shown => "A run hit a limit (turns, time, tokens, the provider's). how=told, work, \
         data: limit.";
-    STEP_ASKS = "step.asks" => "A run asked a question. how=told, work, text: the question.";
-    STEP_CHORE = "step.chore" => "A run's housekeeping step (a commit, a copy, a check). how=seen, work, text.";
-    STEP_END = "step.end" => "A run ended. how=seen, work, data: outcome, turns, ms.";
-    BUS_CALL = "bus.call" => "An app called another through «Связи». how=seen, who=app-…, data: to, address, \
+    STEP_ASKS = "step.asks", Shown => "A run asked a question. how=told, work, text: the question.";
+    STEP_CHORE = "step.chore", Shown => "A run's housekeeping step (a commit, a copy, a check). how=seen, work, text.";
+    STEP_END = "step.end", Shown => "A run ended. how=seen, work, data: outcome, turns, ms.";
+    BUS_CALL = "bus.call", Shown => "An app called another through «Связи». how=seen, who=app-…, data: to, address, \
         outcome; never the letter; ref bus:<seq>.";
-    MEMORY_CHANGE = "memory.change" => "A memory record was added, changed or closed. how=the record's own \
+    MEMORY_CHANGE = "memory.change", Shown => "A memory record was added, changed or closed. how=the record's own \
         (said, guessed, given), data: id, kind, action.";
-    LESSON_PROPOSED = "lesson.proposed" => "A lesson of a folder was proposed (the night, a system). how=guessed, \
+    LESSON_PROPOSED = "lesson.proposed", Shown => "A lesson of a folder was proposed (the night, a system). how=guessed, \
         folder, text: the lesson, data: id, kind.";
-    LESSON_REVIEW = "lesson.review" => "A person approved or rejected a lesson. how=said, folder, data: id, review.";
-    LESSON_USED = "lesson.used" => "Lessons of a folder went into a work's task or brief. how=seen, work, folder, \
+    LESSON_REVIEW = "lesson.review", Shown => "A person approved or rejected a lesson. how=said, folder, data: id, review.";
+    LESSON_USED = "lesson.used", Shown => "Lessons of a folder went into a work's task or brief. how=seen, work, folder, \
         data: ids, where.";
-    RULE = "rule" => "A watch rule matched an event. how=seen, work, text: the rule's title, data: rule, action, \
+    RULE = "rule", Shown => "A watch rule matched an event. how=seen, work, text: the rule's title, data: rule, action, \
         event.";
-    EXPORT_FAILED = "export.failed" => "The export could not send a batch. how=seen, who=duowave, data: status, \
+    EXPORT_FAILED = "export.failed", Hidden => "The export could not send a batch. how=seen, who=duowave, data: status, \
         error, events.";
-    KIT_MISSING = "kit.missing" => "A draft's card named a part the kit does not have (the Workshop's check), once \
-        a draft and part. how=seen, who=duowave, work when a work builds it, text: the part and the app's title, \
-        data: part, app (its title), draft (its id), card.";
-    LOOK_PICKED = "look.picked" => "A person picked one of a draft's two looks in «Примерка». how=said, \
+    KIT_MISSING = "kit.missing", Shown => "A card named a part the kit does not have: a draft's (the Workshop's check, \
+        once a draft and part), an agent's, Thinking's or a tool's server's (format 2, `_meta`). how=seen, \
+        who=duowave, work when a work builds or shows it, text: the part and whose card, data: part, and app (its \
+        title), draft (its id), card for a draft, or from (agent:<line>, thinking, server:<title>).";
+    LOOK_PICKED = "look.picked", Shown => "A person picked one of a draft's two looks in «Примерка». how=said, \
         who=person-…, work when a work built it, text: the pick and the app's title, data: app (its title), draft \
         (its id), pick (plain, dressy), use (work: made in a project's chat; home).";
-    DESK_CHANGE = "desk.change" => "A desk changed: a widget added, landed, removed, moved, made full width or \
+    DESK_CHANGE = "desk.change", Shown => "A desk changed: a widget added, landed, removed, moved, made full width or \
         normal again; an agent's card pinned or unpinned; the desk locked, unlocked, laid out again or put back. \
         how=said (by hand) or seen (landed), who=person-… or household, data: desk (gateway, helper or \
         project:<thread>), what, widget; agent for a pin.";
-    CARD_UPDATED = "card.updated" => "An agent updated its card pinned to a desk (`card_update` on /mcp/home). \
+    CARD_UPDATED = "card.updated", Shown => "An agent updated its card pinned to a desk (`card_update` on /mcp/home). \
         how=told, who=agent-…, data: card (its id), desk (its row); never the card.";
-    APP_UPDATE = "app.update" => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
+    HOME_CALL = "home.call", Shown => "An agent called a tool of the home line (/mcp/home) outside a task. how=seen, \
+        who=agent-…, data: tool, mark (read, change, outward), ok; why when it was refused. «Всегда можно» given or \
+        taken back: data tool, always.";
+    AGENT_STATE = "agent.state", Hidden => "An agent of «Кто берёт задачи» became ready or away, or was put in or out of the \
+        list (docs/plans/agent-first.md, §4). how=seen, who=duowave, data: agent, ready (true, false) and why; or \
+        takes (true, false) when the person changed «Брать задачи».";
+    SENSE_CHECK = "sense.check", Hidden => "A small model was checked for «Чутьё»'s question `agent` (docs/plans/agent-first.md, \
+        decision 14). how=seen, who=duowave, data: provider, model, lang, right, total, sure_wrong, agent_wrong, \
+        passed, ms.";
+    SKILL_CHANGE = "skill.change", Shown => "A skill of the home changed: written, removed, put back, switched on or off \
+        (docs/plans/agent-first.md, §8). how=said, who=agent-… or person, data: skill, what (saved, removed, restored, \
+        on, off), origin.";
+    APP_UPDATE = "app.update", Shown => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
         system: the builder, work when a build installed it, data: app, from (null for a first install), to, by \
         (person, builder, catalog, bundled).";
-    APP_OFFER = "app.offer" => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
+    APP_OFFER = "app.offer", Shown => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
         who=duowave, data: app, what (fix, look, remove), why, night.";
-    LOG_DROPPED = "log.dropped" => "The writer's queue was full and dropped events (step events first). \
+    LINE_DROPPED = "line.dropped", Shown => "A work's line for a station, not said in time (busy, no callback, cut), was not \
+        said late either (docs/plans/agent-first-decisions.md, stage 1). how=seen, who=duowave, work, system, text: \
+        the line, data: device, reason (old, newer_work, newer_line, changed, unsaid_again, busy), missed (why it was \
+        not said in time).";
+    WINDOW_TAKEN = "window.taken", Shown => "The open window took a phrase heard without the wake word or the button \
+        (docs/plans/agent-first-decisions.md, stage 4). how=seen (a rule, a word, the brain's question) or guessed (the \
+        reader with the device's picture), who=person-…, work: the work whose result was said last there, text: the \
+        phrase, data: device, to (rules, close, brain, work, face), act (the reader's), why (what opened the window).";
+    WINDOW_DROPPED = "window.dropped", Shown => "The open window did not take a phrase: not said to the home, or nothing \
+        could read it. how=guessed (the reader read noise) or seen, who=person-…, work: the work whose result was said \
+        last there, text: the phrase, data: device, why (noise, unread, no_reader), after (what opened the window).";
+    PICK = "pick", Hidden => "Where a phrase's words went: a work named, a new task, or nowhere \
+        (docs/plans/agent-first-decisions.md, stage 5). how=guessed (a model: «Чутьё», the face, the reader) or seen (a \
+        rule), who=person-…, work: the work the words went to, or the one a new task began, text: the phrase, data: by \
+        (sense, face, reader, rules), to (new, a work's id, none), work (the work a new task began), p when a model \
+        gave one, ids (the works the device's picture showed), why (cut, no_work, unknown_work, no_words, \
+        nothing_open, continues), device.";
+    PICK_MOVED = "pick.moved", Shown => "A phrase's words went to another address soon after: the person corrected where they \
+        went («нет, это к …») and the face or the reader sent them there (docs/plans/agent-first-decisions.md, stage \
+        7). how=said, who=person-…, work: the work they went to now, text: the phrase first picked, data: device, from \
+        and to (new or a work's id), began (the work the first pick's new task began), was (who picked first: sense, \
+        rules, face, reader), by (who moved them: face, reader), said (the correction).";
+    OFFER_OPEN = "offer.open", Shown => "The face offered to give a task to the home's agent and waits for a yes \
+        (docs/plans/agent-first-decisions.md, stage 5). how=seen, who=duowave, text: the offer as said, data: device, \
+        task, for_ms (how long a yes answers it), continues (the work it goes on with).";
+    OFFER_ANSWERED = "offer.answered", Shown => "A bare yes or no came to the face's offer. how=said, who=person-…, text: \
+        the phrase, data: device, answer (yes, no), expired (true: past its time, it answered nothing), age_ms.";
+    RECEIPT_MISSING = "receipt.missing", Shown => "The face's answer claimed that something was done just now and no tool \
+        call of the turn backs it: «Чутьё»'s check of its receipts (docs/plans/agent-first-decisions.md, stage 6). \
+        how=guessed, who=duowave, text: the answer, data: claim, receipts (call, ok, why, result), ms (the check's), \
+        mode (live: the face took it back aloud; shadow: only kept), device, said (the sentence said, or null).";
+    ANSWER_EMPTY = "answer.empty", Shown => "The face's turn ended with no words, so it was asked once more, with no tools \
+        and the turn's receipts, to say in a sentence what happened: a turn never ends in silence (the hand check of \
+        11.12, finding 13). how=seen, who=duowave, text: the phrase, data: receipts (call, ok, why, result), device, \
+        said (the sentence said, or null), failed (true: no sentence came, the pack's failure words were said).";
+    SENSE_LESSON = "sense.lesson", Hidden => "The night's «Чутьё учится» found what people corrected: an example for «Чутьё» \
+        or for the window, or a move of a threshold (docs/plans/agent-first-decisions.md, stage 7). how=guessed, \
+        who=duowave, text: the example's phrase, data: night, id, what (example, threshold), part (sense, window), \
+        right (self, new, work, take), why (undone, moved, gave_away, asked_agent, again), key (agent, small:<lang>, \
+        seat:<lang>), step, from, to, wrong, missed, decisions, state (proposed; applied when «Применять самой» is \
+        on).";
+    SENSE_LESSON_REVIEW = "sense.lesson.review", Hidden => "What the night's «Чутьё учится» found was accepted, rejected or \
+        removed by a person, rolled back with its night, all of it in use put back as the code has it, or an example \
+        dropped past the limits by newer ones. how=said (a person) or seen, who=person-… or duowave, data: id (none \
+        for all), what (example, threshold, all), review (accepted, rejected, removed, rolled_back, reset, dropped), \
+        night.";
+    TIMER_SET = "timer.set", Shown => "A countdown timer was set by voice or in the chat (docs/plans/agent-first-decisions.md, \
+        stage 6). how=said, who=person-… or household, text: its name, data: device, timer (its id), seconds, name, \
+        kept (true: the gateway keeps and rings it, the computer's; false: the station keeps it).";
+    TIMER_RUNG = "timer.rung", Shown => "A countdown timer the gateway keeps came due and rang on the computer. how=seen, \
+        who=duowave, data: device, timer, seconds, name, late_ms (how late it began to ring: the gateway was down).";
+    TIMER_STOPPED = "timer.stopped", Shown => "A ringing countdown timer stopped. how=said (a person: by voice or the pill's \
+        button) or seen (by itself after ten minutes), who=person-…, household or duowave, data: device, timer, by \
+        (voice, button, cap), rang_ms (how long it rang; none for a station's).";
+    TIMER_CANCELLED = "timer.cancelled", Shown => "Countdown timers were cancelled before they rang. how=said, who=person-… or \
+        household, data: device, timers (their ids), by (voice, button), kept.";
+    TIMER_MISSED = "timer.missed", Shown => "A countdown timer the gateway keeps came due while it was down and is too late to \
+        ring: dropped without a word. how=seen, who=duowave, data: device, timer, seconds, name, late_ms.";
+    LOG_DROPPED = "log.dropped", Hidden => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }
 
@@ -93,6 +215,11 @@ pub fn known(kind: &str) -> bool {
 /// The kind's line.
 pub fn line(kind: &str) -> Option<&'static str> {
     KINDS.iter().find(|(name, _)| *name == kind).map(|(_, line)| *line)
+}
+
+/// Whether people read this kind in «Шаги»: a kind not in the list is not.
+pub fn in_story(kind: &str) -> bool {
+    STORIES.iter().any(|(name, story)| *name == kind && *story == Story::Shown)
 }
 
 /// A step of a run: the writer drops these first when its queue is full, and the night thins them after a week.
@@ -118,5 +245,6 @@ mod tests {
         }
         assert!(known(STEP_TOOL) && is_step(STEP_TOOL) && !is_step(WORK_START));
         assert_eq!(line("nothing"), None);
+        assert!(in_story(WORK_PLAN) && !in_story(PICK) && !in_story("nothing"));
     }
 }

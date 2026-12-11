@@ -29,6 +29,16 @@ pub fn device_of(key: &str) -> Option<&str> {
 struct Dialog {
     turns: Vec<LlmMessage>,
     at: u64,
+    /// What the device said or showed up to this time is in the turns already (`weave`).
+    seen: u64,
+}
+
+/// Something the device said or showed outside this conversation's own answers (a work's result), at `at` (ms since
+/// the epoch), in the words the history keeps it with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Shown {
+    pub at: u64,
+    pub text: String,
 }
 
 impl DialogHistory {
@@ -48,14 +58,37 @@ impl DialogHistory {
 
     /// The questions and answers so far: user and assistant turns in order.
     pub fn turns(&mut self, key: &str) -> Vec<LlmMessage> {
-        let Some(dialog) = self.dialogs.get(key) else { return Vec::new() };
+        self.live(key).map(|dialog| dialog.turns.clone()).unwrap_or_default()
+    }
+
+    /// The dialog while it lasts: a long pause with no hold ends it.
+    fn live(&mut self, key: &str) -> Option<&mut Dialog> {
         let now = (self.now)();
         let held = device_of(key).and_then(|device| self.holds.get(device)).is_some_and(|until| *until > now);
-        if now.saturating_sub(dialog.at) > self.ttl_ms && !held {
+        let at = self.dialogs.get(key)?.at;
+        if now.saturating_sub(at) > self.ttl_ms && !held {
             self.dialogs.remove(key);
-            return Vec::new();
+            return None;
         }
-        dialog.turns.clone()
+        self.dialogs.get_mut(key)
+    }
+
+    /// Since when the device's sayings are not in the dialog yet (`weave`); None — no dialog to keep them in.
+    pub fn seen(&mut self, key: &str) -> Option<u64> {
+        self.live(key).map(|dialog| dialog.seen)
+    }
+
+    /// What the device said or showed after the last answer, kept as that answer's end in the order it came: each
+    /// once (newer than what the dialog has seen). The turns still alternate: nothing is put in the person's mouth.
+    pub fn weave(&mut self, key: &str, shown: &[Shown]) {
+        let Some(dialog) = self.live(key) else { return };
+        let mut shown: Vec<&Shown> = shown.iter().filter(|shown| shown.at > dialog.seen).collect();
+        shown.sort_by_key(|shown| shown.at);
+        let Some(LlmMessage::Assistant(answer)) = dialog.turns.last_mut() else { return };
+        for one in shown {
+            answer.content = format!("{}\n\n{}", answer.content.trim_end(), one.text.trim());
+            dialog.seen = one.at;
+        }
     }
 
     pub fn forget(&mut self, key: &str) {
@@ -72,13 +105,24 @@ impl DialogHistory {
             None => question.to_string(),
         };
         let mut turns = self.turns(key);
+        // A new dialog has seen the device up to now: what was said before its first question is no part of it.
+        let seen = self.dialogs.get(key).map_or_else(|| (self.now)(), |dialog| dialog.seen);
         turns.push(LlmMessage::User(asked));
         turns.push(LlmMessage::Assistant(AssistantTurn { content: answer.to_string(), ..AssistantTurn::default() }));
         let keep = self.max_turns * 2;
         if turns.len() > keep {
             turns.drain(..turns.len() - keep);
         }
-        self.dialogs.insert(key.to_string(), Dialog { turns, at: (self.now)() });
+        self.dialogs.insert(key.to_string(), Dialog { turns, at: (self.now)(), seen });
+    }
+
+    /// Words said right after the last answer (a correction of it, stage 6 of docs/plans/agent-first-decisions.md):
+    /// kept as the end of that answer. None kept: nothing to add to.
+    pub fn add_to_answer(&mut self, key: &str, words: &str) {
+        let Some(dialog) = self.dialogs.get_mut(key) else { return };
+        if let Some(LlmMessage::Assistant(answer)) = dialog.turns.last_mut() {
+            answer.content = format!("{} {}", answer.content.trim_end(), words.trim());
+        }
     }
 }
 
@@ -97,6 +141,53 @@ mod tests {
                 LlmMessage::Tool(_) => "tool".into(),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_correction_said_after_the_answer_is_kept_as_its_end() {
+        let mut history = DialogHistory::new(2, 60_000);
+        history.add_to_answer("a", "Не сделала.");
+        assert!(history.turns("a").is_empty(), "nothing to add to");
+        history.remember("a", "подбери фильмы", "Запускаю: агент подберёт три фильма. ", None);
+        history.add_to_answer("a", " Нет, я ничего не запустила. ");
+        assert_eq!(
+            said(&history.turns("a")),
+            vec!["user: подбери фильмы", "assistant: Запускаю: агент подберёт три фильма. Нет, я ничего не запустила."]
+        );
+    }
+
+    /// The re-check of 11.12, N48: the face named three dinners, then an agent's three games were shown in the chat,
+    /// and «расскажи подробнее о второй» was answered about the second dinner — the history held only the face's own
+    /// answers. What the device showed after an answer is that answer's end, once, in the order it came.
+    #[test]
+    fn what_the_device_showed_after_an_answer_is_kept_as_its_end_in_order_once() {
+        let clock = Arc::new(AtomicU64::new(1_000));
+        let now = clock.clone();
+        let mut history = DialogHistory::with_clock(4, 600_000, move || now.load(Ordering::SeqCst));
+        let shown = |at: u64, text: &str| Shown { at, text: text.into() };
+        history.weave("panel:u1", &[shown(900, "(игры)")]);
+        assert!(history.turns("panel:u1").is_empty(), "no dialog: nothing to keep it in, and no turn made up");
+        history.remember("panel:u1", "три варианта ужина", "Паста, лосось или ризотто.", None);
+        assert_eq!(history.seen("panel:u1"), Some(1_000), "a new dialog has seen the device up to its answer");
+        clock.store(5_000, Ordering::SeqCst);
+        let before = shown(500, "(shown before the dialog began)");
+        let games = shown(4_000, "(After this answer, shown in the chat: [р397] «Игры». Items: 1 «Билет на поезд».)");
+        let more = shown(4_500, "(After this answer, said on the speaker: [р398] «Билет».)");
+        history.weave("panel:u1", &[more.clone(), before.clone(), games.clone()]);
+        history.weave("panel:u1", &[games.clone(), more.clone()]);
+        let turns = said(&history.turns("panel:u1"));
+        assert_eq!(
+            turns,
+            vec![
+                "user: три варианта ужина".to_string(),
+                format!("assistant: Паста, лосось или ризотто.\n\n{}\n\n{}", games.text, more.text),
+            ]
+        );
+        history.remember("panel:u1", "расскажи подробнее о второй", "«7 чудес» — …", None);
+        history.weave("panel:u1", std::slice::from_ref(&games));
+        let turns = said(&history.turns("panel:u1"));
+        assert_eq!(turns.len(), 4, "{turns:?}");
+        assert_eq!(turns[3], "assistant: «7 чудес» — …", "a result kept once is not kept again");
     }
 
     #[test]

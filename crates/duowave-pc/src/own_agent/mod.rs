@@ -378,6 +378,9 @@ pub struct OwnAgent {
     /// Where the packages lie: «Рецепты» for its skill are this home's, the build's while unset.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     packages_dir: Mutex<Option<PathBuf>>,
+    /// The home's skills (docs/plans/agent-first.md, §8): every skill switched on goes into the box's skills folder.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    skills: Mutex<Option<std::sync::Weak<crate::agent_skills::SkillStore>>>,
 }
 
 /// The list of outside servers' tools, each as one line (agent_servers.rs, `signature`).
@@ -436,12 +439,47 @@ impl OwnAgent {
             running: tokio::sync::Mutex::new(None),
             servers: Mutex::new(ServersSeen::default()),
             packages_dir: Mutex::new(None),
+            skills: Mutex::new(None),
         })
     }
 
     /// Where the packages lie (PACKAGES_DIR): the skill's «Рецепты» are read from there.
     pub fn set_packages_dir(&self, dir: PathBuf) {
         *locked(&self.packages_dir) = Some(dir);
+    }
+
+    /// The home's skills: written into the box before each start, and again after each change while its home is
+    /// there.
+    pub fn set_skills(self: &Arc<Self>, skills: &Arc<crate::agent_skills::SkillStore>) {
+        *locked(&self.skills) = Some(Arc::downgrade(skills));
+        let me = Arc::downgrade(self);
+        skills.on_change(move |_, _, _| {
+            if let Some(me) = me.upgrade() {
+                let kind = me.chosen();
+                let home = me.paths.home(kind);
+                if home.is_dir() {
+                    if let Err(error) = me.write_skills(&home, kind) {
+                        tracing::warn!(target: "own_agent", "the skills not written again: {error}");
+                    }
+                }
+            }
+        });
+    }
+
+    /// The skills into the box's home: the home's store when there is one, else the cards and «Рецепты» as before.
+    fn write_skills(&self, home: &std::path::Path, kind: &'static boxes::BoxKind) -> std::io::Result<()> {
+        let store = locked(&self.skills).as_ref().and_then(std::sync::Weak::upgrade);
+        let folder = std::path::Path::new(kind.skill).parent().and_then(std::path::Path::parent);
+        match (store, folder) {
+            (Some(store), Some(folder)) => store.write_into(&home.join(folder)),
+            _ => {
+                let recipes = match locked(&self.packages_dir).clone() {
+                    Some(packages) => crate::plugins::recipes::Recipes::at(&packages),
+                    None => crate::plugins::recipes::Recipes::built_in(),
+                };
+                config::write_skills(home, kind.skill, &recipes)
+            }
+        }
     }
 
     fn setting(&self) -> OwnAgentSetting {
@@ -563,6 +601,10 @@ impl OwnAgent {
         let mut setting = self.setting();
         setting.on = false;
         self.keep(&setting);
+        // Away at once: a task said now goes to the next agent of «Кто берёт задачи», not to this one.
+        if let Some(link) = &setting.link {
+            self.links.seen_away(link);
+        }
         self.cut_short();
         self.wake.notify_one();
     }
@@ -608,6 +650,7 @@ impl OwnAgent {
         self.settings.set(&boxes::OWN_AGENT_BOX, &kind.id.to_string(), actor)?;
         tracing::info!(target: "own_agent", "the box chosen: {} ({})", kind.id, kind.agent);
         if let Some(link) = self.setting().link {
+            self.links.seen_away(&link);
             let ended = self.links.interrupt(&link, &switched_line());
             if ended > 0 {
                 tracing::info!(target: "own_agent", "{ended} works ended: the machine changed");
@@ -912,13 +955,8 @@ impl OwnAgent {
         for folder in [home.clone(), self.paths.agent_folder(), self.paths.projects_folder(), self.paths.logs()] {
             std::fs::create_dir_all(&folder).map_err(|error| format!("{}: {error}", folder.display()))?;
         }
-        // The cards' examples (docs/plans/own-agent/result-cards.md) and «Рецепты» (docs/plans/widgets-apps.md, §3):
-        // anew before each start.
-        let recipes = match locked(&self.packages_dir).clone() {
-            Some(packages) => crate::plugins::recipes::Recipes::at(&packages),
-            None => crate::plugins::recipes::Recipes::built_in(),
-        };
-        config::write_skills(&home, kind.skill, &recipes).map_err(|error| format!("the agent's skill: {error}"))?;
+        // The home's skills (docs/plans/agent-first.md, §8): the cards, «Рецепты» and the rest, anew before each start.
+        self.write_skills(&home, kind).map_err(|error| format!("the agent's skills: {error}"))?;
         let root = install::root_disk(&self.paths.machine(kind), &files)?;
         let mut setting = self.setting();
         // A connection kept from an earlier start: its key is on the door before Hermes starts, so Hermes finds
@@ -964,6 +1002,9 @@ impl OwnAgent {
         let now = self.links.servers_signature();
         *locked(&self.servers) = ServersSeen { started: Some(now.clone()), seen: Some(now) };
         *locked(&self.bringing) = None;
+        if let Some(link) = self.setting().link {
+            self.links.look_again(&link);
+        }
         let mut state = locked(&self.state);
         state.phase = Some(Phase::Running);
         state.error = None;
@@ -1051,7 +1092,9 @@ impl OwnAgent {
         let mut setting = self.setting();
         if let Some(link) = self.kept_link(address) {
             // A key made before a newer grant (`agent.servers`) is replaced: a new connection, and Hermes restarts.
-            let current = self.links.has_all_grants(&self.access.keys, &link.id);
+            // A key made before a newer grant gets it in place; only a key that cannot is replaced.
+            let current = self.links.has_all_grants(&self.access.keys, &link.id)
+                || self.links.refresh_grants(&self.access.keys, &link.id);
             if !current {
                 tracing::info!(target: "own_agent", "its key lacks a newer grant: it connects anew");
             }
@@ -1364,6 +1407,10 @@ struct MachineRules {
 impl crate::mcp::agent_link::OwnRules for MachineRules {
     fn approval(&self) -> Option<bool> {
         self.rules.approval()
+    }
+
+    fn sending(&self) -> Option<bool> {
+        self.rules.sending()
     }
 
     fn note(&self) -> Option<String> {

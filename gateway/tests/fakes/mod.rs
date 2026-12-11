@@ -629,6 +629,78 @@ pub fn agent_made_after(request: &Value, said: &str, ms: u64) -> Scripted {
     }
 }
 
+/// The home's simple agent's own model request (src/agents/simple.rs): its rules come first.
+pub fn by_simple_agent(request: &Value) -> bool {
+    request["messages"][0]["content"].as_str().unwrap_or_default().starts_with("You are DuoWave's simple agent")
+}
+
+/// The DuoWave task (`dw-…`) the agent's note names («Its id in DuoWave is dw-…», mcp/agent_link.rs).
+pub fn task_of(request: &Value) -> Option<String> {
+    let messages = request["messages"].to_string();
+    let at = messages.find("Its id in DuoWave is dw-")? + "Its id in DuoWave is ".len();
+    let id: String = messages[at..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect();
+    (id.len() > 3).then_some(id)
+}
+
+/// The tools' answers in a request so far, in order.
+pub fn tool_answers(request: &Value) -> Vec<String> {
+    let messages = request["messages"].as_array().cloned().unwrap_or_default();
+    messages.iter().filter(|m| m["role"] == "tool").map(|m| m["content"].as_str().unwrap_or("").to_string()).collect()
+}
+
+/// The words of the person the agent got: the last `user` message.
+pub fn agent_asked(request: &Value) -> String {
+    let messages = request["messages"].as_array().cloned().unwrap_or_default();
+    let user = messages.iter().rev().find(|message| message["role"] == "user");
+    user.and_then(|message| message["content"].as_str()).unwrap_or_default().to_string()
+}
+
+/// The id of a draft a `new_draft` answer gives.
+pub fn draft_in(answer: &str) -> Option<String> {
+    let at = answer.find("\"id\": \"")?;
+    Some(answer[at + 7..].split('"').next()?.to_string())
+}
+
+/// The home's agent building at the bench as a test plays it (stage 3 of docs/plans/agent-first-decisions.md): with
+/// its task, a new draft of `kind` named `title`, one file written into it, then its words. The bench ties the draft
+/// to the task's work; a run that writes nothing is «ничего не поменялось».
+pub fn agent_built(request: &Value, kind: &str, title: &str, said: &str) -> Scripted {
+    let task = task_of(request).unwrap_or_default();
+    let answers = tool_answers(request);
+    match answers.as_slice() {
+        [] => Scripted::call("new_draft", json!({ "kind": kind, "title": title, "task": task })),
+        [made] => match draft_in(made) {
+            Some(draft) => Scripted::call(
+                "write_file",
+                json!({ "draft": draft, "path": "README.md", "content": format!("# {title}\n\n{said}\n"), "task": task }),
+            ),
+            None => Scripted::reply(&format!("Не вышло: {made}")),
+        },
+        _ => Scripted::reply(said),
+    }
+}
+
+/// `agent_built` taking its time over the file: the draft is there and being made that long before it is written.
+pub fn agent_built_after(request: &Value, kind: &str, title: &str, said: &str, ms: u64) -> Scripted {
+    let built = agent_built(request, kind, title, said);
+    match &built.call {
+        Some((name, _)) if name == "write_file" => built.after(ms),
+        _ => built,
+    }
+}
+
+/// The home's agent changing a draft it made (a new version): one file written with the task, then its words.
+pub fn agent_changed(request: &Value, draft: &str, said: &str) -> Scripted {
+    if tool_answers(request).is_empty() {
+        let task = task_of(request).unwrap_or_default();
+        return Scripted::call(
+            "write_file",
+            json!({ "draft": draft, "path": "README.md", "content": format!("# {said}\n"), "task": task }),
+        );
+    }
+    Scripted::reply(said)
+}
+
 /// The reader's answer: the phrase read as `act` with its fields.
 /// The works' own words as the reader on the seat «Чутьё» reads them (docs/plans/works-context.md: no fixed words steer
 /// a work since 05.12): «как там …», «долго ещё», «покажи …», «на стол», «подробнее», «останови …». A thing named by its
@@ -668,7 +740,8 @@ pub fn read_as(reading: Value) -> Scripted {
     Scripted::call("read", reading)
 }
 
-/// One answer of the chat stub as a test scripts it: after `delay_ms`, a call of a tool or a reply.
+/// One answer of the chat stub as a test scripts it: after `delay_ms`, a call of a tool or a reply — or both, the
+/// words before the call.
 #[derive(Debug, Clone, Default)]
 pub struct Scripted {
     pub delay_ms: u64,
@@ -696,10 +769,53 @@ impl Scripted {
         self.delay_ms = ms;
         self
     }
+
+    /// The model's own words before its call, in the same round.
+    pub fn saying(mut self, text: &str) -> Scripted {
+        self.reply = Some(text.to_string());
+        self
+    }
 }
 
 /// Who answers a request of the chat stub, by what it asks: None — the stub's own reply or call.
 pub type Responder = Arc<dyn Fn(&Value) -> Option<Scripted> + Send + Sync>;
+
+/// «Чутьё»'s answer on a phrase (docs/plans/agent-first.md): `self`, `think` or `agent`, and how sure.
+pub type Sense = Arc<dyn Fn(&str) -> (&'static str, f64) + Send + Sync>;
+
+/// Where «Чутьё»'s `agent` sends a phrase (stage 5 of docs/plans/agent-first-decisions.md): `to` a work by its label,
+/// by the phrase and the whole prompt (its context has the device's picture); none — no `to`, a new task.
+pub type Address = Arc<dyn Fn(&str, &str) -> Option<&'static str> + Send + Sync>;
+
+/// «Чутьё»'s question «сам или агенту» on a live phrase: a judge's round beside the turn, not the brain's.
+pub fn is_sense_agent(request: &Value) -> bool {
+    request["messages"][0]["content"]
+        .as_str()
+        .is_some_and(|system| system.starts_with("You are «Чутьё»") && system.contains("\"pick\": \"self\""))
+}
+
+/// «Чутьё»'s check of the face's answer against its turn's receipts (stage 6 of docs/plans/agent-first-decisions.md):
+/// a round after the answer, not the brain's.
+pub fn is_receipt_check(request: &Value) -> bool {
+    request["messages"][0]["content"]
+        .as_str()
+        .is_some_and(|system| system.starts_with("You are «Чутьё»") && system.contains("\"claims\""))
+}
+
+/// «Чутьё»'s verdict on an answer by the check's prompt (the person's words, the answer, the receipts): `claims`,
+/// `what`, `backed`.
+pub type Check = Arc<dyn Fn(&str) -> Value + Send + Sync>;
+
+/// The phrase «Чутьё» is asked about: the `Text:` of its prompt.
+pub fn sense_text(request: &Value) -> String {
+    let prompt = request["messages"]
+        .as_array()
+        .and_then(|messages| messages.iter().rev().find(|message| message["role"] == "user"))
+        .and_then(|message| message["content"].as_str())
+        .unwrap_or_default();
+    let text = prompt.split_once("Text:\n").map(|(_, rest)| rest).unwrap_or_default();
+    text.split_once("\nContext:").map(|(text, _)| text).unwrap_or(text).trim().to_string()
+}
 
 #[derive(Clone, Default)]
 pub struct ChatState {
@@ -710,6 +826,16 @@ pub struct ChatState {
     /// reply).
     pub tool_call: Arc<Mutex<Option<(String, Value)>>>,
     pub requests: Arc<Mutex<Vec<Value>>>,
+    /// «Чутьё»'s questions «сам или агенту», apart from `requests`: a test counts the brain's rounds.
+    pub judged: Arc<Mutex<Vec<Value>>>,
+    /// «Чутьё»'s answer by the phrase; none: `self`, sure.
+    pub sense: Arc<Mutex<Option<Sense>>>,
+    /// The address of its `agent`; none: no `to`.
+    pub address: Arc<Mutex<Option<Address>>>,
+    /// «Чутьё»'s checks of the face's answers against their receipts, apart from `requests`.
+    pub checked: Arc<Mutex<Vec<Value>>>,
+    /// The check's verdict by its prompt; none: no claim.
+    pub check: Arc<Mutex<Option<Check>>>,
     /// A slow model (a web search, a long tool): this long before it says anything.
     pub delay_ms: Arc<Mutex<u64>>,
 }
@@ -730,6 +856,43 @@ fn usage_chunk() -> String {
 
 async fn chat(State(state): State<ChatState>, body: AxumBytes) -> Response {
     let request: Value = serde_json::from_slice(&body).unwrap_or(json!({}));
+    if is_sense_agent(&request) {
+        lock(&state.judged).push(request.clone());
+        let sense = lock(&state.sense).clone();
+        let (pick, p) = sense.map(|sense| sense(&sense_text(&request))).unwrap_or(("self", 0.95));
+        let mut answer = json!({ "pick": pick, "p": p });
+        let address = lock(&state.address).clone();
+        let prompt = request["messages"]
+            .as_array()
+            .and_then(|messages| messages.last())
+            .map(|message| message["content"].as_str().unwrap_or_default().to_string())
+            .unwrap_or_default();
+        if let Some(to) = address.and_then(|address| address(&sense_text(&request), &prompt)) {
+            answer["to"] = json!(to);
+        }
+        let content = answer.to_string();
+        let mut events = format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": content } }] }));
+        events.push_str(&usage_chunk());
+        events.push_str("data: [DONE]\n\n");
+        return ([("content-type", "text/event-stream")], events).into_response();
+    }
+    if is_receipt_check(&request) {
+        lock(&state.checked).push(request.clone());
+        let prompt = request["messages"]
+            .as_array()
+            .and_then(|messages| messages.last())
+            .and_then(|message| message["content"].as_str())
+            .unwrap_or_default()
+            .to_string();
+        let check = lock(&state.check).clone();
+        let verdict =
+            check.map(|check| check(&prompt)).unwrap_or_else(|| json!({ "claims": false, "what": "", "backed": true }));
+        let mut events =
+            format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": verdict.to_string() } }] }));
+        events.push_str(&usage_chunk());
+        events.push_str("data: [DONE]\n\n");
+        return ([("content-type", "text/event-stream")], events).into_response();
+    }
     lock(&state.requests).push(request.clone());
     let responder = lock(&state.responder).clone();
     if let Some(scripted) = responder.and_then(|responder| responder(&request)) {
@@ -745,7 +908,11 @@ async fn chat(State(state): State<ChatState>, body: AxumBytes) -> Response {
             return ([("content-type", "text/event-stream")], events).into_response();
         }
         match (scripted.call, scripted.reply) {
-            (Some((name, arguments)), _) => {
+            (Some((name, arguments)), words) => {
+                if let Some(words) = words {
+                    events
+                        .push_str(&format!("data: {}\n\n", json!({ "choices": [{ "delta": { "content": words } }] })));
+                }
                 let call = json!({ "index": 0, "id": format!("call_{}", lock(&state.requests).len()), "function": { "name": name, "arguments": arguments.to_string() } });
                 events
                     .push_str(&format!("data: {}\n\n", json!({ "choices": [{ "delta": { "tool_calls": [call] } }] })));
@@ -816,9 +983,34 @@ impl ChatStub {
         lock(&self.state.requests).clone()
     }
 
+    /// «Чутьё»'s questions «сам или агенту» so far.
+    pub fn judged(&self) -> Vec<Value> {
+        lock(&self.state.judged).clone()
+    }
+
+    /// «Чутьё»'s answer by the phrase: `self`, `think` or `agent`, and how sure.
+    pub fn set_sense(&self, sense: impl Fn(&str) -> (&'static str, f64) + Send + Sync + 'static) {
+        *lock(&self.state.sense) = Some(Arc::new(sense));
+    }
+
+    /// Where «Чутьё»'s `agent` sends a phrase: `to` a work's label, by the phrase and its prompt; none — a new task.
+    pub fn set_sense_to(&self, address: impl Fn(&str, &str) -> Option<&'static str> + Send + Sync + 'static) {
+        *lock(&self.state.address) = Some(Arc::new(address));
+    }
+
     /// Answers by what a request asks, before the reply and the call set above.
     pub fn set_responder(&self, responder: impl Fn(&Value) -> Option<Scripted> + Send + Sync + 'static) {
         *lock(&self.state.responder) = Some(Arc::new(responder));
+    }
+
+    /// «Чутьё»'s checks of the face's answers against their receipts so far.
+    pub fn checked(&self) -> Vec<Value> {
+        lock(&self.state.checked).clone()
+    }
+
+    /// The check's verdict by its prompt (the person's words, the answer, the receipts).
+    pub fn set_check(&self, check: impl Fn(&str) -> Value + Send + Sync + 'static) {
+        *lock(&self.state.check) = Some(Arc::new(check));
     }
 }
 

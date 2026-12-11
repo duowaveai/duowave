@@ -328,6 +328,13 @@ export interface PillLine {
     /** The mark's look in place of «listens»: a talk folded by a click beside thinks or speaks on (04.12). */
     face?: PillFace;
     hint?: string;
+    /**
+     * A timer of the computer counts down: its time left («2:59») where the key stands under the mouse, while no work
+     * waits (stage 6 of docs/plans/agent-first-decisions.md). Under the mouse the key takes its place.
+     */
+    count?: string;
+    /** What a screen reader says of the count: «Таймер: осталось 2:59». */
+    countLabel?: string;
     tap: () => void;
 }
 
@@ -438,9 +445,17 @@ export function Pill({
         const width = keyRef.current?.offsetWidth;
         if (width) setKeyHalf(Math.round((16 + 8 + width) / 2));
     }, [line?.hint]);
+    // A timer's count stands where the key does, while the mouse is away and no work waits; measured the same way.
+    const countRef = useRef<HTMLSpanElement>(null);
+    const [countHalf, setCountHalf] = useState(16);
+    const counting = !!line?.count && !line.waiting && !hovered;
+    useLayoutEffect(() => {
+        const width = countRef.current?.offsetWidth;
+        if (width) setCountHalf(Math.round((16 + 8 + width) / 2));
+    }, [line?.count?.length]);
     const atNotch = place === 'notch';
     const camera = atNotch && notch.width > 0;
-    const rest = lineBox(notch, !!line?.waiting, hovered && !shown, line?.hint);
+    const rest = lineBox(notch, !!line?.waiting, hovered && !shown, line?.hint, line?.waiting ? undefined : line?.count);
     // Пока старое уходит, форма уже идёт к капсуле: её размер и место — капсулы.
     const target = leaving ? null : shown;
     const width = atNotch ? (target ? pillWidth(target, notch) : rest.width) : null;
@@ -537,20 +552,25 @@ export function Pill({
                     style={box}
                     role="button"
                     tabIndex={0}
-                    aria-label={line?.waiting ? tr.voice.pillWaitingDot : tr.voice.pillLine}
+                    aria-label={line?.waiting ? tr.voice.pillWaitingDot : counting && line?.countLabel ? line.countLabel : tr.voice.pillLine}
                     onClick={tap}
                     onKeyDown={tap ? pressKeys(tap) : undefined}
                     {...hover}
                 >
                     {/* The content fills the capsule as it springs (not the new size at once), and the key opens by its
                         width: the mark slides aside smoothly instead of jumping down and left (owner 01.12). */}
-                    <div ref={inner} key={shownKind} class={`vpill-in vpill-line-in${enter}${hovered && line?.hint ? ' has-key' : ''}`}
-                        style={{ width: '100%', height: '100%', '--key-half': `${keyHalf}px` }}
+                    <div ref={inner} key={shownKind} class={`vpill-in vpill-line-in${enter}${(hovered && line?.hint) || counting ? ' has-key' : ''}`}
+                        style={{ width: '100%', height: '100%', '--key-half': `${counting ? countHalf : keyHalf}px` }}
                     >
                         <Face face={line?.face ?? (line?.live ? 'listen' : 'idle')} />
                         {line?.hint && (
                             <span ref={keyRef} class={`vpill-line-hint${hovered ? ' is-shown' : ''}`} aria-hidden={!hovered}>
                                 {line.hint}
+                            </span>
+                        )}
+                        {line?.count && (
+                            <span ref={countRef} class={`vpill-line-hint vpill-line-count${counting ? ' is-shown' : ''}`} aria-hidden="true">
+                                {line.count}
                             </span>
                         )}
                         {line?.waiting && <span class="vpill-line-dot" aria-hidden="true" />}

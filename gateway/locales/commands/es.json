@@ -476,7 +476,10 @@
       "resumed": "Sigo.",
       "not_set": "No hay ningún temporizador puesto.",
       "left": "Quedan {duration}.",
-      "left_paused": "El temporizador está en pausa y le quedan {duration}."
+      "left_paused": "El temporizador está en pausa y le quedan {duration}.",
+      "none_named": "No hay ningún temporizador «{name}».",
+      "rang": "Temporizador de {duration}: se acabó el tiempo.",
+      "rang_named": "Temporizador «{name}»: se acabó el tiempo."
     },
     "games": {
       "no_model": "Los juegos aún no funcionan: no hay modelo.",

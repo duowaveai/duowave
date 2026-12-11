@@ -1,10 +1,12 @@
-// Agents' cards on the desk (docs/plans/widgets-apps.md, §9 and stage 4). Under an agent's card in the chat,
-// «Поставить на стол» pins it: in a project's chat on that project's desk, else on the person's. The gateway keeps the
-// card under its own id and adds `pinned.<id>` to the desk's layout; the panel puts the key there too, the way a widget
-// from «Примерка» lands, so it shows at once at the «Новый виджет» place. On the desk the kit draws it: its taps do
-// nothing, no app stands behind it. Its title is the card's, and the line beside it names the agent. The agent may
-// update it (`card_update`): the live event `desk.card` names the card, and the desk reads it again. «Убрать со
-// стола» takes it off and deletes it. A card that is gone (404) leaves its place free; one refused (403) draws nothing.
+// Agents' cards on the desk (docs/plans/widgets-apps.md, §9 and stage 4). «Поставить на стол» in «⋯» of an agent's
+// work in the chat pins its card: in a project's chat on that project's desk, else on the person's. The card itself
+// carries no button (the stage's hand check of 11.12, finding 9), so a work that made an app shows one «Поставить на
+// стол», the hub's answer. The gateway keeps the card under its own id and adds `pinned.<id>` to the desk's layout; the
+// panel puts the key there too, the way a widget from «Примерка» lands, so it shows at once at the «Новый виджет»
+// place. On the desk the kit draws it: its taps do nothing, no app stands behind it. Its title is the card's, and the
+// line beside it names the agent. The agent may update it (`card_update`): the live event `desk.card` names the card,
+// and the desk reads it again. «Убрать со стола» takes it off and deletes it. A card that is gone (404) leaves its
+// place free; one refused (403) draws nothing.
 
 import type { FunctionComponent } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -12,7 +14,6 @@ import { useEffect, useState } from 'preact/hooks';
 import { ApiError, PinnedCardView, api, problemOf } from '../api';
 import { CardView, drawable, type CardData } from '../cards/card';
 import { tr } from '../i18n';
-import { Button, CardActions } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { noteCardParts } from '../shell/desk-order';
 import { agentNameOf, pinDeskOf, pinnedIdOf, pinnedIdsOf, pinnedKey } from '../shell/pinned-model';
@@ -184,47 +185,26 @@ export function usePinnedWidgets(desk: DeskKey, layout: DeskLayout, actions: Des
 }
 
 /**
- * «Поставить на стол» under an agent's card in the chat. Pinned: the line says so, with a way to that desk.
+ * «Поставить на стол» of an agent's card: the card's parts as they are now, with the agent's id, go on the desk of the
+ * chat's project (else the person's). The gateway puts it on that desk's layout; the panel too, at once, at the «Новый
+ * виджет» place.
  */
-export function PinToDesk({ card, title, agent, work, project }: { card: Record<string, unknown>; title?: string; agent: string; work?: string; project?: string }) {
-    const panel = usePanel();
-    const [busy, setBusy] = useState(false);
-    const [done, setDone] = useState(false);
-    const [problem, setProblem] = useState<string | null>(null);
+export function pinToDesk({ card, title, agent, work, project }: { card: Record<string, unknown>; title?: string; agent: string; work?: string; project?: string }): Promise<void> {
     const desk = pinDeskOf(project);
-    const pin = () => {
-        setBusy(true);
-        setProblem(null);
-        api.pinDeskCard({ card, title, agent, desk, from: work })
-            .then(({ id, key }) => {
-                // The gateway has put it on that desk's layout: here too, at once, at the «Новый виджет» place.
-                deskActions(desk).land(pinnedIdOf(key) ? key : pinnedKey(id));
-                setDone(true);
-            })
-            .catch((error: unknown) => setProblem(problemOf(error)))
-            .finally(() => setBusy(false));
-    };
-    if (done)
-        return (
-            <p class="k-small" role="status">
-                {tr.chat.pinnedOnDesk}{' '}
-                <button type="button" class="k-link k-small k-link-button" onClick={() => (project ? panel.go('apps', 'desk', project) : panel.go('home'))}>
-                    {tr.chat.openDesk}
-                </button>
-            </p>
-        );
+    return api.pinDeskCard({ card, title, agent, desk, from: work }).then(({ id, key }) => {
+        deskActions(desk).land(pinnedIdOf(key) ? key : pinnedKey(id));
+    });
+}
+
+/** A card pinned: the line says so, with a way to that desk. */
+export function PinnedNote({ project }: { project?: string }) {
+    const panel = usePanel();
     return (
-        <>
-            <CardActions>
-                <Button kind="outline" busy={busy} disabled={busy} onClick={pin}>
-                    {tr.chat.toDesk}
-                </Button>
-            </CardActions>
-            {problem && (
-                <p class="k-small k-cards-error" role="alert">
-                    {problem}
-                </p>
-            )}
-        </>
+        <p class="k-small" role="status">
+            {tr.chat.pinnedOnDesk}{' '}
+            <button type="button" class="k-link k-small k-link-button" onClick={() => (project ? panel.go('apps', 'desk', project) : panel.go('home'))}>
+                {tr.chat.openDesk}
+            </button>
+        </p>
     );
 }

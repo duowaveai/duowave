@@ -35,7 +35,9 @@ export async function askToMake(words: string, cloud: boolean | null, draft?: st
             kind: 'agent',
             head: tr.voice.agent,
             chip: agentChip(cloud),
-            text: draft ? tr.voice.makingAgain(accusative(made.kind)) : tr.voice.makingNew(accusative(made.kind)),
+            text:
+                made.handed ??
+                (draft ? tr.voice.makingAgain(accusative(made.kind)) : tr.voice.makingNew(accusative(made.kind))),
         },
         6000,
     );

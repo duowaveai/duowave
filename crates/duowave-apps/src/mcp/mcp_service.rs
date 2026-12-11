@@ -267,6 +267,9 @@ pub struct McpServerView {
     pub apps: bool,
     /// Data leaves the house: a server by an address outside, or one whose answers come from the internet.
     pub cloud: bool,
+    /// It reaches the web (a web search preset's, or a tool named so): with none, «Подключения» suggests one.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub search: bool,
     pub state: ServerState,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
@@ -525,11 +528,15 @@ impl McpOffer {
                     }
                     _ => None,
                 };
+                let card = (!result.is_error && view.is_none())
+                    .then(|| server_card(&result, &entry.title, self.service.upgrade().as_deref()))
+                    .flatten();
                 Ok(ToolOutcome {
                     content: text.content,
                     is_error: text.is_error,
                     tainted: !text.is_error && entry.outside,
                     view,
+                    card,
                     ..ToolOutcome::default()
                 })
             }
@@ -545,6 +552,38 @@ impl McpOffer {
             }
         }
     }
+}
+
+/// The key of a card of the kit's parts in a tool's result's `_meta` (docs/architecture/cards.md).
+pub const CARD_META: &str = "app.duowave/card";
+
+/// A server's card in its result's `_meta`, as the chat's line keeps it: `{kind: "result", parts, from}`. Checked by
+/// the kit's rules, as an app's card is; no `tap` (a server has no functions of an app here) and no picture or file by
+/// name (a server has no folder of the home). A part the kit lacks is written as `kit.missing`. None: no card, or one
+/// that breaks the rules — the answer stands in words, and the log says why.
+fn server_card(result: &ToolCallResult, server: &str, service: Option<&McpService>) -> Option<Value> {
+    let parts = result.meta.as_ref()?.get(CARD_META)?;
+    if let (Some(service), missing) = (service, crate::bus::cards::missing(parts)) {
+        if !missing.is_empty() {
+            super::agent_cards::note_missing(&service.db, &missing, &format!("server:{server}"), None);
+        }
+    }
+    let mut problems = crate::bus::cards::check(parts);
+    if !crate::bus::cards::functions(parts).is_empty() {
+        problems.push("tap".into());
+    }
+    let named = ["picture", "model3d", "file"]
+        .iter()
+        .any(|part| parts.get(*part).is_some_and(|part| part.get("address").is_some() || part.get("name").is_some()));
+    if named {
+        problems.push("picture/file".into());
+    }
+    if !parts.is_object() || !problems.is_empty() {
+        tracing::info!(target: "mcp", "{server}: its card is not shown: {}", problems.join("; "));
+        return None;
+    }
+    let from: String = server.chars().take(80).collect();
+    Some(serde_json::json!({ "kind": crate::talk::chat::RESULT, "parts": parts, "from": from }))
 }
 
 /// A call's view, as the offer gives it: for whom, where, which tool, with what.
@@ -1501,6 +1540,14 @@ impl McpService {
         origin.device == crate::talk::COMPUTER && chat.screen_nearby()
     }
 
+    /// A server's card noted for the chat, under the answer of the request the call ran in.
+    fn card_in_chat(&self, origin: &crate::talk::Origin, card: Value) {
+        let layer = self.talk_links().and_then(|links| links.layer.upgrade());
+        if let Some(chat) = layer.and_then(|layer| layer.chat()) {
+            chat.note_view(origin, card);
+        }
+    }
+
     /// A server's window page: one read a short while ago and still kept, else read now and checked (its type, its
     /// size), its hash in the log. None — no page: the call still answers in words.
     async fn page_of(&self, server: &str, connection: &McpConnection, uri: &str) -> Option<Page> {
@@ -2413,6 +2460,12 @@ impl McpService {
             agents: row.agents,
             apps: row.apps,
             cloud: cloud_of(row),
+            search: row.preset.as_deref().is_some_and(|preset| super::mcp_presets::WEB_SEARCH.contains(&preset))
+                || live.is_some_and(|live| {
+                    live.tools
+                        .iter()
+                        .any(|tool| super::mcp_presets::searches_the_web(row.preset.as_deref(), &tool.name))
+                }),
             state: state_of(row, live),
             detail: live.and_then(|live| live.detail.clone()).filter(|d| !d.is_empty()),
             server: live.and_then(|live| live.server.clone()),
@@ -2868,6 +2921,7 @@ impl super::agent_servers::Servers for McpService {
                     asks: !reads_only(tool) || paid_of(row, tool),
                     long: background_of(row, tool),
                     needs: row.capability.map(|capability| use_of(capability).to_string()),
+                    web: super::mcp_presets::searches_the_web(row.preset.as_deref(), &tool.name),
                 });
             }
         }
@@ -3149,10 +3203,14 @@ impl crate::talk::tools::ServerTools for McpOffer {
             let noted = origin.clone();
             let mut outcome =
                 McpOffer::run(self, call, cancel, origin).await.map_err(|cancelled| cancelled.to_string())?;
-            if let (Some(view), Some(origin), Some(service)) = (&outcome.view, noted, self.service.upgrade()) {
+            if let (Some(view), Some(origin), Some(service)) = (&outcome.view, noted.clone(), self.service.upgrade()) {
                 if service.show_in_chat(&origin, view) {
                     outcome.content.push_str(SHOWN_NOTE);
                 }
+            }
+            // A server's own card stands under the answer, «из «…»»; a model's own `show_card` takes its place.
+            if let (Some(card), Some(origin), Some(service)) = (outcome.card.take(), noted, self.service.upgrade()) {
+                service.card_in_chat(&origin, card);
             }
             Ok(outcome)
         })
@@ -3184,6 +3242,23 @@ pub mod tests {
     use crate::core::identity::principal::{household_principal, user_principal};
     use crate::mcp::fixtures;
     use serde_json::json;
+
+    /// docs/architecture/cards.md: a server that knows the language puts a card of the kit's parts into its result's
+    /// `_meta`; it stands under the answer with «из «…»». A card that breaks the rules, taps an app's function or names
+    /// a file is not shown.
+    #[test]
+    fn a_servers_card_in_its_meta_is_checked_and_says_whose_it_is() {
+        let result = |card: serde_json::Value| {
+            ToolCallResult::from_json(&json!({ "content": [], "_meta": { CARD_META: card } }))
+        };
+        let card = server_card(&result(json!({ "big": "92,40 ₽", "cap": "USD" })), "Курсы", None).unwrap();
+        assert_eq!(card, json!({ "kind": "result", "parts": { "big": "92,40 ₽", "cap": "USD" }, "from": "Курсы" }));
+        assert!(server_card(&result(json!({ "big": "1", "buttons": [{ "text": "Ещё", "tap": "more" }] })), "S", None)
+            .is_none());
+        assert!(server_card(&result(json!({ "picture": { "address": "files/a.jpg" } })), "S", None).is_none());
+        assert!(server_card(&result(json!({ "sparkle": 1 })), "S", None).is_none());
+        assert!(server_card(&ToolCallResult::from_json(&json!({ "content": [] })), "S", None).is_none());
+    }
 
     pub struct Setup {
         /// The state folder: kept for the test's length; the program tests look inside (crates/duowave-pc).
@@ -3243,6 +3318,7 @@ pub mod tests {
             name: name.into(),
             input: input.as_object().cloned().unwrap_or_default(),
             error: None,
+            written: None,
         }
     }
 

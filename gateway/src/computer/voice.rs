@@ -87,6 +87,9 @@ pub fn attach(app: &Arc<App>) {
     if app.pc.voice.set(channel.clone()).is_err() {
         return;
     }
+    // The timers the gateway keeps on this computer ring here (stage 6 of docs/plans/agent-first-decisions.md): the
+    // computer declares its hand `timers` from now on.
+    app.skills.timers.attach_ringer(channel.clone());
     let plugins = Arc::downgrade(&app.plugins);
     channel.set_word_apps(Arc::new(move || {
         plugins.upgrade().is_some_and(|plugins| {
@@ -391,7 +394,10 @@ fn door_of_json(event: &Value, failed_line: &str) -> Vec<What> {
     match event.get("type").and_then(Value::as_str) {
         Some("start") => vec![What::Begun { request: text("request"), by: text("by") }],
         Some("phrase") => vec![What::Say { text: text("text") }],
-        Some("tool") => vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: Some(text("name")) }],
+        Some("tool") => {
+            let name = event.get("name").and_then(Value::as_str).filter(|name| !name.trim().is_empty());
+            vec![What::Wait { why: WaitWhy::Tool, expect_ms: None, name: name.map(str::to_string) }]
+        }
         Some("done") => {
             let (said, ms) = (text("said"), event.get("ms").and_then(Value::as_u64).unwrap_or(0));
             let mut whats = Vec::new();

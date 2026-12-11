@@ -11,7 +11,7 @@ use bytes::Bytes;
 use chrono::{DateTime, Duration, NaiveDate, NaiveDateTime, Utc};
 use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::alarms_skill::{zoned_clock, DEFAULT_TIMEZONE};
@@ -167,6 +167,10 @@ impl RemindersSkill {
     }
 
     fn run(&self, intent: &Intent, context: &ExecutionContext) -> anyhow::Result<Outcome> {
+        /// A card's rows: at most this many, each at most `ROW_TEXT` characters.
+        const ROWS: usize = 20;
+        const ROW_TEXT: usize = 80;
+        let cut = |text: &str| -> String { text.chars().take(ROW_TEXT).collect() };
         let device = context.device_tag.as_str();
         let now = context.now;
         let timezone = context.timezone.as_deref().filter(|zone| !zone.is_empty()).unwrap_or(DEFAULT_TIMEZONE);
@@ -199,7 +203,11 @@ impl RemindersSkill {
                 } else {
                     say_day_and_time(language, &clock, &today)
                 };
-                say("reminders.set", &[("when", &when)])
+                // Its card, as an alarm's: the time large, the reminder's words and when under it; the list is `rows`
+                // (docs/plans/landing-chat-tasks.md §4.3 as built, check LC18 of landing-chat-tasks-checks.md).
+                let cap: String = format!("{} · {when}", cut(&parsed.text)).chars().take(120).collect();
+                let card = json!({ "big": clock.format("%H:%M").to_string(), "cap": cap });
+                Outcome { card: Some(card), ..say("reminders.set", &[("when", &when)]) }
             }
             "list" => {
                 let mut reminders = self.store.get(device);
@@ -216,7 +224,16 @@ impl RemindersSkill {
                     })
                     .collect();
                 let Some(said) = said else { anyhow::bail!("Invalid time value") };
-                say("reminders.list", &[("items", &said.join(", "))])
+                let rows: Option<Vec<Value>> = reminders
+                    .iter()
+                    .take(ROWS)
+                    .map(|reminder| {
+                        let when = say_day_and_time(language, &at_clock(reminder.at, timezone)?, today.as_ref()?);
+                        Some(json!({ "text": cut(&reminder.text), "value": cut(&when) }))
+                    })
+                    .collect();
+                let card = rows.map(|rows| json!({ "rows": rows }));
+                Outcome { card, ..say("reminders.list", &[("items", &said.join(", "))]) }
             }
             "cancel" => {
                 self.store.set(device, Vec::new());
@@ -491,6 +508,19 @@ mod tests {
             said(unread),
             "When should I remind you? For example: remind me in ten minutes to turn off the kettle."
         );
+    }
+
+    /// Check LC18 of docs/plans/landing-chat-tasks-checks.md: a reminder set has its card as an alarm has — the time
+    /// large, its words and when under it —, and the list has its rows.
+    #[tokio::test]
+    async fn a_reminder_set_shows_its_time_large_and_the_list_its_rows() {
+        let skill = RemindersSkill::new(StateStore::open(Arc::new(Db::memory()), "reminders"));
+        let context = context("ru", now());
+        let bread = set(json!({"text": "купить хлеб", "at": "10:00", "date": "2026-11-02"}));
+        let set = skill.execute(&bread, &context).await.unwrap();
+        assert_eq!(set.card, Some(json!({ "big": "10:00", "cap": "купить хлеб · завтра в 10:00" })));
+        let list = skill.execute(&Intent::new(CapabilityName::Reminders, "list"), &context).await.unwrap();
+        assert_eq!(list.card, Some(json!({ "rows": [{ "text": "купить хлеб", "value": "завтра в 10:00" }] })));
     }
 
     /// The plan's check: a reminder set in English fires in English after a restart; one kept before reminders kept

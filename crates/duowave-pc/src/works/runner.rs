@@ -245,7 +245,7 @@ impl FolderWorks {
                 Some(deal) => ceiling(deal),
                 None => folder.max_usd,
             },
-            allow: folder.allow.clone(),
+            allow: allowed(&folder.allow, going),
             session: if fresh { None } else { record.session.clone() },
             recap: record.last.clone(),
             read_only: false,
@@ -378,7 +378,7 @@ impl FolderWorks {
                             copy: copy.clone(),
                             model: next_model.clone(),
                             max_usd: next.as_ref().and_then(ceiling),
-                            allow: folder.allow.clone(),
+                            allow: allowed(&folder.allow, going),
                             session: None,
                             recap: None,
                             read_only: false,
@@ -555,6 +555,17 @@ impl FolderWorks {
             if let Step::Begin { model: Some(model), .. } = step {
                 let provider = works.record(&work).map(|record| record.agent).unwrap_or_default();
                 works.tell(PortEvent::Model { id: work.clone(), provider, model: model.clone() });
+            }
+            // The harness's own plan goes on to the hub, where the work keeps it (docs/plans/projects-board.md, §2).
+            if let Step::Plan { entries } = step {
+                let entries = entries
+                    .iter()
+                    .map(|entry| {
+                        let state = crate::talk::plans::EntryState::parse(&entry.state).unwrap_or_default();
+                        crate::talk::plans::PlanEntry::new(entry.text.clone(), state)
+                    })
+                    .collect();
+                works.tell(PortEvent::Planned { id: work.clone(), entries });
             }
             works.told(&work, n, "step");
             course.heard(&works.db, step, at);
@@ -950,3 +961,16 @@ fn spent_of(id: &str, harness: &dyn Harness, model: Option<&str>, deal: Option<&
         }),
     }
 }
+
+/// The commands a run may use: the folder's, and `git push` for the one run the person allowed to send its branch
+/// (docs/plans/projects-board.md, §5).
+fn allowed(folder: &[String], going: &Going) -> Vec<String> {
+    let mut allow = folder.to_vec();
+    if going.push.load(std::sync::atomic::Ordering::Relaxed) && !allow.iter().any(|rule| rule == PUSH_RULE) {
+        allow.push(PUSH_RULE.to_string());
+    }
+    allow
+}
+
+/// The rule that lets a run push.
+const PUSH_RULE: &str = "Bash(git push:*)";

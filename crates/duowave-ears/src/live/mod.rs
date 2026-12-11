@@ -193,6 +193,9 @@ pub enum LiveMessage {
         problem: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         language: Option<String>,
+        /// The computer's timers, the ringing ones first; their names only to those who read the journal.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        timers: Vec<Value>,
     },
 }
 
@@ -213,6 +216,20 @@ impl LiveMessage {
     pub fn changed(name: &str) -> LiveMessage {
         LiveMessage::Changed { name: name.to_string(), subject: None, change: None }
     }
+}
+
+/// The timers without their names (said words): for those who may not read the journal.
+fn nameless(timers: &[Value]) -> Vec<Value> {
+    timers
+        .iter()
+        .cloned()
+        .map(|mut timer| {
+            if let Some(timer) = timer.as_object_mut() {
+                timer.remove("name");
+            }
+            timer
+        })
+        .collect()
 }
 
 /// Whose a change is, and what it was, when it is one package's: its widgets read theirs again only on their own.
@@ -504,6 +521,7 @@ impl LiveHub {
                 saying,
                 problem,
                 language,
+                timers,
             } => {
                 deliver(&mut listeners, &|listener| LiveMessage::Voice {
                     device: device.clone(),
@@ -517,6 +535,7 @@ impl LiveHub {
                     saying: if listener.words { saying.clone() } else { None },
                     problem: problem.clone(),
                     language: language.clone(),
+                    timers: if listener.words { timers.clone() } else { nameless(timers) },
                 });
             }
             other if RELAYED.contains(&other.name()) => {

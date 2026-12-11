@@ -336,7 +336,8 @@ mod tests {
         let done = || layer.works().get(&id).is_some_and(|work| work.state == WorkState::Done);
         until("the work is done", done, Duration::from_secs(5)).await;
         let line = layer.works().get(&id).unwrap().result.unwrap().line;
-        assert_eq!(line, "Ролик о море: готово. Ролик готов, две минуты. Подробности в пульте.");
+        // The retelling names the work already («Ролик…»): a plain «Готово.» before it (R2 of the hand check of 11.12).
+        assert_eq!(line, "Готово. Ролик готов, две минуты. Подробности в пульте.");
 
         // A task the app began by itself is the panel's.
         let quiet = tasks.start("feed", "Ночная сборка", None, None, 2).unwrap();

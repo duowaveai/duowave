@@ -48,6 +48,55 @@ pub fn preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String>
     Ok(bytes)
 }
 
+/// The documents a Mac shows small by its own Quick Look (`qlmanage`): «Результаты» of the board
+/// (docs/plans/projects-board.md, §8). Elsewhere the panel shows the kind's mark.
+pub fn document(name: &str) -> bool {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    matches!(extension.as_str(), "pdf" | "docx" | "doc" | "xlsx" | "xls" | "pptx" | "key" | "pages" | "numbers" | "rtf")
+}
+
+/// A JPEG of a document's first page, its longer side `side` at most, made by Quick Look on a Mac; kept as the
+/// pictures are.
+pub fn document_preview(source: &Path, side: u32, kept: &Path) -> Result<Vec<u8>, String> {
+    if !cfg!(target_os = "macos") {
+        return Err(crate::tr!("этот файл здесь не показать маленьким"));
+    }
+    let side = side.clamp(64, SIDE_MOST);
+    let meta = std::fs::metadata(source).map_err(|error| error.to_string())?;
+    if meta.len() > SOURCE_MOST {
+        return Err(crate::tr!("файл больше {max} МБ", max = SOURCE_MOST / 1024 / 1024));
+    }
+    let modified = meta.modified().ok().and_then(|at| at.duration_since(std::time::UNIX_EPOCH).ok());
+    let key = format!("ql|{}|{}|{:?}|{side}", source.display(), meta.len(), modified);
+    let file = kept.join(format!("{}.jpg", hex::encode(&Sha256::digest(key.as_bytes())[..16])));
+    if let Ok(bytes) = std::fs::read(&file) {
+        return Ok(bytes);
+    }
+    let out = std::env::temp_dir().join(format!("duowave-ql-{}", crate::utils::ids::random_hex(6)));
+    std::fs::create_dir_all(&out).map_err(|error| error.to_string())?;
+    let done = std::process::Command::new("qlmanage")
+        .args(["-t", "-s", &side.to_string(), "-o"])
+        .arg(&out)
+        .arg(source)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status();
+    let made = std::fs::read_dir(&out).ok().and_then(|entries| {
+        entries.flatten().map(|entry| entry.path()).find(|path| path.extension().is_some_and(|ext| ext == "png"))
+    });
+    let bytes = match (done, made) {
+        (Ok(status), Some(png)) if status.success() => made_small(&png, side),
+        _ => Err(crate::tr!("этот файл не показать маленьким")),
+    };
+    let _ = std::fs::remove_dir_all(&out);
+    let bytes = bytes?;
+    if std::fs::create_dir_all(kept).is_ok() && std::fs::write(&file, &bytes).is_ok() {
+        trim(kept);
+    }
+    Ok(bytes)
+}
+
 /// The longest side of a picture sent to a model that sees: what Claude takes without making it smaller itself.
 pub const MODEL_SIDE: u32 = 1568;
 

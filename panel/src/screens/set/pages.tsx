@@ -21,6 +21,7 @@ import {
     KPeople,
     KPlug,
     KShield,
+    KSparkle,
     KUpdates,
     type KIcon,
 } from '../../kit/icons';
@@ -37,6 +38,7 @@ import { MemoryPage } from './memory';
 import { ModelPage } from './model';
 import { OverviewPage } from './overview';
 import { PrivacyPage } from './privacy';
+import { SensePage } from './sense';
 import { UpdatesSetPage } from './updates';
 import { VoiceHearingPage } from './voice';
 
@@ -50,6 +52,7 @@ export type SetPageId =
     | 'memory'
     | 'agent'
     | 'connections'
+    | 'sense'
     | 'devices'
     | 'access'
     | 'look'
@@ -82,6 +85,8 @@ export const SET_PAGES: SetPageDef[] = [
     { id: 'memory', icon: KMemory, Page: MemoryPage, shown: () => can('memory.view') },
     { id: 'agent', icon: KAgent, group: 'agent', Page: AgentPage, shown: () => can('connectors.view') },
     { id: 'connections', icon: KPlug, group: 'agent', Page: ConnectionsPage, shown: () => can('connectors.view') },
+    // «Чутьё»: what the night's «Чутьё учится» found and what is in use (docs/plans/agent-first-decisions.md, stage 7).
+    { id: 'sense', icon: KSparkle, group: 'agent', Page: SensePage, shown: () => can('journal.view') },
     { id: 'devices', icon: KDevices, group: 'home', Page: DevicesSetPage, shown: () => true },
     { id: 'access', icon: KPeople, group: 'home', Page: AccessSetPage, shown: () => true },
     { id: 'look', icon: KPalette, group: 'system', Page: LookSetPage, shown: () => true },

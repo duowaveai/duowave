@@ -122,6 +122,8 @@ pub struct BuiltinHelper {
     /// The works in work folders (works), once made: its ability `works`, behind the port the talk layer's executor
     /// «папка» speaks to.
     works: OnceLock<Arc<dyn WorksPort>>,
+    /// Whether a box of its own takes tasks here (`set_boxes`).
+    boxes: OnceLock<Arc<dyn Fn() -> bool + Send + Sync>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -187,6 +189,7 @@ impl BuiltinHelper {
             routed: AtomicBool::new(false),
             told: Mutex::new(None),
             works: OnceLock::new(),
+            boxes: OnceLock::new(),
         });
         helper.routed.store(helper.route().is_some(), Ordering::Relaxed);
         helper
@@ -202,6 +205,12 @@ impl BuiltinHelper {
     /// The works in work folders join it: from now on it gives `works`.
     pub fn set_works(&self, works: Arc<dyn WorksPort>) {
         let _ = self.works.set(works);
+    }
+
+    /// Whether an agent of its own (a box) takes tasks here: `works` is ready for the hub with no work folder then
+    /// (docs/plans/agent-first.md, §4).
+    pub fn set_boxes(&self, boxes: Arc<dyn Fn() -> bool + Send + Sync>) {
+        let _ = self.boxes.set(boxes);
     }
 
     /// The port of its works in folders, when it has them.
@@ -479,9 +488,11 @@ impl OwnParts for BuiltinHelper {
             }
         }
         if let Some(works) = self.works.get() {
-            // Ready while it has a folder to work in; each agent says at its run whether it is signed in.
+            // Ready while it has a folder to work in, or a box of its own that takes tasks with none; each agent says at
+            // its run whether it is signed in.
             let folders = works.folders().len();
-            let mut state = AbilityState::new(Ability::Works, folders > 0);
+            let boxes = self.boxes.get().is_some_and(|boxes| boxes());
+            let mut state = AbilityState::new(Ability::Works, folders > 0 || boxes);
             let agents: Vec<String> = works.agents().into_iter().map(|(id, _)| id).collect();
             state.details.insert("agents".into(), json!(agents));
             state.details.insert("folders".into(), json!(folders));

@@ -38,6 +38,9 @@ pub const ATTACHED: &str = "Connected";
 pub const PROJECTS: &str = "Projects";
 /// The works' folders in DATA_DIR's `files`: `files/work/<id>`, what DuoWave took for an agent's card.
 pub const WORKS: &str = "work";
+/// The folder inside a project's where its works keep what they make (docs/plans/projects-board.md, decision 10):
+/// `Projects/<name>/output`. The works' sweep never touches it.
+pub const OUTPUT: &str = "output";
 /// Where removed and replaced files wait their week, in each place that has a bin.
 pub const BIN: &str = ".bin";
 /// How long a file waits in an app's `tmp/` before it is cleaned away.
@@ -203,6 +206,12 @@ impl Places {
     /// The bin of the home folder: the household's files, the projects', the attached ones'.
     pub fn home_bin(&self) -> PathBuf {
         self.home.join(BIN)
+    }
+
+    /// A project's `output` by its folder's name (`Projects/<name>/output`); none for a name that is not one folder.
+    pub fn output(&self, project: &str) -> Option<PathBuf> {
+        let plain = !project.is_empty() && project != "." && project != ".." && !project.contains(['/', '\\']);
+        plain.then(|| self.projects().join(project).join(OUTPUT))
     }
 
     /// The works' folders: `DATA_DIR/files/work`.

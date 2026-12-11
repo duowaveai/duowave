@@ -1,5 +1,5 @@
-//! Thinking's kinds for «Чутьё» (docs/plans/thinking.md, §13; the contract's «Чутьё»): `answer`, `work`, `quick`,
-//! `groups`, `profile`. «Чутьё» is the audio side's service and Thinking asks it as it is (`Sense::ask`); what
+//! Thinking's kinds for «Чутьё» (docs/plans/thinking.md, §13; the contract's «Чутьё»): `answer`, `quick` (`work`,
+//! `groups` and `profile` are gone with the dispatcher, docs/plans/agent-first.md, «What goes»). «Чутьё» is the audio side's service and Thinking asks it as it is (`Sense::ask`); what
 //! Thinking brings is the words steps of its kinds, wrapping today's code, and their state in `State.data`. So the
 //! decisions stay today's — the rules' and the words' — and a model step, once «Чутьё» has one, is turned on by the
 //! setting `thinking.sense.live` and runs in shadow before.
@@ -7,10 +7,7 @@
 //! | Kind | The words step | `State.data` | The pick |
 //! |---|---|---|---|
 //! | `answer` | the language's yes and no words, the choice's options | `{expects}` | `yes`, `no`, an option, `other` |
-//! | `work` | the talk layer's rules: the workshop's door, the works' words | `{device}` | `door`, `works` |
 //! | `quick` | the router of the skills (its quick rules) | `{device, wake}` | the capability |
-//! | `groups` | the groups' words of the language (gateway/locales/thinking) | — | the first group; `p` all of them |
-//! | `profile` | `choose_profile` | `{command}` | `fast`, `smart` |
 
 use std::sync::{Arc, Weak};
 
@@ -19,12 +16,9 @@ use serde_json::{json, Value};
 use crate::sense::{Answer, By, Kind, Question, Sense, State, Step, WordsStep};
 use crate::skills::router::{Decision, Resolution, RouteInput};
 use crate::skills::SkillsService;
-use crate::talk::rules::TalkRules;
-use crate::talk::TalkLayer;
 
 /// The words steps of Thinking's kinds.
 pub struct Words {
-    pub layer: Weak<TalkLayer>,
     pub skills: Weak<SkillsService>,
 }
 
@@ -62,35 +56,6 @@ impl Step for Words {
                     super::words::Reply::Other => "other",
                 })
             }
-            Kind::Groups => {
-                let groups = words.groups_in(&question.text);
-                let Some(first) = groups.first().cloned() else { return none() };
-                Some(Answer {
-                    pick: Some(first),
-                    p: groups.into_iter().map(|group| (group, 1.0)).collect(),
-                    ..Answer::default()
-                })
-            }
-            Kind::Profile => {
-                let command = data.get("command").and_then(Value::as_bool).unwrap_or(false);
-                sure(match crate::skills::quick_commands::choose_profile(&question.text, command) {
-                    crate::config::ModelProfile::Smart => "smart",
-                    _ => "fast",
-                })
-            }
-            Kind::Work => {
-                let layer = self.layer.upgrade()?;
-                let device = data.get("device").and_then(Value::as_str).unwrap_or_default();
-                let normalized = crate::skills::text::normalize(&question.text);
-                let rules = TalkRules::new(&layer);
-                if rules.through_door(&normalized, device).is_some() {
-                    return sure("door");
-                }
-                if rules.hear(&normalized, device).is_some() {
-                    return sure("works");
-                }
-                none()
-            }
             Kind::Quick => {
                 let skills = self.skills.upgrade()?;
                 // A skill's dialog going on there (`{capability, until}`): its next phrase is its.
@@ -126,11 +91,8 @@ impl Step for Words {
 }
 
 /// «Чутьё» with Thinking's words steps first, then the audio side's own.
-pub fn sense(layer: &Arc<TalkLayer>, skills: &Arc<SkillsService>) -> Sense {
-    Sense::new(vec![
-        Box::new(Words { layer: Arc::downgrade(layer), skills: Arc::downgrade(skills) }),
-        Box::new(WordsStep),
-    ])
+pub fn sense(skills: &Arc<SkillsService>) -> Sense {
+    Sense::new(vec![Box::new(Words { skills: Arc::downgrade(skills) }), Box::new(WordsStep)])
 }
 
 /// A question of one of Thinking's kinds.
@@ -143,6 +105,7 @@ pub fn question(kind: Kind, text: &str, lang: Option<&str>, data: Value) -> Ques
         options: Vec::new(),
         deadline_ms: None,
         about: None,
+        device: None,
     }
 }
 
@@ -177,23 +140,12 @@ mod tests {
 
     #[test]
     fn the_words_steps_answer_thinking_s_kinds_as_today_s_code() {
-        let layer = TalkLayer::new(None, crate::core::events::EventBus::new());
-        let sense = Sense::new(vec![
-            Box::new(Words { layer: Arc::downgrade(&layer), skills: Weak::new() }),
-            Box::new(WordsStep),
-        ]);
+        let sense = Sense::new(vec![Box::new(Words { skills: Weak::new() }), Box::new(WordsStep)]);
         assert_eq!(ask(&sense, Kind::Answer, "да, звони", yes_no()).as_deref(), Some("yes"));
         assert_eq!(ask(&sense, Kind::Answer, "нет, не надо", yes_no()).as_deref(), Some("no"));
         let choice = json!({"expects": {"choice": ["на стол", "примерить"]}});
         assert_eq!(ask(&sense, Kind::Answer, "давай на стол", choice.clone()).as_deref(), Some("на стол"));
         assert_eq!(ask(&sense, Kind::Answer, "а который час", choice).as_deref(), Some("other"));
-        assert_eq!(ask(&sense, Kind::Groups, "какая погода завтра", Value::Null).as_deref(), Some("weather"));
-        assert_eq!(ask(&sense, Kind::Groups, "привет", Value::Null), None);
-        let smart = crate::skills::quick_commands::choose_profile("привет", true);
-        assert_eq!(smart, crate::config::ModelProfile::Smart);
-        assert_eq!(ask(&sense, Kind::Profile, "привет", json!({"command": true})).as_deref(), Some("smart"));
-        assert_eq!(ask(&sense, Kind::Profile, "привет", json!({})).as_deref(), Some("fast"));
-        assert_eq!(ask(&sense, Kind::Work, "привет", json!({"device": "kitchen"})), None, "nothing of the works");
         assert_eq!(ask(&sense, Kind::Window, "хватит", Value::Null).as_deref(), Some("close"), "the audio side's kind");
     }
 }

@@ -1,38 +1,41 @@
-# Что умеет колонка — для плагинов
+# What the speaker can do: for plugins
 
-Колонка — Яндекс Станция Лайт 2. Она слушает, говорит голосом Алисы и играет по ссылке (`audio_play`). Всё остальное
-решает шлюз: маршрутизатор, «Мышление», навыки, плагины.
+The speaker is a Yandex Station Lite 2. It listens, speaks in Alice's voice and plays from a link (`audio_play`).
+Everything else is decided by the gateway: the router, “Thinking” («Мышление»), skills, plugins.
 
-## Возможности (маршруты)
+## Capabilities (routes)
 
-Фраза плагина служит одной возможности (`capability`): `radio`, `music`, `tales`, `weather`, `news`, `games`,
-`smart_home`… — тогда действуют её маршрут («наш», Яндекс) и право человека (`use:radio`). Без возможности — общая
-`plugins` (у гостей её нет). Управление колонкой — громкость, плеер, таймеры, будильники, «не беспокоить»,
-Bluetooth, звонки — плагину не отдаётся никогда.
+A plugin's phrase serves one capability (`capability`): `radio`, `music`, `tales`, `weather`, `news`, `games`,
+`smart_home`… Then that capability's route (“ours” or Yandex) and the person's permission (`use:radio`) apply.
+Without a capability, the general `plugins` applies (guests do not have it). Control of the speaker (volume, the
+player, timers, alarms, "do not disturb", Bluetooth, calls) is never given to a plugin.
 
-## Плеер
+## Player
 
-- `play` — очередь: «дальше» и «назад» листают её встроенным навыком, «пауза» и «стоп» — тоже встроенные.
-- `format`: `HLS` для плейлиста `.m3u8`, `MP3` для потока любого другого кодека (как у Яндекса).
-- `type`: `FmRadio` (живое радио, без перемотки), `Track`, `FairyTale`, `AudioBook`.
-- Файл пакета — `path` из `assets/`: колонка берёт его с `/media/packages/<id>/…` шлюза.
-- Файл семьи — `content` (`music/Альбом/1.mp3`, право `content:music` или `content:tales`): колонка берёт его с
-  `/media/…` шлюза. Свой звук приложения — `stream`: шлюз пересылает его с `/stream/…` приложения.
+- `play` is a queue: «дальше» ("next") and «назад» ("back") page through it with a built-in skill; «пауза» ("pause")
+  and «стоп» ("stop") are built in too.
+- `format`: `HLS` for an `.m3u8` playlist, `MP3` for a stream of any other codec (as Yandex does).
+- `type`: `FmRadio` (live radio, no seeking), `Track`, `FairyTale`, `AudioBook`.
+- A package file is a `path` from `assets/`: the speaker takes it from the gateway's `/media/packages/<id>/…`.
+- A family file is `content` (`music/Альбом/1.mp3`, permission `content:music` or `content:tales`): the speaker
+  takes it from the gateway's `/media/…`. The app's own sound is `stream`: the gateway relays it from the app's
+  `/stream/…`.
 
-## Проверено 07.11.2026
+## Checked 07.11.2026
 
-| Что | Итог |
+| What | Result |
 |---|---|
-| «Хит FM», https MP3 | играет |
-| «Студия 21», HLS | играет |
-| «Радио Джаз», http | молчит, ошибки нет |
-| «Радио Джаз», https, main.hostingradio.ru | молчит и по https |
-| «Радио Рекорд», AAC | не играет |
+| «Хит FM», https MP3 | plays |
+| «Студия 21», HLS | plays |
+| «Радио Джаз», http | silent, no error |
+| «Радио Джаз», https, main.hostingradio.ru | silent over https too |
+| «Радио Рекорд», AAC | does not play |
 
-Шлюз записывает ответы колонки в журнал запроса («колонка начала играть», «молчит 5 с») и в журнал плагина
-(`plugin_journal`), а плагину шлёт `player.started`, `player.silent`, `player.failed`.
+The gateway writes the speaker's answers to the request's journal ("the speaker started playing", "silent for 5 s")
+and to the plugin's journal (`plugin_journal`), and sends the plugin `player.started`, `player.silent`,
+`player.failed`.
 
-## Память
+## Memory
 
-Шлюз на колонке: 238 МБ всего, ~137 свободно, свопа нет. Бюджет плагинов — свободное минус 40 МБ запаса, каждый
-включённый плагин занимает свой `budget.memoryMb`. Не помещается — не включится.
+The gateway on the speaker: 238 MB in total, ~137 free, no swap. The plugins' budget is the free memory minus a
+40 MB reserve; each enabled plugin takes its own `budget.memoryMb`. If it does not fit, it will not be enabled.

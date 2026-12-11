@@ -7,11 +7,20 @@
 //! - `trend`: `bars` with labels and at most 12 points, else `line`;
 //! - `file`: the part `file`;
 //! - `buttons`, up to 3 replies;
-//! - `say`, the card's own words for the voice.
+//! - `say`, the card's own words for the voice;
+//! - `parts`: the kit's parts themselves («format 2», docs/architecture/cards.md), checked by the same code as an app's
+//!   card (`bus::cards::check`). No `tap` of an app's function (an agent has none: its replies are format 1's
+//!   `buttons`), and no picture, 3D model or file by name (those come by format 1, taken into the work's folder).
+//!   A part the kit lacks is refused and written as `kit.missing` by the caller (`missing_parts`).
 //!
 //! Pictures and files are named by an `https://` address, or by the built-in agent with a path in the folders DuoWave
 //! shares with it. They are taken into the work's folder (`Media`, agent_media.rs) before the card is kept; what could
 //! not be taken is left out, and the card is shown without it.
+//!
+//! An item with a `link` and no picture, or with one that could not be taken, gets the picture its page names for
+//! itself, as a messenger's link preview (`Source::Page`, link_pictures.rs): `og:image`, `twitter:image`, else the
+//! site's icon, shown small as the item's `mark`. The hand check of 11.12: cards came without pictures unless the
+//! person asked. No model is asked, and no word of the page is read.
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
@@ -39,7 +48,9 @@ const BARS_MAX: usize = 12;
 /// The card in words for the search and the model: at most this many characters.
 const WORDS_MAX: usize = 4000;
 /// The fields of the format, as a refusal names them.
-const FIELDS: &str = "task, say, title, items, numbers, trend, file, buttons";
+const FIELDS: &str = "task, say, title, items, numbers, trend, file, buttons, parts";
+/// Format 2's parts that name a file of the home: they come by format 1, taken into the work's folder.
+const PARTS_BY_FORMAT_1: &[&str] = &["picture", "model3d", "file", "items", "feed"];
 /// Where the built-in agent sees the folders DuoWave shares with it (docs/plans/own-agent/agent-box-checks.md):
 /// `agent_media::MACHINE_HOME` with its slash.
 pub const SHARED_ROOT: &str = "/opt/data/DuoWave/";
@@ -51,6 +62,20 @@ pub enum Source {
     Address(String),
     /// A path in a folder DuoWave shares with the built-in agent (`/opt/data/DuoWave/…`).
     Path(String),
+    /// An item's page, for the picture it names for itself (link_pictures.rs).
+    Page(Page),
+}
+
+/// An item's page as the source of its picture: its own picture first, when it has one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// The item's own picture: the page is looked at only when it could not be taken.
+    pub given: Option<Box<Source>>,
+    /// The item's `link`.
+    pub link: String,
+    /// The links of the card's items with no picture of their own: looked at together, on the first one's turn, so a
+    /// card waits for its slowest page, never for their sum.
+    pub card: Vec<String>,
 }
 
 impl Source {
@@ -58,6 +83,7 @@ impl Source {
     pub fn as_str(&self) -> &str {
         match self {
             Source::Address(address) | Source::Path(address) => address,
+            Source::Page(page) => page.given.as_deref().map_or(&page.link, Source::as_str),
         }
     }
 
@@ -75,13 +101,17 @@ impl Source {
 pub struct Taken {
     pub address: String,
     pub size: Option<u64>,
+    /// The site's own mark (its icon, link_pictures.rs), not a picture of the thing: the item shows it small, as its
+    /// `mark`.
+    pub mark: bool,
 }
 
 /// Takes an agent's pictures and files into its work's folder (agent_media.rs). `own`: the built-in agent, whose
 /// paths in its shared folders are taken too.
 #[async_trait]
 pub trait Media: Send + Sync {
-    /// A picture: copied into the work's folder, so a change of the file does not change the card.
+    /// A picture: copied into the work's folder, so a change of the file does not change the card. A `Source::Page`
+    /// gives the item's own picture, else the one its page names.
     async fn picture(&self, work: &str, from: &Source, own: bool) -> Result<Taken, String>;
     /// A file: copied from an address; a path of the built-in agent's folders stays where it is.
     async fn file(&self, work: &str, from: &Source, own: bool) -> Result<Taken, String>;
@@ -94,7 +124,8 @@ pub struct Shaped {
     pub title: Option<String>,
     /// The parts, without the pictures and the file.
     pub parts: Map<String, Value>,
-    /// The pictures of `items`, by the item's place.
+    /// The pictures of `items`, by the item's place: the ones given, and the pages of the items with a link
+    /// (`Source::Page`).
     pub pictures: Vec<(usize, Source)>,
     /// The file, with its title.
     pub file: Option<(Source, Option<String>)>,
@@ -103,11 +134,12 @@ pub struct Shaped {
 }
 
 impl Shaped {
-    /// A picture taken: the item shows its copy.
+    /// A picture taken: the item shows its copy, as its `picture`, or as its `mark` when it is the site's icon.
     pub fn put_picture(&mut self, item: usize, taken: &Taken) {
         if let Some(Value::Array(items)) = self.parts.get_mut("items") {
             if let Some(Value::Object(item)) = items.get_mut(item) {
-                item.insert("picture".into(), json!({ "address": taken.address }));
+                let field = if taken.mark { "mark" } else { "picture" };
+                item.insert(field.into(), json!({ "address": taken.address }));
             }
         }
     }
@@ -148,7 +180,16 @@ impl Shaped {
         let mut words = vec![title];
         words.extend(self.words);
         let words: String = words.join("\n").chars().take(WORDS_MAX).collect();
-        WorkCard { title: self.title, parts: Value::Object(self.parts), spoken, words, replied: None, at, view: None }
+        WorkCard {
+            title: self.title,
+            parts: Value::Object(self.parts),
+            spoken,
+            words,
+            replied: None,
+            answered: false,
+            at,
+            view: None,
+        }
     }
 }
 
@@ -176,6 +217,7 @@ pub fn of_view(title: &str, view: &str, text: &str, at: u64) -> WorkCard {
         spoken: String::new(),
         words,
         replied: None,
+        answered: false,
         at,
         view: Some(view.to_string()),
     }
@@ -255,18 +297,19 @@ pub fn shape(args: &Map<String, Value>, own: bool) -> Result<Shaped, Vec<String>
                 match list_of(value, "items", ITEMS_MAX) {
                     Ok(items) => {
                         let mut parts = Vec::new();
+                        let mut pictures = Vec::new();
                         for (index, item) in items.iter().enumerate() {
                             match item_of(item, index, own) {
                                 Ok((part, picture, words)) => {
-                                    if let Some(picture) = picture {
-                                        shaped.pictures.push((index, picture));
-                                    }
+                                    let link = part.get("link").and_then(Value::as_str).map(str::to_string);
+                                    pictures.push((index, picture, link));
                                     shaped.words.push(words);
                                     parts.push(part);
                                 }
                                 Err(mut why) => problems.append(&mut why),
                             }
                         }
+                        shaped.pictures = pictures_of(pictures);
                         shaped.parts.insert("items".into(), Value::Array(parts));
                     }
                     Err(why) => problems.push(why),
@@ -301,6 +344,18 @@ pub fn shape(args: &Map<String, Value>, own: bool) -> Result<Shaped, Vec<String>
                     Err(why) => problems.push(why),
                 }
             }
+            "parts" => {
+                shows = true;
+                match parts_of(value) {
+                    Ok(parts) => {
+                        shaped.words.push(crate::bus::cards::speech("", &Value::Object(parts.clone())));
+                        for (part, drawn) in parts {
+                            shaped.parts.entry(part).or_insert(drawn);
+                        }
+                    }
+                    Err(mut why) => problems.append(&mut why),
+                }
+            }
             "buttons" => {
                 shows = true;
                 match list_of(value, "buttons", BUTTONS_MAX) {
@@ -324,12 +379,97 @@ pub fn shape(args: &Map<String, Value>, own: bool) -> Result<Shaped, Vec<String>
         }
     }
     if !shows {
-        problems.push(crate::tr!("нужно хотя бы одно из полей items, numbers, trend, file, buttons"));
+        problems.push(crate::tr!("нужно хотя бы одно из полей items, numbers, trend, file, buttons, parts"));
     }
     if problems.is_empty() {
         Ok(shaped)
     } else {
         Err(problems)
+    }
+}
+
+/// The pictures of the items, by their place: a given one as it is; with a link, the item's page, its own picture
+/// first (`Source::Page`).
+fn pictures_of(items: Vec<(usize, Option<Source>, Option<String>)>) -> Vec<(usize, Source)> {
+    let card: Vec<String> =
+        items.iter().filter(|(_, picture, _)| picture.is_none()).filter_map(|(_, _, link)| link.clone()).collect();
+    items
+        .into_iter()
+        .filter_map(|(index, picture, link)| {
+            let source = match (picture, link) {
+                (given, Some(link)) => Source::Page(Page { given: given.map(Box::new), link, card: card.clone() }),
+                (Some(given), None) => given,
+                (None, None) => return None,
+            };
+            Some((index, source))
+        })
+        .collect()
+}
+
+/// How many things of a card the agent gave nothing to show by: no picture and no link, or only a link to a page several
+/// of them share (a listing, whose picture is the site's, agent_media.rs). Before the pictures are taken: what the
+/// agent gave, not what came.
+pub fn bare(shaped: &Shaped) -> usize {
+    let count = shaped.parts.get("items").and_then(Value::as_array).map_or(0, Vec::len);
+    fn only_link(source: &Source) -> Option<&str> {
+        match source {
+            Source::Page(page) if page.given.is_none() => Some(page.link.as_str()),
+            _ => None,
+        }
+    }
+    let links: Vec<&str> = shaped.pictures.iter().filter_map(|(_, source)| only_link(source)).collect();
+    let shown = shaped
+        .pictures
+        .iter()
+        .filter(|(_, source)| {
+            only_link(source).is_none_or(|link| links.iter().filter(|one| **one == link).count() == 1)
+        })
+        .count();
+    count.saturating_sub(shown)
+}
+
+/// Format 2: the kit's parts as they are, checked by the kit's rules; the problems one line each.
+fn parts_of(value: &Value) -> Result<Map<String, Value>, Vec<String>> {
+    let Some(parts) = value.as_object() else {
+        return Err(vec![crate::tr!("parts — объект деталей набора: {\"big\": \"92,40 ₽\", \"cap\": \"…\"}")]);
+    };
+    let mut problems: Vec<String> = Vec::new();
+    for part in PARTS_BY_FORMAT_1.iter().filter(|part| parts.contains_key(**part)) {
+        problems.push(crate::tr!("parts.{part}: картинки, файлы и вещи — полями формата 1 (items, file)", part = part));
+    }
+    let functions = crate::bus::cards::functions(value);
+    if !functions.is_empty() {
+        problems.push(crate::tr!(
+            "parts: tap здесь не работает ({functions}). Ответы — полем buttons",
+            functions = functions.join(", ")
+        ));
+    }
+    problems.extend(crate::bus::cards::check(value).into_iter().map(|problem| format!("parts: {problem}")));
+    if problems.is_empty() {
+        Ok(parts.clone())
+    } else {
+        Err(problems)
+    }
+}
+
+/// The parts a card's format 2 named and the kit lacks: the caller writes each as `kit.missing`.
+pub fn missing_parts(args: &Map<String, Value>) -> Vec<String> {
+    args.get("parts").map(crate::bus::cards::missing).unwrap_or_default()
+}
+
+/// Each part a card named and the kit lacks, into the event log (rule 4, `kit.missing`): what the kit grows next is
+/// read from there. `from`: whose card — `agent:<id>`, `thinking`, `server:<name>`.
+pub fn note_missing(db: &crate::storage::Db, missing: &[String], from: &str, work: Option<&str>) {
+    use crate::course::{self, kinds, Event, How};
+    for part in missing.iter().take(8) {
+        let mut event =
+            Event::new(course::current().unwrap_or_default(), kinds::KIT_MISSING, course::DUOWAVE, How::Seen)
+                .text(format!("{part}: {from}"))
+                .data(json!({ "part": part, "from": from }));
+        if let Some(work) = work {
+            event = event.work(work.to_string());
+        }
+        db.course().write(event);
     }
 }
 
@@ -396,8 +536,16 @@ fn item_of(item: &Value, index: usize, own: bool) -> Result<(Value, Option<Sourc
                 Ok(None) => {}
                 Err(why) => problems.push(why),
             },
+            // The one taken of the list (docs/plans/projects-board.md, §8); the kit's check counts one.
+            "picked" => match value {
+                Value::Bool(true) => {
+                    part.insert("picked".into(), Value::Bool(true));
+                }
+                Value::Bool(false) | Value::Null => {}
+                _ => problems.push(crate::tr!("{at}: да или нет", at = at("picked"))),
+            },
             other => problems.push(crate::tr!(
-                "{at}: нет поля «{other}». Поля: title, sub, value, picture, link, button",
+                "{at}: нет поля «{other}». Поля: title, sub, value, picture, link, button, picked",
                 at = format!("items[{index}]"),
                 other = other
             )),
@@ -555,11 +703,64 @@ mod tests {
         assert_eq!(items[0]["button"], json!({ "text": "Сеансы", "tap": "reply", "with": { "item": 0 } }));
         assert_eq!(items[1]["button"]["with"], json!({ "item": 1 }), "a button may come as an object with its text");
         assert!(items[0].get("picture").is_none(), "a picture shows only once it is taken");
-        assert_eq!(shaped.pictures, vec![(0, Source::Address("https://example.com/poster.jpg".into()))]);
+        let given = Source::Address("https://example.com/poster.jpg".into());
+        let page = Page { given: Some(Box::new(given)), link: "https://example.com/film/1".into(), card: Vec::new() };
+        assert_eq!(shaped.pictures, vec![(0, Source::Page(page))], "its own picture first, its page if it fails");
+        assert_eq!(shaped.pictures[0].1.as_str(), "https://example.com/poster.jpg");
         assert!(shaped.words.iter().any(|words| words.contains("https://example.com/film/1")), "links for the search");
         let mut shaped = shaped;
-        shaped.put_picture(0, &Taken { address: "files/work/7/poster.jpg".into(), size: None });
+        shaped.put_picture(0, &Taken { address: "files/work/7/poster.jpg".into(), size: None, mark: false });
         assert_eq!(shaped.parts["items"][0]["picture"], json!({ "address": "files/work/7/poster.jpg" }));
+    }
+
+    /// An item with a link and no picture gets its page's (link_pictures.rs); the card's pages go together; a site's
+    /// icon is the item's `mark`, which the kit draws.
+    /// A thing is bare with no picture and no link, or with only a link several things share (a listing).
+    #[test]
+    fn a_thing_with_nothing_of_its_own_to_show_it_by_is_bare() {
+        let card = args(json!({ "task": "t", "items": [
+            { "title": "Свой", "link": "https://site.test/film/1" },
+            { "title": "Картинка", "picture": "https://site.test/p.jpg" },
+            { "title": "Список 1", "link": "https://site.test/list" },
+            { "title": "Список 2", "link": "https://site.test/list" },
+            { "title": "Список и картинка", "link": "https://site.test/list", "picture": "https://site.test/q.jpg" },
+            { "title": "Ничего" }
+        ] }));
+        assert_eq!(bare(&shape(&card, false).unwrap()), 3);
+        assert_eq!(
+            bare(&shape(&args(json!({ "task": "t", "buttons": ["Да", "Нет"] })), false).unwrap()),
+            0,
+            "no things"
+        );
+    }
+
+    #[test]
+    fn a_link_without_a_picture_names_its_page_and_a_sites_icon_is_a_mark() {
+        let card = args(json!({ "task": "t", "items": [
+            { "title": "Чайник", "link": "https://shop.test/kettle" },
+            { "title": "Тостер", "picture": "https://cdn.test/toaster.jpg" },
+            { "title": "Миксер", "link": "https://shop.test/mixer" },
+            { "title": "Плита" }
+        ] }));
+        let mut shaped = shape(&card, false).unwrap();
+        let card = vec!["https://shop.test/kettle".to_string(), "https://shop.test/mixer".to_string()];
+        let page = |link: &str| Source::Page(Page { given: None, link: link.into(), card: card.clone() });
+        assert_eq!(
+            shaped.pictures,
+            vec![
+                (0, page("https://shop.test/kettle")),
+                (1, Source::Address("https://cdn.test/toaster.jpg".into())),
+                (2, page("https://shop.test/mixer")),
+            ],
+            "an item with no link and no picture has none to take"
+        );
+        shaped.put_picture(0, &Taken { address: "files/work/7/kettle.jpg".into(), size: Some(9), mark: false });
+        shaped.put_picture(2, &Taken { address: "files/work/7/icon.png".into(), size: Some(9), mark: true });
+        assert_eq!(shaped.parts["items"][0]["picture"], json!({ "address": "files/work/7/kettle.jpg" }));
+        assert_eq!(shaped.parts["items"][2]["mark"], json!({ "address": "files/work/7/icon.png" }));
+        assert!(shaped.parts["items"][2].get("picture").is_none(), "an icon is no poster");
+        assert!(shaped.parts["items"][1].get("picture").is_none(), "not taken, left out: the card still shows");
+        assert!(crate::bus::cards::check(&Value::Object(shaped.parts)).is_empty());
     }
 
     #[test]
@@ -626,6 +827,27 @@ mod tests {
         let far = shape(&args(json!({ "task": "t", "file": { "path": "/tmp/report.pdf" } })), false).unwrap();
         assert_eq!(far.file.as_ref().map(|(source, _)| source.name()), Some("report.pdf".into()));
         assert!(shape(&args(json!({ "task": "t", "file": { "url": "ftp://x/y" } })), false).is_err());
+    }
+
+    /// docs/plans/landing-chat-tasks.md §4.3: format 2 gives the kit's parts as they are, checked by the kit's rules;
+    /// no tap of an app's function, no picture by name, and a part the kit lacks is refused and named for `kit.missing`.
+    #[test]
+    fn the_kits_parts_come_as_they_are_and_what_needs_an_app_or_a_folder_is_refused() {
+        let card = args(json!({ "task": "dw-1", "say": "Плюс семь.", "parts": {
+            "big": "+7°", "cap": "Москва", "tiles": [{ "label": "Чт", "value": "+9°" }] } }));
+        let shaped = shape(&card, false).unwrap();
+        assert_eq!(shaped.parts["big"], "+7°");
+        assert_eq!(shaped.parts["tiles"][0]["value"], "+9°");
+        assert!(crate::bus::cards::check(&Value::Object(shaped.parts)).is_empty());
+
+        let wrong = args(json!({ "task": "dw-1", "parts": {
+            "big": "1", "buttons": [{ "text": "Ещё", "tap": "more" }], "picture": { "name": "a.jpg" }, "sparkle": 1 } }));
+        let problems = shape(&wrong, false).unwrap_err().join("\n");
+        for named in ["parts.picture", "more", "sparkle"] {
+            assert!(problems.contains(named), "{problems}");
+        }
+        assert_eq!(missing_parts(&wrong), ["sparkle"]);
+        assert!(shape(&args(json!({ "parts": [1] })), false).is_err(), "parts is an object");
     }
 
     #[test]

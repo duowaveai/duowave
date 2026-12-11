@@ -16,18 +16,19 @@
 //! | `finished` | audio | is the thought over, or wait longer? | thought.rs |
 //! | `window` | audio | a phrase in the window: `close` it, or a phrase for Thinking | words.rs, `window.close` |
 //! | `for_us` | audio | is it ours, or the device's own assistant's (said with a station's word)? | the station's words |
-//! | `answer`, `work`, `quick`, `groups`, `profile` | Thinking | — | Thinking's own (thinking/sense.rs) |
-//! | `route` | «Распределитель» | who takes this: the hands, Thinking, an agent, a work's system | the cards' names |
+//! | `answer`, `quick` | Thinking | — | Thinking's own (thinking/sense.rs) |
 //! | `speak` | the outbox's judge | an item rules A let through: `say`, `later`, `merge`, `quiet` | none |
-//! | `shape` | «Распределитель» | what a request to make something becomes: `words`, `card`, `widget`, `desk`, `app`, `service`, `agent` | shape.rs |
-//! | `command` | «Распределитель» | a command no pattern took, in any language: a server command, a panel action, or none | none |
+//! | `agent` | the live lane, the inbox's Picker | the face answers (`self`), on the smart model (`think`), or the home's agent takes it (`agent`) | an agent's name (the caller's) |
 //!
 //! Every question goes to the log (target `sense`): the kind, the answer, the step, the time. The kinds that opt in
-//! (`route`, `speak`, `shape`, `command`) and any kind with a step in shadow go to the journal in the database too (journal.rs).
+//! (`speak`, `agent`) and any kind with a step in shadow go to the journal in the database too (journal.rs).
+//!
+//! The kinds `route`, `shape`, `command`, `work`, `groups` and `profile` are gone with the dispatcher
+//! (docs/plans/agent-first.md, «What goes»): a stored name of one parses to None and is skipped, and the journal's
+//! old rows of them are never read.
 
 pub mod journal;
 pub mod models;
-pub mod shape;
 pub mod thought;
 pub mod words;
 
@@ -49,36 +50,17 @@ pub enum Kind {
     ForUs,
     Window,
     Answer,
-    Work,
     Quick,
-    Groups,
-    Profile,
-    /// «Распределитель»: who takes a request or an event (docs/plans/always-on.md, section 6).
-    Route,
     /// The outbox's judge: whether an item goes now, later, merged or quiet (D8).
     Speak,
-    /// What a request to make something becomes (docs/plans/widgets-apps.md, §4).
-    Shape,
-    /// A command no pattern took, in any language: a server command with its name, a panel action, or none
-    /// (docs/plans/widgets-apps.md, §4, «Commands in any language»).
-    Command,
+    /// «Сам или агенту» (docs/plans/agent-first.md, §2): the face answers on the fast model, on the smart one, or the
+    /// home's agent takes the task.
+    Agent,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
-        Kind::Finished,
-        Kind::ForUs,
-        Kind::Window,
-        Kind::Answer,
-        Kind::Work,
-        Kind::Quick,
-        Kind::Groups,
-        Kind::Profile,
-        Kind::Route,
-        Kind::Speak,
-        Kind::Shape,
-        Kind::Command,
-    ];
+    pub const ALL: [Kind; 7] =
+        [Kind::Finished, Kind::ForUs, Kind::Window, Kind::Answer, Kind::Quick, Kind::Speak, Kind::Agent];
 
     /// Its name, as the settings, the line and the journal write it.
     pub fn as_str(self) -> &'static str {
@@ -87,35 +69,34 @@ impl Kind {
             Kind::ForUs => "for_us",
             Kind::Window => "window",
             Kind::Answer => "answer",
-            Kind::Work => "work",
             Kind::Quick => "quick",
-            Kind::Groups => "groups",
-            Kind::Profile => "profile",
-            Kind::Route => "route",
             Kind::Speak => "speak",
-            Kind::Shape => "shape",
-            Kind::Command => "command",
+            Kind::Agent => "agent",
         }
     }
 
+    /// A kind by its name; a removed kind's name (`route`, `shape`, …) or any other — None.
     pub fn parse(name: &str) -> Option<Kind> {
         Kind::ALL.into_iter().find(|kind| kind.as_str() == name)
     }
 
     /// It writes every answer to the journal in the database, not only when a step of it is in shadow.
     pub fn journals(self) -> bool {
-        matches!(self, Kind::Route | Kind::Speak | Kind::Shape | Kind::Command)
+        matches!(self, Kind::Speak | Kind::Agent)
     }
 
     /// Its own options, when a question gives none.
     pub fn options(self) -> &'static [&'static str] {
         match self {
             Kind::Speak => &["say", "later", "merge", "quiet"],
-            Kind::Shape => &shape::SHAPES,
+            Kind::Agent => &AGENT,
             _ => &[],
         }
     }
 }
+
+/// The answers of `agent`: the face on the fast model, the face on the smart model, the home's agent.
+pub const AGENT: [&str; 3] = ["self", "think", "agent"];
 
 /// What the question is asked about: a piece's place in its thought, the words that belong to another assistant.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -125,8 +106,8 @@ pub struct State {
     /// The words of the home's stations (their «Алиса» and the words of their activator apps): a phrase that begins
     /// with one is theirs (`for_us`).
     pub others: Vec<String>,
-    /// The state of Thinking's kinds (`answer`, `work`, `quick`, `groups`, `profile`): the question open, the works in
-    /// focus, the groups, the hands of the place — as the steps that read it agree. The words step does not.
+    /// The state of Thinking's kinds (`answer`, `quick`): the question open, the hands of the place — as the steps
+    /// that read it agree. The words step does not.
     pub data: serde_json::Value,
 }
 
@@ -145,6 +126,9 @@ pub struct Question {
     /// What it is about, as the journal keeps it (`ref`): an inbox batch, an outbox item, a thread. What the policy
     /// did with the answer and what the person did next are written to its row by it.
     pub about: Option<String>,
+    /// The device a phrase was said on: the record ties the answer to what was done there next (stage 7 of
+    /// docs/plans/agent-first-decisions.md). None for what is not a phrase.
+    pub device: Option<String>,
 }
 
 impl Question {
@@ -157,6 +141,7 @@ impl Question {
             options: Vec::new(),
             deadline_ms: None,
             about: None,
+            device: None,
         }
     }
 
@@ -220,6 +205,13 @@ impl Answer {
             None => self.p.iter().map(|(_, p)| *p).reduce(f32::max),
         }
     }
+
+    /// The option the numbers favour: the pick, else the one with the highest p (an answer that did not stand).
+    pub fn lean(&self) -> Option<&str> {
+        self.pick
+            .as_deref()
+            .or_else(|| self.p.iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(option, _)| option.as_str()))
+    }
 }
 
 /// One step of the cascade: it answers the kinds it knows, or passes (None).
@@ -270,7 +262,6 @@ impl Step for WordsStep {
                 });
                 WordsStep::sure(if theirs { "station" } else { "us" })
             }
-            Kind::Shape => shape::rules(question, words),
             _ => None,
         }
     }
@@ -379,7 +370,7 @@ static SET: std::sync::OnceLock<Arc<Sense>> = std::sync::OnceLock::new();
 
 /// The home's «Чутьё» as the gateway builds it, once at its start: its steps with the ones from above (Thinking's
 /// kinds by the talk layer's rules, the model steps) and its journal. The parts the gateway builds that ask it
-/// (the outbox's judge, «Распределитель») are given the same one. False — it was set already.
+/// (the outbox's judge) are given the same one. False — it was set already.
 pub fn set_home(sense: Arc<Sense>) -> bool {
     SET.set(sense).is_ok()
 }
@@ -400,23 +391,19 @@ mod tests {
         assert_eq!((thought.end, thought.wait_ms), (End::Hanging, thought::HANGING_MS));
         assert_eq!(sense.window("Хватит.", Some("ru")), Window::Close);
         assert_eq!(sense.window("и ещё кнопку", Some("ru")), Window::Phrase);
-        let answer = sense.ask(&Question::new(Kind::Groups, "что у меня завтра"));
-        assert_eq!((answer.pick, answer.by), (None, By::Words), "Thinking's kinds have no step yet");
+        let answer = sense.ask(&Question::new(Kind::Quick, "что у меня завтра"));
+        assert_eq!((answer.pick, answer.by), (None, By::Words), "Thinking's kinds have no step here");
     }
 
     #[test]
-    fn shape_and_command_are_kinds_that_journal_and_shape_has_seven_options() {
-        assert_eq!(Kind::parse("shape"), Some(Kind::Shape));
-        assert_eq!(Kind::parse("command"), Some(Kind::Command));
-        assert!(Kind::Shape.journals() && Kind::Command.journals() && !Kind::Finished.journals());
-        assert_eq!(Kind::Shape.options().len(), 7);
-        assert!(!Kind::Shape.options().contains(&"window"), "a window is an app's, never a value");
-        let mut question = Question::new(Kind::Shape, "сделай стол для кофейни");
-        question.lang = Some("ru".into());
-        question.state.data = serde_json::json!({ "builder": true });
-        let answer = home().ask(&question);
-        assert_eq!(answer.pick, None, "make-like: the words pass it to the model steps");
-        assert_eq!(home().ask(&Question::new(Kind::Command, "öffne den Schreibtisch")).pick, None);
+    fn a_removed_kind_s_name_parses_to_none() {
+        for name in ["route", "shape", "command", "work", "groups", "profile", "nonsense"] {
+            assert_eq!(Kind::parse(name), None, "{name}");
+        }
+        for kind in Kind::ALL {
+            assert_eq!(Kind::parse(kind.as_str()), Some(kind));
+        }
+        assert!(Kind::Speak.journals() && Kind::Agent.journals() && !Kind::Finished.journals());
     }
 
     #[test]

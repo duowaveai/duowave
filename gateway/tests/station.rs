@@ -1436,6 +1436,17 @@ async fn sets_our_own_timer_the_timer_in_field_15_of_timer_set_directive_and_the
     assert!(directives[0].get("payload").is_none());
     station.wait_for(speak_of("voice-23"), 8000).await;
     assert_eq!(env.yandex.tts().last().unwrap(), "Хорошо. 1 минута. Отсчёт пошёл.");
+    // The station keeps and rings it, not the gateway (stage 6 of docs/plans/agent-first-decisions.md: the gateway
+    // keeps the computer's own only); its set is in the course all the same.
+    let kept = env.gateway.app.skills.timers.views("computer", None, duowave::utils::time::now_ms());
+    assert!(kept.is_empty(), "{kept:?}");
+    duowave::course::flush(&env.gateway.app.db);
+    let filter = duowave::course::Filter { kinds: vec!["timer.set".into()], ..duowave::course::Filter::default() };
+    let set = duowave::course::read(&env.gateway.app.db, &filter).unwrap();
+    assert_eq!(set.len(), 1, "{set:?}");
+    let data = set[0].event.data.clone().unwrap_or_default();
+    assert_eq!((data["kept"].clone(), data["seconds"].clone()), (json!(false), json!(60)), "{data}");
+    assert_ne!(data["device"], "computer");
     station.close();
 }
 
@@ -2384,33 +2395,28 @@ async fn takes_a_station_whose_socket_a_mode_switch_closed_for_one_on_its_way_ba
     assert_eq!(summaries(&env, "disconnected").await, vec!["code=1000 reason=mode switch".to_string()]);
 }
 
-/// docs/plans/audio-interface.md, episodes A and C by the station: a wish in one's own words — no «сделай виджет» —
-/// is read by the brain's model (the talk's reader: it names a widget) and starts one work; the station hears the
-/// gateway's ready phrase; when the agent is done the station says «Готово» by itself, and «да» said without the wake
-/// word puts the thing on the desk.
+/// docs/plans/audio-interface.md, episodes A and C by the station, agent-first (stage 3 of
+/// docs/plans/agent-first-decisions.md): a wish in one's own words — no «сделай виджет» — the face gives to the home's
+/// agent (`work_start`); the station hears the hand-over phrase; the agent builds the widget at the bench with its task, one work and
+/// one draft; when its draft is checked the station says «Готово» by itself, and «да» said without the wake word puts
+/// the thing on the desk.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_wish_in_ones_own_words_to_the_station_is_one_work_and_its_yes_puts_it_on_the_desk() {
     let env = env().await;
-    let agent =
-        |request: &Value| request["messages"][0]["content"].as_str().unwrap_or_default().starts_with("# Мастерская");
     env.llm.set_responder(move |request| {
-        if agent(request) {
-            return Some(fakes::agent_made(request, "Сделано: слова дня."));
+        if fakes::by_simple_agent(request) {
+            return Some(fakes::agent_built(request, "widget", "Испанский", "Сделано: слова дня."));
         }
         if fakes::reads(request) {
-            let wish = request["messages"].to_string().contains("испанский");
-            return Some(fakes::read_as(if wish {
-                json!({ "act": "new", "text": "я учу испанский; слова дня", "title": "Испанский" })
-            } else {
-                json!({ "act": "talk" })
-            }));
+            return Some(fakes::read_as(json!({ "act": "talk" })));
         }
+        // The face gives the wish to the home's agent, in the person's words.
         let asked = request["messages"].to_string();
         let tools = request["tools"].to_string();
         let answered =
             request["messages"].as_array().is_some_and(|messages| messages.iter().any(|m| m["role"] == "tool"));
         (asked.contains("испанский") && tools.contains("work_start") && !answered).then(|| {
-            fakes::Scripted::call("work_start", json!({ "brief": "я учу испанский; слова дня", "title": "Испанский" }))
+            fakes::Scripted::call("work_start", json!({ "brief": "Я учу испанский. Дай мне виджет со словами дня" }))
         })
     });
     let station = env.station(STATION_HEADERS).await;
@@ -2419,20 +2425,9 @@ async fn a_wish_in_ones_own_words_to_the_station_is_one_work_and_its_yes_puts_it
     station.text_input("works-1", "req-works-1", json!({ "type": "text_input", "text": wish }));
     station.wait_for(response_to("req-works-1"), 8000).await;
     let trip = finished_trip(&env, wish).await;
-    assert_eq!(
-        trip["answer"], "Делаю: испанский. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?",
-        "{trip}"
-    );
-    let brain = env.llm.requests().into_iter().filter(|request| !agent(request)).count();
-    assert_eq!(brain, 1, "the ready phrase is said as it is: the model is asked once");
+    assert_eq!(trip["answer"], "Передаю агенту.", "{trip}");
 
-    let works = env.get("/api/v1/works").await;
-    let works = works.as_array().unwrap();
-    assert_eq!(works.len(), 1, "{works:?}");
-    assert_ne!(works[0]["origin"]["device"], "computer", "the station's work");
-    let draft = works[0]["target"].as_str().unwrap().to_string();
-
-    // The station says «Готово» by itself, as the answer to our push.
+    // The station says «Готово» by itself, as the answer to our push: the draft's line and its question.
     until(10_000, "our push", || !lock(&station.pushes).is_empty()).await;
     let push = lock(&station.pushes)[0].clone();
     let callback = format!("callback-{}", push["id"].as_str().unwrap());
@@ -2446,6 +2441,12 @@ async fn a_wish_in_ones_own_words_to_the_station_is_one_work_and_its_yes_puts_it
         at(&ready, "event.aliceResponse.voiceResponse.outputSpeech.text"),
         "Испанский: готово. На стол или примерить?"
     );
+    let works = env.get("/api/v1/works").await;
+    let works = works.as_array().unwrap();
+    assert_eq!(works.len(), 1, "{works:?}");
+    assert_ne!(works[0]["origin"]["device"], "computer", "the station's work");
+    let draft = works[0]["made"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(env.gateway.app.workshop.drafts().len(), 1, "one draft");
 
     // «да» without the wake word: on the desk.
     station.text_input("works-2", "req-works-2", json!({ "type": "text_input", "text": "да" }));

@@ -320,6 +320,7 @@ impl Place {
             Err(error) => return Some(ToolOutcome::error(format!("error: {error}"))),
         };
         commands(&self.out, device, &outcome.commands);
+        crate::skills::skill::show_card(device, outcome.card.clone());
         if let Some(continuation) = &outcome.continuation {
             let capability = continuation.capability.as_str();
             self.dialogs.follow(&self.phrase.place.device, capability, continuation.ttl_ms);
@@ -375,11 +376,11 @@ impl Place {
                     &self.phrase.place.device,
                     PendingHand { device, hand: hand.hand.clone(), args, since: Instant::now() },
                 );
-                return ToolOutcome::from(words.hands.ask_first.clone());
+                return ToolOutcome::refused(words.hands.ask_first.clone());
             }
             return match self.skill(&device, &intent).await {
                 Some(outcome) => outcome,
-                None => ToolOutcome::from(words.hands.no_device.clone()),
+                None => ToolOutcome::refused(words.hands.no_device.clone()),
             };
         }
         if hand.risky {
@@ -387,7 +388,7 @@ impl Place {
                 &self.phrase.place.device,
                 PendingHand { device, hand: hand.hand.clone(), args: Value::Object(args), since: Instant::now() },
             );
-            return ToolOutcome::from(words.hands.ask_first.clone());
+            return ToolOutcome::refused(words.hands.ask_first.clone());
         }
         let done = self.send(&device, &hand.hand, Value::Object(args)).await;
         outcome_of(&done, words)
@@ -537,6 +538,25 @@ pub fn quick(ctx: &Ctx<'_>) -> Option<Quick> {
     Some(Quick { skill, intent, device })
 }
 
+/// «Стоп», «хватит» while a timer the gateway keeps rings on the phrase's device (the computer's; stage 6 of
+/// docs/plans/agent-first-decisions.md): its stop, by the words and the router a station's ringing timer takes
+/// (`while_ringing`), before any other step — the computer has no quick rules of its own (D6). None — nothing of the
+/// kind rings there, or the phrase is not a stop.
+pub fn ringing_stop(ctx: &Ctx<'_>) -> Option<Quick> {
+    let device = &ctx.phrase.place.device;
+    let now = crate::utils::time::now_ms();
+    if !crate::skills::own::timers_skill::kept(device) || ctx.parts.skills.timers.ringing(device, None, now).is_empty()
+    {
+        return None;
+    }
+    let Decision::Intent { intent, resolution: Resolution::Own(skill), .. } = decided(ctx) else { return None };
+    (intent.capability == CapabilityName::Timers && intent.action == "stop").then(|| Quick {
+        skill,
+        intent,
+        device: device.clone(),
+    })
+}
+
 /// The question a station's own listening opens (a game's next move): the talk layer's name for it.
 pub const STATION_LISTENS: &str = crate::talk::thinking::STATION_LISTENS;
 
@@ -629,7 +649,9 @@ pub async fn skill_turn(
         kept,
         on_spoken,
         to_yandex,
+        card,
     } = outcome;
+    crate::skills::skill::show_card(&quick.device, card);
     // Nothing of ours after all: the device's assistant takes it where it can; where it cannot, our words are said.
     if to_yandex && phrase.hands.iter().any(|group| group == ASSISTANT) {
         out.send(What::Handoff { capability: Some(quick.intent.capability.as_str().to_string()), text: None });

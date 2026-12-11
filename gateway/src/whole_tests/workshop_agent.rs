@@ -8,8 +8,8 @@ use crate::plugins::workshop::agent::*;
 
 #[test]
 fn gives_the_agent_its_skill_and_every_tool_a_draft_or_none() {
-    assert!(skill_text().starts_with("# Мастерская"), "the front matter is left out");
-    assert!(AUTHORING.contains("## Host API 2") && STATION.contains("Проверено 07.11.2026"));
+    assert!(skill_text().starts_with("# The Workshop"), "the front matter is left out");
+    assert!(AUTHORING.contains("## Host API 2") && STATION.contains("Checked 07.11.2026"));
     let bound = tools(false);
     assert!(bound
         .iter()

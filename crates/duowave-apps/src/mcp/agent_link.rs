@@ -8,9 +8,11 @@
 //!   migration. At the start every connection is bound, so the agent is in «Работы» before it first calls home.
 //! - The check reads `/v1/models`. With no list there, a chat with no messages (no turn runs) tells the door, the key and
 //!   a door that is off apart.
-//! - A task is a work `dw-<id>` of the agent's line (home_line.rs). Its stream is read in the background; a step is
-//!   the newest of its last whole sentence and the tool Hermes says is at work, one in 15 s at most. Its end is the
-//!   answer: a summary said aloud by the works, the whole of it in «Работы», and a line on the phone.
+//! - A task is a work `dw-<id>` of the agent's line (home_line.rs). Its stream is read in the background; the work's
+//!   line is the agent's own words, its newest whole sentence, one in 15 s at most. The tool Hermes says is at work
+//!   (its label is often the command line, «bash: python3 -c …») goes into the work's steps alone, never on its line
+//!   (the hand check of 11.12, finding 20). Its end is the answer: a summary said aloud by the works, the whole of it
+//!   in «Работы», and a line on the phone.
 //! - Words on the way wait for the end of the turn; words after the end are a new work with the earlier talk
 //!   (`Start::after`). «Стоп» closes the stream: both agents stop a run whose client left.
 //! - Hermes's `approval.request` is the work's question, allowed only by a tap. Hermes keeps its stream alive, so 15
@@ -25,19 +27,20 @@ use std::time::{Duration, Instant};
 use async_trait::async_trait;
 use axum::extract::{DefaultBodyLimit, Path};
 use axum::http::StatusCode;
-use axum::routing::{delete, get, post};
+use axum::routing::{delete, get, post, put};
 use axum::Router;
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tokio_util::sync::CancellationToken;
 
-use super::home_line::{AgentLine, HomeLine, Notify, OURS, PATH as HOME_PATH};
+use super::home_line::{AgentLine, Harness, HomeLine, Notify, AGENT_CALL, OURS, PATH as HOME_PATH};
 use crate::access::AccessService;
 use crate::core::events::Actor;
 use crate::core::identity::permissions::{
-    AGENT_ASK, AGENT_BUILD, AGENT_DESK, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY, AGENT_SERVERS,
-    AGENT_TIMERS, CONNECTORS_MANAGE, USERS_MANAGE,
+    AGENT_APPS, AGENT_ASK, AGENT_BUILD, AGENT_DESK, AGENT_HOME, AGENT_MEMORY, AGENT_MODEL, AGENT_NOTIFY, AGENT_SAY,
+    AGENT_SCREEN, AGENT_SEARCH, AGENT_SERVERS, AGENT_SKILLS, AGENT_THREADS, AGENT_TIMERS, AGENT_WORKS,
+    CONNECTORS_MANAGE, USERS_MANAGE,
 };
 use crate::core::settings::{SettingDefinition, SettingScope};
 use crate::platform::http::{created, ok, ApiError, ApiResult, Body, Caller, Provides, RouteState, Uses};
@@ -67,6 +70,12 @@ pub trait OwnRules: Send + Sync {
     /// Hermes asks to allow a command: allowed (`Some(true)`) or refused (`Some(false)`) without the person; None — the
     /// person is asked, as before the rights.
     fn approval(&self) -> Option<bool>;
+    /// A step that sends, books, orders, pays or publishes, by the person's right for it alone: allowed without asking
+    /// (`Some(true)`), closed (`Some(false)`: no question lifts it), or asked first (None). The task line says it
+    /// (`ask_first`); a command's approval is `approval`'s. As the approvals by default.
+    fn sending(&self) -> Option<bool> {
+        self.approval()
+    }
     /// Words the task's note adds for the agent: what it may not do. None — the note as before.
     fn note(&self) -> Option<String>;
     /// The task as the agent's machine reads it: the places of the chat's files where the machine sees them
@@ -84,6 +93,8 @@ const CHECK_TIME: Duration = Duration::from_secs(10);
 /// How long the last check of the agent's door says whether it is there (`present`): older, it is checked again in the
 /// background, and the last word holds meanwhile.
 const PRESENT_FOR: Duration = Duration::from_secs(60);
+/// A check this fresh stands for a task's start; an older one is asked again first.
+const CHECKED_NOW: Duration = Duration::from_secs(5);
 /// A step at most this often.
 const STEP_EVERY: Duration = Duration::from_secs(15);
 /// The most of a step, in characters.
@@ -119,12 +130,48 @@ const OWN_GRANTS: [&str; 9] = [
     AGENT_BUILD,
 ];
 
-/// The grants a connection's key gets.
-fn grants_of(own: bool) -> &'static [&'static str] {
+/// The simple agent's (docs/plans/agent-first.md, §5): every agent grant, the bench's too.
+const SIMPLE_GRANTS: [&str; 16] = [
+    AGENT_SAY,
+    AGENT_ASK,
+    AGENT_NOTIFY,
+    AGENT_DESK,
+    AGENT_MODEL,
+    AGENT_SERVERS,
+    AGENT_TIMERS,
+    AGENT_MEMORY,
+    AGENT_BUILD,
+    AGENT_HOME,
+    AGENT_APPS,
+    AGENT_SCREEN,
+    AGENT_WORKS,
+    AGENT_THREADS,
+    AGENT_SEARCH,
+    AGENT_SKILLS,
+];
+
+/// What an agent in «Кто берёт задачи» gets on top (docs/plans/agent-first.md, §4): it starts apps, puts widgets,
+/// opens places and works. Keys and passwords stay in the home.
+const TAKING_GRANTS: [&str; 7] =
+    [AGENT_HOME, AGENT_APPS, AGENT_SCREEN, AGENT_WORKS, AGENT_THREADS, AGENT_SEARCH, AGENT_SKILLS];
+
+/// The grants a connection's key gets: the built-in agent's take tasks from the start.
+fn grants_of(own: bool) -> Vec<&'static str> {
     if own {
-        &OWN_GRANTS
+        OWN_GRANTS.iter().chain(&TAKING_GRANTS).copied().collect()
     } else {
-        &GRANTS
+        GRANTS.to_vec()
+    }
+}
+
+/// The grants a kept connection's key should have.
+fn grants_for(link: &AgentLink) -> Vec<&'static str> {
+    if link.kind == AgentKind::Simple {
+        SIMPLE_GRANTS.to_vec()
+    } else if link.takes && !link.own {
+        GRANTS.iter().chain(&TAKING_GRANTS).copied().collect()
+    } else {
+        grants_of(link.own)
     }
 }
 
@@ -139,6 +186,8 @@ pub enum AgentKind {
     Hermes,
     Openclaw,
     Other,
+    /// The simple agent, built into the hub (src/agents/simple.rs).
+    Simple,
 }
 
 impl AgentKind {
@@ -148,6 +197,7 @@ impl AgentKind {
             AgentKind::Hermes => "Hermes".into(),
             AgentKind::Openclaw => "OpenClaw".into(),
             AgentKind::Other => crate::tr!("Другой агент"),
+            AgentKind::Simple => crate::tr!("Простой агент"),
         }
     }
 
@@ -157,6 +207,7 @@ impl AgentKind {
             AgentKind::Hermes => &["Гермес", "Хермес"],
             AgentKind::Openclaw => &["Опен клоу", "Опенклоу", "Open Claw"],
             AgentKind::Other => &["агент"],
+            AgentKind::Simple => &["простой агент", "simple agent"],
         };
         names.iter().map(|name| name.to_string()).collect()
     }
@@ -180,9 +231,31 @@ pub struct AgentLink {
     /// «Агент» («Agent»), whatever answers inside (the owner, 30.11). One connected by hand keeps its own name.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub own: bool,
+    /// «Брать задачи» (docs/plans/agent-first.md, §4): an agent linked by its address is in «Кто берёт задачи», with
+    /// every agent grant. The built-in agent and the simple agent always are.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes: bool,
 }
 
 impl AgentLink {
+    /// In «Кто берёт задачи».
+    pub fn takes_tasks(&self) -> bool {
+        self.own || self.takes || self.kind == AgentKind::Simple
+    }
+
+    /// How long its harness lets one call of the home line run: the built-in agent's harness is DuoWave's to set, and it
+    /// sets `AGENT_CALL` there (crates/duowave-pc/src/own_agent/config.rs); the simple agent calls the line inside the
+    /// hub; an agent connected by hand says nothing of its own, and DuoWave does not guess it.
+    pub fn harness(&self) -> Harness {
+        if self.own {
+            Harness::Known(AGENT_CALL)
+        } else if self.kind == AgentKind::Simple {
+            Harness::Hub
+        } else {
+            Harness::Unknown
+        }
+    }
+
     /// Its system's id.
     pub fn system(&self) -> String {
         format!("agent-{}", self.id)
@@ -191,6 +264,10 @@ impl AgentLink {
     /// As people know it: DuoWave's own agent by the name of its kind in the interface's language, said «агент» or
     /// «agent» in either; another as it was connected.
     fn shown(mut self) -> AgentLink {
+        if self.kind == AgentKind::Simple {
+            self.title = crate::tr!("Простой агент");
+            self.names = AgentKind::Simple.names();
+        }
         if self.own {
             self.title = crate::tr!("Агент");
             self.names = ["агент", "agent"].iter().map(|name| name.to_string()).collect();
@@ -215,6 +292,12 @@ pub struct LinkView {
     pub created_at: String,
     /// DuoWave's own agent: «Поручить агенту…», no address to show.
     pub own: bool,
+    /// The tools it calls with no «Разрешить?»: «Всегда можно» (docs/plans/agent-first.md, §7), by their kept keys.
+    pub always: Vec<String>,
+    /// The same as the window shows them: the action and whose it is, in the maker's words.
+    pub always_shown: Vec<super::home_line::AlwaysShown>,
+    /// In «Кто берёт задачи» (docs/plans/agent-first.md, §4).
+    pub takes: bool,
 }
 
 impl From<&AgentLink> for LinkView {
@@ -230,6 +313,9 @@ impl From<&AgentLink> for LinkView {
             home: in_home(&link.address),
             created_at: link.created_at.clone(),
             own: link.own,
+            takes: link.takes_tasks(),
+            always: Vec::new(),
+            always_shown: Vec::new(),
         }
     }
 }
@@ -424,18 +510,172 @@ pub async fn check(client: &reqwest::Client, address: &str, key: &str) -> Result
     }
 }
 
+/// What the work tells the agent beside its words (stage 2 of docs/plans/agent-first-decisions.md): the language to
+/// answer in, the time it was asked for, where to show the result, the folder named.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Asked {
+    language: Option<String>,
+    due_at: Option<u64>,
+    show: Option<String>,
+    folder: Option<String>,
+    /// The plan of the work it goes on (docs/plans/projects-board.md, §2).
+    plan: Option<String>,
+    /// The project the work is in: its title, and its folder where the agent's machine sees it — None when the machine
+    /// does not share the home's projects (the hand check of 11.12, finding 29).
+    project: Option<(String, Option<String>)>,
+    /// The ended task whose talk this one goes on (`Start::after`): this is a task of its own, with its own id.
+    after: Option<String>,
+}
+
+impl Asked {
+    fn of(start: &Start) -> Asked {
+        Asked {
+            language: start.language.clone(),
+            due_at: start.due_at,
+            show: start.show.clone(),
+            folder: start.folder.clone(),
+            plan: start.plan.clone(),
+            project: None,
+            after: start.after.clone(),
+        }
+    }
+
+    /// The same, with the project at the agent's own place: the built-in agent's machine shares the home folder's
+    /// `Projects` (`agent_media::SHARED_FOLDERS`), so a project's folder is there by its name.
+    fn of_on(start: &Start, shares_projects: bool) -> Asked {
+        let project = start.project.as_ref().map(|project| {
+            let place = project.folder.as_deref().filter(|_| shares_projects).map(|folder| {
+                format!("{}/{}/{folder}", super::agent_media::MACHINE_HOME, crate::bus::providers::files::PROJECTS)
+            });
+            (project.title.clone(), place)
+        });
+        Asked { project, ..Asked::of(start) }
+    }
+}
+
 /// The line for the agent with each task, in English: the work's id, that DuoWave says the answer itself, and how the
 /// agent's own steps, questions and cards about it reach the same work (docs/plans/own-agent/result-cards.md,
-/// «Teaching the agent»: Hermes never shows its model an MCP server's `instructions`, so the rules ride here).
-fn note_for(work: &str) -> String {
-    format!(
+/// «Teaching the agent»: Hermes never shows its model an MCP server's `instructions`, so the rules ride here). Then the
+/// work's own lines: its language named in English, its time, where to show it, its folder (finding 29 of the hand
+/// check of 09.12: no line said which language to answer in, and the agent took Russian from its rules). Last, its web
+/// tools (finding 21: an answer from memory passed for fresh facts): those DuoWave gives it, named, or none — it says it
+/// answers from memory; an agent whose own tools DuoWave does not see (`web` None) is told to look things up with
+/// whatever it has, and to say it answers from memory only when nothing it has reaches the web.
+fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>) -> String {
+    let desk = asked.show.as_deref() == Some("desk");
+    let no_desk = if desk { "" } else { ", and do not call desk_card for this task" };
+    let mut note = format!(
         "DuoWave, the voice hub of this home, gives you this task. Its id in DuoWave is {work}. DuoWave shows your \
          answer and says a short result aloud by itself, so answer as you would in a chat, and begin your final answer \
          with its result in one or two short sentences: those are said aloud. If you have DuoWave's tools: report \
-         steps with task_step and ask the person with ask_yes_no, both with task \"{work}\", and do not call \
-         desk_card for this task. When the result is things, numbers or a file, show it with DuoWave's show_card for \
-         this task before your final answer. When the person must choose before you go on, use DuoWave's ask_choice."
-    )
+         steps with task_step and ask the person with ask_yes_no, both with task \"{work}\"{no_desk}. When the result \
+         is things, numbers or a file, show it with DuoWave's show_card for this task before your final answer. When \
+         the person must choose before you go on, use DuoWave's ask_choice. After a step that sends, pays or books, tell \
+         what came of it with task_step's outcome. A task of three steps or more: call task_plan first with its steps, \
+         and again when a step ends."
+    );
+    // A follow-up goes on with the talk of a task that ended, whose id the agent saw there (and a harness that keeps
+    // its session saw its calls): that id takes no more calls (the re-check of 11.12, N41: the agent showed its card
+    // for the ended task, was refused, and answered «the card is no longer shown» in place of the answer).
+    if let Some(after) = asked.after.as_deref().filter(|after| *after != work) {
+        note.push_str(&format!(
+            " This task goes on with the talk of the task {after}, which has ended: it is a new task of its own. Call \
+             DuoWave's tools with {work}, never {after}; a card the person wants now is shown again for {work}."
+        ));
+    }
+    if let Some(plan) = asked.plan.as_deref().filter(|plan| !plan.trim().is_empty()) {
+        note.push(' ');
+        note.push_str(plan);
+    }
+    if let Some(language) = asked.language.as_deref().filter(|language| !language.trim().is_empty()) {
+        let name = crate::locale::english_name(language);
+        // The words it writes while it works are seen too: its newest sentence is the work's line (finding 20), and
+        // an agent that took them for its own thinking wrote them in English (the re-check of 11.12, N39).
+        note.push_str(&format!(
+            " Answer, and write everything people see (cards, widgets, files, messages), in {name} — your steps and \
+             plan too, and the words you write while you work: DuoWave shows your newest sentence as the task's line."
+        ));
+    }
+    if let Some(due_at) = asked.due_at {
+        let zone = crate::talk::due::zone();
+        let at = crate::talk::due::clock_of(due_at, zone);
+        if due_at > now + crate::talk::due::SLACK_MS {
+            let now = crate::talk::due::clock_of(now, zone);
+            note.push_str(&format!(
+                " The person asked for this at {at} ({zone}); it is {now} now. Set follow_up for {at} and do the task \
+                 then, not now.",
+                zone = zone.name()
+            ));
+        } else {
+            note.push_str(&format!(
+                " The person asked for this at {at} ({zone}); that time has come: do it now, and set no timer for it.",
+                zone = zone.name()
+            ));
+        }
+    }
+    match asked.show.as_deref() {
+        Some("chat") => note.push_str(" Show the result in the chat, with show_card."),
+        Some("desk") => note.push_str(" The person wants the result on the desk: put it there with desk_card."),
+        Some("speaker") => note.push_str(
+            " The result is said aloud on the speaker: make the first sentences of your answer the whole result, \
+             plain, with no tables or links.",
+        ),
+        _ => {}
+    }
+    match &asked.project {
+        Some((title, Some(place))) => note.push_str(&format!(
+            " This task is in the project «{title}»: «the project» and «its folder» mean this one, no other. Its folder \
+             is {place}: write the files the task makes there, not in a folder of your own."
+        )),
+        Some((title, None)) => note.push_str(&format!(
+            " This task is in the project «{title}»: «the project» means this one, no other. Its folder is not on your \
+             machine: give a file the task makes with show_card, and DuoWave keeps it in the project's folder."
+        )),
+        None => {}
+    }
+    if let Some(folder) = asked.folder.as_deref() {
+        note.push_str(&format!(" The person named the folder «{folder}»: do the task in it."));
+    }
+    match web {
+        // DuoWave does not see what this agent has (its own machine, terminal, browser): nothing here may say it has no
+        // web (the re-check of 11.12, N37: «if you have no web search tool, say so» read as «you have none», and the
+        // built-in agent, whose terminal reaches the web, gave up a booking without one search).
+        None => note.push_str(
+            " Look up what the task needs from the internet with whatever you have — a search tool, your terminal \
+             (curl, a script), a browser — before you say it cannot be done. Only when nothing you have reaches the \
+             web, say in your answer that you answer from memory and the facts may be out of date.",
+        ),
+        Some([]) => note.push_str(
+            " You have no web search tool: when the task needs facts from the internet, say in your answer that you \
+             answer from memory and the facts may be out of date.",
+        ),
+        Some(tools) => {
+            note.push_str(&format!(" Your web tools: {}; use them for fresh facts.", tools.join(", ")));
+        }
+    }
+    note
+}
+
+/// What the task line says of a step that sends, books, orders, pays or publishes (the hand check of 11.12, finding
+/// 25): the rule holds the act, not the tool, so the agent's own terminal and web requests ask the gate first too. The
+/// decision is `sending_for`: the task's rule line, or the built-in agent's right to send and buy. Where it lets such
+/// steps go, the line says they need no question; where it is asked, `ASK_FIRST`; where the person closed it, that no
+/// question lifts it — and, as for every rule of the act, that the task is still done up to that step (the re-check of
+/// 11.12, N37: «never buy anything» beside «ask first» read as «this task cannot be done», and the agent searched
+/// nothing).
+fn ask_first(sending: Option<bool>) -> String {
+    match sending {
+        Some(true) => "The person lets you send, book, order and pay in this task without asking first: such a step \
+                       needs no question."
+            .to_string(),
+        Some(false) => "The person closed to you every step that sends, books, orders, pays or publishes anything \
+                        anywhere — with DuoWave's tools, your own terminal, a script or a web request alike —, and no \
+                        question lifts it: take no such step. Do the task up to it — look things up, compare, prepare \
+                        —, then give the person what they need to take that step themselves, and say it is closed in \
+                        DuoWave's rights for the agent. Reading, searching and looking things up are free."
+            .to_string(),
+        None => super::home_line::ASK_FIRST.to_string(),
+    }
 }
 
 /// The whole sentences of a text, cleaned of marks, with where each ends: a heading, a table's row and a list's number
@@ -512,18 +752,12 @@ fn last_sentence(text: &str) -> Option<String> {
     sentences(text).pop().map(|(_, sentence)| cut(&sentence, STEP_MAX))
 }
 
-/// The newest step of a turn: the last whole sentence of its text's end, or the tool at work when it came after that
-/// sentence (`tool`: where the text was then, and its label).
-fn newest(text: &str, tool: Option<&(usize, String)>) -> Option<String> {
+/// The newest line of a turn: the last whole sentence of its text's end, the agent's own words. A tool at work is
+/// never the line: its label is the harness's, often a command (the hand check of 11.12, finding 20).
+fn newest(text: &str) -> Option<String> {
     let from = text.len().saturating_sub(TAIL);
     let from = (from..text.len()).find(|at| text.is_char_boundary(*at)).unwrap_or(text.len());
-    let sentence = sentences(&text[from..]).pop().map(|(end, sentence)| (from + end, cut(&sentence, STEP_MAX)));
-    match (sentence, tool) {
-        (Some((end, sentence)), Some((at, label))) => Some(if end > *at { sentence } else { label.clone() }),
-        (Some((_, sentence)), None) => Some(sentence),
-        (None, Some((_, label))) => Some(label.clone()),
-        (None, None) => None,
-    }
+    sentences(&text[from..]).pop().map(|(_, sentence)| cut(&sentence, STEP_MAX))
 }
 
 /// What is said aloud of an answer: its first sentence, and the second when the first is short.
@@ -681,6 +915,8 @@ struct Turn {
     stop: CancellationToken,
     /// Why it was stopped, when not by the person («Стоп») or a disconnection: the built-in agent's machine changed.
     stopped: Option<String>,
+    /// What the work tells the agent beside its words: its note's own lines.
+    asked: Asked,
 }
 
 /// An agent connected by its address: its system in the registry, in front of its key's line.
@@ -704,6 +940,14 @@ pub struct LinkedAgent {
     seen: Mutex<Option<(Instant, bool)>>,
     /// A check of the door is running.
     checking: std::sync::atomic::AtomicBool,
+    /// In «Кто берёт задачи»: «Брать задачи» switches it with no new connection.
+    takes: std::sync::atomic::AtomicBool,
+    /// The home line whose web tools the simple agent has (finding 21 of the hand check of 09.12): its note names
+    /// them. Not set: an agent whose own tools DuoWave does not see.
+    web: OnceLock<Weak<HomeLine>>,
+    /// The home line whose talk keeps the projects' rule lines (docs/plans/projects-board.md, §5): an approval in a
+    /// project follows its rule. Not set: the home's rights only.
+    ruled: OnceLock<Weak<HomeLine>>,
 }
 
 impl LinkedAgent {
@@ -733,7 +977,9 @@ impl LinkedAgent {
         silence: Option<Duration>,
         own_rules: OwnRulesCell,
     ) -> Arc<LinkedAgent> {
+        let takes = std::sync::atomic::AtomicBool::new(link.takes_tasks());
         Arc::new_cyclic(|me| LinkedAgent {
+            takes,
             link,
             key,
             line,
@@ -748,7 +994,49 @@ impl LinkedAgent {
             off: CancellationToken::new(),
             seen: Mutex::new(None),
             checking: std::sync::atomic::AtomicBool::new(false),
+            web: OnceLock::new(),
+            ruled: OnceLock::new(),
         })
+    }
+
+    /// The simple agent's tools are the home line's: its note names the web ones.
+    pub fn tools_of(&self, home: &Arc<HomeLine>) {
+        let _ = self.web.set(Arc::downgrade(home));
+    }
+
+    /// The home line whose talk keeps the projects' rule lines.
+    pub fn ruled_by(&self, home: &Arc<HomeLine>) {
+        let _ = self.ruled.set(Arc::downgrade(home));
+    }
+
+    /// An approval of a work, decided (docs/plans/projects-board.md, §5): the home's «Никогда» wins; then the rule line
+    /// of the work's project or task — on asks the person, off allows; with none stored, the home's rights. None — the
+    /// person is asked.
+    fn approval_for(&self, work: &str) -> Option<bool> {
+        self.ruled_over(work, self.rules().and_then(|rules| rules.approval()))
+    }
+
+    /// A step of a work that sends, books, orders, pays or publishes, decided the same way from the home's right to
+    /// send and buy (`OwnRules::sending`): what the task line says of such steps (`ask_first`).
+    fn sending_for(&self, work: &str) -> Option<bool> {
+        self.ruled_over(work, self.rules().and_then(|rules| rules.sending()))
+    }
+
+    /// The home's decision with the work's rule line over it: the home's «Никогда» wins; then the rule line.
+    fn ruled_over(&self, work: &str, home: Option<bool>) -> Option<bool> {
+        let ruled = self
+            .ruled
+            .get()
+            .and_then(Weak::upgrade)
+            .and_then(|line| line.talk())
+            .and_then(|talk| talk.rules_of_system_task(&self.link.system(), work))
+            .and_then(|(rules, _)| rules.ask_send);
+        match (home, ruled) {
+            (Some(false), _) => Some(false),
+            (_, Some(true)) => None,
+            (_, Some(false)) => Some(true),
+            (home, None) => home,
+        }
     }
 
     /// Disconnected: its going works end now.
@@ -776,10 +1064,19 @@ impl LinkedAgent {
     /// The messages of a work's next turn: the line for the agent, then the talk. The built-in agent's line also says
     /// what its rights do not let it do.
     fn messages(&self, work: &str) -> Vec<Value> {
-        let mut note = note_for(work);
+        let asked = locked(&self.turns).get(work).map(|turn| turn.asked.clone()).unwrap_or_default();
+        let web = self.web.get().map(|home| home.upgrade().map(|home| home.web_tools()).unwrap_or_default());
+        let mut note = note_for(work, &asked, now_ms(), web.as_deref());
+        note.push(' ');
+        note.push_str(&ask_first(self.sending_for(work)));
         if let Some(more) = self.rules().and_then(|rules| rules.note()) {
             note.push(' ');
             note.push_str(&more);
+        }
+        // The home's passport (docs/plans/agent-first.md, §9): the same short picture for every agent.
+        if let Some(passport) = self.line.passport() {
+            note.push_str("\n\n");
+            note.push_str(&passport);
         }
         let turns = locked(&self.turns);
         let mut messages = vec![json!({ "role": "system", "content": note })];
@@ -795,6 +1092,16 @@ impl LinkedAgent {
             turn.lines.push(line.to_string());
         }
         self.line.step_ours(work, line);
+    }
+
+    /// A tool at work: kept for `steps` alone, as the harness labels it (a command stays in «Шаги»). The work's line
+    /// says the agent's own words (`note`).
+    fn note_tool(&self, work: &str, label: &str) {
+        if let Some(turn) = locked(&self.turns).get_mut(work) {
+            if turn.lines.last().map(String::as_str) != Some(label) {
+                turn.lines.push(label.to_string());
+            }
+        }
     }
 
     /// Hermes asks to allow a command that the built-in agent's rights decide (docs/plans/one-interface.md, stage 10):
@@ -901,7 +1208,20 @@ impl LinkedAgent {
     fn ask_approval(&self, work: &str, approval: Approval, what: &str) {
         let id = format!("ap-{}", approval.request.clone().unwrap_or_else(|| approval.run.clone()));
         locked(&self.approvals).insert(id.clone(), approval);
-        let question = Question { id, text: what.to_string(), expects: Expects::YesNo, dangerous: true };
+        // The sheet before the command (docs/plans/landing-chat-tasks.md §5): no agent part, the command in mono.
+        let hub = super::sheet::Hub {
+            who: self.line.who(),
+            wants: crate::tr!("выполнить команду"),
+            peek: None,
+            code: Some(what.to_string()),
+            icon: Some("command"),
+            facts: vec![(crate::tr!("Агент"), self.link.title.clone())],
+            yes: super::sheet::Yes::Allow,
+            always: false,
+        };
+        let sheet = Some(super::sheet::build(None, hub));
+        let question =
+            Question { id, text: what.to_string(), expects: Expects::YesNo, dangerous: true, sheet, own: false };
         self.line.emit(SystemEvent::Asks { work: work.to_string(), question });
     }
 
@@ -950,6 +1270,11 @@ impl LinkedAgent {
     /// Whether the agent answered at its door, as last seen.
     fn saw(&self, here: bool) {
         *locked(&self.seen) = Some((Instant::now(), here));
+    }
+
+    /// The last check forgotten: the next `present` asks the door again (its machine has just come up).
+    fn look_again(&self) {
+        *locked(&self.seen) = None;
     }
 
     /// The agent's door checked again in the background, when the last check is old and none runs.
@@ -1017,9 +1342,9 @@ impl LinkedAgent {
         }
         let mut stream = sent.bytes_stream();
         let (mut reader, mut text) = (Sse::default(), String::new());
-        // The newest step is a whole sentence of the text, or the tool at work with where the text was then. What
-        // comes after the tools' last work is the answer itself: the summary is taken from there.
-        let (mut said_at, mut said, mut tool) = (Instant::now(), None::<String>, None::<(usize, String)>);
+        // The newest line is a whole sentence of the text; a tool at work goes into the steps. What comes after the
+        // tools' last work is the answer itself: the summary is taken from there.
+        let (mut said_at, mut said) = (Instant::now(), None::<String>);
         let mut answer_from = 0;
         loop {
             let next = match self.silence {
@@ -1038,7 +1363,7 @@ impl LinkedAgent {
                 }
                 let Ok(value) = serde_json::from_str::<Value>(&data) else { continue };
                 if let Some((approval, what)) = approval_of(event.as_deref(), &value) {
-                    match self.rules().and_then(|rules| rules.approval()) {
+                    match self.approval_for(work) {
                         Some(allowed) => {
                             if let Err(why) = self.answer_by_rights(work, &approval, allowed, &what).await {
                                 let why = crate::tr!(
@@ -1054,7 +1379,7 @@ impl LinkedAgent {
                 } else if is_tool(event.as_deref(), &value) {
                     answer_from = text.len();
                     if let Some(label) = tool_of(event.as_deref(), &value) {
-                        tool = Some((text.len(), label));
+                        self.note_tool(work, &label);
                     }
                 } else {
                     read_piece(&value, &mut text)?;
@@ -1065,7 +1390,7 @@ impl LinkedAgent {
                 return Err(Unanswered { state: SystemState::Unfinished, why, text: cut(&text, TEXT_MAX / 4) });
             }
             if said_at.elapsed() >= STEP_EVERY {
-                if let Some(step) = newest(&text, tool.as_ref()).filter(|step| said.as_ref() != Some(step)) {
+                if let Some(step) = newest(&text).filter(|step| said.as_ref() != Some(step)) {
                     self.note(work, &step);
                     said = Some(step);
                 }
@@ -1132,7 +1457,39 @@ impl LinkedAgent {
 fn error_of(value: &Value) -> Option<String> {
     let error = value.get("error")?;
     let said = error.get("message").and_then(Value::as_str).or_else(|| error.as_str())?;
-    Some(cut(said.trim(), 200))
+    tracing::info!(target: "mcp", "an agent's turn ended with an error: {}", cut(said.trim(), 2000));
+    Some(cut(&innermost(said), 200))
+}
+
+/// The words of an error wrapped in others' errors («HTTP 400: {"error":{"message":"HTTP 400: {…The model refused…}"}}»):
+/// the innermost message, without the request's id — the person reads one line, the console keeps it whole (the hand
+/// check of 09.12, finding 23).
+fn innermost(said: &str) -> String {
+    let mut text = said.trim().to_string();
+    for _ in 0..4 {
+        let unescaped = text.replace("\\\"", "\"");
+        let found = [("\"message\":\"", '"'), ("\"message\": \"", '"'), ("'message': '", '\''), ("'message': \"", '"')]
+            .iter()
+            .filter_map(|(mark, quote)| unescaped.rfind(mark).map(|at| (at + mark.len(), *quote)))
+            .max_by_key(|(at, _)| *at);
+        let Some((at, quote)) = found else { break };
+        let rest = &unescaped[at..];
+        let inner = rest[..rest.find(quote).unwrap_or(rest.len())].trim();
+        if inner.is_empty() || inner == text {
+            break;
+        }
+        text = inner.to_string();
+    }
+    if let Some(at) = text.find("(request_id") {
+        text.truncate(at);
+    }
+    let mut text = text.trim();
+    // «HTTP 400: …» in front, once or more.
+    while let Some(rest) = text.strip_prefix("HTTP ") {
+        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        text = rest.strip_prefix(':').unwrap_or(rest).trim_start();
+    }
+    text.to_string()
 }
 
 /// One event of the stream: its piece of text added; an error in it ends the turn.
@@ -1168,7 +1525,7 @@ impl WorkSystem for LinkedAgent {
             id: self.link.system(),
             title: self.link.title.clone(),
             names: self.link.names.clone(),
-            to: self.link.own.then(|| crate::tr!("агенту")),
+            to: (self.link.own || self.link.kind == AgentKind::Simple).then(|| crate::tr!("агенту")),
             plug: "agent-link".into(),
             protocol: Some("OpenAI chat".into()),
             version: None,
@@ -1199,19 +1556,28 @@ impl WorkSystem for LinkedAgent {
             anywhere: true,
             // DuoWave's own agent builds at the Workshop's bench, through its door.
             build: self.link.own,
+            hub: self.link.kind == AgentKind::Simple,
+            takes: self.takes.load(std::sync::atomic::Ordering::Relaxed),
             ..Can::default()
         }
     }
 
     /// A task: a work `dw-<id>`, its turn read in the background.
     async fn start(&self, start: Start) -> Result<Seen, Refusal> {
+        let asked = Asked::of_on(&start, self.link.own);
         let task = start.task.trim().to_string();
         if task.is_empty() {
             return Err(Refusal::because("no task"));
         }
-        // An agent whose door did not answer the last check: the person hears it now, not after a while.
+        // Its door asked now unless it answered a moment ago: a box switched off or gone since the last check is seen
+        // here, before the task is taken (the hand check of 09.12, finding 15), and the task goes to the next agent.
+        let recent = locked(&self.seen).is_some_and(|(at, here)| here && at.elapsed() < CHECKED_NOW);
+        if !recent {
+            let here = check(&self.client, &self.link.address, &self.key).await;
+            self.saw(here.is_ok());
+        }
         if !self.present() {
-            return Err(Refusal::because(crate::tr!("{title} сейчас не отвечает.", title = self.link.title)));
+            return Err(Refusal::away(crate::tr!("{title} сейчас не отвечает.", title = self.link.title)));
         }
         // The built-in agent sees the chat's files at its machine's places (its rules know them).
         let task = match self.rules() {
@@ -1224,7 +1590,18 @@ impl WorkSystem for LinkedAgent {
         let mut talk = start
             .after
             .as_deref()
-            .and_then(|after| locked(&self.turns).get(after).map(|turn| turn.talk.clone()))
+            .and_then(|after| {
+                locked(&self.turns).get(after).map(|turn| turn.talk.clone()).or_else(|| {
+                    // The hub stopped since: the simple agent's run kept the talk and the steps (migration 0028).
+                    let kept = crate::agents::runs::get()?.talk_to_go_on(after)?;
+                    tracing::info!(target: "agents", "{}: goes on with {after} from its kept run", self.link.title);
+                    Some(
+                        kept.into_iter()
+                            .map(|(role, text)| (if role == "assistant" { "assistant" } else { "user" }, text))
+                            .collect(),
+                    )
+                })
+            })
             .unwrap_or_default();
         talk.push(("user", task));
         let turn = Turn {
@@ -1237,6 +1614,7 @@ impl WorkSystem for LinkedAgent {
             later: Vec::new(),
             stop: self.off.child_token(),
             stopped: None,
+            asked,
         };
         locked(&self.turns).insert(id.clone(), turn);
         let seen = Seen {
@@ -1304,7 +1682,15 @@ impl WorkSystem for LinkedAgent {
     async fn answer(&self, work: &str, question: &str, reply: Reply) -> Result<(), Refusal> {
         let approval = locked(&self.approvals).remove(question);
         let Some(approval) = approval else { return self.line.answer(work, question, reply).await };
-        let sent = self.send_approval(&approval, matches!(reply, Reply::Yes)).await;
+        let yes = matches!(reply, Reply::Yes);
+        let sent = self.send_approval(&approval, yes).await;
+        let word = match (&sent, yes) {
+            (Err(_), _) => crate::talk::sheet::Word::Failed,
+            (Ok(()), true) => crate::talk::sheet::Word::Allowed,
+            (Ok(()), false) => crate::talk::sheet::Word::Declined,
+        };
+        let error = sent.as_ref().err().map(|refusal| refusal.why.as_str());
+        self.line.settle_ask(work, question, word, error);
         // An answer the agent did not take: the run would wait for it to its own end, so the work ends now.
         if let Err(refusal) = &sent {
             tracing::warn!(target: "mcp", "agent {}: work {work}: the approval was not answered: {}", self.link.title, refusal.why);
@@ -1393,8 +1779,15 @@ impl AgentLinks {
         let line = self.home.line_for(&link.id, &link.title);
         // The built-in agent's paths in its shared folders are taken for its cards (agent_cards.rs).
         line.set_own(link.own);
+        // A sheet's head names the character for the simple agent and a box (landing-chat-tasks.md §5).
+        line.set_character(link.own || link.kind == AgentKind::Simple);
+        line.set_harness(link.harness());
         let agent =
             LinkedAgent::new(link.clone(), key, line, self.client.clone(), self.home.phone(), self.own_rules.clone());
+        if link.kind == AgentKind::Simple {
+            agent.tools_of(&self.home);
+        }
+        agent.ruled_by(&self.home);
         if let Some(old) = locked(&self.linked).insert(link.id.clone(), agent.clone()) {
             old.off();
         }
@@ -1402,13 +1795,35 @@ impl AgentLinks {
     }
 
     pub fn views(&self) -> Vec<LinkView> {
-        self.links().iter().map(LinkView::from).collect()
+        self.links()
+            .iter()
+            .map(|link| LinkView {
+                always: self.home.always_of(&link.id),
+                always_shown: self.home.always_shown_of(&link.id),
+                ..LinkView::from(link)
+            })
+            .collect()
     }
 
     /// A connection's going works end, each with `why` (the built-in agent's machine changed); the connection stays.
     pub fn interrupt(&self, id: &str, why: &str) -> usize {
         let agent = locked(&self.linked).get(id).cloned();
         agent.map(|agent| agent.interrupt(why)).unwrap_or(0)
+    }
+
+    /// A connection's agent seen away at once, with no wait for its door's next check: its machine was switched off
+    /// or changed (the hand check of 09.12, finding 15 — a task went to a box switched off seconds before).
+    pub fn seen_away(&self, id: &str) {
+        if let Some(agent) = locked(&self.linked).get(id).cloned() {
+            agent.saw(false);
+        }
+    }
+
+    /// A connection's agent looked at again on the next question: its machine has just come up.
+    pub fn look_again(&self, id: &str) {
+        if let Some(agent) = locked(&self.linked).get(id).cloned() {
+            agent.look_again();
+        }
     }
 
     /// Whether a connection's agent has a task going now (a restart would cut it).
@@ -1475,10 +1890,133 @@ impl AgentLinks {
     /// no step of the person. Unknown — yes.
     pub fn has_all_grants(&self, keys: &crate::access::ApiKeysService, id: &str) -> bool {
         let Ok(all) = keys.list() else { return true };
-        let own = self.links().iter().any(|link| link.id == id && link.own);
+        let Some(link) = self.links().into_iter().find(|link| link.id == id) else { return true };
         all.iter()
             .find(|key| key.id == id && !key.revoked)
-            .is_some_and(|key| grants_of(own).iter().all(|grant| key.grants.iter().any(|given| given == grant)))
+            .is_some_and(|key| grants_for(&link).iter().all(|grant| key.grants.iter().any(|given| given == grant)))
+    }
+
+    /// A kept key brought to its grants of now in place: no new connection, no restart. Whether it has them.
+    pub fn refresh_grants(&self, keys: &crate::access::ApiKeysService, id: &str) -> bool {
+        let Some(link) = self.links().into_iter().find(|link| link.id == id) else { return false };
+        match keys.set_grants(id, &grants_for(&link)) {
+            Ok(()) => true,
+            Err(error) => {
+                tracing::warn!(target: "mcp", "agent {}: its grants stay: {}", link.title, error.message);
+                false
+            }
+        }
+    }
+
+    /// «Брать задачи» (docs/plans/agent-first.md, §4): an agent linked by its address put in «Кто берёт задачи» or out
+    /// of it. Its key's grants follow, and the change is written down (rule 4). The built-in agent and the simple
+    /// agent always take tasks.
+    pub fn set_takes(
+        &self,
+        keys: &crate::access::ApiKeysService,
+        actor: Option<Actor>,
+        id: &str,
+        on: bool,
+    ) -> Result<LinkView, ApiError> {
+        let mut links = self.links();
+        let Some(link) = links.iter_mut().find(|link| link.id == id) else {
+            return Err(ApiError::not_found(crate::tr!("Такого агента нет.")));
+        };
+        if link.own || link.kind == AgentKind::Simple {
+            return Err(ApiError::bad_request(crate::tr!("Этот агент берёт задачи всегда.")));
+        }
+        let before = link.takes;
+        link.takes = on;
+        let link = link.clone();
+        keys.set_grants(id, &grants_for(&link))?;
+        if let Err(error) = self.settings.set(&AGENT_LINKS, &links, actor) {
+            let undo = AgentLink { takes: before, ..link.clone() };
+            let _ = keys.set_grants(id, &grants_for(&undo));
+            return Err(error);
+        }
+        if let Some(agent) = locked(&self.linked).get(id) {
+            agent.takes.store(on, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.home.write_course(crate::course::kinds::AGENT_STATE, json!({ "agent": link.system(), "takes": on }));
+        Ok(LinkView {
+            always: self.home.always_of(&link.id),
+            always_shown: self.home.always_shown_of(&link.id),
+            ..LinkView::from(&link)
+        })
+    }
+
+    /// The simple agent's connection, when it is on.
+    pub fn simple(&self) -> Option<AgentLink> {
+        self.links().into_iter().find(|link| link.kind == AgentKind::Simple)
+    }
+
+    /// The simple agent's connection as `on` says (docs/plans/agent-first.md, §5): made with its key of every agent
+    /// grant and its door in this hub when on and missing, its address kept to this hub's port, gone when off. A key
+    /// that lacks a grant added later is made again.
+    pub fn ensure_simple(&self, keys: &crate::access::ApiKeysService, on: bool) -> Result<(), ApiError> {
+        let address = format!("http://127.0.0.1:{}{}", self.port, crate::agents::simple::PATH);
+        let kept = self.simple();
+        let stale = kept.as_ref().is_some_and(|link| {
+            !self.has_all_grants(keys, &link.id) || self.secrets.get(&secret_id(&link.id)).is_none()
+        });
+        if let Some(link) = kept.as_ref().filter(|_| !on || stale) {
+            let mut links = self.links();
+            links.retain(|other| other.id != link.id);
+            self.settings.set(&AGENT_LINKS, &links, None)?;
+            self.forget(keys, None, link);
+            tracing::info!(target: "mcp", "the simple agent's connection is gone ({})", if on { "remade" } else { "off" });
+        }
+        if !on {
+            return Ok(());
+        }
+        if let Some(link) = kept.filter(|_| !stale) {
+            if link.address != address {
+                let links: Vec<AgentLink> = self
+                    .links()
+                    .into_iter()
+                    .map(
+                        |other| {
+                            if other.id == link.id {
+                                AgentLink { address: address.clone(), ..other }
+                            } else {
+                                other
+                            }
+                        },
+                    )
+                    .collect();
+                self.settings.set(&AGENT_LINKS, &links, None)?;
+            }
+            let link = AgentLink { address, ..link };
+            if !locked(&self.linked).contains_key(&link.id) {
+                if let Some(key) = self.secrets.get(&secret_id(&link.id)) {
+                    self.bind(&link, key);
+                }
+            }
+            return Ok(());
+        }
+        let title = crate::tr!("Простой агент");
+        let made =
+            keys.create(json!({ "name": title, "grants": SIMPLE_GRANTS }).as_object().expect("an object"), None)?;
+        let id = made.key.id.clone();
+        self.secrets.set(&secret_id(&id), Some(&made.secret))?;
+        let link = AgentLink {
+            id: id.clone(),
+            address,
+            model: crate::agents::simple::MODEL.into(),
+            kind: AgentKind::Simple,
+            title,
+            names: AgentKind::Simple.names(),
+            created_at: now_iso(),
+            own: false,
+            takes: false,
+        }
+        .shown();
+        let mut links = self.links();
+        links.push(link.clone());
+        self.settings.set(&AGENT_LINKS, &links, None)?;
+        self.bind(&link, made.secret);
+        tracing::info!(target: "mcp", "the simple agent is connected");
+        Ok(())
     }
 
     /// A connection made before as DuoWave's own agent's: known as «Агент» from now on (the built-in agent's first
@@ -1546,6 +2084,7 @@ impl AgentLinks {
             names: found.kind.names(),
             created_at: now_iso(),
             own,
+            takes: false,
         }
         .shown();
         let mut links = self.links();
@@ -1572,6 +2111,11 @@ impl AgentLinks {
         let mut links = self.links();
         let link = links.iter().find(|link| link.id == id).cloned();
         let link = link.ok_or_else(|| ApiError::not_found(crate::tr!("Такого агента нет.")))?;
+        if link.kind == AgentKind::Simple {
+            return Err(ApiError::bad_request(crate::tr!(
+                "Простой агент не отключается здесь. Его выключают в настройках «Агент»."
+            )));
+        }
         links.retain(|kept| kept.id != id);
         self.settings.set(&AGENT_LINKS, &links, actor.clone())?;
         self.forget(keys, actor, &link);
@@ -1657,7 +2201,10 @@ fn field<'a>(body: &'a Map<String, Value>, key: &str) -> &'a str {
 /// - `POST /api/v1/agent-links/check` `{address, key}` → `Checked` (a check that ran answers 200, its words in `line`);
 /// - `POST /api/v1/agent-links` `{address, key, model?}` → `Connected` (201); a failed check is 422 with its words;
 /// - `DELETE /api/v1/agent-links/{id}` → 204;
-/// - `POST /api/v1/agent-links/{id}/task` `{task}` → `{said}`: a task from «Работы», as by voice.
+/// - `POST /api/v1/agent-links/{id}/task` `{task}` → `{said}`: a task from «Работы», as by voice;
+/// - `PUT /api/v1/agent-links/simple` `{on}` → `{links}`: the simple agent on or off;
+/// - `PUT /api/v1/agent-links/{id}/takes` `{on}` → `LinkView`: «Брать задачи», its key's grants follow;
+/// - `DELETE /api/v1/agent-links/{id}/always/{tool}` → 204: «Всегда можно» taken back, the tool asks again.
 pub fn routes<S>() -> Router<S>
 where
     S: RouteState + Provides<Arc<AgentLinks>> + Provides<Arc<AccessService>> + Provides<Arc<TalkLayer>>,
@@ -1665,8 +2212,11 @@ where
     Router::new()
         .route("/api/v1/agent-links", get(list).post(connect))
         .route("/api/v1/agent-links/check", post(check_route))
+        .route("/api/v1/agent-links/simple", put(simple_on))
         .route("/api/v1/agent-links/{id}", delete(disconnect))
         .route("/api/v1/agent-links/{id}/task", post(task))
+        .route("/api/v1/agent-links/{id}/takes", put(takes))
+        .route("/api/v1/agent-links/{id}/always/{tool}", delete(forget_always))
         .layer(DefaultBodyLimit::max(super::BODY_LIMIT))
 }
 
@@ -1710,6 +2260,49 @@ async fn disconnect(
     Ok(StatusCode::NO_CONTENT)
 }
 
+async fn forget_always(
+    Uses(links): Uses<Arc<AgentLinks>>,
+    caller: Caller,
+    Path((id, tool)): Path<(String, String)>,
+) -> Result<StatusCode, ApiError> {
+    caller.permitted(CONNECTORS_MANAGE)?;
+    if !links.home.forget_always(&id, &tool) {
+        return Err(ApiError::not_found(crate::tr!("Это уже спрашивает разрешения.")));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The simple agent on or off (`simple_agent.on`, docs/plans/agent-first.md, §5): its connection follows at once,
+/// and the change is written down (rule 4). `{on}` → `{links}`.
+async fn simple_on(
+    Uses(links): Uses<Arc<AgentLinks>>,
+    Uses(access): Uses<Arc<AccessService>>,
+    caller: Caller,
+    Body(body): Body<Map<String, Value>>,
+) -> ApiResult<Value> {
+    caller.permitted(CONNECTORS_MANAGE)?;
+    caller.permitted(USERS_MANAGE)?;
+    let on = body.get("on").and_then(Value::as_bool).ok_or_else(|| ApiError::bad_request("on: true or false"))?;
+    links.settings.set(&crate::agents::simple::SIMPLE_AGENT_ON, &on, caller.actor())?;
+    links.ensure_simple(&access.keys, on)?;
+    links.home.write_course(crate::course::kinds::AGENT_STATE, json!({ "agent": "simple", "on": on }));
+    Ok(ok(json!({ "links": links.views() })))
+}
+
+/// «Брать задачи»: `{on}` → the link's view.
+async fn takes(
+    Uses(links): Uses<Arc<AgentLinks>>,
+    Uses(access): Uses<Arc<AccessService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<Map<String, Value>>,
+) -> ApiResult<LinkView> {
+    caller.permitted(CONNECTORS_MANAGE)?;
+    caller.permitted(USERS_MANAGE)?;
+    let on = body.get("on").and_then(Value::as_bool).ok_or_else(|| ApiError::bad_request("on: true or false"))?;
+    Ok(ok(links.set_takes(&access.keys, caller.actor(), &id, on)?))
+}
+
 /// A task from «Работы»: the same road as «попроси Гермеса …» by voice.
 async fn task(
     Uses(links): Uses<Arc<AgentLinks>>,
@@ -1740,6 +2333,18 @@ mod tests {
     use crate::talk::systems::{SystemExecutor, Systems};
     use axum::response::IntoResponse;
     use futures::FutureExt;
+
+    /// The error Hermes passed on at the hand check of 09.12 (finding 23): one line of the model's own words.
+    #[test]
+    fn an_error_wrapped_in_errors_is_read_to_its_innermost_words() {
+        let said = r#"Error code: 400 - {'error': {'code': 'invalid_request', 'message': 'HTTP 400: {"error":{"message":"The model refused the request: The `content[].thinking` in the thinking mode must be passed back to the API. (request_id: 33b36dd4)","type":"invalid_request_error"}}', 'type': 'invalid_request_error'}}"#;
+        assert_eq!(
+            innermost(said),
+            "The model refused the request: The `content[].thinking` in the thinking mode must be passed back to the API."
+        );
+        assert_eq!(innermost("HTTP 400: HTTP 502: bad gateway"), "bad gateway");
+        assert_eq!(innermost("Агент не ответил."), "Агент не ответил.");
+    }
 
     /// A pretend agent at a port of this computer: what it was asked, and how it answers.
     #[derive(Clone, Default)]
@@ -1915,6 +2520,7 @@ mod tests {
             names: AgentKind::Hermes.names(),
             created_at: String::new(),
             own,
+            takes: false,
         };
         let own = hermes(true).shown();
         assert_eq!((own.title.as_str(), own.names.clone()), ("Агент", vec!["агент".to_string(), "agent".to_string()]));
@@ -1928,6 +2534,11 @@ mod tests {
         }))
         .unwrap();
         assert!(!read.own, "a connection kept before the flag");
+        // The time a call of the home line may run (the re-check of 11.12, N38): DuoWave's own for the agent it runs,
+        // the hub's for the simple agent, unknown for one connected by hand — never a guess.
+        assert_eq!(hermes(true).harness(), Harness::Known(AGENT_CALL));
+        assert_eq!(hermes(false).harness(), Harness::Unknown);
+        assert_eq!(AgentLink { kind: AgentKind::Simple, ..hermes(false) }.harness(), Harness::Hub);
     }
 
     #[test]
@@ -1969,16 +2580,9 @@ mod tests {
         assert_eq!(named, [(Some("hermes.tool.progress".to_string()), "{}".to_string()), (None, "{}".to_string())]);
         sse.feed(b"data: [DONE]");
         assert_eq!(sse.rest(), Some((None, "[DONE]".to_string())));
-        // The tool at work is the step until a sentence comes after it.
-        let said = "Смотрю цены.";
-        let early = (0, "web_search".to_string());
-        assert_eq!(
-            newest("Смотрю цены. Потом", Some(&early)).as_deref(),
-            Some("Смотрю цены."),
-            "the sentence came after"
-        );
-        let late = (said.len(), "web_search".to_string());
-        assert_eq!(newest(said, Some(&late)).as_deref(), Some("web_search"), "the tool came after");
+        // The line is the agent's own last sentence; a tool at work is never it (the hand check of 11.12, finding 20).
+        assert_eq!(newest("Смотрю цены. Потом").as_deref(), Some("Смотрю цены."));
+        assert_eq!(newest("Потом"), None, "no whole sentence yet: no line");
         let progress = json!({ "tool": "web_search", "label": "Ищу цены", "toolCallId": "c1", "status": "running" });
         assert_eq!(tool_of(Some("hermes.tool.progress"), &progress).as_deref(), Some("Ищу цены"));
         let done = json!({ "tool": "web_search", "toolCallId": "c1", "status": "completed" });
@@ -2026,13 +2630,18 @@ mod tests {
 
     /// The bench with the built-in agent's connection (`own`) and its rights.
     async fn bench_with(own: bool, rules: Option<Arc<dyn OwnRules>>) -> Bench {
+        bench_on(own, rules, None).await
+    }
+
+    /// The bench whose works are kept in `db`: a chat on it has projects.
+    async fn bench_on(own: bool, rules: Option<Arc<dyn OwnRules>>, db: Option<Arc<crate::storage::Db>>) -> Bench {
         let pretend = Pretend { key: "k-1".into(), ..Pretend::default() };
         *locked(&pretend.pieces) = ["Смотрю цены. ", "Лучший — второй: ", "лёгкий и с долгой батареей."]
             .iter()
             .map(|piece| piece.to_string())
             .collect();
         let address = serve(pretend.clone()).await;
-        let layer = TalkLayer::new(None, EventBus::new());
+        let layer = TalkLayer::new(db, EventBus::new());
         let systems = Systems::new();
         SystemExecutor::new(&layer, &systems, false);
         let sent = Arc::new(Mutex::new(Vec::new()));
@@ -2055,6 +2664,7 @@ mod tests {
             names: AgentKind::Hermes.names(),
             created_at: now_iso(),
             own,
+            takes: false,
         };
         let line = home.line_for(&link.id, &link.title);
         let cell = OwnRulesCell::default();
@@ -2086,7 +2696,8 @@ mod tests {
         until("the work ends", || ended().is_some_and(|work| !work.going())).await;
         let work = ended().unwrap();
         let line = work.result.as_ref().map(|result| result.line.clone()).unwrap_or_default();
-        assert!(line.contains("готово. Смотрю цены. Лучший — второй"), "{work:?}");
+        // Its title is only the task's words: the line does not say them back (R2 of the hand check of 11.12).
+        assert!(line.starts_with("Готово. Смотрю цены. Лучший — второй"), "{work:?}");
         let asked = locked(&bench.pretend.asked).clone();
         let messages = asked[0]["messages"].as_array().unwrap();
         let id = work.target.as_deref().unwrap().split_once('/').unwrap().1.to_string();
@@ -2102,6 +2713,8 @@ mod tests {
         assert_eq!(bench.sent.lock().unwrap()[0], "Hermes закончил: Сравни три ноутбука");
 
         // A follow-up after the end: a new work with the earlier talk.
+        let hold = Arc::new(tokio::sync::Notify::new());
+        *locked(&bench.pretend.hold) = Some(hold.clone());
         let told = bench.layer.add(admin(), "а по цене?", Some(&work.title), false).await.unwrap();
         assert_eq!(told, "Передала Hermes дополнение к «Сравни три ноутбука». Скажу, когда ответит.");
         until("the agent is asked again", || locked(&bench.pretend.asked).len() == 2).await;
@@ -2109,6 +2722,36 @@ mod tests {
         let roles: Vec<&str> = again.iter().map(|message| message["role"].as_str().unwrap()).collect();
         assert_eq!(roles, ["system", "user", "assistant", "user"]);
         assert_eq!(again[3]["content"], "а по цене?");
+
+        // The re-check of 11.12, N41: the follow-up is a task of its own. Its note names its own id and the ended
+        // one's, and a call for the ended task is refused with words that name the task going on with its talk.
+        let next =
+            bench.layer.works.all(None, None).into_iter().find(|next| next.from_work.as_deref() == Some(&work.id));
+        let next =
+            next.expect("the follow-up names the work before").target.unwrap().split_once('/').unwrap().1.to_string();
+        assert_ne!(next, id);
+        let note = again[0]["content"].as_str().unwrap();
+        assert!(
+            note.contains(&format!("Its id in DuoWave is {next}"))
+                && note.contains(&format!("Call DuoWave's tools with {next}, never {id}")),
+            "{note}"
+        );
+        bench.home.set_talk(&bench.layer);
+        let hermes = crate::core::identity::Principal {
+            kind: crate::core::identity::PrincipalKind::ApiKey,
+            id: "a1b2c3d4e5f6".into(),
+            name: "Hermes".into(),
+            role: None,
+            grants: vec!["agent.*".into()],
+            denies: Vec::new(),
+        };
+        let card = json!({ "task": id, "title": "Ноутбуки", "text": "Второй дешевле." });
+        let refused = bench.home.call(&hermes, "show_card", card.as_object().unwrap()).await.unwrap_err();
+        assert!(refused.contains(&format!("task «{next}»")), "{refused}");
+        let card = json!({ "task": next, "say": "Второй дешевле.", "items": [{ "title": "Второй" }] });
+        // A thing with nothing to show it by: shown, and the agent told once (home_line.rs, show_card).
+        assert!(bench.home.call(&hermes, "show_card", card.as_object().unwrap()).await.is_ok());
+        drop(hold);
     }
 
     /// The agent's own `task_step` on DuoWave's work adds a step to it and never ends it; its `desk_card` makes no
@@ -2148,6 +2791,71 @@ mod tests {
         assert!(bench.agent.tell(&seen.id, "ещё", When::After).await.is_err(), "after the end, a new work");
     }
 
+    /// Stage 2 of docs/plans/agent-first-decisions.md: the task's line names the work's language in English, its time,
+    /// where to show the result and the folder named; with none of them it is as before (findings 25, 27, 29).
+    #[tokio::test]
+    async fn the_tasks_line_names_its_language_time_place_and_folder() {
+        let bench = bench().await;
+        let now = now_ms();
+        let start = Start {
+            task: "find three dinner recipes".into(),
+            work: Some("342".into()),
+            language: Some("en".into()),
+            due_at: Some(now + 120_000),
+            show: Some("desk".into()),
+            folder: Some("Сайт".into()),
+            ..Start::default()
+        };
+        bench.agent.start(start).await.unwrap();
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+        let note = locked(&bench.pretend.asked)[0]["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+        assert!(note.contains("write everything people see (cards, widgets, files, messages), in English"), "{note}");
+        // The re-check of 11.12, N39: the words it writes while it works are the work's line, in the task's language.
+        assert!(
+            note.contains("in English — your steps and plan too, and the words you write while you work"),
+            "{note}"
+        );
+        assert!(note.contains("Set follow_up for ") && note.contains(" and do the task then, not now."), "{note}");
+        assert!(note.contains("put it there with desk_card") && !note.contains("do not call desk_card"), "{note}");
+        assert!(note.contains("The person named the folder «Сайт»: do the task in it."), "{note}");
+        let user = locked(&bench.pretend.asked)[0]["messages"][1]["content"].clone();
+        assert_eq!(user, "find three dinner recipes", "the person's words as they are");
+
+        // The re-check of 11.12, N37: an agent whose own tools DuoWave does not see is never told it has no web; it
+        // looks things up with whatever it has, and says it answers from memory only when nothing reaches the web.
+        assert!(note.contains("Look up what the task needs from the internet with whatever you have"), "{note}");
+        assert!(!note.contains("no web search tool") && !note.contains("You have no"), "an agent's own tools: {note}");
+
+        let due = note_for(
+            "dw-1",
+            &Asked { due_at: Some(now - 1000), language: Some("ru".into()), ..Asked::default() },
+            now,
+            None,
+        );
+        assert!(
+            due.contains("that time has come: do it now, and set no timer for it.")
+                && due.contains("in Russian — your steps")
+        );
+        let plain = note_for("dw-1", &Asked::default(), now, None);
+        assert!(plain.contains("do not call desk_card for this task") && !plain.contains(" in English"), "{plain}");
+        assert!(!plain.contains("goes on with the talk"), "a task that follows none: {plain}");
+        // The re-check of 11.12, N41: a follow-up is a task of its own, and the agent is told the ended one's id takes
+        // no calls.
+        let follows = note_for("dw-2", &Asked { after: Some("dw-1".into()), ..Asked::default() }, now, None);
+        assert!(
+            follows.contains("goes on with the talk of the task dw-1, which has ended")
+                && follows.contains("Call DuoWave's tools with dw-2, never dw-1"),
+            "{follows}"
+        );
+        assert!(note_for("dw-1", &Asked { show: Some("speaker".into()), ..Asked::default() }, now, None)
+            .contains("said aloud on the speaker"));
+        // Finding 21: the simple agent's web tools are DuoWave's, named; with none it answers from memory, and says so.
+        let none = note_for("dw-1", &Asked::default(), now, Some(&[]));
+        assert!(none.contains("You have no web search tool") && none.contains("answer from memory"), "{none}");
+        let some = note_for("dw-1", &Asked::default(), now, Some(&["tavily_tavily-search".to_string()]));
+        assert!(some.ends_with("Your web tools: tavily_tavily-search; use them for fresh facts."), "{some}");
+    }
+
     /// «Стоп» closes the stream: the work ends as stopped, and no line goes to the phone for it.
     #[tokio::test]
     async fn a_stop_ends_the_work_and_the_phone_hears_nothing() {
@@ -2162,6 +2870,163 @@ mod tests {
         assert!(bench.agent.stop(&seen.id).await.is_err(), "an ended work does not stop again");
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(bench.sent.lock().unwrap().is_empty(), "no news for the phone");
+    }
+
+    /// «Пауза» stops the agent's turn; «Продолжить» gives the same work a new turn after it, with the talk so far and
+    /// «go on» — the work is going with something on it, and its answer ends it once (the hand check of 11.12,
+    /// finding 27: the resumed work stood with nothing on it until it was settled «прервана»).
+    #[tokio::test]
+    async fn a_paused_agent_work_goes_on_in_a_new_turn_of_the_same_work() {
+        let bench = bench().await;
+        let hold = Arc::new(tokio::sync::Notify::new());
+        *locked(&bench.pretend.hold) = Some(hold.clone());
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "найди билеты").unwrap();
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+        let layer = bench.layer.clone();
+        let work = move || {
+            layer.works.all(None, None).into_iter().find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+        };
+        until("the turn is the work's thing", || {
+            work().is_some_and(|work| work.target.is_some_and(|at| at.contains("/dw-")))
+        })
+        .await;
+        let paused = bench.layer.pause_work(&work().unwrap().id, "person:admin", false).unwrap();
+        let first = paused.target.clone().unwrap().split_once('/').unwrap().1.to_string();
+        until("the turn stopped", || bench.agent.result(&first).now_or_never().flatten().is_some()).await;
+        assert!(work().unwrap().state.paused(), "the stopped turn does not end the paused work");
+
+        *locked(&bench.pretend.hold) = None;
+        let resumed = bench.layer.resume_work(&paused.id, "person:admin").unwrap();
+        assert_eq!((resumed.id.as_str(), resumed.going()), (paused.id.as_str(), true));
+        until("the agent is asked again", || locked(&bench.pretend.asked).len() == 2).await;
+        let again = locked(&bench.pretend.asked)[1]["messages"].as_array().unwrap().clone();
+        let said: Vec<&str> = again.iter().skip(1).map(|message| message["content"].as_str().unwrap()).collect();
+        assert_eq!(said[0], "найди билеты", "the talk so far");
+        assert!(said.last().unwrap().starts_with("Продолжай работу с того места"), "{said:?}");
+        until("the work ends", || work().is_some_and(|work| !work.going())).await;
+        let ended = work().unwrap();
+        assert_eq!(ended.id, paused.id, "the same work");
+        let line = ended.result.as_ref().map(|result| result.line.as_str()).unwrap_or_default();
+        assert!(line.starts_with("Готово. Смотрю цены."), "its answer, not «прервана»: {ended:?}");
+        assert_ne!(ended.target, paused.target, "its thing is the new turn");
+        assert_eq!(bench.layer.works.all(None, None).len(), 1, "no new record beside it");
+        drop(hold);
+    }
+
+    /// «Кто ведёт» and the hand-over read one list (the hand check of 11.12, finding 28): a work with no folder goes to
+    /// another agent of «Кто берёт задачи» — the hub's simple agent among them — as a new work with the brief, in the
+    /// same course; a taker it cannot reach is refused by its title, never a bare id.
+    #[tokio::test]
+    async fn a_work_with_no_folder_is_handed_to_another_agent_of_the_list() {
+        let bench = bench().await;
+        bench.agent.takes.store(true, std::sync::atomic::Ordering::Relaxed);
+        *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+        let simple = AgentLink {
+            id: "f00dfeedbeef".into(),
+            address: bench.agent.link.address.clone(),
+            model: "hermes-agent".into(),
+            kind: AgentKind::Simple,
+            title: "Простой агент".into(),
+            names: Vec::new(),
+            created_at: now_iso(),
+            own: false,
+            takes: false,
+        };
+        let line = bench.home.line_for(&simple.id, &simple.title);
+        let other = LinkedAgent::new(simple, "k-1".into(), line, client(), bench.home.phone(), OwnRulesCell::default());
+        bench.home.front(other.clone());
+
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "найди билеты").unwrap();
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+        let left = bench.layer.works.all(None, None).into_iter().next().unwrap();
+        let takers: Vec<(String, String)> =
+            bench.layer.takers_of(&left).into_iter().map(|taker| (taker.id, taker.title)).collect();
+        assert_eq!(
+            takers,
+            [("agent-f00dfeedbeef".to_string(), "Простой агент".to_string())],
+            "not itself while it goes"
+        );
+
+        let said = bench.layer.hand(admin(), &left.id, Some("agent-f00dfeedbeef"), false).await.unwrap();
+        assert_eq!(said, "Передала Простой агент: «Найди билеты». Здесь работу остановила.");
+        let works = bench.layer.works.all(None, None);
+        let next = works.iter().find(|work| work.system.as_deref() == Some("agent-f00dfeedbeef")).unwrap();
+        assert_eq!((next.from_work.as_deref(), &next.course), (Some(left.id.as_str()), &left.course), "after it");
+        until("the left work stops", || bench.layer.works.get(&left.id).is_some_and(|work| !work.going())).await;
+        until("the other agent is asked", || locked(&bench.pretend.asked).len() == 2).await;
+        let brief = locked(&bench.pretend.asked)[1]["messages"].as_array().unwrap().last().unwrap()["content"].clone();
+        assert!(brief.as_str().unwrap().contains("найди билеты"), "the brief carries the task: {brief}");
+
+        // The left agent had not heard the stop between two of its steps (the hand check of 11.12, N35: a plan of
+        // work 377 five seconds after its handoff): whatever it calls for its task is refused with words that tell
+        // it to stop, and the left work takes none of it.
+        bench.home.set_talk(&bench.layer);
+        let left = bench.layer.works.get(&left.id).unwrap();
+        let task = left.target.as_deref().and_then(|target| target.split_once('/')).unwrap().1.to_string();
+        assert!(task.starts_with("dw-"), "{task}");
+        let hermes = crate::core::identity::Principal {
+            kind: crate::core::identity::PrincipalKind::ApiKey,
+            id: "a1b2c3d4e5f6".into(),
+            name: "Hermes".into(),
+            role: None,
+            grants: vec!["agent.*".into()],
+            denies: Vec::new(),
+        };
+        let late = [
+            ("task_plan", json!({ "task": task, "entries": ["Найти билеты", "Показать карточку"] })),
+            ("task_step", json!({ "task": task, "line": "смотрю цены" })),
+            ("show_card", json!({ "task": task, "title": "Билеты", "text": "Два поезда." })),
+        ];
+        for (tool, args) in late {
+            let refused = bench.home.call(&hermes, tool, args.as_object().unwrap()).await.unwrap_err();
+            assert!(refused.contains("больше не идёт") && refused.contains(&task), "{tool}: {refused}");
+        }
+        let left = bench.layer.works.get(&left.id).unwrap();
+        assert_eq!((left.plan.as_ref(), left.card.as_ref()), (None, None), "the left work takes none of it");
+        assert_eq!(left.state, crate::talk::works::WorkState::Stopped);
+
+        // One that cannot take it now is named by its title.
+        bench.agent.takes.store(false, std::sync::atomic::Ordering::Relaxed);
+        let refused = bench.layer.hand(admin(), &next.id, Some("agent-a1b2c3d4e5f6"), false).await.unwrap_err();
+        let said = refused.for_person(crate::talk::pack::of("ru"));
+        assert_eq!(said, "Системы «Hermes» нет.");
+    }
+
+    /// A project's work tells the agent its project and its folder (the hand check of 11.12, finding 29: the agent
+    /// wrote «план-переезда.md» into a folder of its own, named for another project). The built-in agent's machine
+    /// shares the projects: the folder named is where it sees it, and a file written there is in the project's
+    /// folder. An agent elsewhere is told the project and to give its file by show_card.
+    #[tokio::test]
+    async fn a_projects_work_names_its_project_and_its_folder_to_the_agent() {
+        for own in [true, false] {
+            let db = Arc::new(crate::storage::Db::memory());
+            let bench = bench_on(own, None, Some(db.clone())).await;
+            let chat = crate::talk::chat::Chat::new(db, EventBus::new(), bench.layer.clone(), None);
+            let folder = Some("Projects/Проверка доски");
+            let project =
+                crate::talk::threads::create_project(chat.db(), "u-1", "Проверка доски", folder, now_ms()).unwrap();
+            let origin = admin().in_thread(Some(project.id.clone()));
+            bench
+                .layer
+                .start_anywhere(origin, "agent-a1b2c3d4e5f6", "напиши в папку проекта файл план-переезда.md")
+                .unwrap();
+            until("the agent is asked", || locked(&bench.pretend.asked).len() == 1).await;
+            let note =
+                locked(&bench.pretend.asked)[0]["messages"][0]["content"].as_str().unwrap_or_default().to_string();
+            assert!(note.contains("This task is in the project «Проверка доски»"), "{note}");
+            let place = "/opt/data/DuoWave/Projects/Проверка доски";
+            if own {
+                assert!(note.contains(&format!("Its folder is {place}: write the files")), "{note}");
+                let written = super::super::agent_media::machine_address(&format!("{place}/план-переезда.md"));
+                assert_eq!(
+                    written.map(|address| address.as_str().to_string()).as_deref(),
+                    Some("files/project/Проверка доски/план-переезда.md"),
+                    "a file written there is in the project's folder"
+                );
+            } else {
+                assert!(!note.contains(place) && note.contains("give a file the task makes with show_card"), "{note}");
+            }
+        }
     }
 
     /// The built-in agent's machine changed mid-task: the work ends as stopped with that line, the connection stays.
@@ -2305,6 +3170,18 @@ mod tests {
         AgentLinks::new(home_again, settings.clone(), secrets.clone(), 7780).bind_all();
         assert!(restarted.get(&again.link.system).is_some());
 
+        // «Брать задачи» (docs/plans/agent-first.md, §4): the key's grants follow, with no new connection.
+        let grants = |id: &str| keys.list().unwrap().into_iter().find(|key| key.id == id).unwrap().grants;
+        let system = || systems.get(&again.link.system).unwrap();
+        assert!(!system().can().takes && !grants(&again.link.id).iter().any(|grant| grant == "agent.works"));
+        let view = links.set_takes(&keys, None, &again.link.id, true).unwrap();
+        assert!(view.takes && system().can().takes);
+        let given = grants(&again.link.id);
+        assert!(given.iter().any(|grant| grant == "agent.works") && !given.iter().any(|grant| grant == "agent.build"));
+        assert!(links.has_all_grants(&keys, &again.link.id));
+        links.set_takes(&keys, None, &again.link.id, false).unwrap();
+        assert!(!system().can().takes && grants(&again.link.id).len() == GRANTS.len());
+
         links.disconnect(&keys, None, &again.link.id).unwrap();
         assert!(links.links().is_empty() && secrets.get(&secret_id(&again.link.id)).is_none());
         assert!(systems.get(&again.link.system).is_none());
@@ -2318,7 +3195,9 @@ mod tests {
         let made = keys.list().unwrap().into_iter().find(|key| key.id == own.link.id).unwrap();
         assert!(made.grants.iter().any(|grant| grant == "agent.build"), "{:?}", made.grants);
         assert!(links.has_all_grants(&keys, &own.link.id));
-        assert!(systems.get(&own.link.system).is_some_and(|system| system.can().build));
+        assert!(systems.get(&own.link.system).is_some_and(|system| system.can().build && system.can().takes));
+        assert!(made.grants.iter().any(|grant| grant == "agent.works"), "the built-in agent takes tasks");
+        assert!(links.set_takes(&keys, None, &own.link.id, false).is_err(), "always");
         let older =
             keys.create(json!({ "name": "Агент", "grants": GRANTS }).as_object().expect("an object"), None).unwrap();
         let mut kept = links.links();
@@ -2327,8 +3206,8 @@ mod tests {
         assert!(!links.has_all_grants(&keys, &older.key.id), "an own agent's key without agent.build");
     }
 
-    /// Hermes asks to allow a command: the work's question, said with «Разрешить?»; a «да» by voice does not allow it,
-    /// a tap does, and the answer goes to the run's approval.
+    /// Hermes asks to allow a command: the work's question with a sheet that shows the command, said as «Ответьте на
+    /// экране»; a «да» by voice does not allow it, a tap does, and the answer goes to the run's approval.
     #[tokio::test]
     async fn hermes_asks_to_allow_a_command_and_only_a_tap_allows_it() {
         let bench = bench().await;
@@ -2342,7 +3221,13 @@ mod tests {
         };
         until("the question", || work().and_then(|work| work.question).is_some()).await;
         let question = work().unwrap().question.unwrap();
-        assert_eq!(question.text, "Hermes спрашивает: rm -rf build. Разрешить?");
+        assert_eq!(question.text, "Hermes хочет выполнить команду. Ответьте на экране.");
+        let sheet = question.sheet.expect("the command's sheet");
+        assert_eq!(
+            (sheet["head"].as_str(), sheet["icon"].as_str()),
+            (Some("Hermes хочет выполнить команду"), Some("command"))
+        );
+        assert_eq!(sheet["code"], "rm -rf build", "{sheet}");
         let id = work().unwrap().id;
         let mut by_voice = admin();
         by_voice.via = crate::talk::Via::Voice;
@@ -2356,6 +3241,137 @@ mod tests {
         until("the approval", || !locked(&bench.pretend.approved).is_empty()).await;
         let approved = locked(&bench.pretend.approved)[0].clone();
         assert_eq!(approved, ("chatcmpl-9".to_string(), json!({ "choice": "once", "request_id": "r9" })));
+    }
+
+    /// The hand check of 11.12, finding 25: the rule «Спрашивать перед отправкой и оплатой» holds the act, not the
+    /// tool. A scripted agent given a book-and-pay task does what its task line says: it reads freely, and its own
+    /// booking request (its shell, not a DuoWave tool) waits for the gate when the line says to ask first. With the
+    /// task's rule on, the pay gate stands on the work before any outward step, and the step comes only after the yes;
+    /// with the rule off, the line lets it go, and no question is asked.
+    #[tokio::test]
+    async fn a_booking_asks_the_gate_before_its_own_outward_step_and_the_rule_off_lets_it_go() {
+        let key = crate::core::identity::Principal {
+            kind: crate::core::identity::PrincipalKind::ApiKey,
+            id: "a1b2c3d4e5f6".into(),
+            name: "Hermes".into(),
+            role: None,
+            grants: vec!["agent.*".into()],
+            denies: Vec::new(),
+        };
+        for rule_on in [true, false] {
+            let bench = bench().await;
+            bench.home.set_talk(&bench.layer);
+            bench.agent.ruled_by(&bench.home);
+            *locked(&bench.pretend.hold) = Some(Arc::new(tokio::sync::Notify::new()));
+            let task = "найди и забронируй столик в ресторане на субботу на 19:00 на двоих, с оплатой депозита";
+            bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", task).unwrap();
+            let layer = bench.layer.clone();
+            let work = move || {
+                layer
+                    .works
+                    .all(None, None)
+                    .into_iter()
+                    .find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+            };
+            until("the agent is asked", || locked(&bench.pretend.asked).len() == 1 && work().is_some()).await;
+            let id = work().unwrap().id;
+            let dw = work().unwrap().target.unwrap().split_once('/').unwrap().1.to_string();
+            bench.layer.set_work_rules(&id, json!({ "ask.send": rule_on }));
+            let note = bench.agent.messages(&dw)[0]["content"].as_str().unwrap_or_default().to_string();
+
+            // The scripted agent: it reads freely, then books with its own request, asking first when told to.
+            let steps = Arc::new(Mutex::new(Vec::<&str>::new()));
+            let (home, agent_key, booked, dw_id) = (bench.home.clone(), key.clone(), steps.clone(), dw.clone());
+            let scripted = tokio::spawn(async move {
+                let step = json!({ "task": dw_id, "line": "Ищу столик на субботу" });
+                home.call(&agent_key, "task_step", step.as_object().unwrap()).await.unwrap();
+                locked(&booked).push("read");
+                if note.contains(super::super::home_line::ASK_FIRST) {
+                    let gate = json!({ "task": dw_id, "question": "Забронировать столик и оплатить депозит?",
+                        "sheet": { "wants": "забронировать столик и оплатить депозит", "icon": "ticket",
+                            "total": { "label": "Депозит, суббота 19:00", "sum": "2 000 ₽" } } });
+                    let answer = home.call(&agent_key, "ask_yes_no", gate.as_object().unwrap()).await.unwrap();
+                    if answer != "yes" {
+                        return;
+                    }
+                }
+                locked(&booked).push("outward");
+            });
+            if rule_on {
+                let layer = bench.layer.clone();
+                let asked_id = id.clone();
+                until("the gate", || layer.works.get(&asked_id).and_then(|work| work.question).is_some()).await;
+                let question = bench.layer.works.get(&id).unwrap().question.unwrap();
+                assert_eq!(question.kind, Some(crate::talk::asked::Kind::Permission), "{question:?}");
+                assert_eq!(question.gate.as_deref(), Some("pay"), "{question:?}");
+                assert_eq!(*locked(&steps), ["read"], "no outward step before the gate is answered");
+                let kind = crate::talk::asked::Kind::Permission;
+                bench.layer.answer(admin(), &id, kind, false, crate::talk::ready::Answer::Yes).await;
+            }
+            scripted.await.unwrap();
+            assert_eq!(*locked(&steps), ["read", "outward"], "rule on: {rule_on}");
+            if !rule_on {
+                assert!(bench.layer.works.get(&id).unwrap().question.is_none(), "the rule off asks nothing");
+            }
+        }
+    }
+
+    /// The hand check of 11.12, finding 24: the agent's own question outlives its call, and the person's answer given
+    /// after it comes into DuoWave's work as their words, which the agent reads in its next turn. N40: the course
+    /// keeps that answer once, as the person gave it — not twice bare, not in the hub's words for the agent.
+    #[tokio::test]
+    async fn an_answer_after_the_questions_call_comes_into_the_work() {
+        let db = Arc::new(crate::storage::Db::memory());
+        let bench = bench_on(false, None, Some(db.clone())).await;
+        bench.home.set_talk(&bench.layer);
+        let hold = Arc::new(tokio::sync::Notify::new());
+        *locked(&bench.pretend.hold) = Some(hold.clone());
+        bench.layer.start_anywhere(admin(), "agent-a1b2c3d4e5f6", "составь меню на неделю").unwrap();
+        let layer = bench.layer.clone();
+        let work = move || {
+            layer.works.all(None, None).into_iter().find(|work| work.system.as_deref() == Some("agent-a1b2c3d4e5f6"))
+        };
+        until("the agent is asked", || locked(&bench.pretend.asked).len() == 1 && work().is_some()).await;
+        let id = work().unwrap().id;
+        let dw = work().unwrap().target.unwrap().split_once('/').unwrap().1.to_string();
+        let key = crate::core::identity::Principal {
+            kind: crate::core::identity::PrincipalKind::ApiKey,
+            id: "a1b2c3d4e5f6".into(),
+            name: "Hermes".into(),
+            role: None,
+            grants: vec!["agent.*".into()],
+            denies: Vec::new(),
+        };
+        let choice = json!({ "task": dw, "question": "Какой вариант меню оставляем?", "wait": 5,
+            "options": ["Первый", "Второй"] });
+        let said = bench.home.call(&key, "ask_choice", choice.as_object().unwrap()).await.unwrap();
+        assert_eq!(said, super::super::home_line::STILL_OPEN);
+        let question = bench.layer.works.get(&id).unwrap().question.expect("the work keeps it");
+        assert_eq!(question.kind, Some(crate::talk::asked::Kind::Question));
+
+        assert!(bench.layer.reply_work(admin(), &id, Reply::Choice(1)).await.is_some());
+        until("the words wait for the next turn", || {
+            locked(&bench.agent.turns).get(&dw).is_some_and(|turn| !turn.later.is_empty())
+        })
+        .await;
+        *locked(&bench.pretend.hold) = None;
+        hold.notify_one();
+        until("the next turn", || locked(&bench.pretend.asked).len() == 2).await;
+        let next = locked(&bench.pretend.asked)[1]["messages"].as_array().unwrap().clone();
+        let words = next.last().unwrap()["content"].as_str().unwrap_or_default().to_string();
+        assert!(words.contains("Какой вариант меню оставляем?") && words.contains("Второй"), "{words}");
+        crate::course::flush(&db);
+        let filter = crate::course::Filter {
+            work: Some(id.clone()),
+            kinds: vec![crate::course::kinds::WORK_ANSWER.into()],
+            ..crate::course::Filter::default()
+        };
+        let answers = crate::course::read(&db, &filter).unwrap();
+        let said: Vec<(Option<&str>, Option<&serde_json::Value>)> = answers
+            .iter()
+            .map(|stored| (stored.event.text.as_deref(), stored.event.data.as_ref().and_then(|data| data.get("reply"))))
+            .collect();
+        assert_eq!(said, [(Some("Второй"), Some(&json!("choice")))], "one answer, the person's");
     }
 
     /// The built-in agent's rights (docs/plans/one-interface.md, stage 10), as its service would give them.
@@ -2405,6 +3421,10 @@ mod tests {
                 let note =
                     locked(&bench.pretend.asked)[0]["messages"][0]["content"].as_str().unwrap_or_default().to_string();
                 assert!(note.ends_with(" Do not run commands in your terminal."), "{note}");
+                // The re-check of 11.12, N37: a closed right to send is one sentence — no question lifts it, and the
+                // task is still done up to that step —, never «ask first» beside «never».
+                assert!(note.contains("no question lifts it") && note.contains("Do the task up to it"), "{note}");
+                assert!(!note.contains(super::super::home_line::ASK_FIRST), "{note}");
             } else {
                 until("the question", || work().and_then(|work| work.question).is_some()).await;
                 assert!(locked(&bench.pretend.approved).is_empty());

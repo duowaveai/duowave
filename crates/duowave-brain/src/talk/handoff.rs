@@ -32,7 +32,7 @@ use super::pack::{self, fill, HandoffWords};
 use super::system::DUOWAVE;
 use super::systems::system_of;
 use super::work_tools::Refusal;
-use super::works::{brief_of_person, Focus, NewWork, Offer, Work, WorkResult, WorkState, FOLDER, SYSTEM};
+use super::works::{brief_of_person, NewWork, Offer, Work, WorkResult, WorkState, FOLDER, SYSTEM};
 use crate::course::{self, kinds, Event, Filter, How};
 use crate::memory::lessons::{block_for, Used};
 use crate::utils::time::now_ms;
@@ -426,7 +426,8 @@ impl Carry {
     /// for this work).
     pub fn text(&self, layer: &TalkLayer, work: &Work, folder: &str) -> String {
         let mut brief = self.brief.clone();
-        brief.lessons = layer.lessons_for(work, folder, brief.lang, "brief");
+        // Lessons are a folder's; a work with none (`""`) has none.
+        brief.lessons = (!folder.is_empty()).then(|| layer.lessons_for(work, folder, brief.lang, "brief")).flatten();
         let text = brief.text();
         let _ = self.bytes.set(text.len());
         text
@@ -483,7 +484,8 @@ impl TalkLayer {
         }
         let systems = self.systems();
         if let Some(id) = systems.as_ref().and_then(|systems| systems.named(said)) {
-            if systems.as_ref().is_some_and(|systems| systems.takes_brief(&id)) {
+            // One that takes a brief in a folder, or one of «Кто берёт задачи», who takes a work with none.
+            if systems.as_ref().is_some_and(|systems| systems.takes_brief(&id) || systems.listed(&id)) {
                 return Some(Taker::System(id));
             }
         }
@@ -597,9 +599,6 @@ impl TalkLayer {
     /// Who a work can be handed to now: the systems that take a brief and our runner's agents, for a work in a folder;
     /// its own system too once it ended (it goes on). A work with no folder goes on only with its own system.
     pub fn takers_of(&self, work: &Work) -> Vec<TakerItem> {
-        if work.kind == super::works::APP && work.executor == super::works::WORKSHOP {
-            return self.build_takers(work);
-        }
         let mut takers: Vec<TakerItem> = Vec::new();
         if !matches!(work.kind.as_str(), FOLDER | SYSTEM) {
             return takers;
@@ -613,6 +612,16 @@ impl TalkLayer {
             takers.push(TakerItem { id: id.clone(), title: self.taker_title(&own) });
         }
         if !in_folder {
+            // A work with no folder goes to an agent that works anywhere: «Кто берёт задачи», ready now (the hand
+            // check of 11.12, finding 28: the board offered the hub's agent, and the hand-over did not know it).
+            let listed = systems.as_ref().map(|systems| systems.listed_agents()).unwrap_or_default();
+            for agent in listed.into_iter().filter(|agent| agent.ready) {
+                let own_one = own == Taker::System(agent.id.clone());
+                if (own_one && !ended) || takers.iter().any(|taker| taker.id == agent.id) {
+                    continue;
+                }
+                takers.push(TakerItem { id: agent.id, title: agent.title });
+            }
             return takers;
         }
         for (id, title) in systems.as_ref().map(|systems| systems.takers()).unwrap_or_default() {
@@ -763,7 +772,7 @@ impl TalkLayer {
         let asked = work
             .question
             .as_ref()
-            .filter(|question| question.kind == Some(Kind::Permission))
+            .filter(|question| matches!(question.kind, Some(Kind::Permission | Kind::Question)))
             .map(|question| (question.text.clone(), How::Told))
             .or_else(|| {
                 events
@@ -781,7 +790,7 @@ impl TalkLayer {
             .iter()
             .filter_map(|one| match one.kind.as_str() {
                 FOLDER => one.target.clone(),
-                _ => Some(folder.to_string()),
+                _ => (!folder.is_empty()).then(|| folder.to_string()),
             })
             .fold(Vec::new(), |mut places, place| {
                 if !places.contains(&place) {
@@ -839,44 +848,20 @@ impl TalkLayer {
         }
     }
 
+    /// Whether this origin may hand the work over: as far as it reaches the work — a work in a folder, or a task with
+    /// no folder (`agent_refused`). The words of the refusal; None — it may.
+    pub(super) fn hand_refused(&self, origin: &Origin, work: &Work) -> Option<String> {
+        let pack = pack::of(self.lang_of_origin(origin));
+        let (reach, admin_only) = match self.work_folder(work) {
+            Some(_) => (AgentReach::Folder, pack.work.folder.only_admin),
+            None => (AgentReach::NoFolder, pack.work.system.agent_admin_only),
+        };
+        self.agent_refused(origin, reach, admin_only)
+    }
+
     /// «Передай bb» to a work's question: the work goes to that system, as a native resume or with a brief.
     pub(super) async fn hand_over(&self, origin: Origin, id: &str, to: &str) -> Result<String, Refusal> {
         self.hand(origin, id, Some(to), false).await
-    }
-
-    /// A phrase that hands a work over any time: the device's work in focus («передай эту работу Codex»); none named
-    /// — its own system goes on with it, the one in focus that ended or the last one that ended («продолжи вчерашнюю
-    /// работу»).
-    pub(super) async fn hand_said(&self, origin: Origin, to: Option<&str>) -> Result<String, Refusal> {
-        let words = &pack::of(self.lang_of_origin(&origin)).work.handoff;
-        // A build going or waiting is handed to another builder too («передай Мастерской», builds.rs).
-        let build =
-            |work: &Work| to.is_some() && work.kind == super::works::APP && (work.going() || work.state.queued());
-        let handed = |work: &Work| (matches!(work.kind.as_str(), FOLDER | SYSTEM) || build(work)) && !work.removed();
-        let focus = match self.works.focus(&origin.device, now_ms()) {
-            Focus::One(work) => Some(work).filter(handed),
-            Focus::Many(works) => {
-                let mut works: Vec<Work> = works.into_iter().filter(handed).collect();
-                works.sort_by_key(|work| (work.going(), work.updated_at));
-                works.pop()
-            }
-            Focus::None => None,
-        };
-        let work = match (to, focus) {
-            (Some(_), focus) => focus,
-            (None, Some(work)) if !work.going() && !work.state.queued() => Some(work),
-            (None, _) => {
-                let mut ended: Vec<Work> = self
-                    .home_works(&origin.device)
-                    .into_iter()
-                    .filter(|work| handed(work) && !work.going() && !work.state.queued() && !work.outside)
-                    .collect();
-                ended.sort_by_key(|work| std::cmp::Reverse(work.ended_at.unwrap_or(work.updated_at)));
-                ended.into_iter().next()
-            }
-        };
-        let work = work.ok_or_else(|| Refusal::Said(words.nothing.to_string()))?;
-        self.hand(origin, &work.id, to, false).await
     }
 
     /// A work goes to `to` (a taker's id or name; none — its own system goes on). The same system that can go on in its
@@ -887,23 +872,19 @@ impl TalkLayer {
         let work = self.works.get(id).ok_or(Refusal::NoThing)?;
         let pack = pack::of(self.lang_of_origin(&origin));
         let words = &pack.work.handoff;
-        // A thing's build goes to another builder at the same bench (builds.rs).
-        if work.kind == super::works::APP && work.executor == super::works::WORKSHOP {
-            return self.hand_build(origin, &work, to).await;
-        }
         if !matches!(work.kind.as_str(), FOLDER | SYSTEM) {
             return Err(Refusal::Said(words.nothing.to_string()));
         }
         let folder = self.work_folder(&work);
-        let (reach, admin_only) = match folder {
-            Some(_) => (AgentReach::Folder, pack.work.folder.only_admin),
-            None => (AgentReach::NoFolder, pack.work.system.agent_admin_only),
-        };
-        if let Some(refused) = self.agent_refused(&origin, reach, admin_only) {
+        if let Some(refused) = self.hand_refused(&origin, &work) {
             return Err(Refusal::Said(refused));
         }
         let own = self.own_taker(&work);
-        let none = |to: &str| Refusal::Said(fill(pack.work.folder.no_system, &[("name", to)]));
+        // Named by its title, never a bare id (finding 28).
+        let none = |to: &str| {
+            let name = self.systems().map(|systems| systems.title_of(to)).unwrap_or_else(|| to.to_string());
+            Refusal::Said(fill(pack.work.folder.no_system, &[("name", &name)]))
+        };
         let taker = match to {
             Some(to) => self.taker_named(to).ok_or_else(|| none(to))?,
             None => own.clone(),
@@ -918,7 +899,12 @@ impl TalkLayer {
             }
         }
         let Some(folder) = folder else {
-            return Err(Refusal::Said(fill(words.no_folder, &[("system", &self.taker_title(&own))])));
+            return match &taker {
+                Taker::System(system) if self.systems().is_some_and(|systems| systems.listed(system)) => {
+                    self.hand_anywhere(origin, &work, system, &taker, &title).await
+                }
+                _ => Err(Refusal::Said(fill(words.no_folder, &[("system", &self.taker_title(&own))]))),
+            };
         };
         match &taker {
             Taker::System(system) => {
@@ -963,6 +949,34 @@ impl TalkLayer {
         Ok(fill(pack.work.folder.handed, &[("system", &title), ("title", &work.title)]))
     }
 
+    /// A work with no folder goes to another agent that works anywhere (one of «Кто берёт задачи»): a new work of it
+    /// with the brief, on the same course and in the same conversation; the left work stops first.
+    async fn hand_anywhere(
+        &self,
+        origin: Origin,
+        work: &Work,
+        system: &str,
+        taker: &Taker,
+        title: &str,
+    ) -> Result<String, Refusal> {
+        let pack = pack::of(self.lang_of_origin(&origin));
+        let brief = self.brief_of(work, "").await;
+        let task = brief.task().to_string();
+        let carry = Carry::new(brief, work.course.clone(), work.id.clone());
+        if work.going() {
+            let label = format!("{}{}", pack.work.label, work.id);
+            self.act(&origin, "stop", Some(&label)).await?;
+        }
+        // It stays where the left one was: a project's work is the project's.
+        let into = Origin { thread: work.origin.thread.clone().or(origin.thread.clone()), ..origin.clone() };
+        let asked = super::works::Asked { continues: None, ..work.asked.clone() };
+        let begin =
+            super::systems::Begin { title: Some(&work.title), asked, carry: Some(&carry), ..Default::default() };
+        let next = self.begin_anywhere(into, system, &task, begin)?;
+        self.handed_on(&origin, work, &next, taker, title, "brief", carry.bytes(), None);
+        Ok(fill(pack.work.folder.handed, &[("system", title), ("title", &work.title)]))
+    }
+
     /// The same system goes on in its own session (native resume): a new record of the same work, with a short note
     /// of what happened since. None: it cannot go on there.
     async fn resume(&self, origin: Origin, work: &Work, taker: &Taker, title: &str) -> Result<Option<String>, Refusal> {
@@ -973,7 +987,7 @@ impl TalkLayer {
         let note = self.resume_note(work);
         let next = match work.kind.as_str() {
             FOLDER => self.resume_folder(origin.clone(), work, &note).await?,
-            _ => match self.follow_up_linked(work, &note, origin.clone(), true) {
+            _ => match self.follow_up_linked(work, &note, None, origin.clone(), true) {
                 Some(followed) => followed?.1,
                 None => return Ok(None),
             },
@@ -1003,7 +1017,7 @@ impl TalkLayer {
             origin,
             again: true,
         });
-        let next = self.works.link(&next.id, work.course.clone(), Some(work.id.clone())).unwrap_or(next);
+        let next = self.works.link(&next.id, work.course.clone(), Some(work.id.clone()), true).unwrap_or(next);
         self.supersede(&next);
         if busy {
             self.enqueue(&next, None);
@@ -1013,7 +1027,7 @@ impl TalkLayer {
     }
 
     /// What a native resume tells the system: go on, the time passed, the words added that it has not read.
-    fn resume_note(&self, work: &Work) -> String {
+    pub(super) fn resume_note(&self, work: &Work) -> String {
         let pack = pack::of(task_language(work, brief_of_person(&work.brief)));
         let words = &pack.work.handoff;
         let mut note = vec![pack.work.folder.resume_prompt.to_string()];

@@ -94,10 +94,10 @@ pub enum Implementation {
 pub enum CardVariant {
     /// Every tool, as before the card.
     All,
-    /// The start card: the catalog, the place's usual tools, the phrase's tools, «спросить ещё».
+    /// The start card: the catalog, the place's usual tools, the phrase's tools, «спросить ещё». A stored
+    /// `card_sense` (the card with its groups picked by «Чутьё», gone with the kind `groups`) reads as it.
+    #[serde(alias = "card_sense")]
     Card,
-    /// The card, its groups picked by «Чутьё»'s model step as well.
-    CardSense,
 }
 
 /// The rounds' policies (rounds.rs).
@@ -149,7 +149,7 @@ pub struct Fast {
 impl Default for Fast {
     fn default() -> Fast {
         Fast {
-            steps: ["answer", "quick", "door", "works", "assistant", "reader"].map(String::from).to_vec(),
+            steps: ["answer", "quick", "works", "assistant", "reader"].map(String::from).to_vec(),
             devices: BTreeMap::from([("quick".to_string(), vec!["station".to_string()])]),
         }
     }
@@ -350,7 +350,8 @@ pub struct Line {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SenseKinds {
-    /// The kinds asked of «Чутьё»: `answer`, `work`, `quick`, `groups`, `profile`.
+    /// The kinds asked of «Чутьё»: `answer`, `quick`. A stored name of a removed kind (`work`, `groups`, `profile`)
+    /// is ignored.
     pub kinds: Vec<String>,
     /// The kinds whose model step's pick is used; the others' model steps run in shadow (once «Чутьё» has them).
     pub live: Vec<String>,
@@ -358,10 +359,7 @@ pub struct SenseKinds {
 
 impl Default for SenseKinds {
     fn default() -> SenseKinds {
-        SenseKinds {
-            kinds: ["answer", "work", "quick", "groups", "profile"].map(String::from).to_vec(),
-            live: Vec::new(),
-        }
+        SenseKinds { kinds: ["answer", "quick"].map(String::from).to_vec(), live: Vec::new() }
     }
 }
 
@@ -391,7 +389,8 @@ pub struct Settings {
     pub delivery: Varies<Delivery>,
     pub agents: Agents,
     pub line: Line,
-    /// The parts whose variants run in shadow: `card`, `rounds`.
+    /// The parts whose variants run in shadow: `card`, `rounds`; `receipts` keeps the check of the face's words to
+    /// the record (thinking/receipts.rs).
     pub shadow: Vec<String>,
     /// The home's own groups, added to the built-in ones.
     pub groups: Vec<OwnGroup>,
@@ -521,7 +520,7 @@ mod tests {
         assert_eq!(settings.card_variant(Where::of(Kind::Computer, true)), CardVariant::All);
         assert_eq!(settings.card_variant(Where::of(Kind::Station, false)), CardVariant::All, "the kind before text");
         let claude = Where { provider: Some("anthropic"), ..text };
-        assert_eq!(settings.card_variant(claude), CardVariant::CardSense);
+        assert_eq!(settings.card_variant(claude), CardVariant::Card, "a stored `card_sense` is the card");
         assert_eq!(Settings::default().ceiling(Where::of(Kind::Station, true)), 3);
         assert_eq!(Settings::default().ceiling(Where::of(Kind::Computer, false)), 5);
     }

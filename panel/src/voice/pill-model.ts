@@ -1,13 +1,13 @@
 // Что показывает пилюля полосы поверх окон и сколько (docs/plans/voice-pill.md), без DOM и без слов: слова кладёт
 // страница (screens/voice-strip.tsx). Проверяет panel-check.
 //
-// Порядок: разговор с ухом, потом только что прозвучавший ответ (дочитать), потом сбой уха, потом отложенная мысль
-// (она часть разговора), потом остров «готов слушать» (нажали на линию), потом вопрос работы (2 минуты в острове,
-// потом огонёк на линии), потом готовая работа (15 секунд). Остальное время — линия. Мышь на пилюле держит её, но не
-// дольше HOVER_HOLD_MS сверх срока (28.11, владелец: ответ остался и не убирался — окно без фокуса не узнаёт, что мышь
-// ушла).
+// Порядок: разговор с ухом, потом звенящий таймер компьютера (до «Стоп»), потом только что прозвучавший ответ
+// (дочитать), потом сбой уха, потом отложенная мысль (она часть разговора), потом остров «готов слушать» (нажали на
+// линию), потом вопрос работы (2 минуты в острове, потом огонёк на линии), потом готовая работа (15 секунд). Остальное
+// время — линия; пока идёт таймер компьютера, на ней его отсчёт. Мышь на пилюле держит её, но не дольше HOVER_HOLD_MS
+// сверх срока (28.11, владелец: ответ остался и не убирался — окно без фокуса не узнаёт, что мышь ушла).
 
-import type { AppVoiceState, ClientCardView, RequestStep, RequestView } from '../api';
+import type { AppVoiceState, ClientCardView, RequestStep, RequestView, TimerView } from '../api';
 
 /** Вопрос работы держит остров столько, потом сворачивается в точку у выреза. */
 export const ASK_FOR_MS = 120_000;
@@ -38,12 +38,18 @@ export function splitAnswer(answer: string, saying?: string): { said: string; no
     return { said: text.slice(0, at), now, next: text.slice(at + now.length) };
 }
 
-/** Где думал ИИ этого вопроса и какое приложение он позвал: по шагам запроса журнала. */
-export function thinkPlace(steps: RequestStep[] | undefined): { out: boolean; model?: string; app?: string } | null {
-    const think = [...(steps ?? [])].reverse().find((step) => step.phase === 'think');
+/**
+ * Где думал ИИ этого вопроса и какой инструмент работает сейчас: по шагам запроса журнала. The tool is the journal's
+ * open tool step, by its name for people (its `what`; none — a plain «Смотрю…»), never an app's id (the hand check of
+ * 11.12, finding 20).
+ */
+export function thinkPlace(steps: RequestStep[] | undefined): { out: boolean; model?: string; tool?: { name?: string } } | null {
+    const all = steps ?? [];
+    const think = [...all].reverse().find((step) => step.phase === 'think');
     if (!think) return null;
-    const app = [...(steps ?? [])].reverse().find((step) => step.app)?.app;
-    return { out: think.by === 'cloud', model: think.what || undefined, app: app || undefined };
+    const last = all[all.length - 1];
+    const tool = last && last.phase === 'tool' && last.ms === undefined ? { name: last.what || undefined } : undefined;
+    return { out: think.by === 'cloud', model: think.what || undefined, tool };
 }
 
 /**
@@ -79,11 +85,23 @@ export function keyWidth(hint?: string): number {
     return Math.ceil(width);
 }
 
-export function lineBox(notch: Notch, waiting: boolean, hovered = false, hint?: string): { width: number; height: number; top: number } {
+/** A timer's time left in the pill's 12 px type, tabular figures: a digit about 7 points, a colon 3.5. */
+export function countWidth(count?: string): number {
+    if (!count) return 0;
+    let width = 0;
+    for (const char of count) width += char === ':' ? 3.5 : 7;
+    return Math.ceil(width);
+}
+
+/**
+ * The capsule's box. `count`: a timer's time left that the capsule shows (stage 6 of docs/plans/agent-first-decisions.md):
+ * it widens both wings as the key does, and keeps them so under the mouse, so the capsule does not shrink there.
+ */
+export function lineBox(notch: Notch, waiting: boolean, hovered = false, hint?: string, count?: string): { width: number; height: number; top: number } {
     if (notch.width > 0) {
         // Beside the camera, from the top edge, as tall as the notch. The waiting light takes the right wing and does
         // not widen it. The mouse widens both wings alike, so the camera stays in the middle.
-        const wing = hovered ? Math.max(WING.hover, keyWidth(hint) + 2 * WING.pad) : WING.rest;
+        const wing = Math.max(hovered ? Math.max(WING.hover, keyWidth(hint) + 2 * WING.pad) : WING.rest, count ? countWidth(count) + 2 * WING.pad : 0);
         return { width: Math.round(notch.width) + 2 * wing, height: Math.round(notch.height), top: 0 };
     }
     const base = hovered ? LINE.hover : LINE;
@@ -98,8 +116,8 @@ export function lineBox(notch: Notch, waiting: boolean, hovered = false, hint?: 
  * Where the window takes the mouse while the pill rests: over the capsule as it is under the mouse, with a margin at the
  * sides, and never below the menu bar (04.12: a margin under the capsule caught the clicks meant for the tabs).
  */
-export function lineFit(notch: Notch, waiting: boolean, hint?: string): { width: number; height: number } {
-    const hovered = lineBox(notch, waiting, true, hint);
+export function lineFit(notch: Notch, waiting: boolean, hint?: string, count?: string): { width: number; height: number } {
+    const hovered = lineBox(notch, waiting, true, hint, count);
     const camera = notch.width > 0;
     const side = camera ? Math.ceil(shoulderOf(hovered.height)) + 2 : 12;
     const bar = camera ? Math.round(notch.height) : notch.bar && notch.bar > 0 ? notch.bar : LINE.bar;
@@ -132,12 +150,34 @@ export function rowKeys<Row extends { t: string }>(rows: Row[]): Array<[string, 
     });
 }
 
+/** A timer's time left as the pill shows it: «0:42», «2:59», «12:05», from an hour «1:05:00». */
+export function timerClock(seconds: number): string {
+    const s = Math.max(0, Math.ceil(seconds));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const two = (n: number) => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
+/**
+ * What the capsule counts down: the computer's timer going that rings first (none paused, none ringing), its time left
+ * at `now` (the gateway's clock) — or null, nothing goes.
+ */
+export function timerCount(timers: TimerView[] | undefined, now: number): string | null {
+    const going = (timers ?? []).filter((timer) => !timer.paused && !timer.ringing && timer.endsAt > now);
+    if (!going.length) return null;
+    const soonest = going.reduce((first, timer) => (timer.endsAt < first.endsAt ? timer : first));
+    return timerClock((soonest.endsAt - now) / 1000);
+}
+
 /** Сколько минут назад: 0 — только что. */
 export const minutesAgo = (at: number, now: number): number => Math.max(0, Math.floor((now - at) / 60_000));
 
 /** Что сейчас у пилюли: выбор страницы полосы. */
 export type StripShown =
     | { kind: 'voice' }
+    /** A timer of the computer rings: the island shows it with «Стоп» until it stops. */
+    | { kind: 'ringing' }
     | { kind: 'answered' }
     | { kind: 'problem' }
     | { kind: 'parked' }
@@ -176,6 +216,11 @@ export interface StripInput {
      * never came).
      */
     folded?: boolean;
+    /**
+     * A timer the gateway keeps on the computer rings (stage 6 of docs/plans/agent-first-decisions.md): it comes right
+     * after the talk — a «стоп» said to the computer is a talk — and stays until it is stopped or rings out.
+     */
+    ringing?: boolean;
 }
 
 export function stripShown(input: StripInput): StripShown {
@@ -183,6 +228,7 @@ export function stripShown(input: StripInput): StripShown {
     // До срока — всегда; после — пока мышь на пилюле, но не дольше HOVER_HOLD_MS.
     const holds = (until: number): boolean => until > now || (hover && until > 0 && now - until < HOVER_HOLD_MS);
     if ((input.voice !== 'quiet' || input.pressed) && !input.folded) return { kind: 'voice' };
+    if (input.ringing) return { kind: 'ringing' };
     if (holds(input.answeredUntil)) return { kind: 'answered' };
     if (holds(input.problemUntil)) return { kind: 'problem' };
     if (input.parked) return { kind: 'parked' };

@@ -37,7 +37,7 @@ pub enum Kind {
     Talk,
     /// «Чутьё»'s words: short answers, hanging words, «wait», the window's closing words (duowave-sense).
     Sense,
-    /// Thinking's words: «not that», the tools' groups, yes and no (the brain's thinking).
+    /// Thinking's words: «not that», yes and no, what the hands say (the brain's thinking).
     Thinking,
 }
 

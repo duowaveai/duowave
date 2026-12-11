@@ -5,8 +5,8 @@
 //!   tools. The default until the owner switches, on the numbers. Beside it, the start card is made in shadow
 //!   (shadow.rs): what it would have offered, and after the turn whether that would have been enough.
 //! - `card`: the start card (`StartCard`) — `recall` and `open` on every card, the place's usual tools, the works'
-//!   group while works are in the talk, the phrase's tools of the groups its words pick, and the catalog of the rest.
-//!   Live from stage M4 (more.rs); `card_sense` the same with «Чутьё»'s model step for the groups.
+//!   group while works are in the talk, the phrase's tools of the home's own groups its words pick, and the catalog of
+//!   the rest. Live from stage M4 (more.rs). A stored `card_sense` reads as `card`.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -59,8 +59,8 @@ pub struct Input<'a> {
     /// How the opened tools reach the provider, and the provider's kind (`anthropic`, `openai`).
     pub delivery: super::settings::Delivery,
     pub provider: Option<String>,
-    /// The groups «Чутьё» picked for the phrase (kind `groups`); None — the words of the language here.
-    pub picked: Option<Vec<String>>,
+    /// The home's devices: a call this device has no way for says which speaker can.
+    pub devices: &'a [crate::door::Device],
 }
 
 /// A card: the toolbox the model is offered, its name for the turn's line, and the start card — the live one, or
@@ -78,8 +78,23 @@ pub trait CardMaker: Send + Sync {
 }
 
 /// The whole toolbox of the turn, and where its tools come from: the conversation's tools, and the hands of the
-/// place as tools of their own (hands.rs) — never a station's commands by the kind of device.
+/// place as tools of their own (hands.rs) — never a station's commands by the kind of device. While «Ответить быстро»
+/// gave the device's phrase back, the works' group is not in it: the face answers that phrase itself and begins no
+/// work this turn (the hand check of 11.12, finding 14; `work_start` refuses it too).
 pub fn whole_of(input: &Input<'_>) -> Option<(ToolBox, Sources)> {
+    let made = toolbox_of(input);
+    if !input.parts.talk.quick_on(input.device) {
+        return made;
+    }
+    let works = super::catalog::builtin("works");
+    made.map(|(mut toolbox, sources)| {
+        toolbox.tools.retain(|tool| !works.contains(&tool.name));
+        (toolbox, sources)
+    })
+}
+
+/// The turn's toolbox whole, whatever the phrase.
+fn toolbox_of(input: &Input<'_>) -> Option<(ToolBox, Sources)> {
     let made = crate::talk::tools::toolbox_with(crate::talk::tools::Deps {
         parts: input.parts.clone(),
         principal: input.principal.clone(),
@@ -89,6 +104,8 @@ pub fn whole_of(input: &Input<'_>) -> Option<(ToolBox, Sources)> {
         events: input.events.clone(),
         brain: input.brain.clone(),
         kind: crate::skills::tools::ToolsKind::Conversation,
+        speakers: input.devices.to_vec(),
+        titles: input.titles.clone(),
     });
     let Some(place) = input.place.clone().filter(|place| !place.hands.is_empty()) else { return made };
     if !input.parts.dialog.tools_enabled() {
@@ -103,9 +120,11 @@ pub fn whole_of(input: &Input<'_>) -> Option<(ToolBox, Sources)> {
             (empty, Sources::default())
         }
     };
+    // The place's own version of a tool the conversation has too (the computer's timers): it takes the `room`.
     for hand in &place.hands {
-        if !toolbox.tools.iter().any(|tool| tool.name == hand.tool.name) {
-            toolbox.tools.push(hand.tool.clone());
+        match toolbox.tools.iter_mut().find(|tool| tool.name == hand.tool.name) {
+            Some(tool) => *tool = hand.tool.clone(),
+            None => toolbox.tools.push(hand.tool.clone()),
         }
     }
     let others = toolbox.run.clone();
@@ -147,7 +166,7 @@ impl CardMaker for All {
 pub fn maker(variant: CardVariant) -> Arc<dyn CardMaker> {
     match variant {
         CardVariant::All => Arc::new(All),
-        CardVariant::Card | CardVariant::CardSense => super::more::maker(variant),
+        CardVariant::Card => super::more::maker(variant),
     }
 }
 
@@ -241,9 +260,8 @@ pub fn start_card(all: &[LlmTool], sources: &Sources, input: &Input<'_>) -> Star
         push(find(DESK_CARD_TOOL), &mut tools);
     }
     let fixed = tools.len();
-    // The groups the phrase's words pick: the language's, then the home's own.
-    let mut picked: Vec<String> =
-        input.picked.clone().unwrap_or_else(|| super::words::of(input.lang).groups_in(input.text));
+    // The groups the phrase's words pick: the home's own.
+    let mut picked: Vec<String> = Vec::new();
     let plain = super::words::plain(input.text);
     for own in &settings.groups {
         let stems = own.words.get(input.lang).into_iter().flatten();

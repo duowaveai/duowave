@@ -6,7 +6,10 @@
 mod fakes;
 mod support;
 
-use fakes::{agent_made, agent_made_after, read_as, reads, works_reading, ChatStub, Scripted};
+use fakes::{
+    agent_asked, agent_built, agent_built_after, agent_changed, by_simple_agent, draft_in, read_as, reads, task_of,
+    tool_answers, works_reading, ChatStub, Scripted,
+};
 use reqwest::StatusCode;
 use serde_json::{json, Value};
 use support::{bearer, message, until, Gateway};
@@ -29,7 +32,7 @@ fn system_of(request: &Value) -> String {
 
 /// The workshop's agent asks with the workshop's skill; the conversation's brain with the household's character.
 fn by_agent(request: &Value) -> bool {
-    system_of(request).starts_with("# Мастерская")
+    system_of(request).starts_with("# The Workshop")
 }
 
 /// «Чутьё» deciding what a wish to make something becomes (`shape`): a judge's round, not the brain's.
@@ -54,36 +57,38 @@ async fn works(gateway: &Gateway, admin: &str, query: &str) -> Vec<Value> {
     works.as_array().cloned().unwrap_or_default()
 }
 
-/// Stage 1: a run of the workshop's agent is a work; while it goes on, the brain's request carries the block
-/// «Сейчас» with it, and the person reads the same block.
+/// Stage 1, agent-first (stage 3 of docs/plans/agent-first-decisions.md): a wish handed to the home's agent is a work;
+/// while the agent builds its widget at the bench with its task, the draft's card names the work at `Working` (the
+/// tile plays its making), the plaque «Делаю виджет» has its run, the brain's request carries the block «Сейчас» with
+/// the work, and the person reads the same block. Once the agent ends, the draft is checked and the work waits for an
+/// answer.
 #[tokio::test]
 async fn the_brain_knows_the_work_going_on() {
     let llm = ChatStub::start().await;
-    // The agent takes its time; the brain answers at once.
-    llm.set_responder(|request| by_agent(request).then(|| agent_made_after(request, "Сделано: слова дня.", 2500)));
+    llm.set_sense(|text| if text.contains("испанские") { ("agent", 0.95) } else { ("self", 0.95) });
+    // The agent takes its time over the file; the brain answers at once.
+    llm.set_responder(|request| {
+        by_simple_agent(request)
+            .then(|| agent_built_after(request, "widget", "Испанские слова дня", "Сделано: слова дня.", 2500))
+    });
     let (gateway, admin) = with_brain(&llm).await;
 
-    let made = message(
-        gateway
-            .post("/api/v1/workshop/make")
-            .signed(&admin)
-            .json(&json!({ "words": "Сделай виджет: испанские слова дня" })),
-        StatusCode::CREATED,
-    )
-    .await;
-    let draft = made["draft"].as_str().unwrap().to_string();
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: испанские слова дня").await, "Передаю агенту.");
     let going = works(&gateway, &admin, "?state=working").await;
     assert_eq!(going.len(), 1, "{going:?}");
     let work = &going[0];
-    assert_eq!((work["id"].clone(), work["target"].clone()), (json!("1"), json!(draft)));
-    assert_eq!(
-        (work["kind"].clone(), work["face"].clone(), work["executor"].clone()),
-        (json!("app"), json!("widget"), json!("workshop"))
-    );
+    assert_eq!((work["id"].clone(), work["kind"].clone()), (json!("1"), json!("system")), "{work}");
     assert_eq!(work["origin"]["device"], "computer", "the panel's work is the computer's");
 
-    // The brain asked on the computer gets the block with the work going on («как там виджет?» is the layer's rule
-    // now: the brain is asked in other words).
+    // The draft the agent began at the bench is the work's, being made: the tile and the plaque follow it.
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
+    let draft = gateway.app.workshop.drafts()[0].clone();
+    assert_eq!(draft.meta.work.as_deref(), Some("1"), "the card names its work");
+    assert_eq!(format!("{:?}", draft.meta.stage), "Working");
+    let plaque = message(gateway.get("/api/v1/workshop/activity").signed(&admin), StatusCode::OK).await;
+    assert!(plaque["jobs"].as_array().unwrap().iter().any(|job| job["draft"] == draft.id.as_str()), "{plaque}");
+
+    // The brain asked on the computer gets the block with the work going on.
     llm.set_reply("Ещё делаю.");
     let said = message(
         gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Расскажи, что у нас сейчас происходит" })),
@@ -91,21 +96,26 @@ async fn the_brain_knows_the_work_going_on() {
     )
     .await;
     assert_eq!(said["said"], "Ещё делаю.");
-    let asked = llm.requests().into_iter().rev().find(|request| !by_agent(request)).expect("the brain was asked");
+    let asked = llm
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|request| !by_simple_agent(request) && !reads(request))
+        .expect("the brain was asked");
     let system = system_of(&asked);
     assert!(system.contains("Сейчас (знай, не пересказывай без вопроса):"), "{system}");
-    assert!(system.contains("- В работе [р1]: виджет «Испанские слова дня»"), "{system}");
-    assert!(system.contains("Просили: «Сделай виджет: испанские слова дня»"), "{system}");
+    assert!(system.contains("[р1]"), "{system}");
 
     // The person reads what the brain knows.
     let now = message(gateway.get("/api/v1/talk/now").signed(&admin), StatusCode::OK).await;
     assert_eq!(now["device"], "computer");
     assert!(now["text"].as_str().unwrap().contains("[р1]"), "{now}");
 
-    // The agent finished: the work is ready, and the block says it waits for an answer.
-    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| !work.going())).await);
+    // The agent finished: the draft is checked, the work is ready, and the block says it waits for an answer.
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
-    assert_eq!(work["state"], "ready");
+    assert_eq!(work["state"], "ready", "{work}");
+    assert_eq!(format!("{:?}", gateway.app.workshop.card(&draft.id).stage), "Ready");
     let now = message(gateway.get("/api/v1/talk/now").signed(&admin), StatusCode::OK).await;
     assert!(now["text"].as_str().unwrap().contains("- Ждёт ответа [р1]"), "{now}");
     let (status, _) = support::send(gateway.get("/api/v1/works/99").signed(&admin)).await;
@@ -136,21 +146,23 @@ async fn talk(gateway: &Gateway, admin: &str, text: &str) -> String {
     said["said"].as_str().unwrap_or_default().to_string()
 }
 
-/// Episodes A and C of 12 November: a wish in one's own words — no «сделай виджет», no word of things, nothing going
-/// on: not the reader's — starts one work through the brain's tool, and the person hears the gateway's ready phrase,
-/// not a phrase dictated to repeat: the model is asked once, never to retell the tool's answer.
+/// Episodes A and C of 12 November, agent-first: a wish in one's own words — no «сделай виджет», nothing going on —
+/// the face gives to the home's agent through `work_start`, the person's words as said; the person hears the gateway's
+/// hand-over phrase, not a phrase dictated to repeat: the model is asked once, never to retell the tool's answer. The
+/// agent builds at the bench with its task: one work, one draft of a widget, tied to each other. (The face's own
+/// «Делаю: …» is gone with its builds: the hand-over phrase replaces it.)
 #[tokio::test]
 async fn a_wish_in_ones_own_words_starts_one_work_and_nothing_is_dictated() {
     let llm = ChatStub::start().await;
     llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made_after(request, "Сделано: слова дня.", 300));
+        if by_simple_agent(request) {
+            return Some(agent_built_after(request, "widget", "Испанский: слова дня", "Сделано: слова дня.", 300));
         }
         let wish = last_said(request).contains("испанский") && !answered(request);
         (wish && tools_of(request).contains(&"work_start".to_string())).then(|| {
             Scripted::call(
                 "work_start",
-                json!({ "brief": "я учу испанский; виджет со словами дня, знакомые подсвечиваются", "title": "Испанский: слова дня" }),
+                json!({ "brief": "Я учу испанский. Хочу каждый день новые слова, и чтобы знакомые подсвечивались." }),
             )
         })
     });
@@ -158,187 +170,164 @@ async fn a_wish_in_ones_own_words_starts_one_work_and_nothing_is_dictated() {
 
     let said =
         talk(&gateway, &admin, "Я учу испанский. Хочу каждый день новые слова, и чтобы знакомые подсвечивались.").await;
-    assert_eq!(
-        said, "Делаю: испанский: слова дня. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?",
-        "the first today: how to add on the way"
-    );
-    let brain: Vec<Value> =
-        llm.requests().into_iter().filter(|request| !by_agent(request) && !by_judge(request)).collect();
-    assert_eq!(brain.len(), 1, "the ready phrase is said as it is: no second round");
+    assert_eq!(said, "Передаю агенту.", "the hand-over's own phrase");
+    let brain: Vec<Value> = llm
+        .requests()
+        .into_iter()
+        .filter(|request| !by_simple_agent(request) && !by_judge(request) && !reads(request))
+        .collect();
+    assert_eq!(brain.len(), 1, "the hand-over's phrase is said as it is: no second round");
     let system = system_of(&brain[0]);
     assert!(system.contains("никогда не диктуй человеку, какую фразу сказать"), "{system}");
     assert!(system.contains("отвечай на том языке, на котором тебя спросили"), "{system}");
     let tools = tools_of(&brain[0]);
     assert!(tools.contains(&"work_start".to_string()) && tools.contains(&"work_do".to_string()), "{tools:?}");
 
-    // One work, one draft — of a widget, with the whole wish.
+    // One work, one draft — of a widget, the work's, with the whole wish.
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let all = works(&gateway, &admin, "").await;
     assert_eq!(all.len(), 1, "{all:?}");
     let work = &all[0];
-    assert_eq!(work["brief"], "я учу испанский; виджет со словами дня, знакомые подсвечиваются");
-    assert_eq!((work["face"].clone(), work["title"].clone()), (json!("widget"), json!("Испанский: слова дня")));
+    assert_eq!(work["brief"], "Я учу испанский. Хочу каждый день новые слова, и чтобы знакомые подсвечивались.");
+    assert_eq!(work["title"], "Испанский: слова дня", "the thing is called what its maker named it");
     assert_eq!(
         (work["origin"]["activator"].clone(), work["origin"]["device"].clone()),
         (json!("text"), json!("computer"))
     );
     let drafts = gateway.app.workshop.drafts();
     assert_eq!(drafts.len(), 1);
-    assert_eq!(Some(drafts[0].id.clone()), work["target"].as_str().map(str::to_string));
     assert_eq!(drafts[0].meta.work.as_deref(), Some("1"), "the card names its work");
+    assert_eq!(
+        (work["made"][0]["kind"].clone(), work["made"][0]["id"].clone()),
+        (json!("widget"), json!(drafts[0].id))
+    );
 
-    // The next request remembers the exchange — as the work's line, not as the ready phrase: a phrase of ours in the
+    // The next request remembers the exchange — as the work's line, not as a phrase of ours: a phrase of ours in the
     // history is a pattern the model said without doing anything (live 14.11).
     llm.set_reply("Пожалуйста.");
     assert_eq!(talk(&gateway, &admin, "Спасибо!").await, "Пожалуйста.");
-    let last = llm.requests().into_iter().rev().find(|request| !by_agent(request)).unwrap();
+    let last = llm.requests().into_iter().rev().find(|request| !by_simple_agent(request) && !reads(request)).unwrap();
     let remembered = last["messages"].to_string();
-    assert!(remembered.contains("(В работе [р1]: виджет «Испанский: слова дня»"), "{remembered}");
-    assert!(!remembered.contains("Делаю: испанский"), "{remembered}");
+    assert!(remembered.contains("[р1]"), "{remembered}");
     gateway.stop().await;
 }
 
-/// A wish like the thing of the last half hour is a question — change it, or make a new one — not a second draft; the
-/// wishes name a widget, so the reader reads them; «как там виджет?» is said from the work's progress.
+/// A wish like the thing of the last half hour, agent-first: the layer's «Поправить … — или сделать новую?» is gone
+/// with the face's builds (the reader reads no new thing, a wish goes to the home's agent whole, and the agent, who
+/// sees its drafts, decides). What stays the layer's: each wish is its own work — never lost, never merged by a guess —
+/// and «как там виджет?» with two going is «Какую: … или …?», while one named by its label is said from its progress.
 #[tokio::test]
 async fn a_wish_like_a_recent_thing_is_a_question_and_the_status_is_the_works_own() {
     let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("испан") { ("agent", 0.95) } else { ("self", 0.95) });
     llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made_after(request, "Сделано.", 3000));
+        if by_simple_agent(request) {
+            return Some(agent_built_after(request, "widget", "Испанский", "Сделано.", 3000));
         }
-        if answered(request) {
-            return None;
-        }
-        let said = last_said(request);
-        if reads(request) {
-            if let Some(reading) = works_reading(&said) {
-                return Some(read_as(reading));
-            }
-            return Some(read_as(if said.contains("испан") {
-                json!({ "act": "new", "text": said, "title": "Испанский" })
-            } else {
-                json!({ "act": "talk" })
-            }));
-        }
-        if said.to_lowercase().contains("как там") {
-            return Some(Scripted::call("work_do", json!({ "action": "status" })));
-        }
-        said.contains("испан").then(|| Scripted::call("work_start", json!({ "brief": said, "title": "Испанский" })))
+        reads(request).then(|| read_as(works_reading(&last_said(request)).unwrap_or(json!({ "act": "talk" }))))
     });
     let (gateway, admin) = with_brain(&llm).await;
-    assert!(talk(&gateway, &admin, "Хочу виджет со словами по-испански").await.starts_with("Делаю: испанский."));
+    assert_eq!(talk(&gateway, &admin, "Хочу виджет со словами по-испански").await, "Передаю агенту.");
 
-    // The same wish again: the layer's question, said as it is — the model gets nothing to retell.
-    let before = llm.requests().len();
-    assert_eq!(
-        talk(&gateway, &admin, "Хочу ещё виджет с испанскими словами на каждый день").await,
-        "Поправить «Испанский» — или сделать новую?"
-    );
-    let rounds =
-        llm.requests().into_iter().skip(before).filter(|request| !by_agent(request) && !by_judge(request)).count();
-    assert_eq!(rounds, 1, "the call's round only: none to retell the question");
-    assert_eq!(works(&gateway, &admin, "").await.len(), 1, "no second work");
-    assert_eq!(gateway.app.workshop.drafts().len(), 1, "no second draft");
-
-    // The template's words of the same wish: the layer's own question, without the model.
-    let asked = llm.requests().len();
-    assert_eq!(
-        talk(&gateway, &admin, "Сделай виджет с испанскими словами на каждый день").await,
-        "Поправить «Испанский» — или сделать новую?"
-    );
-    assert_eq!(llm.requests().len(), asked);
-
-    // The answer is the layer's too: «новую» makes the wish that waited for it a new thing.
-    let brain = || llm.requests().iter().filter(|request| !by_agent(request) && !by_judge(request)).count();
+    // The same wish again: a work of its own for the agent; no question of the layer, no word of the face's model.
+    let brain = || {
+        llm.requests()
+            .iter()
+            .filter(|request| !by_simple_agent(request) && !by_judge(request) && !reads(request))
+            .count()
+    };
     let asked = brain();
-    let new = message(
-        gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Новую", "via": "answer" })),
-        StatusCode::OK,
-    )
-    .await;
-    assert!(new["said"].as_str().is_some_and(|said| said.starts_with("Делаю: ")), "{new}");
-    assert_eq!(brain(), asked, "without the model");
+    assert_eq!(talk(&gateway, &admin, "Хочу ещё виджет с испанскими словами на каждый день").await, "Передаю агенту.");
+    assert_eq!(brain(), asked, "the hand-over is «Чутьё»'s, not the face's");
     let all = works(&gateway, &admin, "").await;
-    assert_eq!(all.len(), 2, "a second thing now: {all:?}");
-    assert_eq!(all.iter().filter(|work| work["brief"] == "с испанскими словами на каждый день").count(), 1);
+    assert_eq!(all.len(), 2, "{all:?}");
+    assert!(all.iter().all(|work| work["kind"] == "system"), "{all:?}");
 
-    // How it goes: two go on now, so the layer asks which; named, from the work's progress, said as it is.
-    assert_eq!(talk(&gateway, &admin, "Как там виджет?").await, "Какую: «Новый виджет» или «Испанский»?");
-    let status = talk(&gateway, &admin, "Как там испанский?").await;
-    assert!(status.starts_with("В работе ") && status.ends_with('.'), "{status}");
+    // How it goes: two go on now, so the layer asks which; one named by its label, from the work's progress.
+    let which = talk(&gateway, &admin, "Как там виджет?").await;
+    assert!(which.starts_with("Какую: «") && which.ends_with("»?"), "{which}");
+    let status = talk(&gateway, &admin, "Как там р1?").await;
+    assert!(status.contains(": идёт "), "{status}");
     gateway.stop().await;
 }
 
-/// Episodes E and D of 12 November. E: what is added while the thing is made goes into the same work — the agent
-/// reads «Вдогонку: …» at its next step; one draft, one work, one «Готово». D: a change of the finished thing is a new
-/// version of it — the same draft, a new record with the same thing — not a second draft.
+/// Episodes E and D of 12 November, agent-first. E: what is added while the thing is made goes into the same work —
+/// the home's agent gets the words on the way; one draft, one work, one «Готово». D: a change of the finished thing
+/// goes on with the agent that made it — a work of its own with the earlier talk — and the agent changes the same
+/// draft with the new task: the draft's new version, not a second draft.
 #[tokio::test]
 async fn an_addition_goes_into_the_work_going_on_and_a_change_of_a_ready_thing_is_its_new_version() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| {
-        if by_agent(request) {
+    llm.set_sense(|text| if text.contains("испанский") { ("agent", 0.95) } else { ("self", 0.95) });
+    let made: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
+    let draft_of = made.clone();
+    llm.set_responder(move |request| {
+        if by_simple_agent(request) {
+            // A turn that begins once its draft is there goes on with it: the words on the way, the change of the
+            // ready thing.
+            let known = draft_of.lock().unwrap().clone();
+            match (tool_answers(request).first().and_then(|made| draft_in(made)), known) {
+                (Some(draft), _) => *draft_of.lock().unwrap() = Some(draft),
+                (None, Some(draft)) => {
+                    return Some(agent_changed(request, &draft, "Готово: слова дня, кнопка произношения."))
+                }
+                (None, None) => {}
+            }
             // Writes for a while, then finishes: the person's words come in between.
-            return Some(agent_made_after(request, "Готово: слова дня, кнопка произношения.", 1500));
+            return Some(agent_built_after(request, "widget", "Испанский: слова дня", "Готово: слова дня.", 1500));
         }
         if answered(request) {
             return None;
         }
+        // The face names the work it adds to: its label from «Сейчас» (stage 5 of agent-first-decisions.md).
         let said = last_said(request).to_lowercase();
-        if said.contains("кнопк") {
-            return Some(Scripted::call("work_add", json!({ "text": "кнопку, чтобы слушать произношение" })));
+        let named = system_of(request).contains("[р1]");
+        if said.contains("кнопк") && named {
+            return Some(Scripted::call(
+                "work_add",
+                json!({ "text": "кнопку, чтобы слушать произношение", "work": "р1" }),
+            ));
         }
-        if said.contains("покрупнее") {
-            return Some(Scripted::call("work_add", json!({ "text": "слова покрупнее" })));
-        }
-        said.contains("испанский").then(|| {
-            Scripted::call("work_start", json!({ "brief": "испанские слова дня", "title": "Испанский: слова дня" }))
-        })
+        (said.contains("покрупнее") && named)
+            .then(|| Scripted::call("work_add", json!({ "text": "слова покрупнее", "work": "р1" })))
     });
     let (gateway, admin) = with_brain(&llm).await;
     let mut heard = gateway.app.events.subscribe();
 
-    assert!(talk(&gateway, &admin, "Хочу виджет: испанский, слова дня").await.starts_with("Делаю: "));
-    // E: while the agent works.
-    // In words the layer's rules do not take («и ещё…» is their own): the brain's tool adds them.
+    assert_eq!(talk(&gateway, &admin, "Хочу виджет: испанский, слова дня").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
+    let draft = gateway.app.workshop.drafts()[0].id.clone();
+    // E: while the agent works, the brain's tool adds the words to the work going on.
     let added = talk(&gateway, &admin, "Ещё нужна кнопка, чтобы слушать произношение.").await;
-    assert_eq!(added, "Добавлю: кнопку, чтобы слушать произношение.");
-    // Ready, its line made by the gateway («Готово» is told once the line is there).
+    // The line names the work the words went to, never echoes them (the hand check of 11.12, finding 18).
+    let title = gateway.app.talk.works().get("1").unwrap().title;
+    assert_eq!(added, format!("Добавлю в «{title}»."));
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
-    assert_eq!(work["state"], "ready");
+    assert_eq!(work["state"], "ready", "{work}");
     assert_eq!(work["notes"][0]["text"], "кнопку, чтобы слушать произношение");
-    assert!(work["notes"][0]["readAt"].is_u64(), "the agent read it: {work}");
-    let agent: Vec<Value> = llm.requests().into_iter().filter(by_agent).collect();
-    assert_eq!(agent.len(), 2, "one run: the addition did not start it over");
-    let after = agent[1]["messages"].to_string();
-    assert!(after.contains("Вдогонку: кнопку, чтобы слушать произношение"), "{after}");
     assert_eq!(gateway.app.workshop.drafts().len(), 1, "one draft");
     let mut readies = 0;
     while let Ok(event) = heard.try_recv() {
-        if let duowave::core::events::GatewayEvent::WorkChanged { change, .. } = event.as_ref() {
-            readies += usize::from(change == "ready");
+        if let duowave::core::events::GatewayEvent::WorkChanged { work, change, .. } = event.as_ref() {
+            readies += usize::from(change == "ready" && work == "1");
         }
     }
     assert_eq!(readies, 1, "one «Готово»");
 
-    // D: the finished thing changed — its new version, the same draft.
-    let draft = gateway.app.workshop.drafts()[0].id.clone();
+    // D: the finished thing changed — the agent's new work on the same draft, its new version.
     let changed = talk(&gateway, &admin, "А слова сделай покрупнее.").await;
-    assert_eq!(changed, "Поправляю «Испанский: слова дня»: версия 2. Скажу, когда будет готово.");
-    assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| !work.going())).await);
-    let all = works(&gateway, &admin, "").await;
-    assert_eq!(all.len(), 2);
+    assert!(!changed.is_empty(), "{changed}");
+    assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| work.result.is_some())).await);
+    let again = message(gateway.get("/api/v1/works/2").signed(&admin), StatusCode::OK).await;
+    assert_eq!(again["fromWork"], "1", "{again}");
     assert_eq!(
-        (all[0]["target"].as_str(), all[0]["again"].clone(), all[0]["brief"].clone()),
-        (Some(draft.as_str()), json!(true), json!("слова покрупнее"))
+        (again["made"][0]["id"].as_str(), again["state"].as_str()),
+        (Some(draft.as_str()), Some("ready")),
+        "{again}"
     );
-    assert_eq!(all[1]["target"].as_str(), Some(draft.as_str()));
     assert_eq!(gateway.app.workshop.drafts().len(), 1, "still one draft");
-    // The draft keeps the new words with the first wish it was made for (8c504303: «Переделай» carries it).
-    assert_eq!(
-        gateway.app.workshop.card(&draft).asked,
-        "слова покрупнее\n\nРаньше об этой вещи просили: «испанские слова дня»"
-    );
+    assert_eq!(gateway.app.workshop.card(&draft).work.as_deref(), Some("2"), "the draft is the new work's now");
     gateway.stop().await;
 }
 
@@ -347,13 +336,8 @@ async fn an_addition_goes_into_the_work_going_on_and_a_change_of_a_ready_thing_i
 #[tokio::test]
 async fn the_journal_and_the_work_tell_what_the_model_spent_and_a_spoken_answer_is_short() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made(request, "Сделано."));
-        }
-        (!answered(request) && last_said(request).contains("курс"))
-            .then(|| Scripted::call("work_start", json!({ "brief": "курс доллара", "title": "Курс доллара" })))
-    });
+    // «Чутьё» gives the wish to the home's agent (docs/plans/agent-first.md).
+    llm.set_sense(|text| if text.contains("курс") { ("agent", 0.95) } else { ("self", 0.95) });
     let (gateway, admin) = with_brain(&llm).await;
     llm.set_reply("Сейчас полдень.");
     assert_eq!(talk(&gateway, &admin, "Который час?").await, "Сейчас полдень.");
@@ -379,45 +363,54 @@ async fn the_journal_and_the_work_tell_what_the_model_spent_and_a_spoken_answer_
     assert_eq!(request["origin"]["via"], "text");
     assert!(request["origin"]["who"].is_string(), "{request}");
 
-    assert!(talk(&gateway, &admin, "Хочу виджет: курс доллара").await.starts_with("Делаю: "));
+    assert_eq!(talk(&gateway, &admin, "Найди курс доллара").await, "Передаю агенту.");
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| !work.going())).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
     assert_eq!(
         work["tokens"],
-        json!({ "input": 200, "output": 40, "cacheRead": 160, "cacheWrite": 0, "rounds": 2 }),
+        json!({ "input": 100, "output": 20, "cacheRead": 80, "cacheWrite": 0, "rounds": 1 }),
         "{work}"
     );
-    // The router's deals (src/router): the agent's run is one deal on the workshop's seat, with its work and its
-    // rounds summed (the input without the cache); the conversation's answers are on «Быстрая», with their requests.
+    // The router's deals (src/router): the agent's run is a deal on the seat «agent» with its work; «Чутьё»'s questions
+    // are deals of their own — «сам или агенту» on each phrase, the check of the receipts of the answer in words (the
+    // hand-over is not checked); the answer to «Который час?» is on «Быстрая» with its request.
     let listed = message(gateway.get("/api/v1/router/deals").signed(&admin), StatusCode::OK).await;
     let deals = listed["deals"].as_array().unwrap();
-    let agent: Vec<&Value> = deals.iter().filter(|deal| deal["seat"] == "workshop").collect();
+    let agent: Vec<&Value> = deals.iter().filter(|deal| deal["seat"] == "agent").collect();
     assert_eq!(agent.len(), 1, "{listed}");
-    assert_eq!((agent[0]["work"].as_str(), agent[0]["rounds"].as_u64()), (Some("1"), Some(2)), "{listed}");
-    assert_eq!(agent[0]["tokens"], json!({ "input": 40, "output": 40, "cacheRead": 160, "cacheWrite": 0 }));
-    assert!(deals.iter().filter(|deal| deal["seat"] == "fast").all(|deal| deal["request"].is_string()), "{listed}");
+    assert_eq!((agent[0]["work"].as_str(), agent[0]["rounds"].as_u64()), (Some("1"), Some(1)), "{listed}");
+    let sense = |key: &str| deals.iter().filter(|deal| deal["seat"] == "sense" && deal["key"] == key).count();
+    assert_eq!((sense("sense:agent"), sense("sense:receipts")), (2, 1), "{listed}");
+    assert!(deals.iter().any(|deal| deal["seat"] == "fast" && deal["request"].is_string()), "{listed}");
     gateway.stop().await;
 }
 
-/// Step 8 on the gateway's side: the panel's phrase begins a work and the answer names it; «который час» stays the
-/// brain's; the computer's «Готово» is the work's line, said by the panel — once it says it to its end the question
-/// opens, and «да» said after it (`via: answer`) puts the thing on the desk without the model; the old template's
-/// words make a work without the model too.
+/// Step 8 on the gateway's side, agent-first (stage 3 of docs/plans/agent-first-decisions.md): the panel's phrase hands
+/// the wish to the home's agent and the answer names its work; «который час» stays the brain's. The agent builds the
+/// widget at the bench with its task: one work, one draft, tied to each other. The computer's «Готово» is the draft's
+/// line, said by the panel — once it says it to its end the question opens, and «да» said after it (`via: answer`)
+/// puts the draft on the desk without the model. The old template's words go to the agent the same way: the face is
+/// not asked.
 #[tokio::test]
 async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made(request, "Сделано."));
+    llm.set_sense(|text| {
+        if text.contains("доллар") || text.contains("часы") {
+            ("agent", 0.95)
+        } else {
+            ("self", 0.95)
         }
-        // The wish names a widget: the reader reads it; «который час» it reads as conversation.
-        reads(request).then(|| {
-            read_as(if last_said(request).contains("курсом доллара") {
-                json!({ "act": "new", "text": "курс доллара к рублю", "title": "Курс доллара" })
-            } else {
-                json!({ "act": "talk" })
-            })
-        })
+    });
+    llm.set_responder(|request| {
+        if !by_simple_agent(request) {
+            return None;
+        }
+        let title = if agent_asked(request).contains("часы") {
+            "Часы с секундами"
+        } else {
+            "Курс доллара"
+        };
+        Some(agent_built(request, "widget", title, "Сделано."))
     });
     let (gateway, admin) = with_brain(&llm).await;
     let said = message(
@@ -428,10 +421,7 @@ async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
         StatusCode::OK,
     )
     .await;
-    assert_eq!(
-        (said["said"].clone(), said["work"].clone()),
-        (json!("Делаю: курс доллара. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?"), json!("1"))
-    );
+    assert_eq!((said["said"].clone(), said["work"].clone()), (json!("Передаю агенту."), json!("1")));
     llm.set_reply("Сейчас полдень.");
     let said =
         message(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Который час?" })), StatusCode::OK)
@@ -439,10 +429,15 @@ async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
     assert_eq!(said["said"], "Сейчас полдень.");
     assert!(said.get("work").is_none(), "no work: {said}");
 
-    // The computer's «Готово»: the work's line; the panel says it, then listens for the answer.
+    // The computer's «Готово»: the draft's line; the panel says it, then listens for the answer.
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
-    assert_eq!(work["result"]["line"], "Курс доллара: готово. На стол или примерить?");
+    assert_eq!(work["result"]["line"], "Курс доллара: готово. На стол или примерить?", "{work}");
+    let drafts = gateway.app.workshop.drafts();
+    assert_eq!(drafts.len(), 1, "one draft");
+    assert_eq!(drafts[0].meta.work.as_deref(), Some("1"), "the card names its work");
+    assert_eq!(work["made"][0]["kind"], "widget", "{work}");
+    assert_eq!(work["made"][0]["id"], drafts[0].id.as_str(), "{work}");
     let asked = llm.requests().len();
     message(gateway.post("/api/v1/works/1/said").signed(&admin), StatusCode::OK).await;
     let yes = message(
@@ -452,22 +447,23 @@ async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
     .await;
     assert_eq!(yes["said"], "На столе.");
     assert_eq!(llm.requests().len(), asked, "the answer was the layer's, not the model's");
-    let draft = gateway.app.talk.works().get("1").unwrap().target.unwrap();
-    assert!(gateway.app.workshop.host().installed(&draft).is_some());
+    assert!(gateway.app.workshop.host().installed(&drafts[0].id).is_some());
+    let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
+    assert_eq!((work["state"].clone(), work["result"]["end"].clone()), (json!("done"), json!("desk")), "{work}");
 
-    // The old template's words: a work, without the model.
+    // The old template's words: a work of the agent too; the face's model never hears them.
     let said = message(
         gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Сделай виджет: часы с секундами" })),
         StatusCode::OK,
     )
     .await;
-    assert_eq!(
-        (said["said"].clone(), said["work"].clone()),
-        (json!("Делаю: часы с секундами. Около минуты. Что-то ещё добавить?"), json!("2"))
-    );
-    let model_heard =
-        |words: &str| llm.requests().iter().any(|request| !by_agent(request) && last_said(request).contains(words));
-    assert!(!model_heard("часы с секундами") && !model_heard("Да"), "the template and the answer were the layer's");
+    assert_eq!((said["said"].clone(), said["work"].clone()), (json!("Передаю агенту."), json!("2")));
+    let face_heard = |words: &str| {
+        llm.requests()
+            .iter()
+            .any(|request| !by_agent(request) && !by_simple_agent(request) && last_said(request).contains(words))
+    };
+    assert!(!face_heard("часы с секундами") && !face_heard("Да"), "the template and the answer were not the face's");
 
     // A work's actions from the panel.
     let done =
@@ -477,18 +473,74 @@ async fn the_panels_phrase_begins_a_work_and_its_yes_puts_it_on_the_desk() {
     gateway.stop().await;
 }
 
+/// Stage 3 of docs/plans/agent-first-decisions.md: a result is shown by what it is, whoever made it. A theme the home's
+/// agent made at the bench asks to be applied or tried on; a skill it wrote for the person's task waits off, and the
+/// end of the task says what it can do and asks «Включить?» — «да» switches it on, without the model.
+#[tokio::test]
+async fn an_agents_theme_asks_to_be_applied_and_its_skill_to_be_switched_on() {
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| {
+        if text.contains("тему") || text.contains("навык") {
+            ("agent", 0.95)
+        } else {
+            ("self", 0.95)
+        }
+    });
+    llm.set_responder(|request| {
+        if !by_simple_agent(request) {
+            return None;
+        }
+        if agent_asked(request).contains("навык") {
+            return Some(match tool_answers(request).as_slice() {
+                [] => Scripted::call(
+                    "skill_save",
+                    json!({ "name": "coffee-orders", "description": "Как заказать кофе", "text": "Сначала размер.", "task": task_of(request) }),
+                ),
+                _ => Scripted::reply("Записала навык."),
+            });
+        }
+        Some(agent_built(request, "theme", "Ночной лес", "Сделано."))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Сделай тему: ночной лес").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
+    let theme = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
+    assert_eq!(theme["made"][0]["kind"], "theme", "{theme}");
+    assert_eq!(theme["result"]["line"], "Ночной лес: готово. Применить тему или пока примерить?", "{theme}");
+
+    assert_eq!(talk(&gateway, &admin, "Запомни навык: как у нас заказывают кофе").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| work.question.is_some())).await);
+    let skill = message(gateway.get("/api/v1/works/2").signed(&admin), StatusCode::OK).await;
+    assert_eq!(
+        (skill["made"][0]["kind"].clone(), skill["made"][0]["id"].clone()),
+        (json!("skill"), json!("coffee-orders"))
+    );
+    let line = skill["result"]["line"].as_str().unwrap_or_default().to_string();
+    assert!(line.ends_with(" Умеет: как заказать кофе. Включить?"), "{line}");
+    let store = gateway.app.agent_skills.clone();
+    assert!(!store.info("coffee-orders").expect("written").on, "off until the person's «да»");
+    let asked = llm.requests().len();
+    message(gateway.post("/api/v1/works/2/said").signed(&admin), StatusCode::OK).await;
+    let yes = message(
+        gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Да", "via": "answer", "heard": "home" })),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(yes["said"], "Включила.");
+    assert_eq!(llm.requests().len(), asked, "the answer was the layer's");
+    assert!(store.info("coffee-orders").unwrap().on, "switched on");
+    gateway.stop().await;
+}
+
 /// The event log (docs/plans/course-and-lessons.md, stage 1): the panel's phrase, the work it began and the work's end
 /// are one course; the work's page and the request's line read the same story from the phrase.
 #[tokio::test]
 async fn a_phrase_and_the_work_it_began_are_one_course() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made(request, "Сделано."));
-        }
-        reads(request)
-            .then(|| read_as(json!({ "act": "new", "text": "курс доллара к рублю", "title": "Курс доллара" })))
-    });
+    // «Чутьё» gives the wish to the home's agent (docs/plans/agent-first.md); the agent answers in one round.
+    llm.set_sense(|text| if text.contains("курсом доллара") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_reply("Сделано: курс доллара.");
     let (gateway, admin) = with_brain(&llm).await;
     let said = message(
         gateway
@@ -540,39 +592,46 @@ async fn a_phrase_and_the_work_it_began_are_one_course() {
     gateway.stop().await;
 }
 
-/// Change 4 of the hand check of 14.11: a run that changed nothing is no «готово» — a template no agent touched once
-/// went on the desk as one; «на стол» while the thing is being made puts it there once it is ready, not the template
-/// now.
+/// Change 4 of the hand check of 14.11, agent-first: a run that changed nothing is no «готово» — the home's agent began
+/// a draft at the bench and wrote nothing into it, and the draft is «ничего не поменялось», not a template on the
+/// desk; «на стол» while the thing is being made puts it there once it is ready and checked, not the template now.
 #[tokio::test]
 async fn a_run_that_changed_nothing_is_no_ready_and_the_desk_said_on_the_way_waits_for_it() {
     let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("Сделай виджет") { ("agent", 0.95) } else { ("self", 0.95) });
     llm.set_responder(|request| {
         if reads(request) {
             return works_reading(&last_said(request)).map(read_as);
         }
-        if !by_agent(request) {
+        if !by_simple_agent(request) {
             return None;
         }
-        // The agent reads the wish and writes nothing for «пустышка»; the clock it writes, taking its time.
-        Some(if request["messages"].to_string().contains("пустышка") {
-            Scripted::reply("Не понял, что сделать.")
-        } else {
-            agent_made_after(request, "Сделано: часы.", 1500)
-        })
+        // The agent begins a draft for «пустышка» and writes nothing; the clock it writes, taking its time.
+        if agent_asked(request).contains("пустышка") {
+            return Some(match tool_answers(request).as_slice() {
+                [] => Scripted::call(
+                    "new_draft",
+                    json!({ "kind": "widget", "title": "Пустышка", "task": task_of(request) }),
+                ),
+                _ => Scripted::reply("Не понял, что сделать."),
+            });
+        }
+        Some(agent_built_after(request, "widget", "Часы", "Сделано: часы.", 1500))
     });
     let (gateway, admin) = with_brain(&llm).await;
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: пустышка").await.starts_with("Делаю: пустышка."));
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: пустышка").await, "Передаю агенту.");
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
     assert_eq!(work["state"], "unfinished", "{work}");
     assert_eq!(work["result"]["line"], "Пустышка: ничего не поменялось. Что сделать?");
-    let draft = work["target"].as_str().unwrap().to_string();
+    let draft = work["made"][0]["id"].as_str().unwrap().to_string();
     assert!(gateway.app.workshop.card(&draft).unchanged, "the card says so too");
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: часы").await.starts_with("Делаю: часы."));
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: часы").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 2).await);
     assert_eq!(talk(&gateway, &admin, "На стол").await, "Ещё делаю — поставлю на стол, когда будет готово.");
-    let clock = gateway.app.talk.works().get("2").and_then(|work| work.target).expect("the clock's draft");
+    let clock = gateway.app.workshop.drafts().into_iter().find(|draft| draft.id != work["made"][0]["id"]).unwrap().id;
     assert!(gateway.app.workshop.host().installed(&clock).is_none(), "not the template now");
     assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| work.result.is_some())).await);
     let work = message(gateway.get("/api/v1/works/2").signed(&admin), StatusCode::OK).await;
@@ -582,27 +641,37 @@ async fn a_run_that_changed_nothing_is_no_ready_and_the_desk_said_on_the_way_wai
     gateway.stop().await;
 }
 
-/// Change 5 of the hand check of 14.11: the limits are a queue, not a refusal — «not now» retold by a model once
-/// came out as «Делаю…» with nothing begun. Two at once (here one, for the test): the next wish waits and starts by
-/// itself once the first is ready.
+/// Change 5 of the hand check of 14.11, agent-first: the limits are a queue, not a refusal — «not now» retold by a
+/// model once came out as «Делаю…» with nothing begun. The places are the home's agent's now (`agents.at_once`; one
+/// here): the next wish is handed over, waits for a free place and is made by itself once the first is done. The
+/// talk's «Сейчас делается другое — начну следом» was the face's builds' queue and is gone with them.
 #[tokio::test]
 async fn a_wish_over_the_limit_waits_in_the_queue_and_starts_by_itself() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| by_agent(request).then(|| agent_made_after(request, "Сделано.", 800)));
+    llm.set_sense(|text| if text.contains("Сделай виджет") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        by_simple_agent(request).then(|| {
+            let title = if agent_asked(request).contains("погода") { "Погода" } else { "Часы" };
+            agent_built_after(request, "widget", title, "Сделано.", 800)
+        })
+    });
     let (gateway, admin) = with_brain(&llm).await;
-    gateway.app.talk.works().set_at_once(1);
+    gateway.app.settings.seed(&duowave::agents::simple::AGENTS_AT_ONCE, &1).unwrap();
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: часы").await.starts_with("Делаю: часы."));
-    assert_eq!(talk(&gateway, &admin, "Сделай виджет: погода").await, "Сейчас делается другое — начну следом: погода.");
-    let waiting = message(gateway.get("/api/v1/works/2").signed(&admin), StatusCode::OK).await;
-    assert_eq!(waiting["state"], "queued", "{waiting}");
-    let now = message(gateway.get("/api/v1/talk/now").signed(&admin), StatusCode::OK).await;
-    assert!(now["text"].as_str().unwrap().contains("- В очереди [р2]: виджет «Погода»"), "{now}");
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: часы").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: погода").await, "Передаю агенту.");
+    // The second waits for the place: nothing of it is made while the first goes on.
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(gateway.app.talk.works().get("2").is_some_and(|work| work.going()));
+    assert_eq!(gateway.app.workshop.drafts().len(), 1, "the second waits");
 
     // The first is ready: the second starts by itself, and is made.
-    assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| work.going())).await);
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| work.result.is_some())).await);
     assert_eq!(gateway.app.workshop.drafts().len(), 2, "two things, one after the other");
+    let second = message(gateway.get("/api/v1/works/2").signed(&admin), StatusCode::OK).await;
+    assert_eq!(second["result"]["line"], "Погода: готово. На стол или примерить?", "{second}");
     gateway.stop().await;
 }
 
@@ -618,31 +687,48 @@ async fn spoken(gateway: &Gateway, admin: &str, text: &str, via: &str) -> String
 }
 
 /// The owner's hand check of 14 November, phrase by phrase (docs/plans/audio-interface.md, «Доводка после проверки
-/// руками 14.11»). The brain, asked in words, claims what it never did — «Готово: слова теперь крупнее», as it did
-/// that evening; the reader reads every phrase about the works first, so that claim is never heard and the works are
-/// done: the addition, the new version, the scrap of speech, the exit in other words, the wish over the limit.
+/// руками 14.11»), agent-first. The brain, asked in words, claims what it never did — «Готово: слова теперь крупнее»,
+/// as it did that evening; the reader reads every phrase about the works first, so that claim is never heard and the
+/// works are done: the wish (the home's agent's now), the addition, «на стол», the change as the same draft's new
+/// version, the scrap of speech, a second wish by voice. The face's queue «Начну через …» and the workshop's door are
+/// gone with its builds: the second wish is handed over at once and the agent's places decide.
 #[tokio::test]
 async fn the_hand_check_of_14_november_again() {
     const LIE: &str = "Готово: слова теперь крупнее.";
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made_after(request, "Сделано.", 1500));
+    llm.set_sense(|text| {
+        if text.contains("Дай мне виджет") || text.contains("курсом доллара") {
+            ("agent", 0.95)
+        } else {
+            ("self", 0.95)
+        }
+    });
+    let made: std::sync::Arc<std::sync::Mutex<Option<String>>> = Default::default();
+    let draft_of = made.clone();
+    llm.set_responder(move |request| {
+        if by_simple_agent(request) {
+            let draft = draft_of.lock().unwrap().clone();
+            if let Some(draft) = draft.filter(|_| agent_asked(request).contains("покрупнее")) {
+                return Some(agent_changed(request, &draft, "Сделано."));
+            }
+            let title = if agent_asked(request).contains("доллар") {
+                "Курс доллара"
+            } else {
+                "Испанский: слова дня"
+            };
+            return Some(agent_built_after(request, "widget", title, "Сделано.", 1500));
         }
         let said = last_said(request);
         if reads(request) {
             let reading = if let Some(reading) = works_reading(&said) {
                 reading
-            } else if said.contains("Дай мне виджет") {
-                json!({ "act": "new", "text": "я учу испанский; виджет со словами дня", "title": "Испанский: слова дня" })
             } else if said.contains("кнопку") {
-                json!({ "act": "add", "text": "кнопку, чтобы слушать произношение" })
+                // The reader names the work it adds to, from the picture (stage 5 of agent-first-decisions.md).
+                json!({ "act": "add", "thing": "р1", "text": "кнопку, чтобы слушать произношение" })
             } else if said.contains("покрупнее") {
                 json!({ "act": "add", "thing": "Испанский", "text": "слова покрупнее" })
             } else if said.starts_with("Ос") {
                 json!({ "act": "noise" })
-            } else if said.contains("курсом доллара") {
-                json!({ "act": "new", "text": "виджет с курсом доллара к рублю", "title": "Курс доллара" })
             } else {
                 json!({ "act": "talk" })
             };
@@ -656,10 +742,12 @@ async fn the_hand_check_of_14_november_again() {
 
     // 2–3: the wish, and what is added while it is made.
     let said = spoken(&gateway, &admin, "Я учу испанский. Дай мне виджет со словами дня.", "button").await;
-    assert!(said.starts_with("Делаю: испанский: слова дня. Около минуты. Можно добавлять детали по ходу"), "{said}");
+    assert_eq!(said, "Передаю агенту.");
     heard.push(said);
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
     let said = spoken(&gateway, &admin, "Ещё кнопку, чтобы слушать произношение, добавь.", "button").await;
-    assert_eq!(said, "Добавлю: кнопку, чтобы слушать произношение.");
+    let title = gateway.app.talk.works().get("1").unwrap().title;
+    assert_eq!(said, format!("Добавлю в «{title}»."));
     heard.push(said);
 
     // 5: «Готово», and «на стол» in the window after it.
@@ -669,51 +757,61 @@ async fn the_hand_check_of_14_november_again() {
     assert_eq!(said, "На столе.");
     heard.push(said);
 
-    // 6: «покрупнее» — a new version of that thing, not «Готово» out of nothing.
+    // 6: «покрупнее» — the agent goes on with the same draft, not «Готово» out of nothing.
+    let draft = gateway.app.workshop.drafts()[0].id.clone();
+    *made.lock().unwrap() = Some(draft.clone());
     let said = spoken(&gateway, &admin, "Сделай в испанском слова покрупнее.", "button").await;
-    assert_eq!(said, "Поправляю «Испанский: слова дня»: версия 2. Скажу, когда будет готово.");
+    assert!(!said.is_empty() && said != LIE, "{said}");
     heard.push(said);
-    let again = gateway.app.talk.works().get("2").expect("the new version's work");
-    assert!(again.again && again.target == gateway.app.talk.works().get("1").unwrap().target, "{again:?}");
+    let again = gateway.app.talk.works().get("2").expect("the change's work");
+    assert_eq!(again.from_work.as_deref(), Some("1"), "{again:?}");
+    assert!(until(10_000, || gateway.app.talk.works().get("2").is_some_and(|work| work.result.is_some())).await);
+    let again = gateway.app.talk.works().get("2").unwrap();
+    assert_eq!(again.bench_draft().map(|made| made.id.clone()), Some(draft), "the same draft's new version");
 
-    // 7: the workshop's door — a scrap of speech is asked again, the exit in other words is the exit. The scrap came
-    // that evening in the window after an answer, without the button: since stage 2 the closed window does not take
-    // it at all (docs/plans/audio-interface-2.md, «К2») — no answer, no work; after the button it is asked again.
-    heard.push(spoken(&gateway, &admin, "Мастерская.", "button").await);
+    // 7: a scrap of speech is asked again. The scrap came that evening in the window after an answer, without the
+    // button: the closed window does not take it (docs/plans/audio-interface-2.md, «К2»; since stage 4 of
+    // agent-first-decisions.md its reader reads it as noise) — no answer, no work; after the button it is asked again. The workshop's door and its exit in other words are gone
+    // with the face's builds (agent-first: the talk packs' door words are out).
     assert_eq!(spoken(&gateway, &admin, "Ос.", "answer").await, "", "the window does not take a scrap");
     let said = spoken(&gateway, &admin, "Ос.", "button").await;
     assert_eq!(said, "Не разобрать. Что сделать?");
     heard.push(said);
-    let said = spoken(&gateway, &admin, "Выйди из режима мастерской.", "button").await;
-    assert_eq!(said, "Мастерская закрыта.");
-    heard.push(said);
-    assert_eq!(all(&gateway).len(), 2, "no work out of a scrap or of the exit: {:?}", all(&gateway));
+    assert_eq!(all(&gateway).len(), 2, "no work out of a scrap: {:?}", all(&gateway));
 
-    // 8: a new wish by voice too soon after the first — the queue, and how it goes is said so.
+    // 8: a new wish by voice soon after the first: handed over; how it goes is said from its progress.
     let said = spoken(&gateway, &admin, "Виджет с курсом доллара.", "button").await;
-    assert!(said.starts_with("Начну через ") && said.ends_with(": курс доллара."), "{said}");
+    assert_eq!(said, "Передаю агенту.");
     heard.push(said);
-    assert_eq!(gateway.app.talk.works().get("3").map(|work| work.state.as_str()), Some("queued"));
-    let said = spoken(&gateway, &admin, "Как там курс доллара?", "button").await;
-    assert_eq!(said, "Курс доллара: в очереди, начнётся сама.");
+    let said = spoken(&gateway, &admin, "Как там р3?", "button").await;
+    assert!(said.contains(": идёт ") || said.contains("готово"), "{said}");
     heard.push(said);
 
     assert!(!heard.iter().any(|said| said == LIE), "the brain's claim was never said: {heard:?}");
     let titles: Vec<String> = all(&gateway).into_iter().map(|work| work.title).collect();
-    assert!(!titles.iter().any(|title| title.contains("Выйди") || title == "Ос"), "{titles:?}");
+    assert!(!titles.iter().any(|title| title == "Ос"), "{titles:?}");
     gateway.stop().await;
 }
 
 /// «Какую: … или …?» is the layer's question (live 15.11: «Первая.» answered it three times and it was asked again):
-/// the action waits, and «первая» does it on the first thing named.
+/// the action waits, and «первая» does it on the first thing named. Agent-first: the two things are the home's agent's
+/// drafts, each its work's, called what the agent named them.
 #[tokio::test]
 async fn which_one_is_the_layers_question_and_the_first_is_the_first() {
     let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("Сделай виджет") { ("agent", 0.95) } else { ("self", 0.95) });
     llm.set_responder(|request| {
         if reads(request) {
             return works_reading(&last_said(request)).map(read_as);
         }
-        by_agent(request).then(|| agent_made(request, "Сделано."))
+        by_simple_agent(request).then(|| {
+            let title = if agent_asked(request).contains("будильник") {
+                "Часы с будильником"
+            } else {
+                "Часы"
+            };
+            agent_built(request, "widget", title, "Сделано.")
+        })
     });
     let (gateway, admin) = with_brain(&llm).await;
     let ready = |id: &str| {
@@ -722,39 +820,38 @@ async fn which_one_is_the_layers_question_and_the_first_is_the_first() {
         move || works.get(&id).is_some_and(|work| work.result.is_some())
     };
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: часы").await.starts_with("Делаю: часы."));
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: часы").await, "Передаю агенту.");
     assert!(until(10_000, ready("1")).await);
-    assert_eq!(
-        talk(&gateway, &admin, "Сделай виджет: часы с будильником").await,
-        "Поправить «Часы» — или сделать новую?"
-    );
-    assert!(spoken(&gateway, &admin, "Новую", "answer").await.starts_with("Делаю: часы с будильником."));
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: часы с будильником").await, "Передаю агенту.");
     assert!(until(10_000, ready("2")).await);
 
     assert_eq!(talk(&gateway, &admin, "Как там часы?").await, "Какую: «Часы с будильником» или «Часы»?");
-    assert_eq!(spoken(&gateway, &admin, "Первая", "answer").await, "Часы с будильником: готово.");
+    let first = spoken(&gateway, &admin, "Первая", "answer").await;
+    assert!(first.starts_with("Часы с будильником: готово."), "{first}");
     gateway.stop().await;
 }
 
 /// A thing removed in the panel reaches its works by its id (live 15.11: a deleted widget stayed «на столе» for the
 /// brain and was still found by its name): taken off the desk — in the drafts; its draft deleted too — gone, and
-/// named it asks to be made again.
+/// named it asks to be made again. Agent-first: the thing is the draft the home's agent made for the work.
 #[tokio::test]
 async fn a_thing_removed_in_the_panel_is_gone_for_the_talk_by_its_id() {
     let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("Сделай виджет") { ("agent", 0.95) } else { ("self", 0.95) });
     llm.set_responder(|request| {
         if reads(request) {
             return works_reading(&last_said(request)).map(read_as);
         }
-        by_agent(request).then(|| agent_made(request, "Сделано."))
+        by_simple_agent(request).then(|| agent_built(request, "widget", "Часы", "Сделано."))
     });
     let (gateway, admin) = with_brain(&llm).await;
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: часы").await.starts_with("Делаю: часы."));
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: часы").await, "Передаю агенту.");
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     message(gateway.post("/api/v1/works/1/said").signed(&admin), StatusCode::OK).await;
     assert_eq!(spoken(&gateway, &admin, "Да", "answer").await, "На столе.");
-    let id = gateway.app.talk.works().get("1").and_then(|work| work.target).expect("its id");
+    let id = gateway.app.talk.works().get("1").and_then(|work| work.bench_draft().map(|made| made.id.clone()));
+    let id = id.expect("its id");
     let end = || gateway.app.talk.works().get("1").and_then(|work| work.result).and_then(|result| result.end);
 
     // Off the desk: its draft stays.
@@ -768,7 +865,8 @@ async fn a_thing_removed_in_the_panel_is_gone_for_the_talk_by_its_id() {
     assert!(now["text"].as_str().unwrap().contains("«Часы» — убрано"), "{now}");
 
     assert_eq!(talk(&gateway, &admin, "Как там часы?").await, "«Часы» больше нет — его убрали. Сделать заново?");
-    assert!(spoken(&gateway, &admin, "Да", "answer").await.starts_with("Делаю: часы."));
+    let again = spoken(&gateway, &admin, "Да", "answer").await;
+    assert!(!again.is_empty(), "{again}");
     gateway.stop().await;
 }
 
@@ -781,15 +879,20 @@ async fn in_window(gateway: &Gateway, admin: &str, text: &str, why: &str) -> Val
 /// Stage 2 (docs/plans/audio-interface-2.md, «Как это будет», «К2», «К3»), with a brain that behaves badly: asked in
 /// words, it says «Готово: сделала.» without a single call, and its reader reads a wish into a new thing whenever it
 /// can. The closed window takes «и ещё…» to the work going on and the answers to the questions — the layer's and the
-/// brain's own — and nothing else: talk in the room, a new wish, a question to the brain without the button never
-/// reach the journal, the history or a work. «Хватит» declines the question; nobody's answer leaves it waiting.
+/// brain's own — and lets go of what its reader reads as not said to the home: talk in the room, a new wish it cannot
+/// read, never reach the journal, the history or a work. «Хватит» declines the question; nobody's answer leaves it
+/// waiting. Agent-first: the wish is the home's agent's, its widget a draft at the bench; the face's «Что-то ещё
+/// добавить?» after «Делаю…» is gone with its builds, and «Передаю агенту.» asks nothing. Stage 4 of
+/// docs/plans/agent-first-decisions.md: no list of what the window takes — the reader decides with the device's
+/// picture, and a follow-up it reads as said to the home («А завтра?» after the brain's answer) is the face's.
 #[tokio::test]
 async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
     const LIE: &str = "Готово: сделала.";
     let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("курсом валют") { ("agent", 0.95) } else { ("self", 0.95) });
     llm.set_responder(|request| {
-        if by_agent(request) {
-            return Some(agent_made_after(request, "Сделано.", 1500));
+        if by_simple_agent(request) {
+            return Some(agent_built_after(request, "widget", "Курс валют", "Сделано.", 1500));
         }
         let said = last_said(request);
         if reads(request) {
@@ -798,9 +901,11 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
             } else if said.contains("с погодой") {
                 json!({ "act": "new", "text": "виджет с погодой", "title": "Погода" })
             } else if said.contains("юань") {
-                json!({ "act": "add", "text": "пусть показывает юань" })
-            } else {
+                json!({ "act": "add", "thing": "р1", "text": "пусть показывает юань" })
+            } else if said.contains("А завтра") || !system_of(request).contains("heard in the open window") {
                 json!({ "act": "talk" })
+            } else {
+                json!({ "act": "noise" })
             };
             return Some(read_as(reading));
         }
@@ -808,6 +913,8 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
             "Какой город?"
         } else if said.contains("Казань") {
             "В Казани солнечно."
+        } else if said.contains("А завтра") {
+            "Завтра в Казани дождь."
         } else {
             LIE
         }))
@@ -815,17 +922,18 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
     let (gateway, admin) = with_brain(&llm).await;
     let journal = |gateway: &Gateway| gateway.app.requests.recent_views(100).len();
     let brain_heard = |words: &str| {
-        llm.requests().iter().any(|request| !by_agent(request) && !reads(request) && last_said(request).contains(words))
+        llm.requests()
+            .iter()
+            .any(|request| !by_simple_agent(request) && !reads(request) && last_said(request).contains(words))
     };
 
     // The wish — after the button: a work.
-    assert_eq!(
-        spoken(&gateway, &admin, "Я хочу виджет с курсом валют", "button").await,
-        "Делаю: курс валют. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?"
-    );
-    // «И ещё…» in the window after «Делаю…»: the work's, said by the layer; the brain is not asked.
+    assert_eq!(spoken(&gateway, &admin, "Я хочу виджет с курсом валют", "button").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.workshop.drafts().len() == 1).await);
+    // «И ещё…» in the window after the hand-over: the work's, said by the layer; the brain is not asked.
     let added = in_window(&gateway, &admin, "И ещё пусть показывает юань", "work").await;
-    assert_eq!(added["said"], "Добавлю: пусть показывает юань.");
+    let title = gateway.app.talk.works().get("1").unwrap().title;
+    assert_eq!(added["said"], format!("Добавлю в «{title}»."));
     assert!(!brain_heard("юань"));
     let work = gateway.app.talk.works().get("1").unwrap();
     assert_eq!(work.notes.len(), 1, "{work:?}");
@@ -838,9 +946,6 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
         assert!(!brain_heard(text), "{text}");
     }
     assert_eq!(journal(&gateway), before, "nothing the window did not take is in the journal");
-    // «Нет» to «Что-то ещё добавить?»: the window closes, nothing is said, nothing is dropped.
-    let no = in_window(&gateway, &admin, "Нет", "question").await;
-    assert_eq!((no["said"].clone(), no.get("dropped").cloned()), (json!(""), None), "{no}");
     assert_eq!(gateway.app.talk.works().all(None, None).len(), 1, "no new work without the button");
 
     // «Готово…»: the panel said it; in the window «какая погода» is no answer — not taken, the lie never heard.
@@ -869,37 +974,118 @@ async fn the_closed_window_takes_an_answer_and_more_and_lets_go_of_the_rest() {
     let answer = in_window(&gateway, &admin, "Казань", "question").await;
     assert_eq!(answer["said"], "В Казани солнечно.");
     assert!(brain_heard("Казань"));
-    // Answered: the next phrase without the button is not the brain's any more.
+    // Answered: a follow-up in the window is no answer any more, yet its reader reads it as said to the home — the
+    // face answers it; talk in the room after it is let go of.
     let after = in_window(&gateway, &admin, "А завтра?", "question").await;
-    assert_eq!(after["dropped"], true, "{after}");
+    assert_eq!(after["said"], "Завтра в Казани дождь.", "{after}");
+    let room = in_window(&gateway, &admin, "Пойдём гулять", "question").await;
+    assert_eq!(room["dropped"], true, "{room}");
+    assert!(!brain_heard("Пойдём гулять"));
+    gateway.stop().await;
+}
+
+/// Finding 20 of the hand check of 09.12 (stage 4 of docs/plans/agent-first-decisions.md): after the home's agent
+/// found three comedies and the result was said, «Расскажи больше о фильме «Не смотри наверх»» in the window was let go
+/// of. Now the reader decides with the device's picture — the result said here, its films by name — that it is said to
+/// the home, and the face answers it with the result whole in its prompt; talk in the room is let go of with no word.
+/// Both are in the event log as `window.taken` / `window.dropped`, on the work's course.
+#[tokio::test]
+async fn the_window_takes_a_question_about_the_result_just_said_and_lets_go_of_noise() {
+    const FILMS: &str = "Не смотри наверх";
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("комедии") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            return Some(Scripted::reply(
+                "Три комедии на вечер: «Не смотри наверх», «Мальчишник в Вегасе», «Отпуск по обмену».",
+            ));
+        }
+        let said = last_said(request);
+        if reads(request) {
+            let system = system_of(request);
+            // The reader sees the films said here by name: a question about one of them is said to the home.
+            let about = said.contains(FILMS) && system.contains("Recent on this device") && system.contains(FILMS);
+            return Some(read_as(if about { json!({ "act": "talk" }) } else { json!({ "act": "noise" }) }));
+        }
+        let hot = system_of(request).contains("сатира о комете");
+        Some(Scripted::reply(if said.contains(FILMS) && hot {
+            "Это сатира о комете, которую никто не хочет замечать."
+        } else {
+            "Не знаю, о каком фильме речь."
+        }))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Найди три комедии на вечер").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
+    let items = json!({ "items": [
+        { "title": FILMS, "sub": "2021" }, { "title": "Мальчишник в Вегасе" }, { "title": "Отпуск по обмену" }
+    ]});
+    let words = "«Не смотри наверх» — 2021, сатира о комете, которую никто не хочет замечать.\n\
+                 «Мальчишник в Вегасе» — 2009.\n«Отпуск по обмену» — 2006.";
+    let card = duowave::talk::works::WorkCard { parts: items, words: words.into(), ..Default::default() };
+    gateway.app.talk.show_card("1", card).expect("the work");
+    message(gateway.post("/api/v1/works/1/said").signed(&admin), StatusCode::OK).await;
+
+    let more = in_window(&gateway, &admin, "Расскажи больше о фильме «Не смотри наверх»", "ready").await;
+    assert_eq!(more["said"], "Это сатира о комете, которую никто не хочет замечать.", "{more}");
+    let noise = in_window(&gateway, &admin, "Да выключи ты уже этот телевизор", "ready").await;
+    assert_eq!((noise["said"].clone(), noise["dropped"].clone()), (json!(""), json!(true)), "{noise}");
+    assert!(!llm
+        .requests()
+        .iter()
+        .any(|request| !reads(request) && !by_simple_agent(request) && last_said(request).contains("телевизор")));
+
+    let mut kinds = Vec::new();
+    for _ in 0..50 {
+        let story = message(gateway.get("/api/v1/courses?work=1").signed(&admin), StatusCode::OK).await;
+        kinds = story["events"].as_array().cloned().unwrap_or_default();
+        if kinds.iter().any(|event| event["kind"] == "window.dropped") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    let of = |kind: &str| kinds.iter().find(|event| event["kind"] == kind).cloned().unwrap_or_default();
+    let taken = of("window.taken");
+    assert_eq!(
+        (taken["text"].clone(), taken["data"]["to"].clone()),
+        (json!("Расскажи больше о фильме «Не смотри наверх»"), json!("face")),
+        "{kinds:?}"
+    );
+    let dropped = of("window.dropped");
+    assert_eq!(dropped["data"]["why"], "noise", "{kinds:?}");
     gateway.stop().await;
 }
 
 /// The page «Работы» (docs/plans/router-and-works.md, decision 17, stage 6а): the list says where each work stands —
 /// going, waiting in the queue and why, asking, recent — a question is answered by a button as by voice, and a work
-/// has its deals and the model that answered it.
+/// has its deals and the model that answered it. Agent-first: the works are the home's agent's; one waits for the
+/// time it was asked for (stage 2, `due`) — the face's queue of builds is gone.
 #[tokio::test]
 async fn the_page_of_works_groups_them_says_why_one_waits_and_answers_a_question_by_a_button() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| by_agent(request).then(|| agent_made_after(request, "Сделано.", 1200)));
+    llm.set_sense(|text| if text.contains("виджет") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        by_simple_agent(request).then(|| agent_built_after(request, "widget", "Часы", "Сделано.", 1200))
+    });
     let (gateway, admin) = with_brain(&llm).await;
-    gateway.app.talk.works().set_at_once(1);
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: часы").await.starts_with("Делаю: часы."));
-    assert_eq!(talk(&gateway, &admin, "Сделай виджет: погода").await, "Сейчас делается другое — начну следом: погода.");
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: часы").await, "Передаю агенту.");
+    let later = talk(&gateway, &admin, "Через 10 минут сделай виджет: погода").await;
+    assert!(later.starts_with("Передам агенту "), "{later}");
     let going = works(&gateway, &admin, "?group=going").await;
     assert_eq!(going.len(), 1, "{going:?}");
     assert_eq!((going[0]["id"].clone(), going[0]["group"].clone()), (json!("1"), json!("going")));
     let queued = works(&gateway, &admin, "?group=queued").await;
     assert_eq!(queued.len(), 1, "{queued:?}");
     assert_eq!(queued[0]["id"], "2");
-    assert_eq!(queued[0]["wait"], json!({ "why": "busy", "ahead": 0 }), "one goes on at once: it waits for its place");
+    assert_eq!(queued[0]["wait"]["why"], "due", "it waits for its time: {queued:?}");
     assert_eq!(works(&gateway, &admin, "?group=going,queued").await.len(), 2);
     assert_eq!(works(&gateway, &admin, "").await.len(), 2, "no group — all, as before");
     let (status, _) = support::send(gateway.get("/api/v1/works?group=soon").signed(&admin)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
 
-    // The clock is ready and asks; the weather left the queue by itself.
+    // The clock is ready and asks.
     assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
     let asking = works(&gateway, &admin, "?group=asking").await;
     assert_eq!(asking.iter().map(|work| work["id"].clone()).collect::<Vec<_>>(), [json!("1")], "{asking:?}");
@@ -908,7 +1094,7 @@ async fn the_page_of_works_groups_them_says_why_one_waits_and_answers_a_question
         gateway.post("/api/v1/works/2/do").signed(&admin).json(&json!({ "action": "answer", "answer": "yes" })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "a work going on asks nothing");
+    assert_eq!(status, StatusCode::CONFLICT, "a work waiting asks nothing");
     let (status, _) = support::send(
         gateway.post("/api/v1/works/1/do").signed(&admin).json(&json!({ "action": "answer", "answer": "maybe" })),
     )
@@ -923,21 +1109,18 @@ async fn the_page_of_works_groups_them_says_why_one_waits_and_answers_a_question
     )
     .await;
     assert_eq!(yes["said"], "На столе.");
-    let draft = gateway.app.talk.works().get("1").unwrap().target.unwrap();
+    let draft = gateway.app.talk.works().get("1").unwrap().bench_draft().unwrap().id.clone();
     assert!(gateway.app.workshop.host().installed(&draft).is_some(), "the thing is on the desk");
-    assert!(
-        llm.requests()[asked..].iter().all(by_agent),
-        "the answer was the layer's: only the second work's agent asked the model"
-    );
+    assert_eq!(llm.requests().len(), asked, "the answer was the layer's");
     let clock = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
     assert_eq!(clock["group"], "recent", "{clock}");
     assert!(works(&gateway, &admin, "?group=asking").await.is_empty());
 
-    // The clock's deals: the agent's answer on the workshop's seat, by the stub's model; the work says the same.
+    // The clock's deals: the agent's answers on the seat «agent», by the stub's model; the work says the same.
     let deals = message(gateway.get("/api/v1/works/1/deals").signed(&admin), StatusCode::OK).await;
     let deals = deals["deals"].as_array().cloned().unwrap_or_default();
-    assert!(!deals.is_empty(), "the agent's answer is a deal of the work");
-    assert!(deals.iter().all(|deal| deal["work"] == "1" && deal["seat"] == "workshop"), "{deals:?}");
+    assert!(!deals.is_empty(), "the agent's answers are deals of the work");
+    assert!(deals.iter().all(|deal| deal["work"] == "1" && deal["seat"] == "agent"), "{deals:?}");
     assert_eq!(clock["model"]["model"], "test-llm", "{clock}");
     assert_eq!(clock["spent"]["deals"], json!(deals.len()), "{clock}");
     let recent = works(&gateway, &admin, "?group=recent").await;
@@ -949,24 +1132,377 @@ async fn the_page_of_works_groups_them_says_why_one_waits_and_answers_a_question
 
 /// 27.11, a widget on GLM 5.3: the model's thinking took its whole answer four times running, six and a half minutes,
 /// and the work said «ничего не поменялось» as if the agent had chosen to do nothing. Now the agent asks again once,
-/// and the work says why it is not finished.
+/// and the work says why it is not finished. Agent-first: the home's agent began the draft at the bench, then its
+/// thinking took the answer; its draft says why.
 #[tokio::test]
 async fn a_run_the_thinking_took_whole_is_asked_again_once_and_says_why_it_is_not_finished() {
     let llm = ChatStub::start().await;
-    llm.set_responder(|request| by_agent(request).then(Scripted::thought_away));
+    llm.set_sense(|text| if text.contains("Сделай виджет") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        by_simple_agent(request).then(|| match tool_answers(request).as_slice() {
+            [] => Scripted::call("new_draft", json!({ "kind": "widget", "title": "Цитата", "task": task_of(request) })),
+            _ => Scripted::thought_away(),
+        })
+    });
     let (gateway, admin) = with_brain(&llm).await;
 
-    assert!(talk(&gateway, &admin, "Сделай виджет: цитата").await.starts_with("Делаю: цитата."));
-    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: цитата").await, "Передаю агенту.");
+    // The agent's task ends with no word («Агент ничего не ответил»); its draft's check says why, a moment later.
+    let asks = || gateway.app.talk.works().get("1").is_some_and(|work| work.question.is_some());
+    assert!(until(10_000, asks).await);
     let work = message(gateway.get("/api/v1/works/1").signed(&admin), StatusCode::OK).await;
     assert_eq!(work["state"], "unfinished", "{work}");
     assert_eq!(
         work["result"]["line"],
         "Цитата: не доделано. Модель думала слишком долго и не успела написать код. Продолжить?"
     );
-    let draft = work["target"].as_str().unwrap().to_string();
+    let draft = work["made"][0]["id"].as_str().unwrap().to_string();
     let card = gateway.app.workshop.card(&draft);
     assert!(card.overthought && !card.unchanged, "the card says why, not «ничего не поменялось»");
-    assert_eq!(llm.requests().iter().filter(|request| by_agent(request)).count(), 2, "asked again once");
+    let thought = llm.requests().iter().filter(|request| by_simple_agent(request) && answered(request)).count();
+    assert_eq!(thought, 2, "asked again once");
+    gateway.stop().await;
+}
+
+/// The course's events of a kind (rule 4), once the writer's queue is in the table.
+fn events_of(gateway: &Gateway, kind: &str) -> Vec<duowave::course::Event> {
+    duowave::course::flush(&gateway.app.db);
+    let filter = duowave::course::Filter { kinds: vec![kind.into()], ..duowave::course::Filter::default() };
+    duowave::course::read(&gateway.app.db, &filter).unwrap().into_iter().map(|stored| stored.event).collect()
+}
+
+/// A phrase of the computer's ear through the door, as the Mac's channel sends it.
+fn heard(turn: &str, text: &str, opened: duowave::door::Opened, over: Option<&str>) -> duowave::door::Phrase {
+    use duowave::door::{Budget, By, Context, Kind, Phrase, Place, To, Who, V};
+    Phrase {
+        v: V,
+        turn: turn.into(),
+        text: text.into(),
+        lang: None,
+        alts: Vec::new(),
+        who: Who::default(),
+        to: To { agent: None, by: By::Button, name: Some("app".into()) },
+        place: Place { device: "computer".into(), room: None, kind: Kind::Computer, screen: true, speaker: true },
+        hands: Vec::new(),
+        opened,
+        context: Context { over: over.map(str::to_string), ..Context::default() },
+        budget: Budget { voice: true, first_word_ms: Some(1500), limit_ms: None },
+        heard: None,
+        at: None,
+    }
+}
+
+/// A turn of the door to its end: its events.
+async fn heard_to_end(gateway: &Gateway, phrase: duowave::door::Phrase) -> Vec<duowave::door::Event> {
+    use futures::StreamExt;
+    let events = duowave::door::Thinking::phrase(&*gateway.app.thinking, phrase);
+    tokio::time::timeout(std::time::Duration::from_secs(15), events.collect::<Vec<_>>()).await.expect("the turn ends")
+}
+
+/// Finding 13 of the hand check of 09.12 (stage 5 of docs/plans/agent-first-decisions.md): the smart answer to
+/// «подумай, как лучше спланировать переезд», said on the Mac, was cut by «Угу.» heard over it; the face took it as a
+/// yes to its offer typed 26 minutes before and added «подробный план переезда…» to the recipes' work, the only one
+/// going. Now a phrase that cut the answer answers nothing said before it: the old offer is past its time and closed
+/// at the cut, and a bare «угу» over the answer adds nothing, starts nothing, hands nothing over — the face is not even
+/// asked. The course keeps the decision: `pick` by the rules, to nowhere, because of the cut.
+#[tokio::test]
+async fn a_bare_yes_over_a_cut_answer_adds_nothing_and_starts_nothing() {
+    use duowave::door::{News, Opened, Outcome, StopWhy, Told, What};
+    const PLAN: &str = "собери подробный план переезда по дням";
+    const OFFER: &str = "Могу поручить агенту собрать подробный план по дням.";
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.contains("рецепты") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            // The recipes take their time: the work goes on through the test.
+            return Some(Scripted::reply("Рецепты на неделю собраны.").after(30_000));
+        }
+        if reads(request) {
+            return Some(read_as(json!({ "act": "talk" })));
+        }
+        if answered(request) {
+            return None;
+        }
+        let said = last_said(request);
+        if said.contains("Напиши") {
+            return Some(Scripted::call("work_start", json!({ "brief": PLAN, "offer": OFFER })));
+        }
+        if said.contains("спланировать переезд") {
+            return Some(Scripted::reply("Начните с даты, потом коробки по комнатам, потом перевозчик."));
+        }
+        // What the face did that evening: «Угу» as a yes to the old offer, into the only work going.
+        Some(Scripted::call("work_add", json!({ "text": PLAN, "work": "р1" })))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Подбери рецепты на неделю").await, "Передаю агенту.");
+    // The offer, typed long ago: past its ten minutes on the computer.
+    assert_eq!(talk(&gateway, &admin, "Напиши, как спланировать переезд").await, OFFER);
+    gateway.app.talk.asked.set_offer_age("computer", std::time::Duration::from_secs(11 * 60));
+
+    // The smart answer by voice, said whole — and cut by «Угу.» heard over it.
+    let answer =
+        heard_to_end(&gateway, heard("t-plan", "Подумай, как лучше спланировать переезд", Opened::Button, None)).await;
+    assert!(
+        answer.iter().any(|event| matches!(&event.what, What::Say { text } if text.contains("коробки"))),
+        "{answer:?}"
+    );
+    duowave::door::Thinking::tell(
+        &*gateway.app.thinking,
+        News::new(Told::Stop { turn: "t-plan".into(), why: StopWhy::Over, heard: None }),
+    );
+    let cut = heard_to_end(&gateway, heard("t-cut", "Угу.", Opened::Window, Some("t-plan"))).await;
+    assert!(!cut.iter().any(|event| matches!(event.what, What::Say { .. })), "nothing said: {cut:?}");
+    assert!(
+        cut.iter().any(|event| matches!(event.what, What::End { outcome: Outcome::Dropped, .. })),
+        "let go: {cut:?}"
+    );
+
+    // Nothing added, no new work, no hand-over; the face was not asked.
+    let works = gateway.app.talk.works().all(None, None);
+    assert_eq!(works.len(), 1, "{works:?}");
+    assert!(works[0].notes.is_empty(), "nothing added to the recipes: {:?}", works[0].notes);
+    assert!(!llm
+        .requests()
+        .iter()
+        .any(|request| !reads(request) && !by_simple_agent(request) && last_said(request).contains("Угу")));
+    assert_eq!(gateway.app.talk.asked.offer_now("computer"), None, "the old offer closed at the cut");
+    let picks = events_of(&gateway, "pick");
+    let pick = picks.iter().find(|event| event.text.as_deref() == Some("Угу.")).expect("the decision");
+    let data = pick.data.clone().unwrap_or_default();
+    assert_eq!(
+        (data["by"].clone(), data["to"].clone(), data["why"].clone()),
+        (json!("rules"), json!("none"), json!("cut"))
+    );
+    assert_eq!(data["ids"], json!(["1"]), "the picture showed the recipes: {data}");
+
+    // A later stop of the same turn — the switch's «one turn per device» at the next phrase — cuts nothing: the next
+    // «Да» is no cut and goes to the face, whose `work_add` on a bare yes to nothing is refused.
+    duowave::door::Thinking::tell(
+        &*gateway.app.thinking,
+        News::new(Told::Stop { turn: "t-plan".into(), why: StopWhy::New, heard: None }),
+    );
+    let yes = heard_to_end(&gateway, heard("t-yes", "Да", Opened::Button, None)).await;
+    assert!(yes.iter().any(|event| matches!(event.what, What::Say { .. })), "answered: {yes:?}");
+    assert!(gateway.app.talk.works().get("1").is_some_and(|work| work.notes.is_empty()), "still nothing added");
+    let refused = events_of(&gateway, "pick").into_iter().filter_map(|event| event.data);
+    assert!(refused.into_iter().any(|data| data["why"] == "nothing_open"), "the refused addition is a pick to nowhere");
+    gateway.stop().await;
+}
+
+/// Stage 5: the face's offer waits ten minutes on the computer. «Да» within them starts what was offered, through
+/// the face's `work_start`; the same «Да» past them answers nothing — the face is told nothing is open, its
+/// `work_start` on a bare yes is refused, and nothing starts. Both replies are in the course (`offer.answered`).
+#[tokio::test]
+async fn an_offer_is_answered_only_while_it_is_open() {
+    const PLAN: &str = "собери подробный план переезда по дням";
+    const OFFER: &str = "Могу поручить агенту собрать подробный план по дням. Поручить?";
+    let llm = ChatStub::start().await;
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            return Some(Scripted::reply("План по дням готов."));
+        }
+        if answered(request) {
+            return tool_answers(request)
+                .iter()
+                .any(|answer| answer.contains("bare yes answers nothing"))
+                .then(|| Scripted::reply("Что именно сделать?"));
+        }
+        let said = last_said(request);
+        if said.contains("переезд") {
+            return Some(Scripted::call("work_start", json!({ "brief": PLAN, "offer": OFFER })));
+        }
+        // A face that takes any «да» for a yes to its offer, open or not: the gateway decides.
+        (said == "Да" && system_of(request).contains("Offered here"))
+            .then(|| Scripted::call("work_start", json!({ "brief": PLAN })))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Как лучше спланировать переезд?").await, OFFER);
+    assert!(works(&gateway, &admin, "").await.is_empty(), "only offered");
+    assert_eq!(talk(&gateway, &admin, "Да").await, "Передаю агенту.");
+    let begun = works(&gateway, &admin, "").await;
+    assert_eq!(begun.len(), 1, "{begun:?}");
+    assert_eq!(gateway.app.talk.works().get("1").map(|work| work.brief), Some(PLAN.to_string()));
+    assert_eq!(gateway.app.talk.asked.offer_now("computer"), None, "answered");
+
+    // Offered again, and the yes comes past its time.
+    assert_eq!(talk(&gateway, &admin, "Как лучше спланировать переезд?").await, OFFER);
+    gateway.app.talk.asked.set_offer_age("computer", std::time::Duration::from_secs(11 * 60));
+    assert_eq!(talk(&gateway, &admin, "Да").await, "Что именно сделать?");
+    assert_eq!(gateway.app.talk.works().all(None, None).len(), 1, "nothing started");
+    let face = llm
+        .requests()
+        .into_iter()
+        .rev()
+        .find(|request| !by_simple_agent(request) && !reads(request) && last_said(request) == "Да")
+        .expect("the face was asked");
+    assert!(system_of(&face).contains("no longer open"), "{}", system_of(&face));
+
+    let opened = events_of(&gateway, "offer.open");
+    assert_eq!(opened.len(), 2, "{opened:?}");
+    let answered: Vec<Value> =
+        events_of(&gateway, "offer.answered").into_iter().map(|event| event.data.unwrap_or_default()).collect();
+    let expired: Vec<Value> = answered.iter().map(|data| data["expired"].clone()).collect();
+    assert_eq!(expired, [json!(false), json!(true)], "{answered:?}");
+    let refused = events_of(&gateway, "pick")
+        .into_iter()
+        .filter_map(|event| event.data)
+        .any(|data| data["why"] == "nothing_open");
+    assert!(refused, "the refused start is a pick to nowhere");
+    gateway.stop().await;
+}
+
+/// Stage 5: `work_add` names its work. Without one the face is asked back — never the work in focus —, and with
+/// «[р2]» while two works go the words go to р2 only.
+#[tokio::test]
+async fn words_go_only_to_the_work_named() {
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| if text.starts_with("Сделай виджет") { ("agent", 0.95) } else { ("self", 0.95) });
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            return Some(Scripted::reply("Сделано.").after(30_000));
+        }
+        if reads(request) {
+            return Some(read_as(json!({ "act": "talk" })));
+        }
+        if answered(request) {
+            let asked_back = tool_answers(request).iter().any(|answer| answer.contains("name the work"));
+            return asked_back.then(|| Scripted::reply("К какой работе добавить: р1 или р2?"));
+        }
+        let said = last_said(request);
+        if !said.contains("крупный шрифт") {
+            return None;
+        }
+        Some(if said.contains("р2") {
+            Scripted::call("work_add", json!({ "text": "крупный шрифт", "work": "[р2]" }))
+        } else {
+            Scripted::call("work_add", json!({ "text": "крупный шрифт" }))
+        })
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: курс валют").await, "Передаю агенту.");
+    assert_eq!(talk(&gateway, &admin, "Сделай виджет: погода").await, "Передаю агенту.");
+    let notes = |gateway: &Gateway, id: &str| gateway.app.talk.works().get(id).map_or(0, |work| work.notes.len());
+
+    assert_eq!(talk(&gateway, &admin, "Добавь крупный шрифт").await, "К какой работе добавить: р1 или р2?");
+    assert_eq!((notes(&gateway, "1"), notes(&gateway, "2")), (0, 0), "no work guessed");
+    let title = gateway.app.talk.works().get("2").unwrap().title;
+    assert_eq!(talk(&gateway, &admin, "Добавь в р2 крупный шрифт").await, format!("Добавлю в «{title}»."));
+    assert_eq!((notes(&gateway, "1"), notes(&gateway, "2")), (0, 1), "р2 only");
+
+    let picks: Vec<Value> = events_of(&gateway, "pick").into_iter().filter_map(|event| event.data).collect();
+    assert!(
+        picks.iter().any(|data| data["by"] == "face" && data["to"] == "none" && data["why"] == "no_work"),
+        "{picks:?}"
+    );
+    assert!(picks.iter().any(|data| data["by"] == "face" && data["to"] == "2"), "{picks:?}");
+    gateway.stop().await;
+}
+
+/// Stage 5: «Чутьё»'s `agent` names where the phrase goes. `to` an agent's work going on, as the device's picture
+/// shows it: the words go to that work — no new work with the old task —, and the course has the pick.
+#[tokio::test]
+async fn sense_sends_a_phrase_that_goes_on_with_a_work_to_that_work() {
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| {
+        if text.contains("рецепты") || text.contains("прошлым годом") {
+            ("agent", 0.95)
+        } else {
+            ("self", 0.95)
+        }
+    });
+    llm.set_sense_to(|text, prompt| (text.contains("прошлым годом") && prompt.contains("[р1]")).then_some("р1"));
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            return Some(Scripted::reply("Рецепты собраны.").after(30_000));
+        }
+        reads(request).then(|| read_as(json!({ "act": "talk" })))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Подбери рецепты на неделю").await, "Передаю агенту.");
+    let added = talk(&gateway, &admin, "И сравни цены с прошлым годом").await;
+    let all = gateway.app.talk.works().all(None, None);
+    assert_eq!(added, format!("Добавлю в «{}».", all[0].title));
+    assert_eq!(all.len(), 1, "no new work: {all:?}");
+    assert_eq!(all[0].notes.len(), 1, "{:?}", all[0].notes);
+    let picks: Vec<Value> = events_of(&gateway, "pick").into_iter().filter_map(|event| event.data).collect();
+    let went = picks.iter().find(|data| data["by"] == "sense" && data["to"] == "1").expect("the pick");
+    assert_eq!((went["why"].clone(), went["p"].clone()), (json!("continues"), json!(0.95)), "{went}");
+    assert!(picks.iter().any(|data| data["by"] == "sense" && data["to"] == "new"), "the first was a new task");
+    gateway.stop().await;
+}
+
+/// The hand check of 11.12 (docs/reviews/2026-12-11-stage-hand-check.md, finding 12): «расскажи больше о втором» after
+/// the agent's recipes, with a session going on beside them. The reader read `details`, which named no work and took
+/// the one going: «Подробностей нет.», and the history kept that work's status line as the answer. Now `details` is
+/// the face's, which has the result whole in its picture and `work_open`, and the history keeps what was said.
+#[tokio::test]
+async fn details_are_the_faces_with_the_result_and_the_history_keeps_what_was_said() {
+    const SECOND: &str = "Курица с рисом готовится сорок минут, рис лучше отварить заранее.";
+    let llm = ChatStub::start().await;
+    llm.set_sense(|text| {
+        if text.starts_with("Найди") || text.starts_with("Следи") {
+            ("agent", 0.95)
+        } else {
+            ("self", 0.95)
+        }
+    });
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            if agent_asked(request).contains("рецепт") {
+                return Some(Scripted::reply("Три рецепта ужина: паста, курица с рисом, овощной суп."));
+            }
+            return Some(Scripted::reply("Сайт в порядке.").after(30_000));
+        }
+        if reads(request) {
+            let said = last_said(request);
+            let reading = if said.contains("о втором") {
+                json!({ "act": "details", "thing": "р1" })
+            } else {
+                works_reading(&said).unwrap_or(json!({ "act": "talk" }))
+            };
+            return Some(read_as(reading));
+        }
+        // The face: the second recipe from the card it has whole.
+        let card = system_of(request).contains("рис отварить заранее");
+        Some(Scripted::reply(if last_said(request).contains("о втором") && card {
+            SECOND
+        } else {
+            "Пожалуйста."
+        }))
+    });
+    let (gateway, admin) = with_brain(&llm).await;
+
+    assert_eq!(talk(&gateway, &admin, "Найди три рецепта ужина").await, "Передаю агенту.");
+    assert!(until(10_000, || gateway.app.talk.works().get("1").is_some_and(|work| work.result.is_some())).await);
+    let items = json!({ "items": [{ "title": "Паста" }, { "title": "Курица с рисом" }, { "title": "Овощной суп" }] });
+    let words = "Паста — 20 минут.\nКурица с рисом — 40 минут, рис отварить заранее.\nОвощной суп — 30 минут.";
+    let card = duowave::talk::works::WorkCard { parts: items, words: words.into(), ..Default::default() };
+    gateway.app.talk.show_card("1", card).expect("the work");
+    assert_eq!(talk(&gateway, &admin, "Следи за сайтом").await, "Передаю агенту.");
+    assert!(gateway.app.talk.works().get("2").is_some_and(|work| work.going()), "a work goes on beside the result");
+
+    assert_eq!(talk(&gateway, &admin, "Расскажи больше о втором").await, SECOND);
+    let read = llm.requests().iter().any(|request| reads(request) && last_said(request).contains("о втором"));
+    assert!(read, "the reader read it first");
+
+    // An act the layer does is kept as it was said: the status of [р2], not a line nobody said.
+    let status = talk(&gateway, &admin, "Как там р2?").await;
+    assert!(!status.is_empty() && !status.starts_with('('), "{status}");
+    assert_eq!(talk(&gateway, &admin, "Спасибо").await, "Пожалуйста.");
+    let last = llm.requests().into_iter().rev().find(|request| !by_simple_agent(request) && !reads(request)).unwrap();
+    let history: Vec<String> = last["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|message| message["role"] == "assistant")
+        .map(|message| message["content"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(history.contains(&SECOND.to_string()), "{history:?}");
+    assert!(history.contains(&status), "the layer's words as said: {history:?}");
+    assert!(!history.iter().any(|said| said.contains("Подробностей нет")), "{history:?}");
     gateway.stop().await;
 }

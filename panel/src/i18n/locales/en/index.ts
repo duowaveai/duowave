@@ -25,6 +25,7 @@ import onbTry from './onbTry';
 import onbComputer from './onbComputer';
 import variants from './variants';
 import now from './now';
+import projects from './projects';
 import chat from './chat';
 import permissions from './permissions';
 import onbStore from './onbStore';
@@ -90,6 +91,7 @@ import device from './device';
 import dictation from './dictation';
 import meetings from './meetings';
 import course from './course';
+import sense from './sense';
 
 const en: Translation<Messages> = {
     common,
@@ -115,6 +117,7 @@ const en: Translation<Messages> = {
     onbComputer,
     variants,
     now,
+    projects,
     chat,
     permissions,
     onbStore,
@@ -180,6 +183,7 @@ const en: Translation<Messages> = {
     dictation,
     meetings,
     course,
+    sense,
 };
 
 export default en;
