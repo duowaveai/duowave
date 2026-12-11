@@ -10,6 +10,8 @@
 //! workshop.rs) and tells the brain what goes on (now.rs).
 
 pub mod actions;
+// Where the words go: an address for every phrase (docs/plans/agent-first-decisions.md, stage 5).
+pub mod address;
 /// Events for an agent of its own: its timers become tasks of its system (docs/plans/always-on.md).
 pub mod agent_events;
 pub mod asked;
@@ -17,20 +19,45 @@ pub mod asked;
 pub mod attach;
 /// Our Thinking in the background lane: a turn nobody waits for (docs/plans/always-on.md, sections 1, 3 and 9).
 pub mod background;
-/// Who builds a thing: the Workshop or another builder at its bench (docs/plans/widgets-apps.md, §10).
+/// The board of «Проекты»: a row for every piece of work under way (docs/plans/projects-board.md, §3).
+pub mod board;
+/// The routes of the board (docs/plans/projects-board.md, §12).
+pub mod board_routes;
+/// Where a thing's build goes: the Workshop's own places, else the queue (docs/plans/agent-first.md, stage 5).
 pub mod builds;
 /// The chat: a person's general chat and their projects (docs/plans/own-agent/home-agent.md, stages 6 and 8).
 pub mod chat;
 /// The panel's desks as kept: their rows, what changed, the apps a project's desk shows.
 pub mod desks;
-pub mod door;
+/// A work with a time: it waits and starts when due (docs/plans/agent-first-decisions.md, stage 2).
+pub mod due;
 pub mod executor;
 pub mod folder;
+/// The hub's card of a folder work and its branch among the things made (docs/plans/projects-board.md, §8).
+pub mod folder_card;
+/// The gates of a work's plan and «Не сейчас» (docs/plans/projects-board.md, §4).
+pub mod gates;
 /// Handoff: a work goes on with another system, or with its own in its session (docs/plans/course-and-lessons.md).
 pub mod handoff;
+pub mod handover;
+pub mod home_tools;
+/// A project on time: its rhythm, its week, a task's own timer (docs/plans/projects-board.md, §9).
+pub mod on_time;
 /// One's own words for the actions on works (docs/plans/work-systems.md, stage 7).
 pub mod own_words;
+pub mod passport;
+/// Pause and go on (docs/plans/projects-board.md, §6).
+pub mod pause;
+/// Who answers a work's question in a project of several people (docs/plans/projects-board.md, §10).
+pub mod people;
 pub mod pinned;
+pub mod places;
+/// The plan of a work: the agent's entries and their states (docs/plans/projects-board.md, §1).
+pub mod plans;
+/// Sending a folder work's branch after the yes (docs/plans/projects-board.md, §5).
+pub mod publish;
+/// The rule line of a project or a task (docs/plans/projects-board.md, §5).
+pub mod rules_line;
 /// The voice input — the station or the computer's microphone — is the ear contract's (src/ear/input.rs).
 pub use crate::ear::input;
 pub mod layer;
@@ -45,11 +72,13 @@ pub use crate::core::origin;
 pub mod pack;
 pub mod reader;
 pub mod ready;
+pub mod recent;
 pub mod routes;
 pub mod rules;
 /// The works and the chat in the home's search, and the model's `find` and `open` (docs/architecture/search.md).
 pub mod search_sources;
 pub mod shape;
+pub mod sheet;
 pub mod store;
 pub mod system;
 pub mod systems;
@@ -73,7 +102,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
-pub use layer::{Beside, BesideOf, Gate, HandOff, Handed, TalkLayer, NOT_STARTED};
+pub use layer::{Beside, BesideOf, TalkLayer, AGAIN, NOT_STARTED};
 
 /// Whether this gateway runs on the station itself — the voice input is chosen there differently (ear/input.rs): the
 /// gateway gives it per request from its placement (src/links/http.rs).
@@ -125,7 +154,6 @@ crate::route_needs!(
     OnStation,
     Arc<crate::ear::mode::ModeService>,
     Arc<crate::thinking::OurThinking>,
-    Arc<crate::dispatch::Dispatch>,
 );
 
 /// A request's start → its handle in the journal, answered by our side.
@@ -143,6 +171,22 @@ pub struct Heard {
     pub ms: Option<u64>,
     /// The recognition model, when the panel knows it.
     pub what: Option<String>,
+}
+
+/// The recognition that heard a turn, as the models are told of it (the hand check of 11.12, V2: the Mac's local
+/// recognition heard «Сделай гиджет. Цитата дня», «угу» as «Кефир», and no model knew the words were heard): where and
+/// by what — the panel's own (`heard`), or the device's when it came by voice with none. None — typed.
+pub fn ear_of(turn: &Turn) -> Option<String> {
+    if turn.origin.via != Via::Voice {
+        return None;
+    }
+    let what = |heard: &Heard| heard.what.as_deref().map(|what| format!(", {what}")).unwrap_or_default();
+    Some(match &turn.heard {
+        Some(heard) if heard.by == Place::Cloud => format!("speech recognition in the cloud{}", what(heard)),
+        Some(heard) => format!("speech recognition on this home's computer{}", what(heard)),
+        None if turn.origin.device == COMPUTER => "the computer's speech recognition".to_string(),
+        None => "the speaker's own speech recognition".to_string(),
+    })
 }
 
 /// One phrase of a talk.
@@ -171,8 +215,13 @@ pub enum TalkEvent {
     Start { request: String, by: &'static str },
     /// A phrase ready to be said.
     Phrase { text: String },
-    /// A tool works: its name for people.
-    Tool { name: String },
+    /// A tool works: its short name for people in the talk's language (thinking/words.rs `tool`, an app's or a
+    /// connection's own title); none when it has none, and the screen says a plain «Смотрю…» (the hand check of
+    /// 11.12, finding 20). Never the tool's id.
+    Tool {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+    },
     Done {
         said: String,
         by: &'static str,
@@ -220,11 +269,29 @@ pub(crate) fn closing(parts: &Parts, device: &str, said: &str, voice: bool, brai
         // A background tool's «Запускать?» asked in this answer stays the device's question: «да» runs it.
         let run = parts.talk.asked.open(device).is_some_and(|question| question.kind == asked::Kind::Run);
         if brain && !run {
-            parts.talk.asked.ask(device, "", asked::Kind::Talk, false);
+            // Its words stay with it: the device's picture shows the question open (talk/recent.rs).
+            let question = asked::Pending { question: Some(last_sentence(said)), ..asked::Pending::default() };
+            parts.talk.asked.ask_with(device, "", asked::Kind::Talk, question);
         }
         return (true, None);
     }
     (false, parts.talk.remind(device))
+}
+
+/// The last sentence of an answer — its question —, at most `QUESTION_CHARS`.
+fn last_sentence(said: &str) -> String {
+    const QUESTION_CHARS: usize = 200;
+    let said = said.trim();
+    let body = said.trim_end_matches(|c: char| c.is_whitespace() || matches!(c, '?' | '？' | '»' | '"' | ')'));
+    let start =
+        body.rfind(['.', '!', '?', '…']).map_or(0, |at| at + body[at..].chars().next().map_or(1, char::len_utf8));
+    let sentence = said[start..].trim();
+    let mut kept: Vec<char> = sentence.chars().collect();
+    if kept.len() > QUESTION_CHARS {
+        kept = kept.split_off(kept.len() - QUESTION_CHARS);
+        kept.insert(0, '…');
+    }
+    kept.into_iter().collect()
 }
 
 /// The brain of a talk: where its question goes and which model answers.
@@ -241,6 +308,15 @@ impl Brain {
         let slot = brain.profiles.fast.as_ref();
         let cloud = slot.map_or(brain.cloud, |slot| slot.cloud);
         let what = slot.map(|slot| slot.model.clone()).unwrap_or_else(|| brain.models.fast.clone());
+        Brain { by: if cloud { Place::Cloud } else { Place::Own }, what }
+    }
+
+    /// The smart profile's: the model that answers once «Чутьё» says `think` (thinking/turn.rs).
+    pub(crate) fn smart_of(parts: &Parts) -> Brain {
+        let brain = parts.dialog.brain();
+        let slot = brain.profiles.smart.as_ref();
+        let cloud = slot.map_or(brain.cloud, |slot| slot.cloud);
+        let what = slot.map(|slot| slot.model.clone()).unwrap_or_else(|| brain.models.smart.clone());
         Brain { by: if cloud { Place::Cloud } else { Place::Own }, what }
     }
 
@@ -269,6 +345,8 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
     let language = turn.origin.language.clone().unwrap_or_else(|| crate::locale::of_phrase(None, None, &turn.text));
     parts.talk.heard_in(&turn.origin.device, &language);
     turn.origin.language = Some(language);
+    // A work this phrase hands over keeps it as said (`Work.said`).
+    parts.talk.works().phrase_on(&turn.origin.device, &turn.text);
     // A phrase the microphone heard by itself goes through the closed window first: what it does not take, nothing
     // keeps (docs/plans/audio-interface-2.md, «К2»).
     if let Some(talk) = (!with_files).then(|| window::begin(parts, principal, &turn)).flatten() {
@@ -282,6 +360,13 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
     if let Some(talk) = (!with_files).then(|| by_rules(parts, principal, &turn)).flatten() {
         return Ok(talk);
     }
+    answer(parts, principal, turn, true)
+}
+
+/// The brain answers a phrase the rules did not take: read first when it is about the works (`read`; the window has
+/// read it already), else the model with its tools. The answer comes as events.
+pub(crate) fn answer(parts: &Parts, principal: &Principal, turn: Turn, read: bool) -> Result<Talk, ApiError> {
+    let with_files = !turn.files.is_empty();
     if !parts.dialog.enabled() {
         return Err(ApiError::conflict(NO_MODEL));
     }
@@ -328,6 +413,9 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
         events: events.clone(),
         brain: brain.clone(),
         kind: turn.tools,
+        // The home's devices as Thinking knows them: where a speaker's own can be done, and the computer's own hands.
+        speakers: parts.talk.home_devices(),
+        titles: None,
     });
     // In a project's chat: what its desk shows, by the apps' ids (docs/plans/widgets-apps.md, stage 2).
     let desk = turn.origin.thread.as_deref().and_then(|thread| parts.talk.chat()?.desk_note(thread, None));
@@ -336,7 +424,8 @@ pub fn begin(parts: &Parts, principal: &Principal, mut turn: Turn) -> Result<Tal
     let pictured = turn.files.iter().any(|file| file.content == attach::Content::Picture);
     let sees = pictured && parts.dialog.sees_pictures(&context);
     // A phrase about the works is read first: the layer does and says it (reader.rs).
-    let reader = parts.talk.reader().filter(|reader| !with_files && reader.wants(&turn.origin.device, &turn.text));
+    let reader =
+        parts.talk.reader().filter(|reader| read && !with_files && reader.wants(&turn.origin.device, &turn.text));
     let origin = turn.origin.clone().of(principal);
     let (parts, answering) = (parts.clone(), cancel.clone());
     tokio::spawn(async move {
@@ -458,14 +547,13 @@ pub fn answer_context() -> DialogContext {
 }
 
 /// The phrase as the talk layer's rules take it, without the model: the answer to the computer's question (a phrase
-/// said after it, `answer`), the open door, the works' words. None — the brain's.
+/// said after it, `answer`), the works' words. None — the brain's.
 fn by_rules(parts: &Parts, principal: &Principal, turn: &Turn) -> Option<Talk> {
     let rules = rules::TalkRules::new(&parts.talk);
     let device = turn.origin.device.clone();
     let normalized = crate::skills::text::normalize(&turn.text);
     let answer = (turn.origin.activator == Activator::Answer).then(|| rules.answer_on(&normalized, &device)).flatten();
-    let heard =
-        answer.or_else(|| rules.through_door(&normalized, &device)).or_else(|| rules.hear(&normalized, &device))?;
+    let heard = answer.or_else(|| rules.hear(&normalized, &device))?;
     Some(by_heard(parts, principal, turn, rules, heard))
 }
 
@@ -584,5 +672,59 @@ mod as_said_tests {
         assert_eq!(said, "в numbers.txt слово «конец»");
         assert_eq!(super::as_said("и ещё крупнее", "крупнее"), "крупнее");
         assert_eq!(super::as_said("что-то другое", "не то"), "не то");
+    }
+}
+
+#[cfg(test)]
+mod ear_tests {
+    use super::*;
+
+    fn turn(activator: Activator, device: &str, heard: Option<Heard>) -> Turn {
+        let mut origin = Origin::computer(activator);
+        origin.device = device.to_string();
+        origin.via = if activator == Activator::Text { Via::Text } else { Via::Voice };
+        Turn {
+            text: "Сделай гиджет".into(),
+            origin,
+            heard,
+            voice: false,
+            fresh: false,
+            tools: crate::skills::tools::ToolsKind::Conversation,
+            files: Vec::new(),
+        }
+    }
+
+    /// The hand check of 11.12, V2: a phrase heard by ear names the recognition that heard it; a typed one none.
+    #[test]
+    fn a_phrase_heard_by_ear_names_its_recognition_and_a_typed_one_none() {
+        assert_eq!(ear_of(&turn(Activator::Text, COMPUTER, None)), None);
+        let own = Heard { by: Place::Own, ms: Some(300), what: Some("gigaam-v3".into()) };
+        assert_eq!(
+            ear_of(&turn(Activator::Button, COMPUTER, Some(own))).as_deref(),
+            Some("speech recognition on this home's computer, gigaam-v3")
+        );
+        let cloud = Heard { by: Place::Cloud, ms: None, what: None };
+        assert_eq!(
+            ear_of(&turn(Activator::Button, COMPUTER, Some(cloud))).as_deref(),
+            Some("speech recognition in the cloud")
+        );
+        assert_eq!(
+            ear_of(&turn(Activator::Word, "kitchen", None)).as_deref(),
+            Some("the speaker's own speech recognition")
+        );
+    }
+
+    /// The device's latest phrase keeps how it was heard; a newer one, or a typed one, ends it.
+    #[test]
+    fn the_ear_is_the_latest_phrases() {
+        let works = works::Works::open(None);
+        works.phrase_on("kitchen", "Сделай гиджет");
+        works.heard_by("kitchen", "Сделай гиджет", Some("ear".into()));
+        assert_eq!(works.ear_now("kitchen").as_deref(), Some("ear"));
+        works.phrase_on("kitchen", "Цитата дня");
+        assert_eq!(works.ear_now("kitchen"), None, "a newer phrase");
+        works.heard_by("kitchen", "Цитата дня", None);
+        assert_eq!(works.ear_now("kitchen"), None, "typed");
+        assert_eq!(works.ear_now("hall"), None);
     }
 }

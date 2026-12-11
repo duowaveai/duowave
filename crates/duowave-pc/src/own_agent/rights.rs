@@ -205,8 +205,20 @@ pub fn approval_by(rights: &Rights) -> Option<bool> {
     }
 }
 
+/// The right to send and buy as the task line says it (agent_link.rs, `ask_first`): allowed, closed, or asked first.
+/// The line has one sentence for such steps, so «Никогда» is never «ask first» and «never» at once (the re-check of
+/// 11.12, N37: both stood in work 381's note, and the agent took the task for one it may not do at all).
+pub fn sending_by(rights: &Rights) -> Option<bool> {
+    match rights.purchases {
+        Right::Allow => Some(true),
+        Right::Never => Some(false),
+        Right::Ask => None,
+    }
+}
+
 /// The words the task's note adds for the agent, in English as the rest of the note: only what differs from the
-/// defaults, so a person who never chose has the note as before.
+/// defaults, so a person who never chose has the note as before. Sending and buying are the task line's own sentence
+/// (`sending_by`).
 pub fn note_by(rights: &Rights) -> Option<String> {
     let mut said = Vec::new();
     match rights.sites {
@@ -219,9 +231,6 @@ pub fn note_by(rights: &Rights) -> Option<String> {
     }
     if rights.commands == Right::Never {
         said.push("Do not run commands in your terminal: the person does not allow it.");
-    }
-    if rights.purchases == Right::Never {
-        said.push("Never send messages to anyone and never buy anything: the person does not allow it.");
     }
     match rights.home_network {
         Right::Allow => said.push("You may reach devices of the home network, never this computer."),
@@ -248,6 +257,10 @@ pub struct StoredRules(pub Arc<SettingsService>);
 impl OwnRules for StoredRules {
     fn approval(&self) -> Option<bool> {
         approval_by(&effective(read(&self.0), super::boxes::chosen(&self.0)))
+    }
+
+    fn sending(&self) -> Option<bool> {
+        sending_by(&read(&self.0))
     }
 
     fn note(&self) -> Option<String> {
@@ -327,7 +340,13 @@ mod tests {
         assert_eq!(approval_by(&with(Right::Never, Right::Allow)), Some(false));
         assert_eq!(approval_by(&with(Right::Ask, Right::Never)), Some(false));
         let note = note_by(&Rights { sites: Right::Never, purchases: Right::Never, ..Rights::default() }).unwrap();
-        assert!(note.contains("Web sites are closed") && note.contains("never buy anything"), "{note}");
+        assert!(note.contains("Web sites are closed") && !note.contains("buy"), "sending is the line's own: {note}");
+        // The re-check of 11.12, N37: sending and buying are one decision of the task line, never two sentences.
+        let sending = |purchases| sending_by(&Rights { purchases, ..Rights::default() });
+        assert_eq!(
+            (sending(Right::Allow), sending(Right::Ask), sending(Right::Never)),
+            (Some(true), None, Some(false))
+        );
         assert!(note_by(&Rights { home_network: Right::Allow, ..Rights::default() })
             .unwrap()
             .contains("never this computer"));

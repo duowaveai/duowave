@@ -101,7 +101,7 @@ pub fn admin(caller: &Caller) -> Result<Option<Actor>, ApiError> {
 fn may_handle(caller: &Caller, kind: Option<PackageKind>) -> Result<Option<Actor>, ApiError> {
     match kind {
         Some(PackageKind::Character) => caller.permitted(PERSONA_EDIT)?,
-        Some(PackageKind::Theme | PackageKind::Agent) => caller.permitted(SETTINGS_EDIT)?,
+        Some(PackageKind::Theme | PackageKind::Agent | PackageKind::Skill) => caller.permitted(SETTINGS_EDIT)?,
         Some(PackageKind::Plugin | PackageKind::App | PackageKind::Recipes) | None => return admin(caller),
     };
     Ok(caller.actor())
@@ -483,7 +483,7 @@ async fn mcp_plugins(
     let allowed = |permission: &str| crate::core::identity::can(Some(&principal), permission);
     let result = match method {
         "initialize" => Ok(json!({
-            "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
+            "protocolVersion": crate::mcp::protocol_answer(params.get("protocolVersion").and_then(Value::as_str)),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "duowave-plugins", "version": crate::VERSION },
         })),
@@ -736,7 +736,7 @@ async fn app_mcp(
     let own = &package.manifest.contributes.tools;
     let answer = match method {
         "initialize" => result(json!({
-            "protocolVersion": params.get("protocolVersion").and_then(Value::as_str).unwrap_or("2025-06-18"),
+            "protocolVersion": crate::mcp::protocol_answer(params.get("protocolVersion").and_then(Value::as_str)),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": format!("duowave-app-{id}"), "version": crate::VERSION },
             "instructions": format!(

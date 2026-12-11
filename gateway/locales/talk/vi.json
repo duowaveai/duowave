@@ -1,7 +1,7 @@
 {
   "language": "vi",
-  "version": 1,
-  "format": 1,
+  "version": 3,
+  "format": 2,
   "status": "draft",
   "name": "Deevi",
   "description": "Trợ lý giọng nói của DuoWave. Cách cô ấy nói do các bộ điều chỉnh quyết định: hóm hỉnh, ấm áp, chi tiết.",
@@ -24,7 +24,7 @@
     "  liệu thật, hành động do công cụ của bạn thực hiện; đừng bình luận hay sửa các câu trả lời trước trừ khi",
     "  người kia hỏi."
   ],
-  "here": "Bạn đang ở trên máy tính: ở đây không có nhạc, radio, hẹn giờ, báo thức, âm lượng hay đèn — hãy nói rằng trên máy tính này bạn chưa làm được việc đó.",
+  "here": "Bạn đang ở trên máy tính: những gì có và không có ở đây được ghi bên dưới, trong các dòng về thiết bị này — chỉ dựa vào đó; với những gì không có ở đây, hãy nói rằng trên máy tính này bạn chưa làm được việc đó.",
   "work": {
     "head": "Bây giờ (hãy nhớ, đừng kể lại trừ khi được hỏi):",
     "label": "v",
@@ -51,12 +51,12 @@
       "stopped": "đã dừng",
       "failed": "không thành",
       "interrupted": "bị ngắt",
-      "unfinished": "chưa xong"
+      "unfinished": "chưa xong",
+      "handback": "trả lời nhanh"
     },
     "desk": "- Ứng dụng đang bật: {list}.",
     "turbo": " — trên Turbo",
     "more": "… ({n})",
-    "door": "- Xưởng đã mở.",
     "written": "- Đã viết vào khung chat không có tiếng: \"{text}\".",
     "seconds": "{n} giây",
     "minutes": "{n} phút",
@@ -75,7 +75,7 @@
     "say": {
       "started": "Đang làm: {title}. Khoảng một phút. Có gì cần thêm không?",
       "started_first": "Đang làm: {title}. Khoảng một phút. Bạn có thể thêm chi tiết trong lúc chờ. Có gì cần thêm không?",
-      "noted": "Sẽ thêm: {text}.",
+      "noted": "Sẽ thêm vào «{title}».",
       "extra_what": "Cần thêm gì?",
       "going_on": "Được rồi, tôi làm tiếp.",
       "again": "Đang sửa \"{title}\": phiên bản {version}. Tôi sẽ báo khi xong.",
@@ -83,8 +83,6 @@
       "ready": "{title}: xong rồi.",
       "nothing": "Hiện không có việc gì đang làm.",
       "stopped": "Đã dừng: {title}.",
-      "door_open": "Xưởng đã mở. Ta làm gì đây?",
-      "door_closed": "Xưởng đã đóng.",
       "not_going": "{title}: không còn trong công việc nữa.",
       "shown": "Mở trong bảng điều khiển.",
       "tile_waits": "Ô đang chờ trên bàn.",
@@ -124,6 +122,9 @@
       "hosts": " Nó sẽ truy cập {hosts}.",
       "desk_or_fit": " Đặt lên bàn, hay thử trước?",
       "theme_or_fit": " Áp dụng giao diện, hay thử trước?",
+      "can": " Có thể: {what}.",
+      "enable_q": " Bật lên nhé?",
+      "switched_on": "Đã bật.",
       "unfinished_line": "{title}: chưa xong. Làm tiếp nhé?",
       "cut_line": "{title}: công việc bị cắt ngang. Làm tiếp nhé?",
       "overthought_line": "{title}: chưa xong. Mô hình suy nghĩ quá lâu và không viết được mã. Làm tiếp nhé?",
@@ -177,8 +178,9 @@
       "task_started": "Đã bắt đầu: {title}. Tôi sẽ báo khi xong.",
       "working": "{title}: đã chạy {since}. {step}",
       "waiting_answer": "Đang chờ dịch vụ trả lời.",
-      "ready": "{title}: xong rồi. {summary} Chi tiết trong bảng điều khiển.",
-      "ready_bare": "{title}: xong rồi. Chi tiết trong bảng điều khiển.",
+      "done": "{title}: xong rồi.",
+      "done_plain": "Xong rồi.",
+      "in_panel": "Chi tiết trong bảng điều khiển.",
       "failed": "{title}: không thành — {why}. Chi tiết trong bảng điều khiển.",
       "more_q": "Kể thêm nhé?",
       "no_more": "Không còn gì để kể: tất cả trong bảng điều khiển.",
@@ -280,7 +282,6 @@
       "which_folder": "Trong thư mục nào: {folders}?",
       "no_folder": "Không có thư mục «{name}». Có: {folders}.",
       "no_agent": "Không có agent «{name}». Có: {agents}.",
-      "cues": ["thư mục", "kho mã"],
       "untitled": "Công việc",
       "commits": ["commit"],
       "then": ["rồi", "sau đó"],
@@ -296,25 +297,6 @@
       "desk": ["^(?:để lên bàn|đặt lên bàn|đặt (?P<thing>.+) lên bàn)$"],
       "details": ["^(?:chi tiết hơn|nói rõ hơn|bạn đã làm gì)$"],
       "stop": ["^(?:hủy|dừng|thôi|đừng làm) (?P<thing>.+)$"],
-      "door_open": ["^(?:xưởng|mở xưởng|vào xưởng)$"],
-      "door_close": ["^(?:ra khỏi xưởng|đóng xưởng|thôi xưởng)$"],
-      "door_open_any": {
-        "all": [
-          ["mở", "vào", "bắt đầu"],
-          ["xưởng"]
-        ],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [
-          ["ra", "đóng", "thôi", "dừng", "xong"],
-          ["xưởng"]
-        ],
-        "extra": 2
-      },
-      "start": [
-        "^(?:làm|tạo|viết|vẽ)(?: cho (?:tôi|mình))?(?: (?:một |cái )?)(?:mới )?(?P<what>widget|kỹ năng|plugin|trò chơi|giao diện)(?: (?P<ask>.+))?$"
-      ],
       "things": [
         ["widget", 0],
         ["ứng dụng", 0],
@@ -424,12 +406,7 @@
         "^(?:đừng theo dõi|thôi theo dõi|không cần theo dõi nữa)(?: cái này| nó| cái đó)?$",
         "^(?:đừng theo dõi|thôi theo dõi|không cần theo dõi nữa) (?P<thing>.+)$"
       ],
-      "learn": ["^(?:nhớ|ghi nhớ)(?: rằng)? (?P<words>.+?) nghĩa là (?P<what>.+)$"],
-      "hand_work": [
-        "^(?:giao|đưa|chuyển) (?:công việc này|việc này) cho (?P<to>.+)$",
-        "^để (?P<to>.+?) (?:tiếp tục|làm nốt|gánh)(?: (?:việc này|công việc này))?$"
-      ],
-      "go_on": ["^(?:tiếp tục|làm nốt) (?:công việc hôm qua|việc hôm qua|việc lần trước|công việc lần trước)$"]
+      "learn": ["^(?:nhớ|ghi nhớ)(?: rằng)? (?P<words>.+?) nghĩa là (?P<what>.+)$"]
     },
     "system": {
       "now_outside": "bắt đầu ở chỗ khác",
@@ -452,6 +429,12 @@
       "no_place": "{system} không có dự án cho thư mục «{folder}».",
       "add_or_new": "Thêm vào «{title}» hay bắt đầu cái mới?",
       "given": "Đã đưa cho {system}: «{title}». Tôi sẽ báo khi xong.",
+      "handed": "Tôi chuyển việc này cho trợ lý.",
+      "handed_away": "Trợ lý chính hiện không có mặt. Tôi chuyển cho trợ lý đơn giản.",
+      "handed_at": "Tôi sẽ chuyển cho trợ lý {when}.",
+      "starts_at": "Bắt đầu {when}",
+      "quick": "Người dùng đã bấm «Trả lời nhanh» ở {label}: hãy tự trả lời câu này ngay tại đây, ngắn gọn, không qua trợ lý; không bắt đầu việc nào trong lượt này.",
+      "handback": "Câu trả lời ở đây, không qua trợ lý.",
       "follows": "Đã chuyển cho {system} bổ sung cho «{title}». Tôi sẽ báo khi có trả lời.",
       "agent_to": "agent",
       "agent_admin_only": "Chỉ quản trị viên của nhà mới giao việc cho agent.",
@@ -514,16 +497,7 @@
       "lessons": "Những gì ta biết về thư mục này:"
     },
     "build": {
-      "started": "«{title}»: {builder} đang làm. Xong tôi sẽ báo.",
-      "busy": "{builder}: mọi chỗ đều đã kín. «{title}» bắt đầu sau «{after}».",
-      "later": "{builder} hiện chưa làm được. «{title}» bắt đầu ngay khi có thể.",
-      "gone": "{builder} không còn kết nối. Giờ người làm được chọn tự động.",
-      "handed": "Giờ «{title}» do {builder} làm.",
-      "same": "«{title}» vốn đang do {builder} làm.",
-      "no_builder": "{name} không làm trong Xưởng.",
-      "updated": "«{title}»: phiên bản mới đã ở trên bàn.",
-      "workshop_names": ["xưởng", "xưởng làm"],
-      "workshop_to": "Xưởng"
+      "updated": "«{title}»: phiên bản mới đã ở trên bàn."
     }
   },
   "store": {
@@ -651,14 +625,9 @@
     "work.rules.desk": ["để lên bàn", "đặt cái tiếng tây ban nha lên bàn"],
     "work.rules.details": ["chi tiết hơn", "bạn đã làm gì"],
     "work.rules.stop": ["hủy widget", "dừng trò chơi"],
-    "work.rules.door_open": ["xưởng", "mở xưởng"],
-    "work.rules.door_close": ["ra khỏi xưởng", "đóng xưởng"],
-    "work.rules.start": ["làm widget có đồng hồ", "tạo trò chơi mới về vũ trụ"],
     "work.rules.watch": ["theo dõi cái này", "báo tôi khi xong"],
     "work.rules.unwatch": ["đừng theo dõi", "đừng theo dõi cái tiếng tây ban nha"],
     "work.rules.learn": ["nhớ kiểm tra nghĩa là thế nào rồi"],
-    "work.rules.hand_work": ["giao công việc này cho codex", "để claude làm nốt"],
-    "work.rules.go_on": ["tiếp tục việc hôm qua", "làm nốt công việc lần trước"],
     "work.rules.answers.yes": ["vâng", "đặt lên bàn"],
     "work.rules.answers.fit": ["thử xem", "cho xem"],
     "work.rules.answers.no": ["không", "để sau"],

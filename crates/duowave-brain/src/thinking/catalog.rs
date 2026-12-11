@@ -52,6 +52,21 @@ pub fn always() -> &'static [String] {
     &FILE.always
 }
 
+/// The tools of one of our own groups (groups.json) by its id; none for an id it has not.
+pub fn builtin(group: &str) -> &'static [String] {
+    FILE.groups.iter().find(|builtin| builtin.id == group).map_or(&[], |builtin| builtin.tools.as_slice())
+}
+
+/// The built-in group a tool is in (groups.json); none for a tool on every card or one of no built-in group.
+pub fn builtin_group_of(tool: &str) -> Option<&'static str> {
+    FILE.groups.iter().find(|group| group.tools.iter().any(|name| name == tool)).map(|group| group.id.as_str())
+}
+
+/// The ids of the built-in groups (groups.json), in their order.
+pub fn builtin_ids() -> impl Iterator<Item = &'static str> {
+    FILE.groups.iter().map(|group| group.id.as_str())
+}
+
 /// Where a group comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum From {

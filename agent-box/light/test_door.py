@@ -108,6 +108,19 @@ class DoorTest(unittest.TestCase):
                 found.append(data if data == "[DONE]" else json.loads(data))
         return found
 
+    def test_duowaves_time_of_a_call_is_freehands_command_time(self) -> None:
+        config = Path(os.environ["FREEHAND_HOME"]) / "config.json"
+        self.door.prepare({"DUOWAVE_CALL_S": "320"})
+        written = json.loads(config.read_text())
+        self.assertEqual(written["bash_timeout_s"], 320, "a question's call ends inside the command running it")
+        self.assertEqual(written["mcp_servers"]["duowave"], {"url": "http://127.0.0.1:7781/mcp/home"})
+        # A DuoWave that says no time (or nonsense) changes nothing of FreeHand's own.
+        written["bash_timeout_s"] = 77
+        config.write_text(json.dumps(written))
+        for found in ({}, {"DUOWAVE_CALL_S": "soon"}, {"DUOWAVE_CALL_S": "0"}):
+            self.door.prepare(found)
+            self.assertEqual(json.loads(config.read_text())["bash_timeout_s"], 77, found)
+
     def test_a_wrong_key_is_refused(self) -> None:
         status, _ = self.ask([{"role": "user", "content": "привет"}], key="nope")
         self.assertEqual(status, 401)
@@ -131,8 +144,9 @@ class DoorTest(unittest.TestCase):
         self.assertIn("найди файлы", run["task"])
         self.assertIn("dw-1a2b", run["task"], "DuoWave's note goes with a new session")
 
-        # DuoWave sends the talk again with its answer (trimmed) and the person's next words, the note changed.
-        later = [{"role": "system", "content": "Another note."}, first[1],
+        # DuoWave sends the talk again with its answer (trimmed) and the person's next words, the note changed: a
+        # follow-up is a task of its own, with its own id.
+        later = [{"role": "system", "content": "Another note. Its id in DuoWave is dw-3c4d."}, first[1],
                  {"role": "assistant", "content": "  Готово. Нашёл два файла.\n"},
                  {"role": "user", "content": "а скрытые?"}]
         _, stream = self.ask(later)
@@ -142,7 +156,9 @@ class DoorTest(unittest.TestCase):
         again = self.log()[-1]
         session = again["argv"][again["argv"].index("--resume") + 1]
         self.assertTrue(session.startswith("s-"))
-        self.assertEqual(again["task"], "а скрытые?", "only the new words")
+        self.assertTrue(again["task"].endswith("\n\nа скрытые?"), again["task"])
+        self.assertIn("dw-3c4d", again["task"], "the session hears this task's note, its id with it")
+        self.assertNotIn("найди файлы", again["task"], "the talk before is the session's own, not sent again")
         self.assertNotIn("--provider", again["argv"], "a resumed session keeps its own provider")
 
         # A talk no session answered starts a new one with the whole talk.

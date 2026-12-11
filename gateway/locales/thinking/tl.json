@@ -11,24 +11,6 @@
     "mali ang nakuha mo",
     "hindi, ang ibig kong sabihin"
   ],
-  "groups": {
-    "weather": ["panahon", "ulan", "niyebe", "degree", "forecast", "payong"],
-    "news": ["balita", "pamagat ng balita"],
-    "smart_home": ["ilaw", "lampara", "soket", "smart home", "aircon", "heater"],
-    "reminders": ["paalala", "ipaalala", "paalalahanan"],
-    "games": ["laro", "maglaro", "bugtong"],
-    "yandex": ["skill", "yandex"],
-    "memory": ["tandaan", "kalimutan", "ano ang naalala mo", "ano ang alam mo tungkol sa akin"],
-    "works": ["widget", "gumawa ng laro", "app", "sumulat ng skill", "sa mesa", "isukat"],
-    "calendar": ["kalendaryo", "miting", "iskedyul", "bukas may", "ano ang meron ako"],
-    "timers": ["timer", "magtakda ng oras"],
-    "alarms": ["alarm", "gisingin mo ako"],
-    "volume": ["palakasin", "pahinaan", "volume", "tunog"],
-    "playback": ["pause", "ipagpatuloy", "susunod", "nauna", "ihinto ang musika"],
-    "radio": ["radyo"],
-    "music": ["musika", "kanta", "i-play ang track", "playlist"],
-    "tales": ["kuwento", "kwento"]
-  },
   "yes": ["oo", "opo", "sige", "okay", "sige po", "gawin mo", "oo nga", "tama"],
   "no": ["hindi", "hindi na", "wag", "kanselahin", "hindi muna", "hindi ngayon", "tigil"],
   "hands": {
@@ -37,5 +19,31 @@
     "refused": "Sige, hindi ko na gagawin.",
     "no_answer": "Walang sagot ang device.",
     "no_device": "Walang ganyang device dito."
+  },
+  "tools": {
+    "weather": "panahon",
+    "news": "balita",
+    "smart_home": "smart home",
+    "reminders": "mga paalala",
+    "wake": "iskedyul",
+    "games": "mga laro",
+    "yandex": "Yandex",
+    "memory": "alaala",
+    "works": "mga gawain",
+    "screen": "mga window",
+    "devices": "mga device sa bahay",
+    "volume": "lakas ng tunog",
+    "playback": "player",
+    "bluetooth": "Bluetooth",
+    "timers": "mga timer",
+    "alarms": "mga alarm",
+    "do_not_disturb": "huwag istorbohin",
+    "radio": "radyo",
+    "music": "musika",
+    "tales": "mga kuwento",
+    "calls": "mga tawag",
+    "music_recognition": "anong tumutugtog",
+    "morning_show": "palabas sa umaga",
+    "recall": "alaala"
   }
 }

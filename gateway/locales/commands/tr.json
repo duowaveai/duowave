@@ -483,7 +483,10 @@
       "resumed": "Devam ediyorum.",
       "not_set": "Kurulu zamanlayıcı yok.",
       "left": "{duration} kaldı.",
-      "left_paused": "Zamanlayıcı duraklatıldı, {duration} kaldı."
+      "left_paused": "Zamanlayıcı duraklatıldı, {duration} kaldı.",
+      "none_named": "“{name}” adında bir zamanlayıcı yok.",
+      "rang": "{duration} zamanlayıcısı: süre doldu.",
+      "rang_named": "“{name}” zamanlayıcısı: süre doldu."
     },
     "games": {
       "no_model": "Oyunlar henüz çalışmıyor: model yok.",

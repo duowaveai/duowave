@@ -5,7 +5,7 @@
 import type { ComponentChildren, JSX } from 'preact';
 import { useId } from 'preact/hooks';
 
-import { KChevron, KClose, KSearch, type KIcon } from './icons';
+import { KCheck, KChevron, KClose, KSearch, type KIcon } from './icons';
 
 type ButtonAttrs = Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'icon' | 'size' | 'label'>;
 
@@ -631,5 +631,88 @@ export function Banner({
                 </button>
             )}
         </section>
+    );
+}
+
+/** One entry of a work's plan as the kit draws it (docs/plans/projects-board.md §1). */
+export interface PlanItem {
+    text: string;
+    state: 'pending' | 'working' | 'done' | 'skipped';
+}
+
+/**
+ * A work's plan: its entries in order, each with its mark: done (a tick), working (a ring that turns, «идёт…» at the
+ * right), pending (a thin ring), skipped (a dashed ring, struck out, «пропущено»). `waits` is the entry the work's
+ * question holds: its row on the amber tint, and `under` (the question's sheet) under its words. The entries are the
+ * agent's words: plain text, never a person's to tick. The look: kit.css, «A work's plan».
+ */
+export function Plan({
+    entries,
+    waits,
+    under,
+    words,
+    label,
+}: {
+    entries: PlanItem[];
+    waits?: number;
+    under?: ComponentChildren;
+    words: { working: string; waits: string; skipped: string };
+    label: string;
+}) {
+    return (
+        <ol class="k-plan" aria-label={label}>
+            {entries.map((entry, at) => {
+                const held = waits === at;
+                const state = held ? 'waits' : entry.state;
+                const side = held ? null : entry.state === 'working' ? words.working : entry.state === 'skipped' ? words.skipped : null;
+                return (
+                    <li key={`${at}:${entry.text}`} class={`k-plan-entry is-${state}`}>
+                        <span class="k-plan-mark" aria-hidden="true">
+                            {state === 'done' && <KCheck size={12} />}
+                        </span>
+                        <span class="k-plan-text">
+                            {entry.text}
+                            {held && <span class="k-hide">{`, ${words.waits}`}</span>}
+                        </span>
+                        {side && <span class="k-plan-side">{side}</span>}
+                        {held && under && <div class="k-plan-under">{under}</div>}
+                    </li>
+                );
+            })}
+        </ol>
+    );
+}
+
+/**
+ * Who leads, as a round mark (docs/plans/projects-board.md §7): an agent's or a system's first letter on the accent, a
+ * person's initial on stone. `away` dims it.
+ */
+export function Avatar({ title, kind, size = 28, away }: { title: string; kind: 'agent' | 'system' | 'person'; size?: number; away?: boolean }) {
+    const letter = title.trim().charAt(0).toUpperCase() || '·';
+    return (
+        <span class={`k-avatar is-${kind}${away ? ' is-away' : ''}`} style={{ width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.45)}px` }} aria-hidden="true">
+            {letter}
+        </span>
+    );
+}
+
+/**
+ * A small view of a thing a work made (R1): a picture or a document's first page when one is given, else the kind's
+ * icon with its word under it («PDF», «TS»), else the word alone.
+ */
+export function Thumb({ url, word, icon, size = 48 }: { url?: string | null; word?: string | null; icon?: ComponentChildren; size?: number }) {
+    return (
+        <span class={`k-thumb${url ? ' is-pic' : icon ? ' is-icon' : ''}`} style={{ width: `${size}px`, height: `${size}px` }} aria-hidden="true">
+            {url ? (
+                <img src={url} alt="" />
+            ) : icon ? (
+                <>
+                    {icon}
+                    {word && <b class="k-thumb-tag">{word}</b>}
+                </>
+            ) : word ? (
+                <b>{word}</b>
+            ) : null}
+        </span>
     );
 }

@@ -20,7 +20,7 @@ pub mod clock;
 pub mod courses;
 pub mod dialog;
 /// «Распределитель»: who takes a task and how (docs/plans/always-on.md, section 6).
-pub mod dispatch;
+pub mod first;
 /// The inbox of events that want a turn and its worker (docs/plans/always-on.md, sections 1–3).
 pub mod inbox;
 /// The language packs this floor reads, and the check of a pack file (docs/plans/multilingual-speech.md).

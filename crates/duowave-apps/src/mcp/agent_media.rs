@@ -21,6 +21,12 @@
 //!   a name taken already gets « (2)».
 //! - **The work's folder goes with the work** (`forget`), and at the start the folders of the works no longer kept go
 //!   (`sweep`).
+//! - **A project's work keeps the files of its cards in the project's `output`** (docs/plans/projects-board.md,
+//!   decision 10): `Projects/<name>/output/<file>`, a taken name getting a free one. Its cards' pictures stay in the
+//!   work's own folder: they are the card's. `forget` and `sweep` never touch `output`.
+//! - **An item's page** (`Source::Page`) gives the picture it names for itself when the item has none, or its own
+//!   could not be taken (link_pictures.rs): the page's head read by the same way out, the picture then taken as any
+//!   other. A card's pages are looked at together (`look`).
 
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Write};
@@ -35,9 +41,10 @@ use tokio::io::AsyncWriteExt;
 use unicode_normalization::UnicodeNormalization;
 use url::{Host, Url};
 
-use super::agent_cards::{Media, Source, Taken};
+use super::agent_cards::{Media, Page, Source, Taken};
+use super::link_pictures::{self, Pages, CARD_TIME, PAGE_TIME};
 use crate::bus::address::Address;
-use crate::bus::providers::files::{self, path, work_id, Places, Spot, PROJECTS, STATION_ALL_MAX, WORKS};
+use crate::bus::providers::files::{self, path, work_id, Places, Spot, OUTPUT, PROJECTS, STATION_ALL_MAX, WORKS};
 use crate::utils::net_guard;
 
 /// Where the built-in agent's machine sees the home folder's shared folders: agent-box/init mounts them there.
@@ -69,6 +76,12 @@ const FILE_STEM: &str = "file";
 
 /// What each work took already, by the address or the file given: the same thing is not taken twice.
 type Remembered = HashMap<String, HashMap<String, Taken>>;
+/// What the pages of a card gave, by the work and the page, till each item's turn takes its own.
+type Looked = HashMap<(String, String), Result<Taken, String>>;
+
+/// The project folder a work keeps what it makes in, by the work's id: the name of `Projects/<name>`. None — a task,
+/// which keeps its own folder. The talk says (`TalkLayer::output_of`).
+pub type Outputs = Box<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// Takes the pictures and files of the agents' cards (the `Media` of agent_cards.rs). Made once in the gateway's wiring
 /// with the folders' places and a way to this computer's own addresses, and given to the home line
@@ -78,10 +91,16 @@ pub struct AgentMedia {
     /// This computer's own addresses now: the agent's proxy's `own_addresses` on a computer, none on a station.
     own_addresses: fn() -> Vec<IpAddr>,
     taken: Mutex<Remembered>,
+    /// What the items' pages named, by their addresses (link_pictures.rs).
+    pages: Pages,
+    looked: Mutex<Looked>,
     picture_time: Duration,
     file_time: Duration,
+    page_time: Duration,
+    card_time: Duration,
     /// The checks alone: a server at 127.0.0.1, by plain http, counts as the internet.
     loopback: bool,
+    outputs: std::sync::OnceLock<Outputs>,
 }
 
 /// What is asked for: a picture of the card, or its file.
@@ -352,15 +371,37 @@ impl AgentMedia {
             places,
             own_addresses,
             taken: Mutex::new(HashMap::new()),
+            pages: Pages::default(),
+            looked: Mutex::new(HashMap::new()),
             picture_time: PICTURE_TIME,
             file_time: FILE_TIME,
+            page_time: PAGE_TIME,
+            card_time: CARD_TIME,
             loopback: false,
+            outputs: std::sync::OnceLock::new(),
         })
+    }
+
+    /// How a work's project folder is found (decision 10): set once by the gateway's wiring.
+    pub fn set_outputs(&self, outputs: Outputs) {
+        let _ = self.outputs.set(outputs);
+    }
+
+    /// Where a file of a work's card goes: the project's `output` and its address there, else the work's own folder.
+    fn file_place(&self, work: &str) -> Result<(PathBuf, String), String> {
+        let project = self.outputs.get().and_then(|outputs| outputs(work));
+        if let Some((project, folder)) =
+            project.and_then(|project| self.places.output(&project).map(|at| (project, at)))
+        {
+            return Ok((folder, format!("files/project/{project}/{OUTPUT}")));
+        }
+        Ok((self.folder(work)?, format!("files/{WORKS}/{work}")))
     }
 
     /// The work's folder goes with the work: what DuoWave took for its cards.
     pub fn forget(&self, work: &str) {
         self.memo().remove(work);
+        self.looked().retain(|(of, _), _| of != work);
         let Some(folder) = self.places.work(work) else { return };
         match path::remove_any(&folder) {
             Ok(()) => tracing::info!(target: "mcp", "work {work}: the pictures and files of its cards removed"),
@@ -402,11 +443,20 @@ impl AgentMedia {
         self.taken.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    fn looked(&self) -> MutexGuard<'_, Looked> {
+        self.looked.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The way out, as the agent's proxy judges it.
+    fn guard(&self) -> Guard {
+        Guard { own_addresses: self.own_addresses, loopback: self.loopback }
+    }
+
     /// What the work took before from the same address or the same unchanged file, while its copy is still there.
     fn remembered(&self, work: &str, key: &str) -> Option<Taken> {
         let taken = self.memo().get(work)?.get(key)?.clone();
-        let name = taken.address.rsplit('/').next()?;
-        self.places.work(work)?.join(name).is_file().then_some(taken)
+        let address = Address::parse(&taken.address).ok()?;
+        self.places.spot(&address)?.path().is_file().then_some(taken)
     }
 
     fn remember(&self, work: &str, key: &str, taken: &Taken) {
@@ -440,7 +490,10 @@ impl AgentMedia {
 
     /// An address downloaded into the work's folder, once: the same address again gets the copy it has.
     async fn download(&self, work: &str, given: &str, want: Want) -> Result<Taken, String> {
-        let folder = self.folder(work)?;
+        let (folder, base) = match want {
+            Want::Picture => (self.folder(work)?, format!("files/{WORKS}/{work}")),
+            Want::File => self.file_place(work)?,
+        };
         if let Some(taken) = self.remembered(work, given) {
             return Ok(taken);
         }
@@ -449,7 +502,7 @@ impl AgentMedia {
             Want::Picture => self.picture_time,
             Want::File => self.file_time,
         };
-        let taken = match tokio::time::timeout(time, self.fetch(work, &folder, start, want)).await {
+        let taken = match tokio::time::timeout(time, self.fetch(&base, &folder, start, want)).await {
             Ok(taken) => taken?,
             Err(_) => return Err(crate::tr!("Не скачалось за {seconds} с.", seconds = time.as_secs())),
         };
@@ -459,9 +512,8 @@ impl AgentMedia {
 
     /// The way to the bytes, address by address, each judged before it is reached; then the bytes, into the work's
     /// folder under a safe name.
-    async fn fetch(&self, work: &str, folder: &Path, start: Url, want: Want) -> Result<Taken, String> {
-        let guard = Guard { own_addresses: self.own_addresses, loopback: self.loopback };
-        let (url, mut response) = guard.get(start.clone(), want.accept()).await?;
+    async fn fetch(&self, base: &str, folder: &Path, start: Url, want: Want) -> Result<Taken, String> {
+        let (url, mut response) = self.guard().get(start.clone(), want.accept()).await?;
         if !response.status().is_success() {
             return Err(answered(response.status()));
         }
@@ -504,13 +556,13 @@ impl AgentMedia {
             }
         };
         let name = part.keep(folder, &stem, kind)?;
-        Ok(Taken { address: copy_address(work, &name)?, size: Some(size) })
+        Ok(Taken { address: address_in(base, &name)?, size: Some(size), mark: false })
     }
 
     /// Every address of a host judged (`Guard::judge`).
     #[cfg(test)]
     fn judge(&self, host: &str, ips: &[IpAddr]) -> Result<(), String> {
-        Guard { own_addresses: self.own_addresses, loopback: self.loopback }.judge(host, ips)
+        self.guard().judge(host, ips)
     }
 
     /// Where a path of the built-in agent's machine is in the home folder: the built-in agent's only, in its shared
@@ -563,7 +615,11 @@ impl AgentMedia {
         file.write_all(&bytes).map_err(not_kept)?;
         drop(file);
         let name = part.keep(&folder, &safe_stem(&stem, PICTURE_STEM), kind)?;
-        let taken = Taken { address: copy_address(work, &name)?, size: Some(bytes.len() as u64) };
+        let taken = Taken {
+            address: address_in(&format!("files/{WORKS}/{work}"), &name)?,
+            size: Some(bytes.len() as u64),
+            mark: false,
+        };
         self.remember(work, &key, &taken);
         Ok(taken)
     }
@@ -584,7 +640,139 @@ impl AgentMedia {
         if !kind.fits(&head) {
             return Err(not_inside(&name, kind));
         }
-        Ok(Taken { address: address.as_str().to_string(), size: Some(meta.len()) })
+        Ok(Taken { address: address.as_str().to_string(), size: Some(meta.len()), mark: false })
+    }
+}
+
+impl AgentMedia {
+    /// A picture given by an address or a path.
+    async fn given_picture(&self, work: &str, from: &Source, own: bool) -> Result<Taken, String> {
+        match from {
+            Source::Address(address) => self.download(work, address, Want::Picture).await,
+            Source::Path(given) => self.copy_picture(work, given, own),
+            Source::Page(_) => Err("a page is not a picture".into()),
+        }
+    }
+
+    /// An item's picture by its page: its own, else the one its page names. The first page of a card to come has the
+    /// card's pages looked at together; the next ones take what was found for them.
+    async fn page_picture(&self, work: &str, page: &Page, own: bool) -> Result<Taken, String> {
+        if let Some(given) = &page.given {
+            match self.given_picture(work, given, own).await {
+                Ok(taken) => return Ok(taken),
+                Err(why) => {
+                    let given = given.as_str();
+                    tracing::info!(target: "mcp", "work {work}: picture {given} not taken ({why}): its page instead");
+                }
+            }
+            let mut found = self.look(work, std::slice::from_ref(&page.link)).await;
+            return found.remove(&page.link).unwrap_or_else(|| Err(not_looked()));
+        }
+        let ready = self.looked().remove(&(work.to_string(), page.link.clone()));
+        if let Some(ready) = ready {
+            return ready;
+        }
+        let mut pages = page.card.clone();
+        if !pages.contains(&page.link) {
+            pages.push(page.link.clone());
+        }
+        let mut found = self.look(work, &pages).await;
+        let own = found.remove(&page.link).unwrap_or_else(|| Err(not_looked()));
+        let mut looked = self.looked();
+        for (link, taken) in found {
+            looked.insert((work.to_string(), link), taken);
+        }
+        own
+    }
+
+    /// The pictures of the pages, all at once, in the card's time for all: each page's picture, or why there is none.
+    /// One line in the log a card: how many pages gave a picture, and how many their site's mark.
+    ///
+    /// A page's preview picture is a thing's own only when it is one thing's: a page several things of the card link to
+    /// (a cinema's listing for each of its films), or a picture several pages name (a site's one picture for all its
+    /// pages), is the site's, not any thing's — those things get the site's mark (the hand check of 11.12: every film
+    /// of cine.vn came with the listing's banner). `pages`: the card's links, one a thing, as many times as linked.
+    async fn look(&self, work: &str, pages: &[String]) -> HashMap<String, Result<Taken, String>> {
+        let deadline = tokio::time::Instant::now() + self.card_time;
+        let mut unique: Vec<&String> = Vec::new();
+        for page in pages {
+            if !unique.contains(&page) {
+                unique.push(page);
+            }
+        }
+        let shared = |page: &String| pages.iter().filter(|linked| *linked == page).count() > 1;
+        let each = unique.into_iter().map(|page| async move {
+            let preview = !shared(page);
+            let taken = match tokio::time::timeout_at(deadline, self.of_page(work, page, preview)).await {
+                Ok(taken) => taken,
+                Err(_) => Err(format!("the pages were not looked at in {} s", self.card_time.as_secs())),
+            };
+            (page.clone(), taken)
+        });
+        let mut found: HashMap<String, Result<Taken, String>> =
+            futures::future::join_all(each).await.into_iter().collect();
+        // One picture named by several pages (by its address on the web: taken at once, it may lie under two names): the
+        // site's, so each of those pages gives its mark instead.
+        let mut named_by: HashMap<String, Vec<String>> = HashMap::new();
+        for (page, taken) in &found {
+            let picture = self.pages.get(page).and_then(|named| named.picture);
+            if let (Ok(taken), Some(picture)) = (taken, picture) {
+                if !taken.mark {
+                    named_by.entry(picture.to_string()).or_default().push(page.clone());
+                }
+            }
+        }
+        let alike: Vec<String> = named_by.into_values().filter(|pages| pages.len() > 1).flatten().collect();
+        let marks = alike.iter().map(|page| async move {
+            let taken = match tokio::time::timeout_at(deadline, self.of_page(work, page, false)).await {
+                Ok(taken) => taken,
+                Err(_) => Err(format!("the pages were not looked at in {} s", self.card_time.as_secs())),
+            };
+            (page.clone(), taken)
+        });
+        found.extend(futures::future::join_all(marks).await);
+        let given =
+            |mark: bool| found.values().filter(|taken| taken.as_ref().is_ok_and(|taken| taken.mark == mark)).count();
+        tracing::info!(
+            target: "mcp",
+            "work {work}: pictures from links: {} of {} pages, and {} site marks",
+            given(false),
+            found.len(),
+            given(true)
+        );
+        found
+    }
+
+    /// The picture one page names, taken into the work's folder: its preview picture (`preview`: the page is one thing's),
+    /// else its site's mark. What the page named is kept for an hour; the picture is taken once a work, as any other.
+    async fn of_page(&self, work: &str, page: &str, preview: bool) -> Result<Taken, String> {
+        let named = match self.pages.get(page) {
+            Some(named) => named,
+            None => {
+                let start = Url::parse(page.trim()).map_err(|_| not_https(page))?;
+                let (at, head) =
+                    match tokio::time::timeout(self.page_time, link_pictures::head(&self.guard(), start)).await {
+                        Ok(read) => read?,
+                        Err(_) => return Err(format!("the page did not answer in {} s", self.page_time.as_secs())),
+                    };
+                let named = link_pictures::named(&head, &at);
+                self.pages.keep(page, named.clone());
+                named
+            }
+        };
+        if let Some(picture) = named.picture.as_ref().filter(|_| preview) {
+            match self.download(work, picture.as_str(), Want::Picture).await {
+                Ok(taken) => return Ok(taken),
+                Err(why) if named.mark.is_none() => return Err(why),
+                Err(why) => tracing::info!(
+                    target: "mcp",
+                    "work {work}: picture {picture} of {page} not taken ({why}): its site's mark instead"
+                ),
+            }
+        }
+        let mark = named.mark.ok_or_else(|| "the page names no picture".to_string())?;
+        let taken = self.download(work, mark.as_str(), Want::Picture).await?;
+        Ok(Taken { mark: true, ..taken })
     }
 }
 
@@ -592,8 +780,8 @@ impl AgentMedia {
 impl Media for AgentMedia {
     async fn picture(&self, work: &str, from: &Source, own: bool) -> Result<Taken, String> {
         match from {
-            Source::Address(address) => self.download(work, address, Want::Picture).await,
-            Source::Path(given) => self.copy_picture(work, given, own),
+            Source::Page(page) => self.page_picture(work, page, own).await,
+            given => self.given_picture(work, given, own).await,
         }
     }
 
@@ -601,8 +789,14 @@ impl Media for AgentMedia {
         match from {
             Source::Address(address) => self.download(work, address, Want::File).await,
             Source::Path(given) => self.agent_file(given, own),
+            Source::Page(_) => Err("a page is not a file".into()),
         }
     }
+}
+
+/// A page the card's look did not reach.
+fn not_looked() -> String {
+    "the page was not looked at".into()
 }
 
 /// A path of the built-in agent's machine at its home folder's address: `/opt/data/DuoWave/Agent/films.pdf` is
@@ -622,9 +816,9 @@ pub fn machine_address(path: &str) -> Option<Address> {
     Address::parse(&address).ok()
 }
 
-/// The address of a copy in the work's folder: `files/work/<work>/<name>`.
-fn copy_address(work: &str, name: &str) -> Result<String, String> {
-    Address::parse(&format!("files/{WORKS}/{work}/{name}")).map(|address| address.as_str().to_string())
+/// The address of a copy in its folder: `files/work/<work>/<name>`, or `files/project/<name>/output/<file>`.
+fn address_in(base: &str, name: &str) -> Result<String, String> {
+    Address::parse(&format!("{base}/{name}")).map(|address| address.as_str().to_string())
 }
 
 /// A free name in the folder, taken at once (made there empty, so two copies never get one name): «постер.jpg», else
@@ -819,9 +1013,14 @@ impl AgentMedia {
             places,
             own_addresses: Vec::new,
             taken: Mutex::new(HashMap::new()),
+            pages: Pages::default(),
+            looked: Mutex::new(HashMap::new()),
             picture_time: time,
             file_time: time,
+            page_time: time,
+            card_time: time,
             loopback: true,
+            outputs: std::sync::OnceLock::new(),
         }
     }
 }
@@ -829,7 +1028,12 @@ impl AgentMedia {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::{json, Map, Value};
     use tokio::io::AsyncReadExt;
+
+    fn args(value: Value) -> Map<String, Value> {
+        value.as_object().cloned().unwrap()
+    }
 
     const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -863,10 +1067,47 @@ mod tests {
         out
     }
 
-    /// The test server's answer to a path.
+    /// The pages the test server gave, by their paths: a page read twice is seen.
+    static PAGES_GIVEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    fn given_times(path: &str) -> usize {
+        PAGES_GIVEN.lock().unwrap().iter().filter(|given| *given == path).count()
+    }
+
+    fn page(head: &str) -> Vec<u8> {
+        let html = format!(
+            "<!doctype html><html><head><title>Вещь</title>{head}</head><body>{}</body></html>",
+            "x".repeat(5000)
+        );
+        reply("200 OK", &[("Content-Type", "text/html; charset=utf-8")], html.as_bytes())
+    }
+
+    /// The test server's answer to a path, its query left aside.
     fn answer(target: &str) -> Vec<u8> {
         let image = [("Content-Type", "image/png")];
+        let target = target.split('?').next().unwrap_or(target);
+        if target.starts_with("/page/") {
+            PAGES_GIVEN.lock().unwrap().push(target.to_string());
+        }
         match target {
+            // Pages naming their pictures: relative to the page, the entities in their addresses.
+            "/page/film" | "/page/counted" | "/page/own" => {
+                page(r#"<meta content="../a/poster.png?w=600&amp;h=315" property="og:image">"#)
+            }
+            "/page/twitter" => page("<meta name='twitter:image' content='/cat.gif'>"),
+            // A listing many things link to, and two pages naming the site's one picture: their site's mark.
+            "/page/listing" | "/page/one" | "/page/two" => page(
+                r#"<meta property="og:image" content="/b/poster.png"><link rel="apple-touch-icon" href="/cat.png">"#,
+            ),
+            "/page/plain" => page(""),
+            "/page/icons" => page(
+                r#"<link rel="icon" sizes="16x16" href="/b/poster.png"><link rel="apple-touch-icon" href="/cat.png">"#,
+            ),
+            // A picture the page names that is no picture: its site's mark stands in.
+            "/page/broken" => {
+                page(r#"<meta property="og:image" content="/svg.png"><link rel="icon" sizes="32x32" href="/cat.png">"#)
+            }
+            "/page/pdf" => reply("200 OK", &[("Content-Type", "application/pdf")], b"%PDF-1.7"),
             "/cat.png" | "/a/poster.png" | "/b/poster.png" | "/%D0%BF%D0%BE%D1%81%D1%82%D0%B5%D1%80.png" => {
                 reply("200 OK", &image, &png(100))
             }
@@ -926,7 +1167,7 @@ mod tests {
                     }
                     let request = String::from_utf8_lossy(&head).to_string();
                     let target = request.split_whitespace().nth(1).unwrap_or("/").to_string();
-                    if target == "/slow" {
+                    if target.split('?').next() == Some("/slow") {
                         tokio::time::sleep(Duration::from_secs(30)).await;
                         return;
                     }
@@ -995,7 +1236,7 @@ mod tests {
         let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
         let at = server().await;
         let taken = media.picture("7", &address(at, "/cat.png"), false).await.unwrap();
-        assert_eq!(taken, Taken { address: "files/work/7/cat.png".into(), size: Some(100) });
+        assert_eq!(taken, Taken { address: "files/work/7/cat.png".into(), size: Some(100), mark: false });
         assert_eq!(std::fs::read(places.works().join("7/cat.png")).unwrap(), png(100));
         assert_eq!(media.picture("7", &address(at, "/cat.png"), false).await.unwrap(), taken, "downloaded once");
         let gif = media.picture("7", &address(at, "/cat.gif"), false).await.unwrap();
@@ -1043,7 +1284,7 @@ mod tests {
         assert_eq!(names(&places.works().join("7")), Vec::<String>::new(), "nothing of it kept");
         // As a file the same picture fits: a file may be 20 MB.
         let file = media.file("7", &address(at, "/big.png"), false).await.unwrap();
-        assert_eq!(file, Taken { address: "files/work/7/big.png".into(), size: Some(3 * MB) });
+        assert_eq!(file, Taken { address: "files/work/7/big.png".into(), size: Some(3 * MB), mark: false });
     }
 
     #[tokio::test]
@@ -1059,6 +1300,144 @@ mod tests {
         assert_eq!(names(&places.works().join("7")), Vec::<String>::new());
     }
 
+    /// An item's page as the source of its picture: `link` is the test server's page, `card` the card's other pages.
+    fn page_of(at: SocketAddr, path: &str, given: Option<Source>, card: &[&str]) -> Source {
+        let link = format!("http://{at}{path}");
+        let card = card.iter().map(|path| format!("http://{at}{path}")).collect();
+        Source::Page(Page { given: given.map(Box::new), link, card })
+    }
+
+    /// A card's links (the hand check of 11.12: cards came without pictures unless the person asked): an item with a
+    /// link and no picture gets the one its page names; a page with none gets nothing, and the card still shows; a
+    /// site's icon is the item's mark.
+    #[tokio::test]
+    async fn a_link_without_a_picture_gets_the_one_its_page_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
+        let at = server().await;
+        let card = args(json!({ "task": "t", "items": [
+            { "title": "Тихий берег", "link": "https://site.test/page/film" },
+            { "title": "Без картинки", "link": "https://site.test/page/plain" },
+            { "title": "Значок", "link": "https://site.test/page/icons" },
+            { "title": "Твит", "link": "https://site.test/page/twitter" },
+            { "title": "Не страница", "link": "https://site.test/page/pdf" }
+        ] }));
+        let mut shaped = super::super::agent_cards::shape(&card, false).unwrap();
+        // The pages of the card at the test server, as home_line's `take` takes them: one by one, in their order.
+        for (item, source) in std::mem::take(&mut shaped.pictures) {
+            let Source::Page(mut page) = source else { panic!("{source:?}") };
+            let local = |link: &str| link.replace("https://site.test", &format!("http://{at}"));
+            page.link = local(&page.link);
+            page.card = page.card.iter().map(|link| local(link)).collect();
+            if let Ok(taken) = media.picture("7", &Source::Page(page), false).await {
+                shaped.put_picture(item, &taken);
+            }
+        }
+        let items = shaped.parts["items"].clone();
+        assert_eq!(items[0]["picture"], json!({ "address": "files/work/7/poster.png" }), "relative, with its entities");
+        assert!(items[1].get("picture").is_none() && items[1].get("mark").is_none(), "none named, none shown");
+        assert_eq!(items[2]["mark"], json!({ "address": "files/work/7/cat.png" }), "the largest icon, as a mark");
+        assert!(items[2].get("picture").is_none());
+        assert_eq!(items[3]["picture"], json!({ "address": "files/work/7/cat.gif" }));
+        assert!(items[4].get("picture").is_none(), "a PDF is no page");
+        assert!(crate::bus::cards::check(&Value::Object(shaped.parts.clone())).is_empty(), "the card still shows");
+        assert_eq!(names(&places.works().join("7")), ["cat.gif", "cat.png", "poster.png"]);
+        // A page whose picture is not taken gives its site's mark.
+        let broken = media.picture("8", &page_of(at, "/page/broken", None, &["/page/broken"]), false).await.unwrap();
+        assert_eq!(broken, Taken { address: "files/work/8/cat.png".into(), size: Some(100), mark: true });
+    }
+
+    /// The hand check of 11.12: every film of cine.vn came with the listing's banner. A page several things of a card link
+    /// to, or a picture several pages name, is the site's: those things get its mark, never a picture of each.
+    #[tokio::test]
+    async fn a_picture_of_several_things_is_the_sites_mark() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
+        let at = server().await;
+        let take = |path: &str, card: &[&str], work: &'static str| {
+            let page = page_of(at, path, None, card);
+            let media = &media;
+            async move { media.picture(work, &page, false).await.unwrap() }
+        };
+        let listing = ["/page/listing", "/page/listing", "/page/film"];
+        for _ in 0..2 {
+            let taken = take("/page/listing", &listing, "7").await;
+            assert_eq!(taken, Taken { address: "files/work/7/cat.png".into(), size: Some(100), mark: true });
+        }
+        assert_eq!(take("/page/film", &listing, "7").await.address, "files/work/7/poster.png", "one thing's own page");
+        let alike = ["/page/one", "/page/two"];
+        for path in alike {
+            let taken = take(path, &alike, "8").await;
+            // Taken at once, the one mark may lie under two names: what counts is that it is a mark.
+            assert!(taken.mark && taken.address.starts_with("files/work/8/cat"), "{path}: {taken:?}");
+        }
+    }
+
+    /// An item's own picture is taken as it is, its page not read; only when it cannot be taken is its page's taken.
+    #[tokio::test]
+    async fn an_items_own_picture_is_not_touched() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
+        let at = server().await;
+        let own = page_of(at, "/page/own", Some(address(at, "/cat.png")), &[]);
+        assert_eq!(media.picture("7", &own, false).await.unwrap().address, "files/work/7/cat.png");
+        assert_eq!(given_times("/page/own"), 0, "the page is not read");
+        let missing = page_of(at, "/page/film", Some(address(at, "/missing.png")), &[]);
+        assert_eq!(media.picture("7", &missing, false).await.unwrap().address, "files/work/7/poster.png");
+    }
+
+    /// What a page named is kept: the same page in another work's card is not read again.
+    #[tokio::test]
+    async fn a_page_is_read_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
+        let at = server().await;
+        let counted = page_of(at, "/page/counted", None, &["/page/counted"]);
+        assert_eq!(media.picture("7", &counted, false).await.unwrap().address, "files/work/7/poster.png");
+        assert_eq!(media.picture("8", &counted, false).await.unwrap().address, "files/work/8/poster.png");
+        assert_eq!(given_times("/page/counted"), 1);
+    }
+
+    /// Nothing of the home network or this computer is read for a page, as for a picture.
+    #[tokio::test]
+    async fn a_page_at_home_is_not_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::new(places.clone(), Vec::new);
+        for link in ["https://192.168.1.1/film", "https://localhost/film", "https://[::1]/film", "http://example.com/"]
+        {
+            let page = Source::Page(Page { given: None, link: link.into(), card: vec![link.into()] });
+            let why = media.picture("7", &page, false).await.unwrap_err();
+            assert!(why.contains("в домашней сети") || why.contains("https"), "{link}: {why}");
+            assert_eq!(media.pages.get(link), None, "{link}: a page not read is not kept");
+        }
+        assert!(!places.works().exists(), "nothing taken, no folder made");
+    }
+
+    /// A card's pages are looked at together: two pages that never answer hold the card for the card's time once,
+    /// and the next items take what was found for them at once.
+    #[tokio::test]
+    async fn a_cards_pages_are_looked_at_together() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(1));
+        let at = server().await;
+        let card = ["/slow?1", "/slow?2", "/page/film"];
+        let started = std::time::Instant::now();
+        for path in card {
+            let taken = media.picture("7", &page_of(at, path, None, &card), false).await;
+            assert_eq!(taken.is_ok(), path == "/page/film", "{path}: {taken:?}");
+        }
+        assert!(started.elapsed() < Duration::from_millis(1900), "{:?}", started.elapsed());
+        assert!(media.looked().is_empty(), "each item took its own");
+        assert_eq!(names(&places.works().join("7")), ["poster.png"]);
+        media.forget("7");
+    }
+
     #[tokio::test]
     async fn a_file_is_known_by_its_name_and_its_bytes() {
         let dir = tempfile::tempdir().unwrap();
@@ -1066,7 +1445,7 @@ mod tests {
         let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
         let at = server().await;
         let films = media.file("7", &address(at, "/films"), false).await.unwrap();
-        assert_eq!(films, Taken { address: "files/work/7/Фильмы.pdf".into(), size: Some(16) });
+        assert_eq!(films, Taken { address: "files/work/7/Фильмы.pdf".into(), size: Some(16), mark: false });
         assert_eq!(media.file("7", &address(at, "/data.csv"), false).await.unwrap().address, "files/work/7/data.csv");
         let table = media.file("7", &address(at, "/table.xlsx"), false).await.unwrap();
         assert_eq!(table.address, "files/work/7/table.xlsx");
@@ -1075,6 +1454,29 @@ mod tests {
             assert!(why.contains(words), "{path}: {why}");
         }
         assert_eq!(names(&places.works().join("7")), ["data.csv", "table.xlsx", "Фильмы.pdf"]);
+    }
+
+    /// A project's work (docs/plans/projects-board.md, decision 10): its cards' files go to the project's `output`, a
+    /// taken name getting a number; its pictures stay in its own folder; `forget` leaves `output` alone.
+    #[tokio::test]
+    async fn a_projects_work_keeps_its_files_in_the_projects_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = places(dir.path());
+        let media = AgentMedia::for_tests(places.clone(), Duration::from_secs(10));
+        media.set_outputs(Box::new(|work| (work == "7").then(|| "Ремонт".to_string())));
+        let at = server().await;
+        let table = media.file("7", &address(at, "/data.csv"), false).await.unwrap();
+        assert_eq!(table.address, "files/project/Ремонт/output/data.csv");
+        assert_eq!(media.file("7", &address(at, "/data.csv"), false).await.unwrap(), table, "the same address once");
+        let other = media.file("8", &address(at, "/data.csv"), false).await.unwrap();
+        assert_eq!(other.address, "files/work/8/data.csv", "a task keeps its own folder");
+        let poster = media.picture("7", &address(at, "/a/poster.png"), false).await.unwrap();
+        assert_eq!(poster.address, "files/work/7/poster.png");
+        media.forget("7");
+        let output = places.output("Ремонт").unwrap();
+        assert_eq!(names(&output), ["data.csv"]);
+        assert!(!places.works().join("7").exists());
+        assert!(places.output("../x").is_none() && places.output("").is_none());
     }
 
     #[tokio::test]
@@ -1203,7 +1605,7 @@ mod tests {
         let path = |rest: &str| Source::Path(format!("{MACHINE_HOME}/{rest}"));
         // A file stays where it is: the card names it by its home folder's address.
         let films = media.file("7", &path("Agent/films.pdf"), true).await.unwrap();
-        assert_eq!(films, Taken { address: "files/home/Agent/films.pdf".into(), size: Some(14) });
+        assert_eq!(films, Taken { address: "files/home/Agent/films.pdf".into(), size: Some(14), mark: false });
         let estimate = media.file("7", &path("Projects/Ремонт/смета.csv"), true).await.unwrap();
         assert_eq!(estimate.address, "files/project/Ремонт/смета.csv");
         assert!(media.file("7", &path("Agent/run.command"), true).await.unwrap_err().contains("не берём"));
@@ -1211,7 +1613,7 @@ mod tests {
         assert!(!places.works().join("7").exists(), "a file that stays makes no copy");
         // A picture is copied: a change of the file does not change the card, and the changed one is copied anew.
         let poster = media.picture("7", &path("Agent/out/poster.png"), true).await.unwrap();
-        assert_eq!(poster, Taken { address: "files/work/7/poster.png".into(), size: Some(40) });
+        assert_eq!(poster, Taken { address: "files/work/7/poster.png".into(), size: Some(40), mark: false });
         assert_eq!(media.picture("7", &path("Agent/out/poster.png"), true).await.unwrap(), poster);
         std::fs::write(home.join("Agent/out/poster.png"), png(41)).unwrap();
         assert_eq!(std::fs::read(places.works().join("7/poster.png")).unwrap(), png(40));

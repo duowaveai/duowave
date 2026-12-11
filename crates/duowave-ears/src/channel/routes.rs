@@ -10,6 +10,8 @@
 //!   stops, the strip stays) — only from this computer (zone `Local`) and with the panel's microphone right
 //!   (`station.say`): a phone cannot open the computer's microphone.
 //! - `POST /api/v1/talk/voice/check` — the echo check: from this computer, the admin's.
+//! - `POST /api/v1/talk/voice/timers/stop` — the pill's «Стоп» of a timer ringing on this computer (stage 6 of
+//!   docs/plans/agent-first-decisions.md): from this computer, whoever is at it; works without the ear too.
 //! - `POST /api/v1/talk/voice/panel {work?, place?}` — the strip asks for the panel's window (from this computer); with
 //!   a work, the window opens at that work's card in the chat («Показать», docs/plans/own-agent/result-cards.md); with
 //!   a place, where a tool's window stands, `chat` or a project's thread («Открыть», docs/plans/mcp-apps.md).
@@ -36,12 +38,13 @@ use crate::ear::port::Access;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::settings::definitions::{EchoCheck, KeyActivation, TalkVoice, DEFAULT_TALK_KEY, TALK_KEY, TALK_VOICE};
 use crate::settings::SettingsService;
+use crate::skills::SkillsService;
 
 /// The gateway's voice channel, when its app gave it an ear.
 #[derive(Clone, Default)]
 pub struct VoiceHandle(pub Option<Arc<VoiceChannel>>);
 
-crate::route_needs!(VoiceHandle, Arc<SettingsService>, EventBus);
+crate::route_needs!(VoiceHandle, Arc<SettingsService>, EventBus, Arc<SkillsService>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -53,6 +56,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/voice/check", post(check))
         .route("/api/v1/talk/voice/panel", post(panel))
         .route("/api/v1/talk/voice/strip", post(strip))
+        .route("/api/v1/talk/voice/timers/stop", post(stop_timers))
 }
 
 #[derive(Debug, Serialize)]
@@ -290,6 +294,20 @@ async fn hush(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<Done
     let channel = local_say(&handle, &caller)?;
     channel.hush();
     Ok(ok(Done { state: channel.view() }))
+}
+
+/// How many timers the pill's «Стоп» stopped.
+#[derive(Debug, Serialize)]
+pub struct Stopped {
+    pub stopped: usize,
+}
+
+/// The pill's «Стоп» of a ringing timer: what rings on this computer stops, by whoever is at it.
+async fn stop_timers(Uses(skills): Uses<Arc<SkillsService>>, caller: Caller) -> ApiResult<Stopped> {
+    caller.zone_at_least(Zone::Local)?;
+    caller.permitted(STATION_VIEW)?;
+    let stopped = skills.timers.hush(super::DEVICE, caller.principal(), crate::utils::time::now_ms());
+    Ok(ok(Stopped { stopped }))
 }
 
 async fn check(Uses(handle): Uses<VoiceHandle>, caller: Caller) -> ApiResult<super::Checked> {

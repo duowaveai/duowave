@@ -6,9 +6,10 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
+use chrono::Datelike;
 use futures::future::BoxFuture;
 use regex::Regex;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::http::{get_json, Http, HttpGet};
@@ -167,10 +168,12 @@ impl WeatherSkill {
         let current = forecast.get("current").filter(|current| js::truthy(Some(current)));
         let shown =
             current.filter(|_| days == 0).map(|now| Command::ShowTemperature(number(now.get("temperature_2m"))));
+        let card = card_of(&forecast, &place.name, days, language, &text);
         Ok(Outcome {
             data: Some(text.clone()),
             speech: Some(text),
             commands: shown.into_iter().collect(),
+            card,
             ..Outcome::default()
         })
     }
@@ -241,6 +244,48 @@ fn asked_days(when: &str, day: Option<&str>, language: &str) -> usize {
     } else {
         0
     }
+}
+
+/// The forecast as a card of the kit's parts (docs/architecture/cards.md, «The sources and their doors»: a built-in
+/// skill's `Outcome.card`): the temperature now (tomorrow's top for tomorrow), the place and the sky, then the next
+/// three days as tiles. `say` is the forecast as said. None when the forecast has nothing to show.
+fn card_of(forecast: &Value, name: &str, days: usize, language: &str, said: &str) -> Option<Value> {
+    let daily = forecast.get("daily").filter(|daily| js::truthy(Some(daily)));
+    let times: Vec<Value> =
+        daily.and_then(|daily| daily.get("time")).and_then(Value::as_array).cloned().unwrap_or_default();
+    let series = |key: &str, index: usize| daily.and_then(|daily| daily.get(key)).and_then(|values| values.get(index));
+    let degrees = |value: f64| value.is_finite().then(|| format!("{}°", signed(value)));
+    let current = forecast.get("current").filter(|current| js::truthy(Some(current)));
+    let first = usize::from(days == 1);
+    let (big, sky) = match current.filter(|_| days == 0) {
+        Some(now) => (degrees(number(now.get("temperature_2m"))), code(now.get("weather_code"))),
+        None => (degrees(number(series("temperature_2m_max", first))), code(series("weather_code", first))),
+    };
+    let big = big?;
+    let sky = describe_code(sky, language);
+    let weekdays = commands::list(language, "clock.weekdays");
+    let weekday = |date: &Value| -> Option<String> {
+        let date = chrono::NaiveDate::parse_from_str(&js::string_of(date), "%Y-%m-%d").ok()?;
+        let name = weekdays.get(date.weekday().num_days_from_monday() as usize)?;
+        let mut letters = name.chars();
+        letters.next().map(|first| first.to_uppercase().chain(letters).collect())
+    };
+    let tiles: Vec<Value> = times
+        .iter()
+        .enumerate()
+        .skip(first + 1)
+        .take(3)
+        .filter_map(|(index, date)| {
+            let value = degrees(number(series("temperature_2m_max", index)))?;
+            Some(json!({ "label": weekday(date)?, "value": value }))
+        })
+        .collect();
+    let cap: String = if sky.is_empty() { name.to_string() } else { format!("{name} · {sky}") };
+    let mut card = json!({ "big": big, "cap": cap.chars().take(120).collect::<String>(), "say": said });
+    if !tiles.is_empty() {
+        card["tiles"] = Value::Array(tiles);
+    }
+    Some(card)
 }
 
 /// The forecast as said, the place first: now and today, tomorrow, or the week.
@@ -418,6 +463,11 @@ mod tests {
         );
         // The temperature now on the display, as Yandex shows it.
         assert_eq!(outcome.commands.iter().map(Command::name).collect::<Vec<_>>(), ["show_temperature"]);
+        // The chat's card (docs/plans/landing-chat-tasks.md §4.3): now large, the place and the sky, the next days.
+        let card = outcome.card.unwrap();
+        assert_eq!((card["big"].as_str(), card["cap"].as_str()), (Some("+12°"), Some("Москва · пасмурно")));
+        assert_eq!(card["tiles"], json!([{ "label": "Понедельник", "value": "+9°" }]));
+        assert_eq!(card["say"].as_str(), outcome.speech.as_deref());
     }
 
     #[tokio::test]

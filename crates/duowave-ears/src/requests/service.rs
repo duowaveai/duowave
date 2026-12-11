@@ -197,8 +197,13 @@ impl RequestsService {
         self.asked_now(device).map(|handle| handle.id())
     }
 
-    /// A deal of the router closed for a request going now: the request shows its seat, model and dollars.
+    /// A deal of the router closed for a request going now: the request shows its seat, model and dollars. A deal with
+    /// no round did not answer (the fast model stopped once «Чутьё» said `think`): it names nothing, and the model
+    /// that did answer stands (the hand check of 11.12, finding 3).
     pub fn dealt(&self, request: &str, deal: &crate::router::Deal) {
+        if deal.rounds == 0 {
+            return;
+        }
         let handle = guard(&self.active).iter().find(|handle| handle.id() == request).cloned();
         if let Some(handle) = handle {
             handle.dealt(&deal.seat, &deal.model, &deal.billing, deal.usd_micro);
@@ -327,6 +332,24 @@ impl RequestsService {
             rows.collect::<rusqlite::Result<Vec<_>>>()
         })?;
         Ok(rows.into_iter().flatten().collect())
+    }
+
+    /// One request by its id: going now, just finished, or in the journal. None: not known, or the journal let it go.
+    pub fn one(&self, id: &str) -> Result<Option<RequestView>, ApiError> {
+        if let Some(view) = self.active_views().into_iter().chain(self.recent_views(RECENT)).find(|view| view.id == id)
+        {
+            return Ok(Some(view));
+        }
+        let rows = self.db.with(|c| {
+            let mut statement = c.prepare(
+                "SELECT id, device, session, kind, mode, status, started_at, ms, text, answer, capability, executor,
+                        steps, error, parent, tokens, origin, thinking, course
+                 FROM requests WHERE id = ?1",
+            )?;
+            let rows = statement.query_map(params![id], view_of)?;
+            rows.collect::<rusqlite::Result<Vec<_>>>()
+        })?;
+        Ok(rows.into_iter().flatten().next())
     }
 
     pub fn set_keep(&self, days: Option<&Value>, actor: Option<Actor>) -> Result<u32, ApiError> {
@@ -471,10 +494,14 @@ impl RequestsService {
             .map(|at| at.timestamp_millis().max(0) as u64)
             .unwrap_or_else(|_| crate::utils::time::now_ms());
         let origin = view.origin.as_ref();
+        // What opened the phrase (stage 7 of docs/plans/agent-first-decisions.md): the night reads a phrase said again
+        // with the wake word or the button after the window dropped it.
         let data = serde_json::json!({
             "device": view.device,
             "kind": view.kind.as_str(),
             "via": origin.map(|origin| origin.via),
+            "activator": origin.map(|origin| origin.activator),
+            "why": origin.and_then(|origin| origin.why),
             "thread": origin.and_then(|origin| origin.thread.clone()),
             "language": origin.and_then(|origin| origin.language.clone()),
         });
@@ -712,7 +739,31 @@ fn js_number(text: &str) -> f64 {
 }
 
 pub fn routes<S: crate::requests::RouteNeeds>() -> Router<S> {
-    Router::new().route("/api/v1/requests", get(list)).route("/api/v1/requests/keep", put(keep))
+    Router::new()
+        .route("/api/v1/requests", get(list))
+        .route("/api/v1/requests/keep", put(keep))
+        .route("/api/v1/requests/{id}", get(one))
+}
+
+/// One request (docs/plans/landing-chat-tasks.md, «Шаги ответа» under an answer in the chat): its steps, who did each
+/// and how long. The journal's right reads any; a person reads the requests of their own phrases.
+async fn one(
+    Uses(requests): Uses<Arc<RequestsService>>,
+    caller: Caller,
+    axum::extract::Path(id): axum::extract::Path<String>,
+) -> ApiResult<RequestView> {
+    let principal = caller.signed_in()?.clone();
+    let found = requests.one(&id)?.ok_or_else(|| ApiError::not_found(crate::tr!("Такого запроса нет в журнале.")))?;
+    let journal = crate::core::identity::can(Some(&principal), JOURNAL_VIEW);
+    let said = found
+        .origin
+        .as_ref()
+        .and_then(|origin| origin.who.as_deref())
+        .is_some_and(|who| who == principal.name || who == principal.id);
+    if !journal && !said {
+        return Err(ApiError::forbidden(crate::tr!("Этот запрос виден только тому, кто его сказал.")));
+    }
+    Ok(ok(found))
 }
 
 #[derive(Debug, Serialize)]
@@ -984,6 +1035,44 @@ mod tests {
         assert_eq!(journaled[0].session.as_deref(), Some("s1"));
         let phases: Vec<RequestPhase> = journaled[0].steps.iter().map(|step| step.phase).collect();
         assert_eq!(phases, [RequestPhase::Listen, RequestPhase::Think]);
+    }
+
+    /// The hand check of 11.12, finding 3: the fast model, stopped by «Чутьё»'s `think` before any round, closes its
+    /// deal with none, and the smart one answers. The stopped deal names nothing: the request is the smart one's, its
+    /// seat too.
+    #[tokio::test]
+    async fn a_deal_with_no_round_names_nothing_and_the_model_that_answered_stands() {
+        let built = build_with(None);
+        let trip = built.service.begin_in(start("computer", RequestKind::Text, Some("подумай как следует")), "own");
+        let deal = |seat: &str, model: &str, rounds: u32| crate::router::Deal {
+            id: 1,
+            at: 0,
+            seat: seat.into(),
+            via: "brain".into(),
+            provider: "openai".into(),
+            model: model.into(),
+            place: "cloud".into(),
+            reason: "seat".into(),
+            request: Some(trip.id()),
+            work: None,
+            part: None,
+            tokens: crate::router::Tokens { input: 0, output: 0, cache_read: 0, cache_write: 0 },
+            rounds,
+            ms: 10,
+            usd_micro: None,
+            price: None,
+            billing: "key".into(),
+            outcome: if rounds == 0 { "stopped" } else { "ok" }.into(),
+            check: None,
+            key: None,
+            course: None,
+        };
+        built.service.dealt(&trip.id(), &deal("fast", "fast-model", 0));
+        let usage = crate::dialog::llm::LlmUsage { input: 100, output: 20, cache_read: None, cache_write: None };
+        built.service.spent("computer", "smart-model", &usage);
+        built.service.dealt(&trip.id(), &deal("smart", "smart-model", 1));
+        let tokens = trip.snapshot().tokens.expect("the request's tokens");
+        assert_eq!((tokens.model.as_str(), tokens.seat.as_deref(), tokens.rounds), ("smart-model", Some("smart"), 1));
     }
 
     #[tokio::test]

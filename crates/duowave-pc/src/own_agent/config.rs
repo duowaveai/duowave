@@ -9,6 +9,10 @@
 //!   (`/mcp/workshop`) another, open while its key carries the right to build.
 //! - The terminal runs inside the machine; dangerous commands wait for a yes (`approvals: manual`), never `off`.
 //! - The API server listens on 127.0.0.1:8642 inside; DuoWave reaches it over vsock with the key it made.
+//! - One call of the home line may run `AGENT_CALL` (home_line.rs): Hermes's `timeout` of that server, and
+//!   `DUOWAVE_CALL_S` in the `.env` for the light box, whose door writes it as FreeHand's `bash_timeout_s`
+//!   (agent-box/light/door.py). The line's waits follow from the same number, so the agent's harness never gives up on
+//!   a call the line still answers (the re-check of 11.12, N38).
 //! - The skill `duowave-cards` (`CARDS_SKILL`): examples of DuoWave's cards, written into Hermes's home before each
 //!   start (docs/plans/own-agent/result-cards.md, «Teaching the agent»).
 //! - The skill `duowave-recipes` beside it: «Рецепты», the principles, recipes and examples every builder reads
@@ -16,6 +20,7 @@
 
 use std::path::Path;
 
+use crate::mcp::home_line::AGENT_CALL;
 use crate::plugins::recipes::Recipes;
 
 /// The door inside the machine (agent-box/init, port 7781).
@@ -36,79 +41,29 @@ pub fn config_yaml() -> String {
          context_length: {CONTEXT}\n\
          terminal:\n  backend: local\n\
          approvals:\n  mode: manual\n\
-         mcp_servers:\n  duowave:\n    url: {DOOR}/mcp/home\n  workshop:\n    url: {DOOR}/mcp/workshop\n"
+         mcp_servers:\n  duowave:\n    url: {DOOR}/mcp/home\n    timeout: {call}\n  workshop:\n    url: {DOOR}/mcp/workshop\n",
+        call = AGENT_CALL.as_secs()
     )
 }
 
-/// The managed `.env`: the API server inside and its key. No key of an outside service.
+/// The managed `.env`: the API server inside and its key, and the time one call of the home line may run. No key of an
+/// outside service.
 pub fn env_file(api_key: &str) -> String {
     format!(
         "# DuoWave's: no key of an outside service belongs here, DuoWave answers the model.\n\
          API_SERVER_ENABLED=true\n\
          API_SERVER_HOST=127.0.0.1\n\
          API_SERVER_PORT=8642\n\
-         API_SERVER_KEY={api_key}\n"
+         API_SERVER_KEY={api_key}\n\
+         DUOWAVE_CALL_S={call}\n",
+        call = AGENT_CALL.as_secs()
     )
 }
 
 /// The skill with the cards' examples. Hermes's model sees a skill's name and the start of its description, and
 /// opens it only when it decides to: so the rules stay in the tools' descriptions and the task line, and the skill
 /// only adds examples. The same file can be given to any Hermes or OpenClaw.
-pub const CARDS_SKILL: &str = r#"---
-name: duowave-cards
-description: DuoWave cards: show_card and ask_choice, with examples
----
-
-# Results as DuoWave cards
-
-DuoWave, the voice hub of this home, gives you tasks with an id `dw-…` in the task line. Its MCP server is
-`duowave`: its tools `show_card` and `ask_choice` (Hermes names them `mcp__duowave__show_card` and
-`mcp__duowave__ask_choice`).
-
-- **show_card** shows what you found as a card in the person's chat, before your final answer. It shows and does
-  not wait. Each call replaces the task's card, so a card sent while you work can show progress («нашёл 2 из 5»).
-- **ask_choice** asks the person to choose and waits: the answer is the option's words, or `silence`.
-- A card's button sends you its own words when tapped: «Нажата кнопка «Сеансы» у «Тихий берег»». Then go on.
-- Pictures and links: `https://` only. A picture is JPEG, PNG, WebP or GIF, up to 2 MB. Your own files may be named
-  by their path in `/opt/data/DuoWave/` (the folders `Agent` and `Projects/<name>`).
-- A wrong card comes back with its problems, one per line: fix them and send it again. After three wrong cards of a
-  task, finish it with text.
-- Still begin the final answer with its result in one or two short sentences: DuoWave says them aloud.
-
-## Things found
-
-```json
-{"task": "dw-1a2b3c4d", "say": "Нашёл три фильма. Выше всех оценки у «Тихого берега».",
- "items": [
-  {"title": "Тихий берег", "sub": "драма, 1 ч 52 мин", "value": "8,1",
-   "picture": "https://example.com/poster-1.jpg", "link": "https://example.com/film/1", "button": "Сеансы"},
-  {"title": "Звёздный почтальон", "sub": "фантастика, 2 ч 5 мин", "value": "7,6", "button": "Сеансы"},
-  {"title": "Последний рейс", "sub": "триллер, 1 ч 40 мин", "value": "7,2", "button": "Сеансы"}]}
-```
-
-## Numbers and a trend
-
-One number is drawn big; two to four are tiles. A trend with labels and up to 12 points is bars, else a line.
-
-```json
-{"task": "dw-1a2b3c4d", "say": "За ноябрь потрачено 12 400 рублей, на 8% меньше, чем в октябре.",
- "numbers": [{"label": "Потрачено", "value": "12 400 ₽", "change": {"text": "−8% к октябрю", "tone": "down"}}],
- "trend": {"points": [3100, 2800, 3600, 2900], "labels": ["1 нед", "2 нед", "3 нед", "4 нед"]}}
-```
-
-## A file you made
-
-```json
-{"task": "dw-1a2b3c4d", "say": "Сделал PDF со списком фильмов.",
- "file": {"path": "/opt/data/DuoWave/Agent/films.pdf", "title": "Фильмы на вечер"}}
-```
-
-## A choice before you go on
-
-```json
-{"task": "dw-1a2b3c4d", "question": "Какой сеанс?", "options": ["16:30", "19:30", "21:45"]}
-```
-"#;
+pub const CARDS_SKILL: &str = include_str!("../../../../skills/duowave-cards/SKILL.md");
 
 /// The folder of the cards skill, and of «Рецепты» beside it.
 const CARDS_FOLDER: &str = "duowave-cards";
@@ -207,12 +162,16 @@ mod tests {
         ] {
             assert!(yaml.lines().any(|have| have == line), "{line:?} in\n{yaml}");
         }
+        // Hermes gives a call of the home line the time the line's waits are made for (home_line.rs, `AGENT_CALL`).
+        let home = yaml.split("  workshop:").next().unwrap();
+        assert!(home.ends_with(&format!("    timeout: {}\n", AGENT_CALL.as_secs())), "{yaml}");
     }
 
     #[test]
     fn the_env_holds_only_the_api_server() {
         let env = env_file("k".repeat(40).as_str());
         assert!(env.contains("API_SERVER_KEY=kkkk") && env.contains("API_SERVER_ENABLED=true"));
+        assert!(env.contains(&format!("\nDUOWAVE_CALL_S={}\n", AGENT_CALL.as_secs())), "the line's call time: {env}");
         assert!(!env.contains("OPENROUTER") && !env.contains("ANTHROPIC") && !env.contains("OPENAI"));
     }
 

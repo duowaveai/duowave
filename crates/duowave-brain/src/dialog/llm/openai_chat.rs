@@ -109,7 +109,11 @@ fn to_chat_messages(message: &LlmMessage) -> Vec<Value> {
                 .tool_calls
                 .iter()
                 .map(|call| {
-                    let arguments = serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".into());
+                    // A call whose arguments did not read goes back as the model wrote it: it sees its own mistake.
+                    let arguments = match (&call.error, &call.written) {
+                        (Some(_), Some(written)) => written.clone(),
+                        _ => serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".into()),
+                    };
                     let mut piece = json!({
                         "id": call.id,
                         "type": "function",
@@ -126,7 +130,14 @@ fn to_chat_messages(message: &LlmMessage) -> Vec<Value> {
             if let Some(reasoning) =
                 native.and_then(|native| native.get("reasoning")).and_then(Value::as_str).filter(|r| !r.is_empty())
             {
-                message["reasoning_content"] = json!(reasoning);
+                let field = native
+                    .and_then(|native| native.get("reasoning_field"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("reasoning_content");
+                message[field] = json!(reasoning);
+            }
+            if let Some(details) = native.and_then(|native| native.get("reasoning_details")).filter(|d| d.is_array()) {
+                message["reasoning_details"] = details.clone();
             }
             message["tool_calls"] = Value::Array(calls);
             vec![message]
@@ -327,6 +338,11 @@ async fn run(
     let mut current: i64 = -1;
     let mut text = String::new();
     let mut reasoning = String::new();
+    // Which field the service streamed its thinking in (`reasoning_content`, DeepSeek's; `reasoning`, OpenRouter's and
+    // others'), so it goes back in the same; and the thinking's parts with their signatures (`reasoning_details`), which
+    // a service that keeps Claude-like thinking needs back whole (the hand check of 09.12, finding 22).
+    let mut reasoning_field = "reasoning_content";
+    let mut details: Vec<Value> = Vec::new();
     let mut finish_reason = None;
     let mut usage = None;
     let mut finished = false;
@@ -372,6 +388,12 @@ async fn run(
             }
             if let Some(more) = delta.get("reasoning_content").and_then(Value::as_str) {
                 reasoning.push_str(more);
+            } else if let Some(more) = delta.get("reasoning").and_then(Value::as_str) {
+                reasoning_field = "reasoning";
+                reasoning.push_str(more);
+            }
+            for part in delta.get("reasoning_details").and_then(Value::as_array).into_iter().flatten() {
+                add_detail(&mut details, part);
             }
             for piece in delta.get("tool_calls").and_then(Value::as_array).into_iter().flatten() {
                 let id = piece.get("id").and_then(Value::as_str).filter(|id| !id.is_empty());
@@ -395,7 +417,11 @@ async fn run(
                 let function = piece.get("function");
                 let part = |name: &str| function.and_then(|f| f.get(name)).and_then(Value::as_str).unwrap_or("");
                 call.name.push_str(part("name"));
-                call.arguments.push_str(part("arguments"));
+                // Arguments sent as an object, not as JSON text, are the same call.
+                match function.and_then(|f| f.get("arguments")) {
+                    Some(Value::Object(object)) => call.arguments.push_str(&Value::Object(object.clone()).to_string()),
+                    _ => call.arguments.push_str(part("arguments")),
+                }
                 // Gemini's thought signature rides on the call and must come back with it.
                 if let Some(extra) = piece.get("extra_content") {
                     call.extra = Some(extra.clone());
@@ -420,7 +446,8 @@ async fn run(
         if let Some(extra) = piece.extra {
             extras.insert(id.clone(), extra);
         }
-        calls.push(ToolCall { id, name: piece.name, input, error });
+        let written = error.is_some().then_some(piece.arguments);
+        calls.push(ToolCall { id, name: piece.name, input, error, written });
     }
     for call in &calls {
         y.send(Ok(LlmEvent::Tool(call.clone()))).await;
@@ -428,6 +455,12 @@ async fn run(
     let mut native = Map::new();
     if !reasoning.is_empty() {
         native.insert("reasoning".into(), json!(reasoning));
+        if reasoning_field != "reasoning_content" {
+            native.insert("reasoning_field".into(), json!(reasoning_field));
+        }
+    }
+    if !details.is_empty() {
+        native.insert("reasoning_details".into(), Value::Array(details));
     }
     if !extras.is_empty() {
         native.insert("extras".into(), Value::Object(extras));
@@ -445,6 +478,30 @@ async fn run(
 
 /// The tests, and the stand-ins the tests of the crates above take too (feature `testing`): without `test`
 /// only the stand-ins are built.
+/// One streamed part of `reasoning_details` into the list: a part that goes on the last one (the same `type` and
+/// `index`) adds its text and takes its signature; another part stands as a new one.
+fn add_detail(details: &mut Vec<Value>, part: &Value) {
+    let same = |last: &Value| {
+        part.get("index").is_some() && last.get("type") == part.get("type") && last.get("index") == part.get("index")
+    };
+    match details.last_mut().filter(|last| same(last)) {
+        Some(last) => {
+            for field in ["text", "summary", "data"] {
+                if let Some(more) = part.get(field).and_then(Value::as_str) {
+                    let was = last.get(field).and_then(Value::as_str).unwrap_or_default().to_string();
+                    last[field] = json!(format!("{was}{more}"));
+                }
+            }
+            for field in ["signature", "id", "format"] {
+                if let Some(value) = part.get(field).filter(|value| !value.is_null()) {
+                    last[field] = value.clone();
+                }
+            }
+        }
+        None => details.push(part.clone()),
+    }
+}
+
 #[cfg(any(test, feature = "testing"))]
 #[cfg_attr(not(test), allow(dead_code, unused_imports))]
 pub mod tests {
@@ -586,6 +643,32 @@ pub mod tests {
         assert_eq!(server.requests.lock().unwrap()[1].0["max_tokens"], json!(300));
     }
 
+    /// The hand check of 11.12: a call's arguments that do not read keep their words (`written`), for a door that passes
+    /// them on as they are; arguments sent as an object are the call itself.
+    #[tokio::test]
+    async fn arguments_that_do_not_read_keep_their_words_and_an_object_is_read() {
+        let (server, url) = stub().await;
+        *server.chunks.lock().unwrap() = vec![
+            delta(
+                json!({"tool_calls": [{"index": 0, "id": "a", "function": {"name": "search", "arguments": "{\"q\": \"ко\nфе\"}"}}]}),
+            ),
+            delta(
+                json!({"tool_calls": [{"index": 1, "id": "b", "function": {"name": "search", "arguments": {"q": "чай"}}}]}),
+            ),
+        ];
+        let llm = OpenAiChatLlm::new(settings(&url));
+        let request =
+            LlmRequest { system: "s".into(), messages: question(), tools: vec![tool()], ..LlmRequest::default() };
+        let calls: Vec<ToolCall> = events(&llm, request)
+            .await
+            .into_iter()
+            .filter_map(|event| if let LlmEvent::Tool(call) = event { Some(call) } else { None })
+            .collect();
+        assert!(calls[0].error.is_some() && calls[0].input.is_empty());
+        assert_eq!(calls[0].written.as_deref(), Some("{\"q\": \"ко\nфе\"}"));
+        assert_eq!((calls[1].input.clone(), calls[1].written.as_deref()), (input(json!({"q": "чай"})), None));
+    }
+
     #[tokio::test]
     async fn keeps_parallel_calls_apart_when_the_provider_sends_no_index_by_their_ids() {
         let (server, url) = stub().await;
@@ -605,8 +688,20 @@ pub mod tests {
         assert_eq!(
             calls,
             vec![
-                ToolCall { id: "a".into(), name: "search".into(), input: input(json!({"q": "кофе"})), error: None },
-                ToolCall { id: "b".into(), name: "search".into(), input: input(json!({"q": "чай"})), error: None },
+                ToolCall {
+                    id: "a".into(),
+                    name: "search".into(),
+                    input: input(json!({"q": "кофе"})),
+                    error: None,
+                    written: None
+                },
+                ToolCall {
+                    id: "b".into(),
+                    name: "search".into(),
+                    input: input(json!({"q": "чай"})),
+                    error: None,
+                    written: None
+                },
             ]
         );
     }
@@ -661,6 +756,52 @@ pub mod tests {
             })
         );
         assert_eq!(sent["messages"][3], json!({"role": "tool", "tool_call_id": "c1", "content": "нашлось"}));
+    }
+
+    /// A service that streams its thinking as `reasoning` with signed `reasoning_details` gets both back, in the same
+    /// fields and whole (the hand check of 09.12, finding 22: «content[].thinking … must be passed back»).
+    #[tokio::test]
+    async fn gives_back_thinking_streamed_as_reasoning_with_its_signed_details() {
+        let (server, url) = stub().await;
+        *server.chunks.lock().unwrap() = vec![
+            delta(
+                json!({"reasoning": "Нужно ", "reasoning_details": [{"type": "reasoning.text", "index": 0, "text": "Нужно "}]}),
+            ),
+            delta(
+                json!({"reasoning": "поискать.", "reasoning_details": [{"type": "reasoning.text", "index": 0, "text": "поискать.", "signature": "sig-9"}]}),
+            ),
+            delta(json!({"tool_calls": [{"index": 0, "id": "c1", "function": {"name": "search", "arguments": "{}"}}]})),
+        ];
+        let llm = OpenAiChatLlm::new(settings(&url));
+        let request =
+            LlmRequest { system: "s".into(), messages: question(), tools: vec![tool()], ..LlmRequest::default() };
+        let turn = events(&llm, request)
+            .await
+            .into_iter()
+            .find_map(|event| if let LlmEvent::Turn(turn) = event { Some(turn) } else { None })
+            .expect("a turn");
+        *server.chunks.lock().unwrap() = vec![delta(json!({"content": "Готово."}))];
+        let next = LlmRequest {
+            system: "s".into(),
+            messages: vec![
+                LlmMessage::User("q".into()),
+                LlmMessage::Assistant(turn),
+                LlmMessage::Tool(vec![ToolResult {
+                    id: "c1".into(), content: "нашлось".into(), is_error: false
+                }]),
+            ],
+            tools: vec![tool()],
+            ..LlmRequest::default()
+        };
+        events(&llm, next).await;
+        let (sent, _) = server.requests.lock().unwrap().last().cloned().unwrap();
+        let turn = &sent["messages"][2];
+        assert_eq!(turn["reasoning"], json!("Нужно поискать."));
+        assert!(turn.get("reasoning_content").is_none());
+        assert_eq!(
+            turn["reasoning_details"],
+            json!([{"type": "reasoning.text", "index": 0, "text": "Нужно поискать.", "signature": "sig-9"}])
+        );
     }
 
     #[tokio::test]

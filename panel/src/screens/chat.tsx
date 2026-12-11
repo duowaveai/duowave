@@ -1,36 +1,72 @@
-// «Чат» (docs/plans/own-agent/home-agent.md, этап 6; docs/plans/one-interface.md, stage 3; boards `Main`, `PhChat`,
-// `PcFace`): one general talk. In it, by time, everything said to a speaker or the computer, typed here or in
-// Telegram, the character's answers and the cards of works: the same as «Работы» in the character's panel and on the
-// phone (`card_of` of the client protocol). The last line of a work draws its whole card, earlier ones fold into a
-// row; a thing of the workshop stands live on the dotted ground with «Поставить на стол · Примерить · Поправить», a
-// key it waits for is a field: the key goes straight to the secrets. At the bottom the line «Напишите или скажите…»;
-// the microphone is the dock's. How many things wait and run says the face on top. The character's panel stands on
-// the right when it is open, the try-on of a widget too. A project has the same talk (screens/projects.tsx).
+// «Чат» (docs/plans/own-agent/home-agent.md, этап 6; docs/plans/one-interface.md, stage 3; docs/plans/landing-chat-tasks.md,
+// stages 3, 5 and 6): one general talk, a column of bubbles. The person's phrase is a dark bubble on the right, its
+// head says how it came in («сказано вслух · Кухня», «с телефона»); the character's answer is a bubble on the left with
+// its mark at the foot, and the line under its words says who thought it and where («Claude · облако · 08:13»). A short
+// card of the answer stands inside its bubble, a longer one under it at the bubble's width; the computer's timer under
+// the answer that set it. A work is one card inside its line's bubble, whatever it does (chat/work.ts): its head the
+// row, under it only what it has. A step that matters asks by a sheet (screens/ask-sheet.tsx). «⋯» at an answer, a card
+// and a work opens their steps. At the bottom the pill «Напишите или скажите…» with a lime send; the microphone is the
+// dock's. A project has the same talk (screens/projects.tsx).
 
 import { Fragment, type ComponentChildren } from 'preact';
+import { createPortal } from 'preact/compat';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { ChatCardView, ChatDraft, ChatFileView, ChatLineView, ChatOfferItem, ChatPageView, ClientCardView, DispatchAnswer, DraftView, ShownCardView, ThreadView, api, can, fetchFolderPreview, fetchHeldPreview, problemOf } from '../api';
+import {
+    ChatCardView,
+    ChatDraft,
+    ChatFileView,
+    ChatLineView,
+    ChatOfferItem,
+    ChatPageView,
+    ChatResultCard,
+    DraftView,
+    RequestView,
+    ShownCardView,
+    ThreadView,
+    api,
+    can,
+    fetchFolderPreview,
+    fetchHeldPreview,
+    problemOf,
+    sessionStore,
+} from '../api';
+import { Answers, useCardTap } from '../cards/answers';
+import { answerOf, type CardButton } from '../cards/answers-model';
 import { CardView, drawable, type CardData } from '../cards/card';
-import { intoKeyField, noteTalkChange, offerKeyField, onPhone, talkThread, useNarrow, useTalkVersion } from '../chat/state';
+import { panelMedia } from '../cards/media';
+import { CardMediaContext, CardParts } from '../cards/parts';
+import { ResultLine, TimerLine, fitsInline } from '../cards/line-card';
+import { foundInChat, useSought } from '../chat/focus';
+import { answeredAfter, columnOf, metaOf, newestWaitingQuestion, requestOf, saidOf, stepLinesOf, type AnswerGroup, type MetaView, type SaidMark, type StepLine } from '../chat/lines';
+import { intoKeyField, noteTalkChange, noteWorksShown, offerKeyField, onPhone, talkThread, useNarrow, useTalkVersion } from '../chat/state';
+import { workLookOf, workPlacesOf, type WorkBody, type WorkCardView, type WorkLook, type WorkPlace, type WorkSaid } from '../chat/work';
 import { Pending, sendLine, usePending } from '../chat/send';
 import { addDropped, addFiles, answerChip, chipsReady, onDropped, removeChip, takeChips, useChips, waiting, type Chip as FileChipView } from '../chat/attach';
 import { FileThumb } from '../kit/file-thumb';
 import { closeFace } from '../face/state';
 import { locale, tr } from '../i18n';
 import { Aside, Line, LineInput } from '../kit/frame';
-import { KCheck, KClose, KComputer, KMic, KPhone, KPlus, KSend, KSpeaker, type KIconProps } from '../kit/icons';
-import { Button, CardActions, CardHead, Card, Chip, IconButton, Input, Note, Progress, Stage, StatusDot, type ButtonKind } from '../kit/parts';
+import { KAgent, KCheck, KClose, KCode, KDots, KEdit, KExternal, KHistory, KList, KMic, KPhone, KPin, KPlus, KSend, KStop, type KIcon, type KIconProps } from '../kit/icons';
+import { Button, CardActions, CardHead, Card, Chip, IconButton, Input, Note, Stage } from '../kit/parts';
 import { usePoll } from '../poll';
 import { recordingSupport } from '../recorder';
 import { usePanel } from '../shell/context';
-import { dayTitle, timeAgo } from '../time';
+import { useDevMode } from '../shell/dev';
+import { deskKeyOf, type DeskKey } from '../shell/desk-repair';
+import { registeredPlugins } from '../shell/registry';
+import { deskActions } from '../shell/widgets';
+import { dayTitle } from '../time';
+import { Overlay, Sheet, useDialogFocus } from '../ui/sheet';
 import { micOn, onMic, toggleListening } from '../voice/mic';
 import { useMicHold } from '../voice/phrases';
+import { AskSheet } from './ask-sheet';
 import { Example, faceWord } from './draft-tile';
 import { CharacterMark } from '../face/mark';
 import { McpView, McpViewGone } from '../mcp-view/view';
-import { PinToDesk } from './pinned-card';
+import { PinnedNote, pinToDesk } from './pinned-card';
+import { seconds } from './trip';
+import { StepsWindow } from './work-course';
 import '../kit/areas/chat.css';
 // What is left of the old chat stylesheet styles other files (the former shell's places, «Сейчас»): see its header.
 import '../ui/chat.css';
@@ -141,13 +177,30 @@ export interface Fitting {
     title: string;
 }
 
+/** Where the talk is: its thread, the project whose talk it is (none for the general chat), the try-on. */
+interface Where {
+    thread: string;
+    project?: string;
+    onFit?: (fitting: Fitting) => void;
+    /** Where each work's row stands on this page, and its card as it is now (chat/work.ts, D2). */
+    works?: Map<string, WorkPlace>;
+}
+
+/** The last line an item of the column draws: the next day's chip compares with it. */
+const lastOf = (item: ReturnType<typeof columnOf>[number]): ChatLineView =>
+    item.kind === 'answer' ? [item.line, item.inline, item.correction, ...item.under].filter((line): line is ChatLineView => !!line).sort((a, b) => a.at - b.at).pop()! : item.line;
+
 /**
  * Разговор одного чата: страница строк и набранное, что шлюз ещё не записал. Новые строки — внизу, и разговор едет к
  * ним, если читали низ; «Показать раньше» берёт страницу старше. A project's talk is the same column as the chat's.
+ * On a narrow window the newest question's sheet that waits is pinned above the line (a file's sheet stays in the
+ * talk), and the talk scrolls under it. With `work`,
+ * only that work's lines: a task's page (docs/plans/projects-board.md, T2).
  */
-export function Conversation({ thread, empty, onFit }: { thread: string; empty?: ComponentChildren; onFit?: (fitting: Fitting) => void }) {
+export function Conversation({ thread, work, empty, onFit }: { thread: string; work?: string; empty?: ComponentChildren; onFit?: (fitting: Fitting) => void }) {
     const t = tr.chat;
     const version = useTalkVersion();
+    const narrow = useNarrow();
     const [page, setPage] = useState<ChatPageView | null>(null);
     const [older, setOlder] = useState<ChatLineView[]>([]);
     const [more, setMore] = useState(false);
@@ -155,20 +208,20 @@ export function Conversation({ thread, empty, onFit }: { thread: string; empty?:
     const scroller = useRef<HTMLDivElement>(null);
     const atBottom = useRef(true);
     const going = !!page?.lines.some((line) => line.card?.kind === 'work' && !line.card.folded && (line.card.card?.state === 'going' || line.card.card?.state === 'queued'));
+    const read = (before?: number, signal?: AbortSignal) => (work ? api.talkWorkLines(thread, work, before, signal) : api.talkLines(thread, before, signal));
     useEffect(() => {
         setPage(null);
         setOlder([]);
         setMore(false);
         atBottom.current = true;
-    }, [thread]);
+    }, [thread, work]);
     const reread = usePoll({
         version,
-        deps: [thread],
+        deps: [thread, work],
         every: going ? GOING_MS : 0,
         settle: 400,
         read: (signal) =>
-            api
-                .talkLines(thread, undefined, signal)
+            read(undefined, signal)
                 .then((next) => {
                     if (signal.aborted) return;
                     setPage(next);
@@ -180,17 +233,27 @@ export function Conversation({ thread, empty, onFit }: { thread: string; empty?:
     const pending = usePending(page?.thread.kind === 'project' ? thread : undefined);
     const lines = [...older.filter((line) => !page?.lines.some((known) => known.id === line.id)), ...(page?.lines ?? [])];
     // Набранное уходит, когда шлюз записал ту же фразу.
-    const shown = pending.filter((item) => !lines.some((line) => line.who === 'person' && line.text === item.text && line.at >= item.at - 60_000));
+    // A phrase sent again by «Ответить быстро» has its line already: it goes when the answer is written.
+    const shown = pending.filter((item) =>
+        item.again
+            ? !lines.some((line) => line.who !== 'person' && line.at >= item.at)
+            : !lines.some((line) => line.who === 'person' && line.text === item.text && line.at >= item.at - 60_000),
+    );
     const loadOlder = () => {
         const first = lines[0];
         if (!first) return;
-        api.talkLines(thread, first.id)
+        read(first.id)
             .then((earlier) => {
                 setOlder((known) => [...earlier.lines, ...known]);
                 setMore(earlier.more);
             })
             .catch((error) => setProblem(problemOf(error)));
     };
+    // The works whose card stands here with its answers: the strip does not ask over them (finding 24 of 11.12).
+    const me = useRef({});
+    const cards = lines.flatMap((line) => (line.card?.kind === 'work' && !line.card.folded ? [line.card.work] : [])).join();
+    useEffect(() => noteWorksShown(me.current, cards ? cards.split(',') : []), [cards]);
+    useEffect(() => () => noteWorksShown(me.current, null), []);
     // К низу — когда читали низ, и всегда после своей фразы.
     useLayoutEffect(() => {
         const box = scroller.current;
@@ -221,35 +284,69 @@ export function Conversation({ thread, empty, onFit }: { thread: string; empty?:
         else if (box.scrollTop < lastTop.current) atBottom.current = false;
         lastTop.current = box.scrollTop;
     };
+    // The top bar's chip asked for a work's row or its sheet (§9): the talk goes to it once it is drawn.
+    const sought = useSought();
+    const pinned = narrow ? newestWaitingQuestion(lines) : null;
+    useEffect(() => {
+        const box = scroller.current;
+        if (!sought || !box) return;
+        if (sought.sheet && pinned?.card?.kind === 'sheet' && pinned.card.work === sought.work) return foundInChat();
+        const named = `[data-work="${CSS.escape(sought.work)}"]`;
+        const node = (sought.sheet && box.querySelector(`${named}[data-sheet]`)) || box.querySelector(named);
+        if (!node) return;
+        // A jump, not a glide: a smooth scroll that starts at the bottom is taken for reading the bottom, and the next
+        // card that grows would pull the talk back down.
+        atBottom.current = false;
+        node.scrollIntoView({ block: 'center' });
+        foundInChat();
+    });
     if (!page && problem) return <Problem text={problem} onRetry={reread} />;
     if (!page) return <p class="k-chat-quiet k-sub">{t.loading}</p>;
+    const where: Where = { thread, project: page.thread.kind === 'project' ? thread : undefined, onFit, works: workPlacesOf(lines) };
+    const answered = new Set(lines.filter((line, at) => line.who === 'person' && answeredAfter(lines, at)).map((line) => line.id));
+    const items = columnOf(
+        lines.filter((line) => line !== pinned),
+        (card) => fitsInline(card.parts),
+    );
     return (
-        <div class="k-chat-scroll" ref={scroller} onScroll={onScroll}>
-            <div class="k-chat-lines" role="log" aria-live="polite" ref={content}>
-                {more && (
-                    <div class="k-chat-older">
-                        <Button size="sm" onClick={loadOlder}>
-                            {t.older}
-                        </Button>
-                    </div>
-                )}
-                {!page.kept && <Note>{t.notKept}</Note>}
-                {lines.length === 0 && shown.length === 0 && (empty ?? <EmptyChat />)}
-                {lines.map((line, at) => (
-                    <Fragment key={line.id}>
-                        {dayOf(line.at) !== (at > 0 ? dayOf(lines[at - 1].at) : null) && line.card?.kind !== 'day' && <DayMark at={line.at} />}
-                        <Said line={line} thread={thread} project={page.thread.kind === 'project' ? thread : undefined} onFit={onFit} />
-                    </Fragment>
-                ))}
-                {shown.map((item) => (
-                    <PendingLines key={`p${item.key}`} item={item} />
-                ))}
+        <>
+            <div class="k-chat-scroll" ref={scroller} onScroll={onScroll}>
+                <div class="k-chat-lines is-bubbles" role="log" aria-live="polite" ref={content}>
+                    {more && (
+                        <div class="k-chat-older">
+                            <Button size="sm" onClick={loadOlder}>
+                                {t.older}
+                            </Button>
+                        </div>
+                    )}
+                    {!page.kept && <Note>{t.notKept}</Note>}
+                    {lines.length === 0 && shown.length === 0 && (empty ?? <EmptyChat />)}
+                    {items.map((item, at) => {
+                        const line = item.line;
+                        const before = at > 0 ? lastOf(items[at - 1]) : null;
+                        const newDay = dayOf(line.at) !== (before ? dayOf(before.at) : null) && line.card?.kind !== 'day';
+                        return (
+                            <Fragment key={line.id}>
+                                {newDay && <DayMark at={line.at} />}
+                                {item.kind === 'answer' ? <Answer group={item} where={where} /> : <Said line={line} where={where} answered={answered.has(line.id)} />}
+                            </Fragment>
+                        );
+                    })}
+                    {shown.map((item) => (
+                        <PendingLines key={`p${item.key}`} item={item} />
+                    ))}
+                </div>
             </div>
-        </div>
+            {pinned?.card?.kind === 'sheet' && (
+                <div class="k-chat-pinned" data-work={pinned.card.work} data-sheet="">
+                    <AskSheet card={pinned.card} pinned />
+                </div>
+            )}
+        </>
     );
 }
 
-/** Пустой общий чат: что можно сказать. A phrase put into the line with one press. */
+/** Пустой общий чат: что можно сказать. A phrase goes into the line with one press: pills under the greeting. */
 function EmptyChat() {
     const t = tr.chat;
     const demos = tr.onbTry.demos;
@@ -258,20 +355,20 @@ function EmptyChat() {
         <div class="k-chat-empty">
             <p class="k-text">{t.empty}</p>
             <p class="k-sub">{t.emptyTry}</p>
-            <CardActions>
+            <div class="k-chat-starters">
                 {phrases.map((phrase) => (
-                    <Button key={phrase} size="sm" onClick={() => talkBox.fill?.(phrase)}>
-                        «{phrase}»
-                    </Button>
+                    <button key={phrase} type="button" class="k-chat-starter" onClick={() => talkBox.fill?.(phrase)}>
+                        {phrase}
+                    </button>
                 ))}
-            </CardActions>
+            </div>
         </div>
     );
 }
 
 const dayOf = (at: number): string => new Date(at).toDateString();
 
-/** «Сегодня», «Вчера», «17 ноября». */
+/** «Сегодня», «Вчера», «17 ноября»: a chip in the middle. */
 function DayMark({ at }: { at: number }) {
     return <div class="k-chat-day">{dayTitle(at)}</div>;
 }
@@ -287,53 +384,528 @@ function KPlane({ size = 18, class: cls }: KIconProps) {
     );
 }
 
-/** Где сказано: «Кухня», «Telegram», «Компьютер», «Телефон». */
-function whereOf(line: ChatLineView): { where: string; Icon: (props: KIconProps) => preact.JSX.Element } {
+// ─── Bubbles ─────────────────────────────────────────────────
+
+/** The head of a person's bubble: how the phrase came in, and who said it when it was not you. */
+function SaidHead({ said, by }: { said: SaidMark | null; by?: string }) {
     const t = tr.chat;
-    switch (line.channel) {
-        case 'speaker':
-            return { where: line.place ?? t.speaker, Icon: KSpeaker };
-        case 'phone':
-            return { where: t.phone, Icon: KPhone };
-        case 'telegram':
-            return { where: t.telegram, Icon: KPlane };
-        default:
-            return { where: t.computer, Icon: line.channel === 'computer' ? KComputer : KMic };
-    }
+    if (!said && !by) return null;
+    const Icon = said?.t === 'phone' ? KPhone : said?.t === 'telegram' ? KPlane : KMic;
+    const words = !said ? '' : said.t === 'voice' ? (said.place ? t.saidVoiceAt(said.place) : t.saidVoice) : said.t === 'phone' ? t.saidPhone : t.saidTelegram;
+    return (
+        <span class="k-chat-said">
+            {said && <Icon size={12} />}
+            {[by, words].filter(Boolean).join(' · ')}
+        </span>
+    );
 }
 
-/** The person's phrase: a grey bubble on the right, the message's files under it, where and when it was said last. */
-function Person({ text, from, pending, files }: { text: string; from: ComponentChildren; pending?: boolean; files?: ComponentChildren }) {
+/**
+ * The person's phrase: a dark bubble on the right, how it came in at its head, the message's files under it, its time
+ * only when no answer followed.
+ */
+function Person({ text, said, by, pending, files, time }: { text: string; said: SaidMark | null; by?: string; pending?: boolean; files?: ComponentChildren; time?: string }) {
     return (
-        <div class={`k-chat-person${pending ? ' is-pending' : ''}`}>
-            {text && <p class="k-chat-bubble">{text}</p>}
-            {files && <div class="k-chat-sent-files">{files}</div>}
-            <span class="k-chat-from">{from}</span>
+        <div class={`k-chat-msg is-person${pending ? ' is-pending' : ''}`}>
+            <div class="k-chat-msg-body is-end">
+                {(text || said || by) && (
+                    <div class="k-chat-bub">
+                        <SaidHead said={said} by={by} />
+                        {text && <p class="k-chat-words">{text}</p>}
+                    </div>
+                )}
+                {files && <div class="k-chat-sent-files">{files}</div>}
+                {time && <span class="k-chat-stamp">{time}</span>}
+            </div>
         </div>
     );
 }
 
-/** The character's words at its small mark; a work's card under them. */
-function Character({
-    text,
-    live,
-    tone,
-    mark = true,
-    children,
-}: {
-    text?: string;
-    live?: boolean;
-    tone?: 'quiet' | 'error';
-    /** No mark: the line goes on from the answer above it (a tool's window under the answer). */
-    mark?: boolean;
-    children?: ComponentChildren;
-}) {
+/**
+ * The character's side: its mark at the foot, then the body, a bubble and what stands under it. `wide` gives the body
+ * the bubble's widest, so a card under it takes that width; `full` the column's (a server's window).
+ */
+function CharMsg({ live, wide, full, work, sheet, children }: { live?: boolean; wide?: boolean; full?: boolean; work?: string; sheet?: boolean; children: ComponentChildren }) {
     return (
-        <div class="k-chat-char">
-            {mark && <CharacterMark size={24} live={live} />}
-            {text && <p class={`k-chat-char-text${tone ? ` is-${tone}` : ''}`}>{text}</p>}
-            {children && <div class="k-chat-char-card">{children}</div>}
+        <div class={`k-chat-msg is-char${full ? ' is-full' : ''}`} data-work={work} data-sheet={sheet ? '' : undefined}>
+            <CharacterMark size={26} live={live} />
+            <div class={`k-chat-msg-body${wide ? ' is-wide' : ''}`}>{children}</div>
         </div>
+    );
+}
+
+/** A bubble of the character; a tone gives its ring: quiet, a failure. `wide`: it takes the body's widest (a work's card). */
+function Bubble({ tone, wide, children }: { tone?: 'quiet' | 'error'; wide?: boolean; children: ComponentChildren }) {
+    return <div class={`k-chat-bub${tone ? ` is-${tone}` : ''}${wide ? ' is-wide' : ''}`}>{children}</div>;
+}
+
+/** «Claude», «Яндекс», «Агент» of the meta. */
+function whoOf(view: MetaView): string {
+    const t = tr.chat;
+    const who = view.who;
+    if (!who) return '';
+    return who.t === 'name' ? who.name : who.t === 'yandex' ? t.metaYandex : who.t === 'agent' ? t.metaAgent : t.metaSimple;
+}
+
+function whereOf(view: MetaView): string {
+    const t = tr.chat;
+    switch (view.where) {
+        case 'home':
+            return t.metaHome;
+        case 'cloud':
+            return t.metaCloud;
+        case 'box':
+            return t.metaBox;
+        case 'turbo':
+            return t.metaTurbo;
+        case 'hub':
+            return t.metaHub;
+        default:
+            return '';
+    }
+}
+
+/**
+ * The line under an answer: a dot of who thought it, «Claude · облако · 08:13», and the message's one «⋯» at its end. A
+ * press on it opens the same items as «⋯» (on a phone, at the bottom of the screen; docs/plans/chat-look.md, D3).
+ */
+function Meta({ line, at, onPress, more }: { line: ChatLineView; at: number; onPress?: (at: DOMRect) => void; more?: ComponentChildren }) {
+    const view = metaOf(line.thought);
+    const who = whoOf(view);
+    const words = [who, whereOf(view), timeOf(at)].filter(Boolean).join(' · ');
+    const said = tr.chat.thoughtSaid(who, view.where ? tr.chat.thoughtWhere(view.where) : '', timeOf(at));
+    const inner = (
+        <>
+            {view.dot && <span class={`k-chat-dot is-${view.dot}`} aria-hidden="true" />}
+            <span>{words}</span>
+        </>
+    );
+    return (
+        <div class="k-chat-meta">
+            {onPress ? (
+                <button
+                    type="button"
+                    class="k-chat-meta-words is-press"
+                    aria-label={said}
+                    aria-haspopup="menu"
+                    onClick={(event) => onPress(((event.currentTarget as HTMLElement).parentElement ?? (event.currentTarget as HTMLElement)).getBoundingClientRect())}
+                >
+                    {inner}
+                </button>
+            ) : (
+                <span class="k-chat-meta-words" aria-label={said} role="note">
+                    {inner}
+                </span>
+            )}
+            {more}
+        </div>
+    );
+}
+
+// ─── «⋯» ─────────────────────────────────────────────────────
+
+/** One item of «⋯»: its icon, words, a grey line under them, a mark of who it is for. */
+interface MoreItem {
+    icon: KIcon;
+    title: string;
+    sub?: string;
+    only?: string;
+    danger?: boolean;
+    /** A thin line before it. */
+    apart?: boolean;
+    run: () => void;
+}
+
+/** The screen has no hover (a phone, a tablet): «⋯» opens at the bottom of the screen. */
+const noHover = (): boolean => typeof matchMedia === 'function' && !matchMedia('(hover: hover)').matches;
+
+/** Where «⋯» is open: at its button, or at the bottom of the screen (`null`). */
+type MoreOpen = { at: DOMRect | null } | null;
+
+function MoreButton({ label, open, onOpen }: { label: string; open: boolean; onOpen: (at: DOMRect) => void }) {
+    return (
+        <button
+            type="button"
+            class="k-chat-more"
+            aria-label={label}
+            aria-haspopup="menu"
+            aria-expanded={open}
+            onClick={(event) => onOpen((event.currentTarget as HTMLElement).getBoundingClientRect())}
+        >
+            <KDots size={16} />
+        </button>
+    );
+}
+
+const MENU_WIDTH = 300;
+
+/** The items of «⋯»: by its button on a computer, a sheet at the bottom of a phone's screen. */
+function MoreMenu({ label, items, at, onClose }: { label: string; items: MoreItem[]; at: DOMRect | null; onClose: () => void }) {
+    const box = useRef<HTMLDivElement>(null);
+    const bottom = !at || noHover();
+    useEffect(() => {
+        box.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+        if (bottom) return;
+        const key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                onClose();
+                return;
+            }
+            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+            const all = [...(box.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+            const now = all.indexOf(document.activeElement as HTMLButtonElement);
+            const next = all[(now + (event.key === 'ArrowDown' ? 1 : all.length - 1)) % all.length];
+            event.preventDefault();
+            next?.focus();
+        };
+        window.addEventListener('keydown', key);
+        return () => window.removeEventListener('keydown', key);
+    }, [bottom]);
+    const list = items.map((item, at) => (
+        <Fragment key={at}>
+            {item.apart && <div class="k-menu-line" role="separator" />}
+            <button
+                type="button"
+                role="menuitem"
+                class={`k-chat-menu-item${item.danger ? ' is-danger' : ''}`}
+                onClick={() => {
+                    onClose();
+                    item.run();
+                }}
+            >
+                <item.icon size={16} />
+                <span class="k-chat-menu-words">
+                    <span>{item.title}</span>
+                    {item.sub && <span class="k-chat-menu-sub">{item.sub}</span>}
+                </span>
+                {item.only && <span class="k-chat-menu-only">{item.only}</span>}
+            </button>
+        </Fragment>
+    ));
+    if (bottom) return <MoreSheet label={label} onClose={onClose} box={box}>{list}</MoreSheet>;
+    const left = Math.max(8, Math.min(at.right - MENU_WIDTH, window.innerWidth - MENU_WIDTH - 8));
+    // Below its button when there is room, else above it.
+    const room = window.innerHeight - at.bottom;
+    const place = room > 64 + items.length * 56 ? { top: `${at.bottom + 6}px` } : { bottom: `${window.innerHeight - at.top + 6}px` };
+    return createPortal(
+        <>
+            <div class="k-chat-menu-catch" onClick={onClose} />
+            <div ref={box} class="k-chat-menu" role="menu" aria-label={label} style={{ left: `${left}px`, ...place }}>
+                {list}
+            </div>
+        </>,
+        document.body,
+    );
+}
+
+/** «⋯» on a phone: the same items in a sheet at the bottom of the screen, a grabber over them. */
+function MoreSheet({ label, onClose, box, children }: { label: string; onClose: () => void; box: preact.RefObject<HTMLDivElement>; children: ComponentChildren }) {
+    useDialogFocus(box, onClose);
+    return (
+        <Overlay onDismiss={onClose} onClose={onClose} scrim="k-chat-menu-scrim">
+            <div ref={box} class="k-chat-menu is-sheet" role="menu" aria-label={label}>
+                <span class="k-chat-menu-grabber" aria-hidden="true" />
+                {children}
+            </div>
+        </Overlay>
+    );
+}
+
+/** A window over the chat that «⋯» opened: the course of an answer or a work, a card's data. */
+type Shown = { kind: 'steps'; request?: string; work?: string } | { kind: 'data'; card: ChatResultCard } | null;
+
+function ShownWindow({ shown, onClose }: { shown: Shown; onClose: () => void }) {
+    if (!shown) return null;
+    if (shown.kind === 'steps') return <StepsWindow request={shown.request} work={shown.work} onClose={onClose} />;
+    return (
+        <Sheet title={tr.chat.cardData} about={shown.card.from ?? shown.card.appTitle} onClose={onClose}>
+            <pre class="k-chat-data">{JSON.stringify(shown.card.parts, null, 2)}</pre>
+        </Sheet>
+    );
+}
+
+/** An app's card goes onto the desk the chat belongs to: the app's first card or widget lands there, marked «новый». */
+function landApp(app: string, desk: DeskKey): boolean {
+    const plugin = registeredPlugins().find((entry) => entry.id === `package.${app}`);
+    const entry = plugin?.slots?.['home.cards']?.[0] ?? plugin?.slots?.['desk.widgets']?.[0];
+    if (!plugin || !entry) return false;
+    deskActions(desk).land(`${plugin.id}.${entry.id}`);
+    return true;
+}
+
+// ─── «Шаги ответа» ───────────────────────────────────────────
+
+const dotOfPlace = (by: StepLine['by']): string => (by === 'own' ? 'own' : by === 'agent' ? 'agent' : by ? 'out' : 'off');
+
+/** «Подумала · Claude · облако», «Спросила «Погода» · дома». */
+function stepWords(step: StepLine): string {
+    const t = tr.chat;
+    const place = step.by === 'own' ? t.placeOwn : step.by === 'cloud' ? t.placeCloud : step.by === 'yandex' ? t.placeYandex : step.by === 'agent' ? t.placeAgent : '';
+    switch (step.phase) {
+        case 'listen':
+            return [t.stepListen, place].filter(Boolean).join(' · ');
+        case 'recognize':
+            return [t.stepRecognize, step.what, place].filter(Boolean).join(' · ');
+        case 'think':
+            return [t.stepThink, step.what, place].filter(Boolean).join(' · ');
+        case 'tool':
+            return [t.stepTool(step.app ?? step.what ?? ''), place].filter(Boolean).join(' · ');
+        case 'speak':
+            return [t.stepSpeak, step.what, place].filter(Boolean).join(' · ');
+        default:
+            return [t.stepPlay, step.what].filter(Boolean).join(' · ');
+    }
+}
+
+/**
+ * The steps of an answer under it (from `api.request`): a line a step, who did it, where, how long; the total; the
+ * model's reasoning folded below, marked as the model's own words. «Все шаги» opens the course.
+ */
+function AnswerSteps({ request, onClose, onAll }: { request: string; onClose: () => void; onAll: () => void }) {
+    const t = tr.chat;
+    const [view, setView] = useState<RequestView | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    useEffect(() => {
+        const stop = new AbortController();
+        setView(null);
+        setProblem(null);
+        api.request(request, stop.signal)
+            .then((found) => !stop.signal.aborted && setView(found))
+            .catch((error) => !stop.signal.aborted && setProblem(problemOf(error)));
+        return () => stop.abort();
+    }, [request]);
+    const steps = view ? stepLinesOf(view.steps) : [];
+    return (
+        <div class="k-chat-steps" role="region" aria-label={t.workSteps}>
+            <div class="k-chat-steps-head">
+                <span class="k-chat-steps-title">{t.workSteps}</span>
+                <button type="button" class="k-chat-steps-fold" onClick={onClose}>
+                    {t.stepsFold} <span aria-hidden="true">▴</span>
+                </button>
+            </div>
+            {!view && !problem && <p class="k-chat-steps-note">{t.stepsReading}</p>}
+            {problem && (
+                <p class="k-chat-steps-note" role="alert">
+                    {problem}
+                </p>
+            )}
+            {view && steps.length === 0 && <p class="k-chat-steps-note">{t.stepsNone}</p>}
+            {steps.length > 0 && (
+                <ol class="k-chat-steps-list">
+                    {steps.map((step, at) => (
+                        <li key={at}>
+                            <span class={`k-chat-dot is-${dotOfPlace(step.by)}`} aria-hidden="true" />
+                            <span class="k-chat-steps-what">{stepWords(step)}</span>
+                            <span class="k-chat-steps-time">{step.ms !== undefined ? seconds(step.ms) : ''}</span>
+                        </li>
+                    ))}
+                </ol>
+            )}
+            {view?.ms !== undefined && (
+                <div class="k-chat-steps-total">
+                    <span>{t.stepsTotal}</span>
+                    <span class="k-chat-steps-time">{seconds(view.ms)}</span>
+                </div>
+            )}
+            {view?.reasoning && (
+                <details class="k-chat-reason">
+                    <summary>
+                        {t.reasoning} <span class="k-chat-said-chip">{t.reasoningMark}</span>
+                    </summary>
+                    <p>{view.reasoning}</p>
+                </details>
+            )}
+            <button type="button" class="k-chat-steps-all" onClick={onAll}>
+                {t.allSteps}
+                <KExternal size={12} />
+            </button>
+        </div>
+    );
+}
+
+// ─── An answer and what stands with it ───────────────────────
+
+/**
+ * An answer (chat/lines.ts `columnOf`; docs/plans/chat-look.md, D1–D3): one bubble with the words, at most one block
+ * inside (a short card, a work's row, what a work's line holds that is small) and the meta; the correction right under
+ * it, which takes the meta; then what stands under it at its width (a big card, a thing on its stage). One «⋯» per
+ * message, at the meta, and a press on the meta opens the same items: «Шаги» open inside the bubble.
+ */
+function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
+    const t = tr.chat;
+    const panel = usePanel();
+    const dev = useDevMode();
+    const small = useNarrow();
+    const [steps, setSteps] = useState(false);
+    const [menu, setMenu] = useState<MoreOpen>(null);
+    const [shown, setShown] = useState<Shown>(null);
+    const [said, setSaid] = useState<string | null>(null);
+    const [pinned, setPinned] = useState(false);
+    const line = group.line;
+    const request = requestOf(group);
+    const work = line.card?.kind === 'work' ? line.card : undefined;
+    const alone = group.inline === line || group.under.includes(line);
+    const words = alone ? (line.card?.kind === 'result' ? line.card.text || line.text : line.text) : line.text;
+    // D2: a work's row stands once, on its first line here, and says the work as it is now (the latest line that carries
+    // its card). The line that carries the card draws what it holds, as an answer without a row (chat/work.ts).
+    const place = work ? where.works?.get(work.work) : undefined;
+    const item = work && !work.folded ? work.card : undefined;
+    const rowCard = work && (!place || place.first === line.id) ? (item ? work : (place?.live ?? work)) : undefined;
+    const row = rowCard ? workLookOf(rowCard, words, drawable) : null;
+    const holds = work && item ? workLookOf(work, words, drawable) : null;
+    const body = holds?.body ?? null;
+    const holdsUnder = !!work && !!body && standsUnder(work, body);
+    const inline = group.inline?.card?.kind === 'result' ? group.inline.card : undefined;
+    const under = group.under.filter((entry) => entry !== line || alone);
+    const results = [inline, ...under.map((entry) => (entry.card?.kind === 'result' ? entry.card : undefined))].filter((card): card is ChatResultCard => !!card);
+    const all = () => setShown({ kind: 'steps', request, work: work?.work });
+    // The agent's card onto the desk of this chat, as it is now.
+    const pin = () => {
+        const agent = item?.from.system;
+        if (!item?.shown || !agent) return;
+        pinToDesk({ card: item.shown.parts, title: item.shown.title || item.title, agent, work: work!.work, project: where.project })
+            .then(() => setPinned(true))
+            .catch((error: unknown) => setSaid(problemOf(error)));
+    };
+    // «Поправить»: the question waits in the line; on a phone it is short, so it fits the field.
+    const fix = () => talkBox.ask?.(small ? t.fixHintShort : t.fixHint(item?.title ?? work?.title ?? ''));
+    const owner = can('plugins.manage') && sessionStore.get()?.role === 'admin';
+    const items: MoreItem[] = [];
+    if (request) items.push({ icon: KHistory, title: t.workSteps, sub: t.stepsOfAnswerSub, run: () => setSteps(true) });
+    else if (work) items.push({ icon: KHistory, title: t.workSteps, sub: t.workStepsSub, run: all });
+    if (work && can('settings.edit')) items.push({ icon: KAgent, title: t.openWork, run: () => panel.go('works', work.work) });
+    if (work && owner) items.push({ icon: KList, title: t.journal, sub: t.journalSub, only: t.forOwner, run: () => panel.openItem('works', work.work, 'journal') });
+    if (holds?.more.pin && !pinned) items.push({ icon: KPin, title: t.putOnDesk, run: pin });
+    for (const card of results)
+        if (card.app && card.onDesk === false)
+            items.push({
+                icon: KPin,
+                title: t.putOnDesk,
+                sub: results.length > 1 ? card.title : undefined,
+                run: () => setSaid(landApp(card.app!, deskKeyOf(panel.role.role, where.project)) ? t.putOnDeskDone : t.putOnDeskNone),
+            });
+    if (holds?.more.fix) items.push({ icon: KEdit, title: t.fix, run: fix });
+    if (dev)
+        for (const card of results)
+            items.push({ icon: KCode, title: t.cardData, sub: card.from ? t.cardDataSub(card.from) : card.appTitle ? t.cardDataSub(card.appTitle) : t.cardDataOwn, only: t.forDevelopers, run: () => setShown({ kind: 'data', card }) });
+    const open = (at: DOMRect) => setMenu({ at: noHover() ? null : at });
+    const more = items.length > 0 && <MoreButton label={t.moreAnswer} open={!!menu} onOpen={open} />;
+    const metaLine = group.correction ?? line;
+    const meta = <Meta line={line} at={metaLine.at} onPress={items.length > 0 ? open : undefined} more={more} />;
+    const opened = steps && request && <AnswerSteps request={request} onClose={() => setSteps(false)} onAll={all} />;
+    const bubble = !!words || !!inline || !!row || (!!work && !!body && hasInside(work, body));
+    const wide = under.length > 0 || holdsUnder || !!opened;
+    return (
+        <CharMsg wide={wide} work={work?.work}>
+            {bubble && (
+                <Bubble wide={wide}>
+                    {words && <p class="k-chat-words">{words}</p>}
+                    {inline && <ResultLine card={inline} place="inline" />}
+                    {row && rowCard && <WorkRow card={rowCard} look={row} thread={where.thread} />}
+                    {work && body && <WorkHolds card={work} body={body} place="inside" where={where} />}
+                    {!group.correction && meta}
+                    {!group.correction && opened}
+                </Bubble>
+            )}
+            {group.correction && (
+                <Bubble wide={wide}>
+                    <span class="k-chat-said">{t.correctionMark}</span>
+                    <p class="k-chat-words">{group.correction.text}</p>
+                    {meta}
+                    {opened}
+                </Bubble>
+            )}
+            {!bubble && !group.correction && items.length > 0 && (
+                <div class="k-chat-meta-alone">
+                    {meta}
+                    {opened}
+                </div>
+            )}
+            {work && body && holdsUnder && <WorkHolds card={work} body={body} place="under" where={where} />}
+            {under.map((entry) =>
+                entry.card?.kind === 'timer' ? (
+                    <TimerLine key={entry.id} card={entry.card} />
+                ) : entry.card?.kind === 'result' ? (
+                    <ResultLine key={entry.id} card={entry.card} place="under" />
+                ) : null,
+            )}
+            {pinned && <PinnedNote project={where.project} />}
+            {said && (
+                <p class="k-small" role="status">
+                    {said}
+                </p>
+            )}
+            {menu && <MoreMenu label={t.moreAnswer} items={items} at={menu.at} onClose={() => setMenu(null)} />}
+            <ShownWindow shown={shown} onClose={() => setShown(null)} />
+        </CharMsg>
+    );
+}
+
+/** One line of the talk that is not an answer: a day, a word of the hub, the person, a window, a sheet, the outbox. */
+function Said({ line, where, answered }: { line: ChatLineView; where: Where; answered: boolean }) {
+    if (line.card?.kind === 'day') return <DayLine day={line.card.day} text={line.text} />;
+    if (line.who === 'system') {
+        if (line.card?.kind === 'key') return <Folded title={tr.chat.keySaved(line.card.title)} />;
+        return <p class="k-chat-system">{line.text}</p>;
+    }
+    if (line.who === 'person')
+        return (
+            <Person
+                text={line.text}
+                said={saidOf(line)}
+                by={line.by}
+                files={line.card?.kind === 'files' && line.card.files.length > 0 && <SentFiles files={line.card.files} />}
+                time={answered ? undefined : timeOf(line.at)}
+            />
+        );
+    const card = line.card;
+    if (card?.kind === 'sheet')
+        return (
+            <div class="k-chat-msg is-char is-ask" data-work={card.work} data-sheet="">
+                <span class="k-chat-msg-gap" aria-hidden="true" />
+                <AskSheet card={card} />
+            </div>
+        );
+    if (card?.kind === 'view')
+        // A tool's window under the answer (docs/plans/mcp-apps.md, stage 2): its words go into this talk, as typed.
+        return (
+            <CharMsg full>
+                <McpView id={card.view} alive={card.alive} text={card.text} server={card.server} tool={card.tool} onPhrase={(phrase) => sendLine(phrase, where.project)} />
+            </CharMsg>
+        );
+    if (card?.kind === 'outbox') {
+        const marked = card.quiet || !!card.card?.wish || !!card.card?.ask;
+        return (
+            <CharMsg>
+                <Bubble tone={card.quiet ? 'quiet' : undefined}>
+                    <p class="k-chat-words">{outboxText(card, line.text)}</p>
+                    {marked && <OutboxMarks card={card} />}
+                    <Meta line={line} at={line.at} />
+                </Bubble>
+            </CharMsg>
+        );
+    }
+    if (card?.kind === 'offers')
+        // An answered card is one line: the greeting above it has done its work.
+        return (
+            <CharMsg wide>
+                {!card.answer && line.text && (
+                    <Bubble>
+                        <p class="k-chat-words">{line.text}</p>
+                    </Bubble>
+                )}
+                <OffersCard line={line} card={card} />
+            </CharMsg>
+        );
+    // Anything else the character said: its words in a bubble.
+    return (
+        <CharMsg>
+            <Bubble>
+                {line.text && <p class="k-chat-words">{line.text}</p>}
+                <Meta line={line} at={line.at} />
+            </Bubble>
+        </CharMsg>
     );
 }
 
@@ -360,101 +932,50 @@ function SentFiles({ files }: { files: ChatFileView[] }) {
 }
 
 /**
- * One line of the talk. `project` — the project whose talk it is (none — the general chat): a window's words go there.
+ * Набранная фраза и растущий ответ, пока шлюз их не записал. While no word came, the answer's bubble holds three dots,
+ * and the tool it called stands beside them («Смотрю: Погода…»).
  */
-function Said({ line, thread, project, onFit }: { line: ChatLineView; thread: string; project?: string; onFit?: (fitting: Fitting) => void }) {
-    if (line.card?.kind === 'day') return <DayLine day={line.card.day} text={line.text} />;
-    if (line.who === 'system') {
-        if (line.card?.kind === 'key') return <Folded title={tr.chat.keySaved(line.card.title)} />;
-        return <p class="k-chat-system">{line.text}</p>;
-    }
-    if (line.who === 'person') {
-        const { where, Icon } = whereOf(line);
-        return (
-            <Person
-                text={line.text}
-                files={line.card?.kind === 'files' && line.card.files.length > 0 && <SentFiles files={line.card.files} />}
-                from={
-                    <>
-                        <Icon size={14} />
-                        {line.by ? `${line.by} · ` : ''}
-                        {tr.chat.saidAt(where, timeOf(line.at))}
-                    </>
-                }
-            />
-        );
-    }
-    if (line.card?.kind === 'view') {
-        // A tool's window under the answer (docs/plans/mcp-apps.md, stage 2): its words go into this talk, as typed.
-        const view = line.card;
-        return (
-            <Character mark={false}>
-                <McpView id={view.view} alive={view.alive} text={view.text} server={view.server} tool={view.tool} onPhrase={(phrase) => sendLine(phrase, project)} />
-            </Character>
-        );
-    }
-    if (line.card?.kind === 'result') {
-        // A one-time look under the answer (Thinking's `show_card`): the kit draws it, and no app stands behind it.
-        const card = line.card;
-        return (
-            <Character mark={false} text={card.text || line.text || undefined}>
-                <ResultCard title={card.title} parts={card.parts} />
-            </Character>
-        );
-    }
-    if (line.card?.kind === 'outbox') {
-        const card = line.card;
-        const marked = card.quiet || !!card.card?.wish || !!card.card?.ask;
-        return <Character text={outboxText(card, line.text)}>{marked && <OutboxMarks card={card} />}</Character>;
-    }
-    if (line.card?.kind === 'offers') {
-        // An answered card is one line: the greeting above it has done its work.
-        return (
-            <Character text={line.card.answer ? undefined : line.text}>
-                <OffersCard line={line} card={line.card} />
-            </Character>
-        );
-    }
-    return (
-        <Character text={line.text}>
-            {line.card?.kind === 'work' && <WorkCard card={line.card} thread={thread} project={project} at={line.at} onFit={onFit} />}
-        </Character>
-    );
-}
-
-/** Набранная фраза и растущий ответ, пока шлюз их не записал. */
 function PendingLines({ item }: { item: Pending }) {
-    const phone = onPhone();
-    const Icon = phone ? KPhone : KComputer;
+    const t = tr.chat;
     return (
         <>
-            <Person
-                pending
-                text={item.text}
-                files={
-                    item.files &&
-                    item.files.map((file) => (
-                        <FileThumb
-                            key={file.id}
-                            name={file.name}
-                            size={file.size}
-                            kind={file.kind}
-                            picture={file.local ?? (file.kind === 'picture' ? () => fetchHeldPreview(file.id) : undefined)}
-                        />
-                    ))
-                }
-                from={
-                    <>
-                        <Icon size={14} />
-                        {tr.chat.saidAt(phone ? tr.chat.phone : tr.chat.computer, timeOf(item.at))}
-                    </>
-                }
-            />
-            <Character
-                live={item.state === 'going'}
-                text={item.state === 'failed' ? tr.chat.failed(item.error ?? '') : item.answer || tr.chat.thinking}
-                tone={item.state === 'failed' ? 'error' : item.answer ? undefined : 'quiet'}
-            />
+            {!item.again && (
+                <Person
+                    pending
+                    text={item.text}
+                    said={onPhone() ? { t: 'phone' } : null}
+                    files={
+                        item.files &&
+                        item.files.map((file) => (
+                            <FileThumb
+                                key={file.id}
+                                name={file.name}
+                                size={file.size}
+                                kind={file.kind}
+                                picture={file.local ?? (file.kind === 'picture' ? () => fetchHeldPreview(file.id) : undefined)}
+                            />
+                        ))
+                    }
+                />
+            )}
+            <CharMsg live={item.state === 'going'}>
+                {item.state === 'failed' ? (
+                    <Bubble tone="error">
+                        <p class="k-chat-words">{t.failed(item.error ?? '')}</p>
+                    </Bubble>
+                ) : item.answer ? (
+                    <Bubble>
+                        <p class="k-chat-words">{item.answer}</p>
+                    </Bubble>
+                ) : (
+                    <div class="k-chat-bub is-typing" role="status" aria-label={item.tool ? tr.voice.looking(item.tool.name) : t.typing}>
+                        <i />
+                        <i />
+                        <i />
+                        {item.tool && <span class="k-chat-typing-step">{tr.voice.looking(item.tool.name)}</span>}
+                    </div>
+                )}
+            </CharMsg>
         </>
     );
 }
@@ -483,22 +1004,6 @@ function Folded({ title, label }: { title: string; label?: string }) {
             <span class="k-chat-folded-title">{title}</span>
             {label && <span class="k-small">{label}</span>}
         </div>
-    );
-}
-
-// ─── A one-time look ─────────────────────────────────────────
-
-/** Nothing to call: a result card has no app behind it, so its taps do nothing. */
-const noTap = (): void => undefined;
-
-/** Thinking's result card in the chat (docs/plans/widgets-apps.md, §4, `card`): the kit's parts, nothing installed. */
-function ResultCard({ title, parts }: { title?: string; parts: CardData }) {
-    if (!title && !drawable(parts)) return null;
-    return (
-        <Card label={title}>
-            {title && <CardHead title={title} />}
-            {drawable(parts) && <CardView app="client" card={parts} tap={noTap} />}
-        </Card>
     );
 }
 
@@ -545,32 +1050,6 @@ function OutboxMarks({ card }: { card: OutboxCardView }) {
             {problem}
         </p>
     );
-    const ask = card.card?.ask;
-    if (ask) {
-        if (reaction?.startsWith('answer:')) {
-            const answer = reaction.slice('answer:'.length);
-            // A question about making a desk, an app or a service: the Workshop makes it, nothing is handed over.
-            if (card.card?.shape) return <Folded title={answer === 'yes' ? t.shapeGiven : answer === 'always' ? t.shapeAlwaysGiven : t.shapeKept} />;
-            return <Folded title={answer === 'yes' ? t.askGiven : answer === 'always' ? t.askAlwaysGiven : t.askKept} />;
-        }
-        const answer = (given: DispatchAnswer) => () => run(() => api.answerDispatch(ask, given), `answer:${given}`);
-        return (
-            <>
-                <CardActions>
-                    <Button kind="dark" size="sm" busy={busy} disabled={busy} onClick={answer('yes')}>
-                        {t.askYes}
-                    </Button>
-                    <Button kind="plain" size="sm" disabled={busy} onClick={answer('no')}>
-                        {t.askNo}
-                    </Button>
-                    <Button kind="plain" size="sm" disabled={busy} onClick={answer('always')}>
-                        {t.askAlways}
-                    </Button>
-                </CardActions>
-                {said}
-            </>
-        );
-    }
     if (wish) {
         if (reaction) return <Folded title={t.wishKept} />;
         if (!can('memory.manage')) return null;
@@ -696,14 +1175,13 @@ function OffersCard({ line, card }: { line: ChatLineView; card: OffersCardView }
     );
 }
 
-// ─── Карточка дела ───────────────────────────────────────────
+// ─── A work ──────────────────────────────────────────────────
 
-type WorkCardView = Extract<ChatCardView, { kind: 'work' }>;
-type CardButton = NonNullable<CardData['buttons']>[number];
-
-function stateWords(state?: string): string {
+/** A state of a work in the panel's words: the chat's for its state and what it was then, «Работы»' for how it ended. */
+function saidWords(said: WorkSaid): string {
     const t = tr.chat;
-    switch (state) {
+    const ended = tr.router;
+    switch (said) {
         case 'asking':
             return t.stateAsking;
         case 'going':
@@ -712,47 +1190,39 @@ function stateWords(state?: string): string {
             return t.stateQueued;
         case 'failed':
             return t.stateFailed;
+        case 'stopped':
+            return t.stateStopped;
+        case 'desk':
+            return ended.endDesk;
+        case 'fitting':
+            return ended.endFitting;
+        case 'parked':
+            return ended.endParked;
+        case 'declined':
+            return ended.endDeclined;
+        case 'removed':
+            return ended.endRemoved;
+        case 'handback':
+            return ended.endHandback;
+        case 'thingGone':
+            return t.thingRemoved;
+        case 'offDesk':
+            return t.offDesk;
+        case 'handed':
+            return t.foldedWorking;
+        case 'asked':
+            return t.foldedAsked;
+        case 'old':
+            return t.foldedOld;
+        case 'gone':
+            return t.foldedGone;
         default:
             return t.stateDone;
     }
 }
 
-/** Свёрнутая строка: каким дело было тогда. */
-function foldedWords(card: WorkCardView): string {
-    const t = tr.chat;
-    if (!card.title) return t.foldedGone;
-    if (card.draft || card.then === 'ready') return t.foldedOld;
-    switch (card.then) {
-        case 'working':
-        case 'queued':
-            return t.foldedWorking;
-        case 'failed':
-        case 'interrupted':
-            return t.foldedFailed;
-        case 'stopped':
-            return t.foldedStopped;
-        default:
-            return t.foldedDone;
-    }
-}
-
-/** How long a work goes: «меньше минуты», «2 мин», «1 ч 5 мин». */
-function ranFor(ms: number): string {
-    const minutes = Math.floor(Math.max(0, ms) / 60_000);
-    return minutes < 60 ? tr.chat.ranMinutes(minutes) : tr.chat.ranHours(Math.floor(minutes / 60), minutes % 60);
-}
-
-/** The clock of a running work: once in 15 s is enough for minutes. */
-function useTick(on: boolean): number {
-    const [now, setNow] = useState(Date.now);
-    useEffect(() => {
-        if (!on) return;
-        setNow(Date.now());
-        const timer = window.setInterval(() => setNow(Date.now()), 15_000);
-        return () => window.clearInterval(timer);
-    }, [on]);
-    return now;
-}
+/** A line under a title starts with a capital: «Готово», «Ждёт вас». */
+const upFirst = (text: string): string => text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1);
 
 function useListening(): boolean {
     const [on, setOn] = useState(micOn);
@@ -760,249 +1230,228 @@ function useListening(): boolean {
     return on;
 }
 
-const answerOf = (button: CardButton): string | undefined => (button.with as { answer?: string } | undefined)?.answer;
-
-/** Rows that are only words (a result, the brief of a work): read as the card's text. */
-const plainRows = (rows: CardData['rows']): boolean => !!rows?.length && rows.every((row) => !row.value && !row.time && !row.delta && !row.mark && !row.tap);
-
 /**
- * The card of a work in the talk (boards `Main`, `PcProjects`, `PcQuestions`): a work that goes has its step, its time,
- * «Стоп» and a line of progress; a question has its words, the answers and «Ответить голосом»; a widget stands on the
- * dotted ground with «Поставить на стол · Примерить · Поправить»; a result says «готово». The main button is dark.
+ * A work's row (chat/work.ts; docs/plans/chat-look.md, D2 and D3): it stands once, on the line where the work was
+ * handed, and says the work as it is now. While it goes: the title, the hub's step and its bar, the hub's words for the
+ * work as chips («Ответить быстро») and the round stop at the end. Once it does not go: its state as a word on the
+ * right, a colour only for «Готово», «Ждёт вас» and «Не вышло», and the hub's words on their own line under it. The
+ * round stop sends the hub's own stop of the work.
  */
-function WorkCard({
-    card,
-    thread,
-    project,
-    at,
-    onFit,
-}: {
-    card: WorkCardView;
-    thread: string;
-    project?: string;
-    at: number;
-    onFit?: (fitting: Fitting) => void;
-}) {
+function WorkRow({ card, look, thread }: { card: WorkCardView; look: WorkLook; thread: string }) {
     const t = tr.chat;
     const panel = usePanel();
-    const small = useNarrow();
-    const listening = useListening();
-    const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<string | null>(null);
-    const item: ClientCardView | undefined = card.card;
-    const state = item?.state;
-    const going = state === 'going' || state === 'queued';
-    const now = useTick(state === 'going' && !small);
-    if (card.folded || !item) return <Folded title={card.title || t.foldedGone} label={card.title ? foldedWords(card) : undefined} />;
-    // The thing as it is now, not as the work left it: deleted, or taken off the desk (07.12, variant А).
-    if (card.placed === 'gone' && !going) return <Folded title={item.title} label={t.thingRemoved} />;
-    if (card.placed === 'draft' && state === 'done') return <OffDesk work={card.work} title={item.title} />;
-    const parts = item.card as CardData;
-    const draft = card.draft && card.draft.stage !== 'working' ? card.draft : null;
-    const keys = card.draft?.keys ?? [];
-    const tap = (fn: string, input?: unknown) => {
-        // «Примерить» на широком экране — справа от разговора, не окном.
-        const answer = (input as { answer?: string } | undefined)?.answer;
-        if (card.draft && onFit && fn === 'answer' && answer === 'fit') return onFit({ draft: card.draft, work: card.work, title: item.title });
-        setBusy(true);
-        setSaid(null);
-        api.clientTap(item.id, fn, input)
-            .then((tapped) => {
-                if (tapped.open === 'panel') panel.go('works', card.work);
-                if (tapped.said) setSaid(tapped.said);
-                noteTalkChange('talk.changed');
-            })
-            .catch((error) => setSaid(problemOf(error)))
-            .finally(() => setBusy(false));
+    const [stopping, setStopping] = useState(false);
+    const { head } = look;
+    const { busy, problem, tap } = useCardTap(card.card, { thread, onOpen: () => panel.go('works', card.work), onSaid: (words) => setSaid(words || null) });
+    const named = 'state' in head.says ? saidWords(head.says.state) : head.says.step;
+    // A work that is gone has no title: the words of its state stand in its place.
+    const title = head.title || named;
+    const says = head.title ? named : '';
+    const stop = head.stop;
+    const halt = () => {
+        if (stop && stop !== 'work') return tap('stop', stop.tap, stop.with ?? {});
+        setStopping(true);
+        api.workDo(card.work, 'stop')
+            .then(() => noteTalkChange('talk.changed'))
+            .catch((error: unknown) => setSaid(problemOf(error)))
+            .finally(() => setStopping(false));
     };
-    const press = (button: CardButton) => tap(button.tap, button.with ?? {});
-    const all = parts.buttons ?? [];
-    // «Стоп» of a running work stands in the card's head (the row's verb says it short).
-    const stop = going ? (item.verb?.tap === 'stop' ? (item.verb as CardButton) : all.find((button) => button.tap === 'stop')) : undefined;
-    // «Весь ответ» opens the work's page: a small underlined line under the card, not a button (hand check 05.12).
-    const links = all.filter((button) => button.tap === 'panel');
-    const buttons = all.filter((button) => !(stop && button.tap === 'stop') && button.tap !== 'panel');
-    // A widget ready on the try-on: the board's three, in the board's words.
-    const ready = !!draft && state === 'asking' && buttons.some((button) => answerOf(button) === 'fit');
-    // The answers of a question stand in one row with «Ответить голосом», as on the board `PcQuestions`.
-    const choice = state === 'asking' ? parts.choice : undefined;
-    // What the card's own parts still draw below: a field, a picture, rows with values.
-    const textRows = plainRows(parts.rows) ? parts.rows! : [];
-    const rest: CardData = {
-        ...parts,
-        cap: undefined,
-        buttons: undefined,
-        choice: choice ? undefined : parts.choice,
-        rows: textRows.length ? undefined : parts.rows,
-        progress: going ? undefined : parts.progress,
-    };
-    const head =
-        state === 'asking' ? (
-            draft ? (
-                <Chip>{faceWordOf(draft.face)}</Chip>
-            ) : (
-                <span class="k-chat-time">{timeAgo(new Date(item.updatedAt).toISOString())}</span>
-            )
-        ) : going ? (
-            <>
-                {/* How long it goes: on a phone the head keeps «Стоп» in its row instead (board `PhChat`). */}
-                {state === 'going' && !small && <span class="k-chat-time">{ranFor(now - at)}</span>}
-                {stop && (
-                    <Button disabled={busy} onClick={() => press(stop)}>
-                        {stop.text}
-                    </Button>
-                )}
-            </>
-        ) : (
-            <Chip tone={state === 'failed' ? 'warn' : 'ok'}>
-                <StatusDot tone={state === 'failed' ? 'warn' : 'ok'} />
-                {stateWords(state)}
-            </Chip>
-        );
-    // The question waits in the line; on a phone it is short, so it fits the field.
-    const fix = () => talkBox.ask?.(small ? t.fixHintShort : t.fixHint(item.title));
-    const dark = keys.length === 0;
-    // A question can be answered by voice where this panel has a microphone (board `PcQuestions`).
-    const voice = state === 'asking' && !draft && recordingSupport().ok;
+    const tone = head.waits ? 'wait' : (head.tone ?? 'none');
+    // The hub's words: at the stop while the work goes, on their own line under the head once it does not.
+    const verbs = head.verbs.map((verb, at) => (
+        <button key={`v${at}`} type="button" class="k-chat-verb" aria-busy={busy === `v${at}`} disabled={busy !== null} onClick={() => tap(`v${at}`, verb.tap, verb.with ?? {})}>
+            {verb.text}
+        </button>
+    ));
     return (
-        <Card label={t.cardLabel(item.title, stateWords(state))} class={ready ? 'k-chat-ready' : undefined}>
-            <CardHead title={item.title} sub={going && parts.cap ? <span class="k-chat-step">{parts.cap}</span> : undefined} end={head} />
-            {state === 'going' && (
-                <Progress value={parts.progress ? Math.min(1, Math.max(0, parts.progress.value)) * 100 : undefined} busy={!parts.progress} label={t.progressLabel(item.title)} />
-            )}
-            {!going && !draft && parts.cap && <p class="k-chat-text">{parts.cap}</p>}
-            {textRows.map((row, index) => (
-                <p key={index} class={going ? 'k-sub' : 'k-chat-text'}>
-                    {row.text}
-                </p>
-            ))}
-            {item.shown && <ShownCard shown={item.shown} tap={tap} busy={busy} project={project} item={item} />}
-            {draft && <DraftStage draft={draft} title={item.title} />}
-            {drawable(rest) ? <CardView app="client" card={rest} tap={tap} busy={busy} /> : parts.empty && <p class="k-sub">{parts.empty}</p>}
-            {keys.map((need) => (
-                <KeyField key={need.key} thread={thread} draft={card.draft!.id} need={need} />
-            ))}
-            {ready ? (
-                <CardActions>
-                    {buttons.map((button) => {
-                        const answer = answerOf(button);
-                        if (answer === 'yes')
-                            return (
-                                <Button key="yes" kind={dark ? 'dark' : 'plain'} disabled={busy} onClick={() => press(button)}>
-                                    {draft!.face === 'widget' ? t.toDesk : button.text}
-                                </Button>
-                            );
-                        // On a phone the widget stands in the card already: «Примерить» and «Не сейчас» stay in the
-                        // character's panel («Ждёт вас»), as on the board `PhChat`.
-                        if (answer === 'fit')
-                            return small ? null : (
-                                <Button key="fit" disabled={busy} onClick={() => press(button)}>
-                                    {t.tryOn}
-                                </Button>
-                            );
-                        if (answer === 'no') return null;
-                        return (
-                            <Button key={button.text} disabled={busy} onClick={() => press(button)}>
-                                {button.text}
-                            </Button>
-                        );
-                    })}
-                    <Button kind={small ? 'plain' : 'outline'} onClick={fix}>
-                        {t.fix}
-                    </Button>
-                </CardActions>
-            ) : (
-                (buttons.length > 0 || !!choice || voice) && (
-                    <CardActions>
-                        {buttons.map((button, index) => (
-                            <Button key={index} kind={index === 0 && dark ? ('dark' as ButtonKind) : 'plain'} disabled={busy} onClick={() => press(button)}>
-                                {button.text}
-                            </Button>
-                        ))}
-                        {choice?.options.slice(0, 8).map((option) => (
-                            <Button key={`c${option.id}`} disabled={busy} onClick={() => tap(choice.tap, { id: option.id })}>
-                                {option.text}
-                            </Button>
-                        ))}
-                        {voice && (
-                            <Button kind="outline" icon={<KMic size={16} />} aria-pressed={listening} onClick={toggleListening}>
-                                {t.answerByVoice}
-                            </Button>
-                        )}
-                    </CardActions>
-                )
-            )}
-            {links.map((link) => (
-                <button key={link.text} type="button" class="k-link k-small k-link-button" disabled={busy} onClick={() => press(link)}>
-                    {link.text}
-                </button>
-            ))}
-            {said && (
-                <p class="k-small" role="status">
-                    {said}
+        <div class={`k-chat-work${stop ? ' is-going' : ''}`} role="group" aria-label={t.workLabel(title, says)}>
+            <div class="k-chat-work-head">
+                <span class="k-chat-work-text">
+                    <span class="k-chat-work-title">{title}</span>
+                    {stop && says && <span class="k-chat-work-step">{upFirst(says)}</span>}
+                    {head.progress !== null && (
+                        <span class="k-chat-work-bar" aria-hidden="true">
+                            <i style={{ width: `${head.progress * 100}%` }} />
+                        </span>
+                    )}
+                </span>
+                {stop && verbs}
+                {stop ? (
+                    <button type="button" class="k-chat-round" aria-label={t.stopIt} title={t.stopIt} aria-busy={busy === 'stop' || stopping} disabled={busy !== null || stopping} onClick={halt}>
+                        <KStop size={14} />
+                    </button>
+                ) : (
+                    says && (
+                        <span class={`k-chat-work-state is-${tone}`}>
+                            {tone === 'ok' && <KCheck size={14} />}
+                            {upFirst(says)}
+                        </span>
+                    )
+                )}
+            </div>
+            {!stop && verbs.length > 0 && <div class="k-chat-work-verbs">{verbs}</div>}
+            {(problem || said) && (
+                <p class="k-small" role={problem ? 'alert' : 'status'}>
+                    {problem ?? said}
                 </p>
             )}
-        </Card>
+        </div>
     );
 }
 
+/** Whether the agent's card stands under the answer: a big one (not a number or up to three rows), a server's window. */
+function shownUnder(shown: ShownCardView): boolean {
+    if (shown.replied) return false;
+    if (shown.view) return true;
+    return !shown.text && !fitsInline(shown.parts as CardData);
+}
+
+/** Whether a work's line has something under its answer (D1): a big card of the agent, a thing of the workshop on its stage. */
+function standsUnder(card: WorkCardView, body: WorkBody): boolean {
+    const shown = body.shown ? card.card?.shown : undefined;
+    return (!!shown && shownUnder(shown)) || (body.draft && !!card.draft);
+}
+
+/** Whether a work's line has something inside its bubble: words of its end, a small card, a question, keys, «Поставить снова». */
+function hasInside(card: WorkCardView, body: WorkBody): boolean {
+    const shown = body.shown ? card.card?.shown : undefined;
+    const stage = body.draft && !!card.draft;
+    return body.texts.length > 0 || (!!shown && !shownUnder(shown)) || !!body.ask || !!body.parts || body.keys > 0 || (body.question && !stage) || body.offDesk;
+}
+
 /**
- * An agent's card under its work's phrase (docs/plans/own-agent/result-cards.md): what it found, as things, numbers or
- * a file, in the card's parts. A button sends the agent its words. Once replied to, the card folds into a line with a
- * tick and the reply's words. A server's window at the work (docs/plans/mcp-apps.md) stands in place of the parts while
- * it is open, and its words go to the agent. Once the window is gone: the tool's words and «Окно закрыто».
+ * What a line of a work holds, drawn as an answer without a row (D1). `inside` the bubble: the words of its end that
+ * the line has not said, a small card of the agent (a number, up to three rows) as one block, the question's words and
+ * the hub's answers (and «Ответить голосом» where there is a microphone), the fields of keys, «Поставить снова».
+ * `under` the bubble, at its width: a big card of the agent or a server's window, the thing of the workshop on its stage
+ * with the question's answers under it.
  */
-function ShownCard({
-    shown,
-    tap,
-    busy,
-    project,
-    item,
-}: {
-    shown: ShownCardView;
-    tap: (fn: string, input?: unknown) => void;
-    busy: boolean;
-    project?: string;
-    item: ClientCardView;
-}) {
-    if (shown.replied) return <Folded title={shown.replied} label={shown.title} />;
-    // «Поставить на стол» (docs/plans/widgets-apps.md, §9): the card's parts as they are now, with the agent's id. Not
-    // for a server's window: it is not the kit's parts.
-    const agent = item.from.system;
-    const pinnable = !!agent && !shown.view && !shown.text && drawable(shown.parts as CardData);
+function WorkHolds({ card, body, place, where }: { card: WorkCardView; body: WorkBody; place: 'inside' | 'under'; where: Where }) {
+    const t = tr.chat;
+    const panel = usePanel();
+    const listening = useListening();
+    const [said, setSaid] = useState<string | null>(null);
+    const item = card.card;
+    const open = () => panel.go('works', card.work);
+    const { busy, problem, tap } = useCardTap(item, { thread: where.thread, onOpen: open, onSaid: (words) => setSaid(words || null) });
+    if (!item) return null;
+    // «Примерить» on a wide screen stands beside the talk, not in a window.
+    const onAnswer = (button: CardButton): boolean => {
+        if (!card.draft || !where.onFit || answerOf(button) !== 'fit') return false;
+        where.onFit({ draft: card.draft, work: card.work, title: item.title });
+        return true;
+    };
+    const shown = body.shown ? item.shown : undefined;
+    const big = !!shown && shownUnder(shown);
+    const stage = body.draft && !!card.draft;
+    // A question can be answered by voice where this panel has a microphone (board `PcQuestions`).
+    const voice = body.question && recordingSupport().ok;
+    const answers = body.question && (
+        <Answers
+            item={item}
+            main={body.keys === 0}
+            thread={where.thread}
+            onOpen={open}
+            onSaid={(words) => setSaid(words || null)}
+            onAnswer={onAnswer}
+            extra={
+                voice && (
+                    <Button kind="outline" icon={<KMic size={16} />} aria-pressed={listening} onClick={toggleListening}>
+                        {t.answerByVoice}
+                    </Button>
+                )
+            }
+        />
+    );
+    const note = (problem || said) && (
+        <p class="k-small" role={problem ? 'alert' : 'status'}>
+            {problem ?? said}
+        </p>
+    );
+    const cardTap = (fn: string, input?: unknown) => tap('shown', fn, input);
+    if (place === 'under')
+        return (
+            <div class="k-chat-under">
+                {big && shown && <ShownCard shown={shown} tap={cardTap} busy={busy !== null} project={where.project} />}
+                {stage && <DraftStage draft={card.draft!} title={item.title} />}
+                {stage && answers}
+                {note}
+            </div>
+        );
     return (
         <>
-            {shown.title && (
-                <p class="k-chat-text">
-                    <b>{shown.title}</b>
+            {body.texts.map((text, at) => (
+                <p key={at} class="k-chat-text">
+                    {text}
                 </p>
-            )}
-            {shown.view ? (
-                <McpView id={shown.view} text={shown.text} flat onPhrase={(phrase) => sendLine(phrase, project)} onSent={() => noteTalkChange('talk.changed')} />
-            ) : shown.text ? (
-                <McpViewGone text={shown.text} flat />
-            ) : (
-                <CardView app="client" card={shown.parts as CardData} tap={tap} busy={busy} />
-            )}
-            {pinnable && (
-                <PinToDesk
-                    card={shown.parts}
-                    title={shown.title || item.title}
-                    agent={agent}
-                    work={item.from.kind === 'work' ? item.from.id : undefined}
-                    project={project}
-                />
-            )}
+            ))}
+            {shown && !big && <ShownCard shown={shown} tap={cardTap} busy={busy !== null} project={where.project} />}
+            {body.ask && <p class="k-chat-text">{body.ask}</p>}
+            {body.parts &&
+                (drawable(body.parts) ? (
+                    <div class="k-cards-inline">
+                        <CardMediaContext.Provider value={panelMedia('client')}>
+                            <CardParts card={body.parts} tap={(fn, input) => tap('parts', fn, input)} busy={busy !== null} density="inline" />
+                        </CardMediaContext.Provider>
+                    </div>
+                ) : (
+                    <p class="k-sub">{body.parts.empty}</p>
+                ))}
+            {card.draft?.keys.map((need) => (
+                <KeyField key={need.key} thread={where.thread} draft={card.draft!.id} need={need} />
+            ))}
+            {!stage && answers}
+            {body.offDesk && <PutBack work={card.work} />}
+            {note}
         </>
     );
 }
 
 /**
- * A workshop thing taken off the desk (or never put there): one line, «Убрано со стола», and «Поставить снова». Its
- * draft waits in the workshop; putting it back goes the way «Поставить на стол» goes, the consent sheet included. A key
- * the app had went with it, so the card asks for it again once the app is back.
+ * An agent's card (docs/plans/own-agent/result-cards.md): what it found, as things, numbers or a file, in the card's
+ * parts. A small one is one block inside the answer at the inline size; a big one stands under it (D1). A button sends
+ * the agent its words. Once replied to, the card folds into a line with a tick and the reply's words. A server's window
+ * at the work (docs/plans/mcp-apps.md) stands in place of the parts while it is open, and its words go to the agent.
+ * Once the window is gone: the tool's words and «Окно закрыто». «Поставить на стол» of the card is in the message's «⋯».
  */
-function OffDesk({ work, title }: { work: string; title: string }) {
+function ShownCard({ shown, tap, busy, project }: { shown: ShownCardView; tap: (fn: string, input?: unknown) => void; busy: boolean; project?: string }) {
+    if (shown.replied) return <Folded title={shown.replied} label={shown.title} />;
+    if (shown.view || shown.text)
+        return (
+            <>
+                {shown.title && <p class="k-chat-card-title">{shown.title}</p>}
+                {shown.view ? (
+                    <McpView id={shown.view} text={shown.text} flat onPhrase={(phrase) => sendLine(phrase, project)} onSent={() => noteTalkChange('talk.changed')} />
+                ) : (
+                    <McpViewGone text={shown.text!} flat />
+                )}
+            </>
+        );
+    const parts = shown.parts as CardData;
+    if (!shownUnder(shown))
+        return (
+            <div class="k-cards-inline">
+                {shown.title && <p class="k-chat-card-title">{shown.title}</p>}
+                <CardMediaContext.Provider value={panelMedia('client')}>
+                    <CardParts card={parts} tap={tap} busy={busy} density="inline" />
+                </CardMediaContext.Provider>
+            </div>
+        );
+    return (
+        <>
+            {shown.title && <p class="k-chat-card-title">{shown.title}</p>}
+            <CardView app="client" card={parts} tap={tap} busy={busy} />
+        </>
+    );
+}
+
+/**
+ * A workshop thing taken off the desk (or never put there): «Поставить снова». Its draft waits in the workshop; putting
+ * it back goes the way «Поставить на стол» goes, the consent sheet included. A key the app had went with it, so the
+ * card asks for it again once the app is back.
+ */
+function PutBack({ work }: { work: string }) {
     const t = tr.chat;
     const [busy, setBusy] = useState(false);
     const [said, setSaid] = useState<string | null>(null);
@@ -1018,13 +1467,9 @@ function OffDesk({ work, title }: { work: string; title: string }) {
             .finally(() => setBusy(false));
     };
     return (
-        <div class="k-chat-off-desk">
-            <div class="k-chat-folded">
-                <span class="k-chat-folded-title">{title}</span>
-                <span class="k-small">{t.offDesk}</span>
-            </div>
+        <>
             <CardActions>
-                <Button busy={busy} onClick={putBack}>
+                <Button kind="outline" busy={busy} onClick={putBack}>
                     {t.putBack}
                 </Button>
             </CardActions>
@@ -1033,19 +1478,14 @@ function OffDesk({ work, title }: { work: string; title: string }) {
                     {said}
                 </p>
             )}
-        </div>
+        </>
     );
 }
 
-/** The face of a workshop thing in words: «виджет», «навык», «игра», «тема». */
-function faceWordOf(face: string): string {
-    const t = tr.drafts;
-    return face === 'game' ? t.faceGame : face === 'theme' ? t.faceTheme : face === 'skill' ? t.faceSkill : t.faceWidget;
-}
-
 /**
- * Вещь мастерской живым видом: как встанет на стол (пример, в сеть до «да» не ходит). On the dotted ground in a frame
- * of a widget (board `Main`); on a phone in a quiet grey box (board `PhChat`).
+ * Вещь мастерской живым видом: как встанет на стол (пример, в сеть до «да» не ходит). The widget alone on the dotted
+ * ground, as it will stand on the desk, with no line «виджет» over it (docs/plans/chat-look.md); on a phone in a quiet
+ * grey box (board `PhChat`).
  */
 function DraftStage({ draft, title, framed }: { draft: ChatDraft; title: string; framed?: boolean }) {
     const small = useNarrow();
@@ -1068,11 +1508,7 @@ function DraftStage({ draft, title, framed }: { draft: ChatDraft; title: string;
         );
     return (
         <Stage>
-            <div class="k-chat-widget">
-                <div class="k-chat-widget-head">
-                    <span class="k-chat-widget-title">{view.title?.trim() || title}</span>
-                    <span class="k-chat-widget-word">{faceWord(view)}</span>
-                </div>
+            <div class="k-chat-widget" role="group" aria-label={`${view.title?.trim() || title} · ${faceWord(view)}`}>
                 <Example draft={view} />
             </div>
         </Stage>
@@ -1187,8 +1623,8 @@ export function FittingPane({ fitting, onClose }: { fitting: Fitting; onClose: (
 const talkBox: { fill: ((text: string) => void) | null; ask: ((hint: string) => void) | null } = { fill: null, ask: null };
 
 /**
- * The line «Напишите или скажите…» (board `Main`): «+» adds files (docs/plans/chat-attach.md), the field, the dark
- * «Отправить». What is typed goes to the general chat or to the open project; a key typed here goes into the key field
+ * The line «Напишите или скажите…» (board `Main`, docs/plans/landing-chat-tasks.md, §8): a pill with «+» for files
+ * (docs/plans/chat-attach.md), the field and a round lime «Отправить», at 40% while there is nothing to send. What is typed goes to the general chat or to the open project; a key typed here goes into the key field
  * that waits for it. What is said goes by the dock's microphone into the same chat (chat/state.ts `talkThread`,
  * voice/speak.ts). Files come by «+» (the system's window), a paste, or a drop; they stand as chips over the line.
  */
@@ -1256,6 +1692,7 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
     const cloud = held.some((chip) => chip.held!.cloud);
     return (
         <Line
+            shape="pill"
             label={title ? t.lineProjectLabel(title) : t.lineLabel}
             onDropFiles={add}
             chips={
@@ -1276,7 +1713,7 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
                 )
             }
         >
-            <IconButton label={t.attach} icon={KPlus} onClick={() => picker.current?.click()} />
+            <IconButton label={t.attach} icon={KPlus} kind="plain" onClick={() => picker.current?.click()} />
             <input
                 ref={picker}
                 type="file"
@@ -1297,7 +1734,9 @@ export function TalkLine({ thread, title }: { thread?: string; title?: string; f
                 placeholder={hint ?? (title && !small ? t.projectPlaceholder : t.placeholder)}
                 label={title ? t.projectMessage(title) : t.message}
             />
-            <IconButton label={t.send} icon={KSend} kind={ready ? 'dark' : 'chip'} aria-disabled={!ready || undefined} onClick={send} />
+            <button type="button" class="k-send" aria-label={t.send} aria-disabled={!ready || undefined} onClick={send}>
+                <KSend size={18} />
+            </button>
         </Line>
     );
 }

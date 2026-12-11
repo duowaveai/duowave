@@ -26,13 +26,13 @@ use axum::routing::get;
 use axum::Router;
 use serde::{Deserialize, Serialize};
 
-use crate::bus::providers::files::{places, text, Places};
+use crate::bus::providers::files::{find, places, text, Places};
 use crate::bus::{Bus, BusFolders};
 use crate::core::identity::permissions::use_of;
 use crate::core::identity::{Principal, Role};
 use crate::platform::http::{ok, ApiError, ApiResult, Caller, Uses};
 use crate::skills::capabilities::CapabilityName;
-use crate::talk::attach::{AttachedFile, Content, Held, Kind, TalkFiles, MOST_BYTES};
+use crate::talk::attach::{AttachedFile, Content, Held, Kind, Output, Snapshot, Stamp, TalkFiles, MOST_BYTES};
 use crate::talk::chat::{Chat, PROJECTS};
 use crate::talk::threads::{Thread, ThreadKind};
 use crate::utils::time::now_ms;
@@ -260,6 +260,174 @@ impl TalkFiles for HomeTalkFiles {
         std::fs::create_dir_all(&folder).map_err(|error| ApiError::internal(error.to_string()))?;
         held.into_iter().map(|(id, dir, meta)| self.place(&files, &folder, &id, given, &dir, meta)).collect()
     }
+
+    fn glance(&self, address: &str) -> Option<crate::talk::attach::Glance> {
+        let path = self.file_at(address)?;
+        let name = path.file_name()?.to_string_lossy().to_string();
+        Some(crate::talk::attach::Glance { lines: first_lines(&path, &name), folder: folder_shown(address), name })
+    }
+
+    fn made_in(&self, work: &str, output: Option<&Output>) -> Vec<(String, String)> {
+        let Ok(files) = self.files() else { return Vec::new() };
+        if let Some(output) = output {
+            return made_in_output(files.places(), output);
+        }
+        let Some(folder) = files.places().work(work) else { return Vec::new() };
+        let Ok(entries) = std::fs::read_dir(&folder) else { return Vec::new() };
+        let mut found: Vec<(String, String)> = entries
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            // A card's pictures are copied here too: they are the card's, not things the work made.
+            .filter(|name| !name.starts_with('.') && kind_of(name) != Kind::Picture)
+            .map(|name| (format!("files/{}/{work}/{name}", places::WORKS), name))
+            .collect();
+        found.sort();
+        found
+    }
+
+    fn snapshot(&self, project: &str) -> Option<Snapshot> {
+        let files = self.files().ok()?;
+        snapshot_of(&project_folder(files.places(), project)?)
+    }
+
+    fn output_count(&self, project: &str) -> Option<usize> {
+        let files = self.files().ok()?;
+        let folder = files.places().output(project)?;
+        let entries = std::fs::read_dir(folder).ok()?;
+        Some(
+            entries
+                .filter_map(Result::ok)
+                .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+                .filter(|entry| !entry.file_name().to_string_lossy().starts_with('.'))
+                .count(),
+        )
+    }
+
+    /// As a card's «Сохранить в «Документы»» (client/files.rs, `keep_copy`): the folders' rules, a free name, and
+    /// «Папки» told of the copy.
+    fn keep(&self, principal: &Principal, address: &str, remote: bool) -> Result<String, ApiError> {
+        if principal.role == Some(Role::Guest) {
+            return Err(ApiError::forbidden(crate::tr!("Гость не может сохранять файлы.")));
+        }
+        let zone = if remote { crate::platform::http::Zone::Remote } else { crate::platform::http::Zone::Local };
+        let (saved, name) = super::files::keep_copy(&*self.files()?, principal, zone, address)?;
+        super::files::told_kept(&self.bus, principal, zone, &saved);
+        let shown = places::label(DOCUMENTS).unwrap_or_else(|| DOCUMENTS.to_string());
+        Ok(format!("{shown}/{name}"))
+    }
+}
+
+/// What a project's work made (docs/plans/projects-board.md, decision 10): the files new or changed in the project's
+/// folder from the work's start to its end, in its subfolders too — `output`, where a card's file lands, and wherever
+/// the agent wrote with its own shell (the hand check of 11.12, N34: «коробки.md» in the project's folder itself) —, by
+/// the folder as the work found it (`Output::before`) and as it is now. A work with no start to compare with — begun
+/// before a restart, or in a folder too big to see whole — keeps the earlier rule: the files of `output` written while
+/// it ran.
+fn made_in_output(places: &Places, output: &Output) -> Vec<(String, String)> {
+    let Some(project) = project_folder(places, &output.project) else { return Vec::new() };
+    let prefix = format!("files/project/{}", output.project);
+    let now = output.before.as_ref().and_then(|_| snapshot_of(&project));
+    let mut found: Vec<(String, String)> = match (&output.before, now) {
+        (Some(before), Some(now)) => now
+            .files
+            .into_iter()
+            .filter(|(path, stamp)| before.files.get(path) != Some(stamp))
+            .map(|(path, _)| {
+                let name = path.rsplit('/').next().unwrap_or(&path).to_string();
+                (format!("{prefix}/{path}"), name)
+            })
+            .collect(),
+        _ => written_while(&project.join(places::OUTPUT), output)
+            .into_iter()
+            .map(|name| (format!("{prefix}/{}/{name}", places::OUTPUT), name))
+            .collect(),
+    };
+    found.sort();
+    found
+}
+
+/// A project's folder by its name, `Projects/<name>`; none for a name that is not one folder.
+fn project_folder(places: &Places, project: &str) -> Option<PathBuf> {
+    places.output(project)?.parent().map(Path::to_path_buf)
+}
+
+/// What a project's folder holds now (`TalkFiles::snapshot`): its files as the folder shows them, walked as «найди»
+/// walks it (no hidden entry, no link out of it, within its limits). None when it is too big to see whole; a folder not
+/// made yet holds nothing.
+fn snapshot_of(folder: &Path) -> Option<Snapshot> {
+    let Ok(base) = folder.canonicalize() else { return Some(Snapshot::default()) };
+    let mut files = HashMap::new();
+    let whole = find::each_below(&base, |path, _, meta| {
+        if meta.is_file() {
+            files.insert(path.to_string(), Stamp { size: meta.len(), written: meta.modified().ok() });
+        }
+    });
+    whole.then_some(Snapshot { files })
+}
+
+/// The names of a folder's own files written while a work ran, a second's leeway on each side for the disk's clock.
+fn written_while(folder: &Path, output: &Output) -> Vec<String> {
+    const LEEWAY: u64 = 1000;
+    let Ok(entries) = std::fs::read_dir(folder) else { return Vec::new() };
+    entries
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter(|entry| {
+            let changed = entry.metadata().ok().and_then(|meta| meta.modified().ok());
+            let at =
+                changed.and_then(|at| at.duration_since(SystemTime::UNIX_EPOCH).ok()).map(|at| at.as_millis() as u64);
+            at.is_some_and(|at| at + LEEWAY >= output.from && at <= output.to + LEEWAY)
+        })
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .filter(|name| !name.starts_with('.'))
+        .collect()
+}
+
+/// The home's documents folder, as people read its name.
+const DOCUMENTS: &str = "Documents";
+/// The first lines a file's sheet shows, at most.
+const GLANCE_LINES: usize = 3;
+const GLANCE_LINE: usize = 80;
+
+impl HomeTalkFiles {
+    /// The file at a bus address, when one lies there.
+    fn file_at(&self, address: &str) -> Option<PathBuf> {
+        let files = self.files().ok()?;
+        let parsed = crate::bus::address::Address::parse(address).ok()?;
+        let path = files.places().spot(&parsed)?.path();
+        path.is_file().then_some(path)
+    }
+}
+
+/// A text file's first lines, for its sheet (§8 of docs/plans/landing-chat-tasks.md); none for other files.
+fn first_lines(path: &Path, name: &str) -> Vec<String> {
+    let extension = name.rsplit_once('.').map(|(_, extension)| extension.to_ascii_lowercase()).unwrap_or_default();
+    if !matches!(extension.as_str(), "txt" | "md" | "markdown" | "csv" | "log") {
+        return Vec::new();
+    }
+    let Ok(file) = std::fs::File::open(path) else { return Vec::new() };
+    let mut head = Vec::new();
+    let _ = std::io::Read::read_to_end(&mut std::io::Read::take(file, 4096), &mut head);
+    String::from_utf8_lossy(&head)
+        .lines()
+        .map(|line| line.trim().trim_start_matches('#').trim())
+        .filter(|line| !line.is_empty())
+        .take(GLANCE_LINES)
+        .map(|line| line.chars().take(GLANCE_LINE).collect())
+        .collect()
+}
+
+/// A file's folder as people read it: «Works/dw-1a2b3c4d», «Agent», «Projects/Ремонт».
+fn folder_shown(address: &str) -> String {
+    let rest = address.strip_prefix("files/").unwrap_or(address);
+    let folder = rest.rsplit_once('/').map(|(folder, _)| folder).unwrap_or_default();
+    match folder.split_once('/') {
+        Some(("home", rest)) => rest.to_string(),
+        Some(("project", rest)) => format!("{PROJECTS}/{rest}"),
+        Some(("work", rest)) => format!("Works/{rest}"),
+        _ => folder.to_string(),
+    }
 }
 
 /// The folder a chat's files go to: a project's `Projects/<name>`, the general chat's `Chat`.
@@ -481,6 +649,91 @@ async fn preview(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A file a work made (docs/plans/landing-chat-tasks.md §8): its sheet's look, the files new in the work's folder
+    /// (not a card's pictures), and «Сохранить в Документы» as a copy under a free name.
+    #[test]
+    fn a_works_file_is_glanced_found_and_kept_in_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bus, _) = crate::bus::tests::bus();
+        let places = Places::new(&dir.path().join("data"), &dir.path().join("content"), false);
+        let files = Arc::new(crate::bus::providers::files::Files::new(places.clone(), Arc::new(|_| 64)));
+        bus.set_files(files);
+        let talk = HomeTalkFiles::new(bus, Arc::new(|| false));
+        let work = places.work("dw-1a2b3c4d").unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(work.join("созвон.md"), "# Созвон 10 декабря\n\nСроки сдвигаем на пятницу\nМакеты к среде\nЕщё")
+            .unwrap();
+        std::fs::write(work.join("постер.jpg"), [0xff, 0xd8]).unwrap();
+        let address = "files/work/dw-1a2b3c4d/созвон.md";
+        assert_eq!(talk.made_in("dw-1a2b3c4d", None), [(address.to_string(), "созвон.md".to_string())]);
+        let glance = talk.glance(address).unwrap();
+        assert_eq!((glance.name.as_str(), glance.folder.as_str()), ("созвон.md", "Works/dw-1a2b3c4d"));
+        assert_eq!(glance.lines, ["Созвон 10 декабря", "Сроки сдвигаем на пятницу", "Макеты к среде"]);
+        assert!(talk.glance("files/work/dw-1a2b3c4d/нет.md").is_none());
+
+        let owner = crate::core::identity::principal::user_principal("u-1", "Аня", Role::Admin, None);
+        assert_eq!(talk.keep(&owner, address, false).unwrap(), "Документы/созвон.md");
+        assert_eq!(talk.keep(&owner, address, false).unwrap(), "Документы/созвон (2).md", "a taken name gets a number");
+        let kept = std::fs::read_to_string(places.home.join("Documents/созвон.md")).unwrap();
+        assert!(kept.starts_with("# Созвон"));
+        let guest = crate::core::identity::principal::user_principal("u-2", "Гость", Role::Guest, None);
+        assert!(talk.keep(&guest, address, false).is_err());
+    }
+
+    /// The hand check of 11.12, N34, again: what a project's work made is a record, not a guess from the clock. The
+    /// project's folder as the work found it is compared with the folder at its end: a new file in a subfolder and a
+    /// file changed while it ran are the work's, `output`'s too; a file there before and left alone is not, though it
+    /// was written a moment before the start; a hidden one is not. A work with no start to compare with (a restart
+    /// since) keeps the earlier rule: `output` alone, by the time its files were written.
+    #[test]
+    fn a_projects_work_made_what_is_new_or_changed_in_its_folder_since_its_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let (bus, _) = crate::bus::tests::bus();
+        let places = Places::new(&dir.path().join("data"), &dir.path().join("content"), false);
+        let files = Arc::new(crate::bus::providers::files::Files::new(places.clone(), Arc::new(|_| 64)));
+        bus.set_files(files);
+        let talk = HomeTalkFiles::new(bus, Arc::new(|| false));
+        assert_eq!(talk.snapshot("Новый проект"), Some(Snapshot::default()), "a folder not made yet holds nothing");
+        let output = places.output("Проверка доски").unwrap();
+        let project = output.parent().unwrap().to_path_buf();
+        std::fs::create_dir_all(&output).unwrap();
+        std::fs::create_dir_all(project.join("черновики")).unwrap();
+        let old = project.join("Уборка перед сдачей.md");
+        std::fs::write(&old, "старое").unwrap();
+        let long_ago = SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&old).unwrap().set_modified(long_ago).unwrap();
+        std::fs::write(project.join("план.md"), "# План").unwrap();
+        std::fs::write(project.join("смета.csv"), "a;b").unwrap();
+        let before = talk.snapshot("Проверка доски").expect("the folder seen whole");
+        assert_eq!(before.files.len(), 3, "{before:?}");
+
+        let from = crate::utils::time::now_ms();
+        std::fs::write(project.join("черновики/коробки.md"), "# Коробки").unwrap();
+        std::fs::write(output.join("постер.png"), [0x89]).unwrap();
+        std::fs::write(project.join("смета.csv"), "a;b;c").unwrap();
+        std::fs::write(project.join(".DS_Store"), "").unwrap();
+        std::fs::create_dir_all(project.join(".git")).unwrap();
+        std::fs::write(project.join(".git/HEAD"), "ref: main").unwrap();
+        let ran =
+            Output {
+                project: "Проверка доски".into(), from, to: crate::utils::time::now_ms(), before: Some(before)
+            };
+        let made = |path: &str| {
+            let name = path.rsplit('/').next().unwrap().to_string();
+            (format!("files/project/Проверка доски/{path}"), name)
+        };
+        assert_eq!(
+            talk.made_in("dw-1a2b3c4d", Some(&ran)),
+            [made("output/постер.png"), made("смета.csv"), made("черновики/коробки.md")]
+        );
+        // The results open the file where it lies, in its subfolder.
+        let glance = talk.glance("files/project/Проверка доски/черновики/коробки.md").unwrap();
+        assert_eq!((glance.name.as_str(), glance.lines.as_slice()), ("коробки.md", ["Коробки".to_string()].as_slice()));
+
+        let restarted = Output { before: None, ..ran };
+        assert_eq!(talk.made_in("dw-1a2b3c4d", Some(&restarted)), [made("output/постер.png")]);
+    }
 
     #[test]
     fn a_taken_name_gets_its_number_before_the_extension() {

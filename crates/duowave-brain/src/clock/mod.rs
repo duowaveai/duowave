@@ -157,6 +157,12 @@ impl Timer {
         })
     }
 
+    /// The work it was set for (docs/plans/projects-board.md, §9): an agent's timer set in a task names it in its
+    /// data. That task's rule line is the timer, and the task stays on the board while it is on.
+    pub fn work(&self) -> Option<&str> {
+        self.data.get("work").and_then(Value::as_str).filter(|work| !work.is_empty())
+    }
+
     /// The thread its runs write to: the key's, or the one its data names.
     pub fn thread(&self) -> Option<String> {
         self.data
@@ -243,6 +249,9 @@ pub type TimerNote = Arc<dyn Fn(&Timer, &str) + Send + Sync>;
 /// The step a watch's day reached in its budget («Слежка», router/budgets.rs): `cheaper` — its runs go on a cheaper
 /// model, `ask` or `stop` — it pauses till tomorrow. None: below the first step, or no budget known.
 pub type WatchSpend = Arc<dyn Fn(&Timer) -> Option<Act> + Send + Sync>;
+/// A timer was set, switched on or off, changed or removed: the screens showing it read it again (a project's rhythm
+/// on the board, the hand check of 11.12: «Каждый день в 08:00» came only after a reload).
+pub type TimerChanged = Arc<dyn Fn(&Timer) + Send + Sync>;
 
 /// Asks the clock for its next tick now.
 pub type Nudge = Arc<dyn Fn() + Send + Sync>;
@@ -268,6 +277,7 @@ pub struct Clock {
     zone: Arc<dyn Fn() -> Tz + Send + Sync>,
     note: RwLock<Option<TimerNote>>,
     spend: RwLock<Option<WatchSpend>>,
+    changed: RwLock<Option<TimerChanged>>,
     /// Only the centre ticks: a helper that only helps a station does not, or timers would run twice.
     leads: Arc<dyn Fn() -> bool + Send + Sync>,
     ticking: AtomicBool,
@@ -294,6 +304,7 @@ impl Clock {
             zone,
             note: RwLock::new(None),
             spend: RwLock::new(None),
+            changed: RwLock::new(None),
             leads,
             ticking: AtomicBool::new(false),
             cancel: CancellationToken::new(),
@@ -329,6 +340,19 @@ impl Clock {
 
     pub fn set_spend(&self, spend: WatchSpend) {
         *self.spend.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(spend);
+    }
+
+    /// Who hears of every timer set, switched, changed or removed: one place, whichever way it came (a tool, a route,
+    /// a rider's rules).
+    pub fn set_changed(&self, changed: TimerChanged) {
+        *self.changed.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(changed);
+    }
+
+    fn told(&self, timer: &Timer) {
+        let changed = self.changed.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
+        if let Some(changed) = changed {
+            changed(timer);
+        }
     }
 
     pub fn zone(&self) -> Tz {
@@ -393,7 +417,9 @@ impl Clock {
             })
             .map_err(|error| error.to_string())?;
         tracing::info!(target: "clock", "{} set a {} timer {id} for {}", timer.owner, timer.kind.as_str(), timer.key);
-        self.get(&id).ok_or_else(|| "the timer just set is not there".to_string())
+        let set = self.get(&id).ok_or_else(|| "the timer just set is not there".to_string())?;
+        self.told(&set);
+        Ok(set)
     }
 
     /// A timer.
@@ -421,16 +447,7 @@ impl Clock {
     }
 
     fn select(&self, filter: &str, values: &[&str]) -> Vec<Timer> {
-        self.db
-            .with(|c| {
-                let mut statement = c.prepare(&format!(
-                    "SELECT {COLUMNS} FROM agent_timers WHERE {filter}
-                     ORDER BY enabled DESC, next_at IS NULL, next_at, created_at"
-                ))?;
-                let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), Timer::of)?.collect();
-                rows
-            })
-            .unwrap_or_default()
+        select(&self.db, filter, values)
     }
 
     /// Turns a timer on or off. Turned on again, its next time is counted from now and its failures are forgotten.
@@ -447,7 +464,9 @@ impl Clock {
                 )
             })
             .map_err(|error| error.to_string())?;
-        self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))
+        let switched = self.get(id).ok_or_else(|| crate::tr!("Такого таймера нет."))?;
+        self.told(&switched);
+        Ok(switched)
     }
 
     /// «Выключить», «Включить» in «Расписание»: a row of a source with rules of its own goes through it.
@@ -478,7 +497,13 @@ impl Clock {
 
     /// Removes a timer.
     pub fn remove(&self, id: &str) -> bool {
-        self.db.with(|c| c.execute("DELETE FROM agent_timers WHERE id = ?1", params![id])).unwrap_or(0) > 0
+        let timer = self.get(id);
+        let removed =
+            self.db.with(|c| c.execute("DELETE FROM agent_timers WHERE id = ?1", params![id])).unwrap_or(0) > 0;
+        if let Some(timer) = timer.filter(|_| removed) {
+            self.told(&timer);
+        }
+        removed
     }
 
     /// Changes a timer's data and task: an app's job kept in its row.
@@ -489,6 +514,9 @@ impl Clock {
                 params![id, data.to_string(), now_ms() as i64],
             )
         });
+        if let Some(timer) = self.get(id) {
+            self.told(&timer);
+        }
     }
 
     /// The loop: a tick now, then every 15 s or when nudged, until the gateway closes. The riders tick with it, each
@@ -529,7 +557,13 @@ impl Clock {
             &[&now.to_string()],
         );
         let mut written = 0;
+        // A paused project's timers are held (docs/plans/projects-board.md, §6).
+        let paused = crate::talk::threads::paused_projects(&self.db);
         for timer in due {
+            if timer.thread().is_some_and(|thread| paused.contains(&thread)) {
+                self.held(&timer, now);
+                continue;
+            }
             if self.come(&timer, now) {
                 written += 1;
             }
@@ -558,6 +592,15 @@ impl Clock {
         } else {
             let last = self.get(id).and_then(|timer| timer.last).unwrap_or_default();
             Err(if last.is_empty() { crate::tr!("Не запустилось.") } else { last })
+        }
+    }
+
+    /// A due timer of a paused project: a rhythm moves to its next time, with «Пропущено: проект на паузе.»; a once
+    /// waits, its time kept at now, so «Продолжить» runs it at once and never as given up.
+    fn held(&self, timer: &Timer, now: u64) {
+        match self.next_of(timer, now) {
+            Some(next) => self.moved(timer, Some(next), true, Some(crate::tr!("Пропущено: проект на паузе.")), None),
+            None => self.moved(timer, Some(now), true, Some(crate::tr!("Ждёт: проект на паузе.")), None),
         }
     }
 
@@ -652,6 +695,12 @@ impl Clock {
                 params![timer.id, next.map(|at| at as i64), enabled as i64, last, runs, now],
             )
         });
+        // Its next time moves at every run; only its turning off is something the screens show.
+        if enabled != timer.enabled {
+            if let Some(timer) = self.get(&timer.id) {
+                self.told(&timer);
+            }
+        }
     }
 
     /// A run ended: its summary is the timer's `last`. Five failures in a row turn it off, with a line to the person.
@@ -943,6 +992,34 @@ pub fn local_time(at: u64, zone: Tz) -> Option<String> {
     zone.timestamp_millis_opt(at as i64).single().map(|time| time.format("%Y-%m-%d %H:%M").to_string())
 }
 
+/// Every timer of the home, read where the clock is not at hand (the board, docs/plans/projects-board.md, §9): the
+/// soonest first, the switched-off ones last.
+pub fn all_of(db: &Db) -> Vec<Timer> {
+    select(db, "1 = 1", &[])
+}
+
+fn select(db: &Db, filter: &str, values: &[&str]) -> Vec<Timer> {
+    db.with(|c| {
+        let mut statement = c.prepare(&format!(
+            "SELECT {COLUMNS} FROM agent_timers WHERE {filter}
+             ORDER BY enabled DESC, next_at IS NULL, next_at, created_at"
+        ))?;
+        let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), Timer::of)?.collect();
+        rows
+    })
+    .unwrap_or_default()
+}
+
+/// A rhythm as a title says it, from a capital letter: «Каждый день в 8:00» under a project's title (§9).
+pub fn rhythm_title(rhythm: Option<&When>) -> String {
+    let words = rhythm_words(rhythm);
+    let mut letters = words.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => words,
+    }
+}
+
 /// A rhythm in words.
 pub fn rhythm_words(rhythm: Option<&When>) -> String {
     match rhythm {
@@ -996,6 +1073,26 @@ mod tests {
         chrono::DateTime::parse_from_rfc3339(text).unwrap().timestamp_millis() as u64
     }
 
+    /// The hand check of 11.12: a project's «Каждый день в 08:00» showed only after a reload. Every timer set, switched
+    /// or removed is heard, with its conversation.
+    #[test]
+    fn every_change_of_a_timer_is_heard_with_its_conversation() {
+        let db = Arc::new(Db::memory());
+        let inbox = Inbox::new(db.clone(), false);
+        let clock = Clock::new(db, inbox, Arc::new(|| "Europe/Moscow".parse().unwrap()), Arc::new(|| true));
+        let heard = Arc::new(std::sync::Mutex::new(Vec::<(String, Option<String>)>::new()));
+        let into = heard.clone();
+        clock.set_changed(Arc::new(move |timer: &Timer| into.lock().unwrap().push((timer.id.clone(), timer.thread()))));
+        let mut new = NewTimer::once("u-1", "thread-t1", now_ms() + 60_000, "Спроси, как прошла встреча");
+        new.data = serde_json::json!({ "thread": "t1" });
+        let timer = clock.set(new).unwrap();
+        clock.switch(&timer.id, false).unwrap();
+        assert!(clock.remove(&timer.id));
+        assert!(!clock.remove(&timer.id), "nothing left to remove, nothing heard");
+        let heard = heard.lock().unwrap().clone();
+        assert_eq!(heard, vec![(timer.id.clone(), Some("t1".to_string())); 3], "set, switched off, removed");
+    }
+
     #[test]
     fn a_follow_up_writes_one_event_at_its_time_and_goes_once_it_ran() {
         let (clock, inbox) = clock();
@@ -1027,6 +1124,36 @@ mod tests {
         assert_eq!(clock.tick(at("2026-12-04T14:10:00+03:00")), 1);
         assert_eq!(clock.get(&watch.id).unwrap().next_at, Some(at("2026-12-04T15:00:00+03:00")));
         assert_eq!(inbox.list(None, 10).len(), 1);
+    }
+
+    /// A paused project's timers are held (docs/plans/projects-board.md, §6): a watch moves to its next time with no
+    /// event, a once waits with its time at now; after «Продолжить» the once runs at the next tick.
+    #[test]
+    fn a_paused_project_holds_its_timers() {
+        let (clock, inbox) = clock();
+        let now = at("2026-12-04T10:20:00+03:00");
+        clock
+            .db
+            .with(|c| {
+                c.execute(
+                    "INSERT INTO talk_threads (id, kind, owner, title, created_at, updated_at, paused_at)
+                     VALUES ('t1', 'project', 'p1', 'Отпуск', 0, 0, 1)",
+                    [],
+                )
+            })
+            .unwrap();
+        let every = When::Every { minutes: 60, from: "08:00".into(), to: "22:00".into() };
+        let watch = clock
+            .set_at(NewTimer::every("person-p1", "thread-t1", TimerKind::Watch, every, "Цена билета"), now)
+            .unwrap();
+        let once = clock.set_at(NewTimer::once("thinking", "thread-t1", now + 60_000, "Спроси"), now).unwrap();
+        let later = at("2026-12-04T13:10:00+03:00");
+        assert_eq!(clock.tick(later), 0, "nothing runs while the project is paused");
+        assert_eq!(clock.get(&watch.id).unwrap().next_at, Some(at("2026-12-04T14:00:00+03:00")));
+        assert_eq!(clock.get(&once.id).unwrap().next_at, Some(later), "the once waits at now");
+        assert!(inbox.list(Some("thread-t1"), 10).is_empty());
+        clock.db.with(|c| c.execute("UPDATE talk_threads SET paused_at = NULL WHERE id = 't1'", [])).unwrap();
+        assert_eq!(clock.tick(later + 30_000), 1, "after «Продолжить» the once runs, not given up");
     }
 
     /// «Запустить сейчас»: a watch runs at once and its next run counts from now; a once is used up; one that is off

@@ -2,10 +2,17 @@
 //! said `card` or Thinking finds what it says is better seen than heard.
 //!
 //! - **The format** is the agents' format 1 (`agent_cards.rs`) without what needs a task: no `task`, no pictures, no
-//!   file, no buttons. Code turns it into card parts (`bus/cards.rs`); no model lays a card out.
+//!   file, no buttons. Code turns it into card parts (`bus/cards.rs`). Or the kit's parts themselves (format 2,
+//!   `parts`), checked by the same code as an app's card; the description names each part with its words from
+//!   `PARTS`. A part the kit lacks is refused and written as `kit.missing`.
 //! - **Where it goes:** a line under the answer of the request the call ran in, in that request's chat
 //!   (`Chat::note_view`): `{kind: "result", title?, parts, text?}`. Nothing is installed, nothing is kept elsewhere.
 //! - **The answer** is words for the model (not spoken): it says in a sentence what the card shows.
+//! - **A card not shown** is a refusal (`ModelWords`: the turn's receipt is `refused`, stage 6 of
+//!   docs/plans/agent-first-decisions.md), and its words say why and what the model can do instead (the re-check of
+//!   11.12, N47: refused «no «buttons» here» twice with no reason, the face told the person «пульт не даёт мне
+//!   обработать нажатие»). This card cannot ask: buttons answer a work. A choice is asked in words, which come back
+//!   to the face, or the whole task goes to an agent's work (`work_start`), whose card can ask with buttons.
 
 use std::sync::{Arc, Weak};
 
@@ -16,7 +23,7 @@ use serde_json::{json, Map, Value};
 use super::agent_cards;
 use crate::core::identity::permissions::use_of;
 use crate::dialog::connectors::{
-    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ToolContext, ToolContribution, ToolRun,
+    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ModelWords, ToolContext, ToolContribution, ToolRun,
 };
 use crate::dialog::llm::LlmTool;
 use crate::skills::capabilities::CapabilityName;
@@ -25,12 +32,17 @@ use crate::talk::{Activator, Origin, TalkLayer};
 /// The tool's name.
 pub const SHOW_CARD: &str = "show_card";
 /// The chat line's kind.
-pub const RESULT: &str = "result";
+pub const RESULT: &str = crate::talk::chat::RESULT;
 /// The fields Thinking's card may not have: they need a task (pictures and files are taken into a work's folder,
 /// buttons reply to a task).
 const NOT_HERE: &[&str] = &["task", "file", "buttons"];
 /// The fields of an item it may not have.
 const ITEM_NOT_HERE: &[&str] = &["picture", "button"];
+/// Why what needs a task is not here, and what to do instead: nothing failed, this card is a look and cannot ask.
+pub const NEEDS_A_WORK: &str = "This card is a one-time look under your answer: it cannot ask. Buttons, pictures and \
+files belong to a work's card, and this turn has no work; nothing is broken. To let the person choose, show the \
+options (here, without buttons, or in words) and ask in words: their answer comes back to you. A task with a choice \
+in the middle that should be asked with buttons goes whole to the agent with work_start: its work's card can ask.";
 
 pub struct ThinkingCardConnector {
     talk: Weak<TalkLayer>,
@@ -42,17 +54,32 @@ impl ThinkingCardConnector {
     }
 }
 
+/// The kit's parts format 2 may name here, with their words from `PARTS`: not the ones that need a task or a folder.
+pub fn parts_named() -> String {
+    const NOT_IN_FORMAT_2: &[&str] = &["picture", "model3d", "file", "items", "feed", "buttons", "input", "canvas"];
+    crate::bus::cards::PARTS
+        .iter()
+        .filter(|(name, _)| !NOT_IN_FORMAT_2.contains(name))
+        .map(|(name, words)| format!("{name} — {}", words.split(':').next().unwrap_or(words).trim()))
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 fn tool() -> LlmTool {
     let text = |description: &str| json!({ "type": "string", "description": description });
     LlmTool {
         name: SHOW_CARD.into(),
-        description: "Show the person a one-time look in the chat: a card under your answer. Use it when what you \
-found is better seen than heard (things with prices or ratings, a few numbers, a trend), or when you were told to \
-answer with show_card. Nothing is made or installed. Then answer in one or two sentences; do not read the card out. \
-Example: {\"title\": \"Курс за неделю\", \"say\": \"Курс вырос на два процента.\", \"numbers\": [{\"label\": \"Сейчас\", \
-\"value\": \"92,40 ₽\", \"change\": {\"text\": \"+2% за неделю\", \"tone\": \"up\"}}], \"trend\": {\"points\": [90.1, \
-90.8, 91.5, 92.4]}}"
-            .into(),
+        description: format!(
+            "Show the person a one-time look in the chat: a card under your answer. Use it when what you found is \
+better seen than heard (things with prices or ratings, a few numbers, a trend), or when you were told to answer with \
+show_card. Nothing is made or installed, and it cannot ask: no buttons (a choice is asked in words). Then answer in \
+one or two sentences; do not read the card out. Example: \
+{{\"title\": \"Курс за неделю\", \"say\": \"Курс вырос на два процента.\", \"numbers\": [{{\"label\": \"Сейчас\", \"value\": \
+\"92,40 ₽\", \"change\": {{\"text\": \"+2% за неделю\", \"tone\": \"up\"}}}}], \"trend\": {{\"points\": [90.1, 90.8, 91.5, \
+92.4]}}}}. Or give the kit's parts in `parts` (format 2), e.g. {{\"parts\": {{\"big\": \"+7°\", \"cap\": \"Москва, ясно\", \
+\"tiles\": [{{\"label\": \"Чт\", \"value\": \"+9°\"}}]}}}}. The parts: {}.",
+            parts_named()
+        ),
         parameters: json!({ "type": "object", "additionalProperties": false, "properties": {
             "say": text("The card's words, one or two sentences."),
             "title": text("The card's title, up to 120 characters."),
@@ -71,7 +98,9 @@ Example: {\"title\": \"Курс за неделю\", \"say\": \"Курс выр�
                         "tone": { "type": "string", "enum": ["up", "down", "flat"] } } } } } },
             "trend": { "type": "object", "description": "Up to 60 points, labels optional.", "properties": {
                 "points": { "type": "array", "items": { "type": "number" } },
-                "labels": { "type": "array", "items": { "type": "string" } } } } } }),
+                "labels": { "type": "array", "items": { "type": "string" } } } },
+            "parts": { "type": "object", "description": "The kit's parts themselves (format 2), as the description \
+names them." } } }),
     }
 }
 
@@ -108,6 +137,9 @@ pub fn card_of(args: &Map<String, Value>) -> Result<Value, String> {
         return Err("The card is over 32 KB: make it shorter.".into());
     }
     let mut problems = not_here(args);
+    if !problems.is_empty() {
+        problems.push(NEEDS_A_WORK.to_string());
+    }
     let shaped = match agent_cards::shape(args, false) {
         Ok(shaped) if problems.is_empty() => shaped,
         Ok(_) => return Err(problems.join("\n")),
@@ -135,6 +167,12 @@ pub fn card_of(args: &Map<String, Value>) -> Result<Value, String> {
     Ok(card)
 }
 
+/// A card not shown, as the model reads it: a refusal, not a failure — its receipt is `refused`, and its words say
+/// what to mend or do instead.
+fn refused(problems: &str) -> ModelWords {
+    ModelWords(format!("The card was not shown:\n{problems}\nMend it and call again, or do as these words say."))
+}
+
 fn run(talk: &Weak<TalkLayer>) -> ToolRun {
     let talk = talk.clone();
     Arc::new(move |args: Map<String, Value>, context: ToolContext| -> BoxFuture<'static, anyhow::Result<String>> {
@@ -142,7 +180,13 @@ fn run(talk: &Weak<TalkLayer>) -> ToolRun {
         async move {
             let card = match card_of(&args) {
                 Ok(card) => card,
-                Err(problems) => return Ok(format!("The card was not shown:\n{problems}\nMend it and call again.")),
+                Err(problems) => {
+                    let missing = agent_cards::missing_parts(&args);
+                    if let Some(db) = talk.upgrade().and_then(|talk| talk.works().db().cloned()) {
+                        agent_cards::note_missing(&db, &missing, "thinking", None);
+                    }
+                    return Err(refused(&problems).into());
+                }
             };
             let chat = talk
                 .upgrade()
@@ -186,6 +230,7 @@ impl Connector for ThinkingCardConnector {
             return Vec::new();
         }
         vec![ToolContribution {
+            line: None,
             app: None,
             tool: tool(),
             permission: use_of(CapabilityName::Chat),
@@ -233,6 +278,18 @@ mod tests {
         for named in ["«task»", "«buttons»", "items[0]: no «picture»", "items[0]: no «button»"] {
             assert!(refused.contains(named), "{refused}");
         }
+        // The re-check of 11.12, N47: the words say why and what to do instead — nothing is broken, a choice is asked
+        // in words, a task with a choice in the middle goes to work_start —, and the model reads them as a refusal.
+        assert!(refused.contains(NEEDS_A_WORK), "{refused}");
+        for way in ["it cannot ask", "nothing is broken", "ask in words", "work_start"] {
+            assert!(NEEDS_A_WORK.contains(way), "{way}");
+        }
+        let error: anyhow::Error = super::refused(&refused).into();
+        let words = error.downcast_ref::<ModelWords>().expect("a refusal: the turn's receipt is `refused`");
+        assert!(
+            words.0.contains(NEEDS_A_WORK) && words.0.ends_with("Mend it and call again, or do as these words say.")
+        );
+        assert!(tool().description.contains("it cannot ask: no buttons (a choice is asked in words)"));
         assert!(card_of(&args(json!({"say": "только слова"}))).is_err(), "a card shows something");
     }
 }

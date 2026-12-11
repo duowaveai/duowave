@@ -101,34 +101,45 @@ impl Finder {
 
 fn walk(base: &Path) -> Walk {
     let mut entries = Vec::new();
+    let partial = !each_below(base, |path, name, meta| {
+        entries.push(Entry { path: path.to_string(), name: name.to_string(), folder: meta.is_dir() });
+    });
+    Walk { entries, partial, made: Instant::now() }
+}
+
+/// Every entry below `base` (its own place, `path::root`) that the folder shows — no hidden one, no link out of it
+/// (`path::shown`) — as «найди» walks it: up to `DEPTH` levels, `MOST` entries and `WALK_FOR`. Each with its path below
+/// `base` (parts joined by `/`), its name and what it is, a link's own target's. Whether the walk saw every entry.
+pub fn each_below(base: &Path, mut each: impl FnMut(&str, &str, &std::fs::Metadata)) -> bool {
     let began = Instant::now();
-    let mut partial = false;
+    let mut seen = 0;
+    let mut whole = true;
     let mut queue: Vec<(PathBuf, String, usize)> = vec![(base.to_path_buf(), String::new(), 0)];
     while let Some((dir, prefix, depth)) = queue.pop() {
         let Ok(read) = std::fs::read_dir(&dir) else { continue };
         for item in read.flatten() {
-            if entries.len() >= MOST || began.elapsed() > WALK_FOR {
-                partial = true;
-                return Walk { entries, partial, made: Instant::now() };
+            if seen >= MOST || began.elapsed() > WALK_FOR {
+                return false;
             }
             let full = item.path();
             if !path::shown(base, &full) {
                 continue;
             }
+            let Ok(meta) = std::fs::metadata(&full) else { continue };
             let name = item.file_name().to_string_lossy().to_string();
-            let folder = std::fs::metadata(&full).is_ok_and(|meta| meta.is_dir());
             let relative = if prefix.is_empty() { name.clone() } else { format!("{prefix}/{name}") };
-            if folder {
+            if meta.is_dir() {
                 if depth + 1 < DEPTH {
                     queue.push((full, relative.clone(), depth + 1));
                 } else {
-                    partial = true;
+                    whole = false;
                 }
             }
-            entries.push(Entry { path: relative, name, folder });
+            seen += 1;
+            each(&relative, &name, &meta);
         }
     }
-    Walk { entries, partial, made: Instant::now() }
+    whole
 }
 
 #[cfg(test)]

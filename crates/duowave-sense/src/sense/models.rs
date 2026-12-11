@@ -10,7 +10,9 @@
 //!   next one gets what is left. Nobody sure in time: no pick, and the caller does what it does with no model.
 //! - **How sure.** A model step's pick stands when it is one of the options and its `p` reaches the threshold of the
 //!   phrase's language. Thresholds fitted on English do not hold for Russian (r3, XDecideBench), so each language has
-//!   its own. Russian is set first; the others are stricter until the journal's numbers for them fit their own.
+//!   its own. Russian is set first; the others are stricter until the journal's numbers for them fit their own. A
+//!   step may say its own (`ModelStep::threshold`): the gateway's steps read the one the night tuned from what people
+//!   corrected (stage 7 of docs/plans/agent-first-decisions.md), at each question.
 //! - **Shadow.** A step in shadow answers beside the active ones and only writes to the journal: how a second model is
 //!   tried beside the one in use. No step starts in shadow (D7, D8).
 //! - **The audio side never waits.** Its kinds keep the synchronous `ask`, which never asks a model step.
@@ -52,6 +54,11 @@ pub trait ModelStep: Send + Sync {
     fn mode(&self, kind: Kind) -> Mode;
     /// Its answer. None: it passes (no model chosen, no connection, an answer it could not read).
     async fn ask(&self, question: &Question) -> Option<Answer>;
+    /// How sure its pick must be to stand, for a language (a base code): the code's own unless the step says another.
+    /// Read at each question.
+    fn threshold(&self, lang: &str) -> f32 {
+        threshold(self.by(), lang)
+    }
 }
 
 /// The deadline of a question that names none.
@@ -75,11 +82,12 @@ pub fn threshold(by: By, lang: &str) -> f32 {
     }
 }
 
-/// A model step's answer stands: a pick among the question's options, sure enough for its language.
-pub fn stands(answer: &Answer, question: &Question, lang: &str) -> bool {
+/// A model step's answer stands: a pick among the question's options, sure enough for the step's threshold of the
+/// language (`bar`).
+pub fn stands(answer: &Answer, question: &Question, bar: f32) -> bool {
     let Some(pick) = &answer.pick else { return false };
     let choices = question.choices();
-    (choices.is_empty() || choices.contains(pick)) && answer.sureness().unwrap_or(0.0) >= threshold(answer.by, lang)
+    (choices.is_empty() || choices.contains(pick)) && answer.sureness().unwrap_or(0.0) >= bar
 }
 
 /// What the cascade did, for the log and for an answer with no pick.
@@ -122,17 +130,20 @@ impl Sense {
         };
         let mut answer = words.filter(|words| words.pick.is_some());
         if answer.is_none() {
-            for step in &active {
+            for (at, step) in active.iter().enumerate() {
                 trail.asked = step.by();
                 let left = deadline.saturating_sub(started.elapsed());
                 if left.is_zero() {
                     trail.late.push(step.by());
                     continue;
                 }
-                match tokio::time::timeout(left, step.ask(question)).await {
+                // A step with another after it gets half of what is left: a model that does not answer (a Mac
+                // asleep, a Турбо away) leaves the next one time to.
+                let given = if at + 1 < active.len() { left / 2 } else { left };
+                match tokio::time::timeout(given, step.ask(question)).await {
                     Ok(Some(mut found)) => {
                         found.by = step.by();
-                        if stands(&found, question, &lang) {
+                        if stands(&found, question, step.threshold(&lang)) {
                             answer = Some(found);
                             break;
                         }
@@ -185,7 +196,7 @@ fn beside(step: Arc<dyn ModelStep>, question: Question, lang: String, deadline: 
             Some("late")
         } else if found.is_none() {
             Some("passed")
-        } else if !stands(&answer, &question, &lang) {
+        } else if !stands(&answer, &question, step.threshold(&lang)) {
             Some("unsure")
         } else {
             None
@@ -210,10 +221,20 @@ mod tests {
         p: f32,
         delay_ms: u64,
         asked: AtomicUsize,
+        /// Its own threshold, when it says one (a tuned one).
+        bar: std::sync::Mutex<Option<f32>>,
     }
 
     fn fake(by: By, modes: &[(Kind, Mode)], pick: &'static str, p: f32, delay_ms: u64) -> Arc<Fake> {
-        Arc::new(Fake { by, modes: modes.to_vec(), pick, p, delay_ms, asked: AtomicUsize::new(0) })
+        Arc::new(Fake {
+            by,
+            modes: modes.to_vec(),
+            pick,
+            p,
+            delay_ms,
+            asked: AtomicUsize::new(0),
+            bar: std::sync::Mutex::new(None),
+        })
     }
 
     #[async_trait]
@@ -231,51 +252,54 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
             Some(Answer { pick: Some(self.pick.into()), p: vec![(self.pick.into(), self.p)], ..Answer::default() })
         }
+
+        fn threshold(&self, lang: &str) -> f32 {
+            self.bar.lock().unwrap().unwrap_or_else(|| threshold(self.by, lang))
+        }
     }
 
     impl Fake {
         fn asked(&self) -> usize {
             self.asked.load(Ordering::SeqCst)
         }
+
+        fn set_bar(&self, bar: Option<f32>) {
+            *self.bar.lock().unwrap() = bar;
+        }
     }
 
-    /// The words of «Распределитель» in a test: «который час» is the hands', the rest they do not know.
-    struct RouteWords;
+    /// Words of `agent` in a test: «который час» is the face's, the rest they do not know.
+    struct AgentWords;
 
-    impl Step for RouteWords {
+    impl Step for AgentWords {
         fn by(&self) -> By {
             By::Words
         }
 
         fn ask(&self, question: &Question) -> Option<Answer> {
-            (question.kind == Kind::Route).then(|| {
-                let pick = question.text.contains("час").then(|| "hands".to_string());
+            (question.kind == Kind::Agent).then(|| {
+                let pick = question.text.contains("час").then(|| "self".to_string());
                 Answer { p: pick.iter().map(|pick| (pick.clone(), 1.0)).collect(), pick, ..Answer::default() }
             })
         }
     }
 
     fn route(text: &str, lang: &str) -> Question {
-        Question {
-            lang: Some(lang.into()),
-            options: ["hands", "thinking", "agent"].map(String::from).to_vec(),
-            about: Some("batch-1".into()),
-            ..Question::new(Kind::Route, text)
-        }
+        Question { lang: Some(lang.into()), about: Some("batch-1".into()), ..Question::new(Kind::Agent, text) }
     }
 
     fn sense(models: Vec<Arc<dyn ModelStep>>) -> Sense {
-        Sense::new(vec![Box::new(RouteWords), Box::new(WordsStep)]).with_models(models)
+        Sense::new(vec![Box::new(AgentWords), Box::new(WordsStep)]).with_models(models)
     }
 
-    const ON: &[(Kind, Mode)] = &[(Kind::Route, Mode::On), (Kind::Speak, Mode::On)];
+    const ON: &[(Kind, Mode)] = &[(Kind::Agent, Mode::On), (Kind::Speak, Mode::On)];
 
     #[tokio::test]
-    async fn a_route_or_speak_question_is_answered_by_words_or_by_the_seat_within_its_deadline() {
+    async fn an_agent_or_speak_question_is_answered_by_words_or_by_the_seat_within_its_deadline() {
         let seat = fake(By::Model, ON, "agent", 0.9, 5);
         let with_seat = sense(vec![seat.clone()]);
         let answer = with_seat.ask_async(&route("который час", "ru")).await;
-        assert_eq!((answer.pick.as_deref(), answer.by), (Some("hands"), By::Words));
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("self"), By::Words));
         assert_eq!(seat.asked(), 0, "what the words know stands: the model is not asked");
         let answer = with_seat.ask_async(&route("найди билеты подешевле", "ru")).await;
         assert_eq!((answer.pick.as_deref(), answer.by), (Some("agent"), By::Model));
@@ -301,7 +325,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_small_model_goes_first_and_the_seat_only_when_it_is_not_sure_by_the_language_s_threshold() {
-        let seat = fake(By::Model, ON, "thinking", 0.9, 5);
+        let seat = fake(By::Model, ON, "think", 0.9, 5);
         let sure = fake(By::Small, ON, "agent", 0.95, 5);
         // Given in any order, the small one is asked first.
         let answer = sense(vec![seat.clone(), sure.clone()]).ask_async(&route("найди билеты", "ru")).await;
@@ -311,13 +335,30 @@ mod tests {
         let answer = sense(vec![middle.clone(), seat.clone()]).ask_async(&route("найди билеты", "ru")).await;
         assert_eq!((answer.pick.as_deref(), answer.by), (Some("agent"), By::Small));
         let answer = sense(vec![middle.clone(), seat.clone()]).ask_async(&route("find me tickets", "en")).await;
-        assert_eq!((answer.pick.as_deref(), answer.by, seat.asked()), (Some("thinking"), By::Model, 1));
+        assert_eq!((answer.pick.as_deref(), answer.by, seat.asked()), (Some("think"), By::Model, 1));
         // A pick that is not among the options does not stand; nobody sure — the last numbers, no pick.
         let stray = fake(By::Small, ON, "telegram", 0.99, 5);
         let unsure = fake(By::Model, ON, "agent", 0.3, 5);
         let answer = sense(vec![stray, unsure]).ask_async(&route("найди билеты", "ru")).await;
         assert_eq!((answer.pick, answer.by, answer.p), (None, By::Model, vec![("agent".to_string(), 0.3)]));
         assert_eq!(threshold(By::Words, "ru"), 0.0, "what the words know always stands");
+    }
+
+    /// A step that says its own threshold (one the night tuned, stage 7 of docs/plans/agent-first-decisions.md): the
+    /// cascade takes it, read at each question, and the code's again once it says none.
+    #[tokio::test]
+    async fn a_step_s_own_threshold_is_read_at_each_question() {
+        let small = fake(By::Small, ON, "agent", 0.75, 5);
+        let seat = fake(By::Model, ON, "self", 0.9, 5);
+        let both = sense(vec![small.clone(), seat.clone()]);
+        let answer = both.ask_async(&route("найди билеты", "ru")).await;
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("self"), By::Model), "0.75 is short of the code's 0.8");
+        small.set_bar(Some(0.72));
+        let answer = both.ask_async(&route("найди билеты", "ru")).await;
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("agent"), By::Small), "the tuned 0.72 lets it stand");
+        small.set_bar(None);
+        let answer = both.ask_async(&route("найди билеты", "ru")).await;
+        assert_eq!((answer.pick.as_deref(), answer.by), (Some("self"), By::Model), "the code's again");
     }
 
     #[tokio::test]
@@ -346,9 +387,9 @@ mod tests {
         // A kind of Thinking's goes to the journal only while a step of it is in shadow.
         both.ask_async(&Question::new(Kind::Answer, "да")).await;
         assert_eq!(written(&journal, Kind::Answer, 2).await.len(), 2);
-        both.ask_async(&Question::new(Kind::Groups, "погода")).await;
+        both.ask_async(&Question::new(Kind::Quick, "погода")).await;
         tokio::time::sleep(Duration::from_millis(50)).await;
-        assert!(journal.rows(Kind::Groups, 10).is_empty());
+        assert!(journal.rows(Kind::Quick, 10).is_empty());
         // The policy and the person write to the active row.
         assert!(
             journal.acted(Kind::Speak, "item-7", "said") && journal.outcome(Kind::Speak, "item-7", "should_have_said")
@@ -375,58 +416,14 @@ mod tests {
     #[tokio::test]
     async fn a_step_in_shadow_past_the_deadline_is_written_late() {
         let journal = Arc::new(Journal::new(Arc::new(Db::memory()), 100));
-        let tried = fake(By::Small, &[(Kind::Route, Mode::Shadow)], "agent", 0.95, 300);
+        let tried = fake(By::Small, &[(Kind::Agent, Mode::Shadow)], "agent", 0.95, 300);
         let tried_beside = sense(vec![tried]).with_journal(journal.clone());
         let answer = tried_beside.ask_async(&Question { deadline_ms: Some(50), ..route("найди билеты", "ru") }).await;
         assert_eq!(answer.pick, None, "nobody on: no pick, at once");
-        let rows = written(&journal, Kind::Route, 2).await;
+        let rows = written(&journal, Kind::Agent, 2).await;
         let shadow = rows.iter().find(|row| row.shadow).unwrap();
         assert_eq!((shadow.pick.as_deref(), shadow.acted.as_deref()), (Some("agent"), Some("late")));
         assert!(shadow.ms.unwrap() >= 300, "{shadow:?}");
-    }
-
-    /// `shape`: a make-like phrase passes the words to the seat; its pick stands among the seven values, and its
-    /// detail (the recipe, the set) goes to the journal's course event.
-    #[tokio::test]
-    async fn a_shape_pick_of_the_seat_stands_with_its_detail() {
-        struct Shaper;
-        #[async_trait]
-        impl ModelStep for Shaper {
-            fn by(&self) -> By {
-                By::Model
-            }
-            fn mode(&self, kind: Kind) -> Mode {
-                if kind == Kind::Shape {
-                    Mode::On
-                } else {
-                    Mode::Off
-                }
-            }
-            async fn ask(&self, _question: &Question) -> Option<Answer> {
-                Some(Answer {
-                    pick: Some("desk".into()),
-                    p: vec![("desk".into(), 0.9)],
-                    detail: Some(serde_json::json!({ "recipe": "work-panel" })),
-                    ..Answer::default()
-                })
-            }
-        }
-        let db = Arc::new(Db::memory());
-        let journal = Arc::new(Journal::new(db.clone(), 100));
-        let sense =
-            Sense::new(vec![Box::new(WordsStep)]).with_models(vec![Arc::new(Shaper)]).with_journal(journal.clone());
-        let mut question = Question::new(Kind::Shape, "сделай стол для кофейни");
-        question.lang = Some("ru".into());
-        question.state.data = serde_json::json!({ "builder": true });
-        question.about = Some("d-1".into());
-        let answer = sense.ask_async(&question).await;
-        assert_eq!((answer.pick.as_deref(), answer.by), (Some("desk"), By::Model));
-        assert_eq!(answer.detail.as_ref().unwrap()["recipe"], "work-panel");
-        let rows = journal.rows(Kind::Shape, 5);
-        assert_eq!((rows.len(), rows[0].pick.as_deref()), (1, Some("desk")));
-        // A plain phrase is the words': the seat is not asked.
-        question.text = "который час".into();
-        assert_eq!(sense.ask_async(&question).await.by, By::Words);
     }
 
     /// The audio side's kinds keep the synchronous way: a model step on for every kind is never asked by it, and the

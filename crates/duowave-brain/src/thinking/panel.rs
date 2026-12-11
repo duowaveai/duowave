@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use crate::core::identity::Principal;
 use crate::core::requests::Place as Where;
 use crate::door::{
-    self, Budget, By, Context, Heard, Kind, News, Opened, Outcome, Phrase, Place, StopWhy, To, Told, What, Who,
+    self, Budget, By, Context, Heard, Kind, News, Opened, Outcome, Phrase, Place, StopWhy, To, Told, WaitWhy, What, Who,
 };
 use crate::talk::{Activator, Talk, TalkEvent, Turn, COMPUTER};
 
@@ -51,7 +51,9 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
 
 /// The panel's phrase through ours: its events as the talk's. Cancelling the talk (the panel went away) stops the turn.
 pub fn talk(thinking: &std::sync::Arc<OurThinking>, principal: &Principal, turn: &Turn) -> Talk {
-    let phrase = phrase_of(principal, turn);
+    let mut phrase = phrase_of(principal, turn);
+    // The chat is said to the computer: its hands (its timers) as its voice has them.
+    phrase.hands = thinking.hands_of(COMPUTER);
     let id = phrase.turn.clone();
     let mut events = door::Thinking::phrase(&**thinking, phrase);
     let (sender, receiver) = mpsc::unbounded_channel();
@@ -74,7 +76,8 @@ pub fn talk(thinking: &std::sync::Arc<OurThinking>, principal: &Principal, turn:
                     TalkEvent::Start { request, by }
                 }
                 What::Say { text } => TalkEvent::Phrase { text },
-                What::Wait { name: Some(name), .. } => TalkEvent::Tool { name },
+                // A tool at work, by its name for people or none: the panel says «Смотрю: …» or a plain «Смотрю…».
+                What::Wait { why: WaitWhy::Tool, name, .. } => TalkEvent::Tool { name },
                 What::Work { work: id, .. } => {
                     work = Some(id);
                     continue;

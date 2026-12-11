@@ -20,19 +20,27 @@ const NO_ROOM: &str = "Колонка";
 
 /// The home's devices as Thinking asks them (`door::Devices`): the stations on the line now, each with the room its
 /// name says («Кухня»), its hands and whether someone talks with it or it rings; and this computer, where the
-/// gateway runs on one. A station relayed to Yandex (the mode «Алиса») is Yandex's: not among them.
+/// gateway runs on one, with its timers once its voice rings them (stage 6 of docs/plans/agent-first-decisions.md).
+/// A station relayed to Yandex (the mode «Алиса») is Yandex's: not among them.
 pub struct HomeDevices {
     stations: Arc<crate::stations::StationsService>,
     computer: bool,
+    /// The timers the gateway keeps and rings: the computer has its hand `timers` while something rings them.
+    timers: Arc<crate::skills::own::timers_skill::TimersSkill>,
     #[cfg(feature = "yandex-station")]
     sessions: std::sync::OnceLock<std::sync::Weak<crate::gateway::uniproxy::SessionRegistry>>,
 }
 
 impl HomeDevices {
-    pub fn new(stations: Arc<crate::stations::StationsService>, computer: bool) -> Arc<HomeDevices> {
+    pub fn new(
+        stations: Arc<crate::stations::StationsService>,
+        computer: bool,
+        timers: Arc<crate::skills::own::timers_skill::TimersSkill>,
+    ) -> Arc<HomeDevices> {
         Arc::new(HomeDevices {
             stations,
             computer,
+            timers,
             #[cfg(feature = "yandex-station")]
             sessions: std::sync::OnceLock::new(),
         })
@@ -49,7 +57,8 @@ impl HomeDevices {
         let Some(sessions) = self.sessions.get().and_then(std::sync::Weak::upgrade) else { return };
         let turns = sessions.turns();
         for snapshot in sessions.list() {
-            let relayed = snapshot.mode.is_some();
+            // Only a relayed one is Yandex's: our own sessions say `gateway` (every station was skipped till 10.12).
+            let relayed = snapshot.mode == Some("relay");
             let device = snapshot.device_tag;
             if snapshot.closed_at.is_some() || relayed || devices.iter().any(|known| known.device == device) {
                 continue;
@@ -82,7 +91,7 @@ impl crate::door::Devices for HomeDevices {
                 kind: Kind::Computer,
                 screen: true,
                 speaker: crate::ear::port::port().is_some(),
-                hands: crate::ear::hands::computer(),
+                hands: crate::ear::hands::computer(self.timers.rings()),
                 busy: false,
             });
         }

@@ -156,6 +156,9 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "harness_claude_path",
     "harness_claude_auth",
     "harness_paths",
+    // How far the night's «Чутьё учится» read this gateway's event log, by its row ids (stage 7 of
+    // docs/plans/agent-first-decisions.md): this gateway's own, as its event log is. What it found is the home's.
+    "sleep_sense_lessons_mark",
     // The home's copy (src/home/copy.rs): who holds one, at the centre; this holder's own marks.
     "home_copies",
     "home_copy",

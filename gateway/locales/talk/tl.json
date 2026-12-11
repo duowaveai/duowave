@@ -1,7 +1,7 @@
 {
   "language": "tl",
-  "version": 1,
-  "format": 1,
+  "version": 3,
+  "format": 2,
   "status": "draft",
   "name": "Deevi",
   "description": "Ang voice assistant ng DuoWave. Ang paraan ng pananalita niya ay nakasaad sa mga regulator: irony, init, detalye.",
@@ -25,7 +25,7 @@
     "  tunay na datos, at ang mga kilos ay ginawa ng iyong mga tool; huwag komentuhan o itama ang naunang sagot",
     "  maliban kung hihingin ng kausap."
   ],
-  "here": "Nasa kompyuter ka: walang musika, radyo, timer, alarm, volume o ilaw dito — sabihin na hindi mo pa ito kaya sa kompyuter na ito.",
+  "here": "Nasa kompyuter ka: kung ano ang mayroon at wala rito ay nakasulat sa ibaba, sa mga linya tungkol sa device na ito — iyon lang ang sundin; sa wala rito, sabihin na hindi mo pa ito kaya sa kompyuter na ito.",
   "work": {
     "head": "Ngayon (tandaan, huwag ulitin maliban kung hihingin):",
     "label": "t",
@@ -52,12 +52,12 @@
       "stopped": "hininto",
       "failed": "hindi naging",
       "interrupted": "naantala",
-      "unfinished": "hindi natapos"
+      "unfinished": "hindi natapos",
+      "handback": "mabilis na sagot"
     },
     "desk": "- Naka-on na apps: {list}.",
     "turbo": " — sa Turbo",
     "more": "… ({n})",
-    "door": "- Bukas ang workshop.",
     "written": "- Naisulat sa chat nang walang tunog: «{text}».",
     "seconds": "{n} sg",
     "minutes": "{n} min",
@@ -76,7 +76,7 @@
     "say": {
       "started": "Ginagawa ko: {title}. Mga isang minuto. May idadagdag pa ba?",
       "started_first": "Ginagawa ko: {title}. Mga isang minuto. Puwede kang magdagdag ng detalye habang nagpapatuloy. May idadagdag pa ba?",
-      "noted": "Idadagdag ko: {text}.",
+      "noted": "Idadagdag ko sa «{title}».",
       "extra_what": "Ano ang idadagdag ko?",
       "going_on": "Sige, tutuloy ko.",
       "again": "Binabago ko ang «{title}»: bersyon {version}. Sasabihin ko kapag handa na.",
@@ -84,8 +84,6 @@
       "ready": "{title}: handa na.",
       "nothing": "Wala pang ginagawa ngayon.",
       "stopped": "Hininto: {title}.",
-      "door_open": "Bukas ang workshop. Ano ang gagawin natin?",
-      "door_closed": "Sarado ang workshop.",
       "not_going": "{title}: wala na sa trabaho.",
       "shown": "Bukas sa panel.",
       "tile_waits": "Naghihintay ang tile sa desk.",
@@ -125,6 +123,9 @@
       "hosts": " Tatagos sa {hosts}.",
       "desk_or_fit": " Sa desk, o subukan muna?",
       "theme_or_fit": " I-apply ang tema, o subukan muna?",
+      "can": " Kaya nito: {what}.",
+      "enable_q": " I-on ko na?",
+      "switched_on": "Naka-on na.",
       "unfinished_line": "{title}: hindi natapos. Ituloy?",
       "cut_line": "{title}: naputol ang trabaho. Ituloy?",
       "overthought_line": "{title}: hindi natapos. Masyadong matagal nag-isip ang modelo at walang naisulat na code. Ituloy?",
@@ -181,8 +182,9 @@
       "task_started": "Nagsimula na: {title}. Sasabihin ko kapag handa na.",
       "working": "{title}: tumatakbo na nang {since}. {step}",
       "waiting_answer": "Naghihintay ng sagot ng serbisyo.",
-      "ready": "{title}: handa na. {summary} Ang detalye ay nasa panel.",
-      "ready_bare": "{title}: handa na. Ang detalye ay nasa panel.",
+      "done": "{title}: handa na.",
+      "done_plain": "Handa na.",
+      "in_panel": "Ang detalye ay nasa panel.",
       "failed": "{title}: hindi naging — {why}. Ang detalye ay nasa panel.",
       "more_q": "Kuwento ko pa ba nang mas malalim?",
       "no_more": "Wala nang ikukwento: nasa panel ang lahat.",
@@ -284,7 +286,6 @@
       "which_folder": "Saang folder: {folders}?",
       "no_folder": "Walang folder na «{name}». Mayroon: {folders}.",
       "no_agent": "Walang ahenteng «{name}». Mayroon: {agents}.",
-      "cues": ["folder", "repo"],
       "untitled": "Trabaho",
       "commits": ["commit"],
       "then": ["tapos", "pagkatapos"],
@@ -303,25 +304,6 @@
       "desk": ["^(?:sa desk|ilagay sa desk|ilagay(?: ang )?(?P<thing>.+?)(?: sa desk)?)$"],
       "details": ["^(?:mas maraming detalye|detalye|ano ang ginawa mo|ano ang nangyari)$"],
       "stop": ["^(?:kanselahin|ihinto|huwag nang gawin|wag nang gawin) (?:ang )?(?P<thing>.+)$"],
-      "door_open": ["^(?:workshop|buksan ang workshop|papasok sa workshop)$"],
-      "door_close": ["^(?:lumabas sa workshop|isara ang workshop|iwan ang workshop)$"],
-      "door_open_any": {
-        "all": [
-          ["bukas", "pasok", "simulan", "punta"],
-          ["workshop"]
-        ],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [
-          ["labas", "isara", "iwan", "tigil", "tapos"],
-          ["workshop"]
-        ],
-        "extra": 2
-      },
-      "start": [
-        "^(?:gumawa|lumikha|umarko|sumulat|gawin)(?: ng| ang)?(?: bagong)? (?P<what>widget|skill|plugin|laro|pagsusulit|tema)(?: (?P<ask>.+))?$"
-      ],
       "things": [
         ["widget", 0],
         ["app", 0],
@@ -439,15 +421,6 @@
       ],
       "learn": [
         "^tandaan(?: na)? (?P<words>.+?) (?:ay ibig sabihin|ibig sabihin|ay nangangahulugang|nangangahulugang) (?P<what>.+)$"
-      ],
-      "hand_work": [
-        "^(?:ipasa|ibigay|bigyan)(?: ang)?(?: trabaho(?:ng)?(?: ito)?| gawa)? (?:sa|kay) (?P<to>.+)$",
-        "^(?:ipasa|ibigay)(?: ito)? (?:sa|kay) (?P<to>.+)$",
-        "^hayaan(?: mo| nating) si (?P<to>.+?) (?:ituloy|kupkopin|tapusin|magpatuloy)(?: (?:ito|ang trabaho|ang gawa))?$"
-      ],
-      "go_on": [
-        "^(?:ituloy|ipagpatuloy|tapusin)(?: ang)? trabaho(?:ng)? (?:kahapon|noong nakaraan|aking huling|aming huling|naunang)$",
-        "^(?:ituloy|ipagpatuloy|tapusin)(?: ang)? trabaho mula kahapon$"
       ]
     },
     "system": {
@@ -471,6 +444,12 @@
       "no_place": "Walang proyekto ang {system} para sa folder na «{folder}».",
       "add_or_new": "Idagdag sa «{title}» o magsimula ng bago?",
       "given": "Naibigay sa {system}: «{title}». Sasabihin ko kapag tapos na.",
+      "handed": "Ipinapasa ko sa agent.",
+      "handed_away": "Hindi available ngayon ang pangunahing agent. Ipinapasa ko sa simpleng agent.",
+      "handed_at": "Ipapasa ko sa agent {when}.",
+      "starts_at": "Magsisimula {when}",
+      "quick": "Pinindot ng tao ang «Sagutin nang mabilis» sa {label}: ikaw mismo ang sumagot sa pariralang ito rito, maikli at walang ahente; huwag magsimula ng anumang gawain sa turn na ito.",
+      "handback": "Narito ang sagot, walang ahente.",
       "follows": "Naipasa sa {system} ang karagdagang salita para sa «{title}». Sasabihin ko kapag sumagot.",
       "agent_to": "ahente",
       "agent_admin_only": "Admin lang ng bahay ang maaaring magbigay ng gawa sa ahente.",
@@ -533,16 +512,7 @@
       "lessons": "Ang alam natin tungkol sa folder na ito:"
     },
     "build": {
-      "started": "«{title}»: ginagawa ito ng {builder}. Sasabihin ko kapag handa na.",
-      "busy": "{builder}: puno na ang lahat ng puwesto. Magsisimula ang «{title}» pagkatapos ng «{after}».",
-      "later": "Hindi pa makagawa ang {builder} ngayon. Magsisimula ang «{title}» kapag kaya na.",
-      "gone": "Hindi na konektado ang {builder}. Awtomatiko na ngayong pinipili kung sino ang gagawa.",
-      "handed": "Ang {builder} na ang gumagawa ng «{title}».",
-      "same": "Ang {builder} na talaga ang gumagawa ng «{title}».",
-      "no_builder": "Hindi gumagawa ang {name} sa Workshop.",
-      "updated": "«{title}»: nasa desk na ang bagong bersyon.",
-      "workshop_names": ["workshop", "sa workshop"],
-      "workshop_to": "Workshop"
+      "updated": "«{title}»: nasa desk na ang bagong bersyon."
     }
   },
   "store": {
@@ -675,14 +645,9 @@
     "work.rules.desk": ["sa desk", "ilagay ang espanol sa desk"],
     "work.rules.details": ["mas maraming detalye", "ano ang ginawa mo"],
     "work.rules.stop": ["kanselahin ang widget", "huwag nang gawin ang laro"],
-    "work.rules.door_open": ["workshop", "buksan ang workshop"],
-    "work.rules.door_close": ["lumabas sa workshop", "isara ang workshop"],
-    "work.rules.start": ["gumawa ng widget na orasan", "lumikha ng bagong laro tungkol sa kalawakan"],
     "work.rules.watch": ["bantayan ito", "sabihan mo ako kapag tapos na"],
     "work.rules.unwatch": ["huwag nang bantayan", "huwag nang bantayan ang espanol"],
     "work.rules.learn": ["tandaan ang tingin ay ibig sabihin kumusta na"],
-    "work.rules.hand_work": ["ipasa ang trabahong ito sa codex", "hayaan mo si claude ituloy"],
-    "work.rules.go_on": ["ituloy ang trabahong kahapon", "ipagpatuloy ang trabaho mula kahapon"],
     "work.rules.answers.yes": ["oo", "sa desk"],
     "work.rules.answers.fit": ["subukan", "ipakita"],
     "work.rules.answers.no": ["hindi", "mamaya"],

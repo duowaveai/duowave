@@ -28,8 +28,8 @@ use serde_json::json;
 use super::layer::TalkLayer;
 use super::origin::Origin;
 use super::pack::{self, Pack};
-use super::work_tools::{Begin, Found};
-use super::works::{Face, Focus};
+use super::work_tools::Found;
+use super::works::Face;
 use crate::memory::text::Lang;
 use crate::skills::capabilities::{CapabilityName, Intent};
 use crate::skills::quick_commands::QuickMatch;
@@ -78,34 +78,16 @@ pub enum Heard {
         words: String,
         meaning: String,
     },
-    DoorOpen,
-    DoorClose,
-    Start {
-        face: Option<Face>,
-        ask: String,
-        /// Its short name, when the reader gave one («Курс доллара»); else the face's word until the agent names it.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        title: Option<String>,
-    },
-    /// A work for an agent in a work folder (docs/plans/router-and-works.md, stage 5): the task, the folder and the agent
-    /// as they were said — none: the only folder (or asked which), the folder's agent.
-    Folder {
-        ask: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        folder: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        agent: Option<String>,
-    },
-    /// A phrase through the open door: a request, or an addition to the thing in work or waiting.
-    Door {
-        text: String,
-    },
     /// A work's line on its station (the station calls back for it, ready.rs): its question opens.
     Ready {
         work: String,
     },
-    /// A scrap of speech or a word that says nothing to do («Ос»): asked again, not made into a work.
-    Noise,
+    /// A scrap of speech or a word that says nothing to do («Ос»): asked again, not made into a work. `guess`: the
+    /// reader's own question of what a misheard request meant, asked back in its place (the hand check of 11.12, V2).
+    Noise {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        guess: Option<String>,
+    },
     /// The answer to the device's question about a work (ready.rs).
     Answer {
         work: String,
@@ -136,12 +118,6 @@ pub enum Heard {
     ProjectDesk {
         name: String,
     },
-    /// «Передай эту работу Codex», «пусть дальше Claude» (`to`), «продолжи вчерашнюю работу» (none: its own system):
-    /// a handoff any time (docs/plans/course-and-lessons.md, section 3).
-    Hand {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        to: Option<String>,
-    },
 }
 
 /// A pack's rules, compiled once.
@@ -152,11 +128,6 @@ struct Compiled {
     watch: Vec<Regex>,
     unwatch: Vec<Regex>,
     learn: Vec<Regex>,
-    door_open: Vec<Regex>,
-    door_close: Vec<Regex>,
-    start: Vec<Regex>,
-    hand_work: Vec<Regex>,
-    go_on: Vec<Regex>,
 }
 
 fn compile(patterns: &[&str]) -> Vec<Regex> {
@@ -173,11 +144,6 @@ impl Compiled {
             watch: compile(rules.watch),
             unwatch: compile(rules.unwatch),
             learn: compile(rules.learn),
-            door_open: compile(rules.door_open),
-            door_close: compile(rules.door_close),
-            start: compile(rules.start),
-            hand_work: compile(rules.hand_work),
-            go_on: compile(rules.go_on),
         }
     }
 }
@@ -289,21 +255,6 @@ impl TalkRules {
         first(&rules.status, text, "thing").map(|_| "status")
     }
 
-    /// The fast path of a new thing alone («сделай виджет курса доллара»): the face its words name, with none of
-    /// `hear`'s side effects. None: the pack's `start` rule does not take the phrase; Some(None): it does with an empty
-    /// wish (the workshop's door).
-    pub fn start_of(&self, normalized: &str, device: &str) -> Option<Option<Face>> {
-        let layer = self.layer.upgrade()?;
-        let lang = layer.lang(device);
-        let words = words_of(normalized);
-        let found = compiled(lang).start.iter().find_map(|rule| rule.captures(&words))?;
-        let ask = found.name("ask").map(|ask| ask.as_str().trim()).unwrap_or_default();
-        if ask.is_empty() {
-            return Some(None);
-        }
-        Some(Some(found.name("what").and_then(|what| face_of(pack::of(lang), what.as_str())).unwrap_or(Face::Widget)))
-    }
-
     /// What the layer's rules hear in a phrase (normalized) on a device; None — not the layer's.
     pub fn hear(&self, normalized: &str, device: &str) -> Option<Heard> {
         let layer = self.layer.upgrade()?;
@@ -317,14 +268,6 @@ impl TalkRules {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(device.to_string(), text.to_string());
-        // The exit before the entry: «выйди из мастерской» has the workshop's word too.
-        let words = &pack.work.rules;
-        if first(&rules.door_close, text, "").is_some() || words.door_close_any.matches(text) {
-            return Some(Heard::DoorClose);
-        }
-        if first(&rules.door_open, text, "").is_some() || words.door_open_any.matches(text) {
-            return Some(Heard::DoorOpen);
-        }
         // One's own words for an action on works (stage 7 of docs/plans/work-systems.md): taught first, heard before
         // the pack's patterns — the words step of «Чутьё»'s kind `work`.
         if let Some(found) = rules.learn.iter().find_map(|rule| rule.captures(text)) {
@@ -346,16 +289,6 @@ impl TalkRules {
                 _ => Heard::Status { thing },
             });
         }
-        // A handoff any time (docs/plans/course-and-lessons.md, section 3): «продолжи вчерашнюю работу», «передай эту
-        // работу Codex». A name that is no system or agent of ours is not ours: the phrase goes on.
-        if first(&rules.go_on, text, "").is_some() {
-            return Some(Heard::Hand { to: None });
-        }
-        if let Some(Some(to)) = first(&rules.hand_work, text, "to") {
-            if layer.taker_named(to).is_some() {
-                return Some(Heard::Hand { to: Some(to.to_string()) });
-            }
-        }
         // Projects (chat.rs): «заведи проект …», «что в проекте …» — before the works' «сделай …» and «как там …».
         if let Some(heard) = layer.chat().and_then(|chat| chat.hear(pack, text)) {
             return Some(heard);
@@ -374,52 +307,10 @@ impl TalkRules {
                 return Some(Heard::Store { heard: store });
             }
         }
-        if let Some(found) = rules.start.iter().find_map(|rule| rule.captures(text)) {
-            let face = found.name("what").and_then(|what| face_of(pack, what.as_str()));
-            let ask = found.name("ask").map(|ask| ask.as_str().trim().to_string()).unwrap_or_default();
-            let title = super::work_tools::short_name(&ask);
-            return Some(if ask.is_empty() { Heard::DoorOpen } else { Heard::Start { face, ask, title } });
-        }
         // How a work goes, «и ещё …», «подробнее», «покажи», «на стол», «стоп», «следи»: no fixed words of ours any more
         // (docs/plans/works-context.md, 05.12). The reader reads them on the seat «Чутьё» (reader.rs), in any words;
         // the home's own words above stay.
         None
-    }
-
-    /// The open door takes the phrase, before the built-in rules: the layer's own words stay its commands (how it
-    /// goes, the desk, the exit). With a reader (talk/reader.rs) that is all it takes: the rest goes on, and the reader
-    /// tells a wish from an addition, a question, a scrap of speech or the exit in other words — taking everything as a
-    /// wish made «Ос» and «выйди из режима мастерской» into works (live 14.11). Without one, anything else is a
-    /// request or an addition, as before.
-    pub fn through_door(&self, normalized: &str, device: &str) -> Option<Heard> {
-        let layer = self.layer.upgrade()?;
-        if !layer.door.is_open(device) {
-            return None;
-        }
-        let words = words_of(normalized);
-        let text = words.as_str();
-        if text.is_empty() {
-            return None;
-        }
-        layer.door.touch(device);
-        // The layer's own words stay what they are inside the door — how it goes, try it on, the desk, the exit; the
-        // rest is a wish or an addition, the template's words too.
-        let busy = match layer.works.focus(device, now_ms()) {
-            Focus::One(work) => work.going() || work.awaiting(),
-            Focus::Many(_) => true,
-            Focus::None => false,
-        };
-        let reads = layer.reader().is_some_and(|reader| reader.ready());
-        match self.hear(text, device) {
-            Some(Heard::Start { .. }) | None if reads => None,
-            // No fixed words steer a work since 05.12, but «как там», «стоп» are never a wish or an addition either:
-            // without a reader they are not the door's (the pack's patterns only guard here).
-            None if Self::action_named(layer.lang(device), text).is_some() => None,
-            // With a thing in work, the template's words add to it too.
-            Some(Heard::Start { .. }) if busy => Some(Heard::Door { text: text.to_string() }),
-            None => Some(Heard::Door { text: text.to_string() }),
-            heard => heard,
-        }
     }
 
     /// A phrase said without the wake word to the device's question (asked.rs): the pack reads its answer; what it
@@ -522,7 +413,8 @@ impl TalkRules {
             }
             Heard::Status { thing } => layer.act(&origin, "status", thing.as_deref()).await,
             Heard::Add { text, thing } => layer.add(origin, &text, thing.as_deref(), false).await,
-            Heard::Noise => Ok(pack.work.say.noise.to_string()),
+            Heard::Noise { guess: Some(guess) } => Ok(guess),
+            Heard::Noise { guess: None } => Ok(pack.work.say.noise.to_string()),
             Heard::Show { thing } => layer.act(&origin, "show", thing.as_deref()).await,
             Heard::Desk { thing } => layer.act(&origin, "desk", thing.as_deref()).await,
             Heard::Details => layer.act(&origin, "details", None).await,
@@ -530,43 +422,6 @@ impl TalkRules {
             Heard::Watch { thing } => layer.act(&origin, "watch", thing.as_deref()).await,
             Heard::Unwatch { thing } => layer.act(&origin, "unwatch", thing.as_deref()).await,
             Heard::Learn { words, meaning } => Ok(layer.learn_words(&device, &words, &meaning)),
-            Heard::Hand { to } => layer.hand_said(origin, to.as_deref()).await,
-            Heard::DoorOpen => {
-                layer.door.open(&device);
-                Ok(pack.work.say.door_open.to_string())
-            }
-            Heard::DoorClose => {
-                layer.door.close(&device);
-                Ok(pack.work.say.door_closed.to_string())
-            }
-            Heard::Start { face, ask, title } => layer.start(origin, &ask, face, title.as_deref(), false),
-            Heard::Folder { ask, folder, agent } => {
-                layer.begin(origin, &ask, Begin::Folder { folder: folder.as_deref(), agent: agent.as_deref() })
-            }
-            Heard::Door { text } => {
-                // Without a reader: the thing in work or waiting for an answer takes the words; else they are a new
-                // thing's wish. Words that say nothing to do — a scrap of speech, a lone question word — are neither.
-                let said = super::work_tools::stems(&text).len();
-                if said == 0 || (said < 2 && text.trim_end().ends_with('?')) {
-                    return Some(pack.work.say.noise.to_string());
-                }
-                let busy = match layer.works.focus(&device, now_ms()) {
-                    Focus::One(work) => work.going() || work.awaiting(),
-                    Focus::Many(_) => true,
-                    Focus::None => false,
-                };
-                if busy {
-                    layer.add(origin, &text, None, false).await
-                } else {
-                    let rules = compiled(layer.lang(&device));
-                    let face = rules
-                        .start
-                        .iter()
-                        .find_map(|rule| rule.captures(&text))
-                        .and_then(|found| face_of(pack, found.name("what")?.as_str()));
-                    layer.start(origin, &text, face, super::work_tools::short_name(&text).as_deref(), false)
-                }
-            }
         };
         Some(said.unwrap_or_else(|refusal| refusal.for_person(pack)))
     }
@@ -644,11 +499,10 @@ impl ExtraRules for TalkRules {
         TalkRules::intent_of(&heard)
     }
 
-    /// Before the built-in rules: the answer to the device's question, then the open door.
+    /// Before the built-in rules: the answer to the device's question.
     fn first(&self, normalized: &str, input: &RouteInput) -> Option<QuickMatch> {
         self.heard_in(input);
-        let heard =
-            self.through_question(normalized, input).or_else(|| self.through_door(normalized, &input.device_tag))?;
+        let heard = self.through_question(normalized, input)?;
         TalkRules::intent_of(&heard)
     }
 }
@@ -675,6 +529,19 @@ mod tests {
             });
         }
         (layer, rules)
+    }
+
+    /// The hand check of 11.12, V2: a scrap with the reader's guess asks the guess back; with none, the pack's words.
+    #[tokio::test]
+    async fn noise_asks_back_the_readers_guess_else_the_packs_words() {
+        let (_layer, rules) = layer_with("");
+        let origin = Origin::computer(crate::talk::Activator::Button);
+        let guess = Heard::Noise { guess: Some("Виджет «Цитата дня»?".into()) };
+        assert_eq!(rules.act(guess, origin.clone()).await.as_deref(), Some("Виджет «Цитата дня»?"));
+        let bare = rules.act(Heard::Noise { guess: None }, origin).await.unwrap_or_default();
+        assert_eq!(bare, pack::of(Lang::Ru).work.say.noise);
+        let old: Heard = serde_json::from_value(serde_json::json!({ "kind": "noise" })).unwrap();
+        assert_eq!(old, Heard::Noise { guess: None }, "a noise of before reads");
     }
 
     /// Hand check 05.12: «следи за ценой биткоина» with several bitcoin works got «Какую: …» over them. «Следи за …» a
@@ -753,47 +620,8 @@ mod tests {
             assert_eq!(hear(steering), None, "{steering}");
         }
         assert_eq!(hear("поставь будильник на семь"), None);
-        assert_eq!(hear("мастерская"), Some(Heard::DoorOpen));
-        assert_eq!(hear("выйти из мастерской"), Some(Heard::DoorClose));
-        assert_eq!(
-            hear("сделай виджет мои дела"),
-            Some(Heard::Start {
-                face: Some(Face::Widget), ask: "мои дела".into(), title: Some("Мои дела".into())
-            })
-        );
-        assert_eq!(hear("сделай игру"), Some(Heard::DoorOpen), "nothing to make yet: the door asks what");
+        assert_eq!(hear("сделай виджет мои дела"), None, "a wish is the agent's (docs/plans/agent-first.md)");
         assert_eq!(hear("какая погода"), None);
-    }
-
-    /// Stage 3 of docs/plans/widgets-apps.md: «сделай приложение …» is no longer the fast path, so «Чутьё» `shape`
-    /// decides it; «сделай виджет …» still starts at once, and `start_of` reads it with no side effects.
-    #[test]
-    fn an_app_is_not_the_fast_path_and_a_widget_is() {
-        let (layer, rules) = layer_with("Испанский: слова дня");
-        assert_eq!(rules.hear("сделай приложение для заказов", "kitchen"), None);
-        assert_eq!(rules.start_of("сделай приложение для заказов", "kitchen"), None);
-        assert_eq!(rules.start_of("сделай виджет курса доллара", "kitchen"), Some(Some(Face::Widget)));
-        assert_eq!(rules.start_of("сделай игру", "kitchen"), Some(None));
-        assert_eq!(rules.start_of("сделай стол для кофейни", "kitchen"), None);
-        let before = layer.last_heard.lock().unwrap().get("cafe").cloned();
-        rules.start_of("сделай виджет курса доллара", "cafe");
-        assert_eq!(layer.last_heard.lock().unwrap().get("cafe").cloned(), before, "nothing kept");
-    }
-
-    #[test]
-    fn hears_the_template_in_a_typed_phrase_after_a_thing_was_put_on_the_desk() {
-        let (layer, rules) = layer_with("Курс доллара");
-        layer.works.update("1", |work| work.state = crate::talk::works::WorkState::Done);
-        let text = crate::skills::text::normalize("Сделай виджет: часы с секундами");
-        assert_eq!(
-            rules.hear(&text, "kitchen"),
-            Some(Heard::Start {
-                face: Some(Face::Widget),
-                ask: "часы с секундами".into(),
-                title: Some("Часы с секундами".into())
-            }),
-            "{text}"
-        );
     }
 
     #[test]
@@ -801,17 +629,7 @@ mod tests {
         let layer = TalkLayer::new(None, EventBus::new());
         layer.set_langs(Arc::new(|_| Lang::En));
         let rules = TalkRules::new(&layer);
-        assert_eq!(
-            rules.hear("make a widget my tasks for today", "kitchen"),
-            Some(Heard::Start {
-                face: Some(Face::Widget),
-                ask: "my tasks for today".into(),
-                title: Some("My tasks for today".into())
-            })
-        );
-        assert_eq!(rules.hear("open the workshop", "kitchen"), Some(Heard::DoorOpen));
         assert_eq!(rules.hear("how is the widget", "kitchen"), None, "steering is the reader's");
-        assert_eq!(rules.hear("сделай виджет мои дела", "kitchen"), None, "the device's language only");
     }
 
     #[test]
@@ -839,7 +657,7 @@ mod tests {
             |text: &str| RouteInput { text: text.into(), device_tag: "kitchen".into(), ..RouteInput::default() };
         let said = |text: &str| rules.matched_with(&crate::skills::text::normalize(text), &input(text));
         // A Russian phrase to an English character: the Russian rules hear it, the Russian words answer.
-        assert!(said("сделай виджет мои дела").is_some());
+        said("сделай виджет мои дела");
         assert_eq!(layer.lang("kitchen"), "ru");
         let work = layer.works.create(NewWork {
             kind: APP,
@@ -853,7 +671,7 @@ mod tests {
         });
         assert_eq!(work.origin.language.as_deref(), Some("ru"));
         // The next phrase in English: the talk speaks English; the work's end, said later, stays Russian.
-        assert!(said("open the workshop").is_some());
+        said("open the workshop");
         assert_eq!(layer.lang("kitchen"), "en");
         assert_eq!(layer.lang_of_work(&work), "ru");
         assert_eq!(layer.lang("hall"), "en", "a device with no phrase yet: its character's");
@@ -865,27 +683,5 @@ mod tests {
         assert!(names_a_thing("мне", "виджет с погодой"));
         assert!(!names_a_thing("маме", "что я задержусь"));
         assert!(!names_a_thing("мне", "что-нибудь"));
-    }
-
-    #[tokio::test]
-    async fn the_open_door_takes_every_phrase_as_a_wish_or_an_addition_and_its_words_close_it() {
-        let (layer, rules) = layer_with("");
-        assert_eq!(rules.through_door("часы с секундами", "kitchen"), None, "the door is shut");
-        let origin = || Origin::station("kitchen", true);
-        let pack = pack::of(Lang::Ru);
-        assert_eq!(rules.act(Heard::DoorOpen, origin()).await.as_deref(), Some(pack.work.say.door_open));
-        assert!(layer.now("kitchen", Lang::Ru).contains("Мастерская открыта."));
-        assert_eq!(
-            rules.through_door("часы с секундами", "kitchen"),
-            Some(Heard::Door { text: "часы с секундами".into() })
-        );
-        assert_eq!(rules.through_door("выйти из мастерской", "kitchen"), Some(Heard::DoorClose));
-        // Steering a work is not a wish, even with no reader to read it (05.12, docs/plans/works-context.md).
-        for steer in ["как там часы", "останови часы", "подробнее"] {
-            assert_eq!(rules.through_door(steer, "kitchen"), None, "{steer}");
-        }
-        assert_eq!(rules.through_door("часы", "hall"), None, "another device's door");
-        assert_eq!(rules.act(Heard::DoorClose, origin()).await.as_deref(), Some(pack.work.say.door_closed));
-        assert_eq!(rules.through_door("часы с секундами", "kitchen"), None);
     }
 }

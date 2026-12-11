@@ -49,6 +49,8 @@ pub struct Passed {
     /// The grant a caller needs besides `agent.servers`: a server that acts as a capability (`use:smart_home`) keeps
     /// its route's rule.
     pub needs: Option<String>,
+    /// It reaches the web: searches or reads a page (`mcp_presets::searches_the_web`).
+    pub web: bool,
 }
 
 /// What came of a call, for the agent and for its work.
@@ -114,6 +116,10 @@ impl Passed {
             schema["properties"] = json!({});
         }
         schema["properties"][self.task_field()] = json!({ "type": "string", "description": TASK_NOTE });
+        // The sheet before the step (docs/plans/landing-chat-tasks.md §5): a call that asks first may carry it.
+        if self.asks && schema["properties"].get(super::sheet::ARGUMENT).is_none() {
+            schema["properties"][super::sheet::ARGUMENT] = super::sheet::schema();
+        }
         json!({ "name": self.name, "description": description, "inputSchema": schema })
     }
 
@@ -179,6 +185,7 @@ mod tests {
             asks: false,
             long: false,
             needs: None,
+            web: true,
         }
     }
 

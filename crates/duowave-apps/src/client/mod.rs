@@ -4,17 +4,23 @@
 //!
 //! - `GET /api/v1/client/hello` — the hub (its id, name and version), the protocol's number, what it can, who answers.
 //! - `GET /api/v1/client/now` — the sections «Ждёт вас», «Идёт», «Готово» with their cards; a card has its id and
-//!   where it comes from (a work today; the desk's apps later).
+//!   where it comes from (a work today; the desk's apps later). Each person reads the works they have a claim on
+//!   (`TalkLayer::claims`) and the computer's timers when they may use timers; their taps reach only those.
 //! - `POST /api/v1/client/tap {card, tap, with?, value?}` — a card's button, choice or field: the answer in words and
 //!   the card again, or «read again» when it moved to another section. A button of an agent's card (`reply`) sends
 //!   the agent the button's own words, read from the card kept (docs/plans/own-agent/result-cards.md).
 //! - The live channel's change `client.now` says the feed changed.
+//!
+//! The computer's timers stand in the feed beside the works (stage 6 of docs/plans/agent-first-decisions.md): the
+//! gateway keeps and rings them, so a ringing one waits in «Ждёт вас» with «Стоп», a going one counts down in «Идёт»
+//! with «Отменить» (cards `timer:<id>`).
 //!
 //! The protocol only grows; its number goes up only when something old breaks. A client says which parts it draws
 //! (`X-DuoWave-Client: ios/1.0; parts=big,cap,rows,…`): a part it does not know is replaced by a caption and «Открыть в
 //! пульте», so an old app does not break when the hub grows. The panel sends no header and draws every part.
 
 /// Files attached at the chat's line, the files' side (docs/plans/chat-attach.md).
+pub mod app_cards;
 pub mod attach;
 pub mod chat;
 pub mod files;
@@ -29,16 +35,19 @@ use serde_json::{json, Map, Value};
 
 use crate::core::identity::home::Identity;
 use crate::core::identity::permissions::{use_of, STATION_VIEW};
+use crate::core::identity::{can, Principal};
 use crate::dialog::brain::BrainService;
 use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
 use crate::skills::capabilities::CapabilityName;
-use crate::talk::asked::Kind;
+use crate::skills::own::timers_skill::{TimerView, TimersSkill};
+use crate::skills::SkillsService;
+use crate::talk::asked::{offer_tap, Answers, ByTap};
 use crate::talk::ready::Answer;
 use crate::talk::system::{Expects, Reply};
-use crate::talk::works::{Question, Work, WorkState};
+use crate::talk::works::{End, Face, Question, Work, WorkState};
 use crate::talk::{Activator, Origin, TalkLayer};
 
-crate::route_needs!(Arc<TalkLayer>, Arc<Identity>, Arc<BrainService>);
+crate::route_needs!(Arc<TalkLayer>, Arc<Identity>, Arc<BrainService>, Arc<SkillsService>);
 
 pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
@@ -123,6 +132,10 @@ pub struct ClientCard {
     /// The chat has a line of it: «Открыть» opens the chat (or the project) there; else the work's page.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub chat: bool,
+    /// How an ended work ended, when a person ended it: the work's `result.end` — «Ответить быстро» is `handback`, a
+    /// quick answer, not a stop (the hand check of 11.12, finding 15). None while it goes or asks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<End>,
     /// An agent's card of the work, drawn under the work's own card (docs/plans/own-agent/result-cards.md). None in
     /// the pill: there the work's one button opens DuoWave at it.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -226,13 +239,25 @@ fn answer(text: String, answer: &str) -> Value {
     button(text, "answer", json!({ "answer": answer }))
 }
 
-/// The answers of a work's question as a card's parts: buttons, a choice or a field (the same answers as the panel's
-/// works list, panel/src/screens/works.tsx `answersOf`). A dangerous «yes» stays the panel's.
-fn question_parts(question: &Question, client: &Client, card: &mut Map<String, Value>) {
+/// «Не сейчас» of a gate (docs/plans/projects-board.md, §4): `later`, which keeps the question and pauses the work
+/// where it can. None for a gate put off already, and for any other question.
+fn later_of(question: &Question) -> Option<Value> {
+    (question.gate.is_some() && question.later_at.is_none()).then(|| answer(crate::tr!("Не сейчас"), "later"))
+}
+
+/// The answers of a work's question as a card's parts, from its kind (`asked::Kind::answers`, the one place they are
+/// said): its own answers in its order, what the question offers in the room they leave, and «Не сейчас» of a gate
+/// when room is left. A question that expects a choice or words is answered by them; a dangerous one names what its
+/// yes and no allow, and its yes stays the panel's. A kind only a phrase answers says so in place of buttons.
+/// `thing`: what the work makes, for the words of a yes that puts it in its place.
+fn question_parts(question: &Question, thing: Option<Face>, client: &Client, card: &mut Map<String, Value>) {
+    if let Some(sheet) = &question.sheet {
+        sheet_parts(question, sheet, client, card);
+        return;
+    }
     card.insert("cap".into(), Value::String(question.text.clone()));
-    let mut buttons: Vec<Value> = Vec::new();
-    match (question.kind, &question.expects) {
-        (Some(Kind::Permission), Some(Expects::Choice { options })) => {
+    let mut buttons = match &question.expects {
+        Some(Expects::Choice { options }) => {
             let options: Vec<Value> = options
                 .iter()
                 .take(8)
@@ -240,84 +265,131 @@ fn question_parts(question: &Question, client: &Client, card: &mut Map<String, V
                 .map(|(index, text)| json!({ "id": index.to_string(), "text": text }))
                 .collect();
             card.insert("choice".into(), json!({ "options": options, "tap": "answer" }));
+            Vec::new()
         }
-        (Some(Kind::Permission), Some(Expects::Free)) => {
+        Some(Expects::Free) => {
             card.insert(
                 "input".into(),
                 json!({ "placeholder": crate::tr!("Ваш ответ"), "submit": "answer", "max": 2000 }),
             );
+            Vec::new()
         }
-        (Some(Kind::Permission), _) => {
-            if question.dangerous && !client.panel() {
-                buttons.push(button(crate::tr!("Подтвердить на компьютере"), "panel", json!({})));
-            } else {
-                buttons.push(answer(crate::tr!("Разрешить"), "yes"));
+        Some(Expects::YesNo) | None => match question.kind.map(|kind| kind.answers(thing)) {
+            Some(Answers::Taps { taps, .. }) => taps_of(question, &taps, client),
+            // Only a phrase answers it: no button, «Не сейчас» neither.
+            Some(Answers::Voice) | None => {
+                card.insert("empty".into(), Value::String(crate::tr!("На этот вопрос отвечают голосом.")));
+                return;
             }
-            buttons.push(answer(crate::tr!("Не разрешать"), "no"));
-        }
-        (Some(Kind::Ready), _) => {
-            buttons.push(answer(crate::tr!("На стол"), "yes"));
-            buttons.push(answer(crate::tr!("Примерить"), "fit"));
-            buttons.push(answer(crate::tr!("Не сейчас"), "no"));
-        }
-        (Some(Kind::Unfinished), _) => {
-            buttons.push(answer(crate::tr!("Продолжить"), "yes"));
-            buttons.push(answer(crate::tr!("Подробнее"), "details"));
-            buttons.push(answer(crate::tr!("Не сейчас"), "no"));
-        }
-        (Some(Kind::Apply), _) => {
-            buttons.push(answer(crate::tr!("Применить"), "yes"));
-            buttons.push(answer(crate::tr!("Не сейчас"), "no"));
-        }
-        (Some(Kind::Delete), _) => {
-            buttons.push(answer(crate::tr!("Удалить"), "yes"));
-            buttons.push(answer(crate::tr!("Оставить"), "no"));
-        }
-        (Some(Kind::More), _) => {
-            buttons.push(answer(crate::tr!("Подробнее"), "yes"));
-            buttons.push(answer(crate::tr!("Не надо"), "no"));
-        }
-        (Some(Kind::Plan), _) => {
-            buttons.push(answer(crate::tr!("Делать по плану"), "yes"));
-            buttons.push(answer(crate::tr!("Остановить"), "no"));
-        }
-        (Some(Kind::Wait | Kind::Budget), _) => {
-            let first = if question.kind == Some(Kind::Wait) {
-                crate::tr!("Подождать")
-            } else {
-                crate::tr!("Добавить ещё")
-            };
-            buttons.push(answer(first, "yes"));
-            for offer in question.offers.iter().take(BUTTONS - 2) {
-                match offer.kind.as_str() {
-                    "switch" => buttons.push(button(
-                        crate::tr!("Перейти на «{title}»", title = offer.title),
-                        "answer",
-                        json!({ "answer": "switch" }),
-                    )),
-                    "hand" => buttons.push(button(
-                        crate::tr!("Передать {title}", title = offer.title),
-                        "answer",
-                        json!({ "answer": "hand", "to": offer.id }),
-                    )),
-                    _ => {}
-                }
-            }
-            buttons.push(answer(crate::tr!("Остановить"), "no"));
-        }
-        // Other questions are answered by voice (the panel says so).
-        _ => {
-            card.insert("empty".into(), Value::String(crate::tr!("На этот вопрос отвечают голосом.")));
-        }
+        },
+    };
+    if buttons.len() < BUTTONS {
+        buttons.extend(later_of(question));
     }
     if !buttons.is_empty() {
-        buttons.truncate(BUTTONS);
         card.insert("buttons".into(), Value::Array(buttons));
+    }
+}
+
+/// A kind's taps as buttons: its own answers, and the question's offers where the kind puts them, as many as there is
+/// room for beside its own.
+fn taps_of(question: &Question, taps: &[ByTap], client: &Client) -> Vec<Value> {
+    let own = taps.iter().filter(|tap| matches!(tap, ByTap::Own(..))).count();
+    let mut offers = question.offers.iter().filter_map(offer_tap).take(BUTTONS.saturating_sub(own));
+    let mut buttons = Vec::new();
+    for tap in taps {
+        match tap {
+            ByTap::Own(given, text) => buttons.extend(own_button(question, given, text, client)),
+            ByTap::Offers => {
+                buttons.extend(offers.by_ref().filter_map(|(given, text)| answered_by(text, &given)));
+            }
+        }
+    }
+    buttons.truncate(BUTTONS);
+    buttons
+}
+
+/// A button of a kind's own answer. A dangerous question's yes and no name what they allow, and its yes is given only
+/// in the panel: another client gets «Подтвердить на компьютере».
+fn own_button(question: &Question, given: &Answer, text: &str, client: &Client) -> Option<Value> {
+    match given {
+        Answer::Yes if question.dangerous && !client.panel() => {
+            Some(button(crate::tr!("Подтвердить на компьютере"), "panel", json!({})))
+        }
+        Answer::Yes if question.dangerous => answered_by(crate::tr!("Разрешить"), given),
+        Answer::No if question.dangerous => answered_by(crate::tr!("Не разрешать"), given),
+        _ => answered_by(text.to_string(), given),
+    }
+}
+
+/// A button that answers the question: its words, and the answer's word a tap carries back (`Answer::of_word`).
+fn answered_by(text: String, given: &Answer) -> Option<Value> {
+    let mut with = json!({ "answer": given.word()? });
+    if let Answer::HandTo { to } = given {
+        with["to"] = json!(to);
+    }
+    Some(button(text, "answer", with))
+}
+
+/// A question with a sheet before the action (docs/plans/landing-chat-tasks.md §6): «Сейчас» and the pill «Ждёт вас»
+/// show its head and its total; the button is the sheet's yes — «Подтвердить на компьютере» off the panel for a
+/// dangerous one, as today — and «Отклонить». The sheet itself stands in the chat.
+fn sheet_parts(question: &Question, sheet: &Value, client: &Client, card: &mut Map<String, Value>) {
+    let head = sheet.get("head").and_then(Value::as_str).unwrap_or(&question.text);
+    card.insert("cap".into(), Value::String(head.to_string()));
+    if let Some(total) = sheet.get("total").filter(|total| total.get("sum").is_some_and(Value::is_string)) {
+        let label = total.get("label").and_then(Value::as_str).filter(|label| !label.is_empty());
+        let label = label.map(str::to_string).unwrap_or_else(|| crate::tr!("Итого"));
+        card.insert("rows".into(), json!([{ "text": label, "value": total["sum"] }]));
+    }
+    let yes = if sheet.get("yes").and_then(Value::as_str) == Some("open") {
+        crate::tr!("Открыть")
+    } else {
+        crate::tr!("Разрешить")
+    };
+    let first = if question.dangerous && !client.panel() {
+        button(crate::tr!("Подтвердить на компьютере"), "panel", json!({}))
+    } else {
+        answer(yes, "yes")
+    };
+    let mut buttons = vec![first, answer(crate::tr!("Отклонить"), "no")];
+    buttons.extend(later_of(question));
+    card.insert("buttons".into(), Value::Array(buttons));
+}
+
+/// What a work makes, for the words of its question's yes: its own face, else the face of the draft an agent made.
+fn thing_of(work: &Work) -> Option<Face> {
+    work.face.or_else(|| work.bench_draft().and_then(|made| crate::talk::works::made::face(&made.kind)))
+}
+
+/// A going work's buttons: «Остановить», or under a fresh hand-over «Ответить быстро» and «Отменить».
+fn stops(handed: bool) -> Vec<Value> {
+    if handed {
+        vec![
+            button(crate::tr!("Ответить быстро"), "fast", json!({})),
+            button(crate::tr!("Отменить"), "cancel", json!({})),
+        ]
+    } else {
+        vec![button(crate::tr!("Остановить"), "stop", json!({}))]
     }
 }
 
 /// A work as a card of its section. `opens`: the work system that shows the work in its own window, when there is one.
 pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<String>, client: &Client) -> ClientCard {
+    card_handed(work, asking, step, opens, client, false)
+}
+
+/// The same in the chat, under a fresh hand-over (docs/plans/agent-first.md, decision 9): a going work has «Ответить
+/// быстро» (the work stops, and the face answers the phrase) and «Отменить» (the work stops) in place of «Остановить».
+/// «Работы» keeps «Остановить» alone.
+pub fn card_handed(
+    work: &Work,
+    asking: bool,
+    step: Option<String>,
+    opens: Option<String>,
+    client: &Client,
+    handed: bool,
+) -> ClientCard {
     let mut card = Map::new();
     let state = if asking {
         "asking"
@@ -327,6 +399,9 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
         "queued"
     } else if matches!(work.state, WorkState::Failed | WorkState::Interrupted) {
         "failed"
+    } else if work.state == WorkState::Stopped {
+        // Stopped by a person: not «готово» (the hand check of 09.12, finding 9).
+        "stopped"
     } else {
         "done"
     };
@@ -337,23 +412,43 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
     match state {
         "asking" => {
             if let Some(question) = &work.question {
-                question_parts(question, client, &mut card);
+                question_parts(question, thing_of(work), client, &mut card);
             }
         }
         "going" => {
-            card.insert("cap".into(), Value::String(step.clone().unwrap_or_else(|| crate::tr!("Работает"))));
+            // With a plan, the count and the entry it is at (docs/plans/projects-board.md, stage 1): «2 из 4 · Тихий
+            // отель у моря», and the bar of the share done.
+            let planned = work.plan.as_ref().filter(|plan| plan.total > 0).map(|plan| {
+                let count = crate::tr!("{done} из {total}", done = plan.done, total = plan.total);
+                let cap = match plan.current() {
+                    Some((_, entry)) => format!("{count} · {}", entry.text),
+                    None => count,
+                };
+                (cap, plan.done as f64 / plan.total as f64)
+            });
+            match planned {
+                Some((cap, share)) => {
+                    card.insert("cap".into(), Value::String(cap));
+                    card.insert("progress".into(), json!({ "value": share.clamp(0.0, 1.0) }));
+                }
+                None => {
+                    card.insert("cap".into(), Value::String(step.clone().unwrap_or_else(|| crate::tr!("Работает"))));
+                }
+            }
             // The person's words only: DuoWave's notes for the agent under them are not theirs (the hand check of 05.12).
             let brief = crate::talk::works::brief_of_person(&work.brief).trim();
             if !brief.is_empty() && brief != work.title.trim() {
                 card.insert("rows".into(), json!([{ "text": brief.chars().take(200).collect::<String>() }]));
             }
-            let mut buttons = vec![button(crate::tr!("Остановить"), "stop", json!({}))];
+            let mut buttons = stops(handed);
             buttons.extend(open);
             card.insert("buttons".into(), Value::Array(buttons));
         }
         "queued" => {
-            card.insert("cap".into(), Value::String(crate::tr!("Ждёт очереди")));
-            card.insert("buttons".into(), json!([button(crate::tr!("Остановить"), "stop", json!({}))]));
+            // A work with a time says when it starts: «Начнётся в 18:52» (talk/due.rs).
+            let cap = crate::talk::due::waits_line(work).unwrap_or_else(|| crate::tr!("Ждёт очереди"));
+            card.insert("cap".into(), Value::String(cap));
+            card.insert("buttons".into(), Value::Array(stops(handed)));
         }
         _ => {
             let result = work.result.as_ref();
@@ -361,6 +456,8 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
             let line = line.filter(|line| !line.trim().is_empty()).unwrap_or_else(|| {
                 if state == "failed" {
                     crate::tr!("Не получилось.")
+                } else if state == "stopped" {
+                    crate::tr!("Остановлено.")
                 } else {
                     crate::tr!("Готово.")
                 }
@@ -391,6 +488,7 @@ pub fn card_of(work: &Work, asking: bool, step: Option<String>, opens: Option<St
         updated_at: work.updated_at,
         thread: None,
         chat: false,
+        end: (!matches!(state, "going" | "queued" | "asking")).then(|| work.result.as_ref()?.end).flatten(),
         shown: shown_of(work, client),
     }
 }
@@ -422,8 +520,74 @@ pub fn drawn_for(card: Value, client: &Client) -> Value {
     Value::Object(parts)
 }
 
-/// The feed: what waits for the person, what goes on, what ended — from the works of the talk.
-pub fn feed(talk: &TalkLayer, client: &Client) -> NowView {
+/// A timer the gateway keeps on the computer as a card: ringing, it waits for its «Стоп»; going, a ring counts it
+/// down; paused, it says what is left. Its words in the reader's language.
+pub(crate) fn timer_card(timer: &TimerView, client: &Client) -> ClientCard {
+    let language = crate::locale::text::language_now().unwrap_or_else(|| crate::locale::SOURCE.to_string());
+    let duration = |seconds: u64, after: bool| {
+        crate::skills::commands::say_duration(&language, i64::try_from(seconds).unwrap_or(i64::MAX), after)
+    };
+    let title = timer_title(timer.name.as_deref(), timer.seconds);
+    let mut card = Map::new();
+    let state = if timer.ringing {
+        card.insert("cap".into(), Value::String(crate::tr!("Время вышло")));
+        card.insert("buttons".into(), json!([button(crate::tr!("Стоп"), "stop", json!({}))]));
+        "asking"
+    } else {
+        if timer.paused {
+            let left = crate::tr!("На паузе, осталось {left}", left = duration(timer.left, false));
+            card.insert("cap".into(), Value::String(left));
+        } else {
+            let ends = chrono::DateTime::from_timestamp_millis(i64::try_from(timer.ends_at).unwrap_or(i64::MAX))
+                .map(crate::utils::time::iso)
+                .unwrap_or_default();
+            let label: String =
+                timer.name.clone().unwrap_or_else(|| duration(timer.seconds, false)).chars().take(40).collect();
+            card.insert("rings".into(), json!([{ "label": label, "endsAt": ends, "total": timer.seconds }]));
+        }
+        card.insert("buttons".into(), json!([button(crate::tr!("Отменить"), "cancel", json!({}))]));
+        "going"
+    };
+    let card = drawn_for(Value::Object(card), client);
+    ClientCard {
+        id: format!("timer:{}", timer.id),
+        from: From { kind: "timer", id: timer.id.clone(), system: None },
+        title,
+        state,
+        verb: card.get("buttons").and_then(|buttons| buttons.get(0)).cloned(),
+        card,
+        // When it was set (counted back from when it rings), or when it came due.
+        updated_at: if timer.ringing {
+            timer.ends_at
+        } else {
+            timer.ends_at.saturating_sub(timer.seconds.saturating_mul(1000))
+        },
+        thread: None,
+        chat: false,
+        end: None,
+        shown: None,
+    }
+}
+
+/// A timer's title in the reader's language: «Таймер «чай»», «Таймер на 3 минуты». «Сейчас» and the chat's line
+/// (docs/plans/landing-chat-tasks.md §4.4) say the same.
+pub(crate) fn timer_title(name: Option<&str>, seconds: u64) -> String {
+    let language = crate::locale::text::language_now().unwrap_or_else(|| crate::locale::SOURCE.to_string());
+    match name {
+        Some(name) => crate::tr!("Таймер «{name}»", name = name),
+        None => {
+            let duration =
+                crate::skills::commands::say_duration(&language, i64::try_from(seconds).unwrap_or(i64::MAX), true);
+            crate::tr!("Таймер на {duration}", duration = duration)
+        }
+    }
+}
+
+/// The feed: what waits for the person, what goes on, what ended — from the works of the talk, and the timers the
+/// gateway keeps on the computer. Each person reads what they may see and answer (the stage's hand check of 11.12,
+/// finding 9): the works they have a claim on (`TalkLayer::claims`: an admin all of them, a project's leader its
+/// works), and the timers when they may use timers.
+pub fn feed(talk: &TalkLayer, timers: &TimersSkill, client: &Client, reader: Option<&Principal>) -> NowView {
     talk.settle();
     let asking: Vec<String> = talk.waiting().into_iter().map(|work| work.id).collect();
     // Over the windows, a «Готово» whose line waits (the quiet hours) waits with it: the morning's summary brings it
@@ -432,7 +596,7 @@ pub fn feed(talk: &TalkLayer, client: &Client) -> NowView {
     let mut waiting = Vec::new();
     let mut going = Vec::new();
     let mut done = Vec::new();
-    for work in talk.works().all(None, None) {
+    for work in talk.works().all(None, None).into_iter().filter(|work| talk.claims(reader, work)) {
         let is_asking = asking.contains(&work.id);
         let (step, opens) = talk.work_notes(&work);
         let mut card = card_of(&work, is_asking, step, opens, client);
@@ -442,6 +606,19 @@ pub fn feed(talk: &TalkLayer, client: &Client) -> NowView {
             "going" | "queued" => going.push(card),
             _ if held.contains(&work.id) => {}
             _ => done.push((work.ended_at.unwrap_or(work.updated_at), card)),
+        }
+    }
+    let shown = if may_use_timers(reader) {
+        timers.views(crate::talk::COMPUTER, None, crate::utils::time::now_ms())
+    } else {
+        Vec::new()
+    };
+    for timer in shown {
+        let card = timer_card(&timer, client);
+        if card.state == "asking" {
+            waiting.push(card);
+        } else {
+            going.push(card);
         }
     }
     waiting.sort_by_key(|card| std::cmp::Reverse(card.updated_at));
@@ -456,6 +633,11 @@ pub fn feed(talk: &TalkLayer, client: &Client) -> NowView {
             Section { id: "done", title: crate::tr!("Готово"), cards: done },
         ],
     }
+}
+
+/// Whether this person sees and taps the computer's timers: who may use timers.
+fn may_use_timers(principal: Option<&Principal>) -> bool {
+    can(principal, &use_of(CapabilityName::Timers))
 }
 
 /// The person who tapped, typing on a computer's panel or a phone: the talk takes their role (a system's question
@@ -487,6 +669,9 @@ pub struct Tapped {
     /// The client opens the panel (at this work): a part or an answer only the panel gives.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub open: Option<&'static str>,
+    /// «Ответить быстро»: the phrase the client sends again, now the face's (docs/plans/agent-first.md, decision 9).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub again: Option<String>,
 }
 
 /// The answer a tap carries: a button's word, a choice's option, a field's words.
@@ -507,27 +692,61 @@ fn reply_of(tap: &Tap) -> Result<Result<Answer, Reply>, ApiError> {
         }
     }
     let with = tap.with.as_ref();
-    let word = with.and_then(|with| with.get("answer")).and_then(Value::as_str).unwrap_or_default();
-    Ok(Ok(match word {
-        "yes" => Answer::Yes,
-        "fit" => Answer::Fit,
-        "no" => Answer::No,
-        "park" => Answer::Park,
-        "details" => Answer::Details,
-        "switch" => Answer::Switch,
-        "hand" => Answer::HandTo {
-            to: with.and_then(|with| with.get("to")).and_then(Value::as_str).unwrap_or_default().to_string(),
-        },
-        _ => return Err(ApiError::field("with", crate::tr!("ответ — yes, fit, no, park, details, switch или hand"))),
-    }))
+    let field = |name: &str| with.and_then(|with| with.get(name)).and_then(Value::as_str);
+    match Answer::of_word(field("answer").unwrap_or_default(), field("to")) {
+        Some(answer) => Ok(Ok(answer)),
+        None => Err(ApiError::field("with", crate::tr!("ответ — yes, fit, no, park, details, switch или hand"))),
+    }
 }
 
-pub async fn tap_card(talk: &TalkLayer, caller: &Caller, client: &Client, tap: Tap) -> Result<Tapped, ApiError> {
+/// A timer's card tapped: «Стоп» of a ringing one, «Отменить» of one going or paused. The card leaves the feed.
+fn tap_timer(timers: &TimersSkill, caller: &Caller, id: &str, tap: &str) -> Result<Tapped, ApiError> {
+    let (device, now) = (crate::talk::COMPUTER, crate::utils::time::now_ms());
+    let said = match tap {
+        "stop" if timers.stop_one(device, id, caller.principal(), now) => crate::tr!("Таймер остановлен."),
+        "cancel" if timers.cancel_one(device, id, caller.principal(), now) => crate::tr!("Таймер отменён."),
+        "stop" | "cancel" => return Err(ApiError::not_found(crate::tr!("Такого таймера уже нет."))),
+        other => return Err(ApiError::field("tap", crate::tr!("нет такого нажатия: «{tap}»", tap = other))),
+    };
+    Ok(Tapped { said, card: None, open: None, again: None })
+}
+
+pub async fn tap_card(
+    talk: &TalkLayer,
+    timers: &TimersSkill,
+    caller: &Caller,
+    client: &Client,
+    tap: Tap,
+) -> Result<Tapped, ApiError> {
+    if let Some(id) = tap.card.strip_prefix("timer:") {
+        if !may_use_timers(caller.principal()) {
+            return Err(ApiError::not_found(crate::tr!("Такого таймера уже нет.")));
+        }
+        return tap_timer(timers, caller, id, &tap.tap);
+    }
     let id = tap.card.strip_prefix("work:").ok_or_else(|| ApiError::not_found(crate::tr!("Такой карточки нет.")))?;
-    talk.works().get(id).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    // A work the person has no claim on is not in their feed, and their taps do not reach it.
+    let work = talk
+        .works()
+        .get(id)
+        .filter(|work| talk.claims(caller.principal(), work))
+        .ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+    // Who answers a project's question (docs/plans/projects-board.md, §10): «Подробнее» is anyone's.
+    let details = tap.with.as_ref().and_then(|with| with.get("answer")).and_then(Value::as_str) == Some("details");
+    if tap.tap == "answer" && !details {
+        talk.may_answer(caller.principal(), &work).map_err(ApiError::forbidden)?;
+    }
     let origin = origin_of(caller);
     let pack = crate::talk::pack::of(talk.lang(crate::talk::COMPUTER));
     let said = match tap.tap.as_str() {
+        // «Не сейчас» of a gate (docs/plans/projects-board.md, §4).
+        "answer" if tap.with.as_ref().and_then(|with| with.get("answer")).and_then(Value::as_str) == Some("later") => {
+            let who = caller
+                .principal()
+                .map(|principal| crate::course::person(&crate::talk::chat::owner_of(principal)))
+                .unwrap_or_else(|| crate::course::HOUSEHOLD.to_string());
+            talk.put_off(id, &who).ok_or_else(|| ApiError::conflict(crate::tr!("Этот вопрос нельзя отложить.")))?
+        }
         "answer" => {
             let said = match reply_of(&tap)? {
                 Ok(answer) => talk.answer_work(origin, id, answer).await,
@@ -536,9 +755,20 @@ pub async fn tap_card(talk: &TalkLayer, caller: &Caller, client: &Client, tap: T
             said.ok_or_else(|| ApiError::conflict(crate::tr!("Работа ничего не спрашивает.")))?
         }
         "stop" => talk.act(&origin, "stop", Some(id)).await.unwrap_or_else(|refusal| refusal.for_person(pack)),
+        // Under a fresh hand-over (docs/plans/agent-first.md, decision 9).
+        "fast" | "cancel" => match talk.take_back(&origin, id, tap.tap == "fast").await {
+            Ok((said, again)) => {
+                let card = talk.works().get(id).map(|work| {
+                    let (step, opens) = talk.work_notes(&work);
+                    card_of(&work, false, step, opens, client)
+                });
+                return Ok(Tapped { said, card, open: None, again });
+            }
+            Err(refusal) => refusal.for_person(pack),
+        },
         "open" => talk.act(&origin, "show", Some(id)).await.unwrap_or_else(|refusal| refusal.for_person(pack)),
         "panel" => {
-            return Ok(Tapped { said: String::new(), card: None, open: Some("panel") });
+            return Ok(Tapped { said: String::new(), card: None, open: Some("panel"), again: None });
         }
         // A button of an agent's card: its own words, read from the card kept, go to the agent.
         "reply" => {
@@ -557,9 +787,9 @@ pub async fn tap_card(talk: &TalkLayer, caller: &Caller, client: &Client, tap: T
     let asking = talk.waiting().iter().any(|work| work.id == id);
     let card = talk.works().get(id).map(|work| {
         let (step, opens) = talk.work_notes(&work);
-        card_of(&work, asking, step, opens, client)
+        card_handed(&work, asking, step, opens, client, talk.handover_of(id).is_some())
     });
-    Ok(Tapped { said, card, open: None })
+    Ok(Tapped { said, card, open: None, again: None })
 }
 
 /// Who answers the questions now: the fast model and its provider, as the brain chose them.
@@ -585,25 +815,32 @@ async fn hello(
     })))
 }
 
-async fn now(Uses(talk): Uses<Arc<TalkLayer>>, caller: Caller, headers: HeaderMap) -> ApiResult<NowView> {
-    caller.permitted(&use_of(CapabilityName::Plugins))?;
-    Ok(ok(feed(&talk, &Client::from_headers(&headers))))
+async fn now(
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(skills): Uses<Arc<SkillsService>>,
+    caller: Caller,
+    headers: HeaderMap,
+) -> ApiResult<NowView> {
+    let reader = caller.signed_in()?;
+    Ok(ok(feed(&talk, &skills.timers, &Client::from_headers(&headers), Some(reader))))
 }
 
 async fn tap(
     Uses(talk): Uses<Arc<TalkLayer>>,
+    Uses(skills): Uses<Arc<SkillsService>>,
     caller: Caller,
     headers: HeaderMap,
     Body(body): Body<Value>,
 ) -> ApiResult<Tapped> {
-    caller.permitted(&use_of(CapabilityName::Plugins))?;
+    caller.signed_in()?;
     let tap: Tap = serde_json::from_value(body).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    Ok(ok(tap_card(&talk, &caller, &Client::from_headers(&headers), tap).await?))
+    Ok(ok(tap_card(&talk, &skills.timers, &caller, &Client::from_headers(&headers), tap).await?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::talk::asked::Kind;
 
     fn headers(value: &str) -> HeaderMap {
         let mut headers = HeaderMap::new();
@@ -643,26 +880,233 @@ mod tests {
         question
     }
 
+    fn texts(card: &Map<String, Value>) -> Vec<String> {
+        let buttons = card.get("buttons").and_then(Value::as_array).cloned().unwrap_or_default();
+        buttons.iter().map(|button| button["text"].as_str().unwrap_or_default().to_string()).collect()
+    }
+
     #[test]
     fn a_question_becomes_buttons_a_choice_or_a_field_and_a_dangerous_yes_stays_the_panels() {
         let panel = Client::from_headers(&HeaderMap::new());
         let phone = Client::from_headers(&headers("ios/1.0; parts=cap,buttons,choice,input"));
         let mut card = Map::new();
-        question_parts(&question(Kind::Permission, None, false), &panel, &mut card);
-        assert_eq!(card["buttons"][0]["with"]["answer"], "yes");
-        assert_eq!(card["buttons"][1]["with"]["answer"], "no");
+        question_parts(&question(Kind::Permission, None, false), None, &panel, &mut card);
+        assert_eq!(texts(&card), ["Да", "Нет"], "a question that is not dangerous: yes and no");
+        assert_eq!(
+            (&card["buttons"][0]["with"]["answer"], &card["buttons"][1]["with"]["answer"]),
+            (&json!("yes"), &json!("no"))
+        );
         let mut card = Map::new();
-        question_parts(&question(Kind::Permission, None, true), &phone, &mut card);
+        question_parts(&question(Kind::Permission, None, true), None, &panel, &mut card);
+        assert_eq!(texts(&card), ["Разрешить", "Не разрешать"], "a dangerous one names what it allows");
+        let mut card = Map::new();
+        question_parts(&question(Kind::Permission, None, true), None, &phone, &mut card);
         assert_eq!(card["buttons"][0]["tap"], "panel", "a dangerous yes is given only in the panel");
         let mut card = Map::new();
         let choice = Expects::Choice { options: vec!["main".into(), "dev".into()] };
-        question_parts(&question(Kind::Permission, Some(choice), false), &panel, &mut card);
+        question_parts(&question(Kind::Permission, Some(choice), false), None, &panel, &mut card);
         assert_eq!(card["choice"]["options"][1]["id"], "1");
         assert_eq!(card["choice"]["tap"], "answer");
+        assert!(card.get("buttons").is_none(), "a choice is the answer: no yes and no beside it");
         let mut card = Map::new();
-        question_parts(&question(Kind::Permission, Some(Expects::Free), false), &panel, &mut card);
+        question_parts(&question(Kind::Permission, Some(Expects::Free), false), None, &panel, &mut card);
         assert_eq!(card["input"]["submit"], "answer");
         assert!(crate::bus::cards::check(&Value::Object(card)).is_empty(), "a card the panel draws");
+    }
+
+    /// The stage's hand check of 11.12, finding 9: every kind's card has the answers its kind says
+    /// (`asked::Kind::answers`), in its order and words, each one a tap carries back to that answer, with what the
+    /// question offers in its place and «Не сейчас» of a gate when there is room; a kind only a phrase answers says so.
+    #[test]
+    fn every_kinds_card_has_the_answers_its_kind_says() {
+        let panel = Client::from_headers(&HeaderMap::new());
+        let offers = [
+            crate::talk::works::Offer { kind: "switch".into(), id: "economy".into(), title: "Экономно".into() },
+            crate::talk::works::Offer { kind: "hand".into(), id: "bb".into(), title: "bb".into() },
+        ];
+        for kind in Kind::ALL {
+            for (offered, gate) in [(0, false), (1, true), (2, true)] {
+                let mut asked = question(*kind, None, false);
+                asked.offers = offers[..offered].to_vec();
+                asked.gate = gate.then(|| "limit".to_string());
+                let mut card = Map::new();
+                question_parts(&asked, None, &panel, &mut card);
+                let Answers::Taps { taps, .. } = kind.answers(None) else {
+                    assert!(card.get("buttons").is_none() && card.get("empty").is_some(), "{kind:?}: {card:?}");
+                    continue;
+                };
+                // Its own answers, the offers in the room they leave, then a gate's «Не сейчас» (`later`) if room is left.
+                let own = taps.iter().filter(|tap| matches!(tap, ByTap::Own(..))).count();
+                let mut wanted: Vec<(String, Option<Answer>)> = Vec::new();
+                for tap in &taps {
+                    match tap {
+                        ByTap::Own(answer, text) => wanted.push((text.clone(), Some(answer.clone()))),
+                        ByTap::Offers => wanted.extend(
+                            asked
+                                .offers
+                                .iter()
+                                .filter_map(offer_tap)
+                                .take(BUTTONS - own)
+                                .map(|(answer, text)| (text, Some(answer))),
+                        ),
+                    }
+                }
+                if gate && wanted.len() < BUTTONS {
+                    wanted.push((crate::tr!("Не сейчас"), None));
+                }
+                let buttons = card["buttons"].as_array().cloned().unwrap_or_default();
+                assert_eq!(buttons.len(), wanted.len(), "{kind:?}: {buttons:?}");
+                for (button, (text, answer)) in buttons.iter().zip(&wanted) {
+                    assert_eq!(button["text"].as_str(), Some(text.as_str()), "{kind:?}");
+                    let Some(answer) = answer else {
+                        assert_eq!(button["with"]["answer"], "later", "{kind:?}: a gate's «Не сейчас»");
+                        continue;
+                    };
+                    let tap = Tap {
+                        card: "work:1".into(),
+                        tap: "answer".into(),
+                        with: Some(button["with"].clone()),
+                        value: None,
+                    };
+                    assert_eq!(reply_of(&tap).unwrap(), Ok(answer.clone()), "{kind:?}: {button}");
+                }
+                assert!(card.get("empty").is_none(), "{kind:?}");
+                assert!(crate::bus::cards::check(&Value::Object(card)).is_empty(), "{kind:?}: a card the panel draws");
+            }
+        }
+    }
+
+    /// What «Работы» drew before the hub's answers (6f8855b8): the drafts' «В черновики», a hand-over's own answers, a
+    /// thing switched on or applied. They stand on the hub's card now.
+    #[test]
+    fn a_drafts_park_a_hand_over_and_a_things_own_yes_are_on_the_card() {
+        let panel = Client::from_headers(&HeaderMap::new());
+        let parts = |asked: &Question, thing: Option<Face>| {
+            let mut card = Map::new();
+            question_parts(asked, thing, &panel, &mut card);
+            texts(&card)
+        };
+        assert_eq!(
+            parts(&question(Kind::Ready, None, false), None),
+            ["На стол", "Примерить", "В черновики", "Не сейчас"]
+        );
+        assert_eq!(parts(&question(Kind::Ready, None, false), Some(Face::Skill))[0], "Включить");
+        assert_eq!(parts(&question(Kind::Ready, None, false), Some(Face::Theme))[0], "Применить");
+        assert_eq!(
+            parts(&question(Kind::Unfinished, None, false), None),
+            ["Продолжить", "Подробнее", "В черновики", "Не сейчас"]
+        );
+        let mut hand = question(Kind::Hand, None, false);
+        hand.offers = vec![crate::talk::works::Offer { kind: "hand".into(), id: "bb".into(), title: "bb".into() }];
+        assert_eq!(parts(&hand, None), ["Передать bb", "Подробнее", "Оставить"]);
+    }
+
+    /// The gateway around a handler: the caller is given, never read from a key.
+    struct Gateless;
+
+    impl crate::platform::http::Gate for Gateless {
+        fn home_networks(&self) -> &[String] {
+            &[]
+        }
+        fn panel_remote(&self) -> bool {
+            false
+        }
+        fn peer_key(&self) -> Option<&str> {
+            None
+        }
+        fn knows_person(&self, _id: &str) -> bool {
+            false
+        }
+        fn authenticate(&self, _authorization: Option<&str>) -> Result<Option<Principal>, ApiError> {
+            Ok(None)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    /// The stage's hand check of 11.12, finding 9: «Сейчас» needed the right to use the apps, so a person who may answer
+    /// a work's question without it saw no answers. Now each person reads what they may see and answer: a member who
+    /// leads a project, with no right to the apps, sees its work's question with its answers and answers it; a member
+    /// with no claim on it sees nothing of it and taps nothing; an admin sees all.
+    #[tokio::test]
+    async fn the_feed_serves_each_person_the_works_they_may_see_and_answer() {
+        use crate::core::identity::principal::{household_principal, user_principal, Restrictions};
+        use crate::core::identity::Role;
+        use crate::talk::threads::{set_field, Field};
+        use crate::talk::Activator;
+        let db = Arc::new(crate::storage::Db::memory());
+        let events = crate::core::events::EventBus::new();
+        let talk = TalkLayer::new(Some(db.clone()), events.clone());
+        let chat = crate::talk::chat::Chat::new(db.clone(), events, talk.clone(), None);
+        let timers = TimersSkill::new(crate::storage::StateStore::open(db, "timers"));
+        let no_apps = Restrictions { allow: None, deny: Some(vec![use_of(CapabilityName::Plugins)]) };
+        let lena = user_principal("u-lena", "Лена", Role::Member, Some(&no_apps));
+        let oleg = user_principal("u-oleg", "Олег", Role::Member, None);
+        let admin = user_principal("u-admin", "Аня", Role::Admin, None);
+        let cafe = chat.create_project(&household_principal(Role::Admin, None), "Кофейня").unwrap().id;
+        set_field(chat.db(), &cafe, &Field::Leader(Some("person:u-lena".into()))).unwrap();
+        // A work that asks «Рассказать подробнее?» after its end: begun by Олег, in the project Лена leads, or outside.
+        let asking = |thread: Option<&str>| {
+            let work = talk.works().create(crate::talk::works::NewWork {
+                kind: crate::talk::works::SYSTEM,
+                face: None,
+                executor: "system".into(),
+                target: None,
+                title: "Курс биткоина".into(),
+                brief: "Проверь курс биткоина".into(),
+                origin: Origin::computer(Activator::Text).of(&oleg).in_thread(thread.map(str::to_string)),
+                again: false,
+            });
+            let question = Question::new("Курс биткоина: готово. Рассказать подробнее?".into(), u64::MAX, Kind::More);
+            let result = crate::talk::works::WorkResult { line: question.text.clone(), ..Default::default() };
+            talk.works()
+                .update(&work.id, |work| {
+                    work.state = WorkState::Ready;
+                    work.result = Some(result);
+                    work.question = Some(question);
+                })
+                .unwrap()
+        };
+        let led = asking(Some(&cafe)).id;
+        let anyones = asking(None).id;
+        let panel = Client::from_headers(&HeaderMap::new());
+        let seen = |who: &Principal| -> Vec<(String, Value)> {
+            let view = feed(&talk, &timers, &panel, Some(who));
+            view.sections.into_iter().flat_map(|section| section.cards).map(|card| (card.from.id, card.card)).collect()
+        };
+        let ids = |cards: &[(String, Value)]| cards.iter().map(|(id, _)| id.clone()).collect::<Vec<_>>();
+
+        let lenas = seen(&lena);
+        assert_eq!(ids(&lenas), std::slice::from_ref(&led), "her project's work; not one that needs the apps");
+        let answers = lenas[0].1["buttons"].as_array().cloned().unwrap_or_default();
+        assert_eq!(
+            answers.iter().map(|button| button["text"].clone()).collect::<Vec<_>>(),
+            [json!("Подробнее"), json!("Не надо")]
+        );
+        let (talk, timers, panel) = (&talk, &timers, &panel);
+        let tap = |who: &Principal, work: &str| {
+            let caller = Caller::local(Arc::new(Gateless), Some(who.clone()));
+            let tap = Tap {
+                card: format!("work:{work}"),
+                tap: "answer".into(),
+                with: Some(json!({ "answer": "no" })),
+                value: None,
+            };
+            async move { tap_card(talk, timers, &caller, panel, tap).await.map_err(|refused| refused.status.as_u16()) }
+        };
+        assert_eq!(tap(&oleg, &led).await.err(), Some(404), "no claim: his tap does not reach it");
+        let said = tap(&lena, &led).await.expect("the leader answers");
+        assert!(!said.said.is_empty() && said.card.is_some_and(|card| card.state != "asking"), "answered");
+
+        let olegs = seen(&oleg);
+        assert_eq!(
+            ids(&olegs),
+            std::slice::from_ref(&anyones),
+            "who began it does not answer for the project's leader"
+        );
+        let all = ids(&seen(&admin));
+        assert!(all.contains(&led) && all.contains(&anyones), "an admin sees all: {all:?}");
     }
 
     /// Hand check 30.11: an agent's done work offered «Открыть в Hermes» it could not do, and no way to its answer.
@@ -699,6 +1143,15 @@ mod tests {
             ended_at: Some(2),
             course: None,
             from_work: None,
+            said: None,
+            language: "ru".into(),
+            due_at: None,
+            asked: Default::default(),
+            made: Vec::new(),
+            lines: Vec::new(),
+            plan: None,
+            rules: None,
+            paused_from: None,
         };
         let card = card_of(&work, false, None, None, &panel);
         let buttons = card.card["buttons"].as_array().expect("buttons");

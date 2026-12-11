@@ -533,7 +533,10 @@
       "resumed": "আবার চালাচ্ছি।",
       "not_set": "কোনো টাইমার সেট নেই।",
       "left": "{duration} বাকি।",
-      "left_paused": "টাইমার পজে আছে, {duration} বাকি।"
+      "left_paused": "টাইমার পজে আছে, {duration} বাকি।",
+      "none_named": "{name} নামে কোনো টাইমার নেই।",
+      "rang": "{duration} টাইমার: সময় শেষ।",
+      "rang_named": "{name} টাইমার: সময় শেষ।"
     },
     "games": {
       "no_model": "খেলা এখনো চলছে না: মডেল নেই।",

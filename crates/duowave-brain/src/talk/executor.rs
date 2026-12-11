@@ -37,8 +37,9 @@ pub struct Began {
     pub origin: Origin,
 }
 
-/// What an executor tells the layer.
+/// What an executor tells the layer. A report goes by once and is not kept: the size of `Working` does not matter.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Report {
     /// It works on a thing.
     Working(Began),
@@ -77,6 +78,8 @@ pub struct Facts {
     /// Its last run failed so: the model's error as the log has it (a key out of money, a key refused). The station
     /// names a plain cause in its «не получилось» (19.11: OpenAI's 429 «no credits» was only «подробности в пульте»).
     pub failure: Option<String>,
+    /// What it can do, in its maker's words (a manifest's description): said before «Включить?» of an app.
+    pub about: Option<String>,
 }
 
 /// What became of a thing put where the person said.
@@ -169,6 +172,12 @@ pub trait Executor: Send + Sync {
     fn start(&self, work: &Work) -> Result<Started, String>;
     /// Adds words to the work going on («и ещё кнопку…»): it takes them in on its way. False when it is not at it.
     fn add(&self, work: &Work, text: &str) -> bool;
+    /// Whether words said to the work can go into it at all — while it goes, or as its next version or follow-up —,
+    /// asked before any are sent. False: the work is no place for words (a session its system only watches, the
+    /// re-check of 11.12, N44), and a phrase about it goes where it would go without it. By default it takes them.
+    fn takes_words(&self, _work: &Work) -> bool {
+        true
+    }
     /// The executor's own thing a person names that no work names (an app on the desk): its id and title.
     fn thing(&self, name: &str) -> Option<Started>;
     /// Gets an existing thing ready for a new version (a draft from the installed app). A built-in app is not
@@ -230,21 +239,40 @@ pub trait Executor: Send + Sync {
     fn opens(&self, _work: &Work) -> Option<String> {
         None
     }
+    /// Another executor's work made or changed this thing and ended (an agent's at the bench, stage 3 of
+    /// docs/plans/agent-first-decisions.md): the run on the thing ends so (`state`, with the agent's last words) and is
+    /// checked as the executor's own run would be. What the thing came to: ready, not finished, failed, stopped, or
+    /// done (put on the desk at once); None — nothing of it here.
+    fn settle<'a>(
+        &'a self,
+        _target: &'a str,
+        _state: WorkState,
+        _said: Option<&'a str>,
+    ) -> BoxFuture<'a, Option<WorkState>> {
+        Box::pin(async { None })
+    }
     /// After a stop cut the work (docs/plans/always-on.md, section 10): whether it goes on by itself in its own session,
     /// where it was, so nothing it did is done twice: an agent in a folder by `--resume`, an agent of its own by its
     /// session. False: it does not, and the layer asks the person or leaves it interrupted.
     fn resumes(&self, _work: &Work) -> bool {
         false
     }
-    /// Who builds its things now (docs/plans/widgets-apps.md, §10): the builders in the automatic order, the Workshop
-    /// last. Only the Workshop has builders; by default the list is empty and the layer counts the Workshop alone.
-    fn builders(&self) -> crate::router::who::BuildersNow {
-        crate::router::who::BuildersNow { loaded: true, list: Vec::new() }
+    /// Whether it can pause the work going on and go on with it later in the same session (docs/plans/projects-board.md,
+    /// §6, `Can.pause`): our runner's folder work, an agent that keeps its session. A work system run by hand cannot.
+    fn pausable(&self, _work: &Work) -> bool {
+        false
     }
-    /// Stops the work's run to pass it to another builder: no end is reported, the thing stays as it is. Why not, in
-    /// words.
-    fn pass<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async { Ok(()) })
+    /// Pauses the work going on: its run is cut after the step it is in, its session kept. False: it did not.
+    fn pause(&self, _work: &Work) -> bool {
+        false
+    }
+    /// A paused work goes on where it was, in the same session and as the same work; why not, in words.
+    fn go_on(&self, _work: &Work) -> Result<(), String> {
+        Err("it cannot go on".into())
+    }
+    /// The same, with words for the agent: the answer to a question kept while it was paused (§4).
+    fn go_on_saying(&self, work: &Work, _text: &str) -> Result<(), String> {
+        self.go_on(work)
     }
 }
 
@@ -282,12 +310,6 @@ pub mod fake {
         pub started: Mutex<Vec<String>>,
         /// Whether it is at a thing now, by its id; a thing not here — it cannot tell.
         pub at: Mutex<HashMap<String, bool>>,
-        /// Its builders, when a test gives them; none — the Workshop alone.
-        pub builders: Mutex<Option<crate::router::who::BuildersNow>>,
-        /// The works it started, with the builder each was given (`system`).
-        pub built: Mutex<Vec<(String, Option<String>)>>,
-        /// The works passed to another builder.
-        pub passed: Mutex<Vec<String>>,
     }
 
     impl Shelf {
@@ -311,7 +333,6 @@ pub mod fake {
         fn listen(&self, _reports: Reporter) {}
         fn start(&self, work: &Work) -> Result<Started, String> {
             self.started.lock().unwrap().push(work.brief.clone());
-            self.built.lock().unwrap().push((work.id.clone(), work.system.clone()));
             let target = work.target.clone().unwrap_or_else(|| format!("thing-{}", work.id));
             self.put(&target, &work.title, Presence::Draft);
             Ok(Started { target, title: work.title.clone(), note: None })
@@ -358,17 +379,6 @@ pub mod fake {
         }
         fn running(&self, work: &Work) -> Option<bool> {
             self.at.lock().unwrap().get(work.target.as_deref()?).copied()
-        }
-        fn builders(&self) -> crate::router::who::BuildersNow {
-            self.builders
-                .lock()
-                .unwrap()
-                .clone()
-                .unwrap_or(crate::router::who::BuildersNow { loaded: true, list: Vec::new() })
-        }
-        fn pass<'a>(&'a self, work: &'a Work) -> BoxFuture<'a, Result<(), String>> {
-            self.passed.lock().unwrap().push(work.id.clone());
-            Box::pin(async { Ok(()) })
         }
     }
 }

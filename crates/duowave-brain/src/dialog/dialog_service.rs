@@ -169,6 +169,13 @@ pub struct ToolOutcome {
     /// The window an MCP server's tool gave with its answer (docs/plans/mcp-apps.md, stage 1): the model reads only
     /// `content`, the panel shows the window by its view.
     pub view: Option<ToolView>,
+    /// A card of the kit's parts a tool's server gave in its result's `_meta["app.duowave/card"]`, checked
+    /// (docs/architecture/cards.md, «The sources and their doors»): the chat shows it under the answer, «из «…»».
+    pub card: Option<serde_json::Value>,
+    /// Nothing was done: a refusal in words for the model or the person, a hand only asked first, a thing this device
+    /// has no way for. The model reads `content` as before; the turn's receipt of the call is `err` (stage 6 of
+    /// docs/plans/agent-first-decisions.md).
+    pub refused: bool,
 }
 
 /// A window of an MCP server's tool call (MCP Apps, docs/plans/mcp-apps.md, stage 1): the view the panel opens it by
@@ -210,6 +217,11 @@ impl ToolOutcome {
 
     pub fn spoken(content: impl Into<String>) -> ToolOutcome {
         ToolOutcome { content: content.into(), spoken: true, ..ToolOutcome::default() }
+    }
+
+    /// Words for the model of a call that did nothing (`refused`).
+    pub fn refused(content: impl Into<String>) -> ToolOutcome {
+        ToolOutcome { content: content.into(), refused: true, ..ToolOutcome::default() }
     }
 }
 
@@ -273,9 +285,10 @@ pub struct ToolBox {
     /// workshop's: a piece appended after the piece written).
     pub in_order: bool,
     /// Times the rounds of one answer are asked again when the connection failed them (`Interrupted`: no connection,
-    /// a stream that broke or ended early, the service overloaded), each after a pause (`RETRY_PAUSES_MS`): the
-    /// broken turn's calls never ran, so nothing is done twice. 0 by default: part of a spoken answer was heard, and
-    /// the person would wait in silence. The workshop's agent works long enough for the network to drop on the way.
+    /// a stream that broke or ended early, the service overloaded, no first word in the model's wait), each after a
+    /// pause (`RETRY_PAUSES_MS`): the broken turn's calls never ran, so nothing is done twice. 0 by default: part of
+    /// a spoken answer was heard, and the person would wait in silence. The workshop's agent works long enough for
+    /// the network to drop on the way.
     pub retries: usize,
     /// Words added to the work on the way (docs/plans/audio-interface.md, «Вдогонку вместо отмены»): asked at every
     /// round's border — after the tools' answers, and before the answer would end without calls. What came goes to
@@ -358,10 +371,53 @@ pub struct Steer {
     /// The calls of a round still run after `slow_ms`: told once a round, in place of the toolbox's spoken filler.
     pub slow: Option<SlowBy>,
     pub slow_ms: u64,
+    /// Each round's calls once they ran, with what came of each, in the calls' order — and the calls of a round
+    /// that had to end in words, never run (the turn's receipts, stage 6 of docs/plans/agent-first-decisions.md).
+    pub ran: Option<RanBy>,
 }
 
 /// Who watches the rounds.
 pub type SeenBy = Arc<dyn Fn(&Seen) + Send + Sync>;
+/// Who keeps the calls of the rounds with what came of them.
+pub type RanBy = Arc<dyn Fn(&[Called]) + Send + Sync>;
+
+/// A call of a round and what came of it (its receipt).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Called {
+    pub name: String,
+    pub input: serde_json::Map<String, serde_json::Value>,
+    /// None: it went through. Else how not: `error`, `refused` (it did nothing: a refusal, a hand only asked first,
+    /// no way here) or `not_run`.
+    pub failed: Option<&'static str>,
+    /// What the model read of it: the result, or why not.
+    pub result: String,
+}
+
+impl Called {
+    fn of(call: &ToolCall, ran: &Ran) -> Called {
+        let failed = if ran.result.is_error {
+            Some("error")
+        } else if ran.refused {
+            Some("refused")
+        } else {
+            None
+        };
+        Called { name: call.name.clone(), input: call.input.clone(), failed, result: ran.result.content.clone() }
+    }
+
+    /// A call of a round that had to end in words: it never ran.
+    fn not_run(call: &ToolCall) -> Called {
+        Called {
+            name: call.name.clone(),
+            input: call.input.clone(),
+            failed: Some("not_run"),
+            result: NOT_RUN_LAST.into(),
+        }
+    }
+}
+
+/// Why a call of the last round, words only, did nothing.
+const NOT_RUN_LAST: &str = "not run: the answer had to end in words";
 /// Who decides before a round whether it is the last.
 pub type BeforeBy = Arc<dyn Fn(&Before) -> bool + Send + Sync>;
 /// Who hears that a round's calls run long, by their names, and whether anything was said.
@@ -394,6 +450,8 @@ pub struct Seen {
     pub provider: String,
     /// The last round: words only.
     pub words: bool,
+    /// The model wrote words of its own this round (not a tool's ready phrase).
+    pub wrote: bool,
 }
 
 /// A request's parts, in tokens as `estimate_tokens` counts them: the tools, the stable instructions, the changing
@@ -567,6 +625,8 @@ struct Ran {
     spoken: bool,
     kept: Option<String>,
     opens: Vec<LlmTool>,
+    /// It did nothing (`ToolOutcome::refused`).
+    refused: bool,
 }
 
 /// Phrases of an answer: cut as the text comes, said through the stream, kept for the history — a ready phrase as
@@ -700,6 +760,7 @@ fn run_tool(
             spoken: false,
             kept: None,
             opens: Vec::new(),
+            refused: false,
         };
         if let Some(content) = refused {
             return failed(id, content);
@@ -711,6 +772,7 @@ fn run_tool(
                 spoken: outcome.spoken && !outcome.is_error,
                 kept: outcome.kept,
                 opens: outcome.opens,
+                refused: outcome.refused,
             },
             Ok(Err(error)) => failed(id, format!("error: {error}")),
             Err(error) => failed(id, format!("error: {error}")),
@@ -736,6 +798,11 @@ pub struct DialogService {
     memory: std::sync::OnceLock<Arc<crate::memory::MemoryService>>,
     /// What goes on now (src/talk, the block «Сейчас»): for a device, in a language.
     now: std::sync::OnceLock<NowSource>,
+    /// The picture of the device (src/talk/recent.rs): what was said there lately, the hot result, what it can do.
+    recent: std::sync::OnceLock<NowSource>,
+    /// What a device said or showed since a time (src/talk/recent.rs, `said_since`): kept in its conversations'
+    /// history after the answer it came after.
+    shown: std::sync::OnceLock<ShownSource>,
     /// Where each round's spending goes (the journal's requests, the works).
     usage: std::sync::OnceLock<UsageSink>,
     /// The router's door (src/router): every answer's model goes through it once attached.
@@ -763,6 +830,10 @@ fn same_letters(catchphrase: &str, question: &str) -> bool {
 /// The block «Сейчас» of a device (src/talk/now.rs), in the language the talk speaks there; empty when nothing goes
 /// on.
 pub type NowSource = Arc<dyn Fn(&str) -> String + Send + Sync>;
+
+/// What a device said or showed after a time (ms since the epoch) outside a conversation's own answers — a work's
+/// result said on the speaker or shown in the chat —, the oldest first (src/talk/recent.rs, `said_since`).
+pub type ShownSource = Arc<dyn Fn(&str, u64) -> Vec<super::dialog_history::Shown> + Send + Sync>;
 
 /// Where the model's spending goes: each round with its conversation's key, provider, model and seat; each answer,
 /// once it is over, as the deal to close (src/router).
@@ -801,6 +872,8 @@ impl DialogService {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -1119,6 +1192,81 @@ impl DialogService {
         Ok(text)
     }
 
+    /// The face once more right after its answer (stage 6 of docs/plans/agent-first-decisions.md): the same model,
+    /// instructions and history — the answer is in it now —, no tools; `note` goes as the next message and is not
+    /// kept. Its words come back whole, as phrases are cleaned, and the history keeps them after the answer.
+    pub async fn once_more(
+        &self,
+        key: &str,
+        context: &DialogContext,
+        note: &str,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<String> {
+        let said = self.asked_once(key, context, note, cancel).await?;
+        if !said.is_empty() {
+            self.history().add_to_answer(key, &said);
+        }
+        Ok(said)
+    }
+
+    /// The face once more after a turn that said nothing (a turn never ends in silence: the hand check of 11.12,
+    /// finding 13): the same model, instructions and history, no tools; `note` goes as the next message and is not
+    /// kept. Its words come back whole, and the history keeps them as the answer to `question`, which it had not.
+    pub async fn in_words(
+        &self,
+        key: &str,
+        question: &str,
+        context: &DialogContext,
+        note: &str,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<String> {
+        let said = self.asked_once(key, context, note, cancel).await?;
+        if !said.is_empty() {
+            self.remember_turn(key, question, &said, None);
+        }
+        Ok(said)
+    }
+
+    /// The face asked once more, no tools: its words as phrases are cleaned.
+    async fn asked_once(
+        &self,
+        key: &str,
+        context: &DialogContext,
+        note: &str,
+        cancel: CancellationToken,
+    ) -> anyhow::Result<String> {
+        let slot = self.slot_for(context).ok_or_else(|| anyhow!("модель не выбрана"))?;
+        let (slot, asked) = self.opened(context, slot, profile_seat(context), false);
+        let tally = self.tally(key, asked);
+        let mut messages = self.turns(key);
+        messages.push(LlmMessage::User(note.to_string()));
+        let request = self.request(&slot, key, &messages, context, None);
+        tally.asking();
+        let mut events = self.round(&slot, request, cancel.clone(), Until::Phrase);
+        let mut text = String::new();
+        while let Some(event) = events.next().await {
+            match event {
+                Ok(LlmEvent::Text(piece)) => text.push_str(&piece),
+                Ok(LlmEvent::Turn(done)) => {
+                    spent(&tally, &slot, &done);
+                    if text.trim().is_empty() {
+                        text = done.content;
+                    }
+                }
+                Ok(LlmEvent::Tool(_)) => {}
+                Err(error) => {
+                    tally.failed(&error, Some(&cancel));
+                    return Err(error);
+                }
+            }
+        }
+        tally.end(Outcome::Ok);
+        let mut splitter = PhraseSplitter::new();
+        let mut phrases = splitter.push(&text);
+        phrases.extend(splitter.flush());
+        Ok(phrases.join(" ").trim().to_string())
+    }
+
     /// A turn of a conversation an agent keeps itself (the model door, mcp/agent_model.rs, in «Приложения»;
     /// docs/plans/own-agent/home-agent.md, stage 1): the model the context names — its own pick while its provider is
     /// there, else its profile's —, through the router's door on the context's seat («Агент» without one); the deal
@@ -1154,8 +1302,22 @@ impl DialogService {
         self.history.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// The conversation's turns, with what its device said or showed since the last answer kept as that answer's
+    /// end (`weave`): the history reads in the order the person saw (the re-check of 11.12, N48).
     fn turns(&self, key: &str) -> Vec<LlmMessage> {
+        self.weave(key);
         self.history().turns(key)
+    }
+
+    /// What the conversation's device said or showed since the dialog last saw it, into the history after the last
+    /// answer. The source is asked with the history let go of: it reads the works.
+    fn weave(&self, key: &str) {
+        let (Some(source), Some(device)) = (self.shown.get(), device_of(key)) else { return };
+        let Some(since) = self.history().seen(key) else { return };
+        let shown = source(device, since);
+        if !shown.is_empty() {
+            self.history().weave(key, &shown);
+        }
     }
 
     /// A long text told aloud (a tale): the strong model with a storyteller's prompt, no history, phrases as it
@@ -1252,6 +1414,19 @@ impl DialogService {
         let _ = self.now.set(now);
     }
 
+    /// The picture of the device (decision 2 of docs/plans/agent-first-decisions.md): from now on it goes into the part
+    /// of the prompt that changes, beside «Сейчас», for the same answers — the face's and the window reader's.
+    pub fn attach_recent(&self, recent: NowSource) {
+        let _ = self.recent.set(recent);
+    }
+
+    /// What a device said or showed outside the conversation's own answers (a work's result): from now on its
+    /// conversations' history keeps it after the answer it came after, so the history reads in the order the person
+    /// saw (the re-check of 11.12, N48).
+    pub fn attach_shown(&self, shown: ShownSource) {
+        let _ = self.shown.set(shown);
+    }
+
     /// Where the model's spending goes from now on: every round, with its conversation's key, provider and seat; every
     /// answer once it is over, as its deal (src/router).
     pub fn attach_usage(&self, usage: UsageSink) {
@@ -1331,6 +1506,8 @@ impl DialogService {
             (AnsweredBy::Skill, None) => Some(SKILL_SOURCE.to_string()),
             (AnsweredBy::Model, _) => None,
         };
+        // Answered with no model and no read of the history: what was shown before this question goes before it.
+        self.weave(key);
         self.remember_turn(key, question, answer, source.as_deref());
     }
 
@@ -1441,12 +1618,15 @@ impl DialogService {
         // Of them, turns the thinking took whole (`MAX_THOUGHT_CUTS`): the rounds after one think less.
         let mut thought_cuts = 0;
         let mut retried = 0;
+        // The words-only round was asked once more: the model sent a call there anyway, and no words.
+        let mut words_again = false;
         for round in 0.. {
             let given = if round == 0 { first.take() } else { None };
             let short =
                 deadline.saturating_duration_since(Instant::now()) < Duration::from_millis(LAST_ROUND_RESERVE_MS);
             // The rounds policy may make this round the last: words only.
-            let steered = given.is_none()
+            let steered = !words_again
+                && given.is_none()
                 && toolbox.is_some()
                 && steer.before.as_ref().is_some_and(|before| {
                     before(&Before {
@@ -1456,7 +1636,7 @@ impl DialogService {
                         model: slot.model.clone(),
                     })
                 });
-            let last = given.is_none() && (round >= rounds || short || steered);
+            let last = given.is_none() && (words_again || round >= rounds || short || steered);
             if last {
                 if let Some(limited) = toolbox.as_ref().and_then(|toolbox| toolbox.limited.as_ref()) {
                     limited.store(true, std::sync::atomic::Ordering::Relaxed);
@@ -1505,6 +1685,12 @@ impl DialogService {
                             round_ms = round_ms.map(|ms| ms.saturating_mul(u64::from(cap)) / u64::from(asked));
                         }
                         request.max_tokens = Some(cap);
+                    }
+                    // A round of an agent's task (the seat «Агент»: the simple agent's) waits for its first word as an
+                    // agent's turn at the model door does: nobody waits for it to speak, and a model that thinks
+                    // first is no failed task. The provider's wait is the chat's.
+                    if context.seat == Some(Seat::Agent) {
+                        round_ms = Some(round_ms.map_or(AGENT_FIRST_EVENT_MS, |ms| ms.max(AGENT_FIRST_EVENT_MS)));
                     }
                     let parts = steer.seen.as_ref().map(|_| parts_of(&request));
                     let asked_at = Instant::now();
@@ -1589,6 +1775,7 @@ impl DialogService {
                             model: slot.model.clone(),
                             provider: slot.provider.clone(),
                             words: last,
+                            wrote: !done.content.trim().is_empty(),
                         });
                     }
                     turn
@@ -1627,6 +1814,33 @@ impl DialogService {
                     // About to end: words added on the way go on in this same answer. The turn's calls, if any, did
                     // not run: only its words stay.
                     speaker.flush().await;
+                    if let (Some(ran), Some(turn)) = (steer.ran.as_ref(), ended.as_ref()) {
+                        if !turn.tool_calls.is_empty() {
+                            ran(&turn.tool_calls.iter().map(Called::not_run).collect::<Vec<_>>());
+                        }
+                    }
+                    // The words-only round sent a call anyway and no words, with nothing said before it (the hand
+                    // check of 11.12, finding 13): the person would be left with nothing. Its calls are answered as
+                    // not run and the round is asked once more, words only again; once, never a loop.
+                    let unsaid = ended.as_ref().filter(|turn| {
+                        last && !turn.tool_calls.is_empty() && turn.content.trim().is_empty() && !turn.out_of_tokens
+                    });
+                    if let Some(turn) = unsaid.filter(|_| !words_again && speaker.said.is_empty()) {
+                        words_again = true;
+                        let not_run = turn
+                            .tool_calls
+                            .iter()
+                            .map(|call| ToolResult {
+                                id: call.id.clone(),
+                                content: NOT_RUN_LAST.into(),
+                                is_error: true,
+                            })
+                            .collect();
+                        tracing::info!(target: "dialog", "{}: the words-only round sent a call and no words: asked once more", slot.model);
+                        messages.push(LlmMessage::Assistant(turn.clone()));
+                        messages.push(LlmMessage::Tool(not_run));
+                        continue;
+                    }
                     let out_of_tokens = ended.as_ref().is_some_and(|turn| turn.out_of_tokens);
                     // Nothing came out of it but the thinking: no call, and no words to speak of (`thought_took`).
                     let thought_only = ended.as_ref().is_some_and(thought_took);
@@ -1737,6 +1951,14 @@ impl DialogService {
                 }
                 (None, _) => running.await,
             };
+            if let Some(ran) = steer.ran.as_ref() {
+                ran(&turn
+                    .tool_calls
+                    .iter()
+                    .zip(&outcomes)
+                    .map(|(call, ran)| Called::of(call, ran))
+                    .collect::<Vec<_>>());
+            }
             // Ready phrases (the works' «Делаю: …») are the answer: said as they are, no round to retell them.
             if !outcomes.is_empty() && outcomes.iter().all(|outcome| outcome.spoken) {
                 for outcome in &outcomes {
@@ -1931,13 +2153,18 @@ impl DialogService {
             (Some(now), Some(device)) if !own_system => Some(now(device)).filter(|block| !block.is_empty()),
             _ => None,
         };
+        // The device's picture beside it: what was said there lately, the result said last whole, what it can do.
+        let recent = match (self.recent.get(), device_of(key)) {
+            (Some(recent), Some(device)) if !own_system => Some(recent(device)).filter(|block| !block.is_empty()),
+            _ => None,
+        };
         // The project's desk, for its chat: not for an instruction of its own (the workshop's).
         let desk = context.desk.clone().filter(|desk| !desk.is_empty() && !own_system);
         // A character's text in one language and a phrase in another: the model kept the character's (an English
         // phrase to a Russian character got a Russian answer, 07.12). Not for an instruction of its own.
         let language = (!own_system).then(|| ANSWER_LANGUAGE.to_string());
         let tail: Vec<String> =
-            [Some(time_context(Utc::now(), context.timezone.as_deref())), now, desk, facts, language]
+            [Some(time_context(Utc::now(), context.timezone.as_deref())), now, recent, desk, facts, language]
                 .into_iter()
                 .flatten()
                 .collect();
@@ -2183,8 +2410,11 @@ async fn attempt(
                 y.send(Ok(event)).await;
             }
             Err(error) => {
+                // No first word in the model's wait is the service's, not the request's: nothing of the turn came, so
+                // none of its calls ran, and rounds that may ask again (`ToolBox::retries`, an agent's long task) do
+                // — one slow first token failed a whole task of «Простой агент» (the hand check of 11.12, N36).
                 let error = if timed_out && !cancel.is_cancelled() {
-                    anyhow!(crate::tr!(
+                    super::llm::interrupted(crate::tr!(
                         "Модель {model} не начала отвечать за {seconds} с. Время ожидания меняется в карточке провайдера.",
                         model = label,
                         seconds = seconds_of(timeout_ms)
@@ -2279,7 +2509,7 @@ impl ModelChoice {
 }
 
 /// How long an agent's turn may write nothing before its first event: a model that thinks before its first word, or
-/// writes a whole call at once, still answers in it.
+/// writes a whole call at once, still answers in it. A round of an agent's task on the seat «Агент» waits as long.
 const AGENT_FIRST_EVENT_MS: u64 = 120_000;
 
 /// One turn of an agent's own conversation (`DialogService::agent_turn`): its request goes as the agent wrote it — its
@@ -2630,6 +2860,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -2759,6 +2991,65 @@ pub mod tests {
         assert_eq!(said, ["पाँच मिनट का टाइमर सेट है।"]);
         assert!(llm.last()["messages"][0]["content"].as_str().unwrap().contains(ANSWER_LANGUAGE));
         assert!(same_letters("Как пожелаете.", "Включи свет") && !same_letters("Как пожелаете.", "set a timer"));
+    }
+
+    /// The re-check of 11.12, N48: the face named three dinners on the computer, then an agent's work showed three
+    /// games in the chat, and «расскажи подробнее о второй» was answered about the second dinner: the history held
+    /// only the face's answers, so the dinners were the list said last. What the device showed after the answer is
+    /// that answer's end now, before the question, once; the person says nothing they did not.
+    #[tokio::test]
+    async fn what_the_device_showed_after_the_answer_comes_before_the_next_question_in_the_history() {
+        let llm = chat().await;
+        let service = dialog(config(Some(&llm.url)));
+        let key = "panel:u-1";
+        llm.reply("Паста с курицей, запечённый лосось или ризотто с грибами.");
+        collect(service.answer(
+            key,
+            "три варианта ужина на пятницу",
+            DialogContext::default(),
+            CancellationToken::new(),
+            None,
+        ))
+        .await;
+        let games = "(After this answer, shown in the chat: [р397] «Подбери три настольные игры», done. Its items, in \
+                     order: 1 «Билет на поезд», 2 «7 чудес», 3 «Кодовые имена». Whole: work_open.)";
+        let shown = Arc::new(Mutex::new(Vec::<super::super::dialog_history::Shown>::new()));
+        let source = shown.clone();
+        let asked = Arc::new(Mutex::new(Vec::<String>::new()));
+        let heard = asked.clone();
+        service.attach_shown(Arc::new(move |device: &str, since: u64| {
+            heard.lock().unwrap().push(device.to_string());
+            source.lock().unwrap().iter().filter(|shown| shown.at > since).cloned().collect()
+        }));
+        shown
+            .lock()
+            .unwrap()
+            .push(super::super::dialog_history::Shown { at: crate::utils::time::now_ms() + 1, text: games.into() });
+        llm.reply("«7 чудес» — игра про древние цивилизации.");
+        collect(service.answer(
+            key,
+            "расскажи подробнее о второй",
+            DialogContext::default(),
+            CancellationToken::new(),
+            None,
+        ))
+        .await;
+        let messages = llm.last()["messages"].as_array().unwrap()[1..].to_vec();
+        assert_eq!(
+            messages,
+            [
+                json!({"role": "user", "content": "три варианта ужина на пятницу"}),
+                json!({"role": "assistant", "content": format!(
+                    "Паста с курицей, запечённый лосось или ризотто с грибами.\n\n{games}"
+                )}),
+                json!({"role": "user", "content": "расскажи подробнее о второй"}),
+            ]
+        );
+        assert_eq!(asked.lock().unwrap().first().map(String::as_str), Some(crate::talk::COMPUTER));
+        llm.reply("Пожалуйста.");
+        collect(service.answer(key, "спасибо", DialogContext::default(), CancellationToken::new(), None)).await;
+        let kept = llm.last()["messages"].to_string();
+        assert_eq!(kept.matches("Кодовые имена").count(), 1, "kept once: {kept}");
     }
 
     #[tokio::test]
@@ -3215,6 +3506,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3286,6 +3579,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3377,6 +3672,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3557,6 +3854,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3609,11 +3908,7 @@ pub mod tests {
 
     #[tokio::test]
     async fn pictures_go_only_to_a_model_that_sees_and_a_blind_one_gets_their_names() {
-        let llm = Arc::new(Scripted {
-            script: Box::new(|_, _| words("Кот.")),
-            requests: Mutex::new(Vec::new()),
-            cap: Default::default(),
-        });
+        let llm = Arc::new(Scripted::new(Box::new(|_, _| words("Кот."))));
         let model = Arc::new(Mutex::new("deepseek-chat".to_string()));
         let brain = Arc::new(Switching { client: llm.clone(), model: model.clone(), first_word_ms: None });
         let service = Arc::new(DialogService {
@@ -3624,6 +3919,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3678,12 +3975,32 @@ pub mod tests {
 
     pub type Script = Box<dyn Fn(usize, &LlmRequest) -> Vec<anyhow::Result<LlmEvent>> + Send + Sync>;
 
-    /// A model that answers its n-th request as `script` says, and keeps the requests.
+    /// A model that answers its n-th request as `script` says, and keeps the requests. «Чутьё»'s check of an
+    /// answer's receipts (thinking/receipts.rs) is answered apart, by `verdict`, and kept in `checked`: the face's
+    /// requests stay as the tests count them.
     pub struct Scripted {
         script: Script,
         pub requests: Mutex<Vec<LlmRequest>>,
         /// The service's limit for the model (`LlmClient::output_cap`); 0 — it says none.
         pub cap: std::sync::atomic::AtomicU32,
+        pub checked: Mutex<Vec<LlmRequest>>,
+        /// The check's answer: «no claim» unless a test says otherwise.
+        pub verdict: Mutex<String>,
+    }
+
+    /// «Чутьё»'s verdict on an answer that claims nothing.
+    pub const NO_CLAIM: &str = r#"{"claims": false, "what": "", "backed": true}"#;
+
+    impl Scripted {
+        pub fn new(script: Script) -> Scripted {
+            Scripted {
+                script,
+                requests: Mutex::new(Vec::new()),
+                cap: Default::default(),
+                checked: Mutex::new(Vec::new()),
+                verdict: Mutex::new(NO_CLAIM.into()),
+            }
+        }
     }
 
     impl LlmClient for Scripted {
@@ -3696,6 +4013,11 @@ pub mod tests {
         }
 
         fn stream(&self, request: LlmRequest, _cancel: CancellationToken) -> LlmStream {
+            if request.system == crate::thinking::receipts::SYSTEM {
+                let verdict = self.verdict.lock().unwrap().clone();
+                self.checked.lock().unwrap().push(request);
+                return futures::stream::iter(words(&verdict)).boxed();
+            }
             let mut requests = self.requests.lock().unwrap();
             let events = (self.script)(requests.len(), &request);
             requests.push(request);
@@ -3708,7 +4030,7 @@ pub mod tests {
     }
 
     pub fn scripted(script: Script) -> (Arc<Scripted>, Arc<DialogService>) {
-        let llm = Arc::new(Scripted { script, requests: Mutex::new(Vec::new()), cap: Default::default() });
+        let llm = Arc::new(Scripted::new(script));
         let brain = Arc::new(Switching {
             client: llm.clone(),
             model: Arc::new(Mutex::new("test-llm".into())),
@@ -3722,6 +4044,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3742,6 +4066,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),
@@ -3794,6 +4120,7 @@ pub mod tests {
                     name: "write_file".into(),
                     input: Map::new(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))],
@@ -3848,6 +4175,7 @@ pub mod tests {
                     name: "work_start".into(),
                     input: Map::new(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))],
@@ -3885,6 +4213,83 @@ pub mod tests {
                 .any(|message| matches!(message, LlmMessage::Assistant(turn) if turn.content.contains("Около минуты"))),
             "and not the phrase"
         );
+    }
+
+    /// Stage 6 of docs/plans/agent-first-decisions.md: the watcher hears each call of the turn with what came of it —
+    /// through, an error, a refusal, or not run on the round that had to end in words — and whether the model wrote.
+    #[tokio::test]
+    async fn the_watcher_hears_each_call_with_what_came_of_it() {
+        fn calls(names: &[&str]) -> Vec<ToolCall> {
+            names
+                .iter()
+                .enumerate()
+                .map(|(n, name)| ToolCall {
+                    id: format!("c{n}"),
+                    name: (*name).into(),
+                    input: Map::new(),
+                    error: None,
+                    written: None,
+                })
+                .collect()
+        }
+        let (_llm, service) = scripted(Box::new(|n, _| match n {
+            0 => vec![Ok(LlmEvent::Turn(AssistantTurn {
+                tool_calls: calls(&["get_weather", "set_alarm", "broken"]),
+                ..AssistantTurn::default()
+            }))],
+            _ => vec![
+                Ok(LlmEvent::Text("Готово.".into())),
+                Ok(LlmEvent::Turn(AssistantTurn {
+                    content: "Готово.".into(),
+                    tool_calls: calls(&["set_alarm"]),
+                    ..AssistantTurn::default()
+                })),
+            ],
+        }));
+        let mut toolbox = ToolBox::new(
+            vec![tool("get_weather"), tool("set_alarm"), tool("broken")],
+            |call: ToolCall, _| async move {
+                match call.name.as_str() {
+                    "get_weather" => Ok(ToolOutcome::from("+5")),
+                    "set_alarm" => Ok(ToolOutcome::refused("Not done: this device cannot do this.")),
+                    _ => Err(anyhow!("упал")),
+                }
+            },
+        );
+        toolbox.rounds = Some(1);
+        type Heard = Vec<(String, Option<&'static str>)>;
+        let heard: Arc<Mutex<Heard>> = Default::default();
+        let wrote: Arc<Mutex<Vec<bool>>> = Default::default();
+        let (heard_in, wrote_in) = (heard.clone(), wrote.clone());
+        let steer = Steer {
+            seen: Some(Arc::new(move |seen: &Seen| wrote_in.lock().unwrap().push(seen.wrote))),
+            ran: Some(Arc::new(move |called: &[Called]| {
+                heard_in.lock().unwrap().extend(called.iter().map(|call| (call.name.clone(), call.failed)))
+            })),
+            ..Steer::default()
+        };
+        let said: Vec<String> = service
+            .answer_steered(
+                "device-60",
+                "поставь будильник",
+                DialogContext::default(),
+                CancellationToken::new(),
+                Some(toolbox),
+                steer,
+            )
+            .filter_map(|phrase| async move { phrase.ok() })
+            .collect()
+            .await;
+        assert_eq!(said, vec!["Готово."]);
+        let heard = heard.lock().unwrap().clone();
+        let expected: Heard = vec![
+            ("get_weather".into(), None),
+            ("set_alarm".into(), Some("refused")),
+            ("broken".into(), Some("error")),
+            ("set_alarm".into(), Some("not_run")),
+        ];
+        assert_eq!(heard, expected);
+        assert_eq!(*wrote.lock().unwrap(), vec![false, true]);
     }
 
     #[tokio::test]
@@ -4031,6 +4436,7 @@ pub mod tests {
                     name: "write_file".into(),
                     input: Map::new(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))],
@@ -4150,6 +4556,91 @@ pub mod tests {
         assert_eq!(llm.requests.lock().unwrap().len(), 1);
     }
 
+    /// A model that writes nothing for `silent_ms` on its first `silent` requests — its stream ends with the client's
+    /// abort when the round gives up on it — and answers in words after.
+    struct Late {
+        silent: usize,
+        silent_ms: u64,
+        asked: Mutex<usize>,
+    }
+
+    impl Late {
+        fn new(silent: usize, silent_ms: u64) -> Arc<Late> {
+            Arc::new(Late { silent, silent_ms, asked: Mutex::new(0) })
+        }
+
+        fn asked(&self) -> usize {
+            *self.asked.lock().unwrap()
+        }
+    }
+
+    impl LlmClient for Late {
+        fn description(&self) -> String {
+            "late".into()
+        }
+
+        fn tools(&self) -> bool {
+            true
+        }
+
+        fn stream(&self, _request: LlmRequest, cancel: CancellationToken) -> LlmStream {
+            let n = {
+                let mut asked = self.asked.lock().unwrap();
+                *asked += 1;
+                *asked - 1
+            };
+            let (silent, wait) = (n < self.silent, Duration::from_millis(self.silent_ms));
+            futures::stream::once(async move {
+                if silent {
+                    tokio::select! {
+                        _ = cancel.cancelled() => return vec![Err(anyhow!("request aborted"))],
+                        _ = tokio::time::sleep(wait) => {}
+                    }
+                }
+                words("Готово.")
+            })
+            .flat_map(futures::stream::iter)
+            .boxed()
+        }
+    }
+
+    /// One slow first token fails no agent's task (the hand check of 11.12, N36: «Простой агент» failed two tasks on
+    /// «не начала отвечать за 10 с» after rounds of 2–7 s). A round with no first word in the model's wait is asked
+    /// again where the toolbox allows it, as a broken connection is; a round on the seat «Агент» waits as an agent's
+    /// turn does. A spoken answer fails at the chat's wait, as before.
+    #[tokio::test(start_paused = true)]
+    async fn a_round_with_no_first_word_in_time_is_asked_again_and_an_agents_round_waits_longer() {
+        let task = |seat: Option<Seat>| DialogContext { seat, ..DialogContext::default() };
+        let run = |service: &Arc<DialogService>, context: DialogContext, retries: usize| {
+            let mut toolbox = writer(None);
+            toolbox.retries = retries;
+            service.answer("agent:k1:dw-1", "Составь план", context, CancellationToken::new(), Some(toolbox))
+        };
+
+        // Silent past the chat's wait (2 s here) on the first request: asked again after a pause, and answered.
+        let late = Late::new(1, 60_000);
+        let service = with_client(late.clone());
+        let said: Vec<anyhow::Result<String>> = run(&service, task(None), 3).collect().await;
+        assert_eq!(said.into_iter().map(Result::unwrap).collect::<Vec<_>>(), ["Готово."]);
+        assert_eq!(late.asked(), 2, "the silent round asked once more");
+
+        // Without retries (a spoken answer's toolbox) it fails at once with why.
+        let late = Late::new(1, 60_000);
+        let service = with_client(late.clone());
+        let said: Vec<anyhow::Result<String>> = run(&service, task(None), 0).collect().await;
+        let error = said.last().unwrap().as_ref().unwrap_err();
+        assert!(error.to_string().contains("не начала отвечать за 2 с"), "{error}");
+        assert!(error.is::<Interrupted>());
+        assert_eq!(late.asked(), 1);
+
+        // An agent's task: a model that thinks 30 s before its first word answers in the same round.
+        let late = Late::new(1, 30_000);
+        let service = with_client(late.clone());
+        let said: Vec<anyhow::Result<String>> = run(&service, task(Some(Seat::Agent)), 0).collect().await;
+        assert_eq!(said.into_iter().map(Result::unwrap).collect::<Vec<_>>(), ["Готово."]);
+        assert_eq!(late.asked(), 1, "waited for it, not asked again");
+    }
+
     #[tokio::test]
     async fn asks_for_the_longer_limit_and_with_llm_max_tokens_when_the_model_refuses_it_as_too_long() {
         let (llm, service) = scripted(Box::new(|_, request| match request.max_tokens {
@@ -4185,8 +4676,8 @@ pub mod tests {
         let (llm, service) = scripted(Box::new(|n, _| match n {
             0 => vec![Ok(LlmEvent::Turn(AssistantTurn {
                 tool_calls: vec![
-                    ToolCall { id: "1".into(), name: "open".into(), input: Map::new(), error: None },
-                    ToolCall { id: "2".into(), name: "news".into(), input: Map::new(), error: None },
+                    ToolCall { id: "1".into(), name: "open".into(), input: Map::new(), error: None, written: None },
+                    ToolCall { id: "2".into(), name: "news".into(), input: Map::new(), error: None, written: None },
                 ],
                 ..AssistantTurn::default()
             }))],
@@ -4225,7 +4716,13 @@ pub mod tests {
 
     #[tokio::test]
     async fn a_toolbox_in_order_runs_a_turns_calls_one_after_another() {
-        let call = |id: &str, name: &str| ToolCall { id: id.into(), name: name.into(), input: Map::new(), error: None };
+        let call = |id: &str, name: &str| ToolCall {
+            id: id.into(),
+            name: name.into(),
+            input: Map::new(),
+            error: None,
+            written: None,
+        };
         let calls = vec![call("c1", "write_file"), call("c2", "append_file")];
         let (_, service) = scripted(Box::new(move |n, _| match n {
             0 => vec![Ok(LlmEvent::Turn(AssistantTurn { tool_calls: calls.clone(), ..AssistantTurn::default() }))],
@@ -4267,7 +4764,8 @@ pub mod tests {
     /// cached — and it is one deal on the seat «Агент» under the agent's key.
     #[tokio::test]
     async fn an_agents_turn_goes_as_the_agent_wrote_it_and_is_one_deal_on_the_agents_seat() {
-        let call = ToolCall { id: "toolu_1".into(), name: "search".into(), input: Map::new(), error: None };
+        let call =
+            ToolCall { id: "toolu_1".into(), name: "search".into(), input: Map::new(), error: None, written: None };
         let usage = crate::dialog::llm::LlmUsage { input: 120, output: 30, cache_read: Some(100), cache_write: None };
         let turn = AssistantTurn {
             content: "Ищу.".into(),
@@ -4341,6 +4839,8 @@ pub mod tests {
             prompt_problem: Mutex::new(None),
             memory: std::sync::OnceLock::new(),
             now: std::sync::OnceLock::new(),
+            recent: std::sync::OnceLock::new(),
+            shown: std::sync::OnceLock::new(),
             usage: std::sync::OnceLock::new(),
             router: std::sync::OnceLock::new(),
             catchphrases: std::sync::OnceLock::new(),

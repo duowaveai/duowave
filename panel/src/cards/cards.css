@@ -29,6 +29,9 @@
 .k-cards-item:last-child { padding-bottom: 0; }
 .k-cards-item-pic { width: 48px; height: 48px; flex: none; overflow: hidden; border-radius: var(--k-r-tile); background: var(--k-card); }
 .k-cards-item-pic > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.k-cards-item-pic.is-mark { display: grid; place-items: center; }
+.k-cards-item-pic.is-mark > img { width: 28px; height: 28px; object-fit: contain; }
+.k-cards-item-pic.is-initial { display: grid; place-items: center; color: var(--k-on-series); font-size: 22px; font-weight: 600; line-height: 1; user-select: none; }
 .k-cards-item-main { display: flex; flex-direction: column; gap: 2px; flex: 1 1 0; min-width: 0; }
 .k-cards-item-title { font-size: 14px; line-height: 20px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
 .k-cards-item-sub { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow-wrap: anywhere; }
@@ -77,3 +80,25 @@ html[dir='rtl'] .k-cards-item-bar > i { transform: translateX(calc((1 - var(--k-
 .k-cards-file { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .k-cards-file-title { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--k-text); overflow-wrap: anywhere; }
 .k-cards-file > .k-file { max-width: 100%; }
+
+/* The picked one (docs/plans/projects-board.md, §8): a thing of `items` or a row of `table` ringed, with «выбрано». */
+.k-cards-picked { display: inline-block; margin-left: 8px; padding: 0 6px; border-radius: 999px; background: var(--k-ink); color: var(--k-on-ink); font-size: 11px; line-height: 16px; font-weight: 500; vertical-align: 1px; }
+.k-cards-item.is-picked,
+.k-cards-in-item.is-picked { box-shadow: inset 0 0 0 1.5px var(--k-ink); border-radius: var(--k-r-tile); padding-left: 8px; padding-right: 8px; }
+
+/* `table`: heads over short cells. Wider than its place, it scrolls sideways and the first column stays (below). */
+.k-cards-table-wrap { max-width: 100%; overflow-x: auto; border-radius: var(--k-r-tile); }
+.k-cards-table-wrap:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-cards-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 18px; color: var(--k-text); }
+.k-cards-table th,
+.k-cards-table td { padding: 6px 10px; text-align: left; white-space: nowrap; border-top: 1px solid var(--k-line-soft); }
+.k-cards-table thead th { border-top: 0; font-size: 12px; font-weight: 500; color: var(--k-sub); }
+.k-cards-table tbody th { font-weight: 500; }
+/* Wider than its place — the wrap's own width, measured (`is-over`), in any place: the names stay while the rest
+   scrolls, a solid column with a line at its edge (a glass surface over itself would show lighter than the card). */
+.k-cards-table-wrap.is-over .k-cards-table :is(thead, tbody) > tr > :first-child { position: sticky; left: 0; z-index: 1; background: var(--k-ground); box-shadow: 1px 0 0 var(--k-line-soft); }
+.k-cards-table td { font-variant-numeric: tabular-nums; }
+.k-cards-table tr.is-picked > * { box-shadow: inset 0 1.5px 0 var(--k-ink), inset 0 -1.5px 0 var(--k-ink); }
+.k-cards-table tr.is-picked > :first-child { box-shadow: inset 1.5px 1.5px 0 var(--k-ink), inset 0 -1.5px 0 var(--k-ink); }
+.k-cards-table tr.is-picked > :last-child { box-shadow: inset -1.5px 1.5px 0 var(--k-ink), inset 0 -1.5px 0 var(--k-ink); }
+.k-cards-table-wrap.is-over .k-cards-table tr.is-picked > :first-child { box-shadow: inset 1.5px 1.5px 0 var(--k-ink), inset 0 -1.5px 0 var(--k-ink), 1px 0 0 var(--k-line-soft); }

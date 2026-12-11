@@ -39,6 +39,7 @@ export default {
     // Почему ждёт
     waitBusy: 'очередь: сейчас идут другие',
     waitBusyAhead: (n: number) => `очередь: сейчас идут другие, впереди ${n}`,
+    waitDue: (time: string) => `начнётся в ${time}: так попросили`,
     waitSoon: (time: string) => `начнётся в ${time}: новую работу голосом можно начать раз в две минуты`,
     waitDay: 'на сегодня хватит: десять новых голосом за день',
     waitNext: 'начнётся сейчас',
@@ -61,19 +62,9 @@ export default {
     endFailed: 'не вышло',
     endStopped: 'остановлено',
     endInterrupted: 'прервано',
-    // Ответы на вопрос — те же, что голосом
-    answerDesk: 'На стол',
-    answerEnable: 'Включить',
-    answerFit: 'Примерить',
-    answerPark: 'В черновики',
-    answerLater: 'Не сейчас',
-    answerGoOn: 'Продолжить',
-    answerDetails: 'Подробнее',
-    answerApply: 'Применить',
-    answerDelete: 'Удалить',
-    answerKeep: 'Оставить',
-    answerNoNeed: 'Не надо',
-    answerAloud: 'На этот вопрос отвечают голосом.',
+    // «Ответить быстро»: the agent is let go and the face answers the phrase itself — not a stop (hand check 11.12, 15).
+    endHandback: 'быстрый ответ',
+    // Что хаб сказал на ответ; сами ответы — его карточки (cards/answers.tsx)
     answered: (said: string) => said,
     saidAbout: (title: string, said: string) => `${title}: ${said.charAt(0).toLowerCase()}${said.slice(1)}`,
     // Одна работа
@@ -308,11 +299,6 @@ export default {
     // «Поручить …» своему агенту (docs/plans/own-agent/first-version.md)
     giveAgentTask: 'Что поручить?',
     giveAgentSend: 'Поручить',
-    // Вопрос лимита и «Продолжить»
-    answerWait: 'Подождать',
-    answerAddBudget: 'Добавить ещё',
-    answerAllow: 'Разрешить',
-    answerDeny: 'Не разрешать',
     // Системы работ (docs/plans/work-systems.md, этап 4)
     assignAll: 'Все работы',
     assignPlaces: 'Работы в его проектах',
@@ -337,17 +323,13 @@ export default {
         'Набор решает, на какой модели агент делает работу. «Экономно» тратит меньше, «Качество» берёт лучшую модель. Папка и фраза («сделай подешевле») выбирают набор для своих работ.',
     setsDefault: 'Набор дома',
     folderSet: 'Набор моделей папки',
-    answerSwitch: (title: string) => `Перейти на «${title}»`,
     // Как наша система делает работу (этап 6)
     wayLabel: 'Как делать',
     wayAtOnce: 'Сразу',
     wayReview: 'С проверкой',
     wayPlan: 'С планом',
-    answerDoPlan: 'Делать по плану',
-    answerHand: (title: string) => `Передать ${title}`,
-    answerStop: 'Остановить',
     goOn: 'Продолжить',
-    openIn: (system: string) => `Открыть в ${system}`,
+    openIn: (system: string) => `Открыть в «${system}»`,
     // «Передать…» (docs/plans/course-and-lessons.md, раздел 3)
     hand: 'Передать…',
     handTitle: 'Кому передать работу',

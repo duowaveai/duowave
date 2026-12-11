@@ -36,7 +36,7 @@ pub fn cards_doc() -> String {
         crate::bus::cards::PARTS.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
     let scenes: Vec<String> =
         crate::bus::cards::SCENES.iter().map(|(name, what)| format!("- `{name}` — {what}")).collect();
-    format!("{CARDS}\n{}\n\nСцены вида (`look.scene`):\n\n{}\n", parts.join("\n"), scenes.join("\n"))
+    format!("{CARDS}\n{}\n\nThe look's scenes (`look.scene`):\n\n{}\n", parts.join("\n"), scenes.join("\n"))
 }
 
 /// A game window to learn from: what makes it, then the whole built-in «Неоновая змейка» — its manifest, panel.js and
@@ -153,11 +153,47 @@ pub fn docs(workshop: &Workshop, topic: &str, name: &str) -> String {
         // `recipes` with a recipe's id as the name: this home's, a recipe the shelf added too.
         "recipes" => recipe_doc(&Recipes::of(workshop.host()), name.trim()),
         "connections" => connections_doc(&workshop.connections()),
+        "skill" => skill_doc(workshop, name),
         topic if topic.starts_with("recipes/") => {
             recipe_doc(&Recipes::of(workshop.host()), topic.trim_start_matches("recipes/"))
         }
         _ => AUTHORING.to_string(),
     }
+}
+
+/// Skills the builder is not told of in its prompt: this text is the first, «Рецепты» has topics of its own.
+const SKILLS_UNLISTED: &[&str] = &["duowave-plugin-authoring", crate::agent_skills::RECIPES];
+
+/// A skill of the home as the builder reads it (`docs` «skill»): `name` is the skill's name, or its name and a file
+/// of it after a slash. Its `SKILL.md` names its other files.
+fn skill_doc(workshop: &Workshop, name: &str) -> String {
+    let Some(store) = workshop.skills() else { return "Скиллов здесь нет.".to_string() };
+    let (skill, path) = match name.trim().split_once('/') {
+        Some((skill, path)) => (skill, Some(path)),
+        None => (name.trim(), None),
+    };
+    match store.opened(skill, path) {
+        Ok(text) => text.replace("skill_open with file", &format!("docs, topic «skill», name «{skill}/<file>»")),
+        Err(why) => why.replace("skills_list names them", "the builder's prompt names them"),
+    }
+}
+
+/// The home's skills in the builder's «Дом»: each by name and what it is for. None when the home has none to tell.
+pub(crate) fn skills_line(workshop: &Workshop) -> String {
+    let Some(store) = workshop.skills() else { return String::new() };
+    let named: Vec<String> = store
+        .on()
+        .into_iter()
+        .filter(|skill| !SKILLS_UNLISTED.contains(&skill.name.as_str()))
+        .map(|skill| format!("`{}` ({})", skill.name, skill.description))
+        .collect();
+    if named.is_empty() {
+        return String::new();
+    }
+    format!(
+        "\n\nThe home's skills: {}. If the request is about one of them, read it: docs with topic «skill» and name the skill's name.",
+        named.join(", ")
+    )
 }
 
 /// The home's MCP connections as a builder reads them (`docs` «connections»): how an app calls one over the bus, and
@@ -249,6 +285,7 @@ fn docs_topics() -> Vec<String> {
         "principles",
         "recipes",
         "connections",
+        "skill",
     ]
     .into_iter()
     .map(str::to_string)
@@ -283,7 +320,8 @@ panel.js for the SDK); panel — the panel SDK (panel.js); game — an example o
 look, not a rule); examples — examples to build from, not templates: the list, and with `name` that example's files \
 ({}); themes — the theme contract: three colours of a mode, a backdrop from the panel's scenes, the palette; \
 connections — the home's MCP connections (DeepWiki, a calendar, …) with their tools' arguments: read it before an app \
-uses a service the home is connected to, and call it over the bus, never with net:.",
+uses a service the home is connected to, and call it over the bus, never with net:; skill (name: a skill's name, or \
+its name/a file of it) — one of the home's skills the prompt names.",
         examples.join(", ")
     )
 }
@@ -318,9 +356,9 @@ pub const AFTER: &str = "Вдогонку: ";
 pub fn cut_note(cut: &ToolCallCut) -> String {
     let file = cut.path.as_deref().map(|path| format!(" ({path})")).unwrap_or_default();
     format!(
-        "Шлюз: твой прошлый ответ оборвался на вызове {}{file} — он не влез в предел длины ответа. Вызов не выполнен, \
-файл не изменён. Пиши большой файл частями: первый кусок — write_file, следующие — append_file, по 100–200 строк за \
-вызов; большой файл правь кусками через edit_file. Продолжай с того, что не записано.",
+        "Gateway: your last answer was cut off in the call {}{file}: it did not fit in the answer's length limit. The \
+call did not run, and the file is unchanged. Write a big file in parts: the first part with write_file, the next ones \
+with append_file, 100–200 lines a call; change a big file in parts with edit_file. Go on from what is not written.",
         cut.tool
     )
 }
@@ -328,10 +366,11 @@ pub fn cut_note(cut: &ToolCallCut) -> String {
 /// What the agent hears when its turn ran out of tokens before it called anything: it thought the whole thing through
 /// or wrote the code in its words, and nothing was written (19.11, a game: 16 000 tokens, no file; 06.12, a widget on
 /// GLM 5.3: the files drafted whole in the reasoning, 15 998 tokens of 16 000).
-const CUT_ANSWER: &str = "Шлюз: твой прошлый ответ оборвался на пределе длины раньше, чем ты вызвал хоть один \
-инструмент, — ничего не записано. Не продумывай всю работу разом и не сочиняй код ни в ответе, ни в размышлениях: \
-сразу записывай файлы инструментами, частями — первый кусок write_file, следующие append_file, по 100–200 строк \
-за вызов. Начни с простого рабочего варианта, потом улучшай.";
+pub(crate) const CUT_ANSWER: &str =
+    "Gateway: your last answer was cut off at the length limit before you called any tool: \
+nothing is written. Do not think the whole work through at once, and do not compose code in the answer or in your \
+thinking: write the files with the tools at once, in parts: the first part with write_file, the next ones with \
+append_file, 100–200 lines a call. Begin with a simple working version, then improve it.";
 
 /// The skill without its front matter (the lines between the first two `---`).
 pub fn skill_text() -> &'static str {
@@ -491,7 +530,7 @@ pub fn tools(with_draft: bool) -> Vec<LlmTool> {
             parameters: schema(
                 json!({
                     "topic": { "type": "string", "enum": docs_topics() },
-                    "name": { "type": "string", "description": "examples: which example's files; recipes: a recipe id" }
+                    "name": { "type": "string", "description": "examples: which example's files; recipes: a recipe id; skill: a skill's name, or name/file" }
                 }),
                 &["topic"],
             ),
@@ -835,22 +874,23 @@ pub fn instructions(workshop: &Workshop, draft: &str, recipe: Option<&str>) -> S
         .unwrap_or_default();
     let now = match view {
         Ok(view) => format!(
-            "Черновик сейчас: «{}» ({}), версия {}, файлы: {}. Установлено на шлюзе: {}.",
+            "The draft now: «{}» ({}), version {}, files: {}. Installed on the gateway: {}.",
             view.title.clone().unwrap_or_else(|| draft.to_string()),
             view.kind.map(|kind| kind.as_str()).unwrap_or("?"),
             view.version.clone().unwrap_or_else(|| "?".into()),
             view.files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>().join(", "),
-            view.installed.clone().unwrap_or_else(|| "нет".into())
+            view.installed.clone().unwrap_or_else(|| "none".into())
         ),
-        Err(_) => format!("Черновика «{draft}» ещё нет."),
+        Err(_) => format!("The draft «{draft}» does not exist yet."),
     };
     let placement = workshop.host().placement_now();
-    // The household's language (item 50: a widget asked for in Russian came out in English, its date American): the
-    // texts people see are written in it first, the dates and numbers in its format; none set — the request's.
+    // The household's language (item 50: a widget asked for in Russian came out in English, its date American), named
+    // in English (finding 29 of the hand check of 09.12): the texts people see are written in it first, the dates and
+    // numbers in its format; none set — the request's.
     let household = crate::locale::household(workshop.host().settings());
     let language = match household.as_deref() {
-        Some(code) => format!("Язык дома — «{code}»"),
-        None => "Язык дома не задан — бери язык просьбы".to_string(),
+        Some(code) => format!("The household's language is {} (`{code}`)", crate::locale::english_name(code)),
+        None => "No household language is set: take the request's language".to_string(),
     };
     let card = workshop.kept_card(draft);
     let who = card.as_ref().and_then(|card| card.who.clone());
@@ -859,11 +899,13 @@ pub fn instructions(workshop: &Workshop, draft: &str, recipe: Option<&str>) -> S
     let recipe = recipe.map(str::to_string).or_else(|| card.as_ref().and_then(|card| card.recipe.clone()));
     let shape = card.as_ref().map(shape_line).unwrap_or_default();
     let connections = connections_line(&workshop.connections());
+    let skills = skills_line(workshop);
     format!(
-        "{}\n\n## Сейчас\n\n{now} Шлюз работает: {} ({}). {language}: на нём название, описание и все тексты для людей \
-(первым в `languages`), английский — вторым; даты, время и числа — через `Intl` на языке дома (`host.i18n.locale`, \
-`useLocale()`), не в американском виде. Отвечай на языке просьбы, коротко и по делу: что сделал, что проверил, что \
-дальше. Код показывай только если об этом просят — он в черновике.\n\n## Дом\n\n{home}{connections}{}{shape}{project}",
+        "{}\n\n## Now\n\n{now} The gateway runs on: {} ({}). {language}: write the title, the description and every text \
+people see in it (first in `languages`), English second; dates, times and numbers through `Intl` in the household's \
+language (`host.i18n.locale`, `useLocale()`), not in the American way. Answer in the language of the request, short \
+and to the point: what you did, what you checked, what is next. Show code only when asked: it is in the draft.\n\n\
+## The home\n\n{home}{connections}{skills}{}{shape}{project}",
         skill_text(),
         placement.title(),
         placement.as_str(),
@@ -880,14 +922,14 @@ fn connections_line(connections: &[BuilderConnection]) -> String {
     let named: Vec<String> = connections
         .iter()
         .map(|connection| {
-            let closed = if connection.apps { "" } else { ", закрыто для приложений" };
+            let closed = if connection.apps { "" } else { ", closed to apps" };
             format!("«{}» (mcp/{}{closed})", connection.title, connection.id)
         })
         .collect();
     format!(
-        "\n\nПодключения дома (MCP): {}. Если просьба о сервисе из них, приложение зовёт его через шину \
-`host.bus.call(\"mcp/<id>\", \"<инструмент>\", {{…}})` с правом `call:mcp/<id>`, без `net:` к его адресу. Инструменты и \
-аргументы — docs «connections».",
+        "\n\nThe home's connections (MCP): {}. If the request is about one of these services, the app calls it over the \
+bus, `host.bus.call(\"mcp/<id>\", \"<tool>\", {{…}})`, with the permission `call:mcp/<id>`, and no `net:` to its address. \
+The tools and their arguments: docs «connections».",
         named.join(", ")
     )
 }
@@ -898,10 +940,10 @@ fn shape_line(card: &super::meta::DraftMeta) -> String {
     let mut lines = Vec::new();
     match card.shape.as_deref() {
         Some("app") => lines.push(
-            "Это приложение: у него своё окошко, на стол по желанию небольшая карточка. Окошко со своей разметкой делай страницей `window.html` (данные через `duowave.call`), `panel.js` бери только для того, что даёт SDK пульта: детали набора, MIDI, 3D, звук.".to_string(),
+            "This is an app: it has its own window, and a small card for the desk if wanted. Make a window with its own markup as the page `window.html` (data through `duowave.call`); take `panel.js` only for what the panel's SDK gives: the kit's parts, MIDI, 3D, sound.".to_string(),
         ),
         Some("service") => lines.push(
-            "Это служба: она работает сама, по расписанию (`schedules` в манифесте) и в `backend.js`, без окошка и без своего процесса. На стол карточка с её состоянием: когда работала, что нашла."
+            "This is a service: it works by itself, on a schedule (`schedules` in the manifest) and in `backend.js`, with no window and no process of its own. On the desk, a card with its state: when it ran, what it found."
                 .to_string(),
         ),
         _ => {}
@@ -915,7 +957,7 @@ fn shape_line(card: &super::meta::DraftMeta) -> String {
             .map(|(_, other)| format!("«{}»", other.title))
             .collect();
         lines.push(format!(
-            "Это виджет {} из {} одного стола: «{}» (вид: {}). Делай только его. Остальные виджеты стола делаются отдельно: {}.",
+            "This is widget {} of {} of one desk: «{}» (kind: {}). Make only this one. The desk's other widgets are made apart: {}.",
             card.step + 1,
             card.set.len(),
             item.title,
@@ -925,7 +967,7 @@ fn shape_line(card: &super::meta::DraftMeta) -> String {
     }
     if !card.missing.is_empty() {
         lines.push(format!(
-            "Таких деталей в наборе карточек нет: {}. Сделай их сами в окошке или собери из тех, что есть.",
+            "The cards' kit has no such parts: {}. Make them yourself in a window, or build them from the parts there are.",
             card.missing.join(", ")
         ));
     }
@@ -940,8 +982,8 @@ fn shape_line(card: &super::meta::DraftMeta) -> String {
 fn project_line(title: &str, folder: &str) -> Option<String> {
     let name = folder.strip_prefix(crate::talk::chat::PROJECTS)?.strip_prefix('/').filter(|name| !name.is_empty())?;
     Some(format!(
-        "\n\nПросьба пришла из проекта «{title}». Его папка в шине: `files/project/{name}`. Если приложению нужны её \
-файлы, проси в манифесте `call:files/project/{name}/*`."
+        "\n\nThe request came from the project «{title}». Its folder on the bus: `files/project/{name}`. If the app needs \
+its files, ask for `call:files/project/{name}/*` in the manifest."
     ))
 }
 
@@ -952,8 +994,8 @@ fn recipe_line(workshop: &Workshop, recipe: Option<&str>) -> String {
         return String::new();
     };
     format!(
-        "\n\nРецепт этой просьбы — «{id}»: прочти его (`docs`, тема «recipes/{id}») и принципы (`docs`, тема \
-«principles») до первого файла."
+        "\n\nThe recipe of this request is «{id}»: read it (`docs`, topic «recipes/{id}») and the principles (`docs`, \
+topic «principles») before the first file."
     )
 }
 

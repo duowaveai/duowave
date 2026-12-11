@@ -1,12 +1,15 @@
 // The kit's own page in the developer layer (docs/plans/one-interface.md, stage 1): every part of the kit on one
-// page, to compare with the boards of the canvas. It opens from «Настройки» → «Для разработчиков».
+// page, to compare with the boards of the canvas. It opens from «Настройки» → «Для разработчиков». The cards of the
+// card language stand in their own section, every part in every place (cards/kit-cards.tsx).
 
 import { useState } from 'preact/hooks';
 
+import { KitCards } from '../cards/kit-cards';
 import { tr } from '../i18n';
 import { Face, Mark } from '../kit/frame';
 import { KChevron, KComputer, KMic, KModel, KSearch } from '../kit/icons';
 import {
+    Avatar,
     Badge,
     Button,
     Card,
@@ -21,12 +24,14 @@ import {
     Field,
     IconButton,
     Input,
+    Plan,
     Progress,
     Row,
     SearchField,
     Section,
     Segments,
     State,
+    Thumb,
     Tile,
     Toggle,
 } from '../kit/parts';
@@ -120,6 +125,17 @@ export function KitPage() {
                     <Face name="ДиВи" waiting={0} running={0} calm={tr.one.faceCalm} onClick={() => undefined} />
                 </div>
             </Section>
+            <Section title={t.board}>
+                <div class="k-kit-board">
+                    <Avatar title={t.boardLead} kind="agent" />
+                    <Avatar title={t.boardPerson} kind="person" />
+                    <Avatar title={t.boardLead} kind="agent" away />
+                    <Thumb word="PDF" />
+                    <Thumb word="CSV" />
+                </div>
+                <Plan entries={t.boardPlan} waits={3} label={t.board} words={{ working: tr.projects.entryWorking, waits: tr.projects.entryWaits, skipped: tr.projects.entrySkipped }} />
+            </Section>
+            <KitCards />
             <Section title={t.windows}>
                 <div class="k-chips">
                     <Button onClick={() => setWin(1)}>{t.openWindow}</Button>

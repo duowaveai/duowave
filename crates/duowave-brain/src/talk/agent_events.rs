@@ -101,6 +101,18 @@ fn watch_run(turn: &Turn) -> Option<String> {
         .then_some(first)
 }
 
+/// The one timer all of a batch's events came from, and the thread its data names: none when anything else is in it.
+fn timer_of(turn: &Turn) -> Option<(String, Option<String>)> {
+    let first = turn.events.first()?;
+    let id = first.body.get("timer").and_then(Value::as_str).filter(|id| !id.is_empty())?;
+    let one = turn
+        .events
+        .iter()
+        .all(|event| event.kind == EventKind::Timer && event.body.get("timer").and_then(Value::as_str) == Some(id));
+    let thread = first.body.pointer("/data/thread").and_then(Value::as_str).map(str::to_string);
+    one.then(|| (id.to_string(), thread))
+}
+
 /// The title of a batch of one timer's event: the timer's own, set by whoever set it (the hand check of 05.12: the
 /// work an agent's timer began was titled «Таймер на 2 минуты истёк: проверь курс биткоина…», the agent's note to
 /// itself). None: the task's words title it.
@@ -123,8 +135,13 @@ impl Executor for AgentEvents {
         let Some(talk) = self.talk.upgrade() else { return Ended::Retry("the talk is not running".into()) };
         let Some(system) = system_of(&turn) else { return Ended::Fail("no agent named".into()) };
         let principal = (self.people)(person_of(&turn.root));
-        let thread = keys::thread_of(&turn.key).map(str::to_string);
+        // A timer an agent set in a project's task writes to that project (docs/plans/projects-board.md, §9).
+        let timer = timer_of(&turn);
+        let thread =
+            keys::thread_of(&turn.key).map(str::to_string).or_else(|| timer.as_ref().and_then(|t| t.1.clone()));
         let mut origin = Origin::computer(Activator::Text).in_thread(thread).of(&principal);
+        // The work names its timer: the week, the plan carried from run to run and the rule line read it.
+        origin.timer = timer.map(|(id, _)| id);
         // The agent's own timers: what it says in their works is its own news. A person's task «Распределитель» gave
         // it is the person's.
         if turn.named().is_some() && turn.events.iter().all(|event| event.kind == EventKind::Timer) {
@@ -214,6 +231,20 @@ mod tests {
         origin.name = Some(TIMER.into());
         assert!(own_timer(&origin) && watch_of(&origin).is_none());
         assert!(says_nothing("NOTHING") && says_nothing("**NOTHING**") && !says_nothing("Цена упала: 4.50"));
+    }
+
+    /// A work names the timer that began it, and a timer set in a project's task writes to that project (§9 of
+    /// docs/plans/projects-board.md).
+    #[test]
+    fn a_timers_work_names_its_timer_and_its_project() {
+        let set = |timer: &str, data: Value| {
+            event("agent-k1", Some("agent-k1"), json!({"text": "x", "kind": "every", "timer": timer, "data": data}))
+        };
+        let tied = Turn::of("agent-k1", vec![set("t1", json!({"work": "42", "thread": "p9"}))]);
+        assert_eq!(timer_of(&tied), Some(("t1".to_string(), Some("p9".to_string()))));
+        assert_eq!(timer_of(&Turn::of("agent-k1", vec![set("t1", Value::Null)])), Some(("t1".to_string(), None)));
+        let two = Turn::of("agent-k1", vec![set("t1", Value::Null), set("t2", Value::Null)]);
+        assert_eq!(timer_of(&two), None, "two timers name no one");
     }
 
     /// The hand check of 05.12: a timer's work is titled by the timer, not by the agent's note to itself.

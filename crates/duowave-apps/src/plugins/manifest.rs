@@ -70,16 +70,20 @@ pub enum PackageKind {
     /// «Рецепты» (docs/plans/widgets-apps.md, §3): design principles, recipes and examples every builder reads. Data:
     /// no backend, no panel, no rights; the host never runs anything of it.
     Recipes,
+    /// A skill for the home's agents (docs/plans/agent-first.md, §8): an Agent Skills folder, `SKILL.md` and its
+    /// files. Data: the agents read it, the host never runs anything of it.
+    Skill,
 }
 
 impl PackageKind {
-    pub const ALL: [PackageKind; 6] = [
+    pub const ALL: [PackageKind; 7] = [
         PackageKind::Plugin,
         PackageKind::App,
         PackageKind::Character,
         PackageKind::Theme,
         PackageKind::Agent,
         PackageKind::Recipes,
+        PackageKind::Skill,
     ];
 
     pub fn parse(text: &str) -> Option<PackageKind> {
@@ -94,12 +98,20 @@ impl PackageKind {
             PackageKind::Theme => "theme",
             PackageKind::Agent => "agent",
             PackageKind::Recipes => "recipes",
+            PackageKind::Skill => "skill",
         }
     }
 
-    /// Data, nothing of it runs in the host: a character, a theme, an agent's card, the recipes.
+    /// Data, nothing of it runs in the host: a character, a theme, an agent's card, the recipes, a skill.
     pub fn is_data(self) -> bool {
-        matches!(self, PackageKind::Character | PackageKind::Theme | PackageKind::Agent | PackageKind::Recipes)
+        matches!(
+            self,
+            PackageKind::Character
+                | PackageKind::Theme
+                | PackageKind::Agent
+                | PackageKind::Recipes
+                | PackageKind::Skill
+        )
     }
 
     /// Why the plugin host does not switch a package of this kind on; none for a plugin and an app (its program runs
@@ -116,6 +128,9 @@ impl PackageKind {
             )),
             PackageKind::Recipes => {
                 Some(crate::tr!("рецепты не приложение: их читают строители в «Мастерской», включать их не нужно"))
+            }
+            PackageKind::Skill => {
+                Some(crate::tr!("скилл не приложение: его читают агенты, а включают и выключают в «Скиллах»"))
             }
         }
     }
@@ -356,6 +371,9 @@ pub struct IntentSpec {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ToolSpec {
     pub name: String,
+    /// Its title as people read it (MCP's `title`, or `annotations.title`): a sheet before it names the action so. None:
+    /// the description's first sentence does.
+    pub title: Option<String>,
     pub description: String,
     pub input: Value,
     pub handler: String,
@@ -944,6 +962,17 @@ pub struct LocaleTexts {
     /// By character id (`contributes.characters`): its title, description and tones' words, as the package gives
     /// them (`{title, description, tones: {<tone id>: {title, options: [labels]}}}`); the characters read them.
     pub characters: std::collections::BTreeMap<String, Value>,
+    /// By tool name (`contributes.tools`): its title and its input's fields' titles, for people — the sheet before
+    /// the tool and «Без вопроса» (docs/plans/i18n.md). A tool's description is the model's and is never translated
+    /// for people.
+    pub tools: std::collections::BTreeMap<String, ToolTexts>,
+}
+
+/// A tool's words for people in one language (`locales.<code>.tools.<name>`): `{title, input: {<key>: <title>}}`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ToolTexts {
+    pub title: Option<String>,
+    pub input: std::collections::BTreeMap<String, String>,
 }
 
 impl Manifest {
@@ -1053,6 +1082,39 @@ impl Manifest {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// A tool's title for people in the language of `preferences`: its `locales` one, else its own `title`. None —
+    /// the app gave none (its description is the model's and never stands in).
+    pub fn tool_title_in(&self, tool: &str, preferences: &[String]) -> Option<String> {
+        let localized = self.texts(preferences).and_then(|texts| texts.tools.get(tool)?.title.clone());
+        localized.or_else(|| self.contributes.tools.iter().find(|spec| spec.name == tool)?.title.clone())
+    }
+
+    /// A tool's input's fields' titles for people in the language of `preferences`, by key: its `locales` ones, else
+    /// the input schema's own `title` of each field. A field with neither has none.
+    pub fn tool_labels_in(&self, tool: &str, preferences: &[String]) -> std::collections::BTreeMap<String, String> {
+        let Some(spec) = self.contributes.tools.iter().find(|spec| spec.name == tool) else {
+            return Default::default();
+        };
+        let mut labels: std::collections::BTreeMap<String, String> = spec
+            .input
+            .get("properties")
+            .and_then(Value::as_object)
+            .map(|fields| {
+                fields
+                    .iter()
+                    .filter_map(|(key, field)| {
+                        let title = field.get("title")?.as_str()?.trim();
+                        (!title.is_empty()).then(|| (key.clone(), title.to_string()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(given) = self.texts(preferences).and_then(|texts| texts.tools.get(tool)) {
+            labels.extend(given.input.iter().map(|(key, title)| (key.clone(), title.clone())));
+        }
+        labels
     }
 
     /// A schedule's title in the language of `preferences`.
@@ -1555,6 +1617,14 @@ pub fn check(value: &Value) -> Result<Manifest, ManifestError> {
             problems.push(crate::tr!("contributes: рецепты ничего не дают столу и голосу, это тексты для строителей"));
         }
     }
+    // A skill is a text for the agents: no rights, no settings, nothing on the desk or for the voice.
+    if kind == PackageKind::Skill
+        && (!permissions.is_empty()
+            || !settings.is_empty()
+            || root.get("contributes").is_some_and(|given| given.as_object().is_none_or(|given| !given.is_empty())))
+    {
+        problems.push(crate::tr!("у скилла нет прав, настроек и вкладов: это текст для агентов"));
+    }
     let agent = (kind == PackageKind::Agent).then(|| agent_card(root, &mut problems)).flatten();
     if !problems.is_empty() {
         return Err(ManifestError { problems });
@@ -1760,6 +1830,40 @@ fn languages(
                     }
                 }
                 None => problems.push(crate::tr!("{at}.characters: объект по id персонажа", at = at)),
+            }
+        }
+        if let Some(given) = texts.get("tools") {
+            match given.as_object() {
+                Some(given) => {
+                    for (name, text) in given {
+                        let Some(spec) = contributes.tools.iter().find(|tool| &tool.name == name) else {
+                            problems.push(crate::tr!(
+                                "{at}.tools: инструмента «{name}» нет в contributes.tools",
+                                at = at,
+                                name = name
+                            ));
+                            continue;
+                        };
+                        let mut tool = ToolTexts { title: short(text.get("title"), 80), ..ToolTexts::default() };
+                        let fields = spec.input.get("properties").and_then(Value::as_object);
+                        for (key, label) in text.get("input").and_then(Value::as_object).into_iter().flatten() {
+                            if !fields.is_some_and(|fields| fields.contains_key(key)) {
+                                problems.push(crate::tr!(
+                                    "{at}.tools.{name}.input: поля «{key}» нет во входе инструмента",
+                                    at = at,
+                                    name = name,
+                                    key = key
+                                ));
+                                continue;
+                            }
+                            if let Some(label) = short(label.get("title"), 60).or_else(|| short(Some(label), 60)) {
+                                tool.input.insert(key.clone(), label);
+                            }
+                        }
+                        out.tools.insert(name.clone(), tool);
+                    }
+                }
+                None => problems.push(crate::tr!("{at}.tools: объект по имени инструмента — {title, input}", at = at)),
             }
         }
         if let Some(given) = texts.get("intents") {
@@ -2150,7 +2254,14 @@ fn contributes(value: Option<&Value>, permissions: &[Permission], problems: &mut
         let read_only = item.pointer("/annotations/readOnlyHint").and_then(Value::as_bool).unwrap_or(false);
         let hint = |name: &str| item.pointer(&format!("/annotations/{name}")).and_then(Value::as_bool).unwrap_or(false);
         let danger = crate::bus::danger::Danger::of_annotations(hint("destructiveHint"), hint("openWorldHint"));
+        let title = [item.get("title"), item.pointer("/annotations/title")]
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|title| title.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(80).collect::<String>())
+            .find(|title| !title.is_empty());
         out.tools.push(ToolSpec {
+            title,
             handler: handler_of(item, &name, &at, problems),
             capability: capability_of(item, &at, problems),
             name,
@@ -2632,6 +2743,37 @@ mod tests {
         assert_eq!(problems(with(radio(), "/settings", word)), ["settings.channel: optional — true или false"]);
     }
 
+    /// A tool's words for people (the hand check of 11.12, S1): its `title` and its fields' schema titles in the
+    /// app's own language, `locales.<code>.tools.<name>` in the others; never its description, the model's.
+    #[test]
+    fn a_tool_is_named_to_people_by_its_titles_in_the_households_language() {
+        let mut manifest = radio();
+        manifest["languages"] = json!(["ru", "en"]);
+        manifest["contributes"]["tools"][0]["title"] = json!("Найти станцию");
+        manifest["contributes"]["tools"][0]["input"]["properties"]["query"]["title"] = json!("Что искать");
+        manifest["contributes"]["tools"][0]["input"]["properties"]["limit"] = json!({ "type": "integer" });
+        manifest["locales"] = json!({ "en": { "tools": { "radio_search": { "title": "Find a station", "input": { "query": "Search for" } } } } });
+        let manifest = check(&manifest).unwrap();
+        let (ru, en) = (["ru".to_string()], ["en".to_string()]);
+        assert_eq!(manifest.tool_title_in("radio_search", &ru).as_deref(), Some("Найти станцию"));
+        assert_eq!(manifest.tool_title_in("radio_search", &en).as_deref(), Some("Find a station"));
+        let labels = |preferences: &[String]| manifest.tool_labels_in("radio_search", preferences);
+        assert_eq!(labels(&ru), std::collections::BTreeMap::from([("query".into(), "Что искать".into())]));
+        assert_eq!(labels(&en), std::collections::BTreeMap::from([("query".into(), "Search for".into())]));
+        // A tool with no title of its own has none: its description is the model's.
+        let plain = check(&radio()).unwrap();
+        assert_eq!(plain.tool_title_in("radio_search", &ru), None);
+        assert!(plain.tool_labels_in("radio_search", &ru).is_empty());
+        // A translation of a tool or a field that is not there is a problem.
+        let mut wrong = radio();
+        wrong["languages"] = json!(["ru", "en"]);
+        wrong["locales"] = json!({ "en": { "tools": { "radio_play": { "title": "Play" },
+            "radio_search": { "input": { "country": "Country" } } } } });
+        let found = problems(wrong);
+        assert!(found.iter().any(|problem| problem.contains("инструмента «radio_play» нет")), "{found:?}");
+        assert!(found.iter().any(|problem| problem.contains("поля «country» нет")), "{found:?}");
+    }
+
     #[test]
     fn a_secret_names_its_rights_as_the_service_does_and_where_to_get_it() {
         // docs/plans/app-key-rights.md: the rights stay as written, «where» is said in the app's languages.
@@ -2773,7 +2915,7 @@ mod tests {
         let unknown = with(character.clone(), "/kind", json!("skin"));
         assert_eq!(
             problems(unknown),
-            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes"]
+            ["kind «skin»: такого вида пакетов нет; есть plugin, app, character, theme, agent, recipes, skill"]
         );
         let mut talking = character.clone();
         talking["permissions"] = json!([]);
@@ -2978,6 +3120,20 @@ mod tests {
         assert_eq!(agent.acp.command, ["--acp", "true", "--skip-update-check"]);
         assert_eq!((agent.acp.protocol, agent.model.choose, agent.asks), (1, false, None));
         assert_eq!(agent.resume.as_deref(), Some("junie --resume --session-id {session}"));
+    }
+
+    /// A skill is data: no rights, no settings, nothing on the desk; the host never switches it on.
+    #[test]
+    fn a_skill_is_a_text_with_no_rights_settings_or_parts() {
+        let skill = json!({ "schema": 1, "kind": "skill", "id": "p-0a1b2c3d4e5f", "version": "1.0.0",
+            "title": "Garden care", "api": "^2", "runs": ["pc", "station", "stationServer"] });
+        let manifest = check(&skill).unwrap();
+        assert_eq!(manifest.kind, PackageKind::Skill);
+        assert!(manifest.kind.is_data() && manifest.kind.not_a_plugin().is_some());
+        assert_eq!(PackageKind::parse("skill"), Some(PackageKind::Skill));
+        let mut rights = skill.clone();
+        rights["permissions"] = json!(["net:example.com"]);
+        assert!(check(&rights).is_err());
     }
 
     /// «Рецепты» as the build carries them is data: no plugin, no rights, no settings, nothing on the desk.

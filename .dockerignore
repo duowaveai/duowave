@@ -19,6 +19,7 @@
 !docs/plugins/panel-sdk.d.ts
 !docs/plugins/cards.md
 !docs/plugins/skill
+!skills
 !docs/design/glass/THEMES.md
 !package.json
 !pnpm-lock.yaml

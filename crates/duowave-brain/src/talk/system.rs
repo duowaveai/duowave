@@ -99,6 +99,15 @@ pub struct Can {
     /// It builds at the Workshop's bench (`/mcp/workshop`, docs/plans/widgets-apps.md, §10): a draft is its work.
     #[serde(default)]
     pub build: bool,
+    /// It is built into the hub and has no computer of its own: the simple agent (docs/plans/agent-first.md, §5). It
+    /// takes the tasks the home's order gives it, never a phrase «Распределитель» weighs.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hub: bool,
+    /// It is in «Кто берёт задачи» (docs/plans/agent-first.md, §4): the home's order may give it a task no one named.
+    /// The built-in box and the simple agent always are; an agent linked by its address when the person turned on
+    /// «Брать задачи»; a box on a Турбо is (its id has `@`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes: bool,
 }
 
 /// A system as people and the journal know it: its title, the names it is said by, its plug and the protocol agreed.
@@ -187,10 +196,41 @@ pub struct Start {
     /// for a system that can `tell_after` and works `anywhere`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<String>,
+    /// The work's id in DuoWave (stage 2 of docs/plans/agent-first-decisions.md): the agent's tools name it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<String>,
+    /// The language to answer and write what people see in, a code (`ru`, `en`): the work's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// When the person wanted it done, ms since the epoch: DuoWave holds the work until then, so it is due or near.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<u64>,
+    /// Where to show the result: `chat`, `desk` or `speaker`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
+    /// The folder the person named, by its name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+    /// The plan of the work it goes on, for the agent's note (docs/plans/projects-board.md, §2), in English.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
+    /// The project the work is in: «the project» and «its folder» in the person's words mean this one (the hand check
+    /// of 11.12, finding 29).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<StartProject>,
     /// A build's way to the Workshop's bench: its address and the build's key. Never serialized, so never sent over
     /// the home link.
     #[serde(skip)]
     pub bench: Option<BenchLink>,
+}
+
+/// A work's project as its system is told it: its title, and its folder's name in the home folder's `Projects`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StartProject {
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 /// The Workshop's bench as a builder reaches it: the MCP server's address and the key it sends as `Bearer`.
@@ -261,16 +301,25 @@ pub struct Refusal {
     pub why: String,
     #[serde(default)]
     pub cannot: bool,
+    /// The system is not there now (an agent whose door does not answer): a task handed to the home's agent goes on
+    /// to the next one of «Кто берёт задачи».
+    #[serde(default)]
+    pub away: bool,
 }
 
 impl Refusal {
     /// The system does not do this verb.
     pub fn cannot(verb: &str) -> Refusal {
-        Refusal { why: format!("the system has no «{verb}»"), cannot: true }
+        Refusal { why: format!("the system has no «{verb}»"), cannot: true, away: false }
     }
 
     pub fn because(why: impl Into<String>) -> Refusal {
-        Refusal { why: why.into(), cannot: false }
+        Refusal { why: why.into(), cannot: false, away: false }
+    }
+
+    /// Not there now: its door did not answer.
+    pub fn away(why: impl Into<String>) -> Refusal {
+        Refusal { why: why.into(), cannot: false, away: true }
     }
 }
 
@@ -293,6 +342,15 @@ pub struct Question {
     /// Marked dangerous: never approved by voice (D3), only by a tap.
     #[serde(default)]
     pub dangerous: bool,
+    /// The sheet before the action (docs/plans/landing-chat-tasks.md §5): what is about to be done, its peek, its sum
+    /// and the hub's facts, as the hub built it (`mcp/sheet.rs`). None: today's question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<serde_json::Value>,
+    /// The system's own question about its task — a choice, words, a plain yes or no (an agent's `ask_choice`,
+    /// `ask_yes_no` with no sheet) — not a request of rights: the work keeps it as `asked::Kind::Question` (the hand
+    /// check of 11.12, finding 24). False: a permission, as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own: bool,
 }
 
 /// The person's answer to a question.
@@ -367,11 +425,70 @@ pub enum SystemEvent {
     Left { work: String, artifact: Artifact },
     /// It ended: how, and what came of it.
     Ended { work: String, state: SystemState, outcome: Outcome },
+    /// A question with a sheet ended (docs/plans/landing-chat-tasks.md §7): its outcome's first word, the hub's
+    /// (`talk::sheet::Word`), and the error's line when the step failed.
+    Settled {
+        work: String,
+        ask: String,
+        word: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    /// The agent's tail of its last answered sheet («ряд 7, места 8 и 9»), at most 80 characters.
+    Tail { work: String, text: String },
+    /// The agent's plan of the work, whole (docs/plans/projects-board.md, §2): `task_plan`.
+    Plan {
+        work: String,
+        entries: Vec<super::plans::PlanEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        sub: Option<String>,
+        /// The harness's own plan (our runner's agent), not the agent's tool.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own: bool,
+    },
     /// Anything else, as it came: counted, never acted on.
     Unknown { work: Option<String>, raw: String },
 }
 
 impl SystemEvent {
+    /// Whether it tells the work goes on — a step, its plan, a question, a limit, the tail of a sheet, a state of going
+    /// on — rather than its start, its end, or what it came to (spent, left, a question settled). A work whose record
+    /// ended takes none of these (`SystemExecutor::heard`): its run may not have heard the stop yet.
+    pub fn goes_on(&self) -> bool {
+        match self {
+            SystemEvent::Step { .. }
+            | SystemEvent::Plan { .. }
+            | SystemEvent::Asks { .. }
+            | SystemEvent::Limit { .. }
+            | SystemEvent::Tail { .. } => true,
+            SystemEvent::State { state, .. } => state.going(),
+            SystemEvent::Began { .. }
+            | SystemEvent::Spent { .. }
+            | SystemEvent::Left { .. }
+            | SystemEvent::Ended { .. }
+            | SystemEvent::Settled { .. }
+            | SystemEvent::Unknown { .. } => false,
+        }
+    }
+
+    /// Its name in the events' stream (`event`), for the log.
+    pub fn name(&self) -> &'static str {
+        match self {
+            SystemEvent::Began { .. } => "began",
+            SystemEvent::State { .. } => "state",
+            SystemEvent::Step { .. } => "step",
+            SystemEvent::Asks { .. } => "asks",
+            SystemEvent::Spent { .. } => "spent",
+            SystemEvent::Limit { .. } => "limit",
+            SystemEvent::Left { .. } => "left",
+            SystemEvent::Ended { .. } => "ended",
+            SystemEvent::Settled { .. } => "settled",
+            SystemEvent::Tail { .. } => "tail",
+            SystemEvent::Plan { .. } => "plan",
+            SystemEvent::Unknown { .. } => "unknown",
+        }
+    }
+
     /// The work it is about.
     pub fn work(&self) -> Option<&str> {
         match self {
@@ -382,7 +499,10 @@ impl SystemEvent {
             | SystemEvent::Spent { work, .. }
             | SystemEvent::Limit { work, .. }
             | SystemEvent::Left { work, .. }
-            | SystemEvent::Ended { work, .. } => Some(work),
+            | SystemEvent::Ended { work, .. }
+            | SystemEvent::Settled { work, .. }
+            | SystemEvent::Tail { work, .. }
+            | SystemEvent::Plan { work, .. } => Some(work),
             SystemEvent::Unknown { work, .. } => work.as_deref(),
         }
     }
@@ -425,6 +545,14 @@ pub trait WorkSystem: Send + Sync {
     }
     async fn tell(&self, _work: &str, _text: &str, _when: When) -> Result<(), Refusal> {
         Err(Refusal::cannot("tell"))
+    }
+    /// Whether this work takes words now, asked with nothing run: what `can` says of the system, unless the system
+    /// knows better of one work (a session it only watches, the re-check of 11.12, N44: «Этой сессии Claude Code
+    /// DuoWave не слышит.»). A work that takes none is no place for words: the phrase goes where it would go without
+    /// it.
+    fn takes_words(&self, _work: &str) -> bool {
+        let can = self.can();
+        can.tell_now || can.tell_after
     }
     async fn stop(&self, _work: &str) -> Result<(), Refusal> {
         Err(Refusal::cannot("stop"))
@@ -554,16 +682,22 @@ pub mod stand_in {
         pub id: String,
         pub can: Can,
         pub ready: bool,
+        /// Away for a while: not present, as a box whose machine stopped.
+        pub away: std::sync::atomic::AtomicBool,
         /// Its title after «Передала …» (About::to).
         pub to: Option<String>,
         /// Its works run in the cloud (About::cloud).
         pub cloud: bool,
         works: Mutex<HashMap<String, (Seen, Vec<String>)>>,
+        /// The works it only watches: begun by hand where it does not hear them, they take no words.
+        watched: Mutex<std::collections::HashSet<String>>,
         listeners: Mutex<Vec<SystemListener>>,
         next: Mutex<u32>,
         replies: Mutex<Vec<(String, Reply)>>,
         /// The tasks its works began with, in their order.
         tasks: Mutex<Vec<String>>,
+        /// The whole starts, in their order.
+        starts: Mutex<Vec<Start>>,
     }
 
     impl StandIn {
@@ -572,13 +706,16 @@ pub mod stand_in {
                 id: id.into(),
                 can,
                 ready: true,
+                away: std::sync::atomic::AtomicBool::new(false),
                 to: None,
                 cloud: false,
                 works: Mutex::new(HashMap::new()),
+                watched: Mutex::new(std::collections::HashSet::new()),
                 listeners: Mutex::new(Vec::new()),
                 next: Mutex::new(0),
                 replies: Mutex::new(Vec::new()),
                 tasks: Mutex::new(Vec::new()),
+                starts: Mutex::new(Vec::new()),
             }
         }
 
@@ -624,6 +761,13 @@ pub mod stand_in {
             id
         }
 
+        /// The same, a work it only watches: it takes no words (a Claude Code session its hooks do not hear).
+        pub fn begin_watched(&self, title: &str) -> String {
+            let id = self.begin_outside(title);
+            self.watched.lock().unwrap().insert(id.clone());
+            id
+        }
+
         /// A session run by hand works again, its next turn, and tells nobody: only a list shows it.
         pub fn busy_again(&self, work: &str) {
             if let Some((seen, _)) = self.works.lock().unwrap().get_mut(work) {
@@ -654,7 +798,23 @@ pub mod stand_in {
         /// The system asks the person about a work: a question of rights, dangerous or not. Its id.
         pub fn ask(&self, work: &str, text: &str, dangerous: bool) -> String {
             let id = format!("q-{}", self.next_id());
-            let question = Question { id: id.clone(), text: text.into(), expects: Expects::YesNo, dangerous };
+            let question = Question {
+                id: id.clone(),
+                text: text.into(),
+                expects: Expects::YesNo,
+                dangerous,
+                sheet: None,
+                own: false,
+            };
+            self.tell_all(SystemEvent::Asks { work: work.into(), question });
+            id
+        }
+
+        /// The system asks its own question about its task: a choice or words (an agent's `ask_choice`). Its id.
+        pub fn ask_own(&self, work: &str, text: &str, expects: Expects) -> String {
+            let id = format!("q-{}", self.next_id());
+            let question =
+                Question { id: id.clone(), text: text.into(), expects, dangerous: false, sheet: None, own: true };
             self.tell_all(SystemEvent::Asks { work: work.into(), question });
             id
         }
@@ -667,6 +827,11 @@ pub mod stand_in {
         /// The tasks its works began with, in their order.
         pub fn tasks(&self) -> Vec<String> {
             self.tasks.lock().unwrap().clone()
+        }
+
+        /// The starts its works began with, every field, in their order.
+        pub fn starts(&self) -> Vec<Start> {
+            self.starts.lock().unwrap().clone()
         }
 
         /// What was told to a work.
@@ -709,7 +874,7 @@ pub mod stand_in {
         }
 
         fn present(&self) -> bool {
-            self.ready
+            self.ready && !self.away.load(std::sync::atomic::Ordering::Relaxed)
         }
 
         fn can(&self) -> Can {
@@ -729,6 +894,7 @@ pub mod stand_in {
             }
             let id = self.next_id();
             self.tasks.lock().unwrap().push(start.task.clone());
+            self.starts.lock().unwrap().push(start.clone());
             let seen = Seen {
                 id: id.clone(),
                 title: start.title.unwrap_or_else(|| start.task.clone()),
@@ -764,10 +930,17 @@ pub mod stand_in {
             if !able {
                 return Err(Refusal::cannot("tell"));
             }
+            if self.watched.lock().unwrap().contains(work) {
+                return Err(Refusal::because("this session is not heard"));
+            }
             let mut works = self.works.lock().unwrap();
             let Some((_, told)) = works.get_mut(work) else { return Err(Refusal::because("no such work")) };
             told.push(text.into());
             Ok(())
+        }
+
+        fn takes_words(&self, work: &str) -> bool {
+            (self.can.tell_now || self.can.tell_after) && !self.watched.lock().unwrap().contains(work)
         }
 
         async fn stop(&self, work: &str) -> Result<(), Refusal> {

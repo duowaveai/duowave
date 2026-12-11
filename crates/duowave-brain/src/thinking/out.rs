@@ -32,7 +32,12 @@ struct Kept {
     first_word_ms: Option<u64>,
     said: Vec<String>,
     waits: Vec<(WaitWhy, Option<u64>, u64)>,
+    /// The turn answered other than in words: a device was told to act, the phrase went to the device's own
+    /// assistant, a question was asked, or a work was named.
+    acted: bool,
     ended: bool,
+    /// The name for people of the tool told last (`tool`): a late round's `wait` says it again.
+    tool: Option<String>,
 }
 
 /// The door's side of one turn.
@@ -86,8 +91,12 @@ impl Out {
         if self.kept().ended {
             return false;
         }
-        if let What::End { .. } = what {
-            self.kept().ended = true;
+        match what {
+            What::End { .. } => self.kept().ended = true,
+            What::Hands { .. } | What::Handoff { .. } | What::Ask { .. } | What::Work { .. } => {
+                self.kept().acted = true
+            }
+            _ => {}
         }
         let event = Event::new(&self.turn, self.speaker.as_deref(), what);
         if self.sender.unbounded_send(event).is_err() {
@@ -124,6 +133,19 @@ impl Out {
         self.send(What::Wait { why, expect_ms, name });
     }
 
+    /// A tool works: its short name for people, or none (the hand check of 11.12, finding 20). The screen says what
+    /// it is told here, and a late round says the same again (`tools_late`).
+    pub fn tool(&self, name: Option<String>) {
+        self.kept().tool = name.clone();
+        self.wait(WaitWhy::Tool, None, name);
+    }
+
+    /// The tools of a round still work after a while: the `wait` names the tool told last, as the screen says it.
+    pub fn tools_late(&self) {
+        let name = self.kept().tool.clone();
+        self.wait(WaitWhy::Tool, None, name);
+    }
+
     pub fn ask(&self, question: &str, text: Option<String>, expects: Expects) {
         self.send(What::Ask { question: question.to_string(), text, expects });
     }
@@ -136,6 +158,12 @@ impl Out {
     pub fn end_said(&self, outcome: Outcome, reason: Option<Failure>, said: String, error: Option<String>) {
         let ms = self.elapsed_ms();
         self.send(What::End { outcome, reason, said, ms, error });
+    }
+
+    /// Whether the turn answered other than in words: a device acted (a command without words is an answer, not
+    /// silence), the device's own assistant took the phrase, a question was asked, a work was named.
+    pub fn acted(&self) -> bool {
+        self.kept().acted
     }
 
     /// Whether anything has been said yet.
@@ -212,7 +240,7 @@ pub async fn forward(parts: &Parts, device: &str, mut talk: Talk, out: &Out, can
         match next {
             TalkEvent::Start { request, by } => out.begun(&request, by),
             TalkEvent::Phrase { text } => out.say(&text),
-            TalkEvent::Tool { name } => out.wait(WaitWhy::Tool, None, Some(name)),
+            TalkEvent::Tool { name } => out.tool(name),
             TalkEvent::Action { .. } => {}
             TalkEvent::Done { said, work, asks, remind, dropped, .. } => {
                 if let Some(id) = &work {
@@ -243,5 +271,35 @@ pub async fn forward(parts: &Parts, device: &str, mut talk: Talk, out: &Out, can
                 return Ended { outcome: Outcome::Failed, said: String::new(), work: None, error: Some(message) };
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::StreamExt;
+
+    /// The hand check of 11.12, finding 20: a tool at work is told by its name for people or none, and a late round's
+    /// `wait` says the same again — never the tool's id.
+    #[tokio::test]
+    async fn a_late_round_names_the_tool_as_its_call_told_it() {
+        let (sender, mut events) = mpsc::unbounded();
+        let out = Out::new(sender, "t1", None, CancellationToken::new());
+        out.tool(Some("погода".into()));
+        out.tools_late();
+        out.tool(None);
+        out.tools_late();
+        drop(out);
+        let names: Vec<Option<String>> = events
+            .by_ref()
+            .filter_map(|event| async move {
+                match event.what {
+                    What::Wait { why: WaitWhy::Tool, name, .. } => Some(name),
+                    _ => None,
+                }
+            })
+            .collect()
+            .await;
+        assert_eq!(names, [Some("погода".into()), Some("погода".into()), None, None]);
     }
 }

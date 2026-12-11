@@ -1,5 +1,5 @@
 //! «Чутьё»'s journal in the database (`sense_journal`, docs/plans/always-on.md, section 7). The kinds that opt in
-//! (`route`, `speak`) and any kind with a step in shadow write each answer: the question cut, the pick, how sure, the
+//! (`speak`, `agent`) and any kind with a step in shadow write each answer: the question cut, the pick, how sure, the
 //! step, the time. The policy that asked writes later what it did with the answer (`acted`), and what the person did
 //! next (`outcome`), by what the question was about (`ref`). The words-only kinds keep the log line: `finished` is asked
 //! on every piece of speech.
@@ -7,7 +7,9 @@
 //! - A row of a step in shadow (`shadow` 1) changed nothing. Its `acted` says what would have been of it: `late` past
 //!   the deadline, `unsure` short of its threshold, `passed` with no answer; none when it would have stood.
 //! - The numbers are per language (`lang`): thresholds fitted on one do not hold for another.
-//! - The `sense` course event carries the answer's `detail` (cut to 1 KB): `shape`'s recipe and set, `command`'s name.
+//! - The `sense` course event carries the answer's `detail` (cut to 1 KB): what else a model step said.
+//! - Old rows of the removed kinds (`route`, `shape`, `command`, …) stay until the cap lets them go: nothing reads
+//!   them, since rows are read by a kind that is.
 //! - At most 5000 rows on a computer and 500 on a station: the oldest go.
 
 use std::sync::Arc;
@@ -111,7 +113,7 @@ impl Journal {
         match written {
             Ok(id) => {
                 if !shadow {
-                    self.course_event(id, question, &text, answer, acted);
+                    self.course_event(id, question, lang, &text, answer, acted);
                 }
                 Some(id)
             }
@@ -186,8 +188,10 @@ impl Journal {
 
 impl Journal {
     /// A verdict as a `sense` event (docs/plans/course-and-lessons.md, «Who writes what»): guessed, in the course of
-    /// what it judged: this task's, or the inbox batch's or the outbox item's it was about.
-    fn course_event(&self, id: i64, question: &Question, text: &str, answer: &Answer, acted: Option<&str>) {
+    /// what it judged: this task's, or the inbox batch's or the outbox item's it was about. A phrase's carries its
+    /// device, its language and the option the numbers favoured when no pick stood (`top`): the night of «Чутьё
+    /// учится» ties it to what the person did next (stage 7 of docs/plans/agent-first-decisions.md).
+    fn course_event(&self, id: i64, question: &Question, lang: &str, text: &str, answer: &Answer, acted: Option<&str>) {
         use duowave_base::course::{self, kinds, Event, How, Owner};
         let about = question.about.as_deref();
         let course = course::current()
@@ -215,6 +219,9 @@ impl Journal {
                     "acted": acted,
                     "about": about,
                     "detail": detail_cut(answer.detail.as_ref()),
+                    "lang": lang,
+                    "device": question.device,
+                    "top": answer.pick.is_none().then(|| answer.lean()).flatten(),
                 }))
                 .reference(format!("sense:{id}")),
         );
@@ -235,11 +242,11 @@ mod tests {
         let journal = Journal::new(Arc::new(Db::memory()), 5);
         for n in 0..8 {
             let question =
-                Question { about: Some(format!("batch-{n}")), ..Question::new(Kind::Route, "найди билеты") };
+                Question { about: Some(format!("batch-{n}")), ..Question::new(Kind::Agent, "найди билеты") };
             journal.write(&question, "ru", &answer("agent"), false, None);
         }
         assert_eq!(journal.count(), 5);
-        let rows = journal.rows(Kind::Route, 10);
+        let rows = journal.rows(Kind::Agent, 10);
         assert_eq!(rows.first().and_then(|row| row.about.as_deref()), Some("batch-7"));
         assert_eq!(rows.last().and_then(|row| row.about.as_deref()), Some("batch-3"));
         assert_eq!((rows[0].p, rows[0].ms, rows[0].by.as_deref()), (Some(0.75), Some(12), Some("model")));
@@ -249,20 +256,51 @@ mod tests {
     fn the_course_event_carries_the_detail_cut() {
         let db = Arc::new(Db::memory());
         let journal = Journal::new(db.clone(), 5);
-        let mut shaped = answer("desk");
-        shaped.detail = Some(json!({ "recipe": "work-panel", "set": [{ "title": "Выручка", "kind": "number" }] }));
-        journal.write(&Question::new(Kind::Shape, "сделай стол для кофейни"), "ru", &shaped, false, Some("asked"));
+        let mut later = answer("later");
+        later.detail = Some(json!({ "until": "2026-12-10 08:00", "why": "утром" }));
+        journal.write(&Question::new(Kind::Speak, "Цена 3190"), "ru", &later, false, Some("held"));
         let filter = duowave_base::course::Filter {
             kinds: vec![duowave_base::course::kinds::SENSE.to_string()],
             ..Default::default()
         };
         let events = duowave_base::course::read(&db, &filter).unwrap();
         let data = events[0].event.data.clone().expect("its data");
-        assert_eq!(data["question"], "shape");
-        assert_eq!(data["detail"]["recipe"], "work-panel");
+        assert_eq!(data["question"], "speak");
+        assert_eq!(data["detail"]["until"], "2026-12-10 08:00");
         let long = json!({ "why": "я".repeat(2000) });
         assert!(detail_cut(Some(&long)).as_str().is_some_and(|cut| cut.len() <= DETAIL_BYTES));
         assert_eq!(detail_cut(None), Value::Null);
+    }
+
+    /// A phrase's event says where it was said, in which language, and which option the numbers favoured when no
+    /// pick stood (stage 7 of docs/plans/agent-first-decisions.md).
+    #[test]
+    fn a_phrase_s_event_carries_its_device_language_and_the_option_favoured() {
+        let db = Arc::new(Db::memory());
+        let journal = Journal::new(db.clone(), 5);
+        let question =
+            Question { device: Some("kitchen".into()), ..Question::new(Kind::Agent, "найди билеты") };
+        let unsure = Answer {
+            pick: None,
+            p: vec![("self".into(), 0.2), ("agent".into(), 0.7)],
+            by: By::Model,
+            ms: 5,
+            detail: None,
+        };
+        journal.write(&question, "ru", &unsure, false, None);
+        journal.write(&Question::new(Kind::Agent, "привет"), "ru", &answer("self"), false, None);
+        let filter = duowave_base::course::Filter {
+            kinds: vec![duowave_base::course::kinds::SENSE.to_string()],
+            ..Default::default()
+        };
+        let events = duowave_base::course::read(&db, &filter).unwrap();
+        let data = events[0].event.data.clone().expect("its data");
+        assert_eq!(
+            (data["device"].as_str(), data["lang"].as_str(), data["top"].as_str()),
+            (Some("kitchen"), Some("ru"), Some("agent"))
+        );
+        let data = events[1].event.data.clone().expect("its data");
+        assert_eq!((data["device"].clone(), data["top"].clone()), (Value::Null, Value::Null), "a pick stood: no top");
     }
 
     #[test]

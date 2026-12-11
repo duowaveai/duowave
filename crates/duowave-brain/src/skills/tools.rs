@@ -175,12 +175,14 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
             capability: Timers,
             tool: tool(
                 "set_timer",
-                "Start a countdown timer on the speaker. Give it a short name when the person says what it is for \
-                 («чай», «стирка»).",
+                "Start a countdown timer that rings when it ends.",
                 object(
+                    // The name is the person's or none (the hand check of 11.12: «поставь таймер на три минуты» became
+                    // «Таймер «таймер»»): what they said it is for, never a word the model fills in.
                     json!({
                         "seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
-                        "name": {"type": "string", "maxLength": 40}
+                        "name": {"type": "string", "maxLength": 40, "description": "What the person said it is for \
+                            («чай»); none if they did not say."}
                     }),
                     &["seconds"],
                 ),
@@ -200,10 +202,21 @@ pub static TOOLS: LazyLock<Vec<ToolSpec>> = LazyLock::new(|| {
             capability: Timers,
             tool: tool(
                 "manage_timer",
-                "Cancel, pause or resume the running timer, or tell how much time is left.",
-                object(json!({"action": {"type": "string", "enum": TIMER_ACTIONS}}), &["action"]),
+                "Cancel, pause or resume the countdown timers of set_timer, or tell how much time is left. A name \
+                 means that timer only.",
+                object(
+                    json!({
+                        "action": {"type": "string", "enum": TIMER_ACTIONS},
+                        "name": {"type": "string", "maxLength": 40}
+                    }),
+                    &["action"],
+                ),
             ),
-            to_intent: |input| Ok(Intent::new(Timers, one_of(input, "action", TIMER_ACTIONS)?)),
+            to_intent: |input| {
+                let action = one_of(input, "action", TIMER_ACTIONS)?;
+                let name = input.get("name").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
+                Ok(intent(Timers, action, vec![("name", name.map(|name| Value::from(name.to_string())))]))
+            },
             question: None,
         },
         ToolSpec {
@@ -538,9 +551,19 @@ pub enum ToolsKind {
 /// Tools for commands (all of them) or for a conversation (only those that need no station command) — of the
 /// capabilities the principal may use: the model is never offered what the person is not allowed.
 pub fn tools_for(kind: ToolsKind, principal: Option<&Principal>) -> Vec<LlmTool> {
+    tools_with(kind, &[], principal)
+}
+
+/// As `tools_for`, with the tools of a speaker's capabilities the device has itself (`own`, its hands' groups: the
+/// computer's timers, stage 6 of docs/plans/agent-first-decisions.md) in a conversation too.
+pub fn tools_with(kind: ToolsKind, own: &[String], principal: Option<&Principal>) -> Vec<LlmTool> {
     TOOLS
         .iter()
-        .filter(|spec| kind == ToolsKind::Command || !spec.capability.info().station)
+        .filter(|spec| {
+            kind == ToolsKind::Command
+                || !spec.capability.info().station
+                || own.iter().any(|group| group == spec.capability.as_str())
+        })
         .filter(|spec| principal.is_none_or(|principal| can(Some(principal), &use_of(spec.capability))))
         .map(|spec| spec.tool.clone())
         .collect()
@@ -588,7 +611,13 @@ mod tests {
     }
 
     fn call(name: &str, input: Value) -> ToolCall {
-        ToolCall { id: "1".into(), name: name.into(), input: input.as_object().cloned().unwrap(), error: None }
+        ToolCall {
+            id: "1".into(),
+            name: name.into(),
+            input: input.as_object().cloned().unwrap(),
+            error: None,
+            written: None,
+        }
     }
 
     fn intent_json(name: &str, input: Value) -> Result<Value, String> {
@@ -687,6 +716,7 @@ mod tests {
             crate::talk::work_tools::start_tool(),
             crate::talk::work_tools::add_tool(),
             crate::talk::work_tools::do_tool(),
+            crate::talk::work_tools::open_tool(),
         ]);
         let sizes: Vec<(String, usize)> = tools.iter().map(|tool| (tool.name.clone(), size(tool))).collect();
         let total: usize = sizes.iter().map(|(_, size)| size).sum();
@@ -695,6 +725,28 @@ mod tests {
     }
 
     const BUDGET: usize = 6_000;
+
+    /// The computer's own hands come on top of the steady tools, as a station's do (stage 6 of
+    /// docs/plans/agent-first-decisions.md): its timers' two tools stay small.
+    #[test]
+    fn the_computer_s_timer_tools_stay_small() {
+        let own = [CapabilityName::Timers.as_str().to_string()];
+        let steady: Vec<String> = tools_for(ToolsKind::Conversation, None).into_iter().map(|tool| tool.name).collect();
+        let added: Vec<LlmTool> = tools_with(ToolsKind::Conversation, &own, None)
+            .into_iter()
+            .filter(|tool| !steady.contains(&tool.name))
+            .collect();
+        let names: Vec<&str> = added.iter().map(|tool| tool.name.as_str()).collect();
+        assert_eq!(names, ["set_timer", "manage_timer"]);
+        let total: usize = added
+            .iter()
+            .map(|tool| json!({"name": tool.name, "description": tool.description, "parameters": tool.parameters}))
+            .map(|tool| tool.to_string().chars().count())
+            .sum();
+        assert!(total <= TIMER_BUDGET, "{total} characters");
+    }
+
+    const TIMER_BUDGET: usize = 800;
 
     #[test]
     fn our_tools_speak_english() {
@@ -706,6 +758,7 @@ mod tests {
             crate::talk::work_tools::start_tool(),
             crate::talk::work_tools::add_tool(),
             crate::talk::work_tools::do_tool(),
+            crate::talk::work_tools::open_tool(),
         ]);
         // The workshop agent's tools are the apps' floor's: they check themselves (plugins/workshop/agent.rs).
         for tool in tools {

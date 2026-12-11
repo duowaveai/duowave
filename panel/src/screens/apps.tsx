@@ -98,7 +98,7 @@ function Desk() {
     if (wide)
         return (
             <Boundary key="desk" name="стол" fallback={<p class="k-sub">{tr.core.sectionFailed(tr.one.desk)}</p>}>
-                <DeskScreen key={project ?? 'mine'} project={project} ways={{ ...ways, make: <MakeOwn /> }} />
+                <DeskScreen key={project ?? 'mine'} project={project} ways={{ ...ways, make: <MakeOwn project={project} /> }} />
             </Boundary>
         );
     return (

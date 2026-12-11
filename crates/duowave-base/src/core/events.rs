@@ -180,7 +180,8 @@ events! {
     /// why the window is open, the seconds left, the journal's request of the turn, the thought left hanging, what is
     /// heard so far and the answer's phrase that sounds now (speech: the panel's live channel gives these three only to
     /// those who may read the journal), why the ear could not do its part (`mic`, `hearing`, `silent`, `thinking`,
-    /// `voice`) and the language «Слух» hears in (docs/plans/voice-pill.md).
+    /// `voice`), the language «Слух» hears in (docs/plans/voice-pill.md) and the timers the gateway keeps on the
+    /// computer, ringing or counting down (stage 6 of docs/plans/agent-first-decisions.md; their names are words too).
     VoiceChannel = "voice.channel" {
         device: String,
         state: String,
@@ -193,6 +194,7 @@ events! {
         #[serde(default, skip_serializing_if = "Option::is_none")] saying: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] problem: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")] language: Option<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")] timers: Vec<serde_json::Value>,
     }
     WorkChanged = "work.changed" {
         work: String,

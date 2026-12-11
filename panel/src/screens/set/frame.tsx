@@ -49,18 +49,20 @@ export function SettingsPlace() {
     const entries: FrameNavEntry[] = pages.map((page, at) => {
         const group = page.group && page.group !== pages[at - 1]?.group ? groupTitle(page.group) : undefined;
         const dot = (page.id === 'updates' && offered) || (page.id === 'voice' && voiceAsks);
+        const dotSaid = page.id === 'voice' ? tr.voiceHome.waitDot : tr.places.newVersion;
         return {
             id: page.id,
             title: tr.one.pages[page.id].title,
             icon: page.icon,
             group,
+            said: dot ? dotSaid : undefined,
             end:
                 page.id === 'developer' && devLeft !== null ? (
                     <span class="k-small" role="status">
                         {devLeft === 0 ? tr.places.hiddenOpened : tr.places.hiddenTapsLeft(devLeft)}
                     </span>
                 ) : dot ? (
-                    <Badge dot label={page.id === 'voice' ? tr.voiceHome.waitDot : tr.places.newVersion} />
+                    <Badge dot label={dotSaid} />
                 ) : undefined,
         };
     });

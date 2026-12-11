@@ -1,7 +1,7 @@
 {
   "language": "tr",
-  "version": 1,
-  "format": 1,
+  "version": 3,
+  "format": 2,
   "status": "draft",
   "name": "Deevi",
   "description": "DuoWave'ın sesli asistanı. Nasıl konuştuğunu ayarlar belirler: ironi, sıcaklık, ayrıntı.",
@@ -23,7 +23,7 @@
     "  gerçek verilerden geldi, işleri araçların yaptı; karşı taraf sormadıkça önceki yanıtları yorumlama",
     "  veya düzeltme."
   ],
-  "here": "Sen bir bilgisayardasın: burada müzik, radyo, zamanlayıcı, alarım, ses düzeyi ve ışık yok — bunu bu bilgisayarda henüz yapamadığını söyle.",
+  "here": "Sen bir bilgisayardasın: burada neyin olup neyin olmadığı aşağıda, bu cihazla ilgili satırlarda yazıyor — yalnızca onlara göre davran; burada olmayan bir şey için bunu bu bilgisayarda henüz yapamadığını söyle.",
   "work": {
     "head": "Şu an (akılda tut, sorulmadıkça anlatma):",
     "label": "i",
@@ -50,12 +50,12 @@
       "stopped": "durduruldu",
       "failed": "olmadı",
       "interrupted": "kesildi",
-      "unfinished": "bitmedi"
+      "unfinished": "bitmedi",
+      "handback": "hızlı yanıt"
     },
     "desk": "- Açık uygulamalar: {list}.",
     "turbo": " — Turbo'da",
     "more": "… ({n})",
-    "door": "- Atölye açık.",
     "written": "- Sessizce sohbete yazıldı: «{text}».",
     "seconds": "{n} sn",
     "minutes": "{n} dk",
@@ -74,7 +74,7 @@
     "say": {
       "started": "Yapıyorum: {title}. Yaklaşık bir dakika. Ekleyecek bir şey var mı?",
       "started_first": "Yapıyorum: {title}. Yaklaşık bir dakika. Yaptığım sırada ayrıntı ekleyebilirsiniz. Ekleyecek bir şey var mı?",
-      "noted": "Ekleyeceğim: {text}.",
+      "noted": "«{title}» işine ekleyeceğim.",
       "extra_what": "Ne ekleyeyim?",
       "going_on": "Tamam, sürdürüyorum.",
       "again": "«{title}» üzerine çalışıyorum: sürüm {version}. Hazır olunca söylerim.",
@@ -82,8 +82,6 @@
       "ready": "{title}: hazır.",
       "nothing": "Şu an yapımında bir iş yok.",
       "stopped": "Durduruldu: {title}.",
-      "door_open": "Atölye açık. Ne yapalım?",
-      "door_closed": "Atölye kapalı.",
       "not_going": "{title}: artık yapımında değil.",
       "shown": "Panelde açık.",
       "tile_waits": "Karo masada bekliyor.",
@@ -123,6 +121,9 @@
       "hosts": " Şu adreslere erişecek: {hosts}.",
       "desk_or_fit": " Masaya mı, yoksa deneyelim mi?",
       "theme_or_fit": " Temayı uygulayayım mı, yoksa önce deneyelim mi?",
+      "can": " Şunu yapar: {what}.",
+      "enable_q": " Açayım mı?",
+      "switched_on": "Açıldı.",
       "unfinished_line": "{title}: bitmedi. Sürdüreyim mi?",
       "cut_line": "{title}: iş yarıda kesildi. Sürdüreyim mi?",
       "overthought_line": "{title}: bitmedi. Model fazla düşündü, kod yazamadı. Sürdüreyim mi?",
@@ -179,8 +180,9 @@
       "task_started": "Başlandı: {title}. Hazır olunca söylerim.",
       "working": "{title}: {since}dır dönüyor. {step}",
       "waiting_answer": "Servisin yanıtını bekliyorum.",
-      "ready": "{title}: hazır. {summary} Ayrıntılar panelde.",
-      "ready_bare": "{title}: hazır. Ayrıntılar panelde.",
+      "done": "{title}: hazır.",
+      "done_plain": "Hazır.",
+      "in_panel": "Ayrıntılar panelde.",
       "failed": "{title}: olmadı — {why}. Ayrıntılar panelde.",
       "more_q": "Daha fazlasını anlatayım mı?",
       "no_more": "Anlatacak başka bir şey yok: hepsi panelde.",
@@ -282,7 +284,6 @@
       "which_folder": "Hangi klasörde: {folders}?",
       "no_folder": "«{name}» diye bir klasör yok. Var olanlar: {folders}.",
       "no_agent": "«{name}» diye bir acenta yok. Var olanlar: {agents}.",
-      "cues": ["klasör", "depo", "repo"],
       "untitled": "İş",
       "commits": ["komit", "commit"],
       "then": ["sonra", "ardından", "peşinden"],
@@ -304,26 +305,6 @@
       "desk": ["^masaya$", "^(?:koy )?(?P<thing>.+?) masaya(?: koy)?$"],
       "details": ["^(?:daha fazla ayrıntı|ayrıntı|neler yaptın|ne yaptın)$"],
       "stop": ["^(?:iptal et|iptal|durdur|yapma|vazgeç) (?P<thing>.+)$"],
-      "door_open": ["^(?:atölye|atölyeyi aç|atölyeye gir|atölyeye geç)$"],
-      "door_close": ["^(?:atölyeden çık|atölyeyi kapat|atölyeyi bırak|atölyeyi kapatır mısın)$"],
-      "door_open_any": {
-        "all": [
-          ["aç", "gir", "başla", "geç"],
-          ["atöly"]
-        ],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [
-          ["çık", "kapat", "bırak", "bitir", "dur"],
-          ["atöly"]
-        ],
-        "extra": 2
-      },
-      "start": [
-        "^(?:yap|oluştur|çiz|yaz|kur)(?: bana| bize)?(?: yeni)?(?: bir)? (?P<what>widget|beceri|eklenti|oyun|quiz|tema)(?: (?P<ask>.+))?$",
-        "^(?:(?P<ask>.+) )?(?:yeni bir |bir |yeni )?(?P<what>widget|beceri|eklenti|oyun|quiz|tema) yap$"
-      ],
       "things": [
         ["widget", 0],
         ["uygulama", 0],
@@ -443,16 +424,7 @@
         "^(?:izlemeyi bırak|takip etme|izleme|artık izleme|takibi bırak)(?: bunu| onu| şunu)?$",
         "^(?:izlemeyi bırak|takip etme|artık izleme|takibi bırak) (?P<thing>.+)$"
       ],
-      "learn": ["^(?:hatırla|akılda tut)(?: ki)? (?P<words>.+?) (?:demek|anlamına gelir|demekmiş) (?P<what>.+)$"],
-      "hand_work": [
-        "^(?:ver|devret|aktar)(?: bu|şu)? işi (?P<to>.+)$",
-        "^(?:devret|aktar)(?: bunu)? (?P<to>.+?)(?: ye| ya| e| a)?$",
-        "^(?:bırak|izin ver) (?P<to>.+?) (?:devam etsin|üstlensin|bitirsin)(?: bu işi)?$"
-      ],
-      "go_on": [
-        "^(?:devam et|sürdür|bitir)(?: de)? (?:dünkü|son|geçen|önceki|ahşap) iş$",
-        "^(?:dünkü|son|geçen|önceki) işe (?:devam et|devam edelim)$"
-      ]
+      "learn": ["^(?:hatırla|akılda tut)(?: ki)? (?P<words>.+?) (?:demek|anlamına gelir|demekmiş) (?P<what>.+)$"]
     },
     "system": {
       "now_outside": "başka yerde başlatıldı",
@@ -475,6 +447,12 @@
       "no_place": "{system}, «{folder}» klasörü için bir projeye sahip değil.",
       "add_or_new": "«{title}» işine ekleyeyim mi, yoksa yeni bir iş mi başlatayım?",
       "given": "{system} sistemine verdim: «{title}». Bitince söylerim.",
+      "handed": "Ajana iletiyorum.",
+      "handed_away": "Ana ajan şu anda kullanılamıyor. Basit ajana iletiyorum.",
+      "handed_at": "{when} ajana ileteceğim.",
+      "starts_at": "{when} başlayacak",
+      "quick": "Kişi {label} için «Hızlı yanıtla»ya bastı: bu cümleyi burada kendin, kısaca ve ajan olmadan yanıtla; bu turda hiçbir iş başlatma.",
+      "handback": "Yanıt burada, ajan olmadan.",
       "follows": "«{title}» için {system} sistemine ilettim. Yanıt verince söylerim.",
       "agent_to": "acentaya",
       "agent_admin_only": "Acentaya işi yalnızca evin yöneticisi verebilir.",
@@ -537,16 +515,7 @@
       "lessons": "Bu klasör hakkında bildiklerimiz:"
     },
     "build": {
-      "started": "«{title}»: {builder} yapıyor. Hazır olunca söylerim.",
-      "busy": "{builder}: tüm yerler dolu. «{title}», «{after}» bitince başlar.",
-      "later": "{builder} şu an yapamıyor. «{title}» mümkün olunca başlar.",
-      "gone": "{builder} artık bağlı değil. Kimin yapacağı artık otomatik seçiliyor.",
-      "handed": "«{title}» artık {builder} tarafından yapılıyor.",
-      "same": "«{title}» zaten {builder} tarafından yapılıyor.",
-      "no_builder": "{name} Atölyede yapım yapmıyor.",
-      "updated": "«{title}»: yeni sürüm zaten masada.",
-      "workshop_names": ["atölye", "atölyeye", "atölyede"],
-      "workshop_to": "Atölye"
+      "updated": "«{title}»: yeni sürüm zaten masada."
     }
   },
   "store": {
@@ -682,14 +651,9 @@
     "work.rules.desk": ["masaya", "ispanyolcayı masaya koy"],
     "work.rules.details": ["daha fazla ayrıntı", "neler yaptın"],
     "work.rules.stop": ["iptal et widgetı", "durdur oyunu"],
-    "work.rules.door_open": ["atölye", "atölyeyi aç"],
-    "work.rules.door_close": ["atölyeden çık", "atölyeyi kapat"],
-    "work.rules.start": ["yap bir widget saatli", "uzay hakkında bir oyun yap"],
     "work.rules.watch": ["izle bunu", "söyle bitince"],
     "work.rules.unwatch": ["izlemeyi bırak", "takip etme ispanyolcayı"],
     "work.rules.learn": ["hatırla naber demek nasılsın"],
-    "work.rules.hand_work": ["ver bu işi codex e", "bırak claude devam etsin"],
-    "work.rules.go_on": ["dünkü işe devam et", "devam et dünkü iş"],
     "work.rules.answers.yes": ["evet", "masaya koy"],
     "work.rules.answers.fit": ["dene", "göster bana"],
     "work.rules.answers.no": ["hayır", "sonra"],

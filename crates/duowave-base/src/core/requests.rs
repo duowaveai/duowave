@@ -457,7 +457,9 @@ impl RequestHandle {
         });
     }
 
-    /// One round of the model's answer: what it spent, summed into the request's tokens.
+    /// One round of the model's answer: what it spent, summed into the request's tokens. The newest round's model names
+    /// the request: the one that answered — the smart model once «Чутьё»'s `think` stopped the fast one, even when the
+    /// fast one's round ended before the verdict came (the hand check of 11.12, finding 3).
     pub fn spent(&self, model: &str, usage: &crate::core::llm::LlmUsage) {
         self.change(|state, _| {
             let tokens = state.view.tokens.get_or_insert_with(RequestTokens::default);
@@ -466,7 +468,7 @@ impl RequestHandle {
             tokens.cache_read += usage.cache_read.unwrap_or(0);
             tokens.cache_write += usage.cache_write.unwrap_or(0);
             tokens.rounds += 1;
-            if tokens.model.is_empty() {
+            if !model.is_empty() {
                 tokens.model = model.to_string();
             }
             true
@@ -796,6 +798,18 @@ mod tests {
         t.handle.finish(RequestStatus::Answered, None, None);
         t.handle.dealt("smart", "local-model", "local", Some(5));
         assert_eq!(t.handle.snapshot().tokens.unwrap().usd_micro, None);
+    }
+
+    /// The hand check of 11.12, finding 3: the fast model's round ended, «Чутьё» said `think`, the smart one answered —
+    /// the request is the smart one's, its rounds summed.
+    #[test]
+    fn the_newest_rounds_model_names_the_request() {
+        let t = trip(None);
+        let usage = crate::core::llm::LlmUsage { input: 10, output: 2, cache_read: None, cache_write: None };
+        t.handle.spent("fast-model", &usage);
+        t.handle.spent("smart-model", &usage);
+        let tokens = t.handle.snapshot().tokens.unwrap();
+        assert_eq!((tokens.model.as_str(), tokens.rounds, tokens.input), ("smart-model", 2, 20));
     }
 
     #[test]

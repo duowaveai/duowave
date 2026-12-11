@@ -14,10 +14,15 @@ pub fn register_all() {
 }
 
 /// A pack file's whole check: its header (the language of `code`, a format this build reads), its kind's shape and
-/// its kind's check. Nothing is taken.
+/// its kind's check. Nothing is taken. A talk pack's template that does not fit its slots fails it here, though a kept
+/// or a fetched pack is taken with that line in English (`talk::pack::Pack::fitted`): a file or a draft is fixed.
 pub fn check(kind: Kind, code: &str, text: &str) -> Result<Header, Refusal> {
     register_all();
-    packs::global().check(kind, code, text)
+    let header = packs::global().check(kind, code, text)?;
+    if kind == Kind::Talk {
+        crate::talk::pack::Pack::read(text).map_err(Refusal::Check)?;
+    }
+    Ok(header)
 }
 
 #[cfg(test)]
@@ -53,7 +58,7 @@ mod tests {
     fn a_pack_of_another_language_or_a_newer_format_is_refused() {
         let english = include_str!("../../../gateway/locales/talk/en.json");
         assert!(matches!(check(Kind::Talk, "de", english), Err(Refusal::Language { .. })));
-        let newer = english.replacen("\"format\": 1", "\"format\": 99", 1);
+        let newer = english.replacen("\"format\": 2", "\"format\": 99", 1);
         assert!(matches!(check(Kind::Talk, "en", &newer), Err(Refusal::Format { .. })));
     }
 }

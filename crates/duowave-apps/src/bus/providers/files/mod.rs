@@ -47,8 +47,8 @@ use drives::Drives;
 use rules::{Folders, Rule};
 
 pub use places::{
-    work_id, AttachedPlace, Kind, Places, Spot, ATTACHED, BIN_TTL, CONTENT_FOLDERS, HOME_FOLDERS, PROJECTS, TMP_TTL,
-    WORKS,
+    work_id, AttachedPlace, Kind, Places, Spot, ATTACHED, BIN_TTL, CONTENT_FOLDERS, HOME_FOLDERS, OUTPUT, PROJECTS,
+    TMP_TTL, WORKS,
 };
 
 /// A file read or written through a letter at most: JSON carries it, the app's memory holds it.
@@ -64,6 +64,10 @@ pub const FOLDERS_APP: &str = "p-e99d4491bc27";
 pub use crate::core::folders::{PAGE, PAGE_MOST};
 /// How long a link for the station's player to one file of a folder holds: the engine's key.
 pub const PLAY_FOR: Duration = media::engine::KEY_LIFE;
+
+/// What a folder's address takes: an unknown verb is answered with these.
+const VERBS: &[&str] =
+    &["list", "find", "stat", "read", "text", "preview", "play", "media", "write", "mkdir", "remove", "move", "copy"];
 
 /// Names in the order people expect: «2» before «10», case aside.
 pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
@@ -208,6 +212,10 @@ impl Files {
     /// video's cover frame — the engine's.
     pub fn preview_of(&self, path: &Path, side: u32) -> Result<Vec<u8>, BusError> {
         let name = path.file_name().map(|name| name.to_string_lossy().to_string()).unwrap_or_default();
+        // A document of «Результаты» (docs/plans/projects-board.md, §8): its first page, by a Mac's Quick Look.
+        if preview::document(&name) {
+            return preview::document_preview(path, side, self.media.previews()).map_err(BusError::Failed);
+        }
         let sniffed = media::engine::sniff_file(path)
             .ok_or_else(|| BusError::Failed(crate::tr!("«{name}» — не фото, не видео и не звук", name = name)))?;
         media::engine::picture_now(path, sniffed, side, self.media.previews()).map_err(BusError::Failed)
@@ -379,6 +387,27 @@ impl Files {
         }
     }
 
+    /// An address no folder holds, with the shapes that do: an error says what to pass, not only what was wrong (the
+    /// hand check of 11.12, finding 13).
+    fn unknown(&self, to: &Address) -> BusError {
+        BusError::NotFound(crate::tr!(
+            "{to}; адреса папок: files/home/<папка>/…, files/project/<id>/…, files/person/<id>/…, files/app/<id>/…",
+            to = to
+        ))
+    }
+
+    /// The address a file takes where `to` names a folder: inside it; in the home folder, a name that is no folder
+    /// there goes inside one of its folders (`files/home/notes.txt` is a folder of the home folder, not a file).
+    fn file_shape(&self, spot: &Spot, to: &Address) -> String {
+        if spot.kind == Kind::Home && spot.rest.is_empty() && !spot.root.is_dir() {
+            return crate::tr!(
+                "files/home/<папка>/<имя файла>, папки дома: {folders}",
+                folders = HOME_FOLDERS.join(", ")
+            );
+        }
+        crate::tr!("{folder}/<имя файла>", folder = to)
+    }
+
     /// Puts a file or a folder in the spot's bin, or removes it at once where there is none.
     fn discard(&self, spot: &Spot, entry: &Path) -> Result<bool, BusError> {
         let failed = |error: std::io::Error| BusError::Failed(error.to_string());
@@ -469,7 +498,7 @@ impl Files {
     }
 
     fn act(&self, letter: &Letter) -> Result<Value, BusError> {
-        let spot = self.places.spot(&letter.to).ok_or_else(|| BusError::NotFound(letter.to.to_string()))?;
+        let spot = self.places.spot(&letter.to).ok_or_else(|| self.unknown(&letter.to))?;
         self.word(&spot, letter)?;
         // A change in a folder: its walk for «найди» is made again.
         if matches!(letter.handle.as_str(), "write" | "remove" | "move" | "mkdir" | "copy") {
@@ -494,8 +523,22 @@ impl Files {
                 "stat" => Ok(json!({ "name": ATTACHED, "address": spot.folder, "folder": true, "size": 0 })),
                 "offers" => Ok(json!({ "offers": self.drives().map(|drives| drives.offers()).unwrap_or_default() })),
                 "look" | "skip" => self.answer_offer(letter),
-                other => Err(BusError::NotFound(format!("{}: {other}", letter.to))),
+                other => Err(BusError::NotFound(crate::tr!(
+                    "{to}: нет действия «{verb}»; есть {verbs}",
+                    to = letter.to,
+                    verbs = "list, stat, offers, look, skip",
+                    verb = other
+                ))),
             };
+        }
+        // A write names a file: one to a folder itself is answered with the address to pass before anything is made
+        // (it left an empty folder named as the file in the home folder: the hand check of 11.12, finding 13).
+        if letter.handle == "write" && spot.rest.is_empty() {
+            return Err(BusError::Failed(crate::tr!(
+                "write: «{to}» — папка, а не файл; передайте адрес файла: {shape}",
+                to = letter.to,
+                shape = self.file_shape(&spot, &letter.to)
+            )));
         }
         // A root the gateway owns is made when something is put there; an app's own folder whenever it is used.
         if writes || spot.kind == Kind::App {
@@ -576,7 +619,10 @@ impl Files {
                 if let Some(names) = input.get("names").and_then(Value::as_array) {
                     let dir = path::existing(&spot.root, &spot.rest).map_err(refused)?;
                     if !dir.is_dir() {
-                        return Err(BusError::Failed(crate::tr!("names: это не папка")));
+                        return Err(BusError::Failed(crate::tr!(
+                            "names: «{to}» — не папка; names передают с адресом папки, а файл — без names",
+                            to = letter.to
+                        )));
                     }
                     let links: Vec<Value> = names
                         .iter()
@@ -637,9 +683,6 @@ impl Files {
                 })
             }
             "write" => {
-                if spot.rest.is_empty() {
-                    return Err(BusError::Failed(crate::tr!("write: нужно имя файла в папке")));
-                }
                 let bytes =
                     match (input.get("text").and_then(Value::as_str), input.get("base64").and_then(Value::as_str)) {
                         (Some(text), _) => text.as_bytes().to_vec(),
@@ -709,11 +752,18 @@ impl Files {
                     .and_then(Value::as_str)
                     .and_then(|to| Address::parse(to).ok())
                     .ok_or_else(|| BusError::Failed(crate::tr!("move: {to: адрес, куда}")))?;
-                let target = self.places.spot(&to).ok_or_else(|| BusError::NotFound(to.to_string()))?;
-                if target.read_only || target.rest.is_empty() || target.kind == Kind::AttachedList {
+                let target = self.places.spot(&to).ok_or_else(|| self.unknown(&to))?;
+                if target.read_only || target.kind == Kind::AttachedList {
                     return Err(BusError::Denied(crate::tr!(
                         "в «{name}» не положить",
                         name = self.title(&target.folder)
+                    )));
+                }
+                if target.rest.is_empty() {
+                    return Err(BusError::Failed(crate::tr!(
+                        "to: «{to}» — это папка; передайте адрес внутри неё: {shape}",
+                        to = to,
+                        shape = self.file_shape(&target, &to)
                     )));
                 }
                 if spot.rest.is_empty() {
@@ -744,11 +794,18 @@ impl Files {
                     .and_then(Value::as_str)
                     .and_then(|to| Address::parse(to).ok())
                     .ok_or_else(|| BusError::Failed(crate::tr!("copy: {to: адрес, куда}")))?;
-                let target = self.places.spot(&to).ok_or_else(|| BusError::NotFound(to.to_string()))?;
-                if target.read_only || target.rest.is_empty() || target.kind == Kind::AttachedList {
+                let target = self.places.spot(&to).ok_or_else(|| self.unknown(&to))?;
+                if target.read_only || target.kind == Kind::AttachedList {
                     return Err(BusError::Denied(crate::tr!(
                         "в «{name}» не положить",
                         name = self.title(&target.folder)
+                    )));
+                }
+                if target.rest.is_empty() {
+                    return Err(BusError::Failed(crate::tr!(
+                        "to: «{to}» — это папка; передайте адрес внутри неё: {shape}",
+                        to = to,
+                        shape = self.file_shape(&target, &to)
                     )));
                 }
                 let from = path::existing(&spot.root, &spot.rest).map_err(refused)?;
@@ -776,7 +833,12 @@ impl Files {
                 self.tell(letter, &target.folder, "file.added", &copied);
                 Ok(json!({ "address": copied.to_string() }))
             }
-            other => Err(BusError::NotFound(format!("{}: {other}", letter.to))),
+            other => Err(BusError::NotFound(crate::tr!(
+                "{to}: нет действия «{verb}»; есть {verbs}",
+                to = letter.to,
+                verbs = VERBS.join(", "),
+                verb = other
+            ))),
         }
     }
 }
@@ -1045,6 +1107,42 @@ mod tests {
             run(&files, "files/home/Photos/.hidden", "write", json!({"text": "x"})).await,
             Err(BusError::NotFound(_))
         ));
+    }
+
+    /// The hand check of 11.12, finding 13: a file written to `files/home/<name>` failed with «нужно имя файла в
+    /// папке», and the face could not tell what to pass. An error for an input of the wrong shape says the shape that
+    /// is right: a file's address inside the folder, the home's folders for a name that is none of them, the verbs,
+    /// the folders' addresses.
+    #[tokio::test]
+    async fn an_input_of_the_wrong_shape_is_answered_with_the_shape_to_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let places = Places::new(&dir.path().join("data"), &dir.path().join("content"), false);
+        places.prepare();
+        let files = Files::new(places, Arc::new(|_| 64));
+        let said = |result: Result<Value, BusError>| match result {
+            Err(error) => error.to_string(),
+            Ok(value) => panic!("went through: {value}"),
+        };
+        // A name in the home folder is a folder of it, not a file: a file goes inside one of its folders.
+        let text = json!({ "text": "заметки" });
+        let home = said(run(&files, "files/home/Заметки встречи.txt", "write", text.clone()).await);
+        assert!(home.contains("files/home/<папка>/<имя файла>") && home.contains("Documents"), "{home}");
+        assert!(!files.places.home.join("Заметки встречи.txt").exists(), "no folder is made for it");
+        let folder = said(run(&files, "files/home/Documents", "write", text.clone()).await);
+        assert!(folder.contains("files/home/Documents/<имя файла>"), "{folder}");
+        run(&files, "files/home/Documents/Заметки встречи.txt", "write", text).await.expect("the shape it named");
+        // Into a folder itself.
+        let moved =
+            run(&files, "files/home/Documents/Заметки встречи.txt", "move", json!({ "to": "files/home/Photos" }));
+        assert!(said(moved.await).contains("files/home/Photos/<имя файла>"));
+        // `names` with a file.
+        let names = run(&files, "files/home/Documents/Заметки встречи.txt", "media", json!({ "names": ["a.jpg"] }));
+        assert!(said(names.await).contains("names передают с адресом папки"));
+        // No such verb, no such place.
+        let verb = said(run(&files, "files/home/Documents", "save", json!({})).await);
+        assert!(verb.contains("нет действия «save»") && verb.contains("write") && verb.contains("list"), "{verb}");
+        let nowhere = said(run(&files, "files/Заметки.txt", "write", json!({ "text": "x" })).await);
+        assert!(nowhere.contains("files/home/<папка>/…") && nowhere.contains("files/project/<id>/…"), "{nowhere}");
     }
 
     #[tokio::test]

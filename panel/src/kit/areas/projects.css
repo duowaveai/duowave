@@ -1,0 +1,260 @@
+/* The board «Проекты» (docs/plans/projects-board.md, «The screen»; the look: docs/plans/projects-board-look.md, from the
+   drawing's frames 20–70): the rows of the list as cards, the work over the talk — folded a strip, unfolded the card in
+   the talk's place — and «Результаты» at the right. No colour is written here: the theme's tokens, the state's marks
+   and tints (`--k-mark-*`, `--k-tint-*`, kit/kit.css) and the chat's buttons (kit/areas/chat.css), so every theme draws
+   it alike, the built-in ones, the ones of three colours and the ones a person made, flat or on glass. */
+
+/* ─── The place: the list a little wider than the chat's sides, so a title keeps its line (the talk stays centred) ─── */
+.k-chat-projects.is-three { grid-template-columns: minmax(240px, 1fr) minmax(0, 760px) minmax(240px, 1fr); }
+
+/* ─── The list (L1, L2) ─── */
+.k-proj-list { gap: 6px; }
+.k-proj-cap { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 32px; padding: 0 0 2px 4px; }
+.k-proj-cap.is-tasks { margin-top: 14px; }
+.k-proj-caption { margin: 0; font-size: 12px; line-height: 18px; font-weight: 500; color: var(--k-sub); }
+.k-proj-cap .k-icon-btn { width: 32px; height: 32px; }
+.k-proj-row {
+    flex: none;
+    display: grid;
+    grid-template-columns: 26px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    min-height: 60px;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 10px 14px 10px 12px;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    background-color: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+/* The hover lies over the row's own ground, glass or flat. */
+.k-proj-row:hover { background-image: linear-gradient(var(--k-hover), var(--k-hover)); }
+.k-proj-row[aria-current='page'] { box-shadow: 0 0 0 2px var(--k-ink); }
+.k-proj-row:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+.k-proj-row-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/* A long title takes two lines in a narrow list, then «…». */
+.k-proj-row-title { font-size: 14px; line-height: 20px; font-weight: 500; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.k-proj-row-sub { font-size: 12px; line-height: 18px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-proj-row-state { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-proj-row-state > .k-dot { width: 6px; height: 6px; }
+.k-proj-row-words { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.k-proj-archive { flex: none; align-self: flex-start; min-height: 40px; margin-top: 8px; padding: 0 12px; border: 0; border-radius: var(--k-r-pill); background: none; color: var(--k-sub); font: inherit; font-size: 14px; cursor: pointer; }
+.k-proj-archive:hover { color: var(--k-text); }
+.k-proj-archive:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+
+/* ─── The head (owner 11.12, variant Б): the talk gets its room ───
+   On a computer the project's name stands in the top bar in place of «Проекты» (kit `OnTopBar`), its small buttons and
+   «⋯» after it, or at the talk's side over «Результаты» from 1360 points; on a phone one row under the top bar. */
+.k-proj-top { flex: 1 1 auto; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.k-proj-words { flex: 0 1 auto; min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.k-proj-title { flex: 0 1 auto; min-width: 0; margin: 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The line under the name gives way first, then the name shortens: the buttons never leave. */
+.k-proj-sub { flex: 0 100 auto; min-width: 0; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.k-proj-top-acts { flex: none; display: flex; align-items: center; gap: 2px; margin-left: 6px; }
+.k-proj-top-acts .k-icon-btn,
+.k-proj-side .k-section-aside .k-icon-btn { width: 36px; height: 36px; background: none; }
+.k-proj-top-acts .k-icon-btn:hover,
+.k-proj-side .k-section-aside .k-icon-btn:hover { background: var(--k-chat-btn); }
+.k-proj-mini { flex: none; display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px; border: 0; border-radius: var(--k-r-pill); background: none; color: var(--k-text); font: inherit; font-size: 13px; cursor: pointer; }
+.k-proj-mini:hover { background: var(--k-chat-btn); }
+.k-proj-mini > .k-num { color: var(--k-sub); }
+.k-proj-mini:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+/* At the talk's side: «Проект» (or «Задача») and «⋯», then the rows that lead on, over «Результаты». */
+.k-proj-side .k-section-head { align-items: center; min-height: 36px; margin-right: 0; }
+.k-proj-side-rows { display: flex; flex-direction: column; gap: 6px; }
+/* A phone: «‹», the name over its line, «⋯». */
+.k-proj-phone-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 52px; margin: 0 12px; padding: 18px 0 8px; border-bottom: 1px solid var(--k-line); }
+.k-proj-phone-head > .k-icon-btn:first-child { margin-left: -8px; }
+.k-proj-phone-head .k-proj-words { flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 0; }
+.k-proj-phone-head .k-proj-title { max-width: 100%; font-size: 16px; }
+.k-proj-phone-head .k-proj-sub { max-width: 100%; }
+
+/* The leader's mark: the glyph alone at its size (an agent, a system, a brand, DuoWave's own), a person's initial. */
+.k-board-mark { flex: none; display: inline-grid; place-items: center; color: var(--k-text); }
+.k-board-mark > svg { display: block; }
+
+/* ─── The work over the talk (S1, C1–C8): folded a strip, unfolded the card in the talk's place ─── */
+.k-board-work {
+    position: relative;
+    z-index: 2;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    margin: 12px 24px 4px;
+    border-radius: var(--k-r-inner);
+    background-color: var(--k-surface);
+    box-shadow: var(--k-ring);
+    color: var(--k-text);
+}
+/* Folded, a question waits: the strip on the amber tint. */
+.k-board-work.is-asking:not(.is-open) { background-image: linear-gradient(var(--k-tint-warn), var(--k-tint-warn)); }
+.k-board-work-head { display: flex; align-items: center; gap: 6px; min-height: 48px; padding: 4px 6px 4px 14px; }
+.k-board-work-sum {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.k-board-work-sum:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 4px; border-radius: 6px; }
+.k-board-state { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; white-space: nowrap; }
+.k-board-state > b { font-weight: 500; }
+.k-board-state > .k-num { color: var(--k-sub); }
+.k-board-tick { flex: none; color: var(--k-mark-ok); }
+.k-board-now { min-width: 0; font-size: 13px; line-height: 18px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-board-work-head .k-icon-btn { width: 36px; height: 36px; }
+/* The chat's buttons (kit/areas/chat.css, «four kinds»): an action at 36, on the theme's text thinned, so it is seen on
+   any surface, one whose chip is its own colour too; «⋯» and the fold plain; the stop the round one. */
+.k-board-work-head > .k-btn { flex: none; height: 36px; padding: 0 16px; font-size: 14px; }
+.k-board-work .k-btn:not(.k-btn-dark, .k-btn-danger, .k-btn-ghost) { background: var(--k-chat-btn); box-shadow: none; }
+.k-board-work .k-btn:not(.k-btn-dark, .k-btn-danger, .k-btn-ghost):hover { background: var(--k-chat-btn-hover); }
+.k-board-work-head .k-menu-box > .k-icon-btn { background: transparent; }
+.k-board-work-head .k-menu-box > .k-icon-btn:hover { background: var(--k-chat-btn); }
+.k-board-fold svg { transition: transform 0.2s ease; }
+.k-board-fold.is-open svg { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .k-board-fold svg { transition: none; } }
+/* The bar: thin, the theme's ink on its track; red when the work did not come out. */
+.k-board-work > .k-progress { flex: none; height: 4px; margin: 0 14px 12px; }
+.k-board-work > .k-progress .k-progress-fill { height: 4px; }
+.k-board-work.is-failed > .k-progress .k-progress-fill { background: var(--k-mark-danger); }
+.k-board-other { margin: -6px 14px 10px; font-size: 12px; line-height: 16px; color: var(--k-sub); }
+.k-board-more-tag { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: var(--k-r-pill); background: var(--k-chip); font-size: 12px; line-height: 16px; color: var(--k-text); }
+
+/* Unfolded: the card takes the talk's place, the line to write stays under it; the head stays, the body scrolls. */
+.k-board-work.is-open { flex: 1 1 auto; min-height: 0; overflow: hidden; margin-bottom: 12px; border-radius: var(--k-r-card); }
+.k-board-work.is-open > .k-board-work-head { padding: 10px 10px 2px 20px; }
+.k-board-work.is-open .k-board-state { font-size: 15px; line-height: 22px; }
+.k-board-work.is-open > .k-progress { margin: 6px 20px 4px; }
+.k-board-work-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; padding: 4px 20px 12px; }
+.k-board-problem { color: var(--k-danger); }
+.k-board-work-body > .k-board-problem { margin: 8px 0 0; }
+
+/* The card's blocks, a hairline between them. */
+.k-board-block { padding: 14px 0; border-top: 1px solid var(--k-line-soft, var(--k-line)); }
+.k-board-work-body > .k-board-block:first-child { margin-top: 8px; }
+.k-board-cap { margin: 0 0 10px; font-size: 12px; line-height: 18px; color: var(--k-sub); }
+.k-board-block.is-plan { padding-top: 8px; }
+.k-board-block.is-plan > .k-board-cap { margin: 6px 0 4px; }
+.k-board-work.is-open .k-plan-entry { min-height: 44px; font-size: 15px; line-height: 22px; }
+.k-board-work.is-open .k-plan-mark { margin-top: 1px; }
+
+/* C3: who leads. The kit's chips at the chat's 32, the leader's in the ink. */
+.k-board-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.k-board-chips .k-chip-btn { height: 32px; padding: 0 12px 0 6px; gap: 6px; font-size: 13px; }
+.k-board-chips .k-chip-btn[aria-pressed='true'] { background: var(--k-ink); color: var(--k-on-ink); box-shadow: none; }
+.k-board-chips .k-chip-btn[aria-pressed='true'] .k-board-mark { color: var(--k-on-ink); }
+
+/* A work with no plan: the line of what it does now, a ring that turns while it goes. */
+.k-board-now-line { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 15px; line-height: 22px; }
+.k-plan-mark.is-turning { flex: none; border: 2px solid color-mix(in srgb, var(--k-text) 14%, transparent); border-top-color: var(--k-ink); animation: k-plan-turn 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .k-plan-mark.is-turning { animation: none; } }
+.k-board-block.is-now { display: flex; flex-direction: column; gap: 12px; }
+
+/* C5: the question under the entry it holds is the chat's sheet (kit/areas/chat.css `.k-ask`), lifted off the tint. */
+.k-plan-under > .k-ask,
+.k-board-block.is-now > .k-ask { max-width: 420px; box-shadow: var(--k-shadow-widget); }
+/* The card is narrower than the chat: the sheet's head wraps instead of «…». */
+.k-board-work .k-ask-head { align-items: flex-start; }
+.k-board-work .k-ask-head > .k-ask-icon { margin-top: 3px; }
+.k-board-work .k-ask-title { white-space: normal; overflow: visible; }
+.k-board-ask .k-card-actions .k-btn { height: 36px; padding: 0 16px; font-size: 14px; }
+.k-board-ask .k-card-actions .k-btn:not(.k-btn-dark, .k-btn-danger, .k-btn-ghost) { background: var(--k-chat-btn); box-shadow: none; }
+.k-ask-who { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0; padding: 0 14px; border-radius: var(--k-r-pill); background: var(--k-chat-btn); font-size: 13px; line-height: 18px; color: var(--k-sub); }
+
+/* C7: the rule line, one switch. */
+.k-board-rule { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 40px; padding: 12px 0 4px; border-top: 1px solid var(--k-line-soft, var(--k-line)); }
+.k-board-rule-words { flex: 1 1 0; min-width: 0; font-size: 14px; line-height: 20px; color: var(--k-text); }
+.k-board-rule-words > .k-small { display: block; margin-top: 2px; color: var(--k-sub); }
+.k-board-rule > .k-board-problem { flex-basis: 100%; }
+
+/* C8: the other works under way. */
+.k-board-others { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; }
+.k-board-other-work { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--k-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.k-board-other-work:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; border-radius: 6px; }
+
+/* ─── «Результаты» (R1): at the talk's right from 1360, else a sheet ─── */
+.k-chat-folder.k-board-side { max-width: 340px; padding-right: 16px; padding-left: 16px; }
+.k-board-results { display: flex; flex-direction: column; gap: 2px; }
+.k-board-results-none { margin: 4px 4px 8px; }
+.k-board-things { list-style: none; margin: 0 -6px; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-board-result {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 48px minmax(0, 1fr);
+    align-items: center;
+    column-gap: 12px;
+    box-sizing: border-box;
+    padding: 6px;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    background: transparent;
+    color: var(--k-text);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+.k-board-result:hover { background: var(--k-hover); }
+.k-board-result:focus-visible { outline: 2px solid var(--k-ink); outline-offset: -2px; }
+.k-board-result-words { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-board-result-name { font-size: 14px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-board-result-line { font-size: 12px; line-height: 16px; color: var(--k-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-board-more { align-self: flex-start; min-height: 32px; padding: 0 4px; border: 0; background: none; color: var(--k-sub); font: inherit; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.k-board-more:hover { color: var(--k-text); }
+.k-board-folder {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--k-r-inner);
+    background: var(--k-chip);
+    color: var(--k-text);
+    font: inherit;
+    font-size: 14px;
+    cursor: pointer;
+}
+.k-board-folder > span { flex: 1 1 auto; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-board-folder > svg { flex: none; }
+.k-board-folder > svg:last-child { color: var(--k-sub); }
+.k-board-folder:hover { background-image: linear-gradient(var(--k-hover), var(--k-hover)); }
+.k-board-folder:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
+
+/* ─── Glass: the rows and the work are frosted, as the chat's bubbles are ─── */
+html[data-material='glass'] :is(.k-proj-row, .k-board-work) {
+    background-color: var(--glass-bg);
+    box-shadow: 0 0 0 1px var(--glass-border), var(--glass-shadow);
+    backdrop-filter: var(--glass-card);
+    -webkit-backdrop-filter: var(--glass-card);
+}
+html[data-material='glass'] .k-proj-row[aria-current='page'] { box-shadow: 0 0 0 2px var(--k-ink), var(--glass-shadow); }
+/* Unfolded, the card holds long reading: the strong sheet of glass under it. */
+html[data-material='glass'] .k-board-work.is-open { background-color: var(--strong-bg, var(--glass-bg)); }
+/* The project's name as the drawing sets it on glass. */
+
+/* ─── Narrow and phone ─── */
+@media (max-width: 760px) {
+    .k-board-work { margin: 10px 12px 2px; }
+    .k-board-work-head { padding: 4px 4px 4px 12px; }
+    .k-board-work > .k-progress { margin: 0 12px 10px; }
+    .k-board-work.is-open { margin: 10px 12px 10px; }
+    .k-board-work.is-open > .k-board-work-head { padding: 8px 6px 2px 14px; }
+    .k-board-work.is-open > .k-progress { margin: 6px 14px 4px; }
+    .k-board-work-body { padding: 4px 14px 10px; }
+    .k-board-chips .k-chip-btn { height: 40px; }
+}
+

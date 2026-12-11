@@ -200,8 +200,13 @@ pub struct RemoteSystem {
     can: Mutex<Can>,
     ready: Mutex<SystemReady>,
     present: AtomicBool,
+    /// When the Турбо's list last told of it: an older one counts as away (docs/plans/agent-first.md, §4).
+    refreshed: Mutex<Option<Instant>>,
     listeners: Mutex<Vec<SystemListener>>,
 }
+
+/// A Турбо's list older than this is not believed: its systems count as away until the next one.
+const STALE: Duration = Duration::from_secs(3 * 60);
 
 impl RemoteSystem {
     pub fn new(system: &str, entry: &str, call: Call) -> RemoteSystem {
@@ -213,6 +218,7 @@ impl RemoteSystem {
             can: Mutex::new(Can::default()),
             ready: Mutex::new(SystemReady::no(crate::tr!("Турбо ещё не ответило."))),
             present: AtomicBool::new(false),
+            refreshed: Mutex::new(None),
             listeners: Mutex::new(Vec::new()),
         }
     }
@@ -222,6 +228,7 @@ impl RemoteSystem {
         *locked(&self.can) = can;
         *locked(&self.ready) = ready;
         self.present.store(present, Ordering::Relaxed);
+        *locked(&self.refreshed) = Some(Instant::now());
     }
 
     pub fn emit(&self, event: SystemEvent) {
@@ -264,7 +271,7 @@ impl WorkSystem for RemoteSystem {
     }
 
     fn present(&self) -> bool {
-        self.present.load(Ordering::Relaxed)
+        self.present.load(Ordering::Relaxed) && locked(&self.refreshed).is_some_and(|at| at.elapsed() < STALE)
     }
 
     fn can(&self) -> Can {

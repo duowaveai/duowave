@@ -1,0 +1,615 @@
+//! The agent-first way (docs/plans/agent-first.md, stage 4), behind the switch `agent_first.on`: «Чутьё» decides
+//! «сам или агенту» on each phrase, and the one hand-over gives tasks to the home's agent. It replaced
+//! «Распределитель» (stage 5).
+//!
+//! - **Beside the face.** The face starts at once and prepares in silence; its first word and every tool call wait at
+//!   the one gate (`gate`) until «Чутьё» answers, at most the cap (4 s). No answer by then counts as `self`.
+//! - **The words step:** only an agent's name («агент, …», a card's name). It hands the task over at once.
+//! - **The model step:** `Kind::Agent` asked through the cascade: the small model when one passed its check, then the
+//!   seat. `agent` stands at p 0.85 or more (stage 0: every answer that sure was right); under it the phrase is the
+//!   face's, and the face may still give it away.
+//! - **The address** (stage 5 of docs/plans/agent-first-decisions.md): `agent` is a new task, or `to` an agent's work
+//!   the device's picture shows — going, or ended lately —, which the phrase goes on with: its words go to that work
+//!   (added, or a follow-up), never a new work with the old task. An answer without `to` is a new task. Where the
+//!   words went is the course's `pick`.
+//! - **Rights.** Who may not give tasks to agents gets `self` or `think` only.
+//! - **The background.** The inbox's Picker asks the same question for a batch that names nobody, with 10 s.
+//! - **Tuned from the record** (stage 7 of docs/plans/agent-first-decisions.md): with «Чутьё учится» on, the bar of
+//!   `agent` is the one the night tuned (sleep/sense_lessons.rs), read at each question, and the question carries this
+//!   home's corrected phrases as `examples` — only those applied, about 600 characters in all. The seat reads them as a
+//!   part of its instructions that wins over the rules (dialog/sense_models.rs, `CORRECTIONS`), not in the context.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, Weak};
+
+use async_trait::async_trait;
+use serde_json::{json, Value};
+
+use crate::core::identity::Principal;
+use crate::core::origin::Origin;
+use crate::inbox::keys;
+use crate::inbox::worker::{Pick, Picker, Turn, THINKING};
+use crate::sense::{Answer, By, Kind, Question, Sense};
+use crate::talk::address;
+use crate::talk::handover::{self, Why};
+use crate::talk::thinking::People;
+use crate::talk::{Beside, TalkLayer};
+use crate::utils::ids::random_hex;
+use crate::utils::time::now_ms;
+
+/// How long the face waits for «Чутьё» on a live phrase, by voice or typed: a safety, not a rule (decision 13).
+pub const CAP_MS: u64 = 4_000;
+/// How long a background batch waits for it.
+pub const BACKGROUND_MS: u64 = 10_000;
+/// `agent` stands from this sureness up (stage 0), unless the night tuned it (`agent_sure`).
+pub const AGENT_SURE: f32 = 0.85;
+/// A little more than the cap, for the answer to land.
+const SETTLE_MS: u64 = 300;
+/// A verdict stays the phrase's this long: the turn's gates read it.
+const KEPT_MS: u64 = 120_000;
+/// The talk's last lines the question reads.
+const LINES: usize = 3;
+/// The characters of a line it reads.
+const LINE_CHARS: usize = 200;
+
+/// A phrase or a batch to decide on.
+#[derive(Debug, Clone)]
+pub struct Task {
+    pub text: String,
+    /// Who it is from: their rights decide whether it may go to an agent.
+    pub origin: Origin,
+    /// The person's id, when one is known.
+    pub person: Option<String>,
+    pub lang: Option<String>,
+    /// The live lane: the person waits.
+    pub live: bool,
+    /// A timer's run: it named its executor when it was set.
+    pub timer: bool,
+    /// Said to a speaker (a station, a box): no screen.
+    pub speaker: bool,
+    /// When it came, ms.
+    pub at: u64,
+}
+
+impl Task {
+    /// A phrase in the live lane, as the talk layer takes it.
+    pub fn of_phrase(phrase: &crate::door::Phrase, principal: &Principal) -> Task {
+        Task {
+            text: phrase.text.trim().to_string(),
+            origin: crate::talk::thinking::turn_of(phrase).origin.of(principal),
+            person: phrase.who.person.clone().filter(|person| !person.is_empty()),
+            lang: phrase.lang.clone(),
+            live: true,
+            timer: false,
+            speaker: matches!(phrase.place.kind, crate::door::Kind::Station | crate::door::Kind::Box),
+            at: now_ms(),
+        }
+    }
+}
+
+/// What «Чутьё» decided on a device's last phrase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Verdict {
+    /// The face answers on the fast model.
+    Free,
+    /// The face answers on the smart model.
+    Think,
+    /// The home's agent took it as this work; its line is the answer.
+    Handed { work: String, said: String },
+}
+
+pub struct AgentFirst {
+    me: Weak<AgentFirst>,
+    sense: Arc<Sense>,
+    talk: Weak<TalkLayer>,
+    people: People,
+    /// A device whose last phrase is being decided on, and since when.
+    deciding: Mutex<HashMap<String, u64>>,
+    /// What was decided on a device's last phrase, and when.
+    verdicts: Mutex<HashMap<String, (Verdict, u64)>>,
+    /// A device whose gate stopped waiting at the cap: a later answer is only written down.
+    late: Mutex<HashMap<String, u64>>,
+    /// Each device's phrases counted: a question's answer counts only for the phrase it was asked on.
+    phrases: Mutex<HashMap<String, u64>>,
+    settled: tokio::sync::Notify,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+impl AgentFirst {
+    pub fn new(sense: &Arc<Sense>, talk: &Arc<TalkLayer>, people: People) -> Arc<AgentFirst> {
+        Arc::new_cyclic(|me| AgentFirst {
+            me: me.clone(),
+            sense: sense.clone(),
+            talk: Arc::downgrade(talk),
+            people,
+            deciding: Mutex::new(HashMap::new()),
+            verdicts: Mutex::new(HashMap::new()),
+            phrases: Mutex::new(HashMap::new()),
+            late: Mutex::new(HashMap::new()),
+            settled: tokio::sync::Notify::new(),
+        })
+    }
+
+    /// Beside the face on a live phrase: «Чутьё» is asked at once, and the gate waits for its answer.
+    pub fn beside(&self, task: Task, thread: Option<String>) {
+        let device = task.origin.device.clone();
+        let phrase = self.next_phrase(&device);
+        let Some(talk) = self.talk.upgrade() else { return };
+        // «Ответить быстро» gave the phrase back: the face answers it, with no question.
+        let quick = talk.given_back(&task.text);
+        let given = quick.is_some();
+        talk.answer_quickly(&device, quick);
+        if given {
+            tracing::info!(target: "first", "{device}: the phrase was given back, the face answers");
+            self.settle(&device);
+            return;
+        }
+        if task.text.trim().is_empty() {
+            self.settle(&device);
+            return;
+        }
+        lock(&self.deciding).insert(device.clone(), now_ms());
+        let Some(me) = self.me.upgrade() else { return };
+        tokio::spawn(async move {
+            let verdict = me.decide(&talk, &task, thread, CAP_MS, phrase).await;
+            // A later phrase came meanwhile: this answer is not its.
+            if lock(&me.phrases).get(&device).copied() != Some(phrase) {
+                tracing::info!(target: "first", "{device}: «Чутьё» answered a phrase that is not the last one");
+                return;
+            }
+            lock(&me.verdicts).insert(device.clone(), (verdict, now_ms()));
+            me.settle(&device);
+        });
+    }
+
+    /// A phrase «Чутьё» does not look at (a window's, a tap, an answer to our question): its gates find nothing of the
+    /// phrase before, and the face answers it.
+    pub fn skip(&self, device: &str) {
+        self.next_phrase(device);
+        if let Some(talk) = self.talk.upgrade() {
+            talk.answer_quickly(device, None);
+        }
+        self.settle(device);
+    }
+
+    /// The device's next phrase: what was decided on the one before is dropped.
+    fn next_phrase(&self, device: &str) -> u64 {
+        lock(&self.verdicts).remove(device);
+        lock(&self.late).remove(device);
+        let mut phrases = lock(&self.phrases);
+        let count = phrases.entry(device.to_string()).or_default();
+        *count += 1;
+        *count
+    }
+
+    fn settle(&self, device: &str) {
+        lock(&self.deciding).remove(device);
+        self.settled.notify_waiters();
+    }
+
+    /// What was decided on the device's last phrase, waited for while it is decided: at most the cap and a little.
+    /// Every gate waits the same: the first word, what begins a thing, a timer, any tool.
+    pub async fn gate(&self, device: &str) -> Beside {
+        let waited = lock(&self.deciding).contains_key(device).then(now_ms);
+        loop {
+            let settled = self.settled.notified();
+            tokio::pin!(settled);
+            settled.as_mut().enable();
+            let Some(since) = lock(&self.deciding).get(device).copied() else { break };
+            let left = (since + CAP_MS + SETTLE_MS).saturating_sub(now_ms());
+            if left == 0 || tokio::time::timeout(std::time::Duration::from_millis(left), settled).await.is_err() {
+                tracing::info!(target: "first", "{device}: no answer of «Чутьё» by the cap, the face goes on");
+                lock(&self.late).insert(device.to_string(), now_ms());
+                break;
+            }
+        }
+        if let Some(from) = waited {
+            tracing::debug!(target: "first", "{device}: waited {} ms for «Чутьё»", now_ms().saturating_sub(from));
+        }
+        match lock(&self.verdicts).get(device).filter(|(_, at)| now_ms().saturating_sub(*at) < KEPT_MS) {
+            Some((Verdict::Think, _)) => Beside::Think,
+            Some((Verdict::Handed { work, said }, _)) => Beside::Handed { work: work.clone(), said: said.clone() },
+            _ => Beside::Free,
+        }
+    }
+
+    /// The question, and what its answer does: a name hands over at once; `agent` sure enough hands over; `think`
+    /// gives the smart model; anything else is the face's. `phrase`: the device's phrase it is asked on — an answer
+    /// that comes after the cap, or after a later phrase, is only written down.
+    async fn decide(
+        &self,
+        talk: &TalkLayer,
+        task: &Task,
+        thread: Option<String>,
+        deadline: u64,
+        phrase: u64,
+    ) -> Verdict {
+        let id = format!("a-{}", random_hex(6));
+        let device = task.origin.device.clone();
+        let origin = task.origin.clone().in_thread(thread.clone());
+        let may = talk.may_give_anywhere(&task.origin);
+        let mut question = Question::new(Kind::Agent, &crate::inbox::cut(&task.text, 1000));
+        question.lang = task.lang.clone();
+        question.deadline_ms = Some(deadline);
+        question.about = Some(id.clone());
+        question.device = Some(device.clone());
+        if !may {
+            question.options = vec!["self".into(), "think".into()];
+        }
+        // The words step: an agent's name.
+        if may {
+            if let Some(named) = talk.systems().and_then(|executor| executor.named_agent(&task.text)) {
+                self.write_words(&question);
+                let verdict = self.hand(talk, origin.clone(), &task.text, None, named.as_deref(), Why::Named, &id);
+                return picked_new(talk, &origin, &task.text, verdict, address::Pick::new_task("rules", None));
+            }
+        }
+        question.state.data = self.context(talk, task, thread.as_deref());
+        // Nothing «Чутьё» said of an earlier phrase stands for this one.
+        talk.judged(&device, &task.text, None);
+        let answer = self.sense.ask_async(&question).await;
+        let journal = self.sense.journal();
+        // A later phrase clears the late mark of this one: the count tells it is past too.
+        let past = lock(&self.phrases).get(&device).copied() != Some(phrase);
+        if past || lock(&self.late).contains_key(&device) {
+            tracing::info!(target: "first", "{device}: «Чутьё» answered after the cap or a later phrase, only written");
+            if let Some(journal) = journal {
+                journal.acted(Kind::Agent, &id, "late");
+            }
+            return Verdict::Free;
+        }
+        let sure = answer.sureness().unwrap_or(0.0);
+        tracing::info!(
+            target: "first",
+            "{device}: «Чутьё» {} by {} at p {sure:.2} in {} ms",
+            answer.pick.as_deref().unwrap_or("none"),
+            answer.by.as_str(),
+            answer.ms
+        );
+        let verdict = match answer.pick.as_deref() {
+            Some("agent") if may && sure >= agent_sure(talk) => {
+                // `to` a work the phrase goes on with: its words go there, not to a new work with the old task.
+                if let Some(to) = address_of(&answer) {
+                    match talk.go_on_with(origin.clone(), &task.text, &to).await {
+                        Some(Ok((said, work))) => {
+                            if let Some(journal) = &journal {
+                                journal.acted(Kind::Agent, &id, "continued");
+                            }
+                            talk.picked(
+                                &origin,
+                                &task.text,
+                                address::Pick::work("sense", &work).sure(sure).why("continues"),
+                            );
+                            return Verdict::Handed { work, said };
+                        }
+                        Some(Err(refusal)) => {
+                            tracing::info!(target: "first", "{device}: the words for {to} were refused: {refusal:?}; the face answers");
+                            if let Some(journal) = &journal {
+                                journal.acted(Kind::Agent, &id, "refused");
+                            }
+                            return Verdict::Free;
+                        }
+                        None => {
+                            tracing::info!(target: "first", "{device}: «Чутьё» named {to}, no agent's work of the picture: a new task")
+                        }
+                    }
+                }
+                let title = title_of(&answer);
+                let verdict = self.hand(talk, origin.clone(), &task.text, title.as_deref(), None, Why::Sense, &id);
+                return picked_new(talk, &origin, &task.text, verdict, address::Pick::new_task("sense", Some(sure)));
+            }
+            // `self` and `think`: the face's, and its picture says so, with the home's corrections «Чутьё» read — the
+            // face gives it away only for what its tools cannot do (the re-check of 11.12, N43: a phrase like one the
+            // home corrected to «отвечать самой», judged `self` at p 0.99, the face handed to the agent on its own).
+            Some(pick @ ("self" | "think")) => {
+                if may {
+                    let lean = handover::Lean::Face { corrections: corrections_to_self(&question) };
+                    talk.judged(&device, &task.text, Some((sure, lean)));
+                }
+                if pick == "think" {
+                    Verdict::Think
+                } else {
+                    Verdict::Free
+                }
+            }
+            // `agent` under the bar: the face keeps the phrase, and its picture says «Чутьё» leaned to the agent — after
+            // a tool that failed it may still hand it over (the hand check of 11.12, finding 13).
+            Some("agent") if may => {
+                talk.judged(&device, &task.text, Some((sure, handover::Lean::Agent { bar: agent_sure(talk) })));
+                Verdict::Free
+            }
+            _ => Verdict::Free,
+        };
+        if let Some(journal) = journal {
+            let acted = match (&verdict, answer.pick.as_deref()) {
+                (Verdict::Think, _) => "think",
+                (_, Some("agent")) => "unsure",
+                (_, None) => "none",
+                _ => "self",
+            };
+            journal.acted(Kind::Agent, &id, acted);
+        }
+        verdict
+    }
+
+    /// The hand-over, and the journal's `acted`. Refused (no rights, no agent): the face answers.
+    #[allow(clippy::too_many_arguments)]
+    fn hand(
+        &self,
+        talk: &TalkLayer,
+        origin: Origin,
+        text: &str,
+        title: Option<&str>,
+        named: Option<&str>,
+        why: Why,
+        id: &str,
+    ) -> Verdict {
+        let acted = |what: &str| {
+            if let Some(journal) = self.sense.journal() {
+                journal.acted(Kind::Agent, id, what);
+            }
+        };
+        match talk.give_to_agent(origin, text, title, named, why, Some(id.to_string()), Default::default()) {
+            Ok(handed) => {
+                acted(if handed.away { "handed_away" } else { "handed" });
+                Verdict::Handed { work: handed.work.id, said: handed.said }
+            }
+            Err(refusal) => {
+                tracing::info!(target: "first", "the hand-over was refused: {refusal:?}; the face answers");
+                acted("refused");
+                Verdict::Free
+            }
+        }
+    }
+
+    /// The words step's own row in the journal: a name decides with no model.
+    fn write_words(&self, question: &Question) {
+        if let Some(journal) = self.sense.journal() {
+            let answer = Answer {
+                pick: Some("agent".into()),
+                p: vec![("agent".into(), 1.0)],
+                by: By::Words,
+                ..Answer::default()
+            };
+            journal.write(question, &question.language(), &answer, false, None);
+        }
+    }
+
+    /// What the model sees beside the phrase (§2): the talk's last lines, the device, the home's agent, and the
+    /// device's picture (talk/recent.rs, decision 2 of docs/plans/agent-first-decisions.md) — the works going on with
+    /// their last steps, what was said there lately with its items, the question open, the last phrases and what they
+    /// began, what the device cannot do — in place of the titles of the agent's works.
+    fn context(&self, talk: &TalkLayer, task: &Task, thread: Option<&str>) -> Value {
+        let mut lines = Vec::new();
+        if let (Some(chat), Some(thread)) = (talk.chat(), thread) {
+            let mut said = chat.lines(&[thread.to_string()], None, LINES).unwrap_or_default();
+            said.sort_by_key(|line| line.at);
+            lines = said
+                .iter()
+                .rev()
+                .take(LINES)
+                .rev()
+                .map(|line| {
+                    format!("{}: {}", line.who.as_str(), line.text).chars().take(LINE_CHARS).collect::<String>()
+                })
+                .collect();
+        }
+        let agent = talk
+            .systems()
+            .and_then(|executor| executor.home_agent().agent)
+            .map(|agent| json!({ "title": agent.title, "computer": agent.computer }));
+        let recent = talk.recent(&task.origin.device, crate::talk::recent::Reader::Sense);
+        let mut context = json!({
+            "lines": lines,
+            "device": if task.speaker { "a speaker without a screen" } else { "a computer with the panel" },
+            "agent": agent,
+            "recent": recent,
+        });
+        // Said over the answer and cut it (stage 5): it answers nothing said before it.
+        if task.live && talk.asked.mark_of(&task.origin.device, &task.text).cut {
+            context["cut"] = json!(true);
+        }
+        // This home's phrases the person corrected (stage 7): only those «Чутьё учится» applied, the newest first.
+        let examples = talk.settings().map(|settings| crate::sleep::sense_lessons::sense_examples(settings));
+        if let Some(examples) = examples.filter(|examples| !examples.is_empty()) {
+            context["examples"] = json!(examples);
+        }
+        context
+    }
+
+    /// A batch of the background that names nobody, as a task: the merged words, from its person.
+    fn task_of(&self, turn: &Turn) -> Option<Task> {
+        let text = turn.merged();
+        if text.trim().is_empty() {
+            return None;
+        }
+        let person = crate::talk::background::person_of(&turn.root).map(str::to_string);
+        let principal = (self.people)(person.as_deref());
+        let thread = keys::thread_of(&turn.key).map(str::to_string);
+        let origin = Origin::computer(crate::core::origin::Activator::Text).in_thread(thread).of(&principal);
+        Some(Task {
+            text,
+            origin,
+            person,
+            lang: None,
+            live: false,
+            timer: turn.events.iter().all(|event| event.kind == crate::inbox::EventKind::Timer),
+            speaker: false,
+            at: now_ms(),
+        })
+    }
+}
+
+/// This home's corrections «Чутьё» was given that answer `self` (`context`'s `examples`): the phrases, as said.
+fn corrections_to_self(question: &Question) -> Vec<String> {
+    let examples = question.state.data.get("examples").and_then(Value::as_array);
+    examples
+        .into_iter()
+        .flatten()
+        .filter(|example| example.get("right").and_then(Value::as_str) == Some("self"))
+        .filter_map(|example| example.get("said").and_then(Value::as_str))
+        .map(str::to_string)
+        .collect()
+}
+
+fn thinking() -> Pick {
+    Pick::Executor { id: THINKING.to_string(), how: None }
+}
+
+/// `to` of «Чутьё»'s `agent` (stage 5): the work the phrase goes on with, by its label; none — or `new` — a new task.
+fn address_of(answer: &Answer) -> Option<String> {
+    let to = answer.detail.as_ref()?.get("to")?.as_str()?;
+    let to = to.trim().trim_matches(['[', ']', '«', '»']).trim();
+    (!to.is_empty() && !to.eq_ignore_ascii_case("new")).then(|| to.to_string())
+}
+
+/// `title` of «Чутьё»'s `agent` for a new task: the work's name, the model's own words in the person's language (the
+/// hand check of 11.12, V2 and R2), as the face's `work_start` gives one. None: the work is named by its words.
+fn title_of(answer: &Answer) -> Option<String> {
+    let title = answer.detail.as_ref()?.get("title")?.as_str()?.trim();
+    (!title.is_empty()).then(|| title.to_string())
+}
+
+/// A hand-over to a new work is the course's `pick` (stage 5), with the work it began (stage 7): by the rules when
+/// the agent was named, else by «Чутьё»; a refused one is the face's.
+fn picked_new(talk: &TalkLayer, origin: &Origin, text: &str, verdict: Verdict, pick: address::Pick) -> Verdict {
+    if let Verdict::Handed { work, .. } = &verdict {
+        talk.picked(origin, text, pick.began(work));
+    }
+    verdict
+}
+
+/// `agent` stands from this sureness up: the night's tuned bar while «Чутьё учится» is on and one is applied, else
+/// `AGENT_SURE`. Read at each question, so a rollback or a removal holds from the next one.
+fn agent_sure(talk: &TalkLayer) -> f32 {
+    talk.settings().map_or(AGENT_SURE, |settings| crate::sleep::sense_lessons::agent_sure(settings))
+}
+
+/// The inbox's Picker on the agent-first way: `agent` gives the batch to the home's agent, anything else to Thinking.
+#[async_trait]
+impl Picker for AgentFirst {
+    async fn pick(&self, turn: &Turn) -> Pick {
+        let (Some(talk), Some(task)) = (self.talk.upgrade(), self.task_of(turn)) else { return thinking() };
+        if !talk.may_give_anywhere(&task.origin) {
+            return thinking();
+        }
+        let home = talk.systems().and_then(|executor| executor.home_agent().agent);
+        let Some(home) = home else { return thinking() };
+        let named = talk.systems().and_then(|executor| executor.named_agent(&task.text));
+        if let Some(named) = named {
+            return Pick::Executor { id: named.unwrap_or(home.id), how: None };
+        }
+        // A watch's run is the home's own clock, never a long task: no question and no agent's work on every fire
+        // (the old Picker's rule; a plain timer's task still goes to the agent, hand check 17).
+        let watch = |event: &crate::inbox::Event| {
+            event.kind == crate::inbox::EventKind::Timer
+                && event.body.get("kind").and_then(serde_json::Value::as_str) == Some("watch")
+        };
+        if task.timer && turn.events.iter().any(watch) {
+            return thinking();
+        }
+        let mut question = Question::new(Kind::Agent, &crate::inbox::cut(&task.text, 1000));
+        question.deadline_ms = Some(BACKGROUND_MS);
+        question.about = Some(format!("a-{}", random_hex(6)));
+        question.state.data = self.context(&talk, &task, keys::thread_of(&turn.key));
+        let answer = self.sense.ask_async(&question).await;
+        match answer.pick.as_deref() {
+            Some("agent") if answer.sureness().unwrap_or(0.0) >= agent_sure(&talk) => {
+                if let (Some(journal), Some(about)) = (self.sense.journal(), &question.about) {
+                    journal.acted(Kind::Agent, about, "background");
+                }
+                Pick::Executor { id: home.id, how: None }
+            }
+            _ => thinking(),
+        }
+    }
+}
+
+/// The small model's check for `agent` (decision 14) in the home's language, written to the course (`sense.check`).
+/// None: no small model is set.
+pub async fn check_and_write(
+    dialog: &Arc<crate::dialog::DialogService>,
+    settings: &Arc<crate::settings::SettingsService>,
+    db: Option<&Arc<crate::storage::db::Db>>,
+) -> Option<crate::dialog::sense_models::Checked> {
+    let lang = crate::locale::text::household_now()
+        .as_deref()
+        .and_then(crate::locale::normalize)
+        .unwrap_or_else(|| crate::locale::SOURCE.to_string());
+    let checked = crate::dialog::sense_models::check_small(dialog, settings, &lang).await?;
+    if let Some(db) = db {
+        let event = duowave_base::course::Event::new(
+            duowave_base::course::NONE.to_string(),
+            duowave_base::course::kinds::SENSE_CHECK,
+            duowave_base::course::DUOWAVE.to_string(),
+            duowave_base::course::How::Seen,
+        )
+        .data(serde_json::to_value(&checked).unwrap_or_default());
+        db.course().write(event);
+    }
+    Some(checked)
+}
+
+/// At the gateway's start: the small model is checked when it has no check of its own yet (a new model, or one set
+/// before this check existed).
+pub fn check_when_new(
+    dialog: &Arc<crate::dialog::DialogService>,
+    settings: &Arc<crate::settings::SettingsService>,
+    db: Option<Arc<crate::storage::db::Db>>,
+) {
+    use crate::dialog::sense_models::SenseModels;
+    let models = SenseModels::of(settings);
+    let Some(small) = models.small.as_ref() else { return };
+    if small.check.as_ref().is_some_and(|check| check.of(small)) {
+        return;
+    }
+    let (dialog, settings) = (dialog.clone(), settings.clone());
+    tokio::spawn(async move {
+        check_and_write(&dialog, &settings, db.as_ref()).await;
+    });
+}
+
+/// The settings of the parts stage 5 removed (docs/plans/agent-first.md, «What goes»): the dispatcher's modes, steps and
+/// live switch, and the agent-first switch itself.
+const OLD_SETTINGS: [&str; 4] = ["dispatch.mode", "dispatch.steps", "dispatch.live", "agent_first.on"];
+/// «Чутьё»'s kinds stage 5 removed: their journal rows count nowhere any more.
+const OLD_KINDS: [&str; 6] = ["route", "shape", "command", "work", "groups", "profile"];
+
+/// The rows and settings of the removed parts, cleaned at start (stage 5, «Old rows», «Old settings»): the dispatcher's
+/// waiting inbox rows (`body.dispatch`), its outbox items (source `dispatch`), the journal rows of the removed kinds and
+/// the removed settings. Read and ignored before this; a second run finds nothing. The rows removed.
+pub fn clean_old_rows(db: &crate::storage::Db) -> usize {
+    let cleaned = db.with(|c| {
+        let mut removed = c.execute(
+            "DELETE FROM agent_inbox WHERE state IN ('pending', 'taken', 'waiting')
+                 AND json_valid(body) AND json_extract(body, '$.dispatch') IS NOT NULL",
+            [],
+        )?;
+        removed += c.execute("DELETE FROM agent_outbox WHERE source = 'dispatch'", [])?;
+        for kind in OLD_KINDS {
+            removed += c.execute("DELETE FROM sense_journal WHERE kind = ?1", [kind])?;
+        }
+        for key in OLD_SETTINGS {
+            removed += c.execute("DELETE FROM settings WHERE key = ?1", [key])?;
+        }
+        Ok(removed)
+    });
+    match cleaned {
+        Ok(0) => 0,
+        Ok(removed) => {
+            tracing::info!(target: "first", "the removed parts' old rows and settings cleaned: {removed}");
+            removed
+        }
+        Err(error) => {
+            tracing::warn!(target: "first", "the removed parts' old rows not cleaned: {error}");
+            0
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "first_tests.rs"]
+mod tests;

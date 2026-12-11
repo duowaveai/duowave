@@ -19,7 +19,7 @@ use crate::bus::{Level, Trail};
 use crate::core::identity::permissions::use_of;
 use crate::core::identity::principal::{Principal, PrincipalKind};
 use crate::dialog::connectors::{
-    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ToolContext, ToolContribution, ToolRun,
+    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, LineUse, Mark, ToolContext, ToolContribution, ToolRun,
 };
 use crate::dialog::llm::LlmTool;
 use crate::skills::capabilities::CapabilityName;
@@ -144,6 +144,28 @@ fn place_named(house: &HouseDevices, kind: &str, named: &str) -> Option<String> 
 }
 
 /// What the model reads of the home's devices.
+/// The devices and their computers for the home's passport (docs/plans/agent-first.md, §9): a line a kind.
+pub fn passport_lines(house: &HouseDevices) -> Option<String> {
+    let listed = listed(house);
+    let lines: Vec<String> = listed["kinds"]
+        .as_array()?
+        .iter()
+        .map(|kind| {
+            let places: Vec<String> = kind["computers"]
+                .as_array()
+                .map(|places| {
+                    places
+                        .iter()
+                        .map(|place| format!("{} ({})", place["computer"].as_str().unwrap_or("?"), place["state"]))
+                        .collect()
+                })
+                .unwrap_or_default();
+            format!("- {}: {}", kind["title"].as_str().unwrap_or("?"), places.join(", "))
+        })
+        .collect();
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
 fn listed(house: &HouseDevices) -> Value {
     let kinds: Vec<Value> = house
         .view()
@@ -284,6 +306,11 @@ impl Connector for DevicesConnector {
         tools()
             .into_iter()
             .map(|(tool, what, read_only)| ToolContribution {
+                // The home line gives the devices to agents by `agent.screen` (docs/plans/agent-first.md, §7).
+                line: Some(LineUse {
+                    grant: crate::core::identity::permissions::AGENT_SCREEN,
+                    mark: if read_only { Mark::Read } else { Mark::Change },
+                }),
                 tool,
                 app: None,
                 permission: use_of(CapabilityName::Plugins),

@@ -18,7 +18,7 @@
     --k-text: var(--text);
     --k-sub: var(--sub);
     --k-mute: var(--mute);
-    /* Accent: the microphone alone. The main button of a window is dark. */
+    /* Accent: the microphone and the send of the line. The main button of a window is dark. */
     --k-accent: var(--accent);
     --k-on-accent: var(--on-accent);
     --k-accent-text: var(--accent-text);
@@ -48,6 +48,18 @@
     --k-tone-down: var(--tone-down, #b84000);
     --k-tone-flat: var(--tone-flat, #656969);
     --k-on-series: #ffffff;
+    /* A state as a mark: a dot, a plan's mark, a tick (docs/plans/projects-board-look.md). The theme's own meanings
+       (shell/data-colors.ts), so a mark keeps 3:1 on the theme's sheets in every theme, a theme a person made too; the
+       kit's fixed ones stand for a page without them. A tint is a state's ground under a strip or an entry: its mark
+       thinned into the surface it stands on. */
+    --k-mark-ok: var(--tone-up, var(--k-ok));
+    --k-mark-warn: var(--tone-warn, var(--k-warn));
+    --k-mark-danger: var(--tone-down, var(--k-danger));
+    --k-mark-off: var(--tone-flat, var(--k-off));
+    --k-mark-ring: color-mix(in srgb, var(--k-text) 24%, transparent);
+    --k-tint-ok: color-mix(in srgb, var(--k-mark-ok) 16%, transparent);
+    --k-tint-warn: color-mix(in srgb, var(--k-mark-warn) 13%, transparent);
+    --k-tint-danger: color-mix(in srgb, var(--k-mark-danger) 14%, transparent);
     /* Radii */
     --k-r-pill: 999px;
     --k-r-card: 16px;
@@ -55,6 +67,10 @@
     --k-r-seg: 9px;
     --k-r-tile: 8px;
     --k-r-dock: 22px;
+    /* A bubble of the chat: its corners, the corner at its foot (the side it speaks from), its widest. */
+    --k-r-bubble: 18px;
+    --k-r-tail: 6px;
+    --k-bubble-max: 520px;
     /* Shadows */
     --k-ring: 0 0 0 1px var(--k-line);
     --k-ring-strong: 0 0 0 2px var(--k-ink);
@@ -189,12 +205,12 @@ html[data-theme='dark'] {
 @media (prefers-reduced-motion: reduce) { .k-spinner { animation-duration: 2.4s; } }
 
 /* ─── Small parts ──────────────────────────────────────────────── */
-.k-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--k-off); }
-.k-dot.is-ok { background: var(--k-ok); }
-.k-dot.is-warn { background: var(--k-warn); }
-.k-dot.is-danger { background: var(--k-danger); }
-.k-dot.is-off { background: var(--k-off); }
-.k-dot.is-run { background: var(--k-ok); animation: k-blink 1.6s ease-in-out infinite; }
+.k-dot { display: inline-block; width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--k-mark-off); }
+.k-dot.is-ok { background: var(--k-mark-ok); }
+.k-dot.is-warn { background: var(--k-mark-warn); }
+.k-dot.is-danger { background: var(--k-mark-danger); }
+.k-dot.is-off { background: var(--k-mark-off); }
+.k-dot.is-run { background: var(--k-mark-ok); animation: k-blink 1.6s ease-in-out infinite; }
 @keyframes k-blink { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .k-dot.is-run { animation: none; } }
 .k-state { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: var(--k-sub); white-space: nowrap; }
@@ -556,6 +572,8 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
     cursor: pointer;
     border-radius: var(--k-r-card);
 }
+/* The face and its pill stand in one box: the pill hangs out of it and is a button of its own when it leads somewhere. */
+.k-face-wrap { position: relative; display: inline-flex; }
 .k-face-name { font-size: 14px; line-height: 20px; font-weight: 500; white-space: nowrap; }
 /* The pill hangs right of the name, out of the flow: the mark and the name stay in the middle when it comes and goes. */
 .k-face-line {
@@ -578,10 +596,27 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 }
 .k-face-line.is-calm { padding: 0 12px; color: var(--k-sub); }
 .k-face-line.is-empty { display: none; }
+.k-face-line:not(.is-empty) { cursor: pointer; }
+.k-face-line.is-button { border: 0; margin: 0; color: var(--k-text); font-family: inherit; }
+.k-face-line.is-button:hover { background: color-mix(in srgb, var(--k-surface) 92%, var(--k-text)); }
+.k-face-line.is-button:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
 .k-face-wait { font-weight: 500; }
 .k-face-sep { width: 1px; height: 14px; background: var(--k-line); }
 .k-face-run { color: var(--k-sub); }
-.k-face[aria-expanded='true'] .k-face-line { box-shadow: var(--k-ring-strong); }
+/* One work goes: its step and a turning mark in the own colour. Still with reduced motion. */
+.k-face-step { color: var(--k-text); }
+.k-face-turn {
+    width: 10px;
+    height: 10px;
+    flex: none;
+    box-sizing: border-box;
+    border-radius: 999px;
+    border: 2px solid var(--k-own);
+    border-right-color: transparent;
+    animation: k-spin 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) { .k-face-turn { animation: none; } }
+.k-face[aria-expanded='true'] + .k-face-line { box-shadow: var(--k-ring-strong); }
 /* The kit's own page shows two faces at once: the pill hangs right of the name, so they stand one under another. */
 .k-kit-faces { display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
 
@@ -598,6 +633,9 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 }
 .k-top-start { justify-self: start; display: flex; align-items: center; gap: 10px; min-height: 44px; min-width: 0; }
 .k-top-title { margin: 0; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--k-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* A page's head lent the bar's left (`OnTopBar`): it takes the whole left column up to the face, and its words shorten. */
+.k-top-lent { display: contents; }
+.k-top-start.is-lent { justify-self: stretch; }
 .k-top-end { justify-self: end; display: flex; align-items: center; gap: 8px; min-height: 44px; }
 .k-top-mid { display: flex; justify-content: center; }
 .k-desk-only { display: contents; }
@@ -635,6 +673,30 @@ html[data-theme='dark'] .k-toggle[aria-checked='true'] .k-toggle-knob { backgrou
 .k-line-files { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 6px; }
 .k-line-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 6px 8px; }
 .k-line-wrap.is-drop .k-line { outline: 2px dashed var(--k-line); outline-offset: 2px; }
+/* The pill of the chat (docs/plans/landing-chat-tasks.md, §8): «+», the field, a round lime send. A capsule for one
+   line, the dock's corners once the words wrap. The focus ring is the own colour, outside the shadow. */
+.k-line.is-pill { align-items: flex-end; gap: 4px; padding: 6px 6px 6px 8px; border-radius: var(--k-r-pill); }
+.k-line.is-pill.is-tall { border-radius: var(--k-r-dock); }
+.k-line.is-pill:focus-within { box-shadow: 0 0 0 2px var(--k-own), var(--k-shadow-dock); }
+.k-line.is-pill > .k-icon-btn { flex: none; align-self: flex-end; }
+.k-line.is-pill .k-line-input { min-height: 40px; padding: 9px 4px; }
+/* The send of the line: 40, the accent, at 40% while there is nothing to send. */
+.k-send {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--k-accent);
+    color: var(--k-on-accent);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+}
+.k-send[aria-disabled='true'] { opacity: 0.4; cursor: default; }
+.k-send:focus-visible { outline: 2px solid var(--k-ink); outline-offset: 2px; }
 
 /* A file: the thumbnail, the name, the size (kit/file-thumb.tsx). */
 .k-file {
@@ -1029,6 +1091,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 @media (max-width: 760px) {
     .k-desk-only { display: none; }
     .k-phone-only { display: contents; }
+    .k-top-lent { display: none; }
     .k-top { padding: calc(8px + env(safe-area-inset-top)) 12px 0; gap: 8px; grid-template-columns: 44px auto 44px; justify-content: space-between; }
     .k-face { padding: 0 4px; gap: 6px; }
     .k-face .k-mark { width: 28px; height: 28px; }
@@ -1137,3 +1200,53 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-time-field { display: inline-flex; align-items: center; gap: 4px; flex: none; }
 .k-time-field .k-select.k-time-part { width: auto; min-width: 64px; }
 .k-time-colon { color: var(--k-sub); }
+
+/* A work's plan (docs/plans/projects-board.md §1; the look: docs/plans/projects-board-look.md): a row an entry, its
+   mark at the left, a word at the right while it goes or was skipped. Done: a tick on its tint. Going: a ring that
+   turns, the row on the chip. Waiting for the person: an amber ring with a dot, the row on the amber tint, the question
+   under its words. Pending: a thin ring. Skipped: a dashed one, the words struck. Marks and tints are the state's
+   (`--k-mark-*`, `--k-tint-*`): one look in every theme. */
+.k-plan { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.k-plan-entry {
+    display: grid;
+    grid-template-columns: 20px minmax(0, 1fr) auto;
+    column-gap: 12px;
+    align-items: start;
+    min-height: 40px;
+    box-sizing: border-box;
+    padding: 10px;
+    margin: 0 -10px;
+    border-radius: var(--k-r-inner);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--k-text);
+}
+.k-plan-mark { width: 20px; height: 20px; box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; border: 1.5px solid var(--k-mark-ring); color: var(--k-mark-ok); }
+.k-plan-text { min-width: 0; overflow-wrap: anywhere; }
+.k-plan-side { font-size: 12px; line-height: 20px; color: var(--k-sub); white-space: nowrap; }
+.k-plan-under { grid-column: 2 / -1; min-width: 0; display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.k-plan-entry.is-done .k-plan-mark { border: 0; background: var(--k-tint-ok); }
+.k-plan-entry.is-done .k-plan-text { color: var(--k-sub); }
+.k-plan-entry.is-working { background: var(--k-chip); }
+.k-plan-entry.is-working .k-plan-mark { border: 2px solid color-mix(in srgb, var(--k-text) 14%, transparent); border-top-color: var(--k-ink); animation: k-plan-turn 1.2s linear infinite; }
+.k-plan-entry.is-waits { background: var(--k-tint-warn); }
+.k-plan-entry.is-waits .k-plan-mark { border: 2px solid var(--k-mark-warn); }
+.k-plan-entry.is-waits .k-plan-mark::after { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--k-mark-warn); }
+.k-plan-entry.is-waits .k-plan-side { color: var(--k-text); font-weight: 500; }
+.k-plan-entry.is-skipped .k-plan-mark { border-style: dashed; }
+.k-plan-entry.is-skipped .k-plan-text { text-decoration: line-through; color: var(--k-sub); }
+@keyframes k-plan-turn { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .k-plan-entry.is-working .k-plan-mark { animation: none; } }
+
+/* Who leads: a round mark with a letter. */
+.k-avatar { flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 999px; font-weight: 600; line-height: 1; color: var(--k-on-ink); background: var(--k-ink); }
+.k-avatar.is-person { color: var(--k-text); background: var(--k-tabs); }
+.k-avatar.is-away { opacity: 0.45; }
+
+/* A small view of a thing made. */
+.k-thumb { position: relative; flex: none; box-sizing: border-box; display: inline-grid; place-items: center; overflow: hidden; border-radius: var(--k-r-inner); background: var(--k-chip); box-shadow: var(--k-ring); color: var(--k-sub); }
+.k-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.k-thumb b { font-size: 10px; letter-spacing: 0.04em; }
+.k-thumb.is-icon { color: var(--k-text); padding-bottom: 8px; }
+.k-thumb.is-icon > .k-thumb-tag { position: absolute; left: 0; right: 0; bottom: 5px; font-size: 9px; line-height: 10px; font-weight: 600; text-align: center; color: var(--k-sub); }
+.k-kit-board { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }

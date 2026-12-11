@@ -2,9 +2,8 @@
 //! `claude` (`duowave-test-stub`, src/bin/test_stub.rs): the agent found and signed in, a folder added (one without git refused),
 //! «Новая работа» — its «Готово» with the branch, the checks and the dollars, its deal on the seat «Исполнитель», its
 //! runs, its journal read from a place and its raw file; one work in folders at a time; a plan's limit asked and
-//! answered from the page; a stop and «Продолжить» in the same session. Stage 5: a phrase said to the panel begins a
-//! work in a folder — read first, or by the brain's `work_start` — and its «Готово» reads what the agent wrote. Each
-//! test starts its own gateway.
+//! answered from the page; a stop and «Продолжить» in the same session. A phrase said to the panel that names a folder
+//! goes to the home's agent with the folder beside its words (agent-first, stage 2). Each test starts its own gateway.
 
 mod fakes;
 mod support;
@@ -292,85 +291,73 @@ fn offered(request: &Value) -> Vec<String> {
     tools.iter().filter_map(|tool| tool["function"]["name"].as_str().map(str::to_string)).collect()
 }
 
-/// Stage 5: a phrase said to the panel begins a work in a folder — read first when it names a folder, or by the
-/// brain's `work_start` with a folder; «Готово» says the result and asks to read what the agent wrote, «подробнее»
-/// reads it.
+/// Stage 2 of docs/plans/agent-first-decisions.md: a phrase naming a folder goes to the home's agent (agent-first), the
+/// folder a field beside the person's words, never written into them. The work keeps the phrase, the brief as the face
+/// gave it and the folder's own name; the agent's line names the folder and the work's language in English; the
+/// agent's answer is the work's result.
 #[tokio::test]
-async fn a_phrase_to_the_panel_begins_a_work_in_a_folder_and_more_reads_what_the_agent_wrote() {
+async fn a_phrase_to_the_panel_naming_a_folder_goes_to_the_homes_agent_with_the_folder_beside_its_words() {
     let llm = ChatStub::start().await;
     let bench =
         Bench::with(&[("DIALOG_PROVIDER", "openai"), ("LLM_BASE_URL", llm.url.as_str()), ("LLM_MODEL", "test-llm")])
             .await;
-    // The reader reads «в папке …» as a work in a folder; later it reads a phrase as conversation, and the brain calls
-    // `work_start` with a folder.
-    let reads_folder = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
-    {
-        let reads_folder = reads_folder.clone();
-        llm.set_responder(move |request| {
-            let tools = offered(request);
-            if tools.iter().any(|tool| tool == "read") {
-                return Some(if reads_folder.load(std::sync::atomic::Ordering::Relaxed) {
-                    Scripted::call(
-                        "read",
-                        json!({ "act": "folder", "text": "сделай страницу контактов с формой", "folder": "Сайт" }),
-                    )
-                } else {
-                    Scripted::call("read", json!({ "act": "talk" }))
-                });
-            }
-            let answered = request["messages"].to_string().contains("\"role\":\"tool\"");
-            if tools.iter().any(|tool| tool == "work_start") && !answered {
-                return Some(Scripted::call(
-                    "work_start",
-                    json!({ "kind": "folder", "brief": "добавь ссылку на контакты в меню", "folder": "сайт" }),
-                ));
-            }
-            None
-        });
-    }
-    // No folder yet: the computer says so.
-    let said = bench
-        .post("/api/v1/talk", json!({ "text": "В папке Сайт сделай страницу контактов с формой", "via": "button" }))
-        .await;
-    assert_eq!(
-        said["said"], "Рабочих папок пока нет. Добавьте папку в пульте, в «Рабочих папках» на странице «Работы».",
-        "{said}"
-    );
+    const PHRASE: &str = "В папке Сайт сделай страницу контактов с формой";
+    llm.set_sense(|_| ("self", 0.95));
+    llm.set_responder(|request| {
+        if by_simple_agent(request) {
+            return Some(Scripted::reply("Готово: страница контактов с формой. Ссылку добавил в меню."));
+        }
+        let answered = request["messages"].to_string().contains("\"role\":\"tool\"");
+        if offered(request).iter().any(|tool| tool == "work_start") && !answered {
+            return Some(Scripted::call("work_start", json!({ "brief": PHRASE, "folder": "сайт", "show": "chat" })));
+        }
+        None
+    });
     bench.agent_and_folder().await;
-    let said = bench
-        .post("/api/v1/talk", json!({ "text": "В папке Сайт сделай страницу контактов с формой", "via": "button" }))
-        .await;
-    assert_eq!(
-        said["said"], "Взяла в работу в папке «Сайт»: «Сделай страницу контактов с формой». Скажу, когда будет готово.",
-        "{said}"
-    );
-    let id = said["work"].as_str().expect("the work it began").to_string();
+    let said = bench.post("/api/v1/talk", json!({ "text": PHRASE, "via": "button" })).await;
+    assert_eq!(said["said"], "Передаю агенту.", "{said}");
+    let mut id = String::new();
+    for _ in 0..100 {
+        let works = bench.get("/api/v1/works").await;
+        if let Some(work) = works.as_array().unwrap().iter().find(|work| work["said"] == PHRASE) {
+            id = work["id"].as_str().unwrap().to_string();
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(!id.is_empty(), "a work keeps the phrase");
     let work = bench.work_until(&id, "done", |work| work["state"] == "done").await;
-    assert_eq!(work["kind"], "folder");
-    assert_eq!(work["origin"]["via"], "voice");
-    assert_eq!(
-        work["result"]["line"],
-        "Сделай страницу контактов с формой: готово. Ветка duowave/sdelay-stranitsu-kontaktov, проверки прошли, ≈ $1.20 по подписке. Рассказать, что написал агент?"
+    assert_eq!((work["kind"].as_str(), work["brief"].as_str()), (Some("system"), Some(PHRASE)), "{work}");
+    assert_eq!(work["asked"], json!({ "show": "chat", "folder": "Сайт" }), "the folder's own name: {work}");
+    assert!(work["result"].to_string().contains("страница контактов с формой"), "{work}");
+    // The agent got the person's words as they are, and its line names the folder and the language.
+    let asked = llm.requests().into_iter().find(by_simple_agent).expect("the agent was asked");
+    let messages = asked["messages"].to_string();
+    assert!(messages.contains("The person named the folder «Сайт»: do the task in it."), "{messages}");
+    assert!(
+        messages.contains("in Russian — your steps") && messages.contains("Show the result in the chat"),
+        "{messages}"
     );
-    // The panel said its line: the question opens; «подробнее» reads the agent's last message.
-    bench.post(&format!("/api/v1/works/{id}/said"), json!({})).await;
-    let more = bench.post("/api/v1/talk", json!({ "text": "Подробнее", "via": "answer" })).await;
-    assert_eq!(more["said"], "Done: the contacts page.", "{more}");
+    assert!(messages.contains(PHRASE), "{messages}");
 
-    // Read as conversation: the brain's `work_start` with a folder begins it — typed, so no wait between works by voice.
-    reads_folder.store(false, std::sync::atomic::Ordering::Relaxed);
-    let said = bench.post("/api/v1/talk", json!({ "text": "Пусть агент добавит ссылку на контакты в меню" })).await;
-    assert_eq!(
-        said["said"], "Взяла в работу в папке «Сайт»: «Добавь ссылку на контакты в меню». Скажу, когда будет готово.",
-        "{said}"
-    );
+    // The face's tool says to keep the person's words (finding 27) and takes the fields beside them.
     let asked = llm.requests().into_iter().find(|request| offered(request).iter().any(|tool| tool == "work_start"));
-    let start = asked.expect("the brain was offered work_start")["tools"]
+    let start = asked.expect("the face was offered work_start")["tools"]
         .as_array()
         .unwrap()
         .iter()
         .find(|tool| tool["function"]["name"] == "work_start")
         .cloned()
         .unwrap();
-    assert_eq!(start["function"]["parameters"]["properties"]["kind"]["enum"], json!(["thing", "folder"]));
+    let properties = &start["function"]["parameters"]["properties"];
+    for field in ["brief", "title", "agent", "when", "show", "continues", "folder"] {
+        assert!(properties.get(field).is_some(), "{field}: {start}");
+    }
+    assert_eq!(properties["show"]["enum"], json!(["chat", "desk", "speaker"]));
+    assert!(start["function"]["description"].as_str().unwrap().contains("nothing translated or added"), "{start}");
+}
+
+/// The simple agent's own model request: its rules come first.
+fn by_simple_agent(request: &Value) -> bool {
+    request["messages"][0]["content"].as_str().unwrap_or_default().starts_with("You are DuoWave's simple agent")
 }

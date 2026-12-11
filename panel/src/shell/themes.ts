@@ -6,7 +6,7 @@
 
 import { SCENES, SceneName } from '../cards/scenes';
 import { dataTokensOf, solidOver } from './data-colors';
-import { Anchors, glassPaletteFromAnchors, isHex, isLight, mix, paletteFromAnchors } from './theme-colors';
+import { Anchors, floatsOf, glassPaletteFromAnchors, isHex, isLight, mix, paletteFromAnchors } from './theme-colors';
 
 /** Режим внутри темы: тёмный или светлый. */
 export type Mode = 'dark' | 'light';
@@ -377,9 +377,8 @@ const GLASS_LIGHT: Palette = {
     'strong-hi': 'transparent',
     'strong-shadow': '0 14px 30px rgba(120, 110, 100, 0.18)',
     'strong-blur': '26px',
-    // What floats (dock, top bar, windows, sheets): white 78 %, blur 26
-    'float-bg': 'rgba(239, 236, 241, 0.78)',
-    'menu-bg': 'rgba(255, 255, 255, 0.9)',
+    // What floats (dock, top bar, windows, sheets): the page's own bg one step lighter, blur 26 (floatsOf)
+    ...floatsOf(PLAIN.light.bg),
     divider: 'rgba(17, 17, 17, 0.08)',
     'row-line': 'rgba(17, 17, 17, 0.06)',
     track: 'rgba(17, 17, 17, 0.06)',
@@ -425,8 +424,7 @@ const GLASS_DARK: Palette = {
     'strong-hi': 'transparent',
     'strong-shadow': '0 18px 40px rgba(0, 0, 0, 0.4)',
     'strong-blur': '26px',
-    'float-bg': 'rgba(36, 33, 42, 0.72)',
-    'menu-bg': 'rgba(32, 30, 36, 0.94)',
+    ...floatsOf(PLAIN.dark.bg),
     divider: 'rgba(255, 255, 255, 0.1)',
     'row-line': 'rgba(255, 255, 255, 0.07)',
     track: 'rgba(255, 255, 255, 0.07)',
@@ -490,6 +488,8 @@ export function themeDeclarations(theme: Theme, mode: Mode, background?: string 
     const tokens: Record<string, string> = {
         ...theme.palette[mode],
         ...(picked ? picked[mode] : {}),
+        // What floats takes the tint of the background picked, as the themes of three colours do (D4 of chat-look).
+        ...(picked && theme.material === 'glass' ? floatsOf(picked[mode].bg) : {}),
         font: theme.font,
         density: String(theme.density),
         'r-panel': `${theme.radius.panel}px`,

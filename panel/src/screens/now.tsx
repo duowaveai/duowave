@@ -8,15 +8,19 @@
 // сегодня» as rows. Beside the hub's feed «Идёт» holds what used to stand in the top bar: the workshop agent's job
 // («Делаю виджет»), the install of an app and the voice being set up. The works list (`/api/v1/works`) adds how long a
 // work runs and how it ended. The desk's own card (`NowWidget`) keeps its look until the desk is drawn (decision 5).
+//
+// The computer's timers come in the same feed (stage 6 of docs/plans/agent-first-decisions.md): a ringing one is a card
+// of «Ждёт вас» with «Стоп», a going one a row of «Идёт» that counts down by the second, with «Отменить».
 
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, can, problemOf, type ClientCardView, type ClientNowView, type HomeVoiceAnswer, type WorkSystemView, type WorkView } from '../api';
+import { Answers } from '../cards/answers';
 import { CardView, type CardData } from '../cards/card';
 import { closeFace, leaveForWork } from '../face/state';
 import { tr } from '../i18n';
 import { Mark } from '../kit/frame';
-import { Badge, Button, Chip, Empty, Input, Note, SkeletonRows } from '../kit/parts';
+import { Badge, Button, Chip, Empty, Note, SkeletonRows } from '../kit/parts';
 import { showSettling, settlingLine, useSettling } from '../magicplace/settling';
 import { dropPending, retryPending, usePendingInstall } from '../magicplace/pending-install';
 import { installProgress, onInstallProgress, showInstallWizard } from '../magicplace/wizard-state';
@@ -24,13 +28,15 @@ import { usePoll } from '../poll';
 import { doingWords, plaqueWords, useAgentJobs, useWidgetDraft, type AgentJobs, type PlaqueJob } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import {  remember, useRecalled } from '../shell/memory';
-import { goPlace, openProject } from '../chat/state';
+import { sendLine } from '../chat/send';
+import { goPlace, noteTalkChange, openProject } from '../chat/state';
 import { clock, timeAgo } from '../time';
 import { ask } from '../ui/confirm';
 import { Sheet } from '../ui/sheet';
 import { VIA } from '../via';
 import { asksOwner, goesOn, pendingWords, plainName, rereadVoiceWaiting, showVoiceWaiting, useVoiceWaiting } from '../voice/pending-voice';
-import { gatewayNow, systemTitle, useSaid, useSystems, useWorks } from './works';
+import { timerClock } from '../voice/pill-model';
+import { gatewayNow, systemTitle, useOpenWork, useSaid, useSystems, useWorks } from './works';
 import { WorkIcon, WorkRow } from './work-row';
 import '../kit/areas/face.css';
 import '../ui/now.css';
@@ -49,7 +55,8 @@ export function useNow(on = true): { now: ClientNowView | null; problem: string 
     const panel = usePanel();
     const [now, setNow] = useState<ClientNowView | null>(null);
     const [problem, setProblem] = useState<string | null>(null);
-    const going = !!now?.sections.some((section) => section.id === 'going' && section.cards.length > 0);
+    // A timer's row ticks by itself, and its changes come by the live channel: it is no reason to read the feed often.
+    const going = !!now?.sections.some((section) => section.id === 'going' && section.cards.some((card) => card.from.kind !== 'timer'));
     const reread = usePoll({
         on,
         every: going ? GOING_MS : 0,
@@ -111,6 +118,7 @@ function NowItem({ item, onDone, whole = false }: { item: ClientCardView; onDone
             .then((tapped) => {
                 if (tapped.open === 'panel') open(item);
                 if (tapped.said) setSaid(tapped.said);
+                if (tapped.again) sendLine(tapped.again, undefined, undefined, true);
                 onDone();
             })
             .catch((error) => setSaid(problemOf(error)))
@@ -400,83 +408,6 @@ function useSlowTick(on: boolean): number {
     return now;
 }
 
-/** The answers of a card: its buttons, a choice or a field; a tap goes to the hub, its words come back. */
-function Answers({ item, main, onSaid }: { item: ClientCardView; main: boolean; onSaid: (title: string, said: string) => void }) {
-    const open = useOpenCard();
-    const card = item.card as CardData;
-    const [busy, setBusy] = useState<string | null>(null);
-    const [failed, setFailed] = useState<string | null>(null);
-    const [text, setText] = useState('');
-    const tap = (key: string, fn: string, input?: unknown) => {
-        if (fn === 'panel') return open(item);
-        setBusy(key);
-        setFailed(null);
-        api.clientTap(item.id, fn, input)
-            .then((tapped) => {
-                if (tapped.open === 'panel') open(item);
-                onSaid(item.title, tapped.said ?? '');
-            })
-            .catch((error) => setFailed(problemOf(error)))
-            .finally(() => setBusy(null));
-    };
-    const kind = (at: number) => (at === 0 ? (main ? 'dark' : 'plain') : 'outline');
-    return (
-        <>
-            {card.buttons && card.buttons.length > 0 && (
-                <div class="k-card-actions">
-                    {card.buttons.map((entry, at) => (
-                        <Button key={entry.text} kind={kind(at)} busy={busy === `b${at}`} disabled={busy !== null} onClick={() => tap(`b${at}`, entry.tap, entry.with ?? {})}>
-                            {entry.text}
-                        </Button>
-                    ))}
-                </div>
-            )}
-            {card.choice && (
-                <div class="k-card-actions" role="group" aria-label={card.cap ?? item.title}>
-                    {card.choice.options.map((option) => (
-                        <Button key={option.id} busy={busy === `c${option.id}`} disabled={busy !== null} onClick={() => tap(`c${option.id}`, card.choice!.tap, { id: option.id })}>
-                            {option.text}
-                        </Button>
-                    ))}
-                </div>
-            )}
-            {card.input && (
-                <form
-                    class="k-face-ask-field"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        if (text.trim()) tap('text', card.input!.submit, { text: text.trim() });
-                    }}
-                >
-                    <Input
-                        value={text}
-                        maxLength={card.input.max ?? 2000}
-                        placeholder={card.input.placeholder ?? tr.face.answerHint}
-                        aria-label={card.cap ?? item.title}
-                        disabled={busy !== null}
-                        onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)}
-                    />
-                    <Button type="submit" kind={main ? 'dark' : 'plain'} busy={busy === 'text'} disabled={!text.trim()}>
-                        {tr.face.send}
-                    </Button>
-                </form>
-            )}
-            {!card.buttons?.length && !card.choice && !card.input && item.verb && (
-                <div class="k-card-actions">
-                    <Button kind={main ? 'dark' : 'plain'} onClick={() => tap('verb', item.verb!.tap, item.verb!.with ?? {})}>
-                        {item.verb.text}
-                    </Button>
-                </div>
-            )}
-            {failed && (
-                <p class="k-small k-face-trouble" role="alert">
-                    {failed}
-                </p>
-            )}
-        </>
-    );
-}
-
 /** A question of the hub's feed as a card: who asks and where, when, the question, what will go out, the answers. */
 function AskCard({
     item,
@@ -493,6 +424,7 @@ function AskCard({
     skew: number;
     onSaid: (title: string, said: string) => void;
 }) {
+    const open = useOpenCard();
     const card = item.card as CardData;
     const what = item.thread ? tr.face.inProject(item.thread.title) : item.title.charAt(0).toLowerCase() + item.title.slice(1);
     const title = who ? tr.face.askWho(who, what) : item.title;
@@ -511,7 +443,8 @@ function AskCard({
                 </p>
             ))}
             {card.empty && <p class="k-sub">{card.empty}</p>}
-            <Answers item={item} main={main} onSaid={onSaid} />
+            {/* The hub's answers as sent, as in the chat, «Работы» and on the board (cards/answers.tsx). */}
+            <Answers item={item} main={main} verb onOpen={() => open(item)} onSaid={(said) => onSaid(item.title, said)} />
         </article>
     );
 }
@@ -645,6 +578,74 @@ function GoingLine({ item, work, job, now, onSaid }: { item: ClientCardView; wor
     );
 }
 
+/** A work on pause: its plan's place, and «Продолжить» (the board's own action on a task's row, `w-<id>`). */
+function PausedLine({ work, onSaid }: { work: WorkView; onSaid: (title: string, said: string) => void }) {
+    const open = useOpenWork();
+    const [busy, setBusy] = useState(false);
+    const resume = () => {
+        setBusy(true);
+        api.boardDo(`w-${work.id}`, { action: 'resume' })
+            .then(() => noteTalkChange('talk.changed'))
+            .catch((error) => onSaid(work.title, problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    const plan = work.plan;
+    return (
+        <WorkRow
+            icon={<WorkIcon work={work} />}
+            title={work.title}
+            sub={plan && plan.total > 0 ? tr.projects.paused(plan.done, plan.total) : tr.projects.paused()}
+            onOpen={() => open(work.id)}
+            actions={
+                <Button size="sm" kind="dark" busy={busy} onClick={resume}>
+                    {tr.projects.resume}
+                </Button>
+            }
+        />
+    );
+}
+
+/** A timer of the computer going or paused: its time left by the second, by the gateway's clock, and «Отменить». */
+function TimerLine({ item, skew, onSaid }: { item: ClientCardView; skew: number; onSaid: (title: string, said: string) => void }) {
+    const card = item.card as CardData;
+    const ring = card.rings?.[0];
+    const ends = ring ? Date.parse(ring.endsAt) : Number.NaN;
+    const [at, setAt] = useState(() => Date.now());
+    useEffect(() => {
+        if (!Number.isFinite(ends)) return;
+        const timer = window.setInterval(() => setAt(Date.now()), 1000);
+        return () => window.clearInterval(timer);
+    }, [ends]);
+    const [busy, setBusy] = useState(false);
+    const left = Number.isFinite(ends) ? Math.max(0, (ends - gatewayNow(skew, at)) / 1000) : null;
+    const total = ring?.total;
+    const share = left !== null && total ? Math.min(100, Math.max(0, ((total - left) / total) * 100)) : undefined;
+    const first = card.buttons?.[0];
+    const tap = () => {
+        if (!first) return;
+        setBusy(true);
+        api.clientTap(item.id, first.tap, first.with ?? {})
+            .then((tapped) => onSaid(item.title, tapped.said ?? ''))
+            .catch((error) => onSaid(item.title, problemOf(error)))
+            .finally(() => setBusy(false));
+    };
+    return (
+        <WorkRow
+            icon={<WorkIcon from={item.from} />}
+            title={item.title}
+            sub={left !== null ? tr.face.timerLeft(timerClock(left)) : card.cap}
+            share={share}
+            actions={
+                first && (
+                    <Button size="sm" busy={busy} onClick={tap}>
+                        {first.text}
+                    </Button>
+                )
+            }
+        />
+    );
+}
+
 /**
  * A work that ended today: what came of it, when, and a button only when it leads somewhere the words do not — the whole
  * answer, the hub's own button («Открыть в Claude Code»), the desk, the try-on.
@@ -761,7 +762,7 @@ export function NowList() {
     const t = tr.face;
     const panel = usePanel();
     const { now, problem, reread } = useNow();
-    const { works } = useWorks(['going', 'queued', 'recent']);
+    const { works } = useWorks(['going', 'queued', 'paused', 'recent']);
     const jobs = useAgentJobs();
     const setup = useSetupRows();
     const voice = useVoiceWaiting()?.pending;
@@ -798,6 +799,9 @@ export function NowList() {
     const one = waitingCount === 1;
     const goingCount = going.length + aloneGoing.length + setupGoing.length;
     const doneCount = done.length + aloneDone.length + setupDone.length;
+    // «На паузе» (docs/plans/projects-board.md, §6): held by a person, not going and not ended. One whose question
+    // waits stands in «Ждёт вас».
+    const paused = (works ?? []).filter((work) => work.group === 'paused');
     const now0 = gatewayNow(skew, tick);
     const whoOf = (item: ClientCardView): string | null => (item.from.system ? systemTitle(item.from.system, systems) : null);
     const setupLine = (row: SetupRow) => (
@@ -836,6 +840,7 @@ export function NowList() {
                 <Part title={t.going}>
                     <div class="k-face-list">
                         {going.map((item) => {
+                            if (item.from.kind === 'timer') return <TimerLine key={item.id} item={item} skew={skew} onSaid={say} />;
                             const work = workOf(item);
                             return <GoingLine key={item.id} item={item} work={work} job={jobOf(work)} now={now0} onSaid={say} />;
                         })}
@@ -843,6 +848,15 @@ export function NowList() {
                             <JobLine key={`${entry.whose}:${entry.job.draft}`} entry={entry} jobs={jobs} others={aloneGoing.filter((other) => other !== entry)} />
                         ))}
                         {setupGoing.map(setupLine)}
+                    </div>
+                </Part>
+            )}
+            {paused.length > 0 && (
+                <Part title={t.paused} count={paused.length}>
+                    <div class="k-face-list">
+                        {paused.map((work) => (
+                            <PausedLine key={work.id} work={work} onSaid={say} />
+                        ))}
                     </div>
                 </Part>
             )}
@@ -859,7 +873,7 @@ export function NowList() {
                     </div>
                 </Part>
             )}
-            {waitingCount + goingCount + doneCount === 0 && <KitHints tools={(tools?.length ?? 0) > 0} />}
+            {waitingCount + goingCount + doneCount + paused.length === 0 && <KitHints tools={(tools?.length ?? 0) > 0} />}
         </div>
     );
 }

@@ -1,7 +1,7 @@
 {
   "language": "en",
   "version": 1,
-  "format": 1,
+  "format": 2,
   "status": "checked",
   "name": "Deevi",
   "description": "DuoWave's voice assistant. How she speaks is set by regulators: irony, warmth, detail.",
@@ -25,7 +25,7 @@
     "  came from real data, and the actions were done by your tools; do not comment on or correct earlier answers",
     "  unless the other person asks."
   ],
-  "here": "You are on a computer: there is no music, radio, timers, alarms, volume or light here — say that you cannot do this on this computer yet.",
+  "here": "You are on a computer: what it has and has not is said below, in the lines about this device — go only by them; of what is not here, say that you cannot do this on this computer yet.",
   "work": {
     "head": "Now (keep it in mind, do not retell it unless asked):",
     "label": "w",
@@ -52,12 +52,12 @@
       "stopped": "stopped",
       "failed": "did not work out",
       "interrupted": "interrupted",
-      "unfinished": "not finished"
+      "unfinished": "not finished",
+      "handback": "a quick answer"
     },
     "desk": "- Apps switched on: {list}.",
     "turbo": " — on the Turbo",
     "more": "… ({n})",
-    "door": "- The workshop is open.",
     "written": "- Written to the chat without a sound: \"{text}\".",
     "seconds": "{n} s",
     "minutes": "{n} min",
@@ -76,7 +76,7 @@
     "say": {
       "started": "Making it: {title}. About a minute. Anything else to add?",
       "started_first": "Making it: {title}. About a minute. You can add details as it goes. Anything else to add?",
-      "noted": "Will add: {text}.",
+      "noted": "Will add it to «{title}».",
       "extra_what": "What should I add?",
       "going_on": "All right, carrying on.",
       "again": "Changing \"{title}\": version {version}. I'll say when it is ready.",
@@ -84,8 +84,6 @@
       "ready": "{title}: ready.",
       "nothing": "Nothing is in work now.",
       "stopped": "Stopped: {title}.",
-      "door_open": "The workshop is open. What shall we make?",
-      "door_closed": "The workshop is closed.",
       "not_going": "{title}: not in work any more.",
       "shown": "Open in the panel.",
       "tile_waits": "The tile waits on the desk.",
@@ -123,6 +121,9 @@
       "hosts": " It will reach {hosts}.",
       "desk_or_fit": " On the desk, or try it on?",
       "theme_or_fit": " Apply the theme, or try it on first?",
+      "can": " It can: {what}.",
+      "enable_q": " Switch it on?",
+      "switched_on": "Switched on.",
       "unfinished_line": "{title}: not finished. Go on?",
       "cut_line": "{title}: the work was cut off. Go on?",
       "overthought_line": "{title}: not finished. The model thought too long and wrote no code. Go on?",
@@ -170,8 +171,9 @@
       "task_started": "Begun: {title}. I'll say when it's ready.",
       "working": "{title}: running for {since}. {step}",
       "waiting_answer": "Waiting for the service to answer.",
-      "ready": "{title}: ready. {summary} The details are in the panel.",
-      "ready_bare": "{title}: ready. The details are in the panel.",
+      "done": "{title}: ready.",
+      "done_plain": "Done.",
+      "in_panel": "The details are in the panel.",
       "failed": "{title}: it did not work out — {why}. The details are in the panel.",
       "more_q": "Shall I tell you more?",
       "no_more": "Nothing more to tell: it's all in the panel.",
@@ -273,7 +275,6 @@
       "which_folder": "In which folder: {folders}?",
       "no_folder": "There is no folder «{name}». There are: {folders}.",
       "no_agent": "There is no agent «{name}». There are: {agents}.",
-      "cues": ["folder", "repo"],
       "untitled": "Work",
       "commits": ["commit"],
       "then": ["then"],
@@ -289,19 +290,6 @@
       "desk": ["^(?:on the desk|put it on the desk|put (?:the )?(?P<thing>.+) on the desk)$"],
       "details": ["^(?:more details|details|what did you do|what was done)$"],
       "stop": ["^(?:cancel|stop making|do not make|dont make) (?:the )?(?P<thing>.+)$"],
-      "door_open": ["^(?:workshop|open the workshop|the workshop)$"],
-      "door_close": ["^(?:leave the workshop|close the workshop|exit the workshop)$"],
-      "door_open_any": {
-        "all": [["open", "enter", "start", "go"], ["workshop"]],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [["leav", "exit", "clos", "quit", "stop", "done"], ["workshop"]],
-        "extra": 2
-      },
-      "start": [
-        "^(?:make|create|build|draw|write) (?:me |us )?(?:a |an )?(?:new )?(?P<what>widget|skill|plugin|game|quiz|theme)(?: (?P<ask>.+))?$"
-      ],
       "things": [["widget", 0], ["app", 0], ["tile", 0], ["skill", 1], ["plugin", 1], ["game", 2], ["quiz", 2], ["theme", 3]],
       "for_us": ["me", "us"],
       "answers": {
@@ -409,16 +397,7 @@
         "^(?:stop watching|don t watch|do not watch|unwatch|stop following)(?: this(?: one)?| it| that(?: one)?)?$",
         "^(?:stop watching|don t watch|do not watch|unwatch|stop following) (?P<thing>.+)$"
       ],
-      "learn": ["^remember(?: that)? (?P<words>.+?) means (?P<what>.+)$"],
-      "hand_work": [
-        "^(?:hand|give|pass) (?:this |the |my )?work (?:over )?to (?P<to>.+)$",
-        "^(?:hand|give|pass) (?:this|it) over to (?P<to>.+)$",
-        "^let (?P<to>.+?) (?:continue|take over|finish|carry on)(?: (?:it|this|this work|the work))?$"
-      ],
-      "go_on": [
-        "^(?:continue|resume|finish|go on with) (?:yesterday s|yesterdays|the last|my last|the previous|that) work$",
-        "^(?:continue|resume|finish) (?:the )?work from yesterday$"
-      ]
+      "learn": ["^remember(?: that)? (?P<words>.+?) means (?P<what>.+)$"]
     },
     "system": {
       "now_outside": "started elsewhere",
@@ -441,6 +420,12 @@
       "no_place": "{system} has no project for the folder «{folder}».",
       "add_or_new": "Add it to «{title}» or start a new one?",
       "given": "Gave it to {system}: «{title}». I'll tell you when it's done.",
+      "handed": "Passing this to the agent.",
+      "handed_away": "The main agent is not available now. Passing this to the simple agent.",
+      "handed_at": "I'll pass this to the agent {when}.",
+      "starts_at": "Starts {when}",
+      "quick": "The person pressed “Answer quickly” on {label}: answer this phrase here yourself, briefly, without the agent; start no work this turn.",
+      "handback": "The answer is here, without the agent.",
       "follows": "Passed it on to {system} for «{title}». I'll tell you when it answers.",
       "agent_to": "the agent",
       "agent_admin_only": "Only the home's admin can give an agent a task.",
@@ -503,16 +488,7 @@
       "lessons": "What we know about this folder:"
     },
     "build": {
-      "started": "«{title}»: {builder} is building it. I will say when it is ready.",
-      "busy": "{builder}: every place is taken. «{title}» starts after «{after}».",
-      "later": "{builder} cannot build right now. «{title}» starts when it can.",
-      "gone": "{builder} is no longer connected. The builder is now chosen automatically.",
-      "handed": "«{title}» is now built by {builder}.",
-      "same": "«{title}» is already built by {builder}.",
-      "no_builder": "{name} does not build in the Workshop.",
-      "updated": "«{title}»: the new version is on the desk already.",
-      "workshop_names": ["workshop", "the workshop"],
-      "workshop_to": "the Workshop"
+      "updated": "«{title}»: the new version is on the desk already."
     }
   },
   "store": {
@@ -641,14 +617,9 @@
     "work.rules.desk": ["on the desk", "put the spanish one on the desk"],
     "work.rules.details": ["more details", "what did you do"],
     "work.rules.stop": ["cancel the widget", "stop making the game"],
-    "work.rules.door_open": ["workshop", "open the workshop"],
-    "work.rules.door_close": ["leave the workshop", "close the workshop"],
-    "work.rules.start": ["make a widget with a clock", "create a new game about space"],
     "work.rules.watch": ["watch this one", "tell me when it s done"],
     "work.rules.unwatch": ["stop watching", "stop watching the spanish one"],
     "work.rules.learn": ["remember check means how is it going"],
-    "work.rules.hand_work": ["hand this work over to codex", "let claude take over"],
-    "work.rules.go_on": ["continue yesterday s work", "resume the work from yesterday"],
     "work.rules.answers.yes": ["yes", "put it on the desk"],
     "work.rules.answers.fit": ["try it on", "show me"],
     "work.rules.answers.no": ["no", "later"],

@@ -342,7 +342,7 @@ impl SkillsService {
         let calls = CallsSkill::new(calls.hub, calls.calls, calls.messenger);
         skills.push(calls.clone());
         let player_memory = Arc::new(PlayerMemory::new(StateStore::open(db.clone(), "player")));
-        let timers = Arc::new(TimersSkill::new(StateStore::open(db.clone(), "timers")));
+        let timers = Arc::new(TimersSkill::new(StateStore::open(db.clone(), "timers")).with_events(events.clone()));
         let alarms = Arc::new(AlarmsSkill::new(StateStore::open(db, "alarms")));
         skills.push(Arc::new(VolumeSkill));
         skills.push(playback.clone());
@@ -451,8 +451,8 @@ impl SkillsService {
         );
     }
 
-    /// The reminders' scheduler and the routes' listener: whoever writes the routes (the panel, the mode's one-time
-    /// give-back, a future scenario), they apply at once. Inside the runtime.
+    /// The reminders' and the computer's timers' schedulers and the routes' listener: whoever writes the routes (the
+    /// panel, the mode's one-time give-back, a future scenario), they apply at once. Inside the runtime.
     pub fn start(self: &Arc<Self>) {
         let me = Arc::downgrade(self);
         let listener = self.events.on("skills.routes", move |event| {
@@ -466,13 +466,15 @@ impl SkillsService {
         });
         let reminders = self.reminders.start();
         let later = self.later.start();
-        self.tasks.lock().unwrap().extend([listener, reminders, later]);
+        let timers = self.timers.start();
+        self.tasks.lock().unwrap().extend([listener, reminders, later, timers]);
     }
 
     /// The tasks stop: at shutdown.
     pub fn shutdown(&self) {
         self.reminders.stop();
         self.later.stop();
+        self.timers.stop();
         for task in self.tasks.lock().unwrap().drain(..) {
             task.abort();
         }
@@ -1810,6 +1812,7 @@ mod tests {
             name: "set_timer".into(),
             input: json!({"seconds": 90}).as_object().cloned().unwrap(),
             error: None,
+            written: None,
         };
         assert_eq!(skills.intent_of(&call).unwrap().params.get("seconds"), Some(&json!(90)));
         // A tale on the model: its instructions, told as phrases.

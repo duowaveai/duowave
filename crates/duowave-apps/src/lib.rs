@@ -16,6 +16,8 @@ pub use duowave_ears::{gateway, live, requests, stations};
 pub use duowave_rights::{access, rights};
 pub use duowave_voice::{ear, models, speech, voice_lab};
 
+pub mod agent_skills;
+pub mod agents;
 pub mod apps;
 pub mod bus;
 pub mod capabilities;

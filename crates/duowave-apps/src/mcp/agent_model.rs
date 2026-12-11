@@ -69,7 +69,7 @@ pub const SMART: &str = "duowave/smart";
 const BODY_MAX: usize = 16 * 1024 * 1024;
 /// A comment line this often while the model writes nothing; and the longest a stream waits for its first event before
 /// it begins, so a failure before it still goes back with its status.
-const KEEPALIVE: Duration = Duration::from_secs(10);
+pub(super) const KEEPALIVE: Duration = Duration::from_secs(10);
 /// The turns whose provider's parts are kept: the oldest go first.
 const KEPT_TURNS: usize = 128;
 /// The most those parts take in all, as JSON; a turn's parts larger than this are not kept.
@@ -318,13 +318,19 @@ fn calls_of(calls: Option<&Value>) -> Vec<ToolCall> {
             let id = call.get("id").and_then(Value::as_str).filter(|id| !id.is_empty())?;
             let function = call.get("function")?;
             let name = function.get("name").and_then(Value::as_str).filter(|name| !name.is_empty())?;
-            let (input, error) = match function.get("arguments") {
-                Some(Value::String(text)) => arguments_of(text),
-                Some(Value::Object(input)) => (input.clone(), None),
-                None | Some(Value::Null) => (Map::new(), None),
-                Some(_) => (Map::new(), Some("the arguments are not a JSON object".to_string())),
+            let (input, error, written) = match function.get("arguments") {
+                Some(Value::String(text)) => {
+                    let (input, error) = arguments_of(text);
+                    let written = error.is_some().then(|| text.clone());
+                    (input, error, written)
+                }
+                Some(Value::Object(input)) => (input.clone(), None, None),
+                None | Some(Value::Null) => (Map::new(), None, None),
+                Some(other) => {
+                    (Map::new(), Some("the arguments are not a JSON object".to_string()), Some(other.to_string()))
+                }
             };
-            Some(ToolCall { id: id.to_string(), name: name.to_string(), input, error })
+            Some(ToolCall { id: id.to_string(), name: name.to_string(), input, error, written })
         })
         .collect()
 }
@@ -363,11 +369,9 @@ fn tools_of(tools: Option<&Value>) -> Vec<LlmTool> {
         .collect()
 }
 
-/// The dialog's context for a model as the agent named it, on the seat «Агент»: the aliases first (DuoWave's cloud is
-/// the row `duowave` of «Мышление» too), then `<provider>/<model>` of «Мышление» — split at the first `/`, a model's
-/// own name may have more — with the smart profile behind it; anything else is the smart profile.
-/// An agent's day against its budget «Агент»: the step reached, the dollars spent and the limit.
-fn day_of_agent(router: &crate::router::Router, key: &str) -> (Option<Act>, f64, f64) {
+/// An agent's day against its budget «Агент»: the step reached, the dollars spent and the limit. The simple agent's
+/// tasks count too (their keys are under the agent's).
+pub(crate) fn day_of_agent(router: &crate::router::Router, key: &str) -> (Option<Act>, f64, f64) {
     let budget = router.general().agent;
     let since = crate::clock::day_start(now_ms(), crate::talk::chat::home_zone());
     let spent = router.spent_by_key(key, since);
@@ -375,7 +379,7 @@ fn day_of_agent(router: &crate::router::Router, key: &str) -> (Option<Act>, f64,
 }
 
 /// One line a day to the person when an agent's day is spent: in the chat, with no sound.
-fn spent_line(outbox: &Arc<Outbox>, principal: &Principal, spent: f64, limit: f64) {
+pub(crate) fn spent_line(outbox: &Arc<Outbox>, principal: &Principal, spent: f64, limit: f64) {
     let day = crate::talk::chat::day_of(now_ms(), crate::talk::chat::home_zone());
     let text = crate::tr!(
         "{name} потратил за день ${spent} из ${limit}. Его ходы подождут до завтра. Предел меняется в карточке агента.",
@@ -388,6 +392,9 @@ fn spent_line(outbox: &Arc<Outbox>, principal: &Principal, spent: f64, limit: f6
     let _ = outbox.put(item);
 }
 
+/// The dialog's context for a model as the agent named it, on the seat «Агент»: the aliases first (DuoWave's cloud is
+/// the row `duowave` of «Мышление» too), then `<provider>/<model>` of «Мышление» — split at the first `/`, a model's
+/// own name may have more — with the smart profile behind it; anything else is the smart profile.
 fn context_of(model: &str) -> DialogContext {
     let mut context =
         DialogContext { profile: Some(ModelProfile::Smart), seat: Some(Seat::Agent), ..DialogContext::default() };
@@ -648,9 +655,17 @@ fn chat_id() -> String {
     format!("chatcmpl-{}", uuid::Uuid::new_v4().simple())
 }
 
-/// A call as OpenAI writes it, its arguments as JSON text; in a chunk, with its index.
+/// A call as OpenAI writes it, its arguments as JSON text; in a chunk, with its index. Arguments that are not a JSON
+/// object go as the model wrote them: the agent's own reading answers the model, and the model can set them right (the
+/// hand check of 11.12: an empty `{}` in their place left Hermes's model repeating a card it could not see was lost).
 fn call_of(call: &ToolCall, index: Option<usize>) -> Value {
-    let arguments = serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".into());
+    let arguments = match (&call.error, &call.written) {
+        (Some(why), Some(written)) => {
+            tracing::warn!(target: "mcp", "agent model door: the call {} ({}) goes as written: {why}", call.id, call.name);
+            written.clone()
+        }
+        _ => serde_json::to_string(&call.input).unwrap_or_else(|_| "{}".into()),
+    };
     let mut out =
         json!({ "id": call.id, "type": "function", "function": { "name": call.name, "arguments": arguments } });
     if let Some(index) = index {
@@ -785,9 +800,17 @@ impl Natives {
     /// A turn with calls and parts of its provider's, written by `by` for the key `key`. Not one whose calls' ids the
     /// client made up (`call_0`: the provider gave none): the next turn would make up the same.
     fn keep(&mut self, key: &str, by: &BrainProfile, turn: &AssistantTurn) {
-        let Some(native) = turn.native.as_ref().filter(|native| !native.is_null()) else { return };
+        let Some(native) = turn.native.as_ref().filter(|native| !native.is_null()) else {
+            if !turn.tool_calls.is_empty() {
+                tracing::info!(target: "mcp", "agent model door: a turn with calls and no parts of its provider for {key}");
+            }
+            return;
+        };
         let calls: Vec<String> = turn.tool_calls.iter().map(|call| call.id.clone()).collect();
         if calls.is_empty() || calls.iter().any(|id| made_up(id)) {
+            if !calls.is_empty() {
+                tracing::info!(target: "mcp", "agent model door: the provider gave the calls no ids, nothing kept for {key}");
+            }
             return;
         }
         let bytes = serde_json::to_vec(native).map_or(usize::MAX, |text| text.len());
@@ -825,7 +848,12 @@ impl Natives {
         for message in messages {
             let LlmMessage::Assistant(turn) = message else { continue };
             let Some(first) = turn.tool_calls.first().filter(|_| turn.native.is_none()) else { continue };
-            let Some(kept) = self.by_call.get(&(key.to_string(), first.id.clone())) else { continue };
+            let Some(kept) = self.by_call.get(&(key.to_string(), first.id.clone())) else {
+                // Seen when a model wants its thinking back and the agent's ids are not the ones it was given (the
+                // hand check of 09.12, finding 22): the console says so.
+                tracing::info!(target: "mcp", "agent model door: no kept parts for the call {} of {key}", first.id);
+                continue;
+            };
             let same = kept.provider == by.provider
                 && kept.model == by.model
                 && kept.calls.iter().eq(turn.tool_calls.iter().map(|call| &call.id));
@@ -1160,6 +1188,7 @@ mod tests {
             name: "search".into(),
             input: json!({ "q": "trains" }).as_object().unwrap().clone(),
             error: None,
+            written: None,
         }
     }
 
@@ -1472,6 +1501,47 @@ mod tests {
         assert_eq!(body["choices"][0]["message"], json!({ "role": "assistant", "content": "Готово." }));
         assert_eq!(body["choices"][0]["finish_reason"], "stop");
         assert!(body.get("usage").is_none(), "the model told no tokens");
+    }
+
+    /// The hand check of 11.12: a call whose arguments do not read goes to the agent as the model wrote it, never as an
+    /// empty `{}`, and comes back so in the history: the agent's own reading tells the model what is wrong.
+    #[tokio::test]
+    async fn a_call_whose_arguments_do_not_read_goes_to_the_agent_as_written() {
+        let broken = "{\"calls\": [{\"name\": \"show_card\", \"arguments\": {\"say\": \"Нашёл\nтри\"}}]}";
+        let call = ToolCall {
+            id: "call_c1".into(),
+            name: "tool_call".into(),
+            input: Map::new(),
+            error: Some("the arguments are not valid JSON".into()),
+            written: Some(broken.into()),
+        };
+        let turn = AssistantTurn { tool_calls: vec![call.clone()], ..AssistantTurn::default() };
+        let smart = Model::new(Box::new(move |n, _| match n {
+            0 => vec![Ok(LlmEvent::Tool(call.clone())), Ok(LlmEvent::Turn(turn.clone()))],
+            _ => words("Готово."),
+        }));
+        let stand = stand(brain(quiet(), smart.clone()));
+        let (status, text) =
+            chat(&stand, json!({ "model": "duowave/smart", "stream": false, "messages": user("Найди") })).await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        let sent = json_of(&text)["choices"][0]["message"]["tool_calls"][0]["function"]["arguments"].clone();
+        assert_eq!(sent.as_str(), Some(broken), "as written, not {{}}");
+        // The agent sends it back with its reading's answer: the call stays as written in what the model is asked.
+        let history = json!([
+            { "role": "user", "content": "Найди" },
+            { "role": "assistant", "content": null, "tool_calls": [
+                { "id": "call_c1", "type": "function", "function": { "name": "tool_call", "arguments": broken } }
+            ] },
+            { "role": "tool", "tool_call_id": "call_c1", "content": "invalid JSON" }
+        ]);
+        let (status, _) = chat(&stand, json!({ "model": "duowave/smart", "stream": false, "messages": history })).await;
+        assert_eq!(status, StatusCode::OK);
+        let asked = smart.asked(1);
+        let back = asked.messages.iter().find_map(|message| match message {
+            LlmMessage::Assistant(turn) => turn.tool_calls.first().cloned(),
+            _ => None,
+        });
+        assert_eq!(back.and_then(|call| call.written).as_deref(), Some(broken));
     }
 
     /// The door lets in a key with `agent.model` from this computer or the home network only, and refuses in OpenAI's

@@ -29,7 +29,7 @@ import '../kit/areas/apps.css';
 const isAdmin = (): boolean => can('plugins.manage') && sessionStore.get()?.role === 'admin';
 
 /** What the list of apps shows: not a character, a theme or «Рецепты», each chosen or kept elsewhere. */
-const isApp = (kind?: PackageKind | null): boolean => kind !== 'character' && kind !== 'theme' && kind !== 'recipes';
+const isApp = (kind?: PackageKind | null): boolean => kind !== 'character' && kind !== 'theme' && kind !== 'recipes' && kind !== 'skill';
 
 /** The glyph of what has no picture of its own: a character, a theme, an agent. */
 const KIND_GLYPHS: Partial<Record<PackageKind, KIcon>> = { character: KCharacter, theme: KPalette, agent: KAgent };

@@ -207,8 +207,28 @@ export function noteTalkPlace(name: string, subject?: string | null): void {
             .catch(() => undefined);
         return;
     }
+    // The face's and the agents' `open_place` and `open_project` (docs/plans/agent-first.md, §1): a project's chat,
+    // «Работы», «Мастерская», a settings page.
+    if (asked.startsWith('project:')) {
+        const id = asked.slice('project:'.length);
+        if (id) openProject(id);
+        return;
+    }
+    const [section, tab] = asked.split(':', 2);
+    if (section === 'works' || section === 'workshop' || section === 'settings') {
+        for (const listener of [...goListeners]) listener(section, tab || undefined);
+        return;
+    }
     if (!isPlace(asked)) return;
     for (const listener of [...askedListeners]) listener(asked);
+}
+
+const goListeners = new Set<(section: 'works' | 'workshop' | 'settings', tab?: string) => void>();
+
+/** Слушать просьбы открыть «Работы», «Мастерскую» или страницу настроек (`talk.place`); возвращает отписку. */
+export function onGoAsked(listener: (section: 'works' | 'workshop' | 'settings', tab?: string) => void): () => void {
+    goListeners.add(listener);
+    return () => goListeners.delete(listener);
 }
 
 /** Слушать просьбы голоса о месте; возвращает отписку. `project` — the project whose desk was asked. */
@@ -229,6 +249,40 @@ export function useTalkVersion(): number {
         };
     }, []);
     return seen;
+}
+
+/**
+ * The works whose own card — with its answers, or its sheet's — an open conversation shows now (the hand check of
+ * 11.12, finding 24): the strip does not ask a question over the card that asks it. By each conversation on screen.
+ */
+const worksShown = new Map<object, string[]>();
+const shownListeners = new Set<() => void>();
+
+/** A conversation says which works' cards it shows; null — it is gone. */
+export function noteWorksShown(by: object, works: string[] | null): void {
+    const before = worksShown.get(by)?.join() ?? null;
+    if (works) worksShown.set(by, works);
+    else worksShown.delete(by);
+    if ((works?.join() ?? null) === before) return;
+    for (const listener of [...shownListeners]) listener();
+}
+
+/** An open conversation shows this work's card. */
+export function workShown(id: string): boolean {
+    return [...worksShown.values()].some((works) => works.includes(id));
+}
+
+/** Redrawn when what the conversations show changes. */
+export function useWorksShown(): (id: string) => boolean {
+    const [, setTick] = useState(0);
+    useEffect(() => {
+        const listener = () => setTick((tick) => tick + 1);
+        shownListeners.add(listener);
+        return () => {
+            shownListeners.delete(listener);
+        };
+    }, []);
+    return workShown;
 }
 
 /** Пока проект открыт, шлюз знает о нём: фразы уха приложения идут туда же. */

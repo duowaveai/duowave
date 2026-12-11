@@ -112,6 +112,21 @@ async fn journal(gateway: &Gateway, admin: &str) -> Vec<Value> {
     journal["requests"].as_array().unwrap().clone()
 }
 
+/// The general chat's card under an answer (`result`), once the chat wrote it (the request's end).
+async fn result_card(gateway: &Gateway, admin: &str) -> Option<Value> {
+    let threads = message(gateway.get("/api/v1/talk/threads").signed(admin), StatusCode::OK).await;
+    let main = threads["main"]["id"].as_str().expect("a general chat").to_string();
+    for _ in 0..300 {
+        let page = gateway.get(&format!("/api/v1/talk/threads/{main}/messages")).signed(admin);
+        let lines = message(page, StatusCode::OK).await["lines"].as_array().cloned().unwrap_or_default();
+        if let Some(line) = lines.iter().find(|line| line["card"]["kind"] == "result") {
+            return Some(line["card"].clone());
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    None
+}
+
 fn tools_of(request: &Value) -> Vec<String> {
     let tools = request["tools"].as_array().cloned().unwrap_or_default();
     tools.iter().map(|tool| tool["function"]["name"].as_str().unwrap_or("").to_string()).collect()
@@ -210,7 +225,8 @@ async fn the_weather_goes_through_the_gateways_own_skill_and_the_stations_comman
         events(gateway.post("/api/v1/talk").signed(&admin).json(&json!({ "text": "Какая погода?", "heard": "cloud" })))
             .await;
     assert_eq!(types(&said), ["start", "tool", "phrase", "done"], "{said:?}");
-    assert_eq!((said[1]["name"].clone(), said[2]["text"].clone()), (json!("Погода"), json!("На улице плюс десять.")));
+    // The tool by its name for people in the talk's language, the pack's word (the hand check of 11.12, finding 20).
+    assert_eq!((said[1]["name"].clone(), said[2]["text"].clone()), (json!("погода"), json!("На улице плюс десять.")));
 
     let requests = llm.requests();
     let offered = tools_of(&requests[0]);
@@ -231,8 +247,12 @@ async fn the_weather_goes_through_the_gateways_own_skill_and_the_stations_comman
         .iter()
         .map(|step| (step["phase"].as_str().unwrap(), step["what"].as_str().unwrap_or("")))
         .collect();
-    assert_eq!(steps, [("recognize", ""), ("think", "test-llm"), ("tool", "Погода"), ("think", "test-llm")]);
+    assert_eq!(steps, [("recognize", ""), ("think", "test-llm"), ("tool", "погода"), ("think", "test-llm")]);
     assert_eq!(request["steps"][0]["by"], "cloud");
+    // Its card stands under the answer, as on the quick path: the face's tool brings any built-in skill's card (the
+    // hand check of 11.12, finding 2, found a reminder's missing; tests/chat.rs).
+    let card = result_card(&gateway, &admin).await.expect("the weather's card under the answer");
+    assert_eq!(card["parts"]["big"], "+10°", "{card}");
     gateway.stop().await;
 }
 

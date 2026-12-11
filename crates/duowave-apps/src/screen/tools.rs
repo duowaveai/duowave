@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use super::Screen;
 use crate::core::identity::permissions::use_of;
 use crate::dialog::connectors::{
-    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, ToolContext, ToolContribution, ToolRun,
+    Connector, ConnectorKind, ConnectorManifest, ConnectorStatus, LineUse, Mark, ToolContext, ToolContribution, ToolRun,
 };
 use crate::dialog::llm::LlmTool;
 use crate::skills::capabilities::CapabilityName;
@@ -145,6 +145,11 @@ impl Connector for ScreenConnector {
         tools()
             .into_iter()
             .map(|(tool, handle, read_only)| ToolContribution {
+                // The home line gives the windows to agents by `agent.screen` (docs/plans/agent-first.md, §7).
+                line: Some(LineUse {
+                    grant: crate::core::identity::permissions::AGENT_SCREEN,
+                    mark: if read_only { Mark::Read } else { Mark::Change },
+                }),
                 app: None,
                 tool,
                 permission: use_of(CapabilityName::Playback),

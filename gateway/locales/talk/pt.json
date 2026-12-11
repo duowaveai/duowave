@@ -1,7 +1,7 @@
 {
   "language": "pt",
-  "version": 1,
-  "format": 1,
+  "version": 3,
+  "format": 2,
   "status": "draft",
   "name": "Deevi",
   "description": "Assistente de voz do DuoWave. A forma como ela fala é definida por reguladores: ironia, calor, detalhe.",
@@ -24,7 +24,7 @@
     "  de dados reais, e as ações foram feitas pelas suas ferramentas; não comente nem corrija respostas anteriores",
     "  a não ser que a pessoa pergunte."
   ],
-  "here": "Você está num computador: aqui não há música, rádio, temporizadores, alarmes, volume nem luz — diga que neste computador ainda não sabe fazer isso.",
+  "here": "Você está num computador: o que ele tem e o que não tem está dito abaixo, nas linhas sobre este dispositivo — guie-se só por elas; do que não há aqui, diga que neste computador ainda não sabe fazer isso.",
   "work": {
     "head": "Agora (tenha em mente, não conte a não ser que peçam):",
     "label": "t",
@@ -51,12 +51,12 @@
       "stopped": "parado",
       "failed": "não deu certo",
       "interrupted": "interrompido",
-      "unfinished": "inacabado"
+      "unfinished": "inacabado",
+      "handback": "resposta rápida"
     },
     "desk": "- Apps ligados: {list}.",
     "turbo": " — no Turbo",
     "more": "… ({n})",
-    "door": "- A oficina está aberta.",
     "written": "- Escrito no chat sem som: \"{text}\".",
     "seconds": "{n} s",
     "minutes": "{n} min",
@@ -75,7 +75,7 @@
     "say": {
       "started": "Fazendo: {title}. Cerca de um minuto. Quer acrescentar algo?",
       "started_first": "Fazendo: {title}. Cerca de um minuto. Você pode acrescentar detalhes ao longo do caminho. Quer acrescentar algo?",
-      "noted": "Vou acrescentar: {text}.",
+      "noted": "Vou acrescentar a «{title}».",
       "extra_what": "O que devo acrescentar?",
       "going_on": "Certo, continuando.",
       "again": "Alterando \"{title}\": versão {version}. Aviso quando ficar pronto.",
@@ -83,8 +83,6 @@
       "ready": "{title}: pronto.",
       "nothing": "Nada está em trabalho agora.",
       "stopped": "Parado: {title}.",
-      "door_open": "A oficina está aberta. O que vamos fazer?",
-      "door_closed": "A oficina está fechada.",
       "not_going": "{title}: não está mais em trabalho.",
       "shown": "Aberto no painel.",
       "tile_waits": "O bloco espera na mesa.",
@@ -124,6 +122,9 @@
       "hosts": " Vai alcançar {hosts}.",
       "desk_or_fit": " Na mesa, ou experimentar?",
       "theme_or_fit": " Aplicar o tema, ou experimentar primeiro?",
+      "can": " Ele faz: {what}.",
+      "enable_q": " Ativar?",
+      "switched_on": "Ativado.",
       "unfinished_line": "{title}: inacabado. Continuo?",
       "cut_line": "{title}: o trabalho foi interrompido. Continuo?",
       "overthought_line": "{title}: inacabado. O modelo pensou demais e não escreveu código. Continuo?",
@@ -183,8 +184,9 @@
       "task_started": "Começado: {title}. Aviso quando ficar pronto.",
       "working": "{title}: rodando há {since}. {step}",
       "waiting_answer": "Esperando o serviço responder.",
-      "ready": "{title}: pronto. {summary} Os detalhes estão no painel.",
-      "ready_bare": "{title}: pronto. Os detalhes estão no painel.",
+      "done": "{title}: pronto.",
+      "done_plain": "Pronto.",
+      "in_panel": "Os detalhes estão no painel.",
       "failed": "{title}: não deu certo — {why}. Os detalhes estão no painel.",
       "more_q": "Conto mais?",
       "no_more": "Nada mais a contar: está tudo no painel.",
@@ -286,7 +288,6 @@
       "which_folder": "Em qual pasta: {folders}?",
       "no_folder": "Não existe a pasta «{name}». Existem: {folders}.",
       "no_agent": "Não existe o agente «{name}». Existem: {agents}.",
-      "cues": ["past", "reposit", "repo"],
       "untitled": "Trabalho",
       "commits": ["commit", "commita"],
       "then": ["depois", "então", "em seguida"],
@@ -306,25 +307,6 @@
       "desk": ["^(?:na mesa|coloque na mesa|ponha na mesa|coloque(?: na mesa)? (?P<thing>.+?)(?: na mesa)?)$"],
       "details": ["^(?:mais detalhes|detalhes|o que você fez|o que foi feito)$"],
       "stop": ["^(?:cancelar|cancele|cancela|pare de fazer|não faça) (?:o |a |os |as )?(?P<thing>.+)$"],
-      "door_open": ["^(?:oficina|abra a oficina|abrir a oficina|entre na oficina|entrar na oficina)$"],
-      "door_close": ["^(?:sair da oficina|saia da oficina|feche a oficina|fechar a oficina|chega de oficina)$"],
-      "door_open_any": {
-        "all": [
-          ["abr", "entr", "comec", "vá para", "ir para"],
-          ["oficin"]
-        ],
-        "extra": 2
-      },
-      "door_close_any": {
-        "all": [
-          ["sa", "fech", "sair", "fechar", "chega", "termin"],
-          ["oficin"]
-        ],
-        "extra": 2
-      },
-      "start": [
-        "^(?:faça|fazer|crie|criar|monte|montar|desenhe|desenhar|escreva|escrever) (?:me |para mim |nos |para nos )?(?:um |uma )?(?:novo |nova )?(?P<what>widget|habilidade|skill|plugin|extensão|jogo|quiz|tema)(?: (?P<ask>.+))?$"
-      ],
       "things": [
         ["widget", 0],
         ["aplicativo", 0],
@@ -461,16 +443,7 @@
         "^(?:não acompanhe|nao acompanhe|pare de acompanhar|deixa de acompanhar|chega de acompanhar)(?: essa|esse|nisso|nela|nele)?$",
         "^(?:não acompanhe|nao acompanhe|pare de acompanhar|deixa de acompanhar|chega de acompanhar) (?P<thing>.+)$"
       ],
-      "learn": ["^(?:lembre|lembre se|lembre que|lembrar)(?: que)? (?P<words>.+?) (?:significa|quer dizer|é) (?P<what>.+)$"],
-      "hand_work": [
-        "^(?:entregue|entregar|de|dar|passa|passar|passe)(?: esse|este|a minha)? trabalho (?:para|ao|à) (?P<to>.+)$",
-        "^(?:entregue|entregar|passa|passar|passe)(?: isso|ela) para (?P<to>.+)$",
-        "^deixa (?P<to>.+?) (?:continuar|assumir|terminar|levar adiante)(?: (?:isso|esse trabalho|o trabalho))?$"
-      ],
-      "go_on": [
-        "^(?:continue|continuar|retome|retomar|termine|terminar)(?: o|a)? (?:de ontem|de ontem mesmo)$",
-        "^(?:continue|continuar|retome|retomar|termine|terminar) (?:o |a )?(?:último |última )?trabalho (?:de ontem|de ontem mesmo)$"
-      ]
+      "learn": ["^(?:lembre|lembre se|lembre que|lembrar)(?: que)? (?P<words>.+?) (?:significa|quer dizer|é) (?P<what>.+)$"]
     },
     "system": {
       "now_outside": "iniciado em outro lugar",
@@ -493,6 +466,12 @@
       "no_place": "O {system} não tem projeto para a pasta «{folder}».",
       "add_or_new": "Acrescento em «{title}» ou começo um novo?",
       "given": "Entreguei ao {system}: «{title}». Aviso quando terminar.",
+      "handed": "Vou passar para o agente.",
+      "handed_away": "O agente principal não está disponível agora. Vou passar para o agente simples.",
+      "handed_at": "Vou passar para o agente {when}.",
+      "starts_at": "Começa {when}",
+      "quick": "A pessoa tocou em «Responder rápido» em {label}: responda você a esta frase aqui, em poucas palavras e sem o agente; não inicie nenhum trabalho neste turno.",
+      "handback": "A resposta fica aqui, sem o agente.",
       "follows": "Passei ao {system} para «{title}». Aviso quando responder.",
       "agent_to": "o agente",
       "agent_admin_only": "Só o administrador da casa pode dar tarefa a um agente.",
@@ -555,16 +534,7 @@
       "lessons": "O que sabemos sobre esta pasta:"
     },
     "build": {
-      "started": "«{title}»: quem constrói é {builder}. Aviso quando estiver pronto.",
-      "busy": "{builder}: todos os lugares estão ocupados. «{title}» começa depois de «{after}».",
-      "later": "{builder} não pode construir agora. «{title}» começa assim que der.",
-      "gone": "{builder} não está mais conectado. Agora quem constrói é escolhido automaticamente.",
-      "handed": "Agora quem constrói «{title}» é {builder}.",
-      "same": "«{title}» já está com {builder}.",
-      "no_builder": "{name} não constrói na Oficina.",
-      "updated": "«{title}»: a nova versão já está na mesa.",
-      "workshop_names": ["oficina", "a oficina", "para a oficina"],
-      "workshop_to": "a Oficina"
+      "updated": "«{title}»: a nova versão já está na mesa."
     }
   },
   "store": {
@@ -706,14 +676,9 @@
     "work.rules.desk": ["na mesa", "coloque o espanhol na mesa"],
     "work.rules.details": ["mais detalhes", "o que você fez"],
     "work.rules.stop": ["cancele o widget", "pare de fazer o jogo"],
-    "work.rules.door_open": ["oficina", "abra a oficina"],
-    "work.rules.door_close": ["saia da oficina", "feche a oficina"],
-    "work.rules.start": ["faça um widget com relógio", "crie um novo jogo sobre o espaço"],
     "work.rules.watch": ["acompanhe essa", "me avise quando estiver pronto"],
     "work.rules.unwatch": ["não acompanhe", "pare de acompanhar o espanhol"],
     "work.rules.learn": ["lembre que olha significa como está"],
-    "work.rules.hand_work": ["entregue esse trabalho para o codex", "deixa o claude assumir"],
-    "work.rules.go_on": ["continue o trabalho de ontem", "retome o trabalho de ontem"],
     "work.rules.answers.yes": ["sim", "na mesa"],
     "work.rules.answers.fit": ["experimentar", "me mostre"],
     "work.rules.answers.no": ["não", "depois"],

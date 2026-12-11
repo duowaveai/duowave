@@ -179,11 +179,12 @@ pub fn steer(
             if filler && !said && !filled.swap(true, std::sync::atomic::Ordering::SeqCst) {
                 out_slow.say(&filler_words);
             }
-            // The next words are late: the audio side fills the silence by its own rules too.
-            out_slow.wait(WaitWhy::Tool, None, names.first().cloned());
+            // The next words are late: the audio side fills the silence by its own rules too. The wait names the tool
+            // as its call told it, for people: never the tool's id (the hand check of 11.12, finding 20).
+            out_slow.tools_late();
         }
     });
-    Steer { seen: None, before: Some(before), slow: live.then_some(slow), slow_ms: tool_ms }
+    Steer { seen: None, ran: None, before: Some(before), slow: live.then_some(slow), slow_ms: tool_ms }
 }
 
 #[cfg(test)]
@@ -288,6 +289,7 @@ mod tests {
                                 name: "look".into(),
                                 input: Default::default(),
                                 error: None,
+                                written: None,
                             }],
                             ..AssistantTurn::default()
                         }))]
@@ -388,9 +390,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn the_fourth_round_before_the_first_word_is_words_only_and_the_limit_ends_the_tools() {
         let (_, _, requests) = rounds(&[100; 8], 8, limits()).await;
-        assert_eq!(requests.len(), 4, "the ceiling of three rounds with tools, then words");
-        assert_eq!(requests[3].tool_choice, ToolChoice::None);
+        // The words-only round still sent a call and no words: it is asked once more, words only (the hand check of
+        // 11.12, finding 13), never a loop.
+        assert_eq!(requests.len(), 5, "the ceiling of three rounds with tools, then words, once more");
+        assert!(requests[3..].iter().all(|request| request.tool_choice == ToolChoice::None));
         assert!(requests[..3].iter().all(|request| request.tool_choice == ToolChoice::Auto));
+        let (said, _, requests) = rounds(&[100; 8], 3, limits()).await;
+        assert_eq!((said, requests.len()), (vec!["Готово.".to_string()], 4), "words on the words-only round end it");
         let short = Limits { limit_ms: 4_000, words_ms: 1_000, ceiling: 10, ..limits() };
         let (_, _, requests) = rounds(&[100; 8], 8, short).await;
         let last = requests.last().unwrap();

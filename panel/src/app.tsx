@@ -69,7 +69,7 @@ import { leaving, mayLeave } from './shell/leave';
 import { ONBOARDING, OWN_PAGE, TOP_VIA, VIA, VIA_LINK, WINDOW } from './via';
 import { noteVoice, noteVoiceInput, useOnComputer } from './voice-input';
 import { noteDropped } from './chat/attach';
-import { goDesk, goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onPlaceAsked, onPlaceRequest } from './chat/state';
+import { goDesk, goPlace, narrow, notePlaceShown, noteTalkChange, noteTalkOpen, noteTalkPlace, onGoAsked, onPlaceAsked, onPlaceRequest } from './chat/state';
 import { noteDeskChange } from './shell/widgets';
 import { notePinnedCard } from './screens/pinned-card';
 import { windowKey as appWindowKey } from './window-key';
@@ -646,6 +646,16 @@ export function App() {
     );
     // «Открой проекты» by the talk key or a speaker (`talk.place`): what the panel does not hear itself.
     useEffect(() => onPlaceAsked((next, project) => (next === 'desk' && project ? goDesk(project) : goPlace(next))), []);
+    // `open_place` of the face or an agent: «Работы», «Мастерская», a settings page.
+    useEffect(
+        () =>
+            onGoAsked((section, tab) => {
+                if (section === 'works') goRef.current('works');
+                else if (section === 'workshop') goRef.current('apps', 'workshop');
+                else goRef.current('settings', tab);
+            }),
+        [],
+    );
     // «Работы» without a work (`#/works`): the character's panel over the chat.
     useEffect(() => {
         if (section !== 'works' || linkTab) return;

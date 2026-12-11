@@ -6,8 +6,10 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { api, can } from '../api';
-import { projectNow } from '../chat/state';
+import { api, can, type ClientCardView } from '../api';
+import { seekInChat } from '../chat/focus';
+import { cutStep } from '../chat/lines';
+import { goPlace, openProject, projectNow } from '../chat/state';
 import { openFace, toggleFace, useFace, useFaceName } from '../face/state';
 import { tr } from '../i18n';
 import { Dock, Face, TopBar, type DockItem } from '../kit/frame';
@@ -59,6 +61,7 @@ export function OneShell({ start, face, extras, search, account, notice, dock, o
     return (
         <div class="k-shell">
             <TopBar
+                lend
                 start={
                     <>
                         <span class="k-desk-only">{start}</span>
@@ -160,8 +163,16 @@ export function PanelDock() {
 }
 
 /** How many things wait for the person and how many run: from the gateway's list of works waiting and running. */
-function useFaceCounts(version: number, allowed: boolean): { waiting: number; running: number } {
-    const [counts, setCounts] = useState({ waiting: 0, running: 0 });
+/** What the face's pill needs of «Сейчас»: the counts, the one work that goes, the first thing that waits. */
+interface FaceNow {
+    waiting: number;
+    running: number;
+    going: ClientCardView | null;
+    asking: ClientCardView | null;
+}
+
+function useFaceCounts(version: number, allowed: boolean): FaceNow {
+    const [counts, setCounts] = useState<FaceNow>({ waiting: 0, running: 0, going: null, asking: null });
     useEffect(() => {
         if (!allowed) return;
         let alive = true;
@@ -170,8 +181,11 @@ function useFaceCounts(version: number, allowed: boolean): { waiting: number; ru
                 .clientNow()
                 .then((now) => {
                     if (!alive) return;
-                    const count = (id: string) => now.sections.find((entry) => entry.id === id)?.cards.length ?? 0;
-                    setCounts({ waiting: count('asking'), running: count('going') });
+                    const cards = (id: string) => now.sections.find((entry) => entry.id === id)?.cards ?? [];
+                    // Timers are not the chip's: a ringing one is the voice strip's island (§9).
+                    const going = cards('going').filter((card) => card.from.kind !== 'timer');
+                    const asking = cards('asking').filter((card) => card.from.kind !== 'timer');
+                    setCounts({ waiting: asking.length, running: going.length, going: going.length === 1 ? going[0] : null, asking: asking[0] ?? null });
                 })
                 .catch(() => undefined);
         void read();
@@ -187,7 +201,25 @@ function useFaceCounts(version: number, allowed: boolean): { waiting: number; ru
     return counts;
 }
 
-/** The character on top: face, name, «1 ждёт вас · 1 идёт». A tap opens and closes its panel. */
+/** The step of a work that goes, as its card says it: the card's `cap`. */
+const stepOf = (card: ClientCardView | null): string => {
+    const cap = card?.card.cap;
+    return typeof cap === 'string' ? cutStep(cap) : '';
+};
+
+/** To a work's line in its chat (the general one or its project's); a work with no line opens the works. */
+function seekWork(card: ClientCardView, sheet: boolean): boolean {
+    if (card.from.kind !== 'work' || !card.chat) return false;
+    if (card.thread) openProject(card.thread.id);
+    else goPlace('chat');
+    seekInChat(card.from.id, sheet);
+    return true;
+}
+
+/**
+ * The character on top: face, name, «1 ждёт вас · 1 идёт». A tap on the face opens and closes its panel; a tap on the
+ * pill goes to the sheet that waits or to the row of the one work that goes, with its step on the pill.
+ */
 export function TopFace() {
     const panel = usePanel();
     const face = useFace();
@@ -200,6 +232,10 @@ export function TopFace() {
     const setting = useSetupRunning();
     const waiting = counts.waiting + (voiceAsks ? 1 : 0);
     const running = counts.running + setting;
+    const step = running === 1 && counts.going ? stepOf(counts.going) : '';
+    // The pill leads into the chat: to the sheet that waits, else to the row of the one work that goes.
+    const lead = waiting > 0 ? counts.asking : running === 1 ? counts.going : null;
+    const onLine = lead?.chat && lead.from.kind === 'work' ? () => seekWork(lead, waiting > 0) || toggleFace() : undefined;
     // «Работы» from a link (`#/works`) open the panel.
     useEffect(() => {
         if (panel.section === 'works' && !panel.link.tab) openFace('works');
@@ -213,6 +249,8 @@ export function TopFace() {
                 open={face.open}
                 listening={listening}
                 onClick={toggleFace}
+                step={step || undefined}
+                onLine={onLine}
                 icon={<CharacterMark size={32} live listening={listening} />}
             />
             {/* «Мак в кабинете спит»: a device of the home that needs a look (docs/plans/one-interface-devices.md, D3). */}

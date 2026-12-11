@@ -6,9 +6,11 @@
 //   neighbours never melt into one.
 // - Every colour keeps 3:1 against the surfaces a card lies on (WCAG 1.4.11, marks). The tone moves away from the
 //   surfaces toward the theme's text: a light theme gets darker steps, a dark theme lighter ones.
-// - The tones are meanings, not colours: `up` green, `down` red, `flat` grey.
-// The panel writes them as theme tokens (`--series-1…6`, `--tone-up/down/flat`, shell/themes.ts), the kit reads them
-// as `--k-series-*` and `--k-tone-*` (kit/kit.css). Pure, without DOM: themes.ts reads it, and so does
+// - The tones are meanings, not colours: `up` green, `down` red, `warn` amber, `flat` grey. A work's state is drawn in
+//   them too (a dot, a plan's mark, the tint of a strip that waits: `--k-mark-*` in kit/kit.css), so a state reads in
+//   every theme, one a person made included.
+// The panel writes them as theme tokens (`--series-1…6`, `--tone-up/down/warn/flat`, shell/themes.ts), the kit reads
+// them as `--k-series-*`, `--k-tone-*` and `--k-mark-*` (kit/kit.css). Pure, without DOM: themes.ts reads it, and so does
 // scripts/panel-check.ts.
 
 import { Blend, Contrast, Hct, argbFromHex, hexFromArgb } from '@material/material-color-utilities';
@@ -18,6 +20,8 @@ export interface DataColors {
     series: string[];
     up: string;
     down: string;
+    /** Amber: a thing waits for the person (a question, a step to allow). */
+    warn: string;
     flat: string;
 }
 
@@ -40,6 +44,8 @@ const NEAR = 30;
 /** HCT hues of the meanings: green for good, red for bad. */
 const UP_HUE = 144;
 const DOWN_HUE = 24;
+/** HCT hue of «waits for you»: amber, between the red of `down` and the green of `up`. */
+const WARN_HUE = 56;
 /** Contrast of a mark against its surface (WCAG 1.4.11); MCU keeps a little margin over it. */
 const RATIO = 3;
 /** Chroma asked of the series (raised where a hue needs more to read as a colour): softer on dark surfaces. */
@@ -269,6 +275,7 @@ export function dataColors(from: DataColorsFrom): DataColors {
         series: chosen.map((one) => one.hex),
         up: meaning(UP_HUE, 4),
         down: meaning(DOWN_HUE, 12),
+        warn: meaning(WARN_HUE, 32),
         flat: hexFromArgb(Hct.from(Hct.fromInt(argbFromHex(text)).hue, 4, mid).toInt()),
     };
     made.set(key, colors);
@@ -319,7 +326,7 @@ export function dataTokensOf(tokens: Record<string, string>): Record<string, str
     return dataTokens(dataColors({ bg, text, accent, surfaces }));
 }
 
-/** The colours as theme tokens: `series-1…6`, `tone-up`, `tone-down`, `tone-flat`. */
+/** The colours as theme tokens: `series-1…6`, `tone-up`, `tone-down`, `tone-warn`, `tone-flat`. */
 export function dataTokens(colors: DataColors): Record<string, string> {
     const tokens: Record<string, string> = {};
     colors.series.forEach((hex, index) => {
@@ -327,6 +334,7 @@ export function dataTokens(colors: DataColors): Record<string, string> {
     });
     tokens['tone-up'] = colors.up;
     tokens['tone-down'] = colors.down;
+    tokens['tone-warn'] = colors.warn;
     tokens['tone-flat'] = colors.flat;
     return tokens;
 }

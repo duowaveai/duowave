@@ -87,6 +87,10 @@ pub async fn answer(systems: &Systems, settings: &SettingsService, letter: Lette
         "systems" => {
             let mut list = Vec::new();
             for system in systems.all() {
+                // The simple agent is the hub's own: a Турбо gives the hub its boxes, not a second simple agent.
+                if system.can().hub {
+                    continue;
+                }
                 let ready = system.ready().await;
                 list.push(json!({ "about": system.about(), "can": system.can(), "ready": ready, "present": system.present() }));
             }

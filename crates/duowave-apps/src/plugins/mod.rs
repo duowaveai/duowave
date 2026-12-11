@@ -59,5 +59,6 @@ crate::route_needs!(
     std::sync::Arc<crate::settings::SettingsService>,
     std::sync::Arc<crate::dialog::brain::BrainService>,
     std::sync::Arc<crate::capabilities::publish::Publishers>,
-    std::sync::Arc<dyn routes::AgentSeats>
+    std::sync::Arc<dyn routes::AgentSeats>,
+    std::sync::Arc<crate::talk::TalkLayer>
 );

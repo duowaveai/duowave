@@ -128,7 +128,7 @@ pub fn without_key(mut layout: Value, key: &str) -> Value {
 }
 
 /// A desk's layout written whole (a list of one, as the `state` table keeps its items): when.
-fn keep_layout(c: &Connection, row: &str, layout: &Value, at: &str) -> rusqlite::Result<()> {
+pub(crate) fn keep_layout(c: &Connection, row: &str, layout: &Value, at: &str) -> rusqlite::Result<()> {
     let items = serde_json::to_string(std::slice::from_ref(layout)).unwrap_or_else(|_| "[]".into());
     c.execute(
         "INSERT INTO state (kind, device, items, updated_at) VALUES (?1, ?2, ?3, ?4)
@@ -139,7 +139,7 @@ fn keep_layout(c: &Connection, row: &str, layout: &Value, at: &str) -> rusqlite:
 }
 
 /// The layout kept in a row, inside a transaction.
-fn layout_in(c: &Connection, row: &str) -> rusqlite::Result<Option<Value>> {
+pub(crate) fn layout_in(c: &Connection, row: &str) -> rusqlite::Result<Option<Value>> {
     let items: Option<String> = c
         .query_row("SELECT items FROM state WHERE kind = ?1 AND device = ?2", params![KIND, row], |found| found.get(0))
         .optional()?;

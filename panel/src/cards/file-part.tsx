@@ -3,7 +3,9 @@
 // small; any other file shows its sheet, its name, its size and its kind in a word. «Открыть»: the computer opens it
 // with its own program; where it cannot (a phone, the panel far from the computer) a picture opens in the panel's
 // viewer. «Сохранить в «Документы»»: a copy in the home folder's `Documents`. The gateway checks both
-// (client/files.rs): which files open, who may have them.
+// (client/files.rs): which files open, who may have them. A work's file sheet (screens/ask-sheet.tsx) is the same file
+// view: it opens a file as this part does and says the same «Открыто» and «Сохранено в «Документы» как «…»» (the hand
+// check of 11.12, finding 23).
 
 import { useEffect, useState } from 'preact/hooks';
 
@@ -78,6 +80,20 @@ async function ask<T>(method: 'GET' | 'POST', path: string, body?: unknown): Pro
 }
 
 /**
+ * «Открыть» a file of the home's folders as a card's file opens: the computer's own program when the panel is on it, a
+ * picture in the panel's viewer from afar. A document from afar cannot open: said in words.
+ */
+export async function openHomeFile(address: string, title?: string): Promise<void> {
+    const facts = await ask<FileFacts>('GET', `/api/v1/cards/file?${new URLSearchParams({ address })}`);
+    if (facts.open) {
+        await ask('POST', '/api/v1/cards/file/open', { address });
+        return;
+    }
+    if (kindOf(facts.name) !== 'picture') throw new Error(tr.cards.fileOpensHere);
+    await openMedia([{ address, title }]);
+}
+
+/**
  * The part `file`: the file as a chip, its title above when it has its own, and its two buttons. `asker`: the app its
  * picture is asked for, none for the person (a card of the chat and of «Сейчас»).
  */
@@ -88,12 +104,14 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
     const [problem, setProblem] = useState<string | null>(null);
     const [busy, setBusy] = useState<'open' | 'save' | null>(null);
     const [saved, setSaved] = useState<string | null>(null);
+    const [opened, setOpened] = useState(false);
     useEffect(() => {
         let alive = true;
         setFacts(null);
         setGone(false);
         setProblem(null);
         setSaved(null);
+        setOpened(false);
         ask<FileFacts>('GET', `/api/v1/cards/file?${new URLSearchParams({ address: file.address })}`)
             .then((found) => alive && setFacts(found))
             .catch((error) => {
@@ -117,6 +135,7 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
         }
         setBusy('open');
         ask('POST', '/api/v1/cards/file/open', { address: file.address })
+            .then(() => setOpened(true))
             .catch((error: unknown) => setProblem(problemOf(error)))
             .finally(() => setBusy(null));
     };
@@ -149,9 +168,9 @@ export function FilePart({ file, asker }: { file: CardFile; asker?: string }) {
                     )}
                 </CardActions>
             )}
-            {saved && (
+            {(saved || opened) && (
                 <p class="k-small" role="status">
-                    {tr.cards.fileSaved(saved)}
+                    {saved ? tr.cards.fileSaved(saved) : tr.cards.fileOpened}
                 </p>
             )}
             {problem && (

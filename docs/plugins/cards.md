@@ -1,60 +1,68 @@
-# Карточки и окошки
+# Cards and windows
 
-Виджет на столе пульта бывает двух видов (docs/plans/bus.md, «Пульт»).
+A widget on the panel's desk comes in two kinds (docs/plans/bus.md, section «Пульт», "Panel").
 
-- **Карточка** — данные. Функция `backend.js` отдаёт JSON из деталей пульта, пульт рисует их сам. Кода приложения
-  в пульте нет: карточка лёгкая, безопасная и одинаковая на столе, в телефоне, в чате и голосом (`say`). Это вид
-  по умолчанию.
-- **Окошко** — своё рисование: `panel.js` (SDK пульта, docs/plugins/panel-sdk.d.ts). Оно работает в изолированном
-  фрейме: без входа человека, без хранилища пульта, без сети (`connect-src 'none'`); в шлюз ходит только мостом
-  пульта — к функциям своего `backend.js`, к своим картинкам, к своей MIDI-клавиатуре.
+What is drawn where (the desk, inside a chat's answer, under it, «Сейчас», a phone, the voice), and what only the hub
+sets around a card (its frame, «из «…»», a work's state, «⋯»), is in
+[docs/architecture/cards.md](../architecture/cards.md).
 
-## Карточка или окошко: четыре вопроса
+- **Card**: data. A `backend.js` function returns JSON made of the panel's parts, and the panel draws them itself.
+  No app code runs in the panel: a card is light, safe and the same on the desk, on a phone, in a chat and by voice
+  (`say`). This is the default kind.
+- **Window**: your own drawing: `panel.js` (the panel SDK, docs/plugins/panel-sdk.d.ts). It runs in an isolated
+  frame: without the person's sign-in, without the panel's storage, without network (`connect-src 'none'`); it
+  reaches the gateway only through the panel's bridge: to the functions of its own `backend.js`, to its own pictures,
+  to its own MIDI keyboard.
 
-1. Нужно своё рисование — холст, игра, рисовалка, схема, которой нет среди деталей? (Красивый фон — не повод: его
-   даёт `look`.)
-2. Нужен ввод тоньше поля и кнопок — перетаскивание, клавиши на экране, MIDI-клавиатура?
-3. Нужно движение чаще раза в секунду — анимация, ноты под пальцами?
-4. Нужен звук в пульте?
+## Card or window: four questions
 
-На все «нет» — карточка. Хоть одно «да» — окошко. `check` предупреждает, когда `panel.js` только показывает строки
-и кнопки: это может быть карточкой. Пример окошка-игры — встроенная «Неоновая змейка» (агенту — `docs`, тема
-`game`); её неон — её вид, не правило.
+1. Do you need your own drawing: a canvas, a game, a drawing app, a diagram that is not among the parts? (A nice
+   background is not a reason: `look` gives it.)
+2. Do you need input finer than a field and buttons: dragging, on-screen keys, a MIDI keyboard?
+3. Do you need motion more often than once a second: animation, notes under the fingers?
+4. Do you need sound in the panel?
 
-Детали в наборе нет (воронка, карта, сетка дней за год) — тоже окошко. Своих полей карточки не придумывайте: пульт их
-не нарисует, `check` их назовёт. Скажите человеку, почему окошко, одной фразой: «В карточке нет детали для воронки,
-сделаю окошко». Шлюз записывает, каких деталей просили (событие `kit.missing`), и набор растёт по этим просьбам.
+All "no": a card. Even one "yes": a window. `check` warns when `panel.js` only shows rows and buttons: it could be a
+card. An example of a game window is the built-in “Neon snake” («Неоновая змейка»; for the agent: `docs`, topic
+`game`); its neon is its own look, not a rule.
 
-## Два вида окошка
+The kit has no part for it (a funnel, a map, a grid of days over a year): also a window. Do not invent your own card
+fields: the panel will not draw them, and `check` will name them. Tell the person why it is a window, in one sentence:
+“The card has no part for a funnel, so I'll make a window.” The gateway records which parts were asked for (event
+`kit.missing`), and the kit grows from these requests.
 
-**`window.html`** — страница из своего HTML и CSS в формате MCP Apps. Новые окошки со своей разметкой делайте так.
+## Two kinds of window
 
-- Лежит в корне пакета, объявляется в `contributes.panel.window` (`true` или `{icon, screen, tile, prefersBorder}`):
-  свой экран (`screen`, по умолчанию да) и/или плитка на столе (`tile: {size: "large" | "small", initial}`).
-- Всё внутри страницы: стили и скрипты inline, картинки — `data:` или `duowave_file`. Своей сети у окошка нет: ни
-  `fetch`, ни `<script src>`, ни шрифтов и картинок по ссылке. Данные — только функциями приложения:
-  `await duowave.call("list", {...})`, имя должно быть в `contributes.panel.calls`.
-- Цвета — CSS-переменные, которые даёт пульт (`--color-background-primary`, `--color-text-primary`,
-  `--color-border-primary`, `--font-sans`, `--border-radius-lg` …). Больше — `duowave.call("duowave_theme")`:
-  `{mode, theme, glass, tokens, series}`. Язык пульта — `duowave.context.locale`, языки приложения —
-  `duowave.call("duowave_language")`. Своя картинка пакета:
+**`window.html`**: a page of your own HTML and CSS in the MCP Apps format. Make new windows with their own markup this
+way.
+
+- It lies in the package root and is declared in `contributes.panel.window` (`true` or
+  `{icon, screen, tile, prefersBorder}`): its own screen (`screen`, yes by default) and/or a tile on the desk
+  (`tile: {size: "large" | "small", initial}`).
+- Everything is inside the page: styles and scripts inline, pictures as `data:` or `duowave_file`. The window has no
+  network of its own: no `fetch`, no `<script src>`, no fonts or pictures by link. Data comes only through the app's
+  functions: `await duowave.call("list", {...})`, and the name must be in `contributes.panel.calls`.
+- Colors are CSS variables the panel provides (`--color-background-primary`, `--color-text-primary`,
+  `--color-border-primary`, `--font-sans`, `--border-radius-lg` …). More: `duowave.call("duowave_theme")`:
+  `{mode, theme, glass, tokens, series}`. The panel's language is `duowave.context.locale`, the app's languages are
+  `duowave.call("duowave_language")`. A picture of your own package:
   `img.src = (await duowave.call("duowave_file", { name: "logo.png" })).url`.
-- Помощник `window.duowave` пульт кладёт в страницу сам: `ready`, `context`, `call(name, args)`,
-  `on("context", fn)`, `fullscreen(on)`. Страница со своим классом `App` из ext-apps ставит
-  `window.DUOWAVE_OWN_BRIDGE = true`, и помощник молчит.
-- Высота. Страница по содержимому (список, форма) растёт сама, плитка до 600 точек. Страница во всю рамку
-  (`html, body { height: 100% }`, карта, график на всю площадь) своей высоты не имеет: плитка даёт ей 360 точек, экран
-  640. Человек тянет плитку на столе за угол, и стол её высоту помнит. Такую страницу делайте гибкой: она заполняет то,
-  что ей дали, а длинное прокручивается внутри.
-- Для колонки страница до 512 КБ. Писать в чат окошко пока не может.
+- The panel puts the `window.duowave` helper into the page itself: `ready`, `context`, `call(name, args)`,
+  `on("context", fn)`, `fullscreen(on)`. A page with its own `App` class from ext-apps sets
+  `window.DUOWAVE_OWN_BRIDGE = true`, and the helper stays silent.
+- Height. A page sized by its content (a list, a form) grows by itself, in a tile up to 600 points. A page that fills
+  the whole frame (`html, body { height: 100% }`, a map, a chart over the whole area) has no height of its own: a tile
+  gives it 360 points, a screen 640. The person drags the tile by its corner on the desk, and the desk remembers its
+  height. Make such a page flexible: it fills what it is given, and long content scrolls inside.
+- For the speaker, a page is up to 512 KB. A window cannot write to the chat yet.
 
-Пример — `docs` «examples», `window-tally` («Дела дома»): список с полем и кнопками, `backend.js` с `list`, `add`,
-`done` в `host.kv`.
+Example: `docs` "examples", `window-tally` (“Home chores”, «Дела дома»): a list with a field and buttons, `backend.js`
+with `list`, `add`, `done` in `host.kv`.
 
-**`panel.js`** — для того, что даёт только SDK пульта: детали набора как компоненты, MIDI, `Model3D`, `PianoKeys`,
-медиа, долгие задачи. Его тип — `docs/plugins/panel-sdk.d.ts`, тема `panel`.
+**`panel.js`**: for what only the panel SDK gives: kit parts as components, MIDI, `Model3D`, `PianoKeys`, media, long
+tasks. Its type is `docs/plugins/panel-sdk.d.ts`, topic `panel`.
 
-## Карточка в манифесте
+## A card in the manifest
 
 ```json
 {
@@ -71,19 +79,20 @@
 }
 ```
 
-- `function` — функция `backend.js` из `contributes.panel.calls`: отдаёт карточку.
-- `size` — `small` (по умолчанию) или `large`; `initial` — стоит на столе сразу; `refreshS` — перечитывать раз в
-  столько секунд (не чаще раза в 10 с). Без него карточка перечитывается, когда меняются данные приложения
-  (`host.kv.set`) — поэтому функция карточки ничего не пишет.
-- `icon` — имя значка пульта: `weather`, `music`, `timer`, `list`, `coins`, `globe`, `heart`, `speaker`,
+- `function`: a `backend.js` function from `contributes.panel.calls`; it returns the card.
+- `size`: `small` (default) or `large`; `initial`: on the desk right away; `refreshS`: re-read every that many
+  seconds (not more often than once in 10 s). Without it the card is re-read when the app's data changes
+  (`host.kv.set`), so the card function writes nothing.
+- `icon`: the name of a panel icon: `weather`, `music`, `timer`, `list`, `coins`, `globe`, `heart`, `speaker`,
   `sparkle`, `package`.
-- `plain` — `true`: пульт рисует карточку в теме, без её `look`. Его ставит выбор «Просто, в теме» в «Примерке», а
-  выбор «Нарядно» снимает. Сами его не ставьте: вид выбирает человек.
+- `plain`: `true` means the panel draws the card in the theme, without its `look`. The choice “Plain, in the theme”
+  («Просто, в теме») in “Try-on” («Примерка») sets it, and the choice “Dressy” («Нарядно») clears it. Do not set it
+  yourself: the person chooses the look.
 
-## Ответ функции — карточка
+## The function's answer is a card
 
-Объект из деталей (или `{ "card": { … } }`). Любую деталь можно не давать. Деталь, которой нет в списке ниже,
-пульт не рисует, а `check` называет.
+An object of parts (or `{ "card": { … } }`). Any part may be left out. A part that is not in the list below is not
+drawn by the panel, and `check` names it.
 
 ```js
 export function today() {
@@ -106,36 +115,40 @@ export function done({ id }) { /* … отметить … */ return today(); }
 export function add({ text }) { /* … добавить … */ return today(); }
 ```
 
-- Нажатие зовёт функцию из `contributes.panel.calls` с `with`. Нажимают строку (`tap`), кнопки в её конце
-  (`actions`) и её переключатель (`toggle`), плитку, кнопку, кнопки вещи, запись ленты, выбор и переключатель
-  карточки, а поле отправляет `submit`. У поля функция получает `{ text }`, у выбора — `{ id }`, у переключателя
-  карточки — `{ on }`, у переключателя строки — `{ on, ...with }`, где `on` — новое положение. Ответ-карточка
-  встаёт на место прежней; ответ не карточка — карточка перечитывается. `check` сверяет, что каждая такая функция
-  есть в `calls`.
-- Время в строках и ленте (`time`) — ISO: пульт пишет «14:05» сегодня, «12 нояб.» в другой день.
-- `mark` у строки: `on`, `off`, `warn`, `done`.
-- `say` — своя фраза для голоса и чата; без неё карточку перескажут по её деталям (заголовок, число, подпись,
-  строки, последние значения рядов, доли кольца, первые записи ленты, названия вещей, файл). Что значит график
-  (рост к прошлой неделе), скажет только свой `say`: суммы и проценты в нём — словами, «18420 рублей», «на 6
-  процентов больше».
+- A tap calls a function from `contributes.panel.calls` with `with`. People tap a row (`tap`), the buttons at its end
+  (`actions`) and its switch (`toggle`), a tile, a button, an item's buttons, a feed entry, a card's choice and
+  switch, and a field sends `submit`. For a field the function gets `{ text }`, for a choice `{ id }`, for a card's
+  switch `{ on }`, for a row's switch `{ on, ...with }`, where `on` is the new position. An answer that is a card
+  takes the old card's place; an answer that is not a card makes the card re-read. `check` verifies that each such
+  function is in `calls`.
+- Time in rows and the feed (`time`) is ISO: the panel writes «14:05» for today, «12 нояб.» (Nov 12) for another day.
+- `mark` of a row: `on`, `off`, `warn`, `done`.
+- `say`: your own sentence for voice and chat; without it the card is retold from its parts (title, number, caption,
+  rows, the last values of series, the donut's shares, the first feed entries, item names, the file). What a chart
+  means (growth over last week) only your own `say` can tell: write sums and percents in it with words, «18420
+  рублей» ("18420 rubles"), «на 6 процентов больше» ("6 percent more").
 
-## Вид карточки
+## The card's look
 
-Вид начинается с задачи и с дома, а не со списка видов. Принципы целиком — `docs` «principles», вещи по видам —
-`docs` «recipes/work-panel», «recipes/tracker», «recipes/study», «recipes/home», «recipes/game», «recipes/teacher».
+The look starts from the task and the home, not from a list of looks. The whole principles: `docs` "principles";
+things by kind: `docs` "recipes/work-panel", "recipes/tracker", "recipes/study", "recipes/home", "recipes/game",
+"recipes/teacher".
 
-- Карточка без `look` следует теме пульта: её фону, тексту и акценту, в светлой и в тёмной. Этот вид подходит
-  всегда.
-- `look` красит весь виджет вместе с шапкой: градиент своих цветов, живая сцена пульта за содержимым, своё фото
-  фоном. Сцену рисует пульт — приложение только называет её, кода приложения в пульте нет. Текст, кнопки и текст на
-  кнопках, поля и переключатели на виде свои, одинаковые в любой теме.
-- Дайте карточке нарядный `look`. «Примерка» покажет её дважды, «Просто, в теме» и «Нарядно», и человек выберет
-  одним нажатием (выбор ставит `plain`, выше). Из выборов складывается вкус дома, его строитель получает в задании.
-- Нарядный вид тоже строится от темы: её акцент глубже или светлее, или цвет, который что-то значит в задаче.
-  Украшение — только где оно помогает читать (дождь за прогнозом дождя) или задаёт настроение, которого просит
-  задача. Данные, порядок и нажатия у двух видов одни.
-- Слова человека («строго», «ярко», «как газета») важнее этих правил. «Сделай красивее», «сделай в теме» меняют
-  вид, а не данные и не логику.
+- A card without `look` follows the panel's theme: its background, text and accent, in light and in dark. This look
+  always fits.
+- `look` paints the whole widget together with its header: a gradient of your own colors, a live panel scene behind
+  the content, your own photo as the background. The panel draws the scene: the app only names it, no app code runs
+  in the panel. Text, buttons and the text on buttons, fields and switches on a look are its own, the same in any
+  theme.
+- Give the card a dressy `look`. “Try-on” will show it twice, “Plain, in the theme” and “Dressy”, and the person
+  chooses with one tap (the choice sets `plain`, above). The choices add up to the home's taste, and its builder
+  gets it in the task.
+- A dressy look is also built from the theme: its accent deeper or lighter, or a color that means something in the
+  task. Decoration only where it helps reading (rain behind a rain forecast) or sets a mood the task asks for. Data,
+  order and taps are the same in both looks.
+- The person's words («строго» "strict", «ярко» "bright", «как газета» "like a newspaper") matter more than these
+  rules. «Сделай красивее» ("make it prettier") and «сделай в теме» ("make it in the theme") change the look, not
+  the data and not the logic.
 
 ```js
 return {
@@ -146,48 +159,53 @@ return {
 };
 ```
 
-- `scene` — что движется за карточкой (список ниже, у каждой сцены сказано, что она рисует). Сцена хороша, когда
-  показывает сами данные или настроение задачи; движение тянет взгляд, и стол из движущихся карточек утомляет. Сцена
-  сама стоит, когда виджет вне экрана и при «меньше движения».
-- `colors` — 1–3 цвета `#rrggbb` градиента фона, близкие по яркости; без них — цвета сцены.
-- `picture` — фото фоном: из своей папки `{name}` (`await host.files.download`) или из папки дома `{address}`; пульт
-  затемняет его, чтобы текст читался.
-- `ink` — цвет текста: `light` (белый на цветном) или `dark` для светлого фона; без него пульт берёт его по яркости
-  фона. Текст должен читаться на всех цветах вида: градиент от тёмного к очень светлому или светлый фон под белым
-  текстом — нет; `check` назовёт такой вид, а пульт притушит фон, чтобы текст не пропал.
-- Вид меняется вместе с данными: погода сменилась — сменилась сцена; функция карточки отдаёт его каждый раз.
+- `scene`: what moves behind the card (the list is below; each scene says what it draws). A scene is good when it
+  shows the data itself or the mood of the task; motion pulls the eye, and a desk of moving cards is tiring. The scene
+  stands still when the widget is off screen and with “reduce motion” («меньше движения») on.
+- `colors`: 1–3 `#rrggbb` colors of the background gradient, close in brightness; without them, the scene's colors.
+- `picture`: a background photo, from your own folder `{name}` (`await host.files.download`) or from the home's
+  folder `{address}`; the panel darkens it so the text reads.
+- `ink`: the text color, `light` (white on color) or `dark` for a light background; without it the panel picks it by
+  the background's brightness. Text must read on every color of the look: a gradient from dark to very light, or a
+  light background under white text, will not do; `check` names such a look, and the panel dims the background so
+  the text is not lost.
+- The look changes with the data: the weather changed, so the scene changed; the card function returns it every time.
 
-### Цвета графиков и долей
+### Colors of charts and shares
 
-Цвета рядов, долей, линии и столбиков пульт берёт из темы: из трёх её цветов он делает палитру (Material Color
-Utilities) для светлой и для тёмной, с нужной контрастностью к фону карточки. Первый ряд — в цветах акцента,
-следующие — по порядку, до шести. Карточка цветов не называет. Когда цвет что-то значит, у ряда, доли, линии или
-столбиков есть `tone`: `up` — хорошо (зелёный), `down` — плохо (красный), `flat` — ровно (серый). Хорошо не всегда
-вверх: на две открытые жалобы меньше — это `up` с текстом «−2». Цвет не говорит один: у изменения есть знак и
-стрелка, у строки — слово. На своём `look` ряды остаются читаемыми: пульт сам осветлит или затемнит их.
+The panel takes the colors of series, shares, the line and bars from the theme: from its three colors it makes a
+palette (Material Color Utilities) for light and for dark, with the needed contrast to the card's background. The
+first series is in the accent's colors, the next ones in order, up to six. A card does not name colors. When a color
+means something, a series, a share, a line or bars have `tone`: `up` is good (green), `down` is bad (red), `flat` is
+level (gray). Good is not always up: two fewer open complaints is `up` with the text «−2». Color never speaks alone:
+a change has a sign and an arrow, a row has a word. On your own `look` the series stay readable: the panel lightens
+or darkens them itself.
 
-## Детали
+## Parts
 
-Список деталей с их видом — ниже, его даёт шлюз (`crates/duowave-apps/src/bus/cards.rs`): он один на пульт, телефон
-и чат. Детали нет, а нужна — это окошко, или новая деталь для всех (её добавляют в шлюз и в пульт,
+The list of parts with what each looks like is below, at the end; the gateway gives it
+(`crates/duowave-apps/src/bus/cards.rs`): it is one list for the panel, the phone and the chat. A part is missing
+but needed: that is a window, or a new part for everyone (it is added to the gateway and to the panel,
 `panel/src/cards`).
 
-### `series` — ряды во времени
+### `series`: series over time
 
-`{kind?, unit?, labels?, lines}` или вместо `labels` и `lines` — `tabs`.
+`{kind?, unit?, labels?, lines}`, or `tabs` instead of `labels` and `lines`.
 
-- `kind` — `line` (по умолчанию), `bars` или `stacked` (столбики стопкой: части целого во времени), один на все
-  вкладки.
-- `unit` — до 12 знаков, пульт пишет его после значения под пальцем: «₽», «ч», «шт.».
-- `labels` — подписи под осью, каждая до 20 знаков.
-- `lines` — 1–4 ряда `{name, points, previous?, tone?}`: имя до 40 знаков, `points` — числа, до 200 у `line` и до
-  60 у `bars` и `stacked`. `previous` — прошлый период: у линии пунктир того же цвета, у столбиков бледный столбик
-  позади; у `stacked` прошлого периода нет.
-- `tabs` — 2–3 вкладки `{name, labels?, lines}` над графиком: имя до 20 знаков, подписи у каждой свои, поэтому
-  `labels` рядом с `tabs` не ставят. Вкладка — тот же вопрос за другой срок или в другом разрезе.
+- `kind`: `line` (default), `bars` or `stacked` (stacked bars: parts of a whole over time), one for all tabs.
+- `unit`: up to 12 characters; the panel writes it after the value under the finger: «₽», «ч» (hours), «шт.»
+  (pieces).
+- `labels`: captions under the axis, each up to 20 characters.
+- `lines`: 1–4 series `{name, points, previous?, tone?}`: a name up to 40 characters; `points` are numbers, up to
+  200 for `line` and up to 60 for `bars` and `stacked`. `previous` is the previous period: for a line, a dashed line
+  of the same color; for bars, a pale bar behind; `stacked` has no previous period.
+- `tabs`: 2–3 tabs `{name, labels?, lines}` above the chart: a name up to 20 characters; each tab has its own
+  captions, so `labels` is not set next to `tabs`. A tab is the same question over another period or in another
+  breakdown.
 
-Под пальцем — подпись и значение каждого ряда с единицей, и прошлого периода. Легенда с именами рядов появляется,
-когда рядов два и больше или есть прошлый период. Голосом без `say` — последнее значение каждого ряда первой вкладки.
+Under the finger: the caption and the value of each series with its unit, and of the previous period. A legend with
+the series names appears when there are two or more series or there is a previous period. By voice without `say`:
+the last value of each series of the first tab.
 
 ```json
 { "series": { "kind": "bars", "unit": "₽", "tabs": [
@@ -200,24 +218,25 @@ Utilities) для светлой и для тёмной, с нужной кон�
 ] } }
 ```
 
-### `donut` — кольцо долей
+### `donut`: a ring of shares
 
-`{parts, value?, text?}`. `parts` — 1–6 долей `{label, value, tone?}`: подпись до 40 знаков, значение — число от 0,
-проценты пульт считает сам. `value` — до 20 знаков крупно в середине, `text` — до 40 под ним. Рядом легенда
-«подпись · процент», как у `shares`. Долей больше шести — лучше строки по размеру. Голосом без `say` — доли в
-процентах.
+`{parts, value?, text?}`. `parts`: 1–6 shares `{label, value, tone?}`: a caption up to 40 characters, the value is a
+number from 0; the panel computes the percents itself. `value`: up to 20 characters, big in the middle; `text`: up to
+40, under it. Beside it, a legend «caption · percent», as in `shares`. More than six shares: rows by size are better.
+By voice without `say`: the shares in percents.
 
 ```json
 { "donut": { "parts": [{ "label": "Сайт", "value": 62110 }, { "label": "Маркетплейсы", "value": 35660 },
   { "label": "Опт", "value": 17250 }], "value": "54 %", "text": "Сайт" } }
 ```
 
-### `feed` — лента: кто, что, когда
+### `feed`: a feed of who, what, when
 
-До 20 записей `{who, text, time?, picture?, count?, tap?, with?}`: `who` — до 60 знаков, `text` — до 300, `time` —
-ISO или слова (до 40), `picture` — `{name}` своей папки или `{address: files/…}`, маленькая справа, `count` — целое
-от 0, небольшое число рядом (ответы, фото). С `tap` запись становится кнопкой. Пульт рисует круг с первой буквой
-`who` (цвет из палитры по имени), имя, время и текст. Новое — первым. Голосом без `say` — первые записи: кто и что.
+Up to 20 entries `{who, text, time?, picture?, count?, tap?, with?}`: `who` up to 60 characters, `text` up to 300,
+`time` ISO or words (up to 40), `picture` a `{name}` from your own folder or `{address: files/…}`, small on the right,
+`count` an integer from 0, a small number beside it (replies, photos). With `tap` the entry becomes a button. The
+panel draws a circle with the first letter of `who` (its color from the palette by the name), the name, the time and
+the text. Newest first. By voice without `say`: the first entries, who and what.
 
 ```json
 { "feed": [
@@ -226,17 +245,17 @@ ISO или слова (до 40), `picture` — `{name}` своей папки и
 ] }
 ```
 
-### `rows` — строки
+### `rows`: rows
 
-`[{text, value?, time?, delta?, mark?, who?, actions?, toggle?, tap?, with?}]`, до 50, текст до 200 знаков.
+`[{text, value?, time?, delta?, mark?, who?, actions?, toggle?, tap?, with?}]`, up to 50, text up to 200 characters.
 
-- `who` — до 60 знаков: круг с первой буквой в начале строки (кто просит, чья очередь).
-- `actions` — до 2 кнопок в конце строки `{text, tap, with?, tone?}`, слова до 24 знаков: `tone: "main"` —
-  залитая, `"danger"` — красная, без `tone` — простая.
-- `toggle` — переключатель в конце строки `{on, tap, with?}`: для того, что остаётся включённым (правило,
-  напоминание). Нажатие зовёт `tap` с `{ on, ...with }`.
-- У строки или `actions`, или `toggle`. Свой `tap` у строки остаётся: тогда текст — кнопка строки, а кнопки или
-  переключатель — рядом, отдельно.
+- `who`: up to 60 characters; a circle with the first letter at the start of the row (who asks, whose turn it is).
+- `actions`: up to 2 buttons at the end of the row `{text, tap, with?, tone?}`, words up to 24 characters:
+  `tone: "main"` is filled, `"danger"` is red, without `tone` it is plain.
+- `toggle`: a switch at the end of the row `{on, tap, with?}`, for something that stays on (a rule, a reminder). A
+  tap calls `tap` with `{ on, ...with }`.
+- A row has either `actions` or `toggle`. The row's own `tap` stays: then the text is the row's button, and the
+  buttons or the switch are beside it, separate.
 
 ```json
 { "rows": [
@@ -248,43 +267,51 @@ ISO или слова (до 40), `picture` — `{name}` своей папки и
 ] }
 ```
 
-### `line` и `bars` — линия и столбики
+### `line` and `bars`: a line and bars
 
-`line`: `{points, area?, tone?}`, до 200 точек; `bars`: `{points, labels?, tone?}`, до 60. Без `tone` — цвет
-первого ряда палитры темы, `tone` — только когда цвет что-то значит. Маленькая линия под числом обходится без осей.
+`line`: `{points, area?, tone?}`, up to 200 points; `bars`: `{points, labels?, tone?}`, up to 60. Without `tone`, the
+color of the theme palette's first series; `tone` only when the color means something. A small line under a number
+does without axes.
 
 ```json
 { "big": "18 420 ₽", "delta": { "text": "+6 %", "tone": "up" }, "cap": "к тому же дню прошлой недели",
   "line": { "points": [17380, 15200, 13800, 16900, 17400, 16100, 17200, 18420] } }
 ```
 
-### `model3d` — 3D-модель, которую крутят
+### `model3d`: a 3D model people turn
 
-`{name}` — файл `.glb` своей папки (`models/stand/model.glb`) или `{address: files/….glb}` — из папки дома по связи;
-`poster?: {name}` — картинка, пока модель грузится и где 3D не рисуется; `caption?` — подпись. Пульт рисует модель
-своим общим 3D-просмотром (`panel/src/media/model3d.tsx`, three.js отдельным куском, только когда модель на экране):
-крутить пальцем или мышью, приближать, сама медленно поворачивается, пока не тронули; «⤢» — во весь экран пульта.
-Только glTF binary (`.glb`, его пишет любая 3D-программа), до 20 МБ. Шлюз старше этой детали её не
-нарисует — приложение со своей программой узнаёт детали шлюза из окружения (`DUOWAVE_CARD_PARTS`) и там, где
-`model3d` нет, шлёт вместо неё `picture` с той же картинкой. Пример — «3D-модели» (`docs/plans/models-3d.md`).
+`{name}`: a `.glb` file from your own folder (`models/stand/model.glb`), or `{address: files/….glb}` from the home's
+folder through the app's connection to it; `poster?: {name}`: a picture shown while the model loads and where 3D is
+not drawn; `caption?`: a caption. The panel draws the model with its shared 3D viewer
+(`panel/src/media/model3d.tsx`, three.js as a separate chunk, loaded only when the model is on screen): turn it with
+a finger or a mouse, zoom in; it slowly turns by itself until touched; «⤢» opens it full screen in the panel. Only
+glTF binary (`.glb`, any 3D program writes it), up to 20 MB. A gateway older than this part will not draw it: an app
+with its own program learns the gateway's parts from the environment (`DUOWAVE_CARD_PARTS`) and, where there is no
+`model3d`, sends `picture` with the same picture instead. Example: “3D models” («3D-модели»,
+`docs/plans/models-3d.md`).
 
 ```json
 { "model3d": { "name": "models/stand/model.glb", "poster": { "name": "models/stand/views.png" },
   "caption": "Подставка, 80 × 100 × 120 мм" } }
 ```
 
-### `items` — вещи строками: фильмы, товары, билеты
+### `items`: things as rows (films, goods, tickets)
 
-`[{title, sub?, value?, picture?, link?, progress?, button? или buttons?}]`, до 10. Каждая вещь — строка: слева
-маленькая картинка (`picture` — `{name}` своей папки или `{address: files/…}` из папки дома), название (`title`, до
-120 знаков), под ним строка (`sub`, до 200) и сайт ссылки, справа значение (`value`, до 40: цена, оценка, время) и
-кнопка (`button: {text, tap, with?}`: слова до 40 знаков, функция из `contributes.panel.calls` и что ей передать).
-`buttons` — до двух таких кнопок вместо одной `button`, у вещи что-то одно. `progress` — число от 0 до 1, тонкая
-полоска под названием: сколько готово. Ссылка (`link`) — только `https://`, до 2000 знаков: под названием пульт
-пишет её сайт («kinopoisk.ru») и открывает её в браузере человека. Голосом вещи называют по названиям: «Фильмы на
-вечер: «Тихий берег», «Звёздный почтальон» и «Последний рейс»» — до пяти, дальше «и ещё 3»; «Мозгу», который
-отвечает по карточке, достаются до десяти, с их строками, значениями, готовностью и ссылками. `check` называет
-каждую неверную вещь одной строкой: `items[2].link: только https://`.
+`[{title, sub?, value?, picture?, link?, progress?, picked?, button? or buttons?}]`, up to 10. Each item is a row: on the left
+a small picture (`picture`: a `{name}` from your own folder or `{address: files/…}` from the home's folder), the name
+(`title`, up to 120 characters), under it a line (`sub`, up to 200) and the link's site; on the right a value
+(`value`, up to 40: a price, a rating, a time) and a button (`button: {text, tap, with?}`: words up to 40 characters,
+a function from `contributes.panel.calls` and what to pass to it). `buttons`: up to two such buttons instead of one
+`button`; an item has only one of the two. `progress`: a number from 0 to 1, a thin bar under the name: how much is
+done. A link (`link`) is `https://` only, up to 2000 characters: under the name the panel writes its site
+(«kinopoisk.ru») and opens it in the person's browser. By voice, items are named by their titles: «Фильмы на вечер:
+«Тихий берег», «Звёздный почтальон» и «Последний рейс»» ("Films for tonight: …"), up to five, then «и ещё 3» ("and 3
+more"); the “Brain” («Мозг»), which answers questions about the card, gets up to ten, with their lines, values,
+progress and links. `check` names each wrong item in one line: `items[2].link: только https://`.
+
+`picked: true` marks the one thing taken of the list, as one of three flights: at most one item has it. The panel rings
+it and writes «выбрано» ("picked"); a question's peek shows it first. By voice the picked thing is said alone:
+«Выбрано: TAP, 07:10, 424 €» ("Picked: …").
 
 ```json
 { "items": [
@@ -303,28 +330,51 @@ ISO или слова (до 40), `picture` — `{name}` своей папки и
 ] }
 ```
 
-### `file` — файл, который открывают и сохраняют
+### `table`: a table to compare
 
-`{address, title?, size?}`: `address` — файл из папок дома (`files/home/…`, `files/project/…`), не из папки
-приложения и не из личной; `title` — своё название (до 200 знаков); `size` — размер в байтах. Пульт рисует файл, как
-файл в чате: картинку (JPEG, PNG, WebP, GIF) — маленькой, другой файл — листом с его видом («PDF», «таблица»,
-«документ», «текст»), именем и размером. Под ним две кнопки:
+`{head, rows, picked?}`: `head` is up to 6 column heads, `rows` up to 12 rows of as many cells, a cell is text up to
+60 characters, and `picked` is the index of the row taken, from zero. The first column names the row. The panel draws
+the table at the card's width; narrow, it scrolls sideways and the first column stays. The picked row is ringed with
+«выбрано» ("picked"). Inside an answer a table does not fit: the whole card stands under the answer. In a question's
+peek and by voice the picked row is said with its heads, «Выбрано: Eufy X8: шум 55 дБ, цена 389 $» ("Picked: …"); with
+none picked, the voice names the rows by their first cell. `check` says what is wrong:
+`table.picked: номер строки с нуля, меньше 3`.
 
-- «Открыть» — компьютер открывает файл своей программой. Только с этого компьютера и только документы и картинки
-  (PDF, CSV, XLSX, DOCX, TXT, MD, JPEG, PNG, WebP, GIF): то, что запускается, из карточки не открывается никогда. С
-  телефона картинку покажет просмотрщик пульта.
-- «Сохранить в «Документы»» — копия в папку дома «Документы»; имя занято — «отчёт (2).pdf».
+```json
+{ "table": {
+  "head": ["Модель", "Шум", "Цена"],
+  "rows": [["Eufy X8", "55 дБ", "389 $"], ["Roborock S8", "67 дБ", "499 $"], ["Dreame L10", "62 дБ", "349 $"]],
+  "picked": 0
+} }
+```
 
-Файла уже нет — карточка так и пишет. Голосом: «Файл «Отчёт за ноябрь»».
+### `file`: a file people open and save
+
+`{address, title?, size?}`: `address` is a file from the home's folders (`files/home/…`, `files/project/…`), not from
+the app's folder and not from a personal one; `title`: your own name for it (up to 200 characters); `size`: the size
+in bytes. The panel draws the file like a file in the chat: a picture (JPEG, PNG, WebP, GIF) small, any other file as
+a sheet with its kind ("PDF", "spreadsheet", "document", "text"), name and size. Under it, two buttons:
+
+- “Open” («Открыть»): the computer opens the file with its own program. Only from this computer, and only documents
+  and pictures (PDF, CSV, XLSX, DOCX, TXT, MD, JPEG, PNG, WebP, GIF): anything that runs never opens from a card. On a
+  phone, the panel's viewer shows a picture.
+- “Save to “Documents”” («Сохранить в «Документы»»): a copy into the home's “Documents” folder; if the name is taken,
+  «отчёт (2).pdf» ("report (2).pdf").
+
+If the file is gone, the card says so. By voice: «Файл «Отчёт за ноябрь»» ("File “November report”").
 
 ```json
 { "file": { "address": "files/home/Documents/отчёт.pdf", "title": "Отчёт за ноябрь", "size": 48213 } }
 ```
 
-## Детали в окошке
+## Parts in a window
 
-Окошко рисует те же детали компонентами SDK пульта (docs/plugins/panel-sdk.d.ts, агенту — `docs` «panel»): `Parts`
-— целую карточку из любых деталей, а `Series`, `Donut`, `Rows` и `Feed` — одну деталь под её именем. Нажатие кнопки,
-строки, переключателя или записи ленты зовёт `onTap(функция, что передать)`; без `onTap` детали только показывают.
-Рисуют они в цветах темы, светлой и тёмной, без `look`. Так окошко в одном стиле со столом, а своё HTML и CSS нужно
-только для того, чего в наборе нет.
+A window draws the same parts with the panel SDK's components (docs/plugins/panel-sdk.d.ts; for the agent: `docs`
+"panel"): `Parts` draws a whole card from any parts, and `Series`, `Donut`, `Rows` and `Feed` each draw one part
+under its name. A tap on a button, a row, a switch or a feed entry calls `onTap(function, what to pass)`; without
+`onTap` the parts only show. They draw in the theme's colors, light and dark, without `look`. So a window keeps one
+style with the desk, and your own HTML and CSS are needed only for what the kit does not have.
+
+## All parts
+
+When the gateway gives this guide (`docs` "cards"), its list of parts follows here, each with what it draws:

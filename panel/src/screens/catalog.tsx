@@ -47,6 +47,9 @@ export const KIND_TITLES: Record<PackageKind, string> = {
     get recipes() {
         return tr.catalog.kindRecipes;
     },
+    get skill() {
+        return tr.catalog.kindSkill;
+    },
 };
 
 /** Работает только на колонке: в `runs` нет компьютера (AirPlay). Без `runs` — не знаем, считаем как раньше. */

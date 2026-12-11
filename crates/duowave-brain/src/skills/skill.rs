@@ -2,6 +2,7 @@
 //! implementations of a capability has.
 
 use std::path::PathBuf;
+use std::sync::{Arc, OnceLock};
 
 use chrono::{DateTime, Utc};
 use futures::future::BoxFuture;
@@ -93,6 +94,29 @@ pub struct Outcome {
     /// Not ours after all — «Своя музыка» with nothing in it: the request goes on to Yandex when it is up; without it
     /// the speech here is said (docs/plans/speaker-alone.md, stage 2).
     pub to_yandex: bool,
+    /// A card of the kit's parts for the chat, under the request's answer (docs/architecture/cards.md, «The sources
+    /// and their doors»): the weather, a station's timer, the alarms. Whoever carries out the outcome hands it on
+    /// with [`show_card`]; a model's own `show_card` takes its place.
+    pub card: Option<Value>,
+}
+
+/// Where a skill's card goes: the chat sets it (talk/chat.rs) and keeps the card for the line under the answer of the
+/// request that runs on the device now.
+pub type CardSink = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+static CARDS: OnceLock<CardSink> = OnceLock::new();
+
+/// The chat takes skills' cards from now on.
+pub fn set_card_sink(sink: CardSink) {
+    let _ = CARDS.set(sink);
+}
+
+/// A skill's card, for the line under the answer of the request now on this device. Checked by the kit's rules first
+/// (`crate::cards`, by the chat); none, or no chat: nothing.
+pub fn show_card(device: &str, card: Option<Value>) {
+    if let (Some(card), Some(sink)) = (card, CARDS.get()) {
+        sink(device, card);
+    }
 }
 
 impl Outcome {
@@ -133,6 +157,7 @@ impl std::fmt::Debug for Outcome {
             .field("continuation", &self.continuation)
             .field("record_audio", &self.record_audio)
             .field("done", &self.done)
+            .field("card", &self.card)
             .field("on_spoken", &self.on_spoken.as_ref().map(|_| "…"))
             .finish()
     }

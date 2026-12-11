@@ -10,7 +10,7 @@
     {"id": "games", "line": "Alice's games", "tools": ["start_game"]},
     {"id": "yandex", "line": "Yandex skills and the person's Yandex account", "tools": ["yandex_skill", "yandex_account"]},
     {"id": "memory", "line": "remember or forget something about the person", "tools": ["remember", "forget"]},
-    {"id": "works", "line": "make or change a widget, a game or an app, give a task to a connected agent, and how it goes", "tools": ["work_start", "work_add", "work_do", "app_card"]},
+    {"id": "works", "line": "make or change a widget, a game or an app, give a task to a connected agent, and how it goes", "tools": ["work_start", "work_add", "work_do", "work_open", "app_card"]},
     {"id": "screen", "line": "the computer's windows: list, close, keep, pause, resume", "tools": ["screen_windows", "screen_close", "screen_keep", "screen_pause", "screen_resume"]},
     {"id": "devices", "line": "the home's devices and computers", "tools": ["home_devices", "home_device_use", "home_device_place", "wake_computer"]},
     {"id": "volume", "line": "the speaker's volume", "tools": ["set_volume"], "hands": true},

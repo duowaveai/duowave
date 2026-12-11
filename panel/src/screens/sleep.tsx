@@ -21,8 +21,9 @@ import {
     SleepRun,
     SleepRunDetail,
     SleepView,
+    type SenseNightState,
 } from '../api';
-import { formatDate, tr } from '../i18n';
+import { formatDate, language, tr } from '../i18n';
 import { KClock, KClose, KEdit, KFile, KLink, KMemory, KSparkle, KUser } from '../kit/icons';
 import { Button, Chip, Note, Row, RowGroup, Section, SkeletonRows, Tile, Toggle } from '../kit/parts';
 import { TimeField } from '../kit/time-field';
@@ -32,6 +33,7 @@ import { ask } from '../ui/confirm';
 import { Sheet } from '../ui/sheet';
 import { clockOwner } from '../words';
 import { KHome, KMoon, KUndo } from './char-icons';
+import { thresholdMove } from './set/sense-words';
 import '../kit/areas/set-char.css';
 
 /** «2026-11-13» → «13 ноября». */
@@ -312,9 +314,20 @@ function NightWindow({ id, onClose }: { id: string; onClose: () => void }) {
               : lesson.review === 'rejected'
                 ? t.lessonRejected
                 : t.lessonWaits;
-    const live = [...changes, ...(lessonsNight?.changes ?? [])].some((change) => !change.undoneAt);
+    // «Чутьё учится»: what the night found, as it stands now — kept, or how it went; accepted or removed in «Настройки →
+    // Чутьё».
+    const senseItems = run.details.sense_lessons?.items ?? [];
+    const senseKept = (state: SenseNightState) => state === 'proposed' || state === 'applied';
+    // What each part left that the rollback takes back; the confirmation names those parts by their reports' titles.
+    const left: Record<string, boolean> = {
+        reflection: changes.some((change) => !change.undoneAt),
+        work_lessons: (lessonsNight?.changes ?? []).some((change) => !change.undoneAt),
+        sense_lessons: senseItems.some((item) => senseKept(item.state)),
+    };
+    const live = Object.values(left).some(Boolean);
     const rollBack = async () => {
-        if (await ask({ title: t.rollbackTitle, text: t.rollbackText, ok: t.rollbackOk })) act(() => api.rollBackSleepRun(run.id));
+        const parts = run.parts.filter((report) => left[report.part]).map((report) => report.title);
+        if (await ask({ title: t.rollbackTitle, text: t.rollbackText(parts), ok: t.rollbackOk })) act(() => api.rollBackSleepRun(run.id));
     };
     const undoButton = (change: MemoryChange | undefined) =>
         !change ? undefined : change.undoneAt ? (
@@ -472,6 +485,31 @@ function NightWindow({ id, onClose }: { id: string; onClose: () => void }) {
                     <p class="k-small k-set-char-hint">{t.lessonsAbout}</p>
                 </Section>
             )}
+            {senseItems.length > 0 && (
+                <Section title={t.senseGroup(senseItems.length)}>
+                    <RowGroup>
+                        {senseItems.map((item) => (
+                            <Row
+                                key={item.id}
+                                icon={
+                                    <Tile>
+                                        <KSparkle size={16} />
+                                    </Tile>
+                                }
+                                title={
+                                    <span class={senseKept(item.state) ? undefined : 'k-set-char-closed'}>
+                                        {item.what === 'threshold'
+                                            ? thresholdMove(item.key ?? '', item.from ?? 0, item.to ?? 0, tr.sense, language())
+                                            : t.quote(item.said ?? '')}
+                                    </span>
+                                }
+                                sub={[item.part === 'window' ? t.senseWindow : null, t.senseStates[item.state]].filter(Boolean).join(' · ')}
+                            />
+                        ))}
+                    </RowGroup>
+                    <p class="k-small k-set-char-hint">{t.senseAbout}</p>
+                </Section>
+            )}
             {(order.length > 0 || notes.length > 0 || goneNotes.length > 0) && <p class="k-small k-set-char-hint">{t.nextStep}</p>}
         </Sheet>
     );
@@ -621,6 +659,8 @@ export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
     const whyNot = sleep?.whyNot && sleep.whyNot === reflection?.waiting ? waitingHere : sleep?.whyNot;
     // «Уроки работ»: a part of its own, only where the gateway has it (a computer with work folders).
     const workLessons = sleep?.parts.find((part) => part.id === 'work_lessons');
+    // «Чутьё учится»: its own switch too (docs/plans/agent-first-decisions.md, stage 7); an older gateway has no such part.
+    const senseLessons = sleep?.parts.find((part) => part.id === 'sense_lessons');
     return (
         <>
             <Section title={t.settingsTitle} group>
@@ -703,6 +743,22 @@ export function SleepSettings({ onNight }: { onNight: (id: string) => void }) {
                                 label={t.workLessons}
                                 disabled={!manage || busy}
                                 onChange={(on) => act(() => api.setSleepPart(workLessons.id, on))}
+                            />
+                        }
+                    />
+                )}
+                {senseLessons && (
+                    <Row
+                        title={t.senseLessons}
+                        sub={[t.senseLessonsAbout, t.senseLessonsDefault, senseLessons.idle && senseLessons.enabled ? senseLessons.idle : null]
+                            .filter(Boolean)
+                            .join(' ')}
+                        end={
+                            <Toggle
+                                checked={senseLessons.enabled}
+                                label={t.senseLessons}
+                                disabled={!manage || busy}
+                                onChange={(on) => act(() => api.setSleepPart(senseLessons.id, on))}
                             />
                         }
                     />

@@ -2,8 +2,9 @@
 // bar, the dock with the microphone, the conversation line, the settings frame and the side panel. Drawn as on the
 // boards `Main`, `Settings`, `PcFace` and `PcDesk`.
 
-import type { ComponentChildren, JSX } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren, JSX, VNode } from 'preact';
+import { createPortal } from 'preact/compat';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { tr } from '../i18n';
 import { Overlay, useDialogFocus } from '../ui/sheet';
@@ -33,7 +34,8 @@ export function Mark({ size = 44, live, listening, title }: { size?: number; liv
 
 /**
  * The character on top: face, name, and a pill that says how many things wait for the person and how many run. A tap
- * opens the character's panel.
+ * on the face opens the character's panel. With `onLine` the pill is a button of its own (docs/plans/landing-chat-tasks.md,
+ * §9): one work going says its `step` with a turning mark, and a tap goes to the work's row or the waiting sheet.
  */
 export function Face({
     name,
@@ -44,6 +46,8 @@ export function Face({
     onClick,
     calm,
     icon,
+    step,
+    onLine,
 }: {
     name: string;
     waiting: number;
@@ -55,51 +59,125 @@ export function Face({
     calm?: string;
     /** The character's own mark in place of DiVi's (face/mark.tsx). */
     icon?: ComponentChildren;
+    /** The step of the one work that goes, cut already: shown while nothing waits and one work runs. */
+    step?: string;
+    /** A tap on the pill: to the work's row or to the sheet that waits. */
+    onLine?: () => void;
 }) {
     const t = tr.kit;
     const said = t.faceLabel(name, waiting, running);
     const busy = waiting > 0 || running > 0;
+    const stepShown = !!step && waiting === 0 && running === 1;
+    const words = busy ? (
+        stepShown ? (
+            <>
+                <span class="k-face-turn" aria-hidden="true" />
+                <span class="k-face-step">{step}</span>
+            </>
+        ) : (
+            <>
+                {waiting > 0 && (
+                    <>
+                        <Badge count={waiting} />
+                        <span class="k-face-wait">{t.waitingWord(waiting)}</span>
+                    </>
+                )}
+                {waiting > 0 && running > 0 && <span class="k-face-sep" />}
+                {running > 0 && <span class="k-face-run">{t.runningWords(running)}</span>}
+            </>
+        )
+    ) : null;
+    const pill =
+        busy && onLine ? (
+            <button type="button" class="k-face-line is-button" aria-label={stepShown ? t.stepGo(step!) : t.waitingGo(waiting)} onClick={onLine}>
+                {words}
+            </button>
+        ) : busy ? (
+            // A tap on the pill without its own way opens the panel, as the face does; the face's button says it all.
+            <span class="k-face-line" aria-hidden="true" onClick={onClick}>
+                {words}
+            </span>
+        ) : calm ? (
+            <span class="k-face-line is-calm" aria-hidden="true" onClick={onClick}>
+                {calm}
+            </span>
+        ) : (
+            // Nothing to say: the pill's place stays empty, so the mark and the name do not jump when it comes.
+            <span class="k-face-line is-empty" aria-hidden="true" />
+        );
     return (
-        <button type="button" class="k-face" aria-label={said} aria-expanded={open ?? false} onClick={onClick}>
-            {icon ?? <Mark size={32} live listening={listening} />}
-            <span class="k-face-name">{name}</span>
-            {busy ? (
-                <span class="k-face-line" aria-hidden="true">
-                    {waiting > 0 && (
-                        <>
-                            <Badge count={waiting} />
-                            <span class="k-face-wait">{t.waitingWord(waiting)}</span>
-                        </>
-                    )}
-                    {waiting > 0 && running > 0 && <span class="k-face-sep" />}
-                    {running > 0 && <span class="k-face-run">{t.runningWords(running)}</span>}
-                </span>
-            ) : calm ? (
-                <span class="k-face-line is-calm" aria-hidden="true">
-                    {calm}
-                </span>
-            ) : (
-                // Nothing to say: the pill's place stays empty, so the mark and the name do not jump when it comes.
-                <span class="k-face-line is-empty" aria-hidden="true" />
-            )}
-        </button>
+        <span class="k-face-wrap">
+            <button type="button" class="k-face" aria-label={said} aria-expanded={open ?? false} onClick={onClick}>
+                {icon ?? <Mark size={32} live listening={listening} />}
+                <span class="k-face-name">{name}</span>
+            </button>
+            {pill}
+        </span>
     );
 }
 
-/** Top bar: the place on the left (its name or a switch), the face in the centre, search and account on the right. */
-export function TopBar({ start, center, end }: { start?: ComponentChildren; center?: ComponentChildren; end?: ComponentChildren }) {
+// The left of the top bar may be lent to a page (docs/plans/projects-board-look.md, «The head»): an open project's
+// name and its small buttons stand there in place of the place's name, and the talk under it gains the head's room
+// (owner 11.12, variant Б). One shell lends its bar; a page takes it with `OnTopBar` while it is shown.
+const lent = { place: null as HTMLElement | null, takers: 0, seen: new Set<() => void>() };
+
+function tellLent() {
+    for (const told of lent.seen) told();
+}
+
+/** The shell's bar gives its left's place; one function for good, so a new render does not give it again. */
+function placeLent(element: HTMLDivElement | null) {
+    if (lent.place === element) return;
+    lent.place = element;
+    tellLent();
+}
+
+function useLent() {
+    const [, tick] = useState(0);
+    useEffect(() => {
+        const told = () => tick((n) => n + 1);
+        lent.seen.add(told);
+        return () => void lent.seen.delete(told);
+    }, []);
+    return lent;
+}
+
+/** A page's own head in the top bar's left, in place of the place's name; on a phone the bar has no room for it. */
+export function OnTopBar({ children }: { children: ComponentChildren }) {
+    const { place } = useLent();
+    useLayoutEffect(() => {
+        lent.takers += 1;
+        tellLent();
+        return () => {
+            lent.takers -= 1;
+            tellLent();
+        };
+    }, []);
+    return place ? createPortal(children as VNode, place) : null;
+}
+
+/**
+ * Top bar: the place on the left (its name or a switch), the face in the centre, search and account on the right.
+ * `lend`: the shell's own bar, whose left a page may take (`OnTopBar`).
+ */
+export function TopBar({ start, center, end, lend }: { start?: ComponentChildren; center?: ComponentChildren; end?: ComponentChildren; lend?: boolean }) {
+    const { takers } = useLent();
     return (
         <header class="k-top">
-            <div class="k-top-start">{start}</div>
+            <div class={`k-top-start${lend && takers > 0 ? ' is-lent' : ''}`}>
+                {start}
+                {lend && <div class="k-top-lent" ref={placeLent} />}
+            </div>
             <div class="k-top-mid">{center}</div>
             <div class="k-top-end">{end}</div>
         </header>
     );
 }
 
-/** The name of the place on the left of the top bar. */
+/** The name of the place on the left of the top bar; it gives way while a page's head stands there. */
 export function TopTitle({ children }: { children: ComponentChildren }) {
-    return <h1 class="k-top-title">{children}</h1>;
+    const { takers } = useLent();
+    return takers > 0 ? null : <h1 class="k-top-title">{children}</h1>;
 }
 
 export interface DockItem {
@@ -174,13 +252,21 @@ export function Dock({ items, mic, hint, label }: { items: DockItem[]; mic: Dock
     );
 }
 
-/** The conversation line: «Напишите или скажите…» above the dock in the chat and in a project. */
+/** One line of words in the pill is 52 tall (6 + 40 + 6): taller, and the words wrapped. */
+const PILL_ONE_LINE = 60;
+
+/**
+ * The conversation line: «Напишите или скажите…» above the dock in the chat and in a project. `pill` (the chat's line,
+ * docs/plans/landing-chat-tasks.md, §8) is a capsule while the words fit one line and takes the dock's corners once
+ * they wrap.
+ */
 export function Line({
     children,
     label,
     files,
     chips,
     onDropFiles,
+    shape,
 }: {
     children: ComponentChildren;
     label: string;
@@ -190,8 +276,18 @@ export function Line({
     chips?: ComponentChildren;
     /** Files dropped on the line's area in a browser; the desktop app's window gives them to the gateway instead. */
     onDropFiles?: (files: File[]) => void;
+    shape?: 'pill';
 }) {
     const [over, setOver] = useState(false);
+    const [tall, setTall] = useState(false);
+    const box = useRef<HTMLDivElement>(null);
+    useLayoutEffect(() => {
+        const node = box.current;
+        if (shape !== 'pill' || !node || typeof ResizeObserver === 'undefined') return;
+        const watch = new ResizeObserver(() => setTall(node.offsetHeight > PILL_ONE_LINE));
+        watch.observe(node);
+        return () => watch.disconnect();
+    }, [shape]);
     const carries = (event: DragEvent) => !!onDropFiles && !!event.dataTransfer && [...event.dataTransfer.types].includes('Files');
     return (
         <div
@@ -213,7 +309,7 @@ export function Line({
             }}
         >
             {chips && <div class="k-line-chips">{chips}</div>}
-            <div class="k-line" role="group" aria-label={label}>
+            <div ref={box} class={`k-line${shape === 'pill' ? ' is-pill' : ''}${tall ? ' is-tall' : ''}`} role="group" aria-label={label}>
                 {children}
             </div>
             {files && <div class="k-line-files">{files}</div>}
@@ -282,6 +378,8 @@ export interface FrameNavEntry {
     /** A caption above this entry starts a new group: «Агент», «Дом», «Система». */
     group?: string;
     end?: ComponentChildren;
+    /** What `end` says, for the entry's name: «новая версия» of a dot. */
+    said?: string;
 }
 
 /**
@@ -307,6 +405,9 @@ export function FrameNav({ entries, current, onPick, label }: { entries: FrameNa
                                     key={entry.id}
                                     type="button"
                                     class="k-nav-item"
+                                    // Its name is its page's title, said whole (the hand check of 11.12: read_page saw
+                                    // the settings' list as bare buttons).
+                                    aria-label={entry.said ? `${entry.title}, ${entry.said}` : entry.title}
                                     aria-current={entry.id === current ? 'page' : undefined}
                                     onClick={() => onPick(entry.id)}
                                 >

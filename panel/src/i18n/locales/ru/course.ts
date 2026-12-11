@@ -1,11 +1,11 @@
-// Тексты: screens/work-course.tsx, «Что было» работы и запроса (docs/plans/course-and-lessons.md).
+// Тексты: screens/work-course.tsx, «Шаги» работы и запроса (docs/plans/course-and-lessons.md, docs/plans/landing-chat-tasks.md).
 import { plural } from '../../format';
 
 const steps = (n: number) => plural(n, { one: 'шаг', few: 'шага', many: 'шагов', other: 'шага' });
 
 export default {
-    title: 'Что было',
-    titleRequest: 'Что было дальше',
+    title: 'Шаги',
+    titleRequest: 'Все шаги',
     reading: 'Читаю ход…',
     empty: 'Пока ничего не записано.',
     old: 'Работа началась до журнала событий. Здесь только то, что записано после.',
@@ -20,6 +20,26 @@ export default {
     told: 'со слов системы',
     inWork: (id: string) => `работа ${id}`,
     tokens: (input: number, output: number) => `${input} → ${output} токенов`,
+    /** A model call's seat, named as «Расход» names it (`seatWord`). */
+    seat: (name: string) => `место «${name}»`,
+    planOf: (done: number, total: number) => `${done} из ${total}`,
+    /** A kind this panel does not name yet (a newer gateway's): a word, never the kind's id. */
+    someEvent: 'Событие',
+    /** `work.answer` by what it was: an answer to the work's question, «не сейчас» to it; else words added. */
+    answerChanges: {
+        answered: 'Ответ',
+        later: 'Не сейчас',
+    } as Record<string, string>,
+    replies: {
+        yes: 'да',
+        no: 'нет',
+    } as Record<string, string>,
+    /** `work.state` by its change where the state it came to does not say it: going on after a pause. Else by `to`, in `outcomes`. */
+    stateChanges: {
+        resumed: 'продолжена',
+    } as Record<string, string>,
+    // Every kind people read in «Шаги» (`Shown` in crates/duowave-base/src/course/kinds.rs) is named here: the panel
+    // check holds it.
     kinds: {
         phrase: 'Фраза',
         answer: 'Ответ',
@@ -32,10 +52,17 @@ export default {
         'outbox.sent': 'Сказано',
         'outbox.held': 'Придержано',
         'work.start': 'Работа началась',
+        'work.waits': 'Ждёт своего времени',
+        'work.due': 'Время пришло',
         'work.state': 'Работа',
+        'work.plan': 'План',
+        'work.made': 'Сделано',
+        'work.rule': 'Правило задачи',
         'work.question': 'Вопрос',
+        'work.outcome': 'Итог вопроса',
         'work.answer': 'Добавлено',
         'work.end': 'Работа закончилась',
+        'project.change': 'Проект изменён',
         handoff: 'Передана',
         'step.begin': 'Запуск',
         'step.says': 'Сказал',
@@ -53,9 +80,30 @@ export default {
         'lesson.review': 'Урок',
         'lesson.used': 'Уроки папки',
         rule: 'Присмотр',
-        'export.failed': 'Выгрузка не удалась',
-        'log.dropped': 'Журнал не успел',
+        'kit.missing': 'Нет такой детали',
+        'look.picked': 'Выбран вид',
+        'desk.change': 'Стол изменён',
+        'card.updated': 'Карточка обновлена',
+        'home.call': 'Агент обратился к дому',
+        'skill.change': 'Навык',
+        'app.update': 'Приложение обновлено',
+        'app.offer': 'Предложение о приложении',
+        'line.dropped': 'Не сказано',
+        'window.taken': 'Услышано без обращения',
+        'window.dropped': 'Пропущено без обращения',
+        'pick.moved': 'Слова перенаправлены',
+        'offer.open': 'Предложено агенту',
+        'offer.answered': 'Ответ на предложение',
+        'receipt.missing': 'Нет подтверждения',
+        'answer.empty': 'Ответ без слов',
+        'timer.set': 'Таймер поставлен',
+        'timer.rung': 'Таймер прозвенел',
+        'timer.stopped': 'Таймер остановлен',
+        'timer.cancelled': 'Таймер отменён',
+        'timer.missed': 'Таймер пропущен',
     } as Record<string, string>,
+    // A work's state in words (`WorkState` in crates/duowave-brain/src/talk/works.rs): its end and `work.state`'s `to`;
+    // the panel check holds a word for every state.
     outcomes: {
         ready: 'готова',
         done: 'сделана',
@@ -66,5 +114,6 @@ export default {
         handed: 'передана',
         working: 'идёт',
         queued: 'ждёт очереди',
+        paused: 'на паузе',
     } as Record<string, string>,
 };

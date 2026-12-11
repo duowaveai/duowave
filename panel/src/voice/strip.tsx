@@ -6,6 +6,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
+import { useWorksShown } from '../chat/state';
 import { tr } from '../i18n';
 import { Pill, type PillFace, type PillRow, type PillView } from './pill';
 
@@ -226,7 +227,10 @@ export function pillOf(message: StripMessage): PillView {
 /** Полоса над доком: пилюля. Пусто — её нет. */
 export function VoiceStrip({ chatOpen = false }: { chatOpen?: boolean }) {
     const message = useStrip();
+    const shown = useWorksShown();
     if (!message) return null;
+    // A question about a work whose card the open conversation shows with its buttons is asked there, not over it.
+    if (message.work && shown(message.work)) return null;
     // The chat already shows these words. The pill still comes while the microphone waits for an answer (`wait`).
     if (chatOpen && message.inChat && !message.wait) return null;
     return <Pill view={pillOf(message)} place="dock" />;

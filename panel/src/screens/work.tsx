@@ -16,22 +16,22 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { AppTaskLog, ApiError, BuildersView, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
+import { AppTaskLog, ApiError, DraftView, FolderWorkView, ModelDeal, WorkTaker, WorkView, api, problemOf } from '../api';
 import { openFace, takeWorkFrom } from '../face/state';
 import { formatDate, tr } from '../i18n';
 import { Back } from '../kit/frame';
 import { Button, Card, CardHead, Chip, Chips, Note, PageHead, Row, RowGroup, Section, Segments, SkeletonRows, StatusDot, TextArea, type SegmentItem } from '../kit/parts';
+import { Answers, useWorkCard } from '../cards/answers';
+import { answerOf, answerable, answersOf } from '../cards/answers-model';
 import { usePoll } from '../poll';
 import { elapsed, useSecondTick } from '../shell/agent-plaque';
 import { usePanel } from '../shell/context';
 import { ask } from '../ui/confirm';
 import { dealsMoney, moneyOf, outcomeWord, reasonWord, seatWord } from './spend';
 import { AgentLog } from './workshop';
-import { builderTitleOf } from './builders-model';
 import { CourseStory } from './work-course';
 import { Journal, useFolderRuns } from './work-journal';
 import {
-    AnswerButtons,
     ModelChip,
     WORKS_POLL_MS,
     endWord,
@@ -41,6 +41,7 @@ import {
     progressLine,
     spentLine,
     systemTitle,
+    takeThemeOn,
     tokensShort,
     toneOf,
     useSystems,
@@ -137,21 +138,6 @@ export function WorkPage({ id }: { id: string }) {
     );
 }
 
-/** Who builds an app work: its builder's title, the Workshop when none is bound. Not an app work: null. */
-function useBuilderTitle(work: WorkView): string | null {
-    const app = work.kind === 'app';
-    const [view, setView] = useState<BuildersView | null>(null);
-    useEffect(() => {
-        if (!app || !work.system || work.system === 'workshop') return;
-        const abort = new AbortController();
-        api.builders(abort.signal)
-            .then((fresh) => !abort.signal.aborted && setView(fresh))
-            .catch(() => undefined);
-        return () => abort.abort();
-    }, [app, work.system]);
-    return app ? builderTitleOf(work.system, view, tr.workshop.title) : null;
-}
-
 /** Название системы работ, что умеет показать свою работу у себя («открой»); не умеет или не система — null. */
 function useOpenIn(system: string | undefined): string | null {
     const [title, setTitle] = useState<string | null>(null);
@@ -168,6 +154,28 @@ function useOpenIn(system: string | undefined): string | null {
         return () => abort.abort();
     }, [system]);
     return title;
+}
+
+/**
+ * The answers of the work's question: the hub's, as everywhere (the stage's hand check of 11.12, finding 9). Its card
+ * comes from the hub's feed; one with no answers says how it is answered (by voice). A yes to a theme takes it onto the
+ * panel once installed.
+ */
+function WorkAnswers({ work, onAnswered }: { work: WorkView; onAnswered: (said: string) => void }) {
+    const item = useWorkCard(work.id);
+    if (!item) return null;
+    if (!answerable(answersOf(item.card)))
+        return typeof item.card.empty === 'string' && item.card.empty ? <p class="k-sub">{item.card.empty}</p> : null;
+    return (
+        <Answers
+            item={item}
+            onSaid={(said) => onAnswered(said ? tr.router.answered(said) : '')}
+            onAnswer={(button) => {
+                if (answerOf(button) === 'yes') takeThemeOn(work);
+                return false;
+            }}
+        />
+    );
 }
 
 /** Шапка работы: название, состояние и время, кто делает и модель, открытый вопрос, действия. */
@@ -197,10 +205,8 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
     // «Открыть в bb»: работу системы — в ней самой, её командой на компьютере, где она стоит (проверка руками 27.11).
     const openIn = useOpenIn(work.system);
     // «Передать…» (docs/plans/course-and-lessons.md, section 3): a work in a folder or a system's, to another system or
-    // agent, any time. The new work gets the brief, this one stops. A build goes to another builder while it is going or
-    // waits (docs/plans/widgets-apps.md, section 10).
-    const mayHand = folder || work.kind === 'system' || (work.kind === 'app' && (going || queued));
-    const builder = useBuilderTitle(work);
+    // agent, any time. The new work gets the brief, this one stops. A build is the Workshop's own: not handed.
+    const mayHand = folder || work.kind === 'system';
     const [handOpen, setHandOpen] = useState(false);
     const act = (key: string, job: () => Promise<{ said: string }>) => {
         setBusy(key);
@@ -253,14 +259,14 @@ function Head({ work, onChanged }: { work: WorkView; onChanged: () => void }) {
             />
             <Chips>
                 <Chip tone="outline">{who}</Chip>
-                {builder && <Chip tone="outline">{builder}</Chip>}
+                {work.kind === 'app' && <Chip tone="outline">{tr.workshop.title}</Chip>}
                 {work.outside && <Chip tone="outline">{tr.router.beganOutside}</Chip>}
                 <ModelChip model={work.model} />
             </Chips>
             {work.group === 'asking' && (
                 <Card>
                     <p class="k-text">{work.result?.line ?? work.question?.text}</p>
-                    <AnswerButtons
+                    <WorkAnswers
                         work={work}
                         onAnswered={(text) => {
                             if (text) setSaid({ text, failed: false });
@@ -689,12 +695,9 @@ function Where({ work }: { work: WorkView }) {
         };
     }, [target]);
     const station = panel.health?.placement?.role === 'station';
-    const builder = useBuilderTitle(work);
     const who =
         work.kind === 'app'
-            ? work.system && work.system !== 'workshop'
-                ? (builder ?? tr.router.whoWorkshop)
-                : tr.router.whoWorkshop
+            ? tr.router.whoWorkshop
             : work.kind === 'tool'
               ? tr.router.whoTool
               : work.kind === 'task'

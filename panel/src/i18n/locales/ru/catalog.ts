@@ -11,6 +11,7 @@ export default {
     kindTheme: 'тема',
     kindAgent: 'агент',
     kindRecipes: 'рецепты',
+    kindSkill: 'скилл',
     placeNetwork: 'в сети',
     pillOwnSource: 'свой источник',
     pillSigned: 'Подписано DuoWave',

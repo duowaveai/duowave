@@ -374,6 +374,7 @@ fn calling(app: &Arc<App>) -> (Arc<crate::thinking::OurThinking>, Arc<crate::dia
                     name: tool.into(),
                     input: Default::default(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))],
@@ -429,10 +430,11 @@ async fn the_card_in_shadow_hits_misses_or_is_not_needed_and_the_model_is_offere
         shadows.push((text, shadow));
     }
     let hits: Vec<_> = shadows.iter().map(|(text, shadow)| (*text, shadow.hit.as_str())).collect();
-    assert_eq!(hits, [("Какая погода?", "hit"), ("Что у меня в календаре?", "miss"), ("Привет", "none")]);
+    // The language's words no longer pick groups («Чутьё»'s kind `groups` is gone): the card offers `open` and the
+    // place's usual tools, and the weather is a miss until the model opens its group.
+    assert_eq!(hits, [("Какая погода?", "miss"), ("Что у меня в календаре?", "miss"), ("Привет", "none")]);
     let (_, weather) = &shadows[0];
-    let on_card = |name: &str| weather.tools.iter().any(|tool| tool == name);
-    assert!((on_card("get_weather") || on_card("weather_now")) && on_card("open"), "{weather:?}");
+    assert!(weather.tools.iter().any(|tool| tool == "open"), "{weather:?}");
     // What the model is offered is every tool of the station's turn, as before: no `open`, the commands there.
     let requests = llm.requests.lock().unwrap();
     let offered: Vec<String> = requests[0].tools.iter().map(|tool| tool.name.clone()).collect();
@@ -571,6 +573,7 @@ fn once(tool: &'static str, words: &'static str) -> Once {
                     name: tool.into(),
                     input: Default::default(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))]
@@ -727,6 +730,7 @@ fn opening(group: &'static str, tool: &'static str) -> Once {
                     name: name.into(),
                     input: input.as_object().cloned().unwrap(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))]
@@ -826,6 +830,7 @@ async fn through_use_the_opened_tools_come_as_text_and_the_offer_stays_the_same(
                     name: name.into(),
                     input: input.as_object().cloned().unwrap(),
                     error: None,
+                    written: None,
                 }],
                 ..AssistantTurn::default()
             }))]
@@ -887,8 +892,8 @@ async fn a_word_s_agent_answers_its_talk_and_its_window_then_the_home_s_characte
     let line = line_of(&app, request);
     assert_eq!((line.agent.by.as_str(), line.agent.speaker.as_deref()), ("to", Some("butler:otto")));
     assert!(
-        line.sense.iter().any(|sensed| sensed.kind == "work"),
-        "«Чутьё»'s answers are in the line: {:?}",
+        !line.sense.iter().any(|sensed| ["work", "groups", "profile"].contains(&sensed.kind.as_str())),
+        "the removed kinds of «Чутьё» are not asked: {:?}",
         line.sense
     );
     {
@@ -969,6 +974,7 @@ async fn a_live_session_opens_with_the_card_its_calls_run_here_and_a_drop_goes_o
             name: name.into(),
             input: input.as_object().cloned().unwrap(),
             error: None,
+            written: None,
         }))
     };
     let live = Arc::new(ScriptedLive {

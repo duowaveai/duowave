@@ -252,7 +252,7 @@ export function DeskScreen({ ways, project }: { ways?: DeskWays; project?: strin
         switchShown || onProject ? (
             <div class="desk-head">
                 {switchShown && <DeskSwitch project={thread} projects={threads?.projects ?? null} />}
-                {thread && <ProjectTopLine id={thread} />}
+                {thread && <ProjectTopLine />}
                 {thread && (
                     <div class="desk-scene-lines desk-top-lines">
                         <RememberedLine />
@@ -346,7 +346,8 @@ export function DeskScreen({ ways, project }: { ways?: DeskWays; project?: strin
     }
 
     // Широкий экран: свободный стол — колонка в середине поля, виджеты там, где их поставили (этап 3). A project's desk:
-    // no scene, no shortcuts, «Сделать своё» in its top line.
+    // no scene, no shortcuts. «Сделать своё» stands at the same place on every desk, to that desk's chat (the hand check
+    // of 11.12: it jumped from the right edge to the project's title and back).
     return (
         <DeskContext.Provider value={deskContext}>
             {/* Ярлыки — у левого края, на месте, когда стол двигают и масштабируют. */}
@@ -361,7 +362,7 @@ export function DeskScreen({ ways, project }: { ways?: DeskWays; project?: strin
                 addTile={<Making drafts={drafts} onAdd={panel.openAdd} hint={empty ? tr.desk.emptyHint : undefined} />}
                 banner={banner}
                 render={(widget, menu, grip) => <WidgetOnDesk widget={widget} menu={menu} grip={grip} fresh={isFresh(layout, widget.key)} />}
-                float={onProject ? undefined : ways?.make}
+                float={ways?.make}
             />
         </DeskContext.Provider>
     );

@@ -106,6 +106,12 @@ fn no_quiet_hours(app: &App) {
     app.settings.set(&QUIET_HOURS, &QuietHours { from: 0, to: 0 }, None).unwrap();
 }
 
+/// A widget asked at the kitchen's station: the layer's words.
+fn start(app: &App, wish: &str, title: &str) -> String {
+    let origin = crate::talk::Origin::station("kitchen", true);
+    app.talk.start(origin, wish, Some(crate::talk::works::Face::Widget), Some(title), false).unwrap()
+}
+
 async fn heard(station: &Station, count: usize) -> String {
     for _ in 0..400 {
         if let Some(said) = station.said.lock().unwrap().get(count - 1).cloned() {
@@ -139,15 +145,10 @@ async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
     app.talk.set_turns(station.clone());
     let mut events = app.events.subscribe();
 
-    // The old template's words: a work without the model; the agent finishes, the gateway checks it.
-    let (rule, _, said) = phrase(&app, "Алиса, сделай виджет часы с секундами", true).await;
-    assert_eq!(
-        (rule, said.as_str()),
-        (
-            Some("talk:works"),
-            "Делаю: часы с секундами. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?"
-        )
-    );
+    // A thing begun at the kitchen's station (the agent begins it since docs/plans/agent-first.md); the Workshop
+    // finishes, the gateway checks it.
+    let said = start(&app, "часы с секундами", "Часы с секундами");
+    assert_eq!(said, "Делаю: часы с секундами. Около минуты. Можно добавлять детали по ходу. Что-то ещё добавить?");
     let ready = heard(&station, 1).await;
     assert_eq!(ready, "Часы с секундами: готово. На стол или примерить?", "the gateway's line, not the agent's words");
     let work = app.talk.works().all(Some("kitchen"), None).remove(0);
@@ -175,14 +176,19 @@ async fn ready_is_said_where_it_was_asked_and_yes_puts_it_on_the_desk() {
     assert_eq!(capability, CapabilityName::Weather);
 
     // A new version of the thing on the desk: there at once, «верни как было» undoes it. «И ещё …» has no fixed words
-    // since 05.12 (docs/plans/works-context.md): the reader reads it as an addition, and this is what it then does.
+    // since 05.12 (docs/plans/works-context.md): the reader reads it as an addition, and this is what it then does —
+    // on the work it names (stage 5 of docs/plans/agent-first-decisions.md: words never go to a work by focus).
     let (rule, _, _) = phrase(&app, "Алиса, и еще сделай цифры крупнее", true).await;
     assert_ne!(rule, Some("talk:works"), "the reader's, not a pattern's");
-    let said =
-        app.talk.add(crate::talk::Origin::station("kitchen", true), "сделай цифры крупнее", None, false).await.unwrap();
+    let origin = crate::talk::Origin::station("kitchen", true);
+    let unnamed = app.talk.add(origin.clone(), "сделай цифры крупнее", None, false).await;
+    assert!(matches!(unnamed, Err(crate::talk::work_tools::Refusal::ForModel(_))), "{unnamed:?}");
+    let label = format!("р{}", work.id);
+    let said = app.talk.add(origin, "сделай цифры крупнее", Some(&label), false).await.unwrap();
     assert_eq!(said, "Поправляю «Часы с секундами»: версия 2. Скажу, когда будет готово.");
+    // A change a person asked for goes on the desk with no question (decision 11 of docs/plans/agent-first.md).
     let edited = heard(&station, 2).await;
-    assert_eq!(edited, "Часы с секундами: сделай цифры крупнее. На столе.");
+    assert_eq!(edited, "«Часы с секундами»: новая версия уже на столе.");
     assert_eq!(app.talk.recent_edit("kitchen").as_deref(), Some(draft.as_str()));
     assert_eq!(app.talk.recent_edit("hall"), None, "another device did not change it");
     if app.history.is_some() {
@@ -235,7 +241,7 @@ async fn a_key_nobody_filled_in_leaves_it_on_the_desk_waiting_and_the_panel_open
     let _ = station.app.set(Arc::downgrade(&app));
     app.talk.set_turns(station.clone());
     let mut events = app.events.subscribe();
-    phrase(&app, "Алиса, сделай виджет дела на сегодня", true).await;
+    start(&app, "дела на сегодня", "Дела на сегодня");
     heard(&station, 1).await;
     let work = app.talk.works().all(Some("kitchen"), None).remove(0);
     let draft = work.target.clone().unwrap();

@@ -123,6 +123,15 @@ async fn deals(gateway: &Gateway, admin: &str, query: &str) -> Vec<Value> {
     listed["deals"].as_array().unwrap().clone()
 }
 
+/// «Чутьё»'s question «сам или агенту» on a typed phrase: a model's deal of its own (docs/plans/agent-first.md).
+const SENSE_KEY: &str = "sense:agent";
+
+/// The deals of the answers, «Чутьё»'s questions apart: «сам или агенту» and the check of an answer's receipts.
+async fn answers(gateway: &Gateway, admin: &str) -> Vec<Value> {
+    let sense = |deal: &Value| deal["key"].as_str().is_some_and(|key| key.starts_with("sense:"));
+    deals(gateway, admin, "").await.into_iter().filter(|deal| !sense(deal)).collect()
+}
+
 #[tokio::test]
 async fn an_answer_of_a_cloud_model_is_a_deal_with_its_seat_reason_tokens_and_dollars_at_the_snapshots_price() {
     let claude = ClaudeStub::start().await;
@@ -130,8 +139,10 @@ async fn an_answer_of_a_cloud_model_is_a_deal_with_its_seat_reason_tokens_and_do
     let mut told = gateway.app.events.subscribe();
 
     let request = talk(&gateway, &admin, "Который час?").await;
-    assert_eq!(*claude.asked.lock().unwrap(), 1);
-    let listed = deals(&gateway, &admin, "").await;
+    assert_eq!(*claude.asked.lock().unwrap(), 3, "«Чутьё», the answer and the check of its receipts");
+    let all = deals(&gateway, &admin, "").await;
+    assert!(all.iter().any(|deal| deal["key"] == SENSE_KEY && deal["request"].is_null()), "«Чутьё»'s own: {all:?}");
+    let listed = answers(&gateway, &admin).await;
     assert_eq!(listed.len(), 1, "one answer, one deal: {listed:?}");
     let deal = &listed[0];
     // The computer's talk answers on «Быстрая» as it stands: no rule chose it.
@@ -166,8 +177,10 @@ async fn an_answer_of_a_cloud_model_is_a_deal_with_its_seat_reason_tokens_and_do
     let mut heard = None;
     while let Ok(Ok(event)) = tokio::time::timeout(std::time::Duration::from_secs(2), told.recv()).await {
         if let GatewayEvent::RouterDeal { id: deal_id, seat, model, usd_micro, .. } = event.as_ref() {
-            heard = Some((*deal_id, seat.clone(), model.clone(), *usd_micro));
-            break;
+            if *deal_id == id {
+                heard = Some((*deal_id, seat.clone(), model.clone(), *usd_micro));
+                break;
+            }
         }
     }
     assert_eq!(heard, Some((id, "fast".to_string(), CLAUDE_MODEL.to_string(), price.cost(&tokens))));
@@ -194,7 +207,7 @@ async fn an_answer_of_a_cloud_model_is_a_deal_with_its_seat_reason_tokens_and_do
     let now = message(gateway.get(&path).signed(&admin), StatusCode::OK).await;
     assert_eq!((now["written"].as_bool(), now["price"]["input"].as_f64()), (Some(true), Some(1.0)));
     talk(&gateway, &admin, "А сейчас?").await;
-    let listed = deals(&gateway, &admin, "").await;
+    let listed = answers(&gateway, &admin).await;
     assert_eq!(listed.len(), 2);
     // 12 × 1 + 3 × 2 + 2000 × 1 (the cache read without a price of its own costs as the input).
     assert_eq!((listed[0]["usdMicro"].as_u64(), listed[0]["price"]["from"].as_str()), (Some(2018), Some("manual")));
@@ -226,10 +239,15 @@ async fn an_answer_of_a_cloud_model_is_a_deal_with_its_seat_reason_tokens_and_do
     let listed = deals(&gateway, &admin, "").await;
     let usd: u64 = listed.iter().map(|deal| deal["usdMicro"].as_u64().unwrap_or(0)).sum();
     assert_eq!(stats["by"], json!(["seat", "model"]));
-    assert_eq!(stats["rows"].as_array().unwrap().len(), 1);
-    assert_eq!(stats["rows"][0]["of"], json!({"seat": "fast", "model": CLAUDE_MODEL}));
-    assert_eq!((stats["total"]["deals"].as_u64(), stats["total"]["usdMicro"].as_u64()), (Some(2), Some(usd)));
-    assert_eq!(stats["total"]["tokens"]["cacheRead"], 4000);
+    // The answers' row, and «Чутьё»'s questions in a row of their own: they cost too.
+    let rows = stats["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    let fast =
+        rows.iter().find(|row| row["of"] == json!({"seat": "fast", "model": CLAUDE_MODEL})).expect("the answers");
+    assert_eq!(fast["deals"], 2);
+    let total = (stats["total"]["deals"].as_u64(), stats["total"]["usdMicro"].as_u64());
+    assert_eq!(total, (Some(listed.len() as u64), Some(usd)));
+    assert_eq!(stats["total"]["tokens"]["cacheRead"], 2000 * listed.len() as u64);
     let (code, body) = send(gateway.get("/api/v1/router/stats?by=colour").signed(&admin)).await;
     assert_eq!(code, StatusCode::BAD_REQUEST, "{body}");
     gateway.stop().await;
@@ -244,7 +262,7 @@ async fn a_model_at_home_costs_nothing_and_a_plans_sign_in_is_priced_as_its_key(
     let admin = setup(&gateway).await;
     llm.set_reply("Сейчас полдень.");
     let request = talk(&gateway, &admin, "Который час?").await;
-    let listed = deals(&gateway, &admin, "").await;
+    let listed = answers(&gateway, &admin).await;
     assert_eq!(listed.len(), 1, "{listed:?}");
     let deal = &listed[0];
     assert_eq!((deal["place"].as_str(), deal["billing"].as_str()), (Some("home"), Some("local")));
@@ -290,7 +308,8 @@ async fn a_model_at_home_costs_nothing_and_a_plans_sign_in_is_priced_as_its_key(
         .iter()
         .map(|row| (row["of"]["billing"].as_str().unwrap(), row["deals"].as_u64().unwrap()))
         .collect();
-    assert!(billing.contains(&("plan", 2)) && billing.contains(&("local", 1)), "{billing:?}");
+    // The local ones: the answer, «Чутьё»'s question on it and the check of its receipts.
+    assert!(billing.contains(&("plan", 2)) && billing.contains(&("local", 3)), "{billing:?}");
     assert_eq!(stats["total"]["unpriced"], 1);
     gateway.stop().await;
 }
@@ -397,9 +416,10 @@ async fn the_stations_answers_carry_the_reason_of_the_rule_that_chose_their_mode
         let response =
             station.wait_for(move |m| at(m, "event.aliceResponse.header.requestId") == request_id.as_str(), 8000).await;
         assert!(at(&response, "event.aliceResponse").is_object());
-        // The answer's deal before the next phrase: a new one would stop this answer.
+        // The answer's deal before the next phrase: a new one would stop this answer. The check of its receipts is
+        // «Чутьё»'s deal, apart.
         for _ in 0..80 {
-            listed = deals(&gateway, &admin, "").await;
+            listed = answers(&gateway, &admin).await;
             if listed.len() > n {
                 break;
             }
@@ -408,7 +428,10 @@ async fn the_stations_answers_carry_the_reason_of_the_rule_that_chose_their_mode
     }
     let reasons: Vec<(&str, &str)> =
         listed.iter().rev().map(|deal| (deal["seat"].as_str().unwrap(), deal["reason"].as_str().unwrap())).collect();
-    assert_eq!(reasons, [("smart", "rule:hard"), ("fast", "rule:short")], "{listed:?}");
+    // The fast model first: the smart one is «Чутьё»'s `think` (docs/plans/agent-first.md, §3), and a phrase typed with
+    // no wake word is the window's, which «Чутьё» does not look at.
+    assert_eq!(reasons, [("fast", "rule:short"), ("fast", "rule:short")], "{listed:?}");
+    assert!(llm.judged().is_empty(), "the window's phrases are not asked about");
     station.close();
     gateway.stop().await;
 }

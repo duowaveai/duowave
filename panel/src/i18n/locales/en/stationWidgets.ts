@@ -10,6 +10,7 @@ const en: Translation<typeof ru> = {
     copyOffline: (copy: string) => `${copy} — the speaker is offline`,
     timer: 'Timer',
     paused: ' · paused',
+    onComputer: ' · on the computer',
     elapsed: (percent: number) => `${percent} percent elapsed`,
     justNow: 'just now',
     minutes: (n: number) => `${n} min`,

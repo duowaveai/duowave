@@ -51,6 +51,14 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     // The Workshop's bench `/mcp/workshop` for a builder (docs/plans/widgets-apps.md, §10): it writes and checks drafts,
     // the install stays the owner's.
     ("agent.build", "Агенту: строить приложения в Мастерской, без установки"),
+    // The reverse interface (docs/plans/agent-first.md, §7): the home's tools shared by the face and every agent.
+    ("agent.home", "Агенту: читать короткую картину дома"),
+    ("agent.apps", "Агенту: смотреть приложения и звать их функции"),
+    ("agent.screen", "Агенту: открывать и закрывать окна и места на экранах"),
+    ("agent.works", "Агенту: смотреть и вести работы дома"),
+    ("agent.threads", "Агенту: читать чаты и заводить проекты"),
+    ("agent.search", "Агенту: искать по дому"),
+    ("agent.skills", "Агенту: читать и сохранять навыки"),
 ];
 
 pub const STATION_VIEW: &str = "station.view";
@@ -82,6 +90,13 @@ pub const AGENT_SERVERS: &str = "agent.servers";
 pub const AGENT_TIMERS: &str = "agent.timers";
 pub const AGENT_MEMORY: &str = "agent.memory";
 pub const AGENT_BUILD: &str = "agent.build";
+pub const AGENT_HOME: &str = "agent.home";
+pub const AGENT_APPS: &str = "agent.apps";
+pub const AGENT_SCREEN: &str = "agent.screen";
+pub const AGENT_WORKS: &str = "agent.works";
+pub const AGENT_THREADS: &str = "agent.threads";
+pub const AGENT_SEARCH: &str = "agent.search";
+pub const AGENT_SKILLS: &str = "agent.skills";
 
 /// The use of a capability: by voice through the router, or as the model's tool.
 pub fn use_of(capability: CapabilityName) -> String {

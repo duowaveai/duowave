@@ -143,6 +143,9 @@ pub struct SessionDeps {
     /// Thinking for the station's phrases (docs/plans/thinking.md, «The station behind the door»): while it takes the
     /// station, a phrase goes to it plain and the station does what comes back. None: the chain above, as before.
     pub thinking: Option<StationThinking>,
+    /// The apps' titles: an app's tool is named by its app on the journal's step, as on the computer (the hand check
+    /// of 11.12, finding 20). None: an app's tool has no name there.
+    pub titles: Option<duowave_brain::thinking::catalog::AppTitles>,
 }
 
 /// The door the station's phrases go through when Thinking takes the station (the setting `thinking.implementation`
@@ -2920,7 +2923,9 @@ impl StationSession {
             kept,
             on_spoken,
             to_yandex: _,
+            card,
         } = outcome;
+        crate::skills::skill::show_card(&self.device_tag, card);
         if let Some(on_spoken) = on_spoken {
             answer.after_spoken(on_spoken);
         }
@@ -3184,7 +3189,8 @@ impl StationSession {
                 if let Some(trip) = inner.trip(&resolve_ref) {
                     trip.routed(Some(intent.capability.as_str()), resolution.kind());
                     if matches!(resolution, Resolution::Own(_)) {
-                        trip.step(RequestPhase::Tool, Some(Place::Own), Some(intent.capability.info().title));
+                        let named = session.tool_named(&inner.language_of(&resolve_text), None, None, tool);
+                        trip.step(RequestPhase::Tool, Some(Place::Own), named.as_deref());
                     }
                 }
                 if resolution == Resolution::Yandex {
@@ -3663,8 +3669,9 @@ impl StationSession {
             let (contributed, origin) = (tool_contributed.clone(), origin.clone());
             async move {
                 if let Some(offer) = contributed.filter(|offer| offer.owns(&call.name)) {
+                    let lang = session.lock().language_of(&text);
                     return Ok(session
-                        .run_contributed(&r#ref, &answer, profile, &offer, &principal, &call, cancel, origin)
+                        .run_contributed(&r#ref, &answer, profile, &offer, &principal, &call, cancel, origin, &lang)
                         .await);
                 }
                 session.run_tool(&r#ref, &request, &text, &answer, profile, mcp, &principal, call, cancel, origin).await
@@ -3712,8 +3719,9 @@ impl StationSession {
         cancel: CancellationToken,
         origin: crate::talk::Origin,
     ) -> anyhow::Result<ToolOutcome> {
+        let lang = self.lock().language_of(text);
         if let Some(mcp) = mcp.filter(|mcp| mcp.owns(&call.name)) {
-            return self.run_mcp(r#ref, profile, &*mcp, &call, &cancel, origin).await;
+            return self.run_mcp(r#ref, profile, &*mcp, &call, &cancel, origin, &lang).await;
         }
         let intent = match self.deps.skills.intent_of(&call) {
             Ok(intent) => intent,
@@ -3739,12 +3747,20 @@ impl StationSession {
             Resolution::Unsupported { .. } => {}
             Resolution::Yandex => {
                 if let Some(trip) = &trip {
-                    trip.step(RequestPhase::Tool, Some(Place::Yandex), Some(info.title));
+                    trip.step(
+                        RequestPhase::Tool,
+                        Some(Place::Yandex),
+                        self.tool_named(&lang, None, None, &call.name).as_deref(),
+                    );
                 }
             }
             Resolution::Own(_) => {
                 if let Some(trip) = &trip {
-                    trip.step(RequestPhase::Tool, Some(Place::Own), Some(info.title));
+                    trip.step(
+                        RequestPhase::Tool,
+                        Some(Place::Own),
+                        self.tool_named(&lang, None, None, &call.name).as_deref(),
+                    );
                 }
             }
         }
@@ -3783,6 +3799,7 @@ impl StationSession {
                 );
             }
         }
+        crate::skills::skill::show_card(&self.device_tag, outcome.card.clone());
         let content = outcome.data.or(outcome.speech).unwrap_or_else(|| "done".into());
         // Headlines are other people's text: after them the model is offered nothing that acts.
         Ok(if intent.capability == CapabilityName::News {
@@ -3790,6 +3807,19 @@ impl StationSession {
         } else {
             ToolOutcome::from(content)
         })
+    }
+
+    /// A tool's name for people on the journal's step, in the phrase's language: the one source the computer's turn
+    /// uses too (`talk::tools::name_for_people`) — an app's tool by its app, a connection's by its title, ours by the
+    /// language pack's word; never the tool's id (the hand check of 11.12, finding 20).
+    fn tool_named(
+        &self,
+        lang: &str,
+        mcp: Option<&dyn ServerTools>,
+        contributed: Option<&ContributedOffer>,
+        name: &str,
+    ) -> Option<String> {
+        crate::talk::tools::name_for_people(self.deps.titles.as_ref(), lang, mcp, contributed, name)
     }
 
     /// MCP servers' tools for this speaker: by voice only the servers open to the voice, by the routes of their
@@ -3837,12 +3867,14 @@ impl StationSession {
         call: &ToolCall,
         cancel: CancellationToken,
         origin: crate::talk::Origin,
+        lang: &str,
     ) -> ToolOutcome {
         let trip = self.lock().trip(r#ref);
         if let Some(trip) = &trip {
+            let named = self.tool_named(lang, None, Some(offer), &call.name);
             match offer.app_of(&call.name) {
-                Some(app) => trip.app_step(RequestPhase::Tool, Some(Place::Own), Some(call.name.as_str()), app),
-                None => trip.step(RequestPhase::Tool, Some(Place::Own), Some(call.name.as_str())),
+                Some(app) => trip.app_step(RequestPhase::Tool, Some(Place::Own), named.as_deref(), app),
+                None => trip.step(RequestPhase::Tool, Some(Place::Own), named.as_deref()),
             }
         }
         // A plugin's tool that acts (plays, speaks) adds its commands to this answer.
@@ -3867,6 +3899,7 @@ impl StationSession {
     }
 
     /// One MCP call: the trip shows which server works and whether it is outside the house; never the arguments.
+    #[allow(clippy::too_many_arguments)]
     async fn run_mcp(
         &self,
         r#ref: &str,
@@ -3875,12 +3908,13 @@ impl StationSession {
         call: &ToolCall,
         cancel: &CancellationToken,
         origin: crate::talk::Origin,
+        lang: &str,
     ) -> anyhow::Result<ToolOutcome> {
         let server = mcp.server_of(&call.name);
         let trip = self.lock().trip(r#ref);
         if let Some(trip) = &trip {
             let by = if server.as_ref().is_some_and(|(_, cloud)| *cloud) { Place::Cloud } else { Place::Own };
-            trip.step(RequestPhase::Tool, Some(by), server.as_ref().map(|(title, _)| title.as_str()));
+            trip.step(RequestPhase::Tool, Some(by), self.tool_named(lang, Some(mcp), None, &call.name).as_deref());
         }
         let outcome = mcp.run(call, cancel, Some(origin)).await.map_err(|cancelled| anyhow::anyhow!("{cancelled}"))?;
         let title = server.as_ref().map_or(call.name.as_str(), |(title, _)| title.as_str());

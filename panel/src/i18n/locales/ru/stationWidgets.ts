@@ -8,6 +8,8 @@ export default {
     copyOffline: (copy: string) => `${copy} — колонки нет на связи`,
     timer: 'Таймер',
     paused: ' · на паузе',
+    // Таймер, который держит и звенит шлюз на компьютере (этап 6 docs/plans/agent-first-decisions.md).
+    onComputer: ' · на компьютере',
     elapsed: (percent: number) => `Прошло ${percent} процентов`,
     justNow: 'только что',
     minutes: (n: number) => `${n} мин`,

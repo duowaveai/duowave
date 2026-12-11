@@ -361,7 +361,7 @@ components:
 
 **The Dot-Carries-Color Rule.** Цвет исполнителя — в точке, кольце, свечении и комете, не в заливке: метка — тихая капсула `chip` с точкой 6px, плитки «Слышит · Думает · Говорит» — белые с точкой 7px, узел сцены — белый круг с точкой 10px. Заливка цветом остаётся только у предупреждений.
 
-**The One-Lime Rule.** Лайм — главное действие. Вторая кнопка — чёрная, остальные — белые с линией; фокус с клавиатуры — кольцо цвета текста, лайм на светлом не виден. Где лайм в коде стоит не у действия, перечислено в «Открытых вопросах».
+**The One-Lime Rule.** Лайм — главное действие: микрофон и круглая «Отправить» в строке чата (у неё лайм 40 % прозрачности, пока отправлять нечего). Главная кнопка окна — чёрная, остальные — белые с линией; фокус с клавиатуры — кольцо цвета текста, лайм на светлом не виден. Где лайм в коде стоит не у действия, перечислено в «Открытых вопросах».
 
 **The Dark-Is-Helper Rule.** Тёмная рамка значит «помощник» везде: верхняя строка, док, боковая панель, его метки и вариант в первом запуске. Рамку не красят цветами исполнителей.
 
@@ -564,6 +564,18 @@ its start (B4, 0.58 s), «услышала» its stop (B3, 0.79 s); the ear take
 
 ### Talk Choice
 «Как говорить с DuoWave» (`screens/voice-input.tsx`): два варианта кнопками на всю ширину — `card` радиуса 16 с линией, круг-значок 36px `chip`, название 500, пояснение 12/16; выбранный — линия цвета текста и отметка «выбрано». Первый запуск — шит «Как будете говорить с DuoWave?» с «Решу позже»; в «Настройках» — карточка сверху страницы, перемена спрашивается вопросом `ask()`. **Готовность** — строки «Слух · Голос · Мозг»: кружок 20px с линией, готово — залит `own` с галочкой; чего нет — кнопка туда, где это выбирают. **Проверка микрофона** — полоска уровня 6px `own` на `track`, пять секунд.
+
+### Chat
+The chat's column (`screens/chat.tsx`, `kit/areas/chat.css`, docs/plans/landing-chat-tasks.md): one column of bubbles, 760 wide, a day as a chip (12/16 on `chip`, radius 99).
+- **Bubbles.** Radius `--k-r-bubble` 18, padding 10×14, text 15/22, at most `min(78%, 520px)`, 86 % on a narrow window. The person's bubble is solid `ink` with `on-ink` words, no ring, its foot-right corner `--k-r-tail` 6. The character's is `surface` with a ring, its foot-left corner 6, and its mark at 26 stands at the foot, left. On glass the character's bubble is frosted and the person's stays solid; in a three-colour theme the person's bubble is the theme's text colour with the ground's colour for the words.
+- **The said mark** at the head of a person's bubble: 12/16 at 70 %, a microphone of 12: «сказано вслух · Кухня», «с телефона», «из Telegram». Typed here: none. The person's time shows only when nothing answered.
+- **The meta** under an answer: 12/16 `sub`, a dot of 6 in who thought it (`own`, `out`, `agent`), «Claude · облако · 08:13». No thought: the time alone. «⋯» at its end shows on hover; a press on the meta opens «Шаги ответа» (a phone: the items at the bottom of the screen).
+- **Thinking**: three dots of 6, each moving for a second, the tool's words beside them in `sub`. With reduced motion they stand still.
+- **Blocks inside a bubble** stand on `chip`: a short card, a work's row (agent dot, title, step or «Ждёт вас», a round «Стоп» of 32 on `surface` with a ring).
+- **The line** is a pill: «+», the field, a round lime send of 40 (`accent`, at 40 % while empty). A capsule for one line, the dock's corners when it wraps; the focus ring is 2 in `own`.
+- **The sheet** that asks before a step: at most 340 (the row when narrow), radius of the dock, padding 14, 10 between parts, the window's shadow. Head 14/20 500 with an icon of 16; peek and total on `chip` (sum 17/24 500); capsules of 44: «Отклонить» on `chip`, the yes on `ink`, a third wider. After the answer a capsule with the outcome (an `ok` wash, `chip` for no answer, a danger wash for a failure). On a narrow window the newest waiting sheet is pinned above the line.
+- **Starters** of the empty chat: pills 36 tall (44 under a finger), 13/18 on `surface` with a ring, 8 apart.
+- Nothing springs. The top bar's chip says the one work's step with a turning mark in `own`, cut to 28 characters.
 
 ### Code Editor
 Мастерская: поле радиуса 14 на `field` с линией; прозрачное поле поверх раскрашенного текста, оба — JetBrains Mono 13/1,5, табуляция 2, поля `10px 14px`. В фокусе — линия цвета текста. Цвета — `code-*`, комментарий курсивом.

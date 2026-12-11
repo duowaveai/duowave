@@ -19,6 +19,13 @@ export interface Pending {
     state: 'going' | 'done' | 'failed';
     error?: string;
     at: number;
+    /** «Ответить быстро» прислал фразу снова: её строка уже в чате, показывается только ответ. */
+    again?: boolean;
+    /**
+     * The tool the answer called last, by its name for people (none: a tool with no name, «Смотрю…»): it stands beside
+     * the dots while there are no words yet.
+     */
+    tool?: { name?: string };
 }
 
 let pending: Pending[] = [];
@@ -39,9 +46,9 @@ function drop(item: Pending): void {
 }
 
 /** Фраза из строки чата: в общий чат или в проект; с файлами, добавленными у строки (docs/plans/chat-attach.md). */
-export function sendLine(text: string, thread?: string, taken?: Taken): void {
+export function sendLine(text: string, thread?: string, taken?: Taken, again?: boolean): void {
     const files = taken && taken.files.length > 0 ? taken : undefined;
-    const item: Pending = { key: next++, thread, text, files: files?.shown, answer: '', state: 'going', at: Date.now() };
+    const item: Pending = { key: next++, thread, text, files: files?.shown, answer: '', state: 'going', at: Date.now(), again };
     pending = [...pending, item];
     tell();
     const change = (apply: (item: Pending) => void) => {
@@ -53,6 +60,7 @@ export function sendLine(text: string, thread?: string, taken?: Taken): void {
     const turn: TalkTurn = { text, via: 'text', thread, from: onPhone() ? 'phone' : undefined, files: files?.files, given: files?.given.length ? files.given : undefined };
     talk(turn, (event) => {
         if (event.type === 'phrase') change((item) => (item.answer = item.answer ? `${item.answer} ${event.text}` : event.text));
+        if (event.type === 'tool') change((item) => (item.tool = { name: event.name }));
         if (event.type === 'done') {
             change((item) => {
                 item.state = 'done';

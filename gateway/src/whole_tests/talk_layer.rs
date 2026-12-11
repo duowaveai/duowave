@@ -31,7 +31,17 @@ fn the_block_names_the_apps_that_are_on_and_which_run_on_the_turbo() {
             crate::talk::layer::DeskApp { id: "youtube".into(), title: "YouTube".into(), turbo: true, tools: vec![] },
         ]
     }));
-    layer.door.open("kitchen");
+    // The desk alone is no news: a work going on brings the block.
+    layer.works.create(crate::talk::works::NewWork {
+        kind: crate::talk::layer::APP,
+        face: None,
+        executor: "workshop".into(),
+        target: None,
+        title: "Часы".into(),
+        brief: "часы".into(),
+        origin: crate::talk::Origin::station("kitchen", true),
+        again: false,
+    });
     let ru = layer.now("kitchen", crate::memory::text::Lang::Ru);
     assert!(ru.contains("- Включены приложения: Погода [weather], YouTube [youtube] — на Турбо."), "{ru}");
     assert!(!ru.contains("На столе"), "{ru}");

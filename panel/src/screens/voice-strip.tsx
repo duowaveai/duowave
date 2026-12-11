@@ -17,10 +17,14 @@
 //
 // Работы приходят и без уха (компьютер без своего микрофона): вопрос с кнопками держит остров 2 минуты, потом
 // сворачивается в огонёк на линии; итог — 15 секунд. Опасное «да» хаб здесь не даёт: его кнопка открывает окно DuoWave.
+//
+// Таймеры компьютера (этап 6 docs/plans/agent-first-decisions.md) шлюз держит и звенит сам, канал уха говорит о них в
+// `voice` (`timers`): звенящий держит остров со «Стоп», пока его не остановят, — и поверх окна DuoWave, и мимо щелчка
+// рядом; идущий ведёт отсчёт на линии.
 
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 
-import { type ClientCardView, type LiveVoice, type StripFit, api } from '../api';
+import { type ClientCardView, type LiveVoice, type StripFit, type TimerView, api } from '../api';
 import { tr } from '../i18n';
 import { onAppVoice, useLive } from '../live';
 import {
@@ -49,6 +53,8 @@ import {
     splitAnswer,
     stripShown,
     thinkPlace,
+    timerClock,
+    timerCount,
 } from '../voice/pill-model';
 import { useStripSpeaker } from '../voice/strip-speaker';
 import { keyLabel, talkKey } from '../voice/talk-key';
@@ -114,6 +120,8 @@ interface Voice {
     saying?: string;
     problem?: LiveVoice['problem'];
     language?: string;
+    /** Таймеры компьютера: звенящие первыми. */
+    timers?: TimerView[];
 }
 
 /** Только что прозвучавший ответ: его дочитывают. */
@@ -238,6 +246,7 @@ export function VoiceStripPage() {
                 saying: message.saying,
                 problem: message.problem,
                 language: message.language,
+                timers: message.timers,
             });
             failed(message.problem);
         });
@@ -294,7 +303,8 @@ export function VoiceStripPage() {
         api.clientNowAs(STRIP_CLIENT, abort.signal)
             .then((view) => {
                 const of = (id: string) => view.sections.find((section) => section.id === id)?.cards ?? [];
-                const asking = of('asking');
+                // A ringing timer is the island's own (`voice.timers`), not a work's question.
+                const asking = of('asking').filter((card) => card.from.kind !== 'timer');
                 const done = of('done').filter((card) => card.state === 'done' || card.state === 'failed');
                 const at = Date.now();
                 for (const card of [...asking, ...done]) if (!seen.current.has(card.id)) seen.current.set(card.id, at);
@@ -316,6 +326,11 @@ export function VoiceStripPage() {
     // The press is over (the ear answered and went quiet again, or never answered): later talks began by the key.
     if (voice.state === 'quiet' && pressedUntil <= now && before.current === 'quiet') talkFromIsland.current = false;
     const results = cards.done.filter((card) => !closed.has(card.id));
+    // The computer's timers: one that rings holds the island; the soonest going one counts down on the line, by the
+    // gateway's clock.
+    const timers = voice.timers ?? [];
+    const ringingTimer = timers.find((timer) => timer.ringing);
+    const count = timerCount(timers, now + feed.skew) ?? undefined;
     const shown = stripShown({
         now,
         voice: voice.state,
@@ -329,6 +344,7 @@ export function VoiceStripPage() {
         index,
         pressed: pressedUntil > now,
         folded,
+        ringing: !!ringingTimer,
     });
 
     // Итог работы — из последнего сообщения агента, а не строка для голоса.
@@ -349,6 +365,15 @@ export function VoiceStripPage() {
     const hush = () => {
         setHushed(true);
         void api.voiceHush().catch(() => setHushed(false));
+    };
+    // «Стоп» of a ringing timer: what rings stops; the button waits for the channel to say so.
+    const [stoppingTimers, setStoppingTimers] = useState(false);
+    const stopTimers = () => {
+        setStoppingTimers(true);
+        void api
+            .voiceTimersStop()
+            .catch(() => undefined)
+            .finally(() => setStoppingTimers(false));
     };
     const talk = () => {
         // The island goes straight on to the talk; if the ear does not answer in a few seconds, it folds.
@@ -407,6 +432,16 @@ export function VoiceStripPage() {
             open: openDuoWave,
             window: windowOf(voice.request),
         });
+    } else if (shown.kind === 'ringing' && ringingTimer) {
+        view = {
+            face: 'surprise',
+            note: tr.voice.pillTimerRings,
+            rows: [
+                { t: 'title', text: timerTitle(ringingTimer) },
+                { t: 'sub', text: tr.voice.pillTimeUp },
+                { t: 'buttons', items: [{ label: tr.voice.pillStop, tone: 'stop', act: stopTimers, disabled: stoppingTimers }] },
+            ],
+        };
     } else if (shown.kind === 'answered' && answered) {
         const rows: PillRow[] = [];
         if (answered.you) rows.push({ t: 'you', text: answered.you, language: voice.language });
@@ -520,8 +555,8 @@ export function VoiceStripPage() {
     }
 
     // Пока впереди окно DuoWave, остров над доком там; здесь только линия — если на неё не нажали только что. Вопрос
-    // работы тогда огонёк на линии.
-    const onlyLine = front && tappedUntil <= now;
+    // работы тогда огонёк на линии. A ringing timer is not the dock's: its island stays over the window too.
+    const onlyLine = front && tappedUntil <= now && shown.kind !== 'ringing';
     if (onlyLine) view = null;
     const waiting = shown.kind === 'line' ? shown.waiting : onlyLine ? cards.asking[0]?.id : undefined;
     // Нажатие на линию: ждущий вопрос работы разворачивается, иначе остров «готов слушать». A talk folded by a click
@@ -558,7 +593,9 @@ export function VoiceStripPage() {
         window.addEventListener('resize', resized);
         return () => window.removeEventListener('resize', resized);
     }, []);
-    const restBox = lineBox(notch, !!waiting, hover, key);
+    // The count stands in the capsule's right wing while no work's light takes it.
+    const lineCount = waiting ? undefined : count;
+    const restBox = lineBox(notch, !!waiting, hover, key, lineCount);
     const room = {
         width: viewport.width - 2 * LINE_SHADOW.side - (view?.more ? 2 * PILL_MORE_ROOM : 0),
         height: viewport.height - (view ? islandTop(notch) : restBox.top) - LINE_SHADOW.bottom,
@@ -572,7 +609,7 @@ export function VoiceStripPage() {
         if (!view) {
             // Мышь — сразу по капсуле под мышью (она подрастает внутри этой рамки) и только в строке меню: ниже неё
             // окно мышь не ловит, вкладки под ним нажимаются (04.12).
-            const rest = lineFit(notch, !!waiting, key);
+            const rest = lineFit(notch, !!waiting, key, lineCount);
             return { width: rest.width, height: rest.height, shown: true, open: false };
         }
         const width = measured?.width || pillWidth(view, notch);
@@ -586,7 +623,8 @@ export function VoiceStripPage() {
     // событием `duowave-strip-close`. Сворачивает так же, как крестик того, что видно: разговор останавливается, ответ
     // и сбой уходят, вопрос работы становится огоньком на капсуле, итог закрывается. While the computer thinks or
     // speaks, the talk is not stopped (owner 04.12): the island only folds, and its answer opens it again by itself.
-    // While it listens, the microphone stops, as before.
+    // While it listens, the microphone stops, as before. A ringing timer stays: only its «Стоп» (or one said) stops it,
+    // not a stray click.
     const dismissRef = useRef<() => void>(() => undefined);
     dismissRef.current = () => {
         setSaid(null);
@@ -623,7 +661,15 @@ export function VoiceStripPage() {
                 view={view}
                 place="notch"
                 notch={notch}
-                line={{ waiting: !!waiting, live: voice.state !== 'quiet', face: foldedFace, hint: key, tap: tapLine }}
+                line={{
+                    waiting: !!waiting,
+                    live: voice.state !== 'quiet',
+                    face: foldedFace,
+                    hint: key,
+                    count: lineCount,
+                    countLabel: lineCount ? tr.voice.pillTimerLeft(lineCount) : undefined,
+                    tap: tapLine,
+                }}
                 hovered={hover}
                 room={room}
                 onSize={(width, height) => setMeasured({ width, height })}
@@ -651,6 +697,11 @@ function useFitPost(fit: StripFit) {
         last.current = next;
         void api.voiceStrip(next).catch(quiet);
     }, [width, height, fit.shown, open]);
+}
+
+/** A timer on the island: its own name, else how long it was set for («Таймер на 3:00»). */
+function timerTitle(timer: TimerView): string {
+    return timer.name ? timer.name[0].toUpperCase() + timer.name.slice(1) : tr.voice.pillTimerFor(timerClock(timer.seconds));
 }
 
 /** Разговор с ухом: что видно в острове на каждом его шаге. */
@@ -695,7 +746,7 @@ function voiceView(
             const place = thinkPlace(steps);
             const rows: PillRow[] = [];
             if (you) rows.push({ t: 'you', text: you, language: voice.language });
-            if (place?.app) rows.push({ t: 'sub', text: tr.voice.looking(place.app) });
+            if (place?.tool) rows.push({ t: 'sub', text: tr.voice.looking(place.tool.name) });
             if (place) {
                 const where = place.out ? tr.voice.pillThinksOut : tr.voice.pillThinksHome;
                 rows.push({ t: 'chip', out: place.out, text: place.model ? `${where} · ${place.model}` : where });

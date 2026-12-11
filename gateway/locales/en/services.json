@@ -1274,5 +1274,18 @@
   "Такой карточки на столе нет.": "There is no such card on the desk.",
   "Карточка должна быть объектом JSON.": "The card must be a JSON object.",
   "Карточка больше 64 КБ.": "The card is over 64 KB.",
-  "Поле {field} слишком длинное.": "The field {field} is too long."
+  "Поле {field} слишком длинное.": "The field {field} is too long.",
+  "Агенту: читать короткую картину дома": "For an agent: read the home's short picture",
+  "Агенту: смотреть приложения и звать их функции": "For an agent: see the apps and call their functions",
+  "Агенту: открывать и закрывать окна и места на экранах": "For an agent: open and close windows and places on screens",
+  "Агенту: смотреть и вести работы дома": "For an agent: see and run the home's works",
+  "Агенту: читать чаты и заводить проекты": "For an agent: read chats and start projects",
+  "Агенту: искать по дому": "For an agent: search the home",
+  "Агенту: читать и сохранять навыки": "For an agent: read and save skills",
+  "Паспорт дома": "The home's passport",
+  "Короткая картина дома для агентов": "A short picture of the home for agents",
+  "Места на экране": "Places on the screen",
+  "Открыть место пульта или проект": "Open a place of the panel or a project",
+  "Проекты и работы для агентов": "Projects and works for agents",
+  "Чаты, проекты и работы дома на линии агентов": "The home's chats, projects and works on the agents' line"
 }

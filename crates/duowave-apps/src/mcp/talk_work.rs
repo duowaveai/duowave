@@ -892,7 +892,7 @@ mod tests {
 
     fn slow_call() -> ToolCall {
         let input = json!({ "_title": "медленное дело" }).as_object().unwrap().clone();
-        ToolCall { id: "c1".into(), name: "mcp_fixture__slow".into(), input, error: None }
+        ToolCall { id: "c1".into(), name: "mcp_fixture__slow".into(), input, error: None, written: None }
     }
 
     fn offer(s: &crate::mcp::mcp_service::tests::Setup) -> crate::mcp::McpOffer {
@@ -934,7 +934,8 @@ mod tests {
         let (model, dialog) = scripted(Box::new(|n, _| match n {
             0 => {
                 let input = json!({ "text": "данные" }).as_object().unwrap().clone();
-                let call = ToolCall { id: "f1".into(), name: "mcp_fixture__echo".into(), input, error: None };
+                let call =
+                    ToolCall { id: "f1".into(), name: "mcp_fixture__echo".into(), input, error: None, written: None };
                 let turn = AssistantTurn { tool_calls: vec![call], ..AssistantTurn::default() };
                 vec![Ok(LlmEvent::Turn(turn))]
             }
@@ -954,8 +955,9 @@ mod tests {
         assert_eq!(result.data.as_deref(), Some("echo: данные"), "the data the follow-up fetched");
         assert_eq!(result.summary.as_deref(), Some("Найдено три позиции. Первая дешевле всех."));
         assert_eq!(
-            result.line,
-            "Медленное дело: готово. Найдено три позиции. Первая дешевле всех. Подробности в пульте. Рассказать подробнее?"
+            result.line, "Готово. Найдено три позиции. Первая дешевле всех. Рассказать подробнее?",
+            "the retelling tells which work it was; one pointer: more is told aloud, so the panel is not named (R2 of \
+             the hand check of 11.12)"
         );
         assert_eq!(work.question.as_ref().and_then(|question| question.kind), Some(Kind::More));
         let more = layer.answer(origin.clone(), &id, Kind::More, false, Answer::Yes).await;

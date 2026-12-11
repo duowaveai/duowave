@@ -8,6 +8,8 @@
 // `CardMedia`, which each place gives its own.
 // Colours of data are the theme's (shell/data-colors.ts): a series takes `--k-series-N` by its place, a `tone` is a
 // meaning (`--k-tone-up`, `-down`, `-flat`).
+// Two sizes (docs/plans/landing-chat-tasks.md, §4.2): the card's own, and the inline size (`density="inline"`) of a
+// card inside an answer and of a question's peek. Which part is drawn in which place is the table of places.ts.
 
 import { createContext, type ComponentChildren, type FunctionComponent } from 'preact';
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
@@ -16,6 +18,7 @@ import { locale, tr } from '../i18n';
 import { KExternal } from '../kit/icons';
 import { Button, CardActions, ChipButton, Chips, Input, Progress, Toggle } from '../kit/parts';
 import type { CardFile } from './file-part';
+import { INLINE_MOST, PARTS, PEEK_ITEMS } from './places';
 import '../kit/areas/cards.css';
 import './cards.css';
 
@@ -83,12 +86,23 @@ export interface ItemPart {
     sub?: string;
     value?: string;
     picture?: PictureRef;
+    /** The site's own icon when its page named no picture (the gateway's, mcp/link_pictures.rs): drawn small, as a sign. */
+    mark?: PictureRef;
     /** `https://` only: opens in the person's browser. */
     link?: string;
     button?: { text: string; tap: string; with?: unknown };
     buttons?: Array<{ text: string; tap: string; with?: unknown }>;
     /** 0…1: a thin bar under the title. */
     progress?: number;
+    /** The one picked of the list (docs/plans/projects-board.md, §8): ringed, «выбрано». */
+    picked?: boolean;
+}
+
+/** A table to compare (docs/plans/projects-board.md, §8): up to 6 heads, up to 12 rows of as many cells, one picked. */
+export interface TablePart {
+    head: string[];
+    rows: string[][];
+    picked?: number;
 }
 
 export interface CardData {
@@ -111,6 +125,7 @@ export interface CardData {
     feed?: FeedEntry[];
     /** Things in rows, up to 10. */
     items?: ItemPart[];
+    table?: TablePart;
     /** A file of the home's folders: «Открыть» and «Сохранить в «Документы»» (file-part.tsx). */
     file?: CardFile;
     progress?: { value: number; text?: string };
@@ -124,33 +139,8 @@ export interface CardData {
     look?: unknown;
 }
 
-export const PARTS = [
-    'big',
-    'delta',
-    'cap',
-    'line',
-    'bars',
-    'series',
-    'tiles',
-    'picture',
-    'model3d',
-    'clocks',
-    'rings',
-    'shares',
-    'donut',
-    'rows',
-    'feed',
-    'items',
-    'file',
-    'progress',
-    'input',
-    'buttons',
-    'choice',
-    'toggle',
-    'empty',
-    'say',
-    'look',
-];
+/** The parts of the card language (places.ts keeps the list beside the table of places). */
+export { PARTS };
 
 /** A function's answer as a card: itself or its field `card`. Not a card: null. */
 export function cardOf(answer: unknown): CardData | null {
@@ -177,6 +167,29 @@ export interface CardMedia {
 }
 
 export const CardMediaContext = createContext<CardMedia>({});
+
+/**
+ * Where a card's parts stand: the desk and an app's window (`desk`), or a place of the chat (`chat`, cards/line-card.tsx).
+ * In the chat a ring past its end says «Таймер до 08:17» (a station's timer: the hub never sees it ring), and with less
+ * motion asked for it stands still.
+ */
+export type CardSetting = 'desk' | 'chat';
+export const CardSettingContext = createContext<CardSetting>('desk');
+
+const STILL = '(prefers-reduced-motion: reduce)';
+
+/** Whether the person asked for less motion; it follows the system's switch. */
+export function useStill(): boolean {
+    const [still, setStill] = useState(() => typeof matchMedia === 'function' && matchMedia(STILL).matches);
+    useEffect(() => {
+        if (typeof matchMedia !== 'function') return;
+        const query = matchMedia(STILL);
+        const change = (): void => setStill(query.matches);
+        query.addEventListener('change', change);
+        return () => query.removeEventListener('change', change);
+    }, []);
+    return still;
+}
 
 const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
@@ -262,6 +275,7 @@ export function drawable(card: CardData): boolean {
             card.rows?.length ||
             (Array.isArray(card.feed) && card.feed.length > 0) ||
             card.items?.length ||
+            (isObject(card.table) && Array.isArray(card.table.head) && card.table.head.length > 0) ||
             card.file?.address ||
             card.progress ||
             card.input ||
@@ -624,62 +638,99 @@ export function Series({ series }: { series: SeriesPart }) {
 /** Per cent of a whole, as the kit writes it: «72 %». */
 const percentOf = (value: number, total: number): string => `${Math.round((value / total) * 100)} %`;
 
-/** Clocks: the time by its offset from UTC, ticking every 20 s. */
-function Clocks({ clocks }: { clocks: NonNullable<CardData['clocks']> }) {
+/** The time now, read again every `every` ms. */
+function useNowEvery(every: number): number {
     const [now, setNow] = useState(Date.now());
     useEffect(() => {
-        const timer = window.setInterval(() => setNow(Date.now()), 20_000);
+        const timer = window.setInterval(() => setNow(Date.now()), every);
         return () => window.clearInterval(timer);
-    }, []);
+    }, [every]);
+    return now;
+}
+
+/** A clock's time by its offset from UTC: «16:41». */
+const clockAt = (now: number, offset: unknown): string => {
+    const there = new Date(now + (Number(offset) || 0) * 60_000);
+    return `${String(there.getUTCHours()).padStart(2, '0')}:${String(there.getUTCMinutes()).padStart(2, '0')}`;
+};
+
+/** Clocks: the time by its offset from UTC, ticking every 20 s. */
+function Clocks({ clocks }: { clocks: NonNullable<CardData['clocks']> }) {
+    const now = useNowEvery(20_000);
     return (
         <div class="k-cards-clocks">
-            {clocks.map((clock, index) => {
-                const there = new Date(now + (Number(clock.offset) || 0) * 60_000);
-                const time = `${String(there.getUTCHours()).padStart(2, '0')}:${String(there.getUTCMinutes()).padStart(2, '0')}`;
-                return (
-                    <div key={index} class="k-cards-clock">
-                        <b>{time}</b>
-                        <span class="k-small">{clock.label}</span>
-                    </div>
-                );
-            })}
+            {clocks.map((clock, index) => (
+                <div key={index} class="k-cards-clock">
+                    <b>{clockAt(now, clock.offset)}</b>
+                    <span class="k-small">{clock.label}</span>
+                </div>
+            ))}
         </div>
     );
 }
 
-const left = (ms: number): string => {
-    if (ms <= 0) return tr.cards.ready;
-    const total = Math.ceil(ms / 1000);
+/** The time left of a countdown: «2:58», «1:04:10». */
+export const timeLeft = (ms: number): string => {
+    const total = Math.max(0, Math.ceil(ms / 1000));
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
     const seconds = total % 60;
     return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}` : `${minutes}:${String(seconds).padStart(2, '0')}`;
 };
 
-/** Countdown rings: they tick every second while one of them runs. */
-function Rings({ rings }: { rings: NonNullable<CardData['rings']> }) {
+/** A clock time of a moment, as the panel's language writes it: «08:17». */
+export const clockOf = (at: number): string => new Date(at).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+
+/**
+ * What a ring says of its time: the time left while it runs. Past its end: «готово» on the desk, «Таймер до 08:17» in
+ * the chat, never «Прозвенел» (a station rings its timer alone, and a cancel Yandex took is not seen).
+ */
+function ringWords(remaining: number, end: number, setting: CardSetting): string {
+    if (remaining > 0) return timeLeft(remaining);
+    return setting === 'chat' && Number.isFinite(end) ? tr.cards.timerUntil(clockOf(end)) : tr.cards.ready;
+}
+
+/** The time now, ticking every second while one of the ends is ahead. */
+function useCountdown(ends: number[]): number {
     const [now, setNow] = useState(Date.now());
-    const ends = rings.map((ring) => Date.parse(ring.endsAt));
     const running = ends.some((end) => Number.isFinite(end) && end > now);
     useEffect(() => {
         if (!running) return;
         const timer = window.setInterval(() => setNow(Date.now()), 1000);
         return () => window.clearInterval(timer);
     }, [running]);
+    return now;
+}
+
+/**
+ * The share of a ring still left, 0…1. In the chat, with less motion asked for, the ring stands still: whole while it
+ * runs, empty after. The digits still count.
+ */
+function ringShare(ring: { total?: number }, remaining: number, still: boolean): number {
+    if (still) return remaining > 0 ? 1 : 0;
+    return ring.total && ring.total > 0 ? Math.min(1, Math.max(0, remaining / (ring.total * 1000))) : remaining > 0 ? 1 : 0;
+}
+
+/** Countdown rings: they tick every second while one of them runs. */
+function Rings({ rings }: { rings: NonNullable<CardData['rings']> }) {
+    const setting = useContext(CardSettingContext);
+    const still = useStill() && setting === 'chat';
+    const ends = rings.map((ring) => Date.parse(ring.endsAt));
+    const now = useCountdown(ends);
     const radius = 26;
     const around = 2 * Math.PI * radius;
     return (
         <div class="k-cards-rings">
             {rings.map((ring, index) => {
                 const remaining = Number.isFinite(ends[index]) ? ends[index] - now : 0;
-                const share = ring.total && ring.total > 0 ? Math.min(1, Math.max(0, remaining / (ring.total * 1000))) : remaining > 0 ? 1 : 0;
+                const share = ringShare(ring, remaining, still);
                 return (
                     <div key={index} class="k-cards-ring">
                         <svg viewBox="0 0 64 64" aria-hidden="true">
                             <circle class="k-cards-ring-track" cx="32" cy="32" r={radius} fill="none" stroke-width="6" />
                             <circle class="k-cards-ring-left" cx="32" cy="32" r={radius} fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray={`${around}`} stroke-dashoffset={`${around * (1 - share)}`} transform="rotate(-90 32 32)" />
                         </svg>
-                        <b>{left(remaining)}</b>
+                        <b>{ringWords(remaining, ends[index], setting)}</b>
                         <span class="k-small">{ring.label}</span>
                     </div>
                 );
@@ -803,13 +854,21 @@ function Delta({ delta }: { delta: { text: string; tone?: Tone } }) {
     );
 }
 
-/** A round initial of who: the first letter on a colour of the palette, the same colour for the same name. */
-function Who({ name, size }: { name: string; size: 'sm' | 'md' }) {
-    const letter = Array.from(name.trim())[0]?.toLocaleUpperCase(locale()) ?? '·';
+/** A name's initial and its colour of the palette: the same colour for the same name, in any script. */
+function initialOf(name: string): { letter: string; background: string } {
+    // The first letter or digit of any script: a name may begin with a quote, a bracket or a mark (the hand check of
+    // 12.12: «Гекс» drew «).
+    const letter = Array.from(name.trim()).find((char) => /[\p{L}\p{N}]/u.test(char))?.toLocaleUpperCase(locale()) ?? '·';
     let hash = 0;
     for (const char of name.trim()) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) % 1_000_003;
+    return { letter, background: colorOf(null, hash % 6) };
+}
+
+/** A round initial of who: the first letter on a colour of the palette, the same colour for the same name. */
+function Who({ name, size }: { name: string; size: 'sm' | 'md' }) {
+    const { letter, background } = initialOf(name);
     return (
-        <span class={`k-cards-who is-${size}`} style={{ background: colorOf(null, hash % 6) }} aria-hidden="true">
+        <span class={`k-cards-who is-${size}`} style={{ background }} aria-hidden="true">
             {letter}
         </span>
     );
@@ -939,6 +998,10 @@ function siteOf(link: string | undefined): string | null {
  */
 function Items({ items, tap, busy }: { items: ItemPart[]; tap: Tap; busy: boolean }) {
     const { Thumb } = useContext(CardMediaContext);
+    // A thing with no picture gets its site's icon, small, when the gateway found one; else, in a list where others
+    // have a picture, its initial on a colour, so the list stays one column of pictures (the hand check of 11.12: cards
+    // came plain unless the person asked). A list with none stays words.
+    const pictured = items.some((item) => isObject(item) && (hasPicture(item.picture) || hasPicture(item.mark)));
     return (
         <ul class="k-cards-items" aria-label={tr.cards.thingsLabel}>
             {items.map((item, index) => {
@@ -948,11 +1011,25 @@ function Items({ items, tap, busy }: { items: ItemPart[]; tap: Tap; busy: boolea
                     .filter((button) => isObject(button) && typeof button.tap === 'string')
                     .slice(0, 2);
                 const done = typeof item.progress === 'number' && Number.isFinite(item.progress) ? Math.round(Math.min(1, Math.max(0, item.progress)) * 100) : null;
+                const picked = item.picked === true;
                 return (
-                    <li key={index} class="k-cards-item">
-                        {hasPicture(item.picture) && (Thumb ? <Thumb picture={item.picture} size={160} class="k-cards-item-pic" /> : <span class="k-cards-item-pic" />)}
+                    <li key={index} class={`k-cards-item${picked ? ' is-picked' : ''}`} aria-current={picked ? 'true' : undefined}>
+                        {hasPicture(item.picture) ? (
+                            Thumb ? (
+                                <Thumb picture={item.picture} size={160} class="k-cards-item-pic" />
+                            ) : (
+                                <span class="k-cards-item-pic" />
+                            )
+                        ) : hasPicture(item.mark) && Thumb ? (
+                            <Thumb picture={item.mark} size={96} class="k-cards-item-pic is-mark" />
+                        ) : (
+                            pictured && <ItemInitial title={item.title} />
+                        )}
                         <span class="k-cards-item-main">
-                            <span class="k-cards-item-title">{item.title}</span>
+                            <span class="k-cards-item-title">
+                                {item.title}
+                                {picked && <span class="k-cards-picked">{tr.cards.picked}</span>}
+                            </span>
                             {item.sub && <span class="k-cards-item-sub">{item.sub}</span>}
                             {done != null && (
                                 <span class="k-cards-item-bar" role="progressbar" aria-label={item.title} aria-valuemin={0} aria-valuemax={100} aria-valuenow={done}>
@@ -987,6 +1064,83 @@ function Items({ items, tap, busy }: { items: ItemPart[]; tap: Tap; busy: boolea
     );
 }
 
+/** A thing's initial in the place of its picture. */
+function ItemInitial({ title }: { title: string }) {
+    const { letter, background } = initialOf(typeof title === 'string' ? title : '');
+    return (
+        <span class="k-cards-item-pic is-initial" style={{ background }} aria-hidden="true">
+            {letter}
+        </span>
+    );
+}
+
+/**
+ * Whether a table is wider than its place: the wrap's own width, measured, in whatever place the card stands — a
+ * project's talk at 390 wide as well as the kit page's «Узкое окно» (the hand check of 11.12, finding 32).
+ */
+function useWiderThanPlace(): [{ current: HTMLDivElement | null }, boolean] {
+    const ref = useRef<HTMLDivElement>(null);
+    const [over, setOver] = useState(false);
+    useLayoutEffect(() => {
+        const wrap = ref.current;
+        const table = wrap?.firstElementChild;
+        if (!wrap || !table) return;
+        const measure = () => setOver(table.scrollWidth > wrap.clientWidth + 1);
+        measure();
+        if (typeof ResizeObserver !== 'function') return;
+        const observer = new ResizeObserver(measure);
+        observer.observe(wrap);
+        observer.observe(table);
+        return () => observer.disconnect();
+    }, []);
+    return [ref, over];
+}
+
+/**
+ * The part `table`: heads over rows of short cells, the picked row ringed with «выбрано». Wider than its place, it
+ * scrolls sideways and its first column — the names — stays (`is-over`).
+ */
+function Table({ table }: { table: TablePart }) {
+    const head = Array.isArray(table.head) ? table.head.slice(0, 6).map(String) : [];
+    const rows = (Array.isArray(table.rows) ? table.rows : []).slice(0, 12).filter(Array.isArray);
+    const [wrap, over] = useWiderThanPlace();
+    if (head.length === 0) return null;
+    return (
+        <div ref={wrap} class={`k-cards-table-wrap${over ? ' is-over' : ''}`} tabIndex={0} role="region" aria-label={tr.cards.tableLabel}>
+            <table class="k-cards-table">
+                <thead>
+                    <tr>
+                        {head.map((cell, at) => (
+                            <th key={at} scope="col">
+                                {cell}
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((row, index) => {
+                        const picked = table.picked === index;
+                        return (
+                            <tr key={index} class={picked ? 'is-picked' : undefined} aria-current={picked ? 'true' : undefined}>
+                                {head.map((_, at) =>
+                                    at === 0 ? (
+                                        <th key={at} scope="row">
+                                            {String(row[at] ?? '')}
+                                            {picked && <span class="k-cards-picked">{tr.cards.picked}</span>}
+                                        </th>
+                                    ) : (
+                                        <td key={at}>{String(row[at] ?? '')}</td>
+                                    ),
+                                )}
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </table>
+        </div>
+    );
+}
+
 function Field({ input, tap, busy }: { input: NonNullable<CardData['input']>; tap: Tap; busy: boolean }) {
     const [text, setText] = useState('');
     const send = (): void => {
@@ -1018,16 +1172,209 @@ function Field({ input, tap, busy }: { input: NonNullable<CardData['input']>; ta
     );
 }
 
+// ─── The inline size (docs/plans/landing-chat-tasks.md, §4.2) ───────────────────────────────────────────────────────
+
+/** «и ещё N» after the part of a list an inline card shows. */
+function More({ count }: { count: number }) {
+    return count > 0 ? <p class="k-cards-in-more">{tr.cards.andMore(count)}</p> : null;
+}
+
+/** A change in its tone, words only: «▲ +2,4 % за день». */
+function InlineDelta({ delta }: { delta: { text: string; tone?: Tone } }) {
+    return (
+        <span class="k-cards-in-delta" data-tone={delta.tone ?? 'flat'}>
+            {delta.tone === 'up' ? '▲ ' : delta.tone === 'down' ? '▼ ' : ''}
+            {delta.text}
+        </span>
+    );
+}
+
+/** A small line, 110 × 28 at the right of the number; the whole row, a little taller, when it stands alone. */
+function Spark({ points, tone, wide }: { points: number[]; tone?: Tone; wide: boolean }) {
+    const min = Math.min(...points);
+    const max = Math.max(...points);
+    const span = max - min || 1;
+    const path = points.map((value, index) => `${index === 0 ? 'M' : 'L'}${((index / (points.length - 1)) * 100).toFixed(2)},${(6 + (1 - (value - min) / span) * 88).toFixed(2)}`).join(' ');
+    return (
+        <svg
+            class={`k-cards-in-spark${wide ? ' is-wide' : ''}`}
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label={tr.cards.lineLabel(shown(points[0]), shown(points[points.length - 1]), shown(min), shown(max))}
+        >
+            <path d={path} class="k-cards-in-stroke" style={{ stroke: colorOf(tone, 0) }} vector-effect="non-scaling-stroke" />
+        </svg>
+    );
+}
+
+/** Tiles in a row, three at most, then «и ещё N»: «Чт 16°». */
+function InlineTiles({ tiles }: { tiles: NonNullable<CardData['tiles']> }) {
+    const most = INLINE_MOST.tiles;
+    return (
+        <div class="k-cards-in-tiles">
+            {tiles.slice(0, most).map((tile, index) => (
+                <span key={index} class="k-cards-in-tile">
+                    <span>{tile.label}</span>
+                    <b>{tile.value}</b>
+                </span>
+            ))}
+            {tiles.length > most && <span class="k-cards-in-more">{tr.cards.andMore(tiles.length - most)}</span>}
+        </div>
+    );
+}
+
+/** One row a ring: a green ring of 40, the time left, the label. Three at most. */
+function InlineRings({ rings }: { rings: NonNullable<CardData['rings']> }) {
+    const setting = useContext(CardSettingContext);
+    const still = useStill() && setting === 'chat';
+    const kept = rings.slice(0, INLINE_MOST.rings);
+    const ends = kept.map((ring) => Date.parse(ring.endsAt));
+    const now = useCountdown(ends);
+    const radius = 16;
+    const around = 2 * Math.PI * radius;
+    return (
+        <div class="k-cards-in-rings">
+            {kept.map((ring, index) => {
+                const remaining = Number.isFinite(ends[index]) ? ends[index] - now : 0;
+                const share = ringShare(ring, remaining, still);
+                return (
+                    <div key={index} class="k-cards-in-ring">
+                        <svg viewBox="0 0 40 40" aria-hidden="true">
+                            <circle class="k-cards-ring-track" cx="20" cy="20" r={radius} fill="none" stroke-width="4" />
+                            <circle class="k-cards-ring-left" cx="20" cy="20" r={radius} fill="none" stroke-width="4" stroke-linecap="round" stroke-dasharray={`${around}`} stroke-dashoffset={`${around * (1 - share)}`} transform="rotate(-90 20 20)" />
+                        </svg>
+                        <span class="k-cards-in-two">
+                            <b>{ringWords(remaining, ends[index], setting)}</b>
+                            {ring.label && <span>{ring.label}</span>}
+                        </span>
+                    </div>
+                );
+            })}
+            <More count={rings.length - kept.length} />
+        </div>
+    );
+}
+
+/** One row a clock, two at most. */
+function InlineClocks({ clocks }: { clocks: NonNullable<CardData['clocks']> }) {
+    const now = useNowEvery(20_000);
+    const kept = clocks.slice(0, INLINE_MOST.clocks);
+    return (
+        <div class="k-cards-in-clocks">
+            {kept.map((clock, index) => (
+                <div key={index} class="k-cards-in-clock">
+                    <b>{clockAt(now, clock.offset)}</b>
+                    <span>{clock.label}</span>
+                </div>
+            ))}
+            <More count={clocks.length - kept.length} />
+        </div>
+    );
+}
+
+/** A bar of 4, green, with its words. */
+function InlineProgress({ progress }: { progress: NonNullable<CardData['progress']> }) {
+    const share = Math.min(1, Math.max(0, Number(progress.value) || 0));
+    return (
+        <div class="k-cards-in-progress">
+            <span class="k-cards-in-bar" role="progressbar" aria-label={progress.text ?? tr.cards.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}>
+                <i style={{ '--k-share': String(share) }} />
+            </span>
+            {progress.text && <span class="k-cards-in-words">{progress.text}</span>}
+        </div>
+    );
+}
+
+/** Things of a peek: two at most, a picture, the title, its line, the value; then «и ещё N». */
+function InlineItems({ items }: { items: ItemPart[] }) {
+    const { Thumb } = useContext(CardMediaContext);
+    // The picked one first (docs/plans/projects-board.md, §8).
+    const ordered = [...items.filter((item) => item.picked === true), ...items.filter((item) => item.picked !== true)];
+    const kept = ordered.slice(0, PEEK_ITEMS);
+    return (
+        <>
+            <ul class="k-cards-in-items" aria-label={tr.cards.thingsLabel}>
+                {kept.map((item, index) => {
+                    // A sheet's peek may name a picture by its address alone.
+                    const picture: unknown = typeof item.picture === 'string' ? { address: item.picture } : item.picture;
+                    return (
+                        <li key={index} class={`k-cards-in-item${item.picked === true ? ' is-picked' : ''}`}>
+                            {hasPicture(picture) && (Thumb ? <Thumb picture={picture} size={160} class="k-cards-in-pic" /> : <span class="k-cards-in-pic" />)}
+                            <span class="k-cards-in-item-main">
+                                <span class="k-cards-in-item-title">{item.title}</span>
+                                {item.sub && <span class="k-cards-in-item-sub">{item.sub}</span>}
+                            </span>
+                            {item.value && <span class="k-cards-in-item-value">{item.value}</span>}
+                        </li>
+                    );
+                })}
+            </ul>
+            <More count={items.length - kept.length} />
+        </>
+    );
+}
+
+const listOf = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value.filter(isObject) as T[]) : []);
+
+/**
+ * The parts at the inline size: a number with its change and a small line in one row, tiles in a row, a row a ring or
+ * a clock, up to three rows, a bar with its words, and in a peek up to two things. A list longer than the inline size
+ * holds ends with «и ещё N». A part with no inline drawing is drawn as at the card's own size under them: the place
+ * decides what stands inside an answer (places.ts), this drawing leaves nothing out.
+ */
+function InlineParts({ card, tap, busy, ink }: { card: CardData; tap: Tap; busy: boolean; ink?: 'light' | 'dark' | null }) {
+    const setting = useContext(CardSettingContext);
+    const line = numbers(card.line?.points).slice(0, 200);
+    const head = !!(card.big || card.cap || card.delta);
+    const tiles = listOf<NonNullable<CardData['tiles']>[number]>(card.tiles);
+    const rings = listOf<NonNullable<CardData['rings']>[number]>(card.rings);
+    const clocks = listOf<NonNullable<CardData['clocks']>[number]>(card.clocks);
+    const rows = listOf<RowPart>(card.rows);
+    const items = listOf<ItemPart>(card.items);
+    const progress = isObject(card.progress) ? card.progress : null;
+    const { big: _big, delta: _delta, cap: _cap, line: _line, tiles: _tiles, rings: _rings, clocks: _clocks, rows: _rows, items: _items, progress: _progress, empty: _empty, say: _say, look: _look, ...rest } = card;
+    const others = drawable(rest);
+    return (
+        <div class={`k-cards is-inline${setting === 'chat' ? ' is-chat' : ''}${ink ? ` is-ink-${ink}` : ''}`}>
+            {(head || line.length > 1) && (
+                <div class="k-cards-in-head">
+                    {card.big && <span class="k-cards-in-big">{card.big}</span>}
+                    {card.cap && <span class="k-cards-in-cap">{card.cap}</span>}
+                    {card.delta && <InlineDelta delta={card.delta} />}
+                    {line.length > 1 && <Spark points={line} tone={card.line?.tone} wide={!card.big && !card.delta} />}
+                </div>
+            )}
+            {tiles.length > 0 && <InlineTiles tiles={tiles} />}
+            {rings.length > 0 && <InlineRings rings={rings} />}
+            {clocks.length > 0 && <InlineClocks clocks={clocks} />}
+            {rows.length > 0 && (
+                <>
+                    <Rows rows={rows.slice(0, INLINE_MOST.rows)} tap={tap} busy={busy} />
+                    <More count={rows.length - INLINE_MOST.rows} />
+                </>
+            )}
+            {progress && <InlineProgress progress={progress} />}
+            {items.length > 0 && <InlineItems items={items} />}
+            {others && <CardParts card={rest} tap={tap} busy={busy} ink={ink} />}
+            {!drawable(card) && <p class="k-cards-in-more">{card.empty ?? tr.cards.nothingYet}</p>}
+        </div>
+    );
+}
+
 /**
  * The parts of a card, without its look: the place adds the paint (card.tsx) and its pictures (`CardMediaContext`).
- * `ink`, the words of a painted card: light or dark whatever the panel's theme.
+ * `ink`, the words of a painted card: light or dark whatever the panel's theme. `density="inline"`, the inline size of
+ * a card inside an answer and of a question's peek; none, the card's own size, the desk's.
  */
-export function CardParts({ card, tap, busy = false, ink }: { card: CardData; tap: Tap; busy?: boolean; ink?: 'light' | 'dark' | null }) {
+export function CardParts({ card, tap, busy = false, ink, density }: { card: CardData; tap: Tap; busy?: boolean; ink?: 'light' | 'dark' | null; density?: 'inline' }) {
     const media = useContext(CardMediaContext);
+    const setting = useContext(CardSettingContext);
+    if (density === 'inline') return <InlineParts card={card} tap={tap} busy={busy} ink={ink} />;
     const line = numbers(card.line?.points).slice(0, 200);
     const bars = numbers(card.bars?.points).slice(0, 60);
     return (
-        <div class={`k-cards${ink ? ` is-ink-${ink}` : ''}`}>
+        <div class={`k-cards${setting === 'chat' ? ' is-chat' : ''}${ink ? ` is-ink-${ink}` : ''}`}>
             {(card.big || card.delta) && (
                 <div class="k-cards-head">
                     {card.big && <span class="k-cards-big">{card.big}</span>}
@@ -1057,6 +1404,7 @@ export function CardParts({ card, tap, busy = false, ink }: { card: CardData; ta
             {card.rows && card.rows.length > 0 && <Rows rows={card.rows.slice(0, 50)} tap={tap} busy={busy} />}
             {Array.isArray(card.feed) && card.feed.length > 0 && <Feed feed={card.feed.slice(0, 20)} tap={tap} busy={busy} />}
             {card.items && card.items.length > 0 && <Items items={card.items.slice(0, 10)} tap={tap} busy={busy} />}
+            {isObject(card.table) && <Table table={card.table} />}
             {media.File && card.file?.address && <media.File file={card.file} />}
             {card.progress && (
                 <div class="k-cards-progress">
@@ -1099,12 +1447,12 @@ const quiet: Tap = () => {};
 /**
  * The window SDK's parts (`@duowave/panel-sdk`): `Parts` draws any card object, the named ones a single part under its
  * own name. A tap calls `onTap(fn, with)`; without it the buttons do nothing. The card's `look` is the widget frame's
- * paint, so a window draws without it.
+ * paint, so a window draws without it. `density="inline"`: the inline size, as inside an answer.
  */
-export function Parts({ card, onTap, busy }: { card: CardData; onTap?: Tap; busy?: boolean }) {
+export function Parts({ card, onTap, busy, density }: { card: CardData; onTap?: Tap; busy?: boolean; density?: 'inline' }) {
     if (!isObject(card)) return null;
     const { look: _look, ...parts } = card;
-    return <CardParts card={parts} tap={onTap ?? quiet} busy={!!busy} />;
+    return <CardParts card={parts} tap={onTap ?? quiet} busy={!!busy} density={density} />;
 }
 
 export function SeriesPartView({ series, onTap, busy }: { series: SeriesPart; onTap?: Tap; busy?: boolean }) {

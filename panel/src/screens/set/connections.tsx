@@ -11,6 +11,7 @@ import {
     AgentLinkView,
     ConnectorView,
     HarnessView,
+    ListedAgent,
     McpServer,
     McpView,
     OwnAgentStatus,
@@ -40,7 +41,7 @@ import {
     harnessLine,
 } from '../connectors';
 import { AddMcpWindows, McpServerWindow, McpWindowsRow, mcpState, serverLine } from '../mcp';
-import { connectedApart } from '../own-agent-model';
+import { connectedApart, offWeb } from '../own-agent-model';
 import { useHarnesses, useWorkSystems } from '../work-folders';
 import { SetPage } from './page';
 import '../../kit/areas/set-agent.css';
@@ -166,6 +167,9 @@ function join({ connectors, mcp, harnesses, links, own, systems }: Sources): Ite
     return items;
 }
 
+/** The web search presets «Подключения» suggests when none is connected, in this order (agent-first, stage 6). */
+const WEB_SEARCH = ['tavily', 'exa'];
+
 /** Words for the search: lower case, «ё» as «е». */
 const plain = (text: string): string => text.toLocaleLowerCase().replace(/ё/g, 'е');
 
@@ -184,6 +188,16 @@ export function ConnectionsList() {
     const own = useOwnAgent();
     const systems = useWorkSystems(admin);
     const [segment, setSegment] = useState<'on' | 'off' | null>(null);
+    // «Кто берёт задачи»: which of them has a computer of its own, and so the web (finding 22).
+    const [takers, setTakers] = useState<ListedAgent[] | null>(null);
+    const takersKnown = (agents.links ?? []).map((link) => `${link.id}:${link.takes ? 1 : 0}`).join(',');
+    useEffect(() => {
+        const abort = new AbortController();
+        api.takers(abort.signal)
+            .then((read) => !abort.signal.aborted && setTakers(read.agents))
+            .catch(() => !abort.signal.aborted && setTakers(null));
+        return () => abort.abort();
+    }, [takersKnown]);
     const [query, setQuery] = useState('');
     const [open, setOpen] = useState<string | null>(null);
     // A server just added: its window opens before the list is read again.
@@ -298,6 +312,14 @@ export function ConnectionsList() {
     const services = visible.filter((item) => item.group === 'services');
     const aiTools = visible.filter((item) => item.group === 'tools');
     const nothing = loaded && (shown === 'on' ? visible.length === 0 : visible.length === 0 && !ownAgentRow && !addMcpRow);
+    // No web search connected: the agents with no way to the web answer from memory (finding 21 of the hand check of
+    // 09.12). They are named by what each can reach: one on its own computer reads the web itself and is not named,
+    // and with every agent able to, there is no hint (the hand check of 11.12, finding 22). A small hint with the
+    // search presets the gateway offers; a tap opens one.
+    const memoryOnly = mcp !== null && takers !== null ? offWeb(takers, mcp.servers.some((server) => server.search)) : [];
+    const searches = mayManage && mcp !== null && !words && memoryOnly.length > 0
+        ? WEB_SEARCH.flatMap((id) => mcp.presets.filter((preset) => preset.id === id))
+        : [];
 
     return (
         <>
@@ -318,6 +340,20 @@ export function ConnectionsList() {
             </div>
             {connectorsError && <Note tone="danger">{connectorsError}</Note>}
             {mcpError && <Note tone="danger">{mcpError}</Note>}
+            {searches.length > 0 && (
+                <Note>
+                    <div class="k-set-agent-hint">
+                        <p>{t.noWebSearch(memoryOnly)}</p>
+                        <div class="k-set-agent-hint-actions">
+                            {searches.map((preset, at) => (
+                                <Button key={preset.id} kind={at === 0 ? 'dark' : 'plain'} onClick={() => setOpen(`preset:${preset.id}`)}>
+                                    {preset.title}
+                                </Button>
+                            ))}
+                        </div>
+                    </div>
+                </Note>
+            )}
             {!loaded ? (
                 <SkeletonRows rows={3} icon label={t.reading} />
             ) : shown === 'on' ? (

@@ -5,19 +5,16 @@
 //!
 //! - A desk is a set of widget works, one after another (`TalkLayer::start_set`): the first starts, the rest wait in the
 //!   queue until the one before ended. The items after the first hold nothing back: no voice limit, no day's count.
-//! - «Распределитель» is this layer's `ShapeDesk`: what it decided for a device's phrase, a shape named by Thinking's
-//!   `work_start`, and the answer to its question «Делать?» said by voice.
+//! - What a thing becomes is the agent's choice now (docs/plans/agent-first.md): the notes of works made before stay
+//!   readable, and a set already in the queue goes on one after another.
 
 use std::collections::HashSet;
 
-use futures::future::BoxFuture;
 use serde::{Deserialize, Serialize};
 
 use super::layer::TalkLayer;
 use super::origin::Origin;
-use super::pack::{self, fill};
-use super::work_tools::{in_sentence, Refusal};
-use super::works::{brief_of_person, Face, NewWork, Work, APP, NOTES_MARK, WORKSHOP};
+use super::works::{Work, NOTES_MARK, WORKSHOP};
 
 /// The line of the note that carries the shape.
 const LINE: &str = "shape: ";
@@ -162,18 +159,6 @@ pub fn follows(brief: &str) -> bool {
     brief.contains(NOTES_MARK) && note_of(brief).1.is_some_and(|shaped| shaped.step > 0)
 }
 
-/// «Распределитель» as the talk layer asks it about shapes (dispatch/mod.rs implements it).
-pub trait ShapeDesk: Send + Sync {
-    /// The shape decided for the device's last phrase, when it stood.
-    fn verdict(&self, device: &str) -> Option<Shaped>;
-    /// A shape Thinking's `work_start` named (desk, app, service): decided by the policy, asked or begun. The words.
-    fn named(&self, origin: Origin, brief: String, shaped: Shaped) -> BoxFuture<'static, Result<String, Refusal>>;
-    /// The answer to the question «Делать?» said by voice: `said` the words after it. None: no such question.
-    fn answer(&self, origin: &Origin, ask: &str, yes: bool, said: &str) -> Option<String>;
-    /// The question about a shape open on the device: its id and shape.
-    fn open(&self, device: &str) -> Option<(String, Shape)>;
-}
-
 impl TalkLayer {
     /// Whether this person may have things made: the Workshop is here and they may use the apps (`work_start`'s
     /// right).
@@ -197,89 +182,6 @@ impl TalkLayer {
         (found.kind == super::threads::ThreadKind::Project).then(|| format!("project:{thread}"))
     }
 
-    /// `work_start` with what was decided: today's start, the note under the brief when there is more than a plain
-    /// widget or the chat is a project's. The work and its words.
-    pub fn start_shaped(
-        &self,
-        origin: Origin,
-        brief: &str,
-        face: Option<Face>,
-        title: Option<&str>,
-        new: bool,
-        shaped: &Shaped,
-    ) -> Result<(Work, String), Refusal> {
-        self.start_shaped_by(origin, brief, face, title, new, shaped, None)
-    }
-
-    /// `start_shaped` with the builder named in the phrase (talk/builds.rs).
-    #[allow(clippy::too_many_arguments)]
-    pub fn start_shaped_by(
-        &self,
-        origin: Origin,
-        brief: &str,
-        face: Option<Face>,
-        title: Option<&str>,
-        new: bool,
-        shaped: &Shaped,
-        builder: Option<&str>,
-    ) -> Result<(Work, String), Refusal> {
-        let mut shaped = shaped.clone();
-        if shaped.desk.is_none() {
-            shaped.desk = self.desk_of(&origin);
-        }
-        let (words, _) = note_of(brief);
-        let brief = if shaped.plain() { words } else { with_note(&words, &shaped) };
-        self.start_built(origin, &brief, face, title, new, builder)
-    }
-
-    /// A desk: its widgets one after another. The first starts as any new thing; the rest wait in the queue, each until
-    /// the one before ended. A desk with no set is one widget by the recipe «Рабочая панель». The first work and the
-    /// words.
-    pub fn start_set(&self, origin: Origin, brief: &str, shaped: &Shaped) -> Result<(Work, String), Refusal> {
-        let mut shaped = shaped.clone();
-        if shaped.desk.is_none() {
-            shaped.desk = self.desk_of(&origin);
-        }
-        shaped.recipe.get_or_insert_with(|| WORK_PANEL.to_string());
-        shaped.set.truncate(SET_MOST);
-        if shaped.set.is_empty() {
-            let one = Shaped { shape: Shape::Widget, set: Vec::new(), ..shaped };
-            return self.start_shaped(origin, brief, Some(Face::Widget), None, true, &one);
-        }
-        let (words, _) = note_of(brief);
-        let words = brief_of_person(&words).to_string();
-        if words.trim().is_empty() {
-            return Err(Refusal::NoBrief);
-        }
-        shaped.of = shaped.set.len();
-        shaped.group.get_or_insert_with(|| format!("s-{}", crate::utils::ids::random_hex(6)));
-        let first = Shaped { step: 0, ..shaped.clone() };
-        let title = shaped.set[0].title.clone();
-        let (work, _) =
-            self.start_work(origin.clone(), &with_note(&words, &first), Some(Face::Widget), Some(&title), true)?;
-        for step in 1..shaped.of {
-            let item = Shaped { step, ..shaped.clone() };
-            let queued = self.works.create(NewWork {
-                kind: APP,
-                face: Some(Face::Widget),
-                executor: WORKSHOP.into(),
-                target: None,
-                title: shaped.set[step].title.clone(),
-                brief: with_note(&words, &item),
-                origin: origin.clone(),
-                again: false,
-            });
-            self.enqueue(&queued, None);
-        }
-        let titles: Vec<String> = shaped.set.iter().map(|item| in_sentence(&item.title)).collect();
-        let said = crate::tr!(
-            "Делаю {n}: {list}. По одному, каждый встанет на стол, когда готов.",
-            n = widgets(shaped.of),
-            list = list_of(&titles)
-        );
-        Ok((work, said))
-    }
-
     /// A work of a set waits until the one before it ended.
     pub(super) fn waits_for_its_turn(&self, work: &Work) -> bool {
         let Some(shaped) = note_of(&work.brief).1.filter(|shaped| shaped.step > 0) else { return false };
@@ -289,36 +191,6 @@ impl TalkLayer {
                 && note_of(&other.brief).1.is_some_and(|known| known.group == shaped.group && known.step == before)
                 && (other.going() || other.state.queued())
         })
-    }
-
-    /// «Распределитель», for the shapes.
-    pub fn set_shapes(&self, desk: std::sync::Weak<dyn ShapeDesk>) {
-        let _ = self.shapes.set(desk);
-    }
-
-    pub fn shapes(&self) -> Option<std::sync::Arc<dyn ShapeDesk>> {
-        self.shapes.get().and_then(std::sync::Weak::upgrade)
-    }
-
-    /// «Распределитель» asks «…Делать?» on the device: its answer by voice is the question's (ready.rs).
-    pub fn ask_shape(&self, device: &str, ask: &str, words: &str) {
-        let pending = super::asked::Pending { question: Some(words.to_string()), ..Default::default() };
-        self.asked.ask_with(device, ask, super::asked::Kind::Shape, pending);
-    }
-
-    /// The question was answered elsewhere (a tap): the device does not wait for it any more.
-    pub fn close_shape(&self, device: &str, ask: &str) {
-        self.asked.take_of(device, ask);
-    }
-
-    /// What Thinking's turn says of a thing «Распределитель» gave to the Workshop beside the phrase: «Делаю: …».
-    pub(super) fn workshop_said(&self, device: &str, work: &Work) -> String {
-        let said = fill(self.started_words(device), &[("title", &in_sentence(&work.title))]);
-        if work.state.queued() {
-            let say = &pack::of(self.lang(device)).work.say;
-            return fill(say.queued_next, &[("title", &in_sentence(&work.title))]);
-        }
-        said
     }
 }
 
@@ -356,6 +228,7 @@ pub fn set_of(works: &[Work], group: &str) -> Vec<(usize, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::talk::works::brief_of_person;
 
     #[test]
     fn the_note_rides_under_the_brief_and_comes_back_whole() {

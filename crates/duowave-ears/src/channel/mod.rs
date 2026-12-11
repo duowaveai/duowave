@@ -54,6 +54,7 @@ use crate::ear::port::{Access, AudioPort, Frames};
 use crate::sense::{self, End, ForUs, Window};
 use crate::settings::definitions::{EchoCheck, KeyActivation, QuietHours, TalkVoice, QUIET_HOURS, TALK_VOICE};
 use crate::settings::SettingsService;
+use crate::skills::own::timers_skill::{Ringer, TimerView};
 use crate::speech::speech_pipeline::UtteranceAudio;
 use crate::speech::{SpeechService, VoiceService};
 use crate::utils::time::now_ms;
@@ -96,6 +97,11 @@ const LATE_SOUND: Duration = Duration::from_millis(1500);
 /// The plain sound kept while «Микрофон всегда включён» is on: the thought an app's word opens takes what came after
 /// the word from it, the room's noise from what came before.
 const HEARD_KEEP_MS: i64 = 3_000;
+/// A ringing timer's ring comes again this often, from one ring's start to the next (stage 6 of
+/// docs/plans/agent-first-decisions.md).
+const RING_EVERY: Duration = Duration::from_millis(2_500);
+/// The least loudness of a timer's ring, in percent, whatever the talk's sounds are set to: a timer is to be heard.
+const RING_LEAST: u8 = 50;
 
 /// What the channel does now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -156,6 +162,10 @@ pub struct View {
     /// The language «Слух» hears in (`ru`, `en`); none — the model tells it by itself.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
+    /// The timers the gateway keeps on this computer, the ringing ones first: the pill counts down the soonest and
+    /// shows a ringing one with its «Стоп» (stage 6 of docs/plans/agent-first-decisions.md).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timers: Vec<TimerView>,
 }
 
 impl Default for View {
@@ -171,6 +181,7 @@ impl Default for View {
             saying: None,
             problem: None,
             language: None,
+            timers: Vec::new(),
         }
     }
 }
@@ -380,6 +391,10 @@ enum Command {
     Stop,
     Word(Woken),
     Check(oneshot::Sender<Result<Checked, String>>),
+    /// The timers the gateway keeps here, as they are now (`Ringer::timers`).
+    Timers(Vec<TimerView>),
+    /// A timer came due: its line, said after a ring (`Ringer::rang`).
+    Rang(String),
 }
 
 /// The channel's handle: what the routes, the app's key and the word ask it.
@@ -453,6 +468,11 @@ impl VoiceChannel {
             owner: journal::new_owner(),
             saying: None,
             problem: None,
+            timers: Vec::new(),
+            ring_at: None,
+            ring_lines: VecDeque::new(),
+            struck: false,
+            ring_saying: None,
             deps,
         };
         tokio::spawn(actor.run(receiver));
@@ -569,6 +589,21 @@ impl VoiceChannel {
     pub fn settings_changed(&self) {
         // The task reads the settings on every step; a press-free change of the word's switch is picked up here.
         let _ = self.commands.send(Command::Release { held_ms: 0 });
+    }
+}
+
+/// The channel rings the timers the gateway keeps on this computer (the skill's scheduler tells it when).
+impl Ringer for VoiceChannel {
+    fn timers(&self, device: &str, timers: Vec<TimerView>) {
+        if device == DEVICE {
+            let _ = self.commands.send(Command::Timers(timers));
+        }
+    }
+
+    fn rang(&self, device: &str, _timer: &TimerView, line: &str) {
+        if device == DEVICE {
+            let _ = self.commands.send(Command::Rang(line.to_string()));
+        }
     }
 }
 
@@ -692,6 +727,16 @@ struct Actor {
     saying: Option<String>,
     /// Why the ear could not do its part last (`View::problem`); the next try clears it.
     problem: Option<Problem>,
+    /// The timers the gateway keeps here (`View::timers`).
+    timers: Vec<TimerView>,
+    /// When a ringing timer's next step is due: a ring, or the line of one that came due.
+    ring_at: Option<Instant>,
+    /// The lines of the timers that came due, said after a ring.
+    ring_lines: VecDeque<String>,
+    /// A ring sounded last: the line waiting comes next.
+    struck: bool,
+    /// The line of a timer the mouth says now, by its id.
+    ring_saying: Option<(u64, String)>,
 }
 
 /// The next of an optional receiver, or never.
@@ -767,6 +812,12 @@ impl Actor {
                         self.outside(outside.what);
                     }
                 },
+                _ = async {
+                    match self.ring_at {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
+                    }
+                } => self.ring(),
                 _ = tick.tick() => self.tick(),
             }
         }
@@ -835,6 +886,7 @@ impl Actor {
         // (a second press without the microphone) is a new one.
         let problem = self.problem.take().map(|problem| problem.as_str().to_string());
         let language = self.deps.hear.language();
+        let timers = self.timers.clone();
         self.view.send_modify(|view| {
             view.state = state;
             view.why = why.map(str::to_string);
@@ -845,6 +897,7 @@ impl Actor {
             view.saying = saying.clone();
             view.problem = problem.clone();
             view.language = language.clone();
+            view.timers = timers.clone();
             if state != State::Quiet && state != State::Speaking {
                 view.note = None;
             }
@@ -861,6 +914,7 @@ impl Actor {
             saying,
             problem,
             language,
+            timers: timers.iter().filter_map(|timer| serde_json::to_value(timer).ok()).collect(),
         });
     }
 
@@ -1179,7 +1233,8 @@ impl Actor {
             },
             to,
             place: Place { device: DEVICE.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
-            hands: Vec::new(),
+            // The computer's own hands: the timers the gateway keeps and this channel rings.
+            hands: door::hands::groups(&crate::ear::hands::computer(true)),
             opened,
             // The chat: the one the panel has open, which the chat reads when the phrase ends (src/talk/chat.rs).
             context: Context { answer_to: ear.answer_to, after: ear.after, over: ear.over, fresh: false, thread: None },
@@ -1321,6 +1376,9 @@ impl Actor {
                             .as_ref()
                             .filter(|(_, telling)| *telling == id)
                             .map(|(notice, _)| notice.text.clone())
+                    })
+                    .or_else(|| {
+                        self.ring_saying.as_ref().filter(|(saying, _)| *saying == id).map(|(_, line)| line.clone())
                     });
                 if self.state != State::Speaking {
                     if self.barges() && self.check.is_none() {
@@ -1332,6 +1390,9 @@ impl Actor {
                 }
             }
             Spoken::Ended { id, full } => {
+                if self.ring_saying.as_ref().is_some_and(|(saying, _)| *saying == id) {
+                    self.ring_saying = None;
+                }
                 if let Some(turn) = self.turn.as_mut() {
                     if let Some(said) = turn.said.iter_mut().find(|(said, _, _)| *said == id) {
                         said.2 = Some(full);
@@ -1393,6 +1454,12 @@ impl Actor {
         if !turn.said.is_empty() && turn.said.iter().all(|(_, _, done)| *done == Some(true)) {
             self.deps.thinking.tell(News::new(Told::Said { turn: turn.id.clone(), at: Some(now_ms()) }));
         }
+        // A phrase of the window the home let go (not said to it): a short sound, not silence.
+        if outcome == Outcome::Dropped && turn.said.is_empty() {
+            if let Some(tone) = self.talk_sound(tones::let_go) {
+                mouth::sound(&self.deps.port, tone);
+            }
+        }
         match outcome {
             Outcome::Asked => self.listen(Opened::Window, Some(After::Ask), turn.asked, None),
             Outcome::Answered if turn.work => self.listen(Opened::Window, Some(After::Work), None, None),
@@ -1436,6 +1503,7 @@ impl Actor {
                 self.barge = None;
                 self.parked = None;
                 self.window_until = None;
+                self.ring_saying = None;
                 if let Some((notice, _)) = self.telling.take() {
                     self.told_notice(notice, false);
                 }
@@ -1443,6 +1511,13 @@ impl Actor {
             }
             Command::Word(woken) => self.woken(woken),
             Command::Check(reply) => self.start_check(reply),
+            Command::Timers(timers) => self.timers_now(timers),
+            Command::Rang(line) => {
+                // A ring first, then its line.
+                self.ring_lines.push_back(line);
+                self.struck = false;
+                self.ring_at = Some(Instant::now());
+            }
             Command::Shutdown => {}
         }
     }
@@ -1598,7 +1673,8 @@ impl Actor {
 
     /// The first notice waiting is said now, if the computer is free; at night or in a call, a notification.
     fn tell_next(&mut self) {
-        if self.state != State::Quiet || self.turn.is_some() || self.ear.is_some() || self.check.is_some() {
+        // A ringing timer goes first: the notices wait for its stop.
+        if !self.free() || self.rings() {
             return;
         }
         let Some((notice, since)) = self.waiting.pop_front() else { return };
@@ -1646,6 +1722,78 @@ impl Actor {
             device: DEVICE.to_string(),
             heard: None,
         }));
+    }
+
+    // ── the timers the gateway keeps here (stage 6 of docs/plans/agent-first-decisions.md) ───────────────────────
+
+    /// Nothing goes on: no talk, no listening, no check, nothing said.
+    fn free(&self) -> bool {
+        self.state == State::Quiet
+            && self.turn.is_none()
+            && self.ear.is_none()
+            && self.check.is_none()
+            && self.telling.is_none()
+            && self.ring_saying.is_none()
+    }
+
+    /// A timer rings here now.
+    fn rings(&self) -> bool {
+        self.timers.iter().any(|timer| timer.ringing)
+    }
+
+    /// The timers as they are now: the pill shows them; the ring goes on while one rings, and stops with the last.
+    fn timers_now(&mut self, timers: Vec<TimerView>) {
+        self.timers = timers;
+        if self.rings() {
+            self.ring_at.get_or_insert_with(Instant::now);
+        } else {
+            self.ring_at = None;
+            self.ring_lines.clear();
+            if self.ring_saying.take().is_some() {
+                self.mouth.ask(Say::Stop);
+            }
+        }
+        self.show(None);
+        self.tell_next();
+    }
+
+    /// A ringing timer's step: its ring, then the line of one that came due — said in the computer's voice, or shown
+    /// as a notification in a call or without a voice; the ring again every `RING_EVERY`. While the computer talks
+    /// or listens (a «стоп» to it), the step waits.
+    fn ring(&mut self) {
+        self.ring_at = None;
+        if !self.rings() {
+            self.ring_lines.clear();
+            return;
+        }
+        let now = Instant::now();
+        if !self.free() {
+            self.ring_at = Some(now + RING_EVERY);
+            return;
+        }
+        if self.struck {
+            if let Some(line) = self.ring_lines.pop_front() {
+                self.struck = false;
+                self.ring_at = Some(now + RING_EVERY);
+                if self.deps.port.mic_busy() || !self.deps.speak.ready() {
+                    self.deps.port.notify("DuoWave", &line);
+                    return;
+                }
+                let id = self.id();
+                self.mouth.ask(Say::Say { id, text: line.clone() });
+                self.ring_saying = Some((id, line));
+                self.set(State::Speaking);
+                return;
+            }
+        }
+        let volume = self.voice_settings().sound_volume.max(RING_LEAST);
+        let sound = tones::ring(volume);
+        let length = Duration::from_millis(sound.ms());
+        mouth::sound(&self.deps.port, sound);
+        self.struck = true;
+        // The line waiting follows the ring at once; else the next ring.
+        self.ring_at =
+            Some(now + if self.ring_lines.is_empty() { RING_EVERY } else { length + Duration::from_millis(150) });
     }
 
     // ── speaking over (К7) ────────────────────────────────────────────────────────────────────────────────────────

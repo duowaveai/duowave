@@ -16,7 +16,10 @@
 
 pub mod activity;
 pub mod agent;
-/// Who builds at the bench besides the Workshop's own agent (docs/plans/widgets-apps.md, §10).
+/// An agent's calls at the bench for a DuoWave task: the draft tied to the work (stage 3 of
+/// docs/plans/agent-first-decisions.md).
+pub mod bench;
+/// The computer's agents that can build at the bench (`BenchSource`).
 pub mod builders;
 pub mod cli;
 /// What the builder is told of the home: the theme, the neighbours on the desk, the taste (docs/plans/widgets-apps.md).
@@ -273,6 +276,14 @@ pub struct Workshop {
     updated_at_once: Mutex<HashSet<String>>,
     /// The home's MCP connections as builders are told of them (`docs` «connections», the check's `net:` line).
     connections: OnceLock<Connections>,
+    /// The home's skills (docs/plans/agent-first.md, §8): listed in the builder's prompt, read with `docs` «skill».
+    skills: OnceLock<Arc<crate::agent_skills::SkillStore>>,
+    /// The talk, whose works an agent's bench calls belong to (bench.rs).
+    talk: OnceLock<std::sync::Weak<crate::talk::TalkLayer>>,
+    /// Which work an agent's bench call is for, by its task (bench.rs).
+    tasks: OnceLock<Arc<dyn bench::BenchTasks>>,
+    /// The runs of agents' works on drafts at the bench, by the draft (bench.rs): the tile and the plaque follow them.
+    agent_runs: Mutex<HashMap<String, bench::AgentRun>>,
 }
 
 /// The home's MCP connections as builders are told of them, read when asked (the gateway's MCP service).
@@ -340,6 +351,10 @@ impl Workshop {
             bench_url: Mutex::new(None),
             updated_at_once: Mutex::new(HashSet::new()),
             connections: OnceLock::new(),
+            skills: OnceLock::new(),
+            talk: OnceLock::new(),
+            tasks: OnceLock::new(),
+            agent_runs: Mutex::new(HashMap::new()),
         });
         let _ = workshop.me.set(Arc::downgrade(&workshop));
         // A draft's card follows the agent's work on it: working while it goes on, then ready, failed or stopped.
@@ -389,24 +404,6 @@ impl Workshop {
     /// Whether the full mode put this draft's new version on the desk just now; asked once.
     pub fn take_updated_at_once(&self, id: &str) -> bool {
         self.updated_at_once.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(id)
-    }
-
-    /// The Workshop's own run on a draft stops so another builder takes it over: no end is told, the card stays
-    /// «работает». Waits up to 10 s for the run to let go.
-    pub async fn pass(&self, id: &str) {
-        if self.activity.stop(id) {
-            for _ in 0..40 {
-                if !self.activity.log(id, u64::MAX).is_some_and(|(job, _)| job.busy) {
-                    break;
-                }
-                tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-            }
-        }
-        if let Some(card) = self.kept_card(id).filter(|card| card.stage != Stage::Working) {
-            if let Err(error) = self.keep_card(id, DraftMeta { stage: Stage::Working, ..card }, None) {
-                tracing::warn!(target: "plugins", "workshop: the card of {id} is not kept: {}", error.message);
-            }
-        }
     }
 
     /// A save by hand (the panel's editor, Claude Code through MCP): a step; saves by the same hand within two minutes
@@ -646,14 +643,12 @@ impl Workshop {
         }
     }
 
-    /// Whether a build's ready version goes on the desk with nobody asked: the home keeps the Workshop's picks in the
-    /// full mode, the draft is a work's, its app is installed and made at home, and the version adds no rights or
-    /// hosts.
+    /// Whether a build's ready version goes on the desk with no question (docs/plans/agent-first.md, decision 11): a
+    /// person asked for the change (the draft is their work, with their words), its app is installed and made at home,
+    /// and the version adds no rights or hosts. A change nobody asked for waits in «Примерка» with «Обновить?».
     async fn updates_at_once(&self, id: &str, card: &DraftMeta) -> bool {
-        let modes = self.host.settings().get(&duowave_brain::dispatch::policy::DISPATCH_MODE, None).unwrap_or_default();
-        let full = duowave_brain::dispatch::policy::mode_of(&modes, duowave_brain::dispatch::cards::CardKind::Workshop)
-            == duowave_brain::dispatch::policy::Mode::Full;
-        if !full || card.work.is_none() || self.host.installed(id).is_none() || !self.host.origin_of(id).editable() {
+        let asked = card.who.is_some() && !card.asked.trim().is_empty();
+        if !asked || card.work.is_none() || self.host.installed(id).is_none() || !self.host.origin_of(id).editable() {
             return false;
         }
         match self.plan(id).await {
@@ -740,6 +735,15 @@ impl Workshop {
     /// The home's MCP connections now; none where the gateway told none.
     pub fn connections(&self) -> Vec<crate::mcp::mcp_service::BuilderConnection> {
         self.connections.get().map(|connections| connections()).unwrap_or_default()
+    }
+
+    /// The gateway gives the home's skills through this.
+    pub fn set_skills(&self, skills: &Arc<crate::agent_skills::SkillStore>) {
+        let _ = self.skills.set(skills.clone());
+    }
+
+    pub fn skills(&self) -> Option<&Arc<crate::agent_skills::SkillStore>> {
+        self.skills.get()
     }
 
     /// The gateway tells the builder of the home through this: the theme and the desk of whoever asked (home.rs).
@@ -1512,7 +1516,7 @@ impl Workshop {
         let system = work.as_ref().map(|_| {
             card.as_ref()
                 .and_then(|card| card.builder.clone())
-                .unwrap_or_else(|| crate::router::who::WORKSHOP_BUILDER.to_string())
+                .unwrap_or_else(|| crate::talk::works::WORKSHOP.to_string())
         });
         self.host.note_update(
             id,
@@ -1615,4 +1619,20 @@ fn prune(root: &Path, id: &str, kept: usize, history: Option<&History>) {
         }
         let _ = std::fs::remove_dir_all(dir);
     }
+}
+
+/// The keys outside builds were given («Стройка «…»», «Кто строит», gone in docs/plans/agent-first.md, stage 5): none
+/// is made now, and one left from before a restart is revoked, so it never reaches the bench unbound.
+pub fn revoke_build_keys(keys: &crate::access::ApiKeysService) -> usize {
+    let Ok(all) = keys.list() else { return 0 };
+    let mut revoked = 0;
+    for key in all.iter().filter(|key| !key.revoked && key.name.starts_with("Стройка «")) {
+        match keys.revoke(&key.id, None) {
+            Ok(_) => revoked += 1,
+            Err(error) => {
+                tracing::warn!(target: "plugins", "workshop: a build's key is not revoked: {}", error.message)
+            }
+        }
+    }
+    revoked
 }

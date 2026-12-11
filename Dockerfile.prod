@@ -66,6 +66,7 @@ COPY packages packages
 COPY station-client/voice.sh station-client/S95duowave station-client/call-client.sh station-client/gateway.sh station-client/
 COPY docs/plugins/AUTHORING.md docs/plugins/panel-sdk.d.ts docs/plugins/cards.md docs/plugins/
 COPY docs/plugins/skill docs/plugins/skill
+COPY skills skills
 COPY docs/design/glass/THEMES.md docs/design/glass/
 COPY --from=panel /src/panel/dist panel/dist
 # The station's signed build, when the release put it there: built into the program (crates/duowave-home/build.rs).

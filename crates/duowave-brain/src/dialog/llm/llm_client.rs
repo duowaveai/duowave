@@ -186,6 +186,11 @@ pub struct ToolCall {
     /// Why the call cannot run as written (arguments that are not a JSON object): said back to the model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    /// The arguments as the model wrote them, when they are not a JSON object: a call passed on to an outside agent
+    /// (the model door, agent_model.rs) goes as written, never as an empty `{}` (the hand check of 11.12: Hermes got
+    /// `tool_call {}` five times for a card the model wrote 450 tokens of, and never learned why).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -351,7 +356,7 @@ impl fmt::Display for ToolCallCut {
 impl std::error::Error for ToolCallCut {}
 
 /// An answer the service did not finish through no fault of the request: the connection could not be made, broke or
-/// ended early mid-answer, or the service was overloaded. The same request may go through a little later. Rounds that
+/// ended early mid-answer, the service was overloaded, or the model wrote nothing in its wait for the first word. The same request may go through a little later. Rounds that
 /// may ask again (the workshop agent's, `ToolBox::retries`) do; anywhere else the answer fails with it. A turn's calls
 /// run only once the turn is whole, so none of an interrupted turn's ran.
 #[derive(Debug, Clone, PartialEq, Eq)]

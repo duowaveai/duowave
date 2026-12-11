@@ -82,6 +82,10 @@ name = "chat"
 required-features = ["yandex-station"]
 
 [[test]]
+name = "computer_timers"
+required-features = ["yandex-station"]
+
+[[test]]
 name = "chat_files"
 required-features = ["yandex-station"]
 

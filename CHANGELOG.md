@@ -3,6 +3,31 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.32.0 — 12.12.2026
+
+- **One agent first.** A request goes to the home's agent unless it is quicker to answer at once: «Чутьё» decides
+  «itself or the agent» and names the task. The hub has a simple agent built in, on by default; other agents of the
+  home take tasks in the order set under "Who takes tasks".
+- **Skills.** The home has skills, from the catalog too, on the "Agent" page; agents and the Workshop use them.
+- **"Always allowed"** shows what an agent may do without asking, and you can take it back. Sending and paying are
+  asked before the act, whatever tool does it.
+- **Projects as a board.** A project's works are rows with a plan card: gates you pass, "Not now", a rhythm and a
+  week, results in the project's output folder, a paused project holding its timers. Several people share a project:
+  the leader answers, and a question goes to whoever can answer it.
+- **A new chat.** Answers as bubbles with cards inside, one row and one «⋯» per work, the step's sheet before it is
+  taken, and under an answer the model that gave it. The chat takes the theme's tint.
+- **Richer cards.** A thing shows a picture from its own page, the site's mark or its first letter.
+- **Timers on the computer.** The gateway keeps them, the computer's voice rings them, and «Сейчас», the desk and the
+  pill show them.
+- **«Чутьё» learns at night.** What a person did after its decision is recorded; the night's part «Чутьё учится»
+  and "Settings → «Чутьё»" show the examples and thresholds, and the home's corrections win over its rules.
+- A work's question waits for its answer; an answer given while nothing waits is not sent twice.
+- A turn never ends in silence, and an agent with no web search says it answers from memory.
+- "Done" only with a receipt of what was done; a stopped work's task said again starts a new work.
+- The desks' head stays put, and a narrow window leaves the talk its room.
+- Words for people in the sheets and steps, never a tool's id or description.
+- The Workshop's "Who builds" is out: the Workshop builds its own, and the dispatcher's switch is gone.
+
 ## 0.31.0 — 08.12.2026
 
 - **Widgets look like the task.** The kit draws the cards, and a widget takes its look from what it is for instead of

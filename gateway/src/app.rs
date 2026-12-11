@@ -141,6 +141,10 @@ pub struct App {
     pub home_line: Arc<crate::mcp::home_line::HomeLine>,
     /// «Свой агент» by its address and key (docs/plans/own-agent/first-version.md): the connections and their tasks.
     pub agent_links: Arc<crate::mcp::agent_link::AgentLinks>,
+    /// The home's skills for agents (docs/plans/agent-first.md, §8).
+    pub agent_skills: Arc<crate::agent_skills::SkillStore>,
+    /// The simple agent (docs/plans/agent-first.md, §5): its door, its engine, its limits.
+    pub simple_agent: Arc<crate::agents::simple::SimpleAgent>,
     /// Our Thinking behind the door (docs/plans/thinking.md): the doors of the audio side stand on its switch.
     pub thinking: Arc<crate::thinking::OurThinking>,
     /// The always-on spine (docs/plans/always-on.md): the inbox of events and its worker, the one clock, the outbox.
@@ -149,7 +153,6 @@ pub struct App {
     pub clock: Arc<crate::clock::Clock>,
     pub outbox: Arc<crate::outbox::Outbox>,
     /// «Распределитель» (docs/plans/always-on.md, section 6): who takes a task and how.
-    pub dispatch: Arc<crate::dispatch::Dispatch>,
     /// The apps' history (src/plugins/history): every step and version kept by hash; None when its folder cannot be
     /// made — the gateway goes on without it.
     pub history: Option<Arc<crate::plugins::history::History>>,
@@ -194,6 +197,8 @@ impl App {
         // The built-in agent's skill reads this home's «Рецепты», a newer one from the catalog at its next start.
         #[cfg(feature = "pc")]
         self.pc.own_agent.set_packages_dir(self.plugins.packages_dir().to_path_buf());
+        #[cfg(feature = "pc")]
+        self.pc.own_agent.set_skills(&self.agent_skills);
         // The language packs before anything hears a phrase.
         self.start_language_packs();
         // The event log (docs/plans/course-and-lessons.md): what the parts queue is written once a second and kept
@@ -256,6 +261,8 @@ impl App {
         self.skills.start();
         // The chat writes the talk and the works' lines as they happen, and folds old days (src/talk/chat.rs).
         self.chat.start();
+        // An app that answered a request shows its desk card under the answer (docs/plans/landing-chat-tasks.md §4.3).
+        crate::client::app_cards::start(&self.events, self.chat.clone(), self.plugins.clone());
         // The search's index gets what was there before it, once, in the background (docs/architecture/search.md).
         self.search.fill_later();
         // A new chat (the update made its tables) starts with the last week of the journal: the talk is not empty.
@@ -420,6 +427,10 @@ impl App {
         if let Some(file) = db.file() {
             tracing::info!("database: {} ({} migration(s) applied)", file.display(), db.applied_migrations());
         }
+        // The simple agent's runs (migration 0028): a task a stop cut goes on from its last step.
+        crate::agents::runs::set(crate::agents::runs::Runs::open(db.clone()));
+        // What the removed parts left (docs/plans/agent-first.md, stage 5): cleaned once, then nothing to find.
+        crate::first::clean_old_rows(&db);
         if let Some(backup) = db.backup() {
             tracing::info!("database copied before the migrations: {}", backup.display());
         }
@@ -756,6 +767,10 @@ impl App {
             lines: requests.clone(),
             settings: settings.clone(),
         }));
+        // «Чутьё учится»: examples and threshold moves for «Чутьё» and the open window from what people corrected, by
+        // plain rules over the event log; off until the owner turns it on (stage 7 of
+        // docs/plans/agent-first-decisions.md). On a station too: «Чутьё» decides there as well.
+        sleep.register(Arc::new(crate::sleep::sense_lessons::SenseLessons::new(settings.clone(), db.clone())));
         // A computer's heavy part: recognition on it, the own voice's server, the built-in helper (src/computer).
         pc.heavy(&base, profile, &identity, &voice, &helpers, &brain);
         // Recognition goes the helpers' way (src/home_server/chain.rs): this computer's own parts first, then the helpers
@@ -1093,6 +1108,8 @@ impl App {
         // project's folder is made in the home folder.
         let chat = crate::talk::chat::Chat::new(db.clone(), events.clone(), talk.clone(), Some(memory.clone()));
         chat.set_folders(Arc::new(crate::client::chat::HomeProjects(bus.clone())));
+        // Our skills' cards (the weather, a station's timer, the alarms) stand under their answers.
+        chat.take_skill_cards();
         // Files attached at the chat's line (docs/plans/chat-attach.md): a station's own gateway takes none.
         if placement.role() != crate::placement::service::Role::Station {
             let dialog = dialog.clone();
@@ -1139,10 +1156,6 @@ impl App {
                 bus.upgrade().is_some_and(|bus| bus.any_dangerous(rights))
             }));
         }
-        // A build by another builder (docs/plans/widgets-apps.md, §10): its questions and limits reach the talk, its
-        // key is one of the home's.
-        workshop_executor.set_layer(&talk);
-        workshop_executor.set_keys(access.keys.clone());
         talk.add_executor(workshop_executor.clone());
         // MCP tools marked «В фоне» run as works (docs/plans/long-tools.md): the executor joins the layer and takes
         // the servers' background calls.
@@ -1155,8 +1168,6 @@ impl App {
         // The work systems: the works of every system but ours go through their executor, by the contract.
         let systems = crate::talk::systems::Systems::new();
         let system_executor = crate::talk::systems::SystemExecutor::new(&talk, &systems, config.app.poll_systems);
-        // The systems that build are builders at the Workshop's bench.
-        workshop_executor.set_systems(&systems);
         system_executor.set_settings(settings.clone());
         // One's own words for the actions on works (stage 7): kept in the settings.
         talk.keep_words_in(settings.clone());
@@ -1169,7 +1180,7 @@ impl App {
         }
         let system_tools = Arc::new(crate::mcp::for_systems::SystemTools(mcp.clone()));
         pc.works(&base, &folder_executor, &plugins, &helpers, &systems, system_tools);
-        // The computer's agents build at the Workshop's bench too (docs/plans/widgets-apps.md, §10).
+        // The computer's agents that can build at the Workshop's bench: the plumbing the home's agent uses.
         pc.bench(&workshop_executor);
         {
             // «…: готово.» of a work synthesized ahead, while it is made: its title is known from the start.
@@ -1221,6 +1232,19 @@ impl App {
             dialog.attach_now(Arc::new(move |device: &str| {
                 layer.upgrade().map(|layer| layer.now(device, layer.lang(device))).unwrap_or_default()
             }));
+            // Beside it, the picture of the device: the face's and the window reader's, with the hot result.
+            let layer = Arc::downgrade(&talk);
+            dialog.attach_recent(Arc::new(move |device: &str| {
+                layer.upgrade().map(|layer| layer.recent(device, crate::talk::recent::Reader::Face)).unwrap_or_default()
+            }));
+            // What the device said or showed after an answer (a work's result) goes into its conversations' history
+            // after that answer: the history reads in the order the person saw (the re-check of 11.12, N48).
+            let layer = Arc::downgrade(&talk);
+            dialog.attach_shown(Arc::new(move |device: &str, since: u64| {
+                let Some(layer) = layer.upgrade() else { return Vec::new() };
+                let label = crate::talk::pack::of(layer.lang(device)).work.label;
+                crate::talk::recent::said_since(&layer.works().all(None, None), device, since, label)
+            }));
             // A phrase about the works is read by the brain's model before the talk (src/talk/reader.rs).
             talk.set_reader(crate::talk::reader::Reader::new(&talk, &dialog));
             // A device's conversation is remembered while its work goes on, and half an hour after.
@@ -1246,6 +1270,18 @@ impl App {
                 } else {
                     (!key.is_empty() && !key.contains(':')).then_some(key)
                 };
+                // An agent's turn through the model door (`agent:<key id>`) is on its going work; the simple agent's
+                // (`agent:<key id>:<work>`, src/agents/simple.rs) on that very work.
+                let agent_task = |key: &str| -> Option<crate::talk::works::Work> {
+                    let layer = layer.upgrade()?;
+                    let rest = key.strip_prefix("agent:")?;
+                    match rest.split_once(':') {
+                        Some((id, task)) => {
+                            layer.work_at(crate::talk::systems::SYSTEM_EXECUTOR, &format!("agent-{id}/{task}"))
+                        }
+                        None => layer.agent_work(rest),
+                    }
+                };
                 // The work a round or an answer belongs to: the workshop's agent on its draft, a background work's
                 // round (talk/tool_work.rs, task_work.rs) by `work:<executor>:<target>`.
                 let work = || match draft {
@@ -1254,7 +1290,7 @@ impl App {
                         .strip_prefix("work:")
                         .and_then(|rest| rest.split_once(':'))
                         .and_then(|(executor, target)| layer.upgrade()?.work_of(executor, target))
-                        .or_else(|| layer.upgrade()?.agent_work(key.strip_prefix("agent:")?).map(|work| work.id)),
+                        .or_else(|| agent_task(key).map(|work| work.id)),
                 };
                 match heard {
                     crate::router::Usage::Round { provider, model, seat, usage, .. } => {
@@ -1272,8 +1308,7 @@ impl App {
                             (None, None) => {
                                 // An agent's round through the model door: summed into the task it is on («Работы»).
                                 let layer = layer.upgrade();
-                                let task = key.strip_prefix("agent:").and_then(|id| layer.as_ref()?.agent_work(id));
-                                if let (Some(layer), Some(task)) = (layer.as_ref(), task) {
+                                if let (Some(layer), Some(task)) = (layer.as_ref(), agent_task(key)) {
                                     if let Some(target) = task.target.as_deref() {
                                         layer.spent(&task.executor, target, usage);
                                     }
@@ -1487,6 +1522,19 @@ impl App {
         };
         // A watch's day against its budget «Слежка»: a cheaper model at 80%, a pause till tomorrow at 100%.
         spine.clock.set_spend(links::always_on::watch_spend(&router));
+        // A timer set, switched or removed, whichever way: the panels showing its conversation read it again — a
+        // project's rhythm on the board, its line (the hand check of 11.12: «Каждый день в 08:00» only after a
+        // reload). One without a conversation (a task's own) changes «Сейчас».
+        {
+            let events = events.clone();
+            spine.clock.set_changed(Arc::new(move |timer| {
+                use crate::core::events::GatewayEvent;
+                match timer.thread() {
+                    Some(thread) => events.emit(GatewayEvent::TalkChanged { thread }),
+                    None => events.emit(GatewayEvent::ClientNow { why: "timer".into() }),
+                }
+            }));
+        }
         // The clock's tools for the model: `follow_up`, `watch`, `timers`, `cancel_timer` (src/clock/connector.rs).
         {
             let chat = Arc::downgrade(&chat);
@@ -1542,14 +1590,14 @@ impl App {
         let sense = {
             use duowave_brain::dialog::sense_models::SenseStep;
             use duowave_brain::sense::journal::{Journal, COMPUTER_ROWS, STATION_ROWS};
-            let mut models: Vec<Arc<dyn duowave_brain::sense::ModelStep>> =
-                vec![Arc::new(SenseStep::seat(&dialog, &settings))];
-            if !profile.station {
-                models.push(Arc::new(SenseStep::small(&dialog, &settings)));
-            }
+            // A hub on a speaker asks a computer's local model by its address too (docs/plans/agent-first.md, decision
+            // 13): a sleeping computer only makes the step pass.
+            let models: Vec<Arc<dyn duowave_brain::sense::ModelStep>> =
+                vec![Arc::new(SenseStep::seat(&dialog, &settings)), Arc::new(SenseStep::small(&dialog, &settings))];
+            crate::first::check_when_new(&dialog, &settings, Some(db.clone()));
             let rows = if profile.station { STATION_ROWS } else { COMPUTER_ROWS };
             Arc::new(
-                crate::thinking::sense::sense(&talk, &skills)
+                crate::thinking::sense::sense(&skills)
                     .with_models(models)
                     .with_journal(Arc::new(Journal::new(db.clone(), rows))),
             )
@@ -1559,7 +1607,12 @@ impl App {
         let home_devices = crate::links::thinking::HomeDevices::new(
             stations.clone(),
             placement.role() != crate::placement::service::Role::Station,
+            skills.timers.clone(),
         );
+        // The computer's picture says which speaker does what it cannot (agent-first, stage 6).
+        talk.set_devices(home_devices.clone());
+        // An app's tool that plays outside a station's own turn plays on one of these stations.
+        plugins.set_devices(home_devices.clone());
         // A station's request offered to the brain that answers its phrase.
         let offers = Arc::new(crate::core::requests::RequestOffers::default());
         // Our Thinking behind the door (docs/plans/thinking.md), from the talk's parts as the routes get them.
@@ -1639,6 +1692,11 @@ impl App {
                         Arc::new(move || crate::thinking::settings::Settings::of(&settings).takes_station())
                     },
                     offers: offers.clone(),
+                }),
+                // An app's tool is named by its app on the journal's step, as on the computer (finding 20 of 11.12).
+                titles: Some({
+                    let apps = plugins.clone();
+                    Arc::new(move |id: &str| apps.installed(id).map(|package| package.manifest.title.clone()))
                 }),
             })
         };
@@ -1883,91 +1941,38 @@ impl App {
                 }
             }));
         }
-        // «Распределитель» (docs/plans/always-on.md, section 6): the worker's picker for a batch that names nobody,
-        // beside Thinking in the live lane (R3), at Thinking's `work_start` with no folder (R1).
-        let dispatch = crate::dispatch::Dispatch::new(
-            &settings,
-            &sense,
-            &talk,
-            &spine.inbox,
-            &spine.outbox,
-            crate::links::thinking::people(&access),
-        );
-        spine.worker.set_picker(dispatch.clone());
-        spine.worker.register(crate::dispatch::ANSWERED, Arc::new(crate::dispatch::Answered));
-        // What «Чутьё» `shape` reads (docs/plans/widgets-apps.md, §4): the kit's parts, the recipes' cards and what
-        // the home has connected, as the person may see it. The brain knows none of them itself.
+        // «Чутьё» decides «сам или агенту» (docs/plans/agent-first.md): beside Thinking on each live phrase, at the one
+        // gate of its first word and tools, and for a background batch that names nobody (the inbox's Picker).
+        let first = crate::first::AgentFirst::new(&sense, &talk, crate::links::thinking::people(&access));
+        spine.worker.set_picker(first.clone());
         {
-            let (host, servers, talking) = (Arc::downgrade(&plugins), Arc::downgrade(&mcp), Arc::downgrade(&talk));
-            dispatch.set_facts(Arc::new(move |principal: &crate::core::identity::Principal| {
-                let parts =
-                    crate::bus::cards::PARTS.iter().map(|(name, what)| (name.to_string(), what.to_string())).collect();
-                let host = host.upgrade();
-                let recipes = host
-                    .as_ref()
-                    .map(|host| crate::plugins::recipes::Recipes::of(host).cards())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|card| crate::dispatch::shape::RecipeCard {
-                        id: card.id,
-                        title: card.title,
-                        good_for: card.good_for,
-                        shapes: card.shapes,
-                    })
-                    .collect();
-                let mcp = servers.upgrade().map(|mcp| mcp.titles_for(principal)).unwrap_or_default();
-                let agents: Vec<String> = talking
-                    .upgrade()
-                    .map(|talk| talk.agents().into_iter().map(|agent| agent.title).collect())
-                    .unwrap_or_default();
-                let apps = host.map_or(0, |host| host.visible_all().len());
-                crate::dispatch::shape::Facts {
-                    parts,
-                    recipes,
-                    connected: serde_json::json!({ "mcp": mcp, "agents": agents, "apps": apps }),
+            let (first_beside, chats) = (Arc::downgrade(&first), Arc::downgrade(&chat));
+            thinking.set_beside(Arc::new(move |phrase: &crate::door::Phrase, principal, asked| {
+                if !asked {
+                    if let Some(first) = first_beside.upgrade() {
+                        first.skip(&phrase.place.device);
+                    }
+                    return;
                 }
-            }));
-        }
-        // A batch the home's words gave to the Workshop (docs/plans/widgets-apps.md, stage 3).
-        spine.worker.register(
-            crate::talk::works::WORKSHOP,
-            crate::dispatch::workshop::WorkshopTasks::new(&talk, crate::links::thinking::people(&access)),
-        );
-        {
-            let (beside, chats) = (Arc::downgrade(&dispatch), Arc::downgrade(&chat));
-            thinking.set_beside(Arc::new(move |phrase: &crate::door::Phrase, principal, nudge| {
-                let Some(dispatch) = beside.upgrade() else { return };
                 let thread = phrase
                     .context
                     .thread
                     .clone()
                     .or_else(|| chats.upgrade()?.main_of(principal).ok().map(|thread| thread.id));
-                let task = crate::dispatch::Task::of_phrase(phrase, principal);
-                dispatch.beside(task, thread, Arc::new(move |line| nudge.put(line)));
+                if let Some(first) = first_beside.upgrade() {
+                    first.beside(crate::first::Task::of_phrase(phrase, principal), thread);
+                }
             }));
-            let handing = Arc::downgrade(&dispatch);
-            talk.set_hand_off(Arc::new(move |origin, task| handing.upgrade()?.hand_off(origin, task)));
-            // Thinking's first word and the tools that begin something wait for its decision on the phrase (R3).
-            let gating = Arc::downgrade(&dispatch);
-            // «Чутьё» `shape` holds only what begins a thing, never the first word (docs/plans/widgets-apps.md, stage 3).
-            talk.set_beside(Arc::new(move |device: &str, gate: crate::talk::Gate| {
-                let (gating, device) = (gating.clone(), device.to_string());
+            let first_gate = Arc::downgrade(&first);
+            talk.set_beside(Arc::new(move |device: &str| {
+                let (first, device) = (first_gate.upgrade(), device.to_string());
                 Box::pin(async move {
-                    match gating.upgrade() {
-                        Some(dispatch) => dispatch.gate(&device, gate).await,
+                    match first {
+                        Some(first) => first.gate(&device).await,
                         None => crate::talk::Beside::Free,
                     }
                 })
             }));
-            // A work stopped: what the person did next with the decision it began from.
-            let stopping = Arc::downgrade(&dispatch);
-            events.on("dispatch.works", move |event| {
-                if let crate::core::events::GatewayEvent::WorkChanged { work, change, .. } = event.as_ref() {
-                    if let Some(dispatch) = stopping.upgrade() {
-                        dispatch.work_changed(work, change);
-                    }
-                }
-            });
         }
         // An agent's cards are kept with its works (docs/plans/own-agent/result-cards.md).
         home_line.set_talk(&talk);
@@ -1980,6 +1985,10 @@ impl App {
             let media =
                 crate::mcp::agent_media::AgentMedia::new(files.places().clone(), crate::computer::own_addresses);
             let kept = talk.works().all(None, None).into_iter().map(|work| work.id).collect();
+            // A project's work keeps its cards' files in the project's `output` (docs/plans/projects-board.md,
+            // decision 10); the sweep never touches it.
+            let layer = Arc::downgrade(&talk);
+            media.set_outputs(Box::new(move |work| layer.upgrade()?.output_of(work)));
             let swept = media.sweep(&kept);
             if swept > 0 {
                 tracing::info!(target: "mcp", "{swept} folder(s) of works gone removed with their cards' files");
@@ -1989,6 +1998,117 @@ impl App {
         // The servers of «Подключения» with «Агенту можно»: an agent calls them through DuoWave, with DuoWave's keys
         // (docs/plans/own-agent/result-cards.md, stage 7).
         home_line.set_servers(mcp.clone());
+        home_line.set_connectors(&connectors);
+        // A sheet before an app's tool and «Без вопроса» speak the app's own words, not its ids.
+        home_line.set_app_words(&plugins);
+        // The home's skills (docs/plans/agent-first.md, §8): `skills/` in the state folder, the build's and «Рецепты».
+        let agent_skills = {
+            let host = Arc::downgrade(&plugins);
+            let store =
+                crate::agent_skills::SkillStore::new(state_dir.as_ref().map(|dir| dir.join("skills")), move || {
+                    host.upgrade().map(|host| crate::plugins::recipes::Recipes::of(&host))
+                });
+            // The catalog's skill packages (kind `skill`).
+            let host = Arc::downgrade(&plugins);
+            store.set_catalog(move || host.upgrade().map(|host| host.skill_folders()).unwrap_or_default());
+            let (log, store_of) = (db.clone(), Arc::downgrade(&store));
+            store.on_change(move |name, change, who| {
+                use crate::course::{self, kinds, Event, How};
+                let origin = store_of.upgrade().and_then(|store| store.info(name)).map(|skill| skill.origin.as_str());
+                let who = if who == "person" { course::HOUSEHOLD.to_string() } else { who.to_string() };
+                let event = Event::new(
+                    course::course_or_new(course::current().as_deref()),
+                    kinds::SKILL_CHANGE,
+                    who,
+                    How::Said,
+                )
+                .data(serde_json::json!({ "skill": name, "what": change.as_str(), "origin": origin }));
+                log.course().write(event);
+            });
+            // A skill package from the catalog installed, updated or removed: the boxes write their skills again.
+            let store_of = Arc::downgrade(&store);
+            plugins.on_skills_changed(move || {
+                if let Some(store) = store_of.upgrade() {
+                    store.catalog_changed();
+                }
+            });
+            home_line.set_skills(&store);
+            workshop.set_skills(&store);
+            // A skill an agent wrote for a person's task is switched on by their «да» at its end (stage 3 of
+            // docs/plans/agent-first-decisions.md).
+            let switch_of = Arc::downgrade(&store);
+            talk.set_skills(Arc::new(move |name: &str, on: bool| {
+                switch_of.upgrade().ok_or_else(|| "no skills here".to_string())?.switch(name, on)
+            }));
+            store
+        };
+        // The home's passport (docs/plans/agent-first.md, §9): every floor gives its list, and `home_brief` reads it.
+        {
+            use crate::talk::passport::{brain_parts, FnPart, PassportConnector};
+            let passport = home_line.passport();
+            brain_parts(&passport, &talk, Some(&memory));
+            let host = Arc::downgrade(&plugins);
+            passport.add(Arc::new(FnPart {
+                id: "apps",
+                title: "Apps",
+                short: Box::new(move |_| {
+                    let lines: Vec<String> = host
+                        .upgrade()?
+                        .visible_all()
+                        .iter()
+                        .map(|package| {
+                            let about = package.manifest.description.as_deref().unwrap_or_default();
+                            let about: String = about.lines().next().unwrap_or_default().chars().take(90).collect();
+                            format!("- {}: {about}", package.manifest.title)
+                        })
+                        .collect();
+                    (!lines.is_empty()).then(|| lines.join("\n"))
+                }),
+                full: None,
+            }));
+            let servers = Arc::downgrade(&mcp);
+            passport.add(Arc::new(FnPart {
+                id: "connections",
+                title: "Connections an agent may use",
+                short: Box::new(move |_| {
+                    use crate::mcp::agent_servers::Servers;
+                    let passed = servers.upgrade()?.passed();
+                    let mut by_server: Vec<(String, usize)> = Vec::new();
+                    for tool in &passed {
+                        match by_server.iter_mut().find(|(title, _)| *title == tool.server_title) {
+                            Some((_, count)) => *count += 1,
+                            None => by_server.push((tool.server_title.clone(), 1)),
+                        }
+                    }
+                    let lines: Vec<String> =
+                        by_server.iter().map(|(title, count)| format!("- {title}: {count} tools")).collect();
+                    (!lines.is_empty()).then(|| lines.join("\n"))
+                }),
+                full: None,
+            }));
+            let devices = Arc::downgrade(&house);
+            passport.add(Arc::new(FnPart {
+                id: "devices",
+                title: "Devices and screens",
+                short: Box::new(move |_| {
+                    crate::home::turbo_devices::tools::passport_lines(devices.upgrade()?.as_ref())
+                }),
+                full: None,
+            }));
+            if let Err(error) = connectors.register(Arc::new(PassportConnector::new(&passport))) {
+                tracing::error!("{error}");
+            }
+            // `open_place` and `open_project` (docs/plans/agent-first.md, §1): the face's and the agents'.
+            let places = crate::talk::places::PlacesConnector::new(&chat);
+            if let Err(error) = connectors.register(Arc::new(places)) {
+                tracing::error!("{error}");
+            }
+            // The home's projects, chats and works on the home line (docs/plans/agent-first.md, §7): the agents' only.
+            let home_tools = crate::talk::home_tools::HomeToolsConnector::new(&chat, &talk);
+            if let Err(error) = connectors.register(Arc::new(home_tools)) {
+                tracing::error!("{error}");
+            }
+        }
         // «Свой агент» by its address (docs/plans/own-agent/first-version.md): every connection kept is bound now, so
         // its agent is in «Работы» before it first calls home.
         let agent_links = crate::mcp::agent_link::AgentLinks::new(
@@ -1999,6 +2119,25 @@ impl App {
         );
         agent_links.set_box_hosts(Arc::new(crate::computer::box_hosts));
         agent_links.bind_all();
+        // The simple agent (docs/plans/agent-first.md, §5): its connection made, kept or taken away as
+        // `simple_agent.on` says; its door is this hub.
+        let simple_agent = crate::agents::simple::SimpleAgent::new(
+            dialog.clone(),
+            home_line.clone(),
+            settings.clone(),
+            router.clone(),
+            spine.outbox.clone(),
+            placement.role() == crate::placement::service::Role::Station,
+        );
+        simple_agent.set_workshop(&workshop);
+        // An agent's bench calls belong to its tasks: the draft is the work's (stage 3 of
+        // docs/plans/agent-first-decisions.md).
+        workshop.set_talk(&talk);
+        workshop.set_tasks(home_line.clone());
+        crate::plugins::workshop::revoke_build_keys(&access.keys);
+        if let Err(error) = agent_links.ensure_simple(&access.keys, simple_agent.on()) {
+            tracing::warn!(target: "mcp", "the simple agent is not connected: {}", error.message);
+        }
         // The names of what speaks, for the wishes «Чутьё» suggests after «Это надо было сказать».
         outbox_channels.set_titles(links::always_on::titles(&agent_links, &spine.clock));
         // The built-in agent on a Mac (src/computer, own_agent): one of these connections, made by DuoWave itself.
@@ -2115,12 +2254,13 @@ impl App {
             systems,
             home_line,
             agent_links,
+            agent_skills,
+            simple_agent,
             thinking,
             inbox: spine.inbox,
             worker: spine.worker,
             clock: spine.clock,
             outbox: spine.outbox,
-            dispatch,
             history,
             plugins,
             tasks,
@@ -2284,13 +2424,14 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::courses::routes())
         .merge(crate::sleep::routes())
         .merge(crate::outbox::routes::routes())
-        .merge(crate::dispatch::routes::routes())
         .merge(crate::clock::routes::routes())
         .merge(crate::models::router())
         .merge(crate::helpers::home_voice::routes())
         .merge(crate::mcp::routes())
         .merge(crate::mcp::home_line::routes())
         .merge(crate::mcp::agent_link::routes())
+        .merge(crate::agent_skills::routes())
+        .merge(crate::agents::simple::routes())
         // The model door for agents (crates/duowave-apps/src/mcp/agent_model.rs): «Мозг» with DuoWave's own key.
         .merge(crate::mcp::agent_model::routes())
         .merge(crate::oauth::routes())
@@ -2308,6 +2449,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::plugins::history::routes::routes())
         .merge(crate::talk::listen::routes())
         .merge(crate::talk::routes())
+        .merge(crate::talk::board_routes::routes())
         .merge(crate::talk::systems::routes())
         .merge(crate::locale::routes())
         .merge(crate::egress::routes::routes())

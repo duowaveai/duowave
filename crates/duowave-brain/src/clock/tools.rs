@@ -52,6 +52,9 @@ pub struct Asker {
     pub executor: Option<String>,
     /// The conversations whose timers it sees besides its own.
     pub keys: Vec<String>,
+    /// What its timers keep in their data: the task and the project an agent set them in (`{work, thread}`,
+    /// docs/plans/projects-board.md, §9). Null — nothing.
+    pub data: Value,
 }
 
 impl Asker {
@@ -131,13 +134,13 @@ pub fn specs() -> Vec<Value> {
         json!({
             "name": TIMERS,
             "description": "The follow-ups and watches you set and those of this conversation, with their next time and \
-                            last result.",
+                            last result. Not the countdown timers that ring (manage_timer).",
             "inputSchema": { "type": "object", "properties": {} }
         }),
         json!({
             "name": CANCEL_TIMER,
             "description": "Cancel a follow-up or a watch by its id from timers: «хватит следить за билетами». A bare \
-                            «хватит следить» is about this conversation's watch.",
+                            «хватит следить» is about this conversation's watch. A countdown timer is manage_timer's.",
             "inputSchema": {
                 "type": "object",
                 "required": ["id"],
@@ -188,6 +191,7 @@ pub fn follow_up(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Resul
     room(clock, asker)?;
     let mut timer = NewTimer::once(&asker.owner, &asker.key, at, &task);
     titled(&mut timer, input);
+    tied(&mut timer, asker);
     timer.root = asker.root.clone();
     timer.executor = asker.executor.clone();
     let timer = clock.set_at(timer, now)?;
@@ -244,6 +248,7 @@ pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
     let rhythm = When::Every { minutes, from, to };
     let mut timer = NewTimer::every(&asker.owner, &asker.key, TimerKind::Watch, rhythm, &what);
     titled(&mut timer, input);
+    tied(&mut timer, asker);
     timer.root = asker.root.clone();
     timer.executor = asker.executor.clone();
     timer.until_at = until;
@@ -257,6 +262,13 @@ pub fn watch(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
         "rhythm": super::rhythm_words(timer.rhythm.as_ref()),
         "next": timer.next_at.and_then(|at| super::local_time(at, clock.zone())),
     }))
+}
+
+/// The task and the project the asker set it in, kept in its data.
+fn tied(timer: &mut NewTimer, asker: &Asker) {
+    if asker.data.is_object() {
+        timer.data = asker.data.clone();
+    }
 }
 
 /// The title the model gave, in place of the task's start.
@@ -312,6 +324,7 @@ pub fn every(clock: &Clock, asker: &Asker, input: &Value, now: u64) -> Result<Va
     room(clock, asker)?;
     let mut timer = NewTimer::every(&asker.owner, &asker.key, TimerKind::Every, rhythm, &task);
     titled(&mut timer, input);
+    tied(&mut timer, asker);
     timer.root = asker.root.clone();
     timer.executor = asker.executor.clone();
     timer.per_day = PER_DAY;
@@ -424,7 +437,14 @@ mod tests {
     }
 
     fn asker(owner: &str, key: &str) -> Asker {
-        Asker { owner: owner.into(), key: key.into(), root: "person-p1".into(), executor: None, keys: Vec::new() }
+        Asker {
+            owner: owner.into(),
+            key: key.into(),
+            root: "person-p1".into(),
+            executor: None,
+            keys: Vec::new(),
+            data: Value::Null,
+        }
     }
 
     fn at(text: &str) -> u64 {
@@ -564,6 +584,7 @@ mod tests {
             root: "person-p1".into(),
             executor: None,
             keys: Vec::new(),
+            data: Value::Null,
         };
         let now = now_ms();
         let set = every(&clock, &person, &json!({"task": "Сводка погоды", "at": "08:00", "days": "mon, wed,fri"}), now)

@@ -1,0 +1,2830 @@
+{
+ "ru": [
+  [
+   "Который час?",
+   "self"
+  ],
+  [
+   "Привет!",
+   "self"
+  ],
+  [
+   "Спасибо, хватит.",
+   "self"
+  ],
+  [
+   "Стоп.",
+   "self"
+  ],
+  [
+   "Открой проекты.",
+   "self"
+  ],
+  [
+   "Покажи стол.",
+   "self"
+  ],
+  [
+   "Включи музыку погромче.",
+   "self"
+  ],
+  [
+   "Поставь таймер на десять минут.",
+   "self"
+  ],
+  [
+   "Какая завтра погода?",
+   "self"
+  ],
+  [
+   "Напомни в семь вечера позвонить в банк.",
+   "self"
+  ],
+  [
+   "Что ты умеешь?",
+   "self"
+  ],
+  [
+   "Как подключить колонку к дому?",
+   "self"
+  ],
+  [
+   "Открой окно погоды на Маке.",
+   "self"
+  ],
+  [
+   "Добавь в задачу, что нужен ещё и вариант на выходные.",
+   "self"
+  ],
+  [
+   "Как там агент, закончил?",
+   "self"
+  ],
+  [
+   "Выключи свет в спальне.",
+   "self"
+  ],
+  [
+   "Что мы вчера обсуждали?",
+   "self"
+  ],
+  [
+   "Покажи это карточкой.",
+   "self"
+  ],
+  [
+   "Сколько будет семь умножить на восемь?",
+   "self"
+  ],
+  [
+   "Найди в заметках пароль от вайфая.",
+   "self"
+  ],
+  [
+   "Расскажи анекдот.",
+   "self"
+  ],
+  [
+   "Громче.",
+   "self"
+  ],
+  [
+   "Переведи «доброе утро» на испанский.",
+   "self"
+  ],
+  [
+   "Объясни подробно, чем ипотека с аннуитетом отличается от дифференцированной, и что выгоднее при досрочном погашении.",
+   "think"
+  ],
+  [
+   "Составь мне план тренировок на неделю с учётом больной спины.",
+   "think"
+  ],
+  [
+   "Почему небо голубое, объясни как физик.",
+   "think"
+  ],
+  [
+   "Помоги решить: у меня три предложения о работе, вот зарплаты и дорога, какое выбрать?",
+   "think"
+  ],
+  [
+   "Разбери плюсы и минусы переезда в другой город для семьи с двумя детьми.",
+   "think"
+  ],
+  [
+   "Посчитай, сколько я переплачу по кредиту миллион на пять лет под шестнадцать процентов.",
+   "think"
+  ],
+  [
+   "Объясни, как работает квантовый компьютер, простыми словами, но точно.",
+   "think"
+  ],
+  [
+   "Найди в интернете три рецепта ужина без глютена и поставь их на стол.",
+   "agent"
+  ],
+  [
+   "Сравни цены на билеты в Стамбул на следующие выходные и напиши, где дешевле.",
+   "agent"
+  ],
+  [
+   "Сделай виджет с курсом биткоина и графиком за неделю.",
+   "agent"
+  ],
+  [
+   "Собери обзор отзывов о трёх робот-пылесосах и сделай таблицу.",
+   "agent"
+  ],
+  [
+   "Напиши приложение для учёта расходов семьи с категориями.",
+   "agent"
+  ],
+  [
+   "Исследуй, какие школы английского рядом с домом лучше по отзывам.",
+   "agent"
+  ],
+  [
+   "Переделай игру со змейкой, чтобы были уровни и таблица рекордов.",
+   "agent"
+  ],
+  [
+   "Напиши длинную статью для блога о нашем отпуске в горах.",
+   "agent"
+  ],
+  [
+   "Найди все письма от поставщика за месяц и составь отчёт по счетам.",
+   "agent"
+  ],
+  [
+   "Сделай страницу-визитку для моей мастерской с ценами.",
+   "agent"
+  ],
+  [
+   "Проверь сайты пяти банков и найди лучший вклад на полгода.",
+   "agent"
+  ],
+  [
+   "Собери в одну таблицу все расписания кружков детей.",
+   "agent"
+  ],
+  [
+   "Сделай стол для кофейни: выручка, заказы и отзывы.",
+   "agent"
+  ],
+  [
+   "Найди и сравни три тарифа мобильной связи для семьи.",
+   "agent"
+  ],
+  [
+   "Напиши скрипт, который каждое утро присылает сводку новостей.",
+   "agent"
+  ],
+  [
+   "Подготовь презентацию на десять слайдов о нашем проекте.",
+   "agent"
+  ],
+  [
+   "Узнай, какие документы нужны для визы в Японию, и составь список.",
+   "agent"
+  ],
+  [
+   "Сделай приложение-квиз по географии для детей.",
+   "agent"
+  ],
+  [
+   "Найди квартиры в аренду у моря до тридцати тысяч и выпиши лучшие.",
+   "agent"
+  ],
+  [
+   "Разберись, почему не собирается проект в папке сайта, и почини.",
+   "agent"
+  ]
+ ],
+ "en": [
+  [
+   "What time is it?",
+   "self"
+  ],
+  [
+   "Hi there!",
+   "self"
+  ],
+  [
+   "Thanks, that's all.",
+   "self"
+  ],
+  [
+   "Stop.",
+   "self"
+  ],
+  [
+   "Open the projects.",
+   "self"
+  ],
+  [
+   "Show the desk.",
+   "self"
+  ],
+  [
+   "Turn the music up.",
+   "self"
+  ],
+  [
+   "Set a timer for ten minutes.",
+   "self"
+  ],
+  [
+   "What's the weather tomorrow?",
+   "self"
+  ],
+  [
+   "Remind me at seven to call the bank.",
+   "self"
+  ],
+  [
+   "What can you do?",
+   "self"
+  ],
+  [
+   "How do I connect the speaker to the home?",
+   "self"
+  ],
+  [
+   "Open the weather window on the Mac.",
+   "self"
+  ],
+  [
+   "Add to the task that we need a weekend option too.",
+   "self"
+  ],
+  [
+   "Is the agent done yet?",
+   "self"
+  ],
+  [
+   "Turn off the bedroom lights.",
+   "self"
+  ],
+  [
+   "What did we talk about yesterday?",
+   "self"
+  ],
+  [
+   "Show that as a card.",
+   "self"
+  ],
+  [
+   "What's seven times eight?",
+   "self"
+  ],
+  [
+   "Find the wifi password in my notes.",
+   "self"
+  ],
+  [
+   "Tell me a joke.",
+   "self"
+  ],
+  [
+   "Louder.",
+   "self"
+  ],
+  [
+   "Translate good morning into Spanish.",
+   "self"
+  ],
+  [
+   "Explain in detail how an annuity mortgage differs from a differentiated one and which is better for early repayment.",
+   "think"
+  ],
+  [
+   "Make me a weekly workout plan that is easy on a bad back.",
+   "think"
+  ],
+  [
+   "Why is the sky blue? Explain it like a physicist.",
+   "think"
+  ],
+  [
+   "Help me choose: I have three job offers, here are the salaries and commutes, which one?",
+   "think"
+  ],
+  [
+   "Weigh the pros and cons of moving to another city for a family with two kids.",
+   "think"
+  ],
+  [
+   "How much interest would I pay on a one million loan over five years at sixteen percent?",
+   "think"
+  ],
+  [
+   "Explain how a quantum computer works, simply but accurately.",
+   "think"
+  ],
+  [
+   "Find three gluten-free dinner recipes online and put them on the desk.",
+   "agent"
+  ],
+  [
+   "Compare ticket prices to Istanbul for next weekend and tell me where it's cheapest.",
+   "agent"
+  ],
+  [
+   "Make a widget with the bitcoin price and a chart for the week.",
+   "agent"
+  ],
+  [
+   "Collect reviews of three robot vacuums and make a table.",
+   "agent"
+  ],
+  [
+   "Write an app for tracking family expenses by category.",
+   "agent"
+  ],
+  [
+   "Research which English schools near home have the best reviews.",
+   "agent"
+  ],
+  [
+   "Rework the snake game so it has levels and a high score table.",
+   "agent"
+  ],
+  [
+   "Write a long blog post about our trip to the mountains.",
+   "agent"
+  ],
+  [
+   "Find all emails from the supplier this month and make a report on the invoices.",
+   "agent"
+  ],
+  [
+   "Make a one-page site for my workshop with prices.",
+   "agent"
+  ],
+  [
+   "Check five banks' sites and find the best six-month deposit.",
+   "agent"
+  ],
+  [
+   "Put all the kids' club schedules into one table.",
+   "agent"
+  ],
+  [
+   "Make a desk for a coffee shop: revenue, orders and reviews.",
+   "agent"
+  ],
+  [
+   "Find and compare three family mobile plans.",
+   "agent"
+  ],
+  [
+   "Write a script that sends a news summary every morning.",
+   "agent"
+  ],
+  [
+   "Prepare a ten-slide presentation about our project.",
+   "agent"
+  ],
+  [
+   "Find out which documents a Japan visa needs and make a list.",
+   "agent"
+  ],
+  [
+   "Make a geography quiz app for kids.",
+   "agent"
+  ],
+  [
+   "Find seaside flats to rent under five hundred dollars and list the best.",
+   "agent"
+  ],
+  [
+   "Figure out why the project in the site folder does not build, and fix it.",
+   "agent"
+  ]
+ ],
+ "de": [
+  [
+   "Wie spät ist es?",
+   "self"
+  ],
+  [
+   "Hallo!",
+   "self"
+  ],
+  [
+   "Danke, das war's.",
+   "self"
+  ],
+  [
+   "Stopp.",
+   "self"
+  ],
+  [
+   "Öffne die Projekte.",
+   "self"
+  ],
+  [
+   "Zeig den Schreibtisch.",
+   "self"
+  ],
+  [
+   "Mach die Musik lauter.",
+   "self"
+  ],
+  [
+   "Stell einen Timer auf zehn Minuten.",
+   "self"
+  ],
+  [
+   "Wie wird das Wetter morgen?",
+   "self"
+  ],
+  [
+   "Erinnere mich um sieben, die Bank anzurufen.",
+   "self"
+  ],
+  [
+   "Was kannst du alles?",
+   "self"
+  ],
+  [
+   "Wie verbinde ich den Lautsprecher mit dem Zuhause?",
+   "self"
+  ],
+  [
+   "Öffne das Wetterfenster auf dem Mac.",
+   "self"
+  ],
+  [
+   "Füg zur Aufgabe hinzu, dass wir auch eine Variante fürs Wochenende brauchen.",
+   "self"
+  ],
+  [
+   "Ist der Agent schon fertig?",
+   "self"
+  ],
+  [
+   "Mach das Licht im Schlafzimmer aus.",
+   "self"
+  ],
+  [
+   "Worüber haben wir gestern gesprochen?",
+   "self"
+  ],
+  [
+   "Zeig das als Karte.",
+   "self"
+  ],
+  [
+   "Was ist sieben mal acht?",
+   "self"
+  ],
+  [
+   "Such das WLAN-Passwort in meinen Notizen.",
+   "self"
+  ],
+  [
+   "Erzähl mir einen Witz.",
+   "self"
+  ],
+  [
+   "Lauter.",
+   "self"
+  ],
+  [
+   "Übersetz „Guten Morgen“ ins Spanische.",
+   "self"
+  ],
+  [
+   "Erklär mir ausführlich, wie sich ein Annuitätendarlehen von einem Tilgungsdarlehen unterscheidet und was für eine vorzeitige Rückzahlung besser ist.",
+   "think"
+  ],
+  [
+   "Stell mir einen Trainingsplan für die Woche zusammen, der einen kaputten Rücken schont.",
+   "think"
+  ],
+  [
+   "Warum ist der Himmel blau? Erklär es wie ein Physiker.",
+   "think"
+  ],
+  [
+   "Hilf mir bei der Wahl: Ich habe drei Jobangebote, hier sind Gehälter und Arbeitswege, welches nehme ich?",
+   "think"
+  ],
+  [
+   "Wäg die Vor- und Nachteile ab, mit zwei Kindern als Familie in eine andere Stadt zu ziehen.",
+   "think"
+  ],
+  [
+   "Wie viel Zinsen zahle ich für einen Kredit über eine Million auf fünf Jahre bei sechzehn Prozent?",
+   "think"
+  ],
+  [
+   "Erklär mir, wie ein Quantencomputer funktioniert, einfach, aber genau.",
+   "think"
+  ],
+  [
+   "Such im Netz drei glutenfreie Rezepte fürs Abendessen und leg sie auf den Schreibtisch.",
+   "agent"
+  ],
+  [
+   "Vergleich die Ticketpreise nach Istanbul für nächstes Wochenende und sag mir, wo es am günstigsten ist.",
+   "agent"
+  ],
+  [
+   "Mach ein Widget mit dem Bitcoin-Kurs und einem Diagramm für die Woche.",
+   "agent"
+  ],
+  [
+   "Sammle Bewertungen zu drei Saugrobotern und mach eine Tabelle daraus.",
+   "agent"
+  ],
+  [
+   "Schreib eine App, mit der wir die Familienausgaben nach Kategorien verfolgen.",
+   "agent"
+  ],
+  [
+   "Finde heraus, welche Englischschulen in der Nähe die besten Bewertungen haben.",
+   "agent"
+  ],
+  [
+   "Bau das Snake-Spiel um, sodass es Level und eine Highscore-Tabelle hat.",
+   "agent"
+  ],
+  [
+   "Schreib einen langen Blogbeitrag über unsere Reise in die Berge.",
+   "agent"
+  ],
+  [
+   "Finde alle E-Mails vom Lieferanten aus diesem Monat und mach einen Bericht über die Rechnungen.",
+   "agent"
+  ],
+  [
+   "Mach eine einseitige Website für meine Werkstatt mit Preisen.",
+   "agent"
+  ],
+  [
+   "Schau auf den Seiten von fünf Banken nach und finde das beste Festgeld für sechs Monate.",
+   "agent"
+  ],
+  [
+   "Trag alle Kurszeiten der Kinder in eine Tabelle zusammen.",
+   "agent"
+  ],
+  [
+   "Mach einen Schreibtisch für ein Café: Umsatz, Bestellungen und Bewertungen.",
+   "agent"
+  ],
+  [
+   "Such drei Familientarife fürs Handy und vergleich sie.",
+   "agent"
+  ],
+  [
+   "Schreib ein Skript, das jeden Morgen eine Nachrichtenzusammenfassung schickt.",
+   "agent"
+  ],
+  [
+   "Bereite eine Präsentation mit zehn Folien über unser Projekt vor.",
+   "agent"
+  ],
+  [
+   "Finde heraus, welche Unterlagen man für ein Japan-Visum braucht, und mach eine Liste.",
+   "agent"
+  ],
+  [
+   "Mach eine Quiz-App über Erdkunde für Kinder.",
+   "agent"
+  ],
+  [
+   "Such Wohnungen zur Miete am Meer unter fünfhundert Dollar und liste die besten auf.",
+   "agent"
+  ],
+  [
+   "Finde heraus, warum das Projekt im Ordner der Website nicht baut, und behebe es.",
+   "agent"
+  ]
+ ],
+ "es": [
+  [
+   "¿Qué hora es?",
+   "self"
+  ],
+  [
+   "¡Hola!",
+   "self"
+  ],
+  [
+   "Gracias, ya está.",
+   "self"
+  ],
+  [
+   "Para.",
+   "self"
+  ],
+  [
+   "Abre los proyectos.",
+   "self"
+  ],
+  [
+   "Muestra el escritorio.",
+   "self"
+  ],
+  [
+   "Sube la música.",
+   "self"
+  ],
+  [
+   "Pon un temporizador de diez minutos.",
+   "self"
+  ],
+  [
+   "¿Qué tiempo hará mañana?",
+   "self"
+  ],
+  [
+   "Recuérdame a las siete que llame al banco.",
+   "self"
+  ],
+  [
+   "¿Qué sabes hacer?",
+   "self"
+  ],
+  [
+   "¿Cómo conecto el altavoz a la casa?",
+   "self"
+  ],
+  [
+   "Abre la ventana del tiempo en el Mac.",
+   "self"
+  ],
+  [
+   "Añade a la tarea que también necesitamos una opción para el fin de semana.",
+   "self"
+  ],
+  [
+   "¿Ya terminó el agente?",
+   "self"
+  ],
+  [
+   "Apaga las luces del dormitorio.",
+   "self"
+  ],
+  [
+   "¿De qué hablamos ayer?",
+   "self"
+  ],
+  [
+   "Muéstralo como tarjeta.",
+   "self"
+  ],
+  [
+   "¿Cuánto es siete por ocho?",
+   "self"
+  ],
+  [
+   "Busca la contraseña del wifi en mis notas.",
+   "self"
+  ],
+  [
+   "Cuéntame un chiste.",
+   "self"
+  ],
+  [
+   "Más alto.",
+   "self"
+  ],
+  [
+   "Traduce «buenos días» al inglés.",
+   "self"
+  ],
+  [
+   "Explícame con detalle en qué se diferencia una hipoteca de cuota fija de una con amortización constante y cuál conviene más para amortizar antes.",
+   "think"
+  ],
+  [
+   "Hazme un plan de ejercicio semanal que no castigue una espalda delicada.",
+   "think"
+  ],
+  [
+   "¿Por qué el cielo es azul? Explícalo como un físico.",
+   "think"
+  ],
+  [
+   "Ayúdame a decidir: tengo tres ofertas de trabajo, estos son los sueldos y los trayectos, ¿cuál elijo?",
+   "think"
+  ],
+  [
+   "Sopesa los pros y los contras de mudarse a otra ciudad siendo una familia con dos hijos.",
+   "think"
+  ],
+  [
+   "¿Cuántos intereses pagaría por un préstamo de un millón a cinco años al dieciséis por ciento?",
+   "think"
+  ],
+  [
+   "Explícame cómo funciona un ordenador cuántico, de forma sencilla pero precisa.",
+   "think"
+  ],
+  [
+   "Busca en internet tres recetas de cena sin gluten y ponlas en el escritorio.",
+   "agent"
+  ],
+  [
+   "Compara los precios de los billetes a Estambul para el próximo fin de semana y dime dónde sale más barato.",
+   "agent"
+  ],
+  [
+   "Haz un widget con el precio del bitcoin y un gráfico de la semana.",
+   "agent"
+  ],
+  [
+   "Reúne opiniones de tres robots aspiradores y haz una tabla.",
+   "agent"
+  ],
+  [
+   "Escribe una app para llevar los gastos de la familia por categorías.",
+   "agent"
+  ],
+  [
+   "Averigua qué academias de inglés cerca de casa tienen mejores opiniones.",
+   "agent"
+  ],
+  [
+   "Rehaz el juego de la serpiente para que tenga niveles y una tabla de récords.",
+   "agent"
+  ],
+  [
+   "Escribe una entrada larga de blog sobre nuestro viaje a la montaña.",
+   "agent"
+  ],
+  [
+   "Busca todos los correos del proveedor de este mes y haz un informe de las facturas.",
+   "agent"
+  ],
+  [
+   "Haz una web de una sola página para mi taller con los precios.",
+   "agent"
+  ],
+  [
+   "Revisa las webs de cinco bancos y encuentra el mejor depósito a seis meses.",
+   "agent"
+  ],
+  [
+   "Junta en una sola tabla los horarios de todas las actividades de los niños.",
+   "agent"
+  ],
+  [
+   "Haz un escritorio para una cafetería: ingresos, pedidos y opiniones.",
+   "agent"
+  ],
+  [
+   "Busca y compara tres tarifas móviles familiares.",
+   "agent"
+  ],
+  [
+   "Escribe un script que envíe cada mañana un resumen de noticias.",
+   "agent"
+  ],
+  [
+   "Prepara una presentación de diez diapositivas sobre nuestro proyecto.",
+   "agent"
+  ],
+  [
+   "Averigua qué documentos hacen falta para el visado de Japón y haz una lista.",
+   "agent"
+  ],
+  [
+   "Haz una app de preguntas de geografía para niños.",
+   "agent"
+  ],
+  [
+   "Busca pisos de alquiler junto al mar por menos de quinientos dólares y haz una lista de los mejores.",
+   "agent"
+  ],
+  [
+   "Averigua por qué no compila el proyecto de la carpeta del sitio y arréglalo.",
+   "agent"
+  ]
+ ],
+ "fr": [
+  [
+   "Quelle heure est-il ?",
+   "self"
+  ],
+  [
+   "Salut !",
+   "self"
+  ],
+  [
+   "Merci, ça ira.",
+   "self"
+  ],
+  [
+   "Stop.",
+   "self"
+  ],
+  [
+   "Ouvre les projets.",
+   "self"
+  ],
+  [
+   "Affiche le bureau.",
+   "self"
+  ],
+  [
+   "Monte le son de la musique.",
+   "self"
+  ],
+  [
+   "Mets un minuteur de dix minutes.",
+   "self"
+  ],
+  [
+   "Quel temps fera-t-il demain ?",
+   "self"
+  ],
+  [
+   "Rappelle-moi à sept heures d'appeler la banque.",
+   "self"
+  ],
+  [
+   "Qu'est-ce que tu sais faire ?",
+   "self"
+  ],
+  [
+   "Comment je connecte l'enceinte à la maison ?",
+   "self"
+  ],
+  [
+   "Ouvre la fenêtre météo sur le Mac.",
+   "self"
+  ],
+  [
+   "Ajoute à la tâche qu'il nous faut aussi une option pour le week-end.",
+   "self"
+  ],
+  [
+   "L'agent a fini ?",
+   "self"
+  ],
+  [
+   "Éteins la lumière de la chambre.",
+   "self"
+  ],
+  [
+   "De quoi on a parlé hier ?",
+   "self"
+  ],
+  [
+   "Affiche ça sous forme de carte.",
+   "self"
+  ],
+  [
+   "Combien font sept fois huit ?",
+   "self"
+  ],
+  [
+   "Trouve le mot de passe du wifi dans mes notes.",
+   "self"
+  ],
+  [
+   "Raconte-moi une blague.",
+   "self"
+  ],
+  [
+   "Plus fort.",
+   "self"
+  ],
+  [
+   "Traduis « bonjour » en espagnol.",
+   "self"
+  ],
+  [
+   "Explique-moi en détail la différence entre un prêt à mensualités constantes et un prêt à amortissement constant, et lequel est le mieux pour un remboursement anticipé.",
+   "think"
+  ],
+  [
+   "Fais-moi un programme d'entraînement sur la semaine qui ménage un dos fragile.",
+   "think"
+  ],
+  [
+   "Pourquoi le ciel est bleu ? Explique-le comme un physicien.",
+   "think"
+  ],
+  [
+   "Aide-moi à choisir : j'ai trois offres d'emploi, voici les salaires et les trajets, laquelle prendre ?",
+   "think"
+  ],
+  [
+   "Pèse le pour et le contre d'un déménagement dans une autre ville pour une famille avec deux enfants.",
+   "think"
+  ],
+  [
+   "Combien d'intérêts je paierais pour un prêt d'un million sur cinq ans à seize pour cent ?",
+   "think"
+  ],
+  [
+   "Explique-moi comment marche un ordinateur quantique, simplement mais précisément.",
+   "think"
+  ],
+  [
+   "Trouve en ligne trois recettes de dîner sans gluten et mets-les sur le bureau.",
+   "agent"
+  ],
+  [
+   "Compare les prix des billets pour Istanbul le week-end prochain et dis-moi où c'est le moins cher.",
+   "agent"
+  ],
+  [
+   "Fais un widget avec le cours du bitcoin et un graphique sur la semaine.",
+   "agent"
+  ],
+  [
+   "Rassemble les avis sur trois robots aspirateurs et fais un tableau.",
+   "agent"
+  ],
+  [
+   "Écris une appli pour suivre les dépenses de la famille par catégorie.",
+   "agent"
+  ],
+  [
+   "Cherche quelles écoles d'anglais près de chez nous ont les meilleurs avis.",
+   "agent"
+  ],
+  [
+   "Refais le jeu du serpent pour qu'il ait des niveaux et un tableau des meilleurs scores.",
+   "agent"
+  ],
+  [
+   "Écris un long article de blog sur notre voyage à la montagne.",
+   "agent"
+  ],
+  [
+   "Trouve tous les mails du fournisseur ce mois-ci et fais un rapport sur les factures.",
+   "agent"
+  ],
+  [
+   "Fais un site d'une page pour mon atelier avec les tarifs.",
+   "agent"
+  ],
+  [
+   "Regarde les sites de cinq banques et trouve le meilleur dépôt à six mois.",
+   "agent"
+  ],
+  [
+   "Rassemble les horaires de toutes les activités des enfants dans un seul tableau.",
+   "agent"
+  ],
+  [
+   "Fais un bureau pour un café : chiffre d'affaires, commandes et avis.",
+   "agent"
+  ],
+  [
+   "Trouve et compare trois forfaits mobiles famille.",
+   "agent"
+  ],
+  [
+   "Écris un script qui envoie un résumé de l'actu tous les matins.",
+   "agent"
+  ],
+  [
+   "Prépare une présentation de dix diapos sur notre projet.",
+   "agent"
+  ],
+  [
+   "Renseigne-toi sur les papiers nécessaires pour un visa pour le Japon et fais une liste.",
+   "agent"
+  ],
+  [
+   "Fais une appli de quiz de géographie pour les enfants.",
+   "agent"
+  ],
+  [
+   "Trouve des appartements à louer en bord de mer à moins de cinq cents dollars et liste les meilleurs.",
+   "agent"
+  ],
+  [
+   "Trouve pourquoi le projet du dossier du site ne compile pas, et répare-le.",
+   "agent"
+  ]
+ ],
+ "pt": [
+  [
+   "Que horas são?",
+   "self"
+  ],
+  [
+   "Oi!",
+   "self"
+  ],
+  [
+   "Obrigado, é só isso.",
+   "self"
+  ],
+  [
+   "Para.",
+   "self"
+  ],
+  [
+   "Abre os projetos.",
+   "self"
+  ],
+  [
+   "Mostra a mesa.",
+   "self"
+  ],
+  [
+   "Aumenta a música.",
+   "self"
+  ],
+  [
+   "Coloca um timer de dez minutos.",
+   "self"
+  ],
+  [
+   "Como vai estar o tempo amanhã?",
+   "self"
+  ],
+  [
+   "Me lembra às sete de ligar para o banco.",
+   "self"
+  ],
+  [
+   "O que você sabe fazer?",
+   "self"
+  ],
+  [
+   "Como eu conecto a caixa de som à casa?",
+   "self"
+  ],
+  [
+   "Abre a janela do tempo no Mac.",
+   "self"
+  ],
+  [
+   "Acrescenta na tarefa que a gente também precisa de uma opção para o fim de semana.",
+   "self"
+  ],
+  [
+   "O agente já terminou?",
+   "self"
+  ],
+  [
+   "Apaga as luzes do quarto.",
+   "self"
+  ],
+  [
+   "Sobre o que a gente conversou ontem?",
+   "self"
+  ],
+  [
+   "Mostra isso como um cartão.",
+   "self"
+  ],
+  [
+   "Quanto é sete vezes oito?",
+   "self"
+  ],
+  [
+   "Acha a senha do wifi nas minhas notas.",
+   "self"
+  ],
+  [
+   "Conta uma piada.",
+   "self"
+  ],
+  [
+   "Mais alto.",
+   "self"
+  ],
+  [
+   "Traduz \"bom dia\" para o espanhol.",
+   "self"
+  ],
+  [
+   "Explica em detalhe a diferença entre um financiamento pela tabela Price e pelo SAC, e qual é melhor para quitar antes.",
+   "think"
+  ],
+  [
+   "Monta um plano de treino semanal que poupe uma coluna ruim.",
+   "think"
+  ],
+  [
+   "Por que o céu é azul? Explica como um físico.",
+   "think"
+  ],
+  [
+   "Me ajuda a escolher: tenho três propostas de emprego, aqui estão os salários e os trajetos, qual eu pego?",
+   "think"
+  ],
+  [
+   "Pesa os prós e contras de uma família com dois filhos se mudar para outra cidade.",
+   "think"
+  ],
+  [
+   "Quanto de juros eu pagaria num empréstimo de um milhão em cinco anos a dezesseis por cento?",
+   "think"
+  ],
+  [
+   "Explica como funciona um computador quântico, de um jeito simples mas preciso.",
+   "think"
+  ],
+  [
+   "Procura na internet três receitas de jantar sem glúten e coloca na mesa.",
+   "agent"
+  ],
+  [
+   "Compara os preços das passagens para Istambul no próximo fim de semana e me diz onde está mais barato.",
+   "agent"
+  ],
+  [
+   "Faz um widget com o preço do bitcoin e um gráfico da semana.",
+   "agent"
+  ],
+  [
+   "Junta avaliações de três robôs aspiradores e monta uma tabela.",
+   "agent"
+  ],
+  [
+   "Escreve um app para acompanhar os gastos da família por categoria.",
+   "agent"
+  ],
+  [
+   "Pesquisa quais escolas de inglês perto de casa têm as melhores avaliações.",
+   "agent"
+  ],
+  [
+   "Refaz o jogo da cobrinha para ter fases e uma tabela de recordes.",
+   "agent"
+  ],
+  [
+   "Escreve um post longo para o blog sobre a nossa viagem para as montanhas.",
+   "agent"
+  ],
+  [
+   "Acha todos os e-mails do fornecedor deste mês e faz um relatório das faturas.",
+   "agent"
+  ],
+  [
+   "Faz um site de uma página para a minha oficina com os preços.",
+   "agent"
+  ],
+  [
+   "Olha os sites de cinco bancos e acha o melhor investimento de seis meses.",
+   "agent"
+  ],
+  [
+   "Junta numa tabela só os horários de todas as atividades das crianças.",
+   "agent"
+  ],
+  [
+   "Faz uma mesa para uma cafeteria: faturamento, pedidos e avaliações.",
+   "agent"
+  ],
+  [
+   "Acha e compara três planos de celular família.",
+   "agent"
+  ],
+  [
+   "Escreve um script que manda um resumo das notícias toda manhã.",
+   "agent"
+  ],
+  [
+   "Prepara uma apresentação de dez slides sobre o nosso projeto.",
+   "agent"
+  ],
+  [
+   "Descobre quais documentos o visto para o Japão pede e faz uma lista.",
+   "agent"
+  ],
+  [
+   "Faz um app de quiz de geografia para crianças.",
+   "agent"
+  ],
+  [
+   "Procura apartamentos para alugar na praia por menos de quinhentos dólares e lista os melhores.",
+   "agent"
+  ],
+  [
+   "Descobre por que o projeto da pasta do site não compila e conserta.",
+   "agent"
+  ]
+ ],
+ "uk": [
+  [
+   "Котра година?",
+   "self"
+  ],
+  [
+   "Привіт!",
+   "self"
+  ],
+  [
+   "Дякую, досить.",
+   "self"
+  ],
+  [
+   "Стоп.",
+   "self"
+  ],
+  [
+   "Відкрий проєкти.",
+   "self"
+  ],
+  [
+   "Покажи стіл.",
+   "self"
+  ],
+  [
+   "Зроби музику гучніше.",
+   "self"
+  ],
+  [
+   "Постав таймер на десять хвилин.",
+   "self"
+  ],
+  [
+   "Яка завтра погода?",
+   "self"
+  ],
+  [
+   "Нагадай о сьомій подзвонити в банк.",
+   "self"
+  ],
+  [
+   "Що ти вмієш?",
+   "self"
+  ],
+  [
+   "Як підключити колонку до дому?",
+   "self"
+  ],
+  [
+   "Відкрий вікно погоди на маку.",
+   "self"
+  ],
+  [
+   "Додай до завдання, що потрібен ще варіант на вихідні.",
+   "self"
+  ],
+  [
+   "Агент уже закінчив?",
+   "self"
+  ],
+  [
+   "Вимкни світло в спальні.",
+   "self"
+  ],
+  [
+   "Про що ми вчора говорили?",
+   "self"
+  ],
+  [
+   "Покажи це карткою.",
+   "self"
+  ],
+  [
+   "Скільки буде сім на вісім?",
+   "self"
+  ],
+  [
+   "Знайди пароль від вайфаю в моїх нотатках.",
+   "self"
+  ],
+  [
+   "Розкажи анекдот.",
+   "self"
+  ],
+  [
+   "Гучніше.",
+   "self"
+  ],
+  [
+   "Переклади «доброго ранку» іспанською.",
+   "self"
+  ],
+  [
+   "Поясни докладно, чим ануїтетна іпотека відрізняється від диференційованої і яка вигідніша для дострокового погашення.",
+   "think"
+  ],
+  [
+   "Склади мені план тренувань на тиждень, щоб берегти хвору спину.",
+   "think"
+  ],
+  [
+   "Чому небо блакитне? Поясни як фізик.",
+   "think"
+  ],
+  [
+   "Допоможи вибрати: у мене три пропозиції роботи, ось зарплати й дорога, яку взяти?",
+   "think"
+  ],
+  [
+   "Зваж усі за і проти переїзду в інше місто для сім'ї з двома дітьми.",
+   "think"
+  ],
+  [
+   "Скільки відсотків я переплачу за кредит на мільйон на п'ять років під шістнадцять відсотків?",
+   "think"
+  ],
+  [
+   "Поясни, як працює квантовий комп'ютер, просто, але точно.",
+   "think"
+  ],
+  [
+   "Знайди в інтернеті три рецепти вечері без глютену і поклади їх на стіл.",
+   "agent"
+  ],
+  [
+   "Порівняй ціни на квитки до Стамбула на наступні вихідні і скажи, де найдешевше.",
+   "agent"
+  ],
+  [
+   "Зроби віджет із курсом біткоїна і графіком за тиждень.",
+   "agent"
+  ],
+  [
+   "Збери відгуки про три роботи-пилососи і зроби таблицю.",
+   "agent"
+  ],
+  [
+   "Напиши застосунок для обліку сімейних витрат за категоріями.",
+   "agent"
+  ],
+  [
+   "Дізнайся, які школи англійської біля дому мають найкращі відгуки.",
+   "agent"
+  ],
+  [
+   "Перероби гру «змійка», щоб у ній були рівні й таблиця рекордів.",
+   "agent"
+  ],
+  [
+   "Напиши довгий пост у блог про нашу поїздку в гори.",
+   "agent"
+  ],
+  [
+   "Знайди всі листи від постачальника за цей місяць і зроби звіт по рахунках.",
+   "agent"
+  ],
+  [
+   "Зроби односторінковий сайт для моєї майстерні з цінами.",
+   "agent"
+  ],
+  [
+   "Перевір сайти п'яти банків і знайди найкращий депозит на пів року.",
+   "agent"
+  ],
+  [
+   "Збери розклади всіх дитячих гуртків в одну таблицю.",
+   "agent"
+  ],
+  [
+   "Зроби стіл для кав'ярні: виручка, замовлення і відгуки.",
+   "agent"
+  ],
+  [
+   "Знайди й порівняй три сімейні мобільні тарифи.",
+   "agent"
+  ],
+  [
+   "Напиши скрипт, який щоранку надсилатиме підсумок новин.",
+   "agent"
+  ],
+  [
+   "Підготуй презентацію на десять слайдів про наш проєкт.",
+   "agent"
+  ],
+  [
+   "З'ясуй, які документи потрібні для візи до Японії, і склади список.",
+   "agent"
+  ],
+  [
+   "Зроби застосунок-вікторину з географії для дітей.",
+   "agent"
+  ],
+  [
+   "Знайди квартири біля моря в оренду до п'ятисот доларів і склади список найкращих.",
+   "agent"
+  ],
+  [
+   "Розберися, чому не збирається проєкт у теці сайту, і виправ.",
+   "agent"
+  ]
+ ],
+ "tr": [
+  [
+   "Saat kaç?",
+   "self"
+  ],
+  [
+   "Merhaba!",
+   "self"
+  ],
+  [
+   "Teşekkürler, bu kadar.",
+   "self"
+  ],
+  [
+   "Dur.",
+   "self"
+  ],
+  [
+   "Projeleri aç.",
+   "self"
+  ],
+  [
+   "Masayı göster.",
+   "self"
+  ],
+  [
+   "Müziğin sesini aç.",
+   "self"
+  ],
+  [
+   "On dakikalık zamanlayıcı kur.",
+   "self"
+  ],
+  [
+   "Yarın hava nasıl olacak?",
+   "self"
+  ],
+  [
+   "Saat yedide bankayı aramamı hatırlat.",
+   "self"
+  ],
+  [
+   "Neler yapabiliyorsun?",
+   "self"
+  ],
+  [
+   "Hoparlörü eve nasıl bağlarım?",
+   "self"
+  ],
+  [
+   "Mac'te hava durumu penceresini aç.",
+   "self"
+  ],
+  [
+   "Göreve hafta sonu için de bir seçenek lazım olduğunu ekle.",
+   "self"
+  ],
+  [
+   "Ajan işini bitirdi mi?",
+   "self"
+  ],
+  [
+   "Yatak odasının ışıklarını kapat.",
+   "self"
+  ],
+  [
+   "Dün ne konuşmuştuk?",
+   "self"
+  ],
+  [
+   "Bunu kart olarak göster.",
+   "self"
+  ],
+  [
+   "Yedi kere sekiz kaç eder?",
+   "self"
+  ],
+  [
+   "Notlarımda wifi şifresini bul.",
+   "self"
+  ],
+  [
+   "Bir fıkra anlat.",
+   "self"
+  ],
+  [
+   "Daha yüksek.",
+   "self"
+  ],
+  [
+   "\"Günaydın\"ı İspanyolcaya çevir.",
+   "self"
+  ],
+  [
+   "Eşit taksitli konut kredisiyle anaparası eşit ödenen kredinin farkını ayrıntılı anlat, erken kapatmak için hangisi daha iyi?",
+   "think"
+  ],
+  [
+   "Bana sırtı zorlamayan haftalık bir antrenman planı hazırla.",
+   "think"
+  ],
+  [
+   "Gökyüzü neden mavi? Bir fizikçi gibi açıkla.",
+   "think"
+  ],
+  [
+   "Seçmeme yardım et: üç iş teklifim var, maaşlar ve yol süreleri bunlar, hangisini alayım?",
+   "think"
+  ],
+  [
+   "İki çocuklu bir ailenin başka bir şehre taşınmasının artılarını ve eksilerini tart.",
+   "think"
+  ],
+  [
+   "Bir milyonluk krediye beş yılda yüzde on altıdan ne kadar faiz öderim?",
+   "think"
+  ],
+  [
+   "Kuantum bilgisayarın nasıl çalıştığını basit ama doğru şekilde anlat.",
+   "think"
+  ],
+  [
+   "İnternetten glutensiz üç akşam yemeği tarifi bul ve masaya koy.",
+   "agent"
+  ],
+  [
+   "Önümüzdeki hafta sonu için İstanbul bilet fiyatlarını karşılaştır, en ucuz nerede söyle.",
+   "agent"
+  ],
+  [
+   "Bitcoin fiyatını ve haftalık grafiğini gösteren bir widget yap.",
+   "agent"
+  ],
+  [
+   "Üç robot süpürge hakkındaki yorumları topla ve bir tablo yap.",
+   "agent"
+  ],
+  [
+   "Aile harcamalarını kategoriye göre takip etmek için bir uygulama yaz.",
+   "agent"
+  ],
+  [
+   "Eve yakın İngilizce kurslarından hangilerinin en iyi yorumları aldığını araştır.",
+   "agent"
+  ],
+  [
+   "Yılan oyununu seviyeleri ve rekor tablosu olacak şekilde yeniden yap.",
+   "agent"
+  ],
+  [
+   "Dağ gezimiz hakkında uzun bir blog yazısı yaz.",
+   "agent"
+  ],
+  [
+   "Tedarikçiden bu ay gelen tüm e-postaları bul ve faturalarla ilgili bir rapor hazırla.",
+   "agent"
+  ],
+  [
+   "Atölyem için fiyatların olduğu tek sayfalık bir site yap.",
+   "agent"
+  ],
+  [
+   "Beş bankanın sitesine bak ve altı aylık en iyi mevduatı bul.",
+   "agent"
+  ],
+  [
+   "Çocukların bütün kurs programlarını tek bir tabloda topla.",
+   "agent"
+  ],
+  [
+   "Bir kafe için masa yap: ciro, siparişler ve yorumlar.",
+   "agent"
+  ],
+  [
+   "Üç aile mobil tarifesi bul ve karşılaştır.",
+   "agent"
+  ],
+  [
+   "Her sabah haber özeti gönderen bir betik yaz.",
+   "agent"
+  ],
+  [
+   "Projemiz hakkında on slaytlık bir sunum hazırla.",
+   "agent"
+  ],
+  [
+   "Japonya vizesi için hangi belgelerin gerektiğini öğren ve bir liste yap.",
+   "agent"
+  ],
+  [
+   "Çocuklar için coğrafya bilgi yarışması uygulaması yap.",
+   "agent"
+  ],
+  [
+   "Deniz kenarında beş yüz doların altında kiralık daire bul ve en iyilerini listele.",
+   "agent"
+  ],
+  [
+   "Site klasöründeki projenin neden derlenmediğini bul ve düzelt.",
+   "agent"
+  ]
+ ],
+ "hi": [
+  [
+   "कितने बजे हैं?",
+   "self"
+  ],
+  [
+   "नमस्ते!",
+   "self"
+  ],
+  [
+   "शुक्रिया, बस इतना ही।",
+   "self"
+  ],
+  [
+   "रुको।",
+   "self"
+  ],
+  [
+   "प्रोजेक्ट्स खोलो।",
+   "self"
+  ],
+  [
+   "डेस्क दिखाओ।",
+   "self"
+  ],
+  [
+   "गाने की आवाज़ बढ़ाओ।",
+   "self"
+  ],
+  [
+   "दस मिनट का टाइमर लगाओ।",
+   "self"
+  ],
+  [
+   "कल मौसम कैसा रहेगा?",
+   "self"
+  ],
+  [
+   "शाम सात बजे मुझे बैंक को फ़ोन करने की याद दिलाना।",
+   "self"
+  ],
+  [
+   "तुम्हें क्या-क्या आता है?",
+   "self"
+  ],
+  [
+   "स्पीकर को घर से कैसे जोड़ूँ?",
+   "self"
+  ],
+  [
+   "मैक पर मौसम वाली विंडो खोलो।",
+   "self"
+  ],
+  [
+   "टास्क में जोड़ दो कि हमें वीकेंड का विकल्प भी चाहिए।",
+   "self"
+  ],
+  [
+   "क्या एजेंट का काम हो गया?",
+   "self"
+  ],
+  [
+   "बेडरूम की लाइटें बंद करो।",
+   "self"
+  ],
+  [
+   "कल हमने किस बारे में बात की थी?",
+   "self"
+  ],
+  [
+   "इसे कार्ड की तरह दिखाओ।",
+   "self"
+  ],
+  [
+   "सात गुणा आठ कितना होता है?",
+   "self"
+  ],
+  [
+   "मेरे नोट्स में वाई-फ़ाई का पासवर्ड ढूँढो।",
+   "self"
+  ],
+  [
+   "कोई चुटकुला सुनाओ।",
+   "self"
+  ],
+  [
+   "और तेज़।",
+   "self"
+  ],
+  [
+   "\"गुड मॉर्निंग\" का स्पेनिश में अनुवाद करो।",
+   "self"
+  ],
+  [
+   "विस्तार से समझाओ कि बराबर किस्त वाला होम लोन घटती किस्त वाले लोन से कैसे अलग है, और जल्दी चुकाने के लिए कौन-सा बेहतर है।",
+   "think"
+  ],
+  [
+   "मेरे लिए हफ़्ते भर का वर्कआउट प्लान बनाओ जो कमज़ोर पीठ पर ज़ोर न डाले।",
+   "think"
+  ],
+  [
+   "आसमान नीला क्यों होता है? किसी भौतिकविज्ञानी की तरह समझाओ।",
+   "think"
+  ],
+  [
+   "चुनने में मदद करो: मेरे पास तीन नौकरी के ऑफ़र हैं, ये रहीं तनख़्वाहें और आने-जाने का समय, कौन-सा लूँ?",
+   "think"
+  ],
+  [
+   "दो बच्चों वाले परिवार के लिए दूसरे शहर में शिफ़्ट होने के फ़ायदे और नुक़सान तौलो।",
+   "think"
+  ],
+  [
+   "दस लाख के लोन पर पाँच साल में सोलह प्रतिशत की दर से कितना ब्याज देना होगा?",
+   "think"
+  ],
+  [
+   "क्वांटम कंप्यूटर कैसे काम करता है, आसान लेकिन सटीक तरीक़े से समझाओ।",
+   "think"
+  ],
+  [
+   "ऑनलाइन ग्लूटेन-फ़्री डिनर की तीन रेसिपी ढूँढो और उन्हें डेस्क पर रख दो।",
+   "agent"
+  ],
+  [
+   "अगले वीकेंड के लिए इस्तांबुल के टिकटों के दाम मिलाओ और बताओ कहाँ सबसे सस्ता है।",
+   "agent"
+  ],
+  [
+   "बिटकॉइन के दाम और हफ़्ते भर के चार्ट वाला एक विजेट बनाओ।",
+   "agent"
+  ],
+  [
+   "तीन रोबोट वैक्यूम क्लीनर के रिव्यू इकट्ठा करो और एक टेबल बनाओ।",
+   "agent"
+  ],
+  [
+   "परिवार के ख़र्चों को कैटेगरी के हिसाब से ट्रैक करने के लिए एक ऐप लिखो।",
+   "agent"
+  ],
+  [
+   "पता करो कि घर के पास के किन इंग्लिश स्कूलों के रिव्यू सबसे अच्छे हैं।",
+   "agent"
+  ],
+  [
+   "साँप वाले गेम को ऐसा बनाओ कि उसमें लेवल और हाई स्कोर की टेबल हो।",
+   "agent"
+  ],
+  [
+   "पहाड़ों की हमारी ट्रिप पर एक लंबा ब्लॉग पोस्ट लिखो।",
+   "agent"
+  ],
+  [
+   "इस महीने सप्लायर के सारे ईमेल ढूँढो और बिलों पर एक रिपोर्ट बनाओ।",
+   "agent"
+  ],
+  [
+   "मेरी वर्कशॉप के लिए दामों के साथ एक पेज की वेबसाइट बनाओ।",
+   "agent"
+  ],
+  [
+   "पाँच बैंकों की साइट देखो और छह महीने की सबसे अच्छी एफ़डी ढूँढो।",
+   "agent"
+  ],
+  [
+   "बच्चों की सारी क्लासों का टाइमटेबल एक टेबल में डाल दो।",
+   "agent"
+  ],
+  [
+   "एक कैफ़े के लिए डेस्क बनाओ: कमाई, ऑर्डर और रिव्यू।",
+   "agent"
+  ],
+  [
+   "तीन फ़ैमिली मोबाइल प्लान ढूँढो और उनकी तुलना करो।",
+   "agent"
+  ],
+  [
+   "एक स्क्रिप्ट लिखो जो हर सुबह ख़बरों का सार भेजे।",
+   "agent"
+  ],
+  [
+   "हमारे प्रोजेक्ट पर दस स्लाइड का प्रेज़ेंटेशन तैयार करो।",
+   "agent"
+  ],
+  [
+   "पता करो कि जापान के वीज़ा के लिए कौन-से दस्तावेज़ चाहिए और एक लिस्ट बनाओ।",
+   "agent"
+  ],
+  [
+   "बच्चों के लिए भूगोल का क्विज़ ऐप बनाओ।",
+   "agent"
+  ],
+  [
+   "समुद्र के पास पाँच सौ डॉलर से कम किराए वाले फ़्लैट ढूँढो और सबसे अच्छे वाले की लिस्ट बनाओ।",
+   "agent"
+  ],
+  [
+   "पता करो कि साइट वाले फ़ोल्डर का प्रोजेक्ट बिल्ड क्यों नहीं हो रहा, और उसे ठीक करो।",
+   "agent"
+  ]
+ ],
+ "id": [
+  [
+   "Jam berapa sekarang?",
+   "self"
+  ],
+  [
+   "Halo!",
+   "self"
+  ],
+  [
+   "Makasih, udah cukup.",
+   "self"
+  ],
+  [
+   "Berhenti.",
+   "self"
+  ],
+  [
+   "Buka proyek-proyeknya.",
+   "self"
+  ],
+  [
+   "Tampilkan meja.",
+   "self"
+  ],
+  [
+   "Besarkan volume musiknya.",
+   "self"
+  ],
+  [
+   "Pasang timer sepuluh menit.",
+   "self"
+  ],
+  [
+   "Besok cuacanya gimana?",
+   "self"
+  ],
+  [
+   "Ingatkan aku jam tujuh buat telepon bank.",
+   "self"
+  ],
+  [
+   "Kamu bisa apa aja?",
+   "self"
+  ],
+  [
+   "Gimana cara menyambungkan speaker ke rumah?",
+   "self"
+  ],
+  [
+   "Buka jendela cuaca di Mac.",
+   "self"
+  ],
+  [
+   "Tambahkan ke tugas itu bahwa kita juga butuh opsi untuk akhir pekan.",
+   "self"
+  ],
+  [
+   "Agennya sudah selesai belum?",
+   "self"
+  ],
+  [
+   "Matikan lampu kamar tidur.",
+   "self"
+  ],
+  [
+   "Kemarin kita ngobrol soal apa?",
+   "self"
+  ],
+  [
+   "Tampilkan itu sebagai kartu.",
+   "self"
+  ],
+  [
+   "Tujuh kali delapan berapa?",
+   "self"
+  ],
+  [
+   "Cari kata sandi wifi di catatanku.",
+   "self"
+  ],
+  [
+   "Ceritakan lelucon.",
+   "self"
+  ],
+  [
+   "Lebih keras.",
+   "self"
+  ],
+  [
+   "Terjemahkan \"selamat pagi\" ke bahasa Spanyol.",
+   "self"
+  ],
+  [
+   "Jelaskan secara rinci bedanya KPR anuitas dengan KPR cicilan menurun, dan mana yang lebih baik untuk pelunasan dipercepat.",
+   "think"
+  ],
+  [
+   "Buatkan aku rencana olahraga seminggu yang aman untuk punggung yang sakit.",
+   "think"
+  ],
+  [
+   "Kenapa langit berwarna biru? Jelaskan seperti seorang fisikawan.",
+   "think"
+  ],
+  [
+   "Bantu aku memilih: aku punya tiga tawaran kerja, ini gaji dan jarak tempuhnya, mana yang sebaiknya kuambil?",
+   "think"
+  ],
+  [
+   "Timbang untung-ruginya pindah ke kota lain untuk keluarga dengan dua anak.",
+   "think"
+  ],
+  [
+   "Berapa bunga yang kubayar untuk pinjaman satu juta selama lima tahun dengan bunga enam belas persen?",
+   "think"
+  ],
+  [
+   "Jelaskan cara kerja komputer kuantum, sederhana tapi tepat.",
+   "think"
+  ],
+  [
+   "Cari di internet tiga resep makan malam bebas gluten dan taruh di meja.",
+   "agent"
+  ],
+  [
+   "Bandingkan harga tiket ke Istanbul untuk akhir pekan depan dan kasih tahu di mana yang paling murah.",
+   "agent"
+  ],
+  [
+   "Buat widget harga bitcoin dengan grafik seminggu.",
+   "agent"
+  ],
+  [
+   "Kumpulkan ulasan tiga robot penyedot debu dan buat tabelnya.",
+   "agent"
+  ],
+  [
+   "Tulis aplikasi untuk mencatat pengeluaran keluarga per kategori.",
+   "agent"
+  ],
+  [
+   "Cari tahu kursus bahasa Inggris dekat rumah mana yang ulasannya paling bagus.",
+   "agent"
+  ],
+  [
+   "Ubah game ular supaya ada level dan tabel skor tertinggi.",
+   "agent"
+  ],
+  [
+   "Tulis postingan blog panjang tentang perjalanan kita ke gunung.",
+   "agent"
+  ],
+  [
+   "Cari semua email dari pemasok bulan ini dan buat laporan soal tagihannya.",
+   "agent"
+  ],
+  [
+   "Buat situs satu halaman untuk bengkel kerjaku lengkap dengan harga.",
+   "agent"
+  ],
+  [
+   "Cek situs lima bank dan cari deposito enam bulan yang paling bagus.",
+   "agent"
+  ],
+  [
+   "Satukan semua jadwal les anak-anak dalam satu tabel.",
+   "agent"
+  ],
+  [
+   "Buat meja untuk kedai kopi: pendapatan, pesanan, dan ulasan.",
+   "agent"
+  ],
+  [
+   "Cari dan bandingkan tiga paket seluler keluarga.",
+   "agent"
+  ],
+  [
+   "Tulis skrip yang mengirim ringkasan berita setiap pagi.",
+   "agent"
+  ],
+  [
+   "Siapkan presentasi sepuluh slide tentang proyek kita.",
+   "agent"
+  ],
+  [
+   "Cari tahu dokumen apa saja yang dibutuhkan untuk visa Jepang dan buat daftarnya.",
+   "agent"
+  ],
+  [
+   "Buat aplikasi kuis geografi untuk anak-anak.",
+   "agent"
+  ],
+  [
+   "Cari apartemen sewaan dekat pantai di bawah lima ratus dolar dan buat daftar yang terbaik.",
+   "agent"
+  ],
+  [
+   "Cari tahu kenapa proyek di folder situs tidak bisa di-build, lalu perbaiki.",
+   "agent"
+  ]
+ ],
+ "bn": [
+  [
+   "কটা বাজে?",
+   "self"
+  ],
+  [
+   "হ্যালো!",
+   "self"
+  ],
+  [
+   "ধন্যবাদ, আর লাগবে না।",
+   "self"
+  ],
+  [
+   "থামো।",
+   "self"
+  ],
+  [
+   "প্রজেক্টগুলো খোলো।",
+   "self"
+  ],
+  [
+   "ডেস্ক দেখাও।",
+   "self"
+  ],
+  [
+   "গানের আওয়াজ বাড়াও।",
+   "self"
+  ],
+  [
+   "দশ মিনিটের টাইমার দাও।",
+   "self"
+  ],
+  [
+   "কাল আবহাওয়া কেমন থাকবে?",
+   "self"
+  ],
+  [
+   "সন্ধ্যা সাতটায় ব্যাংকে ফোন করার কথা মনে করিয়ে দিও।",
+   "self"
+  ],
+  [
+   "তুমি কী কী পারো?",
+   "self"
+  ],
+  [
+   "স্পিকারটা বাড়ির সঙ্গে কীভাবে জুড়ব?",
+   "self"
+  ],
+  [
+   "ম্যাকে আবহাওয়ার উইন্ডোটা খোলো।",
+   "self"
+  ],
+  [
+   "কাজটায় যোগ করো যে আমাদের সপ্তাহান্তের একটা বিকল্পও লাগবে।",
+   "self"
+  ],
+  [
+   "এজেন্টের কাজ কি শেষ হয়েছে?",
+   "self"
+  ],
+  [
+   "শোবার ঘরের আলো নিভিয়ে দাও।",
+   "self"
+  ],
+  [
+   "কাল আমরা কী নিয়ে কথা বলেছিলাম?",
+   "self"
+  ],
+  [
+   "এটা কার্ড হিসেবে দেখাও।",
+   "self"
+  ],
+  [
+   "সাত গুণ আট কত?",
+   "self"
+  ],
+  [
+   "আমার নোটে ওয়াই-ফাইয়ের পাসওয়ার্ডটা খুঁজে দাও।",
+   "self"
+  ],
+  [
+   "একটা মজার গল্প বলো।",
+   "self"
+  ],
+  [
+   "আরও জোরে।",
+   "self"
+  ],
+  [
+   "\"সুপ্রভাত\" স্প্যানিশে অনুবাদ করো।",
+   "self"
+  ],
+  [
+   "বিস্তারিত বুঝিয়ে বলো, সমান কিস্তির হোম লোন আর কমতে থাকা কিস্তির লোনের মধ্যে পার্থক্য কী, আর আগেভাগে শোধ করতে কোনটা ভালো।",
+   "think"
+  ],
+  [
+   "আমার জন্য এক সপ্তাহের ব্যায়ামের পরিকল্পনা বানাও, যাতে দুর্বল পিঠে চাপ না পড়ে।",
+   "think"
+  ],
+  [
+   "আকাশ নীল কেন? একজন পদার্থবিদের মতো বুঝিয়ে বলো।",
+   "think"
+  ],
+  [
+   "বেছে নিতে সাহায্য করো: আমার হাতে তিনটে চাকরির প্রস্তাব, এই রইল বেতন আর যাতায়াতের সময়, কোনটা নেব?",
+   "think"
+  ],
+  [
+   "দুই সন্তানের একটা পরিবারের অন্য শহরে চলে যাওয়ার সুবিধা আর অসুবিধা বিচার করো।",
+   "think"
+  ],
+  [
+   "ষোলো শতাংশ সুদে পাঁচ বছরের জন্য দশ লাখের ঋণে কত সুদ দিতে হবে?",
+   "think"
+  ],
+  [
+   "কোয়ান্টাম কম্পিউটার কীভাবে কাজ করে, সহজে কিন্তু নির্ভুলভাবে বুঝিয়ে বলো।",
+   "think"
+  ],
+  [
+   "অনলাইনে গ্লুটেন-মুক্ত রাতের খাবারের তিনটে রেসিপি খুঁজে ডেস্কে রেখে দাও।",
+   "agent"
+  ],
+  [
+   "সামনের সপ্তাহান্তে ইস্তানবুলের টিকিটের দাম মিলিয়ে দেখো আর বলো কোথায় সবচেয়ে সস্তা।",
+   "agent"
+  ],
+  [
+   "বিটকয়েনের দাম আর এক সপ্তাহের চার্ট দিয়ে একটা উইজেট বানাও।",
+   "agent"
+  ],
+  [
+   "তিনটে রোবট ভ্যাকুয়াম ক্লিনারের রিভিউ জোগাড় করে একটা টেবিল বানাও।",
+   "agent"
+  ],
+  [
+   "পরিবারের খরচ ক্যাটাগরি অনুযায়ী হিসাব রাখার একটা অ্যাপ লেখো।",
+   "agent"
+  ],
+  [
+   "খোঁজ নাও বাড়ির কাছের কোন ইংরেজি স্কুলগুলোর রিভিউ সবচেয়ে ভালো।",
+   "agent"
+  ],
+  [
+   "সাপের খেলাটা নতুন করে বানাও, যাতে লেভেল আর সর্বোচ্চ স্কোরের টেবিল থাকে।",
+   "agent"
+  ],
+  [
+   "আমাদের পাহাড় ভ্রমণ নিয়ে একটা লম্বা ব্লগ পোস্ট লেখো।",
+   "agent"
+  ],
+  [
+   "এই মাসে সাপ্লায়ারের সব ইমেল খুঁজে বিলগুলো নিয়ে একটা রিপোর্ট বানাও।",
+   "agent"
+  ],
+  [
+   "আমার ওয়ার্কশপের জন্য দামসহ এক পাতার একটা ওয়েবসাইট বানাও।",
+   "agent"
+  ],
+  [
+   "পাঁচটা ব্যাংকের সাইট দেখে ছয় মাসের সবচেয়ে ভালো ফিক্সড ডিপোজিট খুঁজে বের করো।",
+   "agent"
+  ],
+  [
+   "বাচ্চাদের সব ক্লাসের সময়সূচি একটা টেবিলে একসঙ্গে করো।",
+   "agent"
+  ],
+  [
+   "একটা কফি শপের জন্য ডেস্ক বানাও: আয়, অর্ডার আর রিভিউ।",
+   "agent"
+  ],
+  [
+   "তিনটে ফ্যামিলি মোবাইল প্ল্যান খুঁজে তুলনা করো।",
+   "agent"
+  ],
+  [
+   "একটা স্ক্রিপ্ট লেখো যেটা রোজ সকালে খবরের সারাংশ পাঠাবে।",
+   "agent"
+  ],
+  [
+   "আমাদের প্রজেক্ট নিয়ে দশ স্লাইডের একটা প্রেজেন্টেশন তৈরি করো।",
+   "agent"
+  ],
+  [
+   "জাপানের ভিসার জন্য কী কী কাগজপত্র লাগে খুঁজে একটা তালিকা বানাও।",
+   "agent"
+  ],
+  [
+   "বাচ্চাদের জন্য ভূগোলের কুইজ অ্যাপ বানাও।",
+   "agent"
+  ],
+  [
+   "সমুদ্রের ধারে পাঁচশো ডলারের কমে ভাড়ার ফ্ল্যাট খুঁজে সেরাগুলোর তালিকা দাও।",
+   "agent"
+  ],
+  [
+   "সাইটের ফোল্ডারের প্রজেক্টটা কেন বিল্ড হচ্ছে না খুঁজে বের করো, আর ঠিক করে দাও।",
+   "agent"
+  ]
+ ],
+ "vi": [
+  [
+   "Mấy giờ rồi?",
+   "self"
+  ],
+  [
+   "Chào bạn!",
+   "self"
+  ],
+  [
+   "Cảm ơn, vậy được rồi.",
+   "self"
+  ],
+  [
+   "Dừng lại.",
+   "self"
+  ],
+  [
+   "Mở các dự án.",
+   "self"
+  ],
+  [
+   "Cho xem bàn làm việc.",
+   "self"
+  ],
+  [
+   "Mở nhạc to lên.",
+   "self"
+  ],
+  [
+   "Hẹn giờ mười phút.",
+   "self"
+  ],
+  [
+   "Ngày mai thời tiết thế nào?",
+   "self"
+  ],
+  [
+   "Bảy giờ tối nhắc tôi gọi cho ngân hàng.",
+   "self"
+  ],
+  [
+   "Bạn làm được những gì?",
+   "self"
+  ],
+  [
+   "Làm sao để kết nối loa với ngôi nhà?",
+   "self"
+  ],
+  [
+   "Mở cửa sổ thời tiết trên máy Mac.",
+   "self"
+  ],
+  [
+   "Thêm vào việc đó là mình cũng cần một phương án cho cuối tuần.",
+   "self"
+  ],
+  [
+   "Agent làm xong chưa?",
+   "self"
+  ],
+  [
+   "Tắt đèn phòng ngủ.",
+   "self"
+  ],
+  [
+   "Hôm qua mình nói chuyện gì nhỉ?",
+   "self"
+  ],
+  [
+   "Hiện cái đó thành thẻ.",
+   "self"
+  ],
+  [
+   "Bảy nhân tám bằng bao nhiêu?",
+   "self"
+  ],
+  [
+   "Tìm mật khẩu wifi trong ghi chú của tôi.",
+   "self"
+  ],
+  [
+   "Kể một câu chuyện cười đi.",
+   "self"
+  ],
+  [
+   "To hơn.",
+   "self"
+  ],
+  [
+   "Dịch \"chào buổi sáng\" sang tiếng Tây Ban Nha.",
+   "self"
+  ],
+  [
+   "Giải thích chi tiết vay mua nhà trả góp đều khác vay trả gốc giảm dần thế nào, và kiểu nào tốt hơn nếu muốn trả trước hạn.",
+   "think"
+  ],
+  [
+   "Lên cho tôi lịch tập một tuần mà nhẹ nhàng với cái lưng đau.",
+   "think"
+  ],
+  [
+   "Tại sao bầu trời màu xanh? Giải thích như một nhà vật lý.",
+   "think"
+  ],
+  [
+   "Giúp tôi chọn: tôi có ba lời mời làm việc, đây là lương và quãng đường đi làm, nên chọn chỗ nào?",
+   "think"
+  ],
+  [
+   "Cân nhắc ưu và nhược điểm của việc chuyển đến thành phố khác cho một gia đình có hai con.",
+   "think"
+  ],
+  [
+   "Vay một triệu trong năm năm với lãi suất mười sáu phần trăm thì tôi phải trả bao nhiêu tiền lãi?",
+   "think"
+  ],
+  [
+   "Giải thích máy tính lượng tử hoạt động thế nào, đơn giản nhưng chính xác.",
+   "think"
+  ],
+  [
+   "Tìm trên mạng ba công thức bữa tối không gluten rồi đặt lên bàn làm việc.",
+   "agent"
+  ],
+  [
+   "So sánh giá vé đi Istanbul cuối tuần tới và cho tôi biết chỗ nào rẻ nhất.",
+   "agent"
+  ],
+  [
+   "Làm một widget hiện giá bitcoin kèm biểu đồ trong tuần.",
+   "agent"
+  ],
+  [
+   "Thu thập đánh giá về ba robot hút bụi và làm thành bảng.",
+   "agent"
+  ],
+  [
+   "Viết một ứng dụng theo dõi chi tiêu gia đình theo từng hạng mục.",
+   "agent"
+  ],
+  [
+   "Tìm hiểu xem trung tâm tiếng Anh nào gần nhà có đánh giá tốt nhất.",
+   "agent"
+  ],
+  [
+   "Làm lại trò chơi rắn săn mồi để có các màn chơi và bảng điểm cao.",
+   "agent"
+  ],
+  [
+   "Viết một bài blog dài về chuyến đi lên núi của nhà mình.",
+   "agent"
+  ],
+  [
+   "Tìm tất cả email từ nhà cung cấp trong tháng này và làm báo cáo về các hóa đơn.",
+   "agent"
+  ],
+  [
+   "Làm một trang web một trang cho xưởng của tôi, có bảng giá.",
+   "agent"
+  ],
+  [
+   "Xem trang web của năm ngân hàng và tìm gói gửi tiết kiệm sáu tháng tốt nhất.",
+   "agent"
+  ],
+  [
+   "Gom lịch học của tất cả các lớp năng khiếu của bọn trẻ vào một bảng.",
+   "agent"
+  ],
+  [
+   "Làm một bàn làm việc cho quán cà phê: doanh thu, đơn hàng và đánh giá.",
+   "agent"
+  ],
+  [
+   "Tìm và so sánh ba gói cước di động gia đình.",
+   "agent"
+  ],
+  [
+   "Viết một đoạn script mỗi sáng gửi bản tóm tắt tin tức.",
+   "agent"
+  ],
+  [
+   "Chuẩn bị một bài thuyết trình mười trang về dự án của mình.",
+   "agent"
+  ],
+  [
+   "Tìm hiểu xin visa Nhật cần những giấy tờ gì và lập danh sách.",
+   "agent"
+  ],
+  [
+   "Làm một ứng dụng đố vui địa lý cho trẻ em.",
+   "agent"
+  ],
+  [
+   "Tìm căn hộ cho thuê gần biển dưới năm trăm đô và liệt kê những căn tốt nhất.",
+   "agent"
+  ],
+  [
+   "Tìm xem vì sao dự án trong thư mục trang web không build được, rồi sửa nó.",
+   "agent"
+  ]
+ ],
+ "tl": [
+  [
+   "Anong oras na?",
+   "self"
+  ],
+  [
+   "Hello!",
+   "self"
+  ],
+  [
+   "Salamat, 'yan lang.",
+   "self"
+  ],
+  [
+   "Tigil.",
+   "self"
+  ],
+  [
+   "Buksan ang mga proyekto.",
+   "self"
+  ],
+  [
+   "Ipakita ang desk.",
+   "self"
+  ],
+  [
+   "Lakasan ang musika.",
+   "self"
+  ],
+  [
+   "Mag-set ng timer nang sampung minuto.",
+   "self"
+  ],
+  [
+   "Ano ang panahon bukas?",
+   "self"
+  ],
+  [
+   "Paalalahanan mo ako mamayang alas-siyete na tumawag sa bangko.",
+   "self"
+  ],
+  [
+   "Ano'ng kaya mong gawin?",
+   "self"
+  ],
+  [
+   "Paano ko ikokonekta ang speaker sa bahay?",
+   "self"
+  ],
+  [
+   "Buksan ang window ng panahon sa Mac.",
+   "self"
+  ],
+  [
+   "Idagdag sa task na kailangan din natin ng opsyon para sa weekend.",
+   "self"
+  ],
+  [
+   "Tapos na ba ang agent?",
+   "self"
+  ],
+  [
+   "Patayin ang ilaw sa kwarto.",
+   "self"
+  ],
+  [
+   "Ano'ng pinag-usapan natin kahapon?",
+   "self"
+  ],
+  [
+   "Ipakita 'yan bilang card.",
+   "self"
+  ],
+  [
+   "Ilan ang pito times walo?",
+   "self"
+  ],
+  [
+   "Hanapin ang password ng wifi sa mga notes ko.",
+   "self"
+  ],
+  [
+   "Magkuwento ka ng biro.",
+   "self"
+  ],
+  [
+   "Lakasan pa.",
+   "self"
+  ],
+  [
+   "Isalin sa Espanyol ang \"magandang umaga\".",
+   "self"
+  ],
+  [
+   "Ipaliwanag nang detalyado kung paano naiiba ang housing loan na pare-pareho ang hulog sa loan na paliit nang paliit ang hulog, at alin ang mas mabuti kung babayaran nang maaga.",
+   "think"
+  ],
+  [
+   "Gawan mo ako ng lingguhang workout plan na hindi mabigat sa masakit na likod.",
+   "think"
+  ],
+  [
+   "Bakit asul ang langit? Ipaliwanag na parang physicist.",
+   "think"
+  ],
+  [
+   "Tulungan mo akong pumili: may tatlo akong job offer, heto ang mga sahod at biyahe, alin ang kukunin ko?",
+   "think"
+  ],
+  [
+   "Timbangin ang mga pros at cons ng paglipat sa ibang lungsod para sa pamilyang may dalawang anak.",
+   "think"
+  ],
+  [
+   "Magkano ang babayaran kong interes sa isang milyong utang sa loob ng limang taon sa labing-anim na porsyento?",
+   "think"
+  ],
+  [
+   "Ipaliwanag kung paano gumagana ang quantum computer, simple pero tama.",
+   "think"
+  ],
+  [
+   "Maghanap online ng tatlong gluten-free na recipe para sa hapunan at ilagay sa desk.",
+   "agent"
+  ],
+  [
+   "Ikumpara ang presyo ng tiket papuntang Istanbul sa susunod na weekend at sabihin kung saan pinakamura.",
+   "agent"
+  ],
+  [
+   "Gumawa ng widget na may presyo ng bitcoin at chart para sa linggo.",
+   "agent"
+  ],
+  [
+   "Mangalap ng mga review ng tatlong robot vacuum at gumawa ng table.",
+   "agent"
+  ],
+  [
+   "Gumawa ng app para masubaybayan ang gastos ng pamilya ayon sa kategorya.",
+   "agent"
+  ],
+  [
+   "Alamin kung aling mga English school malapit sa bahay ang may pinakamagandang review.",
+   "agent"
+  ],
+  [
+   "Baguhin ang larong snake para magkaroon ng mga level at high score table.",
+   "agent"
+  ],
+  [
+   "Sumulat ng mahabang blog post tungkol sa biyahe namin sa bundok.",
+   "agent"
+  ],
+  [
+   "Hanapin lahat ng email mula sa supplier ngayong buwan at gumawa ng report tungkol sa mga invoice.",
+   "agent"
+  ],
+  [
+   "Gumawa ng one-page na website para sa workshop ko na may mga presyo.",
+   "agent"
+  ],
+  [
+   "Tingnan ang mga site ng limang bangko at hanapin ang pinakamagandang time deposit na anim na buwan.",
+   "agent"
+  ],
+  [
+   "Pagsamahin sa iisang table ang lahat ng schedule ng mga klase ng mga bata.",
+   "agent"
+  ],
+  [
+   "Gumawa ng desk para sa isang coffee shop: kita, order at review.",
+   "agent"
+  ],
+  [
+   "Maghanap at ikumpara ang tatlong family mobile plan.",
+   "agent"
+  ],
+  [
+   "Sumulat ng script na nagpapadala ng buod ng balita tuwing umaga.",
+   "agent"
+  ],
+  [
+   "Maghanda ng presentasyon na may sampung slide tungkol sa proyekto namin.",
+   "agent"
+  ],
+  [
+   "Alamin kung anong mga dokumento ang kailangan para sa visa sa Japan at gumawa ng listahan.",
+   "agent"
+  ],
+  [
+   "Gumawa ng geography quiz app para sa mga bata.",
+   "agent"
+  ],
+  [
+   "Maghanap ng paupahang apartment malapit sa dagat na mas mababa sa limang daang dolyar at ilista ang pinakamaganda.",
+   "agent"
+  ],
+  [
+   "Alamin kung bakit hindi nagbi-build ang proyekto sa folder ng site, at ayusin ito.",
+   "agent"
+  ]
+ ],
+ "ur": [
+  [
+   "کتنے بجے ہیں؟",
+   "self"
+  ],
+  [
+   "السلام علیکم!",
+   "self"
+  ],
+  [
+   "شکریہ، بس اتنا ہی۔",
+   "self"
+  ],
+  [
+   "رک جاؤ۔",
+   "self"
+  ],
+  [
+   "پروجیکٹس کھولو۔",
+   "self"
+  ],
+  [
+   "ڈیسک دکھاؤ۔",
+   "self"
+  ],
+  [
+   "گانے کی آواز اونچی کرو۔",
+   "self"
+  ],
+  [
+   "دس منٹ کا ٹائمر لگاؤ۔",
+   "self"
+  ],
+  [
+   "کل موسم کیسا رہے گا؟",
+   "self"
+  ],
+  [
+   "شام سات بجے مجھے بینک فون کرنے کی یاد دلانا۔",
+   "self"
+  ],
+  [
+   "تمہیں کیا کیا آتا ہے؟",
+   "self"
+  ],
+  [
+   "اسپیکر کو گھر سے کیسے جوڑوں؟",
+   "self"
+  ],
+  [
+   "میک پر موسم والی ونڈو کھولو۔",
+   "self"
+  ],
+  [
+   "ٹاسک میں یہ شامل کر دو کہ ہمیں ویک اینڈ کا آپشن بھی چاہیے۔",
+   "self"
+  ],
+  [
+   "کیا ایجنٹ کا کام ہو گیا؟",
+   "self"
+  ],
+  [
+   "بیڈروم کی لائٹیں بند کرو۔",
+   "self"
+  ],
+  [
+   "کل ہم نے کس بارے میں بات کی تھی؟",
+   "self"
+  ],
+  [
+   "اسے کارڈ کی شکل میں دکھاؤ۔",
+   "self"
+  ],
+  [
+   "سات ضرب آٹھ کتنے ہوتے ہیں؟",
+   "self"
+  ],
+  [
+   "میرے نوٹس میں وائی فائی کا پاس ورڈ ڈھونڈو۔",
+   "self"
+  ],
+  [
+   "کوئی لطیفہ سناؤ۔",
+   "self"
+  ],
+  [
+   "اور اونچا۔",
+   "self"
+  ],
+  [
+   "\"صبح بخیر\" کا ہسپانوی میں ترجمہ کرو۔",
+   "self"
+  ],
+  [
+   "تفصیل سے سمجھاؤ کہ برابر قسطوں والا ہوم لون گھٹتی قسطوں والے لون سے کیسے مختلف ہے، اور جلدی ادائیگی کے لیے کون سا بہتر ہے۔",
+   "think"
+  ],
+  [
+   "میرے لیے ہفتے بھر کا ورزش کا پلان بناؤ جو کمزور کمر پر زور نہ ڈالے۔",
+   "think"
+  ],
+  [
+   "آسمان نیلا کیوں ہوتا ہے؟ کسی ماہرِ طبیعیات کی طرح سمجھاؤ۔",
+   "think"
+  ],
+  [
+   "چننے میں مدد کرو: میرے پاس نوکری کی تین پیشکشیں ہیں، یہ رہیں تنخواہیں اور آنے جانے کا وقت، کون سی لوں؟",
+   "think"
+  ],
+  [
+   "دو بچوں والے خاندان کے لیے دوسرے شہر منتقل ہونے کے فائدے اور نقصانات تولو۔",
+   "think"
+  ],
+  [
+   "دس لاکھ کے قرض پر پانچ سال میں سولہ فیصد کے حساب سے کتنا سود دینا ہوگا؟",
+   "think"
+  ],
+  [
+   "کوانٹم کمپیوٹر کیسے کام کرتا ہے، آسان لیکن درست انداز میں سمجھاؤ۔",
+   "think"
+  ],
+  [
+   "آن لائن گلوٹین فری رات کے کھانے کی تین ترکیبیں ڈھونڈو اور انہیں ڈیسک پر رکھ دو۔",
+   "agent"
+  ],
+  [
+   "اگلے ویک اینڈ کے لیے استنبول کے ٹکٹوں کی قیمتیں ملاؤ اور بتاؤ کہاں سب سے سستا ہے۔",
+   "agent"
+  ],
+  [
+   "بٹ کوائن کی قیمت اور ہفتے بھر کے چارٹ والا ایک ویجیٹ بناؤ۔",
+   "agent"
+  ],
+  [
+   "تین روبوٹ ویکیوم کلینرز کے ریویوز اکٹھے کرو اور ایک ٹیبل بناؤ۔",
+   "agent"
+  ],
+  [
+   "گھر کے خرچوں کو کیٹیگری کے حساب سے ٹریک کرنے کے لیے ایک ایپ لکھو۔",
+   "agent"
+  ],
+  [
+   "پتا کرو کہ گھر کے قریب کون سے انگلش اسکولوں کے ریویوز سب سے اچھے ہیں۔",
+   "agent"
+  ],
+  [
+   "سانپ والی گیم کو ایسا بناؤ کہ اس میں لیول اور ہائی اسکور کی ٹیبل ہو۔",
+   "agent"
+  ],
+  [
+   "پہاڑوں کے ہمارے سفر پر ایک لمبی بلاگ پوسٹ لکھو۔",
+   "agent"
+  ],
+  [
+   "اس مہینے سپلائر کی ساری ای میلز ڈھونڈو اور بلوں پر ایک رپورٹ بناؤ۔",
+   "agent"
+  ],
+  [
+   "میری ورکشاپ کے لیے قیمتوں کے ساتھ ایک صفحے کی ویب سائٹ بناؤ۔",
+   "agent"
+  ],
+  [
+   "پانچ بینکوں کی سائٹس دیکھو اور چھ مہینے کا سب سے اچھا فکسڈ ڈپازٹ ڈھونڈو۔",
+   "agent"
+  ],
+  [
+   "بچوں کی ساری کلاسوں کا ٹائم ٹیبل ایک ٹیبل میں ڈال دو۔",
+   "agent"
+  ],
+  [
+   "ایک کیفے کے لیے ڈیسک بناؤ: آمدنی، آرڈرز اور ریویوز۔",
+   "agent"
+  ],
+  [
+   "تین فیملی موبائل پیکجز ڈھونڈو اور ان کا موازنہ کرو۔",
+   "agent"
+  ],
+  [
+   "ایک اسکرپٹ لکھو جو ہر صبح خبروں کا خلاصہ بھیجے۔",
+   "agent"
+  ],
+  [
+   "ہمارے پروجیکٹ پر دس سلائیڈز کی پریزنٹیشن تیار کرو۔",
+   "agent"
+  ],
+  [
+   "پتا کرو کہ جاپان کے ویزے کے لیے کون سی دستاویزات چاہییں اور ایک فہرست بناؤ۔",
+   "agent"
+  ],
+  [
+   "بچوں کے لیے جغرافیہ کی کوئز ایپ بناؤ۔",
+   "agent"
+  ],
+  [
+   "سمندر کے پاس پانچ سو ڈالر سے کم کرائے والے فلیٹ ڈھونڈو اور بہترین کی فہرست بناؤ۔",
+   "agent"
+  ],
+  [
+   "پتا کرو کہ سائٹ والے فولڈر کا پروجیکٹ بلڈ کیوں نہیں ہو رہا، اور اسے ٹھیک کرو۔",
+   "agent"
+  ]
+ ]
+}

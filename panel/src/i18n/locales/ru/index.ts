@@ -24,6 +24,7 @@ import onbTry from './onbTry';
 import onbComputer from './onbComputer';
 import variants from './variants';
 import now from './now';
+import projects from './projects';
 import chat from './chat';
 import permissions from './permissions';
 import onbStore from './onbStore';
@@ -89,6 +90,7 @@ import device from './device';
 import dictation from './dictation';
 import meetings from './meetings';
 import course from './course';
+import sense from './sense';
 
 const ru = {
     common,
@@ -114,6 +116,7 @@ const ru = {
     onbComputer,
     variants,
     now,
+    projects,
     chat,
     permissions,
     onbStore,
@@ -179,6 +182,7 @@ const ru = {
     dictation,
     meetings,
     course,
+    sense,
 };
 
 export type Messages = typeof ru;

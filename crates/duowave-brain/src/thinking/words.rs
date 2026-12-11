@@ -1,11 +1,11 @@
 //! Thinking's words by language (docs/plans/thinking.md, principle 10: no words in the frame): what says «you got me
-//! wrong» (`not_that`, the turn's line's `next`), and the stems that pick a group of tools for a phrase (`groups`, the
-//! card's phrase's tools, §4). One pack per language, the kind `thinking` of the language packs
+//! wrong» (`not_that`, the turn's line's `next`), the yes and no to our question, and what the hands say. An old pack's
+//! `groups` (the stems that picked a group of tools, gone with «Чутьё»'s kind `groups`) is read and ignored. One pack
+//! per language, the kind `thinking` of the language packs
 //! (docs/plans/multilingual-speech.md): `gateway/locales/thinking/<code>.json` built in for `ru` and `en`, every other
 //! language from our server (`locale::packs`); a language without one takes the English pack, the fallback of every
-//! language. The home's own additions are the setting's (`groups`).
+//! language. The home's own groups of tools, with their stems, are the setting's (`groups`).
 
-use std::collections::BTreeMap;
 use std::sync::{LazyLock, Once};
 
 use serde::Deserialize;
@@ -37,9 +37,6 @@ pub fn register() {
 pub struct Words {
     #[serde(default)]
     pub not_that: Vec<String>,
-    /// A group's id → the stems of words that pick it.
-    #[serde(default)]
-    pub groups: BTreeMap<String, Vec<String>>,
     /// A yes and a no to our question (a risky hand's «Позвонить маме?»).
     #[serde(default)]
     pub yes: Vec<String>,
@@ -48,6 +45,11 @@ pub struct Words {
     /// What the hands say (hands.rs).
     #[serde(default)]
     pub hands: HandsWords,
+    /// The face's tools by a short name for people, the one «Смотрю: …» says while a tool works (the hand check of
+    /// 11.12, finding 20): by the id of the tool's built-in group (groups.json), or by its own name for a tool on
+    /// every card (`recall`). A tool with no name here has none: the screen says a plain «Смотрю…».
+    #[serde(default)]
+    pub tools: std::collections::BTreeMap<String, String>,
 }
 
 /// What the hands say: to the model (`ask_first`, English or not, it is the model's note) and to people.
@@ -103,6 +105,16 @@ pub fn plain(text: &str) -> String {
 }
 
 impl Words {
+    /// A built-in tool's short name for people (`set_timer` → «таймеры»): its group's, or its own for a tool in no
+    /// group (`recall`); none for a tool the pack does not name (an app's, a server's: they have names of their own).
+    pub fn tool(&self, name: &str) -> Option<&str> {
+        let named = |key: &str| self.tools.get(key).map(|words| words.trim()).filter(|words| !words.is_empty());
+        match super::catalog::builtin_group_of(name) {
+            Some(group) => named(group),
+            None => named(name),
+        }
+    }
+
     /// The phrase says we got it wrong: «не то», «я не об этом».
     pub fn not_that(&self, text: &str) -> bool {
         let phrase = plain(text);
@@ -110,6 +122,39 @@ impl Words {
             let words = plain(words);
             phrase == words || phrase.starts_with(&format!("{words} "))
         })
+    }
+
+    /// The phrase corrects what was just done (stage 7 of docs/plans/agent-first-decisions.md): «не то», or a no
+    /// with more after it («нет, это к списку»). A bare «нет» is only a no.
+    pub fn corrects(&self, text: &str) -> bool {
+        if self.not_that(text) {
+            return true;
+        }
+        let phrase = plain(text);
+        self.no.iter().map(|no| plain(no)).any(|no| !no.is_empty() && phrase.starts_with(&format!("{no} ")))
+    }
+
+    /// A reply that is only a yes or only a no (stage 5 of docs/plans/agent-first-decisions.md): each of its words is
+    /// one of the pack's yes words («угу», «да-да», «ага, давай») or of its no words («нет», «не надо»). None: it says
+    /// more than that, and is read as what it says.
+    pub fn bare(&self, text: &str) -> Option<Reply> {
+        const WORDS: usize = 4;
+        let phrase = plain(text);
+        if phrase.is_empty() || phrase.split(' ').count() > WORDS {
+            return None;
+        }
+        let only = |list: &[String]| {
+            let words: std::collections::HashSet<String> =
+                list.iter().flat_map(|entry| plain(entry).split(' ').map(str::to_string).collect::<Vec<_>>()).collect();
+            phrase.split(' ').all(|word| words.contains(word))
+        };
+        if only(&self.yes) {
+            Some(Reply::Yes)
+        } else if only(&self.no) {
+            Some(Reply::No)
+        } else {
+            None
+        }
     }
 
     /// A reply's yes or no: a no anywhere in it («да нет, не надо» is a no), else a yes it begins with.
@@ -125,16 +170,6 @@ impl Words {
             Reply::Other
         }
     }
-
-    /// The groups whose stems the phrase has, in the order of the file.
-    pub fn groups_in(&self, text: &str) -> Vec<String> {
-        let phrase = plain(text);
-        self.groups
-            .iter()
-            .filter(|(_, stems)| stems.iter().any(|stem| phrase.contains(&plain(stem))))
-            .map(|(group, _)| group.clone())
-            .collect()
-    }
 }
 
 #[cfg(test)]
@@ -148,7 +183,36 @@ mod tests {
         assert!(of("ru").not_that("Не то, я про завтра"));
         assert!(of("ru").not_that("я не об этом"));
         assert!(!of("ru").not_that("Нет, не надо"), "a no is not a «not that»");
+        assert!(of("ru").corrects("Нет, это к списку покупок") && of("ru").corrects("не то, я про завтра"));
+        assert!(!of("ru").corrects("нет") && !of("ru").corrects("добавь молоко"), "a bare no corrects nothing");
         assert!(of("en").not_that("Not that."));
+    }
+
+    /// Every tool of the face has a short name for people in every pack (the hand check of 11.12, finding 20): each
+    /// built-in group and each tool on every card, never the tool's id.
+    #[test]
+    fn every_built_in_tool_has_a_name_for_people_in_every_pack() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../gateway/locales/thinking");
+        let mut packs = 0;
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            let words: Words = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let named =
+                |key: &str| words.tools.get(key).is_some_and(|name| !name.trim().is_empty() && !name.contains('_'));
+            for key in
+                super::super::catalog::builtin_ids().chain(super::super::catalog::always().iter().map(String::as_str))
+            {
+                assert!(named(key), "{}: «{key}» has no name for people", path.display());
+            }
+            packs += 1;
+        }
+        assert!(packs >= 2, "the packs are read from {}", folder.display());
+        let ru = of("ru");
+        assert_eq!(ru.tool("set_timer"), Some("таймеры"), "a tool takes its group's name");
+        assert_eq!(ru.tool("timers"), ru.tool("follow_up"), "the wake group's `timers` is not the timers group");
+        assert_eq!(ru.tool("recall"), Some("память"), "a tool on every card has its own");
+        assert_eq!(of("en").tool("get_weather"), Some("weather"));
+        assert_eq!(ru.tool("weather_app_now"), None, "an app's tool has its app's name, not the pack's");
     }
 
     #[test]
@@ -164,10 +228,23 @@ mod tests {
     }
 
     #[test]
-    fn a_phrase_picks_the_groups_whose_stems_it_has() {
-        assert_eq!(of("ru").groups_in("Какая погода завтра?"), ["weather"]);
-        assert_eq!(of("ru").groups_in("Что у меня завтра в календаре?"), ["calendar"]);
-        assert!(of("ru").groups_in("Привет").is_empty());
-        assert_eq!(of("ru").groups_in("Поставь таймер на чай"), ["timers"]);
+    fn a_bare_reply_is_only_a_yes_or_only_a_no() {
+        let ru = of("ru");
+        for yes in ["Угу.", "Да-да", "ага, давай", "Да"] {
+            assert_eq!(ru.bare(yes), Some(Reply::Yes), "{yes}");
+        }
+        assert_eq!(ru.bare("нет, не надо"), Some(Reply::No));
+        for more in ["да, поручай агенту", "а который час", "", "угу угу угу угу угу"]
+        {
+            assert_eq!(ru.bare(more), None, "{more}");
+        }
+        assert_eq!(of("en").bare("Yeah."), Some(Reply::Yes));
+    }
+
+    #[test]
+    fn an_old_pack_s_groups_are_read_and_ignored() {
+        let old: Words = serde_json::from_str(r#"{"not_that": ["nicht das"], "groups": {"weather": ["wetter"]}}"#)
+            .expect("it reads");
+        assert!(old.not_that("Nicht das"));
     }
 }

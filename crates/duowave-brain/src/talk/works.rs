@@ -28,7 +28,7 @@ use super::origin::{Origin, Via};
 use crate::storage::Db;
 use crate::utils::time::now_ms;
 
-/// The Workshop's own builds going on at once (docs/plans/widgets-apps.md, §10): another builder has its own places.
+/// The Workshop's own builds going on at once (talk/builds.rs).
 pub const AT_ONCE: usize = 2;
 /// A new work by voice at most this often from one device.
 pub const NEW_EVERY_MS: u64 = 2 * 60_000;
@@ -84,6 +84,9 @@ pub enum WorkState {
     /// itself (docs/plans/audio-interface.md, «Доводка после проверки руками 14.11», 5).
     Queued,
     Working,
+    /// Held by a person (docs/plans/projects-board.md, §6): not going and not ended. It holds no place among the works
+    /// at once, a restart leaves it paused, and nothing ends it by itself.
+    Paused,
     Ready,
     Unfinished,
     Failed,
@@ -97,6 +100,7 @@ impl WorkState {
         match self {
             WorkState::Queued => "queued",
             WorkState::Working => "working",
+            WorkState::Paused => "paused",
             WorkState::Ready => "ready",
             WorkState::Unfinished => "unfinished",
             WorkState::Failed => "failed",
@@ -110,6 +114,7 @@ impl WorkState {
         [
             WorkState::Queued,
             WorkState::Working,
+            WorkState::Paused,
             WorkState::Ready,
             WorkState::Unfinished,
             WorkState::Failed,
@@ -129,6 +134,11 @@ impl WorkState {
     /// It waits for its turn.
     pub fn queued(self) -> bool {
         self == WorkState::Queued
+    }
+
+    /// A person paused it.
+    pub fn paused(self) -> bool {
+        self == WorkState::Paused
     }
 }
 
@@ -195,6 +205,9 @@ pub enum End {
     Declined,
     /// The thing is gone: its app was removed and its draft deleted, by whoever (TalkLayer::recheck, by its id).
     Removed,
+    /// Given back by «Ответить быстро»: the agent was let go and the face answers the phrase itself — a quick answer,
+    /// not a stop (the hand check of 11.12, finding 15).
+    Handback,
 }
 
 /// What came of a work: its line, and what became of the thing.
@@ -210,6 +223,108 @@ pub struct WorkResult {
     /// The result as it came, for the panel (up to 64 KB).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<String>,
+}
+
+/// A thing a work made or changed (docs/plans/agent-first-decisions.md, stage 1): a draft, a card, a file, a theme, a
+/// skill. The list replaces the guess from the one `target` and the last `card`: what is shown at the end is read
+/// from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Made {
+    /// What it is: `draft`, `card`, `file`, `theme`, `skill`, `app`, `branch`.
+    pub kind: String,
+    /// Its own id where it lives (a draft's id, a file's place); a card's is its work's id.
+    pub id: String,
+    pub title: String,
+    /// When it was made or last changed, ms since the epoch.
+    pub at: u64,
+}
+
+/// The kinds of things a work makes, as `Made.kind` names them (stage 3 of docs/plans/agent-first-decisions.md: a
+/// result is shown by what it is).
+pub mod made {
+    use super::Face;
+
+    /// A draft of the Workshop's own run (stage 1): its face is the work's.
+    pub const DRAFT: &str = "draft";
+    pub const CARD: &str = "card";
+    /// A draft an agent made or changed at the bench, by its shape.
+    pub const WIDGET: &str = "widget";
+    pub const GAME: &str = "game";
+    pub const THEME: &str = "theme";
+    /// An app with phrases for the station, or one with a window of its own: «Включить?», not «На стол?».
+    pub const APP: &str = "app";
+    /// An agent's skill (src/agent_skills.rs), its id the skill's name: kept off until the person's «да».
+    pub const SKILL: &str = "skill";
+    /// A file an agent made (docs/plans/landing-chat-tasks.md §8), its id the file's bus address: its card's `file`,
+    /// or a new one in the work's folder at the work's end. At the end the chat shows it on a sheet «Открыть».
+    pub const FILE: &str = "file";
+    /// A folder work's branch, its id the branch's name (docs/plans/projects-board.md, §8): written once it is fetched
+    /// into the folder; it opens on the folder work's page.
+    pub const BRANCH: &str = "branch";
+
+    /// Whether a thing of this kind is a draft of the Workshop: the gateway checks it, tries it on and puts it on the
+    /// desk.
+    pub fn is_draft(kind: &str) -> bool {
+        matches!(kind, DRAFT | WIDGET | GAME | THEME | APP)
+    }
+
+    /// The face a draft of this kind is talked about with; none for a plain `draft` (the work's own face).
+    pub fn face(kind: &str) -> Option<Face> {
+        match kind {
+            WIDGET => Some(Face::Widget),
+            GAME => Some(Face::Game),
+            THEME => Some(Face::Theme),
+            APP => Some(Face::Skill),
+            _ => None,
+        }
+    }
+}
+
+/// A line a work has to say on a device (docs/plans/agent-first-decisions.md, stage 1): its «готово» or its failure,
+/// and whether it was said. A line not said in time stays here with the reason; before it is said late it is checked,
+/// and a stale one is dropped (`line.dropped`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkLine {
+    pub device: String,
+    pub text: String,
+    /// When it was first meant to be said.
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said_at: Option<u64>,
+    /// Why it was not said in time (`lines::BUSY`, `lines::UNSAID`): it waits for the device's next talk.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missed: Option<String>,
+    /// Why it will never be said (`lines::OLD`, `lines::NEWER_WORK`, …).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dropped: Option<String>,
+}
+
+impl WorkLine {
+    /// Not said in time, and still to be said after the device's next talk.
+    pub fn waits(&self) -> bool {
+        self.said_at.is_none() && self.missed.is_some() && self.dropped.is_none()
+    }
+}
+
+/// Why a work's line was not said in time, or is not said late.
+pub mod lines {
+    /// The station was busy (someone with it, ringing, playing) longer than the line waits.
+    pub const BUSY: &str = "busy";
+    /// The station did not say it to its end: no callback in time, or cut.
+    pub const UNSAID: &str = "unsaid";
+    /// Older than `LATE_MS` by the device's next talk.
+    pub const OLD: &str = "old";
+    /// A later work with the same words began since: the line is no longer the news.
+    pub const NEWER_WORK: &str = "newer_work";
+    /// A newer line of another work waits on the same device: that one is said.
+    pub const NEWER_LINE: &str = "newer_line";
+    /// The work's line changed or the work was decided meanwhile.
+    pub const CHANGED: &str = "changed";
+    /// Not said the second time either.
+    pub const UNSAID_AGAIN: &str = "unsaid_again";
+    /// A line not said in time is said late at most this long after it was meant.
+    pub const LATE_MS: u64 = 5 * 60_000;
 }
 
 /// An agent's card of a work (docs/plans/own-agent/result-cards.md, «Where the card shows»): what it found, as the
@@ -234,6 +349,10 @@ pub struct WorkCard {
     /// (decision 10 of docs/plans/own-agent/home-agent.md). A new card of the work comes without them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replied: Option<String>,
+    /// The person answered the work's own question after it was shown (the hand check of 11.12, work 408): the card
+    /// is of an earlier moment, and the work's end says the agent's last words, not the card's `say`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answered: bool,
     /// When it was shown, ms since the epoch.
     #[serde(default)]
     pub at: u64,
@@ -244,9 +363,70 @@ pub struct WorkCard {
 }
 
 impl WorkCard {
+    /// The home's files the card shows (its `file`, its pictures by address): one file stands in one place in the
+    /// chat, so these get no file sheet of their own (the hand check of 11.12, finding 23).
+    pub fn files(&self) -> Vec<String> {
+        fn walk(value: &serde_json::Value, found: &mut Vec<String>) {
+            match value {
+                serde_json::Value::Object(fields) => {
+                    if let Some(address) = fields.get("address").and_then(serde_json::Value::as_str) {
+                        if address.starts_with("files/") && !found.iter().any(|known| known == address) {
+                            found.push(address.to_string());
+                        }
+                    }
+                    fields.values().for_each(|value| walk(value, found));
+                }
+                serde_json::Value::Array(values) => values.iter().for_each(|value| walk(value, found)),
+                _ => {}
+            }
+        }
+        let mut found = Vec::new();
+        walk(&self.parts, &mut found);
+        found
+    }
+
     /// Its own phrase for the voice (`say`), when it has one: the work's end says it instead of the work's phrase.
     pub fn say(&self) -> Option<&str> {
         self.parts.get("say").and_then(serde_json::Value::as_str).map(str::trim).filter(|say| !say.is_empty())
+    }
+
+    /// It is the work's latest word: nobody replied at it nor answered the work after it. Only then does the work's
+    /// end say its `say`.
+    pub fn current(&self) -> bool {
+        self.replied.is_none() && !self.answered
+    }
+
+    /// It asks the person something itself: a button in its parts sends the agent its words (`tap: reply`).
+    pub fn asks(&self) -> bool {
+        fn walk(value: &serde_json::Value) -> bool {
+            match value {
+                serde_json::Value::Object(fields) => {
+                    fields.get("tap").and_then(serde_json::Value::as_str) == Some("reply") || fields.values().any(walk)
+                }
+                serde_json::Value::Array(values) => values.iter().any(walk),
+                _ => false,
+            }
+        }
+        walk(&self.parts)
+    }
+}
+
+impl Work {
+    /// The work's own question was answered with `reply` (not a question of rights): it holds nothing now, and a card
+    /// the work showed before is of an earlier moment (the hand check of 11.12, work 408: the agent showed three
+    /// dinners with «Взять этот», asked which, got «куриная грудка», ended with its own words on it — and the end said
+    /// the card's «Вот три варианта ужина», the card still offering all three). A card that asks is answered by it, as
+    /// a tap at the card answers it: it folds into the person's answer when the answer has words of its own (an
+    /// option, the person's words).
+    pub fn answered(&mut self, reply: Option<&super::system::Reply>) {
+        let own = self.question.as_ref().is_some_and(|question| question.kind == Some(super::asked::Kind::Question));
+        let expects = self.question.as_ref().and_then(|question| question.expects.clone());
+        self.question = None;
+        let Some(card) = self.card.as_mut().filter(|card| own && card.current()) else { return };
+        card.answered = true;
+        if card.asks() {
+            card.replied = reply.and_then(|reply| super::layer::answer_words(reply, expects.as_ref()).0);
+        }
     }
 }
 
@@ -279,6 +459,55 @@ pub struct Question {
     /// Its «yes» is dangerous: only a tap in the panel gives it — not the voice, the strip or a phone.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dangerous: bool,
+    /// The sheet before the action (docs/plans/landing-chat-tasks.md §5): the chat shows it as a line of its own,
+    /// «Сейчас» and the pill take its head and total. Its `ask` names the system's question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<serde_json::Value>,
+    /// The entry of the work's plan it holds (docs/plans/projects-board.md, §4): a gate. Its number in `plan.entries`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry: Option<usize>,
+    /// What kind of gate it is: `command`, `send`, `pay`, `publish`, `plan`, `limit`, `other` (§4).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate: Option<String>,
+    /// «Не сейчас» was said to it (§4): it stays, its reminders stop; the work is paused where it can be.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub later_at: Option<u64>,
+    /// Its wait ran out with no answer and it was kept (§4): the work is paused, the sheet still waits, the reminders
+    /// go on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_at: Option<u64>,
+    /// What the person answered, as they gave it: the option they picked, their own words, yes or no. Set when its
+    /// asking ends answered, so the course's one `work.answer` carries the person's answer, not the words the hub
+    /// puts it in for the agent (the hand check of 11.12, N40).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reply: Option<super::system::Reply>,
+}
+
+impl Question {
+    /// Kept past its wait, by «Не сейчас» or by silence: its answer goes to the work as words when it goes on.
+    pub fn kept(&self) -> bool {
+        self.later_at.is_some() || self.held_at.is_some()
+    }
+
+    /// Words said or typed answer it: it expects a choice or words, and its yes is no dangerous one (that is a tap's,
+    /// D3). A yes-or-no question takes a yes or a no, never other words.
+    pub fn takes_words(&self) -> bool {
+        use super::system::Expects;
+        !self.dangerous && matches!(self.expects, Some(Expects::Choice { .. } | Expects::Free))
+    }
+}
+
+/// Words as the reply to a question that takes them: one of its options when they are that option's own words,
+/// else the words themselves.
+pub fn reply_of_words(text: &str, expects: Option<&super::system::Expects>) -> super::system::Reply {
+    use super::system::{Expects, Reply};
+    let said = crate::skills::text::normalize(text);
+    if let Some(Expects::Choice { options }) = expects.filter(|_| !said.is_empty()) {
+        if let Some(at) = options.iter().position(|option| crate::skills::text::normalize(option) == said) {
+            return Reply::Choice(at);
+        }
+    }
+    Reply::Free(text.trim().to_string())
 }
 
 /// One more answer a question offers: `switch` to a cheaper set, `hand` to another system; its id and its title.
@@ -302,6 +531,12 @@ impl Question {
             offers: Vec::new(),
             expects: None,
             dangerous: false,
+            sheet: None,
+            entry: None,
+            gate: None,
+            later_at: None,
+            held_at: None,
+            reply: None,
         }
     }
 
@@ -401,9 +636,37 @@ pub struct Work {
     /// events in the event log carry it; a work handed on passes it to the next.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub course: Option<String>,
-    /// The work it continues, when it was handed over from another (a handoff).
+    /// The work it continues, when it was handed over from another (a handoff) or followed up.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from_work: Option<String>,
+    /// The person's own phrase, as said (docs/plans/agent-first-decisions.md, stage 1); `brief` is what the executor
+    /// gets. None for a work no phrase began.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub said: Option<String>,
+    /// The language it is asked, done and answered in: the phrase's, else the talk's on its device. The one source of
+    /// it; kept as `origin.language` in the table.
+    pub language: String,
+    /// When it is to start, ms since the epoch, for «через минуту …»: a work given with a time later than now waits
+    /// in the queue until then (talk/due.rs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub due_at: Option<u64>,
+    /// What the face gave beside the brief (stage 2 of docs/plans/agent-first-decisions.md).
+    #[serde(skip_serializing_if = "Asked::is_empty")]
+    pub asked: Asked,
+    /// What it made or changed, in the order made (`Works::made`).
+    pub made: Vec<Made>,
+    /// What it has to say on which device, and whether it was said.
+    pub lines: Vec<WorkLine>,
+    /// The agent's plan of it (docs/plans/projects-board.md, §1): its entries and their states.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<super::plans::Plan>,
+    /// The rule line of a task, which has no project (docs/plans/projects-board.md, §5); none — the home decides.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<serde_json::Value>,
+    /// What a paused work was before its pause (docs/plans/projects-board.md, §6): `queued` or `working`, and
+    /// `:project` when its project's pause paused it. «Продолжить» brings it back to that.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused_from: Option<String>,
 }
 
 impl Work {
@@ -414,6 +677,21 @@ impl Work {
     /// The executor is at it now.
     pub fn going(&self) -> bool {
         self.state.going()
+    }
+
+    /// Its run is over: not going, not waiting for its turn, not paused. What its executor tells of it going on comes
+    /// too late and is not taken.
+    pub fn ended(&self) -> bool {
+        !(self.going() || self.state.queued() || self.state.paused())
+    }
+
+    /// The draft an agent's work made or changed at the bench last (stage 3 of docs/plans/agent-first-decisions.md):
+    /// the thing its end is shown by. None for the Workshop's own works, whose thing is their target.
+    pub fn bench_draft(&self) -> Option<&Made> {
+        if self.kind != SYSTEM {
+            return None;
+        }
+        self.made.iter().rev().find(|made| made::is_draft(&made.kind))
     }
 
     /// Its thing is gone (deleted from the desk and the drafts).
@@ -432,6 +710,35 @@ impl Work {
         self.origin.via == Via::Voice
     }
 }
+
+/// What the face gives an agent beside the person's words (stage 2 of docs/plans/agent-first-decisions.md), each only
+/// when the person said it in this talk: the brief itself is never rewritten to hold them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Asked {
+    /// When to begin, the person's own words («через минуту», «в 18:30»): words not in the phrase are let go
+    /// (`due::said_in`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// Where to show the result: `chat`, `desk` or `speaker`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show: Option<String>,
+    /// The work it goes on, by its id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub continues: Option<String>,
+    /// The folder named: a work folder's own name when one is found, else the name as said.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
+}
+
+impl Asked {
+    pub fn is_empty(&self) -> bool {
+        self == &Asked::default()
+    }
+}
+
+/// Where a result may be shown, as `work_start` takes it.
+pub const SHOWS: &[&str] = &["chat", "desk", "speaker"];
 
 /// A new work, before it has an id.
 #[derive(Debug, Clone)]
@@ -481,7 +788,21 @@ pub struct Works {
     /// The language of each device's latest phrase (the talk's rules hear it first): what the talk says follows it,
     /// and a work begun keeps it in its origin.
     spoken: Mutex<std::collections::HashMap<String, &'static str>>,
+    /// The language of a device's character, once the personas stand: the talk's language before any phrase.
+    langs: std::sync::OnceLock<super::layer::Langs>,
+    /// Each device's latest phrases, as said, and when, the newest first (`PHRASES` at most): a work the phrase hands
+    /// over keeps it (`said`), and the picture of the device says what each began (talk/recent.rs).
+    phrases: Mutex<std::collections::HashMap<String, Vec<(String, u64)>>>,
+    /// How each device's latest phrase came, when it was heard by ear: the phrase, and the recognition that heard it
+    /// («on this home's computer, gigaam-v3»). A typed phrase has none (the hand check of 11.12, V2).
+    ears: Mutex<std::collections::HashMap<String, (String, String)>>,
 }
+
+/// The phrases of a device kept: the latest, and the one before it.
+const PHRASES: usize = 2;
+
+/// A device's phrase is the one a work begun now was asked with this long after it was heard.
+const PHRASE_MS: u64 = 2 * 60_000;
 
 fn short(text: &str, max: usize) -> String {
     let text = text.trim();
@@ -501,8 +822,9 @@ impl Works {
         let mut list = db.as_deref().map(load).unwrap_or_default();
         list.retain(|work| work.ended_at.is_none_or(|ended| now.saturating_sub(ended) < KEPT_MS));
         let mut cut = Vec::new();
-        // A work going on, or waiting in the queue, does not outlive the gateway: interrupted, as a person sees it.
-        for work in list.iter_mut().filter(|work| work.going() || work.state.queued()) {
+        // A work going on, or waiting in the queue, does not outlive the gateway: interrupted, as a person sees it. One
+        // that waits for its time (`due_at`) still waits: the layer starts it then (talk/due.rs).
+        for work in list.iter_mut().filter(|work| work.going() || (work.state.queued() && work.due_at.is_none())) {
             work.state = WorkState::Interrupted;
             work.ended_at = Some(now);
             work.updated_at = now;
@@ -534,7 +856,69 @@ impl Works {
             at_once: AtomicU64::new(AT_ONCE as u64),
             cut,
             spoken: Mutex::new(std::collections::HashMap::new()),
+            langs: std::sync::OnceLock::new(),
+            phrases: Mutex::new(std::collections::HashMap::new()),
+            ears: Mutex::new(std::collections::HashMap::new()),
         }
+    }
+
+    /// The language of a device's character, once the personas stand.
+    pub fn set_langs(&self, langs: super::layer::Langs) {
+        let _ = self.langs.set(langs);
+    }
+
+    /// The language the talk speaks on a device (docs/plans/multilingual-speech.md, «The language of a phrase»): its
+    /// latest phrase's; none heard yet — its character's letters (the household's when they tell nothing), Russian
+    /// until the personas are known.
+    pub fn lang(&self, device: &str) -> &'static str {
+        if let Some(spoken) = self.spoken(device) {
+            return spoken;
+        }
+        let letters = self.langs.get().map(|langs| langs(device)).unwrap_or(crate::memory::text::Lang::Ru);
+        crate::locale::packs::intern(&super::pack::Language::code(letters))
+    }
+
+    /// A person's phrase on the device, as said: a work it hands over keeps it.
+    pub fn phrase_on(&self, device: &str, text: &str) {
+        let text = text.trim();
+        if text.is_empty() {
+            return;
+        }
+        let mut phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let kept = phrases.entry(device.to_string()).or_default();
+        kept.insert(0, (short(text, BRIEF), now_ms()));
+        kept.truncate(PHRASES);
+    }
+
+    /// How the device's latest phrase came: `ear` — heard by ear, by this recognition; none — typed. Said after
+    /// `phrase_on`.
+    pub fn heard_by(&self, device: &str, text: &str, ear: Option<String>) {
+        let mut ears = self.ears.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        match ear {
+            Some(ear) => ears.insert(device.to_string(), (short(text.trim(), BRIEF), ear)),
+            None => ears.remove(device),
+        };
+    }
+
+    /// The recognition that heard the device's latest phrase by ear, while it is the latest and fresh; none — it was
+    /// typed, or nothing is known of it.
+    pub fn ear_now(&self, device: &str) -> Option<String> {
+        let latest = self.phrase_now(device)?;
+        let ears = self.ears.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        ears.get(device).filter(|(text, _)| *text == latest).map(|(_, ear)| ear.clone())
+    }
+
+    /// The device's latest phrase, while it is fresh.
+    pub fn phrase_now(&self, device: &str) -> Option<String> {
+        let phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let latest = phrases.get(device).and_then(|kept| kept.first());
+        latest.filter(|(_, at)| now_ms().saturating_sub(*at) < PHRASE_MS).map(|(text, _)| text.clone())
+    }
+
+    /// The device's latest phrases and when they were heard, the newest first.
+    pub fn phrases_on(&self, device: &str) -> Vec<(String, u64)> {
+        let phrases = self.phrases.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        phrases.get(device).cloned().unwrap_or_default()
     }
 
     /// A phrase in this language on the device: the talk's words follow it from now on.
@@ -575,27 +959,13 @@ impl Works {
         self.at_once()
     }
 
-    /// The builds going on with a builder: works of kind `app` whose `system` is it; one with none is the Workshop's.
-    pub fn builds_going(&self, builder: &str) -> usize {
-        self.list()
-            .iter()
-            .filter(|work| work.kind == APP && work.going())
-            .filter(|work| work.system.as_deref().unwrap_or(crate::router::who::WORKSHOP_BUILDER) == builder)
-            .count()
-    }
-
-    /// The oldest build going on with a builder: a waiting build starts after it.
-    pub fn oldest_build(&self, builder: &str) -> Option<Work> {
-        self.list()
-            .iter()
-            .filter(|work| work.kind == APP && work.going())
-            .filter(|work| work.system.as_deref().unwrap_or(crate::router::who::WORKSHOP_BUILDER) == builder)
-            .min_by_key(|work| work.started_at)
-            .cloned()
+    /// The builds going on: works of kind `app`, each the Workshop's own (talk/builds.rs).
+    pub fn builds_going(&self) -> usize {
+        self.list().iter().filter(|work| work.kind == APP && work.going()).count()
     }
 
     /// Whether a new work may start now from this origin: for a new one by voice how often and how many today. How
-    /// many builds go on is each builder's own count (talk/builds.rs).
+    /// many builds go on is the Workshop's own count (talk/builds.rs).
     pub fn may_start(&self, origin: &Origin, again: bool, now: u64) -> Result<(), Refused> {
         self.may_start_kind(APP, origin, again, now)
     }
@@ -610,7 +980,7 @@ impl Works {
             1 => return Ok(()),
             _ => {}
         }
-        // The things made have their builders' places (talk/builds.rs); works in folders one at a time.
+        // The things made have the Workshop's places (talk/builds.rs); works in folders one at a time.
         if pool == 3 && list.iter().filter(|work| work.going()).count() >= FOLDERS_AT_ONCE {
             return Err(Refused::Busy);
         }
@@ -640,8 +1010,32 @@ impl Works {
 
     /// A new record, going on from now.
     pub fn create(&self, new: NewWork) -> Work {
+        self.make(new, false)
+    }
+
+    /// A work begun outside DuoWave, in its system by hand (`outside`): a course of its own, never the device's
+    /// current one — a Claude Code session seen by the gateway has nothing to do with the last phrase (finding 7 of
+    /// the hand check of 09.12).
+    pub fn create_outside(&self, new: NewWork) -> Work {
+        self.make(new, true)
+    }
+
+    fn make(&self, new: NewWork, outside: bool) -> Work {
         let now = now_ms();
+        // The language it was asked in: its phrase's, else the device's talk's.
+        let language = new
+            .origin
+            .language
+            .as_deref()
+            .and_then(crate::locale::normalize)
+            .map(|code| crate::locale::packs::intern(&code))
+            .unwrap_or_else(|| self.lang(&new.origin.device))
+            .to_string();
         let id = self.next.fetch_add(1, Ordering::Relaxed).to_string();
+        // The same timer's last run keeps the matter's plan (docs/plans/projects-board.md, §2 and §9): this run begins
+        // it again, its words kept and its entries pending.
+        let plan =
+            new.origin.timer.as_deref().and_then(|timer| self.timer_plan(timer)).map(|plan| plan.carried(true, now));
         let work = Work {
             id,
             kind: new.kind.to_string(),
@@ -653,17 +1047,13 @@ impl Works {
             state: WorkState::Working,
             brief: short(&new.brief, BRIEF),
             again: new.again,
-            outside: false,
+            outside,
             watched: false,
             notes: Vec::new(),
             result: None,
             question: None,
             card: None,
-            // The language it was asked in: its phrase's, else the device's latest.
-            origin: Origin {
-                language: new.origin.language.clone().or_else(|| self.spoken(&new.origin.device).map(str::to_string)),
-                ..new.origin
-            },
+            origin: Origin { language: Some(language.clone()), ..new.origin },
             said_at: None,
             tokens: Tokens::default(),
             started_at: now,
@@ -671,10 +1061,20 @@ impl Works {
             ended_at: None,
             course: None,
             from_work: None,
+            said: None,
+            language,
+            due_at: None,
+            asked: Asked::default(),
+            made: Vec::new(),
+            lines: Vec::new(),
+            plan,
+            rules: None,
+            paused_from: None,
         };
         // The course of the beginning it came from: this task's, or its device's last phrase; a beginning of its own
         // otherwise (a timer, a work begun outside).
         let course = match &self.db {
+            _ if outside => None,
             Some(db) => db.course().now_of(&work.origin.device),
             None => crate::course::current(),
         };
@@ -689,8 +1089,12 @@ impl Works {
         self.db.as_ref()
     }
 
-    /// Ties a work to the course it belongs to and the work it continues (a handoff): kept, and its events carry it.
-    pub fn link(&self, id: &str, course: Option<String>, from_work: Option<String>) -> Option<Work> {
+    /// Ties a work to the course it belongs to and the work it continues: kept, and its events carry it. `carry`: the
+    /// same matter goes on — a hand-over or a resume —, so a work with no plan takes the plan of the one before
+    /// (docs/plans/projects-board.md, §2). A follow-up continues a work but is a matter of its own: its plan is its own
+    /// agent's (`task_plan`; the hand check of 11.12, finding 11: a shopping list took the recipes' plan).
+    pub fn link(&self, id: &str, course: Option<String>, from_work: Option<String>, carry: bool) -> Option<Work> {
+        let carried = from_work.as_deref().filter(|_| carry).and_then(|from| self.get(from)).and_then(|from| from.plan);
         self.update(id, |work| {
             if let Some(course) = course.filter(|course| crate::course::valid_course(course)) {
                 work.course = Some(course);
@@ -698,7 +1102,51 @@ impl Works {
             if from_work.is_some() {
                 work.from_work = from_work;
             }
+            if work.plan.is_none() {
+                work.plan = carried.map(|plan| plan.carried(false, now_ms()));
+            }
         })
+    }
+
+    /// The plan of the newest work the timer began that has one.
+    fn timer_plan(&self, timer: &str) -> Option<super::plans::Plan> {
+        self.list()
+            .iter()
+            .filter(|work| work.origin.timer.as_deref() == Some(timer) && work.plan.is_some())
+            .max_by_key(|work| (work.started_at, work.id.parse::<u64>().unwrap_or(0)))
+            .and_then(|work| work.plan.clone())
+    }
+
+    /// A thing the work made or changed: added to its `made`, or, made before (the same kind and id), its title and
+    /// time renewed. None when there is no such work.
+    pub fn made(&self, id: &str, thing: Made) -> Option<Work> {
+        let known = self.get(id)?;
+        // A draft is one thing whatever its shape is read as at the time: a widget that became a game stays one entry.
+        let (id_of, kind_of) = (thing.id.clone(), thing.kind.clone());
+        let same_thing = move |made: &Made| {
+            made.id == id_of && (made.kind == kind_of || (made::is_draft(&made.kind) && made::is_draft(&kind_of)))
+        };
+        let same = known.made.iter().find(|made| same_thing(made));
+        if same.is_some_and(|same| same.title == thing.title && same.kind == thing.kind) {
+            return Some(known);
+        }
+        self.update(id, |work| match work.made.iter_mut().find(|made| same_thing(made)) {
+            Some(made) => *made = thing,
+            None => work.made.push(thing),
+        })
+    }
+
+    /// Changes a work's spoken lines and keeps it — not a change of the work itself: its `updated_at` stays, so a line
+    /// dropped late never brings an old work back into a device's focus. None when there is no such work.
+    pub fn change_lines(&self, id: &str, change: impl FnOnce(&mut Vec<WorkLine>)) -> Option<Work> {
+        let work = {
+            let mut list = self.list();
+            let work = list.iter_mut().find(|work| work.id == id)?;
+            change(&mut work.lines);
+            work.clone()
+        };
+        self.keep(&work);
+        Some(work)
     }
 
     fn keep(&self, work: &Work) {
@@ -719,10 +1167,21 @@ impl Works {
             let work = list.iter_mut().find(|work| work.id == id)?;
             change(work);
             work.updated_at = now_ms();
-            if !work.going() && work.ended_at.is_none() {
+            // A paused work has not ended (docs/plans/projects-board.md, §6).
+            let open = work.going() || work.state.paused();
+            if !open && work.ended_at.is_none() {
                 work.ended_at = Some(work.updated_at);
+                // Its end closes its plan as the record has it: done, the entry its ending step did is done too (the
+                // hand check of 11.12, finding 26).
+                if matches!(work.state, WorkState::Ready | WorkState::Done) {
+                    if let Some(plan) = work.plan.as_mut() {
+                        if plan.close_done() {
+                            plan.at = work.updated_at;
+                        }
+                    }
+                }
             }
-            if work.going() {
+            if open {
                 work.ended_at = None;
             }
             work.clone()
@@ -749,6 +1208,16 @@ impl Works {
         self.all(None, None)
             .into_iter()
             .find(|work| work.executor == executor && work.target.as_deref() == Some(target))
+    }
+
+    /// The works of another executor that made or changed this draft at the bench (an agent's), the newest first.
+    pub fn made_of(&self, draft: &str) -> Vec<Work> {
+        self.all(None, None)
+            .into_iter()
+            .filter(|work| {
+                work.kind == SYSTEM && work.made.iter().any(|made| made::is_draft(&made.kind) && made.id == draft)
+            })
+            .collect()
     }
 
     /// All the works of an executor's thing, the newest first.
@@ -807,6 +1276,31 @@ impl Works {
     }
 }
 
+/// Two phrases are about the same task: their words (three letters and more, as `skills::text::normalize` gives them)
+/// are the same, or nearly — at least three quarters of all the words of both are shared. «Найди три фильма на вечер»
+/// said again is; «а теперь комедии» to it is not.
+pub fn same_words(a: &str, b: &str) -> bool {
+    let words = |text: &str| -> std::collections::BTreeSet<String> {
+        crate::skills::text::normalize(brief_of_person(text))
+            .split_whitespace()
+            .filter(|word| word.chars().count() >= 3)
+            .map(str::to_string)
+            .collect()
+    };
+    let (a, b) = (words(a), words(b));
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let shared = a.intersection(&b).count();
+    let all = a.union(&b).count();
+    shared * 4 >= all * 3
+}
+
+/// Words to a work that only repeat its own task: its phrase as said, or its brief.
+pub fn repeats_task(work: &Work, text: &str) -> bool {
+    same_words(&work.brief, text) || work.said.as_deref().is_some_and(|said| same_words(said, text))
+}
+
 /// A record's note: its text kept short.
 pub fn note_of(text: &str, origin: Origin, at: u64) -> Note {
     Note { text: short(text, NOTE), at, origin, read_at: None }
@@ -817,13 +1311,17 @@ fn json<T: Serialize>(value: &T) -> String {
 }
 
 fn save(db: &Db, work: &Work) {
+    // The work's language is kept as its origin's: one place for it in the table.
+    let origin =
+        Origin { language: Some(work.language.clone()).filter(|code| !code.is_empty()), ..work.origin.clone() };
     let saved = db.with(|c| {
         c.execute(
             "INSERT INTO works (id, kind, face, executor, target, title, state, brief, notes, result, question, origin,
                  device, said_at, tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at,
-                 updated_at, ended_at, again, system, outside, watched, card, course, from_work)
+                 updated_at, ended_at, again, system, outside, watched, card, course, from_work, said, due_at, made,
+                 lines, asked, plan, rules, paused_from)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22,
-                 ?23, ?24, ?25, ?26, ?27, ?28, ?29)
+                 ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37)
              ON CONFLICT (id) DO UPDATE SET face = excluded.face, target = excluded.target, title = excluded.title,
                  system = excluded.system, outside = excluded.outside, watched = excluded.watched,
                  state = excluded.state, brief = excluded.brief, notes = excluded.notes, result = excluded.result,
@@ -832,7 +1330,9 @@ fn save(db: &Db, work: &Work) {
                  tokens_out = excluded.tokens_out, tokens_cache_read = excluded.tokens_cache_read,
                  tokens_cache_write = excluded.tokens_cache_write, rounds = excluded.rounds,
                  updated_at = excluded.updated_at, ended_at = excluded.ended_at, course = excluded.course,
-                 from_work = excluded.from_work",
+                 from_work = excluded.from_work, origin = excluded.origin, said = excluded.said,
+                 due_at = excluded.due_at, made = excluded.made, lines = excluded.lines, asked = excluded.asked,
+                 plan = excluded.plan, rules = excluded.rules, paused_from = excluded.paused_from",
             params![
                 work.id,
                 work.kind,
@@ -845,7 +1345,7 @@ fn save(db: &Db, work: &Work) {
                 json(&work.notes),
                 work.result.as_ref().map(json),
                 work.question.as_ref().map(json),
-                json(&work.origin),
+                json(&origin),
                 work.origin.device,
                 work.said_at.map(|at| at as i64),
                 work.tokens.input as i64,
@@ -863,6 +1363,14 @@ fn save(db: &Db, work: &Work) {
                 work.card.as_ref().map(json),
                 work.course,
                 work.from_work,
+                work.said,
+                work.due_at.map(|at| at as i64),
+                json(&work.made),
+                json(&work.lines),
+                (!work.asked.is_empty()).then(|| json(&work.asked)),
+                work.plan.as_ref().map(json),
+                work.rules.as_ref().map(json),
+                work.paused_from,
             ],
         )?;
         // The search's row of the work, on the same connection (docs/architecture/search.md).
@@ -879,7 +1387,7 @@ fn load(db: &Db) -> Vec<Work> {
         let mut statement = c.prepare(
             "SELECT id, kind, face, executor, target, title, state, brief, notes, result, question, origin, said_at,
                  tokens_in, tokens_out, tokens_cache_read, tokens_cache_write, rounds, started_at, updated_at, ended_at, again,
-                 system, outside, watched, card, course, from_work
+                 system, outside, watched, card, course, from_work, said, due_at, made, lines, asked, plan, rules, paused_from
              FROM works ORDER BY started_at, id",
         )?;
         let rows = statement.query_map([], |row| {
@@ -902,6 +1410,8 @@ fn load(db: &Db) -> Vec<Work> {
                 (number(18)?, number(19)?, maybe(20)?, row.get::<_, bool>(21)?),
                 (text(22)?, row.get::<_, bool>(23)?, row.get::<_, bool>(24)?, text(25)?),
                 (text(26)?, text(27)?),
+                (text(28)?, maybe(29)?, text(30)?, text(31)?, text(32)?),
+                (text(33)?, text(34)?, text(35)?),
             ))
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -931,7 +1441,12 @@ fn load(db: &Db) -> Vec<Work> {
                 (started_at, updated_at, ended_at, again),
                 (system, outside, watched, card),
                 (course, from_work),
+                (said, due_at, made, lines, asked),
+                (plan, rules, paused_from),
             )| {
+                let origin: Origin = serde_json::from_str(&origin).ok()?;
+                // A work kept before its language was its own: the one its origin has, if any; else the device's, later.
+                let language = origin.language.clone().unwrap_or_default();
                 Some(Work {
                     id,
                     kind,
@@ -949,7 +1464,7 @@ fn load(db: &Db) -> Vec<Work> {
                     result: result.and_then(|text| serde_json::from_str(&text).ok()),
                     question: question.and_then(|text| serde_json::from_str(&text).ok()),
                     card: card.and_then(|text| serde_json::from_str(&text).ok()),
-                    origin: serde_json::from_str(&origin).ok()?,
+                    origin,
                     said_at,
                     tokens,
                     started_at,
@@ -957,6 +1472,15 @@ fn load(db: &Db) -> Vec<Work> {
                     ended_at,
                     course,
                     from_work,
+                    said,
+                    language,
+                    due_at,
+                    asked: asked.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
+                    made: made.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
+                    lines: lines.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default(),
+                    plan: plan.and_then(|text| serde_json::from_str(&text).ok()),
+                    rules: rules.and_then(|text| serde_json::from_str(&text).ok()),
+                    paused_from,
                 })
             },
         )
@@ -1062,6 +1586,170 @@ mod tests {
         assert_eq!((read.parts, read.replied.as_deref(), read.at), (parts, Some("Сеансы · «Тихий берег»"), 7));
     }
 
+    /// Stage 1 of docs/plans/agent-first-decisions.md: a work keeps the person's phrase, its language, its time, what
+    /// it made and its lines across a restart; a work kept before them reads with none.
+    #[test]
+    fn a_work_keeps_its_phrase_language_time_things_and_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(Some(dir.path())).unwrap());
+        let works = Works::open(Some(db.clone()));
+        let mut asked = new("kitchen", "Рецепты", Via::Voice);
+        asked.origin.language = Some("en".into());
+        let work = works.create(asked);
+        assert_eq!((work.language.as_str(), work.origin.language.as_deref()), ("en", Some("en")), "the phrase's");
+        let draft = |title: &str| Made { kind: made::DRAFT.into(), id: "p-1".into(), title: title.into(), at: 5 };
+        works.made(&work.id, draft("Рецепты"));
+        works.made(&work.id, draft("Рецепты ужина"));
+        let card = Made { kind: made::CARD.into(), id: work.id.clone(), title: "Три рецепта".into(), at: 6 };
+        works.made(&work.id, card);
+        works.update(&work.id, |work| {
+            work.said = Some("find three dinner recipes".into());
+            work.due_at = Some(60_000);
+            work.lines.push(WorkLine {
+                device: "kitchen".into(),
+                text: "Recipes: done.".into(),
+                at: 7,
+                said_at: None,
+                missed: Some(lines::UNSAID.into()),
+                dropped: None,
+            });
+        });
+        // A work kept before migration 0029: none of them.
+        db.with(|c| {
+            c.execute(
+                "INSERT INTO works (id, kind, executor, title, state, brief, notes, origin, device, started_at, updated_at)
+                 VALUES ('90', 'app', 'workshop', 'Старая', 'done', 'старое', '[]', ?1, 'kitchen', 1, 2)",
+                [r#"{"activator":"word","device":"kitchen","via":"voice"}"#],
+            )
+        })
+        .unwrap();
+        drop(works);
+        let works = Works::open(Some(db));
+        let read = works.get(&work.id).unwrap();
+        assert_eq!(read.said.as_deref(), Some("find three dinner recipes"));
+        assert_eq!((read.language.as_str(), read.due_at), ("en", Some(60_000)));
+        let made: Vec<(&str, &str)> = read.made.iter().map(|made| (made.kind.as_str(), made.title.as_str())).collect();
+        assert_eq!(made, [("draft", "Рецепты ужина"), ("card", "Три рецепта")], "one draft, renamed; then the card");
+        assert!(read.lines[0].waits());
+        let old = works.get("90").expect("an old work reads");
+        assert_eq!((old.said, old.language.as_str(), old.made.len(), old.lines.len()), (None, "", 0, 0));
+        let json = serde_json::to_value(&read).unwrap();
+        assert_eq!(json["said"], "find three dinner recipes");
+        assert_eq!(json["lines"][0]["missed"], "unsaid");
+        assert_eq!(json["made"][1]["kind"], "card");
+    }
+
+    /// Stage 2 of docs/plans/agent-first-decisions.md: what the face gave beside the brief is kept (migration 0030), and
+    /// a work that waits for its time outlives a restart in the queue, while one queued for the limits is cut.
+    #[test]
+    fn a_work_keeps_what_was_asked_and_waits_for_its_time_across_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Arc::new(Db::open(Some(dir.path())).unwrap());
+        let works = Works::open(Some(db.clone()));
+        let waiting = works.create(new("kitchen", "Рецепты", Via::Voice));
+        let asked = Asked {
+            when: Some("через минуту".into()),
+            show: Some("desk".into()),
+            continues: Some("3".into()),
+            folder: Some("Сайт".into()),
+        };
+        works.update(&waiting.id, |work| {
+            work.state = WorkState::Queued;
+            work.due_at = Some(now_ms() + 60_000);
+            work.asked = asked.clone();
+        });
+        let queued = works.create(new("kitchen", "Часы", Via::Voice));
+        works.update(&queued.id, |work| work.state = WorkState::Queued);
+        drop(works);
+        let works = Works::open(Some(db));
+        let read = works.get(&waiting.id).unwrap();
+        assert_eq!((read.state, &read.asked), (WorkState::Queued, &asked), "it still waits for its time");
+        assert_eq!(works.get(&queued.id).unwrap().state, WorkState::Interrupted);
+        assert_eq!(serde_json::to_value(&read).unwrap()["asked"]["show"], "desk");
+        assert!(serde_json::to_value(works.get(&queued.id).unwrap()).unwrap().get("asked").is_none(), "none asked");
+    }
+
+    /// A work with no language of its phrase takes the talk's on its device: the device's latest phrase's, else its
+    /// character's.
+    #[test]
+    fn a_work_with_no_language_of_its_own_takes_the_talks() {
+        let works = Works::open(None);
+        assert_eq!(works.create(new("kitchen", "Часы", Via::Voice)).language, "ru", "Russian before the personas");
+        works.set_langs(Arc::new(|_: &str| crate::memory::text::Lang::En));
+        assert_eq!(works.create(new("kitchen", "Clock", Via::Voice)).language, "en", "the character's");
+        works.heard_in("kitchen", "de");
+        let work = works.create(new("kitchen", "Uhr", Via::Voice));
+        assert_eq!((work.language.as_str(), work.origin.language.as_deref()), ("de", Some("de")));
+    }
+
+    /// Finding 7 of the hand check of 09.12: a work begun outside (Claude Code seen by the gateway) has a course of its
+    /// own, never the course of the device's last phrase.
+    #[test]
+    fn a_work_begun_outside_has_a_course_of_its_own() {
+        let db = Arc::new(Db::memory());
+        let works = Works::open(Some(db.clone()));
+        let recipes = crate::course::new_course();
+        db.course().open("computer", &recipes);
+        let ours = works.create(new("computer", "Рецепты", Via::Text));
+        assert_eq!(ours.course.as_deref(), Some(recipes.as_str()), "a phrase's work is on its course");
+        let outside = works.create_outside(new("computer", "widget flow update", Via::Text));
+        assert!(outside.outside);
+        let course = outside.course.expect("a course");
+        assert!(crate::course::valid_course(&course) && course != recipes, "its own: {course}");
+    }
+
+    /// Words that only repeat a work's task are the same task; new words to it are not.
+    #[test]
+    fn the_same_words_are_the_same_task_and_new_ones_are_not() {
+        assert!(same_words("Найди три фильма на вечер", "найди три фильма на вечер."));
+        assert!(same_words(
+            "Найди три рецепта ужина и поставь их на стол",
+            "Найди три рецепта ужина, поставь их на стол"
+        ));
+        assert!(!same_words("Найди три комедии на вечер", "А можешь более современные комедии?"));
+        assert!(!same_words("Найди три рецепта ужина", "А ещё три рецепта десерта"));
+        assert!(!same_words("", "найди"));
+        let mut work = Works::open(None).create(new("kitchen", "Фильмы", Via::Voice));
+        work.brief = format!("Подбери три фильма на вечер\n\n{NOTES_MARK}\nСейчас: вечер");
+        work.said = Some("найди три фильма на вечер".into());
+        assert!(repeats_task(&work, "подбери три фильма на вечер"), "the brief, without DuoWave's notes");
+        assert!(repeats_task(&work, "Найди три фильма на вечер"), "the phrase as said");
+        assert!(!repeats_task(&work, "Нажата кнопка «Сеансы»."));
+    }
+
+    /// The hand check of 11.12, finding 26: an agent's card ended its work before the agent ticked its last entry, and
+    /// the board said «Готово · 2 из 3». A work that ends done closes its plan as the record has it: the entry it was
+    /// at is done; a work stopped keeps what is left as left.
+    #[test]
+    fn a_work_that_ends_done_closes_the_entry_it_was_at() {
+        use super::super::plans::{EntryState, Plan, PlanEntry, PlanFrom};
+        let works = Works::open(None);
+        let plan = |states: &[EntryState]| {
+            let given =
+                states.iter().enumerate().map(|(n, state)| PlanEntry::new(format!("Шаг {n}"), *state)).collect();
+            Plan::made(given, None, PlanFrom::Tool, None, None, 1).unwrap()
+        };
+        let counts = |work: &Work| work.plan.as_ref().map(|plan| (plan.done, plan.total));
+        let (done, pending) = (EntryState::Done, EntryState::Pending);
+        let card = works.create(new("pc", "Карточка", Via::Text));
+        works.update(&card.id, |work| work.plan = Some(plan(&[done, done, pending])));
+        let ended = works.update(&card.id, |work| work.state = WorkState::Ready).unwrap();
+        assert_eq!(counts(&ended), Some((3, 3)), "the entry its card did is done");
+        let later = works.update(&card.id, |work| work.said_at = Some(5)).unwrap();
+        assert_eq!(counts(&later), Some((3, 3)), "closed once, at its end");
+
+        let left = works.create(new("pc", "Много шагов", Via::Text));
+        works.update(&left.id, |work| work.plan = Some(plan(&[done, EntryState::Working, pending])));
+        let ended = works.update(&left.id, |work| work.state = WorkState::Done).unwrap();
+        let states: Vec<EntryState> = ended.plan.as_ref().unwrap().entries.iter().map(|entry| entry.state).collect();
+        assert_eq!(states, [done, done, pending], "the working entry is done; the one after it is really left");
+
+        let stopped = works.create(new("pc", "Остановлена", Via::Text));
+        works.update(&stopped.id, |work| work.plan = Some(plan(&[done, pending])));
+        let ended = works.update(&stopped.id, |work| work.state = WorkState::Stopped).unwrap();
+        assert_eq!(counts(&ended), Some((1, 2)), "a stopped work's entries left stay left");
+    }
+
     fn new(device: &str, title: &str, via: Via) -> NewWork {
         let origin = match via {
             Via::Voice => Origin::station(device, true),
@@ -1077,6 +1765,37 @@ mod tests {
             origin,
             again: false,
         }
+    }
+
+    /// Stage 3 of docs/plans/agent-first-decisions.md: a draft an agent's work made at the bench is one entry by its
+    /// id whatever its shape is found to be later; the work shows its last draft, and the draft names the works that
+    /// made it.
+    #[test]
+    fn an_agents_work_knows_the_drafts_it_made_by_what_they_are() {
+        let works = Works::open(None);
+        let task = |target: &str| NewWork {
+            kind: SYSTEM,
+            executor: crate::talk::systems::SYSTEM_EXECUTOR.into(),
+            target: Some(target.into()),
+            ..new("pc", "Задача", Via::Text)
+        };
+        let thing =
+            |kind: &str, id: &str, title: &str| Made { kind: kind.into(), id: id.into(), title: title.into(), at: 1 };
+        let work = works.create(task("agent-a1/dw-1"));
+        assert!(work.bench_draft().is_none(), "nothing made yet");
+        works.made(&work.id, thing(made::WIDGET, "p-1", "Часы"));
+        // Its manifest said it is an app with a window: the same entry, now an app.
+        let work = works.made(&work.id, thing(made::APP, "p-1", "Часы")).unwrap();
+        assert_eq!(work.made.len(), 1, "{:?}", work.made);
+        assert_eq!(work.bench_draft().map(|made| made.kind.as_str()), Some(made::APP));
+        let work = works.made(&work.id, thing(made::SKILL, "coffee", "Как заказать кофе")).unwrap();
+        assert_eq!(work.bench_draft().map(|made| made.id.as_str()), Some("p-1"), "a skill is no draft");
+        let again = works.create(task("agent-a1/dw-2"));
+        works.made(&again.id, thing(made::WIDGET, "p-1", "Часы"));
+        let ids: Vec<String> = works.made_of("p-1").into_iter().map(|work| work.id).collect();
+        assert_eq!(ids.len(), 2, "both works made it: {ids:?}");
+        assert!(works.made_of("p-2").is_empty());
+        assert_eq!((made::face(made::THEME), made::face(made::SKILL)), (Some(Face::Theme), None));
     }
 
     /// An agent's rounds through the model door are summed into the task it is on: the one work going on in its
@@ -1183,11 +1902,11 @@ mod tests {
         assert_eq!(works.may_start(&Origin::station("hall", true), false, now), Ok(()), "another device");
         assert_eq!(works.may_start(&kitchen, false, now + NEW_EVERY_MS + 1000), Ok(()));
         works.create(new("hall", "Два", Via::Voice));
-        // Two go on: the places are the builders' to count (talk/builds.rs), not the limits'.
+        // Two go on: the places are the Workshop's to count (talk/builds.rs), not the limits'.
         assert_eq!(works.may_start(&Origin::computer(Activator::Text), false, now), Ok(()), "typed is not by voice");
-        assert_eq!(works.builds_going(crate::router::who::WORKSHOP_BUILDER), 2);
+        assert_eq!(works.builds_going(), 2);
         works.update(&first.id, |work| work.state = WorkState::Ready);
-        assert_eq!(works.builds_going(crate::router::who::WORKSHOP_BUILDER), 1);
+        assert_eq!(works.builds_going(), 1);
         for n in 0..8 {
             let work = works.create(new(&format!("room-{n}"), "Ещё", Via::Voice));
             works.update(&work.id, |work| work.state = WorkState::Done);
@@ -1238,7 +1957,7 @@ mod folders {
         works.create(thing("Часы"));
         assert_eq!(works.may_start(&typed, false, now), Ok(()), "the workshop's second");
         works.create(thing("Погода"));
-        assert_eq!(works.builds_going(crate::router::who::WORKSHOP_BUILDER), 2, "the workshop's two go on");
+        assert_eq!(works.builds_going(), 2, "the workshop's two go on");
         assert_eq!(works.may_start_kind(TOOL, &typed, false, now), Ok(()), "a background tool is not held");
         let ids: Vec<String> = works.list().iter().map(|work| work.id.clone()).collect();
         for id in ids {
@@ -1339,7 +2058,7 @@ mod many {
         for (n, title) in titles.iter().enumerate() {
             let label = format!("р{}", n + 1);
             let said = layer.add(typed(), &format!("и ещё {n}"), Some(&label), false).await.unwrap();
-            assert_eq!(said, format!("Добавлю: и ещё {n}."), "{title}");
+            assert_eq!(said, format!("Добавлю в «{title}»."), "the work the words went to");
         }
         for work in layer.works().all(None, None).into_iter().filter(|work| !work.state.queued()) {
             assert_eq!(work.notes.len(), 1, "{}", work.title);

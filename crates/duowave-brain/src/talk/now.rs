@@ -33,8 +33,6 @@ pub struct Sources<'a> {
     pub doing: &'a dyn Fn(&Work) -> Option<Doing>,
     /// The apps that are on, as the block names them («Погода [weather]», «YouTube [youtube] — на Турбо»).
     pub desk: &'a [String],
-    /// The workshop's door is open on this device.
-    pub door: bool,
     /// What went to the chat without a sound lately (`Outbox::now_lines`), newest first.
     pub written: &'a [String],
     /// Who does a work and where, in the block's words: «Claude Code (начата не здесь, папка «site»)», «работа в
@@ -90,6 +88,7 @@ fn end_words(pack: &Pack, work: &Work) -> &'static str {
         (Some(End::Parked), _) => ends.parked,
         (Some(End::Declined), _) => ends.declined,
         (Some(End::Removed), _) => ends.removed,
+        (Some(End::Handback), _) => ends.handback,
         (None, WorkState::Stopped) => ends.stopped,
         (None, WorkState::Failed) => ends.failed,
         (None, WorkState::Interrupted) => ends.interrupted,
@@ -191,11 +190,8 @@ pub fn block(pack: &Pack, sources: &Sources) -> String {
     if !sources.projects.is_empty() {
         lines.push(Line { text: fill(words.system.now_projects, &[("names", &sources.projects.join(", "))]), rank: 2 });
     }
-    if lines.is_empty() && !sources.door {
+    if lines.is_empty() {
         return String::new();
-    }
-    if sources.door {
-        lines.push(Line { text: words.door.to_string(), rank: 2 });
     }
     // Drops what matters least until the block fits, the desk's list last of all made to fit what is left.
     let used = |lines: &[Line]| tokens(words.head) + lines.iter().map(|line| tokens(&line.text) + 1).sum::<usize>();
@@ -216,9 +212,7 @@ pub fn block(pack: &Pack, sources: &Sources) -> String {
     }
     let room = BUDGET.saturating_sub(used(&lines));
     if let Some(desk) = desk_line(pack, sources.desk, room) {
-        // Before the door: the order a person reads it in.
-        let at = lines.iter().position(|line| line.text == words.door).unwrap_or(lines.len());
-        lines.insert(at, Line { text: desk, rank: 9 });
+        lines.push(Line { text: desk, rank: 9 });
     }
     let mut text = words.head.to_string();
     for line in lines {
@@ -299,6 +293,15 @@ mod tests {
             ended_at: ended,
             course: None,
             from_work: None,
+            said: None,
+            language: "ru".into(),
+            due_at: None,
+            asked: Default::default(),
+            made: Vec::new(),
+            lines: Vec::new(),
+            plan: None,
+            rules: None,
+            paused_from: None,
         }
     }
 
@@ -333,16 +336,8 @@ mod tests {
         let works = vec![spanish, teacher, watering];
         let doing = |_: &Work| Some(Doing::Writing);
         let desk = vec!["Погода".to_string(), "Дела".to_string(), "Курс валют".to_string()];
-        let sources = Sources {
-            works: &works,
-            doing: &doing,
-            desk: &desk,
-            door: true,
-            written: &[],
-            about: &|_| None,
-            projects: &[],
-            now,
-        };
+        let sources =
+            Sources { works: &works, doing: &doing, desk: &desk, written: &[], about: &|_| None, projects: &[], now };
         let text = block(pack::of(Lang::Ru), &sources);
         assert_eq!(
             text,
@@ -351,20 +346,18 @@ mod tests {
              слов…»; «+ и ещё кнопку, чтобы слушать произношение».\n\
              - Ждёт ответа [р2]: навык «Учитель на MIDI-клавиатуре» — готово 9 мин назад, сказано.\n\
              - Недавно [р1]: виджет «Полив» — на столе.\n\
-             - Включены приложения: Погода, Дела, Курс валют.\n\
-             - Мастерская открыта."
+             - Включены приложения: Погода, Дела, Курс валют."
         );
         assert!(tokens(&text) <= BUDGET);
         let english = block(pack::of(Lang::En), &sources);
         assert!(english.starts_with("Now (keep it in mind") && english.contains("[w3]"), "{english}");
 
-        // Nothing goes on, the door is shut: no block — the desk alone is not news.
+        // Nothing goes on: no block — the desk alone is not news.
         let old = vec![work("1", "Полив", WorkState::Done, 0, Some(MIN))];
         let quiet = Sources {
             works: &old,
             doing: &doing,
             desk: &desk,
-            door: false,
             written: &[],
             about: &|_| None,
             projects: &[],
@@ -374,32 +367,15 @@ mod tests {
         assert_eq!(
             block(
                 pack::of(Lang::Ru),
-                &Sources {
-                    works: &[],
-                    doing: &doing,
-                    desk: &[],
-                    door: false,
-                    written: &[],
-                    about: &|_| None,
-                    projects: &[],
-                    now
-                }
+                &Sources { works: &[], doing: &doing, desk: &[], written: &[], about: &|_| None, projects: &[], now }
             ),
             ""
         );
 
         // What went to the chat without a sound makes a block of its own.
         let written = vec!["Цена билета упала до 2900".to_string()];
-        let alone = Sources {
-            works: &[],
-            doing: &doing,
-            desk: &[],
-            door: false,
-            written: &written,
-            about: &|_| None,
-            projects: &[],
-            now,
-        };
+        let alone =
+            Sources { works: &[], doing: &doing, desk: &[], written: &written, about: &|_| None, projects: &[], now };
         assert_eq!(
             block(pack::of(Lang::Ru), &alone),
             "Сейчас (знай, не пересказывай без вопроса):\n- Написано в чат без звука: «Цена билета упала до 2900»."
@@ -425,16 +401,7 @@ mod tests {
         let desk: Vec<String> = (1..=30).map(|n| format!("Приложение {n}")).collect();
         let text = block(
             pack::of(Lang::Ru),
-            &Sources {
-                works: &works,
-                doing: &doing,
-                desk: &desk,
-                door: true,
-                written: &[],
-                about: &|_| None,
-                projects: &[],
-                now,
-            },
+            &Sources { works: &works, doing: &doing, desk: &desk, written: &[], about: &|_| None, projects: &[], now },
         );
         assert!(tokens(&text) <= BUDGET, "{} tokens: {text}", tokens(&text));
         assert!(text.contains("[р45]") && text.contains("[р41]"), "the works going on stay: {text}");
@@ -461,31 +428,15 @@ mod tests {
         let doing = |_: &Work| Some(Doing::Writing);
         let about = |work: &Work| (work.id == "7").then(|| "Claude Code (начата не здесь, папка «site»)".to_string());
         let projects = vec!["site".to_string(), "Проба".to_string()];
-        let sources = Sources {
-            works: &works,
-            doing: &doing,
-            desk: &[],
-            door: false,
-            written: &[],
-            about: &about,
-            projects: &projects,
-            now,
-        };
+        let sources =
+            Sources { works: &works, doing: &doing, desk: &[], written: &[], about: &about, projects: &projects, now };
         let text = block(pack::of(Lang::Ru), &sources);
         assert!(text.contains("[р7]: Claude Code (начата не здесь, папка «site») «Анализ видео»"), "{text}");
         assert!(text.contains("[р8]: виджет «Курс доллара»"), "{text}");
         assert!(text.contains("Проекты: site, Проба."), "{text}");
         // No system connected, nothing going on: the block stays empty.
-        let quiet = Sources {
-            works: &[],
-            doing: &doing,
-            desk: &[],
-            door: false,
-            written: &[],
-            about: &|_| None,
-            projects: &[],
-            now,
-        };
+        let quiet =
+            Sources { works: &[], doing: &doing, desk: &[], written: &[], about: &|_| None, projects: &[], now };
         assert_eq!(block(pack::of(Lang::Ru), &quiet), "");
     }
 }

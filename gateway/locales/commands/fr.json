@@ -578,7 +578,10 @@
       "resumed": "Je reprends.",
       "not_set": "Aucun minuteur n'est en cours.",
       "left": "Il reste {duration}.",
-      "left_paused": "Le minuteur est en pause, il reste {duration}."
+      "left_paused": "Le minuteur est en pause, il reste {duration}.",
+      "none_named": "Il n'y a pas de minuteur « {name} ».",
+      "rang": "Minuteur de {duration} : le temps est écoulé.",
+      "rang_named": "Minuteur « {name} » : le temps est écoulé."
     },
     "games": {
       "no_model": "Les jeux ne marchent pas encore : il n'y a pas de modèle.",

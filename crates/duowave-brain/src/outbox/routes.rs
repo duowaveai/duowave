@@ -20,6 +20,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
     Router::new()
         .route("/api/v1/outbox", get(journal))
         .route("/api/v1/outbox/settings", get(settings).put(set_settings))
+        .route("/api/v1/outbox/numbers", get(numbers))
         .route("/api/v1/outbox/{id}/reaction", post(react))
 }
 
@@ -54,6 +55,26 @@ async fn journal(
     let source = query.source.filter(|source| !source.is_empty());
     let lines = outbox.journal(source.as_deref(), query.limit.unwrap_or(100)).into_iter().map(JournalLine::of);
     Ok(ok(lines.collect()))
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct NumbersQuery {
+    from: Option<u64>,
+}
+
+/// The days the numbers count by default.
+const NUMBERS_DAYS: u64 = 30;
+
+/// `GET /api/v1/outbox/numbers?from=` → the judge's numbers and «Чутьё»'s model steps (numbers.rs). With no journal,
+/// none.
+async fn numbers(caller: Caller, Query(query): Query<NumbersQuery>) -> ApiResult<super::numbers::Numbers> {
+    caller.permitted(JOURNAL_VIEW)?;
+    let from = query.from.unwrap_or_else(|| crate::utils::time::now_ms().saturating_sub(NUMBERS_DAYS * super::DAY_MS));
+    let numbers = match crate::sense::home().journal() {
+        Some(journal) => super::numbers::numbers(journal, from),
+        None => super::numbers::Numbers { from, ..Default::default() },
+    };
+    Ok(ok(numbers))
 }
 
 #[derive(Debug, Serialize, Deserialize)]

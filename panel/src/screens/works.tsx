@@ -12,11 +12,11 @@
 
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { WorkAnswer, WorkGroup, WorkModel, WorkSpent, WorkSystemView, WorkView, WorkWait, WorkWay, api, can, problemOf, type AgentLinkView } from '../api';
+import { WorkGroup, WorkModel, WorkSpent, WorkSystemView, WorkView, WorkWait, WorkWay, api, can, problemOf, type AgentLinkView } from '../api';
 import { closeFace, leaveForWork } from '../face/state';
 import { formatDate, formatNumber, tr } from '../i18n';
 import { KAgent, KFolder, KPlus } from '../kit/icons';
-import { Button, Chip, Field, Input, Note, Row, RowGroup, Section, Select, SkeletonRows, TextArea, Tile, type Tone } from '../kit/parts';
+import { Button, Chip, Field, Note, Row, RowGroup, Section, Select, SkeletonRows, TextArea, Tile, type Tone } from '../kit/parts';
 import { usePoll } from '../poll';
 import { usePanel } from '../shell/context';
 import { takeThemeWhenInstalled } from '../shell/theme-apply';
@@ -108,6 +108,8 @@ export function waitLine(wait: WorkWait | undefined, skew: number): string {
     switch (wait?.why) {
         case 'soon':
             return tr.router.waitSoon(wait.until ? formatDate(wait.until - skew, { hour: '2-digit', minute: '2-digit' }) : '…');
+        case 'due':
+            return tr.router.waitDue(wait.until ? formatDate(wait.until - skew, { hour: '2-digit', minute: '2-digit' }) : '…');
         case 'day':
             return tr.router.waitDay;
         case 'next':
@@ -117,9 +119,9 @@ export function waitLine(wait: WorkWait | undefined, skew: number): string {
     }
 }
 
-/** Чем кончилась работа: что стало с вещью, иначе — состояние. */
+/** Чем кончилась работа: что стало с вещью, иначе — состояние. «Ответить быстро» — быстрый ответ, не остановка. */
 export function endWord(work: WorkView): string {
-    switch (work.result?.end as string | undefined) {
+    switch (work.result?.end) {
         case 'desk':
             return tr.router.endDesk;
         case 'fitting':
@@ -130,6 +132,8 @@ export function endWord(work: WorkView): string {
             return tr.router.endDeclined;
         case 'removed':
             return tr.router.endRemoved;
+        case 'handback':
+            return tr.router.endHandback;
     }
     switch (work.state) {
         case 'ready':
@@ -208,185 +212,13 @@ export function toneOf(work: WorkView): Tone {
     return 'ok';
 }
 
-/** Кнопки ответа на вопрос работы по его виду — те же ответы, что голосом; первая — главная. */
-export function answersOf(work: WorkView): Array<{ answer: WorkAnswer; label: string; danger?: boolean; to?: string }> {
-    // Вопрос лимита предлагает ещё то, что возможно сейчас (этап 5): набор дешевле, другую систему.
-    const offers = (work.question?.offers ?? []).map((offer) =>
-        offer.kind === 'switch'
-            ? { answer: 'switch' as WorkAnswer, label: tr.router.answerSwitch(offer.title) }
-            : { answer: 'hand' as WorkAnswer, label: tr.router.answerHand(offer.title), to: offer.id },
-    );
-    switch (work.question?.kind) {
-        case 'ready':
-            return [
-                { answer: 'yes', label: work.face === 'widget' || !work.face ? tr.router.answerDesk : tr.router.answerEnable },
-                { answer: 'fit', label: tr.router.answerFit },
-                { answer: 'park', label: tr.router.answerPark },
-                { answer: 'no', label: tr.router.answerLater },
-            ];
-        case 'unfinished':
-            return [
-                { answer: 'yes', label: tr.router.answerGoOn },
-                { answer: 'details', label: tr.router.answerDetails },
-                { answer: 'park', label: tr.router.answerPark },
-                { answer: 'no', label: tr.router.answerLater },
-            ];
-        case 'apply':
-            return [
-                { answer: 'yes', label: tr.router.answerApply },
-                { answer: 'no', label: tr.router.answerLater },
-            ];
-        case 'delete':
-            return [
-                { answer: 'yes', label: tr.router.answerDelete, danger: true },
-                { answer: 'no', label: tr.router.answerKeep },
-            ];
-        case 'more':
-            return [
-                { answer: 'yes', label: tr.router.answerDetails },
-                { answer: 'no', label: tr.router.answerNoNeed },
-            ];
-        // Лимит подписки держит работу в папке: подождать (и без ответа ждёт) или остановить.
-        case 'wait':
-            return [
-                { answer: 'yes', label: tr.router.answerWait },
-                ...offers,
-                { answer: 'no', label: tr.router.answerStop, danger: true },
-            ];
-        // Бюджет работы в папке кончился: добавить столько же (и работа идёт дальше) или остановить; без ответа ждёт.
-        case 'budget':
-            return [
-                { answer: 'yes', label: tr.router.answerAddBudget },
-                ...offers,
-                { answer: 'no', label: tr.router.answerStop, danger: true },
-            ];
-        // «…: не получилось. Передать bb?» (docs/plans/course-and-lessons.md, раздел 3): передать, прочесть больше или
-        // оставить как есть.
-        case 'hand':
-            return [...offers, { answer: 'details', label: tr.router.answerDetails }, { answer: 'no', label: tr.router.answerKeep }];
-        // «С планом»: план готов — делать по нему или не надо.
-        case 'plan':
-            return [
-                { answer: 'yes', label: tr.router.answerDoPlan },
-                { answer: 'no', label: tr.router.answerStop, danger: true },
-            ];
-        case 'permission':
-            return [
-                { answer: 'yes', label: tr.router.answerAllow },
-                { answer: 'no', label: tr.router.answerDeny, danger: true },
-            ];
-        default:
-            return [];
-    }
-}
-
 /**
- * Вопрос системы, который ждёт выбор или слова (docs/plans/onboarding-computer.md, часть I): варианты кнопками, слова —
- * полем. Ответ уходит системе как есть.
+ * «Применить» / «Включить» у темы: поставленная — сразу на пульте (shell/theme-apply.ts). An agent's theme is its draft
+ * in `made` (stage 3 of docs/plans/agent-first-decisions.md). The answers themselves are the hub's (cards/answers.tsx).
  */
-function ReplyControls({ work, onAnswered }: { work: WorkView; onAnswered: (said: string) => void }) {
-    const expects = work.question?.expects;
-    const [busy, setBusy] = useState<string | null>(null);
-    const [text, setText] = useState('');
-    const [said, setSaid] = useState<string | null>(null);
-    const send = (key: string, reply: { choice: number } | { text: string }) => {
-        setBusy(key);
-        setSaid(null);
-        api.workReply(work.id, reply)
-            .then((answer) => onAnswered(tr.router.answered(answer.said)))
-            .catch((e) => setSaid(problemOf(e)))
-            .finally(() => setBusy(null));
-    };
-    return (
-        <>
-            {expects?.kind === 'choice' ? (
-                <div class="k-card-actions" role="group" aria-label={work.question?.text ?? work.title}>
-                    {expects.options.map((option, at) => (
-                        <Button key={option} kind={at === 0 ? 'dark' : 'plain'} busy={busy === `c${at}`} disabled={busy !== null} onClick={() => send(`c${at}`, { choice: at })}>
-                            {option}
-                        </Button>
-                    ))}
-                </div>
-            ) : (
-                <form
-                    class="k-face-ask-field"
-                    onSubmit={(event) => {
-                        event.preventDefault();
-                        if (text.trim()) send('text', { text: text.trim() });
-                    }}
-                >
-                    <Input
-                        value={text}
-                        maxLength={2000}
-                        aria-label={work.question?.text ?? ''}
-                        placeholder={tr.face.answerHint}
-                        disabled={busy !== null}
-                        onInput={(event) => setText((event.currentTarget as HTMLInputElement).value)}
-                    />
-                    <Button type="submit" kind="dark" busy={busy === 'text'} disabled={!text.trim()}>
-                        {tr.face.send}
-                    </Button>
-                </form>
-            )}
-            {said && (
-                <p class="k-small k-face-trouble" role="alert">
-                    {said}
-                </p>
-            )}
-        </>
-    );
-}
-
-/**
- * Ответы на вопрос работы кнопками: нажатие — `POST /api/v1/works/{id}/do {action: answer}`, ответ шлюза уходит в
- * `onAnswered` (его же сказали бы голосом); первая кнопка — главная, «опасные» — красные.
- */
-export function AnswerButtons({ work, onAnswered }: { work: WorkView; onAnswered: (said: string) => void }) {
-    const [busy, setBusy] = useState<string | null>(null);
-    const [said, setSaid] = useState<string | null>(null);
-    const answers = answersOf(work);
-    const expects = work.question?.expects?.kind;
-    if (expects === 'choice' || expects === 'free') return <ReplyControls work={work} onAnswered={onAnswered} />;
-    if (answers.length === 0) return <p class="k-sub">{tr.router.answerAloud}</p>;
-    // Ответ шлюза показывает тот, кто перечитывает: на вопрос ответили — работа уходит из «Ждёт вас» вместе с кнопками.
-    const answer = (key: string, choice: WorkAnswer, to?: string) => {
-        setBusy(key);
-        setSaid(null);
-        // «Применить» / «Включить» у темы: поставленная — сразу на пульте (shell/theme-apply.ts).
-        if (choice === 'yes' && work.face === 'theme' && work.target) takeThemeWhenInstalled(work.target);
-        api.workAnswer(work.id, choice, to)
-            .then((reply) => onAnswered(tr.router.answered(reply.said)))
-            .catch((e) => {
-                setSaid(problemOf(e));
-                onAnswered('');
-            })
-            .finally(() => setBusy(null));
-    };
-    return (
-        <>
-            <div class="k-card-actions">
-                {answers.map((entry, at) => {
-                    const key = `${entry.answer}${entry.to ?? ''}`;
-                    return (
-                        <Button
-                            key={key}
-                            kind={entry.danger ? 'outline' : at === 0 ? 'dark' : 'plain'}
-                            busy={busy === key}
-                            disabled={busy !== null}
-                            onClick={() => answer(key, entry.answer, entry.to)}
-                        >
-                            {entry.label}
-                        </Button>
-                    );
-                })}
-            </div>
-            {said && (
-                <p class="k-small k-face-trouble" role="alert">
-                    {said}
-                </p>
-            )}
-        </>
-    );
+export function takeThemeOn(work: WorkView): void {
+    const theme = work.face === 'theme' ? work.target : [...(work.made ?? [])].reverse().find((made) => made.kind === 'theme')?.id;
+    if (theme) takeThemeWhenInstalled(theme);
 }
 
 /** Что шлюз ответил на ответ кнопкой — строкой на несколько секунд: «Часы: на столе». Без названия — слова как есть. */

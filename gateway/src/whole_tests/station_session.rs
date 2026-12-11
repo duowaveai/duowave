@@ -67,6 +67,7 @@ fn session_with(
         characters,
         door: Arc::new(crate::talk::thinking::DialogThinking::new(app.dialog.clone(), app.personas.clone())),
         thinking: None,
+        titles: None,
     });
     let handshake = Handshake { headers: HeaderMap::new(), remote_address: "192.168.1.50".into() };
     StationSession::new(&handshake, deps)
@@ -147,6 +148,7 @@ fn session_thinking(app: &App, door: Arc<Door>) -> (Arc<StationSession>, mpsc::U
             takes: Arc::new(|| true),
             offers: Arc::new(crate::core::requests::RequestOffers::default()),
         }),
+        titles: None,
     });
     let handshake = Handshake { headers: HeaderMap::new(), remote_address: "192.168.1.50".into() };
     StationSession::new(&handshake, deps)
@@ -456,6 +458,23 @@ async fn answers_a_callback_its_speech_no_longer_waits_for_with_an_empty_respons
     assert!(event["aliceResponse"].is_object(), "{decoded}");
     assert!(session.recent_events(10).iter().any(|event| event.kind == "callback"
         && event.summary.as_deref().is_some_and(|summary| summary.contains("no longer waits"))));
+}
+
+/// The hand check of 11.12, finding 20: the station's journal wrote a tool's raw id where the computer's wrote its
+/// name for people. Every tool step of the station's session takes its words from the one source the computer's turn
+/// uses (`talk::tools::name_for_people`, through `tool_named`), never the call's name or a capability's own title.
+#[test]
+fn the_stations_tool_steps_name_the_tool_as_the_computer_does() {
+    let source = include_str!("../../../crates/duowave-ears/src/gateway/uniproxy/station_session.rs");
+    let steps: Vec<&str> =
+        source.split("RequestPhase::Tool").skip(1).map(|after| after.split(';').next().unwrap()).collect();
+    assert!(steps.len() >= 4, "the steps are found: {}", steps.len());
+    for step in steps {
+        assert!(!step.contains("call.name.as_str()") && !step.contains("info.title"), "a raw name: {step}");
+    }
+    assert!(
+        source.contains("crate::talk::tools::name_for_people(self.deps.titles.as_ref(), lang, mcp, contributed, name)")
+    );
 }
 
 #[test]

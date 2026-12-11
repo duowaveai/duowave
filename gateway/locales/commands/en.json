@@ -299,7 +299,10 @@
       "resumed": "Resuming.",
       "not_set": "No timer is set.",
       "left": "{duration} left.",
-      "left_paused": "The timer is paused with {duration} left."
+      "left_paused": "The timer is paused with {duration} left.",
+      "none_named": "There's no {name} timer.",
+      "rang": "Timer for {duration}: time's up.",
+      "rang_named": "The {name} timer: time's up."
     },
     "games": {
       "no_model": "Games don't work yet: there's no model.",

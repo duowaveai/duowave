@@ -6,7 +6,7 @@ import type { ComponentChildren } from 'preact';
 
 import type { ClientCardView, WorkView } from '../api';
 import { Mark } from '../kit/frame';
-import { KAgent, KApps, KCheck, KCode, KDownload, KFolder, KPlug, KSparkle, KWave, type KIcon } from '../kit/icons';
+import { KAgent, KApps, KCheck, KClock, KCode, KDownload, KFolder, KPlug, KSparkle, KWave, type KIcon } from '../kit/icons';
 import { Progress } from '../kit/parts';
 import { BrandMark } from '../ui/brand';
 import '../kit/areas/face.css';
@@ -22,6 +22,8 @@ export function WorkIcon({ work, from, kind }: { work?: WorkView; from?: ClientC
     if (kind === 'install') return <Glyph icon={KDownload} />;
     if (kind === 'voice') return <Glyph icon={KWave} />;
     if (kind === 'app') return <Glyph icon={KApps} />;
+    // A timer of the computer (stage 6 of docs/plans/agent-first-decisions.md).
+    if (from?.kind === 'timer') return <Glyph icon={KClock} />;
     const system = work?.system ?? from?.system;
     switch (system) {
         case 'claude-code':

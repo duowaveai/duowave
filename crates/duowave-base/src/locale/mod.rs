@@ -49,6 +49,40 @@ pub fn normalize(tag: &str) -> Option<String> {
     ((2..=3).contains(&base.len()) && base.chars().all(|c| c.is_ascii_lowercase())).then_some(base)
 }
 
+/// A language's name in English, for the rules DuoWave writes for agents in English («Answer in Russian»): the
+/// languages of the packs and a few more; another code — the code itself.
+pub fn english_name(code: &str) -> String {
+    let Some(code) = normalize(code) else { return code.trim().to_string() };
+    let name = match code.as_str() {
+        "ar" => "Arabic",
+        "bn" => "Bengali",
+        "de" => "German",
+        "en" => "English",
+        "es" => "Spanish",
+        "fr" => "French",
+        "hi" => "Hindi",
+        "id" => "Indonesian",
+        "it" => "Italian",
+        "ja" => "Japanese",
+        "kk" => "Kazakh",
+        "ko" => "Korean",
+        "nl" => "Dutch",
+        "pl" => "Polish",
+        "pt" => "Portuguese",
+        "ru" => "Russian",
+        "th" => "Thai",
+        "tl" => "Tagalog",
+        "tr" => "Turkish",
+        "uk" => "Ukrainian",
+        "ur" => "Urdu",
+        "uz" => "Uzbek",
+        "vi" => "Vietnamese",
+        "zh" => "Chinese",
+        _ => return code,
+    };
+    name.to_string()
+}
+
 /// A character of a word: a letter, a digit, or a mark on a letter. `char::is_alphanumeric` leaves out the marks that
 /// are not letters themselves (Devanagari's and Bengali's virama and nukta, a combining accent), and a Hindi word falls
 /// apart without them: «अलार्म» → «अल», «र», «म».
@@ -218,6 +252,15 @@ mod tests {
         assert!("अलार्म".chars().all(word_char));
         assert!("অ্যালার্ম".chars().all(word_char));
         assert!(!word_char(' ') && !word_char('!') && !word_char('।'));
+    }
+
+    /// The rules for agents name a language in English (stage 2 of docs/plans/agent-first-decisions.md).
+    #[test]
+    fn a_language_is_named_in_english() {
+        assert_eq!(english_name("ru"), "Russian");
+        assert_eq!(english_name("en-GB"), "English");
+        assert_eq!(english_name("tl"), "Tagalog");
+        assert_eq!(english_name("xx"), "xx", "an unknown code stays itself");
     }
 
     #[test]

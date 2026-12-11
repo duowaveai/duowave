@@ -36,6 +36,8 @@ function whoOf(record: HistoryRecord): string {
     const { who: by, name, via } = record.by;
     if (by === 'hand' && name) return name;
     if (by === 'agent' && via === 'voice') return tr.history.whoAgentVoice;
+    // Агент за верстаком мастерской — по своему имени; «Claude Code» — только для верстака администратора (находка 24).
+    if (by === 'mcp' && via === 'builder') return name || tr.history.whoAgent;
     return who()[by] ?? by;
 }
 

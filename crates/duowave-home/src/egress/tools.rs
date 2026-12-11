@@ -277,6 +277,7 @@ impl Connector for VpnConnector {
         [(Action::On, false), (Action::Off, false), (Action::Status, true)]
             .into_iter()
             .map(|(action, read_only)| ToolContribution {
+                line: None,
                 app: None,
                 tool: action.tool(),
                 permission: use_of(CapabilityName::Plugins),

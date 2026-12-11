@@ -235,7 +235,9 @@ fn widget_device(
     skills.device_for_panel(query.get("device").map(String::as_str), live, crate::utils::time::now_ms())
 }
 
-/// The station's timers for the panel's widget: ours with their names, and the station's own it reported.
+/// The station's timers for the panel's widget: ours with their names, and the station's own it reported. A widget
+/// that names no device sees the computer's beside them, which the gateway keeps and rings itself (stage 6 of
+/// docs/plans/agent-first-decisions.md; `source: computer`).
 async fn timers(
     Uses(config): Uses<Arc<Config>>,
     Uses(sessions): Uses<Arc<SessionRegistry>>,
@@ -247,8 +249,12 @@ async fn timers(
     gate(&config, &caller, &uri)?;
     caller.permitted(STATION_VIEW)?;
     let device = widget_device(&sessions, &skills, &query);
-    let timers =
-        device.as_deref().map(|device| skills.timer_views(device, crate::utils::time::now_ms())).unwrap_or_default();
+    let now = crate::utils::time::now_ms();
+    let mut timers = device.as_deref().map(|device| skills.timer_views(device, now)).unwrap_or_default();
+    let computer = crate::core::origin::COMPUTER;
+    if !query.contains_key("device") && device.as_deref() != Some(computer) {
+        timers.extend(skills.timer_views(computer, now));
+    }
     Ok(ok(TimersView { device, timers }))
 }
 

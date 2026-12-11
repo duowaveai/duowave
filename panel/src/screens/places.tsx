@@ -11,8 +11,7 @@ import {
     can,
     problemOf,
     type CatalogView,
-    type DispatchKind,
-    type DispatchNumbers,
+    type SenseNumbers,
     type OutboxJudge,
     type SenseStepNumbers,
     type ThinkingSettingsView,
@@ -25,6 +24,7 @@ import { Done } from '../kit/areas/set-home';
 import { Button, Field, Input, Note, Row, Section, Segments, TextArea, Toggle } from '../kit/parts';
 import { usePanel } from '../shell/context';
 import { setDevMode, setHiddenDevOptions, useDevMode, useHiddenDevOptions } from '../shell/dev';
+import { AgentFirstOptions } from './agent-first';
 import { WatchWidget } from './desk-widgets';
 import { Updates } from './house';
 import { VIA, VIA_LINK } from '../via';
@@ -128,7 +128,8 @@ export function DevPage() {
             </Section>
             {hidden && <HiddenDevOptions />}
             {hidden && <ThinkingOptions />}
-            {hidden && <DispatchOptions />}
+            {hidden && <AgentFirstOptions />}
+            {hidden && <JudgeOptions />}
             {hidden && <ExportOptions />}
         </>
     );
@@ -397,67 +398,12 @@ function ThinkingOptions() {
     );
 }
 
-/** A kind of pick by its name. */
-function kindName(kind: DispatchKind): string {
-    const t = tr.places;
-    switch (kind) {
-        case 'hands':
-            return t.kindHands;
-        case 'thinking':
-            return t.kindThinking;
-        case 'agent':
-            return t.kindAgent;
-        case 'system':
-            return t.kindSystem;
-        case 'app':
-            return t.kindApp;
-        case 'shape.desk':
-            return t.kindShapeDesk;
-        case 'shape.app':
-            return t.kindShapeApp;
-        case 'shape.service':
-            return t.kindShapeService;
-        default:
-            return t.kindWorkshop;
-    }
-}
-
-/** A value of «Чутьё»'s `shape` by its name; one this panel does not know, as the gateway wrote it. */
-function shapeName(value: string): string {
-    const t = tr.places;
-    switch (value) {
-        case 'words':
-            return t.shapeWords;
-        case 'card':
-            return t.shapeCard;
-        case 'widget':
-            return t.shapeWidget;
-        case 'desk':
-            return t.kindShapeDesk;
-        case 'app':
-            return t.kindShapeApp;
-        case 'service':
-            return t.kindShapeService;
-        case 'agent':
-            return t.kindAgent;
-        default:
-            return value;
-    }
-}
-
-/** A `shape.<value>` key of the full mode: its value. */
-const shapeOfKind = (kind: DispatchKind): string | null => (kind.startsWith('shape.') ? kind.slice('shape.'.length) : null);
-
 /** A model step of «Чутьё» by its question. */
 function stepName(question: SenseStepNumbers['question']): string {
     const t = tr.places;
     switch (question) {
-        case 'route':
-            return t.stepRoute;
-        case 'shape':
-            return t.stepShape;
-        case 'command':
-            return t.stepCommand;
+        case 'agent':
+            return t.stepAgent;
         default:
             return t.stepSpeak;
     }
@@ -473,24 +419,23 @@ const counted = (pairs: Array<[string, number]>): string =>
 const countCell = (count: number) => <span class="k-set-home-num">{formatNumber(count)}</span>;
 
 /**
- * «Распределитель» and the judge among the hidden options (docs/plans/always-on.md, stage 10): the numbers of «Чутьё»'s
- * journal for the last 30 days, per language, and the switches to the full mode. «Распределитель»'s full mode is per
- * kind of pick: a noticeable pick sure enough is given away without the question «Агент может заняться этим в фоне и написать, когда закончит. Поручить?». The
- * judge's full mode drops what it keeps quiet, and «Журнал» still shows it. The numbers are for whoever has the right
- * to the journal, the switches for whoever may change the gateway's settings.
+ * The judge among the hidden options (docs/plans/always-on.md, stage 10): the numbers of «Чутьё»'s journal for the last
+ * 30 days, per language, and the switch to the full mode, which drops what it keeps quiet («Журнал» still shows it).
+ * Then the times of «Чутьё»'s model steps. The numbers are for whoever has the right to the journal, the switch for
+ * whoever may change the gateway's settings.
  */
-function DispatchOptions() {
+function JudgeOptions() {
     const t = tr.places;
     const numbersSeen = can('journal.view');
     const editable = can('settings.edit');
-    const [numbers, setNumbers] = useState<DispatchNumbers | null>(null);
+    const [numbers, setNumbers] = useState<SenseNumbers | null>(null);
     const [judge, setJudge] = useState<OutboxJudge | null>(null);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     useEffect(() => {
         if (!numbersSeen) return;
         let alive = true;
-        api.dispatchNumbers()
+        api.senseNumbers()
             .then((next) => alive && setNumbers(next))
             .catch((error) => alive && setProblem(problemOf(error)));
         api.outboxSettings()
@@ -511,101 +456,17 @@ function DispatchOptions() {
             setBusy(false);
         }
     };
-    const setMode = (kind: DispatchKind, full: boolean) =>
-        change(async () => {
-            const changed = await api.setDispatchMode(kind, full ? 'full' : 'careful');
-            setNumbers((now) => (now ? { ...now, kinds: now.kinds.map((entry) => (entry.kind === changed.kind ? changed : entry)) } : now));
-        });
     const setJudgeFull = (full: boolean) => change(async () => setJudge((await api.setOutboxJudge(full ? 'full' : 'careful')).judge));
     if (!numbersSeen) return null;
     // The language goes into a row's title only when the journal has more than one.
-    const languages = new Set([...(numbers?.route ?? []), ...(numbers?.speak ?? []), ...(numbers?.steps ?? [])].map((row) => row.lang));
+    const languages = new Set([...(numbers?.speak ?? []), ...(numbers?.steps ?? [])].map((row) => row.lang));
     const titled = (title: string, lang: string) => (languages.size > 1 ? `${title} (${lang})` : title);
-    const answered = (kind: DispatchKind) => {
-        const shape = shapeOfKind(kind);
-        let yes = 0;
-        let no = 0;
-        if (shape) {
-            // The careful mode's question about a desk, an app or a service: its answers are counted per value.
-            const row = numbers?.shape?.[shape];
-            yes = row?.yes ?? 0;
-            no = row?.no ?? 0;
-        } else {
-            const rows = numbers?.route.filter((row) => row.kind === kind) ?? [];
-            yes = rows.reduce((sum, row) => sum + row.yes + row.always, 0);
-            no = rows.reduce((sum, row) => sum + row.no, 0);
-        }
-        const of = yes + no;
-        return of ? t.dispatchYes(yes, of, percent(yes / of)) : t.dispatchNoAnswers;
-    };
-    const shapes = Object.entries(numbers?.shape ?? {});
     const judgeNow = judge === 'off' ? t.judgeOff : judge === 'shadow' ? t.judgeShadow : judge === 'full' ? t.judgeFullNow : t.judgeCareful;
-    const loading = !numbers && !problem && <p class="k-sub">{tr.common.loading}</p>;
     return (
         <>
-            <Section title={t.dispatchTitle}>
-                <p class="k-sub">{t.dispatchAbout}</p>
-                {problem && <Note tone="danger">{problem}</Note>}
-                {loading}
-                {numbers && (
-                    <div class="k-group">
-                        {numbers.kinds.map(({ kind, mode }) => (
-                            <Row
-                                key={kind}
-                                title={kindName(kind)}
-                                sub={answered(kind)}
-                                end={<Toggle checked={mode === 'full'} label={t.dispatchFull(kindName(kind))} disabled={!editable || busy} onChange={(on) => void setMode(kind, on)} />}
-                            />
-                        ))}
-                    </div>
-                )}
-                {numbers && numbers.route.length > 0 && (
-                    <div class="k-group">
-                        {numbers.route.map((row) => (
-                            <Row
-                                key={`${row.lang}-${row.kind}`}
-                                title={titled(kindName(row.kind), row.lang)}
-                                value={countCell(row.picked)}
-                                sub={counted([
-                                    [t.pickActed, row.acted],
-                                    [t.pickAsked, row.asked],
-                                    [t.pickHint, row.hint],
-                                    [t.pickDefault, row.default],
-                                    [t.pickByWords, row.byWords],
-                                    [t.pickByModel, row.byModel],
-                                    [t.pickYes, row.yes],
-                                    [t.pickAlways, row.always],
-                                    [t.pickNo, row.no],
-                                    [t.pickUnanswered, row.unanswered],
-                                    [t.pickStopped, row.stopped],
-                                ])}
-                            />
-                        ))}
-                    </div>
-                )}
-                {shapes.length > 0 && (
-                    <>
-                        <p class="k-sub">{t.shapeAbout}</p>
-                        <div class="k-group">
-                            {shapes.map(([value, row]) => (
-                                <Row
-                                    key={value}
-                                    title={shapeName(value)}
-                                    value={countCell((row.atOnce ?? 0) + (row.asked ?? 0))}
-                                    sub={counted([
-                                        [t.pickActed, row.atOnce ?? 0],
-                                        [t.pickAsked, row.asked ?? 0],
-                                        [t.pickYes, row.yes ?? 0],
-                                        [t.pickNo, row.no ?? 0],
-                                    ])}
-                                />
-                            ))}
-                        </div>
-                    </>
-                )}
-            </Section>
             <Section title={t.judgeTitle}>
                 <p class="k-sub">{t.judgeAbout}</p>
+                {problem && <Note tone="danger">{problem}</Note>}
                 <div class="k-group">
                     <Row
                         title={t.judgeFull}
