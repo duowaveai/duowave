@@ -710,6 +710,12 @@ impl PluginHost {
         self.changed(id, "schedule", None, None, None);
     }
 
+    /// The settings of a package or a draft by its manifest, as the panel sees them: a key only as «••••••».
+    pub fn shown_settings(&self, id: &str, manifest: &Manifest) -> serde_json::Map<String, Value> {
+        let stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
+        manifest.settings_shown(Some(&manifest.stored_with_secrets(stored.get(id), &self.secrets)))
+    }
+
     /// A plugin's settings as its code reads them (a secret one as it is): the time a person set for a rhythm.
     pub fn settings_of(&self, id: &str) -> serde_json::Map<String, Value> {
         let Some(package) = self.package(id) else { return serde_json::Map::new() };
@@ -901,7 +907,10 @@ impl PluginHost {
         let stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
         let values = package.manifest.stored_with_secrets(stored.get(id), &self.secrets);
         let set = |key: &str| values.get(key).is_some_and(|value| value.as_str() != Some(""));
-        package.manifest.settings.iter().any(|spec| spec.waited(set(&spec.key)))
+        package.manifest.settings.iter().any(|spec| match spec.r#type {
+            manifest::SettingType::List => spec.waited(self.setting_done(id, spec)),
+            _ => spec.waited(set(&spec.key)),
+        })
     }
 
     /// Whether any plugin that is on takes phrases.
@@ -2492,12 +2501,23 @@ impl PluginHost {
         self.plugin(id).ok_or_else(|| ApiError::not_found(crate::tr!("Нет приложения {id}.", id = id)))
     }
 
+    /// What keeps an installed app off when another app that is on gives one of its tools: in words, None — nothing.
+    pub fn tool_taken_by_other(&self, id: &str) -> Option<String> {
+        let package = self.installed(id)?;
+        self.tool_taken(id, &package)
+    }
+
     /// A tool of this package already given by another plugin that is on.
     fn tool_taken(&self, id: &str, package: &Package) -> Option<String> {
         let tools = self.tools.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         package.manifest.contributes.tools.iter().find_map(|spec| {
             tools.iter().find(|offered| offered.spec.name == spec.name && offered.plugin != id).map(|offered| {
-                crate::tr!("инструмент {name} уже даёт приложение {plugin}", name = spec.name, plugin = offered.plugin)
+                let title = self.installed(&offered.plugin).map(|package| package.manifest.title.clone());
+                let plugin = match title {
+                    Some(title) => format!("«{title}» ({})", offered.plugin),
+                    None => offered.plugin.clone(),
+                };
+                crate::tr!("инструмент {name} уже даёт приложение {plugin}", name = spec.name, plugin = plugin)
             })
         })
     }
@@ -2824,7 +2844,41 @@ impl PluginHost {
     }
 
     /// Whether a setting of a package (or of a draft) is filled in: a private one in the safe and not refused by its
-    /// service since (key_refusal.rs), a plain one stored and not empty. Never the value.
+    /// service since (key_refusal.rs), a plain one stored and not empty, a list when each of its items has its keys and
+    /// its required fields (and a required list has an item). Never the value.
+    pub fn setting_done(&self, id: &str, spec: &manifest::SettingSpec) -> bool {
+        if spec.r#type != manifest::SettingType::List {
+            return self.setting_set(id, &spec.key, spec.secret);
+        }
+        let stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
+        let items: Vec<Map<String, Value>> = stored
+            .get(id)
+            .and_then(|own| own.get(&spec.key))
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_object).cloned().collect())
+            .unwrap_or_default();
+        if items.is_empty() {
+            return !spec.required;
+        }
+        let refused = super::key_refusal::of(id);
+        items.iter().all(|item| {
+            let Some(item_id) = item.get("id").and_then(Value::as_str) else { return false };
+            spec.fields.iter().all(|field| {
+                if field.secret {
+                    let name = manifest::item_secret(&spec.key, item_id, &field.key);
+                    field.optional
+                        || field.default.is_some()
+                        || (self.private_set(id, &name) && !refused.contains_key(&name))
+                } else {
+                    !field.required
+                        || field.default.is_some()
+                        || item.get(&field.key).is_some_and(|value| !value.is_null() && value.as_str() != Some(""))
+                }
+            })
+        })
+    }
+
+    /// Whether a plain or a secret setting is filled in (`setting_done` for any, a list too).
     pub fn setting_set(&self, id: &str, key: &str, secret: bool) -> bool {
         if secret {
             return self.private_set(id, key) && !super::key_refusal::of(id).contains_key(key);
@@ -2837,13 +2891,26 @@ impl PluginHost {
     /// private ones into the gateway's safe. Also before the package is known: the workshop writes a new plugin's
     /// settings before its first start (docs/plans/voice-creation.md, stage 4).
     pub fn keep_settings(&self, id: &str, checked: &CheckedSettings, actor: Option<Actor>) -> Result<(), ApiError> {
-        if checked.plain.is_empty() && checked.private.is_empty() {
+        if checked.plain.is_empty() && checked.private.is_empty() && checked.lists.is_empty() {
             return Ok(());
         }
         for (key, value) in &checked.private {
             self.secrets.set(&crate::secrets::plugin_secret(id, key), value.as_deref())?;
             // A new key: the old one's refusal mark goes (key_refusal.rs).
             super::key_refusal::clear(id, key);
+        }
+        // An item taken out of a list takes its keys out of the safe.
+        for (list, items) in &checked.lists {
+            let prefix = crate::secrets::plugin_secret(id, &format!("{list}."));
+            for name in self.secrets.ids(&prefix) {
+                let item = name.strip_prefix(&prefix).and_then(|rest| rest.split('.').next()).unwrap_or_default();
+                if !items.iter().any(|kept| kept == item) {
+                    self.secrets.set(&name, None)?;
+                    if let Some(key) = name.strip_prefix(&crate::secrets::plugin_secret(id, "")) {
+                        super::key_refusal::clear(id, key);
+                    }
+                }
+            }
         }
         let mut stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
         let mut own = stored.remove(id).unwrap_or_default();
@@ -3503,6 +3570,8 @@ with `{ROOM}` set to its name.",
 pub struct CheckedSettings {
     pub plain: Vec<(String, Option<Value>)>,
     pub private: Vec<(String, Option<String>)>,
+    /// Each list given, with the ids of its items: the keys of an item no longer there leave the safe.
+    pub lists: Vec<(String, Vec<String>)>,
 }
 
 /// The values given for a plugin's settings: each must be one its manifest declares, of its type. Every value is
@@ -3523,6 +3592,10 @@ pub fn check_settings(
         if !value.is_null() && !spec.accepts(value) {
             return Err(ApiError::field(key, crate::tr!("значение не подходит к настройке")));
         }
+        if spec.r#type == manifest::SettingType::List {
+            check_list(spec, value, &mut checked);
+            continue;
+        }
         match (spec.secret, value) {
             (true, Value::Null) => checked.private.push((key.clone(), None)),
             (true, value) => checked.private.push((key.clone(), value.as_str().map(str::to_string))),
@@ -3531,6 +3604,41 @@ pub fn check_settings(
         }
     }
     Ok(checked)
+}
+
+/// A list's items as given: each keeps its id or gets a new one; its plain fields go among the settings, its secret
+/// ones into the safe under the item's own name (`manifest::item_secret`) — one shown as «••••••» stays as it is, an
+/// empty one is removed. Null: the list is emptied.
+fn check_list(spec: &manifest::SettingSpec, value: &Value, checked: &mut CheckedSettings) {
+    let mut plain_items = Vec::new();
+    let mut ids: Vec<String> = Vec::new();
+    for item in value.as_array().into_iter().flatten().filter_map(Value::as_object) {
+        let given = item.get("id").and_then(Value::as_str).filter(|id| !ids.iter().any(|known| known == id));
+        let id = given.map(str::to_string).unwrap_or_else(new_item_id);
+        let mut plain = Map::new();
+        plain.insert("id".into(), Value::String(id.clone()));
+        for field in &spec.fields {
+            let Some(value) = item.get(&field.key) else { continue };
+            if field.secret {
+                if value.as_str() == Some(manifest::SECRET_SHOWN) {
+                    continue;
+                }
+                let text = value.as_str().map(str::trim).filter(|text| !text.is_empty()).map(str::to_string);
+                checked.private.push((manifest::item_secret(&spec.key, &id, &field.key), text));
+            } else if !value.is_null() {
+                plain.insert(field.key.clone(), value.clone());
+            }
+        }
+        ids.push(id);
+        plain_items.push(Value::Object(plain));
+    }
+    checked.plain.push((spec.key.clone(), (!value.is_null()).then_some(Value::Array(plain_items))));
+    checked.lists.push((spec.key.clone(), ids));
+}
+
+/// A new list item's id: `i` and 8 hex digits.
+fn new_item_id() -> String {
+    format!("i{}", &uuid::Uuid::new_v4().simple().to_string()[..8])
 }
 
 fn copy_package(from: &std::path::Path, to: &std::path::Path, id: &str, title: &str) -> std::io::Result<()> {
@@ -4867,6 +4975,82 @@ mod tests {
         host.set_settings("echo", json!({ "ics": null }).as_object().unwrap(), None).await.unwrap();
         assert!(!host.secrets().has("plugin:echo:ics"));
         assert_eq!(host.view_one("echo").await.unwrap().settings[0].value, None, "not set: nothing shown");
+    }
+
+    /// The owner's word of 13.12 («не проект-ключ, а вообще item-ключ»): a list of items, each with its own fields and
+    /// keys. The app reads each item with its keys as they are; the panel, as dots; the settings keep the plain fields,
+    /// the safe each item's keys under the item's own name; an item taken out takes its keys out of the safe; the app
+    /// waits while an item lacks its key or a required list has none.
+    #[tokio::test]
+    async fn a_list_of_items_keeps_each_item_s_own_keys() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut hosting = echo("1.0.0");
+        hosting["settings"] = json!([{ "key": "projects", "type": "list", "title": "Проекты", "required": true, "fields": [
+            { "key": "name", "type": "string", "title": "Название", "required": true },
+            { "key": "token", "type": "string", "title": "API-токен", "secret": true },
+            { "key": "dns", "type": "string", "title": "Токен DNS", "secret": true, "optional": true }
+        ] }]);
+        write_package(dir.path(), &hosting, Some(CODE));
+        let host = host_on(dir.path(), Arc::new(Db::memory()), false, Placement::Pc).host;
+        host.enable("echo", None).await.unwrap();
+        let spec = host.package("echo").unwrap().manifest.settings[0].clone();
+        assert_eq!(spec.r#type, manifest::SettingType::List);
+        assert!(host.waits_for_key("echo"), "a required list with no item");
+
+        let given = json!({ "projects": [
+            { "name": "Прод", "token": "tok-prod-123" },
+            { "name": "Тест", "token": "tok-test-456", "dns": "dns-789" }
+        ] });
+        let view = host.set_settings("echo", given.as_object().unwrap(), None).await.unwrap();
+        let shown = view.settings[0].value.clone().unwrap();
+        let items = shown.as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        assert_eq!(
+            (items[0]["name"].clone(), items[0]["token"].clone()),
+            (json!("Прод"), json!(manifest::SECRET_SHOWN))
+        );
+        assert!(items[0].get("dns").is_none(), "an empty key is not shown as set");
+        let (prod, test) = (items[0]["id"].as_str().unwrap().to_string(), items[1]["id"].as_str().unwrap().to_string());
+        assert!(manifest::item_id_ok(&prod) && prod != test);
+        // The app reads its keys as they are; the settings hold none of them.
+        let read = host.settings_of("echo");
+        assert_eq!(read["projects"][1]["token"], "tok-test-456");
+        assert_eq!(read["projects"][1]["dns"], "dns-789");
+        let stored = host.settings().get(&PACKAGE_SETTINGS, None).unwrap_or_default();
+        let plain = serde_json::to_string(&stored["echo"]).unwrap();
+        assert!(!plain.contains("tok-") && !plain.contains("dns-789"), "{plain}");
+        assert!(host.secrets().has(&format!("plugin:echo:projects.{prod}.token")));
+        assert!(!host.waits_for_key("echo"));
+        assert_eq!(
+            host.package("echo").unwrap().manifest.secret_names(host.secrets()).len(),
+            3,
+            "the keys a request may carry, each by its item's name"
+        );
+
+        // The panel sends back what it was shown, one item renamed and the other taken out: the kept key stays, the
+        // other item's keys leave the safe.
+        let back = json!({ "projects": [{ "id": prod, "name": "Продакшен", "token": manifest::SECRET_SHOWN }] });
+        host.set_settings("echo", back.as_object().unwrap(), None).await.unwrap();
+        let read = host.settings_of("echo");
+        assert_eq!(read["projects"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            (read["projects"][0]["name"].clone(), read["projects"][0]["token"].clone()),
+            (json!("Продакшен"), json!("tok-prod-123"))
+        );
+        assert!(!host.secrets().has(&format!("plugin:echo:projects.{test}.token")));
+        assert!(!host.secrets().has(&format!("plugin:echo:projects.{test}.dns")));
+
+        // A new item with no key yet: the app waits for it.
+        let more = json!({ "projects": [
+            { "id": prod, "name": "Продакшен", "token": manifest::SECRET_SHOWN },
+            { "name": "Стейдж" }
+        ] });
+        host.set_settings("echo", more.as_object().unwrap(), None).await.unwrap();
+        assert!(host.waits_for_key("echo"), "an item without its key");
+        assert!(!host.setting_done("echo", &spec));
+        // An item's field that is not the list's own changes nothing.
+        let odd = json!({ "projects": [{ "name": "X", "password": "p" }] });
+        assert!(host.set_settings("echo", odd.as_object().unwrap(), None).await.is_err());
     }
 
     /// The hand check of 05.12: an app with no key of its own yet does not take a phrase from the agent.

@@ -56,7 +56,16 @@ answers. If it goes to the network, write the example at once, together with the
   voice. A plain one the app cannot work without and that has no sensible default (a project, a server's address):
   `"required": true`. When your work ends, the person gets one form in the chat with every key and required field the
   thing waits for, and is offered to put it on the desk once they are filled in. Several keys are fine: one setting
-  each, with `where` (where to get it) and `needs` (its rights, in the service's words).
+  each, with `where` (where to get it) and `needs` (its rights, in the service's words). Several items of the same
+  fields, each with its own keys (projects of one service each with its token, accounts, services each with its
+  address and key): one setting `"type": "list"` with `fields` (`string`, `number`, `boolean`, secret ones too; no
+  list in a list), `"required": true` when the app needs at least one. The app reads an array of items, each with its
+  `id` and its keys as they are; the person adds and removes items in the same form and in the app's settings. A key
+  never goes into the code, `host.kv` or a window's own form: the gateway's safe keeps it only through `settings`.
+- Already in the home: «home» (`docs` «home», and with a new draft) names the home's own apps with their tools. When
+  one already does what is asked or is close, and the person did not say, ask them once: change that app, or make a new
+  one beside it. Never turn an app off or replace it yourself. A new one beside another takes its own title and its own
+  tool names: a tool another app that is on gives keeps the new one off, and `check` says so.
 
 ## Working in the background
 

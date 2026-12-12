@@ -46,6 +46,9 @@ const LOOKS_NAMED: usize = 12;
 const LOOKS_TO_SAY: usize = 3;
 /// The home's themes named at most.
 const THEMES_NAMED: usize = 8;
+/// The home's own apps named at most, and how much of each one's description.
+const APPS_NAMED: usize = 24;
+const ABOUT_MOST: usize = 90;
 
 /// The «Дом» part of the builder's instructions: the theme, the neighbours and their looks, the home's latest looks,
 /// its themes when the draft is one, the taste.
@@ -61,6 +64,7 @@ pub fn section(workshop: &Workshop, draft: &str, who: Option<&str>) -> String {
             neighbours.join(", ")
         ));
     }
+    lines.extend(apps_line(workshop, draft));
     let theme = workshop.draft(draft).is_ok_and(|view| view.kind == Some(crate::plugins::manifest::PackageKind::Theme));
     if theme {
         lines.extend(themes_line(workshop, draft));
@@ -71,6 +75,56 @@ pub fn section(workshop: &Workshop, draft: &str, who: Option<&str>) -> String {
         lines.push(taste);
     }
     lines.join("\n")
+}
+
+/// The home's own apps (made here, not the built-in ones nor the catalog's), each with its id, whether it is on, what
+/// it gives and its description: a new thing is not built beside one that does the same unasked (the hand check of
+/// 13.12: three Hetzner apps, the new ones off beside the old). The choice is the person's: change that one or make a
+/// new one beside it, never one replacing the other by itself.
+pub fn apps_line(workshop: &Workshop, draft: &str) -> Option<String> {
+    let host = workshop.host();
+    let mut named = Vec::new();
+    for package in host.installed_all() {
+        let manifest = &package.manifest;
+        if manifest.id == draft || !host.origin_of(&manifest.id).editable() {
+            continue;
+        }
+        if manifest.kind != crate::plugins::manifest::PackageKind::Plugin {
+            continue;
+        }
+        if named.len() >= APPS_NAMED {
+            break;
+        }
+        let mut gives: Vec<String> = Vec::new();
+        let panel = manifest.contributes.panel.as_ref();
+        let cards = panel.and_then(|panel| panel.get("cards")).and_then(Value::as_array).map(Vec::len).unwrap_or(0);
+        if cards > 0 {
+            gives.push(format!("{cards} widget card(s)"));
+        }
+        if panel.is_some_and(|panel| panel.get("window").is_some() || panel.get("module").is_some()) {
+            gives.push("a window".into());
+        }
+        let tools: Vec<&str> =
+            manifest.contributes.tools.iter().map(|tool| tool.name.as_str()).filter(|name| plain_word(name)).collect();
+        if !tools.is_empty() {
+            gives.push(format!("tools {}", tools.join(", ")));
+        }
+        let on = if host.package(&manifest.id).is_some() { "on" } else { "off" };
+        let about =
+            short(manifest.description.as_deref().unwrap_or_default()).chars().take(ABOUT_MOST).collect::<String>();
+        let gives = if gives.is_empty() { String::new() } else { format!("; {}", gives.join(", ")) };
+        named.push(format!("«{}» ({}, {on}{gives}): {about}", short(&manifest.title), manifest.id));
+    }
+    if named.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "The home's own apps: {}. If one already does what is asked, or close to it, and the person did not say: ask \
+them once whether to change that app (its draft has its id) or make a new one beside it. Never turn an app off or \
+replace it yourself. A new one beside another takes its own title and its own tool names: an app whose tool another app \
+that is on gives never turns on.",
+        named.join("; ")
+    ))
 }
 
 /// A card's look in words for the builder: its scene, its colours, a photo; «in the theme» without one.

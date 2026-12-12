@@ -917,6 +917,8 @@ words! {
         pub apply: &'static str,
         /// On the desk; on the desk but it waits for `{needs}` to be filled in — the panel's window open, or not.
         pub on_desk: &'static str,
+        /// Put in, but it did not turn on: `{why}`, the gateway's words (another app gives one of its tools…).
+        pub not_on: &'static str,
         /// A theme put in by «да» / «применить»: the panel applies it (shell/theme-apply.ts).
         pub theme_on: &'static str,
         pub on_desk_needs_open: &'static str,
@@ -1396,6 +1398,7 @@ mod tests {
                 ("say.changed", work.say.changed, &["text", "title"]),
                 ("say.on_desk_needs_open", work.say.on_desk_needs_open, &["needs"]),
                 ("say.fill_first", work.say.fill_first, &["needs", "title"]),
+                ("say.not_on", work.say.not_on, &["why"]),
                 ("say.on_desk_needs_tile", work.say.on_desk_needs_tile, &["needs"]),
                 ("say.working", work.say.working, &["doing", "since"]),
                 ("say.ready", work.say.ready, &["title"]),

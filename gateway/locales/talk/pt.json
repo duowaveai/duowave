@@ -137,6 +137,7 @@
       "changed": "{title}: {text}.",
       "apply": " Aplico?",
       "on_desk": "Na mesa.",
+      "not_on": "Instalado, mas não ligou: {why}.",
       "theme_on": "O tema está aplicado.",
       "on_desk_needs_open": "Na mesa. Para funcionar, preencha {needs}: a janela está aberta no painel.",
       "on_desk_needs_tile": "Na mesa. Para funcionar, preencha {needs} no painel.",

@@ -394,6 +394,10 @@ impl Executor for WorkshopExecutor {
                     if !report.installed {
                         return Err(report.message);
                     }
+                    // Put in but off: said so, never «on the desk».
+                    if let Some(why) = report.off {
+                        return Ok(Put::Off { why });
+                    }
                     // A key nobody filled in: it is on the desk all the same, the panel opens its fields.
                     if !facts.needs.is_empty() {
                         self.workshop.tell(draft, "open:needs");

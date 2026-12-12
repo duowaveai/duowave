@@ -454,7 +454,7 @@
   "settings: не больше {MAX_SETTINGS}": "settings: no more than {MAX_SETTINGS}",
   "settings: ключ «{key}» — латинские буквы, цифры и _": "settings: the key “{key}” — Latin letters, digits and _",
   "settings: ключ «{key}» дважды": "settings: the key “{key}” twice",
-  "settings.{key}: type — string, number или boolean": "settings.{key}: type — string, number or boolean",
+  "settings.{key}: type — string, number, boolean или list": "settings.{key}: type — string, number, boolean or list",
   "settings.{key}: options — список строк, только у type string": "settings.{key}: options — a list of strings, only for type string",
   "settings.{key}: secret — только у type string": "settings.{key}: secret — only for type string",
   "settings.{key}: secret — true или false": "settings.{key}: secret — true or false",
@@ -1086,5 +1086,11 @@
   "settings.{key}: required — у secret не нужен: ключ и так ждут": "settings.{key}: required is not for a secret: a key is waited for anyway",
   "settings.{key}: required и optional вместе": "settings.{key}: required and optional together",
   "settings.{key}: required — true или false": "settings.{key}: required — true or false",
-  "тема: цвета и фон — заготовки шаблона; выберите свои по просьбе и по миру темы (docs «home» — какие темы в доме уже есть)": "theme: the colours and the backdrop are the template's stand-ins; choose your own by the request and the theme's world (docs «home» — which themes the home has already)"
+  "тема: цвета и фон — заготовки шаблона; выберите свои по просьбе и по миру темы (docs «home» — какие темы в доме уже есть)": "theme: the colours and the backdrop are the template's stand-ins; choose your own by the request and the theme's world (docs «home» — which themes the home has already)",
+  "{at}.settings.{key}.fields: поля «{field}» нет у элемента": "{at}.settings.{key}.fields: the item has no field «{field}»",
+  "settings.{key}: у list нужны fields — 1–{MAX_ITEM_FIELDS} полей элемента": "settings.{key}: a list needs fields — 1–{MAX_ITEM_FIELDS} fields of an item",
+  "settings.{key}.fields: список в списке и поле id не годятся — id у элемента свой": "settings.{key}.fields: no list in a list and no id field — an item has its own id",
+  "settings.{key}: fields — только у type list": "settings.{key}: fields — only with type list",
+  "инструмент {name} уже есть у приложения «{title}» ({other}): рядом с ним новое не включится. Новому — свои имена инструментов; если это доработка того приложения — правьте его ({other}), а не делайте второе": "the tool {name} is already the app «{title}»'s ({other}): beside it the new one will not turn on. A new one takes tool names of its own; if this is a change of that app, change it ({other}) rather than make a second one",
+  "название «{title}» уже у приложения {other}: людям их не различить — дайте своё": "the title «{title}» is already the app {other}'s: people could not tell them apart — give it one of its own"
 }

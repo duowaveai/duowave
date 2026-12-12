@@ -136,6 +136,7 @@
       "changed": "{title}: {text}.",
       "apply": " Apply it?",
       "on_desk": "On the desk.",
+      "not_on": "Installed, but it did not turn on: {why}.",
       "theme_on": "The theme is on.",
       "on_desk_needs_open": "On the desk. To make it work, fill in {needs}: the window is open in the panel.",
       "on_desk_needs_tile": "On the desk. To make it work, fill in {needs} in the panel.",

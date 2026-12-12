@@ -136,6 +136,7 @@
       "changed": "{title}: {text}.",
       "apply": " Uygulayayım mı?",
       "on_desk": "Masada.",
+      "not_on": "Kuruldu ama açılmadı: {why}.",
       "theme_on": "Tema uygulandı.",
       "on_desk_needs_open": "Masada. Çalışması için {needs} bilgisini doldurun: panelde pencere açık.",
       "on_desk_needs_tile": "Masada. Çalışması için panelde {needs} bilgisini doldurun.",

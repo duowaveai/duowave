@@ -344,5 +344,6 @@
   "Сохранено: {titles}.": "Saved: {titles}.",
   "Эта задача не в проекте.": "This task is not in a project.",
   "Проекты сейчас недоступны.": "Projects are not available now.",
-  "Такой задачи DuoWave нет.": "There is no such DuoWave task."
+  "Такой задачи DuoWave нет.": "There is no such DuoWave task.",
+  "Добавьте хотя бы один.": "Add at least one."
 }

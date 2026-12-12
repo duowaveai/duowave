@@ -138,6 +138,7 @@
       "changed": "{title}: {text}.",
       "apply": " I-apply?",
       "on_desk": "Nasa desk.",
+      "not_on": "Na-install na, pero hindi nag-on: {why}.",
       "theme_on": "Naka-apply na ang tema.",
       "on_desk_needs_open": "Nasa desk. Para gumana, punan ang {needs}: bukas ang window sa panel.",
       "on_desk_needs_tile": "Nasa desk. Para gumana, punan ang {needs} sa panel.",

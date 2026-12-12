@@ -266,6 +266,7 @@ fn desk_words(say: &super::pack::SayWords, put: Put, theme: bool) -> (String, bo
             let template = if open { say.on_desk_needs_open } else { say.on_desk_needs_tile };
             (fill(template, &[("needs", &needs.join(", "))]), true)
         }
+        Put::Off { why } => (fill(say.not_on, &[("why", why.trim_end_matches('.'))]), false),
         Put::Approve { open } => (if open { say.approve_open } else { say.approve_tile }.to_string(), false),
         Put::Dangerous { open } => (if open { say.dangerous_open } else { say.dangerous_tile }.to_string(), false),
         Put::Shown { open } => (if open { say.shown } else { say.tile_waits }.to_string(), false),

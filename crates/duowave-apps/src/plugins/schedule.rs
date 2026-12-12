@@ -1569,6 +1569,7 @@ mod tests {
             let checked = crate::plugins::controller::CheckedSettings {
                 plain: vec![("time".into(), Some(json!(time)))],
                 private: Vec::new(),
+                lists: Vec::new(),
             };
             host.keep_settings("repeat", &checked, None).unwrap();
         };

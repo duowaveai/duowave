@@ -157,6 +157,7 @@ mod tests {
             required: false,
             needs: needs.map(str::to_string),
             r#where: None,
+            fields: Vec::new(),
         }
     }
 

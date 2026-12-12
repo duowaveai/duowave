@@ -357,7 +357,7 @@ pub struct DraftCard {
 pub struct FieldNeed {
     pub key: String,
     pub title: String,
-    /// `string`, `number`, `boolean`.
+    /// `string`, `number`, `boolean`, `list` (items of the same fields, each with its own keys).
     pub r#type: crate::plugins::manifest::SettingType,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -373,6 +373,12 @@ pub struct FieldNeed {
     /// The service refused the key given: when, and its words; the field asks again.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused: Option<crate::plugins::key_refusal::Refusal>,
+    /// A list's item fields.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<crate::plugins::workshop::meta::Need>,
+    /// A list's items as they are now, keys as «••••••»: the form edits them and sends them back whole.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -952,6 +958,8 @@ fn fields_of(id: &str, needs: &[crate::plugins::workshop::meta::Need]) -> Vec<Fi
             rights: need.rights.clone(),
             r#where: need.r#where.clone(),
             refused: refused.get(&need.key).cloned(),
+            fields: need.fields.clone(),
+            value: need.value.clone(),
         })
         .collect()
 }
@@ -959,7 +967,15 @@ fn fields_of(id: &str, needs: &[crate::plugins::workshop::meta::Need]) -> Vec<Fi
 /// Where a workshop work's thing is now: on the desk, only a draft, or gone. None for another executor's work.
 fn placed_of(workshop: &Workshop, work: &Work) -> Option<&'static str> {
     let id = thing_of(work)?;
-    Some(if workshop.host().installed(id).is_some() {
+    let installed = workshop.host().installed(id);
+    // An app put in that is off is not on the desk: the card says so (the hand check of 13.12).
+    let off = installed
+        .as_ref()
+        .is_some_and(|package| package.manifest.kind == crate::plugins::manifest::PackageKind::Plugin)
+        && workshop.host().package(id).is_none();
+    Some(if off {
+        "off"
+    } else if installed.is_some() {
         "desk"
     } else if workshop.draft(id).is_ok() {
         "draft"
@@ -1042,8 +1058,12 @@ async fn save_fields(
             Value::String(text) => Value::String(text.trim().to_string()),
             value => value,
         };
-        if value.is_null() || value.as_str() == Some("") {
-            let empty = if need.secret {
+        let no_items =
+            value.as_array().is_some_and(Vec::is_empty) && need.r#type == crate::plugins::manifest::SettingType::List;
+        if value.is_null() || value.as_str() == Some("") || no_items {
+            let empty = if need.r#type == crate::plugins::manifest::SettingType::List {
+                crate::tr!("Добавьте хотя бы один.")
+            } else if need.secret {
                 crate::tr!("Вставьте ключ.")
             } else {
                 crate::tr!("Впишите значение.")

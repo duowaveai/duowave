@@ -1210,6 +1210,8 @@ function saidWords(said: WorkSaid): string {
             return t.thingRemoved;
         case 'offDesk':
             return t.offDesk;
+        case 'notOn':
+            return t.notOn;
         case 'handed':
             return t.foldedWorking;
         case 'asked':
@@ -1523,12 +1525,16 @@ function DraftStage({ draft, title, framed }: { draft: ChatDraft; title: string;
  */
 function FillForm({ thread, draft, fields }: { thread: string; draft: string; fields: ChatFieldNeed[] }) {
     const t = tr.chat;
-    const [values, setValues] = useState<Record<string, unknown>>({});
+    // Список начинается с того, что в нём уже есть: элементы правят, а не вписывают заново.
+    const initial = (): Record<string, unknown> =>
+        Object.fromEntries(fields.filter((field) => field.type === 'list').map((field) => [field.key, Array.isArray(field.value) ? field.value : []]));
+    const [values, setValues] = useState<Record<string, unknown>>(initial);
     const [privateOpen, setPrivateOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
     useMicHold(privateOpen);
     const keyed = fields.map((field) => field.key).join(' ');
+    useEffect(() => setValues(initial()), [keyed, JSON.stringify(fields.map((field) => field.value ?? null))]);
     // Ключ, набранный в строку внизу, встаёт в первое поле ключа (risk «a key typed into the line»).
     useEffect(() => {
         const first = fields.find((field) => field.secret);
@@ -1537,6 +1543,7 @@ function FillForm({ thread, draft, fields }: { thread: string; draft: string; fi
     }, [keyed]);
     const given = (field: ChatFieldNeed) => {
         const value = values[field.key];
+        if (field.type === 'list') return Array.isArray(value) && value.length > 0 && JSON.stringify(value) !== JSON.stringify(field.value ?? []);
         return field.type === 'boolean' ? typeof value === 'boolean' : value != null && String(value).trim() !== '';
     };
     const filled = fields.filter(given);
@@ -1549,7 +1556,7 @@ function FillForm({ thread, draft, fields }: { thread: string; draft: string; fi
         setProblem(null);
         api.saveChatFields(thread, draft, sent)
             .then(() => {
-                setValues({});
+                setValues(initial());
                 noteTalkChange('talk.changed');
             })
             .catch((error) => setProblem(problemOf(error)))
@@ -1575,7 +1582,7 @@ function FillForm({ thread, draft, fields }: { thread: string; draft: string; fi
                     </Button>
                 </div>
             </form>
-            {fields.some((field) => field.secret) && <p class="k-small">{t.keyNote}</p>}
+            {fields.some((field) => field.secret || field.fields?.some((sub) => sub.secret)) && <p class="k-small">{t.keyNote}</p>}
             {problem && (
                 <p class="k-small k-chat-error" role="alert">
                     {problem}

@@ -298,6 +298,26 @@ pub enum SettingType {
     String,
     Number,
     Boolean,
+    /// A list of items of the same fields (`fields`), each with its own values and its own keys: several projects of
+    /// one service each with its token, several accounts, several services each with its address and key. The app
+    /// reads an array of items, each with its `id`; a secret field of an item is kept in the safe as the item's own
+    /// (`item_secret`), never among the settings (the owner's word of 13.12: «не проект-ключ, а вообще item-ключ»).
+    List,
+}
+
+/// The most items of a list setting, and the most fields of its item.
+pub const MAX_ITEMS: usize = 50;
+const MAX_ITEM_FIELDS: usize = 12;
+
+/// A list item's id: what the gateway gave it (`i` and 8 hex digits) or one the app kept — latin letters, digits, `_`
+/// and `-`, 24 characters at most.
+pub fn item_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 24 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+/// The name of a list item's secret field in the safe, under the app's own prefix: `<list>.<item>.<field>`.
+pub fn item_secret(list: &str, item: &str, field: &str) -> String {
+    format!("{list}.{item}.{field}")
 }
 
 /// What the panel sees of a secret setting that is set: never the value itself. A save that brings it back keeps the
@@ -338,6 +358,9 @@ pub struct SettingSpec {
     /// A secret's «where to get it»: plain text in the app's language, `locales.<code>.settings.<key>.where` for others.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub r#where: Option<String>,
+    /// A list's item: its fields, each a setting of its own (no list in a list).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<SettingSpec>,
 }
 
 /// The longest rights line (`needs`) and «where to get it» line (`where`) of a secret setting.
@@ -348,12 +371,32 @@ impl SettingSpec {
     /// What the app waits for: a secret that is not optional or a plain setting marked required, with no default and
     /// no value yet.
     pub fn waited(&self, set: bool) -> bool {
+        if self.r#type == SettingType::List {
+            // `set` of a list: it is complete (`PluginHost::setting_done`) — every item has what it needs, and a
+            // required one has an item.
+            return !set;
+        }
         (if self.secret { !self.optional } else { self.required }) && self.default.is_none() && !set
     }
 
     /// Whether a value fits the setting.
     pub fn accepts(&self, value: &Value) -> bool {
         match (self.r#type, value) {
+            (SettingType::List, Value::Array(items)) => {
+                items.len() <= MAX_ITEMS
+                    && items.iter().all(|item| {
+                        item.as_object().is_some_and(|item| {
+                            item.iter().all(|(key, value)| match key.as_str() {
+                                "id" => value.as_str().is_some_and(item_id_ok),
+                                key => self
+                                    .fields
+                                    .iter()
+                                    .find(|field| field.key == key)
+                                    .is_some_and(|field| value.is_null() || field.accepts(value)),
+                            })
+                        })
+                    })
+            }
             (SettingType::String, Value::String(text)) => {
                 text.chars().count() <= 1000 && self.options.as_ref().is_none_or(|options| options.contains(text))
             }
@@ -1041,24 +1084,24 @@ impl Manifest {
     /// Its settings with their titles and descriptions in the language of `preferences`.
     pub fn settings_in(&self, preferences: &[String]) -> Vec<SettingSpec> {
         let texts = self.texts(preferences);
-        self.settings
-            .iter()
-            .map(|spec| {
-                let mut spec = spec.clone();
-                if let Some(given) = texts.and_then(|texts| texts.settings.get(&spec.key)) {
-                    if let Some(title) = &given.title {
-                        spec.title = title.clone();
-                    }
-                    if given.description.is_some() {
-                        spec.description = given.description.clone();
-                    }
-                    if given.r#where.is_some() && spec.secret {
-                        spec.r#where = given.r#where.clone();
-                    }
+        // A list's item field is under `<list>.<field>` (`locales.<code>.settings.<list>.fields.<field>`).
+        fn told(spec: &SettingSpec, at: &str, texts: Option<&LocaleTexts>) -> SettingSpec {
+            let mut spec = spec.clone();
+            if let Some(given) = texts.and_then(|texts| texts.settings.get(at)) {
+                if let Some(title) = &given.title {
+                    spec.title = title.clone();
                 }
-                spec
-            })
-            .collect()
+                if given.description.is_some() {
+                    spec.description = given.description.clone();
+                }
+                if given.r#where.is_some() && spec.secret {
+                    spec.r#where = given.r#where.clone();
+                }
+            }
+            spec.fields = spec.fields.iter().map(|field| told(field, &format!("{at}.{}", field.key), texts)).collect();
+            spec
+        }
+        self.settings.iter().map(|spec| told(spec, &spec.key, texts)).collect()
     }
 
     /// Its HTML window (`contributes.panel.window`, the page `window.html`), when it declares one.
@@ -1220,6 +1263,17 @@ impl Manifest {
                 *value = Value::String(SECRET_SHOWN.into());
             }
         }
+        for list in self.settings.iter().filter(|setting| setting.r#type == SettingType::List) {
+            let Some(items) = values.get_mut(&list.key).and_then(Value::as_array_mut) else { continue };
+            for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                for field in list.fields.iter().filter(|field| field.secret) {
+                    let set = |value: &&mut Value| value.as_str().is_some_and(|text| !text.is_empty());
+                    if let Some(value) = item.get_mut(&field.key).filter(set) {
+                        *value = Value::String(SECRET_SHOWN.into());
+                    }
+                }
+            }
+        }
         values
     }
 
@@ -1237,7 +1291,33 @@ impl Manifest {
                 all.insert(setting.key.clone(), Value::String(value));
             }
         }
+        // A list's items: each item's secret fields from the safe, under the item's own name.
+        for list in self.settings.iter().filter(|setting| setting.r#type == SettingType::List) {
+            let Some(items) = all.get_mut(&list.key).and_then(Value::as_array_mut) else { continue };
+            for item in items.iter_mut().filter_map(Value::as_object_mut) {
+                let Some(id) = item.get("id").and_then(Value::as_str).map(str::to_string) else { continue };
+                for field in list.fields.iter().filter(|field| field.secret) {
+                    let name = crate::secrets::plugin_secret(&self.id, &item_secret(&list.key, &id, &field.key));
+                    if let Some(value) = secrets.get(&name) {
+                        item.insert(field.key.clone(), Value::String(value));
+                    }
+                }
+            }
+        }
         all
+    }
+
+    /// The names of the app's keys in the safe, each as the setting it stands for: a secret setting's key, a list
+    /// item's secret field as `item_secret` — what a request may carry (key_refusal.rs).
+    pub fn secret_names(&self, secrets: &crate::secrets::SecretsService) -> Vec<String> {
+        let mut names: Vec<String> =
+            self.settings.iter().filter(|setting| setting.secret).map(|setting| setting.key.clone()).collect();
+        let own = crate::secrets::plugin_secret(&self.id, "");
+        for list in self.settings.iter().filter(|setting| setting.r#type == SettingType::List) {
+            let prefix = crate::secrets::plugin_secret(&self.id, &format!("{}.", list.key));
+            names.extend(secrets.ids(&prefix).into_iter().filter_map(|id| id.strip_prefix(&own).map(str::to_string)));
+        }
+        names
     }
 }
 
@@ -1752,6 +1832,27 @@ fn languages(
                                 r#where: short(text.get("where"), MAX_WHERE),
                             },
                         );
+                        // A list's item fields: `fields.<field>`, each as a setting's texts.
+                        let list = settings.iter().find(|setting| &setting.key == key);
+                        for (field, text) in text.get("fields").and_then(Value::as_object).into_iter().flatten() {
+                            if !list.is_some_and(|list| list.fields.iter().any(|known| &known.key == field)) {
+                                problems.push(crate::tr!(
+                                    "{at}.settings.{key}.fields: поля «{field}» нет у элемента",
+                                    at = at,
+                                    key = key,
+                                    field = field
+                                ));
+                                continue;
+                            }
+                            out.settings.insert(
+                                format!("{key}.{field}"),
+                                SettingTexts {
+                                    title: short(text.get("title"), 80),
+                                    description: short(text.get("description"), 300),
+                                    r#where: short(text.get("where"), MAX_WHERE),
+                                },
+                            );
+                        }
                     }
                 }
                 None => problems
@@ -1922,6 +2023,11 @@ fn languages(
     (codes, locales)
 }
 
+#[cfg(test)]
+fn settings_of_test(value: &Value, problems: &mut Vec<String>) -> Vec<SettingSpec> {
+    settings(Some(value), problems)
+}
+
 fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpec> {
     let Some(value) = value else { return Vec::new() };
     let Some(items) = value.as_array() else {
@@ -1947,10 +2053,44 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             Some("string") => SettingType::String,
             Some("number") => SettingType::Number,
             Some("boolean") => SettingType::Boolean,
+            Some("list") => SettingType::List,
             _ => {
-                problems.push(crate::tr!("settings.{key}: type — string, number или boolean", key = key));
+                problems.push(crate::tr!("settings.{key}: type — string, number, boolean или list", key = key));
                 continue;
             }
+        };
+        // A list's item fields: settings of their own, with no list among them and no `id` (the item's own).
+        let fields = if r#type == SettingType::List {
+            let fields = match item.get("fields") {
+                Some(Value::Array(given)) if !given.is_empty() && given.len() <= MAX_ITEM_FIELDS => {
+                    let mut inner = Vec::new();
+                    let fields = settings(item.get("fields"), &mut inner);
+                    problems.extend(inner.into_iter().map(|problem| format!("settings.{key}.fields: {problem}")));
+                    fields
+                }
+                _ => {
+                    problems.push(crate::tr!(
+                        "settings.{key}: у list нужны fields — 1–{MAX_ITEM_FIELDS} полей элемента",
+                        key = key,
+                        MAX_ITEM_FIELDS = MAX_ITEM_FIELDS
+                    ));
+                    continue;
+                }
+            };
+            if fields.iter().any(|field| field.r#type == SettingType::List || field.key == "id") {
+                problems.push(crate::tr!(
+                    "settings.{key}.fields: список в списке и поле id не годятся — id у элемента свой",
+                    key = key
+                ));
+                continue;
+            }
+            fields
+        } else {
+            if item.get("fields").is_some() {
+                problems.push(crate::tr!("settings.{key}: fields — только у type list", key = key));
+                continue;
+            }
+            Vec::new()
         };
         let options = match item.get("options") {
             None => None,
@@ -2017,6 +2157,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             required,
             needs,
             r#where,
+            fields,
         };
         if let Some(default) = &spec.default {
             if !spec.accepts(default) {
@@ -3213,6 +3354,33 @@ mod tests {
         assert_ne!(one, two);
         for not in ["radio", "p-0123456789a", "p-0123456789abc", "p-0123456789AB", "p-0123456789ag", "q-0123456789ab"] {
             assert!(!random_id(not), "{not}");
+        }
+    }
+    #[test]
+    fn a_list_setting_has_item_fields_and_no_list_in_a_list() {
+        let parse = |settings: Value| {
+            let mut problems = Vec::new();
+            (settings_of_test(&settings, &mut problems), problems)
+        };
+        let (specs, problems) = parse(json!([{ "key": "accounts", "type": "list", "title": "Аккаунты", "fields": [
+            { "key": "login", "type": "string", "title": "Логин" },
+            { "key": "key", "type": "string", "title": "Ключ", "secret": true, "where": "Кабинет → API" }
+        ] }]));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(specs[0].fields.len(), 2);
+        assert!(specs[0].fields[1].secret);
+        assert!(specs[0].accepts(&json!([{ "id": "i0a1b2c3d", "login": "a", "key": "k" }])));
+        assert!(!specs[0].accepts(&json!([{ "login": "a", "other": 1 }])), "a field the item has not");
+        assert!(!specs[0].accepts(&json!([{ "id": "../x" }])), "an id of its own kind");
+        for wrong in [
+            json!([{ "key": "a", "type": "list", "title": "A" }]),
+            json!([{ "key": "a", "type": "list", "title": "A", "fields": [{ "key": "b", "type": "list", "title": "B", "fields": [{ "key": "c", "type": "string", "title": "C" }] }] }]),
+            json!([{ "key": "a", "type": "list", "title": "A", "fields": [{ "key": "id", "type": "string", "title": "Id" }] }]),
+            json!([{ "key": "a", "type": "string", "title": "A", "fields": [{ "key": "b", "type": "string", "title": "B" }] }]),
+            json!([{ "key": "a", "type": "list", "title": "A", "secret": true, "fields": [{ "key": "b", "type": "string", "title": "B" }] }]),
+        ] {
+            let (specs, problems) = parse(wrong.clone());
+            assert!(specs.is_empty() && !problems.is_empty(), "{wrong}");
         }
     }
 }

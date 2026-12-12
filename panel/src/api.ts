@@ -3301,7 +3301,7 @@ export type BoardAction =
 export interface ChatFieldNeed {
     key: string;
     title: string;
-    /** `string`, `number`, `boolean`. */
+    /** `string`, `number`, `boolean`, `list` (элементы с одинаковыми полями, у каждого свои ключи). */
     type: string;
     description?: string;
     options?: string[];
@@ -3311,6 +3311,10 @@ export interface ChatFieldNeed {
     where?: string;
     /** Сервис отказал вписанному ключу: поле просит снова. */
     refused?: { status: number; host: string; text: string; at: number };
+    /** Поля элемента списка. */
+    fields?: ChatFieldNeed[];
+    /** Элементы списка, как они есть сейчас (ключи — маской): форма правит их и отправляет целиком. */
+    value?: unknown;
 }
 
 /** Черновик мастерской в чате: рисуется живым. */
@@ -3335,7 +3339,7 @@ export type ChatCardView =
           card?: ClientCardView;
           draft?: ChatDraft;
           /** Где вещь мастерской сейчас: на столе, только черновик или удалена. Чат идёт за этим, а не за записью работы. */
-          placed?: 'desk' | 'draft' | 'gone';
+          placed?: 'desk' | 'draft' | 'gone' | 'off';
           /** Its question stands as a sheet of its own (a `sheet` line): the row says «Ждёт вас» and has no buttons. */
           sheet?: boolean;
           /** The line was the work's question to the person: folded, it says the work asked then. */

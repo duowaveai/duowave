@@ -288,3 +288,8 @@
     .k-win-x-media-nav.is-next { right: max(6px, env(safe-area-inset-right)); }
     .k-win-x-media-art { width: 132px; height: 132px; }
 }
+
+/* A list setting's items (ui/settings-fields.tsx): each its own fields and keys, framed apart. */
+.k-set-list { display: flex; flex-direction: column; gap: 12px; }
+.k-set-item { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--k-line-soft); border-radius: var(--k-r-inner); }
+.k-set-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }

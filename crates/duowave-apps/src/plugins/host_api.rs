@@ -646,15 +646,12 @@ impl PluginHostApi {
     /// The keys of the app's secret settings that `request` carries (key_refusal.rs).
     fn carried_keys(&self, request: &Value) -> Vec<String> {
         let Some(safe) = &self.secrets else { return Vec::new() };
+        // A secret setting's key, and each list item's key (`<list>.<item>.<field>`): the name a refusal is marked by.
         let secrets: Vec<(String, String)> = self
             .manifest
-            .settings
-            .iter()
-            .filter(|setting| setting.secret)
-            .filter_map(|setting| {
-                safe.get(&crate::secrets::plugin_secret(&self.id, &setting.key))
-                    .map(|value| (setting.key.clone(), value))
-            })
+            .secret_names(safe)
+            .into_iter()
+            .filter_map(|name| safe.get(&crate::secrets::plugin_secret(&self.id, &name)).map(|value| (name, value)))
             .collect();
         if secrets.is_empty() {
             return Vec::new();
