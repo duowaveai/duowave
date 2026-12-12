@@ -86,6 +86,17 @@ pub fn talk(thinking: &std::sync::Arc<OurThinking>, principal: &Principal, turn:
                     asks = true;
                     continue;
                 }
+                // The computer's own player: the chat's «включи радио», «пауза», «громче» sound here.
+                What::Hands { call, device, args, .. } => {
+                    if let Some(done) = crate::skills::media::here::hand(&device, &args) {
+                        let (ok, error) = match done {
+                            Ok(()) => (true, None),
+                            Err(error) => (false, Some(error)),
+                        };
+                        door::Thinking::tell(&*thinking, News::new(Told::HandsDone { call, ok, note: None, error }));
+                    }
+                    continue;
+                }
                 What::End { outcome: Outcome::Failed, error, said, .. } => {
                     let _ = sender.send(TalkEvent::Error { message: error.unwrap_or(said), spoken: None });
                     return;

@@ -37,6 +37,7 @@ import { ThemeBackdrop } from './shell/backdrop';
 import core from './builtin';
 import { ConfirmHost } from './ui/confirm';
 import { ScreenPage } from './screen/page';
+import { HerePlayerPage } from './player/here';
 import { AppShareHost } from './frame/share';
 import { MediaViewerHost } from './media/viewer';
 import { initLanguage, useLanguage } from './i18n';
@@ -53,6 +54,8 @@ applyTheme();
 const screen = /^#\/screen\/([^/?]+)/.exec(location.hash);
 // Полоса поверх окон (screens/voice-strip.tsx): своё окно приложения, пока идёт разговор с ухом приложения.
 const strip = /^#\/voice-strip/.test(location.hash);
+// The computer's own player (player/here.tsx): the app's hidden window that plays the radio, music and tales here.
+const herePlayer = /^#\/player\b/.test(location.hash);
 // The dictation pill (voice/dictation-pill.tsx, docs/plans/dictation.md, Д7): the app's own small window over the
 // windows while a dictation goes on.
 const dictationPill = /^#\/dictation-pill/.test(location.hash);
@@ -66,6 +69,8 @@ const guide = /^#\/guide\/(localNetwork|microphone)\b/.exec(location.hash);
  */
 function Root() {
     const language = useLanguage();
+    // Not keyed by the language: a new language must not cut the music.
+    if (herePlayer) return <HerePlayerPage />;
     if (strip) return <VoiceStripPage key={language} />;
     if (dictationPill) return <DictationPillPage key={language} />;
     if (guide) return <GuidePage key={language} item={guide[1] as PermissionItem} />;

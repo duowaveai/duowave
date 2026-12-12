@@ -3,6 +3,31 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.33.0 — 12.12.2026
+
+- **Radio for every home.** «Включи радио» without a name plays the last station, then the default one, then what is
+  popular in the home's language. Its window sets the default station, the order and the stations you switch off.
+  Search puts the home's language first. (idea from #19, thanks @Silikin)
+- **Radio and music on the computer.** A home without a speaker, or a request said to the computer, plays on the
+  computer; «пауза», «дальше», «громче» and «что играет» work there too, and the music goes quieter while the
+  computer talks or listens.
+- **Our apps in 14 languages.** Radio, news, currency rates, weather, calendar, the morning show, folders, games,
+  tales, shopping, smart home, «Что дальше», music, the snake and the catalog's Лента, VPN, AirPlay 2, 3D models
+  and agent cards speak Russian, English, German, Spanish, French, Portuguese, Ukrainian, Turkish, Bengali, Hindi,
+  Indonesian, Filipino, Urdu and Vietnamese.
+- **What fits the home's country.** News reads feeds of the home's language (Spain or Latin America, Portugal or
+  Brazil by country); currency rates come in the home's currency from the ECB, while a Russian home keeps the Bank
+  of Russia; weather is in °F and mph in the US, with a units setting.
+- **Лента in any language.** A new series starts in the home's language; with no voice for it, the episode plays
+  with subtitles.
+- The morning show greets by the home's clock, not Moscow's. Its music choice is now the switch "Radio instead of
+  my music"; a music choice made before is not carried over.
+- Weather: «послезавтра» is the day after tomorrow, the week names its days, and Russian understands weekdays and
+  the weekend.
+- «Пауза» and «выключи» end a game.
+- Three Russian news feeds that no longer answer are gone from the list.
+- Apps read yes, no, stop, numbers and days, and say dates and times, through the command packs (`host.i18n`).
+
 ## 0.32.0 — 12.12.2026
 
 - **One agent first.** A request goes to the home's agent unless it is quicker to answer at once: «Чутьё» decides

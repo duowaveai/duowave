@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-19a3d37a21ff",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "title": "Своя музыка",
   "description": "Музыка из папки дома (content/music): «включи мою музыку», по исполнителю, альбому или песне; источник музыки для плеера шлюза. Встроенное приложение: если оно выключено, папку играет встроенный навык.",
   "api": "^2",
@@ -20,7 +20,19 @@
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -35,6 +47,174 @@
           "play my own music",
           "play music from my folder",
           "play {query} from my music"
+        ]
+      }
+    },
+    "de": {
+      "title": "Meine Musik",
+      "description": "Musik aus dem Ordner des Zuhauses (content/music): „spiel meine Musik“, nach Künstler, Album oder Lied; eine Musikquelle für den Player des Gateways. Eine eingebaute App: Ist sie aus, spielt der eingebaute Skill den Ordner.",
+      "intents": {
+        "playMine": [
+          "spiel meine musik",
+          "spiel meine musik {query}",
+          "spiel meine eigene musik",
+          "mach meine musik an",
+          "spiel musik aus meinem ordner",
+          "spiel {query} aus meiner musik"
+        ]
+      }
+    },
+    "es": {
+      "title": "Mi música",
+      "description": "Música de la carpeta de casa (content/music): «pon mi música», por artista, álbum o canción; una fuente de música para el reproductor del gateway. Una app integrada: si está apagada, la carpeta la reproduce la habilidad integrada.",
+      "intents": {
+        "playMine": [
+          "pon mi música",
+          "pon mi música {query}",
+          "reproduce mi música",
+          "reproduce mi música {query}",
+          "pon música de mi carpeta",
+          "pon {query} de mi música"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Ma musique",
+      "description": "La musique du dossier de la maison (content/music) : « mets ma musique », par artiste, album ou chanson ; une source de musique pour le lecteur de la passerelle. Une app intégrée : quand elle est éteinte, la compétence intégrée lit le dossier.",
+      "intents": {
+        "playMine": [
+          "mets ma musique",
+          "mets ma musique {query}",
+          "joue ma musique",
+          "joue ma musique {query}",
+          "mets la musique de mon dossier",
+          "mets {query} de ma musique"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Minha música",
+      "description": "Música da pasta da casa (content/music): «toca a minha música», por artista, álbum ou canção; uma fonte de música para o player do gateway. Um app integrado: quando está desligado, a habilidade integrada toca a pasta.",
+      "intents": {
+        "playMine": [
+          "toca minha música",
+          "toca minha música {query}",
+          "toca a minha música",
+          "coloca minha música",
+          "toca música da minha pasta",
+          "toca {query} da minha música"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Своя музика",
+      "description": "Музика з папки дому (content/music): «увімкни мою музику», за виконавцем, альбомом чи піснею; джерело музики для плеєра шлюзу. Вбудований застосунок: якщо його вимкнено, папку грає вбудована навичка.",
+      "intents": {
+        "playMine": [
+          "увімкни мою музику",
+          "увімкни мою музику {query}",
+          "постав мою музику",
+          "постав мою музику {query}",
+          "увімкни музику з папки",
+          "увімкни з моєї музики {query}"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Müziğim",
+      "description": "Evin klasöründeki müzik (content/music): “müziğimi çal”, sanatçıya, albüme ya da şarkıya göre; ağ geçidinin oynatıcısı için bir müzik kaynağı. Yerleşik bir uygulama: kapalıyken klasörü yerleşik beceri çalar.",
+      "intents": {
+        "playMine": [
+          "müziğimi çal",
+          "müziğimden {query} çal",
+          "kendi müziğimi aç",
+          "müziğimi aç",
+          "klasörümdeki müziği çal",
+          "müziğimden {query} aç"
+        ]
+      }
+    },
+    "bn": {
+      "title": "আমার গান",
+      "description": "বাড়ির ফোল্ডারের গান (content/music): “আমার গান চালাও”, শিল্পী, অ্যালবাম বা গান ধরে; গেটওয়ের প্লেয়ারের জন্য গানের উৎস। এটি বিল্ট-ইন অ্যাপ: বন্ধ থাকলে ফোল্ডারটি বিল্ট-ইন স্কিল বাজায়।",
+      "intents": {
+        "playMine": [
+          "আমার গান চালাও",
+          "আমার গান থেকে {query} চালাও",
+          "আমার নিজের গান চালাও",
+          "আমার ফোল্ডারের গান চালাও",
+          "আমার গান বাজাও",
+          "আমার গান থেকে {query} বাজাও"
+        ]
+      }
+    },
+    "hi": {
+      "title": "मेरा संगीत",
+      "description": "घर के फ़ोल्डर का संगीत (content/music): “मेरा संगीत चलाओ”, कलाकार, एल्बम या गाने के हिसाब से; गेटवे के प्लेयर के लिए संगीत का स्रोत। यह बिल्ट-इन ऐप है: बंद होने पर फ़ोल्डर बिल्ट-इन स्किल बजाती है।",
+      "intents": {
+        "playMine": [
+          "मेरा संगीत चलाओ",
+          "मेरे गाने चलाओ",
+          "मेरे संगीत से {query} चलाओ",
+          "मेरे गानों से {query} चलाओ",
+          "मेरे फ़ोल्डर से संगीत चलाओ",
+          "मेरा अपना संगीत चलाओ"
+        ]
+      }
+    },
+    "id": {
+      "title": "Musikku",
+      "description": "Musik dari folder rumah (content/music): “putar musikku”, menurut artis, album, atau lagu; sumber musik untuk pemutar gateway. Aplikasi bawaan: saat dimatikan, folder diputar oleh keterampilan bawaan.",
+      "intents": {
+        "playMine": [
+          "putar musikku",
+          "putar musik saya",
+          "putar musik saya {query}",
+          "putar musik dari folder saya",
+          "putar {query} dari musik saya",
+          "nyalakan musikku"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Aking musika",
+      "description": "Musika mula sa folder ng bahay (content/music): “i-play ang musika ko”, ayon sa artist, album o kanta; pinagkukunan ng musika para sa player ng gateway. Built-in na app: kapag naka-off, ang built-in na skill ang nagpapatugtog ng folder.",
+      "intents": {
+        "playMine": [
+          "i-play ang musika ko",
+          "i-play ang musika ko {query}",
+          "patugtugin ang musika ko",
+          "patugtugin ang sarili kong musika",
+          "i-play ang musika sa folder ko",
+          "i-play ang {query} mula sa musika ko"
+        ]
+      }
+    },
+    "ur": {
+      "title": "میری موسیقی",
+      "description": "گھر کے فولڈر کی موسیقی (content/music): “میری موسیقی چلاؤ”، فنکار، البم یا گانے کے حساب سے؛ گیٹ وے کے پلیئر کے لیے موسیقی کا ذریعہ۔ یہ بلٹ اِن ایپ ہے: بند ہو تو فولڈر بلٹ اِن اسکل چلاتی ہے۔",
+      "intents": {
+        "playMine": [
+          "میری موسیقی چلاؤ",
+          "میرے گانے چلاؤ",
+          "میری موسیقی سے {query} چلاؤ",
+          "میرے گانوں سے {query} چلاؤ",
+          "میرے فولڈر سے موسیقی چلاؤ",
+          "میری اپنی موسیقی چلاؤ"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Nhạc của tôi",
+      "description": "Nhạc từ thư mục của nhà (content/music): “mở nhạc của tôi”, theo nghệ sĩ, album hoặc bài hát; nguồn nhạc cho trình phát của gateway. Ứng dụng có sẵn: khi tắt, kỹ năng có sẵn sẽ phát thư mục.",
+      "intents": {
+        "playMine": [
+          "mở nhạc của tôi",
+          "mở nhạc của tôi {query}",
+          "phát nhạc của tôi",
+          "phát nhạc của tôi {query}",
+          "mở nhạc trong thư mục của tôi",
+          "mở {query} trong nhạc của tôi"
         ]
       }
     }

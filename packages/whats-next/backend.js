@@ -73,6 +73,126 @@ const T = {
       "data and do not carry them into phrase.\n\n" +
       'Answer: {"items": [{"title": "…", "why": "…", "phrase": "…", "chat": "p1"}]}',
   },
+  de: {
+    morning: "Guten Morgen. Hier könntest du weitermachen:",
+    later: "Hier könntest du weitermachen:",
+    first: "Ich schlage so etwas jeden Tag vor. Uhrzeit ändern oder ausschalten geht mit „Einstellen“.",
+    warning: "Schon {count} {times} hintereinander keine Antwort, darum ist das der letzte Vorschlag. Kommt auch jetzt keine Antwort, hören die Vorschläge auf. „Wieder einschalten“ holt sie zurück.",
+    silence: "Ich schlage keine Aufgaben mehr vor: {count} {times} hintereinander ohne Antwort.",
+    times: { one: "Mal", other: "Mal" },
+    phone: { one: "Aufgabe für heute: {title}. Sie steht im Chat.", other: "Aufgaben für heute: {count}. Sie stehen im Chat." },
+    main: "Allgemeiner Chat",
+  },
+  es: {
+    morning: "Buenos días. Podrías seguir con:",
+    later: "Podrías seguir con:",
+    first: "Te propondré algo así cada día. Para cambiar la hora o apagarlo, usa «Ajustar».",
+    warning: "Ya van {count} {times} seguidas sin respuesta, así que esta es la última propuesta. Si tampoco hay respuesta ahora, las propuestas se detienen. «Activar de nuevo» las trae de vuelta.",
+    silence: "Ya no propongo tareas: {count} {times} seguidas sin respuesta.",
+    times: { one: "vez", other: "veces" },
+    phone: { one: "Tarea de hoy: {title}. Está en el chat.", other: "Tareas de hoy: {count}. Están en el chat." },
+    main: "Chat general",
+  },
+  fr: {
+    morning: "Bonjour. Tu pourrais continuer avec :",
+    later: "Tu pourrais continuer avec :",
+    first: "Je proposerai ainsi chaque jour. Pour changer l’heure ou arrêter, utilise « Régler ».",
+    warning: "Pas de réponse {count} {times} de suite, alors c’est la dernière proposition. S’il n’y a toujours pas de réponse, les propositions s’arrêtent. « Réactiver » les fait revenir.",
+    silence: "Je ne propose plus rien : {count} {times} de suite sans réponse.",
+    times: { one: "fois", other: "fois" },
+    phone: { one: "À faire aujourd’hui : {title}. C’est dans le chat.", other: "À faire aujourd’hui : {count}. C’est dans le chat." },
+    main: "Chat général",
+  },
+  pt: {
+    morning: "Bom dia. Você pode continuar com:",
+    later: "Você pode continuar com:",
+    first: "Vou sugerir assim todos os dias. Para mudar a hora ou desligar, use «Ajustar».",
+    warning: "Já são {count} {times} seguidas sem resposta, então esta é a última sugestão. Se não houver resposta agora também, as sugestões param. «Ligar de novo» as traz de volta.",
+    silence: "Não sugiro mais tarefas: {count} {times} seguidas sem resposta.",
+    times: { one: "vez", other: "vezes" },
+    phone: { one: "Tarefa de hoje: {title}. Está no chat.", other: "Tarefas de hoje: {count}. Estão no chat." },
+    main: "Chat geral",
+  },
+  uk: {
+    morning: "Доброго ранку. Можна продовжити:",
+    later: "Можна продовжити:",
+    first: "Пропонуватиму так щодня. Змінити час або вимкнути можна кнопкою «Налаштувати».",
+    warning: "Відповіді не було вже {count} {times} поспіль, тому пропоную востаннє. Якщо відповіді не буде й зараз, пропозиції припиняться. Повернути їх можна кнопкою «Увімкнути знову».",
+    silence: "Більше не пропоную справ: {count} {times} поспіль без відповіді.",
+    times: { one: "раз", few: "рази", many: "разів" },
+    phone: { one: "Справа на сьогодні: {title}. Вона в чаті.", few: "Справи на сьогодні: {count}. Вони в чаті.", many: "Справи на сьогодні: {count}. Вони в чаті." },
+    main: "Загальний чат",
+  },
+  tr: {
+    morning: "Günaydın. Şununla devam edebilirsin:",
+    later: "Şununla devam edebilirsin:",
+    first: "Her gün böyle öneriler yapacağım. Saati değiştirmek ya da kapatmak için “Ayarla” düğmesini kullan.",
+    warning: "Arka arkaya {count} {times} yanıt gelmedi, bu yüzden bu son öneri. Şimdi de yanıt gelmezse öneriler durur. “Yeniden aç” onları geri getirir.",
+    silence: "Artık iş önermiyorum: arka arkaya {count} {times} yanıt yok.",
+    times: { one: "kez", other: "kez" },
+    phone: { one: "Bugünün işi: {title}. Sohbette.", other: "Bugünün işleri: {count}. Sohbette." },
+    main: "Genel sohbet",
+  },
+  bn: {
+    morning: "সুপ্রভাত। এটা চালিয়ে যেতে পারেন:",
+    later: "এটা চালিয়ে যেতে পারেন:",
+    first: "প্রতিদিন এভাবে প্রস্তাব দেব। সময় বদলাতে বা বন্ধ করতে “সেট করুন” বোতাম চাপুন।",
+    warning: "পরপর {count} {times} কোনো উত্তর আসেনি, তাই এটাই শেষ প্রস্তাব। এবারও উত্তর না এলে প্রস্তাব বন্ধ হয়ে যাবে। “আবার চালু করুন” দিয়ে ফেরানো যাবে।",
+    silence: "আর কাজ প্রস্তাব করছি না: পরপর {count} {times} উত্তর নেই।",
+    times: { one: "বার", other: "বার" },
+    phone: { one: "আজকের কাজ: {title}। এটা চ্যাটে আছে।", other: "আজকের কাজ: {count}টি। সেগুলো চ্যাটে আছে।" },
+    main: "সাধারণ চ্যাট",
+  },
+  hi: {
+    morning: "सुप्रभात। आप इसे आगे बढ़ा सकते हैं:",
+    later: "आप इसे आगे बढ़ा सकते हैं:",
+    first: "मैं हर दिन ऐसे सुझाव दूँगी। समय बदलने या बंद करने के लिए “सेट करें” बटन दबाएँ।",
+    warning: "लगातार {count} {times} कोई जवाब नहीं आया, इसलिए यह आख़िरी सुझाव है। अब भी जवाब न आया तो सुझाव बंद हो जाएँगे। “फिर से चालू करें” से वापस आएँगे।",
+    silence: "अब काम नहीं सुझा रही: लगातार {count} {times} बिना जवाब के।",
+    times: { one: "बार", other: "बार" },
+    phone: { one: "आज का काम: {title}। यह चैट में है।", other: "आज के काम: {count}। वे चैट में हैं।" },
+    main: "सामान्य चैट",
+  },
+  id: {
+    morning: "Selamat pagi. Kamu bisa lanjut dengan:",
+    later: "Kamu bisa lanjut dengan:",
+    first: "Aku akan menyarankan seperti ini setiap hari. Untuk mengubah jam atau mematikannya, pakai “Atur”.",
+    warning: "Sudah {count} {times} berturut-turut tanpa jawaban, jadi ini saran terakhir. Kalau sekarang juga tidak dijawab, saran berhenti. “Nyalakan lagi” membawanya kembali.",
+    silence: "Aku berhenti menyarankan: {count} {times} berturut-turut tanpa jawaban.",
+    times: { other: "kali" },
+    phone: { other: "Hal untuk hari ini ({count}): {title}. Ada di chat." },
+    main: "Chat umum",
+  },
+  tl: {
+    morning: "Magandang umaga. Puwede mong ituloy ang:",
+    later: "Puwede mong ituloy ang:",
+    first: "Magmumungkahi ako nang ganito araw-araw. Para palitan ang oras o i-off, gamitin ang “Ayusin”.",
+    warning: "Walang sagot nang {count} {times} sunod-sunod, kaya ito na ang huling mungkahi. Kung wala pa ring sagot ngayon, hihinto na ang mga mungkahi. Ibabalik sila ng “Buksan ulit”.",
+    silence: "Hindi na ako nagmumungkahi: {count} {times} sunod-sunod nang walang sagot.",
+    times: { one: "beses", other: "beses" },
+    phone: { one: "Gagawin ngayon: {title}. Nasa chat ito.", other: "Mga gagawin ngayon: {count}. Nasa chat sila." },
+    main: "Pangkalahatang chat",
+  },
+  ur: {
+    morning: "صبح بخیر۔ آپ اسے آگے بڑھا سکتے ہیں:",
+    later: "آپ اسے آگے بڑھا سکتے ہیں:",
+    first: "میں ہر روز ایسے تجاویز دوں گی۔ وقت بدلنے یا بند کرنے کے لیے “ترتیب دیں” بٹن دبائیں۔",
+    warning: "لگاتار {count} {times} کوئی جواب نہیں آیا، اس لیے یہ آخری تجویز ہے۔ اب بھی جواب نہ آیا تو تجاویز بند ہو جائیں گی۔ “دوبارہ چالو کریں” سے واپس آئیں گی۔",
+    silence: "اب کام تجویز نہیں کر رہی: لگاتار {count} {times} بغیر جواب کے۔",
+    times: { one: "بار", other: "بار" },
+    phone: { one: "آج کا کام: {title}۔ یہ چیٹ میں ہے۔", other: "آج کے کام: {count}۔ وہ چیٹ میں ہیں۔" },
+    main: "عام چیٹ",
+  },
+  vi: {
+    morning: "Chào buổi sáng. Bạn có thể tiếp tục với:",
+    later: "Bạn có thể tiếp tục với:",
+    first: "Mình sẽ gợi ý như thế này mỗi ngày. Muốn đổi giờ hay tắt, hãy dùng “Cài đặt”.",
+    warning: "Đã {count} {times} liên tiếp không có trả lời, nên đây là gợi ý cuối cùng. Nếu lần này cũng không trả lời, các gợi ý sẽ dừng. “Bật lại” sẽ mang chúng trở lại.",
+    silence: "Mình không gợi ý việc nữa: {count} {times} liên tiếp không có trả lời.",
+    times: { other: "lần" },
+    phone: { other: "Việc hôm nay ({count}): {title}. Có trong chat." },
+    main: "Chat chung",
+  },
 };
 const t = (key, params) => host.i18n.t(T, key, params);
 
@@ -120,6 +240,20 @@ export async function offer({ schedule } = {}) {
     }
   }
   return null;
+}
+
+// Homes in the other languages: the English prompt, asking for the titles in the home's language.
+const NAMES = {
+  de: "German", es: "Spanish", fr: "French", pt: "Portuguese", uk: "Ukrainian", tr: "Turkish", bn: "Bengali",
+  hi: "Hindi", id: "Indonesian", tl: "Tagalog (Filipino)", ur: "Urdu", vi: "Vietnamese",
+};
+
+/** The model's instructions: Russian or English as they are, the rest in English with the home's language named. */
+function systemPrompt() {
+  const language = NAMES[host.i18n.locale];
+  if (!language) return t("system", { steps: t("steps", { count: ITEMS_MAX }) });
+  const steps = (ITEMS_MAX === 1 ? T.en.steps.one : T.en.steps.other).replace("{count}", String(ITEMS_MAX));
+  return `${T.en.system.replace("{steps}", steps)}\n\nWrite title and why in ${language}.`;
 }
 
 /** The settings as they are now, read at each run. */
@@ -174,7 +308,7 @@ async function forPerson(person, picture, settings, hand) {
   }
   const chats = chatsOf(person);
   const written = await host.bus.call("system/brain", "write", {
-    system: t("system", { steps: t("steps", { count: ITEMS_MAX }) }),
+    system: systemPrompt(),
     prompt: JSON.stringify(pictureFor(person, picture, chats)),
     model: "fast",
     json: true,

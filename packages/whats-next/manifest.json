@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-e59ba6aee1e0",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "title": "Что дальше",
   "description": "Раз в день смотрит, чем вы были заняты, и предлагает в чате одно дело на сегодня. «Начать» пишет фразу в нужный чат, как будто вы её набрали. Само приложение ничего не запускает.",
   "api": "^2",
@@ -50,7 +50,19 @@
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -75,6 +87,294 @@
       },
       "schedules": {
         "offer": "Things to do today"
+      }
+    },
+    "de": {
+      "title": "Was als Nächstes",
+      "description": "Einmal am Tag schaut die App, womit du beschäftigt warst, und schlägt im Chat eine Sache für heute vor. „Anfangen“ schreibt den Satz in den passenden Chat, als hättest du ihn getippt. Die App selbst startet nichts.",
+      "settings": {
+        "time": {
+          "title": "Um wie viel Uhr",
+          "description": "Eine Uhrzeit, zum Beispiel 09:00 oder 18:30."
+        },
+        "weekdays": {
+          "title": "Nur an Werktagen"
+        },
+        "phone": {
+          "title": "Auch aufs Handy",
+          "description": "Eine kurze Nachricht dorthin, wo die Benachrichtigungen ankommen. Nicht bei „Nicht stören“ und nicht von 22:00 bis 8:00."
+        },
+        "stopAfter": {
+          "title": "Nach Auslassungen verstummen",
+          "description": "Wie viele Vorschläge hintereinander unbeantwortet bleiben dürfen. Der letzte kommt mit einer Warnung, dann schweigt die App, bis du sie wieder einschaltest. 0 heißt nie."
+        }
+      },
+      "schedules": {
+        "offer": "Aufgaben für heute"
+      }
+    },
+    "es": {
+      "title": "Qué sigue",
+      "description": "Una vez al día mira en qué has estado ocupado y te propone en el chat una cosa para hoy. «Empezar» escribe la frase en el chat adecuado, como si la hubieras tecleado tú. La app no pone nada en marcha por sí misma.",
+      "settings": {
+        "time": {
+          "title": "A qué hora",
+          "description": "Una hora del día, por ejemplo 09:00 o 18:30."
+        },
+        "weekdays": {
+          "title": "Solo entre semana"
+        },
+        "phone": {
+          "title": "También al teléfono",
+          "description": "Un mensaje corto adonde llegan los avisos. No llega en «No molestar» ni de 22:00 a 8:00."
+        },
+        "stopAfter": {
+          "title": "Callar tras omisiones",
+          "description": "Cuántas propuestas seguidas pueden quedar sin respuesta. La última llega con un aviso y luego la app calla hasta que la vuelvas a activar. 0 significa nunca."
+        }
+      },
+      "schedules": {
+        "offer": "Tareas de hoy"
+      }
+    },
+    "fr": {
+      "title": "Et ensuite",
+      "description": "Une fois par jour, elle regarde ce qui t’a occupé et propose dans le chat une chose à faire aujourd’hui. « Commencer » écrit la phrase dans le bon chat, comme si tu l’avais tapée. L’app elle-même ne lance rien.",
+      "settings": {
+        "time": {
+          "title": "À quelle heure",
+          "description": "Une heure de la journée, par exemple 09:00 ou 18:30."
+        },
+        "weekdays": {
+          "title": "En semaine seulement"
+        },
+        "phone": {
+          "title": "Aussi sur le téléphone",
+          "description": "Un court message là où arrivent les notifications. Pas en « Ne pas déranger » ni de 22:00 à 8:00."
+        },
+        "stopAfter": {
+          "title": "Se taire après des oublis",
+          "description": "Combien de propositions de suite peuvent rester sans réponse. La dernière arrive avec un avertissement, puis l’app se tait jusqu’à ce que tu la rallumes. 0 veut dire jamais."
+        }
+      },
+      "schedules": {
+        "offer": "À faire aujourd’hui"
+      }
+    },
+    "pt": {
+      "title": "O que vem a seguir",
+      "description": "Uma vez por dia, vê com o que você esteve ocupado e sugere no chat uma coisa para hoje. «Começar» escreve a frase no chat certo, como se você a tivesse digitado. O app em si não inicia nada.",
+      "settings": {
+        "time": {
+          "title": "A que horas",
+          "description": "Uma hora do dia, por exemplo 09:00 ou 18:30."
+        },
+        "weekdays": {
+          "title": "Só em dias úteis"
+        },
+        "phone": {
+          "title": "Também no telefone",
+          "description": "Uma mensagem curta para onde chegam os avisos. Não chega em «Não perturbar» nem das 22:00 às 8:00."
+        },
+        "stopAfter": {
+          "title": "Calar após ignorados",
+          "description": "Quantas sugestões seguidas podem ficar sem resposta. A última vem com um aviso e depois o app fica calado até você o ligar de novo. 0 significa nunca."
+        }
+      },
+      "schedules": {
+        "offer": "Tarefas de hoje"
+      }
+    },
+    "uk": {
+      "title": "Що далі",
+      "description": "Раз на день дивиться, чим ви були зайняті, і пропонує в чаті одну справу на сьогодні. «Почати» пише фразу в потрібний чат, ніби ви її набрали. Сам застосунок нічого не запускає.",
+      "settings": {
+        "time": {
+          "title": "О котрій",
+          "description": "Час дня, наприклад 09:00 або 18:30."
+        },
+        "weekdays": {
+          "title": "Лише в будні"
+        },
+        "phone": {
+          "title": "Ще й на телефон",
+          "description": "Коротке повідомлення туди, куди приходять сповіщення. Не приходить у «Не турбувати» і з 22:00 до 8:00."
+        },
+        "stopAfter": {
+          "title": "Замовкнути після пропусків",
+          "description": "Скільки пропозицій поспіль можна лишити без відповіді. Остання прийде з попередженням, потім застосунок замовкне, доки ви не ввімкнете його знову. 0 означає ніколи."
+        }
+      },
+      "schedules": {
+        "offer": "Справи на сьогодні"
+      }
+    },
+    "tr": {
+      "title": "Sırada ne var",
+      "description": "Günde bir kez neyle meşgul olduğuna bakar ve sohbette bugün için tek bir iş önerir. “Başla”, cümleyi sanki sen yazmışsın gibi doğru sohbete yazar. Uygulamanın kendisi hiçbir şey başlatmaz.",
+      "settings": {
+        "time": {
+          "title": "Saat kaçta",
+          "description": "Günün bir saati, örneğin 09:00 veya 18:30."
+        },
+        "weekdays": {
+          "title": "Yalnızca hafta içi"
+        },
+        "phone": {
+          "title": "Telefona da",
+          "description": "Bildirimlerin geldiği yere kısa bir mesaj. “Rahatsız etmeyin” açıkken ve 22:00 ile 8:00 arası gelmez."
+        },
+        "stopAfter": {
+          "title": "Atlamalardan sonra sus",
+          "description": "Arka arkaya kaç öneri yanıtsız kalabilir. Sonuncusu bir uyarıyla gelir, sonra sen yeniden açana kadar uygulama susar. 0 asla demektir."
+        }
+      },
+      "schedules": {
+        "offer": "Bugünün işleri"
+      }
+    },
+    "bn": {
+      "title": "এরপর কী",
+      "description": "দিনে একবার দেখে আপনি কী নিয়ে ব্যস্ত ছিলেন, আর চ্যাটে আজকের জন্য একটা কাজ প্রস্তাব করে। “শুরু করুন” বাক্যটা ঠিক চ্যাটে লিখে দেয়, যেন আপনিই টাইপ করেছেন। অ্যাপ নিজে কিছু চালু করে না।",
+      "settings": {
+        "time": {
+          "title": "কখন",
+          "description": "দিনের একটা সময়, যেমন 09:00 বা 18:30।"
+        },
+        "weekdays": {
+          "title": "শুধু কাজের দিনে"
+        },
+        "phone": {
+          "title": "ফোনেও",
+          "description": "যেখানে বিজ্ঞপ্তি আসে, সেখানে একটা ছোট বার্তা। “বিরক্ত করবেন না” চালু থাকলে আর 22:00 থেকে 8:00 পর্যন্ত আসে না।"
+        },
+        "stopAfter": {
+          "title": "উত্তর না পেলে চুপ করা",
+          "description": "পরপর কয়টা প্রস্তাব উত্তর ছাড়া থাকতে পারে। শেষটা সতর্কবার্তা নিয়ে আসে, তারপর আপনি আবার চালু না করা পর্যন্ত অ্যাপ চুপ থাকে। 0 মানে কখনো না।"
+        }
+      },
+      "schedules": {
+        "offer": "আজকের কাজ"
+      }
+    },
+    "hi": {
+      "title": "आगे क्या",
+      "description": "दिन में एक बार देखता है कि आप किसमें व्यस्त थे, और चैट में आज के लिए एक काम सुझाता है। “शुरू करें” वाक्य को सही चैट में लिख देता है, मानो आपने टाइप किया हो। ऐप ख़ुद कुछ शुरू नहीं करता।",
+      "settings": {
+        "time": {
+          "title": "किस समय",
+          "description": "दिन का समय, जैसे 09:00 या 18:30।"
+        },
+        "weekdays": {
+          "title": "सिर्फ़ कामकाजी दिनों में"
+        },
+        "phone": {
+          "title": "फ़ोन पर भी",
+          "description": "जहाँ सूचनाएँ आती हैं, वहाँ एक छोटा संदेश। “परेशान न करें” में और 22:00 से 8:00 तक नहीं आता।"
+        },
+        "stopAfter": {
+          "title": "जवाब न मिलने पर चुप हो जाएँ",
+          "description": "लगातार कितने सुझाव बिना जवाब के रह सकते हैं। आख़िरी सुझाव चेतावनी के साथ आता है, फिर जब तक आप दोबारा चालू न करें, ऐप चुप रहता है। 0 का मतलब कभी नहीं।"
+        }
+      },
+      "schedules": {
+        "offer": "आज के काम"
+      }
+    },
+    "id": {
+      "title": "Selanjutnya apa",
+      "description": "Sekali sehari melihat apa yang sedang kamu kerjakan dan menyarankan satu hal untuk hari ini di chat. “Mulai” menulis kalimatnya ke chat yang tepat, seolah kamu yang mengetik. Aplikasinya sendiri tidak menjalankan apa pun.",
+      "settings": {
+        "time": {
+          "title": "Jam berapa",
+          "description": "Waktu dalam sehari, misalnya 09:00 atau 18:30."
+        },
+        "weekdays": {
+          "title": "Hanya hari kerja"
+        },
+        "phone": {
+          "title": "Juga ke ponsel",
+          "description": "Pesan singkat ke tempat notifikasi masuk. Tidak dikirim saat “Jangan ganggu” atau dari 22:00 sampai 8:00."
+        },
+        "stopAfter": {
+          "title": "Diam setelah dilewati",
+          "description": "Berapa saran berturut-turut yang boleh tidak dijawab. Yang terakhir datang dengan peringatan, lalu aplikasi diam sampai kamu menyalakannya lagi. 0 berarti tidak pernah."
+        }
+      },
+      "schedules": {
+        "offer": "Hal untuk hari ini"
+      }
+    },
+    "tl": {
+      "title": "Ano ang susunod",
+      "description": "Isang beses sa isang araw, tinitingnan nito kung ano ang pinagkakaabalahan mo at nagmumungkahi sa chat ng isang gagawin ngayon. Isinusulat ng “Simulan” ang pangungusap sa tamang chat, na parang ikaw ang nag-type. Walang sinisimulan ang app mismo.",
+      "settings": {
+        "time": {
+          "title": "Anong oras",
+          "description": "Oras ng araw, halimbawa 09:00 o 18:30."
+        },
+        "weekdays": {
+          "title": "Tuwing weekday lang"
+        },
+        "phone": {
+          "title": "Pati sa telepono",
+          "description": "Isang maikling mensahe kung saan dumarating ang mga abiso. Hindi dumarating kapag naka-Do not disturb o mula 22:00 hanggang 8:00."
+        },
+        "stopAfter": {
+          "title": "Tumahimik pagkatapos ng mga nilaktawan",
+          "description": "Ilang sunod-sunod na mungkahi ang puwedeng walang sagot. May babala ang huli, saka tatahimik ang app hanggang buksan mo ulit. Ang 0 ay hindi kailanman."
+        }
+      },
+      "schedules": {
+        "offer": "Mga gagawin ngayon"
+      }
+    },
+    "ur": {
+      "title": "آگے کیا",
+      "description": "دن میں ایک بار دیکھتی ہے کہ آپ کس کام میں مصروف تھے، اور چیٹ میں آج کے لیے ایک کام تجویز کرتی ہے۔ “شروع کریں” جملہ صحیح چیٹ میں لکھ دیتا ہے، جیسے آپ نے خود ٹائپ کیا ہو۔ ایپ خود کچھ شروع نہیں کرتی۔",
+      "settings": {
+        "time": {
+          "title": "کس وقت",
+          "description": "دن کا وقت، مثلاً 09:00 یا 18:30۔"
+        },
+        "weekdays": {
+          "title": "صرف کام کے دنوں میں"
+        },
+        "phone": {
+          "title": "فون پر بھی",
+          "description": "جہاں اطلاعات آتی ہیں، وہاں ایک مختصر پیغام۔ “تنگ نہ کریں” میں اور 22:00 سے 8:00 تک نہیں آتا۔"
+        },
+        "stopAfter": {
+          "title": "جواب نہ ملنے پر خاموش",
+          "description": "لگاتار کتنی تجاویز بغیر جواب کے رہ سکتی ہیں۔ آخری ایک انتباہ کے ساتھ آتی ہے، پھر جب تک آپ دوبارہ چالو نہ کریں، ایپ خاموش رہتی ہے۔ 0 کا مطلب کبھی نہیں۔"
+        }
+      },
+      "schedules": {
+        "offer": "آج کے کام"
+      }
+    },
+    "vi": {
+      "title": "Tiếp theo là gì",
+      "description": "Mỗi ngày một lần, ứng dụng xem bạn đã bận việc gì và gợi ý trong chat một việc cho hôm nay. “Bắt đầu” viết câu vào đúng chat, như thể bạn tự gõ. Bản thân ứng dụng không chạy gì cả.",
+      "settings": {
+        "time": {
+          "title": "Lúc mấy giờ",
+          "description": "Giờ trong ngày, ví dụ 09:00 hoặc 18:30."
+        },
+        "weekdays": {
+          "title": "Chỉ ngày thường"
+        },
+        "phone": {
+          "title": "Gửi cả lên điện thoại",
+          "description": "Một tin nhắn ngắn tới nơi nhận thông báo. Không gửi khi bật “Không làm phiền” và từ 22:00 đến 8:00."
+        },
+        "stopAfter": {
+          "title": "Im lặng sau khi bị bỏ qua",
+          "description": "Bao nhiêu gợi ý liên tiếp có thể không được trả lời. Gợi ý cuối kèm lời cảnh báo, sau đó ứng dụng im lặng cho đến khi bạn bật lại. 0 nghĩa là không bao giờ."
+        }
+      },
+      "schedules": {
+        "offer": "Việc hôm nay"
       }
     }
   },

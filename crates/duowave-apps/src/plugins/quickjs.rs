@@ -187,6 +187,10 @@ const PRELUDE: &str = r#"
     }
     return String(key);
   };
+  // The home's shared words and formats (docs/plans/radio-and-package-languages.md, B1): read from the command
+  // packs in Rust, so every app hears «да», «yes», «ja» the same way and says dates as the gateway does.
+  const words = (op, args) => JSON.parse(raw.words(op, JSON.stringify({ language: String(raw.locale()), ...args })));
+  const said = (text) => ({ text: String(text ?? "") });
   const i18n = Object.freeze({
     get locale() { return String(raw.locale()); },
     languages,
@@ -196,6 +200,20 @@ const PRELUDE: &str = r#"
       const form = pluralOf(String(raw.locale()), count);
       return forms?.[form] ?? forms?.other ?? forms?.many ?? forms?.one ?? "";
     },
+    yes: (text) => words("yes", said(text)) === true,
+    no: (text) => words("no", said(text)) === true,
+    stop: (text) => words("stop", said(text)) === true,
+    number: (text) => words("number", said(text)),
+    day: (text) => words("day", said(text)),
+    place: (text) => words("place", said(text)),
+    duration: (text) => words("duration", said(text)),
+    clock: (timezone, at) => words("clock", { timezone: timezone ? String(timezone) : null, at: at === undefined ? null : Number(at) }),
+    time: (hour, minute, options = {}) => words("time", { hour: Number(hour), minute: Number(minute), spoken: options?.spoken === true }),
+    date: (at, timezone) => words("date", { at: at === undefined || at === null ? null : Number(at), timezone: timezone ? String(timezone) : null }),
+    weekday: (index) => words("weekday", { index: Number(index) }),
+    month: (index) => words("month", { index: Number(index) }),
+    sayDuration: (seconds) => words("sayDuration", { seconds: Math.round(Number(seconds)) }),
+    decimal: (value, digits) => words("decimal", { value: Number(value), digits: digits === undefined ? null : Number(digits) }),
   });
   globalThis.host = Object.freeze({
     api: 2,
@@ -661,6 +679,13 @@ fn install<'js>(ctx: &Ctx<'js>, host: Arc<dyn HostApi>, id: &str, version: &str)
     let speaking_language = host.clone();
     raw.set("locale", Function::new(ctx.clone(), move || speaking_language.locale())?)?;
     raw.set("languages", serde_json::to_string(&host.languages()).unwrap_or_else(|_| "[\"ru\"]".into()))?;
+    raw.set(
+        "words",
+        Function::new(ctx.clone(), move |op: String, args: String| {
+            let args = serde_json::from_str::<Value>(&args).unwrap_or(Value::Null);
+            super::speech_words::answer(&op, &args).to_string()
+        })?,
+    )?;
     let logger = host;
     raw.set("log", Function::new(ctx.clone(), move |level: String, text: String| logger.log(&level, &text))?)?;
     ctx.globals().set("__duowave", raw)
@@ -814,6 +839,41 @@ mod tests {
         assert_eq!(
             plugin.call("texts", json!({"n": 11}), CallKind::Background).await.unwrap()["found"],
             "Нашлось 11 станций"
+        );
+        plugin.stop();
+    }
+
+    #[tokio::test]
+    async fn host_i18n_reads_and_says_with_the_command_packs() {
+        const READS: &str = r#"
+            export function read() {
+                return {
+                    yes: host.i18n.yes("Да!"),
+                    no: host.i18n.no("nope"),
+                    stop: host.i18n.stop("хватит"),
+                    number: host.i18n.number("станция номер три"),
+                    day: host.i18n.day("что завтра"),
+                    hour: host.i18n.clock("Asia/Bangkok", 1797057000000).hour,
+                    date: host.i18n.date(1797057000000, "UTC"),
+                    time: host.i18n.time(7, 5),
+                    decimal: host.i18n.decimal(2.5),
+                };
+            }
+        "#;
+        let plugin = start(READS, 10).await.unwrap();
+        assert_eq!(
+            plugin.call("read", json!({}), CallKind::Background).await,
+            Ok(json!({
+                "yes": true,
+                "no": true,
+                "stop": true,
+                "number": 3,
+                "day": 1,
+                "hour": 13,
+                "date": "12 декабря",
+                "time": "07:05",
+                "decimal": "2,5",
+            }))
         );
         plugin.stop();
     }

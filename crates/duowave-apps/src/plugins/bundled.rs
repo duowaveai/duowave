@@ -484,10 +484,12 @@ mod tests {
 
     /// Host API 2: the built-in apps' widgets are cards the panel draws — no code of theirs runs in the panel — and
     /// each card's function is among their panel's calls (docs/plans/bus.md, «Один способ»). A game is the one
-    /// exception: its own drawing, keys and sound are a window's, in its frame like any app's («Неоновая змейка»).
+    /// exception: its own drawing, keys and sound are a window's, in its frame like any app's («Неоновая змейка»); so is
+    /// the radio's window of station choices.
     #[test]
     fn every_built_in_widget_is_a_card_and_no_built_in_brings_panel_code() {
-        const WINDOWS: &[&str] = &["p-6d9f10977863"]; // «Неоновая змейка»
+        // «Неоновая змейка»; «Радио»: its window sets the default station, the order and the switched-off stations.
+        const WINDOWS: &[&str] = &["p-6d9f10977863", "p-a2fd1d7eb8a4"];
         let mut cards = 0;
         for package in packages() {
             assert_eq!(

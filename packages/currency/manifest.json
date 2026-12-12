@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-e28975f15f73",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "title": "Курсы валют",
-  "description": "Курсы ЦБ России голосом и виджетом на столе пульта: доллар, евро, юань и другие, на сегодня и как изменились. Открытый источник cbr-xml-daily.ru, без ключа; курс держится час.",
+  "description": "Курсы валют голосом и виджетом на столе пульта: доллар, евро, юань и другие, на сегодня и как изменились. Курсы в валюте дома: в рублях их даёт ЦБ России (cbr-xml-daily.ru), в других валютах Европейский центральный банк (ecb.europa.eu). Без ключа, курс держится час.",
   "api": "^2",
   "runs": [
     "pc",
@@ -12,22 +12,76 @@
     "stationServer"
   ],
   "budget": {
-    "memoryMb": 2,
+    "memoryMb": 4,
     "storageMb": 1
   },
   "permissions": [
-    "net:www.cbr-xml-daily.ru"
+    "net:www.cbr-xml-daily.ru",
+    "net:www.ecb.europa.eu",
+    "net:geocoding-api.open-meteo.com",
+    "call:system/home",
+    "call:system/schedule"
+  ],
+  "settings": [
+    {
+      "key": "base",
+      "type": "string",
+      "optional": true,
+      "title": "Валюта дома",
+      "description": "Код валюты из трёх латинских букв: RUB, EUR, USD, TRY. В ней звучат курсы. Если пусто, валюта берётся по стране дома, а если страна неизвестна, по языку дома. В доме на русском языке без этой настройки курсы звучат в рублях."
+    },
+    {
+      "key": "country",
+      "type": "string",
+      "optional": true,
+      "title": "Страна дома",
+      "description": "Две латинские буквы: DE, TR, BR. Если пусто, страна берётся по городу погоды из «Настройки» → «Подключения» → «Погода»."
+    }
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
       "title": "Exchange rates",
-      "description": "Central Bank of Russia rates by voice and as a widget on the panel desk: dollar, euro, yuan and more, today and how they changed. Open source cbr-xml-daily.ru, no key; a rate is kept for an hour.",
+      "description": "Exchange rates by voice and as a widget on the panel desk: dollar, euro, yuan and more, today and how they changed. Rates are in the home's currency: the Bank of Russia gives them in roubles (cbr-xml-daily.ru), the European Central Bank in other currencies (ecb.europa.eu). No key; a rate is kept for an hour.",
+      "settings": {
+        "base": {
+          "title": "Home currency",
+          "description": "A three-letter currency code: USD, EUR, GBP, TRY. Rates are said in it. When empty, the currency of the home's country is used, and when the country is unknown, the currency of the home's language. A Russian-language home hears roubles without this setting."
+        },
+        "country": {
+          "title": "Home country",
+          "description": "Two Latin letters: DE, TR, BR. When empty, the country is taken from the weather city in Settings → Connections → Weather."
+        }
+      },
+      "schedules": {
+        "refresh": "Update rates"
+      },
       "cards": {
         "rates": "Exchange rates"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Exchange rates",
+          "input": {
+            "codes": "Currencies",
+            "base": "Priced in"
+          }
+        }
       },
       "intents": {
         "rateSay": [
@@ -55,6 +109,524 @@
           "what are the exchange rates",
           "currency rates",
           "what are the currency rates"
+        ]
+      }
+    },
+    "de": {
+      "title": "Wechselkurse",
+      "description": "Wechselkurse per Sprache und als Widget auf dem Tisch des Panels: Dollar, Pfund, Yuan und mehr, heute und wie sie sich verändert haben. Die Kurse kommen in der Währung des Zuhauses: in Euro und anderen Währungen von der Europäischen Zentralbank (ecb.europa.eu), in Rubel von der Bank von Russland. Ohne Schlüssel, ein Kurs gilt eine Stunde.",
+      "settings": {
+        "base": {
+          "title": "Währung des Zuhauses",
+          "description": "Ein Währungscode aus drei lateinischen Buchstaben: EUR, CHF, USD. In dieser Währung werden die Kurse gesagt. Leer: die Währung des Landes, in dem das Zuhause liegt, und wenn das Land unbekannt ist, die Währung zur Sprache des Zuhauses."
+        },
+        "country": {
+          "title": "Land des Zuhauses",
+          "description": "Zwei lateinische Buchstaben: DE, AT, CH. Leer: das Land der Wetterstadt aus Einstellungen → Verbindungen → Wetter."
+        }
+      },
+      "schedules": {
+        "refresh": "Kurse aktualisieren"
+      },
+      "cards": {
+        "rates": "Wechselkurse"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Wechselkurse",
+          "input": {
+            "codes": "Währungen",
+            "base": "Bewertet in"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "dollarkurs",
+          "dollarkurs {rest}",
+          "wie steht der dollar",
+          "wie steht der dollar {rest}",
+          "wie ist der dollarkurs",
+          "was kostet ein dollar",
+          "eurokurs",
+          "pfundkurs",
+          "frankenkurs",
+          "kurs des {kind} dollars",
+          "wechselkurse",
+          "wie sind die wechselkurse",
+          "devisenkurse {rest}"
+        ]
+      }
+    },
+    "es": {
+      "title": "Tipos de cambio",
+      "description": "Tipos de cambio por voz y como widget en el escritorio del panel: dólar, euro, libra y más, hoy y cómo han cambiado. Los tipos van en la moneda de la casa: el Banco Central Europeo (ecb.europa.eu) para el euro y otras monedas, el Banco de Rusia para los rublos. Sin clave, un tipo se guarda una hora.",
+      "settings": {
+        "base": {
+          "title": "Moneda de la casa",
+          "description": "Código de moneda de tres letras latinas: EUR, MXN, USD. Los tipos se dicen en ella. Si está vacío, se usa la moneda del país de la casa y, si el país no se sabe, la del idioma de la casa."
+        },
+        "country": {
+          "title": "País de la casa",
+          "description": "Dos letras latinas: ES, MX, AR. Si está vacío, el país se toma de la ciudad del tiempo en Ajustes → Conexiones → Tiempo."
+        }
+      },
+      "schedules": {
+        "refresh": "Actualizar tipos"
+      },
+      "cards": {
+        "rates": "Tipos de cambio"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Tipos de cambio",
+          "input": {
+            "codes": "Monedas",
+            "base": "Expresado en"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "precio del dólar",
+          "precio del dólar {rest}",
+          "a cuánto está el dólar",
+          "a cuánto está el dólar {rest}",
+          "cotización del dólar",
+          "cuánto vale el dólar",
+          "precio del euro",
+          "a cuánto está el euro",
+          "tipo de cambio",
+          "tipo de cambio {rest}",
+          "tipos de cambio"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Taux de change",
+      "description": "Taux de change à la voix et en widget sur le bureau du panneau : dollar, livre, yuan et d'autres, aujourd'hui et leur évolution. Les cours sont dans la monnaie du foyer : la Banque centrale européenne (ecb.europa.eu) pour l'euro et les autres monnaies, la Banque de Russie pour le rouble. Sans clé, un cours est gardé une heure.",
+      "settings": {
+        "base": {
+          "title": "Monnaie du foyer",
+          "description": "Code de monnaie en trois lettres latines : EUR, CHF, USD. Les cours sont donnés dans cette monnaie. Vide : la monnaie du pays du foyer, et si le pays est inconnu, celle de la langue du foyer."
+        },
+        "country": {
+          "title": "Pays du foyer",
+          "description": "Deux lettres latines : FR, BE, CH. Vide : le pays de la ville météo, dans Réglages → Connexions → Météo."
+        }
+      },
+      "schedules": {
+        "refresh": "Mettre à jour les cours"
+      },
+      "cards": {
+        "rates": "Taux de change"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Taux de change",
+          "input": {
+            "codes": "Monnaies",
+            "base": "Exprimé en"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "cours du dollar",
+          "cours du dollar {rest}",
+          "combien vaut le dollar",
+          "combien vaut le dollar {rest}",
+          "cours de l'euro",
+          "cours de la livre",
+          "cours du franc suisse",
+          "taux de change",
+          "taux de change {rest}",
+          "quels sont les taux de change"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Câmbio",
+      "description": "Cotações por voz e como widget na mesa do painel: dólar, euro, libra e outras, hoje e como mudaram. As cotações vêm na moeda da casa: o Banco Central Europeu (ecb.europa.eu) para o real, o euro e outras moedas, o Banco da Rússia para o rublo. Sem chave, uma cotação vale por uma hora.",
+      "settings": {
+        "base": {
+          "title": "Moeda da casa",
+          "description": "Código de moeda com três letras latinas: BRL, EUR, USD. As cotações são ditas nela. Se estiver vazio, vale a moeda do país da casa e, se o país for desconhecido, a do idioma da casa."
+        },
+        "country": {
+          "title": "País da casa",
+          "description": "Duas letras latinas: BR, PT. Se estiver vazio, o país vem da cidade do clima em Ajustes → Conexões → Clima."
+        }
+      },
+      "schedules": {
+        "refresh": "Atualizar cotações"
+      },
+      "cards": {
+        "rates": "Câmbio"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Câmbio",
+          "input": {
+            "codes": "Moedas",
+            "base": "Cotado em"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "cotação do dólar",
+          "cotação do dólar {rest}",
+          "quanto está o dólar",
+          "quanto está o dólar {rest}",
+          "quanto vale o dólar",
+          "cotação do euro",
+          "quanto está o euro",
+          "cotação das moedas",
+          "taxas de câmbio",
+          "câmbio de hoje"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Курси валют",
+      "description": "Курси валют голосом і віджетом на столі пульта: долар, євро, злотий та інші, на сьогодні і як змінилися. Курси у валюті дому: у рублях їх дає ЦБ Росії, в інших валютах Європейський центральний банк (ecb.europa.eu). Гривні ЄЦБ не публікує, тому для дому в гривнях курси звучать до євро. Без ключа, курс тримається годину.",
+      "settings": {
+        "base": {
+          "title": "Валюта дому",
+          "description": "Код валюти з трьох латинських літер: EUR, USD, PLN. У ній звучать курси. Якщо порожньо, валюта береться за країною дому, а якщо країна невідома, за мовою дому."
+        },
+        "country": {
+          "title": "Країна дому",
+          "description": "Дві латинські літери: UA, PL, DE. Якщо порожньо, країна береться за містом погоди з «Налаштування» → «Підключення» → «Погода»."
+        }
+      },
+      "schedules": {
+        "refresh": "Оновити курси"
+      },
+      "cards": {
+        "rates": "Курси валют"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Курси валют",
+          "input": {
+            "codes": "Валюти",
+            "base": "У валюті"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "курс долара",
+          "курс долара {rest}",
+          "курс {kind} долара",
+          "який курс долара",
+          "скільки коштує долар",
+          "курс євро",
+          "курс євро {rest}",
+          "який курс євро",
+          "курс злотого",
+          "курс валют",
+          "курс валют {rest}",
+          "курси валют"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Döviz kurları",
+      "description": "Sesle ve panelin masasında widget olarak döviz kurları: dolar, euro, sterlin ve diğerleri, bugün ve nasıl değiştikleri. Kurlar evin para biriminde: lira ve diğer para birimleri için Avrupa Merkez Bankası (ecb.europa.eu), ruble için Rusya Merkez Bankası. Anahtar gerekmez, bir kur bir saat saklanır.",
+      "settings": {
+        "base": {
+          "title": "Evin para birimi",
+          "description": "Üç Latin harfli para birimi kodu: TRY, EUR, USD. Kurlar bu birimde söylenir. Boşsa evin ülkesinin para birimi, ülke bilinmiyorsa evin dilinin para birimi kullanılır."
+        },
+        "country": {
+          "title": "Evin ülkesi",
+          "description": "İki Latin harfi: TR, DE. Boşsa ülke Ayarlar → Bağlantılar → Hava durumu'ndaki şehirden alınır."
+        }
+      },
+      "schedules": {
+        "refresh": "Kurları güncelle"
+      },
+      "cards": {
+        "rates": "Döviz kurları"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Döviz kurları",
+          "input": {
+            "codes": "Para birimleri",
+            "base": "Hangi birimde"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "dolar kuru",
+          "dolar kuru {rest}",
+          "dolar ne kadar",
+          "dolar kaç lira",
+          "euro kuru",
+          "euro ne kadar",
+          "avro kuru",
+          "sterlin kuru",
+          "döviz kurları",
+          "döviz kurları {rest}",
+          "döviz kuru"
+        ]
+      }
+    },
+    "bn": {
+      "title": "মুদ্রার রেট",
+      "description": "ভয়েসে এবং প্যানেলের ডেস্কে উইজেট হিসেবে মুদ্রার রেট: ডলার, ইউরো, পাউন্ড ও আরও অনেক, আজকের এবং কতটা বদলেছে। রেট বাড়ির মুদ্রায়: বেশিরভাগ মুদ্রার রেট দেয় ইউরোপীয় কেন্দ্রীয় ব্যাংক (ecb.europa.eu), রুবলের রেট রাশিয়ার কেন্দ্রীয় ব্যাংক। টাকার রেট ইসিবি প্রকাশ করে না, তাই টাকার বাড়িতে রেট ইউরোতে বলা হয়। কোনো কী লাগে না, রেট এক ঘণ্টা রাখা হয়।",
+      "settings": {
+        "base": {
+          "title": "বাড়ির মুদ্রা",
+          "description": "তিন লাতিন অক্ষরের মুদ্রার কোড: BDT, USD, EUR। রেট এই মুদ্রায় বলা হয়। খালি থাকলে বাড়ির দেশের মুদ্রা, দেশ জানা না থাকলে বাড়ির ভাষার মুদ্রা।"
+        },
+        "country": {
+          "title": "বাড়ির দেশ",
+          "description": "দুটি লাতিন অক্ষর: BD, IN। খালি থাকলে দেশ নেওয়া হয় সেটিংস → সংযোগ → আবহাওয়ার শহর থেকে।"
+        }
+      },
+      "schedules": {
+        "refresh": "রেট আপডেট"
+      },
+      "cards": {
+        "rates": "মুদ্রার রেট"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "মুদ্রার রেট",
+          "input": {
+            "codes": "মুদ্রা",
+            "base": "কোন মুদ্রায়"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "ডলারের দাম",
+          "ডলারের দাম কত",
+          "আজ ডলারের দাম কত",
+          "ডলারের রেট",
+          "ডলারের রেট {rest}",
+          "ইউরোর দাম",
+          "পাউন্ডের দাম",
+          "মুদ্রার রেট",
+          "এক্সচেঞ্জ রেট"
+        ]
+      }
+    },
+    "hi": {
+      "title": "मुद्रा दरें",
+      "description": "आवाज़ से और पैनल की डेस्क पर विजेट में मुद्रा दरें: डॉलर, यूरो, पाउंड और भी, आज की और कितनी बदलीं। दरें घर की मुद्रा में: रुपये और ज़्यादातर मुद्राओं के लिए यूरोपीय सेंट्रल बैंक (ecb.europa.eu), रूबल के लिए बैंक ऑफ़ रशिया। कोई कुंजी नहीं, एक दर एक घंटे रखी जाती है।",
+      "settings": {
+        "base": {
+          "title": "घर की मुद्रा",
+          "description": "तीन लैटिन अक्षरों का मुद्रा कोड: INR, USD, EUR। दरें इसी मुद्रा में बताई जाती हैं। खाली हो तो घर के देश की मुद्रा, देश पता न हो तो घर की भाषा की मुद्रा।"
+        },
+        "country": {
+          "title": "घर का देश",
+          "description": "दो लैटिन अक्षर: IN, NP। खाली हो तो देश सेटिंग्स → कनेक्शन → मौसम के शहर से लिया जाता है।"
+        }
+      },
+      "schedules": {
+        "refresh": "दरें अपडेट करें"
+      },
+      "cards": {
+        "rates": "मुद्रा दरें"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "मुद्रा दरें",
+          "input": {
+            "codes": "मुद्राएँ",
+            "base": "किस मुद्रा में"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "डॉलर का रेट",
+          "डॉलर का रेट {rest}",
+          "डॉलर का रेट क्या है",
+          "आज डॉलर का रेट",
+          "डॉलर का भाव",
+          "डॉलर कितने का है",
+          "यूरो का रेट",
+          "पाउंड का रेट",
+          "एक्सचेंज रेट",
+          "मुद्रा विनिमय दर"
+        ]
+      }
+    },
+    "id": {
+      "title": "Kurs mata uang",
+      "description": "Kurs mata uang lewat suara dan sebagai widget di meja panel: dolar, euro, pound, dan lainnya, hari ini dan perubahannya. Kurs dalam mata uang rumah: Bank Sentral Eropa (ecb.europa.eu) untuk rupiah dan mata uang lain, Bank Sentral Rusia untuk rubel. Tanpa kunci, kurs disimpan satu jam.",
+      "settings": {
+        "base": {
+          "title": "Mata uang rumah",
+          "description": "Kode mata uang tiga huruf Latin: IDR, USD, EUR. Kurs disebutkan dalam mata uang ini. Jika kosong, dipakai mata uang negara rumah, dan jika negaranya tidak diketahui, mata uang bahasa rumah."
+        },
+        "country": {
+          "title": "Negara rumah",
+          "description": "Dua huruf Latin: ID, MY. Jika kosong, negara diambil dari kota cuaca di Pengaturan → Koneksi → Cuaca."
+        }
+      },
+      "schedules": {
+        "refresh": "Perbarui kurs"
+      },
+      "cards": {
+        "rates": "Kurs mata uang"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Kurs mata uang",
+          "input": {
+            "codes": "Mata uang",
+            "base": "Dalam mata uang"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "kurs dolar",
+          "kurs dolar {rest}",
+          "berapa kurs dolar",
+          "dolar berapa",
+          "harga dolar {rest}",
+          "kurs euro",
+          "kurs euro {rest}",
+          "kurs mata uang",
+          "nilai tukar",
+          "nilai tukar {rest}"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Palitan ng pera",
+      "description": "Palitan ng pera sa boses at bilang widget sa mesa ng panel: dolyar, euro, pound at iba pa, ngayon at kung paano nagbago. Nasa pera ng bahay ang palitan: ang European Central Bank (ecb.europa.eu) para sa piso at ibang pera, ang Bangko Sentral ng Russia para sa ruble. Walang key, isang oras itinatago ang palitan.",
+      "settings": {
+        "base": {
+          "title": "Pera ng bahay",
+          "description": "Code ng pera na tatlong letrang Latin: PHP, USD, EUR. Dito sinasabi ang palitan. Kung walang laman, ang pera ng bansa ng bahay, at kung hindi alam ang bansa, ang pera ng wika ng bahay."
+        },
+        "country": {
+          "title": "Bansa ng bahay",
+          "description": "Dalawang letrang Latin: PH, US. Kung walang laman, kinukuha ang bansa sa lungsod ng panahon sa Settings → Connections → Weather."
+        }
+      },
+      "schedules": {
+        "refresh": "I-update ang palitan"
+      },
+      "cards": {
+        "rates": "Palitan ng pera"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Palitan ng pera",
+          "input": {
+            "codes": "Mga pera",
+            "base": "Sa perang"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "palitan ng dolyar",
+          "palitan ng dolyar {rest}",
+          "magkano ang dolyar",
+          "magkano ang dolyar {rest}",
+          "magkano ang dolyar ngayon",
+          "palitan ng dolyar ngayon",
+          "magkano ang euro",
+          "palitan ng piso",
+          "palitan ng pera"
+        ]
+      }
+    },
+    "ur": {
+      "title": "کرنسی ریٹ",
+      "description": "آواز سے اور پینل کی میز پر وجیٹ میں کرنسی ریٹ: ڈالر، یورو، پاؤنڈ اور دیگر، آج کے اور کتنے بدلے۔ ریٹ گھر کی کرنسی میں: زیادہ تر کرنسیوں کے لیے یورپی مرکزی بینک (ecb.europa.eu)، روبل کے لیے بینک آف رشیا۔ پاکستانی روپے کا ریٹ ای سی بی جاری نہیں کرتا، اس لیے روپے والے گھر میں ریٹ یورو میں بتائے جاتے ہیں۔ کوئی کلید نہیں، ریٹ ایک گھنٹہ رکھا جاتا ہے۔",
+      "settings": {
+        "base": {
+          "title": "گھر کی کرنسی",
+          "description": "تین لاطینی حروف کا کرنسی کوڈ: PKR، USD، EUR۔ ریٹ اسی کرنسی میں بتائے جاتے ہیں۔ خالی ہو تو گھر کے ملک کی کرنسی، ملک معلوم نہ ہو تو گھر کی زبان کی کرنسی۔"
+        },
+        "country": {
+          "title": "گھر کا ملک",
+          "description": "دو لاطینی حروف: PK، AE۔ خالی ہو تو ملک ترتیبات → کنکشن → موسم کے شہر سے لیا جاتا ہے۔"
+        }
+      },
+      "schedules": {
+        "refresh": "ریٹ اپ ڈیٹ کریں"
+      },
+      "cards": {
+        "rates": "کرنسی ریٹ"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "کرنسی ریٹ",
+          "input": {
+            "codes": "کرنسیاں",
+            "base": "کس کرنسی میں"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "ڈالر کا ریٹ",
+          "ڈالر کا ریٹ {rest}",
+          "ڈالر کا ریٹ کیا ہے",
+          "آج ڈالر کا ریٹ",
+          "ڈالر کی قیمت",
+          "ڈالر کتنے کا ہے",
+          "یورو کا ریٹ",
+          "پاؤنڈ کا ریٹ",
+          "کرنسی ریٹ"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Tỷ giá",
+      "description": "Tỷ giá bằng giọng nói và widget trên bàn của bảng điều khiển: đô la, euro, bảng Anh và nhiều loại khác, hôm nay và thay đổi ra sao. Tỷ giá tính theo tiền của nhà: Ngân hàng Trung ương châu Âu (ecb.europa.eu) cho phần lớn các loại tiền, Ngân hàng Trung ương Nga cho đồng rúp. ECB không công bố tỷ giá đồng Việt Nam, nên nhà dùng đồng sẽ nghe tỷ giá theo euro. Không cần khóa, tỷ giá được giữ một giờ.",
+      "settings": {
+        "base": {
+          "title": "Tiền của nhà",
+          "description": "Mã tiền tệ ba chữ cái Latinh: VND, USD, EUR. Tỷ giá được nói theo loại tiền này. Nếu để trống, dùng tiền của nước nơi có nhà, và nếu không biết nước, dùng tiền theo ngôn ngữ của nhà."
+        },
+        "country": {
+          "title": "Nước của nhà",
+          "description": "Hai chữ cái Latinh: VN, US. Nếu để trống, nước được lấy từ thành phố thời tiết trong Cài đặt → Kết nối → Thời tiết."
+        }
+      },
+      "schedules": {
+        "refresh": "Cập nhật tỷ giá"
+      },
+      "cards": {
+        "rates": "Tỷ giá"
+      },
+      "tools": {
+        "currency_rates": {
+          "title": "Tỷ giá",
+          "input": {
+            "codes": "Các loại tiền",
+            "base": "Tính theo"
+          }
+        }
+      },
+      "intents": {
+        "rateSay": [
+          "tỷ giá đô la",
+          "tỷ giá đô la {rest}",
+          "tỉ giá đô la",
+          "giá đô la hôm nay",
+          "đô la bao nhiêu",
+          "tỷ giá euro",
+          "tỷ giá ngoại tệ",
+          "tỷ giá hôm nay"
         ]
       }
     }
@@ -108,7 +680,7 @@
     "tools": [
       {
         "name": "currency_rates",
-        "description": "Today's official Bank of Russia rates: roubles per unit and the change since yesterday. No codes — USD, EUR and CNY.",
+        "description": "Today's official exchange rates in the home's currency: the Bank of Russia for roubles, the ECB reference rates for other currencies. Each rate is how much `per` units (1 when absent) cost in `base`, with the change since the day before when known. No codes: the main currencies.",
         "input": {
           "type": "object",
           "properties": {
@@ -118,6 +690,10 @@
                 "type": "string"
               },
               "description": "Currency codes: USD, EUR, CNY…"
+            },
+            "base": {
+              "type": "string",
+              "description": "Currency to price in (ISO 4217: EUR, USD, RUB…). Empty: the home's currency."
             }
           }
         },
@@ -142,6 +718,16 @@
           "refreshS": 3600
         }
       ]
-    }
+    },
+    "schedules": [
+      {
+        "id": "refresh",
+        "title": "Обновить курсы",
+        "every": "1h",
+        "from": "00:00",
+        "to": "24:00",
+        "handler": "refresh"
+      }
+    ]
   }
 }

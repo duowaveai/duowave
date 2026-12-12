@@ -195,6 +195,8 @@ pub struct SkillsService {
     /// What the station says of what our player plays: the request's journal, the plugins, the gateway's way for a
     /// silent stream (media/playback.rs).
     pub player_watch: Arc<PlaybackWatch>,
+    /// The computer's own player (media/here.rs): the device `computer` of our player, played by the DuoWave app.
+    pub here: Arc<super::media::here::HerePlayer>,
     /// Where the radio, the music and the tales come from: ours, and the plugins' (src/plugins).
     pub media_sources: Arc<MediaSources>,
     /// Next, previous, continue and likes of what our player plays.
@@ -273,6 +275,7 @@ impl SkillsService {
         let content = std::path::absolute(&config.content_dir).unwrap_or_else(|_| config.content_dir.clone());
         let player = Arc::new(MediaPlayer::new());
         let player_watch = PlaybackWatch::new(player.clone());
+        let here = super::media::here::HerePlayer::new(player_watch.clone(), player.clone(), Some(events.clone()));
         // Every source of media, ours first; the plugins' join as they are switched on (src/plugins).
         let media_sources = MediaSources::new(vec![
             Arc::new(StaticRadioCatalog::new(content.join("radio.json"))),
@@ -362,6 +365,7 @@ impl SkillsService {
             alarms,
             player,
             player_watch,
+            here,
             media_sources,
             media,
             app_playback,
@@ -383,7 +387,7 @@ impl SkillsService {
             radio_stopped: Mutex::new(HashMap::new()),
         });
         service.intercept();
-        let (player, watch) = (service.player.clone(), service.player_watch.clone());
+        let watch = service.player_watch.clone();
         service.on_callback(
             "media_",
             Arc::new(move |device, name, payload| {
@@ -395,15 +399,7 @@ impl SkillsService {
                 }
                 let event = name.strip_prefix(&format!("{MEDIA_CALLBACK}on_")).and_then(PlayerEvent::parse);
                 let play_id = js::string_or_empty(payload.get("play_id"));
-                // The watch hears of the item the callback is about: after the player took a start of its queued
-                // item, before an end moves it on to the next.
-                if event.is_some_and(|event| event != PlayerEvent::Started) {
-                    watch.on_event(&device, event.unwrap_or(PlayerEvent::Stopped), &play_id);
-                }
-                let next = event.and_then(|event| player.on_event(&device, event, &play_id, now_ms()));
-                if event == Some(PlayerEvent::Started) {
-                    watch.on_event(&device, PlayerEvent::Started, &play_id);
-                }
+                let next = event.and_then(|event| watch.heard(&device, event, &play_id));
                 Box::pin(async move { next.map(Outcome::commands) })
             }),
         );
@@ -588,12 +584,18 @@ impl SkillsService {
 
     /// Where the device is, as its last request said; nothing known — none of it.
     pub fn device_context(&self, device: &str) -> DeviceContext {
-        self.device_contexts
+        let mut known = self
+            .device_contexts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(device)
             .cloned()
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // A device with no request of its own (the computer's player) fetches our /media where the player says.
+        if known.media_base_url.is_none() {
+            known.media_base_url = self.player.media_base(device);
+        }
+        known
     }
 
     /// The station's state its last request carried, and when.

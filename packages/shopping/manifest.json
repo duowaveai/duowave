@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-d31a99a7e5b1",
-  "version": "2.1.4",
+  "version": "2.2.0",
   "title": "Список покупок",
   "description": "Свой список покупок голосом: «добавь молоко в список покупок», «что в списке покупок», «вычеркни хлеб из списка покупок», «очисти список покупок». На столе есть виджет, где список пополняют и вычёркивают. Список хранится в DuoWave, Яндекс его не видит. Приложение приходит выключенным. Когда его включают, фразы о списке покупок слышит оно, а не Яндекс. Чтобы оставить список Яндекса, выключите приложение или выберите «Яндекс» в строке «Сервисы аккаунта»: «Настройки» → «Устройства» → колонка → «Что умеет колонка».",
   "api": "^2",
@@ -18,7 +18,19 @@
   "permissions": [],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -57,6 +69,401 @@
           "clear my shopping list",
           "delete the shopping list",
           "we bought everything"
+        ]
+      }
+    },
+    "de": {
+      "title": "Einkaufsliste",
+      "description": "Deine eigene Einkaufsliste per Stimme: „setz Milch auf die Einkaufsliste“, „was steht auf der Einkaufsliste“, „streich Brot von der Einkaufsliste“, „leere die Einkaufsliste“. Ein Widget auf dem Tisch ergänzt und streicht. Die Liste liegt in DuoWave, Yandex sieht sie nicht. Die App ist anfangs aus. Ist sie an, hört sie die Sätze zur Einkaufsliste statt Yandex. Um die Liste von Yandex zu behalten, schalte die App aus oder wähle „Yandex“ in der Zeile „Kontodienste“: Einstellungen → Geräte → der Lautsprecher → Was der Lautsprecher kann.",
+      "cards": {
+        "list": "Einkaufsliste"
+      },
+      "intents": {
+        "addSay": [
+          "setz {item} auf die einkaufsliste",
+          "schreib {item} auf die einkaufsliste",
+          "füge {item} zur einkaufsliste hinzu",
+          "wir müssen {item} kaufen",
+          "ich muss {item} kaufen"
+        ],
+        "listSay": [
+          "was steht auf der einkaufsliste",
+          "lies die einkaufsliste vor",
+          "was muss ich kaufen",
+          "was müssen wir kaufen",
+          "was ist auf der einkaufsliste"
+        ],
+        "removeSay": [
+          "streich {item} von der einkaufsliste",
+          "lösch {item} von der einkaufsliste",
+          "nimm {item} von der einkaufsliste",
+          "entferne {item} von der einkaufsliste"
+        ],
+        "clearSay": [
+          "leere die einkaufsliste",
+          "lösch die einkaufsliste",
+          "wir haben alles gekauft"
+        ]
+      }
+    },
+    "es": {
+      "title": "Lista de la compra",
+      "description": "Tu propia lista de la compra por voz: «añade leche a la lista de la compra», «qué hay en la lista de la compra», «tacha pan de la lista de la compra», «vacía la lista de la compra». Un widget en el escritorio permite añadir y tachar. La lista se guarda en DuoWave, Yandex no la ve. La app viene apagada. Cuando se enciende, oye las frases de la lista en lugar de Yandex. Para quedarte con la lista de Yandex, apaga la app o elige «Yandex» en la fila «Servicios de la cuenta»: Ajustes → Dispositivos → el altavoz → Qué sabe hacer el altavoz.",
+      "cards": {
+        "list": "Lista de la compra"
+      },
+      "intents": {
+        "addSay": [
+          "añade {item} a la lista de la compra",
+          "apunta {item} en la lista de la compra",
+          "pon {item} en la lista de la compra",
+          "hay que comprar {item}",
+          "tengo que comprar {item}"
+        ],
+        "listSay": [
+          "qué hay en la lista de la compra",
+          "lee la lista de la compra",
+          "qué tengo que comprar",
+          "qué hay que comprar",
+          "qué tenemos que comprar"
+        ],
+        "removeSay": [
+          "quita {item} de la lista de la compra",
+          "tacha {item} de la lista de la compra",
+          "borra {item} de la lista de la compra",
+          "elimina {item} de la lista de la compra"
+        ],
+        "clearSay": [
+          "vacía la lista de la compra",
+          "borra la lista de la compra",
+          "ya compramos todo"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Liste de courses",
+      "description": "Ta propre liste de courses à la voix : « ajoute du lait à la liste de courses », « qu’y a-t-il sur la liste de courses », « raye le pain de la liste de courses », « vide la liste de courses ». Un widget sur le bureau permet d’ajouter et de rayer. La liste est gardée dans DuoWave, Yandex ne la voit pas. L’app est éteinte au départ. Une fois allumée, elle entend les phrases de la liste à la place de Yandex. Pour garder la liste de Yandex, éteins l’app ou choisis « Yandex » dans la ligne « Services du compte » : Réglages → Appareils → l’enceinte → Ce que sait faire l’enceinte.",
+      "cards": {
+        "list": "Liste de courses"
+      },
+      "intents": {
+        "addSay": [
+          "ajoute {item} à la liste de courses",
+          "mets {item} sur la liste de courses",
+          "note {item} sur la liste de courses",
+          "il faut acheter {item}",
+          "je dois acheter {item}"
+        ],
+        "listSay": [
+          "qu'est-ce qu'il y a sur la liste de courses",
+          "lis la liste de courses",
+          "qu'est-ce que je dois acheter",
+          "qu'est-ce qu'il faut acheter",
+          "c'est quoi la liste de courses"
+        ],
+        "removeSay": [
+          "enlève {item} de la liste de courses",
+          "raye {item} de la liste de courses",
+          "supprime {item} de la liste de courses",
+          "retire {item} de la liste de courses"
+        ],
+        "clearSay": [
+          "vide la liste de courses",
+          "efface la liste de courses",
+          "on a tout acheté"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Lista de compras",
+      "description": "Sua própria lista de compras por voz: «adiciona leite à lista de compras», «o que tem na lista de compras», «risca pão da lista de compras», «limpa a lista de compras». Um widget na mesa permite adicionar e riscar. A lista fica no DuoWave, a Yandex não a vê. O app vem desligado. Quando ligado, ele ouve as frases da lista em vez da Yandex. Para manter a lista da Yandex, desligue o app ou escolha «Yandex» na linha «Serviços da conta»: Configurações → Dispositivos → a coluna → O que a coluna sabe fazer.",
+      "cards": {
+        "list": "Lista de compras"
+      },
+      "intents": {
+        "addSay": [
+          "adiciona {item} à lista de compras",
+          "coloca {item} na lista de compras",
+          "põe {item} na lista de compras",
+          "preciso comprar {item}",
+          "temos que comprar {item}"
+        ],
+        "listSay": [
+          "o que tem na lista de compras",
+          "lê a lista de compras",
+          "o que eu preciso comprar",
+          "o que temos que comprar",
+          "qual é a lista de compras"
+        ],
+        "removeSay": [
+          "tira {item} da lista de compras",
+          "risca {item} da lista de compras",
+          "apaga {item} da lista de compras",
+          "remove {item} da lista de compras"
+        ],
+        "clearSay": [
+          "limpa a lista de compras",
+          "apaga a lista de compras",
+          "compramos tudo"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Список покупок",
+      "description": "Свій список покупок голосом: «додай молоко до списку покупок», «що в списку покупок», «викресли хліб зі списку покупок», «очисти список покупок». На столі є віджет, де список поповнюють і викреслюють. Список зберігається в DuoWave, Яндекс його не бачить. Застосунок приходить вимкненим. Коли його вмикають, фрази про список покупок чує він, а не Яндекс. Щоб лишити список Яндекса, вимкніть застосунок або виберіть «Яндекс» у рядку «Сервіси акаунта»: «Налаштування» → «Пристрої» → колонка → «Що вміє колонка».",
+      "cards": {
+        "list": "Список покупок"
+      },
+      "intents": {
+        "addSay": [
+          "додай {item} до списку покупок",
+          "запиши {item} до списку покупок",
+          "додай до списку покупок {item}",
+          "треба купити {item}",
+          "потрібно купити {item}"
+        ],
+        "listSay": [
+          "що в списку покупок",
+          "який список покупок",
+          "що купити",
+          "що треба купити",
+          "прочитай список покупок"
+        ],
+        "removeSay": [
+          "видали {item} зі списку покупок",
+          "викресли {item} зі списку покупок",
+          "прибери {item} зі списку покупок",
+          "викресли зі списку покупок {item}"
+        ],
+        "clearSay": [
+          "очисти список покупок",
+          "видали список покупок",
+          "все купили"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Alışveriş listesi",
+      "description": "Sesle kendi alışveriş listen: “alışveriş listesine süt ekle”, “alışveriş listesinde ne var”, “ekmeği alışveriş listesinden sil”, “alışveriş listesini temizle”. Masadaki widget ile listeye eklenir ve silinir. Liste DuoWave’de tutulur, Yandex görmez. Uygulama kapalı gelir. Açıldığında alışveriş listesi cümlelerini Yandex yerine o duyar. Yandex’in listesini korumak için uygulamayı kapat ya da “Hesap hizmetleri” satırında “Yandex”i seç: Ayarlar → Cihazlar → hoparlör → Hoparlör neler yapabilir.",
+      "cards": {
+        "list": "Alışveriş listesi"
+      },
+      "intents": {
+        "addSay": [
+          "alışveriş listesine {item} ekle",
+          "{item} alışveriş listesine ekle",
+          "alışveriş listesine {item} yaz",
+          "{item} almamız lazım",
+          "{item} almam lazım"
+        ],
+        "listSay": [
+          "alışveriş listesinde ne var",
+          "alışveriş listesini oku",
+          "ne almam lazım",
+          "ne almamız lazım",
+          "alışveriş listesi ne"
+        ],
+        "removeSay": [
+          "alışveriş listesinden {item} sil",
+          "{item} alışveriş listesinden sil",
+          "alışveriş listesinden {item} çıkar",
+          "{item} alışveriş listesinden çıkar"
+        ],
+        "clearSay": [
+          "alışveriş listesini temizle",
+          "alışveriş listesini sil",
+          "her şeyi aldık"
+        ]
+      }
+    },
+    "bn": {
+      "title": "কেনাকাটার তালিকা",
+      "description": "কণ্ঠে নিজের কেনাকাটার তালিকা: “কেনাকাটার তালিকায় দুধ যোগ করো”, “কেনাকাটার তালিকায় কী আছে”, “কেনাকাটার তালিকা থেকে রুটি কাটো”, “কেনাকাটার তালিকা খালি করো”। ডেস্কের উইজেটে তালিকায় যোগ ও কাটা যায়। তালিকা DuoWave-এ থাকে, Yandex দেখে না। অ্যাপটি বন্ধ অবস্থায় আসে। চালু করলে কেনাকাটার তালিকার কথা Yandex নয়, এটি শোনে। Yandex-এর তালিকা রাখতে অ্যাপ বন্ধ করুন বা “অ্যাকাউন্ট পরিষেবা” সারিতে “Yandex” বেছে নিন: সেটিংস → ডিভাইস → স্পিকার → স্পিকার কী পারে।",
+      "cards": {
+        "list": "কেনাকাটার তালিকা"
+      },
+      "intents": {
+        "addSay": [
+          "কেনাকাটার তালিকায় {item} যোগ করো",
+          "{item} কেনাকাটার তালিকায় লেখো",
+          "{item} কিনতে হবে",
+          "আমাদের {item} কিনতে হবে"
+        ],
+        "listSay": [
+          "কেনাকাটার তালিকায় কী আছে",
+          "কেনাকাটার তালিকা পড়ো",
+          "কী কিনতে হবে",
+          "আমাদের কী কিনতে হবে"
+        ],
+        "removeSay": [
+          "কেনাকাটার তালিকা থেকে {item} কাটো",
+          "কেনাকাটার তালিকা থেকে {item} মুছে দাও",
+          "{item} কেনাকাটার তালিকা থেকে সরাও"
+        ],
+        "clearSay": [
+          "কেনাকাটার তালিকা খালি করো",
+          "কেনাকাটার তালিকা মুছে দাও",
+          "সব কেনা হয়ে গেছে"
+        ]
+      }
+    },
+    "hi": {
+      "title": "ख़रीदारी की सूची",
+      "description": "आवाज़ से अपनी ख़रीदारी की सूची: “ख़रीदारी की सूची में दूध जोड़ो”, “ख़रीदारी की सूची में क्या है”, “ख़रीदारी की सूची से ब्रेड हटाओ”, “ख़रीदारी की सूची साफ़ करो”। डेस्क के विजेट से सूची में जोड़ा और काटा जाता है। सूची DuoWave में रहती है, Yandex उसे नहीं देखता। ऐप बंद आता है। चालू करने पर ख़रीदारी की सूची वाले वाक्य Yandex नहीं, यह सुनता है। Yandex की सूची रखनी हो तो ऐप बंद करें या “खाता सेवाएँ” पंक्ति में “Yandex” चुनें: सेटिंग्स → डिवाइस → स्पीकर → स्पीकर क्या कर सकता है।",
+      "cards": {
+        "list": "ख़रीदारी की सूची"
+      },
+      "intents": {
+        "addSay": [
+          "ख़रीदारी की सूची में {item} जोड़ो",
+          "{item} ख़रीदारी की सूची में डालो",
+          "{item} ख़रीदना है",
+          "हमें {item} ख़रीदना है",
+          "शॉपिंग लिस्ट में {item} जोड़ो"
+        ],
+        "listSay": [
+          "ख़रीदारी की सूची में क्या है",
+          "ख़रीदारी की सूची पढ़ो",
+          "क्या ख़रीदना है",
+          "शॉपिंग लिस्ट में क्या है"
+        ],
+        "removeSay": [
+          "ख़रीदारी की सूची से {item} हटाओ",
+          "{item} ख़रीदारी की सूची से काटो",
+          "शॉपिंग लिस्ट से {item} हटाओ"
+        ],
+        "clearSay": [
+          "ख़रीदारी की सूची साफ़ करो",
+          "शॉपिंग लिस्ट साफ़ करो",
+          "सब ख़रीद लिया"
+        ]
+      }
+    },
+    "id": {
+      "title": "Daftar belanja",
+      "description": "Daftar belanjamu sendiri dengan suara: “tambahkan susu ke daftar belanja”, “apa isi daftar belanja”, “coret roti dari daftar belanja”, “kosongkan daftar belanja”. Widget di meja bisa menambah dan mencoret. Daftar disimpan di DuoWave, Yandex tidak melihatnya. Aplikasi datang dalam keadaan mati. Setelah dinyalakan, kalimat soal daftar belanja didengar aplikasi ini, bukan Yandex. Untuk tetap memakai daftar Yandex, matikan aplikasi atau pilih “Yandex” di baris “Layanan akun”: Pengaturan → Perangkat → speaker → Kemampuan speaker.",
+      "cards": {
+        "list": "Daftar belanja"
+      },
+      "intents": {
+        "addSay": [
+          "tambahkan {item} ke daftar belanja",
+          "masukkan {item} ke daftar belanja",
+          "catat {item} di daftar belanja",
+          "kita perlu beli {item}",
+          "aku perlu beli {item}"
+        ],
+        "listSay": [
+          "apa isi daftar belanja",
+          "bacakan daftar belanja",
+          "apa yang perlu dibeli",
+          "kita perlu beli apa",
+          "daftar belanjanya apa"
+        ],
+        "removeSay": [
+          "hapus {item} dari daftar belanja",
+          "coret {item} dari daftar belanja",
+          "keluarkan {item} dari daftar belanja"
+        ],
+        "clearSay": [
+          "kosongkan daftar belanja",
+          "hapus daftar belanja",
+          "semua sudah dibeli"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Listahan ng bibilhin",
+      "description": "Sariling listahan ng bibilhin gamit ang boses: “idagdag ang gatas sa listahan ng bibilhin”, “ano ang nasa listahan ng bibilhin”, “burahin ang tinapay sa listahan ng bibilhin”, “linisin ang listahan ng bibilhin”. May widget sa desk para magdagdag at mag-ekis. Nasa DuoWave ang listahan, hindi ito nakikita ng Yandex. Naka-off ang app sa simula. Kapag binuksan, ito na ang nakikinig sa mga pangungusap tungkol sa listahan, hindi ang Yandex. Para manatili ang listahan ng Yandex, i-off ang app o piliin ang “Yandex” sa hanay na “Mga serbisyo ng account”: Settings → Mga Device → ang speaker → Ano ang kaya ng speaker.",
+      "cards": {
+        "list": "Listahan ng bibilhin"
+      },
+      "intents": {
+        "addSay": [
+          "idagdag ang {item} sa listahan ng bibilhin",
+          "isulat ang {item} sa listahan ng bibilhin",
+          "kailangan nating bumili ng {item}",
+          "kailangan kong bumili ng {item}"
+        ],
+        "listSay": [
+          "ano ang nasa listahan ng bibilhin",
+          "basahin ang listahan ng bibilhin",
+          "ano ang kailangan kong bilhin",
+          "ano ang kailangan nating bilhin"
+        ],
+        "removeSay": [
+          "alisin ang {item} sa listahan ng bibilhin",
+          "burahin ang {item} sa listahan ng bibilhin",
+          "ekisan ang {item} sa listahan ng bibilhin"
+        ],
+        "clearSay": [
+          "linisin ang listahan ng bibilhin",
+          "burahin ang listahan ng bibilhin",
+          "nabili na namin lahat"
+        ]
+      }
+    },
+    "ur": {
+      "title": "خریداری کی فہرست",
+      "description": "آواز سے اپنی خریداری کی فہرست: “خریداری کی فہرست میں دودھ شامل کرو”، “خریداری کی فہرست میں کیا ہے”، “خریداری کی فہرست سے روٹی ہٹاؤ”، “خریداری کی فہرست صاف کرو”۔ ڈیسک کے ویجیٹ سے فہرست میں شامل اور کاٹا جاتا ہے۔ فہرست DuoWave میں رہتی ہے، Yandex اسے نہیں دیکھتا۔ ایپ بند آتی ہے۔ چالو کرنے پر خریداری کی فہرست والے جملے Yandex نہیں، یہ سنتی ہے۔ Yandex کی فہرست رکھنی ہو تو ایپ بند کریں یا “اکاؤنٹ خدمات” والی قطار میں “Yandex” چنیں: ترتیبات → آلات → اسپیکر → اسپیکر کیا کر سکتا ہے۔",
+      "cards": {
+        "list": "خریداری کی فہرست"
+      },
+      "intents": {
+        "addSay": [
+          "خریداری کی فہرست میں {item} شامل کرو",
+          "{item} خریداری کی فہرست میں ڈالو",
+          "{item} خریدنا ہے",
+          "ہمیں {item} خریدنا ہے"
+        ],
+        "listSay": [
+          "خریداری کی فہرست میں کیا ہے",
+          "خریداری کی فہرست پڑھو",
+          "کیا خریدنا ہے",
+          "ہمیں کیا خریدنا ہے"
+        ],
+        "removeSay": [
+          "خریداری کی فہرست سے {item} ہٹاؤ",
+          "{item} خریداری کی فہرست سے کاٹو",
+          "خریداری کی فہرست سے {item} نکالو"
+        ],
+        "clearSay": [
+          "خریداری کی فہرست صاف کرو",
+          "خریداری کی فہرست مٹا دو",
+          "سب خرید لیا"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Danh sách mua sắm",
+      "description": "Danh sách mua sắm của riêng bạn bằng giọng nói: “thêm sữa vào danh sách mua sắm”, “danh sách mua sắm có gì”, “gạch bánh mì khỏi danh sách mua sắm”, “xóa hết danh sách mua sắm”. Widget trên bàn giúp thêm và gạch bỏ. Danh sách nằm trong DuoWave, Yandex không thấy. Ứng dụng ban đầu tắt. Khi bật, nó nghe các câu về danh sách mua sắm thay cho Yandex. Muốn giữ danh sách của Yandex, hãy tắt ứng dụng hoặc chọn “Yandex” ở dòng “Dịch vụ tài khoản”: Cài đặt → Thiết bị → loa → Loa làm được gì.",
+      "cards": {
+        "list": "Danh sách mua sắm"
+      },
+      "intents": {
+        "addSay": [
+          "thêm {item} vào danh sách mua sắm",
+          "ghi {item} vào danh sách mua sắm",
+          "cần mua {item}",
+          "tôi cần mua {item}",
+          "nhà mình cần mua {item}"
+        ],
+        "listSay": [
+          "danh sách mua sắm có gì",
+          "đọc danh sách mua sắm",
+          "cần mua gì",
+          "tôi cần mua gì",
+          "trong danh sách mua sắm có gì"
+        ],
+        "removeSay": [
+          "xóa {item} khỏi danh sách mua sắm",
+          "gạch {item} khỏi danh sách mua sắm",
+          "bỏ {item} khỏi danh sách mua sắm"
+        ],
+        "clearSay": [
+          "xóa hết danh sách mua sắm",
+          "làm trống danh sách mua sắm",
+          "đã mua hết rồi"
         ]
       }
     }

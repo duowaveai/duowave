@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-7334b3fd20b1",
-  "version": "2.0.4",
+  "version": "2.1.0",
   "title": "Умный дом",
   "description": "Свет и устройства Home Assistant голосом: «включи свет на кухне», «выключи свет». В разговоре модель может узнать, что включено дома. Подключение к Home Assistant и его ключ настраивают в «Настройки» → «Подключения» → «Home Assistant». Приложение ключа не видит. Это встроенное приложение. Если его выключить, умным домом управляет встроенный навык DuoWave.",
   "api": "^2",
@@ -20,7 +20,19 @@
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -44,6 +56,200 @@
           "switch off the light {place}",
           "lights on",
           "lights off"
+        ]
+      }
+    },
+    "de": {
+      "title": "Smart Home",
+      "description": "Licht und Geräte von Home Assistant per Stimme: „mach das Licht in der Küche an“, „mach das Licht aus“. Im Gespräch kann das Modell erfahren, was zu Hause an ist. Die Verbindung zu Home Assistant und ihr Schlüssel werden unter Einstellungen → Verbindungen → Home Assistant eingerichtet. Die App sieht den Schlüssel nicht. Eine eingebaute App: Ist sie aus, steuert der eingebaute Skill von DuoWave das Smart Home.",
+      "intents": {
+        "light": [
+          "mach das licht an",
+          "mach das licht {place} an",
+          "schalte das licht ein",
+          "schalte das licht {place} ein",
+          "mach das licht aus",
+          "mach das licht {place} aus",
+          "schalte das licht aus",
+          "schalte das licht {place} aus",
+          "licht an",
+          "licht aus"
+        ]
+      }
+    },
+    "es": {
+      "title": "Casa inteligente",
+      "description": "Luces y dispositivos de Home Assistant por voz: «enciende la luz de la cocina», «apaga la luz». En una conversación el modelo puede saber qué está encendido en casa. La conexión con Home Assistant y su clave se configuran en Ajustes → Conexiones → Home Assistant. La app no ve la clave. Es una app integrada: si está apagada, la casa la maneja la habilidad integrada de DuoWave.",
+      "intents": {
+        "light": [
+          "enciende la luz",
+          "enciende las luces",
+          "enciende la luz {place}",
+          "enciende las luces {place}",
+          "prende la luz {place}",
+          "apaga la luz",
+          "apaga las luces",
+          "apaga la luz {place}",
+          "apaga las luces {place}"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Maison connectée",
+      "description": "Lumières et appareils Home Assistant à la voix : « allume la lumière de la cuisine », « éteins la lumière ». Dans une conversation, le modèle peut savoir ce qui est allumé à la maison. La connexion à Home Assistant et sa clé se règlent dans Réglages → Connexions → Home Assistant. L’app ne voit pas la clé. C’est une app intégrée : éteinte, c’est la compétence intégrée de DuoWave qui pilote la maison.",
+      "intents": {
+        "light": [
+          "allume la lumière",
+          "allume les lumières",
+          "allume la lumière {place}",
+          "allume les lumières {place}",
+          "éteins la lumière",
+          "éteins les lumières",
+          "éteins la lumière {place}",
+          "éteins les lumières {place}"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Casa inteligente",
+      "description": "Luzes e aparelhos do Home Assistant por voz: «acende a luz da cozinha», «apaga a luz». Numa conversa, o modelo pode saber o que está ligado em casa. A conexão com o Home Assistant e a sua chave ficam em Configurações → Conexões → Home Assistant. O app não vê a chave. É um app integrado: quando está desligado, a casa é controlada pela habilidade integrada do DuoWave.",
+      "intents": {
+        "light": [
+          "acende a luz",
+          "acende as luzes",
+          "acende a luz {place}",
+          "liga a luz",
+          "liga a luz {place}",
+          "apaga a luz",
+          "apaga as luzes",
+          "apaga a luz {place}",
+          "desliga a luz",
+          "desliga a luz {place}"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Розумний дім",
+      "description": "Світло й пристрої Home Assistant голосом: «увімкни світло на кухні», «вимкни світло». У розмові модель може дізнатися, що ввімкнено вдома. Підключення до Home Assistant і його ключ налаштовують у «Налаштування» → «Підключення» → «Home Assistant». Застосунок ключа не бачить. Це вбудований застосунок. Якщо його вимкнути, розумним домом керує вбудована навичка DuoWave.",
+      "intents": {
+        "light": [
+          "увімкни світло",
+          "увімкни світло {place}",
+          "вимкни світло",
+          "вимкни світло {place}",
+          "загаси світло",
+          "загаси світло {place}",
+          "запали світло {place}"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Akıllı ev",
+      "description": "Home Assistant ışıkları ve cihazları sesle: “mutfağın ışığını aç”, “ışığı kapat”. Konuşmada model evde neyin açık olduğunu öğrenebilir. Home Assistant bağlantısı ve anahtarı Ayarlar → Bağlantılar → Home Assistant’ta ayarlanır. Uygulama anahtarı görmez. Yerleşik bir uygulamadır: kapalıyken akıllı evi DuoWave’in yerleşik becerisi yönetir.",
+      "intents": {
+        "light": [
+          "ışığı aç",
+          "ışıkları aç",
+          "{place} ışığı aç",
+          "{place} ışıklarını aç",
+          "ışığı kapat",
+          "ışıkları kapat",
+          "{place} ışığı kapat",
+          "{place} ışıklarını kapat"
+        ]
+      }
+    },
+    "bn": {
+      "title": "স্মার্ট হোম",
+      "description": "কণ্ঠে Home Assistant-এর আলো আর যন্ত্র: “রান্নাঘরের আলো জ্বালাও”, “আলো নেভাও”। কথোপকথনে মডেল জানতে পারে বাড়িতে কী চালু আছে। Home Assistant-এর সংযোগ আর তার চাবি সেট করা হয় সেটিংস → সংযোগ → Home Assistant-এ। অ্যাপ চাবিটা দেখে না। এটি বিল্ট-ইন অ্যাপ: বন্ধ থাকলে স্মার্ট হোম চালায় DuoWave-এর বিল্ট-ইন স্কিল।",
+      "intents": {
+        "light": [
+          "আলো জ্বালাও",
+          "লাইট জ্বালাও",
+          "{place} আলো জ্বালাও",
+          "{place} লাইট চালু করো",
+          "আলো নেভাও",
+          "লাইট বন্ধ করো",
+          "{place} আলো নেভাও",
+          "{place} লাইট বন্ধ করো"
+        ]
+      }
+    },
+    "hi": {
+      "title": "स्मार्ट होम",
+      "description": "आवाज़ से Home Assistant की बत्तियाँ और उपकरण: “रसोई की बत्ती जलाओ”, “बत्ती बंद करो”। बातचीत में मॉडल जान सकता है कि घर में क्या चालू है। Home Assistant का कनेक्शन और उसकी कुंजी सेटिंग्स → कनेक्शन → Home Assistant में सेट होते हैं। ऐप कुंजी नहीं देखता। यह बिल्ट-इन ऐप है: बंद होने पर स्मार्ट होम DuoWave की बिल्ट-इन स्किल चलाती है।",
+      "intents": {
+        "light": [
+          "बत्ती जलाओ",
+          "लाइट चालू करो",
+          "{place} की बत्ती जलाओ",
+          "{place} की लाइट चालू करो",
+          "बत्ती बुझाओ",
+          "लाइट बंद करो",
+          "{place} की बत्ती बुझाओ",
+          "{place} की लाइट बंद करो"
+        ]
+      }
+    },
+    "id": {
+      "title": "Rumah pintar",
+      "description": "Lampu dan perangkat Home Assistant dengan suara: “nyalakan lampu dapur”, “matikan lampu”. Dalam percakapan, model bisa tahu apa yang menyala di rumah. Koneksi ke Home Assistant dan kuncinya diatur di Pengaturan → Koneksi → Home Assistant. Aplikasi tidak melihat kuncinya. Ini aplikasi bawaan: saat dimatikan, rumah pintar dikendalikan keterampilan bawaan DuoWave.",
+      "intents": {
+        "light": [
+          "nyalakan lampu",
+          "nyalakan lampu {place}",
+          "hidupkan lampu {place}",
+          "matikan lampu",
+          "matikan lampu {place}",
+          "padamkan lampu {place}",
+          "lampu nyala",
+          "lampu mati"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Smart home",
+      "description": "Mga ilaw at device ng Home Assistant gamit ang boses: “buksan ang ilaw sa kusina”, “patayin ang ilaw”. Sa usapan, malalaman ng model kung ano ang bukas sa bahay. Ang koneksyon sa Home Assistant at ang susi nito ay itinatakda sa Settings → Mga Koneksyon → Home Assistant. Hindi nakikita ng app ang susi. Built-in na app ito: kapag naka-off, ang built-in na skill ng DuoWave ang nagpapatakbo ng smart home.",
+      "intents": {
+        "light": [
+          "buksan ang ilaw",
+          "buksan ang ilaw {place}",
+          "i-on ang ilaw",
+          "i-on ang ilaw {place}",
+          "patayin ang ilaw",
+          "patayin ang ilaw {place}",
+          "i-off ang ilaw",
+          "i-off ang ilaw {place}"
+        ]
+      }
+    },
+    "ur": {
+      "title": "اسمارٹ ہوم",
+      "description": "آواز سے Home Assistant کی بتیاں اور آلات: “باورچی خانے کی بتی جلاؤ”، “بتی بند کرو”۔ بات چیت میں ماڈل جان سکتا ہے کہ گھر میں کیا چل رہا ہے۔ Home Assistant کا کنکشن اور اس کی کلید ترتیبات → کنکشن → Home Assistant میں سیٹ ہوتے ہیں۔ ایپ کلید نہیں دیکھتی۔ یہ بلٹ اِن ایپ ہے: بند ہو تو اسمارٹ ہوم DuoWave کی بلٹ اِن اسکل چلاتی ہے۔",
+      "intents": {
+        "light": [
+          "بتی جلاؤ",
+          "لائٹ آن کرو",
+          "{place} کی بتی جلاؤ",
+          "{place} کی لائٹ آن کرو",
+          "بتی بجھاؤ",
+          "لائٹ بند کرو",
+          "{place} کی بتی بجھاؤ",
+          "{place} کی لائٹ بند کرو"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Nhà thông minh",
+      "description": "Đèn và thiết bị Home Assistant bằng giọng nói: “bật đèn nhà bếp”, “tắt đèn”. Trong cuộc trò chuyện, mô hình có thể biết những gì đang bật trong nhà. Kết nối với Home Assistant và khóa của nó được đặt trong Cài đặt → Kết nối → Home Assistant. Ứng dụng không thấy khóa. Đây là ứng dụng có sẵn: khi tắt, kỹ năng có sẵn của DuoWave điều khiển nhà thông minh.",
+      "intents": {
+        "light": [
+          "bật đèn",
+          "bật đèn {place}",
+          "mở đèn",
+          "mở đèn {place}",
+          "tắt đèn",
+          "tắt đèn {place}"
         ]
       }
     }

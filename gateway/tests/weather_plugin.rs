@@ -228,7 +228,9 @@ async fn say(plugin: &Arc<dyn PluginInstance>, when: &str) -> String {
 
 async fn tool(plugin: &Arc<dyn PluginInstance>, input: Value) -> String {
     let answer = plugin.call("weatherNow", input.clone(), CallKind::Tool).await;
-    answer.unwrap_or_else(|error| panic!("{input}: {error}")).as_str().unwrap().to_string()
+    let answer = answer.unwrap_or_else(|error| panic!("{input}: {error}"));
+    // A failure comes as `{ok: false, error, text}`, the same in every language (for «Утреннее шоу»).
+    answer.get("text").unwrap_or(&answer).as_str().unwrap().to_string()
 }
 
 fn near(at: Option<(f64, f64)>, latitude: f64, longitude: f64) -> bool {
@@ -269,8 +271,9 @@ async fn finds_a_city_named_in_its_case_by_its_dictionary_form_and_the_likeliest
         ("под москвой", "Москва:", 55.752, 37.618),
         ("завтра в казани", "Казань, завтра:", 55.789, 49.122),
         ("в казани на неделю", "Казань, неделя:", 55.789, 49.122),
-        ("в выходные в твери", "Тверь:", 56.858, 35.901),
-        ("в эту субботу в сочи", "Сочи:", 43.599, 39.726),
+        // Since 2.2.0 the weekend and weekdays are understood, and the answer names them.
+        ("в выходные в твери", "Тверь, выходные:", 56.858, 35.901),
+        ("в эту субботу в сочи", "Сочи, суббота:", 43.599, 39.726),
     ];
     for &(when, starts, latitude, longitude) in cases {
         let before = host.queries().len();

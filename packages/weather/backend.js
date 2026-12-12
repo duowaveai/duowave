@@ -16,11 +16,12 @@ function left(until) {
 }
 
 // Texts for people, in the home's language (host.i18n.locale, read on every call): answers, the card, the sky.
+// `d0`…`d6` are weekdays from Sunday; `ms`, `kmh`, `mph` the wind's unit words.
 const T = {
   ru: {
     noPlace: "Место для погоды не задано. Задайте его в «Настройки» → «Подключения» → «Погода».",
     notFound: "Не нашла такое место: {place}.",
-    wind: "ветер {n} м/с",
+    wind: "ветер {n} {unit}",
     tomorrow: "завтра",
     d0: "воскресенье", d1: "понедельник", d2: "вторник", d3: "среда", d4: "четверг", d5: "пятница", d6: "суббота",
     c0: "ясно", c1: "преимущественно ясно", c2: "переменная облачность", c3: "пасмурно", c45: "туман", c51: "морось",
@@ -40,15 +41,16 @@ const T = {
     weekSaid: "{place}, неделя: {days}.",
     weekendSaid: "{place}, выходные: {days}.",
     nowPart: "сейчас {temperature}, {sky}{wind}",
-    windPart: ", ветер {n} м/с",
+    windPart: ", ветер {n} {unit}",
     todayPart: "сегодня {day}",
     nowSaid: "{place}: {parts}.",
     dayAfter: "послезавтра",
+    ms: "м/с", kmh: "км/ч", mph: "миль/ч",
   },
   en: {
     noPlace: "No place is set for the weather. Set it in Settings → Connections → Weather.",
     notFound: "Couldn't find that place: {place}.",
-    wind: "wind {n} m/s",
+    wind: "wind {n} {unit}",
     tomorrow: "tomorrow",
     d0: "Sunday", d1: "Monday", d2: "Tuesday", d3: "Wednesday", d4: "Thursday", d5: "Friday", d6: "Saturday",
     c0: "clear", c1: "mostly clear", c2: "partly cloudy", c3: "overcast", c45: "fog", c51: "drizzle",
@@ -68,13 +70,368 @@ const T = {
     weekSaid: "{place}, this week: {days}.",
     weekendSaid: "{place}, the weekend: {days}.",
     nowPart: "now {temperature}, {sky}{wind}",
-    windPart: ", wind {n} m/s",
+    windPart: ", wind {n} {unit}",
     todayPart: "today {day}",
     nowSaid: "{place}: {parts}.",
     dayAfter: "the day after tomorrow",
+    ms: "m/s", kmh: "km/h", mph: "mph",
+  },
+  de: {
+    noPlace: "Für das Wetter ist kein Ort festgelegt. Lege ihn in den Einstellungen unter Verbindungen → Wetter fest.",
+    notFound: "Diesen Ort habe ich nicht gefunden: {place}.",
+    wind: "Wind {n} {unit}",
+    tomorrow: "morgen",
+    d0: "Sonntag", d1: "Montag", d2: "Dienstag", d3: "Mittwoch", d4: "Donnerstag", d5: "Freitag", d6: "Samstag",
+    c0: "klar", c1: "überwiegend klar", c2: "teils bewölkt", c3: "bedeckt", c45: "Nebel", c51: "Nieselregen",
+    c56: "gefrierender Nieselregen", c61: "leichter Regen", c63: "Regen", c65: "starker Regen", c66: "Eisregen",
+    c71: "leichter Schneefall", c73: "Schnee", c75: "starker Schneefall", c77: "Schneegriesel", c80: "Schauer",
+    c82: "starke Schauer", c85: "Schneeschauer", c95: "Gewitter", c96: "Gewitter mit Hagel", cNone: "keine Beschreibung",
+    late: "Open-Meteo hat nicht rechtzeitig geantwortet",
+    geocoderFailed: "Open-Meteo-Geocoder: Antwort {status}",
+    forecastFailed: "Open-Meteo: Antwort {status}",
+    here: "Hier",
+    noCity: "Ich weiß nicht, für welche Stadt ich das Wetter sagen soll.",
+    noPlaceTool: "Für das Wetter ist kein Ort festgelegt.",
+    day: "von {min} bis {max}, {sky}{rain}",
+    rain: ", Niederschlagswahrscheinlichkeit {n} %",
+    tomorrowSaid: "{place}, morgen: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, diese Woche: {days}.",
+    weekendSaid: "{place}, am Wochenende: {days}.",
+    nowPart: "jetzt {temperature}, {sky}{wind}",
+    windPart: ", Wind {n} {unit}",
+    todayPart: "heute {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "übermorgen",
+    ms: "m/s", kmh: "km/h", mph: "mph",
+  },
+  es: {
+    noPlace: "No hay ningún lugar para el tiempo. Elígelo en Ajustes → Conexiones → Tiempo.",
+    notFound: "No encontré ese lugar: {place}.",
+    wind: "viento {n} {unit}",
+    tomorrow: "mañana",
+    d0: "domingo", d1: "lunes", d2: "martes", d3: "miércoles", d4: "jueves", d5: "viernes", d6: "sábado",
+    c0: "despejado", c1: "mayormente despejado", c2: "parcialmente nuboso", c3: "cubierto", c45: "niebla",
+    c51: "llovizna", c56: "llovizna helada", c61: "lluvia débil", c63: "lluvia", c65: "lluvia fuerte",
+    c66: "lluvia helada", c71: "nieve débil", c73: "nieve", c75: "nieve fuerte", c77: "granos de nieve",
+    c80: "chubascos", c82: "chubascos fuertes", c85: "chubascos de nieve", c95: "tormenta", c96: "tormenta con granizo",
+    cNone: "sin descripción",
+    late: "Open-Meteo no respondió a tiempo",
+    geocoderFailed: "geocodificador de Open-Meteo: respuesta {status}",
+    forecastFailed: "Open-Meteo: respuesta {status}",
+    here: "Aquí",
+    noCity: "No sé de qué ciudad decirte el tiempo.",
+    noPlaceTool: "No hay ningún lugar para el tiempo.",
+    day: "de {min} a {max}, {sky}{rain}",
+    rain: ", probabilidad de precipitación {n} %",
+    tomorrowSaid: "{place}, mañana: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, esta semana: {days}.",
+    weekendSaid: "{place}, el fin de semana: {days}.",
+    nowPart: "ahora {temperature}, {sky}{wind}",
+    windPart: ", viento {n} {unit}",
+    todayPart: "hoy {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "pasado mañana",
+    ms: "m/s", kmh: "km/h", mph: "mph",
+  },
+  fr: {
+    noPlace: "Aucun lieu n'est choisi pour la météo. Choisissez-le dans Réglages → Connexions → Météo.",
+    notFound: "Je n'ai pas trouvé ce lieu : {place}.",
+    wind: "vent {n} {unit}",
+    tomorrow: "demain",
+    d0: "dimanche", d1: "lundi", d2: "mardi", d3: "mercredi", d4: "jeudi", d5: "vendredi", d6: "samedi",
+    c0: "ciel dégagé", c1: "ciel plutôt dégagé", c2: "partiellement nuageux", c3: "ciel couvert", c45: "brouillard",
+    c51: "bruine", c56: "bruine verglaçante", c61: "pluie faible", c63: "pluie", c65: "forte pluie",
+    c66: "pluie verglaçante", c71: "neige faible", c73: "neige", c75: "forte neige", c77: "neige en grains",
+    c80: "averses", c82: "fortes averses", c85: "averses de neige", c95: "orage", c96: "orage avec grêle",
+    cNone: "sans description",
+    late: "Open-Meteo n'a pas répondu à temps",
+    geocoderFailed: "géocodeur Open-Meteo : réponse {status}",
+    forecastFailed: "Open-Meteo : réponse {status}",
+    here: "Ici",
+    noCity: "Je ne sais pas pour quelle ville donner la météo.",
+    noPlaceTool: "Aucun lieu n'est choisi pour la météo.",
+    day: "de {min} à {max}, {sky}{rain}",
+    rain: ", risque de précipitations {n} %",
+    tomorrowSaid: "{place}, demain : {day}.",
+    daySaid: "{place}, {when} : {day}.",
+    weekSaid: "{place}, cette semaine : {days}.",
+    weekendSaid: "{place}, ce week-end : {days}.",
+    nowPart: "maintenant {temperature}, {sky}{wind}",
+    windPart: ", vent {n} {unit}",
+    todayPart: "aujourd'hui {day}",
+    nowSaid: "{place} : {parts}.",
+    dayAfter: "après-demain",
+    ms: "m/s", kmh: "km/h", mph: "mph",
+  },
+  pt: {
+    noPlace: "Não há um lugar definido para o tempo. Defina-o em Definições → Ligações → Tempo.",
+    notFound: "Não encontrei esse lugar: {place}.",
+    wind: "vento {n} {unit}",
+    tomorrow: "amanhã",
+    d0: "domingo", d1: "segunda-feira", d2: "terça-feira", d3: "quarta-feira", d4: "quinta-feira", d5: "sexta-feira",
+    d6: "sábado",
+    c0: "céu limpo", c1: "quase limpo", c2: "parcialmente nublado", c3: "nublado", c45: "nevoeiro", c51: "chuvisco",
+    c56: "chuvisco gelado", c61: "chuva fraca", c63: "chuva", c65: "chuva forte", c66: "chuva gelada",
+    c71: "neve fraca", c73: "neve", c75: "neve forte", c77: "grãos de neve", c80: "aguaceiros", c82: "aguaceiros fortes",
+    c85: "aguaceiros de neve", c95: "trovoada", c96: "trovoada com granizo", cNone: "sem descrição",
+    late: "O Open-Meteo não respondeu a tempo",
+    geocoderFailed: "geocodificador do Open-Meteo: resposta {status}",
+    forecastFailed: "Open-Meteo: resposta {status}",
+    here: "Aqui",
+    noCity: "Não sei de que cidade dizer o tempo.",
+    noPlaceTool: "Não há um lugar definido para o tempo.",
+    day: "de {min} a {max}, {sky}{rain}",
+    rain: ", probabilidade de precipitação {n}%",
+    tomorrowSaid: "{place}, amanhã: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, esta semana: {days}.",
+    weekendSaid: "{place}, fim de semana: {days}.",
+    nowPart: "agora {temperature}, {sky}{wind}",
+    windPart: ", vento {n} {unit}",
+    todayPart: "hoje {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "depois de amanhã",
+    ms: "m/s", kmh: "km/h", mph: "mph",
+  },
+  uk: {
+    noPlace: "Місце для погоди не задано. Задайте його в «Налаштування» → «Підключення» → «Погода».",
+    notFound: "Не знайшла такого місця: {place}.",
+    wind: "вітер {n} {unit}",
+    tomorrow: "завтра",
+    d0: "неділя", d1: "понеділок", d2: "вівторок", d3: "середа", d4: "четвер", d5: "п'ятниця", d6: "субота",
+    c0: "ясно", c1: "переважно ясно", c2: "мінлива хмарність", c3: "похмуро", c45: "туман", c51: "мряка",
+    c56: "крижана мряка", c61: "невеликий дощ", c63: "дощ", c65: "сильний дощ", c66: "крижаний дощ",
+    c71: "невеликий сніг", c73: "сніг", c75: "сильний сніг", c77: "снігова крупа", c80: "злива", c82: "сильна злива",
+    c85: "снігопад", c95: "гроза", c96: "гроза з градом", cNone: "погода без опису",
+    late: "Open-Meteo не відповів вчасно",
+    geocoderFailed: "геокодер Open-Meteo: відповідь {status}",
+    forecastFailed: "Open-Meteo: відповідь {status}",
+    here: "Тут",
+    noCity: "Не знаю, для якого міста дізнатися погоду.",
+    noPlaceTool: "Місце для погоди не задано.",
+    day: "від {min} до {max}, {sky}{rain}",
+    rain: ", ймовірність опадів {n}%",
+    tomorrowSaid: "{place}, завтра: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, тиждень: {days}.",
+    weekendSaid: "{place}, вихідні: {days}.",
+    nowPart: "зараз {temperature}, {sky}{wind}",
+    windPart: ", вітер {n} {unit}",
+    todayPart: "сьогодні {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "післязавтра",
+    ms: "м/с", kmh: "км/год", mph: "миль/год",
+  },
+  tr: {
+    noPlace: "Hava durumu için bir yer seçilmedi. Ayarlar → Bağlantılar → Hava durumu bölümünden seçin.",
+    notFound: "Bu yeri bulamadım: {place}.",
+    wind: "rüzgâr {n} {unit}",
+    tomorrow: "yarın",
+    d0: "pazar", d1: "pazartesi", d2: "salı", d3: "çarşamba", d4: "perşembe", d5: "cuma", d6: "cumartesi",
+    c0: "açık", c1: "çoğunlukla açık", c2: "parçalı bulutlu", c3: "kapalı", c45: "sis", c51: "çisenti",
+    c56: "donan çisenti", c61: "hafif yağmur", c63: "yağmur", c65: "kuvvetli yağmur", c66: "donan yağmur",
+    c71: "hafif kar", c73: "kar", c75: "yoğun kar", c77: "kar taneleri", c80: "sağanak", c82: "kuvvetli sağanak",
+    c85: "kar sağanağı", c95: "gök gürültülü fırtına", c96: "dolulu fırtına", cNone: "açıklama yok",
+    late: "Open-Meteo zamanında yanıt vermedi",
+    geocoderFailed: "Open-Meteo konum servisi: yanıt {status}",
+    forecastFailed: "Open-Meteo: yanıt {status}",
+    here: "Burası",
+    noCity: "Hangi şehrin hava durumuna bakacağımı bilmiyorum.",
+    noPlaceTool: "Hava durumu için bir yer seçilmedi.",
+    day: "{min} ile {max} arası, {sky}{rain}",
+    rain: ", yağış olasılığı %{n}",
+    tomorrowSaid: "{place}, yarın: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, bu hafta: {days}.",
+    weekendSaid: "{place}, hafta sonu: {days}.",
+    nowPart: "şu an {temperature}, {sky}{wind}",
+    windPart: ", rüzgâr {n} {unit}",
+    todayPart: "bugün {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "öbür gün",
+    ms: "m/sn", kmh: "km/sa", mph: "mil/sa",
+  },
+  bn: {
+    noPlace: "আবহাওয়ার জন্য কোনো জায়গা ঠিক করা নেই। সেটিংস → সংযোগ → আবহাওয়া থেকে ঠিক করুন।",
+    notFound: "এই জায়গাটা পেলাম না: {place}।",
+    wind: "বাতাস {n} {unit}",
+    tomorrow: "কাল",
+    d0: "রবিবার", d1: "সোমবার", d2: "মঙ্গলবার", d3: "বুধবার", d4: "বৃহস্পতিবার", d5: "শুক্রবার", d6: "শনিবার",
+    c0: "পরিষ্কার", c1: "প্রায় পরিষ্কার", c2: "আংশিক মেঘলা", c3: "মেঘলা", c45: "কুয়াশা", c51: "গুঁড়ি গুঁড়ি বৃষ্টি",
+    c56: "বরফ-গুঁড়ি বৃষ্টি", c61: "হালকা বৃষ্টি", c63: "বৃষ্টি", c65: "ভারী বৃষ্টি", c66: "বরফ-বৃষ্টি",
+    c71: "হালকা তুষার", c73: "তুষার", c75: "ভারী তুষার", c77: "তুষারকণা", c80: "দমকা বৃষ্টি", c82: "ভারী দমকা বৃষ্টি",
+    c85: "তুষারপাত", c95: "বজ্রঝড়", c96: "শিলাসহ বজ্রঝড়", cNone: "বর্ণনা নেই",
+    late: "Open-Meteo সময়মতো উত্তর দেয়নি",
+    geocoderFailed: "Open-Meteo জিওকোডার: উত্তর {status}",
+    forecastFailed: "Open-Meteo: উত্তর {status}",
+    here: "এখানে",
+    noCity: "কোন শহরের আবহাওয়া বলব, জানি না।",
+    noPlaceTool: "আবহাওয়ার জন্য কোনো জায়গা ঠিক করা নেই।",
+    day: "{min} থেকে {max}, {sky}{rain}",
+    rain: ", বৃষ্টির সম্ভাবনা {n}%",
+    tomorrowSaid: "{place}, কাল: {day}।",
+    daySaid: "{place}, {when}: {day}।",
+    weekSaid: "{place}, এই সপ্তাহ: {days}।",
+    weekendSaid: "{place}, সপ্তাহান্ত: {days}।",
+    nowPart: "এখন {temperature}, {sky}{wind}",
+    windPart: ", বাতাস {n} {unit}",
+    todayPart: "আজ {day}",
+    nowSaid: "{place}: {parts}।",
+    dayAfter: "পরশু",
+    ms: "মি/সে", kmh: "কিমি/ঘণ্টা", mph: "মাইল/ঘণ্টা",
+  },
+  hi: {
+    noPlace: "मौसम के लिए कोई जगह तय नहीं है। सेटिंग्स → कनेक्शन → मौसम में तय करें।",
+    notFound: "यह जगह नहीं मिली: {place}।",
+    wind: "हवा {n} {unit}",
+    tomorrow: "कल",
+    d0: "रविवार", d1: "सोमवार", d2: "मंगलवार", d3: "बुधवार", d4: "गुरुवार", d5: "शुक्रवार", d6: "शनिवार",
+    c0: "आसमान साफ़", c1: "ज़्यादातर साफ़", c2: "कुछ बादल", c3: "घने बादल", c45: "कोहरा", c51: "बूंदाबांदी",
+    c56: "बर्फ़ीली बूंदाबांदी", c61: "हल्की बारिश", c63: "बारिश", c65: "तेज़ बारिश", c66: "बर्फ़ीली बारिश",
+    c71: "हल्की बर्फ़बारी", c73: "बर्फ़बारी", c75: "भारी बर्फ़बारी", c77: "बर्फ़ के दाने", c80: "बौछारें",
+    c82: "तेज़ बौछारें", c85: "बर्फ़ की बौछारें", c95: "आंधी-तूफ़ान", c96: "ओलों के साथ तूफ़ान", cNone: "कोई विवरण नहीं",
+    late: "Open-Meteo ने समय पर जवाब नहीं दिया",
+    geocoderFailed: "Open-Meteo जियोकोडर: जवाब {status}",
+    forecastFailed: "Open-Meteo: जवाब {status}",
+    here: "यहाँ",
+    noCity: "पता नहीं किस शहर का मौसम बताऊँ।",
+    noPlaceTool: "मौसम के लिए कोई जगह तय नहीं है।",
+    day: "{min} से {max}, {sky}{rain}",
+    rain: ", बारिश की संभावना {n}%",
+    tomorrowSaid: "{place}, कल: {day}।",
+    daySaid: "{place}, {when}: {day}।",
+    weekSaid: "{place}, इस हफ़्ते: {days}।",
+    weekendSaid: "{place}, वीकेंड: {days}।",
+    nowPart: "अभी {temperature}, {sky}{wind}",
+    windPart: ", हवा {n} {unit}",
+    todayPart: "आज {day}",
+    nowSaid: "{place}: {parts}।",
+    dayAfter: "परसों",
+    ms: "मी/से", kmh: "किमी/घंटा", mph: "मील/घंटा",
+  },
+  id: {
+    noPlace: "Belum ada tempat untuk cuaca. Atur di Pengaturan → Koneksi → Cuaca.",
+    notFound: "Tempat itu tidak ketemu: {place}.",
+    wind: "angin {n} {unit}",
+    tomorrow: "besok",
+    d0: "Minggu", d1: "Senin", d2: "Selasa", d3: "Rabu", d4: "Kamis", d5: "Jumat", d6: "Sabtu",
+    c0: "cerah", c1: "sebagian besar cerah", c2: "berawan sebagian", c3: "mendung", c45: "kabut", c51: "gerimis",
+    c56: "gerimis beku", c61: "hujan ringan", c63: "hujan", c65: "hujan lebat", c66: "hujan beku", c71: "salju ringan",
+    c73: "salju", c75: "salju lebat", c77: "butiran salju", c80: "hujan lokal", c82: "hujan lokal lebat",
+    c85: "hujan salju", c95: "badai petir", c96: "badai petir disertai hujan es", cNone: "tanpa keterangan",
+    late: "Open-Meteo tidak menjawab tepat waktu",
+    geocoderFailed: "geocoder Open-Meteo: jawaban {status}",
+    forecastFailed: "Open-Meteo: jawaban {status}",
+    here: "Di sini",
+    noCity: "Saya tidak tahu cuaca kota mana yang harus dicek.",
+    noPlaceTool: "Belum ada tempat untuk cuaca.",
+    day: "dari {min} sampai {max}, {sky}{rain}",
+    rain: ", peluang hujan {n}%",
+    tomorrowSaid: "{place}, besok: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, minggu ini: {days}.",
+    weekendSaid: "{place}, akhir pekan: {days}.",
+    nowPart: "sekarang {temperature}, {sky}{wind}",
+    windPart: ", angin {n} {unit}",
+    todayPart: "hari ini {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "lusa",
+    ms: "m/d", kmh: "km/jam", mph: "mil/jam",
+  },
+  tl: {
+    noPlace: "Wala pang lugar para sa panahon. Itakda ito sa Settings → Connections → Weather.",
+    notFound: "Hindi ko mahanap ang lugar na iyan: {place}.",
+    wind: "hangin {n} {unit}",
+    tomorrow: "bukas",
+    d0: "Linggo", d1: "Lunes", d2: "Martes", d3: "Miyerkules", d4: "Huwebes", d5: "Biyernes", d6: "Sabado",
+    c0: "maaliwalas", c1: "halos maaliwalas", c2: "bahagyang maulap", c3: "makulimlim", c45: "hamog", c51: "ambon",
+    c56: "nagyeyelong ambon", c61: "mahinang ulan", c63: "ulan", c65: "malakas na ulan", c66: "nagyeyelong ulan",
+    c71: "mahinang niyebe", c73: "niyebe", c75: "makapal na niyebe", c77: "butil ng niyebe", c80: "pag-ulan",
+    c82: "malakas na pag-ulan", c85: "pag-ulan ng niyebe", c95: "bagyong may kulog", c96: "bagyong may kulog at yelo",
+    cNone: "walang paglalarawan",
+    late: "Hindi sumagot sa oras ang Open-Meteo",
+    geocoderFailed: "geocoder ng Open-Meteo: sagot {status}",
+    forecastFailed: "Open-Meteo: sagot {status}",
+    here: "Dito",
+    noCity: "Hindi ko alam kung saang lungsod titingnan ang panahon.",
+    noPlaceTool: "Wala pang lugar para sa panahon.",
+    day: "mula {min} hanggang {max}, {sky}{rain}",
+    rain: ", {n}% tsansa ng ulan",
+    tomorrowSaid: "{place}, bukas: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, ngayong linggo: {days}.",
+    weekendSaid: "{place}, sa weekend: {days}.",
+    nowPart: "ngayon {temperature}, {sky}{wind}",
+    windPart: ", hangin {n} {unit}",
+    todayPart: "ngayong araw {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "sa makalawa",
+    ms: "m/s", kmh: "km/h", mph: "mph",
+  },
+  ur: {
+    noPlace: "موسم کے لیے کوئی جگہ طے نہیں۔ سیٹنگز → کنکشنز → موسم میں طے کریں۔",
+    notFound: "یہ جگہ نہیں ملی: {place}۔",
+    wind: "ہوا {n} {unit}",
+    tomorrow: "کل",
+    d0: "اتوار", d1: "پیر", d2: "منگل", d3: "بدھ", d4: "جمعرات", d5: "جمعہ", d6: "ہفتہ",
+    c0: "صاف", c1: "زیادہ تر صاف", c2: "کچھ بادل", c3: "ابر آلود", c45: "دھند", c51: "بوندا باندی",
+    c56: "جمتی بوندا باندی", c61: "ہلکی بارش", c63: "بارش", c65: "تیز بارش", c66: "جمتی بارش", c71: "ہلکی برفباری",
+    c73: "برفباری", c75: "شدید برفباری", c77: "برف کے دانے", c80: "بوچھاڑ", c82: "تیز بوچھاڑ", c85: "برف کی بوچھاڑ",
+    c95: "گرج چمک کے ساتھ طوفان", c96: "اولوں کے ساتھ طوفان", cNone: "کوئی تفصیل نہیں",
+    late: "Open-Meteo نے وقت پر جواب نہیں دیا",
+    geocoderFailed: "Open-Meteo جیوکوڈر: جواب {status}",
+    forecastFailed: "Open-Meteo: جواب {status}",
+    here: "یہاں",
+    noCity: "معلوم نہیں کس شہر کا موسم بتاؤں۔",
+    noPlaceTool: "موسم کے لیے کوئی جگہ طے نہیں۔",
+    day: "{min} سے {max} تک، {sky}{rain}",
+    rain: "، بارش کا امکان {n}%",
+    tomorrowSaid: "{place}، کل: {day}۔",
+    daySaid: "{place}، {when}: {day}۔",
+    weekSaid: "{place}، اس ہفتے: {days}۔",
+    weekendSaid: "{place}، ویک اینڈ: {days}۔",
+    nowPart: "ابھی {temperature}، {sky}{wind}",
+    windPart: "، ہوا {n} {unit}",
+    todayPart: "آج {day}",
+    nowSaid: "{place}: {parts}۔",
+    dayAfter: "پرسوں",
+    ms: "میٹر/سیکنڈ", kmh: "کلومیٹر/گھنٹہ", mph: "میل/گھنٹہ",
+  },
+  vi: {
+    noPlace: "Chưa chọn nơi xem thời tiết. Hãy chọn trong Cài đặt → Kết nối → Thời tiết.",
+    notFound: "Không tìm thấy nơi này: {place}.",
+    wind: "gió {n} {unit}",
+    tomorrow: "ngày mai",
+    d0: "Chủ nhật", d1: "Thứ hai", d2: "Thứ ba", d3: "Thứ tư", d4: "Thứ năm", d5: "Thứ sáu", d6: "Thứ bảy",
+    c0: "trời quang", c1: "khá quang", c2: "có mây rải rác", c3: "nhiều mây", c45: "sương mù", c51: "mưa phùn",
+    c56: "mưa phùn băng giá", c61: "mưa nhỏ", c63: "mưa", c65: "mưa to", c66: "mưa băng giá", c71: "tuyết nhẹ",
+    c73: "tuyết", c75: "tuyết dày", c77: "tuyết hạt", c80: "mưa rào", c82: "mưa rào to", c85: "mưa tuyết",
+    c95: "dông", c96: "dông kèm mưa đá", cNone: "không có mô tả",
+    late: "Open-Meteo không trả lời kịp",
+    geocoderFailed: "bộ định vị Open-Meteo: phản hồi {status}",
+    forecastFailed: "Open-Meteo: phản hồi {status}",
+    here: "Ở đây",
+    noCity: "Tôi không biết cần xem thời tiết ở thành phố nào.",
+    noPlaceTool: "Chưa chọn nơi xem thời tiết.",
+    day: "từ {min} đến {max}, {sky}{rain}",
+    rain: ", khả năng mưa {n}%",
+    tomorrowSaid: "{place}, ngày mai: {day}.",
+    daySaid: "{place}, {when}: {day}.",
+    weekSaid: "{place}, tuần này: {days}.",
+    weekendSaid: "{place}, cuối tuần: {days}.",
+    nowPart: "bây giờ {temperature}, {sky}{wind}",
+    windPart: ", gió {n} {unit}",
+    todayPart: "hôm nay {day}",
+    nowSaid: "{place}: {parts}.",
+    dayAfter: "ngày kia",
+    ms: "m/s", kmh: "km/h", mph: "dặm/giờ",
   },
 };
 const t = (key, params) => host.i18n.t(T, key, params);
+// The home's language without its region: «pt» for «pt-BR».
+const home = () => String(host.i18n.locale ?? "ru").split(/[-_]/)[0].toLowerCase();
 
 const CODE_KEYS = [
   [[0], "c0"], [[1], "c1"], [[2], "c2"], [[3], "c3"], [[45, 48], "c45"], [[51, 53, 55], "c51"], [[56, 57], "c56"],
@@ -94,7 +451,7 @@ function signed(value) {
 }
 
 function normalize(text) {
-  return String(text ?? "").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}\s,.-]+/gu, " ").replace(/\s+/g, " ").trim();
+  return String(text ?? "").normalize("NFC").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{M}\p{N}\s,.-]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
 // ---- The place in a question ------------------------------------------------------------------------------------
@@ -181,6 +538,206 @@ function englishPlaceIn(text) {
   return null;
 }
 
+// ---- The place in other languages -------------------------------------------------------------------------------
+
+// The other languages read the place from the slot as it was said: the words that are not a place (when, «weather»,
+// «will it rain») and the prepositions or postpositions around it go, what stays is the place. `prep` are the
+// words that start (or, in hi, ur, bn, end) a place; `skip` the words that are never one. A word with a space is a
+// phrase. The day and weekday words below are skipped in every language.
+const PLACE_WORDS_BY_LANGUAGE = {
+  de: {
+    prep: "in im für bei nach",
+    skip: "wetter wetterbericht wettervorhersage vorhersage wie ist wird es das der die den dem regnen regnet schneien schnee temperatur grad draußen jetzt gerade heute morgens vormittags mittags nachmittags abends nachts am um diese dieser diesem diese nächste nächsten nächster kommende kommenden bitte und oder sag mir zeig was gibt's gibt aktuell aktuelle",
+  },
+  es: {
+    prep: "en para",
+    skip: "el la los las tiempo clima qué que cómo como hace hará va a llover nevar lloverá nevará llueve temperatura grados afuera fuera pronóstico ahora hoy por favor y o este esta próximo próxima que viene dime cuál cual hay hará será",
+  },
+  fr: {
+    prep: "à a au aux en pour dans",
+    skip: "le la les l' météo temps quel quelle quels fait fera va il est pleuvoir neiger pleut neige température degrés dehors prévisions maintenant ce cette prochain prochaine s'il plaît et ou dis-moi comment y aura matin soir",
+  },
+  pt: {
+    prep: "em no na nos nas para",
+    skip: "o a os as tempo clima previsão como está vai fazer chover nevar chuva temperatura graus lá fora agora este esta próximo próxima por favor e ou qual me diga diz",
+  },
+  uk: {
+    prep: "в у для біля під на",
+    skip: "погода погоду погоди яка який яку буде чи дощ сніг температура температуру градусів надворі зараз прогноз цей цю цього цієї наступний наступного наступну і або скажи вранці ввечері вночі вдень",
+  },
+  tr: {
+    prep: "de da te ta için",
+    skip: "hava havası hava durumu durumu nasıl ne nedir yağmur kar yağacak mı mi mu mü sıcaklık derece dışarıda şimdi tahmin bu gelecek ve veya söyle sabah akşam gece olacak",
+  },
+  bn: {
+    prep: "এ তে এর",
+    skip: "আবহাওয়া কেমন কী কি হবে বৃষ্টি তুষার তাপমাত্রা ডিগ্রি বাইরে এখন পূর্বাভাস এই আগামী আর বা বলো বলুন থাকবে আছে সকালে রাতে",
+  },
+  hi: {
+    prep: "में पर का की के लिए",
+    skip: "मौसम कैसा कैसी कैसे है रहेगा रहेगी होगा होगी क्या बारिश बर्फ़ बर्फ तापमान डिग्री बाहर अभी पूर्वानुमान इस अगले अगला और या बताओ बताइए बताएं सुबह शाम रात",
+  },
+  ur: {
+    prep: "میں پر کا کی کے لیے",
+    skip: "موسم کیسا کیسی ہے رہے گا گی کیا بارش برف درجہ حرارت ڈگری باہر ابھی پیشگوئی اس اگلے اور یا بتاؤ بتائیں ہوگا ہوگی صبح شام رات",
+  },
+  id: {
+    prep: "di ke untuk kota",
+    skip: "cuaca bagaimana gimana apa akan hujan salju suhu derajat luar sekarang prakiraan ramalan ini depan dan atau tolong pagi sore malam nanti",
+  },
+  tl: {
+    prep: "sa",
+    skip: "panahon ang ano kumusta lagay ng uulan ba umuulan niyebe temperatura digri labas ngayon taya susunod at o pakisabi umaga gabi mamaya",
+  },
+  vi: {
+    prep: "ở|tại|thành phố|tp",
+    skip: "thời tiết|thế nào|ra sao|như thế nào|có mưa không|có mưa|mưa không|nhiệt độ|bao nhiêu độ|bên ngoài|bây giờ|hiện tại|dự báo|cho tôi biết|buổi sáng|buổi chiều|buổi tối|có|không|mưa|tuyết|này|tới|và|hoặc|sáng|chiều|tối|độ",
+  },
+};
+
+// When, in every language: what people say for a day forecast. Phrases are compared word by word.
+const WEEKEND_WORDS = [
+  "weekend", "the weekend", "wochenende", "fin de semana", "finde", "week-end", "fin de semaine", "fim de semana",
+  "вихідні", "вихідних", "hafta sonu", "সপ্তাহান্ত", "সপ্তাহান্তে", "ছুটির দিন", "सप्ताहांत", "वीकेंड", "वीकएंड",
+  "akhir pekan", "akhir minggu", "katapusan ng linggo", "ویک اینڈ", "ہفتے کے آخر", "cuối tuần",
+];
+const WEEK_WORDS = [
+  "week", "woche", "semana", "semaine", "тиждень", "тижня", "тижні", "hafta", "haftaya", "সপ্তাহ", "সপ্তাহে",
+  "हफ़्ते", "हफ्ते", "हफ़्ता", "हफ्ता", "सप्ताह", "minggu ini", "seminggu", "pekan ini", "sepekan", "satu minggu",
+  "minggu depan", "ngayong linggo", "buong linggo", "isang linggo", "linggong ito", "اس ہفتے", "پورے ہفتے",
+  "ہفتے بھر", "اگلے ہفتے", "tuần này", "tuần tới", "cả tuần",
+];
+const AFTER_TOMORROW_WORDS = [
+  "послезавтра", "day after tomorrow", "übermorgen", "pasado mañana", "après-demain", "après demain",
+  "depois de amanhã", "depois de amanha", "післязавтра", "після завтра", "öbür gün", "ertesi gün", "পরশু", "परसों",
+  "lusa", "besok lusa", "makalawa", "sa makalawa", "پرسوں", "ngày mốt", "ngày kia",
+];
+const TOMORROW_WORDS = [
+  "завтра", "tomorrow", "morgen", "mañana", "manana", "demain", "amanhã", "amanha", "yarın", "yarin", "কাল",
+  "আগামীকাল", "कल", "besok", "bukas", "کل", "ngày mai",
+];
+const TODAY_WORDS = [
+  "сегодня", "сейчас", "today", "now", "heute", "jetzt", "hoy", "ahora", "aujourd'hui", "maintenant", "hoje", "agora",
+  "сьогодні", "зараз", "bugün", "şimdi", "আজ", "এখন", "आज", "अभी", "hari ini", "sekarang", "ngayon", "ngayong araw",
+  "آج", "ابھی", "hôm nay", "bây giờ",
+];
+// Weekdays from Sunday. A Turkish or Bengali word may carry a suffix («cumaya», «শুক্রবারে»): those match as a prefix.
+const WEEKDAY_WORDS = [
+  ["воскресенье", "sunday", "sonntag", "domingo", "dimanche", "неділю", "неділя", "pazar", "রবিবার", "रविवार", "इतवार",
+    "hari minggu", "ahad", "linggo", "اتوار", "chủ nhật"],
+  ["понедельник", "monday", "montag", "lunes", "lundi", "segunda", "segunda-feira", "понеділок", "pazartesi", "সোমবার",
+    "सोमवार", "senin", "پیر", "thứ hai"],
+  ["вторник", "tuesday", "dienstag", "martes", "mardi", "terça", "terça-feira", "terca", "вівторок", "salı", "sali",
+    "মঙ্গলবার", "मंगलवार", "selasa", "منگل", "thứ ba"],
+  ["среду", "среда", "wednesday", "mittwoch", "miércoles", "miercoles", "mercredi", "quarta", "quarta-feira", "середу",
+    "середа", "çarşamba", "carsamba", "বুধবার", "बुधवार", "rabu", "miyerkules", "بدھ", "thứ tư"],
+  ["четверг", "thursday", "donnerstag", "jueves", "jeudi", "quinta", "quinta-feira", "четвер", "perşembe", "persembe",
+    "বৃহস্পতিবার", "गुरुवार", "बृहस्पतिवार", "kamis", "huwebes", "جمعرات", "thứ năm"],
+  ["пятницу", "пятница", "friday", "freitag", "viernes", "vendredi", "sexta", "sexta-feira", "п'ятницю", "п'ятниця",
+    "пятницю", "cuma", "শুক্রবার", "शुक्रवार", "jumat", "jum'at", "biyernes", "جمعہ", "thứ sáu"],
+  ["субботу", "суббота", "saturday", "samstag", "sonnabend", "sábado", "sabado", "samedi", "суботу", "субота",
+    "cumartesi", "শনিবার", "शनिवार", "sabtu", "ہفتہ", "ہفتے کو", "thứ bảy"],
+];
+const PREFIX_WEEKDAYS = /^[a-zçğıöşü]+$|[ঀ-৿]/;
+// Words before which a weekday is part of a name: «Santo Domingo».
+const NAME_STARTS = new Set(["santo", "san", "são", "sao", "saint", "st"]);
+
+// The text as these lists compare it: lower case, NFC, one kind of apostrophe, punctuation as spaces; marks stay
+// (Devanagari, Bengali and Vietnamese need them). Turkish «İ» loses its dot.
+function said(text, language) {
+  let clean = String(text ?? "").normalize("NFC").replace(/İ/g, "I").toLowerCase().replace(/̇/g, "")
+    .replace(/[’`´]/g, "'").replace(/[^\p{L}\p{M}\p{N}\s,'-]+/gu, " ");
+  if (language === "tr") clean = clean.replace(/'/g, " ");
+  return clean.replace(/,/g, " , ").replace(/\s+/g, " ").trim();
+}
+
+let wordSets = null;
+function wordsOf(language) {
+  if (!wordSets) wordSets = {};
+  if (wordSets[language]) return wordSets[language];
+  const own = PLACE_WORDS_BY_LANGUAGE[language] ?? { prep: "", skip: "" };
+  // vi words are syllables: its lists are split by «|», so a phrase («thời tiết») goes whole and «Hà Nội» stays.
+  const split = (line) => (line.includes("|") ? line.split("|") : line.split(" ")).map((word) => said(word, language)).filter(Boolean);
+  const phrases = [];
+  const skip = new Set([...EN_NOT_PLACE, "the", "what", "what's", "whats", "how", "weather", "forecast", "temperature",
+    "degrees", "tell", "me", "for"]);
+  const prep = new Set();
+  const addAll = (list, into = skip) => {
+    for (const words of list) {
+      if (words.includes(" ")) phrases.push(words);
+      else if (words) into.add(words);
+    }
+  };
+  addAll(split(own.skip));
+  addAll(split(own.prep), prep);
+  const common = (list) => list.map((entry) => said(entry, language));
+  addAll(common(WEEKEND_WORDS));
+  addAll(common(WEEK_WORDS));
+  addAll(common(AFTER_TOMORROW_WORDS));
+  addAll(common(TOMORROW_WORDS));
+  addAll(common(TODAY_WORDS));
+  for (const day of WEEKDAY_WORDS) addAll(common(day));
+  phrases.sort((a, b) => b.length - a.length);
+  wordSets[language] = { prep, skip, phrases };
+  return wordSets[language];
+}
+
+// A place's last word without the case ending the language glues on: Turkish «Berlin'de» → «berlin», Bengali
+// «লন্ডনে» → «লন্ডন», «ঢাকায়» → «ঢাকা». The geocoder finds a name by its start, so a cut that was not an ending still
+// finds it.
+function withoutSuffix(word, language) {
+  if (language === "tr" && word.length >= 5) return word.replace(/(?:n?d[ae]|n?t[ae])$/, "");
+  if (language === "bn") {
+    for (const ending of ["তে", "য়", "য়", "য", "ে"]) {
+      const end = ending.normalize("NFC");
+      if (word.endsWith(end) && word.length - end.length >= 2) return word.slice(0, -end.length);
+    }
+  }
+  return word;
+}
+
+// The place in a phrase of another language: the first run of words that are neither when nor «weather», next to
+// a preposition if one is; a run after a comma is the country. Null when no word is left.
+function otherPlaceIn(text, language) {
+  const { prep, skip, phrases } = wordsOf(language);
+  let line = ` ${said(text, language)} `;
+  for (const phrase of phrases) line = line.split(` ${phrase} `).join(" | ");
+  const words = line.trim().split(" ").filter(Boolean);
+  const runs = [];
+  let run = null;
+  for (let index = 0; index < words.length; index += 1) {
+    const word = words[index];
+    const weekdayInName = run && NAME_STARTS.has(words[index - 1]) && WEEKDAY_WORDS.some((day) => day.includes(word));
+    const boundary = !weekdayInName && (word === "|" || word === "," || skip.has(word) || prep.has(word) || /\d/.test(word));
+    if (boundary) {
+      if (run) {
+        run.after = words[index];
+        runs.push(run);
+        run = null;
+      }
+      continue;
+    }
+    if (!run) run = { words: [], before: words[index - 1] };
+    if (run.words.length < PLACE_WORDS) run.words.push(word);
+  }
+  if (run) runs.push(run);
+  if (runs.length === 0) return null;
+  const chosen = runs.find((one) => prep.has(one.before) || prep.has(one.after)) ?? runs[0];
+  const next = runs[runs.indexOf(chosen) + 1];
+  const country = chosen.after === "," && next ? next.words.join(" ") : null;
+  const placeWords = [...chosen.words];
+  placeWords[placeWords.length - 1] = withoutSuffix(placeWords[placeWords.length - 1], language);
+  return { place: placeWords.join(" "), country, shown: chosen.words.join(" "), language };
+}
+
+// Ukrainian names in the locative: «Києві» → «Київ», «Львові» → «Львів», «Одесі» → «Одес» (found by its start).
+function ukrainianForm(word) {
+  if (/єві$/.test(word)) return word.replace(/єві$/, "їв");
+  if (/[оеє]ві$/.test(word)) return word.replace(/[оеє]ві$/, "ів");
+  if (word.length >= 4 && /[іуюїа]$/.test(word)) return word.slice(0, -1);
+  return word;
+}
+
 // A place as settings or a tool give it: «Москва», «Париж, Франция», «в Нижнем Новгороде», «55.75, 37.62»,
 // «in London».
 function givenPlace(text) {
@@ -194,6 +751,11 @@ function givenPlace(text) {
   }
   if (EN_PREPOSITIONS.has(clean.split(" ")[0])) {
     const heard = englishPlaceIn(clean);
+    if (heard) return heard;
+  }
+  const language = home();
+  if (PLACE_WORDS_BY_LANGUAGE[language] && wordsOf(language).prep.has(said(raw, language).split(" ")[0])) {
+    const heard = otherPlaceIn(raw, language);
     if (heard) return heard;
   }
   const [place, country] = clean.split(",").map((part) => part.replace(/\./g, " ").trim());
@@ -284,7 +846,13 @@ const MAX_QUERIES = 3;
 // query finds «Москва» whatever the ending.
 function candidates(place) {
   const text = normalize(place).replace(/[,.]/g, " ").trim();
-  if (!/[а-я]/.test(text)) return { first: text ? [text] : [], then: [], names: new Map(), latin: true };
+  if (!/[а-я]/.test(text) || /[іїєґ]/.test(text) || home() === "uk") {
+    // Not Russian: one query, any populated place it finds counts. A Ukrainian name loses its case ending first.
+    const words = text.split(" ");
+    if (/[а-яіїєґ]/.test(text)) words[words.length - 1] = ukrainianForm(words[words.length - 1]);
+    const query = words.join(" ");
+    return { first: query ? [query] : [], then: query !== text && text ? [text] : [], names: new Map(), latin: true };
+  }
   const parts = text.split(/([\s-]+)/);
   const words = parts.filter((_, index) => index % 2 === 0);
   const joints = parts.filter((_, index) => index % 2 === 1).map((joint) => (joint.includes("-") ? "-" : " "));
@@ -354,7 +922,9 @@ function choose(results, names, latin, countries) {
     const weight = size(place) * (exact ? 3 / (1 + rank / 10) : 1) * (!countries && place.country_code === "RU" ? 10 : 1);
     if (!best || weight > best.weight) best = { place, weight };
   }
-  return best ? { name: best.place.name, latitude: best.place.latitude, longitude: best.place.longitude } : null;
+  return best
+    ? { name: best.place.name, latitude: best.place.latitude, longitude: best.place.longitude, country: best.place.country_code ?? null }
+    : null;
 }
 
 // A named country's forms: «во Франции» → франция, «в Америке» → сша.
@@ -376,7 +946,8 @@ function countryForms(country) {
 // The version changes with the rules of choosing: a place chosen by older rules is looked up again. 1.1.1 kept each
 // place under its own `place:` key, chosen by the geocoder's first answer («Москве» → «Москверо»): those go.
 const CACHE_KEY = "geo";
-const CACHE_VERSION = 2;
+// 3: a place keeps its country (the units go by it).
+const CACHE_VERSION = 3;
 const CACHE_SIZE = 50;
 const MISS_MS = 24 * 60 * 60 * 1000;
 // The geocoder's share of the call's time: the forecast needs the rest.
@@ -423,11 +994,11 @@ async function geocode(name, until, language) {
 async function locate(target, until) {
   if (target.coordinates) return target.coordinates;
   const { first, then, names, latin } = candidates(target.place);
-  const language = latin ? host.i18n.locale : "ru";
+  const language = latin ? home() : "ru";
   const key = `${plain(target.place)}${target.country ? `|${plain(target.country)}` : ""}${language === "ru" ? "" : `#${language}`}`.slice(0, 120);
   const known = knownPlaces()[key];
   if (known?.none && Date.now() - known.at < MISS_MS) return null;
-  if (known && !known.none) return { name: known.name, latitude: known.latitude, longitude: known.longitude };
+  if (known && !known.none) return { name: known.name, latitude: known.latitude, longitude: known.longitude, country: known.country ?? null };
   if (first.length === 0) return null;
   const by = Math.min(until, Date.now() + GEOCODE_MS);
   const countries = countryForms(target.country);
@@ -444,21 +1015,51 @@ async function locate(target, until) {
   return found;
 }
 
+// ---- Units ------------------------------------------------------------------------------------------------------
+
+// Countries that read °F and mph (Open-Meteo gives Puerto Rico, Guam and the other territories their own codes).
+const IMPERIAL = new Set(["US", "LR", "PR", "GU", "VI", "AS", "MP", "UM"]);
+// Homes whose metric wind is in metres per second; the rest say km/h.
+const WIND_MS = new Set(["ru", "uk", "be"]);
+
+// «imperial» or «metric»: the `units` setting, else by the place's country.
+function unitsFor(place) {
+  const own = String(host.settings.get("units") ?? "auto").trim().toLowerCase();
+  if (own === "metric" || own === "imperial") return own;
+  return IMPERIAL.has(String(place?.country ?? "").toUpperCase()) ? "imperial" : "metric";
+}
+
+// The wind's unit as Open-Meteo names it (and as the dictionary's key, but «kmh»).
+function windUnit(units) {
+  if (units === "imperial") return "mph";
+  return WIND_MS.has(home()) ? "ms" : "kmh";
+}
+
+function unitQuery(units) {
+  const wind = windUnit(units);
+  return `&temperature_unit=${units === "imperial" ? "fahrenheit" : "celsius"}&wind_speed_unit=${wind === "kmh" ? "kmh" : wind}`;
+}
+
+// A temperature as said: «+5» in °C (as always), «41°F» in °F.
+function degrees(value, units) {
+  return units === "imperial" ? `${Math.round(Number(value))}°F` : signed(value);
+}
+
 // ---- Answers ----------------------------------------------------------------------------------------------------
 
 // The weekday of a forecast's date (0 — Sunday).
 const weekdayOf = (date) => new Date(`${date}T12:00:00`).getDay();
 
 // `days`: 0 — now and today, 1 — tomorrow, 2 — the day after, 7 — the week, "weekend", { weekday } — the next one.
-function describe(forecast, name, days) {
+function describe(forecast, name, days, units) {
   const daily = forecast.daily;
   const dates = daily?.time ?? [];
   const day = (index) => {
     if (!daily || index >= dates.length) return "";
     const rain = daily.precipitation_probability_max?.[index];
     return t("day", {
-      min: signed(daily.temperature_2m_min[index]),
-      max: signed(daily.temperature_2m_max[index]),
+      min: degrees(daily.temperature_2m_min[index], units),
+      max: degrees(daily.temperature_2m_max[index], units),
       sky: codeText(daily.weather_code[index]),
       rain: rain ? t("rain", { n: rain }) : "",
     });
@@ -466,7 +1067,7 @@ function describe(forecast, name, days) {
   if (days === 1) return t("tomorrowSaid", { place: name, day: day(1) });
   if (days === 2) return t("daySaid", { place: name, when: t("dayAfter"), day: day(2) });
   if (days === 7 && daily) {
-    return t("weekSaid", { place: name, days: dates.slice(0, 7).map((date, index) => `${date}: ${day(index)}`).join("; ") });
+    return t("weekSaid", { place: name, days: dates.slice(0, 7).map((date, index) => `${t(`d${weekdayOf(date)}`)}: ${day(index)}`).join("; ") });
   }
   if (days === "weekend" && daily) {
     const start = dates.slice(0, 7).findIndex((date) => [6, 0].includes(weekdayOf(date)));
@@ -482,8 +1083,8 @@ function describe(forecast, name, days) {
   const now = forecast.current;
   const parts = [];
   if (now) {
-    const wind = now.wind_speed_10m !== undefined ? t("windPart", { n: Math.round(now.wind_speed_10m) }) : "";
-    parts.push(t("nowPart", { temperature: signed(now.temperature_2m), sky: codeText(now.weather_code), wind }));
+    const wind = now.wind_speed_10m !== undefined ? t("windPart", { n: Math.round(now.wind_speed_10m), unit: t(windUnit(units)) }) : "";
+    parts.push(t("nowPart", { temperature: degrees(now.temperature_2m, units), sky: codeText(now.weather_code), wind }));
   }
   if (daily) parts.push(t("todayPart", { day: day(0) }));
   return t("nowSaid", { place: name, parts: parts.join("; ") });
@@ -500,16 +1101,20 @@ function notFound(target) {
   return t("notFound", { place: target.shown });
 }
 
+// `now` is the temperature for the station's display, always in °C.
 async function lookup(target, days) {
   const until = Date.now() + TIMEOUT;
   const place = await locate(target, until);
-  if (!place) return { text: notFound(target) };
+  if (!place) return { text: notFound(target), failed: "not_found" };
+  const units = unitsFor(place);
   const url = `${FORECAST}?latitude=${place.latitude}&longitude=${place.longitude}` +
     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m" +
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-    "&timezone=auto&forecast_days=7&wind_speed_unit=ms";
+    `&timezone=auto&forecast_days=7${unitQuery(units)}`;
   const forecast = await fetchForecast(url, until);
-  return { text: describe(forecast, place.name, days), now: days === 0 ? forecast.current?.temperature_2m : undefined };
+  const temperature = forecast.current?.temperature_2m;
+  const celsius = temperature === undefined ? undefined : units === "imperial" ? ((temperature - 32) * 5) / 9 : temperature;
+  return { text: describe(forecast, place.name, days, units), now: days === 0 ? celsius : undefined };
 }
 
 async function usualPlace(request) {
@@ -521,26 +1126,46 @@ async function usualPlace(request) {
   return zone ? zone.replace(/_/g, " ") : null;
 }
 
-const EN_WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+// Whether the text holds one of the words: whole words, a phrase word by word; a Turkish or Bengali weekday also
+// with its suffix («cumaya», «শুক্রবারে»).
+function holds(line, words, prefixes = false) {
+  return words.some((word) => {
+    const wanted = said(word, null);
+    if (line.includes(` ${wanted} `)) return true;
+    return prefixes && !wanted.includes(" ") && wanted.length >= 4 && PREFIX_WEEKDAYS.test(wanted) &&
+      line.split(" ").some((token) => token.startsWith(wanted) && token.length - wanted.length <= 4);
+  });
+}
 
-// When, in Russian or English: «завтра», «на неделю»; «tomorrow», «the day after tomorrow», «this week», «on the
-// weekend», «on friday».
+// When, in any of the languages: «завтра», «на неделю», «в пятницу»; «tomorrow», «on the weekend», «on friday»;
+// «morgen», «am Freitag»; «pasado mañana», «el sábado»…
 function daysOf(when) {
   const text = normalize(when);
-  if (text.includes("недел") || text === "week") return 7;
-  if (text.includes("завтра") || text === "tomorrow") return 1;
-  if (/\bday after tomorrow\b/.test(text)) return 2;
-  if (/\btomorrow\b/.test(text)) return 1;
-  if (/\bweekend\b/.test(text)) return "weekend";
-  if (/\bweek\b/.test(text)) return 7;
-  const weekday = EN_WEEKDAYS.findIndex((name) => new RegExp(`\\b${name}\\b`).test(text));
-  if (weekday >= 0) return { weekday };
+  const line = ` ${said(when, null)} `;
+  if (text.includes("выходн") || holds(line, WEEKEND_WORDS)) return "weekend";
+  if (text.includes("недел") || holds(line, WEEK_WORDS)) return 7;
+  if (holds(line, AFTER_TOMORROW_WORDS)) return 2;
+  if (holds(line, TOMORROW_WORDS)) return 1;
+  // Longer names first: «pazartesi» before «pazar», «cumartesi» before «cuma».
+  const named = WEEKDAY_WORDS.flatMap((words, weekday) => words.map((word) => [word, weekday]))
+    .sort((a, b) => b[0].length - a[0].length);
+  for (const [word, weekday] of named) if (holds(line, [word], true)) return { weekday };
   return 0;
 }
 
-// Фраза: «какая погода завтра в москве», «what's the weather in london tomorrow».
+// The place said in a phrase, in the home's language: Russian by its case endings, English after «in», the others
+// from the slot without their prepositions and words of time.
+function heardPlace(when) {
+  const language = home();
+  const text = when ?? "";
+  if (language === "ru" || language === "en") return placeIn(text) ?? englishPlaceIn(text);
+  if (language !== "uk" && /[а-яё]/i.test(text)) return placeIn(text);
+  return otherPlaceIn(text, language);
+}
+
+// Фраза: «какая погода завтра в москве», «what's the weather in london tomorrow», «Wetter in Berlin morgen».
 export async function forecast({ when, request }) {
-  let target = placeIn(when ?? "") ?? englishPlaceIn(when ?? "");
+  let target = heardPlace(when);
   if (!target) {
     const usual = await usualPlace(request);
     if (!usual) return t("noCity");
@@ -550,11 +1175,14 @@ export async function forecast({ when, request }) {
   return answer.now === undefined ? answer.text : { say: answer.text, display: { temperature: answer.now } };
 }
 
-// Инструмент weather_now — «Мозгу» и утреннему шоу.
+// Инструмент weather_now — «Мозгу» и утреннему шоу. A failure is `{ok: false, error, text}` (error: «no_place»,
+// «not_found»), the same in every language; the network failing throws. A forecast is a string.
 export async function weatherNow({ place, when, timezone }) {
   const name = String(place ?? "").trim() || (await usualPlace({ timezone }));
-  if (!name) return t("noPlaceTool");
-  return (await lookup(givenPlace(name), daysOf(when ?? "now"))).text;
+  if (!name) return { ok: false, error: "no_place", text: t("noPlaceTool") };
+  const answer = await lookup(givenPlace(name), daysOf(when ?? "now"));
+  if (answer.failed) return { ok: false, error: answer.failed, text: answer.text };
+  return answer.text;
 }
 
 // Виджет «Погода» на столе пульта (panel.js, docs/plans/desk.md): сейчас и три дня вперёд — данными, не словами.
@@ -572,16 +1200,18 @@ async function panelData() {
   const until = Date.now() + TIMEOUT;
   const name = await usualPlace({});
   if (!name) return { place: null, error: t("noPlace"), _err: { key: "noPlace" } };
-  // The data holds words in the home's language: another language — read anew.
+  // The data holds words in the home's language and numbers in the chosen units: either changed — read anew.
   const lang = host.i18n.locale;
-  const cached = host.kv.get("panel:weather:2");
-  if (cached && cached.name === name && (cached.lang ?? "ru") === lang && Date.now() - cached.at < PANEL_TTL_MS) return cached.data;
+  const own = String(host.settings.get("units") ?? "auto");
+  const cached = host.kv.get("panel:weather:3");
+  if (cached && cached.name === name && cached.lang === lang && cached.own === own && Date.now() - cached.at < PANEL_TTL_MS) return cached.data;
   const place = await locate(givenPlace(name), until);
   if (!place) return { place: name, error: t("notFound", { place: name }), _err: { key: "notFound", params: { place: name } } };
+  const units = unitsFor(place);
   const url = `${FORECAST}?latitude=${place.latitude}&longitude=${place.longitude}` +
     "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day" +
     "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max" +
-    "&timezone=auto&forecast_days=4&wind_speed_unit=ms";
+    `&timezone=auto&forecast_days=4${unitQuery(units)}`;
   const forecast = await fetchForecast(url, until);
   const now = forecast.current ?? {};
   const daily = forecast.daily ?? {};
@@ -596,6 +1226,7 @@ async function panelData() {
   }));
   const data = {
     place: place.name,
+    units: units === "imperial" ? { temperature: "°F", wind: "mph" } : { temperature: "°C", wind: windUnit(units) === "ms" ? "m/s" : "km/h" },
     now: {
       temperature: Math.round(now.temperature_2m),
       feels: now.apparent_temperature === undefined ? null : Math.round(now.apparent_temperature),
@@ -606,7 +1237,7 @@ async function panelData() {
     },
     days,
   };
-  host.kv.set("panel:weather:2", { at: Date.now(), name, lang, data });
+  host.kv.set("panel:weather:3", { at: Date.now(), name, lang, own, data });
   return data;
 }
 
@@ -656,12 +1287,15 @@ export async function weatherCard() {
   }
   if (data.error) return { empty: data._err ? t(data._err.key, data._err.params) : data.error, look: quiet };
   const now = data.now;
-  const line = [codeText(now.code), now.wind !== null ? t("wind", { n: now.wind }) : null, data.place].filter(Boolean).join(" · ");
+  const imperial = data.units?.temperature === "°F";
+  const unit = imperial ? "mph" : data.units?.wind === "km/h" ? "kmh" : "ms";
+  const shown = (value) => (imperial ? `${value}°` : `${signed(value)}°`);
+  const line = [codeText(now.code), now.wind !== null ? t("wind", { n: now.wind, unit: t(unit) }) : null, data.place].filter(Boolean).join(" · ");
   return {
-    big: `${signed(now.temperature)}°`,
+    big: imperial ? `${now.temperature}°F` : `${signed(now.temperature)}°`,
     cap: line,
-    tiles: data.days.map((day, index) => ({ label: index === 0 ? t("tomorrow") : t(`d${weekdayOf(day.date)}`), value: `${iconOf(day.code)} ${signed(day.max)}°` })),
-    look: skyLook(now),
-    say: `${data.place}: ${signed(now.temperature)}°, ${now.text}.`,
+    tiles: data.days.map((day, index) => ({ label: index === 0 ? t("tomorrow") : t(`d${weekdayOf(day.date)}`), value: `${iconOf(day.code)} ${shown(day.max)}` })),
+    look: skyLook(imperial ? { ...now, temperature: ((now.temperature - 32) * 5) / 9 } : now),
+    say: `${data.place}: ${imperial ? `${now.temperature}°F` : `${signed(now.temperature)}°`}, ${now.text}.`,
   };
 }

@@ -840,6 +840,11 @@ impl App {
             connectors: Arc::new(links::connectors::SkillSettings(connector_settings.clone())),
         });
         pc.skills(&skills);
+        // The computer's own player (skills/media/here.rs): its page fetches our /media from the gateway on this
+        // computer; the voice channel and the panel's chat give it the computer's commands. It plays only once the
+        // DuoWave app follows it (desktop/src-tauri/src/player.rs).
+        skills.here.set_media_base(&format!("http://127.0.0.1:{}/media", config.app.port));
+        crate::skills::media::here::install(&skills.here);
 
         // The plugins (src/plugins): their phrases go to the router, their intents to the bridge skill, their media
         // sources join the media skills', their tools the connectors' (below). No code loads until it is called.
@@ -2443,6 +2448,7 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::client::files::routes())
         .merge(crate::bus::providers::files::routes::routes())
         .merge(crate::screen::routes::routes())
+        .merge(crate::skills::media::here::routes())
         .merge(crate::midi::routes::routes())
         .merge(crate::skills::own::later_skill::routes())
         .merge(crate::plugins::workshop::routes::routes())

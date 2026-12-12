@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-ad07a08e06e1",
-  "version": "2.1.4",
+  "version": "2.2.0",
   "title": "Погода",
   "description": "Погода голосом: сейчас, на завтра и на неделю — для обычного места дома или для названного города. Открытый API Open-Meteo, без ключа. Встроенное приложение: если оно выключено или не ответило, погоду говорит встроенный навык шлюза.",
   "api": "^2",
@@ -25,11 +25,36 @@
       "type": "string",
       "title": "Где узнавать погоду",
       "description": "Город или «широта, долгота». Если пусто, берётся место из «Настройки» → «Подключения» → «Погода». Если и там пусто, берётся город по часовому поясу колонки."
+    },
+    {
+      "key": "units",
+      "type": "string",
+      "title": "Единицы",
+      "description": "«auto»: по стране места, °F и mph в США и Либерии, в остальных странах °C. «metric»: всегда °C. «imperial»: всегда °F и mph.",
+      "options": [
+        "auto",
+        "metric",
+        "imperial"
+      ],
+      "default": "auto",
+      "optional": true
     }
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -39,6 +64,10 @@
         "place": {
           "title": "Where to get the weather for",
           "description": "A city or “latitude, longitude”. When empty, the place from Settings → Connections → Weather is used. When that is empty too, the city of the speaker’s time zone is used."
+        },
+        "units": {
+          "title": "Units",
+          "description": "auto: by the place's country, °F and mph in the US and Liberia, °C elsewhere. metric: always °C. imperial: always °F and mph."
         }
       },
       "cards": {
@@ -64,6 +93,507 @@
           "what's the temperature",
           "what's the temperature outside",
           "how cold is it outside"
+        ]
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Weather now",
+          "input": {
+            "place": "Place",
+            "when": "When",
+            "timezone": "Time zone"
+          }
+        }
+      }
+    },
+    "de": {
+      "title": "Wetter",
+      "description": "Wetter per Sprache: jetzt, morgen und für die Woche, für den üblichen Ort zu Hause oder eine genannte Stadt. Offene API von Open-Meteo, ohne Schlüssel. Eine eingebaute App: Ist sie aus oder antwortet nicht, sagt die eingebaute Fähigkeit des Gateways das Wetter.",
+      "settings": {
+        "place": {
+          "title": "Wo das Wetter abgefragt wird",
+          "description": "Eine Stadt oder „Breite, Länge“. Leer: der Ort aus Einstellungen → Verbindungen → Wetter. Ist auch der leer, die Stadt der Zeitzone des Lautsprechers."
+        },
+        "units": {
+          "title": "Einheiten",
+          "description": "auto: nach dem Land des Ortes, °F und mph in den USA und Liberia, sonst °C. metric: immer °C. imperial: immer °F und mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Wetter jetzt",
+          "input": {
+            "place": "Ort",
+            "when": "Wann",
+            "timezone": "Zeitzone"
+          }
+        }
+      },
+      "cards": {
+        "now": "Wetter"
+      },
+      "intents": {
+        "forecast": [
+          "wie ist das wetter",
+          "wie ist das wetter {when}",
+          "wie wird das wetter {when}",
+          "wetter",
+          "wetter {when}",
+          "sag mir das wetter {when}",
+          "regnet es {when}",
+          "wird es {when} regnen",
+          "schneit es {when}",
+          "wie warm ist es",
+          "wie kalt ist es draußen"
+        ]
+      }
+    },
+    "es": {
+      "title": "Tiempo",
+      "description": "El tiempo por voz: ahora, mañana y para la semana, del lugar habitual de casa o de una ciudad que digas. API abierta de Open-Meteo, sin clave. Una app integrada: si está apagada o no responde, el tiempo lo dice la habilidad integrada del gateway.",
+      "settings": {
+        "place": {
+          "title": "Dónde mirar el tiempo",
+          "description": "Una ciudad o «latitud, longitud». Si está vacío, se usa el lugar de Ajustes → Conexiones → Tiempo. Si también está vacío, la ciudad de la zona horaria del altavoz."
+        },
+        "units": {
+          "title": "Unidades",
+          "description": "auto: según el país del lugar, °F y mph en EE. UU. y Liberia, °C en el resto. metric: siempre °C. imperial: siempre °F y mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Tiempo ahora",
+          "input": {
+            "place": "Lugar",
+            "when": "Cuándo",
+            "timezone": "Zona horaria"
+          }
+        }
+      },
+      "cards": {
+        "now": "Tiempo"
+      },
+      "intents": {
+        "forecast": [
+          "qué tiempo hace",
+          "qué tiempo hace {when}",
+          "qué tiempo hará {when}",
+          "el tiempo",
+          "el tiempo {when}",
+          "tiempo {when}",
+          "dime el tiempo {when}",
+          "va a llover {when}",
+          "va a nevar {when}",
+          "cuántos grados hace",
+          "qué temperatura hace"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Météo",
+      "description": "La météo à la voix : maintenant, demain et pour la semaine, pour le lieu habituel de la maison ou une ville nommée. API ouverte d'Open-Meteo, sans clé. Une app intégrée : si elle est éteinte ou ne répond pas, la compétence intégrée de la passerelle donne la météo.",
+      "settings": {
+        "place": {
+          "title": "Où prendre la météo",
+          "description": "Une ville ou « latitude, longitude ». Vide : le lieu de Réglages → Connexions → Météo. Vide aussi : la ville du fuseau horaire de l'enceinte."
+        },
+        "units": {
+          "title": "Unités",
+          "description": "auto : selon le pays du lieu, °F et mph aux États-Unis et au Liberia, °C ailleurs. metric : toujours °C. imperial : toujours °F et mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Météo maintenant",
+          "input": {
+            "place": "Lieu",
+            "when": "Quand",
+            "timezone": "Fuseau horaire"
+          }
+        }
+      },
+      "cards": {
+        "now": "Météo"
+      },
+      "intents": {
+        "forecast": [
+          "quel temps fait-il",
+          "quel temps fait-il {when}",
+          "quel temps fera-t-il {when}",
+          "la météo",
+          "la météo {when}",
+          "météo {when}",
+          "donne-moi la météo {when}",
+          "est-ce qu'il va pleuvoir {when}",
+          "va-t-il neiger {when}",
+          "quelle température fait-il",
+          "il fait combien de degrés"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Tempo",
+      "description": "O tempo por voz: agora, amanhã e para a semana, do lugar habitual da casa ou de uma cidade dita. API aberta do Open-Meteo, sem chave. Uma app integrada: se estiver desligada ou não responder, o tempo é dito pela habilidade integrada do gateway.",
+      "settings": {
+        "place": {
+          "title": "Onde ver o tempo",
+          "description": "Uma cidade ou «latitude, longitude». Vazio: o lugar de Definições → Ligações → Tempo. Se também estiver vazio, a cidade do fuso horário da coluna."
+        },
+        "units": {
+          "title": "Unidades",
+          "description": "auto: pelo país do lugar, °F e mph nos EUA e na Libéria, °C no resto. metric: sempre °C. imperial: sempre °F e mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Tempo agora",
+          "input": {
+            "place": "Lugar",
+            "when": "Quando",
+            "timezone": "Fuso horário"
+          }
+        }
+      },
+      "cards": {
+        "now": "Tempo"
+      },
+      "intents": {
+        "forecast": [
+          "como está o tempo",
+          "como está o tempo {when}",
+          "como vai estar o tempo {when}",
+          "previsão do tempo {when}",
+          "o tempo {when}",
+          "tempo {when}",
+          "vai chover {when}",
+          "vai nevar {when}",
+          "quantos graus está",
+          "qual é a temperatura"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Погода",
+      "description": "Погода голосом: зараз, на завтра й на тиждень, для звичного місця дому або для названого міста. Відкритий API Open-Meteo, без ключа. Вбудований застосунок: якщо він вимкнений або не відповів, погоду каже вбудований навик шлюзу.",
+      "settings": {
+        "place": {
+          "title": "Де дізнаватися погоду",
+          "description": "Місто або «широта, довгота». Якщо порожньо, береться місце з «Налаштування» → «Підключення» → «Погода». Якщо й там порожньо, місто за часовим поясом колонки."
+        },
+        "units": {
+          "title": "Одиниці",
+          "description": "auto: за країною місця, °F і mph у США та Ліберії, °C в інших. metric: завжди °C. imperial: завжди °F і mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Погода зараз",
+          "input": {
+            "place": "Місце",
+            "when": "Коли",
+            "timezone": "Часовий пояс"
+          }
+        }
+      },
+      "cards": {
+        "now": "Погода"
+      },
+      "intents": {
+        "forecast": [
+          "яка погода",
+          "яка погода {when}",
+          "яка зараз погода",
+          "що з погодою {when}",
+          "погода",
+          "погода {when}",
+          "скажи погоду {when}",
+          "чи буде дощ {when}",
+          "чи буде сніг {when}",
+          "скільки градусів",
+          "яка температура надворі"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Hava durumu",
+      "description": "Sesle hava durumu: şimdi, yarın ve hafta için, evin olağan yeri ya da söylenen bir şehir için. Open-Meteo'nun açık API'si, anahtarsız. Yerleşik bir uygulama: kapalıysa ya da yanıt vermezse hava durumunu ağ geçidinin yerleşik becerisi söyler.",
+      "settings": {
+        "place": {
+          "title": "Hava durumu nereden",
+          "description": "Bir şehir ya da «enlem, boylam». Boşsa Ayarlar → Bağlantılar → Hava durumu'ndaki yer kullanılır. O da boşsa hoparlörün saat dilimindeki şehir."
+        },
+        "units": {
+          "title": "Birimler",
+          "description": "auto: yerin ülkesine göre, ABD ve Liberya'da °F ve mph, başka yerlerde °C. metric: her zaman °C. imperial: her zaman °F ve mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Şimdi hava",
+          "input": {
+            "place": "Yer",
+            "when": "Ne zaman",
+            "timezone": "Saat dilimi"
+          }
+        }
+      },
+      "cards": {
+        "now": "Hava durumu"
+      },
+      "intents": {
+        "forecast": [
+          "hava nasıl",
+          "hava {when} nasıl",
+          "{when} hava nasıl",
+          "hava durumu",
+          "hava durumu {when}",
+          "{when} hava durumu",
+          "{when} yağmur yağacak mı",
+          "{when} kar yağacak mı",
+          "kaç derece",
+          "sıcaklık kaç"
+        ]
+      }
+    },
+    "bn": {
+      "title": "আবহাওয়া",
+      "description": "কণ্ঠে আবহাওয়া: এখন, কাল আর পুরো সপ্তাহ, বাড়ির চেনা জায়গা বা বলা শহরের জন্য। Open-Meteo-র খোলা API, কোনো চাবি লাগে না। বিল্ট-ইন অ্যাপ: বন্ধ থাকলে বা উত্তর না দিলে গেটওয়ের নিজস্ব দক্ষতা আবহাওয়া বলে।",
+      "settings": {
+        "place": {
+          "title": "কোথাকার আবহাওয়া",
+          "description": "একটি শহর বা «অক্ষাংশ, দ্রাঘিমাংশ»। ফাঁকা থাকলে সেটিংস → সংযোগ → আবহাওয়া থেকে জায়গা নেওয়া হয়। সেটাও ফাঁকা হলে স্পিকারের সময় অঞ্চলের শহর।"
+        },
+        "units": {
+          "title": "একক",
+          "description": "auto: জায়গার দেশ অনুযায়ী, যুক্তরাষ্ট্র ও লাইবেরিয়ায় °F ও mph, বাকি সব জায়গায় °C। metric: সবসময় °C। imperial: সবসময় °F ও mph।"
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "এখনকার আবহাওয়া",
+          "input": {
+            "place": "জায়গা",
+            "when": "কখন",
+            "timezone": "সময় অঞ্চল"
+          }
+        }
+      },
+      "cards": {
+        "now": "আবহাওয়া"
+      },
+      "intents": {
+        "forecast": [
+          "আবহাওয়া কেমন",
+          "{when} আবহাওয়া কেমন",
+          "{when} আবহাওয়া কেমন থাকবে",
+          "আবহাওয়া",
+          "আবহাওয়া {when}",
+          "{when} বৃষ্টি হবে কি",
+          "{when} কি বৃষ্টি হবে",
+          "তাপমাত্রা কত",
+          "কত ডিগ্রি"
+        ]
+      }
+    },
+    "hi": {
+      "title": "मौसम",
+      "description": "आवाज़ से मौसम: अभी, कल और पूरे हफ़्ते का, घर की सामान्य जगह या बताए गए शहर के लिए। Open-Meteo का खुला API, बिना चाबी। बिल्ट-इन ऐप: बंद हो या जवाब न दे तो मौसम गेटवे की अपनी क्षमता बताती है।",
+      "settings": {
+        "place": {
+          "title": "कहाँ का मौसम",
+          "description": "कोई शहर या «अक्षांश, देशांतर»। खाली हो तो सेटिंग्स → कनेक्शन → मौसम वाली जगह ली जाती है। वह भी खाली हो तो स्पीकर के समय क्षेत्र का शहर।"
+        },
+        "units": {
+          "title": "इकाइयाँ",
+          "description": "auto: जगह के देश के हिसाब से, अमेरिका और लाइबेरिया में °F और mph, बाकी जगह °C। metric: हमेशा °C। imperial: हमेशा °F और mph।"
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "अभी का मौसम",
+          "input": {
+            "place": "जगह",
+            "when": "कब",
+            "timezone": "समय क्षेत्र"
+          }
+        }
+      },
+      "cards": {
+        "now": "मौसम"
+      },
+      "intents": {
+        "forecast": [
+          "मौसम कैसा है",
+          "{when} मौसम कैसा है",
+          "{when} मौसम कैसा रहेगा",
+          "मौसम",
+          "मौसम {when}",
+          "{when} का मौसम बताओ",
+          "क्या {when} बारिश होगी",
+          "{when} बारिश होगी क्या",
+          "कितने डिग्री है",
+          "तापमान कितना है"
+        ]
+      }
+    },
+    "id": {
+      "title": "Cuaca",
+      "description": "Cuaca lewat suara: sekarang, besok, dan seminggu, untuk tempat biasa di rumah atau kota yang disebut. API terbuka Open-Meteo, tanpa kunci. Aplikasi bawaan: kalau mati atau tidak menjawab, cuaca disampaikan oleh kemampuan bawaan gateway.",
+      "settings": {
+        "place": {
+          "title": "Cuaca di mana",
+          "description": "Kota atau «lintang, bujur». Kalau kosong, dipakai tempat dari Pengaturan → Koneksi → Cuaca. Kalau itu juga kosong, kota dari zona waktu speaker."
+        },
+        "units": {
+          "title": "Satuan",
+          "description": "auto: menurut negara tempatnya, °F dan mph di AS dan Liberia, °C di tempat lain. metric: selalu °C. imperial: selalu °F dan mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Cuaca sekarang",
+          "input": {
+            "place": "Tempat",
+            "when": "Kapan",
+            "timezone": "Zona waktu"
+          }
+        }
+      },
+      "cards": {
+        "now": "Cuaca"
+      },
+      "intents": {
+        "forecast": [
+          "bagaimana cuacanya",
+          "bagaimana cuaca {when}",
+          "cuaca",
+          "cuaca {when}",
+          "gimana cuaca {when}",
+          "apakah akan hujan {when}",
+          "hujan nggak {when}",
+          "berapa derajat sekarang",
+          "berapa suhunya"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Panahon",
+      "description": "Panahon sa boses: ngayon, bukas, at buong linggo, para sa karaniwang lugar ng bahay o sa lungsod na sinabi. Bukas na API ng Open-Meteo, walang susi. Built-in na app: kapag nakapatay o hindi sumagot, ang built-in na kakayahan ng gateway ang magsasabi ng panahon.",
+      "settings": {
+        "place": {
+          "title": "Saan titingnan ang panahon",
+          "description": "Isang lungsod o «latitude, longitude». Kapag walang laman, gagamitin ang lugar sa Settings → Connections → Weather. Kapag wala rin doon, ang lungsod ng time zone ng speaker."
+        },
+        "units": {
+          "title": "Mga yunit",
+          "description": "auto: ayon sa bansa ng lugar, °F at mph sa US at Liberia, °C sa iba. metric: laging °C. imperial: laging °F at mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Panahon ngayon",
+          "input": {
+            "place": "Lugar",
+            "when": "Kailan",
+            "timezone": "Time zone"
+          }
+        }
+      },
+      "cards": {
+        "now": "Panahon"
+      },
+      "intents": {
+        "forecast": [
+          "ano ang panahon",
+          "ano ang panahon {when}",
+          "kumusta ang panahon {when}",
+          "panahon",
+          "panahon {when}",
+          "uulan ba {when}",
+          "uulan ba",
+          "ilang degrees ngayon",
+          "ano ang temperatura"
+        ]
+      }
+    },
+    "ur": {
+      "title": "موسم",
+      "description": "آواز سے موسم: ابھی، کل اور پورے ہفتے کا، گھر کی معمول کی جگہ یا بتائے گئے شہر کے لیے۔ Open-Meteo کا کھلا API، بغیر چابی۔ بلٹ اِن ایپ: بند ہو یا جواب نہ دے تو موسم گیٹ وے کی اپنی صلاحیت بتاتی ہے۔",
+      "settings": {
+        "place": {
+          "title": "کہاں کا موسم",
+          "description": "کوئی شہر یا «عرض البلد، طول البلد»۔ خالی ہو تو سیٹنگز → کنکشنز → موسم والی جگہ لی جاتی ہے۔ وہ بھی خالی ہو تو اسپیکر کے ٹائم زون کا شہر۔"
+        },
+        "units": {
+          "title": "اکائیاں",
+          "description": "auto: جگہ کے ملک کے حساب سے، امریکہ اور لائبیریا میں °F اور mph، باقی جگہ °C۔ metric: ہمیشہ °C۔ imperial: ہمیشہ °F اور mph۔"
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "ابھی کا موسم",
+          "input": {
+            "place": "جگہ",
+            "when": "کب",
+            "timezone": "ٹائم زون"
+          }
+        }
+      },
+      "cards": {
+        "now": "موسم"
+      },
+      "intents": {
+        "forecast": [
+          "موسم کیسا ہے",
+          "{when} موسم کیسا ہے",
+          "{when} موسم کیسا رہے گا",
+          "موسم",
+          "موسم {when}",
+          "{when} کا موسم بتاؤ",
+          "کیا {when} بارش ہوگی",
+          "کتنے ڈگری ہیں",
+          "درجہ حرارت کیا ہے"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Thời tiết",
+      "description": "Thời tiết bằng giọng nói: bây giờ, ngày mai và cả tuần, cho nơi quen thuộc của nhà hoặc thành phố được nói đến. API mở của Open-Meteo, không cần khóa. Ứng dụng có sẵn: khi tắt hoặc không trả lời, kỹ năng có sẵn của cổng sẽ báo thời tiết.",
+      "settings": {
+        "place": {
+          "title": "Xem thời tiết ở đâu",
+          "description": "Một thành phố hoặc «vĩ độ, kinh độ». Để trống thì dùng nơi trong Cài đặt → Kết nối → Thời tiết. Nếu cũng trống, dùng thành phố theo múi giờ của loa."
+        },
+        "units": {
+          "title": "Đơn vị",
+          "description": "auto: theo quốc gia của nơi đó, °F và mph ở Mỹ và Liberia, °C ở nơi khác. metric: luôn °C. imperial: luôn °F và mph."
+        }
+      },
+      "tools": {
+        "weather_now": {
+          "title": "Thời tiết bây giờ",
+          "input": {
+            "place": "Nơi",
+            "when": "Khi nào",
+            "timezone": "Múi giờ"
+          }
+        }
+      },
+      "cards": {
+        "now": "Thời tiết"
+      },
+      "intents": {
+        "forecast": [
+          "thời tiết thế nào",
+          "thời tiết {when} thế nào",
+          "thời tiết {when}",
+          "thời tiết",
+          "dự báo thời tiết {when}",
+          "{when} có mưa không",
+          "{when} trời có mưa không",
+          "bao nhiêu độ",
+          "nhiệt độ bao nhiêu"
         ]
       }
     }
