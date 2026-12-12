@@ -32,6 +32,8 @@ What a gateway user can see, release by release. The format follows
   the chat; the board shows «Ждёт ключа» or «Ждёт настроек», and «На стол» comes after.
 - **More varied looks.** A new thing is made knowing the looks of its neighbours and the home's themes; a theme
   no longer starts with the template's backdrop, and «Проверить» warns while it keeps the template's colours.
+- **Where a thing is made.** An agent makes a widget or a desk app at the Workshop; a site, a bot or a script it
+  makes in a project of its own, and asks once when it is unclear. A task that leaves files becomes a project.
 - A work no longer ends «Не вышло» because of an older draft the agent only read.
 - Apps read yes, no, stop, numbers and days, and say dates and times, through the command packs (`host.i18n`).
 

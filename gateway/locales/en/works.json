@@ -341,5 +341,8 @@
   "Такого поля этой вещи не нужно.": "This thing needs no such field.",
   "Впишите значение.": "Fill in a value.",
   "Нечего сохранять.": "Nothing to save.",
-  "Сохранено: {titles}.": "Saved: {titles}."
+  "Сохранено: {titles}.": "Saved: {titles}.",
+  "Эта задача не в проекте.": "This task is not in a project.",
+  "Проекты сейчас недоступны.": "Projects are not available now.",
+  "Такой задачи DuoWave нет.": "There is no such DuoWave task."
 }
