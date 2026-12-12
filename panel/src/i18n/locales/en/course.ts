@@ -57,6 +57,7 @@ const en: Translation<typeof ru> = {
         'work.question': 'Question',
         'work.outcome': 'Question ended',
         'work.answer': 'Added',
+        'work.project': 'Became a project',
         'work.end': 'Work ended',
         'project.change': 'Project changed',
         handoff: 'Handed over',
