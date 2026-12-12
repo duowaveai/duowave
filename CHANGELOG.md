@@ -26,6 +26,9 @@ What a gateway user can see, release by release. The format follows
   the weekend.
 - «Пауза» and «выключи» end a game.
 - Three Russian news feeds that no longer answer are gone from the list.
+- **What you do with a work's thing goes on its work.** Asking to see it shows it; asking to run, change or use it
+  goes on its work; when it is not clear, DuoWave asks back. Something you will keep using is made at the Workshop.
+- A work no longer ends «Не вышло» because of an older draft the agent only read.
 - Apps read yes, no, stop, numbers and days, and say dates and times, through the command packs (`host.i18n`).
 
 ## 0.32.0 — 12.12.2026

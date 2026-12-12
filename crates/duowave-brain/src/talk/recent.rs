@@ -424,6 +424,22 @@ pub fn block(reader: Reader, sources: &Sources) -> String {
         text.push('.');
         lines.push(Line { text, rank: [1, 3, 6][n.min(2)] });
     }
+    // A work named here: what a phrase asks of its thing is read by its sense, in any language, not by a word (the hand
+    // check of 12.12: «запусти его» of an app the agent had made was taken for «show», which an agent's work cannot).
+    if !lines.is_empty() {
+        let text = match reader {
+            Reader::Face => "- A work's thing: to look at it, work_do show; to have it run, changed or used, its work \
+                             goes on (work_start, continues). Unsure: ask back."
+                .to_string(),
+            Reader::Sense => {
+                "- To have a work's thing run, changed or used goes on with that work; to look at it is no \
+                              task."
+                    .to_string()
+            }
+        };
+        // Below what is open here: in a full picture a rule of reading gives way to the open question and the offer.
+        lines.push(Line { text, rank: 1 });
+    }
 
     // The question open here, and its age.
     if let Some(question) = &sources.question {
@@ -902,6 +918,23 @@ mod tests {
         assert!(later.contains("[р337]") && !later.contains("whole"), "{later}");
         // Another device heard nothing of it.
         assert_eq!(block(Reader::Face, &sources("hall", &works, &none, &[], now)), "");
+    }
+
+    /// The hand check of 12.12 («запусти его» of an app the agent made was taken for «show»): with a work named here,
+    /// the face reads what a phrase asks of its thing by its sense — to look at it, or a thing to be done with it that
+    /// goes on its work — and asks back when unsure; «Чутьё» is told the same. With no work named, no such line.
+    #[test]
+    fn a_thing_made_is_looked_at_or_its_work_goes_on() {
+        let now = 1_000 * MIN;
+        let works = vec![comedies(now)];
+        let none = |_: &Work| None;
+        let face = block(Reader::Face, &sources(KITCHEN, &works, &none, &[], now));
+        assert!(face.contains("to look at it, work_do show") && face.contains("(work_start, continues)"), "{face}");
+        assert!(face.contains("Unsure: ask back"), "{face}");
+        let sense = block(Reader::Sense, &sources(KITCHEN, &works, &none, &[], now));
+        assert!(sense.contains("goes on with that work"), "{sense}");
+        let nothing = block(Reader::Face, &sources(COMPUTER, &[], &none, &[], now));
+        assert!(!nothing.contains("work_do show"), "{nothing}");
     }
 
     /// The re-check of 11.12, N48: what a device said or showed after a time, for its conversation's history — the

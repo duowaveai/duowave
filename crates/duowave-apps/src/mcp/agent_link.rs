@@ -553,6 +553,15 @@ impl Asked {
     }
 }
 
+/// What the person will keep using is made in DuoWave (the hand check of 12.12: «сделай приложение, которым я буду
+/// управлять hetzner» became a Python server in the agent's own machine, which the person could not open, though the
+/// agent had the Workshop's tools). Read by its sense, in any language: no word of the task decides it.
+pub const MAKE_TO_USE: &str =
+    "A thing the person will keep using — a widget, a window, an app, a tool to watch or run \
+something — build at DuoWave's Workshop when you have its tools: there it is checked, tried on and put on their desk, \
+it answers by voice, and its keys go into its settings, never into the code. A program of your own only when they ask \
+for one. When it is unclear which they want, ask with ask_choice before you build.";
+
 /// The line for the agent with each task, in English: the work's id, that DuoWave says the answer itself, and how the
 /// agent's own steps, questions and cards about it reach the same work (docs/plans/own-agent/result-cards.md,
 /// «Teaching the agent»: Hermes never shows its model an MCP server's `instructions`, so the rules ride here). Then the
@@ -572,7 +581,7 @@ fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>) -> Stri
          is things, numbers or a file, show it with DuoWave's show_card for this task before your final answer. When \
          the person must choose before you go on, use DuoWave's ask_choice. After a step that sends, pays or books, tell \
          what came of it with task_step's outcome. A task of three steps or more: call task_plan first with its steps, \
-         and again when a step ends."
+         and again when a step ends. {MAKE_TO_USE}"
     );
     // A follow-up goes on with the talk of a task that ended, whose id the agent saw there (and a harness that keeps
     // its session saw its calls): that id takes no more calls (the re-check of 11.12, N41: the agent showed its card
@@ -2837,6 +2846,8 @@ mod tests {
                 && due.contains("in Russian — your steps")
         );
         let plain = note_for("dw-1", &Asked::default(), now, None);
+        // The hand check of 12.12: a thing the person will keep using is made in DuoWave, asked back when unclear.
+        assert!(plain.contains(MAKE_TO_USE) && plain.contains("DuoWave's Workshop"), "{plain}");
         assert!(plain.contains("do not call desk_card for this task") && !plain.contains(" in English"), "{plain}");
         assert!(!plain.contains("goes on with the talk"), "a task that follows none: {plain}");
         // The re-check of 11.12, N41: a follow-up is a task of its own, and the agent is told the ended one's id takes
