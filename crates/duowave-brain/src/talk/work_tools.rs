@@ -699,7 +699,7 @@ pub fn add_tool() -> LlmTool {
 pub fn do_tool() -> LlmTool {
     LlmTool {
         name: "work_do".into(),
-        description: "Act on a thing made or being made: status, details (what was done), show (in the panel), \
+        description: "Act on a thing made or being made: status, details (what was done), show (to look at), \
                       desk, park (to drafts), stop."
             .into(),
         parameters: object(

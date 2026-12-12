@@ -37,6 +37,11 @@ task's result: DuoWave checks it, shows the person its try-on and asks to put it
 Without it the call belongs to your only going task.";
 /// The calls that change a draft's files.
 const WRITES: &[&str] = &["write_file", "append_file", "edit_file", "delete_file"];
+/// Whether a bench call on a draft makes it the work's: a change does; reading, checking or trying it does not.
+fn ties(name: &str) -> bool {
+    WRITES.contains(&name)
+}
+
 /// How long the end of a work waits for its draft's check.
 const CHECK_WAIT: Duration = Duration::from_secs(60);
 
@@ -134,7 +139,10 @@ impl Workshop {
         let task = take_task(&mut arguments);
         let work = self.tasks.get().and_then(|tasks| tasks.work_of(principal, task.as_deref()));
         let on_draft = !draft.is_empty() && !matches!(name, "new_draft" | "list_drafts" | "docs");
-        if let Some(work) = work.as_deref().filter(|_| on_draft && self.draft(draft).is_ok()) {
+        // A draft becomes the work's by a change, not by a look (the hand check of 12.12: the agent read an older
+        // Hetzner draft for its calls' format; tied to the work, it ended «ничего не поменялось» and the work «Не
+        // вышло» beside the app it did build). A draft already the work's goes on as its run.
+        if let Some(work) = work.as_deref().filter(|_| on_draft && ties(name) && self.draft(draft).is_ok()) {
             self.link_work(draft, work, None);
         }
         let run = self.agent_runs().get(draft).map(|agent| agent.run.clone()).filter(|_| on_draft);
@@ -311,6 +319,15 @@ mod tests {
         };
         assert!(field("new_draft", TASK) && field("write_file", TASK) && field("check", TASK));
         assert!(!field("docs", TASK) && !field("list_drafts", TASK));
+    }
+
+    /// The hand check of 12.12: an older draft the agent only read is not the work's.
+    #[test]
+    fn a_draft_is_the_works_by_a_change_not_by_a_look() {
+        assert!(ties("write_file") && ties("edit_file") && ties("append_file") && ties("delete_file"));
+        for look in ["read_file", "list_files", "check", "try_phrase", "run_function", "list_drafts", "docs"] {
+            assert!(!ties(look), "{look}");
+        }
     }
 
     #[test]

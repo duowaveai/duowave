@@ -240,10 +240,16 @@ pub fn note_by(rights: &Rights) -> Option<String> {
     (!said.is_empty()).then(|| said.join(" "))
 }
 
-/// The note's words for a box: what its rights differ in, then the box's own.
+/// What every box's agent is told of its machine (the hand check of 12.12: the agent ran a Hetzner app's server in its
+/// machine at 127.0.0.1:8787 and called it ready; the person's browser could not reach it).
+pub const IN_MACHINE: &str = "You work in a machine of your own: what you run there — a server, a page at localhost — \
+the person cannot open from their computer or phone. Say so when it matters, and offer to make it in DuoWave.";
+
+/// The note's words for a box: what its rights differ in, the machine it works in, then the box's own.
 pub fn note_for(rights: &Rights, kind: &BoxKind) -> Option<String> {
     let said: Vec<String> = note_by(&effective(rights.clone(), kind))
         .into_iter()
+        .chain(Some(IN_MACHINE.to_string()))
         .chain(Some(kind.note.to_string()))
         .filter(|words| !words.is_empty())
         .collect();
@@ -358,7 +364,7 @@ mod tests {
         let stored = Rights { commands: Right::Never, ..Rights::default() };
         assert_eq!(effective(stored.clone(), &HERMES), stored, "Hermes keeps the stored right");
         assert_eq!(effective(stored.clone(), &LIGHT).commands, Right::Allow);
-        assert_eq!(note_for(&Rights::default(), &HERMES), None, "nothing new for Hermes by default");
+        assert_eq!(note_for(&Rights::default(), &HERMES).as_deref(), Some(IN_MACHINE), "only its machine by default");
         let hermes = note_for(&stored, &HERMES).unwrap();
         assert!(hermes.contains("Do not run commands"), "{hermes}");
         let light = note_for(&stored, &LIGHT).unwrap();
