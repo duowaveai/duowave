@@ -458,7 +458,19 @@ async fn an_agents_key_speaks_mcp_to_the_home_by_its_grants() {
     // agent.desk also opens the desks' list of the home line; changing a desk is a taking agent's (agent.screen).
     assert_eq!(
         names,
-        ["say", "ask_yes_no", "notify", "desk_card", "task_step", "task_plan", "show_card", "ask_choice", "desks_list"]
+        [
+            "say",
+            "ask_yes_no",
+            "notify",
+            "desk_card",
+            "task_step",
+            "task_plan",
+            "project_start",
+            "project_way",
+            "show_card",
+            "ask_choice",
+            "desks_list"
+        ]
     );
     let card = json!({"name": "desk_card", "arguments": {"task": "t-1", "title": "Билеты в Казань", "line": "цены"}});
     let shown = rpc(&agent, 3, "tools/call", card).await;

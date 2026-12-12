@@ -72,6 +72,8 @@ kinds! {
     PROJECT_CHANGE = "project.change", Shown => "A field of a project changed: the leader, a rule, the pause, the work \
         folder, the line under the title, shared or one's own (docs/plans/projects-board.md, §11). how=said (a \
         person) or told (an agent), who, data: thread, field, from, to.";
+    WORK_PROJECT = "work.project", Shown => "A work was put into a new project by its agent: the task leaves files and \
+        was in no project (docs/plans/agent-first.md, §11). how=told, who=agent-…, work, data: project, title.";
     WORK_RULE = "work.rule", Shown => "A rule of a task's rule line was switched (docs/plans/projects-board.md, §5): \
         ask.send, ask.publish, aloud, or timer (the task's own timer on or off, §9). how=said, who, work, data: rule, \
         on.";

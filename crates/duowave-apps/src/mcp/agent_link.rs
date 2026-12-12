@@ -522,9 +522,19 @@ struct Asked {
     plan: Option<String>,
     /// The project the work is in: its title, and its folder where the agent's machine sees it — None when the machine
     /// does not share the home's projects (the hand check of 11.12, finding 29).
-    project: Option<(String, Option<String>)>,
+    project: Option<ProjectNote>,
     /// The ended task whose talk this one goes on (`Start::after`): this is a task of its own, with its own id.
     after: Option<String>,
+}
+
+/// A work's project as its agent is told it.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct ProjectNote {
+    title: String,
+    /// Its folder where the agent's machine sees it; None — not on its machine.
+    place: Option<String>,
+    /// How things are made in it, when the person chose (docs/plans/agent-first.md, §11): `desk` or `program`.
+    way: Option<String>,
 }
 
 impl Asked {
@@ -547,20 +557,27 @@ impl Asked {
             let place = project.folder.as_deref().filter(|_| shares_projects).map(|folder| {
                 format!("{}/{}/{folder}", super::agent_media::MACHINE_HOME, crate::bus::providers::files::PROJECTS)
             });
-            (project.title.clone(), place)
+            ProjectNote { title: project.title.clone(), place, way: project.way.clone() }
         });
         Asked { project, ..Asked::of(start) }
     }
 }
 
-/// What the person will keep using is made in DuoWave (the hand check of 12.12: «сделай приложение, которым я буду
-/// управлять hetzner» became a Python server in the agent's own machine, which the person could not open, though the
-/// agent had the Workshop's tools). Read by its sense, in any language: no word of the task decides it.
-pub const MAKE_TO_USE: &str =
-    "A thing the person will keep using — a widget, a window, an app, a tool to watch or run \
-something — build at DuoWave's Workshop when you have its tools: there it is checked, tried on and put on their desk, \
-it answers by voice, and its keys go into its settings, never into the code. A program of your own only when they ask \
-for one. When it is unclear which they want, ask with ask_choice before you build.";
+/// Where a thing is made (docs/plans/agent-first.md, §11, the owner's two ways of 12.12). The Workshop only by its clear
+/// signs: a widget, an app on the desk or a window, the Workshop named. Everything else is the agent's own, its files
+/// in a project's folder. One question, only for a thing to keep using with none of those signs that is not plainly a
+/// program. Read by its sense, in any language: no word of the task decides it. (The hand check of 12.12: «сделай
+/// приложение, которым я буду управлять hetzner» became a Python server in the agent's own machine, which the person
+/// could not open; the first fix, «a thing to keep using goes to the Workshop», pulled sites and scripts there too.)
+pub const MAKE_TO_USE: &str = "Where to make things: build at DuoWave's Workshop, when you have its tools, only \
+when the person asks for a widget, an app on their desk or a window, or names the Workshop — by its sense, in any \
+language. There it is checked, tried on and put on their desk, and its keys go into its settings, never into the code. \
+Everything else is yours to do: a site, a bot, a script, a program, a report, a one-off task. A question or a one-off \
+task: do it and answer. A task that leaves files (code, a site, a program): when it is in no project, call DuoWave's \
+project_start first and write the files to the folder it gives; at the end say how to open or run what you made. Ask \
+only when the person wants a thing to keep using, none of the Workshop's signs is there, and it is not plainly a \
+program of its own: ask once with ask_choice — on their DuoWave desk, or a separate program in a project — and once \
+the task is in a project, keep the answer with project_way.";
 
 /// The line for the agent with each task, in English: the work's id, that DuoWave says the answer itself, and how the
 /// agent's own steps, questions and cards about it reach the same work (docs/plans/own-agent/result-cards.md,
@@ -632,15 +649,27 @@ fn note_for(work: &str, asked: &Asked, now: u64, web: Option<&[String]>) -> Stri
         _ => {}
     }
     match &asked.project {
-        Some((title, Some(place))) => note.push_str(&format!(
+        Some(ProjectNote { title, place: Some(place), .. }) => note.push_str(&format!(
             " This task is in the project «{title}»: «the project» and «its folder» mean this one, no other. Its folder \
              is {place}: write the files the task makes there, not in a folder of your own."
         )),
-        Some((title, None)) => note.push_str(&format!(
+        Some(ProjectNote { title, place: None, .. }) => note.push_str(&format!(
             " This task is in the project «{title}»: «the project» means this one, no other. Its folder is not on your \
              machine: give a file the task makes with show_card, and DuoWave keeps it in the project's folder."
         )),
         None => {}
+    }
+    // The person's answer to «where to make it», kept on the project (§11): no question again.
+    match asked.project.as_ref().and_then(|project| project.way.as_deref()) {
+        Some("desk") => note.push_str(
+            " In this project the person chose to have things made on their DuoWave desk, at the Workshop: do not ask \
+             where to make them.",
+        ),
+        Some("program") => note.push_str(
+            " In this project the person chose to have things made as programs of their own, in its folder: do not \
+             ask where to make them.",
+        ),
+        _ => {}
     }
     if let Some(folder) = asked.folder.as_deref() {
         note.push_str(&format!(" The person named the folder «{folder}»: do the task in it."));
@@ -2846,8 +2875,24 @@ mod tests {
                 && due.contains("in Russian — your steps")
         );
         let plain = note_for("dw-1", &Asked::default(), now, None);
-        // The hand check of 12.12: a thing the person will keep using is made in DuoWave, asked back when unclear.
-        assert!(plain.contains(MAKE_TO_USE) && plain.contains("DuoWave's Workshop"), "{plain}");
+        // §11: the Workshop by its clear signs, the rest the agent's own in a project, one question when unclear.
+        assert!(
+            plain.contains(MAKE_TO_USE)
+                && plain.contains("only when the person asks for a widget")
+                && plain.contains("project_start")
+                && plain.contains("project_way"),
+            "{plain}"
+        );
+        assert!(!plain.contains("In this project the person chose"), "no project, no way: {plain}");
+        let project = |way: Option<&str>| Asked {
+            project: Some(ProjectNote { title: "Hetzner".into(), place: None, way: way.map(str::to_string) }),
+            ..Asked::default()
+        };
+        let chosen = note_for("dw-1", &project(Some("program")), now, None);
+        assert!(chosen.contains("made as programs of their own, in its folder: do not ask"), "{chosen}");
+        let desk = note_for("dw-1", &project(Some("desk")), now, None);
+        assert!(desk.contains("on their DuoWave desk, at the Workshop: do not ask"), "{desk}");
+        assert!(!note_for("dw-1", &project(None), now, None).contains("the person chose"));
         assert!(plain.contains("do not call desk_card for this task") && !plain.contains(" in English"), "{plain}");
         assert!(!plain.contains("goes on with the talk"), "a task that follows none: {plain}");
         // The re-check of 11.12, N41: a follow-up is a task of its own, and the agent is told the ended one's id takes

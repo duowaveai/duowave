@@ -259,6 +259,8 @@ fn grant_of(tool: &str) -> Option<&'static str> {
         "notify" => Some(AGENT_NOTIFY),
         // A card is a desk card's kin: the agents connected before get it without connecting again.
         "desk_card" | "task_step" | "task_plan" | "show_card" | "card_update" => Some(AGENT_DESK),
+        // A task's own project (docs/plans/agent-first.md, §11): the same grant as its steps and plan.
+        "project_start" | "project_way" => Some(AGENT_DESK),
         "follow_up" | "watch" | "every" | "timers" | "cancel_timer" => Some(AGENT_TIMERS),
         "recall" | "remember" | "forget" | "wishes" | "folder_lessons" | "propose_lesson" => Some(AGENT_MEMORY),
         "apps_list" | "app_call" => Some(AGENT_APPS),
@@ -765,6 +767,14 @@ it says so, and the answer comes to you in the task later. {ASK_FIRST}"),
                             "text": text("The step, as «Найти прямые рейсы», at most 120 characters."),
                             "state": { "type": "string", "enum": ["pending", "working", "done", "skipped"] } } } },
                     "sub": text("A line under the task's title, at most 80 characters, as «14–18 мая · двое».") } } }),
+            json!({ "name": "project_start", "description": "Put a DuoWave task that leaves files (code, a site, a program) and is in no project into a new project of the person's, and get its folder to write the files to. A task already in a project gets that project.",
+                "inputSchema": { "type": "object", "required": ["task", "title"], "properties": {
+                    "task": text("The task's id in DuoWave (dw-…)."),
+                    "title": text(&format!("The project's title, a few words, as «Панель Hetzner». {PEOPLE_READ}")) } } }),
+            json!({ "name": "project_way", "description": "Keep how things are made in a task's project, once the person chose: desk — at DuoWave's Workshop, on their desk; program — a program of its own in the project's folder. The next tasks there are told it and do not ask.",
+                "inputSchema": { "type": "object", "required": ["task", "way"], "properties": {
+                    "task": text("The task's id in DuoWave (dw-…), in a project."),
+                    "way": { "type": "string", "enum": ["desk", "program"] } } } }),
             show_card_tool(),
             ask_choice_tool(harness),
             json!({ "name": "skills_list", "description": "The home's skills: how to do things in this home. Each with its name and description; skill_open reads one.",
@@ -985,6 +995,22 @@ this timer belongs to: its runs go on in that task's project. None: your only ta
                 }
                 line.emit(SystemEvent::Plan { work: task, entries, sub: text("sub"), own: false });
                 Ok("noted".into())
+            }
+            "project_start" | "project_way" => {
+                let task = needed("task")?;
+                let work = crate::plugins::workshop::bench::BenchTasks::work_of(self, principal, Some(&task))
+                    .ok_or_else(|| crate::tr!("Такой задачи DuoWave нет."))?;
+                let chat =
+                    self.talk().and_then(|talk| talk.chat()).ok_or_else(|| crate::tr!("Проекты сейчас недоступны."))?;
+                if tool == "project_way" {
+                    let way = needed("way")?;
+                    let project = chat.set_way_for_agent(principal, &work, &way).map_err(|error| error.message)?;
+                    return Ok(format!("kept: things in «{}» are made as {way}", project.title));
+                }
+                let (project, made) = chat
+                    .start_project_for_agent(&principal.id, &work, &needed("title")?)
+                    .map_err(|error| error.message)?;
+                Ok(project_words(&project, made))
             }
             "ask_yes_no" | "ask_choice" => {
                 let question = needed("question")?;
@@ -2516,6 +2542,28 @@ fn with_sheet(mut schema: Value) -> Value {
     schema
 }
 
+/// What `project_start` answers: the project and where its folder is, for an agent whose machine shares the home's
+/// projects and for one whose does not (docs/plans/agent-first.md, §11).
+fn project_words(project: &crate::talk::threads::Thread, made: bool) -> String {
+    let head = if made {
+        format!("The project «{}» is made and this task is in it.", project.title)
+    } else {
+        format!("This task is already in the project «{}».", project.title)
+    };
+    match project.folder_name() {
+        Some(folder) => format!(
+            "{head} Its folder is «{projects}/{folder}» in the home folder; on a machine that shares the home's \
+             projects it is {home}/{projects}/{folder}. Write the files there. Where you do not see it, give each file \
+             with show_card, and DuoWave keeps it in the project's folder.",
+            projects = crate::bus::providers::files::PROJECTS,
+            home = super::agent_media::MACHINE_HOME,
+        ),
+        None => {
+            format!("{head} It has no folder: give each file with show_card, and DuoWave keeps it with the project.")
+        }
+    }
+}
+
 pub fn ours(task: &str) -> bool {
     task.starts_with(OURS)
 }
@@ -3115,8 +3163,8 @@ mod tests {
         assert_eq!(names, ["say"]);
         assert_eq!(
             bench.line.tools(&key(&["agent.*"])).len(),
-            14,
-            "with the apps' two, the skills' four and task_plan"
+            16,
+            "with the apps' two, the skills' four, task_plan and the project's two"
         );
         let said = bench.line.call(&only_say, "say", &args(json!({ "text": "Билеты подешевели" }))).await;
         assert_eq!(said.as_deref(), Ok("said"));
@@ -3633,6 +3681,38 @@ mod tests {
 
         let empty = args(json!({ "task": "t-7", "entries": [{ "text": "  " }] }));
         assert!(bench.line.call(&agent, "task_plan", &empty).await.is_err());
+    }
+
+    /// Where a thing is made (docs/plans/agent-first.md, §11): a task that leaves files gets a project of its own by
+    /// `project_start` — the work is put in it, once — and the person's choice is kept on that project by
+    /// `project_way`, for the next tasks there. A task in no project keeps no way.
+    #[tokio::test]
+    async fn an_agents_task_gets_a_project_and_keeps_the_way_chosen() {
+        let bench = bench();
+        bench.line.set_talk(&bench.layer);
+        let _chat = crate::talk::chat::Chat::new(bench.db.clone(), EventBus::new(), bench.layer.clone(), None);
+        let agent = key(&["agent.*"]);
+        let task = args(json!({ "task": "t-5", "title": "Панель Hetzner" }));
+        assert_eq!(bench.line.call(&agent, "desk_card", &task).await.as_deref(), Ok("shown"));
+        let layer = bench.layer.clone();
+        let of_agent = move || layer.works.all(None, None).into_iter().find(|work| work.title == "Панель Hetzner");
+        until("the work shows", || of_agent().is_some()).await;
+        let work = of_agent().unwrap();
+
+        let way = args(json!({ "task": "t-5", "way": "program" }));
+        assert!(bench.line.call(&agent, "project_way", &way).await.is_err(), "no project yet");
+        let start = args(json!({ "task": "t-5", "title": "Hetzner" }));
+        let said = bench.line.call(&agent, "project_start", &start).await.unwrap();
+        assert!(said.starts_with("The project «Hetzner» is made and this task is in it."), "{said}");
+        let project = bench.layer.project_of(&bench.layer.works.get(&work.id).unwrap()).expect("the work is in it");
+        assert_eq!(project.title, "Hetzner");
+        let again = bench.line.call(&agent, "project_start", &start).await.unwrap();
+        assert!(again.starts_with("This task is already in the project «Hetzner»."), "{again}");
+
+        assert!(bench.line.call(&agent, "project_way", &args(json!({ "task": "t-5", "way": "both" }))).await.is_err());
+        assert!(bench.line.call(&agent, "project_way", &way).await.unwrap().contains("made as program"));
+        let kept = crate::talk::threads::thread(&bench.db, &project.id).unwrap().unwrap();
+        assert_eq!(crate::talk::chat::way_of(&kept), Some("program"));
     }
 
     /// An agent's card of its task is kept with the work (docs/plans/own-agent/result-cards.md); a card of a task the

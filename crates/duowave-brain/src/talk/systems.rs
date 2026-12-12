@@ -1316,11 +1316,13 @@ impl Executor for SystemExecutor {
                 .as_ref()
                 .filter(|plan| plan.from == super::plans::PlanFrom::Carried)
                 .map(|plan| plan.for_agent()),
-            project: self
-                .layer
-                .upgrade()
-                .and_then(|layer| layer.project_of(work))
-                .map(|thread| super::system::StartProject { folder: thread.folder_name(), title: thread.title }),
+            project: self.layer.upgrade().and_then(|layer| layer.project_of(work)).map(|thread| {
+                super::system::StartProject {
+                    folder: thread.folder_name(),
+                    way: super::chat::way_of(&thread).map(str::to_string),
+                    title: thread.title,
+                }
+            }),
             ..Start::default()
         };
         let folder = locked(&self.staged).remove(&work.id);

@@ -231,6 +231,9 @@ pub struct StartProject {
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// How things are made in it, when the person chose (docs/plans/agent-first.md, §11): `desk` or `program`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub way: Option<String>,
 }
 
 /// The Workshop's bench as a builder reaches it: the MCP server's address and the key it sends as `Bearer`.

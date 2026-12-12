@@ -58,6 +58,17 @@ const INTO_WITHIN: usize = 6;
 /// The projects' folder in DuoWave's home folder (bus address `files/project/<name>`).
 pub const PROJECTS: &str = "Projects";
 
+/// The key of a project's rules that keeps how things are made in it (docs/plans/agent-first.md, §11).
+pub const WAY_RULE: &str = "make";
+/// Its values: at the Workshop, on the desk; or a program of its own in the project's folder.
+pub const WAYS: [&str; 2] = ["desk", "program"];
+
+/// The way a project keeps, when it keeps one.
+pub fn way_of(thread: &Thread) -> Option<&'static str> {
+    let way = thread.rules.as_ref()?.get(WAY_RULE)?.as_str()?;
+    WAYS.into_iter().find(|known| *known == way)
+}
+
 /// A project's folder in DuoWave's home folder, made by the files' floor above (src/bus/providers/files).
 pub trait ProjectFolders: Send + Sync {
     /// Makes `Projects/<name>` for a project's name; the folder's name as it stands on the disk (the name made safe).
@@ -695,6 +706,7 @@ impl Chat {
         };
         let who = match principal.kind {
             PrincipalKind::User => course::person(&principal.id),
+            PrincipalKind::ApiKey => course::agent(&principal.id),
             _ => course::system(&principal.id),
         };
         let event = Event::new(course::new_course(), kinds::PROJECT_CHANGE, who, how).data(serde_json::json!({
@@ -710,6 +722,11 @@ impl Chat {
     /// under the task's title (a number added when the name is taken), the work's `origin.thread` is set so its later
     /// lines go there, and the chat it was in gets «Задача стала проектом «…»».
     pub fn promote(&self, principal: &Principal, work: &str) -> Result<Thread, ApiError> {
+        self.promote_titled(principal, work, None)
+    }
+
+    /// The same under a title of its own (the agent's `project_start`); none — the task's title.
+    fn promote_titled(&self, principal: &Principal, work: &str, title: Option<&str>) -> Result<Thread, ApiError> {
         let work = self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
         if work
             .origin
@@ -721,7 +738,8 @@ impl Chat {
             return Err(ApiError::conflict(crate::tr!("Эта задача уже в проекте.")));
         }
         let before = self.thread_of(&work.origin);
-        let base = clean_title(&work.title);
+        let base = clean_title(title.unwrap_or(&work.title));
+        let base = if base.is_empty() { clean_title(&work.title) } else { base };
         let base = if base.is_empty() { crate::tr!("Задача") } else { base };
         let owner = owner_of(principal);
         let mut title = base.clone();
@@ -750,6 +768,60 @@ impl Chat {
             }
         }
         Ok(project)
+    }
+
+    /// The agent's `project_start` (docs/plans/agent-first.md, §11): its task leaves files, so it gets a project. The
+    /// project is of whoever the task is for — the owner of the chat it was asked in, else who asked, else the home —
+    /// made under the agent's title, and the work is put in it (as «Сделать проектом»). The event `work.project` names
+    /// the agent. A work already in a project keeps it: `false` says nothing was made.
+    pub fn start_project_for_agent(&self, agent: &str, work: &str, title: &str) -> Result<(Thread, bool), ApiError> {
+        let found = self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+        if let Some(project) = self.talk.project_of(&found) {
+            return Ok((project, false));
+        }
+        let owner = found
+            .origin
+            .thread
+            .as_deref()
+            .and_then(|id| threads::thread(&self.db, id).ok().flatten())
+            .map(|thread| thread.owner)
+            .or_else(|| found.origin.who.clone())
+            .unwrap_or_else(|| HOUSEHOLD.to_string());
+        use crate::core::identity::principal::{household_principal, user_principal};
+        use crate::core::identity::Role;
+        let principal = if owner == HOUSEHOLD {
+            household_principal(Role::Member, None)
+        } else {
+            user_principal(&owner, &owner, Role::Member, None)
+        };
+        let project = self.promote_titled(&principal, work, Some(title))?;
+        use crate::course::{self, kinds, Event, How};
+        let event = Event::new(course::new_course(), kinds::WORK_PROJECT, course::agent(agent), How::Told)
+            .work(work.to_string())
+            .data(json!({ "project": project.id, "title": project.title }));
+        self.db.course().write(event);
+        Ok((project, true))
+    }
+
+    /// The agent's `project_way` (docs/plans/agent-first.md, §11): how things are made in the project of its work —
+    /// `desk` (at the Workshop, on the desk) or `program` (a program of its own in the project's folder). Kept as the
+    /// rules' `make`; the board's switches keep it. Only a work in a project has one.
+    pub fn set_way_for_agent(&self, agent: &Principal, work: &str, way: &str) -> Result<Thread, ApiError> {
+        if !WAYS.contains(&way) {
+            return Err(ApiError::field("way", "way: desk or program"));
+        }
+        let found = self.talk.works().get(work).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))?;
+        let before =
+            self.talk.project_of(&found).ok_or_else(|| ApiError::conflict(crate::tr!("Эта задача не в проекте.")))?;
+        let mut rules = before.rules.clone().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        rules[WAY_RULE] = json!(way);
+        let field = threads::Field::Rules(Some(rules));
+        let after = threads::set_field(&self.db, &before.id, &field)
+            .map_err(store_error)?
+            .ok_or_else(|| ApiError::not_found(crate::tr!("Такого проекта нет.")))?;
+        self.field_event(agent, &before, &after, &field, crate::course::How::Told);
+        self.changed(&after.id);
+        Ok(after)
     }
 
     /// A project made shared, or back to one's own (docs/plans/projects-board.md, §10). Back to one's own only for an
