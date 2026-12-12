@@ -96,6 +96,10 @@ pub enum Put {
         needs: Vec<String>,
         open: bool,
     },
+    /// Put in, but it did not turn on: the gateway's words why. It is not on the desk.
+    Off {
+        why: String,
+    },
     /// Only the panel puts it there: the owner keeps the desk by voice off.
     Approve {
         open: bool,

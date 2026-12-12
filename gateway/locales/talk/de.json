@@ -137,6 +137,7 @@
       "changed": "{title}: {text}.",
       "apply": " Anwenden?",
       "on_desk": "Auf dem Tisch.",
+      "not_on": "Installiert, aber es ließ sich nicht einschalten: {why}.",
       "theme_on": "Das Theme ist an.",
       "on_desk_needs_open": "Auf dem Tisch. Damit es funktioniert, trage {needs} ein: das Fenster ist im Panel offen.",
       "on_desk_needs_tile": "Auf dem Tisch. Damit es funktioniert, trage {needs} im Panel ein.",

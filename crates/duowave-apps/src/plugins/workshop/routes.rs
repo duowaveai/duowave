@@ -943,6 +943,67 @@ mod tests {
         assert_eq!(home[0].1, Some(json!({ "scene": "snow" })), "{home:?}");
     }
 
+    /// The hand check of 13.12: a new app built beside an old one that gives the same tool was put in, never turned
+    /// on, and the chat called it «on the desk». Now the check names the other app by its title and id (the tool keeps
+    /// the new one off: a fault; the same title: a warning), and an install says it is off and why.
+    #[tokio::test]
+    async fn an_app_beside_one_that_gives_its_tool_is_told_and_put_in_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        let manifest = |id: &str, tool: &str| {
+            json!({
+                "schema": 1, "id": id, "version": "0.1.0", "title": "Серверы", "api": "^2", "runs": ["pc", "station"],
+                "contributes": { "tools": [{ "name": tool, "description": "Servers", "handler": "servers",
+                    "input": { "type": "object", "properties": {} } }] }
+            })
+        };
+        let code = "export function servers() { return { text: \"ok\" }; }";
+        let old = workshop.new_draft_id(None).unwrap();
+        workshop.create(&old, Some("plugin"), Some("Серверы"), None).unwrap();
+        workshop.write(&old, "manifest.json", &manifest(&old, "servers_list").to_string()).unwrap();
+        workshop.write(&old, "backend.js", code).unwrap();
+        let first = workshop.install(&old, true, &Map::new(), None).await.unwrap();
+        assert!(first.installed && first.off.is_none(), "{first:?}");
+
+        let new = workshop.new_draft_id(None).unwrap();
+        workshop.create(&new, Some("plugin"), Some("Серверы"), None).unwrap();
+        workshop.write(&new, "manifest.json", &manifest(&new, "servers_list").to_string()).unwrap();
+        workshop.write(&new, "backend.js", code).unwrap();
+        let report = workshop.check(&new).await.unwrap();
+        assert!(!report.ok, "{report:?}");
+        assert!(
+            report.manifest.iter().any(|problem| problem.contains("servers_list")
+                && problem.contains(&old)
+                && problem.contains("«Серверы»")),
+            "{report:?}"
+        );
+        assert!(report.warnings.iter().any(|warning| warning.contains("название «Серверы»")), "{report:?}");
+        let put = workshop.install(&new, true, &Map::new(), None).await.unwrap();
+        assert!(put.installed, "{put:?}");
+        let off = put.off.unwrap();
+        assert!(off.contains("servers_list") && off.contains("«Серверы»"), "{off}");
+        assert!(workshop.host().package(&new).is_none(), "it stays off");
+
+        // Renamed, its next version turns on with «Применить»: an app that is off is put in to work.
+        workshop
+            .write(&new, "manifest.json", &{
+                let mut next = manifest(&new, "servers_mine");
+                next["version"] = json!("0.1.1");
+                next["title"] = json!("Серверы: окно");
+                next.to_string()
+            })
+            .unwrap();
+        assert!(workshop.check(&new).await.unwrap().ok);
+        let again = workshop.install(&new, true, &Map::new(), None).await.unwrap();
+        assert!(again.off.is_none(), "{again:?}");
+        assert!(workshop.host().package(&new).is_some(), "on now");
+
+        // The builder is told of the home's own apps, the old one among them, before it makes a new one.
+        let apps = super::super::home::apps_line(&workshop, "p-000000000000").unwrap();
+        assert!(apps.contains(&format!("«Серверы» ({old}, on; tools servers_list)")), "{apps}");
+        assert!(apps.contains("ask") && apps.contains("Never turn an app off"), "{apps}");
+    }
+
     fn names(listed: &Value) -> Vec<String> {
         listed["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
     }

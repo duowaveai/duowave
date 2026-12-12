@@ -3,6 +3,18 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.33.1 — 13.12.2026
+
+- **An app put in but off is said so.** The chat says «Поставила, но не включилось» with the reason, and the card
+  reads «Не включено»; «Применить» on a new version of a switched-off app switches it on.
+- **«Проверить» knows the home's other apps.** A draft that takes a tool another app already has is an error while
+  that app is on and a warning while it is off; a name already taken is a warning.
+- **The agent asks before it remakes.** When the home already has an app that fits, the agent asks whether to
+  improve it or make a new one, and never switches off or replaces one by itself.
+- **Lists in an app's settings.** Items share their fields, and each item keeps its own keys in the gateway's key
+  store; the list is edited in the app's settings and in the chat's form.
+- The steps of a work name a work that became a project.
+
 ## 0.33.0 — 12.12.2026
 
 - **Radio for every home.** «Включи радио» without a name plays the last station, then the default one, then what is

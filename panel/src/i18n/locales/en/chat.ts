@@ -72,6 +72,7 @@ const en: Translation<typeof ru> = {
     foldedOld: 'earlier version',
     foldedGone: 'the task is gone',
     offDesk: 'Taken off the desk',
+    notOn: 'Not turned on',
     putBack: 'Put back',
     thingRemoved: 'Deleted',
     tryOn: 'Try on',

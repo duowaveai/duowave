@@ -137,6 +137,7 @@
       "changed": "{title}: {text}.",
       "apply": " ¿Lo aplico?",
       "on_desk": "En el escritorio.",
+      "not_on": "Instalado, pero no se encendió: {why}.",
       "theme_on": "El tema está aplicado.",
       "on_desk_needs_open": "En el escritorio. Para que funcione, rellena {needs}: la ventana está abierta en el panel.",
       "on_desk_needs_tile": "En el escritorio. Para que funcione, rellena {needs} en el panel.",

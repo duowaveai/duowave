@@ -79,6 +79,7 @@ export default {
     foldedOld: 'прежний вид',
     foldedGone: 'дела больше нет',
     offDesk: 'Убрано со стола',
+    notOn: 'Не включено',
     putBack: 'Поставить снова',
     thingRemoved: 'Удалено',
     tryOn: 'Примерить',

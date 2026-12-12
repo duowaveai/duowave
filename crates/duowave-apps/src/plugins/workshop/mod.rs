@@ -226,6 +226,10 @@ pub struct InstallReport {
     pub needs_approval: Option<Approval>,
     pub message: String,
     pub package: Option<PackageView>,
+    /// Put in, but it did not turn on: why, in the gateway's words (another app gives one of its tools…). The chat
+    /// says so and never calls it on the desk (the hand check of 13.12: «✓ On the desk» of an app that was off).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub off: Option<String>,
 }
 
 /// A draft's store in the sandbox.
@@ -795,8 +799,18 @@ impl Workshop {
         let mut needs = read.map(meta::needs_of).unwrap_or_default();
         // A key or a field filled in already (the chat's form, docs/plans/own-agent/home-agent.md) is not awaited any
         // more; a key its service refused is awaited again.
-        for need in needs.iter_mut().filter(|need| need.required) {
-            need.required = !self.host.setting_set(id, &need.key, need.secret);
+        for need in needs.iter_mut() {
+            let Some(spec) = read.and_then(|manifest| manifest.settings.iter().find(|spec| spec.key == need.key))
+            else {
+                continue;
+            };
+            if need.required || spec.r#type == manifest::SettingType::List {
+                need.required = spec.waited(self.host.setting_done(id, spec));
+            }
+            // A list's items as they are now, its keys shown as «••••••»: the chat's form edits them, never anew.
+            if spec.r#type == manifest::SettingType::List {
+                need.value = read.and_then(|manifest| self.host.shown_settings(id, manifest).remove(&need.key));
+            }
         }
         let ready_line = read.map(|manifest| meta::ready_line(card.kind, &manifest.title, &needs));
         let (kind, title, version, problems) = match parsed {
@@ -1038,10 +1052,56 @@ impl Workshop {
         }
         if let Ok((manifest, _)) = sandbox::read_draft(&folder) {
             report.warnings.extend(agent::connection_warnings(&manifest.hosts(), &self.connections()));
+            let (taken, named) = self.taken_by_others(id, &manifest);
+            if !taken.is_empty() {
+                report.ok = false;
+            }
+            report.manifest.extend(taken);
+            report.warnings.extend(named);
         }
         self.note_kit_missing(id, &folder, &report.kit_missing);
         self.note_looks(id, &folder, &report.looks);
         Ok(report)
+    }
+
+    /// What another installed app of the home has already (the hand check of 13.12: a new Hetzner app could not turn
+    /// on beside the old one that gave `hetzner_servers`, and both were «Hetzner: серверы»): a tool's name — the new app
+    /// would never turn on beside it, so the check fails; a title — people could not tell them apart, a warning. The
+    /// builder is told which app it is: a new one takes names of its own, a change of that app is made on its draft.
+    fn taken_by_others(&self, id: &str, draft: &manifest::Manifest) -> (Vec<String>, Vec<String>) {
+        let (mut taken, mut named) = (Vec::new(), Vec::new());
+        let title = draft.title.trim().to_lowercase();
+        for other in self.host.installed_all().into_iter().filter(|package| package.manifest.id != id) {
+            let theirs = &other.manifest;
+            // One that is on keeps the new one off; one that is off only cannot be on together with it.
+            let on = self.host.package(&theirs.id).is_some();
+            for tool in draft
+                .contributes
+                .tools
+                .iter()
+                .filter(|tool| theirs.contributes.tools.iter().any(|their| their.name == tool.name))
+            {
+                let said = crate::tr!(
+                    "инструмент {name} уже есть у приложения «{title}» ({other}): рядом с ним новое не включится. Новому — свои имена инструментов; если это доработка того приложения — правьте его ({other}), а не делайте второе",
+                    name = tool.name,
+                    title = theirs.title,
+                    other = theirs.id
+                );
+                if on {
+                    taken.push(said);
+                } else {
+                    named.push(said);
+                }
+            }
+            if !title.is_empty() && theirs.title.trim().to_lowercase() == title {
+                named.push(crate::tr!(
+                    "название «{title}» уже у приложения {other}: людям их не различить — дайте своё",
+                    title = draft.title,
+                    other = theirs.id
+                ));
+            }
+        }
+        (taken, named)
     }
 
     /// The look each card of a draft wore at its check, into the event log when it changed (rule 4, `look.made`): a
@@ -1207,7 +1267,15 @@ impl Workshop {
                 .iter()
                 .find(|spec| &spec.key == key)
                 .ok_or_else(|| ApiError::field(key, crate::tr!("нет такой настройки")))?;
-            if spec.secret {
+            // A list's item keys are private too: only its plain fields come this way.
+            let item_keys = spec.r#type == manifest::SettingType::List
+                && value.as_array().into_iter().flatten().any(|item| {
+                    spec.fields
+                        .iter()
+                        .filter(|field| field.secret)
+                        .any(|field| item.get(&field.key).is_some_and(|value| !value.is_null()))
+                });
+            if spec.secret || item_keys {
                 return Err(ApiError::field(key, crate::tr!("личное сюда не передают: его вписывают при установке")));
             }
             if value.is_null() {
@@ -1501,6 +1569,7 @@ impl Workshop {
                 needs_approval: Some(approval),
                 message,
                 package: None,
+                off: None,
             });
         }
         // The values are checked before anything changes: a wrong one installs nothing.
@@ -1569,19 +1638,21 @@ impl Workshop {
             work.as_deref(),
         );
         let mut message = crate::tr!("Версия {version} установлена.", version = version);
+        let mut off = None;
         if draft.kind == PackageKind::Plugin {
+            // A new version is put in to work: an app that is off is switched on with it (the hand check of 13.12:
+            // «Применить» put in a version of an app that stayed off, and the desk lost it).
             let enabled = self.host.view_one(id).await.map(|view| view.enabled).unwrap_or(false);
             let started = if enabled {
                 self.host.reload(id, actor.clone()).await.map(|_| crate::tr!("работает она"))
-            } else if installed.is_none() {
-                self.host.enable(id, actor.clone()).await.map(|_| crate::tr!("плагин включён"))
             } else {
-                Ok(crate::tr!("плагин выключен — включите его, когда нужно"))
+                self.host.enable(id, actor.clone()).await.map(|_| crate::tr!("плагин включён"))
             };
             match started {
                 Ok(how) => message = format!("{message} {}.", capitalized(&how)),
                 Err(error) => {
-                    message = crate::tr!("{message} Но не поднялась: {why}", message = message, why = error.message)
+                    message = crate::tr!("{message} Но не поднялась: {why}", message = message, why = error.message);
+                    off = Some(self.host.tool_taken_by_other(id).unwrap_or(error.message));
                 }
             }
         }
@@ -1591,6 +1662,7 @@ impl Workshop {
             needs_approval: None,
             message,
             package: self.host.view_one(id).await.ok(),
+            off,
         })
     }
 }

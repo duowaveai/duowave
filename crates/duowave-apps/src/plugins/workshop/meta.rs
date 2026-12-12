@@ -256,12 +256,21 @@ pub struct Need {
     /// A private one's «where to get it».
     #[serde(rename = "where", skip_serializing_if = "Option::is_none")]
     pub r#where: Option<String>,
+    /// A list's item fields (`type: list`): each a need of its own.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<Need>,
+    /// A list's items as they are now, keys as «••••••» (workshop/mod.rs fills it): the form edits these.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub value: Option<Value>,
 }
 
 /// What the draft's manifest asks to be filled in.
 pub fn needs_of(manifest: &Manifest) -> Vec<Need> {
-    manifest
-        .settings
+    needs_in(&manifest.settings)
+}
+
+fn needs_in(settings: &[crate::plugins::manifest::SettingSpec]) -> Vec<Need> {
+    settings
         .iter()
         .map(|setting| Need {
             key: setting.key.clone(),
@@ -274,6 +283,8 @@ pub fn needs_of(manifest: &Manifest) -> Vec<Need> {
             required: setting.waited(false),
             rights: setting.needs.clone(),
             r#where: setting.r#where.clone(),
+            fields: needs_in(&setting.fields),
+            value: None,
         })
         .collect()
 }

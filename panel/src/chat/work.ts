@@ -22,11 +22,12 @@ export const ENDS: WorkEnd[] = ['desk', 'fitting', 'parked', 'declined', 'remove
  * What the head says after the title when it is not the hub's step:
  * - the card's state: `asking`, `going` and `queued` (with no step), `done`, `failed`, `stopped`;
  * - how a person ended it (`WorkEnd`): `handback` is «Ответить быстро», whose look is the question still answered;
- * - where its workshop thing is now: `thingGone` (deleted), `offDesk` (taken off the desk);
+ * - where its workshop thing is now: `thingGone` (deleted), `offDesk` (taken off the desk), `notOn` (put in, but the
+ *   app is off: another app gives one of its tools, or it was turned off);
  * - on an earlier line, what the work was then: `handed`, `asked` (the line was its question to the person), `old` (a
  *   thing's former look), `done`, `failed`, `stopped`, and `gone` (no work any more).
  */
-export type WorkSaid = 'asking' | 'going' | 'queued' | 'done' | 'failed' | 'stopped' | WorkEnd | 'thingGone' | 'offDesk' | 'handed' | 'asked' | 'old' | 'gone';
+export type WorkSaid = 'asking' | 'going' | 'queued' | 'done' | 'failed' | 'stopped' | WorkEnd | 'thingGone' | 'offDesk' | 'notOn' | 'handed' | 'asked' | 'old' | 'gone';
 
 /** The mark of a state: the kit's tones. None: a neutral state, its words alone. */
 export type WorkTone = 'ok' | 'warn' | 'danger' | 'off' | 'run';
@@ -48,6 +49,7 @@ const TONES: Record<WorkSaid, WorkTone | null> = {
     handback: null,
     thingGone: 'off',
     offDesk: 'off',
+    notOn: 'off',
     handed: 'off',
     // The work asked the person on that line (the hand check of 11.12, R3): the history shows it waited on them. Its
     // asking now is the whole card's, below.
@@ -183,6 +185,7 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
     const draft = !!card.draft && card.draft.stage !== 'working';
     // The thing as it is now, not as the work left it: deleted, or taken off the desk (07.12, variant А).
     if (card.placed === 'gone' && !going) return { head: headOf('thingGone', title), body: null, more: still };
+    if (card.placed === 'off' && state === 'done') return { head: headOf('notOn', title), body: null, more: still };
     if (card.placed === 'draft' && state === 'done') return { head: headOf('offDesk', title), body: { ...NOTHING, offDesk: true }, more: { ...still, fix: draft } };
     const end = going || asking ? undefined : ENDS.find((one) => one === item.end);
     const stateSaid: WorkSaid = end ?? state;

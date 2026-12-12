@@ -138,6 +138,7 @@
       "changed": "{title} : {text}.",
       "apply": " L'appliquer ?",
       "on_desk": "Sur le bureau.",
+      "not_on": "Installé, mais il ne s'est pas allumé : {why}.",
       "theme_on": "Le thème est appliqué.",
       "on_desk_needs_open": "Sur le bureau. Pour que ça marche, remplis {needs} : la fenêtre est ouverte dans le panneau.",
       "on_desk_needs_tile": "Sur le bureau. Pour que ça marche, remplis {needs} dans le panneau.",

@@ -1058,3 +1058,53 @@ async fn what_a_thing_waits_for_is_filled_in_by_one_form_and_no_value_reaches_th
     assert!(!serde_json::to_string(&filled[0].event).unwrap().contains("hz-secret"), "no value in the course");
     gateway.stop().await;
 }
+
+/// The owner's word of 13.12: «не проект-ключ, а вообще item-ключ». A thing that needs a list of items, each with its
+/// own keys, is filled in by the same form: the items come back as they are (keys as dots), a new item is added to
+/// them, and a key of each item lives in the safe, never in the chat.
+#[tokio::test]
+async fn a_list_of_items_each_with_its_keys_is_filled_in_by_the_form() {
+    let llm = ChatStub::start().await;
+    let (gateway, admin) = with_brain(&llm).await;
+    let main = threads(&gateway, &admin).await["main"]["id"].as_str().expect("a general chat").to_string();
+    let workshop = &gateway.app.workshop;
+    let draft = workshop.new_draft_id(None).unwrap();
+    workshop.create(&draft, Some("plugin"), Some("Облака"), None).unwrap();
+    let mut manifest: Value = serde_json::from_str(&workshop.read(&draft, "manifest.json").unwrap()).unwrap();
+    manifest["settings"] = json!([{ "key": "projects", "type": "list", "title": "Проекты", "required": true, "fields": [
+        { "key": "name", "type": "string", "title": "Название", "required": true },
+        { "key": "token", "type": "string", "title": "API-токен", "secret": true }
+    ] }]);
+    workshop.write(&draft, "manifest.json", &serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    let need = |id: &str| workshop.draft(id).unwrap().needs.into_iter().find(|need| need.key == "projects").unwrap();
+    assert!(need(&draft).required, "a required list with no item waits");
+    assert_eq!(need(&draft).fields.len(), 2);
+
+    let fill = |values: Value| {
+        gateway
+            .post(&format!("/api/v1/talk/threads/{main}/settings"))
+            .signed(&admin)
+            .json(&json!({ "draft": draft, "values": values }))
+    };
+    let (status, _) = support::send(fill(json!({ "projects": [] }))).await;
+    assert!(status.is_client_error(), "an empty list is refused");
+    let saved =
+        message(fill(json!({ "projects": [{ "name": "Прод", "token": "tok-prod-123456" }] })), StatusCode::OK).await;
+    assert_eq!(saved["waits"], 0);
+    let shown = need(&draft).value.unwrap();
+    assert_eq!(shown[0]["token"], "••••••", "{shown}");
+    let first = shown[0]["id"].as_str().unwrap().to_string();
+
+    // The form sends back what it shows, with one more item still without its key: the thing waits for it.
+    let more = json!({ "projects": [{ "id": first, "name": "Прод", "token": "••••••" }, { "name": "Тест" }] });
+    let saved = message(fill(more), StatusCode::OK).await;
+    assert_eq!(saved["waits"], 1);
+    assert!(need(&draft).required);
+    assert!(gateway.app.plugins.private_set(&draft, &format!("projects.{first}.token")), "the first key stays");
+
+    let said =
+        lines_when(&gateway, &admin, &main, |lines| texts(lines).iter().any(|text| text.contains("Проекты"))).await;
+    let all = serde_json::to_string(&said).unwrap();
+    assert!(!all.contains("tok-prod-123456"), "no key in the chat: {all}");
+    gateway.stop().await;
+}

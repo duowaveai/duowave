@@ -137,6 +137,7 @@
       "changed": "{title}: {text}.",
       "apply": " Áp dụng nhé?",
       "on_desk": "Trên bàn rồi.",
+      "not_on": "Đã cài, nhưng không bật được: {why}.",
       "theme_on": "Giao diện đã áp dụng.",
       "on_desk_needs_open": "Trên bàn rồi. Để chạy được, hãy điền {needs}: cửa sổ đang mở trong bảng điều khiển.",
       "on_desk_needs_tile": "Trên bàn rồi. Để chạy được, hãy điền {needs} trong bảng điều khiển.",

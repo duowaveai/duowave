@@ -137,6 +137,7 @@
       "changed": "{title}: {text}.",
       "apply": " Diterapkan?",
       "on_desk": "Di meja.",
+      "not_on": "Sudah dipasang, tapi tidak menyala: {why}.",
       "theme_on": "Tema diterapkan.",
       "on_desk_needs_open": "Di meja. Supaya jalan, isi {needs}: jendelanya terbuka di panel.",
       "on_desk_needs_tile": "Di meja. Supaya jalan, isi {needs} di panel.",
