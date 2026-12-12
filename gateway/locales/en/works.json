@@ -335,5 +335,11 @@
   "{lit} из {days}": "{lit} of {days}",
   "За неделю: {lit} из {days}.": "This week: {lit} of {days}.",
   "У этой строки нет работы с таймером.": "This row has no work with a timer.",
-  "Ответить может {name} или администратор.": "{name} or an admin may answer."
+  "Ответить может {name} или администратор.": "{name} or an admin may answer.",
+  "Ждёт ключа": "Waits for a key",
+  "Ждёт настроек": "Waits for settings",
+  "Такого поля этой вещи не нужно.": "This thing needs no such field.",
+  "Впишите значение.": "Fill in a value.",
+  "Нечего сохранять.": "Nothing to save.",
+  "Сохранено: {titles}.": "Saved: {titles}."
 }

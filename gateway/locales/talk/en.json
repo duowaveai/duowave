@@ -112,6 +112,7 @@
       "built_in": "\"{title}\" is a built-in app, it is not changed. Make your own copy?",
       "failed": "It did not work out: {why}.",
       "ready_line": "{title}: ready.",
+      "fill_first": "{title}: ready. First fill in {needs} — the fields are here in the chat; then I'll offer to put it on.",
       "needs": {
         "one": [["", "It needs {title}."]],
         "many": "It needs: {list}.",

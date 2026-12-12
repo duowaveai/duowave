@@ -303,17 +303,15 @@ impl Executor for WorkshopExecutor {
                     .unwrap_or_default(),
                 false => Vec::new(),
             };
-            let needs = self
+            let waited: Vec<super::meta::Need> = self
                 .workshop
                 .draft(draft)
                 .map(|view| {
-                    view.needs
-                        .into_iter()
-                        .filter(|need| need.required && !filled.contains(&need.key))
-                        .map(|need| need.title)
-                        .collect()
+                    view.needs.into_iter().filter(|need| need.required && !filled.contains(&need.key)).collect()
                 })
                 .unwrap_or_default();
+            let needs_keys = !waited.is_empty() && waited.iter().all(|need| need.secret);
+            let needs: Vec<String> = waited.into_iter().map(|need| need.title).collect();
             // What it can do: its manifest's description, said before «Включить?» of an app an agent made.
             let about = self.workshop.draft(draft).ok().and_then(|_| {
                 let text = self.workshop.read(draft, "manifest.json").ok()?;
@@ -332,6 +330,7 @@ impl Executor for WorkshopExecutor {
                     let rights = plan.added;
                     Facts {
                         needs,
+                        needs_keys,
                         hosts: plan.hosts_added,
                         rights,
                         dangerous,
@@ -343,7 +342,9 @@ impl Executor for WorkshopExecutor {
                         about,
                     }
                 }
-                Err(_) => Facts { needs, installed, unchanged, overthought, failure, about, ..Facts::default() },
+                Err(_) => {
+                    Facts { needs, needs_keys, installed, unchanged, overthought, failure, about, ..Facts::default() }
+                }
             }
         })
     }

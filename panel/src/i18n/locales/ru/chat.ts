@@ -91,7 +91,11 @@ export default {
     fixHintShort: 'Что поправить?',
     answerByVoice: 'Ответить голосом',
     keyTitle: (title: string) => `Ключ ${title}`,
-    keyNeeded: 'нужен',
+    // Форма того, чего ждёт вещь (решение владельца 12.12): ключи и обязательные поля разом.
+    keyHead: 'Нужен ключ',
+    keysHead: 'Нужны ключи',
+    fillHead: 'Нужно вписать',
+    fillCount: (count: number) => (count === 1 ? 'ждёт' : `ждут ${count}`),
     keyPlaceholder: 'Вставьте ключ',
     keySave: 'Сохранить',
     keyNote: 'Ключ сохранится на этом компьютере. В разговор и в модель он не попадает.',

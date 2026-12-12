@@ -82,7 +82,7 @@ pub struct Row {
     /// The current work, by id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub work: Option<String>,
-    /// Why it waits in the queue, in words: «Начнётся в 18:52», «Ждёт компьютер».
+    /// Why it waits, in words: in the queue «Начнётся в 18:52», «Ждёт компьютер»; a ready thing «Ждёт ключа».
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waits: Option<String>,
     /// Who answers its question, by name, when that is not the one who reads (§10).
@@ -193,6 +193,14 @@ pub fn sees_task(work: &Work, reader: &Reader) -> bool {
 
 /// The words of a work waiting in the queue: its time, else the computer or its turn.
 pub fn waits_of(work: &Work) -> Option<String> {
+    // A ready thing whose keys or fields come before its yes (talk/ready.rs, `ready_ask`).
+    if let Some(fill) = work.question.as_ref().and_then(|question| question.fill.as_ref()) {
+        return Some(if fill.keys {
+            crate::tr!("Ждёт ключа")
+        } else {
+            crate::tr!("Ждёт настроек")
+        });
+    }
     if !work.state.queued() {
         return None;
     }

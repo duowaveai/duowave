@@ -110,6 +110,7 @@
       "built_in": "«{title}» yerleşik bir uygulama, değiştirilmez. Kendi kopyanızı yapayım mı?",
       "failed": "Olmadı: {why}.",
       "ready_line": "{title}: hazır.",
+      "fill_first": "{title}: hazır. Önce {needs} girin — alanlar burada, sohbette; sonra yerleştirmeyi öneririm.",
       "needs": {
         "one": [
           ["", "{title} gerekiyor."]

@@ -286,6 +286,7 @@ fn docs_topics() -> Vec<String> {
         "recipes",
         "connections",
         "skill",
+        "home",
     ]
     .into_iter()
     .map(str::to_string)
@@ -313,8 +314,9 @@ fn docs_description() -> String {
         )
     };
     format!(
-        "Reference: principles — how a look starts from the task and the home, read before the first file of a widget, \
-a desk or an app{recipes_line}; authoring — the manifest, Host API, bus, limits; station — what the speaker can do; \
+        "Reference: home — the home the draft goes to (its theme, the neighbours on the desk and their looks, the looks \
+its latest things wear, its themes): read it with principles before choosing a look; principles — how a look starts \
+from the task and the home, read before the first file of a widget, a desk or an app{recipes_line}; authoring — the manifest, Host API, bus, limits; station — what the speaker can do; \
 cards — widget cards, their parts and looks (scenes, colours, photos) and when a window is needed (window.html, or \
 panel.js for the SDK); panel — the panel SDK (panel.js); game — an example of a fine game window (all of «Неоновая змейка»; its neon is its own \
 look, not a rule); examples — examples to build from, not templates: the list, and with `name` that example's files \
@@ -667,6 +669,8 @@ pub async fn run_tool(workshop: &Workshop, draft: &str, name: &str, input: &Map<
                 .collect();
             workshop.ask_owner(draft, &field("question"), options).map_err(|error| error.message)
         }
+        // The home the draft goes to: a builder at the bench never reads the Workshop's own instructions.
+        "docs" if field("topic").trim() == "home" => Ok(home_of(workshop, draft)),
         "docs" => Ok(docs(workshop, &field("topic"), &field("name"))),
         "list_drafts" => Ok(text_of(&workshop.drafts())),
         "new_draft" => {
@@ -676,8 +680,10 @@ pub async fn run_tool(workshop: &Workshop, draft: &str, name: &str, input: &Map<
             // A package of one's own opens under its id; a new draft gets a random one.
             let own = kind.is_none() && openapi.is_none() && workshop.host().installed(draft).is_some();
             let id = if own { Ok(draft.to_string()) } else { workshop.new_draft_id(Some(draft)) };
+            // The home comes with the new draft (the owner's word of 12.12): the looks around it are read before its
+            // own is chosen.
             id.and_then(|id| workshop.create(&id, kind, title, openapi))
-                .map(|view| text_of(&view))
+                .map(|view| format!("{}\n\n{}", text_of(&view), home_of(workshop, &view.id)))
                 .map_err(|error| error.message)
         }
         other => Err(format!("нет инструмента {other}")),
@@ -686,6 +692,17 @@ pub async fn run_tool(workshop: &Workshop, draft: &str, name: &str, input: &Map<
         Ok(text) => (text, false),
         Err(error) => (format!("error: {error}"), true),
     }
+}
+
+/// The home a draft goes to, as a builder reads it from `docs` «home» and with its new draft: the theme of whoever
+/// asked, the neighbours and their looks, the home's latest looks or its themes, the taste (home.rs).
+fn home_of(workshop: &Workshop, draft: &str) -> String {
+    let who = workshop.kept_card(draft).and_then(|card| card.who);
+    format!(
+        "The home it goes to — read it before choosing its look; the look comes from the task, the theme and the \
+person's words, not from habit:\n{}",
+        super::home::section(workshop, draft, who.as_deref())
+    )
 }
 
 /// The tools a builder at the bench may not call (docs/plans/widgets-apps.md, §10): what installs, or rewrites the

@@ -233,8 +233,8 @@ impl DraftMeta {
     }
 }
 
-/// A setting the draft needs, without its value: plain ones may be said, private ones (`secret`) only typed. A
-/// private one without a default must be filled before the draft goes on the desk.
+/// A setting the draft needs, without its value: plain ones may be said, private ones (`secret`) only typed. `required`:
+/// the thing waits for it (`SettingSpec::waited`) — a private one without a default, or a plain one marked so.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Need {
@@ -250,6 +250,12 @@ pub struct Need {
     pub default: Option<Value>,
     pub secret: bool,
     pub required: bool,
+    /// A private one's rights, in the service's words (`Read & Write`): `needs`, as the manifest names them.
+    #[serde(rename = "needs", skip_serializing_if = "Option::is_none")]
+    pub rights: Option<String>,
+    /// A private one's «where to get it».
+    #[serde(rename = "where", skip_serializing_if = "Option::is_none")]
+    pub r#where: Option<String>,
 }
 
 /// What the draft's manifest asks to be filled in.
@@ -266,6 +272,8 @@ pub fn needs_of(manifest: &Manifest) -> Vec<Need> {
             default: setting.default.clone().filter(|_| !setting.secret),
             secret: setting.secret,
             required: setting.waited(false),
+            rights: setting.needs.clone(),
+            r#where: setting.r#where.clone(),
         })
         .collect()
 }

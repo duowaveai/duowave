@@ -478,8 +478,8 @@
 .k-chat-key { display: flex; flex-direction: column; gap: 8px; padding-top: 12px; border-top: 1px solid var(--k-line-soft); }
 .k-chat-key-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .k-chat-key-title { font-size: 14px; line-height: 20px; font-weight: 500; }
-.k-chat-key-row { display: flex; align-items: center; gap: 8px; }
-.k-chat-key-row > .k-input { flex: 1 1 0; }
+.k-chat-fill { display: flex; flex-direction: column; gap: 12px; }
+.k-chat-fill-foot { display: flex; justify-content: flex-end; }
 
 /* Things to do today (docs/plans/day-offers.md): a row each, its title and «chat · why» on the left, «Начать» on the right. */
 .k-chat-offers { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }

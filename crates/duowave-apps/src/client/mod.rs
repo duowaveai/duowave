@@ -299,6 +299,9 @@ fn taps_of(question: &Question, taps: &[ByTap], client: &Client) -> Vec<Value> {
     let mut buttons = Vec::new();
     for tap in taps {
         match tap {
+            // Its keys or fields come first (talk/ready.rs, `ready_ask`): no «На стол» before them; «Примерить» runs on
+            // the example and stays.
+            ByTap::Own(Answer::Yes, _) if question.fill.is_some() => {}
             ByTap::Own(given, text) => buttons.extend(own_button(question, given, text, client)),
             ByTap::Offers => {
                 buttons.extend(offers.by_ref().filter_map(|(given, text)| answered_by(text, &given)));

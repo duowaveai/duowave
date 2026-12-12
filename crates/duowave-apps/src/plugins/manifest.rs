@@ -326,6 +326,11 @@ pub struct SettingSpec {
     /// may stay empty, and a secret one is not a key the app waits for.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
+    /// `"required": true` on a plain setting: the app works only once it is filled in (a project, a server's address),
+    /// as a secret one is a key it waits for. A plain setting is not waited for without it: the weather's place has
+    /// its own fallbacks (docs/plugins/AUTHORING.md).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub required: bool,
     /// A secret's rights, in the service's own words and as written (`Read & Write`, `repo, workflow`): the panel
     /// shows them at the field, and a refusal of the key names them. Never translated (docs/plans/app-key-rights.md).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -340,9 +345,10 @@ const MAX_NEEDS: usize = 120;
 const MAX_WHERE: usize = 300;
 
 impl SettingSpec {
-    /// A key the app waits for: a secret that is not optional, has no default and no value yet.
+    /// What the app waits for: a secret that is not optional or a plain setting marked required, with no default and
+    /// no value yet.
     pub fn waited(&self, set: bool) -> bool {
-        self.secret && !self.optional && self.default.is_none() && !set
+        (if self.secret { !self.optional } else { self.required }) && self.default.is_none() && !set
     }
 
     /// Whether a value fits the setting.
@@ -1976,6 +1982,22 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
                 continue;
             }
         };
+        let required = match item.get("required") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) if secret => {
+                problems.push(crate::tr!("settings.{key}: required — у secret не нужен: ключ и так ждут", key = key));
+                continue;
+            }
+            Some(Value::Bool(true)) if optional => {
+                problems.push(crate::tr!("settings.{key}: required и optional вместе", key = key));
+                continue;
+            }
+            Some(Value::Bool(true)) => true,
+            Some(_) => {
+                problems.push(crate::tr!("settings.{key}: required — true или false", key = key));
+                continue;
+            }
+        };
         // A secret's rights and where to get it (docs/plans/app-key-rights.md): only on a secret.
         let needs = field("needs").map(|text| text.chars().take(MAX_NEEDS).collect::<String>());
         let r#where = field("where").map(|text| text.chars().take(MAX_WHERE).collect::<String>());
@@ -1992,6 +2014,7 @@ fn settings(value: Option<&Value>, problems: &mut Vec<String>) -> Vec<SettingSpe
             options,
             secret,
             optional,
+            required,
             needs,
             r#where,
         };
@@ -2741,6 +2764,31 @@ mod tests {
 
         let word = json!([{ "key": "channel", "type": "string", "title": "Канал", "optional": "yes" }]);
         assert_eq!(problems(with(radio(), "/settings", word)), ["settings.channel: optional — true или false"]);
+    }
+
+    /// The owner's word of 12.12: a form to fill, not only keys. A plain setting marked required is waited for as a
+    /// key is; without the mark a plain one never is (the weather's place has fallbacks).
+    #[test]
+    fn a_plain_setting_marked_required_is_waited_for() {
+        let settings = json!([
+            { "key": "project", "type": "string", "title": "Проект", "required": true },
+            { "key": "place", "type": "string", "title": "Где" },
+            { "key": "count", "type": "number", "title": "Сколько", "required": true, "default": 3 }
+        ]);
+        let manifest = check(&with(radio(), "/settings", settings)).unwrap();
+        let waited: Vec<bool> = manifest.settings.iter().map(|setting| setting.waited(false)).collect();
+        assert_eq!(waited, [true, false, false], "a default fills it");
+        assert!(!manifest.settings[0].waited(true));
+        assert_eq!(serde_json::to_value(&manifest.settings[0]).unwrap()["required"], true);
+        assert!(serde_json::to_value(&manifest.settings[1]).unwrap().get("required").is_none());
+
+        let both = json!([{ "key": "p", "type": "string", "title": "П", "required": true, "optional": true }]);
+        assert_eq!(problems(with(radio(), "/settings", both)), ["settings.p: required и optional вместе"]);
+        let key = json!([{ "key": "k", "type": "string", "title": "К", "secret": true, "required": true }]);
+        assert_eq!(
+            problems(with(radio(), "/settings", key)),
+            ["settings.k: required — у secret не нужен: ключ и так ждут"]
+        );
     }
 
     /// A tool's words for people (the hand check of 11.12, S1): its `title` and its fields' schema titles in the

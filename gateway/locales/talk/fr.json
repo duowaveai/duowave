@@ -112,6 +112,7 @@
       "built_in": "« {title} » est une application intégrée, elle ne se modifie pas. Tu veux ta propre copie ?",
       "failed": "Ça n'a pas marché : {why}.",
       "ready_line": "{title} : prêt.",
+      "fill_first": "{title} : prêt. Renseignez d'abord {needs} — les champs sont ici dans le chat ; ensuite je proposerai de l'installer.",
       "needs": {
         "one": [
           ["", "Il faut {title}."]

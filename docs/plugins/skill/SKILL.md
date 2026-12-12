@@ -53,7 +53,10 @@ answers. If it goes to the network, write the example at once, together with the
   the answer is "no example for …" («нет примера для …»); `check` warns if there is network access but no example.
 - Keys and passwords: `settings` with `"secret": true`. The person types them in by hand at install; neither you nor the
   sandbox sees them. Plain settings (a project, how many to show): `settings` without `secret`; they can be said by
-  voice.
+  voice. A plain one the app cannot work without and that has no sensible default (a project, a server's address):
+  `"required": true`. When your work ends, the person gets one form in the chat with every key and required field the
+  thing waits for, and is offered to put it on the desk once they are filled in. Several keys are fine: one setting
+  each, with `where` (where to get it) and `needs` (its rights, in the service's words).
 
 ## Working in the background
 
@@ -89,8 +92,9 @@ you decide, by the request.
 **The look comes from the task and from the home.** The task first: what the person looks at, how often, and what
 decision they make from it. That goes first and large, and one card answers one question. Then the home: the
 Workshop gives in the task the panel's theme (glass or flat, three colors each for light and dark), the neighbors on
-the desk, the home's taste ("here they like fancy home widgets and plain work ones") and the recipe, when
-one is chosen. Light or dark is up to the device, so the thing must read in both. Decoration only where it helps
+the desk and the looks they wear, the looks of the home's latest things, the home's taste ("here they like fancy home
+widgets and plain work ones") and the recipe, when one is chosen; a builder at the bench reads the same from `docs`
+«home», and it comes with a new draft. What is worn most here is no reason to wear it again. Light or dark is up to the device, so the thing must read in both. Decoration only where it helps
 reading (rain behind a rain forecast, a photo of the dish by a recipe) or sets a mood the task asks for; remove the
 rest. The meaning of the data is `tone` (`up` is good, `down` is bad, `flat` is level), not color: the panel takes the
 colors of charts and shares from the theme. The person's words ("strict", "bright", "like a newspaper") matter more
@@ -99,8 +103,9 @@ than all of this. In detail: `docs` «principles». Things by kind: `docs` «rec
 teacher).
 **Two looks in the Try-on.** Give the card a fancy `look`: a live panel scene, background colors or a photo as the
 background. The Try-on shows it next to the plain one, without `look`, in the theme, and the person picks with one tap.
-Build the fancy look from the theme too: its accent deeper or lighter, or a color that means something in the task.
-Pick a scene by what it draws, and only when it helps the task (`docs` «cards»). The data, the order and the taps are
+Build the fancy look from the theme first: its accent deeper or lighter, or a color that means something in the task.
+A scene only when what it draws is the task's own (rain behind a forecast of rain) or the person asked for it; a scene
+is never the default of a fancy look (`docs` «cards»). The data, the order and the taps are
 the same in both looks. "Make it prettier", "make it in the theme", "another look": change the look, do not touch the
 data and the logic; "in the theme" means the theme's own colors or a card without `look`. Asked for "simple" or
 "strict": a card without `look`. A window has one look; the person asks for another with the "Another look" button
@@ -397,7 +402,9 @@ make your own copy.
 A theme is data. Colors: simplest is three per mode, `colors: { dark: { bg, text, accent }, light: { … } }`; the panel
 builds the rest of the palette itself. `palette` (tokens of Minimal («Минимал»): `accent-text`, `glass-bg`, …) only to
 adjust a single token on top. The background is `backdrop`: a `colors` gradient and 1–3 layers of the panel's live
-scenes (`stars`, `aurora`, `snow`, `waves`…), its own per mode or one for both; "starry sky" is `{ dark: { layers:
-[{ scene: "stars" }, { scene: "aurora", opacity: 0.4 }] }, light: null }`. Also `layout` (`desk` or `sidebar`),
-`density`, `font`, `radius`. Your own layout or your own drawing is code already, a panel plugin, not a theme. Text
+scenes (`stars`, `snow`, `waves`…), its own per mode or one for both; "starry sky" is `{ dark: { layers:
+[{ scene: "stars" }] }, light: null }`. Also `layout` (`desk` or `sidebar`), `density`, `font`, `radius`. A theme
+comes from the world the request names: its colors for both modes (the template's green is a stand-in: "Check" says so
+while it stays), scenes only when that world has them, and its font, radius and density when it has its own. `docs`
+«home» names the home's themes with their colors and backdrops: a new theme is not their copy. Your own layout or your own drawing is code already, a panel plugin, not a theme. Text
 must read: the contrast of `text` to `bg` from 4.5; the check will verify it. Reference: `docs` «themes».

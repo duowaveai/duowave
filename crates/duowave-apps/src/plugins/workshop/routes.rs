@@ -904,6 +904,45 @@ mod tests {
         assert!(preview_file(Uses(workshop), Path((token, "backend.js".into()))).await.is_err());
     }
 
+    /// The owner's word of 12.12 («почему бекграунд постоянно одинаковый»): a check writes the look a draft's card
+    /// wears (`look.made`), once while it stays the same, and the next build reads it in «home».
+    #[tokio::test]
+    async fn a_check_writes_the_look_a_card_wears_and_the_home_reads_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let workshop = workshop(dir.path());
+        let id = workshop.new_draft_id(None).unwrap();
+        workshop.create(&id, Some("plugin"), Some("Погода"), None).unwrap();
+        let manifest = json!({
+            "schema": 1, "id": id, "version": "0.1.0", "title": "Погода", "api": "^2", "runs": ["pc", "station"],
+            "contributes": { "panel": { "calls": ["card"],
+                "cards": [{ "id": "card", "title": "Погода", "function": "card" }] } }
+        });
+        workshop.write(&id, "manifest.json", &manifest.to_string()).unwrap();
+        let code = |scene: &str| {
+            format!("export function card() {{ return {{ big: \"+3°\", look: {{ scene: \"{scene}\" }} }}; }}")
+        };
+        workshop.write(&id, "backend.js", &code("rain")).unwrap();
+        let made = |workshop: &Workshop| {
+            let filter = crate::course::Filter {
+                kinds: vec![crate::course::kinds::LOOK_MADE.into()],
+                limit: 10,
+                ..Default::default()
+            };
+            crate::course::read(workshop.host().db(), &filter).unwrap()
+        };
+        let report = workshop.check(&id).await.unwrap();
+        assert!(report.ok, "{report:?}");
+        workshop.check(&id).await.unwrap();
+        let events = made(&workshop);
+        assert_eq!(events.len(), 1, "the same look is written once");
+        assert_eq!(events[0].event.data.as_ref().unwrap()["look"], json!({ "scene": "rain" }));
+        workshop.write(&id, "backend.js", &code("snow")).unwrap();
+        workshop.check(&id).await.unwrap();
+        assert_eq!(made(&workshop).len(), 2, "a new look is written");
+        let home = super::super::home::looks_made(workshop.host().db());
+        assert_eq!(home[0].1, Some(json!({ "scene": "snow" })), "{home:?}");
+    }
+
     fn names(listed: &Value) -> Vec<String> {
         listed["tools"].as_array().unwrap().iter().map(|tool| tool["name"].as_str().unwrap().to_string()).collect()
     }

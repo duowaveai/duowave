@@ -111,6 +111,7 @@
       "built_in": "«{title}» es una app integrada, no se cambia. ¿Hago tu propia copia?",
       "failed": "No salió: {why}.",
       "ready_line": "{title}: listo.",
+      "fill_first": "{title}: listo. Primero rellena {needs}: los campos están aquí en el chat; después te propongo ponerlo.",
       "needs": {
         "one": [
           ["", "Hace falta {title}."]

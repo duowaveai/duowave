@@ -28,6 +28,10 @@ What a gateway user can see, release by release. The format follows
 - Three Russian news feeds that no longer answer are gone from the list.
 - **What you do with a work's thing goes on its work.** Asking to see it shows it; asking to run, change or use it
   goes on its work; when it is not clear, DuoWave asks back. Something you will keep using is made at the Workshop.
+- **A ready thing asks for its keys first.** When it needs keys or required fields, it asks for them in one form in
+  the chat; the board shows «Ждёт ключа» or «Ждёт настроек», and «На стол» comes after.
+- **More varied looks.** A new thing is made knowing the looks of its neighbours and the home's themes; a theme
+  no longer starts with the template's backdrop, and «Проверить» warns while it keeps the template's colours.
 - A work no longer ends «Не вышло» because of an older draft the agent only read.
 - Apps read yes, no, stop, numbers and days, and say dates and times, through the command packs (`host.i18n`).
 

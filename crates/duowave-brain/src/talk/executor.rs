@@ -61,6 +61,8 @@ pub type Reporter = Arc<dyn Fn(&'static str, Report) + Send + Sync>;
 pub struct Facts {
     /// Settings it needs that nobody filled in yet: their titles («ключ Todoist»).
     pub needs: Vec<String>,
+    /// Every one of them is a key (a secret): «Ждёт ключа», not «Ждёт настроек».
+    pub needs_keys: bool,
     /// Hosts it will reach that it did not before.
     pub hosts: Vec<String>,
     /// Rights it asks for that it did not before, hosts apart.

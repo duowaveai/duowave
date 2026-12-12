@@ -15,6 +15,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
     ChatCardView,
     ChatDraft,
+    ChatFieldNeed,
     ChatFileView,
     ChatLineView,
     ChatOfferItem,
@@ -32,6 +33,7 @@ import {
     sessionStore,
 } from '../api';
 import { Answers, useCardTap } from '../cards/answers';
+import { SettingsFields } from '../ui/settings-fields';
 import { answerOf, type CardButton } from '../cards/answers-model';
 import { CardView, drawable, type CardData } from '../cards/card';
 import { panelMedia } from '../cards/media';
@@ -846,7 +848,7 @@ function Answer({ group, where }: { group: AnswerGroup; where: Where }) {
 function Said({ line, where, answered }: { line: ChatLineView; where: Where; answered: boolean }) {
     if (line.card?.kind === 'day') return <DayLine day={line.card.day} text={line.text} />;
     if (line.who === 'system') {
-        if (line.card?.kind === 'key') return <Folded title={tr.chat.keySaved(line.card.title)} />;
+        if (line.card?.kind === 'key') return <Folded title={line.card.said ?? tr.chat.keySaved(line.card.title)} />;
         return <p class="k-chat-system">{line.text}</p>;
     }
     if (line.who === 'person')
@@ -1313,17 +1315,18 @@ function standsUnder(card: WorkCardView, body: WorkBody): boolean {
     return (!!shown && shownUnder(shown)) || (body.draft && !!card.draft);
 }
 
-/** Whether a work's line has something inside its bubble: words of its end, a small card, a question, keys, «Поставить снова». */
+/** Whether a work's line has something inside its bubble: words of its end, a small card, a question, the form, «Поставить снова». */
 function hasInside(card: WorkCardView, body: WorkBody): boolean {
     const shown = body.shown ? card.card?.shown : undefined;
     const stage = body.draft && !!card.draft;
-    return body.texts.length > 0 || (!!shown && !shownUnder(shown)) || !!body.ask || !!body.parts || body.keys > 0 || (body.question && !stage) || body.offDesk;
+    return body.texts.length > 0 || (!!shown && !shownUnder(shown)) || !!body.ask || !!body.parts || body.fields > 0 || (body.question && !stage) || body.offDesk;
 }
 
 /**
  * What a line of a work holds, drawn as an answer without a row (D1). `inside` the bubble: the words of its end that
  * the line has not said, a small card of the agent (a number, up to three rows) as one block, the question's words and
- * the hub's answers (and «Ответить голосом» where there is a microphone), the fields of keys, «Поставить снова».
+ * the hub's answers (and «Ответить голосом» where there is a microphone), the form of what the thing waits for,
+ * «Поставить снова».
  * `under` the bubble, at its width: a big card of the agent or a server's window, the thing of the workshop on its stage
  * with the question's answers under it.
  */
@@ -1350,7 +1353,7 @@ function WorkHolds({ card, body, place, where }: { card: WorkCardView; body: Wor
     const answers = body.question && (
         <Answers
             item={item}
-            main={body.keys === 0}
+            main={body.fields === 0}
             thread={where.thread}
             onOpen={open}
             onSaid={(words) => setSaid(words || null)}
@@ -1398,9 +1401,7 @@ function WorkHolds({ card, body, place, where }: { card: WorkCardView; body: Wor
                 ) : (
                     <p class="k-sub">{body.parts.empty}</p>
                 ))}
-            {card.draft?.keys.map((need) => (
-                <KeyField key={need.key} thread={where.thread} draft={card.draft!.id} need={need} />
-            ))}
+            {!!card.draft?.fields.length && <FillForm thread={where.thread} draft={card.draft.id} fields={card.draft.fields} />}
             {!stage && answers}
             {body.offDesk && <PutBack work={card.work} />}
             {note}
@@ -1515,27 +1516,40 @@ function DraftStage({ draft, title, framed }: { draft: ChatDraft; title: string;
     );
 }
 
-/** Поле ключа: ключ уходит прямо в хранилище секретов; пока поле в фокусе, микрофон выключен. */
-function KeyField({ thread, draft, need }: { thread: string; draft: string; need: { key: string; title: string; description?: string } }) {
+/**
+ * Форма того, чего ждёт вещь мастерской (решение владельца 12.12): ключи и обязательные поля разом. Ключ уходит прямо в
+ * хранилище секретов, в разговор и в модель не попадает; пока поле ключа в фокусе, микрофон выключен. Сохраняется
+ * вписанное; что ещё ждёт, остаётся полем, а когда ничего не ждёт — работа спрашивает «На стол или примерить?».
+ */
+function FillForm({ thread, draft, fields }: { thread: string; draft: string; fields: ChatFieldNeed[] }) {
     const t = tr.chat;
-    const [value, setValue] = useState('');
-    const [focused, setFocused] = useState(false);
+    const [values, setValues] = useState<Record<string, unknown>>({});
+    const [privateOpen, setPrivateOpen] = useState(false);
     const [busy, setBusy] = useState(false);
     const [problem, setProblem] = useState<string | null>(null);
-    useMicHold(focused);
-    // Ключ, набранный в строку внизу, встаёт сюда (risk «a key typed into the line»).
+    useMicHold(privateOpen);
+    const keyed = fields.map((field) => field.key).join(' ');
+    // Ключ, набранный в строку внизу, встаёт в первое поле ключа (risk «a key typed into the line»).
     useEffect(() => {
-        offerKeyField((typed) => setValue(typed));
+        const first = fields.find((field) => field.secret);
+        offerKeyField(first ? (typed) => setValues((now) => ({ ...now, [first.key]: typed })) : null);
         return () => offerKeyField(null);
-    }, []);
+    }, [keyed]);
+    const given = (field: ChatFieldNeed) => {
+        const value = values[field.key];
+        return field.type === 'boolean' ? typeof value === 'boolean' : value != null && String(value).trim() !== '';
+    };
+    const filled = fields.filter(given);
+    const keys = fields.every((field) => field.secret);
+    const head = keys ? (fields.length === 1 ? t.keyHead : t.keysHead) : t.fillHead;
     const save = () => {
-        const key = value.trim();
-        if (!key) return;
+        if (!filled.length) return;
+        const sent = Object.fromEntries(filled.map((field) => [field.key, typeof values[field.key] === 'string' ? String(values[field.key]).trim() : values[field.key]]));
         setBusy(true);
         setProblem(null);
-        api.saveChatKey(thread, draft, need.key, key)
+        api.saveChatFields(thread, draft, sent)
             .then(() => {
-                setValue('');
+                setValues({});
                 noteTalkChange('talk.changed');
             })
             .catch((error) => setProblem(problemOf(error)))
@@ -1544,32 +1558,24 @@ function KeyField({ thread, draft, need }: { thread: string; draft: string; need
     return (
         <div class="k-chat-key">
             <div class="k-chat-key-head">
-                <span class="k-chat-key-title">{t.keyTitle(need.title)}</span>
-                <Chip tone="warn">{t.keyNeeded}</Chip>
+                <span class="k-chat-key-title">{head}</span>
+                <Chip tone="warn">{t.fillCount(fields.length)}</Chip>
             </div>
-            {need.description && <p class="k-sub">{need.description}</p>}
             <form
-                class="k-chat-key-row"
+                class="k-chat-fill"
                 onSubmit={(event) => {
                     event.preventDefault();
                     save();
                 }}
             >
-                <Input
-                    type="password"
-                    autocomplete="off"
-                    aria-label={t.keyTitle(need.title)}
-                    placeholder={t.keyPlaceholder}
-                    value={value}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => setFocused(false)}
-                    onInput={(event) => setValue((event.target as HTMLInputElement).value)}
-                />
-                <Button kind="dark" type="submit" busy={busy} disabled={!value.trim()}>
-                    {t.keySave}
-                </Button>
+                <SettingsFields fields={fields} values={values} busy={busy} onChange={setValues} onPrivate={setPrivateOpen} />
+                <div class="k-chat-fill-foot">
+                    <Button kind="dark" type="submit" busy={busy} disabled={!filled.length}>
+                        {t.keySave}
+                    </Button>
+                </div>
             </form>
-            <p class="k-small">{t.keyNote}</p>
+            {fields.some((field) => field.secret) && <p class="k-small">{t.keyNote}</p>}
             {problem && (
                 <p class="k-small k-chat-error" role="alert">
                     {problem}

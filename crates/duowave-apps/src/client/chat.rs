@@ -1,8 +1,9 @@
 //! The chat's routes (docs/plans/own-agent/home-agent.md, stages 6 and 8): what the panel's «Чат» and «Проекты» draw.
 //! The lines are the talk's (src/talk/chat.rs); a work's line carries the same card as «Сейчас» and the phone
 //! (`card_of`, this protocol's), drawn as the work is now. The latest line of a work is drawn whole; its earlier lines
-//! fold into one line each. A thing the workshop makes is drawn live beside its card, and a key it needs gets a field:
-//! the key goes straight into the safe, never into the chat's words and never to the model.
+//! fold into one line each. A thing the workshop makes is drawn live beside its card, and what it waits for — keys, and
+//! plain settings its manifest marks required — gets a form: a key goes straight into the safe, never into the chat's
+//! words and never to the model.
 //!
 //! - `GET /api/v1/talk/threads` → `{main, projects}`: the person's general chat (their own and the home's shared one
 //!   drawn as one) and their projects, the latest first, each with its last line and how many of its works wait for
@@ -12,8 +13,10 @@
 //! - `DELETE /api/v1/talk/threads/{id}` — a project goes with its chat; its folder stays.
 //! - `GET /api/v1/talk/threads/{id}/messages?before=&limit=` → `{thread, lines, more, kept}`: the newest lines
 //!   before a line, in time order; `kept` false — the memory is paused, the chat keeps no words now.
-//! - `POST /api/v1/talk/threads/{id}/key {draft, key, value}` — a key a thing of the workshop needs, into the safe;
-//!   the chat gets the line «Ключ … сохранён».
+//! - `POST /api/v1/talk/threads/{id}/settings {draft, values: {key: value}}` — what a thing of the workshop waits for,
+//!   all at once: the keys into the safe, the plain ones among the apps' settings. The chat gets the line «Ключ …
+//!   сохранён» or «Сохранено: …»; once nothing waits, the work's question asks to put it on the desk (talk/ready.rs).
+//!   `POST …/key {draft, key, value}` is the same for one key.
 //!
 //! - `PUT /api/v1/talk/focus {thread}` — the project the panel shows (null — none): the computer's own ear says its
 //!   phrases there for 10 minutes; the panel says it again while the project stays open.
@@ -66,6 +69,7 @@ pub fn routes<S: RouteNeeds>() -> Router<S> {
         .route("/api/v1/talk/threads/{id}", axum::routing::patch(update).delete(remove))
         .route("/api/v1/talk/threads/{id}/messages", get(lines))
         .route("/api/v1/talk/threads/{id}/key", post(key))
+        .route("/api/v1/talk/threads/{id}/settings", post(fill))
         .route("/api/v1/talk/focus", axum::routing::put(focus))
         .route("/api/v1/talk/offers/{line}", post(offer_answer))
 }
@@ -343,17 +347,32 @@ pub struct DraftCard {
     pub face: String,
     /// Changes when the draft does: the preview reads it again.
     pub nonce: u64,
-    /// The keys it waits for: a field each.
-    pub keys: Vec<KeyNeed>,
+    /// What it waits for (`SettingSpec::waited`): a field each, in one form.
+    pub fields: Vec<FieldNeed>,
 }
 
+/// A field of the form: a key or a plain setting the thing waits for, never its value.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct KeyNeed {
+pub struct FieldNeed {
     pub key: String,
     pub title: String,
+    /// `string`, `number`, `boolean`.
+    pub r#type: crate::plugins::manifest::SettingType,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub options: Option<Vec<String>>,
+    /// Typed only, never said or shown back.
+    pub secret: bool,
+    /// A key's rights, in the service's words (`needs`, as the panel's settings fields read it).
+    #[serde(rename = "needs", skip_serializing_if = "Option::is_none")]
+    pub rights: Option<String>,
+    #[serde(rename = "where", skip_serializing_if = "Option::is_none")]
+    pub r#where: Option<String>,
+    /// The service refused the key given: when, and its words; the field asks again.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<crate::plugins::key_refusal::Refusal>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -912,17 +931,29 @@ fn draft_of(workshop: &Workshop, work: &Work) -> Option<DraftCard> {
     let draft = workshop.draft(id).ok()?;
     let stage = serde_json::to_value(draft.meta.stage).ok().and_then(|stage| stage.as_str().map(str::to_string))?;
     let face = serde_json::to_value(draft.meta.kind).ok().and_then(|face| face.as_str().map(str::to_string))?;
-    // Only the keys not in the safe: one typed here, in the app's settings or kept from before takes its field away
-    // (07.12: «Ключ … нужен» stayed after the key was given).
-    let secrets = workshop.host().secrets();
-    let keys = draft
-        .needs
+    Some(DraftCard { id: id.to_string(), stage, face, nonce: draft.meta.updated, fields: fields_of(id, &draft.needs) })
+}
+
+/// The fields a thing waits for: only what is not filled in (the draft's view knows: one typed here, in the app's
+/// settings or kept from before takes its field away — 07.12, «Ключ … нужен» stayed after the key was given), and a key
+/// its service refused, with the service's words.
+fn fields_of(id: &str, needs: &[crate::plugins::workshop::meta::Need]) -> Vec<FieldNeed> {
+    let refused = crate::plugins::key_refusal::of(id);
+    needs
         .iter()
-        .filter(|need| need.secret && need.required)
-        .filter(|need| !secrets.has(&crate::secrets::plugin_secret(id, &need.key)))
-        .map(|need| KeyNeed { key: need.key.clone(), title: need.title.clone(), description: need.description.clone() })
-        .collect();
-    Some(DraftCard { id: id.to_string(), stage, face, nonce: draft.meta.updated, keys })
+        .filter(|need| need.required)
+        .map(|need| FieldNeed {
+            key: need.key.clone(),
+            title: need.title.clone(),
+            r#type: need.r#type,
+            description: need.description.clone(),
+            options: need.options.clone(),
+            secret: need.secret,
+            rights: need.rights.clone(),
+            r#where: need.r#where.clone(),
+            refused: refused.get(&need.key).cloned(),
+        })
+        .collect()
 }
 
 /// Where a workshop work's thing is now: on the desk, only a draft, or gone. None for another executor's work.
@@ -950,48 +981,136 @@ struct KeyBody {
     value: String,
 }
 
+#[derive(Debug, Deserialize)]
+struct FillBody {
+    draft: String,
+    values: serde_json::Map<String, Value>,
+}
+
+/// One key: the form of one field.
 async fn key(
     Uses(chat): Uses<Arc<Chat>>,
     Uses(workshop): Uses<Arc<Workshop>>,
     Uses(plugins): Uses<Arc<PluginHost>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Path(id): Path<String>,
     Body(body): Body<Value>,
 ) -> ApiResult<Value> {
-    let principal = caller.permitted(PLUGINS_MANAGE)?.clone();
-    let thread = chat.thread_for(&principal, Some(&id))?;
     let body: KeyBody = serde_json::from_value(body).map_err(|error| ApiError::bad_request(error.to_string()))?;
-    let value = body.value.trim();
-    if value.is_empty() {
-        return Err(ApiError::field("value", crate::tr!("Вставьте ключ.")));
-    }
+    let values = serde_json::Map::from_iter([(body.key, Value::String(body.value))]);
+    let filled = FillBody { draft: body.draft, values };
+    save_fields(&chat, &workshop, &plugins, &talk, &caller, &id, filled).await
+}
+
+async fn fill(
+    Uses(chat): Uses<Arc<Chat>>,
+    Uses(workshop): Uses<Arc<Workshop>>,
+    Uses(plugins): Uses<Arc<PluginHost>>,
+    Uses(talk): Uses<Arc<TalkLayer>>,
+    caller: Caller,
+    Path(id): Path<String>,
+    Body(body): Body<Value>,
+) -> ApiResult<Value> {
+    let body: FillBody = serde_json::from_value(body).map_err(|error| ApiError::bad_request(error.to_string()))?;
+    save_fields(&chat, &workshop, &plugins, &talk, &caller, &id, body).await
+}
+
+/// What a thing waits for, saved from the chat's form: every value checked against its manifest before any is kept,
+/// an empty one refused by its field. The chat keeps which were saved, never a value; the course has `app.filled`;
+/// the work whose thing it is hears how many still wait (once none, its question asks to put it on the desk).
+async fn save_fields(
+    chat: &Arc<Chat>,
+    workshop: &Arc<Workshop>,
+    plugins: &Arc<PluginHost>,
+    talk: &Arc<TalkLayer>,
+    caller: &Caller,
+    thread: &str,
+    body: FillBody,
+) -> ApiResult<Value> {
+    let principal = caller.permitted(PLUGINS_MANAGE)?.clone();
+    let thread = chat.thread_for(&principal, Some(thread))?;
     let draft = workshop.draft(&body.draft)?;
-    let need = draft
-        .needs
-        .iter()
-        .find(|need| need.key == body.key && need.secret)
-        .ok_or_else(|| ApiError::field("key", crate::tr!("Такого ключа этой вещи не нужно.")))?;
-    let checked = crate::plugins::controller::CheckedSettings {
-        plain: Vec::new(),
-        private: vec![(need.key.clone(), Some(value.to_string()))],
+    let mut values = serde_json::Map::new();
+    for (key, value) in body.values {
+        let need = draft
+            .needs
+            .iter()
+            .find(|need| need.key == key)
+            .ok_or_else(|| ApiError::field(&key, crate::tr!("Такого поля этой вещи не нужно.")))?;
+        let value = match value {
+            Value::String(text) => Value::String(text.trim().to_string()),
+            value => value,
+        };
+        if value.is_null() || value.as_str() == Some("") {
+            let empty = if need.secret {
+                crate::tr!("Вставьте ключ.")
+            } else {
+                crate::tr!("Впишите значение.")
+            };
+            return Err(ApiError::field(&key, empty));
+        }
+        values.insert(key, value);
+    }
+    if values.is_empty() {
+        return Err(ApiError::bad_request(crate::tr!("Нечего сохранять.")));
+    }
+    if plugins.installed(&draft.id).is_some() {
+        plugins.set_settings(&draft.id, &values, None).await?;
+    } else {
+        let text = workshop.read(&draft.id, "manifest.json")?;
+        let manifest =
+            crate::plugins::manifest::parse(&text).map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let checked = crate::plugins::controller::check_settings(&manifest.settings, &values)?;
+        plugins.keep_settings(&draft.id, &checked, None)?;
+    }
+    for key in values.keys() {
+        crate::plugins::key_refusal::clear(&draft.id, key);
+    }
+    // The chat keeps what was saved, never a value.
+    let saved: Vec<&crate::plugins::workshop::meta::Need> =
+        draft.needs.iter().filter(|need| values.contains_key(&need.key)).collect();
+    let titles: Vec<String> = saved.iter().map(|need| need.title.clone()).collect();
+    let text = match saved.as_slice() {
+        [one] if one.secret => crate::tr!("Ключ «{title}» сохранён.", title = one.title),
+        _ => crate::tr!("Сохранено: {titles}.", titles = titles.join(", ")),
     };
-    plugins.keep_settings(&draft.id, &checked, None)?;
-    // The chat keeps that a key was saved, never the key.
-    let title = need.title.clone();
     threads::append(
         chat.db(),
         NewMessage {
             thread: thread.id.clone(),
             at: now_ms(),
             who: Some(Who::System),
-            text: crate::tr!("Ключ «{title}» сохранён.", title = title),
-            card: Some(json!({ "kind": "key", "title": title })),
+            text: text.clone(),
+            card: Some(json!({ "kind": "key", "title": titles.join(", "), "said": text })),
             ..NewMessage::default()
         },
     )
     .map_err(ApiError::internal)?;
     chat.changed(&thread.id);
-    Ok(ok(json!({ "saved": true })))
+    // What still waits, as the draft's view now reads it.
+    let waits: Vec<String> = workshop
+        .draft(&draft.id)
+        .map(|view| view.needs.into_iter().filter(|need| need.required).map(|need| need.title).collect())
+        .unwrap_or_default();
+    let work = talk.filled(&draft.id).await;
+    let course = work
+        .as_deref()
+        .and_then(|work| crate::course::course_of(chat.db(), crate::course::Owner::Work, work))
+        .unwrap_or_else(|| crate::course::NONE.to_string());
+    let mut event = crate::course::Event::new(
+        course,
+        crate::course::kinds::APP_FILLED,
+        crate::course::person(&principal.id),
+        crate::course::How::Said,
+    )
+    .text(titles.join(", "))
+    .data(json!({ "app": draft.id, "keys": values.keys().collect::<Vec<_>>(), "waits": waits.len() }));
+    if let Some(work) = work {
+        event = event.work(work);
+    }
+    chat.db().course().write(event);
+    Ok(ok(json!({ "saved": true, "waits": waits.len() })))
 }
 
 #[cfg(test)]
