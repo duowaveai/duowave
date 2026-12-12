@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-a2fd1d7eb8a4",
-  "version": "2.1.5",
+  "version": "2.2.0",
   "title": "Радио",
-  "description": "Радио голосом: «включи радио джаз». Станции берутся из своего списка популярных и из открытого каталога Radio Browser. В разговоре модель может сама найти и включить станцию. Если на станции колонка молчит, приложение запоминает её и включает следующую.",
+  "description": "Радио голосом: «включи радио джаз». Станции берутся из своего списка, из популярных на языке дома и из открытого каталога Radio Browser. В окне приложения можно выбрать станцию по умолчанию, выключить лишние и поменять порядок. Если на станции колонка молчит, приложение запоминает её и включает следующую.",
   "api": "^2",
   "runs": [
     "pc",
@@ -16,44 +16,60 @@
     "storageMb": 1
   },
   "permissions": [
-    "net:*.api.radio-browser.info"
+    "net:*.api.radio-browser.info",
+    "call:system/schedule"
   ],
   "settings": [
     {
       "key": "country",
       "type": "string",
-      "title": "Страна для поиска в каталоге",
-      "description": "Код страны (RU, DE, US…): её станции в каталоге идут первыми. Если поле пустое, дом на русском ищет станции России, а дом на английском ищет по всему миру",
+      "title": "Предпочитать станции страны",
+      "description": "Код страны (DE, BR, MX…): её станции идут первыми в популярном и в поиске. Если поле пустое, станции подбираются по языку дома",
       "optional": true
     },
     {
       "key": "catalog",
       "type": "boolean",
       "title": "Искать в каталоге Radio Browser",
-      "description": "Выключено — только свой список станций, без сети",
+      "description": "Если выключить, играет только свой список станций, без сети",
       "default": true
     }
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
       "title": "Radio",
-      "description": "Radio by voice: “play jazz radio”. Stations come from the app’s own list of popular ones and from the open Radio Browser catalog. In a conversation the model can find and play a station itself. When the speaker stays silent on a station, the app remembers it and plays the next one.",
+      "description": "Radio by voice: “play jazz radio”. Stations come from the app’s own list, from the popular ones in the home’s language and from the open Radio Browser catalog. In the app’s window you choose the default station, switch stations off and set their order. When the speaker stays silent on a station, the app remembers it and plays the next one.",
       "settings": {
         "country": {
-          "title": "Country to search the catalog in",
-          "description": "Country code (RU, DE, US…): its stations come first in the catalog. When it is empty, a Russian home looks for stations in Russia and an English home searches the whole world"
+          "title": "Prefer stations of a country",
+          "description": "Country code (DE, BR, MX…): its stations come first in the popular list and in search. When it is empty, the home’s language decides"
         },
         "catalog": {
           "title": "Search the Radio Browser catalog",
-          "description": "Off — only its own station list, no network"
+          "description": "When off, only the app’s own station list plays, with no network"
         }
       },
       "cards": {
         "stations": "Radio"
+      },
+      "schedules": {
+        "popular": "Popular stations"
       },
       "intents": {
         "playStation": [
@@ -69,6 +85,542 @@
           "put on the radio",
           "play radio",
           "turn on radio"
+        ],
+        "nextStation": [
+          "next station",
+          "next radio station",
+          "switch the station",
+          "change the station",
+          "switch to the next station"
+        ],
+        "previousStation": [
+          "previous station",
+          "previous radio station",
+          "switch to the previous station",
+          "go back a station"
+        ]
+      }
+    },
+    "de": {
+      "title": "Radio",
+      "description": "Radio per Sprache: „spiel Jazz-Radio“. Die Sender kommen aus der eigenen Liste, aus den beliebtesten Sendern in der Sprache des Zuhauses und aus dem offenen Katalog Radio Browser. Im Fenster der App wählst du den Standardsender, schaltest Sender aus und legst ihre Reihenfolge fest. Bleibt der Lautsprecher bei einem Sender stumm, merkt sich die App das und spielt den nächsten.",
+      "settings": {
+        "country": {
+          "title": "Sender eines Landes bevorzugen",
+          "description": "Ländercode (DE, AT, CH…): Sender dieses Landes kommen bei den beliebten Sendern und in der Suche zuerst. Ist das Feld leer, entscheidet die Sprache des Zuhauses"
+        },
+        "catalog": {
+          "title": "Im Katalog Radio Browser suchen",
+          "description": "Ausgeschaltet spielt nur die eigene Senderliste, ohne Netz"
+        }
+      },
+      "cards": {
+        "stations": "Radio"
+      },
+      "schedules": {
+        "popular": "Beliebte Sender"
+      },
+      "intents": {
+        "playStation": [
+          "spiel radio {station}",
+          "spiel den sender {station}",
+          "schalte radio {station} ein",
+          "mach radio {station} an",
+          "spiel das radio",
+          "mach das radio an",
+          "schalte das radio ein",
+          "spiel radio"
+        ],
+        "nextStation": [
+          "nächster sender",
+          "nächste station",
+          "schalte zum nächsten sender",
+          "wechsle den sender",
+          "anderer sender"
+        ],
+        "previousStation": [
+          "vorheriger sender",
+          "voriger sender",
+          "schalte zum vorherigen sender",
+          "zurück zum letzten sender"
+        ]
+      }
+    },
+    "es": {
+      "title": "Radio",
+      "description": "Radio por voz: «pon radio de jazz». Las emisoras vienen de la lista propia, de las más escuchadas en el idioma de la casa y del catálogo abierto Radio Browser. En la ventana de la app eliges la emisora predeterminada, desactivas emisoras y cambias su orden. Si el altavoz se queda en silencio con una emisora, la app lo recuerda y pone la siguiente.",
+      "settings": {
+        "country": {
+          "title": "Preferir emisoras de un país",
+          "description": "Código de país (ES, MX, AR…): sus emisoras salen primero en las populares y en la búsqueda. Si está vacío, decide el idioma de la casa"
+        },
+        "catalog": {
+          "title": "Buscar en el catálogo Radio Browser",
+          "description": "Si lo desactivas, solo suena la lista propia, sin red"
+        }
+      },
+      "cards": {
+        "stations": "Radio"
+      },
+      "schedules": {
+        "popular": "Emisoras populares"
+      },
+      "intents": {
+        "playStation": [
+          "pon la radio {station}",
+          "pon radio {station}",
+          "enciende la radio {station}",
+          "sintoniza {station}",
+          "pon la emisora {station}",
+          "pon la radio",
+          "enciende la radio",
+          "pon radio"
+        ],
+        "nextStation": [
+          "siguiente emisora",
+          "cambia de emisora",
+          "pasa a la siguiente emisora",
+          "otra emisora",
+          "siguiente estación de radio"
+        ],
+        "previousStation": [
+          "emisora anterior",
+          "vuelve a la emisora anterior",
+          "pasa a la emisora anterior"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Radio",
+      "description": "La radio à la voix : « mets une radio jazz ». Les stations viennent de la liste de l’app, des plus écoutées dans la langue de la maison et du catalogue ouvert Radio Browser. Dans la fenêtre de l’app, vous choisissez la station par défaut, désactivez des stations et réglez leur ordre. Si l’enceinte reste muette sur une station, l’app s’en souvient et passe à la suivante.",
+      "settings": {
+        "country": {
+          "title": "Préférer les stations d’un pays",
+          "description": "Code du pays (FR, BE, CA…) : ses stations passent en premier dans les populaires et la recherche. Vide, c’est la langue de la maison qui décide"
+        },
+        "catalog": {
+          "title": "Chercher dans le catalogue Radio Browser",
+          "description": "Désactivé, seule la liste de l’app joue, sans réseau"
+        }
+      },
+      "cards": {
+        "stations": "Radio"
+      },
+      "schedules": {
+        "popular": "Stations populaires"
+      },
+      "intents": {
+        "playStation": [
+          "mets la radio {station}",
+          "mets radio {station}",
+          "allume la radio {station}",
+          "lance la station {station}",
+          "mets la station {station}",
+          "mets la radio",
+          "allume la radio",
+          "lance la radio"
+        ],
+        "nextStation": [
+          "station suivante",
+          "change de station",
+          "passe à la station suivante",
+          "radio suivante",
+          "une autre station"
+        ],
+        "previousStation": [
+          "station précédente",
+          "reviens à la station précédente",
+          "radio précédente"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Rádio",
+      "description": "Rádio por voz: “toca rádio de jazz”. As estações vêm da lista própria, das mais ouvidas no idioma da casa e do catálogo aberto Radio Browser. Na janela do app você escolhe a estação padrão, desliga estações e muda a ordem. Se a caixa de som ficar em silêncio numa estação, o app lembra disso e toca a próxima.",
+      "settings": {
+        "country": {
+          "title": "Preferir estações de um país",
+          "description": "Código do país (BR, PT, AO…): as estações dele vêm primeiro nas populares e na busca. Vazio, o idioma da casa decide"
+        },
+        "catalog": {
+          "title": "Buscar no catálogo Radio Browser",
+          "description": "Desligado, toca só a lista própria, sem rede"
+        }
+      },
+      "cards": {
+        "stations": "Rádio"
+      },
+      "schedules": {
+        "popular": "Estações populares"
+      },
+      "intents": {
+        "playStation": [
+          "toca a rádio {station}",
+          "liga a rádio {station}",
+          "põe a rádio {station}",
+          "sintoniza {station}",
+          "liga a estação {station}",
+          "liga o rádio",
+          "toca rádio",
+          "liga a rádio"
+        ],
+        "nextStation": [
+          "próxima estação",
+          "próxima rádio",
+          "muda de estação",
+          "passa para a próxima estação",
+          "outra estação"
+        ],
+        "previousStation": [
+          "estação anterior",
+          "rádio anterior",
+          "volta para a estação anterior"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Радіо",
+      "description": "Радіо голосом: «увімкни радіо джаз». Станції беруться зі свого списку, з популярних мовою дому і з відкритого каталогу Radio Browser. У вікні застосунку можна вибрати станцію за замовчуванням, вимкнути зайві й змінити порядок. Якщо на станції колонка мовчить, застосунок запам’ятовує її і вмикає наступну.",
+      "settings": {
+        "country": {
+          "title": "Віддавати перевагу станціям країни",
+          "description": "Код країни (UA, PL, DE…): її станції йдуть першими в популярних і в пошуку. Якщо поле порожнє, станції добираються за мовою дому"
+        },
+        "catalog": {
+          "title": "Шукати в каталозі Radio Browser",
+          "description": "Якщо вимкнути, грає лише свій список станцій, без мережі"
+        }
+      },
+      "cards": {
+        "stations": "Радіо"
+      },
+      "schedules": {
+        "popular": "Популярні станції"
+      },
+      "intents": {
+        "playStation": [
+          "увімкни радіо {station}",
+          "постав радіо {station}",
+          "запусти радіо {station}",
+          "увімкни радіостанцію {station}",
+          "увімкни станцію {station}",
+          "увімкни радіо",
+          "постав радіо",
+          "запусти радіо"
+        ],
+        "nextStation": [
+          "перемкни станцію",
+          "перемкни на наступну",
+          "перемкни на наступну станцію",
+          "перемкни на іншу станцію",
+          "наступна станція"
+        ],
+        "previousStation": [
+          "перемкни на попередню",
+          "перемкни на попередню станцію",
+          "попередня станція"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Radyo",
+      "description": "Sesle radyo: “caz radyosu aç”. İstasyonlar uygulamanın kendi listesinden, evin dilinde en çok dinlenenlerden ve açık Radio Browser kataloğundan gelir. Uygulama penceresinde varsayılan istasyonu seçer, istasyonları kapatır ve sıralarını değiştirirsiniz. Hoparlör bir istasyonda sessiz kalırsa uygulama bunu hatırlar ve sonrakini açar.",
+      "settings": {
+        "country": {
+          "title": "Bir ülkenin istasyonlarını öne al",
+          "description": "Ülke kodu (TR, DE, CY…): o ülkenin istasyonları popülerlerde ve aramada önce gelir. Boşsa evin dili belirler"
+        },
+        "catalog": {
+          "title": "Radio Browser kataloğunda ara",
+          "description": "Kapalıyken yalnızca kendi istasyon listesi çalar, ağ kullanılmaz"
+        }
+      },
+      "cards": {
+        "stations": "Radyo"
+      },
+      "schedules": {
+        "popular": "Popüler istasyonlar"
+      },
+      "intents": {
+        "playStation": [
+          "radyo {station} aç",
+          "radyo {station} çal",
+          "radyoda {station} aç",
+          "radyo istasyonu {station} aç",
+          "aç radyo {station}",
+          "radyo aç",
+          "radyoyu aç",
+          "radyo çal"
+        ],
+        "nextStation": [
+          "sonraki istasyon",
+          "sonraki radyo",
+          "istasyonu değiştir",
+          "sonraki istasyona geç",
+          "başka istasyon"
+        ],
+        "previousStation": [
+          "önceki istasyon",
+          "önceki radyo",
+          "önceki istasyona geç"
+        ]
+      }
+    },
+    "bn": {
+      "title": "রেডিও",
+      "description": "কথায় রেডিও: “জ্যাজ রেডিও চালাও”। স্টেশন আসে অ্যাপের নিজের তালিকা, বাড়ির ভাষায় জনপ্রিয় স্টেশন আর খোলা Radio Browser ক্যাটালগ থেকে। অ্যাপের উইন্ডোতে ডিফল্ট স্টেশন বেছে নিন, স্টেশন বন্ধ করুন আর ক্রম বদলান। কোনো স্টেশনে স্পিকার চুপ থাকলে অ্যাপ তা মনে রাখে আর পরেরটা চালায়।",
+      "settings": {
+        "country": {
+          "title": "কোনো দেশের স্টেশন আগে",
+          "description": "দেশের কোড (BD, IN…): সেই দেশের স্টেশন জনপ্রিয় তালিকা আর খোঁজে আগে আসে। খালি থাকলে বাড়ির ভাষা ঠিক করে"
+        },
+        "catalog": {
+          "title": "Radio Browser ক্যাটালগে খুঁজুন",
+          "description": "বন্ধ থাকলে শুধু নিজের তালিকার স্টেশন চলে, নেটওয়ার্ক ছাড়া"
+        }
+      },
+      "cards": {
+        "stations": "রেডিও"
+      },
+      "schedules": {
+        "popular": "জনপ্রিয় স্টেশন"
+      },
+      "intents": {
+        "playStation": [
+          "রেডিও {station} চালাও",
+          "রেডিও {station} বাজাও",
+          "রেডিও স্টেশন {station} চালাও",
+          "চালাও রেডিও {station}",
+          "রেডিও চালাও",
+          "রেডিও চালু করো",
+          "রেডিও বাজাও"
+        ],
+        "nextStation": [
+          "পরের স্টেশন",
+          "পরের স্টেশন চালাও",
+          "স্টেশন বদলাও",
+          "অন্য স্টেশন চালাও"
+        ],
+        "previousStation": [
+          "আগের স্টেশন",
+          "আগের স্টেশন চালাও",
+          "আগের স্টেশনে ফিরে যাও"
+        ]
+      }
+    },
+    "hi": {
+      "title": "रेडियो",
+      "description": "आवाज़ से रेडियो: “जैज़ रेडियो चलाओ”। स्टेशन ऐप की अपनी सूची, घर की भाषा के लोकप्रिय स्टेशनों और खुले Radio Browser कैटलॉग से आते हैं। ऐप की विंडो में डिफ़ॉल्ट स्टेशन चुनें, स्टेशन बंद करें और उनका क्रम बदलें। अगर किसी स्टेशन पर स्पीकर चुप रहे, तो ऐप उसे याद रखता है और अगला चलाता है।",
+      "settings": {
+        "country": {
+          "title": "किसी देश के स्टेशन पहले",
+          "description": "देश का कोड (IN, NP…): उस देश के स्टेशन लोकप्रिय सूची और खोज में पहले आते हैं। खाली हो तो घर की भाषा तय करती है"
+        },
+        "catalog": {
+          "title": "Radio Browser कैटलॉग में खोजें",
+          "description": "बंद होने पर सिर्फ़ अपनी सूची के स्टेशन चलते हैं, बिना नेटवर्क"
+        }
+      },
+      "cards": {
+        "stations": "रेडियो"
+      },
+      "schedules": {
+        "popular": "लोकप्रिय स्टेशन"
+      },
+      "intents": {
+        "playStation": [
+          "रेडियो {station} चलाओ",
+          "रेडियो {station} बजाओ",
+          "रेडियो {station} लगाओ",
+          "रेडियो स्टेशन {station} लगाओ",
+          "बजाओ रेडियो {station}",
+          "रेडियो चलाओ",
+          "रेडियो चालू करो",
+          "रेडियो लगाओ"
+        ],
+        "nextStation": [
+          "अगला स्टेशन",
+          "अगला स्टेशन लगाओ",
+          "स्टेशन बदलो",
+          "दूसरा स्टेशन लगाओ"
+        ],
+        "previousStation": [
+          "पिछला स्टेशन",
+          "पिछला स्टेशन लगाओ",
+          "पिछले स्टेशन पर जाओ"
+        ]
+      }
+    },
+    "id": {
+      "title": "Radio",
+      "description": "Radio lewat suara: “putar radio jazz”. Stasiun berasal dari daftar aplikasi sendiri, dari yang paling populer dalam bahasa rumah, dan dari katalog terbuka Radio Browser. Di jendela aplikasi kamu memilih stasiun bawaan, mematikan stasiun, dan mengatur urutannya. Kalau speaker diam di satu stasiun, aplikasi mengingatnya dan memutar yang berikutnya.",
+      "settings": {
+        "country": {
+          "title": "Utamakan stasiun dari negara",
+          "description": "Kode negara (ID, MY…): stasiunnya muncul lebih dulu di daftar populer dan pencarian. Kalau kosong, bahasa rumah yang menentukan"
+        },
+        "catalog": {
+          "title": "Cari di katalog Radio Browser",
+          "description": "Kalau dimatikan, hanya daftar stasiun sendiri yang diputar, tanpa jaringan"
+        }
+      },
+      "cards": {
+        "stations": "Radio"
+      },
+      "schedules": {
+        "popular": "Stasiun populer"
+      },
+      "intents": {
+        "playStation": [
+          "putar radio {station}",
+          "nyalakan radio {station}",
+          "setel radio {station}",
+          "putar stasiun radio {station}",
+          "nyalakan stasiun {station}",
+          "putar radio",
+          "nyalakan radio",
+          "setel radio"
+        ],
+        "nextStation": [
+          "stasiun berikutnya",
+          "ganti stasiun",
+          "pindah ke stasiun berikutnya",
+          "stasiun lain",
+          "radio berikutnya"
+        ],
+        "previousStation": [
+          "stasiun sebelumnya",
+          "kembali ke stasiun sebelumnya",
+          "radio sebelumnya"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Radyo",
+      "description": "Radyo sa boses: “buksan ang jazz na radyo”. Galing ang mga istasyon sa sariling listahan ng app, sa mga sikat sa wika ng bahay, at sa bukas na katalogo ng Radio Browser. Sa window ng app, pipiliin mo ang default na istasyon, io-off ang mga istasyon, at aayusin ang pagkakasunod-sunod. Kapag tahimik ang speaker sa isang istasyon, tatandaan ito ng app at patutugtugin ang susunod.",
+      "settings": {
+        "country": {
+          "title": "Unahin ang mga istasyon ng isang bansa",
+          "description": "Code ng bansa (PH, US…): nauuna ang mga istasyon nito sa sikat na listahan at sa paghahanap. Kapag walang laman, ang wika ng bahay ang masusunod"
+        },
+        "catalog": {
+          "title": "Maghanap sa katalogo ng Radio Browser",
+          "description": "Kapag naka-off, sariling listahan lang ang tutugtog, walang network"
+        }
+      },
+      "cards": {
+        "stations": "Radyo"
+      },
+      "schedules": {
+        "popular": "Mga sikat na istasyon"
+      },
+      "intents": {
+        "playStation": [
+          "i-play ang radyo {station}",
+          "buksan ang radyo {station}",
+          "buksan ang istasyon {station}",
+          "patugtugin ang radyo {station}",
+          "buksan ang radio station {station}",
+          "buksan ang radyo",
+          "i-play ang radyo",
+          "buksan ang radio"
+        ],
+        "nextStation": [
+          "susunod na istasyon",
+          "ilipat sa susunod na istasyon",
+          "palitan ang istasyon",
+          "ibang istasyon"
+        ],
+        "previousStation": [
+          "nakaraang istasyon",
+          "bumalik sa nakaraang istasyon",
+          "ilipat sa nakaraang istasyon"
+        ]
+      }
+    },
+    "ur": {
+      "title": "ریڈیو",
+      "description": "آواز سے ریڈیو: “جاز ریڈیو چلاؤ”۔ اسٹیشن ایپ کی اپنی فہرست، گھر کی زبان کے مقبول اسٹیشنوں اور کھلے Radio Browser کیٹلاگ سے آتے ہیں۔ ایپ کی ونڈو میں ڈیفالٹ اسٹیشن چنیں، اسٹیشن بند کریں اور ان کی ترتیب بدلیں۔ اگر کسی اسٹیشن پر اسپیکر خاموش رہے تو ایپ اسے یاد رکھتی ہے اور اگلا چلاتی ہے۔",
+      "settings": {
+        "country": {
+          "title": "کسی ملک کے اسٹیشن پہلے",
+          "description": "ملک کا کوڈ (PK, IN…): اس ملک کے اسٹیشن مقبول فہرست اور تلاش میں پہلے آتے ہیں۔ خالی ہو تو گھر کی زبان طے کرتی ہے"
+        },
+        "catalog": {
+          "title": "Radio Browser کیٹلاگ میں تلاش کریں",
+          "description": "بند ہو تو صرف اپنی فہرست کے اسٹیشن چلتے ہیں، نیٹ ورک کے بغیر"
+        }
+      },
+      "cards": {
+        "stations": "ریڈیو"
+      },
+      "schedules": {
+        "popular": "مقبول اسٹیشن"
+      },
+      "intents": {
+        "playStation": [
+          "ریڈیو {station} چلاؤ",
+          "ریڈیو {station} لگاؤ",
+          "ریڈیو اسٹیشن {station} چلاؤ",
+          "ریڈیو چلاؤ {station}",
+          "ریڈیو چلاؤ",
+          "ریڈیو لگاؤ",
+          "ریڈیو آن کرو"
+        ],
+        "nextStation": [
+          "اگلا اسٹیشن",
+          "اگلا اسٹیشن چلاؤ",
+          "اسٹیشن بدلو",
+          "دوسرا اسٹیشن لگاؤ"
+        ],
+        "previousStation": [
+          "پچھلا اسٹیشن",
+          "پچھلا اسٹیشن چلاؤ",
+          "پچھلے اسٹیشن پر جاؤ"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Radio",
+      "description": "Nghe radio bằng giọng nói: “mở đài nhạc jazz”. Các đài lấy từ danh sách riêng của ứng dụng, từ các đài phổ biến bằng ngôn ngữ của nhà và từ danh mục mở Radio Browser. Trong cửa sổ ứng dụng, bạn chọn đài mặc định, tắt bớt đài và sắp xếp thứ tự. Nếu loa im lặng ở một đài, ứng dụng sẽ nhớ và mở đài tiếp theo.",
+      "settings": {
+        "country": {
+          "title": "Ưu tiên đài của một quốc gia",
+          "description": "Mã quốc gia (VN, US…): các đài của nước đó đứng đầu trong danh sách phổ biến và khi tìm. Để trống thì ngôn ngữ của nhà quyết định"
+        },
+        "catalog": {
+          "title": "Tìm trong danh mục Radio Browser",
+          "description": "Khi tắt, chỉ phát danh sách đài riêng, không dùng mạng"
+        }
+      },
+      "cards": {
+        "stations": "Radio"
+      },
+      "schedules": {
+        "popular": "Đài phổ biến"
+      },
+      "intents": {
+        "playStation": [
+          "mở đài {station}",
+          "mở radio {station}",
+          "phát đài {station}",
+          "bật đài {station}",
+          "nghe đài {station}",
+          "mở đài",
+          "mở radio",
+          "bật radio"
+        ],
+        "nextStation": [
+          "đài tiếp theo",
+          "chuyển đài",
+          "chuyển sang đài tiếp theo",
+          "đổi đài",
+          "kênh tiếp theo"
+        ],
+        "previousStation": [
+          "đài trước",
+          "chuyển về đài trước",
+          "quay lại đài trước"
         ]
       }
     }
@@ -189,9 +741,28 @@
         "handler": "onStation"
       }
     ],
+    "schedules": [
+      {
+        "id": "popular",
+        "title": "Популярные станции",
+        "every": "1d",
+        "handler": "refreshPopular"
+      }
+    ],
     "panel": {
+      "sections": [
+        {
+          "id": "p-a2fd1d7eb8a4",
+          "title": "Радио"
+        }
+      ],
       "calls": [
-        "radioCard"
+        "radioCard",
+        "radioWindow",
+        "setDefault",
+        "toggleStation",
+        "moveStation",
+        "clearBroken"
       ],
       "cards": [
         {

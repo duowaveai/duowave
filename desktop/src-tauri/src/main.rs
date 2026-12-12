@@ -24,6 +24,7 @@ mod permissions;
 // The dictation pill at the top of the screen (docs/plans/dictation.md, Д7).
 mod pill;
 mod place;
+mod player;
 mod screen;
 // The strip over the windows while a talk goes on («К8»).
 mod strip;
@@ -171,6 +172,8 @@ fn main() {
             duowave::placement::login::set_port(Arc::new(AppLogin(handle.clone())));
             // The computer's screen: a window of its own for each photo, video or sound the gateway shows.
             screen::follow(&handle);
+            // The computer's own player: the radio, music and tales asked of the computer sound in a hidden window.
+            player::follow(&handle);
             // The computer's own ear and voice: the gateway's voice channel stands on this port (audio_port.rs).
             // Windows and Linux stand on cpal (pc_port.rs); a Mac on it too when DUOWAVE_PC_PORT is set.
             #[cfg(target_os = "macos")]

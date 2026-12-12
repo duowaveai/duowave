@@ -797,12 +797,10 @@ function occurrences(cache, zone, from, to) {
 
 const two = (value) => String(value).padStart(2, "0");
 
-// Часы: «18:30» по-русски, «6:30 PM» по-английски (в QuickJS нет Intl).
+// The time as the home's language writes it (host.i18n.time): «18:30», «6:30 PM» where 12 hours are the custom.
 function clockOf(zone, at) {
   const wall = new Date(toWall(zone, at));
-  const hours = wall.getUTCHours();
-  if (english()) return `${hours % 12 || 12}:${two(wall.getUTCMinutes())} ${hours < 12 ? "AM" : "PM"}`;
-  return `${two(hours)}:${two(wall.getUTCMinutes())}`;
+  return host.i18n.time(wall.getUTCHours(), wall.getUTCMinutes());
 }
 
 const isoDate = (wall) => new Date(wall).toISOString().slice(0, 10);
@@ -815,14 +813,8 @@ function isoLocal(zone, at) {
   return `${wall}${offset < 0 ? "-" : "+"}${two(Math.floor(total / 60))}:${two(total % 60)}`;
 }
 
-const WEEKDAY_NAMES = {
-  ru: ["воскресенье", "понедельник", "вторник", "среда", "четверг", "пятница", "суббота"],
-  en: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-};
-const WEEKDAY_ON = {
-  ru: ["в воскресенье", "в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу"],
-  en: ["on Sunday", "on Monday", "on Tuesday", "on Wednesday", "on Thursday", "on Friday", "on Saturday"],
-};
+// The weekday's name in the home's language; `day` is Date.getUTCDay() (Sunday = 0), the packs count from Monday.
+const weekdayName = (day) => host.i18n.weekday((day + 6) % 7);
 
 function joined(words) {
   return words.length > 1 ? `${words.slice(0, -1).join(", ")} ${t("and")} ${words[words.length - 1]}` : words[0];
@@ -841,7 +833,7 @@ function weekSaid(events, zone, today) {
     groups.set(key, group);
   }
   const dayWord = (index) =>
-    index === 0 ? t("today") : index === 1 ? t("tomorrow") : host.i18n.pick(WEEKDAY_ON)[new Date(today + index * DAY_MS).getUTCDay()];
+    index === 0 ? t("today") : index === 1 ? t("tomorrow") : listOf("onDays")[new Date(today + index * DAY_MS).getUTCDay()];
   return [...groups.values()].map(({ title, time, days }) => {
     const weekdays = days.map((index) => new Date(today + index * DAY_MS).getUTCDay());
     const span = days[days.length - 1] - days[0] + 1;
@@ -865,12 +857,25 @@ function countWeekdays(today, index) {
   return count;
 }
 
-// Фраза: «что у меня сегодня», «что у меня завтра», «на неделе»; «what do i have tomorrow», «this week», «next week».
-// Слова — обоих языков: голос узнаёт фразу на любом языке приложения.
+// Фраза: «что у меня сегодня», «что у меня завтра», «на неделе»; «what do i have tomorrow», «this week»; any
+// language of the app: the voice hears a phrase in each of them, so the day comes from the packs (host.i18n.day) and
+// the week from every language's `week` words.
+function dayAsked(text) {
+  const day = host.i18n.day(text);
+  if (day === 1 || day === 2) return day;
+  if (text.includes("послезавтра") || /\bday after tomorrow\b/.test(text)) return 2;
+  if (text.includes("завтра") || /\btomorrow\b/.test(text)) return 1;
+  return 0;
+}
+
+function weekAsked(text) {
+  return Object.values(T).some((words) => words.week && new RegExp(words.week, "iu").test(text));
+}
+
 export async function agendaSay({ request }) {
   const text = String(request?.text ?? "").toLowerCase();
-  const tomorrow = text.includes("завтра") || /\btomorrow\b/.test(text);
-  const week = text.includes("недел") || /\bweek\b/.test(text);
+  const week = weekAsked(text);
+  const shift = week ? 0 : dayAsked(text);
   let cache;
   try {
     cache = await source(TIMEOUT);
@@ -881,16 +886,16 @@ export async function agendaSay({ request }) {
   const { zone } = listener(cache, request?.timezone);
   const now = Date.now();
   const today = todayOf(zone);
-  const when = t(week ? "onWeek" : tomorrow ? "tomorrow" : "today");
+  const when = t(week ? "onWeek" : ["today", "tomorrow", "afterTomorrow"][shift]);
   if (week) {
     const events = occurrences(cache, zone, Math.max(now - HOUR_MS, toUtc(zone, today)), toUtc(zone, today + 7 * DAY_MS));
     if (events.length === 0) return t("nothing", { when });
     const said = weekSaid(events, zone, today);
     return listed(when, said);
   }
-  const dayStart = toUtc(zone, today + (tomorrow ? DAY_MS : 0));
-  const dayEnd = toUtc(zone, today + (tomorrow ? 2 : 1) * DAY_MS);
-  const events = occurrences(cache, zone, tomorrow ? dayStart : Math.max(now - HOUR_MS, dayStart), dayEnd);
+  const dayStart = toUtc(zone, today + shift * DAY_MS);
+  const dayEnd = toUtc(zone, today + (shift + 1) * DAY_MS);
+  const events = occurrences(cache, zone, shift > 0 ? dayStart : Math.max(now - HOUR_MS, dayStart), dayEnd);
   if (events.length === 0) return t("nothing", { when });
   const said = events.map((one) => {
     if (one.allDay) return one.title;
@@ -924,9 +929,9 @@ export async function calendarEvents({ days, timezone }) {
     const base = one.place ? { title: one.title, place: one.place } : { title: one.title };
     if (one.allDay) {
       const last = one.days > 1 ? { lastDate: isoDate(one.day + (one.days - 1) * DAY_MS) } : {};
-      return { ...base, allDay: true, date: isoDate(one.day), ...last, weekday: host.i18n.pick(WEEKDAY_NAMES)[new Date(one.day).getUTCDay()] };
+      return { ...base, allDay: true, date: isoDate(one.day), ...last, weekday: weekdayName(new Date(one.day).getUTCDay()) };
     }
-    const weekday = host.i18n.pick(WEEKDAY_NAMES)[new Date(toWall(zone, one.start)).getUTCDay()];
+    const weekday = weekdayName(new Date(toWall(zone, one.start)).getUTCDay());
     return { ...base, allDay: false, start: isoLocal(zone, one.start), end: isoLocal(zone, one.end), weekday };
   });
   return {
@@ -980,6 +985,8 @@ function dayLook() {
   return { scene: "stars", colors: ["#070b2a", "#1c1a4f"] };
 }
 
+// Speech and card texts. `onDays` — «on <weekday>» as replies say it, Sunday first (Date.getUTCDay order); `week` —
+// a pattern of the words that ask about the week, checked in every language (the voice hears any of them).
 const T = {
   ru: {
     notSet: "Добавьте ссылку iCal своего календаря в настройках приложения — Google, Яндекс и iCloud её дают.",
@@ -998,6 +1005,7 @@ const T = {
     gatewayZone: "пояс шлюза",
     today: "сегодня",
     tomorrow: "завтра",
+    afterTomorrow: "послезавтра",
     onWeek: "на неделе",
     nothing: "В календаре {when} ничего нет.",
     list: "В календаре {when}: {items}{more}.",
@@ -1010,6 +1018,8 @@ const T = {
     weekdays: "по будням",
     and: "и",
     next: "Ближайшее: {title}.",
+    onDays: ["в воскресенье", "в понедельник", "во вторник", "в среду", "в четверг", "в пятницу", "в субботу"],
+    week: "недел",
   },
   en: {
     notSet: "Add your calendar's iCal link in the app settings: Google, Yandex and iCloud all provide one.",
@@ -1028,6 +1038,7 @@ const T = {
     gatewayZone: "the gateway's time zone",
     today: "today",
     tomorrow: "tomorrow",
+    afterTomorrow: "the day after tomorrow",
     onWeek: "this week",
     nothing: "Nothing on your calendar {when}.",
     list: "On your calendar {when}: {items}{more}.",
@@ -1040,11 +1051,409 @@ const T = {
     weekdays: "on weekdays",
     and: "and",
     next: "Next up: {title}.",
+    onDays: ["on Sunday", "on Monday", "on Tuesday", "on Wednesday", "on Thursday", "on Friday", "on Saturday"],
+    week: "\\bweek\\b",
+  },
+  de: {
+    notSet: "Füge in den App-Einstellungen den iCal-Link deines Kalenders hinzu: Google, Yandex und iCloud bieten ihn an.",
+    empty: "Diese Woche steht nichts im Kalender.",
+    allDay: "ganztägig",
+    unreadable: "Der Kalender ließ sich nicht lesen.",
+    tooBig: "Der Kalender-Feed ist größer als 1 MB, so viel nimmt das Gateway nicht.",
+    badLink: "Dieser Link lässt sich nicht als Kalender öffnen: iCal-Links von Google, Yandex, iCloud und Outlook funktionieren.",
+    closed: "Der Kalender öffnet sich gerade nicht. Versuch es etwas später.",
+    linkDead: "Der Kalender-Link funktioniert nicht (Antwort {status}). Prüfe ihn in den Einstellungen der App „Kalender“.",
+    serverError: "Der Kalenderserver meldet Fehler {status}. Versuch es später.",
+    notIcs: "Der Link ist kein iCal-Kalender (.ics). Prüfe ihn in den Einstellungen der App „Kalender“.",
+    untitled: "Ohne Titel",
+    notConnected: "Der Kalender ist nicht verbunden: Füge im Panel in den Einstellungen der App „Kalender“ einen iCal-Link hinzu.",
+    noteNotConnected: "Der Kalender ist nicht verbunden: In den App-Einstellungen fehlt ein iCal-Link.",
+    gatewayZone: "die Zeitzone des Gateways",
+    today: "heute",
+    tomorrow: "morgen",
+    afterTomorrow: "übermorgen",
+    onWeek: "diese Woche",
+    nothing: "Im Kalender steht {when} nichts.",
+    list: "Im Kalender {when}: {items}{more}.",
+    more: " und {count} weitere",
+    at: "um {time}: {title}",
+    until: "bis {time}: {title}",
+    whenAt: "{when} um {time}: {title}",
+    whenOnly: "{when}: {title}",
+    everyDay: "jeden Tag",
+    weekdays: "werktags",
+    and: "und",
+    next: "Als Nächstes: {title}.",
+    onDays: ["am Sonntag", "am Montag", "am Dienstag", "am Mittwoch", "am Donnerstag", "am Freitag", "am Samstag"],
+    week: "woche",
+  },
+  es: {
+    notSet: "Añade el enlace iCal de tu calendario en los ajustes de la app: Google, Yandex e iCloud lo ofrecen.",
+    empty: "No hay nada en el calendario esta semana.",
+    allDay: "todo el día",
+    unreadable: "No se pudo leer el calendario.",
+    tooBig: "El feed del calendario pasa de 1 MB, y la pasarela no acepta tanto.",
+    badLink: "Este enlace no se puede abrir como calendario: sirven los enlaces iCal de Google, Yandex, iCloud y Outlook.",
+    closed: "El calendario no se abre ahora mismo. Inténtalo un poco más tarde.",
+    linkDead: "El enlace del calendario no funciona (respuesta {status}). Revísalo en los ajustes de la app Calendario.",
+    serverError: "El servidor del calendario respondió con el error {status}. Inténtalo más tarde.",
+    notIcs: "Ese enlace no es un calendario iCal (.ics). Revísalo en los ajustes de la app Calendario.",
+    untitled: "Sin título",
+    notConnected: "El calendario no está conectado: añade un enlace iCal en los ajustes de la app Calendario en el panel.",
+    noteNotConnected: "El calendario no está conectado: necesita un enlace iCal en los ajustes de la app.",
+    gatewayZone: "la zona horaria de la pasarela",
+    today: "hoy",
+    tomorrow: "mañana",
+    afterTomorrow: "pasado mañana",
+    onWeek: "esta semana",
+    nothing: "No hay nada en tu calendario {when}.",
+    list: "En tu calendario {when}: {items}{more}.",
+    more: " y {count} más",
+    at: "a las {time}, {title}",
+    until: "hasta las {time}, {title}",
+    whenAt: "{when} a las {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "todos los días",
+    weekdays: "entre semana",
+    and: "y",
+    next: "Lo próximo: {title}.",
+    onDays: ["el domingo", "el lunes", "el martes", "el miércoles", "el jueves", "el viernes", "el sábado"],
+    week: "semana",
+  },
+  fr: {
+    notSet: "Ajoutez le lien iCal de votre calendrier dans les réglages de l’appli : Google, Yandex et iCloud le fournissent.",
+    empty: "Rien dans le calendrier cette semaine.",
+    allDay: "toute la journée",
+    unreadable: "Impossible de lire le calendrier.",
+    tooBig: "Le flux du calendrier dépasse 1 Mo, c’est plus que ce que la passerelle accepte.",
+    badLink: "Ce lien ne s’ouvre pas comme un calendrier : les liens iCal de Google, Yandex, iCloud et Outlook fonctionnent.",
+    closed: "Le calendrier ne s’ouvre pas pour le moment. Réessayez un peu plus tard.",
+    linkDead: "Le lien du calendrier ne marche pas (réponse {status}). Vérifiez-le dans les réglages de l’appli Calendrier.",
+    serverError: "Le serveur du calendrier a répondu par l’erreur {status}. Réessayez plus tard.",
+    notIcs: "Ce lien n’est pas un calendrier iCal (.ics). Vérifiez-le dans les réglages de l’appli Calendrier.",
+    untitled: "Sans titre",
+    notConnected: "Le calendrier n’est pas connecté : ajoutez un lien iCal dans les réglages de l’appli Calendrier, dans le panneau.",
+    noteNotConnected: "Le calendrier n’est pas connecté : il faut un lien iCal dans les réglages de l’appli.",
+    gatewayZone: "le fuseau horaire de la passerelle",
+    today: "aujourd’hui",
+    tomorrow: "demain",
+    afterTomorrow: "après-demain",
+    onWeek: "cette semaine",
+    nothing: "Rien dans votre calendrier {when}.",
+    list: "Dans votre calendrier {when} : {items}{more}.",
+    more: " et {count} de plus",
+    at: "à {time}, {title}",
+    until: "jusqu’à {time}, {title}",
+    whenAt: "{when} à {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "tous les jours",
+    weekdays: "en semaine",
+    and: "et",
+    next: "Prochain rendez-vous : {title}.",
+    onDays: ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"],
+    week: "semaine",
+  },
+  pt: {
+    notSet: "Adicione o link iCal do seu calendário nas configurações do app: Google, Yandex e iCloud fornecem um.",
+    empty: "Nada no calendário esta semana.",
+    allDay: "o dia todo",
+    unreadable: "Não foi possível ler o calendário.",
+    tooBig: "O feed do calendário passa de 1 MB, mais do que o gateway aceita.",
+    badLink: "Este link não abre como calendário: links iCal do Google, Yandex, iCloud e Outlook funcionam.",
+    closed: "O calendário não está abrindo agora. Tente de novo daqui a pouco.",
+    linkDead: "O link do calendário não funciona (resposta {status}). Verifique-o nas configurações do app Calendário.",
+    serverError: "O servidor do calendário respondeu com o erro {status}. Tente mais tarde.",
+    notIcs: "Esse link não é um calendário iCal (.ics). Verifique-o nas configurações do app Calendário.",
+    untitled: "Sem título",
+    notConnected: "O calendário não está conectado: adicione um link iCal nas configurações do app Calendário, no painel.",
+    noteNotConnected: "O calendário não está conectado: falta um link iCal nas configurações do app.",
+    gatewayZone: "o fuso horário do gateway",
+    today: "hoje",
+    tomorrow: "amanhã",
+    afterTomorrow: "depois de amanhã",
+    onWeek: "esta semana",
+    nothing: "Nada no seu calendário {when}.",
+    list: "No seu calendário {when}: {items}{more}.",
+    more: " e mais {count}",
+    at: "às {time}, {title}",
+    until: "até {time}, {title}",
+    whenAt: "{when} às {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "todos os dias",
+    weekdays: "nos dias úteis",
+    and: "e",
+    next: "Próximo: {title}.",
+    onDays: ["no domingo", "na segunda", "na terça", "na quarta", "na quinta", "na sexta", "no sábado"],
+    week: "semana",
+  },
+  uk: {
+    notSet: "Додайте посилання iCal свого календаря в налаштуваннях застосунку: його дають Google, Яндекс та iCloud.",
+    empty: "Цього тижня в календарі порожньо.",
+    allDay: "весь день",
+    unreadable: "Не вдалося прочитати календар.",
+    tooBig: "Стрічка календаря більша за 1 МБ, стільки шлюз не бере.",
+    badLink: "За цим посиланням календар не відкрити: підходять посилання iCal від Google, Яндекса, iCloud та Outlook.",
+    closed: "Календар зараз не відкривається. Спробуйте трохи пізніше.",
+    linkDead: "Посилання на календар не працює (відповідь {status}). Перевірте його в налаштуваннях застосунку «Календар».",
+    serverError: "Сервер календаря відповів помилкою {status}. Спробуйте пізніше.",
+    notIcs: "За посиланням не календар iCal (.ics). Перевірте його в налаштуваннях застосунку «Календар».",
+    untitled: "Без назви",
+    notConnected: "Календар не підключено: додайте посилання iCal у налаштуваннях застосунку «Календар» у пульті.",
+    noteNotConnected: "Календар не підключено: потрібне посилання iCal у налаштуваннях застосунку.",
+    gatewayZone: "пояс шлюзу",
+    today: "сьогодні",
+    tomorrow: "завтра",
+    afterTomorrow: "післязавтра",
+    onWeek: "цього тижня",
+    nothing: "У календарі {when} нічого немає.",
+    list: "У календарі {when}: {items}{more}.",
+    more: " і ще {count}",
+    at: "о {time}, {title}",
+    until: "до {time}, {title}",
+    whenAt: "{when} о {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "щодня",
+    weekdays: "у будні",
+    and: "і",
+    next: "Найближче: {title}.",
+    onDays: ["у неділю", "у понеділок", "у вівторок", "у середу", "у четвер", "у пʼятницю", "у суботу"],
+    week: "тижн|тиждень",
+  },
+  tr: {
+    notSet: "Takviminizin iCal bağlantısını uygulama ayarlarına ekleyin: Google, Yandex ve iCloud bunu verir.",
+    empty: "Bu hafta takvimde bir şey yok.",
+    allDay: "tüm gün",
+    unreadable: "Takvim okunamadı.",
+    tooBig: "Takvim akışı 1 MB'tan büyük, ağ geçidi bu kadarını almıyor.",
+    badLink: "Bu bağlantı takvim olarak açılmıyor: Google, Yandex, iCloud ve Outlook'un iCal bağlantıları çalışır.",
+    closed: "Takvim şu anda açılmıyor. Biraz sonra yeniden deneyin.",
+    linkDead: "Takvim bağlantısı çalışmıyor (yanıt {status}). Takvim uygulamasının ayarlarından kontrol edin.",
+    serverError: "Takvim sunucusu {status} hatası verdi. Daha sonra deneyin.",
+    notIcs: "Bu bağlantı bir iCal (.ics) takvimi değil. Takvim uygulamasının ayarlarından kontrol edin.",
+    untitled: "Başlıksız",
+    notConnected: "Takvim bağlı değil: panelde Takvim uygulamasının ayarlarına bir iCal bağlantısı ekleyin.",
+    noteNotConnected: "Takvim bağlı değil: uygulama ayarlarında bir iCal bağlantısı gerekiyor.",
+    gatewayZone: "ağ geçidinin saat dilimi",
+    today: "bugün",
+    tomorrow: "yarın",
+    afterTomorrow: "öbür gün",
+    onWeek: "bu hafta",
+    nothing: "Takviminizde {when} bir şey yok.",
+    list: "Takviminizde {when}: {items}{more}.",
+    more: " ve {count} tane daha",
+    at: "saat {time}, {title}",
+    until: "{time} saatine kadar, {title}",
+    whenAt: "{when} saat {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "her gün",
+    weekdays: "hafta içi",
+    and: "ve",
+    next: "Sıradaki: {title}.",
+    onDays: ["pazar günü", "pazartesi günü", "salı günü", "çarşamba günü", "perşembe günü", "cuma günü", "cumartesi günü"],
+    week: "hafta",
+  },
+  bn: {
+    notSet: "অ্যাপের সেটিংসে আপনার ক্যালেন্ডারের iCal লিংক যোগ করুন: Google, Yandex আর iCloud এটি দেয়।",
+    empty: "এই সপ্তাহে ক্যালেন্ডারে কিছু নেই।",
+    allDay: "সারা দিন",
+    unreadable: "ক্যালেন্ডার পড়া গেল না।",
+    tooBig: "ক্যালেন্ডারের ফিড 1 MB-এর বেশি, গেটওয়ে এত বড় ফিড নেয় না।",
+    badLink: "এই লিংকে ক্যালেন্ডার খোলা যায় না: Google, Yandex, iCloud আর Outlook-এর iCal লিংক কাজ করে।",
+    closed: "ক্যালেন্ডার এখন খুলছে না। একটু পরে আবার চেষ্টা করুন।",
+    linkDead: "ক্যালেন্ডারের লিংক কাজ করছে না (উত্তর {status})। «ক্যালেন্ডার» অ্যাপের সেটিংসে দেখে নিন।",
+    serverError: "ক্যালেন্ডার সার্ভার {status} ত্রুটি দিয়েছে। পরে আবার চেষ্টা করুন।",
+    notIcs: "লিংকটি iCal (.ics) ক্যালেন্ডার নয়। «ক্যালেন্ডার» অ্যাপের সেটিংসে দেখে নিন।",
+    untitled: "শিরোনামহীন",
+    notConnected: "ক্যালেন্ডার যুক্ত নেই: প্যানেলে «ক্যালেন্ডার» অ্যাপের সেটিংসে একটি iCal লিংক যোগ করুন।",
+    noteNotConnected: "ক্যালেন্ডার যুক্ত নেই: অ্যাপের সেটিংসে একটি iCal লিংক দরকার।",
+    gatewayZone: "গেটওয়ের সময় অঞ্চল",
+    today: "আজ",
+    tomorrow: "আগামীকাল",
+    afterTomorrow: "পরশু",
+    onWeek: "এই সপ্তাহে",
+    nothing: "{when} আপনার ক্যালেন্ডারে কিছু নেই।",
+    list: "{when} আপনার ক্যালেন্ডারে: {items}{more}।",
+    more: ", আরও {count}টি",
+    at: "{time}-এ {title}",
+    until: "{time} পর্যন্ত {title}",
+    whenAt: "{when} {time}-এ {title}",
+    whenOnly: "{when} {title}",
+    everyDay: "প্রতিদিন",
+    weekdays: "কাজের দিনগুলোতে",
+    and: "আর",
+    next: "এরপর: {title}।",
+    onDays: ["রবিবার", "সোমবার", "মঙ্গলবার", "বুধবার", "বৃহস্পতিবার", "শুক্রবার", "শনিবার"],
+    week: "সপ্তাহ",
+  },
+  hi: {
+    notSet: "ऐप की सेटिंग में अपने कैलेंडर का iCal लिंक जोड़ें: Google, Yandex और iCloud यह देते हैं।",
+    empty: "इस हफ़्ते कैलेंडर में कुछ नहीं है।",
+    allDay: "पूरा दिन",
+    unreadable: "कैलेंडर पढ़ा नहीं जा सका।",
+    tooBig: "कैलेंडर फ़ीड 1 MB से बड़ी है, गेटवे इतनी बड़ी फ़ीड नहीं लेता।",
+    badLink: "इस लिंक से कैलेंडर नहीं खुलता: Google, Yandex, iCloud और Outlook के iCal लिंक चलते हैं।",
+    closed: "कैलेंडर अभी नहीं खुल रहा। थोड़ी देर बाद फिर कोशिश करें।",
+    linkDead: "कैलेंडर का लिंक काम नहीं कर रहा (जवाब {status})। «कैलेंडर» ऐप की सेटिंग में जाँच लें।",
+    serverError: "कैलेंडर सर्वर ने {status} त्रुटि दी। बाद में कोशिश करें।",
+    notIcs: "यह लिंक iCal (.ics) कैलेंडर नहीं है। «कैलेंडर» ऐप की सेटिंग में जाँच लें।",
+    untitled: "बिना नाम",
+    notConnected: "कैलेंडर जुड़ा नहीं है: पैनल में «कैलेंडर» ऐप की सेटिंग में iCal लिंक जोड़ें।",
+    noteNotConnected: "कैलेंडर जुड़ा नहीं है: ऐप की सेटिंग में iCal लिंक चाहिए।",
+    gatewayZone: "गेटवे का समय क्षेत्र",
+    today: "आज",
+    tomorrow: "कल",
+    afterTomorrow: "परसों",
+    onWeek: "इस हफ़्ते",
+    nothing: "{when} आपके कैलेंडर में कुछ नहीं है।",
+    list: "{when} आपके कैलेंडर में: {items}{more}।",
+    more: " और {count} अन्य",
+    at: "{time}: {title}",
+    until: "{time} तक: {title}",
+    whenAt: "{when} {time}: {title}",
+    whenOnly: "{when}: {title}",
+    everyDay: "हर दिन",
+    weekdays: "कामकाजी दिनों में",
+    and: "और",
+    next: "अगला: {title}।",
+    onDays: ["रविवार को", "सोमवार को", "मंगलवार को", "बुधवार को", "गुरुवार को", "शुक्रवार को", "शनिवार को"],
+    week: "हफ़्त|हफ्त|सप्ताह",
+  },
+  id: {
+    notSet: "Tambahkan tautan iCal kalendermu di pengaturan aplikasi: Google, Yandex, dan iCloud menyediakannya.",
+    empty: "Tidak ada apa-apa di kalender minggu ini.",
+    allDay: "sepanjang hari",
+    unreadable: "Kalender tidak bisa dibaca.",
+    tooBig: "Feed kalender lebih dari 1 MB, terlalu besar untuk gateway.",
+    badLink: "Tautan ini tidak bisa dibuka sebagai kalender: tautan iCal dari Google, Yandex, iCloud, dan Outlook bisa dipakai.",
+    closed: "Kalender tidak bisa dibuka sekarang. Coba lagi sebentar lagi.",
+    linkDead: "Tautan kalender tidak berfungsi (respons {status}). Periksa di pengaturan aplikasi Kalender.",
+    serverError: "Server kalender menjawab dengan galat {status}. Coba lagi nanti.",
+    notIcs: "Tautan itu bukan kalender iCal (.ics). Periksa di pengaturan aplikasi Kalender.",
+    untitled: "Tanpa judul",
+    notConnected: "Kalender belum terhubung: tambahkan tautan iCal di pengaturan aplikasi Kalender di panel.",
+    noteNotConnected: "Kalender belum terhubung: perlu tautan iCal di pengaturan aplikasi.",
+    gatewayZone: "zona waktu gateway",
+    today: "hari ini",
+    tomorrow: "besok",
+    afterTomorrow: "lusa",
+    onWeek: "minggu ini",
+    nothing: "Tidak ada apa-apa di kalendermu {when}.",
+    list: "Di kalendermu {when}: {items}{more}.",
+    more: ", dan {count} lagi",
+    at: "pukul {time}, {title}",
+    until: "sampai pukul {time}, {title}",
+    whenAt: "{when} pukul {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "setiap hari",
+    weekdays: "pada hari kerja",
+    and: "dan",
+    next: "Berikutnya: {title}.",
+    onDays: ["hari Minggu", "hari Senin", "hari Selasa", "hari Rabu", "hari Kamis", "hari Jumat", "hari Sabtu"],
+    week: "minggu ini|minggu depan|pekan",
+  },
+  tl: {
+    notSet: "Idagdag ang iCal link ng kalendaryo mo sa settings ng app: nagbibigay nito ang Google, Yandex at iCloud.",
+    empty: "Walang nakalagay sa kalendaryo ngayong linggo.",
+    allDay: "buong araw",
+    unreadable: "Hindi mabasa ang kalendaryo.",
+    tooBig: "Lampas 1 MB ang feed ng kalendaryo, hindi ito kaya ng gateway.",
+    badLink: "Hindi mabuksan bilang kalendaryo ang link na ito: gumagana ang mga iCal link mula sa Google, Yandex, iCloud at Outlook.",
+    closed: "Hindi mabuksan ang kalendaryo ngayon. Subukan ulit mamaya.",
+    linkDead: "Hindi gumagana ang link ng kalendaryo (sagot {status}). Tingnan ito sa settings ng app na Kalendaryo.",
+    serverError: "Sumagot ang server ng kalendaryo ng error {status}. Subukan ulit mamaya.",
+    notIcs: "Hindi iCal (.ics) na kalendaryo ang link na iyan. Tingnan ito sa settings ng app na Kalendaryo.",
+    untitled: "Walang pamagat",
+    notConnected: "Hindi pa nakakonekta ang kalendaryo: magdagdag ng iCal link sa settings ng app na Kalendaryo sa panel.",
+    noteNotConnected: "Hindi pa nakakonekta ang kalendaryo: kailangan ng iCal link sa settings ng app.",
+    gatewayZone: "time zone ng gateway",
+    today: "ngayon",
+    tomorrow: "bukas",
+    afterTomorrow: "sa makalawa",
+    onWeek: "ngayong linggo",
+    nothing: "Walang nakalagay sa kalendaryo mo {when}.",
+    list: "Sa kalendaryo mo {when}: {items}{more}.",
+    more: ", at {count} pa",
+    at: "{time}, {title}",
+    until: "hanggang {time}, {title}",
+    whenAt: "{when} nang {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "araw-araw",
+    weekdays: "tuwing karaniwang araw",
+    and: "at",
+    next: "Susunod: {title}.",
+    onDays: ["sa Linggo", "sa Lunes", "sa Martes", "sa Miyerkules", "sa Huwebes", "sa Biyernes", "sa Sabado"],
+    week: "ngayong linggo|susunod na linggo|linggong ito|\\bweek\\b",
+  },
+  ur: {
+    notSet: "ایپ کی سیٹنگز میں اپنے کیلنڈر کا iCal لنک شامل کریں: Google، Yandex اور iCloud یہ دیتے ہیں۔",
+    empty: "اس ہفتے کیلنڈر میں کچھ نہیں۔",
+    allDay: "پورا دن",
+    unreadable: "کیلنڈر پڑھا نہیں جا سکا۔",
+    tooBig: "کیلنڈر کی فیڈ 1 MB سے بڑی ہے، گیٹ وے اتنی بڑی فیڈ نہیں لیتا۔",
+    badLink: "اس لنک سے کیلنڈر نہیں کھلتا: Google، Yandex، iCloud اور Outlook کے iCal لنک چلتے ہیں۔",
+    closed: "کیلنڈر ابھی نہیں کھل رہا۔ تھوڑی دیر بعد دوبارہ کوشش کریں۔",
+    linkDead: "کیلنڈر کا لنک کام نہیں کر رہا (جواب {status})۔ «کیلنڈر» ایپ کی سیٹنگز میں دیکھ لیں۔",
+    serverError: "کیلنڈر سرور نے {status} غلطی دی۔ بعد میں کوشش کریں۔",
+    notIcs: "یہ لنک iCal (.ics) کیلنڈر نہیں ہے۔ «کیلنڈر» ایپ کی سیٹنگز میں دیکھ لیں۔",
+    untitled: "بے نام",
+    notConnected: "کیلنڈر جڑا نہیں ہے: پینل میں «کیلنڈر» ایپ کی سیٹنگز میں iCal لنک شامل کریں۔",
+    noteNotConnected: "کیلنڈر جڑا نہیں ہے: ایپ کی سیٹنگز میں iCal لنک چاہیے۔",
+    gatewayZone: "گیٹ وے کا ٹائم زون",
+    today: "آج",
+    tomorrow: "کل",
+    afterTomorrow: "پرسوں",
+    onWeek: "اس ہفتے",
+    nothing: "{when} آپ کے کیلنڈر میں کچھ نہیں۔",
+    list: "{when} آپ کے کیلنڈر میں: {items}{more}۔",
+    more: "، اور {count} مزید",
+    at: "{time}: {title}",
+    until: "{time} تک: {title}",
+    whenAt: "{when} {time}: {title}",
+    whenOnly: "{when}: {title}",
+    everyDay: "ہر روز",
+    weekdays: "کام کے دنوں میں",
+    and: "اور",
+    next: "اگلا: {title}۔",
+    onDays: ["اتوار کو", "پیر کو", "منگل کو", "بدھ کو", "جمعرات کو", "جمعہ کو", "ہفتے کو"],
+    week: "اس ہفتے|اگلے ہفتے|ہفتہ بھر",
+  },
+  vi: {
+    notSet: "Thêm liên kết iCal của lịch vào phần cài đặt của ứng dụng: Google, Yandex và iCloud đều cung cấp.",
+    empty: "Tuần này lịch trống.",
+    allDay: "cả ngày",
+    unreadable: "Không đọc được lịch.",
+    tooBig: "Nguồn lịch lớn hơn 1 MB, cổng không nhận được.",
+    badLink: "Liên kết này không mở được dưới dạng lịch: dùng được liên kết iCal từ Google, Yandex, iCloud và Outlook.",
+    closed: "Lịch hiện không mở được. Hãy thử lại sau ít phút.",
+    linkDead: "Liên kết lịch không hoạt động (phản hồi {status}). Hãy kiểm tra trong cài đặt của ứng dụng Lịch.",
+    serverError: "Máy chủ lịch trả về lỗi {status}. Hãy thử lại sau.",
+    notIcs: "Liên kết này không phải lịch iCal (.ics). Hãy kiểm tra trong cài đặt của ứng dụng Lịch.",
+    untitled: "Không có tiêu đề",
+    notConnected: "Lịch chưa được kết nối: hãy thêm liên kết iCal trong cài đặt của ứng dụng Lịch trên bảng điều khiển.",
+    noteNotConnected: "Lịch chưa được kết nối: cần liên kết iCal trong cài đặt của ứng dụng.",
+    gatewayZone: "múi giờ của cổng",
+    today: "hôm nay",
+    tomorrow: "ngày mai",
+    afterTomorrow: "ngày kia",
+    onWeek: "tuần này",
+    nothing: "Lịch của bạn {when} không có gì.",
+    list: "Lịch của bạn {when}: {items}{more}.",
+    more: ", và {count} việc nữa",
+    at: "lúc {time}, {title}",
+    until: "đến {time}, {title}",
+    whenAt: "{when} lúc {time}, {title}",
+    whenOnly: "{when}, {title}",
+    everyDay: "mỗi ngày",
+    weekdays: "các ngày trong tuần",
+    and: "và",
+    next: "Sắp tới: {title}.",
+    onDays: ["vào Chủ nhật", "vào thứ Hai", "vào thứ Ba", "vào thứ Tư", "vào thứ Năm", "vào thứ Sáu", "vào thứ Bảy"],
+    week: "tuần",
   },
 };
 const t = (key, params) => host.i18n.t(T, key, params);
-// Язык дома без русского словаря — английский (host.i18n: русский только последним).
-const english = () => host.i18n.pick({ ru: false, en: true });
+// A list kept in T for the home's language (host.i18n.pick: the home's, then English, then Russian).
+const listOf = (key) => host.i18n.pick(Object.fromEntries(Object.entries(T).map(([code, words]) => [code, words[key]])));
 
 // Карточка на столе пульта (docs/plugins/cards.md): ближайшие события недели. Время — в строке, пульт пишет его
 // по-людски. Рисует пульт.

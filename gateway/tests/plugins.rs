@@ -124,23 +124,23 @@ fn directives(message: &Value) -> Vec<Value> {
 async fn plays_the_pilots_radio_when_the_station_says_vklyuchi_radio_and_leaves_stop_to_the_built_in_player() {
     let env = env(&[]).await;
     let version = radio_version();
-    // Built in: laid out at the start and on, its code not loaded until it is called; never removed.
+    // Built in: laid out at the start and on; never removed. Its daily schedule runs once on install (it fetches the
+    // popular list of a home whose language has no own list), so its code may already be loaded.
     let listed = env.get("/api/v1/packages").await;
     assert_eq!(listed["safeMode"], false);
     let radio = listed["packages"].as_array().unwrap().iter().find(|p| p["id"] == RADIO).expect("radio is built in");
-    assert_eq!(
-        (&radio["enabled"], &radio["state"], &radio["origin"]),
-        (&json!(true), &json!("ready"), &json!("bundled"))
-    );
+    assert_eq!((&radio["enabled"], &radio["origin"]), (&json!(true), &json!("bundled")));
+    assert!(["ready", "loaded"].contains(&radio["state"].as_str().unwrap_or_default()), "{radio}");
     assert_eq!(
         (&radio["removable"], &radio["canDisable"], &radio["version"]),
         (&json!(false), &json!(true), &json!(version))
     );
-    // Host API 2: its only right is where it goes on the internet; what it gives is in `contributes`.
-    assert_eq!(radio["permissions"], json!(["net:*.api.radio-browser.info"]));
+    // Host API 2: where it goes on the internet, and the schedule that fetches the popular list of the home's
+    // language; what it gives is in `contributes`.
+    assert_eq!(radio["permissions"], json!(["net:*.api.radio-browser.info", "call:system/schedule"]));
     assert_eq!(radio["budget"], json!({"memoryMb": 4, "storageMb": 1, "filesMb": 64, "tasks": 1}));
-    // Its widget is a card the panel draws: no panel code of its own.
-    assert!(radio["panelModule"].is_null(), "{radio}");
+    // Its desk widget is a card the panel draws; its window (default station, switches, order) is its own panel code.
+    assert_eq!(radio["panelModule"], json!(format!("/panel-plugins/{RADIO}/{version}/panel.js")), "{radio}");
     let parts = env.get("/api/v1/packages/panel").await;
     let part =
         parts["parts"].as_array().unwrap().iter().find(|part| part["id"] == RADIO).cloned().expect("radio's card");

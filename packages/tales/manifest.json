@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-f6139e89b6b5",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "title": "Сказки",
   "description": "Сказки и аудиокниги из папки дома (content/tales), а без готовой — сказка, которую сочинит модель шлюза. Встроенное приложение: если оно выключено, сказки рассказывает встроенный навык.",
   "api": "^2",
@@ -21,7 +21,19 @@
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -43,6 +55,260 @@
           "tell me a fairy tale {topic}",
           "make up a bedtime story",
           "make up a story {topic}"
+        ]
+      }
+    },
+    "de": {
+      "title": "Märchen",
+      "description": "Märchen und Hörbücher aus dem Ordner des Zuhauses (content/tales), und ohne passendes eines, das sich das Modell des Gateways ausdenkt. Märchen in der Sprache des Zuhauses kommen zuerst (content/tales/de). Eine eingebaute App: Ist sie aus, erzählt der eingebaute Skill.",
+      "intents": {
+        "playTale": [
+          "spiel ein märchen",
+          "spiel ein märchen {query}",
+          "spiel das märchen {query}",
+          "mach ein märchen an",
+          "spiel eine gutenachtgeschichte",
+          "spiel das hörbuch {query}"
+        ],
+        "composeTale": [
+          "erzähl ein märchen",
+          "erzähl ein märchen {topic}",
+          "erzähl mir ein märchen {topic}",
+          "denk dir ein märchen aus",
+          "denk dir ein märchen {topic} aus",
+          "erfinde eine geschichte {topic}"
+        ]
+      }
+    },
+    "es": {
+      "title": "Cuentos",
+      "description": "Cuentos y audiolibros de la carpeta de casa (content/tales) y, si no hay ninguno, un cuento que inventa el modelo del gateway. Primero van los cuentos en el idioma de la casa (content/tales/es). Una app integrada: si está apagada, los cuenta la habilidad integrada.",
+      "intents": {
+        "playTale": [
+          "pon un cuento",
+          "pon un cuento {query}",
+          "pon el cuento {query}",
+          "reproduce un cuento",
+          "pon un cuento para dormir",
+          "pon el audiolibro {query}"
+        ],
+        "composeTale": [
+          "cuéntame un cuento",
+          "cuéntame un cuento {topic}",
+          "inventa un cuento",
+          "inventa un cuento {topic}",
+          "inventa una historia {topic}",
+          "cuéntame una historia para dormir"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Contes",
+      "description": "Contes et livres audio du dossier de la maison (content/tales) et, sans conte prêt, un conte inventé par le modèle de la passerelle. Les contes dans la langue de la maison passent en premier (content/tales/fr). Une app intégrée : éteinte, c’est la compétence intégrée qui raconte.",
+      "intents": {
+        "playTale": [
+          "mets un conte",
+          "mets un conte {query}",
+          "mets le conte {query}",
+          "joue un conte",
+          "mets une histoire pour dormir",
+          "mets le livre audio {query}"
+        ],
+        "composeTale": [
+          "raconte-moi un conte",
+          "raconte-moi un conte {topic}",
+          "invente un conte",
+          "invente un conte {topic}",
+          "invente une histoire {topic}",
+          "raconte une histoire pour dormir"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Histórias",
+      "description": "Histórias e audiolivros da pasta da casa (content/tales) e, sem uma pronta, uma história que o modelo do gateway inventa. As histórias no idioma da casa vêm primeiro (content/tales/pt). Um app integrado: quando está desligado, a habilidade integrada conta as histórias.",
+      "intents": {
+        "playTale": [
+          "toca uma história",
+          "toca uma história {query}",
+          "toca a história {query}",
+          "coloca uma história",
+          "toca uma história para dormir",
+          "toca o audiolivro {query}"
+        ],
+        "composeTale": [
+          "conta uma história",
+          "conta uma história {topic}",
+          "inventa uma história",
+          "inventa uma história {topic}",
+          "me conta uma história {topic}",
+          "inventa um conto de fadas"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Казки",
+      "description": "Казки та аудіокниги з папки дому (content/tales), а без готової — казка, яку складе модель шлюзу. Казки мовою дому йдуть першими (content/tales/uk). Вбудований застосунок: якщо його вимкнено, казки розповідає вбудована навичка.",
+      "intents": {
+        "playTale": [
+          "увімкни казку",
+          "увімкни казку {query}",
+          "постав казку",
+          "постав казку {query}",
+          "увімкни аудіокнигу {query}"
+        ],
+        "composeTale": [
+          "склади казку",
+          "склади казку {topic}",
+          "придумай казку",
+          "придумай казку {topic}",
+          "розкажи казку {topic}"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Masallar",
+      "description": "Evin klasöründeki masallar ve sesli kitaplar (content/tales); hazır yoksa ağ geçidinin modelinin uydurduğu bir masal. Evin dilindeki masallar önce gelir (content/tales/tr). Yerleşik bir uygulama: kapalıyken masalları yerleşik beceri anlatır.",
+      "intents": {
+        "playTale": [
+          "masal aç",
+          "masal çal",
+          "{query} masalını aç",
+          "{query} masalını çal",
+          "uyku masalı aç",
+          "{query} sesli kitabını aç"
+        ],
+        "composeTale": [
+          "masal anlat",
+          "bana masal anlat",
+          "masal uydur",
+          "{topic} masal anlat",
+          "{topic} masal uydur",
+          "{topic} bir hikaye uydur"
+        ]
+      }
+    },
+    "bn": {
+      "title": "রূপকথা",
+      "description": "বাড়ির ফোল্ডারের রূপকথা আর অডিওবুক (content/tales), আর তৈরি না থাকলে গেটওয়ের মডেলের বানানো একটা গল্প। বাড়ির ভাষার গল্প আগে আসে (content/tales/bn)। এটি বিল্ট-ইন অ্যাপ: বন্ধ থাকলে বিল্ট-ইন স্কিল গল্প বলে।",
+      "intents": {
+        "playTale": [
+          "একটা রূপকথা চালাও",
+          "রূপকথা চালাও {query}",
+          "{query} রূপকথাটা চালাও",
+          "ঘুমের গল্প চালাও",
+          "অডিওবুক চালাও {query}"
+        ],
+        "composeTale": [
+          "একটা রূপকথা বলো",
+          "{topic} একটা রূপকথা বলো",
+          "একটা গল্প বানাও",
+          "{topic} একটা গল্প বানাও",
+          "ঘুমের গল্প বলো"
+        ]
+      }
+    },
+    "hi": {
+      "title": "परी कथाएँ",
+      "description": "घर के फ़ोल्डर की परी कथाएँ और ऑडियोबुक (content/tales), और तैयार न हो तो गेटवे के मॉडल की गढ़ी कहानी। घर की भाषा की कहानियाँ पहले आती हैं (content/tales/hi)। यह बिल्ट-इन ऐप है: बंद होने पर कहानियाँ बिल्ट-इन स्किल सुनाती है।",
+      "intents": {
+        "playTale": [
+          "कहानी चलाओ",
+          "परी कथा चलाओ",
+          "{query} कहानी चलाओ",
+          "{query} वाली कहानी चलाओ",
+          "सोने की कहानी चलाओ",
+          "ऑडियोबुक {query} चलाओ"
+        ],
+        "composeTale": [
+          "कहानी सुनाओ",
+          "एक कहानी सुनाओ",
+          "{topic} कहानी सुनाओ",
+          "कहानी बनाओ",
+          "{topic} कहानी बनाओ",
+          "परी कथा सुनाओ"
+        ]
+      }
+    },
+    "id": {
+      "title": "Dongeng",
+      "description": "Dongeng dan buku audio dari folder rumah (content/tales), dan bila tak ada yang siap, dongeng karangan model gateway. Dongeng dalam bahasa rumah didahulukan (content/tales/id). Aplikasi bawaan: saat dimatikan, keterampilan bawaan yang bercerita.",
+      "intents": {
+        "playTale": [
+          "putar dongeng",
+          "putar dongeng {query}",
+          "putarkan dongeng {query}",
+          "putar dongeng sebelum tidur",
+          "putar buku audio {query}"
+        ],
+        "composeTale": [
+          "ceritakan dongeng",
+          "ceritakan dongeng {topic}",
+          "buatkan dongeng",
+          "buatkan dongeng {topic}",
+          "karang cerita {topic}"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Mga kuwento",
+      "description": "Mga kuwento at audiobook mula sa folder ng bahay (content/tales), at kung wala, kuwentong gawa ng model ng gateway. Nauuna ang mga kuwento sa wika ng bahay (content/tales/tl). Built-in na app: kapag naka-off, ang built-in na skill ang nagkukuwento.",
+      "intents": {
+        "playTale": [
+          "magpatugtog ng kuwento",
+          "i-play ang kuwento {query}",
+          "i-play ang isang kuwento {query}",
+          "magpatugtog ng kuwentong pampatulog",
+          "i-play ang audiobook {query}"
+        ],
+        "composeTale": [
+          "magkuwento ka",
+          "magkuwento ka {topic}",
+          "gumawa ka ng kuwento",
+          "gumawa ka ng kuwento {topic}",
+          "kuwentuhan mo ako {topic}"
+        ]
+      }
+    },
+    "ur": {
+      "title": "کہانیاں",
+      "description": "گھر کے فولڈر کی کہانیاں اور آڈیو بکس (content/tales)، اور تیار نہ ہو تو گیٹ وے کے ماڈل کی بنائی ہوئی کہانی۔ گھر کی زبان کی کہانیاں پہلے آتی ہیں (content/tales/ur)۔ یہ بلٹ اِن ایپ ہے: بند ہو تو کہانیاں بلٹ اِن اسکل سناتی ہے۔",
+      "intents": {
+        "playTale": [
+          "کہانی چلاؤ",
+          "پریوں کی کہانی چلاؤ",
+          "{query} کہانی چلاؤ",
+          "{query} والی کہانی چلاؤ",
+          "سونے کی کہانی چلاؤ",
+          "آڈیو بک {query} چلاؤ"
+        ],
+        "composeTale": [
+          "کہانی سناؤ",
+          "ایک کہانی سناؤ",
+          "{topic} کہانی سناؤ",
+          "کہانی بناؤ",
+          "{topic} کہانی بناؤ",
+          "پریوں کی کہانی سناؤ"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Truyện cổ tích",
+      "description": "Truyện cổ tích và sách nói từ thư mục của nhà (content/tales), nếu không có sẵn thì là truyện do mô hình của gateway sáng tác. Truyện bằng ngôn ngữ của nhà được ưu tiên (content/tales/vi). Ứng dụng có sẵn: khi tắt, kỹ năng có sẵn sẽ kể.",
+      "intents": {
+        "playTale": [
+          "mở truyện cổ tích",
+          "mở truyện cổ tích {query}",
+          "mở truyện {query}",
+          "mở truyện trước khi ngủ",
+          "mở sách nói {query}"
+        ],
+        "composeTale": [
+          "kể truyện cổ tích",
+          "kể truyện cổ tích {topic}",
+          "kể chuyện {topic}",
+          "sáng tác truyện cổ tích",
+          "sáng tác một câu chuyện {topic}"
         ]
       }
     }

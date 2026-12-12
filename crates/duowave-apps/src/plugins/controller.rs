@@ -3011,7 +3011,7 @@ impl PluginHost {
             .iter()
             .map(|offered| {
                 let (me, plugin, handler) = (self.me.clone(), offered.plugin.clone(), offered.spec.handler.clone());
-                let capability = offered.spec.capability;
+                let (capability, plays) = (offered.spec.capability, offered.plays);
                 // A tool that plays is offered `room`, unless it has a field of that name itself.
                 let own_room = offered.spec.input.get("properties").and_then(|fields| fields.get(ROOM)).is_some();
                 let parameters = if offered.plays && !offered.spec.read_only && !own_room {
@@ -3053,7 +3053,17 @@ impl PluginHost {
                             let away = Away { named, origin: context.origin.clone() };
                             // Where the words came from, as a phrase's `request` says it: inside a station's answer
                             // the tool may play on it (`play`, `player`); in the panel it shows on the screen instead.
-                            input.insert("request".into(), json!({ "station": context.ear.is_some() }));
+                            // `device`: where it would play — the station, or `computer` for this computer's own
+                            // player, whose `<audio>` takes AAC streams too; none when nowhere.
+                            let device = match context.ear.as_ref() {
+                                Some(ear) => Some(ear.device.clone()),
+                                None if plays => host.station_for(&away).ok().map(|place| place.device),
+                                None => None,
+                            };
+                            input.insert(
+                                "request".into(),
+                                json!({ "station": context.ear.is_some(), "device": device }),
+                            );
                             // The chain is the speaker's: whatever the tool reaches on the bus, it reaches as them —
                             // through the model, which may be in the cloud.
                             let trail =
@@ -3197,7 +3207,23 @@ impl PluginHost {
     /// its device, as `door::Devices` gives them); else the one the request came from, when that is a station; else
     /// the home's only station. Several and none named, none on the line, or a name no station has: a refusal that
     /// names the home's stations and says what to do — ask the person which one, and call again with `room`.
+    ///
+    /// The computer's own player (docs/plans/radio-and-package-languages.md, A5), while the DuoWave app is there to
+    /// play: the request said to the computer (its voice, the panel's chat) plays on it, unless it names a station;
+    /// so does a home with no station on the line, and a call that names the computer.
     fn station_for(&self, away: &Away) -> Result<Station, ModelWords> {
+        let here = self.watch.as_ref().is_some_and(|watch| watch.plays_here());
+        let computer = || Station { device: COMPUTER.to_string(), name: "this computer".to_string() };
+        let named = away.named.as_deref().map(str::trim).filter(|named| !named.is_empty());
+        if here {
+            let to_computer = match named {
+                Some(named) => COMPUTER_NAMES.contains(&named.to_lowercase().as_str()),
+                None => away.origin.as_ref().is_some_and(|origin| origin.device == COMPUTER),
+            };
+            if to_computer {
+                return Ok(computer());
+            }
+        }
         let stations: Vec<Station> = self
             .devices
             .get()
@@ -3212,9 +3238,12 @@ impl PluginHost {
             .collect();
         let names = || stations.iter().map(|station| format!("«{}»", station.name)).collect::<Vec<_>>().join(", ");
         if stations.is_empty() {
+            if here {
+                return Ok(computer());
+            }
             return Err(ModelWords("No station is on the line now, so nothing was done.".into()));
         }
-        if let Some(named) = away.named.as_deref().map(str::trim).filter(|named| !named.is_empty()) {
+        if let Some(named) = named {
             let wanted = named.to_lowercase();
             let found = stations
                 .iter()
@@ -3800,12 +3829,17 @@ fn with_room(mut schema: Value) -> Value {
         schema["properties"] = json!({});
     }
     // Its title is the hub's word for the sheet's row; its description tells the model when to give it.
-    let description = "The station to play on, by its name: only outside a station's own turn, and only when the \
-home has several. None: the one the request came from, or the home's only one.";
+    let description = "The station to play on, by its name, or `computer` for this computer: only outside a \
+station's own turn, and only when the home has several places to play. None: the one the request came from, or the \
+home's only one.";
     schema["properties"][ROOM] =
         json!({ "type": "string", "title": crate::tr!("Колонка"), "description": description });
     schema
 }
+
+/// The computer itself, as a tool's `room` may name it.
+const COMPUTER: &str = crate::core::origin::COMPUTER;
+const COMPUTER_NAMES: &[&str] = &[COMPUTER, "this computer", "компьютер", "этот компьютер"];
 
 /// Where an app tool's call came from, outside a station's own turn: the station it named (`ROOM`), and the
 /// request's origin (a work's, the panel's).
@@ -5251,6 +5285,26 @@ mod tests {
         home.0.lock().unwrap().clear();
         let none = refusal((play.run)(Map::new(), away(None)).await.unwrap_err());
         assert_eq!(none, "No station is on the line now, so nothing was done.");
+
+        // The computer's own player, once the DuoWave app is there to play (docs/plans/radio-and-package-languages.md,
+        // A5): a home with no station plays on the computer, and so does a request said to the computer, unless it
+        // names a station.
+        let here = crate::skills::media::here::HerePlayer::new(watch.clone(), player.clone(), None);
+        here.set_available(true);
+        let said = (play.run)(Map::new(), away(None)).await.unwrap();
+        assert!(said.starts_with("Playing «Станция А» on «this computer» now"), "{said}");
+        assert_eq!(here.view().item.map(|item| item.title).as_deref(), Some("Станция А"));
+        let said = (tool("tuner_pause").run)(Map::new(), away(None)).await.unwrap();
+        assert!(said.starts_with("Done: the station's player on «this computer» — pause"), "{said}");
+        assert!(here.view().paused);
+        *home.0.lock().unwrap() = vec![device("kitchen", Some("Кухня"), Kind::Station)];
+        let computer = || Some(crate::core::origin::Origin::computer(crate::core::origin::Activator::Text));
+        let said = (play.run)(Map::new(), away(computer())).await.unwrap();
+        assert!(said.contains("on «this computer»"), "{said}");
+        let said = (play.run)(input(json!({ "room": "Кухня" })), away(computer())).await.unwrap();
+        assert!(said.contains("on «Кухня»"), "{said}");
+        let said = (play.run)(input(json!({ "room": "computer" })), away(None)).await.unwrap();
+        assert!(said.contains("on «this computer»"), "{said}");
     }
 
     #[tokio::test]

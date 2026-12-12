@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-e99d4491bc27",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "title": "Папки",
   "description": "Голосом по домашней папке DuoWave (~/DuoWave): «какие у меня папки», «что в папке Фото», «открой папку Рецепты», «покажи фото из Отпуска», «прочитай файл борщ», «найди рецепт борща», «запиши в папку Рецепты блины два яйца», «что на флешке». В разговоре — «дальше», «предыдущая», «назад», «номер три», «прочитай», «оставь», «закрой», «пауза», «продолжи», «хватит». Фото и видео открываются окном на экране компьютера; большая карточка на столе показывает то же место. Имена файлов вслух — только своим голосом или с галочкой папки; облачной модели — только с галочкой.",
   "api": "^2",
@@ -20,7 +20,19 @@
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -77,6 +89,612 @@
           "open the usb drive",
           "show the usb drive",
           "what's on the drive"
+        ]
+      }
+    },
+    "de": {
+      "title": "Ordner",
+      "description": "Dein DuoWave-Ordner zu Hause (~/DuoWave) per Stimme: welche Ordner es gibt, was in einem Ordner ist, ihn öffnen, Fotos zeigen, eine Datei vorlesen, suchen, eine Notiz schreiben, was auf dem USB-Stick ist. Im Gespräch: weiter, zurück, Nummer drei, lies vor, behalten, schließen, Pause, weiter abspielen, stopp. Fotos und Videos öffnen sich in einem Fenster auf dem Bildschirm des Computers.",
+      "cards": {
+        "place": "Ordner"
+      },
+      "intents": {
+        "folders": [
+          "welche ordner habe ich",
+          "welche ordner gibt es",
+          "was ist in meinem ordner zu hause",
+          "meine ordner",
+          "zeig meine ordner"
+        ],
+        "openFolder": [
+          "was ist im ordner {name}",
+          "öffne den ordner {name}",
+          "öffne ordner {name}",
+          "zeig den ordner {name}",
+          "geh in den ordner {name}"
+        ],
+        "photos": [
+          "zeig fotos aus {name}",
+          "zeig mir fotos aus {name}",
+          "zeig bilder aus {name}",
+          "zeig mir bilder aus {name}"
+        ],
+        "readFile": [
+          "lies die datei {name}",
+          "lies datei {name}",
+          "lies das dokument {name}",
+          "öffne die datei {name}",
+          "öffne das dokument {name}"
+        ],
+        "find": [
+          "such in meinen ordnern {query}",
+          "finde die datei {query}",
+          "finde das dokument {query}",
+          "such die datei {query}",
+          "finde ein rezept für {query}"
+        ],
+        "write": [
+          "schreib in den ordner {rest}",
+          "speichere im ordner {rest}"
+        ],
+        "drive": [
+          "was ist auf dem usb stick",
+          "öffne den usb stick",
+          "zeig den usb stick",
+          "was ist auf dem stick",
+          "was ist auf dem laufwerk"
+        ]
+      }
+    },
+    "es": {
+      "title": "Carpetas",
+      "description": "Tu carpeta de casa de DuoWave (~/DuoWave) por voz: qué carpetas hay, qué hay en una carpeta, abrirla, mostrar fotos, leer un archivo, buscar, escribir una nota, qué hay en el USB. En la conversación: siguiente, anterior, atrás, número tres, lee, déjalo, cierra, pausa, sigue, basta. Las fotos y los vídeos se abren en una ventana en la pantalla del ordenador.",
+      "cards": {
+        "place": "Carpetas"
+      },
+      "intents": {
+        "folders": [
+          "qué carpetas tengo",
+          "qué carpetas hay",
+          "qué hay en mi carpeta de casa",
+          "mis carpetas",
+          "muestra mis carpetas"
+        ],
+        "openFolder": [
+          "qué hay en la carpeta {name}",
+          "abre la carpeta {name}",
+          "muestra la carpeta {name}",
+          "entra en la carpeta {name}",
+          "ve a la carpeta {name}"
+        ],
+        "photos": [
+          "muestra fotos de {name}",
+          "enséñame fotos de {name}",
+          "muestra imágenes de {name}",
+          "enséñame las fotos de {name}"
+        ],
+        "readFile": [
+          "lee el archivo {name}",
+          "lee el documento {name}",
+          "abre el archivo {name}",
+          "abre el documento {name}"
+        ],
+        "find": [
+          "busca en mis carpetas {query}",
+          "busca el archivo {query}",
+          "encuentra el archivo {query}",
+          "busca el documento {query}",
+          "busca una receta de {query}"
+        ],
+        "write": [
+          "escribe en la carpeta {rest}",
+          "guarda en la carpeta {rest}"
+        ],
+        "drive": [
+          "qué hay en el usb",
+          "qué hay en el pendrive",
+          "abre el usb",
+          "muestra el usb",
+          "qué hay en el disco"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Dossiers",
+      "description": "Ton dossier DuoWave de la maison (~/DuoWave) à la voix : quels dossiers il y a, ce qu’il y a dans un dossier, l’ouvrir, montrer des photos, lire un fichier, chercher, écrire une note, ce qu’il y a sur la clé USB. Dans la conversation : suivant, précédent, retour, numéro trois, lis, garde, ferme, pause, continue, stop. Les photos et les vidéos s’ouvrent dans une fenêtre sur l’écran de l’ordinateur.",
+      "cards": {
+        "place": "Dossiers"
+      },
+      "intents": {
+        "folders": [
+          "quels dossiers j'ai",
+          "quels sont mes dossiers",
+          "qu'est-ce qu'il y a dans mon dossier maison",
+          "mes dossiers",
+          "montre mes dossiers"
+        ],
+        "openFolder": [
+          "qu'est-ce qu'il y a dans le dossier {name}",
+          "ouvre le dossier {name}",
+          "montre le dossier {name}",
+          "va dans le dossier {name}"
+        ],
+        "photos": [
+          "montre les photos de {name}",
+          "montre-moi les photos de {name}",
+          "montre les images de {name}",
+          "montre des photos de {name}"
+        ],
+        "readFile": [
+          "lis le fichier {name}",
+          "lis le document {name}",
+          "ouvre le fichier {name}",
+          "ouvre le document {name}"
+        ],
+        "find": [
+          "cherche dans mes dossiers {query}",
+          "trouve le fichier {query}",
+          "cherche le fichier {query}",
+          "trouve le document {query}",
+          "trouve une recette de {query}"
+        ],
+        "write": [
+          "écris dans le dossier {rest}",
+          "enregistre dans le dossier {rest}"
+        ],
+        "drive": [
+          "qu'est-ce qu'il y a sur la clé usb",
+          "ouvre la clé usb",
+          "montre la clé usb",
+          "qu'est-ce qu'il y a sur le disque"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Pastas",
+      "description": "Sua pasta de casa do DuoWave (~/DuoWave) por voz: que pastas existem, o que há numa pasta, abri-la, mostrar fotos, ler um arquivo, procurar, escrever uma nota, o que há no pen drive. Na conversa: próximo, anterior, voltar, número três, lê, mantém, fecha, pausa, continua, chega. Fotos e vídeos abrem numa janela na tela do computador.",
+      "cards": {
+        "place": "Pastas"
+      },
+      "intents": {
+        "folders": [
+          "que pastas eu tenho",
+          "quais pastas existem",
+          "o que tem na minha pasta de casa",
+          "minhas pastas",
+          "mostra minhas pastas"
+        ],
+        "openFolder": [
+          "o que tem na pasta {name}",
+          "abre a pasta {name}",
+          "mostra a pasta {name}",
+          "entra na pasta {name}",
+          "vai para a pasta {name}"
+        ],
+        "photos": [
+          "mostra fotos de {name}",
+          "mostra as fotos de {name}",
+          "mostra imagens de {name}",
+          "me mostra fotos de {name}"
+        ],
+        "readFile": [
+          "lê o arquivo {name}",
+          "lê o documento {name}",
+          "abre o arquivo {name}",
+          "abre o documento {name}"
+        ],
+        "find": [
+          "procura nas minhas pastas {query}",
+          "procura o arquivo {query}",
+          "encontra o arquivo {query}",
+          "procura o documento {query}",
+          "procura uma receita de {query}"
+        ],
+        "write": [
+          "escreve na pasta {rest}",
+          "salva na pasta {rest}"
+        ],
+        "drive": [
+          "o que tem no pen drive",
+          "abre o pen drive",
+          "mostra o pen drive",
+          "o que tem no disco"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Папки",
+      "description": "Голосом по домашній папці DuoWave (~/DuoWave): які є папки, що в папці, відкрити її, показати фото, прочитати файл, знайти, записати нотатку, що на флешці. У розмові: далі, попередня, назад, номер три, прочитай, залиш, закрий, пауза, продовжуй, досить. Фото й відео відкриваються вікном на екрані комп’ютера.",
+      "cards": {
+        "place": "Папки"
+      },
+      "intents": {
+        "folders": [
+          "які в мене папки",
+          "які є папки",
+          "що в домашній папці",
+          "мої папки"
+        ],
+        "openFolder": [
+          "що в папці {name}",
+          "що лежить у папці {name}",
+          "відкрий папку {name}",
+          "покажи папку {name}",
+          "зайди в папку {name}"
+        ],
+        "photos": [
+          "покажи фото з {name}",
+          "покажи фотографії з {name}",
+          "покажи картинки з {name}",
+          "покажи знімки з {name}"
+        ],
+        "readFile": [
+          "прочитай файл {name}",
+          "прочитай документ {name}",
+          "відкрий файл {name}",
+          "відкрий документ {name}"
+        ],
+        "find": [
+          "знайди в папках {query}",
+          "знайди файл {query}",
+          "знайди документ {query}",
+          "знайди рецепт {query}"
+        ],
+        "write": [
+          "запиши в папку {rest}",
+          "збережи в папку {rest}"
+        ],
+        "drive": [
+          "що на флешці",
+          "відкрий флешку",
+          "покажи флешку",
+          "що на диску"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Klasörler",
+      "description": "DuoWave ev klasörün (~/DuoWave) sesle: hangi klasörler var, bir klasörde ne var, onu aç, fotoğrafları göster, bir dosyayı oku, ara, not yaz, USB bellekte ne var. Konuşmada: sonraki, önceki, geri, üç numara, oku, kalsın, kapat, duraklat, devam et, dur. Fotoğraflar ve videolar bilgisayar ekranında bir pencerede açılır.",
+      "cards": {
+        "place": "Klasörler"
+      },
+      "intents": {
+        "folders": [
+          "hangi klasörlerim var",
+          "hangi klasörler var",
+          "ev klasörümde ne var",
+          "klasörlerim",
+          "klasörlerimi göster"
+        ],
+        "openFolder": [
+          "{name} klasöründe ne var",
+          "{name} klasörünü aç",
+          "{name} klasörünü göster",
+          "{name} klasörüne gir"
+        ],
+        "photos": [
+          "{name} fotoğraflarını göster",
+          "{name} içinden fotoğraf göster",
+          "{name} resimlerini göster",
+          "bana {name} fotoğraflarını göster"
+        ],
+        "readFile": [
+          "{name} dosyasını oku",
+          "{name} belgesini oku",
+          "{name} dosyasını aç",
+          "{name} belgesini aç"
+        ],
+        "find": [
+          "klasörlerimde {query} ara",
+          "{query} dosyasını bul",
+          "{query} belgesini bul",
+          "{query} tarifini bul"
+        ],
+        "write": [
+          "klasöre yaz {rest}",
+          "klasöre kaydet {rest}"
+        ],
+        "drive": [
+          "usb bellekte ne var",
+          "usb belleği aç",
+          "usb belleği göster",
+          "diskte ne var"
+        ]
+      }
+    },
+    "bn": {
+      "title": "ফোল্ডার",
+      "description": "কণ্ঠে DuoWave-এর বাড়ির ফোল্ডার (~/DuoWave): কী কী ফোল্ডার আছে, ফোল্ডারে কী আছে, খোলা, ছবি দেখানো, ফাইল পড়া, খোঁজা, নোট লেখা, পেনড্রাইভে কী আছে। কথোপকথনে: পরেরটা, আগেরটা, পিছনে, তিন নম্বর, পড়ো, রাখো, বন্ধ করো, বিরতি, চালিয়ে যাও, থামো। ছবি আর ভিডিও কম্পিউটারের পর্দায় জানালায় খোলে।",
+      "cards": {
+        "place": "ফোল্ডার"
+      },
+      "intents": {
+        "folders": [
+          "আমার কী কী ফোল্ডার আছে",
+          "কী কী ফোল্ডার আছে",
+          "বাড়ির ফোল্ডারে কী আছে",
+          "আমার ফোল্ডারগুলো"
+        ],
+        "openFolder": [
+          "{name} ফোল্ডারে কী আছে",
+          "{name} ফোল্ডার খোলো",
+          "{name} ফোল্ডার দেখাও",
+          "{name} ফোল্ডারে যাও"
+        ],
+        "photos": [
+          "{name} থেকে ছবি দেখাও",
+          "{name} এর ছবি দেখাও",
+          "{name} থেকে ফটো দেখাও"
+        ],
+        "readFile": [
+          "{name} ফাইল পড়ো",
+          "{name} ডকুমেন্ট পড়ো",
+          "{name} ফাইল খোলো",
+          "{name} ডকুমেন্ট খোলো"
+        ],
+        "find": [
+          "ফোল্ডারে খোঁজো {query}",
+          "{query} ফাইল খোঁজো",
+          "{query} ডকুমেন্ট খোঁজো",
+          "{query} রেসিপি খোঁজো"
+        ],
+        "write": [
+          "ফোল্ডারে লেখো {rest}",
+          "ফোল্ডারে সেভ করো {rest}"
+        ],
+        "drive": [
+          "পেনড্রাইভে কী আছে",
+          "পেনড্রাইভ খোলো",
+          "পেনড্রাইভ দেখাও",
+          "ডিস্কে কী আছে"
+        ]
+      }
+    },
+    "hi": {
+      "title": "फ़ोल्डर",
+      "description": "आवाज़ से DuoWave का घर का फ़ोल्डर (~/DuoWave): कौन-से फ़ोल्डर हैं, फ़ोल्डर में क्या है, उसे खोलना, फ़ोटो दिखाना, फ़ाइल पढ़ना, ढूँढना, नोट लिखना, पेन ड्राइव में क्या है। बातचीत में: अगला, पिछला, वापस, नंबर तीन, पढ़ो, रहने दो, बंद करो, रोको, जारी रखो, बस। फ़ोटो और वीडियो कंप्यूटर की स्क्रीन पर खिड़की में खुलते हैं।",
+      "cards": {
+        "place": "फ़ोल्डर"
+      },
+      "intents": {
+        "folders": [
+          "मेरे कौन से फ़ोल्डर हैं",
+          "कौन से फ़ोल्डर हैं",
+          "घर के फ़ोल्डर में क्या है",
+          "मेरे फ़ोल्डर",
+          "मेरे फ़ोल्डर दिखाओ"
+        ],
+        "openFolder": [
+          "{name} फ़ोल्डर में क्या है",
+          "{name} फ़ोल्डर खोलो",
+          "{name} फ़ोल्डर दिखाओ",
+          "{name} फ़ोल्डर में जाओ"
+        ],
+        "photos": [
+          "{name} से फ़ोटो दिखाओ",
+          "{name} की फ़ोटो दिखाओ",
+          "{name} की तस्वीरें दिखाओ"
+        ],
+        "readFile": [
+          "{name} फ़ाइल पढ़ो",
+          "{name} दस्तावेज़ पढ़ो",
+          "{name} फ़ाइल खोलो",
+          "{name} दस्तावेज़ खोलो"
+        ],
+        "find": [
+          "फ़ोल्डरों में ढूँढो {query}",
+          "{query} फ़ाइल ढूँढो",
+          "{query} दस्तावेज़ ढूँढो",
+          "{query} की रेसिपी ढूँढो"
+        ],
+        "write": [
+          "फ़ोल्डर में लिखो {rest}",
+          "फ़ोल्डर में सेव करो {rest}"
+        ],
+        "drive": [
+          "पेन ड्राइव में क्या है",
+          "पेन ड्राइव खोलो",
+          "पेन ड्राइव दिखाओ",
+          "ड्राइव में क्या है"
+        ]
+      }
+    },
+    "id": {
+      "title": "Folder",
+      "description": "Folder rumah DuoWave (~/DuoWave) dengan suara: folder apa saja yang ada, isi sebuah folder, membukanya, menampilkan foto, membacakan file, mencari, menulis catatan, isi flashdisk. Dalam percakapan: berikutnya, sebelumnya, kembali, nomor tiga, bacakan, simpan, tutup, jeda, lanjutkan, berhenti. Foto dan video terbuka di jendela pada layar komputer.",
+      "cards": {
+        "place": "Folder"
+      },
+      "intents": {
+        "folders": [
+          "folder apa saja yang aku punya",
+          "ada folder apa saja",
+          "apa isi folder rumah",
+          "folder saya",
+          "tampilkan folder saya"
+        ],
+        "openFolder": [
+          "apa isi folder {name}",
+          "buka folder {name}",
+          "tampilkan folder {name}",
+          "masuk ke folder {name}"
+        ],
+        "photos": [
+          "tampilkan foto dari {name}",
+          "tunjukkan foto dari {name}",
+          "tampilkan gambar dari {name}",
+          "tunjukkan gambar dari {name}"
+        ],
+        "readFile": [
+          "bacakan file {name}",
+          "bacakan dokumen {name}",
+          "buka file {name}",
+          "buka dokumen {name}"
+        ],
+        "find": [
+          "cari di folder saya {query}",
+          "cari file {query}",
+          "temukan file {query}",
+          "cari dokumen {query}",
+          "cari resep {query}"
+        ],
+        "write": [
+          "tulis ke folder {rest}",
+          "simpan ke folder {rest}"
+        ],
+        "drive": [
+          "apa isi flashdisk",
+          "buka flashdisk",
+          "tampilkan flashdisk",
+          "apa isi disk"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Mga folder",
+      "description": "Ang home folder ng DuoWave (~/DuoWave) gamit ang boses: anong mga folder ang mayroon, ano ang laman ng folder, buksan ito, ipakita ang mga larawan, basahin ang file, maghanap, magsulat ng tala, ano ang laman ng USB drive. Sa usapan: susunod, nakaraan, bumalik, numero tres, basahin, iwan, isara, pause, ituloy, tama na. Bumubukas ang mga larawan at video sa isang window sa screen ng computer.",
+      "cards": {
+        "place": "Mga folder"
+      },
+      "intents": {
+        "folders": [
+          "anong mga folder ang mayroon ako",
+          "anong mga folder ang mayroon",
+          "ano ang laman ng home folder ko",
+          "mga folder ko",
+          "ipakita ang mga folder ko"
+        ],
+        "openFolder": [
+          "ano ang laman ng folder na {name}",
+          "buksan ang folder na {name}",
+          "ipakita ang folder na {name}",
+          "pumunta sa folder na {name}"
+        ],
+        "photos": [
+          "ipakita ang mga larawan mula sa {name}",
+          "ipakita ang mga litrato mula sa {name}",
+          "ipakita sa akin ang mga larawan mula sa {name}"
+        ],
+        "readFile": [
+          "basahin ang file na {name}",
+          "basahin ang dokumentong {name}",
+          "buksan ang file na {name}",
+          "buksan ang dokumentong {name}"
+        ],
+        "find": [
+          "hanapin sa mga folder ko {query}",
+          "hanapin ang file na {query}",
+          "hanapin ang dokumentong {query}",
+          "maghanap ng recipe ng {query}"
+        ],
+        "write": [
+          "isulat sa folder {rest}",
+          "i-save sa folder {rest}"
+        ],
+        "drive": [
+          "ano ang laman ng usb drive",
+          "buksan ang usb drive",
+          "ipakita ang usb drive",
+          "ano ang laman ng drive"
+        ]
+      }
+    },
+    "ur": {
+      "title": "فولڈر",
+      "description": "آواز سے DuoWave کا گھر کا فولڈر (~/DuoWave): کون سے فولڈر ہیں، فولڈر میں کیا ہے، اسے کھولنا، تصویریں دکھانا، فائل پڑھنا، ڈھونڈنا، نوٹ لکھنا، یو ایس بی میں کیا ہے۔ بات چیت میں: اگلا، پچھلا، واپس، نمبر تین، پڑھو، رہنے دو، بند کرو، روکو، جاری رکھو، بس۔ تصویریں اور ویڈیو کمپیوٹر کی اسکرین پر کھڑکی میں کھلتی ہیں۔",
+      "cards": {
+        "place": "فولڈر"
+      },
+      "intents": {
+        "folders": [
+          "میرے کون سے فولڈر ہیں",
+          "کون سے فولڈر ہیں",
+          "گھر کے فولڈر میں کیا ہے",
+          "میرے فولڈر",
+          "میرے فولڈر دکھاؤ"
+        ],
+        "openFolder": [
+          "{name} فولڈر میں کیا ہے",
+          "{name} فولڈر کھولو",
+          "{name} فولڈر دکھاؤ",
+          "{name} فولڈر میں جاؤ"
+        ],
+        "photos": [
+          "{name} سے تصویریں دکھاؤ",
+          "{name} کی تصویریں دکھاؤ",
+          "{name} کی فوٹو دکھاؤ"
+        ],
+        "readFile": [
+          "{name} فائل پڑھو",
+          "{name} دستاویز پڑھو",
+          "{name} فائل کھولو",
+          "{name} دستاویز کھولو"
+        ],
+        "find": [
+          "فولڈروں میں ڈھونڈو {query}",
+          "{query} فائل ڈھونڈو",
+          "{query} دستاویز ڈھونڈو",
+          "{query} کی ترکیب ڈھونڈو"
+        ],
+        "write": [
+          "فولڈر میں لکھو {rest}",
+          "فولڈر میں محفوظ کرو {rest}"
+        ],
+        "drive": [
+          "یو ایس بی میں کیا ہے",
+          "یو ایس بی کھولو",
+          "یو ایس بی دکھاؤ",
+          "ڈرائیو میں کیا ہے"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Thư mục",
+      "description": "Thư mục nhà của DuoWave (~/DuoWave) bằng giọng nói: có những thư mục nào, trong thư mục có gì, mở nó, xem ảnh, đọc tệp, tìm kiếm, ghi chú, trong USB có gì. Trong cuộc trò chuyện: tiếp, trước đó, quay lại, số ba, đọc, giữ lại, đóng, tạm dừng, tiếp tục, dừng. Ảnh và video mở trong một cửa sổ trên màn hình máy tính.",
+      "cards": {
+        "place": "Thư mục"
+      },
+      "intents": {
+        "folders": [
+          "tôi có những thư mục nào",
+          "có những thư mục nào",
+          "thư mục nhà có gì",
+          "thư mục của tôi",
+          "cho xem thư mục của tôi"
+        ],
+        "openFolder": [
+          "trong thư mục {name} có gì",
+          "mở thư mục {name}",
+          "cho xem thư mục {name}",
+          "vào thư mục {name}"
+        ],
+        "photos": [
+          "cho xem ảnh trong {name}",
+          "cho tôi xem ảnh trong {name}",
+          "cho xem hình trong {name}",
+          "mở ảnh trong {name}"
+        ],
+        "readFile": [
+          "đọc tệp {name}",
+          "đọc tài liệu {name}",
+          "mở tệp {name}",
+          "mở tài liệu {name}"
+        ],
+        "find": [
+          "tìm trong thư mục {query}",
+          "tìm tệp {query}",
+          "tìm tài liệu {query}",
+          "tìm công thức {query}"
+        ],
+        "write": [
+          "ghi vào thư mục {rest}",
+          "lưu vào thư mục {rest}"
+        ],
+        "drive": [
+          "trong usb có gì",
+          "mở usb",
+          "cho xem usb",
+          "trong ổ đĩa có gì"
         ]
       }
     }

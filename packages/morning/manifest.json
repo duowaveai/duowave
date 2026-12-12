@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-53cd409ecea7",
-  "version": "2.0.2",
+  "version": "2.1.0",
   "title": "Утреннее шоу",
-  "description": "Утреннее шоу из приложений: погода, пара главных новостей и музыка — своя из папки, а без неё радио. «Алиса, доброе утро» или «включи утреннее шоу».",
+  "description": "Утреннее шоу из приложений: погода, пара главных новостей и музыка из своей папки, а без неё радио. «Алиса, доброе утро» или «включи утреннее шоу».",
   "api": "^2",
   "runs": [
     "pc",
@@ -29,19 +29,28 @@
       "default": true
     },
     {
-      "key": "music",
-      "type": "string",
-      "title": "Что играть после",
-      "options": [
-        "своя музыка",
-        "радио"
-      ],
-      "default": "своя музыка"
+      "key": "radio",
+      "type": "boolean",
+      "title": "Радио вместо своей музыки",
+      "description": "Без этого шоу играет музыку из своей папки, а если её нет, включает радио.",
+      "default": false
     }
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -51,8 +60,9 @@
         "news": {
           "title": "News in the show"
         },
-        "music": {
-          "title": "What to play afterwards"
+        "radio": {
+          "title": "Radio instead of your own music",
+          "description": "Otherwise the show plays music from your own folder, and the radio when it is empty."
         }
       },
       "intents": {
@@ -62,6 +72,271 @@
           "turn on the morning show",
           "play the morning show",
           "good morning"
+        ]
+      }
+    },
+    "de": {
+      "title": "Morgenshow",
+      "description": "Eine Morgenshow aus Apps: das Wetter, ein paar Top-Nachrichten und Musik – deine eigene aus dem Ordner oder sonst das Radio. „Guten Morgen“ oder „starte die Morgenshow“.",
+      "settings": {
+        "news": {
+          "title": "Nachrichten in der Show"
+        },
+        "radio": {
+          "title": "Radio statt eigener Musik",
+          "description": "Sonst spielt die Show Musik aus deinem Ordner und das Radio, wenn er leer ist."
+        }
+      },
+      "intents": {
+        "show": [
+          "morgenshow",
+          "starte die morgenshow",
+          "spiel die morgenshow",
+          "mach die morgenshow an",
+          "guten morgen"
+        ]
+      }
+    },
+    "es": {
+      "title": "Programa matinal",
+      "description": "Un programa matinal hecho con apps: el tiempo, un par de noticias principales y música, la tuya de la carpeta o, si no hay, la radio. «Buenos días» o «pon el programa matinal».",
+      "settings": {
+        "news": {
+          "title": "Noticias en el programa"
+        },
+        "radio": {
+          "title": "Radio en lugar de tu música",
+          "description": "Si no, el programa pone música de tu carpeta, y la radio cuando está vacía."
+        }
+      },
+      "intents": {
+        "show": [
+          "programa matinal",
+          "pon el programa matinal",
+          "empieza el programa matinal",
+          "activa el programa matinal",
+          "buenos días"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Émission du matin",
+      "description": "Une émission du matin faite d’applis : la météo, deux titres de l’actualité et de la musique, la vôtre depuis le dossier ou sinon la radio. « Bonjour » ou « lance l’émission du matin ».",
+      "settings": {
+        "news": {
+          "title": "Infos dans l’émission"
+        },
+        "radio": {
+          "title": "Radio au lieu de votre musique",
+          "description": "Sinon l’émission joue la musique de votre dossier, et la radio s’il est vide."
+        }
+      },
+      "intents": {
+        "show": [
+          "émission du matin",
+          "lance l'émission du matin",
+          "mets l'émission du matin",
+          "démarre l'émission du matin",
+          "bonjour"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Programa da manhã",
+      "description": "Um programa da manhã feito de apps: o tempo, duas notícias principais e música, a sua da pasta ou, sem ela, o rádio. «Bom dia» ou «liga o programa da manhã».",
+      "settings": {
+        "news": {
+          "title": "Notícias no programa"
+        },
+        "radio": {
+          "title": "Rádio em vez da sua música",
+          "description": "Sem isso, o programa toca música da sua pasta, e o rádio quando ela está vazia."
+        }
+      },
+      "intents": {
+        "show": [
+          "programa da manhã",
+          "liga o programa da manhã",
+          "começa o programa da manhã",
+          "toca o programa da manhã",
+          "bom dia"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Ранкове шоу",
+      "description": "Ранкове шоу з застосунків: погода, пара головних новин і музика, ваша з теки, а без неї радіо. «Доброго ранку» або «увімкни ранкове шоу».",
+      "settings": {
+        "news": {
+          "title": "Новини в шоу"
+        },
+        "radio": {
+          "title": "Радіо замість своєї музики",
+          "description": "Інакше шоу грає музику з вашої теки, а коли вона порожня, вмикає радіо."
+        }
+      },
+      "intents": {
+        "show": [
+          "ранкове шоу",
+          "увімкни ранкове шоу",
+          "запусти ранкове шоу",
+          "давай ранкове шоу",
+          "доброго ранку"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Sabah programı",
+      "description": "Uygulamalardan bir sabah programı: hava durumu, birkaç önemli haber ve müzik, klasörünüzdeki kendi müziğiniz ya da yoksa radyo. «Günaydın» ya da «sabah programını aç».",
+      "settings": {
+        "news": {
+          "title": "Programda haberler"
+        },
+        "radio": {
+          "title": "Kendi müziğim yerine radyo",
+          "description": "Aksi halde program klasörünüzdeki müziği çalar, klasör boşsa radyoyu açar."
+        }
+      },
+      "intents": {
+        "show": [
+          "sabah programı",
+          "sabah programını aç",
+          "sabah programını başlat",
+          "sabah programını çal",
+          "günaydın"
+        ]
+      }
+    },
+    "bn": {
+      "title": "সকালের অনুষ্ঠান",
+      "description": "অ্যাপ দিয়ে তৈরি সকালের অনুষ্ঠান: আবহাওয়া, দুটি প্রধান খবর আর গান, ফোল্ডার থেকে আপনার নিজের, না থাকলে রেডিও। «সুপ্রভাত» বা «সকালের অনুষ্ঠান চালাও»।",
+      "settings": {
+        "news": {
+          "title": "অনুষ্ঠানে খবর"
+        },
+        "radio": {
+          "title": "নিজের গানের বদলে রেডিও",
+          "description": "না হলে অনুষ্ঠান আপনার ফোল্ডারের গান বাজায়, ফোল্ডার খালি থাকলে রেডিও।"
+        }
+      },
+      "intents": {
+        "show": [
+          "সকালের অনুষ্ঠান",
+          "সকালের অনুষ্ঠান চালাও",
+          "সকালের অনুষ্ঠান শুরু করো",
+          "সকালের শো চালাও",
+          "সুপ্রভাত"
+        ]
+      }
+    },
+    "hi": {
+      "title": "सुबह का शो",
+      "description": "ऐप्स से बना सुबह का शो: मौसम, दो मुख्य ख़बरें और संगीत, फ़ोल्डर से आपका अपना, न हो तो रेडियो। «सुप्रभात» या «सुबह का शो चलाओ»।",
+      "settings": {
+        "news": {
+          "title": "शो में ख़बरें"
+        },
+        "radio": {
+          "title": "अपने संगीत की जगह रेडियो",
+          "description": "वरना शो आपके फ़ोल्डर का संगीत बजाता है, फ़ोल्डर ख़ाली हो तो रेडियो।"
+        }
+      },
+      "intents": {
+        "show": [
+          "सुबह का शो",
+          "सुबह का शो चलाओ",
+          "सुबह का शो शुरू करो",
+          "मॉर्निंग शो चलाओ",
+          "सुप्रभात",
+          "गुड मॉर्निंग"
+        ]
+      }
+    },
+    "id": {
+      "title": "Acara pagi",
+      "description": "Acara pagi dari aplikasi: cuaca, dua berita utama, dan musik, milikmu dari folder atau radio kalau tidak ada. «Selamat pagi» atau «putar acara pagi».",
+      "settings": {
+        "news": {
+          "title": "Berita dalam acara"
+        },
+        "radio": {
+          "title": "Radio, bukan musik sendiri",
+          "description": "Kalau tidak, acara memutar musik dari foldermu, dan radio kalau folder kosong."
+        }
+      },
+      "intents": {
+        "show": [
+          "acara pagi",
+          "putar acara pagi",
+          "mulai acara pagi",
+          "nyalakan acara pagi",
+          "selamat pagi"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Palabas sa umaga",
+      "description": "Palabas sa umaga mula sa mga app: ang panahon, ilang pangunahing balita at musika, sarili mo mula sa folder o ang radyo kung wala. «Magandang umaga» o «simulan ang palabas sa umaga».",
+      "settings": {
+        "news": {
+          "title": "Balita sa palabas"
+        },
+        "radio": {
+          "title": "Radyo sa halip na sariling musika",
+          "description": "Kung hindi, tumutugtog ang palabas ng musika mula sa folder mo, at radyo kapag wala itong laman."
+        }
+      },
+      "intents": {
+        "show": [
+          "palabas sa umaga",
+          "simulan ang palabas sa umaga",
+          "buksan ang palabas sa umaga",
+          "patugtugin ang morning show",
+          "magandang umaga"
+        ]
+      }
+    },
+    "ur": {
+      "title": "صبح کا شو",
+      "description": "ایپس سے بنا صبح کا شو: موسم، دو اہم خبریں اور موسیقی، فولڈر سے آپ کی اپنی یا نہ ہو تو ریڈیو۔ «صبح بخیر» یا «صبح کا شو چلاؤ»۔",
+      "settings": {
+        "news": {
+          "title": "شو میں خبریں"
+        },
+        "radio": {
+          "title": "اپنی موسیقی کی جگہ ریڈیو",
+          "description": "ورنہ شو آپ کے فولڈر کی موسیقی بجاتا ہے، اور فولڈر خالی ہو تو ریڈیو۔"
+        }
+      },
+      "intents": {
+        "show": [
+          "صبح کا شو",
+          "صبح کا شو چلاؤ",
+          "صبح کا شو شروع کرو",
+          "مارننگ شو چلاؤ",
+          "صبح بخیر"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Chương trình buổi sáng",
+      "description": "Chương trình buổi sáng từ các ứng dụng: thời tiết, vài tin chính và âm nhạc, nhạc của bạn trong thư mục hoặc radio nếu không có. «Chào buổi sáng» hoặc «bật chương trình buổi sáng».",
+      "settings": {
+        "news": {
+          "title": "Tin tức trong chương trình"
+        },
+        "radio": {
+          "title": "Radio thay cho nhạc của bạn",
+          "description": "Nếu không, chương trình phát nhạc trong thư mục của bạn, và radio khi thư mục trống."
+        }
+      },
+      "intents": {
+        "show": [
+          "chương trình buổi sáng",
+          "bật chương trình buổi sáng",
+          "mở chương trình buổi sáng",
+          "phát chương trình buổi sáng",
+          "chào buổi sáng"
         ]
       }
     }

@@ -2,7 +2,8 @@
 //
 // Шлюз зовёт эти функции:
 // - playStation — на фразу «включи радио …» (contributes.intents): находит станцию и отдаёт очередь плееру шлюза;
-//   ничего не нашла — возвращает null, и тогда фразу обслуживает встроенное радио шлюза;
+//   без названия играет последняя станция, потом станция по умолчанию, потом популярное на языке дома; ничего не
+//   нашла — возвращает null, и тогда фразу обслуживает встроенное радио шлюза;
 // - radioSearch — инструмент «Мозга» radio_search: список станций по названию, жанру или настроению;
 // - radioPlay — инструмент radio_play: находит и сразу включает (ответ того же вида, что на фразу, — `{say, play}`);
 // - stations — источник радио для встроенного навыка (contributes.media);
@@ -11,7 +12,13 @@
 //   следующая;
 // - onStation — колонка подключилась или отключилась (station.connected, station.disconnected): не вернулась вовремя
 //   (минута после обрыва, 3 — после смены режима) — у неё ничего не играет;
-// - panelStations — виджету «Радио» на столе пульта (panel.js).
+// - refreshPopular — ритм раз в сутки (contributes.schedules) и разовая задача после смены языка дома: популярные
+//   станции на языке дома из каталога, в kv `popular:<код>`; голос читает только kv и каталог не ждёт;
+// - radioCard — карточка «Радио» на столе пульта; radioWindow, setDefault, toggleStation, moveStation, clearBroken —
+//   окно приложения (panel.js).
+//
+// What the person chooses lives in kv: `default` (a station or "popular"), `off:<id>` (a switched-off station: never
+// played, not by name, not by a step), `order` (ids: the order of the own and the popular list).
 //
 // Звук идёт через плеер шлюза (audio_play), поэтому «пауза», «дальше», «громче» — встроенные навыки.
 
@@ -100,26 +107,155 @@ const EN_WORDS = {
 // Words around the name in English phrases: «play some jazz radio station».
 const EN_SKIP = new Set(["radio", "station", "stations", "channel", "music", "the", "a", "some", "something", "me", "please", "play"]);
 
-const english = () => host.i18n.locale === "en";
+// Genre words of the other languages: the word as said (normalized) to the catalog's tag. Words the same in English
+// («jazz», «rock») come from EN_GENRES, which every home but a Russian one also reads.
+const WORLD_GENRES = {
+  de: {
+    "klassik": "classical", "klassische": "classical", "nachrichten": "news", "wortprogramm": "talk",
+    "tanzmusik": "dance", "elektro": "electronic", "elektronisch": "electronic", "elektronische": "electronic",
+    "entspannung": "chillout", "entspannend": "chillout", "entspannte": "chillout", "ruhig": "chillout", "ruhige": "chillout",
+    "kinder": "kids", "kindermusik": "kids", "schlager": "schlager", "volksmusik": "volksmusik", "achtziger": "80s",
+  },
+  es: {
+    "clásica": "classical", "clasica": "classical", "noticias": "news", "tertulia": "talk", "hablada": "talk",
+    "baile": "dance", "bailable": "dance", "electrónica": "electronic", "electronica": "electronic",
+    "relajante": "chillout", "tranquila": "chillout", "infantil": "kids", "niños": "kids", "clásicos": "oldies",
+    "salsa": "salsa", "flamenco": "flamenco", "reggaeton": "reggaeton", "reguetón": "reggaeton", "folclórica": "folk",
+  },
+  fr: {
+    "classique": "classical", "infos": "news", "info": "news", "actualités": "news", "actualites": "news",
+    "informations": "news", "débat": "talk", "danse": "dance", "électro": "electronic", "électronique": "electronic",
+    "electronique": "electronic", "détente": "chillout", "detente": "chillout", "calme": "chillout",
+    "relaxante": "chillout", "enfants": "kids", "enfant": "kids", "rétro": "oldies", "métal": "metal",
+    "variété": "pop", "variete": "pop",
+  },
+  pt: {
+    "clássica": "classical", "classica": "classical", "notícias": "news", "noticias": "news", "jornalismo": "news",
+    "dança": "dance", "eletrônica": "electronic", "eletrónica": "electronic", "eletronica": "electronic",
+    "relaxante": "chillout", "calma": "chillout", "tranquila": "chillout", "infantil": "kids", "crianças": "kids",
+    "antigas": "oldies", "retrô": "oldies", "sertanejo": "sertanejo", "samba": "samba", "mpb": "mpb", "fado": "fado",
+    "forró": "forro", "gospel": "gospel",
+  },
+  uk: {
+    "джаз": "jazz", "рок": "rock", "поп": "pop", "класика": "classical", "класична": "classical", "новини": "news",
+    "розмовне": "talk", "танцювальна": "dance", "денс": "dance", "електроніка": "electronic", "електронна": "electronic",
+    "спокійна": "chillout", "спокійне": "chillout", "релакс": "chillout", "чилаут": "chillout", "дитяче": "kids",
+    "дитяча": "kids", "ретро": "oldies", "хіп хоп": "hip hop", "реп": "rap", "блюз": "blues", "метал": "metal",
+    "кантрі": "country", "регі": "reggae", "реггі": "reggae", "лаунж": "lounge", "фолк": "folk", "соул": "soul",
+    "диско": "disco", "техно": "techno", "лоуфай": "lofi", "шансон": "chanson",
+  },
+  tr: {
+    "caz": "jazz", "klasik": "classical", "haber": "news", "haberler": "news", "sohbet": "talk", "dans": "dance",
+    "elektronik": "electronic", "sakin": "chillout", "rahatlatıcı": "chillout", "çocuk": "kids", "nostalji": "oldies",
+    "eski": "oldies", "halk": "folk", "türkü": "folk", "arabesk": "arabesk", "disko": "disco", "tekno": "techno",
+  },
+  bn: {
+    "জ্যাজ": "jazz", "রক": "rock", "পপ": "pop", "ক্লাসিক্যাল": "classical", "শাস্ত্রীয়": "classical", "খবর": "news",
+    "সংবাদ": "news", "টক": "talk", "নাচের": "dance", "ডান্স": "dance", "ইলেকট্রনিক": "electronic", "শান্ত": "chillout",
+    "রিল্যাক্স": "chillout", "শিশুদের": "kids", "বাচ্চাদের": "kids", "পুরনো": "oldies", "পুরোনো": "oldies",
+    "রেট্রো": "oldies", "হিপ হপ": "hip hop", "র্যাপ": "rap", "ব্লুজ": "blues", "মেটাল": "metal", "কান্ট্রি": "country",
+    "রেগে": "reggae", "লাউঞ্জ": "lounge", "লোকগীতি": "folk", "বাউল": "folk", "সোল": "soul", "ডিস্কো": "disco",
+    "টেকনো": "techno", "লোফাই": "lofi",
+  },
+  hi: {
+    "जैज़": "jazz", "जैज": "jazz", "रॉक": "rock", "पॉप": "pop", "शास्त्रीय": "classical", "क्लासिकल": "classical",
+    "समाचार": "news", "न्यूज़": "news", "न्यूज": "news", "टॉक": "talk", "डांस": "dance", "इलेक्ट्रॉनिक": "electronic",
+    "शांत": "chillout", "आरामदायक": "chillout", "रिलैक्स": "chillout", "बच्चों": "kids", "पुराने": "oldies",
+    "रेट्रो": "oldies", "हिप हॉप": "hip hop", "रैप": "rap", "ब्लूज़": "blues", "मेटल": "metal", "कंट्री": "country",
+    "रेगे": "reggae", "लाउंज": "lounge", "लोक": "folk", "सोल": "soul", "डिस्को": "disco", "टेक्नो": "techno",
+    "लोफ़ाई": "lofi", "लोफाई": "lofi", "भजन": "devotional", "बॉलीवुड": "bollywood", "ग़ज़ल": "ghazal", "गजल": "ghazal",
+  },
+  id: {
+    "klasik": "classical", "berita": "news", "bincang": "talk", "obrolan": "talk", "dansa": "dance",
+    "elektronik": "electronic", "santai": "chillout", "tenang": "chillout", "anak": "kids", "anak anak": "kids",
+    "lawas": "oldies", "kenangan": "oldies", "nostalgia": "oldies", "disko": "disco", "dangdut": "dangdut",
+    "keroncong": "keroncong",
+  },
+  tl: {
+    "klasikal": "classical", "balita": "news", "usapan": "talk", "sayaw": "dance", "elektroniko": "electronic",
+    "relaks": "chillout", "kalmado": "chillout", "pambata": "kids", "bata": "kids", "luma": "oldies",
+    "lumang": "oldies", "opm": "opm",
+  },
+  ur: {
+    "جاز": "jazz", "راک": "rock", "پاپ": "pop", "کلاسیکل": "classical", "کلاسیکی": "classical", "خبریں": "news",
+    "نیوز": "news", "ٹاک": "talk", "ڈانس": "dance", "الیکٹرانک": "electronic", "پرسکون": "chillout",
+    "ریلیکس": "chillout", "بچوں": "kids", "پرانے": "oldies", "ریٹرو": "oldies", "ہپ ہاپ": "hip hop", "ریپ": "rap",
+    "بلوز": "blues", "میٹل": "metal", "کنٹری": "country", "ریگے": "reggae", "لاؤنج": "lounge", "لوک": "folk",
+    "سول": "soul", "ڈسکو": "disco", "ٹیکنو": "techno", "لوفائی": "lofi", "غزل": "ghazal", "قوالی": "qawwali",
+  },
+  vi: {
+    "cổ điển": "classical", "tin tức": "news", "thời sự": "news", "trò chuyện": "talk", "nhảy": "dance",
+    "điện tử": "electronic", "edm": "electronic", "thư giãn": "chillout", "nhẹ nhàng": "chillout",
+    "thiếu nhi": "kids", "trẻ em": "kids", "xưa": "oldies", "bolero": "bolero", "trữ tình": "bolero",
+    "dân ca": "folk",
+  },
+};
 
-// The own list in the home's language: an English home gets the international one.
-const own = () => (english() ? OWN_EN : OWN);
+// Filler words around the name, per language: «spiel mal etwas jazz radio» is «jazz».
+const WORLD_SKIP = {
+  de: ["radio", "radiosender", "sender", "station", "musik", "der", "die", "das", "den", "ein", "eine", "einen", "etwas", "mal", "bitte", "mir", "spiel", "spiele"],
+  es: ["radio", "emisora", "estación", "estacion", "música", "musica", "la", "el", "los", "las", "un", "una", "algo", "de", "por", "favor", "me", "pon"],
+  fr: ["radio", "station", "musique", "la", "le", "les", "de", "du", "des", "une", "un", "quelque", "chose", "moi", "s", "il", "vous", "plaît", "plait", "mets"],
+  pt: ["rádio", "radio", "estação", "estacao", "música", "musica", "a", "o", "as", "os", "uma", "um", "algo", "de", "da", "do", "me", "por", "favor", "toca"],
+  uk: ["радіо", "радіостанцію", "станцію", "музика", "музику", "музики", "щось", "мені", "на", "по", "в", "і", "будь", "ласка"],
+  tr: ["radyo", "radyosu", "radyoyu", "istasyon", "istasyonu", "müzik", "muzik", "müziği", "bir", "şey", "bana", "lütfen", "çal", "aç", "şarkılar"],
+  bn: ["রেডিও", "স্টেশন", "গান", "মিউজিক", "সংগীত", "একটা", "কিছু", "আমাকে", "চালাও", "বাজাও"],
+  hi: ["रेडियो", "स्टेशन", "संगीत", "गाने", "गाना", "कुछ", "मुझे", "पर", "का", "की", "के", "बजाओ", "लगाओ", "चलाओ"],
+  id: ["radio", "stasiun", "musik", "lagu", "yang", "sesuatu", "saya", "tolong", "putar", "nyalakan"],
+  tl: ["radyo", "radio", "istasyon", "station", "musika", "kanta", "ang", "ng", "mga", "isang", "sa", "naman", "po", "i", "play", "patugtugin"],
+  ur: ["ریڈیو", "اسٹیشن", "موسیقی", "گانے", "کچھ", "مجھے", "پر", "کا", "کی", "کے", "چلاؤ", "لگاؤ"],
+  vi: ["đài", "radio", "kênh", "nhạc", "bài", "hát", "cho", "tôi", "một", "gì", "đó", "mở", "phát", "bật", "nghe"],
+};
 
-// The name or genre without the English filler words; in Russian the query stays as it is.
+// Radio Browser names languages in English words. Two names where the catalog keeps both (bengali and bangla,
+// filipino and tagalog); every name checked live on 12.12.2026 to return working stations.
+const CATALOG_LANGUAGES = {
+  ru: ["russian"], en: ["english"], de: ["german"], es: ["spanish"], fr: ["french"], pt: ["portuguese"],
+  uk: ["ukrainian"], tr: ["turkish"], bn: ["bengali", "bangla"], hi: ["hindi"], id: ["indonesian"],
+  tl: ["filipino", "tagalog"], ur: ["urdu"], vi: ["vietnamese"],
+};
+
+// The home's language now: a code of two letters («pt» for «pt-BR»).
+const lang = () => String(host.i18n.locale ?? "ru").toLowerCase().split(/[-_]/)[0] || "ru";
+const english = () => lang() === "en";
+const russian = () => lang() === "ru";
+
+// The own list in the home's language: a Russian home has the Russian one, every other home the international one.
+const own = () => (russian() ? OWN : OWN_EN);
+
+// Filler words of the home's language (none for Russian: its query stays as it is, as before).
+function skipWords() {
+  const code = lang();
+  if (code === "ru") return null;
+  if (code === "en") return EN_SKIP;
+  return new Set([...(WORLD_SKIP[code] ?? []), ...EN_SKIP]);
+}
+
+// The catalog's tag for a genre word in the home's language.
+function genreTag(key) {
+  const code = lang();
+  return WORLD_GENRES[code]?.[key] ?? GENRES[key] ?? (code !== "ru" ? EN_GENRES[key] : undefined);
+}
+
+// The name or genre without the filler words; in Russian the query stays as it is.
 function asked(query) {
-  if (!english()) return query;
-  const words = normalize(query).split(" ").filter((word) => word && !EN_SKIP.has(word));
+  const skip = skipWords();
+  if (!skip) return query;
+  const words = normalize(query).split(" ").filter((word) => word && !skip.has(word));
   return words.length > 0 ? words.join(" ") : String(query ?? "");
 }
 
 const SERVERS = ["de1.api.radio-browser.info", "de2.api.radio-browser.info", "fi1.api.radio-browser.info"];
 // Голосовой вызов ограничен 2 с: каталог должен ответить раньше.
 const BUDGET_MS = 1600;
+// A background call (a schedule) has 30 s.
+const BACKGROUND_MS = 20_000;
 // Из каталога — только то, что колонка проверенно играет: MP3 и HLS по https. AAC — когда пройдёт проба на «Рекорде».
 const CODECS = ["MP3"];
 
+// Marks (\p{M}) stay: the vowel signs of Hindi, Bengali and Urdu words are part of them.
 function normalize(text) {
-  return String(text ?? "").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  return String(text ?? "").toLowerCase().replace(/ё/g, "е").replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
 }
 
 // Слово находится по основе: «джазовое» находит «джаз», «спокойную» — «спокойная».
@@ -129,13 +265,24 @@ function stem(word) {
 
 const SKIP = new Set(["радио", "радиостанцию", "станцию", "музыка", "музыку", "музыки", "песни", "что", "нибудь", "какое", "какую", "мне", "по", "на", "в", "и"]);
 
+// A station of any list in one shape: the own lists' entries and the catalog's ones kept in kv.
+function asStation(one) {
+  return { aliases: [], tags: [], ...one };
+}
+
 function score(query, station) {
-  const en = english();
-  const words = normalize(query).split(" ").filter((word) => word.length > 1 && !SKIP.has(word) && !(en && EN_SKIP.has(word)));
+  const code = lang();
+  const en = code === "en";
+  const skip = skipWords();
+  const words = normalize(query).split(" ").filter((word) => word.length > 1 && !SKIP.has(word) && !(skip && skip.has(word)));
   if (words.length === 0) return 0;
   const haystack = normalize([station.title, ...station.aliases, ...station.tags].join(" "));
-  // In English a genre word also finds the station's Russian tag: «jazz» — «джаз».
-  const found = (word) => haystack.includes(stem(word)) || (en && EN_WORDS[word] && haystack.includes(stem(EN_WORDS[word])));
+  // In English a genre word also finds the station's Russian tag: «jazz» — «джаз». In the other languages a genre
+  // word finds the catalog's English tag: «klassik» — «classical».
+  const tagOf = (word) => (code !== "ru" && !en ? genreTag(word) : undefined);
+  const found = (word) => haystack.includes(stem(word))
+    || (en && EN_WORDS[word] && haystack.includes(stem(EN_WORDS[word])))
+    || (tagOf(word) && haystack.includes(stem(tagOf(word))));
   return words.filter(found).length / words.length;
 }
 
@@ -144,14 +291,83 @@ function item(station) {
     id: station.id,
     title: station.title,
     url: station.url,
-    format: station.url.includes(".m3u8") ? "HLS" : "MP3",
-    subtitle: station.tags.join(", "),
+    format: station.format ?? (station.url.includes(".m3u8") ? "HLS" : "MP3"),
+    subtitle: station.subtitle ?? station.tags.join(", "),
+    ...(station.imageUrl ? { imageUrl: station.imageUrl } : {}),
   };
 }
 
+// ── What the person chooses: switched off, order, default ──
+
+const isOff = (id) => host.kv.get(`off:${id}`.slice(0, 200)) === true;
+const notOff = (one) => !isOff(one.id);
+
+// The person's order: ids in `order` first, in its order; the rest after them, as they were.
+function ordered(list) {
+  const order = host.kv.get("order");
+  if (!Array.isArray(order) || order.length === 0) return list;
+  const at = new Map(order.map((id, index) => [id, index]));
+  const rank = (one, index) => (at.has(one.id) ? at.get(one.id) : order.length + index);
+  return list.map((one, index) => [rank(one, index), one]).sort((a, b) => a[0] - b[0]).map(([, one]) => one);
+}
+
+// The popular stations of the home's language: the own Russian list, the international one for English, the catalog's
+// most played in that language (kv, fetched in the background). Before the first fetch, the international list.
+function popularRaw(code = lang()) {
+  if (code === "ru") return OWN;
+  if (code === "en") return OWN_EN;
+  const kept = host.kv.get(`popular:${code}`);
+  return kept && Array.isArray(kept.items) && kept.items.length > 0 ? kept.items.map(asStation) : OWN_EN;
+}
+
+const popularList = () => ordered(popularRaw());
+const ownList = () => ordered(own());
+
+// Every station the home knows without the catalog: the popular list, then the own one (the same in ru and en homes).
+function knownList() {
+  const seen = new Set();
+  return [...popularList(), ...ownList()].filter((one) => !seen.has(one.id) && seen.add(one.id));
+}
+
+// The popular list of a language that needs the catalog is fetched by a schedule; a home whose language changed gets
+// a one-off task a minute later (voice calls never wait for the catalog). Asked at most every 10 minutes.
+const POPULAR_FRESH_MS = 3 * 24 * 3600 * 1000;
+const ASK_AGAIN_MS = 10 * 60 * 1000;
+
+async function ensurePopular() {
+  const code = lang();
+  if (code === "ru" || code === "en" || !CATALOG_LANGUAGES[code]) return;
+  if (host.settings.get("catalog") === false) return;
+  const kept = host.kv.get(`popular:${code}`);
+  if (kept?.at && Date.now() - kept.at < POPULAR_FRESH_MS) return;
+  const asking = host.kv.get("popular:asked");
+  if (asking?.code === code && Date.now() - asking.at < ASK_AGAIN_MS) return;
+  host.kv.set("popular:asked", { code, at: Date.now() });
+  try {
+    await host.bus.call("system/schedule", "set", { id: "popular-now", after: 60, handler: "refreshPopular", title: host.i18n.t(T, "popularTask") });
+  } catch (error) {
+    console.warn(`popular list: no task (${error.message})`);
+  }
+}
+
+// A switched-off station asked for by its name (its title or one of its names, whole): it is not played.
+function offNamed(query) {
+  const said = normalize(asked(query));
+  if (!said) return null;
+  const names = (one) => [one.title, ...(one.aliases ?? [])].map(normalize).filter((name) => name.length > 1);
+  const all = [...knownList()];
+  for (const extra of [lastStation(), defaultStation()]) if (extra && !all.some((one) => one.id === extra.id)) all.push(asStation(extra));
+  const off = all.filter((one) => isOff(one.id)).find((one) => names(one).some((name) => said === name || (` ${said} `).includes(` ${name} `)));
+  if (!off) return null;
+  // A station that is on and has the same name is played instead.
+  const on = all.filter(notOff).some((one) => names(one).some((name) => said === name));
+  return on ? null : off;
+}
+
 function ownFind(query, limit) {
-  if (!normalize(query)) return own().slice(0, limit).map(item);
-  return own().map((station) => [score(query, station), station])
+  const list = knownList().filter(notOff);
+  if (!normalize(query)) return list.slice(0, limit).map(item);
+  return list.map((station) => [score(query, station), station])
     .filter(([found]) => found >= 0.5)
     .sort((a, b) => b[0] - a[0])
     .slice(0, limit)
@@ -169,7 +385,7 @@ async function browse(path, until) {
     if (left < 150) break;
     try {
       const answer = await host.http.fetch(`https://${server}${path}`, {
-        timeoutMs: left - 50,
+        timeoutMs: Math.min(left - 50, 10_000),
         headers: { "User-Agent": "duowave-radio/1.0" },
       });
       if (answer.ok) return await answer.json();
@@ -193,41 +409,66 @@ function fromCatalog(station) {
   };
 }
 
-// The country to search the catalog in: the one the person set; none set — Russia in a Russian home, and the whole
-// world in an English one (English is spoken in many countries, so no one of them comes first).
+// What the speaker plays: https, checked by the catalog, MP3 or HLS. The computer's player (request.device
+// "computer") also plays AAC.
+const HERE_CODECS = ["AAC", "AAC+"];
+const playable = (station, here = false) => station.lastcheckok === 1 && /^https:\/\//.test(station.url_resolved ?? "")
+  && (CODECS.includes(String(station.codec).toUpperCase()) || station.hls
+    || (here && HERE_CODECS.includes(String(station.codec).toUpperCase())));
+
+// The country the person prefers (the setting); none set — no country, the home's language decides.
 function countryOf() {
-  const set = String(host.settings.get("country") ?? "").trim().toUpperCase();
-  return set || (english() ? "" : "RU");
+  return String(host.settings.get("country") ?? "").trim().toUpperCase();
 }
 
-async function catalogFind(query, limit, until) {
+// The home's language in the catalog's words.
+const catalogNames = () => CATALOG_LANGUAGES[lang()] ?? [];
+
+// The country's stations first when one is set, else the stations in the home's language; then the rest of the world.
+function preferred(stations) {
+  const country = countryOf();
+  const names = catalogNames();
+  const speaks = (station) => String(station.language ?? "").toLowerCase().split(",").some((one) => names.includes(one.trim()));
+  const rank = (station) => (country ? (station.countrycode === country ? 0 : 1) : 0) * 2 + (speaks(station) ? 0 : 1);
+  return stations.map((station, index) => [rank(station), index, station])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .map(([, , station]) => station);
+}
+
+async function catalogFind(query, limit, until, here = false) {
   const key = normalize(query);
   if (!key || host.settings.get("catalog") === false) return [];
   const missed = misses.get(key);
   if (missed && Date.now() - missed < 30_000) return [];
   const country = countryOf();
   const common = `hidebroken=true&is_https=true&order=clickcount&reverse=true&limit=${limit}`;
-  const tag = GENRES[key] ?? (english() ? EN_GENRES[key] : undefined);
-  const path = tag
-    ? `/json/stations/search?tag=${encodeURIComponent(tag)}${country ? `&countrycode=${country}` : ""}&${common}`
-    : `/json/stations/search?name=${encodeURIComponent(query)}&${common}`;
-  const found = (await browse(path, until))
-    .filter((station) => station.lastcheckok === 1 && /^https:\/\//.test(station.url_resolved ?? ""))
-    .filter((station) => CODECS.includes(String(station.codec).toUpperCase()) || station.hls)
-    // The country's stations first, then the rest of the world.
-    .sort((a, b) => (country ? (b.countrycode === country) - (a.countrycode === country) : 0))
-    .map(fromCatalog);
+  const tag = genreTag(key);
+  const base = tag ? `/json/stations/search?tag=${encodeURIComponent(tag)}` : `/json/stations/search?name=${encodeURIComponent(query)}`;
+  // A genre: the most played of the country (or the home's language) and of the whole world, asked at once. A name is
+  // one question: the name already says which station.
+  const near = country ? `&countrycode=${country}` : catalogNames()[0] ? `&language=${encodeURIComponent(catalogNames()[0])}` : "";
+  const paths = tag && near ? [`${base}${near}&${common}`, `${base}&${common}`] : [`${base}&${common}`];
+  const answers = await Promise.allSettled(paths.map((path) => browse(path, until)));
+  if (answers.every((answer) => answer.status === "rejected")) throw answers[0].reason;
+  const seen = new Set();
+  const found = preferred(answers.flatMap((answer) => (answer.status === "fulfilled" && Array.isArray(answer.value) ? answer.value : []))
+    .filter((station) => !seen.has(station.stationuuid) && seen.add(station.stationuuid))
+    .filter((station) => playable(station, here)))
+    .map(fromCatalog)
+    .filter(notOff);
   if (found.length === 0) misses.set(key, Date.now());
   return found;
 }
 
 // Станции, на которых колонка молчала или не смогла играть (этап 5а): помнятся неделю и уходят в конец выдачи — если
-// назвать такую станцию, она всё равно попробует включиться.
+// назвать такую станцию, она всё равно попробует включиться. Since 2.2.0 kept as {at, title} (the window names it);
+// before, as a number.
 const BROKEN_MS = 7 * 24 * 3600 * 1000;
 
 function brokenAt(id) {
-  const at = host.kv.get(`broken:${id}`);
-  return typeof at === "number" && Date.now() - at < BROKEN_MS ? at : null;
+  const kept = host.kv.get(`broken:${id}`);
+  const at = typeof kept === "number" ? kept : kept && typeof kept.at === "number" ? kept.at : null;
+  return at !== null && Date.now() - at < BROKEN_MS ? at : null;
 }
 
 function workingFirst(items) {
@@ -256,12 +497,12 @@ function playing(now, at) {
 }
 
 // Свой список, потом каталог; каталог не ответил — что нашлось у себя.
-async function find(said, limit) {
+async function find(said, limit, device = "") {
   const query = asked(said);
   const own = ownFind(query, limit);
   if (own.length > 0 || !normalize(query)) return own;
   try {
-    return await catalogFind(query, limit, Date.now() + BUDGET_MS);
+    return await catalogFind(query, limit, Date.now() + BUDGET_MS, device === "computer");
   } catch (error) {
     console.warn(`каталог: ${error.message}`);
     return [];
@@ -283,6 +524,12 @@ function lastStation() {
   return last && typeof last === "object" && last.url && last.title ? brief(last) : null;
 }
 
+// The default station: a station object, or "popular" (the popular list of the home's language), or nothing.
+function defaultStation() {
+  const chosen = host.kv.get("default");
+  return chosen && typeof chosen === "object" && chosen.url && chosen.title ? brief(chosen) : null;
+}
+
 // Своя очередь: до 60 станций, по одной на колонку. Позицию в ней берём из «что играет сейчас» (now:<устройство>,
 // его пишет onPlayer), а не из своего индекса, — иначе «дальше» встроенного плеера и «переключи станцию» разойдутся.
 const QUEUE_MAX = 60;
@@ -291,7 +538,7 @@ const queueKey = (device) => `queue:${device}`.slice(0, 100);
 function rememberQueue(device, items) {
   const seen = new Set();
   const queue = items
-    .filter((one) => one?.url && !seen.has(one.url) && seen.add(one.url))
+    .filter((one) => one?.url && !isOff(one.id) && !seen.has(one.url) && seen.add(one.url))
     .slice(0, QUEUE_MAX)
     .map(brief);
   host.kv.set(queueKey(device), queue);
@@ -319,41 +566,49 @@ function stepStation(device, delta) {
   if (queue.length === 0) return { say: host.i18n.t(T, "sayIdle") };
   const current = now?.id ? queue.findIndex((one) => one.id === now.id) : -1;
   let at = current < 0 ? (delta > 0 ? -1 : 0) : current;
+  const skipped = (one) => brokenAt(one.id) || isOff(one.id);
   for (let step = 0; step < queue.length; step += 1) {
     at += delta;
     if (at < 0) return { say: host.i18n.t(T, "first") };
     if (at >= queue.length) return { say: host.i18n.t(T, "last") };
     const one = queue[at];
-    if (brokenAt(one.id)) continue;
+    if (skipped(one)) continue;
     host.kv.set("last", one);
     // Отдаём хвост очереди, а не одну станцию: тогда и «дальше» встроенного плеера идёт по тому же списку.
-    return { play: queue.slice(at).filter((next) => !brokenAt(next.id)), say: host.i18n.t(T, "nowOn", { title: one.title }) };
+    return { play: queue.slice(at).filter((next) => !skipped(next)), say: host.i18n.t(T, "nowOn", { title: one.title }) };
   }
   return { say: host.i18n.t(T, delta > 0 ? "last" : "first") };
 }
 
-// «Включи радио джаз». Без названия — последняя станция, которую включали, без повторного поиска: если её нет,
-// отдаём null, и встроенное радио включит первую из своего списка.
+// The popular list as the rest of a queue: switched-off ones out, silent ones at the end, in the person's order.
+const restOf = (skipUrls) => workingFirst(popularList().filter(notOff).map(item).filter((one) => !skipUrls.has(one.url)));
+
+// «Включи радио джаз». Без названия — последняя станция, которую включали, без повторного поиска; её нет (или она
+// выключена) — станция по умолчанию; нет и её — популярное на языке дома.
 export async function playStation({ station, request } = {}) {
   const device = String(request?.device ?? "");
+  await ensurePopular();
   let asked = String(station ?? "").trim();
   if (!asked) {
     const last = lastStation();
-    if (last) {
-      const rest = workingFirst(own().map(item).filter((one) => one.url !== last.url));
-      return { play: rememberQueue(device, [last, ...rest]) };
-    }
+    if (last && !isOff(last.id)) return { play: rememberQueue(device, [last, ...restOf(new Set([last.url]))]) };
     // До 2.1.5 последняя станция хранилась названием: её ищут по нему один раз, дальше она хранится объектом.
     const named = host.kv.get("last");
     asked = typeof named === "string" ? named.trim() : "";
-    if (!asked) return null;
+    if (!asked) {
+      const chosen = defaultStation();
+      if (chosen && !isOff(chosen.id)) return { play: rememberQueue(device, [chosen, ...restOf(new Set([chosen.url]))]) };
+      const queue = rememberQueue(device, restOf(new Set()));
+      return queue.length > 0 ? { play: queue } : null;
+    }
   }
-  const found = workingFirst(await find(asked, 20));
+  const off = offNamed(asked);
+  if (off) return { say: host.i18n.t(T, "off", { title: off.title }) };
+  const found = workingFirst((await find(asked, 20, device)).filter(notOff));
   if (found.length === 0) return null;
-  // «Дальше» переключает на следующую: остальное найденное, потом свой список; нерабочие — в конце.
-  const seen = new Set(found.map((one) => one.url));
-  const rest = workingFirst(own().map(item).filter((one) => !seen.has(one.url)));
-  const queue = rememberQueue(device, [...found, ...rest]);
+  // «Дальше» переключает на следующую: остальное найденное, потом популярное; нерабочие — в конце.
+  const queue = rememberQueue(device, [...found, ...restOf(new Set(found.map((one) => one.url)))]);
+  if (queue.length === 0) return null;
   host.kv.set("last", queue[0]);
   return { play: queue };
 }
@@ -371,9 +626,11 @@ export function previousStation({ request } = {}) {
 
 // Инструмент radio_play: «Мозг» нашёл станцию — и сразу включает её. Ответ того же вида, что на фразу: шлюз включает
 // `play` в ответе колонки, а «Мозг» читает, что включено.
-export async function radioPlay({ station }) {
-  const answer = await playStation({ station: String(station ?? "") });
+export async function radioPlay({ station, request }) {
+  // The gateway fills request.device for a tool too: "computer" when it plays here.
+  const answer = await playStation({ station: String(station ?? ""), request });
   if (!answer) return { found: false, note: host.i18n.t(T, "noStation") };
+  if (!answer.play) return { found: false, note: answer.say };
   return { ...answer, say: host.i18n.t(T, "nowOn", { title: answer.play[0].title }) };
 }
 
@@ -398,12 +655,14 @@ export async function onPlayer({ name, payload }) {
     return null;
   }
   if (name !== "player.silent" && name !== "player.failed") return null;
-  host.kv.set(`broken:${id}`, Date.now());
-  const silent = own().find((station) => station.id === id);
+  host.kv.set(`broken:${id}`, { at: Date.now(), title: String(payload.item.title ?? id).slice(0, 120) });
+  const list = knownList();
+  const silent = list.find((station) => station.id === id);
   const near = (station) => (silent ? station.tags.filter((tag) => silent.tags.includes(tag)).length : 0);
-  const next = own().filter((station) => station.id !== id && !brokenAt(station.id))
-    .sort((a, b) => near(b) - near(a))
-    .map(item);
+  const next = list.filter((station) => station.id !== id && !brokenAt(station.id) && !isOff(station.id))
+    .map((station, index) => [near(station), index, station])
+    .sort((a, b) => b[0] - a[0] || a[1] - b[1])
+    .map(([, , station]) => item(station));
   console.warn(`«${payload.item.title}» не играет на колонке${payload.viaGateway ? " и через шлюз" : ""} — дальше ${next[0]?.title ?? "нечего"}`);
   return next.length > 0 ? { play: next } : null;
 }
@@ -431,7 +690,7 @@ export function onStation({ name, payload }) {
   return null;
 }
 
-// Виджету «Радио» на столе пульта: что играет сейчас на колонке пульта и с какого времени, свои станции, какие молчали,
+// Виджету «Радио» на столе пульта: что играет сейчас на колонке пульта и с какого времени, станции, какие молчали,
 // что включали последним. Без колонки — последнее начатое на любой. Колонка пропала, но её ещё ждут, — until: после
 // него виджет уберёт «играет» сам, не дожидаясь, пока его перечитают.
 export function panelStations({ device } = {}) {
@@ -445,7 +704,7 @@ export function panelStations({ device } = {}) {
   return {
     now: now?.away ? { ...now, until: goneAt(now) } : now,
     last: lastStation()?.title ?? (typeof host.kv.get("last") === "string" ? host.kv.get("last") : null),
-    stations: own().map((station) => ({ id: station.id, title: station.title, tags: station.tags, broken: brokenAt(station.id) !== null })),
+    stations: popularList().filter(notOff).map((station) => ({ id: station.id, title: station.title, tags: station.tags, broken: brokenAt(station.id) !== null })),
   };
 }
 
@@ -461,11 +720,163 @@ export async function radioSearch({ query, limit = 8 }) {
   };
 }
 
-// Источник радио для встроенного навыка: по названию, без названия — свой список.
+// Источник радио для встроенного навыка: по названию, без названия — популярное на языке дома. Выключенных нет.
 export async function stations({ query, limit }) {
-  return await find(String(query ?? ""), Math.min(Number(limit) || 20, 50));
+  await ensurePopular();
+  return (await find(String(query ?? ""), Math.min(Number(limit) || 20, 50))).filter(notOff);
 }
 
+// ── The popular list from the catalog (a schedule, in the background) ──
+
+const POPULAR_MAX = 40;
+
+// The most played working stations in the home's language. A language with its own list (ru, en) needs nothing.
+export async function refreshPopular() {
+  const code = lang();
+  const names = CATALOG_LANGUAGES[code];
+  if (code === "ru" || code === "en" || !names || host.settings.get("catalog") === false) return null;
+  const until = Date.now() + BACKGROUND_MS;
+  const seen = new Set();
+  let stationsFound = [];
+  let failure = null;
+  // limit=100, not 40: the filters below drop more than half (Indonesian: 26 of 100 play on the speaker).
+  for (const name of names) {
+    try {
+      const path = `/json/stations/bylanguageexact/${encodeURIComponent(name)}?order=clickcount&reverse=true&hidebroken=true&is_https=true&limit=100`;
+      const answer = await browse(path, until);
+      for (const station of Array.isArray(answer) ? answer : []) {
+        const url = String(station.url_resolved ?? "");
+        const title = String(station.name ?? "").trim();
+        if (!playable(station) || url.length > 400 || !title || seen.has(url) || seen.has(normalize(title))) continue;
+        seen.add(url);
+        seen.add(normalize(title));
+        stationsFound.push(station);
+      }
+    } catch (error) {
+      failure = error;
+    }
+  }
+  if (stationsFound.length === 0) {
+    console.warn(`popular ${code}: nothing (${failure?.message ?? "no stations"})`);
+    return null;
+  }
+  // Two names of one language are two lists sorted by plays: one list again, then the preferred country first.
+  stationsFound.sort((a, b) => (Number(b.clickcount) || 0) - (Number(a.clickcount) || 0));
+  const country = countryOf();
+  if (country) stationsFound = stationsFound.map((station, index) => [station.countrycode === country ? 0 : 1, index, station])
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, , station]) => station);
+  const items = stationsFound.slice(0, POPULAR_MAX).map((station) => {
+    const one = fromCatalog(station);
+    return {
+      id: one.id,
+      title: one.title.slice(0, 80),
+      url: one.url,
+      format: one.format,
+      tags: String(station.tags ?? "").split(",").map((tag) => tag.trim().toLowerCase()).filter(Boolean).slice(0, 4),
+      ...(one.imageUrl && one.imageUrl.length <= 300 ? { imageUrl: one.imageUrl } : {}),
+    };
+  });
+  host.kv.set(`popular:${code}`, { at: Date.now(), items });
+  console.log(`popular ${code}: ${items.length} stations`);
+  return null;
+}
+
+// ── The app's window (panel.js) ──
+
+function windowRow(station) {
+  return {
+    id: station.id,
+    title: station.title,
+    about: (station.tags ?? []).slice(0, 3).join(", "),
+    off: isOff(station.id),
+    broken: brokenAt(station.id) !== null,
+  };
+}
+
+// Silent stations: the ones the speaker could not play this week, with their names.
+function silentStations() {
+  const known = knownList();
+  return host.kv.keys("broken:").map((key) => {
+    const id = key.slice("broken:".length);
+    const at = brokenAt(id);
+    if (at === null) return null;
+    const kept = host.kv.get(key);
+    const title = (kept && typeof kept === "object" && kept.title) || known.find((one) => one.id === id)?.title || id;
+    return { id, title, at };
+  }).filter(Boolean).sort((a, b) => b.at - a.at);
+}
+
+// Everything the window shows. Reading only (besides asking for the popular list once in 10 minutes).
+export async function radioWindow() {
+  await ensurePopular();
+  const code = lang();
+  const single = code === "ru" || code === "en";
+  const kept = host.kv.get(`popular:${code}`);
+  const chosen = host.kv.get("default");
+  const station = defaultStation();
+  const last = lastStation();
+  // The default can be any station the home knows, the last one played, or the one chosen before.
+  const choices = knownList().filter(notOff).map((one) => ({ id: one.id, title: one.title }));
+  for (const extra of [station, last]) if (extra && !isOff(extra.id) && !choices.some((one) => one.id === extra.id)) choices.unshift({ id: extra.id, title: extra.title });
+  return {
+    language: code,
+    default: station ? station.id : "popular",
+    defaultSet: chosen !== null && chosen !== undefined,
+    choices,
+    popular: { items: popularList().map(windowRow), ready: single || Boolean(kept?.items?.length), at: kept?.at ?? null },
+    own: single ? null : { items: ownList().map(windowRow) },
+    silent: silentStations(),
+    catalog: host.settings.get("catalog") !== false,
+  };
+}
+
+// The default station: "popular" or a station's id.
+export async function setDefault({ id } = {}) {
+  const wanted = String(id ?? "");
+  if (wanted === "popular" || !wanted) {
+    host.kv.set("default", "popular");
+    return await radioWindow();
+  }
+  const pool = [...knownList(), ...[defaultStation(), lastStation()].filter(Boolean)];
+  const found = pool.find((one) => one.id === wanted);
+  if (found) host.kv.set("default", brief(found));
+  return await radioWindow();
+}
+
+// A station on or off: an off one is never played.
+export async function toggleStation({ id, on } = {}) {
+  const key = `off:${String(id ?? "")}`.slice(0, 200);
+  if (id) {
+    if (on) host.kv.delete(key);
+    else host.kv.set(key, true);
+  }
+  return await radioWindow();
+}
+
+// One step up (-1) or down (+1) in the own or the popular list. The whole list's order is kept, the other list's ids
+// after it.
+export async function moveStation({ id, list, delta } = {}) {
+  const items = list === "own" ? ownList() : popularList();
+  const from = items.findIndex((one) => one.id === id);
+  const to = from + (Number(delta) < 0 ? -1 : 1);
+  if (from >= 0 && to >= 0 && to < items.length) {
+    const ids = items.map((one) => one.id);
+    [ids[from], ids[to]] = [ids[to], ids[from]];
+    const before = host.kv.get("order");
+    const rest = Array.isArray(before) ? before.filter((one) => !ids.includes(one)) : [];
+    host.kv.set("order", [...ids, ...rest].slice(0, 300));
+  }
+  return await radioWindow();
+}
+
+// «Попробовать снова»: the station is no longer marked silent.
+export async function clearBroken({ id } = {}) {
+  if (id) host.kv.delete(`broken:${String(id)}`);
+  return await radioWindow();
+}
+
+// Texts for people, in the home's language. noStation, nothing and next are notes for the model: English does for
+// every language but Russian.
 const T = {
   ru: {
     justNow: "только что",
@@ -481,6 +892,8 @@ const T = {
     sayIdle: "Радио сейчас не играет.",
     first: "Это первая станция.",
     last: "Это была последняя станция.",
+    off: "Станция «{title}» выключена, включить её можно в окне «Радио».",
+    popularTask: "Популярные станции",
   },
   en: {
     justNow: "just now",
@@ -496,11 +909,181 @@ const T = {
     sayIdle: "The radio is not playing now.",
     first: "This is the first station.",
     last: "That was the last station.",
+    off: "The station “{title}” is switched off. You can switch it on in the Radio window.",
+    popularTask: "Popular stations",
+  },
+  de: {
+    justNow: "gerade eben",
+    min: "{n} Min.",
+    playing: "Läuft",
+    idleLast: "Gerade läuft nichts. Zuletzt: {last}.",
+    hint: "Sag „spiel Radio“ und einen Sender oder ein Genre.",
+    nowOn: "Ich spiele {title}",
+    sayPlaying: "Es läuft {title}.",
+    sayIdle: "Das Radio läuft gerade nicht.",
+    first: "Das ist der erste Sender.",
+    last: "Das war der letzte Sender.",
+    off: "Der Sender „{title}“ ist ausgeschaltet. Einschalten kannst du ihn im Fenster „Radio“.",
+    popularTask: "Beliebte Sender",
+  },
+  es: {
+    justNow: "ahora mismo",
+    min: "{n} min",
+    playing: "Suena",
+    idleLast: "Ahora no suena nada. La última: {last}.",
+    hint: "Di «pon la radio» y el nombre de una emisora o un género.",
+    nowOn: "Pongo {title}",
+    sayPlaying: "Suena {title}.",
+    sayIdle: "La radio no está sonando.",
+    first: "Esta es la primera emisora.",
+    last: "Esa era la última emisora.",
+    off: "La emisora «{title}» está desactivada. Puedes activarla en la ventana «Radio».",
+    popularTask: "Emisoras populares",
+  },
+  fr: {
+    justNow: "à l’instant",
+    min: "{n} min",
+    playing: "En cours",
+    idleLast: "Rien ne joue. Dernière : {last}.",
+    hint: "Dites « mets la radio » et le nom d’une station ou un genre.",
+    nowOn: "Je mets {title}",
+    sayPlaying: "C’est {title}.",
+    sayIdle: "La radio ne joue pas en ce moment.",
+    first: "C’est la première station.",
+    last: "C’était la dernière station.",
+    off: "La station « {title} » est désactivée. Vous pouvez la réactiver dans la fenêtre « Radio ».",
+    popularTask: "Stations populaires",
+  },
+  pt: {
+    justNow: "agora mesmo",
+    min: "{n} min",
+    playing: "Tocando",
+    idleLast: "Nada tocando agora. A última: {last}.",
+    hint: "Diga “liga o rádio” e o nome de uma estação ou um gênero.",
+    nowOn: "Tocando {title}",
+    sayPlaying: "Está tocando {title}.",
+    sayIdle: "O rádio não está tocando agora.",
+    first: "Esta é a primeira estação.",
+    last: "Essa era a última estação.",
+    off: "A estação “{title}” está desligada. Você pode ligá-la na janela “Rádio”.",
+    popularTask: "Estações populares",
+  },
+  uk: {
+    justNow: "щойно",
+    min: "{n} хв",
+    playing: "Грає",
+    idleLast: "Зараз нічого не грає. Остання: {last}.",
+    hint: "Скажіть «увімкни радіо» і назву станції або жанр.",
+    nowOn: "Вмикаю {title}",
+    sayPlaying: "Грає {title}.",
+    sayIdle: "Радіо зараз не грає.",
+    first: "Це перша станція.",
+    last: "Це була остання станція.",
+    off: "Станцію «{title}» вимкнено, увімкнути її можна у вікні «Радіо».",
+    popularTask: "Популярні станції",
+  },
+  tr: {
+    justNow: "az önce",
+    min: "{n} dk",
+    playing: "Çalıyor",
+    idleLast: "Şu an bir şey çalmıyor. Son çalan: {last}.",
+    hint: "“Radyo aç” deyin ve bir istasyon adı ya da tür söyleyin.",
+    nowOn: "{title} açılıyor",
+    sayPlaying: "{title} çalıyor.",
+    sayIdle: "Radyo şu an çalmıyor.",
+    first: "Bu ilk istasyon.",
+    last: "Bu son istasyondu.",
+    off: "“{title}” istasyonu kapalı. Onu “Radyo” penceresinden açabilirsiniz.",
+    popularTask: "Popüler istasyonlar",
+  },
+  bn: {
+    justNow: "এইমাত্র",
+    min: "{n} মিনিট",
+    playing: "চলছে",
+    idleLast: "এখন কিছু চলছে না। শেষে চলেছিল: {last}।",
+    hint: "বলুন “রেডিও চালাও”, সঙ্গে স্টেশনের নাম বা গানের ধরন।",
+    nowOn: "{title} চালাচ্ছি",
+    sayPlaying: "{title} চলছে।",
+    sayIdle: "রেডিও এখন চলছে না।",
+    first: "এটাই প্রথম স্টেশন।",
+    last: "ওটাই ছিল শেষ স্টেশন।",
+    off: "“{title}” স্টেশনটি বন্ধ করা আছে। “রেডিও” উইন্ডো থেকে এটি চালু করা যায়।",
+    popularTask: "জনপ্রিয় স্টেশন",
+  },
+  hi: {
+    justNow: "अभी-अभी",
+    min: "{n} मिनट",
+    playing: "चल रहा है",
+    idleLast: "अभी कुछ नहीं चल रहा। आख़िरी: {last}।",
+    hint: "कहिए “रेडियो चलाओ” और स्टेशन का नाम या संगीत का प्रकार।",
+    nowOn: "{title} चला रहा हूँ",
+    sayPlaying: "{title} चल रहा है।",
+    sayIdle: "रेडियो अभी नहीं चल रहा।",
+    first: "यह पहला स्टेशन है।",
+    last: "वह आख़िरी स्टेशन था।",
+    off: "स्टेशन “{title}” बंद है। इसे “रेडियो” विंडो में चालू किया जा सकता है।",
+    popularTask: "लोकप्रिय स्टेशन",
+  },
+  id: {
+    justNow: "baru saja",
+    min: "{n} mnt",
+    playing: "Diputar",
+    idleLast: "Tidak ada yang diputar. Terakhir: {last}.",
+    hint: "Ucapkan “putar radio” lalu nama stasiun atau genre.",
+    nowOn: "Memutar {title}",
+    sayPlaying: "Sedang diputar {title}.",
+    sayIdle: "Radio sedang tidak diputar.",
+    first: "Ini stasiun pertama.",
+    last: "Itu stasiun terakhir.",
+    off: "Stasiun “{title}” dimatikan. Kamu bisa menyalakannya di jendela “Radio”.",
+    popularTask: "Stasiun populer",
+  },
+  tl: {
+    justNow: "ngayon lang",
+    min: "{n} min",
+    playing: "Tumutugtog",
+    idleLast: "Walang tumutugtog ngayon. Huli: {last}.",
+    hint: "Sabihin ang “buksan ang radyo” at ang pangalan ng istasyon o genre.",
+    nowOn: "Pinapatugtog ang {title}",
+    sayPlaying: "Tumutugtog ang {title}.",
+    sayIdle: "Hindi tumutugtog ang radyo ngayon.",
+    first: "Ito ang unang istasyon.",
+    last: "Iyon na ang huling istasyon.",
+    off: "Naka-off ang istasyong “{title}”. Maaari mo itong i-on sa window na “Radyo”.",
+    popularTask: "Mga sikat na istasyon",
+  },
+  ur: {
+    justNow: "ابھی ابھی",
+    min: "{n} منٹ",
+    playing: "چل رہا ہے",
+    idleLast: "ابھی کچھ نہیں چل رہا۔ آخری: {last}۔",
+    hint: "کہیں “ریڈیو چلاؤ” اور اسٹیشن کا نام یا موسیقی کی قسم۔",
+    nowOn: "{title} چلا رہا ہوں",
+    sayPlaying: "{title} چل رہا ہے۔",
+    sayIdle: "ریڈیو ابھی نہیں چل رہا۔",
+    first: "یہ پہلا اسٹیشن ہے۔",
+    last: "وہ آخری اسٹیشن تھا۔",
+    off: "اسٹیشن “{title}” بند ہے۔ اسے “ریڈیو” ونڈو میں آن کیا جا سکتا ہے۔",
+    popularTask: "مقبول اسٹیشن",
+  },
+  vi: {
+    justNow: "vừa xong",
+    min: "{n} phút",
+    playing: "Đang phát",
+    idleLast: "Hiện không phát gì. Gần nhất: {last}.",
+    hint: "Hãy nói “mở radio” và tên đài hoặc thể loại.",
+    nowOn: "Đang mở {title}",
+    sayPlaying: "Đang phát {title}.",
+    sayIdle: "Radio hiện không phát.",
+    first: "Đây là đài đầu tiên.",
+    last: "Đó là đài cuối cùng.",
+    off: "Đài “{title}” đang tắt. Bạn có thể bật lại trong cửa sổ “Radio”.",
+    popularTask: "Đài phổ biến",
   },
 };
 
-// Карточка на столе пульта (docs/plugins/cards.md): что играет и свои станции; молчавшие на колонке помечены. Пульт
-// перечитывает её раз в минуту — «играет 12 мин» идёт само.
+// Карточка на столе пульта (docs/plugins/cards.md): что играет и станции; молчавшие на колонке помечены. Пульт
+// перечитывает её раз в минуту — «играет 12 мин» идёт само. Only reads: choices are made in the app's window.
 export function radioCard() {
   const data = panelStations({});
   const now = data.now && !(data.now.until && Date.now() > data.now.until) ? data.now : null;

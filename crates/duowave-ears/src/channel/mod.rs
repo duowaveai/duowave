@@ -851,6 +851,10 @@ impl Actor {
     // ── what is seen ──────────────────────────────────────────────────────────────────────────────────────────────
 
     fn set(&mut self, state: State) {
+        // The computer's own music goes quieter while it listens, thinks and speaks, back once the talk is quiet.
+        if let Some(here) = crate::skills::media::here::installed() {
+            here.duck(state != State::Quiet);
+        }
         self.state = state;
         self.follow_capture();
         self.show(None);
@@ -1233,8 +1237,9 @@ impl Actor {
             },
             to,
             place: Place { device: DEVICE.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
-            // The computer's own hands: the timers the gateway keeps and this channel rings.
-            hands: door::hands::groups(&crate::ear::hands::computer(true)),
+            // The computer's own hands: the timers the gateway keeps and this channel rings; its own player's keys
+            // and volume while it holds something.
+            hands: door::hands::groups(&crate::ear::hands::computer(true, crate::skills::media::here::hands_now())),
             opened,
             // The chat: the one the panel has open, which the chat reads when the phrase ends (src/talk/chat.rs).
             context: Context { answer_to: ear.answer_to, after: ear.after, over: ear.over, fresh: false, thread: None },
@@ -1355,8 +1360,18 @@ impl Actor {
                 turn.ended = Some(outcome);
                 self.maybe_after_turn();
             }
+            // The computer's own player: a skill's play, pause, «дальше», «громче» for this computer.
+            What::Hands { call, device, args, .. } => {
+                if let Some(done) = crate::skills::media::here::hand(&device, &args) {
+                    let (ok, error) = match done {
+                        Ok(()) => (true, None),
+                        Err(error) => (false, Some(error)),
+                    };
+                    self.deps.thinking.tell(door::News::new(door::Told::HandsDone { call, ok, note: None, error }));
+                }
+            }
             // A skill going on is the station's (its rules read it); the computer's talk keeps its own window.
-            What::Wait { .. } | What::Hands { .. } | What::Handoff { .. } | What::Follow { .. } | What::Unknown => {}
+            What::Wait { .. } | What::Handoff { .. } | What::Follow { .. } | What::Unknown => {}
         }
     }
 

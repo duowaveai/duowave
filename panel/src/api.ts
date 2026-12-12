@@ -4052,6 +4052,33 @@ export interface ScreenView {
 
 export type ScreenAction = 'keep' | 'temporary' | 'close' | 'pause' | 'resume' | 'ended';
 
+/** What the computer's own player plays (crates/duowave-brain/src/skills/media/here.rs): radio, music, tales. */
+export interface HerePlayerItem {
+    playId: string;
+    url: string;
+    /** HLS or MP3 (any file or stream an <audio> takes itself). */
+    format: string;
+    title: string;
+    subtitle?: string;
+    imageUrl?: string;
+    kind: string;
+    offsetMs: number;
+}
+
+export interface HerePlayerView {
+    available: boolean;
+    item: HerePlayerItem | null;
+    paused: boolean;
+    /** 0–10. */
+    volume: number;
+    muted: boolean;
+    /** The computer listens or speaks: the music goes quieter. */
+    ducked: boolean;
+}
+
+/** The player page's word of what it plays; relay: it cannot play the stream itself, the gateway's way is asked. */
+export type HerePlayerWord = 'started' | 'finished' | 'failed' | 'relay';
+
 export interface FoldersView {
     home?: string;
     visible: boolean;
@@ -6904,6 +6931,9 @@ export const api = {
     // Окна на экране компьютера (gateway/src/screen): страница окна читает своё и шлёт свои нажатия.
     screen: () => get<ScreenView>('/api/v1/screen'),
     screenAct: (id: string, action: ScreenAction) => post<{ windows: ScreenWindow[] }>(`/api/v1/screen/${encodeURIComponent(id)}`, { action }),
+    // The computer's own player (skills/media/here.rs): its page reads what to play and tells what happened.
+    herePlayer: () => get<HerePlayerView>('/api/v1/player/here'),
+    herePlayerWord: (playId: string, event: HerePlayerWord) => post<HerePlayerView>('/api/v1/player/here', { playId, event }),
     /** Письмо от лица своего приложения (кнопка карточки, окошко): за того, кто вошёл, не больше. */
     busCall: <T = unknown>(from: string, to: string, handle: string, input: unknown = {}) =>
         post<{ result: T }>('/api/v1/bus/call', { from, to, handle, input }).then((answer) => answer.result),

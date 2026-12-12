@@ -164,6 +164,11 @@ events! {
     ScreenChanged = "screen.changed" {
         what: String,
     }
+    /// The computer's own player changed (skills/media/here.rs): a play, a pause, the volume; `what` names it. Its page
+    /// reads it again; the DuoWave app follows it in-process.
+    HerePlayerChanged = "player.here" {
+        what: String,
+    }
     /// A draft of the workshop changed by its agent or by voice (src/plugins/workshop): the panel reads it again. The
     /// change: `agent` (a step of the agent), `voice.*`, and the draft's card (docs/plans/voice-creation.md) — `made`,
     /// `ready`, `failed`, `stopped`, `parked`, `installed`, `deleted`; `open:fitting` and `open:consent` when a station

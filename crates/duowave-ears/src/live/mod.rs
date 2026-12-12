@@ -63,6 +63,8 @@ pub const RELAYED: &[&str] = &[
     "folders.changed",
     // The windows of the computer's screen (src/screen): their pages read the list again.
     "screen.changed",
+    // The computer's own player (skills/media/here.rs): its page reads what should sound again.
+    "player.here",
     "plugins.resources",
     "workshop.changed",
     // An app's long task moved (src/tasks): its window and the panel read its tasks again.

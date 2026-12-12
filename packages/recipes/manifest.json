@@ -2,16 +2,83 @@
   "schema": 1,
   "kind": "recipes",
   "id": "p-bbf7a007b6cb",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "title": "Рецепты",
   "description": "Принципы вида, рецепты и примеры виджетов, столов и приложений. Их читает каждый, кто строит в «Мастерской».",
   "api": "^2",
-  "runs": ["pc", "station", "stationServer"],
-  "languages": ["ru", "en"],
+  "runs": [
+    "pc",
+    "station",
+    "stationServer"
+  ],
+  "languages": [
+    "ru",
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
+  ],
   "locales": {
     "en": {
       "title": "Recipes",
       "description": "Design principles, recipes and examples of widgets, desks and apps. Everyone who builds in the Workshop reads them."
+    },
+    "de": {
+      "title": "Rezepte",
+      "description": "Gestaltungsprinzipien, Rezepte und Beispiele für Widgets, Tische und Apps. Jeder, der in der Werkstatt baut, liest sie."
+    },
+    "es": {
+      "title": "Recetas",
+      "description": "Principios de diseño, recetas y ejemplos de widgets, escritorios y apps. Los lee todo el que construye en el Taller."
+    },
+    "fr": {
+      "title": "Recettes",
+      "description": "Principes de design, recettes et exemples de widgets, de bureaux et d’applications. Tous ceux qui construisent dans l’Atelier les lisent."
+    },
+    "pt": {
+      "title": "Receitas",
+      "description": "Princípios de design, receitas e exemplos de widgets, mesas e apps. Todos que constroem na Oficina os leem."
+    },
+    "uk": {
+      "title": "Рецепти",
+      "description": "Принципи вигляду, рецепти та приклади віджетів, столів і застосунків. Їх читає кожен, хто будує в «Майстерні»."
+    },
+    "tr": {
+      "title": "Tarifler",
+      "description": "Tasarım ilkeleri, tarifler ve widget, masa ve uygulama örnekleri. Atölye’de bir şey yapan herkes bunları okur."
+    },
+    "bn": {
+      "title": "রেসিপি",
+      "description": "ডিজাইনের নীতি, রেসিপি আর উইজেট, ডেস্ক ও অ্যাপের উদাহরণ। ওয়ার্কশপে যে কিছু বানায়, সে-ই এগুলো পড়ে।"
+    },
+    "hi": {
+      "title": "रेसिपी",
+      "description": "डिज़ाइन के सिद्धांत, रेसिपी और विजेट, डेस्क और ऐप के उदाहरण। वर्कशॉप में कुछ भी बनाने वाला इन्हें पढ़ता है।"
+    },
+    "id": {
+      "title": "Resep",
+      "description": "Prinsip desain, resep, dan contoh widget, meja, dan aplikasi. Dibaca oleh siapa pun yang membuat sesuatu di Bengkel."
+    },
+    "tl": {
+      "title": "Mga recipe",
+      "description": "Mga prinsipyo ng disenyo, mga recipe at mga halimbawa ng widget, desk at app. Binabasa ito ng sinumang gumagawa sa Workshop."
+    },
+    "ur": {
+      "title": "ترکیبیں",
+      "description": "ڈیزائن کے اصول، ترکیبیں اور ویجیٹس، ڈیسک اور ایپس کی مثالیں۔ ورکشاپ میں کچھ بھی بنانے والا انہیں پڑھتا ہے۔"
+    },
+    "vi": {
+      "title": "Công thức",
+      "description": "Nguyên tắc thiết kế, công thức và ví dụ về widget, bàn làm việc và ứng dụng. Ai xây dựng trong Xưởng cũng đọc chúng."
     }
   }
 }

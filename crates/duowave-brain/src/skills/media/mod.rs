@@ -4,6 +4,7 @@
 pub mod app_playback;
 pub mod duration;
 pub mod favorites;
+pub mod here;
 pub mod media_skills;
 pub mod media_types;
 pub mod playback;

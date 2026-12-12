@@ -152,6 +152,8 @@ pub struct MediaPlayer {
     plays: AtomicU64,
     /// Per device: the request going on it last and where its station fetches our /media.
     requests: Mutex<HashMap<String, (String, Option<String>)>>,
+    /// Per device: where it fetches our /media when no request said it (the computer: the gateway on localhost).
+    bases: Mutex<HashMap<String, String>>,
     started: OnceLock<StartHook>,
     replaced: OnceLock<ReplaceHook>,
 }
@@ -169,7 +171,13 @@ impl MediaPlayer {
 
     /// Where a device's station fetches our /media, as its last request said.
     pub fn media_base(&self, device: &str) -> Option<String> {
-        self.requests.lock().unwrap().get(device).and_then(|(_, base)| base.clone())
+        let said = self.requests.lock().unwrap().get(device).and_then(|(_, base)| base.clone());
+        said.or_else(|| self.bases.lock().unwrap().get(device).cloned())
+    }
+
+    /// Where a device fetches our /media when its requests do not say it: the computer's player, on localhost.
+    pub fn set_media_base(&self, device: &str, base: &str) {
+        self.bases.lock().unwrap().insert(device.to_string(), base.to_string());
     }
 
     /// Who is told of every item started (the playback watch); once.

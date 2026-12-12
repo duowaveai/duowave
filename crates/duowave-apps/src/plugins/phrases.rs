@@ -84,7 +84,9 @@ impl Phrase {
         if !words.is_empty() {
             parts.push(Part::Words(words));
         }
-        if !matches!(parts.first(), Some(Part::Words(_))) {
+        // A phrase needs words to be told apart: they lead in most languages («включи {station}»), while a language
+        // that puts the verb last (tr, hi, bn, ur: «{game} oynayalım») leads with the slot and ends with words.
+        if !parts.iter().any(|part| matches!(part, Part::Words(_))) {
             return Err(crate::tr!("фраза «{template}» должна начинаться со слова", template = template));
         }
         let slots: Vec<String> = parts
@@ -159,6 +161,9 @@ mod tests {
             Some(json!({"number": "25", "stop": "речного вокзала"}))
         );
         assert_eq!(route.slots(), ["number", "stop"]);
+        let last = Phrase::parse("{game} oynayalım").unwrap();
+        assert_eq!(heard(&last, "Satranç oynayalım"), Some(json!({"game": "satranç"})));
+        assert_eq!(heard(&last, "oynayalım"), None, "a slot needs words");
         let plain = Phrase::parse("какие радиостанции есть").unwrap();
         assert_eq!(heard(&plain, "Какие радиостанции есть?"), Some(json!({})));
     }

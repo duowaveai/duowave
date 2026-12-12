@@ -91,7 +91,7 @@ impl crate::door::Devices for HomeDevices {
                 kind: Kind::Computer,
                 screen: true,
                 speaker: crate::ear::port::port().is_some(),
-                hands: crate::ear::hands::computer(self.timers.rings()),
+                hands: crate::ear::hands::computer(self.timers.rings(), crate::skills::media::here::hands_now()),
                 busy: false,
             });
         }

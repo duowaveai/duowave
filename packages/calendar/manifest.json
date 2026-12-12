@@ -2,7 +2,7 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-8c4a0cef4bae",
-  "version": "2.1.3",
+  "version": "2.2.0",
   "title": "Календарь",
   "description": "Ваш календарь голосом и виджетом на столе пульта: что сегодня, завтра и на неделе. Календарь — по ссылке iCal (.ics), её дают Google, Яндекс и iCloud; без входа в аккаунт, только чтение. Ссылка — в настройках приложения. Время — по поясу календаря, «сегодня» голосом — по поясу колонки.",
   "api": "^2",
@@ -33,7 +33,19 @@
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
@@ -60,7 +72,423 @@
           "what are my plans for today",
           "what are my plans for tomorrow",
           "what's on today",
-          "what's on tomorrow"
+          "what's on tomorrow",
+          "what do i have the day after tomorrow"
+        ]
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Calendar events",
+          "input": {
+            "days": "Days ahead",
+            "timezone": "Time zone"
+          }
+        }
+      }
+    },
+    "de": {
+      "title": "Kalender",
+      "description": "Dein Kalender per Sprache und als Widget auf dem Desk im Panel: was heute, morgen und diese Woche ansteht. Der Kalender kommt über einen iCal-Link (.ics), den Google, Yandex und iCloud anbieten; ohne Anmeldung, nur lesend. Der Link gehört in die App-Einstellungen. Zeiten folgen der Zeitzone des Kalenders, „heute“ per Sprache der des Lautsprechers.",
+      "settings": {
+        "ics": {
+          "title": "Kalender-Link (iCal, .ics)",
+          "description": "Google: Kalendereinstellungen → „Privatadresse im iCal-Format“. Yandex: Kalender → „Export“ → ICS-Link. iCloud: „Teilen“ → „Öffentlicher Kalender“ (webcal:// geht auch)."
+        }
+      },
+      "cards": {
+        "events": "Kalender"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Kalendertermine",
+          "input": {
+            "days": "Tage im Voraus",
+            "timezone": "Zeitzone"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "was habe ich heute",
+          "was habe ich morgen",
+          "was steht diese woche an",
+          "was steht im kalender",
+          "was steht heute im kalender",
+          "was steht morgen im kalender",
+          "was sind meine termine heute",
+          "was habe ich übermorgen"
+        ]
+      }
+    },
+    "es": {
+      "title": "Calendario",
+      "description": "Tu calendario por voz y como widget en el escritorio del panel: lo que hay hoy, mañana y esta semana. El calendario llega por un enlace iCal (.ics) que dan Google, Yandex e iCloud; sin iniciar sesión, solo lectura. El enlace va en los ajustes de la app. Las horas siguen la zona horaria del calendario; «hoy» por voz, la del altavoz.",
+      "settings": {
+        "ics": {
+          "title": "Enlace del calendario (iCal, .ics)",
+          "description": "Google: ajustes del calendario → «Dirección secreta en formato iCal». Yandex: calendario → «Exportar» → enlace ICS. iCloud: «Compartir» → «Calendario público» (webcal:// sirve)."
+        }
+      },
+      "cards": {
+        "events": "Calendario"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Eventos del calendario",
+          "input": {
+            "days": "Días por delante",
+            "timezone": "Zona horaria"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "qué tengo hoy",
+          "qué tengo mañana",
+          "qué tengo esta semana",
+          "qué hay en mi calendario",
+          "qué hay en mi calendario hoy",
+          "qué hay en mi calendario mañana",
+          "cuáles son mis planes para hoy",
+          "qué tengo pasado mañana"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Calendrier",
+      "description": "Votre calendrier à la voix et en widget sur le bureau du panneau : ce qui est prévu aujourd’hui, demain et cette semaine. Le calendrier vient d’un lien iCal (.ics) fourni par Google, Yandex et iCloud ; sans connexion au compte, en lecture seule. Le lien se met dans les réglages de l’appli. Les heures suivent le fuseau du calendrier, « aujourd’hui » à la voix celui de l’enceinte.",
+      "settings": {
+        "ics": {
+          "title": "Lien du calendrier (iCal, .ics)",
+          "description": "Google : paramètres de l’agenda → « Adresse secrète au format iCal ». Yandex : calendrier → « Exporter » → lien ICS. iCloud : « Partager » → « Calendrier public » (webcal:// convient)."
+        }
+      },
+      "cards": {
+        "events": "Calendrier"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Événements du calendrier",
+          "input": {
+            "days": "Jours à venir",
+            "timezone": "Fuseau horaire"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "qu'est-ce que j'ai aujourd'hui",
+          "qu'est-ce que j'ai demain",
+          "qu'est-ce que j'ai cette semaine",
+          "qu'y a-t-il dans mon agenda",
+          "qu'y a-t-il dans mon agenda aujourd'hui",
+          "qu'y a-t-il dans mon agenda demain",
+          "quel est mon programme aujourd'hui",
+          "qu'est-ce que j'ai après-demain"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Calendário",
+      "description": "Seu calendário por voz e como widget na mesa do painel: o que tem hoje, amanhã e nesta semana. O calendário vem de um link iCal (.ics), que Google, Yandex e iCloud fornecem; sem entrar na conta, só leitura. O link vai nas configurações do app. Os horários seguem o fuso do calendário, e o «hoje» por voz, o do alto-falante.",
+      "settings": {
+        "ics": {
+          "title": "Link do calendário (iCal, .ics)",
+          "description": "Google: configurações da agenda → «Endereço secreto no formato iCal». Yandex: calendário → «Exportar» → link ICS. iCloud: «Compartilhar» → «Calendário público» (webcal:// serve)."
+        }
+      },
+      "cards": {
+        "events": "Calendário"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Eventos do calendário",
+          "input": {
+            "days": "Dias à frente",
+            "timezone": "Fuso horário"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "o que eu tenho hoje",
+          "o que eu tenho amanhã",
+          "o que eu tenho esta semana",
+          "o que tem no meu calendário",
+          "o que tem no meu calendário hoje",
+          "o que tem no meu calendário amanhã",
+          "quais são meus planos para hoje",
+          "o que eu tenho depois de amanhã"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Календар",
+      "description": "Ваш календар голосом і віджетом на столі пульта: що сьогодні, завтра і цього тижня. Календар береться за посиланням iCal (.ics), його дають Google, Яндекс та iCloud; без входу в акаунт, лише читання. Посилання вказують у налаштуваннях застосунку. Час іде за поясом календаря, «сьогодні» голосом за поясом колонки.",
+      "settings": {
+        "ics": {
+          "title": "Посилання на календар (iCal, .ics)",
+          "description": "Google: налаштування календаря → «Секретна адреса у форматі iCal». Яндекс: календар → «Експорт» → посилання ICS. iCloud: «Поділитися» → «Відкритий календар» (webcal:// підійде)."
+        }
+      },
+      "cards": {
+        "events": "Календар"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Події календаря",
+          "input": {
+            "days": "Днів наперед",
+            "timezone": "Часовий пояс"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "що в мене сьогодні",
+          "що в мене завтра",
+          "що в мене цього тижня",
+          "що в календарі",
+          "що сьогодні в календарі",
+          "що завтра в календарі",
+          "які плани на сьогодні",
+          "що в мене післязавтра"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Takvim",
+      "description": "Takviminiz sesle ve panel masasında bir widget olarak: bugün, yarın ve bu hafta ne var. Takvim, Google, Yandex ve iCloud'un verdiği bir iCal (.ics) bağlantısından gelir; hesaba giriş yok, yalnızca okuma. Bağlantı uygulama ayarlarına girilir. Saatler takvimin saat dilimine, sesle «bugün» hoparlörünkine göredir.",
+      "settings": {
+        "ics": {
+          "title": "Takvim bağlantısı (iCal, .ics)",
+          "description": "Google: takvim ayarları → «iCal biçiminde gizli adres». Yandex: takvim → «Dışa aktar» → ICS bağlantısı. iCloud: «Paylaş» → «Herkese açık takvim» (webcal:// da olur)."
+        }
+      },
+      "cards": {
+        "events": "Takvim"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Takvim etkinlikleri",
+          "input": {
+            "days": "İleriye kaç gün",
+            "timezone": "Saat dilimi"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "bugün ne var",
+          "yarın ne var",
+          "bu hafta ne var",
+          "takvimimde ne var",
+          "bugün takvimimde ne var",
+          "yarın takvimimde ne var",
+          "bugün planlarım neler",
+          "öbür gün ne var"
+        ]
+      }
+    },
+    "bn": {
+      "title": "ক্যালেন্ডার",
+      "description": "আপনার ক্যালেন্ডার কণ্ঠে আর প্যানেলের ডেস্কে উইজেট হিসেবে: আজ, আগামীকাল আর এই সপ্তাহে কী আছে। ক্যালেন্ডার আসে একটি iCal (.ics) লিংক থেকে, যা Google, Yandex আর iCloud দেয়; অ্যাকাউন্টে লগইন ছাড়া, শুধু পড়া। লিংকটি অ্যাপের সেটিংসে দিন। সময় চলে ক্যালেন্ডারের সময় অঞ্চলে, কণ্ঠে «আজ» স্পিকারের অঞ্চলে।",
+      "settings": {
+        "ics": {
+          "title": "ক্যালেন্ডারের লিংক (iCal, .ics)",
+          "description": "Google: ক্যালেন্ডার সেটিংস → «iCal ফরম্যাটে গোপন ঠিকানা»। Yandex: ক্যালেন্ডার → «এক্সপোর্ট» → ICS লিংক। iCloud: «শেয়ার» → «পাবলিক ক্যালেন্ডার» (webcal:// চলবে)।"
+        }
+      },
+      "cards": {
+        "events": "ক্যালেন্ডার"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "ক্যালেন্ডারের ইভেন্ট",
+          "input": {
+            "days": "সামনের কত দিন",
+            "timezone": "সময় অঞ্চল"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "আজ আমার কী আছে",
+          "আগামীকাল আমার কী আছে",
+          "এই সপ্তাহে আমার কী আছে",
+          "আমার ক্যালেন্ডারে কী আছে",
+          "আজ ক্যালেন্ডারে কী আছে",
+          "আগামীকাল ক্যালেন্ডারে কী আছে",
+          "আজকের পরিকল্পনা কী"
+        ]
+      }
+    },
+    "hi": {
+      "title": "कैलेंडर",
+      "description": "आपका कैलेंडर आवाज़ से और पैनल की डेस्क पर विजेट के रूप में: आज, कल और इस हफ़्ते क्या है। कैलेंडर एक iCal (.ics) लिंक से आता है, जो Google, Yandex और iCloud देते हैं; खाते में लॉग इन नहीं, सिर्फ़ पढ़ना। लिंक ऐप की सेटिंग में डालें। समय कैलेंडर के समय क्षेत्र से चलता है, आवाज़ में «आज» स्पीकर के क्षेत्र से।",
+      "settings": {
+        "ics": {
+          "title": "कैलेंडर लिंक (iCal, .ics)",
+          "description": "Google: कैलेंडर सेटिंग → «iCal फ़ॉर्मैट में गुप्त पता»। Yandex: कैलेंडर → «एक्सपोर्ट» → ICS लिंक। iCloud: «शेयर करें» → «सार्वजनिक कैलेंडर» (webcal:// चलेगा)।"
+        }
+      },
+      "cards": {
+        "events": "कैलेंडर"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "कैलेंडर इवेंट",
+          "input": {
+            "days": "आगे कितने दिन",
+            "timezone": "समय क्षेत्र"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "आज मेरा क्या है",
+          "कल मेरा क्या है",
+          "इस हफ़्ते मेरा क्या है",
+          "मेरे कैलेंडर में क्या है",
+          "आज कैलेंडर में क्या है",
+          "कल कैलेंडर में क्या है",
+          "आज के प्लान क्या हैं",
+          "परसों मेरा क्या है"
+        ]
+      }
+    },
+    "id": {
+      "title": "Kalender",
+      "description": "Kalendermu lewat suara dan sebagai widget di meja panel: apa saja hari ini, besok, dan minggu ini. Kalender diambil dari tautan iCal (.ics) yang disediakan Google, Yandex, dan iCloud; tanpa masuk akun, hanya baca. Tautannya diisi di pengaturan aplikasi. Waktu mengikuti zona waktu kalender, «hari ini» lewat suara mengikuti zona speaker.",
+      "settings": {
+        "ics": {
+          "title": "Tautan kalender (iCal, .ics)",
+          "description": "Google: setelan kalender → «Alamat rahasia dalam format iCal». Yandex: kalender → «Ekspor» → tautan ICS. iCloud: «Bagikan» → «Kalender publik» (webcal:// juga bisa)."
+        }
+      },
+      "cards": {
+        "events": "Kalender"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Acara kalender",
+          "input": {
+            "days": "Berapa hari ke depan",
+            "timezone": "Zona waktu"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "ada apa hari ini",
+          "ada apa besok",
+          "ada apa minggu ini",
+          "apa isi kalenderku",
+          "apa di kalenderku hari ini",
+          "apa di kalenderku besok",
+          "apa rencanaku hari ini",
+          "ada apa lusa"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Kalendaryo",
+      "description": "Ang kalendaryo mo sa boses at bilang widget sa desk ng panel: ano ang meron ngayon, bukas at ngayong linggo. Galing ang kalendaryo sa isang iCal (.ics) link na ibinibigay ng Google, Yandex at iCloud; walang pag-sign in, pagbasa lang. Ilagay ang link sa settings ng app. Sumusunod ang oras sa time zone ng kalendaryo, at ang «ngayon» sa boses sa time zone ng speaker.",
+      "settings": {
+        "ics": {
+          "title": "Link ng kalendaryo (iCal, .ics)",
+          "description": "Google: settings ng kalendaryo → «Secret address in iCal format». Yandex: kalendaryo → «Export» → ICS link. iCloud: «Share» → «Public Calendar» (puwede ang webcal://)."
+        }
+      },
+      "cards": {
+        "events": "Kalendaryo"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Mga event sa kalendaryo",
+          "input": {
+            "days": "Ilang araw pa",
+            "timezone": "Time zone"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "ano ang meron ako ngayon",
+          "ano ang meron ako bukas",
+          "ano ang meron ako ngayong linggo",
+          "ano ang nasa kalendaryo ko",
+          "ano ang nasa kalendaryo ko ngayon",
+          "ano ang nasa kalendaryo ko bukas",
+          "ano ang mga plano ko ngayon"
+        ]
+      }
+    },
+    "ur": {
+      "title": "کیلنڈر",
+      "description": "آپ کا کیلنڈر آواز سے اور پینل کی ڈیسک پر ویجیٹ کی صورت میں: آج، کل اور اس ہفتے کیا ہے۔ کیلنڈر ایک iCal (.ics) لنک سے آتا ہے جو Google، Yandex اور iCloud دیتے ہیں؛ اکاؤنٹ میں لاگ ان نہیں، صرف پڑھنا۔ لنک ایپ کی سیٹنگز میں ڈالیں۔ وقت کیلنڈر کے ٹائم زون سے، اور آواز میں «آج» اسپیکر کے زون سے۔",
+      "settings": {
+        "ics": {
+          "title": "کیلنڈر لنک (iCal, .ics)",
+          "description": "Google: کیلنڈر سیٹنگز → «iCal فارمیٹ میں خفیہ پتہ»۔ Yandex: کیلنڈر → «ایکسپورٹ» → ICS لنک۔ iCloud: «شیئر» → «پبلک کیلنڈر» (webcal:// چلے گا)۔"
+        }
+      },
+      "cards": {
+        "events": "کیلنڈر"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "کیلنڈر کے ایونٹس",
+          "input": {
+            "days": "آگے کتنے دن",
+            "timezone": "ٹائم زون"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "آج میرا کیا ہے",
+          "کل میرا کیا ہے",
+          "اس ہفتے میرا کیا ہے",
+          "میرے کیلنڈر میں کیا ہے",
+          "آج کیلنڈر میں کیا ہے",
+          "کل کیلنڈر میں کیا ہے",
+          "آج کے پلان کیا ہیں",
+          "پرسوں میرا کیا ہے"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Lịch",
+      "description": "Lịch của bạn bằng giọng nói và dưới dạng tiện ích trên bàn làm việc của bảng điều khiển: hôm nay, ngày mai và tuần này có gì. Lịch lấy từ liên kết iCal (.ics) mà Google, Yandex và iCloud cung cấp; không cần đăng nhập, chỉ đọc. Liên kết nhập trong cài đặt của ứng dụng. Giờ theo múi giờ của lịch, còn «hôm nay» bằng giọng nói theo múi giờ của loa.",
+      "settings": {
+        "ics": {
+          "title": "Liên kết lịch (iCal, .ics)",
+          "description": "Google: cài đặt lịch → «Địa chỉ bí mật ở định dạng iCal». Yandex: lịch → «Xuất» → liên kết ICS. iCloud: «Chia sẻ» → «Lịch công khai» (webcal:// cũng được)."
+        }
+      },
+      "cards": {
+        "events": "Lịch"
+      },
+      "tools": {
+        "calendar_events": {
+          "title": "Sự kiện trong lịch",
+          "input": {
+            "days": "Số ngày tới",
+            "timezone": "Múi giờ"
+          }
+        }
+      },
+      "intents": {
+        "agendaSay": [
+          "hôm nay tôi có gì",
+          "ngày mai tôi có gì",
+          "tuần này tôi có gì",
+          "lịch của tôi có gì",
+          "hôm nay lịch có gì",
+          "ngày mai lịch có gì",
+          "kế hoạch hôm nay của tôi là gì",
+          "ngày kia tôi có gì"
         ]
       }
     }
@@ -78,7 +506,8 @@
           "что в календаре",
           "какие дела сегодня",
           "какие дела на завтра",
-          "что у меня на неделе"
+          "что у меня на неделе",
+          "что у меня послезавтра"
         ],
         "handler": "agendaSay"
       }

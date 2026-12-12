@@ -2,9 +2,9 @@
   "schema": 1,
   "kind": "plugin",
   "id": "p-d530e4cef817",
-  "version": "2.0.4",
+  "version": "2.1.0",
   "title": "Новости",
-  "description": "Заголовки новостей голосом: главное или по теме. Ленты выбирают в «Настройки» → «Подключения» → «Новости». Если ленты не выбраны, новости берутся из своего каталога лент. Это встроенное приложение. Если оно выключено или не ответило, новости читает встроенный навык DuoWave.",
+  "description": "Заголовки новостей голосом: главное или по теме. Ленты выбирают в «Настройки» → «Подключения» → «Новости». Если ленты не выбраны, новости берутся из своего каталога лент на языке дома. Испанский и португальский каталоги выбираются по стране дома. Это встроенное приложение. Если оно выключено или не ответило, новости читает встроенный навык DuoWave.",
   "api": "^2",
   "runs": [
     "pc",
@@ -17,59 +17,190 @@
   },
   "permissions": [
     "net:3dnews.ru",
+    "net:agenciabrasil.ebc.com.br",
+    "net:bandera.inquirer.net",
+    "net:business.inquirer.net",
+    "net:cnnportugal.iol.pt",
+    "net:dantri.com.vn",
+    "net:data.gmanetwork.com",
+    "net:dev.ua",
     "net:dtf.ru",
+    "net:dwh.lequipe.fr",
+    "net:e00-elmundo.uecdn.es",
+    "net:eco.sapo.pt",
     "net:elementy.ru",
+    "net:entertainment.inquirer.net",
     "net:feeds.arstechnica.com",
     "net:feeds.bbci.co.uk",
+    "net:feeds.elpais.com",
+    "net:feeds.feedburner.com",
     "net:feeds.npr.org",
     "net:feeds.skynews.com",
+    "net:finance.detik.com",
+    "net:g1.globo.com",
+    "net:ge.globo.com",
+    "net:geocoding-api.open-meteo.com",
+    "net:globalnation.inquirer.net",
     "net:habr.com",
     "net:hightech.plus",
-    "net:indicator.ru",
+    "net:hipertextual.com",
+    "net:inet.detik.com",
+    "net:jang.com.pk",
     "net:lenta.ru",
     "net:naked-science.ru",
+    "net:news.detik.com",
+    "net:news.liga.net",
+    "net:newsfeed.kicker.de",
+    "net:newsfeed.zeit.de",
     "net:nplus1.ru",
+    "net:nv.ua",
+    "net:observador.pt",
+    "net:olhardigital.com.br",
+    "net:remate.ph",
+    "net:revistapesquisa.fapesp.br",
     "net:rg.ru",
     "net:ria.ru",
     "net:rss.dw.com",
     "net:rss.nytimes.com",
     "net:rss.stopgame.ru",
+    "net:rss.sueddeutsche.de",
+    "net:rss.tempo.co",
     "net:rssexport.rbc.ru",
+    "net:sport.detik.com",
+    "net:sports.inquirer.net",
     "net:tass.ru",
     "net:techcrunch.com",
-    "net:vz.ru",
+    "net:technology.inquirer.net",
+    "net:tek.sapo.pt",
+    "net:thanhnien.vn",
+    "net:tuoitre.vn",
+    "net:vnexpress.net",
+    "net:www.3djuegos.com",
+    "net:www.aajtak.in",
+    "net:www.abc.es",
     "net:www.aljazeera.com",
+    "net:www.amarujala.com",
+    "net:www.antaranews.com",
+    "net:www.bd-pratidin.com",
+    "net:www.bhaskar.com",
+    "net:www.bomboradyo.com",
     "net:www.cbsnews.com",
     "net:www.championat.com",
+    "net:www.clarin.com",
     "net:www.cnbc.com",
+    "net:www.cnbcindonesia.com",
     "net:www.cnews.ru",
+    "net:www.cnnindonesia.com",
+    "net:www.cumhuriyet.com.tr",
+    "net:www.deutschlandfunk.de",
+    "net:www.dhakapost.com",
+    "net:www.elfinanciero.com.mx",
+    "net:www.eltiempo.com",
     "net:www.espn.com",
+    "net:www.espn.com.mx",
     "net:www.eurogamer.net",
+    "net:www.europapress.es",
+    "net:www.express.pk",
+    "net:www.france24.com",
+    "net:www.franceinfo.fr",
+    "net:www.gamekult.com",
     "net:www.gamespot.com",
-    "net:www.gazeta.ru",
+    "net:www.genbeta.com",
+    "net:www.haberturk.com",
+    "net:www.heise.de",
+    "net:www.hurriyet.com.tr",
     "net:www.igromania.ru",
+    "net:www.independenturdu.com",
     "net:www.interfax.ru",
+    "net:www.istpravda.com.ua",
     "net:www.ixbt.com",
+    "net:www.jagonews24.com",
+    "net:www.jeuxvideo.com",
+    "net:www.jornada.com.mx",
     "net:www.kommersant.ru",
+    "net:www.lavanguardia.com",
+    "net:www.lefigaro.fr",
+    "net:www.lemonde.fr",
+    "net:www.liberation.fr",
     "net:www.mirf.ru",
     "net:www.mk.ru",
     "net:www.nasa.gov",
     "net:www.newscientist.com",
+    "net:www.numerama.com",
+    "net:www.ole.com.ar",
+    "net:www.philstar.com",
+    "net:www.poder360.com.br",
     "net:www.polygon.com",
+    "net:www.pravda.com.ua",
+    "net:www.prothomalo.com",
+    "net:www.radiosvoboda.org",
+    "net:www.republika.co.id",
+    "net:www.rfi.fr",
+    "net:www.rtp.pt",
     "net:www.skysports.com",
+    "net:www.sozcu.com.tr",
+    "net:www.spiegel.de",
     "net:www.sport-express.ru",
+    "net:www.sportschau.de",
+    "net:www.tagesschau.de",
     "net:www.theguardian.com",
+    "net:www.trthaber.com",
+    "net:www.ukrinform.ua",
     "net:www.vedomosti.ru",
-    "call:system/home"
+    "net:www.vidaextra.com",
+    "net:www.webtekno.com",
+    "net:www.xataka.com.mx",
+    "net:zn.ua",
+    "call:system/home",
+    "call:system/schedule"
+  ],
+  "settings": [
+    {
+      "key": "country",
+      "type": "string",
+      "title": "Страна для лент",
+      "description": "Код страны: ES, MX, PT, BR и другие. Нужен для испанского и португальского: каталог лент Испании или Латинской Америки, Португалии или Бразилии. Если поле пустое, страна берётся по городу погоды",
+      "optional": true
+    }
   ],
   "languages": [
     "ru",
-    "en"
+    "en",
+    "de",
+    "es",
+    "fr",
+    "pt",
+    "uk",
+    "tr",
+    "bn",
+    "hi",
+    "id",
+    "tl",
+    "ur",
+    "vi"
   ],
   "locales": {
     "en": {
       "title": "News",
-      "description": "News headlines by voice: the top stories or by topic. Feeds are chosen in Settings → Connections → News. When none are chosen, the news comes from the app’s own feed catalog. This is a built-in app. When it is off or does not answer, DuoWave’s built-in skill reads the news.",
+      "description": "News headlines by voice: the top stories or by topic. Feeds are chosen in Settings → Connections → News. When none are chosen, the news comes from the app’s own feed catalog in the home’s language. The Spanish and Portuguese catalogs are picked by the home’s country. This is a built-in app. When it is off or does not answer, DuoWave’s built-in skill reads the news.",
+      "settings": {
+        "country": {
+          "title": "Country for the feeds",
+          "description": "A country code: ES, MX, PT, BR and others. Used for Spanish and Portuguese: the feed catalog of Spain or Latin America, Portugal or Brazil. When empty, the country comes from the weather city"
+        }
+      },
+      "schedules": {
+        "country": "Country for the feeds"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "News",
+          "input": {
+            "topic": "Topic",
+            "limit": "How many headlines"
+          }
+        }
+      },
       "intents": {
         "headlines": [
           "news",
@@ -85,6 +216,419 @@
           "the latest news",
           "what's new",
           "what's new in {topic}"
+        ]
+      }
+    },
+    "de": {
+      "title": "Nachrichten",
+      "description": "Schlagzeilen per Sprache: das Wichtigste oder nach Thema. Feeds werden unter Einstellungen → Verbindungen → Nachrichten gewählt. Ohne eigene Auswahl kommen die Nachrichten aus dem Feed-Katalog der App in der Sprache des Zuhauses. Das ist eine eingebaute App. Ist sie aus oder antwortet nicht, liest der eingebaute Skill von DuoWave die Nachrichten.",
+      "settings": {
+        "country": {
+          "title": "Land für die Feeds",
+          "description": "Ein Ländercode: ES, MX, PT, BR und andere. Gilt für Spanisch und Portugiesisch: der Katalog Spaniens oder Lateinamerikas, Portugals oder Brasiliens. Ist das Feld leer, gilt das Land der Wetterstadt"
+        }
+      },
+      "schedules": {
+        "country": "Land für die Feeds"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Nachrichten",
+          "input": {
+            "topic": "Thema",
+            "limit": "Wie viele Schlagzeilen"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "nachrichten",
+          "nachrichten über {topic}",
+          "was gibt es neues",
+          "was gibt es neues über {topic}",
+          "sag mir die nachrichten",
+          "lies die nachrichten vor",
+          "die wichtigsten nachrichten",
+          "spiel die nachrichten"
+        ]
+      }
+    },
+    "es": {
+      "title": "Noticias",
+      "description": "Titulares de noticias por voz: lo más importante o por tema. Las fuentes se eligen en Ajustes → Conexiones → Noticias. Si no hay ninguna elegida, las noticias salen del catálogo propio de la app en el idioma de la casa. El catálogo en español se elige por el país de la casa: España o Latinoamérica. Es una app integrada. Si está apagada o no responde, lee las noticias la habilidad integrada de DuoWave.",
+      "settings": {
+        "country": {
+          "title": "País de las fuentes",
+          "description": "Código de país: ES, MX, PT, BR y otros. Sirve para el español y el portugués: el catálogo de España o de Latinoamérica, de Portugal o de Brasil. Si está vacío, el país sale de la ciudad del tiempo"
+        }
+      },
+      "schedules": {
+        "country": "País de las fuentes"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Noticias",
+          "input": {
+            "topic": "Tema",
+            "limit": "Cuántos titulares"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "noticias",
+          "noticias de {topic}",
+          "noticias sobre {topic}",
+          "qué hay de nuevo",
+          "cuáles son las noticias",
+          "dime las noticias",
+          "dime las noticias de {topic}",
+          "pon las noticias",
+          "las últimas noticias"
+        ]
+      }
+    },
+    "fr": {
+      "title": "Actualités",
+      "description": "Les titres de l’actualité à la voix : l’essentiel ou par thème. Les flux se choisissent dans Réglages → Connexions → Actualités. Sans choix, les infos viennent du catalogue de flux de l’app dans la langue de la maison. C’est une app intégrée. Si elle est éteinte ou ne répond pas, la compétence intégrée de DuoWave lit les infos.",
+      "settings": {
+        "country": {
+          "title": "Pays des flux",
+          "description": "Un code pays : ES, MX, PT, BR et autres. Sert à l’espagnol et au portugais : le catalogue de l’Espagne ou de l’Amérique latine, du Portugal ou du Brésil. Vide, le pays vient de la ville de la météo"
+        }
+      },
+      "schedules": {
+        "country": "Pays des flux"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Actualités",
+          "input": {
+            "topic": "Thème",
+            "limit": "Combien de titres"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "les infos",
+          "les actualités",
+          "les infos sur {topic}",
+          "les actualités {topic}",
+          "quoi de neuf",
+          "quelles sont les nouvelles",
+          "donne-moi les infos",
+          "lis les infos",
+          "les dernières infos"
+        ]
+      }
+    },
+    "pt": {
+      "title": "Notícias",
+      "description": "Manchetes de notícias por voz: os destaques ou por tema. As fontes escolhem-se em Configurações → Conexões → Notícias. Sem escolha, as notícias vêm do catálogo próprio do app no idioma da casa. O catálogo em português é escolhido pelo país da casa: Portugal ou Brasil. É um app integrado. Se estiver desligado ou não responder, a habilidade integrada do DuoWave lê as notícias.",
+      "settings": {
+        "country": {
+          "title": "País das fontes",
+          "description": "Código do país: ES, MX, PT, BR e outros. Serve para o espanhol e o português: o catálogo da Espanha ou da América Latina, de Portugal ou do Brasil. Vazio, o país vem da cidade do tempo"
+        }
+      },
+      "schedules": {
+        "country": "País das fontes"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Notícias",
+          "input": {
+            "topic": "Tema",
+            "limit": "Quantas manchetes"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "notícias",
+          "notícias de {topic}",
+          "notícias sobre {topic}",
+          "quais são as notícias",
+          "o que há de novo",
+          "me conta as notícias",
+          "lê as notícias",
+          "toca as notícias",
+          "últimas notícias"
+        ]
+      }
+    },
+    "uk": {
+      "title": "Новини",
+      "description": "Заголовки новин голосом: головне або за темою. Стрічки обирають у «Налаштування» → «Підключення» → «Новини». Якщо стрічки не обрано, новини беруться з власного каталогу стрічок мовою дому. Це вбудований застосунок. Якщо він вимкнений або не відповів, новини читає вбудований навик DuoWave.",
+      "settings": {
+        "country": {
+          "title": "Країна для стрічок",
+          "description": "Код країни: ES, MX, PT, BR та інші. Потрібен для іспанської та португальської: каталог Іспанії чи Латинської Америки, Португалії чи Бразилії. Якщо поле порожнє, країна береться за містом погоди"
+        }
+      },
+      "schedules": {
+        "country": "Країна для стрічок"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Новини",
+          "input": {
+            "topic": "Тема",
+            "limit": "Скільки заголовків"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "новини",
+          "новини {topic}",
+          "новини про {topic}",
+          "які новини",
+          "розкажи новини",
+          "розкажи новини про {topic}",
+          "увімкни новини",
+          "головні новини",
+          "що нового"
+        ]
+      }
+    },
+    "tr": {
+      "title": "Haberler",
+      "description": "Sesle haber başlıkları: gündem ya da konuya göre. Kaynaklar Ayarlar → Bağlantılar → Haberler bölümünden seçilir. Seçim yoksa haberler uygulamanın evin dilindeki kendi kaynak kataloğundan gelir. Bu yerleşik bir uygulamadır. Kapalıysa ya da yanıt vermezse haberleri DuoWave’in yerleşik becerisi okur.",
+      "settings": {
+        "country": {
+          "title": "Kaynakların ülkesi",
+          "description": "Ülke kodu: ES, MX, PT, BR ve diğerleri. İspanyolca ve Portekizce için: İspanya ya da Latin Amerika, Portekiz ya da Brezilya kataloğu. Boşsa ülke hava durumu şehrinden alınır"
+        }
+      },
+      "schedules": {
+        "country": "Kaynakların ülkesi"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Haberler",
+          "input": {
+            "topic": "Konu",
+            "limit": "Kaç başlık"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "haberler",
+          "{topic} haberleri",
+          "{topic} hakkında haberler",
+          "neler oluyor",
+          "haberleri oku",
+          "haberleri söyle",
+          "son dakika haberleri",
+          "gündemde ne var"
+        ]
+      }
+    },
+    "bn": {
+      "title": "খবর",
+      "description": "কণ্ঠে খবরের শিরোনাম: প্রধান খবর বা বিষয় ধরে। ফিড বেছে নেওয়া হয় সেটিংস → সংযোগ → খবর থেকে। কিছু বাছা না থাকলে খবর আসে অ্যাপের নিজের ফিড তালিকা থেকে, বাড়ির ভাষায়। এটি একটি বিল্ট-ইন অ্যাপ। এটি বন্ধ থাকলে বা উত্তর না দিলে DuoWave-এর বিল্ট-ইন দক্ষতা খবর পড়ে।",
+      "settings": {
+        "country": {
+          "title": "ফিডের দেশ",
+          "description": "দেশের কোড: ES, MX, PT, BR ইত্যাদি। স্প্যানিশ ও পর্তুগিজের জন্য: স্পেন বা লাতিন আমেরিকা, পর্তুগাল বা ব্রাজিলের তালিকা। খালি থাকলে দেশ নেওয়া হয় আবহাওয়ার শহর থেকে"
+        }
+      },
+      "schedules": {
+        "country": "ফিডের দেশ"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "খবর",
+          "input": {
+            "topic": "বিষয়",
+            "limit": "কতগুলো শিরোনাম"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "খবর",
+          "{topic} এর খবর",
+          "{topic} নিয়ে খবর",
+          "আজকের খবর",
+          "খবর শোনাও",
+          "খবর পড়ো",
+          "প্রধান খবর",
+          "নতুন কী"
+        ]
+      }
+    },
+    "hi": {
+      "title": "समाचार",
+      "description": "आवाज़ से ख़बरों की सुर्ख़ियाँ: मुख्य समाचार या किसी विषय पर। फ़ीड सेटिंग्स → कनेक्शन → समाचार में चुनी जाती हैं। अगर कोई फ़ीड नहीं चुनी, तो ख़बरें ऐप की अपनी फ़ीड सूची से घर की भाषा में आती हैं। यह एक बिल्ट-इन ऐप है। यह बंद हो या जवाब न दे, तो DuoWave की बिल्ट-इन स्किल ख़बरें पढ़ती है।",
+      "settings": {
+        "country": {
+          "title": "फ़ीड का देश",
+          "description": "देश का कोड: ES, MX, PT, BR और दूसरे। स्पेनिश और पुर्तगाली के लिए: स्पेन या लैटिन अमेरिका, पुर्तगाल या ब्राज़ील की सूची। ख़ाली हो तो देश मौसम वाले शहर से लिया जाता है"
+        }
+      },
+      "schedules": {
+        "country": "फ़ीड का देश"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "समाचार",
+          "input": {
+            "topic": "विषय",
+            "limit": "कितनी सुर्ख़ियाँ"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "समाचार",
+          "ख़बरें",
+          "खबरें",
+          "{topic} की ख़बरें",
+          "{topic} के बारे में ख़बरें",
+          "आज की ख़बरें",
+          "ख़बरें सुनाओ",
+          "मुख्य समाचार",
+          "क्या नया है"
+        ]
+      }
+    },
+    "id": {
+      "title": "Berita",
+      "description": "Judul berita lewat suara: berita utama atau per topik. Sumber dipilih di Pengaturan → Koneksi → Berita. Jika tidak ada yang dipilih, berita diambil dari katalog sumber milik aplikasi dalam bahasa rumah. Ini aplikasi bawaan. Jika mati atau tidak menjawab, keterampilan bawaan DuoWave yang membacakan berita.",
+      "settings": {
+        "country": {
+          "title": "Negara sumber",
+          "description": "Kode negara: ES, MX, PT, BR, dan lainnya. Dipakai untuk bahasa Spanyol dan Portugis: katalog Spanyol atau Amerika Latin, Portugal atau Brasil. Jika kosong, negara diambil dari kota cuaca"
+        }
+      },
+      "schedules": {
+        "country": "Negara sumber"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Berita",
+          "input": {
+            "topic": "Topik",
+            "limit": "Berapa judul"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "berita",
+          "berita {topic}",
+          "berita tentang {topic}",
+          "apa berita hari ini",
+          "ada berita apa",
+          "bacakan berita",
+          "berita terkini",
+          "berita utama"
+        ]
+      }
+    },
+    "tl": {
+      "title": "Balita",
+      "description": "Mga ulo ng balita sa boses: ang pangunahin o ayon sa paksa. Pinipili ang mga feed sa Settings → Connections → Balita. Kung walang pinili, galing ang balita sa sariling katalogo ng app sa wika ng bahay. Isa itong built-in na app. Kapag naka-off ito o hindi sumagot, ang built-in na skill ng DuoWave ang nagbabasa ng balita.",
+      "settings": {
+        "country": {
+          "title": "Bansa ng mga feed",
+          "description": "Code ng bansa: ES, MX, PT, BR at iba pa. Para sa Spanish at Portuguese: ang katalogo ng Spain o Latin America, Portugal o Brazil. Kapag walang laman, kinukuha ang bansa mula sa lungsod ng panahon"
+        }
+      },
+      "schedules": {
+        "country": "Bansa ng mga feed"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Balita",
+          "input": {
+            "topic": "Paksa",
+            "limit": "Ilang ulo ng balita"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "balita",
+          "balita tungkol sa {topic}",
+          "balita sa {topic}",
+          "ano ang balita",
+          "anong bago",
+          "sabihin ang balita",
+          "basahin ang balita",
+          "pinakabagong balita"
+        ]
+      }
+    },
+    "ur": {
+      "title": "خبریں",
+      "description": "آواز سے خبروں کی سرخیاں: اہم خبریں یا کسی موضوع پر۔ فیڈ ترتیبات → کنکشن → خبریں میں چنی جاتی ہیں۔ اگر کوئی فیڈ نہیں چنی، تو خبریں ایپ کی اپنی فیڈ فہرست سے گھر کی زبان میں آتی ہیں۔ یہ ایک بلٹ اِن ایپ ہے۔ اگر یہ بند ہو یا جواب نہ دے، تو DuoWave کی بلٹ اِن مہارت خبریں پڑھتی ہے۔",
+      "settings": {
+        "country": {
+          "title": "فیڈ کا ملک",
+          "description": "ملک کا کوڈ: ES، MX، PT، BR وغیرہ۔ ہسپانوی اور پرتگالی کے لیے: سپین یا لاطینی امریکہ، پرتگال یا برازیل کی فہرست۔ خالی ہو تو ملک موسم والے شہر سے لیا جاتا ہے"
+        }
+      },
+      "schedules": {
+        "country": "فیڈ کا ملک"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "خبریں",
+          "input": {
+            "topic": "موضوع",
+            "limit": "کتنی سرخیاں"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "خبریں",
+          "{topic} کی خبریں",
+          "{topic} کے بارے میں خبریں",
+          "آج کی خبریں",
+          "خبریں سناؤ",
+          "اہم خبریں",
+          "تازہ خبریں",
+          "کیا نیا ہے"
+        ]
+      }
+    },
+    "vi": {
+      "title": "Tin tức",
+      "description": "Đọc tiêu đề tin tức bằng giọng nói: tin chính hoặc theo chủ đề. Nguồn tin được chọn trong Cài đặt → Kết nối → Tin tức. Nếu chưa chọn nguồn nào, tin lấy từ danh mục nguồn riêng của ứng dụng theo ngôn ngữ của nhà. Đây là ứng dụng có sẵn. Khi ứng dụng tắt hoặc không trả lời, kỹ năng có sẵn của DuoWave sẽ đọc tin.",
+      "settings": {
+        "country": {
+          "title": "Quốc gia của nguồn tin",
+          "description": "Mã quốc gia: ES, MX, PT, BR và các mã khác. Dùng cho tiếng Tây Ban Nha và tiếng Bồ Đào Nha: danh mục của Tây Ban Nha hoặc Mỹ Latinh, Bồ Đào Nha hoặc Brazil. Để trống thì quốc gia lấy theo thành phố thời tiết"
+        }
+      },
+      "schedules": {
+        "country": "Quốc gia của nguồn tin"
+      },
+      "tools": {
+        "news_headlines": {
+          "title": "Tin tức",
+          "input": {
+            "topic": "Chủ đề",
+            "limit": "Bao nhiêu tiêu đề"
+          }
+        }
+      },
+      "intents": {
+        "headlines": [
+          "tin tức",
+          "tin tức {topic}",
+          "tin tức về {topic}",
+          "có tin gì mới",
+          "đọc tin tức",
+          "tin mới nhất",
+          "tin chính hôm nay",
+          "có gì mới"
         ]
       }
     }
@@ -118,19 +662,30 @@
           "properties": {
             "topic": {
               "type": "string",
-              "description": "The topic in the person's words; empty — the top news"
+              "description": "The topic in the person's words; empty — the top news",
+              "title": "Тема"
             },
             "limit": {
               "type": "integer",
               "minimum": 1,
-              "maximum": 10
+              "maximum": 10,
+              "title": "Сколько заголовков"
             }
           }
         },
         "handler": "newsHeadlines",
         "annotations": {
           "readOnlyHint": true
-        }
+        },
+        "title": "Новости"
+      }
+    ],
+    "schedules": [
+      {
+        "id": "country",
+        "title": "Страна для лент",
+        "every": "1d",
+        "handler": "refreshCountry"
       }
     ]
   }

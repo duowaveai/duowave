@@ -88,6 +88,10 @@ pub trait PlaybackSink: Send + Sync {
 pub trait Pusher: Send + Sync {
     /// Whether a station of the device is on the line to take it.
     fn push(&self, device: &str, command: Command) -> bool;
+    /// Whether it can take anything now (the computer's player: the DuoWave app is there to play).
+    fn ready(&self) -> bool {
+        true
+    }
 }
 
 /// The gateway's own way for a stream (gateway/media/stream.rs): the link the station fetches it by, or why not.
@@ -100,6 +104,8 @@ pub struct PlaybackWatch {
     player: Arc<MediaPlayer>,
     sink: OnceLock<Arc<dyn PlaybackSink>>,
     pusher: OnceLock<Arc<dyn Pusher>>,
+    /// The computer's own player (here.rs): the pusher of the device `computer`.
+    here: OnceLock<Arc<dyn Pusher>>,
     relay: OnceLock<Arc<dyn StreamRelay>>,
     /// The plays a retry is waiting to answer, by device: the play id that went silent.
     retries: Mutex<Vec<(String, String)>>,
@@ -120,6 +126,7 @@ impl PlaybackWatch {
             player: player.clone(),
             sink: OnceLock::new(),
             pusher: OnceLock::new(),
+            here: OnceLock::new(),
             relay: OnceLock::new(),
             retries: Mutex::new(Vec::new()),
             deferred: Mutex::new(Vec::new()),
@@ -166,9 +173,46 @@ impl PlaybackWatch {
         let _ = self.relay.set(relay);
     }
 
+    /// The computer's own player takes the device `computer`'s commands (here.rs).
+    pub fn set_here(&self, here: Arc<dyn Pusher>) {
+        let _ = self.here.set(here);
+    }
+
+    /// Whether the computer plays by itself now: its player is there and the DuoWave app follows it.
+    pub fn plays_here(&self) -> bool {
+        self.here.get().is_some_and(|here| here.ready())
+    }
+
+    /// Who takes a device's commands: the computer's own player for `computer`, the stations' link for the rest.
+    fn pusher_for(&self, device: &str) -> Option<&Arc<dyn Pusher>> {
+        if device == crate::core::origin::COMPUTER {
+            return self.here.get();
+        }
+        self.pusher.get()
+    }
+
     /// A command to the device's station on the line now (`*`: the newest): whether one took it.
     pub fn push(&self, device: &str, command: Command) -> bool {
-        self.pusher.get().is_some_and(|pusher| pusher.push(device, command))
+        self.pusher_for(device).is_some_and(|pusher| pusher.push(device, command))
+    }
+
+    /// The gateway's own link for a stream (`/media/stream/…`), or why not; None — no relay here.
+    pub fn relay_link(&self, url: &str, media_base: Option<&str>) -> Option<Result<String, String>> {
+        self.relay.get().map(|relay| relay.relay(url, media_base))
+    }
+
+    /// The player's word of an item (the station's `vgw_media_on_*` callback, the computer's player page): the
+    /// player and the watch hear it, and what plays next, if anything, comes back. The watch hears of the item the
+    /// word is about: after the player took a start of its queued item, before an end moves it on to the next.
+    pub fn heard(&self, device: &str, event: PlayerEvent, play_id: &str) -> Option<Vec<Command>> {
+        if event != PlayerEvent::Started {
+            self.on_event(device, event, play_id);
+        }
+        let next = self.player.on_event(device, event, play_id, crate::utils::time::now_ms());
+        if event == PlayerEvent::Started {
+            self.on_event(device, PlayerEvent::Started, play_id);
+        }
+        next
     }
 
     /// An item started: the station has `silent_after` to say so.
@@ -196,7 +240,7 @@ impl PlaybackWatch {
         let relayed = (!via_gateway)
             .then(|| self.relay.get())
             .flatten()
-            .filter(|_| self.pusher.get().is_some())
+            .filter(|_| self.pusher_for(device).is_some())
             .filter(|_| item.url.starts_with("http://") || item.url.starts_with("https://"))
             .map(|relay| relay.relay(&item.url, self.player.media_base(device).as_deref()));
         let retrying = matches!(relayed, Some(Ok(_)));
@@ -224,7 +268,7 @@ impl PlaybackWatch {
 
     /// Plays the current item of `play_id` anew (a new link, a new queue): a push the station calls back for.
     pub fn retry(&self, device: &str, play_id: &str) -> bool {
-        let Some(pusher) = self.pusher.get() else { return false };
+        let Some(pusher) = self.pusher_for(device) else { return false };
         self.retries
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -245,7 +289,7 @@ impl PlaybackWatch {
     /// and then plays (the morning show) is not cut by its own music. False when no station can be asked later.
     pub fn start_later(&self, device: &str, play_id: &str, delay: Duration) -> bool {
         let Ok(runtime) = tokio::runtime::Handle::try_current() else { return false };
-        if self.pusher.get().is_none() {
+        if self.pusher_for(device).is_none() {
             return false;
         }
         self.deferred().push((device.to_string(), play_id.to_string()));

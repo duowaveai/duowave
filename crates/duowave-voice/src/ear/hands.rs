@@ -17,14 +17,19 @@ pub fn station() -> Vec<HandSpec> {
 
 /// The computer's hands: its countdown timers, which the gateway keeps and rings on it (stage 6 of
 /// docs/plans/agent-first-decisions.md), when something here rings them (`rings`: the computer's voice channel stands
-/// on the app's sound); a gateway without the app's sound (Docker, a server) has none. Only those: alarms, the volume,
-/// the player and the rest stay a station's. Later its own — the sound, the player's keys, focus mode, notifications.
-pub fn computer(rings: bool) -> Vec<HandSpec> {
-    if !rings {
-        return Vec::new();
+/// on the app's sound); a gateway without the app's sound (Docker, a server) has none. While the computer's own player
+/// holds something (`plays`: docs/plans/radio-and-package-languages.md, A5), its playback and its volume too — «пауза»,
+/// «дальше», «громче», «что играет» act on it. Alarms and the rest stay a station's.
+pub fn computer(rings: bool, plays: bool) -> Vec<HandSpec> {
+    use crate::core::capabilities::CapabilityName;
+    let mut hands = Vec::new();
+    if rings {
+        hands.push(CapabilityName::Timers);
     }
-    let timers = crate::core::capabilities::CapabilityName::Timers;
-    vec![HandSpec::group(timers.as_str(), timers.info().title)]
+    if plays {
+        hands.extend([CapabilityName::Playback, CapabilityName::Volume]);
+    }
+    hands.into_iter().map(|name| HandSpec::group(name.as_str(), name.info().title)).collect()
 }
 
 /// A command as the door's hand: its name and the command itself as the arguments.
@@ -42,14 +47,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_station_declares_what_its_commands_reach_and_the_computer_its_timers_once_it_rings_them() {
+    fn a_station_declares_what_its_commands_reach_and_the_computer_its_timers_and_its_player() {
         let groups = crate::door::hands::groups(&station());
         for group in ["volume", "playback", "timers", "alarms"] {
             assert!(groups.iter().any(|name| name == group), "the station has no «{group}» in {groups:?}");
         }
         assert!(!groups.iter().any(|name| name == "chat"), "a talk is not a hand");
-        assert_eq!(crate::door::hands::groups(&computer(true)), ["timers"], "the timers and nothing else");
-        assert!(computer(false).is_empty(), "nothing rings here: no timers either");
+        assert_eq!(crate::door::hands::groups(&computer(true, false)), ["timers"], "the timers and nothing else");
+        assert!(computer(false, false).is_empty(), "nothing rings here: no timers either");
+        assert_eq!(
+            crate::door::hands::groups(&computer(true, true)),
+            ["timers", "playback", "volume"],
+            "its own player holds something: its keys and its volume"
+        );
     }
 
     #[test]
