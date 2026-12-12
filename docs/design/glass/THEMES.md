@@ -69,7 +69,9 @@ A theme package goes on glass with one field:
   is its own, changed by voice («сделай фон теплее»).
 - Scenes stay (below, «Фон»): up to three layers over the gradient, under the glass, which blurs them.
 - Without `material` a theme is flat «Минимал», as before: themes made before 06.12.2026 keep their look.
-- The workshop's template writes `"material": "glass"`: new voice themes are glass.
+- The workshop's template writes `"material": "glass"`: new voice themes are glass. Its colours are stand-ins and it
+  has no backdrop (12.12): «Проверить» says while the colours are the template's, and the builder adds a backdrop only
+  when the theme's world has one; `docs` «home» names the home's other themes, so a new one is not their copy.
 
 ## Три цвета
 

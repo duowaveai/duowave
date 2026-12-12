@@ -731,7 +731,7 @@ function workLine(card: Partial<ClientCardView> & Pick<ClientCardView, 'state' |
 const answer = (text: string, given: string) => ({ text, tap: 'answer', with: { answer: given } });
 /** The hub's answers of an app made and ready (`question_parts`, `Kind::Ready`). */
 const READY = { cap: 'Виджет «Погода» готов.', buttons: [answer('На стол', 'yes'), answer('Примерить', 'fit'), answer('Не сейчас', 'no')] };
-const DRAFT = { id: 'd1', stage: 'ready', face: 'widget', nonce: 1, keys: [] };
+const DRAFT = { id: 'd1', stage: 'ready', face: 'widget', nonce: 1, fields: [] };
 
 check('a_message_in_the_chat_has_one_more_and_a_going_work_one_round_stop', () => {
     // docs/plans/chat-look.md, D3 (the owner, 11.12): one «⋯» per message at its meta; «Весь ответ» stays away, since

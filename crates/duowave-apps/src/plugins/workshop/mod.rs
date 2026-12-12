@@ -265,6 +265,8 @@ pub struct Workshop {
     house: OnceLock<std::sync::Weak<dyn crate::bus::providers::devices::House>>,
     /// The parts of the kit a draft's card named and the kit lacks, written once a draft (`kit.missing`).
     kit_told: Mutex<HashSet<(String, String)>>,
+    /// The look each draft's card was last written with (`look.made`): written again only when it changes.
+    looks_told: Mutex<HashMap<(String, String), Option<Value>>>,
     /// The home as its builder is told of it: the theme and the desk of whoever asked (home.rs; read by the gateway).
     home_look: OnceLock<Arc<dyn HomeLook>>,
     /// The builds' own keys (docs/plans/widgets-apps.md, §10): a key's id → the draft it may build. Such a key reaches
@@ -346,6 +348,7 @@ impl Workshop {
             folders: std::sync::atomic::AtomicBool::new(true),
             house: OnceLock::new(),
             kit_told: Mutex::new(HashSet::new()),
+            looks_told: Mutex::new(HashMap::new()),
             home_look: OnceLock::new(),
             build_keys: Mutex::new(HashMap::new()),
             bench_url: Mutex::new(None),
@@ -790,9 +793,10 @@ impl Workshop {
         let read = parsed.as_ref().and_then(|parsed| parsed.as_ref().ok());
         let card = self.kept_card(id).unwrap_or_else(|| self.known_card(id, read));
         let mut needs = read.map(meta::needs_of).unwrap_or_default();
-        // A key saved already (the chat's key card, docs/plans/own-agent/home-agent.md) is not awaited any more.
-        for need in needs.iter_mut().filter(|need| need.secret && need.required) {
-            need.required = !self.host.private_set(id, &need.key);
+        // A key or a field filled in already (the chat's form, docs/plans/own-agent/home-agent.md) is not awaited any
+        // more; a key its service refused is awaited again.
+        for need in needs.iter_mut().filter(|need| need.required) {
+            need.required = !self.host.setting_set(id, &need.key, need.secret);
         }
         let ready_line = read.map(|manifest| meta::ready_line(card.kind, &manifest.title, &needs));
         let (kind, title, version, problems) = match parsed {
@@ -1036,7 +1040,44 @@ impl Workshop {
             report.warnings.extend(agent::connection_warnings(&manifest.hosts(), &self.connections()));
         }
         self.note_kit_missing(id, &folder, &report.kit_missing);
+        self.note_looks(id, &folder, &report.looks);
         Ok(report)
+    }
+
+    /// The look each card of a draft wore at its check, into the event log when it changed (rule 4, `look.made`): a
+    /// later build reads what the home's things look like, so a new one is chosen by its task, not as a copy of the
+    /// last (the owner's word of 12.12: «почему бекграунд постоянно одинаковый»).
+    fn note_looks(&self, id: &str, folder: &Path, looks: &[sandbox::CardLook]) {
+        let fresh: Vec<&sandbox::CardLook> = {
+            let mut told = self.looks_told.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            looks
+                .iter()
+                .filter(|look| {
+                    told.insert((id.to_string(), look.card.clone()), look.look.clone()).as_ref() != Some(&look.look)
+                })
+                .collect()
+        };
+        if fresh.is_empty() {
+            return;
+        }
+        let title = sandbox::read_draft(folder).map(|(manifest, _)| manifest.title).unwrap_or_else(|_| id.to_string());
+        let work = self.kept_card(id).and_then(|card| card.work);
+        let course = self.course_of(work.as_deref());
+        for look in fresh {
+            let words = super::workshop::home::look_words(look.look.as_ref());
+            let mut event = crate::course::Event::new(
+                &course,
+                crate::course::kinds::LOOK_MADE,
+                crate::course::DUOWAVE,
+                crate::course::How::Seen,
+            )
+            .text(format!("{title}: {words}"))
+            .data(serde_json::json!({ "draft": id, "app": title, "card": look.card, "look": look.look }));
+            if let Some(work) = &work {
+                event = event.work(work.clone());
+            }
+            self.host.db().course().write(event);
+        }
     }
 
     /// Each part a draft's card named and the kit lacks, into the event log once a draft (rule 4, `kit.missing`): what

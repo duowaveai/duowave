@@ -372,8 +372,29 @@ pub fn folders(id: &str, title: &str) -> Vec<(String, String)> {
     ]
 }
 
-/// A theme: three colors of each mode the panel builds the palette from, a drawn backdrop of the panel's scenes in
-/// the dark mode, the view it suggests and the density (docs/design/glass/THEMES.md).
+/// The template's colours of a theme: a stand-in to replace, never a look of its own.
+const THEME_DARK: (&str, &str, &str) = ("#0B120E", "#EEF5F0", "#6EE7A8");
+const THEME_LIGHT: (&str, &str, &str) = ("#F1F7F3", "#10201A", "#1F9D63");
+
+/// Whether a theme still has the template's colours in both modes: the builder did not choose its own.
+pub fn theme_untouched(theme: &serde_json::Value) -> bool {
+    let same = |mode: &str, (bg, text, accent): (&str, &str, &str)| {
+        let colours = theme.get("colors").and_then(|colours| colours.get(mode));
+        let is = |key: &str, want: &str| {
+            colours
+                .and_then(|c| c.get(key))
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(|c| c.eq_ignore_ascii_case(want))
+        };
+        is("bg", bg) && is("text", text) && is("accent", accent)
+    };
+    same("dark", THEME_DARK) && same("light", THEME_LIGHT)
+}
+
+/// A theme: three colors of each mode the panel builds the palette from, the view it suggests and the density
+/// (docs/design/glass/THEMES.md). The colours are stand-ins: the check says so while they stay (`theme_untouched`). No
+/// backdrop: a scene of the template's became every new theme's (12.12); the builder adds one when the theme's world
+/// has it.
 pub fn theme(id: &str, title: &str) -> Vec<(String, String)> {
     let manifest = json!({
         "schema": 1,
@@ -394,10 +415,9 @@ pub fn theme(id: &str, title: &str) -> Vec<(String, String)> {
                 "layout": "desk",
                 "density": 1,
                 "colors": {
-                    "dark": { "bg": "#0B120E", "text": "#EEF5F0", "accent": "#6EE7A8" },
-                    "light": { "bg": "#F1F7F3", "text": "#10201A", "accent": "#1F9D63" }
-                },
-                "backdrop": { "dark": { "scene": "aurora", "opacity": 0.6, "dim": 0.2 }, "light": null }
+                    "dark": { "bg": THEME_DARK.0, "text": THEME_DARK.1, "accent": THEME_DARK.2 },
+                    "light": { "bg": THEME_LIGHT.0, "text": THEME_LIGHT.1, "accent": THEME_LIGHT.2 }
+                }
             }]
         }
     });
@@ -406,8 +426,25 @@ pub fn theme(id: &str, title: &str) -> Vec<(String, String)> {
         (
             "README.md".into(),
             format!(
-                "# {title}\n\nТема пульта на стекле: три цвета каждого режима и рисованный фон (docs/design/glass/THEMES.md).\n"
+                "# {title}\n\nТема пульта на стекле: три цвета каждого режима и, если миру темы он нужен, рисованный фон (docs/design/glass/THEMES.md).\n"
             ),
         ),
     ]
+}
+
+#[cfg(test)]
+mod theme_tests {
+    use super::*;
+
+    #[test]
+    fn a_theme_left_in_the_template_s_colours_is_told_and_one_of_its_own_is_not() {
+        let files = theme("t-000000000001", "Тема");
+        let manifest: serde_json::Value = serde_json::from_str(&files[0].1).unwrap();
+        let theme = &manifest["contributes"]["themes"][0];
+        assert!(theme_untouched(theme));
+        assert!(theme.get("backdrop").is_none(), "no scene of the template's becomes every theme's");
+        let mut own = theme.clone();
+        own["colors"]["dark"]["accent"] = serde_json::json!("#FFB36B");
+        assert!(!theme_untouched(&own));
+    }
 }

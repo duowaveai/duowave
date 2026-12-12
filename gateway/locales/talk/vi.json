@@ -111,6 +111,7 @@
       "built_in": "\"{title}\" là ứng dụng có sẵn, không sửa được. Làm một bản riêng nhé?",
       "failed": "Không thành: {why}.",
       "ready_line": "{title}: xong rồi.",
+      "fill_first": "{title}: xong. Trước hết hãy điền {needs} — các ô ở ngay đây trong trò chuyện; sau đó tôi sẽ đề nghị đặt lên.",
       "needs": {
         "one": [
           ["", "Cần {title}."]

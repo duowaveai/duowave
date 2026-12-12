@@ -154,6 +154,7 @@ mod tests {
             options: None,
             secret: true,
             optional: false,
+            required: false,
             needs: needs.map(str::to_string),
             r#where: None,
         }

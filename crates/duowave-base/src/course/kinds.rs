@@ -119,6 +119,10 @@ kinds! {
         once a draft and part), an agent's, Thinking's or a tool's server's (format 2, `_meta`). how=seen, \
         who=duowave, work when a work builds or shows it, text: the part and whose card, data: part, and app (its \
         title), draft (its id), card for a draft, or from (agent:<line>, thinking, server:<title>).";
+    LOOK_MADE = "look.made", Shown => "A draft's card wore a look at the Workshop's check, or none (in the theme): what \
+        the home's things look like, read by the next build so a new one is not their copy. how=seen, who=duowave, \
+        work when a work builds it, text: the title and the look in words, data: draft, app (its title), card, look \
+        (the card's `look`, null in the theme).";
     LOOK_PICKED = "look.picked", Shown => "A person picked one of a draft's two looks in «Примерка». how=said, \
         who=person-…, work when a work built it, text: the pick and the app's title, data: app (its title), draft \
         (its id), pick (plain, dressy), use (work: made in a project's chat; home).";
@@ -143,6 +147,9 @@ kinds! {
     APP_UPDATE = "app.update", Shown => "An app was installed or got a new version. how=seen, who=person-… or duowave, \
         system: the builder, work when a build installed it, data: app, from (null for a first install), to, by \
         (person, builder, catalog, bundled).";
+    APP_FILLED = "app.filled", Shown => "A person filled in what an app or a draft waits for (keys, fields) from the chat's \
+        form. how=said, who=person-…, work when it is a work's thing, data: app, keys (the settings filled in, never \
+        their values), waits (how many still wait).";
     APP_OFFER = "app.offer", Shown => "The night offered to fix, restyle or remove a home-made app. how=guessed, \
         who=duowave, data: app, what (fix, look, remove), why, night.";
     LINE_DROPPED = "line.dropped", Shown => "A work's line for a station, not said in time (busy, no callback, cut), was not \

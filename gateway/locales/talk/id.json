@@ -111,6 +111,7 @@
       "built_in": "\"{title}\" aplikasi bawaan, tidak diubah. Bikin salinanmu sendiri?",
       "failed": "Gagal: {why}.",
       "ready_line": "{title}: siap.",
+      "fill_first": "{title}: siap. Isi dulu {needs} — kolomnya ada di sini, di obrolan; lalu saya tawarkan untuk memasangnya.",
       "needs": {
         "one": [
           ["", "Butuh {title}."]

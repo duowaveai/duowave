@@ -112,6 +112,7 @@
       "built_in": "Ang «{title}» ay built-in na app, hindi ito binabago. Gumawa ng sariling kopya?",
       "failed": "Hindi naging: {why}.",
       "ready_line": "{title}: handa na.",
+      "fill_first": "{title}: handa na. Punan muna ang {needs} — nandito sa chat ang mga field; saka ko imumungkahing ilagay ito.",
       "needs": {
         "one": [
           ["", "Kailangan ng {title}."]

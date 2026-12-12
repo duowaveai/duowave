@@ -3294,11 +3294,23 @@ export type BoardAction =
     | { action: 'lead'; to: string }
     | { action: 'rule'; rule: string; on: boolean };
 
-/** Ключ, которого ждёт вещь мастерской: поле в карточке. */
-export interface ChatKeyNeed {
+/**
+ * То, чего ждёт вещь мастерской: ключ или обычная настройка, отмеченная обязательной (`required` манифеста). Поле формы
+ * в карточке; значения шлюз не отдаёт.
+ */
+export interface ChatFieldNeed {
     key: string;
     title: string;
+    /** `string`, `number`, `boolean`. */
+    type: string;
     description?: string;
+    options?: string[];
+    secret: boolean;
+    /** Права ключа словами сервиса. */
+    needs?: string;
+    where?: string;
+    /** Сервис отказал вписанному ключу: поле просит снова. */
+    refused?: { status: number; host: string; text: string; at: number };
 }
 
 /** Черновик мастерской в чате: рисуется живым. */
@@ -3307,7 +3319,8 @@ export interface ChatDraft {
     stage: string;
     face: string;
     nonce: number;
-    keys: ChatKeyNeed[];
+    /** Чего она ждёт: поле на каждое, одной формой. */
+    fields: ChatFieldNeed[];
 }
 
 export type ChatCardView =
@@ -3329,7 +3342,8 @@ export type ChatCardView =
           asked?: boolean;
       }
     | { kind: 'day'; day: string }
-    | { kind: 'key'; title: string }
+    /** Сохранено из формы: названия и слова шлюза (`said`); значения — никогда. */
+    | { kind: 'key'; title: string; said?: string }
     /** Файлы сообщения человека (docs/plans/chat-attach.md): миниатюры под его словами. */
     | { kind: 'files'; files: ChatFileView[] }
     | {
@@ -6726,8 +6740,9 @@ export const api = {
     boardDo: (row: string, action: BoardAction) => post<BoardCard>(`/api/v1/board/${encodeURIComponent(row)}/do`, action),
     deleteProject: (id: string) => del<{ deleted: boolean }>(`/api/v1/talk/threads/${encodeURIComponent(id)}`),
     /** Ключ вещи мастерской — сразу в хранилище секретов: в слова чата и в модель он не попадает. */
-    saveChatKey: (thread: string, draft: string, key: string, value: string) =>
-        post<{ saved: boolean }>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/key`, { draft, key, value }),
+    /** Ключи и поля, которых ждёт вещь мастерской, разом: ключи — в хранилище секретов. `waits` — сколько ещё ждёт. */
+    saveChatFields: (thread: string, draft: string, values: Record<string, unknown>) =>
+        post<{ saved: boolean; waits: number }>(`/api/v1/talk/threads/${encodeURIComponent(thread)}/settings`, { draft, values }),
     /** Ответ на карточку дел: один раз; второй раз приходит карточка как есть. */
     answerOffer: (line: number, answer: { start: number } | { decline: true } | { resume: true }) =>
         post<{ answer?: ChatOfferAnswer }>(`/api/v1/talk/offers/${line}`, answer),

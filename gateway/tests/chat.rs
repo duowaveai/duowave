@@ -992,3 +992,69 @@ async fn a_reminder_is_cancelled_when_no_work_fits_the_words() {
     assert_eq!(cancels, 1, "cancelled once, then said: {answer}");
     gateway.stop().await;
 }
+
+/// The owner's word of 12.12: what a thing of the workshop waits for — keys and plain settings its manifest marks
+/// required — is filled in by one form in the chat. Its card lists the fields; an empty value or a field it does not
+/// need is refused and nothing is kept; the keys go into the safe and the plain ones among the apps' settings, the chat
+/// line names what was saved and never a value, the course has `app.filled`, and a field filled in leaves the form.
+#[tokio::test]
+async fn what_a_thing_waits_for_is_filled_in_by_one_form_and_no_value_reaches_the_chat() {
+    let llm = ChatStub::start().await;
+    let (gateway, admin) = with_brain(&llm).await;
+    let main = threads(&gateway, &admin).await["main"]["id"].as_str().expect("a general chat").to_string();
+    let workshop = &gateway.app.workshop;
+    let draft = workshop.new_draft_id(None).unwrap();
+    workshop.create(&draft, Some("plugin"), Some("Серверы"), None).unwrap();
+    let text = workshop.read(&draft, "manifest.json").unwrap();
+    let mut manifest: Value = serde_json::from_str(&text).unwrap();
+    manifest["settings"] = json!([
+        { "key": "token", "type": "string", "title": "API-токен", "secret": true, "where": "Консоль → Security" },
+        { "key": "project", "type": "string", "title": "Проект", "required": true },
+        { "key": "count", "type": "number", "title": "Сколько показывать", "default": 3 }
+    ]);
+    workshop.write(&draft, "manifest.json", &serde_json::to_string_pretty(&manifest).unwrap()).unwrap();
+    let waits = |id: &str| {
+        workshop
+            .draft(id)
+            .unwrap()
+            .needs
+            .into_iter()
+            .filter(|need| need.required)
+            .map(|need| need.key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(waits(&draft), ["token", "project"], "a key and a field marked required; a default fills the third");
+
+    let fill = |values: Value| {
+        gateway
+            .post(&format!("/api/v1/talk/threads/{main}/settings"))
+            .signed(&admin)
+            .json(&json!({ "draft": draft, "values": values }))
+    };
+    let (status, _) = support::send(fill(json!({ "token": "  ", "project": "web" }))).await;
+    assert!(status.is_client_error(), "an empty key is refused");
+    let (status, _) = support::send(fill(json!({ "region": "fsn1" }))).await;
+    assert!(status.is_client_error(), "a field the thing does not need is refused");
+    assert_eq!(waits(&draft), ["token", "project"], "nothing kept from a refused form");
+
+    let saved = message(fill(json!({ "project": "web" })), StatusCode::OK).await;
+    assert_eq!(saved["waits"], 1);
+    assert_eq!(waits(&draft), ["token"]);
+    let saved = message(fill(json!({ "token": "hz-secret-123456" })), StatusCode::OK).await;
+    assert_eq!(saved["waits"], 0);
+    assert!(waits(&draft).is_empty());
+    assert!(gateway.app.plugins.private_set(&draft, "token"), "the key is in the safe");
+
+    let said =
+        lines_when(&gateway, &admin, &main, |lines| texts(lines).iter().any(|text| text.contains("API-токен"))).await;
+    let all = serde_json::to_string(&said).unwrap();
+    assert!(!all.contains("hz-secret-123456"), "no key in the chat: {all}");
+    assert!(texts(&said).iter().any(|text| text == "Сохранено: Проект."), "{:?}", texts(&said));
+    assert!(texts(&said).iter().any(|text| text == "Ключ «API-токен» сохранён."), "{:?}", texts(&said));
+    duowave::course::flush(&gateway.app.db);
+    let filter = duowave::course::Filter { kinds: vec!["app.filled".into()], ..duowave::course::Filter::default() };
+    let filled = duowave::course::read(&gateway.app.db, &filter).unwrap();
+    assert_eq!(filled.len(), 2);
+    assert!(!serde_json::to_string(&filled[0].event).unwrap().contains("hz-secret"), "no value in the course");
+    gateway.stop().await;
+}

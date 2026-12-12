@@ -62,6 +62,8 @@ export function rowWords(row: BoardRow, counted = true): string {
     const total = counted ? row.total : undefined;
     switch (row.state) {
         case 'asking':
+            // A ready thing waits for its keys or fields first: «Ждёт ключа» (talk/ready.rs, `ready_ask`).
+            if (row.waits) return row.waits;
             return row.answers ? t.answers(row.answers, done, total) : t.asking(done, total);
         case 'working':
             return t.working(done, total);

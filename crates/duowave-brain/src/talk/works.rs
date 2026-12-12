@@ -481,6 +481,19 @@ pub struct Question {
     /// puts it in for the agent (the hand check of 11.12, N40).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reply: Option<super::system::Reply>,
+    /// What a ready thing waits for before its yes (the owner's word of 12.12): asked in the chat, its keys and fields
+    /// come first — the chat draws their form, the board says «Ждёт ключа» — and «На стол или примерить?» is asked
+    /// once they are filled in (`TalkLayer::filled`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Fill>,
+}
+
+/// What a ready thing waits for to be filled in: the settings' titles, and whether all of them are keys.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Fill {
+    pub needs: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keys: bool,
 }
 
 impl Question {
@@ -537,6 +550,7 @@ impl Question {
             later_at: None,
             held_at: None,
             reply: None,
+            fill: None,
         }
     }
 

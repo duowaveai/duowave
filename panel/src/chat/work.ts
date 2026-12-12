@@ -3,7 +3,7 @@
 // stands once, on the line where the work was handed, and says the work as it is now: the title, the hub's step and a
 // round stop while it goes, its state as a word once it is not going, the hub's words for the work as chips. What a
 // line of the work holds (`body`) is drawn as an answer, without a row: the agent's card, a thing of the workshop, the
-// question with the hub's answers, the fields for keys, the words of its end that the line has not said. Nothing is
+// question with the hub's answers, the form of what it waits for, the words of its end that the line has not said. Nothing is
 // chosen by a button's words or by a phrase: the look comes from the work's state, how it ended, what it holds, and
 // the hub's taps (`stop`, `cancel`, `panel`).
 //
@@ -91,8 +91,8 @@ export interface WorkBody {
     ask: string | null;
     /** The question's other parts to draw: a total, the words of a question answered by voice. */
     parts: CardData | null;
-    /** The fields of the keys the thing waits for. */
-    keys: number;
+    /** The fields of what the thing waits for: keys and required settings. */
+    fields: number;
     /** The thing was taken off the desk: it can be put back. */
     offDesk: boolean;
 }
@@ -164,7 +164,7 @@ function without(parts: CardData, names: string[]): CardData {
 /** The hub's taps that stop a going work. */
 const STOPS = ['stop', 'cancel'];
 
-const NOTHING: WorkBody = { texts: [], shown: false, draft: false, question: false, ask: null, parts: null, keys: 0, offDesk: false };
+const NOTHING: WorkBody = { texts: [], shown: false, draft: false, question: false, ask: null, parts: null, fields: 0, offDesk: false };
 
 /**
  * The look of a work's line. `line`: the words the line says already, which a text of the work does not say again.
@@ -219,10 +219,10 @@ export function workLookOf(card: WorkCardView, line: string, drawable: (parts: C
         question,
         ask,
         parts: restShown ? rest : null,
-        keys: card.draft?.keys?.length ?? 0,
+        fields: card.draft?.fields?.length ?? 0,
         offDesk: false,
     };
-    const holds = body.texts.length > 0 || body.shown || body.draft || body.question || body.keys > 0;
+    const holds = body.texts.length > 0 || body.shown || body.draft || body.question || body.fields > 0;
     // An agent's card drawn by the kit can be pinned as it is. A work that made a thing of the workshop puts the thing
     // on the desk, by the hub's answer: one «Поставить на стол», not a second one for the card about it.
     const pin = !card.draft && !!item.from?.system && !!shown && !shown.replied && !shown.view && !shown.text && isObject(shown.parts) && drawable(shown.parts as CardData);

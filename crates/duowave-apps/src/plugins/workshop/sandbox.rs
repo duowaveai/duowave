@@ -492,7 +492,20 @@ pub struct CheckReport {
     /// writes each as `kit.missing`, and the warnings tell the builder to make a window instead.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kit_missing: Vec<KitMissing>,
+    /// The look each card wore on the example (its `look`, or none — in the theme): the Workshop keeps it as
+    /// `look.made`, so a later build reads what the home's things look like (workshop/home.rs).
+    #[serde(skip)]
+    pub looks: Vec<CardLook>,
     pub ms: u64,
+}
+
+/// A card's look as the check saw it on the example.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CardLook {
+    /// The card's id in `contributes.panel.cards`.
+    pub card: String,
+    /// Its `look`; None — drawn in the theme.
+    pub look: Option<Value>,
 }
 
 /// A part a draft's card named and the kit does not have.
@@ -941,6 +954,12 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
             if let Err(why) = theme_form(theme) {
                 report.manifest.push(crate::tr!("тема: {why}", why = why));
             }
+            // The template's colours left as they are: every new theme would be the same green (12.12).
+            if super::templates::theme_untouched(theme) {
+                report.warnings.push(crate::tr!(
+                    "тема: цвета и фон — заготовки шаблона; выберите свои по просьбе и по миру темы (docs «home» — какие темы в доме уже есть)"
+                ));
+            }
         }
     }
     if manifest.kind == PackageKind::Theme
@@ -1067,6 +1086,10 @@ pub async fn check(folder: &Path, id: &str, handle: Option<tokio::runtime::Handl
         match run(folder, id, function, json!({}), kv, card_handle.clone(), &Trying::example()).await {
             Ok(ran) if ran.ok => {
                 let card = crate::bus::cards::unwrap(ran.result);
+                // «Просто, в теме» picked: the panel draws it without its look.
+                let plain = spec.get("plain").and_then(Value::as_bool) == Some(true);
+                let look = card.get("look").filter(|look| look.is_object() && !plain).cloned();
+                report.looks.push(CardLook { card: name.to_string(), look });
                 for problem in crate::bus::cards::check(&card) {
                     report.warnings.push(format!("{label}: {problem}"));
                 }

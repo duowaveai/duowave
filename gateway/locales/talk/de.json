@@ -111,6 +111,7 @@
       "built_in": "„{title}“ ist eine eingebaute App, sie wird nicht geändert. Eine eigene Kopie machen?",
       "failed": "Es hat nicht geklappt: {why}.",
       "ready_line": "{title}: fertig.",
+      "fill_first": "{title}: fertig. Trag zuerst {needs} ein – die Felder sind hier im Chat; dann biete ich an, es aufzustellen.",
       "needs": {
         "one": [
           ["", "Es braucht {title}."]

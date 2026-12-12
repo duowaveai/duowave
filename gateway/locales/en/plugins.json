@@ -1082,5 +1082,9 @@
   "table.picked: номер строки с нуля, меньше {rows}": "table.picked: a row's number from zero, less than {rows}",
   "Выбрано: {words}": "Picked: {words}",
   "выбрано": "picked",
-  "Выбрано: {said}": "Picked: {said}"
+  "Выбрано: {said}": "Picked: {said}",
+  "settings.{key}: required — у secret не нужен: ключ и так ждут": "settings.{key}: required is not for a secret: a key is waited for anyway",
+  "settings.{key}: required и optional вместе": "settings.{key}: required and optional together",
+  "settings.{key}: required — true или false": "settings.{key}: required — true or false",
+  "тема: цвета и фон — заготовки шаблона; выберите свои по просьбе и по миру темы (docs «home» — какие темы в доме уже есть)": "theme: the colours and the backdrop are the template's stand-ins; choose your own by the request and the theme's world (docs «home» — which themes the home has already)"
 }

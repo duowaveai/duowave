@@ -221,6 +221,42 @@ static KEY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b40[13]\b|no api key|invalid.{0,10}api.?key|unauthori[sz]ed").expect("a valid pattern")
 });
 
+/// The line of a ready thing not on the desk yet, and what it waits for first (the owner's word of 12.12). Asked in the
+/// chat, a thing that waits for keys or fields says so and their form comes first: «На стол или примерить?» is asked
+/// once they are filled in (`TalkLayer::filled`). A station cannot type a key: there it is asked at once, as before,
+/// and its «да» puts the thing on the desk waiting for them. `app`: switched on, with what it can do; `theme`: applied.
+fn ready_ask(
+    say: &super::pack::SayWords,
+    work: &Work,
+    facts: &super::executor::Facts,
+    title: &str,
+    app: bool,
+    theme: bool,
+) -> (String, Option<super::works::Fill>) {
+    if !facts.needs.is_empty() && !facts.installed && work.device() == COMPUTER {
+        let needs: Vec<String> = facts.needs.iter().map(|need| in_sentence(need)).collect();
+        let line = fill(say.fill_first, &[("title", title), ("needs", &needs.join(", "))]);
+        return (line, Some(super::works::Fill { needs: facts.needs.clone(), keys: facts.needs_keys }));
+    }
+    let ready = fill(say.ready_line, &[("title", title)]);
+    let hosts = match facts.hosts.as_slice() {
+        [] => String::new(),
+        hosts => fill(say.hosts, &[("hosts", &hosts.join(", "))]),
+    };
+    let can = match facts.about.as_deref().map(str::trim).filter(|about| !about.is_empty()) {
+        Some(about) if app => fill(say.can, &[("what", &in_sentence(about.trim_end_matches('.')))]),
+        _ => String::new(),
+    };
+    let question = if theme {
+        say.theme_or_fit
+    } else if app {
+        say.enable_q
+    } else {
+        say.desk_or_fit
+    };
+    (format!("{ready}{can}{}{hosts}{question}", say.needs.said(&facts.needs)), None)
+}
+
 fn desk_words(say: &super::pack::SayWords, put: Put, theme: bool) -> (String, bool) {
     match put {
         Put::OnDesk { needs, .. } if needs.is_empty() && theme => (say.theme_on.to_string(), true),
@@ -269,6 +305,7 @@ impl TalkLayer {
             return self.finish_folder(work, executor);
         }
         let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let mut fills = None;
         let (line, kind, end) = match work.state {
             WorkState::Failed => {
                 let why = executor.facts(&work).await.failure.as_deref().and_then(|error| failure_why(error, say));
@@ -331,19 +368,15 @@ impl TalkLayer {
                         _ => (format!("{changed}{hosts}{}", say.apply), Some(Kind::Apply), None),
                     }
                 } else {
-                    let line = format!(
-                        "{}{}{hosts}{}",
-                        fill(say.ready_line, &[("title", &title)]),
-                        say.needs.said(&facts.needs),
-                        // A theme is applied, not put on the desk: its own question (test 19.11, remark 7).
-                        if work.face == Some(Face::Theme) { say.theme_or_fit } else { say.desk_or_fit }
-                    );
+                    // A theme is applied, not put on the desk: its own question (test 19.11, remark 7).
+                    let (line, waits) = ready_ask(say, &work, &facts, &title, false, work.face == Some(Face::Theme));
+                    fills = waits;
                     (line, Some(Kind::Ready), None)
                 }
             }
         };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
-        let question = kind.map(|kind| Question::new(line.clone(), until, kind));
+        let question = kind.map(|kind| Question { fill: fills, ..Question::new(line.clone(), until, kind) });
         let state = work.state;
         let Some(work) = self.works.update(&work.id, |work| {
             work.result = Some(WorkResult { line: line.clone(), end, ..WorkResult::default() });
@@ -387,6 +420,7 @@ impl TalkLayer {
         let by = ByVoice { device: work.device().to_string(), who: work.origin.who.clone() };
         let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
         let theme = view.face == Some(Face::Theme);
+        let mut fills = None;
         let (line, kind, end, state) = match settled {
             // A new version put on the desk at once (the full mode).
             WorkState::Done => {
@@ -436,18 +470,8 @@ impl TalkLayer {
                 } else {
                     // An app is switched on, with what it can do; a theme applied; a widget or a game put on the desk.
                     let app = draft.kind == super::works::made::APP;
-                    let can = match facts.about.as_deref().map(str::trim).filter(|about| !about.is_empty()) {
-                        Some(about) if app => fill(say.can, &[("what", &in_sentence(about.trim_end_matches('.')))]),
-                        _ => String::new(),
-                    };
-                    let question = if theme {
-                        say.theme_or_fit
-                    } else if app {
-                        say.enable_q
-                    } else {
-                        say.desk_or_fit
-                    };
-                    let line = format!("{ready}{can}{}{hosts}{question}", say.needs.said(&facts.needs));
+                    let (line, waits) = ready_ask(say, work, &facts, &title, app, theme);
+                    fills = waits;
                     (line, Some(Kind::Ready), None, WorkState::Ready)
                 }
             }
@@ -455,7 +479,7 @@ impl TalkLayer {
             _ => return false,
         };
         let until = now_ms() + ANSWER_FOR.as_millis() as u64;
-        let question = kind.map(|kind| Question::new(line.clone(), until, kind));
+        let question = kind.map(|kind| Question { fill: fills, ..Question::new(line.clone(), until, kind) });
         let Some(work) = self.works.update(&work.id, |work| {
             work.title = title.clone();
             work.result =
@@ -470,6 +494,41 @@ impl TalkLayer {
         self.told(&work, if end.is_some() { "done" } else { work.state.as_str() });
         self.ready_aloud(&work);
         true
+    }
+
+    /// What a ready thing waited for was filled in from the chat's form (client/chat.rs): its work's question follows —
+    /// what is still left, or, once nothing is, the question any ready thing asks («…: готово. На стол или
+    /// примерить?»), said where the work was asked. The work's id, when it was a work's thing.
+    pub async fn filled(self: &Arc<Self>, target: &str) -> Option<String> {
+        let work = self
+            .works
+            .all(None, None)
+            .into_iter()
+            .filter(|work| work.question.as_ref().is_some_and(|question| question.fill.is_some()))
+            .find(|work| {
+                work.bench_draft().map(|draft| draft.id.as_str()).or(work.target.as_deref()) == Some(target)
+            })?;
+        let (keeper, view) = self.keeper(&work)?;
+        let facts = keeper.facts(&view).await;
+        let pack = pack::of(self.lang_of_work(&work));
+        let app = work.bench_draft().is_some_and(|draft| draft.kind == super::works::made::APP);
+        let theme = view.face == Some(Face::Theme);
+        let (line, fills) = ready_ask(&pack.work.say, &work, &facts, &work.title, app, theme);
+        let asks = fills.is_none();
+        let until = now_ms() + ANSWER_FOR.as_millis() as u64;
+        let id = work.id.clone();
+        let work = self.works.update(&id, |work| {
+            work.question = Some(Question { fill: fills.clone(), ..Question::new(line.clone(), until, Kind::Ready) });
+            if let Some(result) = work.result.as_mut() {
+                result.line = line.clone();
+            }
+            work.said_at = None;
+        })?;
+        if asks {
+            self.told(&work, work.state.as_str());
+            self.ready_aloud(&work);
+        }
+        Some(id)
     }
 
     /// The drafts an agent's work made at the bench, once the work ended with nothing to ask (stopped, cut): their runs
@@ -1771,5 +1830,106 @@ mod tests {
         assert!(!asks_for_real(&work(true, Some("agent-k1"), Some(Kind::More))));
         assert!(asks_for_real(&work(true, Some("agent-k1"), Some(Kind::Unfinished))));
         assert!(!asks_for_real(&work(true, Some("agent-k1"), None)));
+    }
+
+    /// The owner's word of 12.12: a ready thing asked in the chat that waits for keys says so first — no «На стол»
+    /// yet, the board says «Ждёт ключа» — and once they are filled in, its question asks to put it on the desk. A
+    /// station's thing is asked at once, as before: its «да» puts it on the desk waiting for the key.
+    #[tokio::test]
+    async fn a_ready_thing_waits_for_its_keys_in_the_chat_and_then_asks() {
+        use futures::future::BoxFuture;
+
+        use crate::talk::executor::{Closed, Doing, Executor, Facts, Reporter, Started};
+
+        #[derive(Default)]
+        struct Bench(std::sync::Mutex<Facts>);
+        impl Executor for Bench {
+            fn name(&self) -> &'static str {
+                crate::talk::works::WORKSHOP
+            }
+            fn listen(&self, _reports: Reporter) {}
+            fn start(&self, work: &Work) -> Result<Started, String> {
+                Ok(Started { target: format!("thing-{}", work.id), title: work.title.clone(), note: None })
+            }
+            fn add(&self, _work: &Work, _text: &str) -> bool {
+                false
+            }
+            fn thing(&self, _name: &str) -> Option<Started> {
+                None
+            }
+            fn open<'a>(&'a self, target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
+                Box::pin(async move { Ok(Started { target: target.into(), title: target.into(), note: None }) })
+            }
+            fn status(&self, _work: &Work) -> Option<Doing> {
+                None
+            }
+            fn details(&self, _work: &Work) -> Option<String> {
+                None
+            }
+            fn facts<'a>(&'a self, _work: &'a Work) -> BoxFuture<'a, Facts> {
+                let facts = self.0.lock().unwrap().clone();
+                Box::pin(async move { facts })
+            }
+            fn put<'a>(&'a self, _work: &'a Work, _end: End, _by: ByVoice) -> BoxFuture<'a, Result<Put, String>> {
+                Box::pin(async { Ok(Put::Parked) })
+            }
+            fn stop(&self, _work: &Work) -> bool {
+                true
+            }
+        }
+
+        let layer = TalkLayer::new(None, EventBus::new());
+        let bench = Arc::new(Bench::default());
+        *bench.0.lock().unwrap() =
+            Facts { needs: vec!["API-токен Hetzner".into()], needs_keys: true, ready: true, ..Facts::default() };
+        layer.add_executor(bench.clone());
+        let ready = |origin: Origin| {
+            let work = layer.works.create(NewWork {
+                kind: crate::talk::works::APP,
+                face: Some(Face::Widget),
+                executor: crate::talk::works::WORKSHOP.into(),
+                target: None,
+                title: "Hetzner: серверы".into(),
+                brief: "серверы Hetzner".into(),
+                origin,
+                again: false,
+            });
+            layer
+                .works
+                .update(&work.id, |work| {
+                    work.target = Some(format!("thing-{}", work.id));
+                    work.state = WorkState::Ready;
+                })
+                .unwrap()
+        };
+
+        let typed = ready(Origin::computer(Activator::Text));
+        layer.clone().finish(typed.clone()).await;
+        let asked = layer.works.get(&typed.id).unwrap();
+        let question = asked.question.clone().unwrap();
+        assert!(question.text.contains("Сначала впишите API-токен Hetzner"), "{}", question.text);
+        assert!(!question.text.contains("На стол"), "{}", question.text);
+        let fill = question.fill.clone().unwrap();
+        assert_eq!((fill.needs, fill.keys), (vec!["API-токен Hetzner".to_string()], true));
+        assert_eq!(super::super::board::waits_of(&asked).as_deref(), Some("Ждёт ключа"));
+
+        // The key is in: the question asks as any ready thing asks.
+        *bench.0.lock().unwrap() = Facts { ready: true, ..Facts::default() };
+        assert_eq!(layer.filled(&format!("thing-{}", typed.id)).await, Some(typed.id.clone()));
+        let asked = layer.works.get(&typed.id).unwrap();
+        let question = asked.question.clone().unwrap();
+        assert_eq!(question.fill, None);
+        assert!(question.text.ends_with("На стол или примерить?"), "{}", question.text);
+        assert_eq!(super::super::board::waits_of(&asked), None);
+        assert_eq!(layer.filled("thing-none").await, None, "no work waits for that thing");
+
+        // A station cannot type a key: asked at once.
+        *bench.0.lock().unwrap() =
+            Facts { needs: vec!["API-токен Hetzner".into()], needs_keys: true, ready: true, ..Facts::default() };
+        let spoken = ready(Origin::station("kitchen", true));
+        layer.clone().finish(spoken.clone()).await;
+        let question = layer.works.get(&spoken.id).unwrap().question.unwrap();
+        assert_eq!(question.fill, None);
+        assert!(question.text.contains("На стол или примерить?"), "{}", question.text);
     }
 }

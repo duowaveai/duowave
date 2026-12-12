@@ -879,6 +879,9 @@ words! {
         pub ready_line: &'static str,
         /// What it needs to be filled in: the needs' titles («ключ Todoist») into a sentence.
         pub needs: NeedsWords,
+        /// `{title}`, `{needs}`: a thing ready in the chat that waits for keys or fields first — their form is there,
+        /// and «На стол или примерить?» comes once they are filled in (talk/ready.rs, `ready_ask`).
+        pub fill_first: &'static str,
         /// `{hosts}`: the hosts it will reach that it did not before.
         pub hosts: &'static str,
         /// The question after a new thing is ready.
@@ -1392,6 +1395,7 @@ mod tests {
                 ("say.failed_why_line", work.say.failed_why_line, &["title", "why"]),
                 ("say.changed", work.say.changed, &["text", "title"]),
                 ("say.on_desk_needs_open", work.say.on_desk_needs_open, &["needs"]),
+                ("say.fill_first", work.say.fill_first, &["needs", "title"]),
                 ("say.on_desk_needs_tile", work.say.on_desk_needs_tile, &["needs"]),
                 ("say.working", work.say.working, &["doing", "since"]),
                 ("say.ready", work.say.ready, &["title"]),

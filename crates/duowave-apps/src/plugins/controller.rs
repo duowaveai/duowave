@@ -2823,6 +2823,16 @@ impl PluginHost {
         self.secrets.has(&crate::secrets::plugin_secret(id, key))
     }
 
+    /// Whether a setting of a package (or of a draft) is filled in: a private one in the safe and not refused by its
+    /// service since (key_refusal.rs), a plain one stored and not empty. Never the value.
+    pub fn setting_set(&self, id: &str, key: &str, secret: bool) -> bool {
+        if secret {
+            return self.private_set(id, key) && !super::key_refusal::of(id).contains_key(key);
+        }
+        let stored = self.settings.get(&PACKAGE_SETTINGS, None).unwrap_or_default();
+        stored.get(id).and_then(|own| own.get(key)).is_some_and(|value| !value.is_null() && value.as_str() != Some(""))
+    }
+
     /// Writes settings checked against a manifest (`check_settings`): the plain ones among the plugins' settings, the
     /// private ones into the gateway's safe. Also before the package is known: the workshop writes a new plugin's
     /// settings before its first start (docs/plans/voice-creation.md, stage 4).

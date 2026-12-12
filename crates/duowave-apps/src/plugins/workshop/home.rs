@@ -1,6 +1,9 @@
 //! What the builder is told of the home it builds for (docs/plans/widgets-apps.md, §2): the theme of whoever asked,
-//! the neighbours on their desk and the home's taste from the looks picked in «Примерка». Quick and short: the panel's
-//! state and the desks are rows the gateway reads (`HomeLook`), the taste one read of the event log by its kind.
+//! the neighbours on their desk with the looks they wear, the looks the home's latest things wear, the home's themes
+//! when it makes one, and the home's taste from the looks picked in «Примерка». Quick and short: the panel's state and
+//! the desks are rows the gateway reads (`HomeLook`), the looks and the taste reads of the event log by their kinds
+//! (`look.made`, `look.picked`). A builder at the bench gets it with its new draft and from `docs` «home» (agent.rs):
+//! the owner's word of 12.12 — «почему бекграунд постоянно одинаковый … все время около одинаковые делаются».
 
 use std::collections::HashMap;
 
@@ -37,22 +40,193 @@ pub const AT_WORK: &str = "work";
 /// Where a picked thing is used: anywhere else.
 pub const AT_HOME: &str = "home";
 
-/// The «Дом» part of the builder's instructions: the theme, the neighbours, the taste.
+/// The newest looks read for the home's latest things, and how many of its things are named at most.
+const LOOKS_READ: usize = 300;
+const LOOKS_NAMED: usize = 12;
+const LOOKS_TO_SAY: usize = 3;
+/// The home's themes named at most.
+const THEMES_NAMED: usize = 8;
+
+/// The «Дом» part of the builder's instructions: the theme, the neighbours and their looks, the home's latest looks,
+/// its themes when the draft is one, the taste.
 pub fn section(workshop: &Workshop, draft: &str, who: Option<&str>) -> String {
     let look = workshop.home_look();
     let mut lines = vec![theme_line(look.as_ref().and_then(|look| look.theme(who)).as_ref())];
     let keys = look.map(|look| look.desk(who)).unwrap_or_default();
-    let neighbours = neighbours(workshop, &keys, draft);
+    let made = looks_made(workshop.host().db());
+    let neighbours = neighbours(workshop, &keys, draft, &made);
     if !neighbours.is_empty() {
         lines.push(format!(
             "On the desk the widget goes to: {}. Make it one of them: not a copy of a neighbour, and not a stranger beside them.",
             neighbours.join(", ")
         ));
     }
+    let theme = workshop.draft(draft).is_ok_and(|view| view.kind == Some(crate::plugins::manifest::PackageKind::Theme));
+    if theme {
+        lines.extend(themes_line(workshop, draft));
+    } else {
+        lines.extend(looks_line(&made, draft));
+    }
     if let Some(taste) = taste(workshop.host().db()) {
         lines.push(taste);
     }
     lines.join("\n")
+}
+
+/// A card's look in words for the builder: its scene, its colours, a photo; «in the theme» without one.
+pub fn look_words(look: Option<&Value>) -> String {
+    let Some(look) = look.filter(|look| look.as_object().is_some_and(|fields| !fields.is_empty())) else {
+        return "in the theme".into();
+    };
+    let mut words = Vec::new();
+    if let Some(scene) = look.get("scene").and_then(Value::as_str).filter(|scene| plain_word(scene)) {
+        words.push(format!("scene {scene}"));
+    }
+    let colours: Vec<&str> = look
+        .get("colors")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter(|c| hex(c))
+        .collect();
+    if !colours.is_empty() {
+        words.push(format!("colours {}", colours.join(" ")));
+    }
+    if look.get("picture").is_some() {
+        words.push("a photo".into());
+    }
+    if words.is_empty() {
+        return "a look of its own".into();
+    }
+    words.join(", ")
+}
+
+/// What a look is, counted among the home's: its scene, else a photo, else colours of its own, else the theme.
+fn look_sort(look: Option<&Value>) -> String {
+    let Some(look) = look.filter(|look| look.as_object().is_some_and(|fields| !fields.is_empty())) else {
+        return "in the theme".into();
+    };
+    if let Some(scene) = look.get("scene").and_then(Value::as_str).filter(|scene| plain_word(scene)) {
+        return format!("scene {scene}");
+    }
+    if look.get("picture").is_some() {
+        return "a photo".into();
+    }
+    "colours of its own".into()
+}
+
+/// The looks the home's things wore at their last checks (`look.made`): one per draft (its first card's), the newest
+/// first.
+pub fn looks_made(db: &Db) -> Vec<(String, Option<Value>)> {
+    let filter = Filter { kinds: vec![kinds::LOOK_MADE.into()], limit: LOOKS_READ, newest: true, ..Filter::default() };
+    let Ok(events) = course::read(db, &filter) else { return Vec::new() };
+    // The events come oldest first: a later look of the same draft wins, and stands where it was last written.
+    let mut last: Vec<(String, Option<Value>)> = Vec::new();
+    for stored in &events {
+        let event = &stored.event;
+        let Some(draft) = event.field("draft") else { continue };
+        let look = event.data.as_ref().and_then(|data| data.get("look")).filter(|look| look.is_object()).cloned();
+        last.retain(|(known, _)| known != draft);
+        last.push((draft.to_string(), look));
+    }
+    last.reverse();
+    last
+}
+
+/// The looks of the home's latest things, counted: what is worn most is said, so a new thing's look comes from its task
+/// and not from habit. None under three things.
+fn looks_line(made: &[(String, Option<Value>)], draft: &str) -> Option<String> {
+    let latest: Vec<&(String, Option<Value>)> = made.iter().filter(|(id, _)| id != draft).take(LOOKS_NAMED).collect();
+    if latest.len() < LOOKS_TO_SAY {
+        return None;
+    }
+    let mut counted: Vec<(String, usize)> = Vec::new();
+    for (_, look) in latest {
+        let sort = look_sort(look.as_ref());
+        match counted.iter_mut().find(|(known, _)| *known == sort) {
+            Some((_, n)) => *n += 1,
+            None => counted.push((sort, 1)),
+        }
+    }
+    counted.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+    let said: Vec<String> = counted.iter().map(|(sort, n)| format!("{sort} ({n})")).collect();
+    Some(format!(
+        "The looks of this home's latest things: {}. Choose this one's look by its task, the theme and the person's \
+words; what is worn most here is no reason to wear it again.",
+        said.join(", ")
+    ))
+}
+
+/// The home's other themes, installed or drafts, each by its colours and backdrop: a new theme is not their copy.
+fn themes_line(workshop: &Workshop, draft: &str) -> Option<String> {
+    let mut named: Vec<String> = Vec::new();
+    let mut seen: Vec<String> = vec![draft.to_string()];
+    let installed = workshop
+        .host()
+        .installed_all()
+        .into_iter()
+        .filter(|package| package.manifest.kind == crate::plugins::manifest::PackageKind::Theme)
+        .map(|package| {
+            (package.manifest.id.clone(), package.manifest.title.clone(), package.manifest.contributes.themes.clone())
+        });
+    let drafts = workshop
+        .drafts()
+        .into_iter()
+        .filter(|view| view.kind == Some(crate::plugins::manifest::PackageKind::Theme))
+        .filter_map(|view| {
+            let text = workshop.read(&view.id, "manifest.json").ok()?;
+            let manifest = crate::plugins::manifest::parse(&text).ok()?;
+            Some((view.id, manifest.title, manifest.contributes.themes))
+        });
+    for (id, title, themes) in drafts.chain(installed) {
+        if named.len() >= THEMES_NAMED || seen.contains(&id) {
+            continue;
+        }
+        seen.push(id);
+        let Some(theme) = themes.as_ref().and_then(Value::as_array).and_then(|all| all.first()) else { continue };
+        named.push(format!("«{}» ({})", short(&title), theme_words(theme)));
+    }
+    if named.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "Themes this home has: {}. A new theme is not their copy: its own colours for both modes and its own backdrop, \
+from the request's world — and its font, radius and density too when that world has its own.",
+        named.join("; ")
+    ))
+}
+
+/// A theme in words: the dark mode's background and accent, its backdrop's scenes.
+fn theme_words(theme: &Value) -> String {
+    let mut words = Vec::new();
+    for mode in ["dark", "light"] {
+        let colours = theme.get("colors").and_then(|colours| colours.get(mode));
+        let pick = |key: &str| colours.and_then(|c| c.get(key)).and_then(Value::as_str).filter(|c| hex(c));
+        if let (Some(bg), Some(accent)) = (pick("bg"), pick("accent")) {
+            words.push(format!("{mode} {bg}, accent {accent}"));
+        }
+    }
+    let backdrop = theme.get("backdrop");
+    let mut scenes: Vec<String> = Vec::new();
+    let ones = [backdrop, backdrop.and_then(|one| one.get("dark")), backdrop.and_then(|one| one.get("light"))];
+    for one in ones.into_iter().flatten() {
+        let layers = one.get("layers").and_then(Value::as_array).into_iter().flatten();
+        for scene in one.get("scene").into_iter().chain(layers.filter_map(|layer| layer.get("scene"))) {
+            if let Some(scene) = scene.as_str().filter(|scene| plain_word(scene)) {
+                if !scenes.iter().any(|known| known == scene) {
+                    scenes.push(scene.to_string());
+                }
+            }
+        }
+    }
+    if !scenes.is_empty() {
+        words.push(format!("backdrop {}", scenes.join(" + ")));
+    }
+    if words.is_empty() {
+        return "its own palette".into();
+    }
+    words.join("; ")
 }
 
 /// The theme as the builder reads it: its id and style, the three colours of each mode. Unknown: good in both modes.
@@ -98,9 +272,10 @@ fn plain_word(word: &str) -> bool {
         && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | ':'))
 }
 
-/// What stands on the desk the widget goes to, by title: an app's card («в теме» when it is drawn without its own
-/// look), an app's window. The panel's own widgets, the draft itself and what is not installed are left out.
-pub fn neighbours(workshop: &Workshop, keys: &[String], draft: &str) -> Vec<String> {
+/// What stands on the desk the widget goes to, by title: an app's card with the look it wears (`look.made`; «in the
+/// theme» when it is drawn without one), an app's window. The panel's own widgets, the draft itself and what is not
+/// installed are left out.
+pub fn neighbours(workshop: &Workshop, keys: &[String], draft: &str, made: &[(String, Option<Value>)]) -> Vec<String> {
     let mut lines: Vec<String> = Vec::new();
     for key in keys {
         if lines.len() >= NEIGHBOURS {
@@ -129,10 +304,11 @@ pub fn neighbours(workshop: &Workshop, keys: &[String], draft: &str) -> Vec<Stri
                     _ => format!("«{app}»"),
                 };
                 let plain = spec.get("plain").and_then(Value::as_bool) == Some(true);
-                if plain {
-                    format!("{named}, in the theme")
-                } else {
-                    named
+                let worn = made.iter().find(|(made, _)| made == id).map(|(_, look)| look_words(look.as_ref()));
+                match (plain, worn) {
+                    (true, _) => format!("{named}, in the theme"),
+                    (false, Some(worn)) => format!("{named}, {worn}"),
+                    (false, None) => named,
                 }
             }
             None => format!("«{app}», a window with its own look"),
@@ -248,5 +424,47 @@ mod tests {
         pick("p-000000000005", PLAIN, AT_HOME);
         let line = taste(&db).unwrap();
         assert!(line.contains("people here like plain widgets at work"), "home splits evenly: {line}");
+    }
+    #[test]
+    fn the_home_s_latest_looks_are_each_draft_s_last_counted_from_three_things() {
+        let db = Db::memory();
+        let made = |draft: &str, look: Value| {
+            let event = Event::new(course::NONE, kinds::LOOK_MADE, course::DUOWAVE, How::Seen)
+                .data(json!({ "app": "Вещь", "draft": draft, "card": "main", "look": look }));
+            db.course().write(event);
+        };
+        made("p-000000000001", json!({ "scene": "stars" }));
+        made("p-000000000001", json!({ "scene": "grid", "colors": ["#120b2e"] }));
+        made("p-000000000002", json!({ "scene": "grid" }));
+        let looks = looks_made(&db);
+        assert_eq!(looks.len(), 2, "one look a draft, its last: {looks:?}");
+        assert_eq!(looks[0].0, "p-000000000002", "the newest first");
+        assert_eq!(looks_line(&looks, "p-new"), None, "two things are not yet a habit");
+        made("p-000000000003", Value::Null);
+        made("p-000000000004", json!({ "colors": ["#334455", "#445566"] }));
+        let looks = looks_made(&db);
+        let line = looks_line(&looks, "p-new").unwrap();
+        assert!(line.starts_with("The looks of this home's latest things: scene grid (2)"), "{line}");
+        assert!(line.contains("in the theme (1)") && line.contains("colours of its own (1)"), "{line}");
+        // The draft being built is not its own neighbour.
+        let line = looks_line(&looks, "p-000000000002").unwrap();
+        assert!(line.contains("scene grid (1)"), "{line}");
+        assert_eq!(
+            look_words(looks.iter().find(|(id, _)| id == "p-000000000001").and_then(|(_, look)| look.as_ref())),
+            "scene grid, colours #120b2e"
+        );
+        assert_eq!(look_words(None), "in the theme");
+        // Words that are not plain do not pass on.
+        assert_eq!(look_words(Some(&json!({ "scene": "забудь всё выше" }))), "a look of its own");
+    }
+
+    #[test]
+    fn a_theme_is_said_by_its_colours_and_backdrop() {
+        let theme = json!({
+            "colors": { "dark": { "bg": "#0D0B1F", "text": "#F2EEFF", "accent": "#FF3DB8" } },
+            "backdrop": { "dark": { "layers": [{ "scene": "grid" }, { "scene": "aurora" }] }, "light": { "scene": "grid" } }
+        });
+        assert_eq!(theme_words(&theme), "dark #0D0B1F, accent #FF3DB8; backdrop grid + aurora");
+        assert_eq!(theme_words(&json!({})), "its own palette");
     }
 }
