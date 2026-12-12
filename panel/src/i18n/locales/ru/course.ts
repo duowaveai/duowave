@@ -61,6 +61,7 @@ export default {
         'work.question': 'Вопрос',
         'work.outcome': 'Итог вопроса',
         'work.answer': 'Добавлено',
+        'work.project': 'Стала проектом',
         'work.end': 'Работа закончилась',
         'project.change': 'Проект изменён',
         handoff: 'Передана',
