@@ -9,6 +9,7 @@
 //! listens to, the notes it holds, the melody it plays — and nothing is lost on the joint. An owner gone for good has
 //! every note it turned on let go, «all notes off» and the pedal up on the channels it touched: no note sounds forever.
 
+pub mod events;
 pub mod file;
 pub mod ports;
 pub mod relay;
@@ -443,6 +444,12 @@ impl MidiService {
             handle.abort();
         }
         true
+    }
+
+    /// The owner of this package whose token this is: the notes' channel over the link plays by its token (events.rs).
+    pub fn owner_of(&self, package: &str, token: &str) -> Option<u64> {
+        let state = self.lock();
+        state.owners.iter().find(|(_, owner)| owner.package == package && owner.token == token).map(|(id, _)| *id)
     }
 
     /// Whether the owner is still this socket's and may still hear: false — the socket closes.

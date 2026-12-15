@@ -48,6 +48,7 @@ async fn a_link_caller_is_remote_whatever_socket_it_came_by() {
         own_home: false,
         home: crate::core::helpers::contract::HelperIdentity { id: "h1".into(), name: "Дача".into() },
         gateway: crate::core::helpers::contract::HelperIdentity { id: "g1".into(), name: "Колонка".into() },
+        near: false,
     };
     let mut request = Request::builder().uri("/home/v1/status").body(HttpBody::empty()).unwrap();
     request.extensions_mut().insert(ConnectInfo(SocketAddr::new("127.0.0.1".parse().unwrap(), 5000)));
@@ -119,4 +120,22 @@ async fn the_helper_has_the_rights_of_the_role_the_pass_names_and_a_members_with
     assert_eq!(get(&app, "/api/v1/requests", &alone).await.0, StatusCode::UNAUTHORIZED);
     let wrong = [("authorization", "Bearer not-the-pairs-key-0123456789"), (HELPER_ROLE, "admin")];
     assert_ne!(get(&app, "/api/v1/requests", &wrong).await.0, StatusCode::OK);
+}
+
+/// The built-in agent's container (AGENT_MACHINE=container, docs/plans/self-host.md, stage 1) is in a private network,
+/// yet never at home: what it asks of the gateway's own port is asked from outside. A device beside it stays home.
+#[cfg(feature = "pc")]
+#[tokio::test]
+async fn the_agents_container_is_never_at_home() {
+    let env = Env::from_pairs([("STATE_DIR", ""), ("AGENT_MACHINE", "container"), ("AGENT_ADDRESS", "192.168.1.30")]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    let zone_from = |address: &str| {
+        let mut request = Request::builder().uri("/health").body(HttpBody::empty()).unwrap();
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(address.parse().unwrap(), 5000)));
+        let (mut parts, _) = request.into_parts();
+        let app = app.clone();
+        async move { Caller::from_request_parts(&mut parts, &app).await.unwrap().zone }
+    };
+    assert_eq!(zone_from("192.168.1.30").await, Zone::Remote);
+    assert_eq!(zone_from("192.168.1.20").await, Zone::Home);
 }

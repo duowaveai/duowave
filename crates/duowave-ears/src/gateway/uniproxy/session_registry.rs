@@ -265,6 +265,11 @@ impl SessionRegistry {
         })
     }
 
+    /// On a device the hub moved away from, a station whose voice may not go to Yandex: refused before its session.
+    pub fn refused_after_move(&self, device: &str) -> bool {
+        self.modes.refused_after_move(device)
+    }
+
     /// A place for a socket from `address`, counted with the sockets open now and those let through before it, in
     /// one stretch: refused with those counts (in all, from the address) when either limit is reached.
     pub fn reserve(&self, address: &str, per_address: usize, in_all: usize) -> Result<SocketSlot, (usize, usize)> {

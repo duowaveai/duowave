@@ -104,6 +104,9 @@ pub struct StationsService {
 
 /// A new station's name: «Колонка» — and on a pretend station its own, for its own station (its voice from this very
 /// machine): «Кухня» in the home's device list, not three «Колонка» (docs/plans/pretend-stations.md).
+/// The name a station gets when it first comes: «Колонка», until a person names it.
+const FIRST_NAME: &str = "Колонка";
+
 fn first_name(address: &str) -> String {
     if let Some(pretend) = crate::stations::pretend::get().filter(|pretend| pretend.is_station()) {
         if plain(address).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
@@ -111,7 +114,20 @@ fn first_name(address: &str) -> String {
         }
     }
     let _ = address;
-    "Колонка".into()
+    FIRST_NAME.into()
+}
+
+/// Whether a station was heard at or after `since` (ms).
+fn heard_after(last_seen: &str, since: u64) -> bool {
+    chrono::DateTime::parse_from_rfc3339(last_seen).is_ok_and(|at| at.timestamp_millis() >= since as i64)
+}
+
+/// The name a station is told by: its own, or its family's («Лайт 2») while it still has the first one.
+fn told_by(entry: StationEntry) -> String {
+    match entry.look {
+        Some(look) if entry.view.name == FIRST_NAME => look.title.to_string(),
+        _ => entry.view.name,
+    }
 }
 
 impl StationsService {
@@ -345,6 +361,20 @@ impl StationsService {
     /// Whether any station is let in here: one approved is missed when away (src/operations/station_watch.rs).
     pub fn any_approved(&self) -> bool {
         self.records().values().any(|station| station.status == StationStatus::Approved)
+    }
+
+    /// The approved stations heard here since `since` (ms): each one's device tag and the name the panel tells it by.
+    /// Their voice comes to this gateway: a hub about to move away names them before it goes (docs/plans/self-host.md,
+    /// 2.3).
+    pub fn heard_since(&self, since: u64) -> Vec<(String, String)> {
+        let mut heard: Vec<StationView> = self
+            .records()
+            .values()
+            .filter(|station| station.status == StationStatus::Approved && heard_after(&station.last_seen, since))
+            .cloned()
+            .collect();
+        heard.sort_by(|a, b| a.first_seen.cmp(&b.first_seen));
+        heard.into_iter().map(|station| (station.device.clone(), told_by(with_look(station)))).collect()
     }
 
     pub fn list(&self) -> Vec<StationEntry> {
@@ -586,6 +616,20 @@ mod tests {
         assert!(!stations.admit("bedroom", "192.168.1.11").ok);
         // A handshake with no device id is never a station of ours.
         assert_eq!(stations.admit(UNKNOWN_DEVICE, "192.168.1.9").status, StationStatus::Blocked);
+    }
+
+    /// A hub about to move names the stations whose voice comes to it: approved and heard within the time asked, not
+    /// one that waits for approval or one long silent.
+    #[test]
+    fn names_the_approved_stations_heard_lately() {
+        const DAY: u64 = 24 * 60 * 60 * 1000;
+        let stations = service(StationPairing::Tofu);
+        stations.admit("kitchen", "192.168.1.10");
+        stations.admit("bedroom", "192.168.1.11"); // waits for approval: never named
+        let now = now_ms();
+        assert_eq!(stations.heard_since(now - DAY), vec![("kitchen".to_string(), FIRST_NAME.to_string())]);
+        stations.seen("kitchen", now - 40 * DAY);
+        assert!(stations.heard_since(now - 30 * DAY).is_empty(), "silent for 40 days");
     }
 
     #[test]

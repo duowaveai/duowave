@@ -835,7 +835,8 @@ impl Scheduler {
 
     /// Every job due is run, after the manifests' rhythms are brought in line with the plugins in force.
     pub async fn tick(&self) {
-        if !self.is_on() || !(self.leads)() || self.ticking.swap(true, Ordering::SeqCst) {
+        // A move of the hub holds the home: the apps' jobs run on whoever is the hub after it.
+        if !self.is_on() || !(self.leads)() || self.jobs.db().held() || self.ticking.swap(true, Ordering::SeqCst) {
             return;
         }
         let now = now_ms() as i64;
@@ -1650,6 +1651,15 @@ mod tests {
         scheduler.tick().await;
         assert_eq!(station.said.lock().unwrap().len(), 3);
         assert_eq!(scheduler.jobs("repeat").len(), 5);
+        // A move of the hub holds the home: nothing runs until it is let go.
+        scheduler.set_on(true);
+        scheduler.jobs.db().hold(true);
+        due(&scheduler, &["water"], 1_000);
+        scheduler.tick().await;
+        assert_eq!(station.said.lock().unwrap().len(), 3, "held");
+        scheduler.jobs.db().hold(false);
+        scheduler.tick().await;
+        assert_eq!(station.said.lock().unwrap().len(), 4, "after the hold the due job runs");
     }
 
     #[tokio::test]

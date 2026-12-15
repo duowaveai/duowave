@@ -141,12 +141,16 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "voice_input",
     // Whether this Mac asked its person about the home network (src/permissions): the computer's own.
     "local_network_asked",
+    // «Сети дома» (docs/plans/self-host.md): the networks this machine is in are its own.
+    "home_networks",
     // This gateway itself, its id and name (src/core/identity/home.rs): the home travels, each gateway stays itself.
     "gateway_self",
     // Who this computer helps as a helper, and its address from outside (docs/plans/home-and-helpers.md, stage 7):
     // the machine's own, like its link's secrets under `helping:`.
     "helper_clients",
     "helper_outside",
+    // The hubs this computer dials from outside (helpers/dial_out.rs): its own, as its clients are.
+    "helper_dials",
     // The work folders and the agents (src/works): their paths and the way Claude Code pays are this computer's.
     "work_folders",
     // The watch rules switched off and the event export's address (docs/plans/course-and-lessons.md): this
@@ -175,6 +179,11 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "dictation",
     // Call notes (src/meetings): their microphone and the computer's sound are this computer's.
     "meetings",
+    // Where this gateway runs as the hub, and where the hub went when it moved away (src/home/hub_move.rs,
+    // docs/plans/self-host.md, 2.3–2.4): each gateway's own.
+    "hub_place",
+    "hub_moved",
+    "hub_epochs",
 ];
 
 /// Of each side's own settings (`LOCAL_SETTINGS`), what a schema brought: an import of an earlier schema does not know

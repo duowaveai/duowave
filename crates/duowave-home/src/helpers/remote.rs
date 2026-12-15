@@ -63,6 +63,8 @@ struct Watch {
 pub struct Me {
     pub gateway: HelperIdentity,
     pub home: HelperIdentity,
+    /// The home's epoch (docs/plans/self-host.md, 2.3): a Турбо that knows a newer one refuses this hub.
+    pub epoch: u64,
 }
 
 impl Me {
@@ -72,13 +74,14 @@ impl Me {
         Me {
             gateway: HelperIdentity { id: "gateway-1".into(), name: "Колонка".into() },
             home: HelperIdentity { id: "home-1".into(), name: "Дом".into() },
+            epoch: 0,
         }
     }
 
     pub fn of(identity: &Identity) -> Me {
         let home =
             HelperIdentity { id: identity.home().map(|home| home.id).unwrap_or_default(), name: identity.home_name() };
-        Me { gateway: identity.as_helper(), home }
+        Me { gateway: identity.as_helper(), home, epoch: identity.hub_epoch() }
     }
 }
 
@@ -113,6 +116,10 @@ pub struct RemoteHelper {
     /// The link while it runs; its last state stays after it stopped.
     link: Mutex<Option<Arc<Link>>>,
     last_link: Mutex<Option<LinkState>>,
+    /// The other addresses its link answers at (`HelperSetting::also`), shared with the running link.
+    also: Arc<Mutex<Vec<String>>>,
+    /// A device that dials this hub through the relay (`HelperSetting::dial`): its link waits for its call.
+    dials: bool,
 }
 
 /// A helper's hearing and voice, as this gateway's clients ask them.
@@ -162,7 +169,14 @@ impl RemoteHelper {
             helper_id: entry.helper_id.clone(),
             link: Mutex::new(None),
             last_link: Mutex::new(None),
+            also: Arc::new(Mutex::new(entry.also.clone())),
+            dials: entry.dial.is_some(),
         }
+    }
+
+    /// A device that dials this hub (stage 3, 2.7): its link is the device's call, never dialed from here.
+    pub fn dials(&self) -> bool {
+        self.dials
     }
 
     pub fn id(&self) -> &str {
@@ -171,6 +185,16 @@ impl RemoteHelper {
 
     pub fn url(&self) -> &str {
         &self.url
+    }
+
+    /// The other addresses its helper told for its link, as the link will try them; true when they changed.
+    pub(crate) fn tell_also(&self, also: Vec<String>) -> bool {
+        let mut known = locked(&self.also);
+        if *known == also {
+            return false;
+        }
+        *known = also;
+        true
     }
 
     pub fn kind(&self) -> HelperKind {
@@ -217,7 +241,7 @@ impl RemoteHelper {
             (None, None) => true,
             _ => false,
         };
-        self.url == entry.url && self.key == key && same_pin
+        self.url == entry.url && self.key == key && same_pin && self.dials == entry.dial.is_some()
     }
 
     /// The link while it runs.
@@ -226,13 +250,20 @@ impl RemoteHelper {
     }
 
     /// The link started, unless it runs already. Never for an entry that cannot be linked: no https address, no pin,
-    /// no link key — the key then goes nowhere, and the entry says why. `up`: the door for the helper's own requests.
-    pub fn run_link(&self, timing: LinkTiming, news: super::link::NewsSink, up: Option<Arc<dyn super::link::UpDoor>>) {
+    /// no link key — the key then goes nowhere, and the entry says why. `up`: the door for the helper's own requests;
+    /// `pipes`: a relay's door for its pipes.
+    pub fn run_link(
+        &self,
+        timing: LinkTiming,
+        news: super::link::NewsSink,
+        up: Option<Arc<dyn super::link::UpDoor>>,
+        pipes: Option<Arc<dyn super::pipes::PipeDoor>>,
+    ) {
         let mut link = locked(&self.link);
         if link.as_ref().is_some_and(|link| !link.stopped()) {
             return;
         }
-        let linkable = self.url.starts_with("https://") && super::link::is_link_key(&self.key);
+        let linkable = (self.dials || self.url.starts_with("https://")) && super::link::is_link_key(&self.key);
         let Some(pin) = self.pin.clone().filter(|_| linkable) else {
             drop(link);
             self.linked_seen(&LinkNews::Down(super::link::REFUSED_WORDS.to_string()));
@@ -247,8 +278,10 @@ impl RemoteHelper {
             helper_id: self.helper_id.clone().unwrap_or_default(),
             me: Arc::new(move || Me::of(&identity)),
             up,
+            pipes,
+            also: self.also.clone(),
         };
-        *link = Some(Link::start(setup, timing, news));
+        *link = Some(if self.dials { Link::waiting(setup, timing, news) } else { Link::start(setup, timing, news) });
     }
 
     /// The link stopped (1000) — switched off, kept out, replaced; `bye` when the helper is removed.

@@ -264,6 +264,16 @@ pub const PACKAGES_CATALOG: SettingDefinition<bool> = SettingDefinition {
     parse: Value::as_bool,
 };
 
+/// «Внешний пульт» (docs/plans/self-host-stage3.md, 2.5): the panel answers through the home's relay. Off unless an
+/// admin who has codes turns it on, from home (`PUT /api/v1/access/outside`): no other route writes it.
+pub const OUTSIDE_PANEL: SettingDefinition<bool> = SettingDefinition {
+    key: "outside_panel",
+    scope: SettingScope::Global,
+    description: "Внешний пульт",
+    sensitive: false,
+    parse: Value::as_bool,
+};
+
 /// The hidden developer option «Показывать скрытые пакеты» (src/plugins/catalog.rs): the feeds' `unlisted` packages are
 /// listed in MagicPlace, the characters' catalog and by voice too. Off unless the admin turns it on.
 pub const PACKAGES_SHOW_HIDDEN: SettingDefinition<bool> = SettingDefinition {
@@ -1233,6 +1243,36 @@ pub const AWAY: SettingDefinition<crate::core::helpers::Away> = SettingDefinitio
     parse: as_serde,
 };
 
+/// Where this gateway runs as the hub (docs/plans/self-host.md, 2.4): at home, on one's own server, in DuoWave's cloud.
+/// Each gateway's own (`transfer::LOCAL_SETTINGS`): unset, `HUB_PLACE` in .env says it (src/home/hub_move.rs).
+pub const HUB_PLACE: SettingDefinition<crate::core::helpers::HubPlace> = SettingDefinition {
+    key: "hub_place",
+    scope: SettingScope::Global,
+    description: "Где хаб",
+    sensitive: false,
+    parse: as_serde,
+};
+
+/// The home's epoch (docs/plans/self-host.md, 2.3): raised by each move of the hub. A device that knows a newer one
+/// refuses a hub that comes with an older one, so a home never has two hubs. Travels with the home.
+pub const HUB_EPOCH: SettingDefinition<u64> = SettingDefinition {
+    key: "hub_epoch",
+    scope: SettingScope::Global,
+    description: "Эпоха хаба",
+    sensitive: false,
+    parse: as_serde,
+};
+
+/// The newest epoch of each home this computer has seen its hub's link come with, by the home's id (2.3): a hub of
+/// that home with an older one is refused. Each computer's own (`transfer::LOCAL_SETTINGS`).
+pub const HUB_EPOCHS: SettingDefinition<BTreeMap<String, u64>> = SettingDefinition {
+    key: "hub_epochs",
+    scope: SettingScope::Global,
+    description: "Эпохи хабов",
+    sensitive: false,
+    parse: as_serde,
+};
+
 /// The certificate a linked helper showed at its first meeting (src/helpers/link.rs): its DER's SHA-256, or — a helper
 /// behind a proxy with a real domain — the DNS name its public certificate is checked for. A helper whose
 /// certificate later differs is refused before anything is sent.
@@ -1298,6 +1338,14 @@ pub struct HelperClient {
     /// default and another home does not (docs/plans/turbo-devices.md, owner 20.11, 9).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub v3: bool,
+    /// A window only (docs/plans/self-host.md, 2.1): the hub shows its panel here and takes nothing, «Помогать хабу»
+    /// off. A window's pairing sets it, the switch turns it, and it follows `gives`: a home given nothing is a window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
+    /// The hub this computer joined by its address (a window's pairing): its home now, though no home key proved it
+    /// (`own_home`). «Помогать хабу» gives it what a pairing with its own home gives.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
 }
 
 /// Who this computer helps over the link, by client id (`link:<12 hex>`). Each computer's own
@@ -1331,6 +1379,46 @@ pub const HELPER_OUTSIDE: SettingDefinition<HelperOutside> = SettingDefinition {
     description: "Адрес снаружи",
     sensitive: false,
     parse: as_serde,
+};
+
+/// A hub this computer dials from outside the home (docs/plans/self-host-stage3.md, 2.7): its outside address
+/// (`https://<outside name>`) and the SHA-256 of its outside key, hex, as its QR gave them. Its link key is the
+/// client's of the same id in `helper_clients`, kept only hashed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HelperDial {
+    pub url: String,
+    pub pin: String,
+    pub since: String,
+}
+
+/// The hubs this computer dials from outside, by its client's id (`link:<12 hex>`). Each computer's own
+/// (`transfer::LOCAL_SETTINGS`).
+pub const HELPER_DIALS: SettingDefinition<BTreeMap<String, HelperDial>> = SettingDefinition {
+    key: "helper_dials",
+    scope: SettingScope::Global,
+    description: "Хабы, которым этот компьютер звонит снаружи",
+    sensitive: false,
+    parse: |value| {
+        let dials: BTreeMap<String, Value> = serde_json::from_value(value.clone()).ok()?;
+        Some(
+            dials
+                .into_iter()
+                .filter_map(|(id, dial)| Some((id, serde_json::from_value::<HelperDial>(dial).ok()?)))
+                .collect(),
+        )
+    },
+};
+
+/// «Сети дома»: the networks the admin added to the ones `.env` names (DEBUG_API_ALLOW), whose devices count as home —
+/// a private network's range, as 100.64.0.0/10 for Tailscale, Headscale and NetBird (docs/plans/self-host.md, decision
+/// 6). Each computer's own (`transfer::LOCAL_SETTINGS`): it is about the networks this machine is in.
+pub const HOME_NETWORKS: SettingDefinition<Vec<String>> = SettingDefinition {
+    key: "home_networks",
+    scope: SettingScope::Global,
+    description: "Сети дома",
+    sensitive: false,
+    parse: as_string_list,
 };
 
 /// The home's character was chosen with a voice of its own (clean-path check 18.11, item 70): once that voice is up on

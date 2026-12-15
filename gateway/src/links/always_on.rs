@@ -523,6 +523,40 @@ impl Judge for SenseJudge {
     }
 }
 
+/// The admins' notices (`crate::core::notices::AdminNotices`): the relay and the sign-in from outside
+/// (docs/plans/self-host-stage3.md, 2.1 and 2.5) tell every active admin through the outbox, on the phone and in the
+/// chat, never aloud: a speaker in a room full of guests does not read out who signed in from where. Never judged
+/// either: the admin turned the panel from outside on, and this comes with it. Both held weakly, as the gateway's
+/// parts hold each other here: the access service holds this, and a strong hold back would keep it alive.
+pub struct AdminLines {
+    outbox: Weak<Outbox>,
+    access: Weak<crate::access::AccessService>,
+}
+
+impl AdminLines {
+    pub fn new(outbox: &Arc<Outbox>, access: &Arc<crate::access::AccessService>) -> Arc<AdminLines> {
+        Arc::new(AdminLines { outbox: Arc::downgrade(outbox), access: Arc::downgrade(access) })
+    }
+}
+
+impl crate::core::notices::AdminNotices for AdminLines {
+    fn tell_admins(&self, key: &str, idem: &str, text: &str) {
+        let (Some(outbox), Some(access)) = (self.outbox.upgrade(), self.access.upgrade()) else { return };
+        let Ok(people) = access.users.list() else { return };
+        let admins = people.iter().filter(|person| {
+            person.role == crate::core::identity::Role::Admin
+                && person.status == crate::access::users_repository::UserStatus::Active
+        });
+        for admin in admins {
+            let item = NewItem::new(key, sources::SYSTEM, Why::Asked, Urgency::Now, text)
+                .channel(Channel::Phone)
+                .person(Some(&admin.id))
+                .idem(&format!("{key}:{idem}:{}", admin.id));
+            let _ = outbox.put(item);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

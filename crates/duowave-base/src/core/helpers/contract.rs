@@ -23,9 +23,11 @@ use crate::core::identity::home::clean_name;
 /// (`/home/v1/character`), the home's Telegram (`/home/v1/messenger/bot`), an app's code installed over the link
 /// (`/home/v1/plugins/install`) and every package listed with its kind and state (`/home/v1/plugins`). 3
 /// (docs/plans/turbo-devices.md): the computer's devices for its home (`devices`, `/home/v1/devices/*`) and its
-/// folders (`files`, `/home/v1/files/*`). A helper of an older version still gives its abilities; what came later waits
-/// for it: «Турбо другой версии — обновите оба».
-pub const VERSION: u32 = 3;
+/// folders (`files`, `/home/v1/files/*`). 4 (docs/plans/self-host.md, stage 2): works over the link with their face
+/// (`/home/v1/works/*`), the things at hand for a hub in the computer's «Сети дома», the link's other addresses
+/// (`links` in the status), the hub's move (`/home/v1/hub/*`). A helper of an older version still gives its abilities;
+/// what came later waits for it: «Турбо другой версии — обновите оба».
+pub const VERSION: u32 = 4;
 /// The longest helper id a contract may name: a gateway's id is a UUID.
 const ID_MAX: usize = 64;
 
@@ -67,14 +69,16 @@ pub enum Ability {
     Vectors,
     /// Big files, their contents streamed (block 4).
     Files,
-    /// The panel from outside the home (block 3).
+    /// The panel from outside the home (block 3): a relay that carries the home's outside name to the hub in pipes
+    /// (docs/plans/self-host-stage3.md, 2.1). Its details: `PanelDetails`.
     Panel,
     /// What is plugged into the computer, for its home: a MIDI keyboard, its screen, a flash drive
     /// (docs/plans/turbo-devices.md, `/home/v1/devices/*`). Its details say what and where.
     Devices,
-    /// Works of people in work folders: an agent in its copy of a folder (docs/plans/router-and-works.md, stage 5).
-    /// Given by the built-in helper only: the link does not carry it yet (block В of that plan), so a gateway takes it
-    /// from itself — `details`: the agents there are, how many folders, how many works at once.
+    /// Works of people in work folders: an agent in its copy of a folder (docs/plans/router-and-works.md, stage 5) —
+    /// `details`: the agents there are, how many folders, how many works at once. Over the link a computer gives its
+    /// work systems (work-systems.md, stage 9) and, from contract 4, its folders' works with their face
+    /// (docs/plans/self-host.md, stage 2).
     Works,
 }
 
@@ -311,6 +315,95 @@ impl Contract {
     }
 }
 
+/// What a relay says of its `panel` ability (docs/plans/self-host-server-spec.md, 0.2): this home's live outside names,
+/// the highest pipe version it speaks, its receive window per pipe, how many links of this home it holds now, and why
+/// it cannot carry pipes when it is not ready (`limit`, `stopping`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PanelDetails {
+    pub ready: bool,
+    pub names: Vec<String>,
+    pub pipes: u32,
+    pub window: u32,
+    pub links: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// A relay's receive window per pipe when it says none (0.3).
+pub const PIPE_WINDOW: u32 = 262_144;
+/// The longest outside name kept, as DNS allows.
+const NAME_LONGEST: usize = 253;
+
+impl PanelDetails {
+    /// The details of a contract that declares `panel`; none otherwise. A name that is not a DNS name is passed by, a
+    /// number that does not read is as absent.
+    pub fn of(contract: &Contract) -> Option<PanelDetails> {
+        let state = contract.get(Ability::Panel)?;
+        let number = |key: &str| {
+            state.details.get(key).and_then(Value::as_u64).map(|value| u32::try_from(value).unwrap_or(u32::MAX))
+        };
+        let names = state
+            .details
+            .get("names")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|name| name.trim().trim_end_matches('.').to_ascii_lowercase())
+            .filter(|name| dns_name(name))
+            .fold(Vec::new(), |mut names, name| {
+                if !names.contains(&name) {
+                    names.push(name);
+                }
+                names
+            });
+        let why = state
+            .details
+            .get("why")
+            .and_then(Value::as_str)
+            .map(|why| why.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(32).collect())
+            .filter(|why: &String| !why.is_empty());
+        Some(PanelDetails {
+            ready: state.ready,
+            names,
+            pipes: number("pipes").unwrap_or(0),
+            window: number("window").unwrap_or(PIPE_WINDOW),
+            links: number("links").unwrap_or(0),
+            why,
+        })
+    }
+
+    /// The name the home is reached at from outside: the first one.
+    pub fn name(&self) -> Option<&str> {
+        self.names.first().map(String::as_str)
+    }
+}
+
+/// A DNS name of letters, digits and hyphens in dotted labels of 1–63 characters, two labels at least.
+pub fn dns_name(name: &str) -> bool {
+    (1..=NAME_LONGEST).contains(&name.len())
+        && name.split('.').count() >= 2
+        && name.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        })
+}
+
+/// Whether a helper takes the hub of the home that reads its status (`hubTake`, docs/plans/self-host.md, 2.3): the
+/// same word its `/home/v1/hub/have` gives at a move.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum HubTake {
+    /// Its own home, or the hub it joined by its address while «Помогать хабу» is on.
+    Yes,
+    /// The hub it joined by its address, «Помогать хабу» off: a window only.
+    HelpOff,
+    /// A home it only lends its muscles to: never.
+    OtherHome,
+}
+
 /// A `/home/v1/status` answer as read.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HelperStatus {
@@ -320,6 +413,8 @@ pub struct HelperStatus {
     /// The state of the computer it runs on (`device` of the status, operations/device_state.rs) — its own home's
     /// gateways only; an older helper says none.
     pub device: Option<Value>,
+    /// Whether it takes this home's hub; an older helper, or one not asked over its link yet, says nothing.
+    pub hub_take: Option<HubTake>,
 }
 
 impl HelperStatus {
@@ -337,7 +432,8 @@ impl HelperStatus {
             None => return None,
         };
         let device = fields.get("device").filter(|device| device.is_object()).cloned();
-        Some(HelperStatus { contract, program, device })
+        let hub_take = fields.get("hubTake").and_then(|take| serde_json::from_value(take.clone()).ok());
+        Some(HelperStatus { contract, program, device, hub_take })
     }
 }
 
@@ -431,6 +527,48 @@ mod tests {
 
     fn ids(contract: &Contract) -> Vec<Ability> {
         contract.abilities.iter().map(|state| state.id).collect()
+    }
+
+    /// The relay's status of docs/plans/self-host-server-spec.md, 0.2, as it is written there.
+    #[test]
+    fn reads_a_relays_panel_details() {
+        let status = json!({
+            "version": "relay 0.1.0",
+            "contract": {
+                "version": 4,
+                "helper": { "id": "relay-7f3a9c2e41b0", "name": "DuoWave" },
+                "abilities": [{
+                    "id": "panel", "ready": true,
+                    "details": { "names": ["k3xq9m2pfa.hubs.example"], "pipes": 1, "window": 262144, "links": 1 }
+                }],
+                "link": 2
+            }
+        });
+        let contract = HelperStatus::read(&status).unwrap().contract;
+        let details = PanelDetails::of(&contract).unwrap();
+        assert_eq!(
+            details,
+            PanelDetails {
+                ready: true,
+                names: vec!["k3xq9m2pfa.hubs.example".into()],
+                pipes: 1,
+                window: 262_144,
+                links: 1,
+                why: None
+            }
+        );
+        assert_eq!(details.name(), Some("k3xq9m2pfa.hubs.example"));
+        let busy = json!({ "contract": { "version": 4, "abilities": [{
+            "id": "panel", "ready": false,
+            "details": { "names": ["K3XQ.Hubs.Example.", "not a name", "k3xq.hubs.example", 7], "why": "limit; drop" }
+        }] } });
+        let details = PanelDetails::of(&HelperStatus::read(&busy).unwrap().contract).unwrap();
+        assert_eq!(details.names, ["k3xq.hubs.example"], "lower case, one each, DNS names only");
+        assert_eq!((details.ready, details.pipes, details.window, details.links), (false, 0, PIPE_WINDOW, 0));
+        assert_eq!(details.why.as_deref(), Some("limitdrop"));
+        let turbo = json!({ "contract": { "version": 4, "abilities": [{ "id": "hearing", "ready": true }] } });
+        assert_eq!(PanelDetails::of(&HelperStatus::read(&turbo).unwrap().contract), None);
+        assert!(dns_name("a.b") && !dns_name("localhost") && !dns_name("-a.b") && !dns_name("a..b"));
     }
 
     #[test]
@@ -623,6 +761,16 @@ mod tests {
         assert_eq!(bare.program, None);
         let zero = HelperStatus::read(&json!({ "contract": { "version": 0, "abilities": [{ "id": "apps" }] } }));
         assert_eq!(zero.unwrap().contract.version, 1, "a contract is never the status without one");
+
+        // Whether it takes the hub (self-host.md, 2.3): its word as it said it; none, or one this gateway does not
+        // know, is not said.
+        let take = |word: Value| HelperStatus::read(&json!({ "contract": {}, "hubTake": word })).unwrap().hub_take;
+        assert_eq!(take(json!("yes")), Some(HubTake::Yes));
+        assert_eq!(take(json!("help-off")), Some(HubTake::HelpOff));
+        assert_eq!(take(json!("other-home")), Some(HubTake::OtherHome));
+        assert_eq!(take(json!("maybe")), None);
+        assert_eq!(bare.hub_take, None);
+        assert_eq!(json!(HubTake::HelpOff), json!("help-off"));
     }
 
     /// What a helper says of itself goes into the travelling list and onto the panel (review): an id that does not read

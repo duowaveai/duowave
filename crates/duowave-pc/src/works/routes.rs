@@ -25,7 +25,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use axum::extract::{Path, Query};
+use axum::extract::{Path, Query, RawQuery};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -582,7 +582,7 @@ async fn set_claude_code(
 /// A work in a folder for the panel: the record, the agent's name and the command that opens its session.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct WorkView {
+pub(crate) struct WorkView {
     #[serde(flatten)]
     record: Record,
     agent_title: String,
@@ -592,9 +592,48 @@ struct WorkView {
 }
 
 #[derive(Debug, Serialize)]
-struct Runs {
+pub(crate) struct Runs {
     work: WorkView,
     runs: Vec<runs::Run>,
+}
+
+/// A work with its runs, as the panel reads it here and a hub's panel over the link (home_server/works.rs).
+pub(crate) fn runs_view(works: &FolderWorks, record: Record) -> Result<Runs, ApiError> {
+    let harness = works.harness(&record.agent);
+    let agent_title = harness.as_ref().map(|harness| harness.title()).unwrap_or_else(|| record.agent.clone());
+    let resume_command = match (&harness, &record.session) {
+        (Some(harness), Some(session)) => harness.resume_command(session, &works.copy_of(&record.id)),
+        _ => None,
+    };
+    let runs = runs::list(&works.db, &record.id)?;
+    let going = works.going_of(&record.id).is_some();
+    Ok(Runs { work: WorkView { record, agent_title, resume_command, going }, runs })
+}
+
+/// A page of a run's journal: `after`, `limit`, `trouble`, `find` as the query says them.
+pub(crate) fn log_view(
+    works: &FolderWorks,
+    record: &Record,
+    n: u32,
+    query: &HashMap<String, String>,
+) -> Result<Log, ApiError> {
+    let after = query.get("after").and_then(|after| after.parse().ok()).unwrap_or(0);
+    let limit = query.get("limit").and_then(|limit| limit.parse().ok()).unwrap_or(runs::READ_MAX);
+    let trouble = query.get("trouble").is_some_and(|trouble| trouble == "1" || trouble == "true");
+    let find = query.get("find").map(String::as_str);
+    let run = runs::list(&works.db, &record.id)?.into_iter().find(|run| run.n == n);
+    let run = run.ok_or_else(|| ApiError::not_found(crate::tr!("Такого запуска нет.")))?;
+    let read = runs::read(&works.dir, &record.id, n, after, limit, trouble, find);
+    Ok(Log { read, going: run.ended_at.is_none() })
+}
+
+/// A run's raw file, as the agent printed it.
+pub(crate) async fn raw_file(works: &FolderWorks, record: &Record, n: u32) -> Result<Response, ApiError> {
+    let path = runs::raw_path(&works.dir, &record.id, n);
+    let bytes = tokio::fs::read(&path).await.map_err(|_| ApiError::not_found(crate::tr!("Такого запуска нет.")))?;
+    let name = format!("attachment; filename=\"duowave-{}-run-{n}.jsonl\"", record.id);
+    Ok(([(header::CONTENT_TYPE, "application/x-ndjson".to_string()), (header::CONTENT_DISPOSITION, name)], bytes)
+        .into_response())
 }
 
 /// The helper's work of a talk's work, by the talk's id.
@@ -607,29 +646,55 @@ fn record_of(talk: &Arc<TalkLayer>, works: &FolderWorks, id: &str) -> Result<Rec
     works.record(&target).ok_or_else(|| ApiError::not_found(crate::tr!("Такой работы нет.")))
 }
 
+/// A Турбо's work (docs/plans/self-host.md, stage 2, 2.2): its journal is there, a page of it read only when someone
+/// opens it here; the page as the Турбо gave it. None — the work is this computer's own.
+async fn on_turbo(
+    talk: &Arc<TalkLayer>,
+    id: &str,
+    path: impl FnOnce(&str) -> String,
+) -> Option<Result<Response, ApiError>> {
+    let work = talk.works().get(id)?;
+    let target = work.target.clone().filter(|_| work.executor == FOLDER_EXECUTOR)?;
+    let (inner, Some(entry)) = crate::talk::folder_route::split(&target) else { return None };
+    let Some(remote) = talk.folders().and_then(|folders| folders.remote()) else {
+        return Some(Err(ApiError::not_found(crate::tr!("Такой работы нет."))));
+    };
+    Some(match remote.journal(entry, path(inner)).await {
+        Ok(page) => Ok(page_response(page)),
+        Err(words) => Err(ApiError::unavailable(words)),
+    })
+}
+
+fn page_response(page: crate::talk::folder_route::Page) -> Response {
+    let status = axum::http::StatusCode::from_u16(page.status).unwrap_or(axum::http::StatusCode::BAD_GATEWAY);
+    let mut response = (status, page.bytes).into_response();
+    if let Ok(kind) = header::HeaderValue::from_str(&page.kind) {
+        response.headers_mut().insert(header::CONTENT_TYPE, kind);
+    }
+    if let Some(Ok(disposition)) = page.disposition.as_deref().map(header::HeaderValue::from_str) {
+        response.headers_mut().insert(header::CONTENT_DISPOSITION, disposition);
+    }
+    response
+}
+
 async fn runs_of(
     Uses(works_service): Uses<Option<Arc<crate::works::FolderWorks>>>,
     Uses(talk): Uses<Arc<TalkLayer>>,
     caller: Caller,
     Path(id): Path<String>,
-) -> ApiResult<Runs> {
+) -> Result<Response, ApiError> {
     caller.permitted(SETTINGS_EDIT)?;
+    if let Some(answer) = on_turbo(&talk, &id, str::to_string).await {
+        return answer;
+    }
     let works = helper(&works_service)?;
     let record = record_of(&talk, &works, &id)?;
-    let harness = works.harness(&record.agent);
-    let agent_title = harness.as_ref().map(|harness| harness.title()).unwrap_or_else(|| record.agent.clone());
-    let resume_command = match (&harness, &record.session) {
-        (Some(harness), Some(session)) => harness.resume_command(session, &works.copy_of(&record.id)),
-        _ => None,
-    };
-    let runs = runs::list(&works.db, &record.id)?;
-    let going = works.going_of(&record.id).is_some();
-    Ok(ok(Runs { work: WorkView { record, agent_title, resume_command, going }, runs }))
+    Ok(ok(runs_view(&works, record)?).into_response())
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Log {
+pub(crate) struct Log {
     #[serde(flatten)]
     read: runs::Read,
     /// The run goes on: read on from `next`.
@@ -642,18 +707,16 @@ async fn log(
     caller: Caller,
     Path((id, n)): Path<(String, u32)>,
     Query(query): Query<HashMap<String, String>>,
-) -> ApiResult<Log> {
+    RawQuery(raw): RawQuery,
+) -> Result<Response, ApiError> {
     caller.permitted(SETTINGS_EDIT)?;
+    let asked = raw.map(|raw| format!("?{raw}")).unwrap_or_default();
+    if let Some(answer) = on_turbo(&talk, &id, |work| format!("{work}/{n}/log{asked}")).await {
+        return answer;
+    }
     let works = helper(&works_service)?;
     let record = record_of(&talk, &works, &id)?;
-    let after = query.get("after").and_then(|after| after.parse().ok()).unwrap_or(0);
-    let limit = query.get("limit").and_then(|limit| limit.parse().ok()).unwrap_or(runs::READ_MAX);
-    let trouble = query.get("trouble").is_some_and(|trouble| trouble == "1" || trouble == "true");
-    let find = query.get("find").map(String::as_str);
-    let run = runs::list(&works.db, &record.id)?.into_iter().find(|run| run.n == n);
-    let run = run.ok_or_else(|| ApiError::not_found(crate::tr!("Такого запуска нет.")))?;
-    let read = runs::read(&works.dir, &record.id, n, after, limit, trouble, find);
-    Ok(ok(Log { read, going: run.ended_at.is_none() }))
+    Ok(ok(log_view(&works, &record, n, &query)?).into_response())
 }
 
 async fn raw(
@@ -663,13 +726,12 @@ async fn raw(
     Path((id, n)): Path<(String, u32)>,
 ) -> Result<Response, ApiError> {
     caller.permitted(SETTINGS_EDIT)?;
+    if let Some(answer) = on_turbo(&talk, &id, |work| format!("{work}/{n}/raw")).await {
+        return answer;
+    }
     let works = helper(&works_service)?;
     let record = record_of(&talk, &works, &id)?;
-    let path = runs::raw_path(&works.dir, &record.id, n);
-    let bytes = tokio::fs::read(&path).await.map_err(|_| ApiError::not_found(crate::tr!("Такого запуска нет.")))?;
-    let name = format!("attachment; filename=\"duowave-{}-run-{n}.jsonl\"", record.id);
-    Ok(([(header::CONTENT_TYPE, "application/x-ndjson".to_string()), (header::CONTENT_DISPOSITION, name)], bytes)
-        .into_response())
+    raw_file(&works, &record, n).await
 }
 
 #[derive(Debug, Serialize)]

@@ -186,6 +186,8 @@ async fn put_danger(
     Body(word): Body<DangerWord>,
 ) -> ApiResult<Value> {
     admin(&caller)?;
+    // Only from home (docs/plans/self-host.md, stage 1), like a dangerous yes itself.
+    caller.zone_at_least(crate::platform::http::Zone::Home)?;
     if let Some(mark) = word.mark.as_deref() {
         if mark != "none" && super::danger::Danger::parse(mark).is_none() {
             return Err(ApiError::bad_request(crate::tr!(

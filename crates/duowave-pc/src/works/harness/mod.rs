@@ -548,6 +548,10 @@ pub fn environment(extra: &[(String, String)]) -> Vec<(String, String)> {
         "https_proxy",
         "no_proxy",
         "CLAUDE_CONFIG_DIR",
+        // Where Codex keeps its sign-in when it is not ~/.codex: a server image may put it on a volume of its own.
+        "CODEX_HOME",
+        // 0 makes Claude Code use the system's ripgrep: its own copy does not run on Alpine (musl), the server image.
+        "USE_BUILTIN_RIPGREP",
         "NVM_DIR",
         "VOLTA_HOME",
         "BUN_INSTALL",

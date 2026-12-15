@@ -1092,5 +1092,6 @@
   "settings.{key}.fields: список в списке и поле id не годятся — id у элемента свой": "settings.{key}.fields: no list in a list and no id field — an item has its own id",
   "settings.{key}: fields — только у type list": "settings.{key}: fields — only with type list",
   "инструмент {name} уже есть у приложения «{title}» ({other}): рядом с ним новое не включится. Новому — свои имена инструментов; если это доработка того приложения — правьте его ({other}), а не делайте второе": "the tool {name} is already the app «{title}»'s ({other}): beside it the new one will not turn on. A new one takes tool names of its own; if this is a change of that app, change it ({other}) rather than make a second one",
-  "название «{title}» уже у приложения {other}: людям их не различить — дайте своё": "the title «{title}» is already the app {other}'s: people could not tell them apart — give it one of its own"
+  "название «{title}» уже у приложения {other}: людям их не различить — дайте своё": "the title «{title}» is already the app {other}'s: people could not tell them apart — give it one of its own",
+  "Новые права и сайты приложению даются только из дома.": "New rights and sites are given to an app from home only."
 }

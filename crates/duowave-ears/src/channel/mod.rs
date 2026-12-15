@@ -1242,7 +1242,15 @@ impl Actor {
             hands: door::hands::groups(&crate::ear::hands::computer(true, crate::skills::media::here::hands_now())),
             opened,
             // The chat: the one the panel has open, which the chat reads when the phrase ends (src/talk/chat.rs).
-            context: Context { answer_to: ear.answer_to, after: ear.after, over: ear.over, fresh: false, thread: None },
+            // Heard by this computer's microphone, or a window's of this home: said at home.
+            context: Context {
+                answer_to: ear.answer_to,
+                after: ear.after,
+                over: ear.over,
+                fresh: false,
+                thread: None,
+                home: true,
+            },
             budget: Budget { voice: true, first_word_ms: Some(1_500), limit_ms: Some(TURN_SILENT.as_millis() as u64) },
             heard: Some(door::Heard {
                 by: if ear.by_cloud { "cloud" } else { "home" }.to_string(),

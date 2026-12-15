@@ -432,7 +432,9 @@ impl SystemExecutor {
             loop {
                 ticker.tick().await;
                 let Some(executor) = me.upgrade() else { break };
-                executor.agents_seen();
+                if !executor.held() {
+                    executor.agents_seen();
+                }
             }
         });
         // Works begun by hand in the systems that list them: found on a slow poll (and when the system reports them
@@ -448,10 +450,17 @@ impl SystemExecutor {
             loop {
                 ticker.tick().await;
                 let Some(executor) = me.upgrade() else { break };
-                executor.poll().await;
+                if !executor.held() {
+                    executor.poll().await;
+                }
             }
         });
         executor
+    }
+
+    /// A move of the hub holds the home: the systems are looked at after it.
+    fn held(&self) -> bool {
+        self.layer.upgrade().is_some_and(|layer| layer.held())
     }
 
     /// The works the systems list now: one begun outside and going is new to the layer; a known one that the system

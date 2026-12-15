@@ -35,6 +35,8 @@ pub mod executor;
 pub mod folder;
 /// The hub's card of a folder work and its branch among the things made (docs/plans/projects-board.md, §8).
 pub mod folder_card;
+/// A Турбо's works in folders behind the folder executor's port (docs/plans/self-host.md, stage 2, 2.2).
+pub mod folder_route;
 /// The gates of a work's plan and «Не сейчас» (docs/plans/projects-board.md, §4).
 pub mod gates;
 /// Handoff: a work goes on with another system, or with its own in its session (docs/plans/course-and-lessons.md).

@@ -811,6 +811,38 @@ async fn another_home_gets_the_muscles_until_the_owner_gives_more() {
     pc.stop().await;
 }
 
+/// A hub typed by its address pairs as a window (docs/plans/self-host.md, 2.1): it takes nothing of the computer.
+/// «Помогать хабу» on the computer's «Этот компьютер» gives it what the computer's own home gets — the hub sees its
+/// devices, folders and muscles over the same link, no new pairing —; off, nothing again.
+#[tokio::test]
+async fn helping_a_hub_joined_by_address_gives_it_the_own_homes_share_over_the_same_link() {
+    let servers = servers().await;
+    let (pc, pc_admin) = computer(&servers, &[]).await;
+    let (hub, hub_admin) = station().await;
+    let url = format!("https://127.0.0.1:{}", pc.link_port().unwrap());
+    let key = connection_key(&pc, &pc_admin).await;
+    pc.app.pc.link.window_only(&pc.app.pc.link.connection_key(false));
+    let entry = paired(&hub, &hub_admin, &url, &key).await;
+    assert!(until(5000, || up(&hub, &entry)).await);
+    let client = pc.app.pc.clients.view(&[]).into_iter().next().expect("the hub's client");
+    assert!(client.window && client.joined && client.gives.is_empty(), "{client:?}");
+    let offers = |ability| hub.app.helpers.offering(ability).iter().any(|remote| remote.id() == entry);
+    assert!(!offers(Ability::Devices) && !offers(Ability::Hearing), "a window gives nothing");
+
+    let (header, auth) = &pc_admin;
+    let put = || pc.put(&format!("/api/v1/helpers/clients/{}", client.id)).header(header.clone(), auth.clone());
+    let clients = message(put().json(&json!({ "helping": true })), StatusCode::OK).await;
+    assert_eq!((&clients["clients"][0]["window"], &clients["clients"][0]["joined"]), (&json!(false), &json!(true)));
+    let helps = || offers(Ability::Devices) && offers(Ability::Files) && offers(Ability::Hearing);
+    assert!(until(15000, helps).await, "the hub sees the computer as its Турбо");
+    assert!(up(&hub, &entry), "the same link");
+    assert_eq!(send(put().json(&json!({ "helping": "yes" }))).await.0, StatusCode::BAD_REQUEST);
+    message(put().json(&json!({ "helping": false })), StatusCode::OK).await;
+    assert!(until(15000, || !offers(Ability::Devices) && !offers(Ability::Hearing)).await, "a window again");
+    hub.stop().await;
+    pc.stop().await;
+}
+
 #[tokio::test]
 async fn a_home_claimed_without_its_key_is_another_home() {
     use duowave::settings::definitions::{HomeIdentity, HOME_IDENTITY};
@@ -1058,9 +1090,10 @@ async fn a_proxy_on_the_helper_hands_the_link_on_by_the_outside_name() {
     let me = Me {
         gateway: HelperIdentity { id: "gateway-far".into(), name: "Колонка".into() },
         home: HelperIdentity { id: "home-far".into(), name: "Дача".into() },
+        epoch: 0,
     };
     let name = Binding::Name("helper.example.com".into());
-    let accept = |_: &HelperIdentity, _: &duowave::settings::definitions::HelperPin| Ok(());
+    let accept = |_: &HelperIdentity, _: &duowave::settings::definitions::HelperPin, _: &serde_json::Value| Ok(());
     let paired = pair_over(&mut socket, &key, &me, "", &name, &quick(), false, &accept).await.expect("paired");
     assert_eq!(paired.pin.public.as_deref(), Some("helper.example.com"));
     let link_key = paired.key.expect("a link key");
@@ -1164,6 +1197,8 @@ async fn a_computer_never_pairs_with_itself_and_an_entry_that_names_it_is_itself
         enabled: true,
         without: Vec::new(),
         helper_id: Some(me),
+        also: Vec::new(),
+        dial: None,
     };
     pc.app.settings.set(&HELPERS, &vec![entry], None).unwrap();
     assert!(until(5000, || pc.app.helpers.list().len() == 1).await, "the list followed");

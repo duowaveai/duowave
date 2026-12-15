@@ -1023,8 +1023,8 @@ mod tests {
     }
 
     impl Gate for Stand {
-        fn home_networks(&self) -> &[String] {
-            &[]
+        fn home_networks(&self) -> std::sync::Arc<Vec<String>> {
+            Default::default()
         }
 
         fn panel_remote(&self) -> bool {

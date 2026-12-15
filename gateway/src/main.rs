@@ -83,6 +83,11 @@ fn main() -> anyhow::Result<()> {
             let here = duowave::access::cli::Here { station_port: station.is_station().then(|| station.port()) };
             std::process::exit(duowave::access::cli::command(&args, here));
         }
+        // An encrypted copy of the home and the home back from one (docs/plans/self-host.md, stage 1).
+        cmd @ ("backup" | "restore") => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            std::process::exit(duowave::home_copy::command(cmd, &args));
+        }
         "plugin" => {
             let args: Vec<String> = std::env::args().skip(2).collect();
             std::process::exit(duowave::plugins::workshop::cli::command(&args));
@@ -93,7 +98,8 @@ fn main() -> anyhow::Result<()> {
         }
         other => {
             eprintln!(
-                "duowave: unknown command {other:?} (serve, health, update, version, station, panel, plugin, {})",
+                "duowave: unknown command {other:?} (serve, health, update, version, station, panel, plugin, backup, restore, \
+                 {})",
                 duowave::tools::COMMANDS.join(", ")
             );
             std::process::exit(2);

@@ -4,15 +4,18 @@
 
 use std::sync::Arc;
 
-use axum::extract::{DefaultBodyLimit, Path};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::middleware::Next;
+use axum::response::Response;
 use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::api_keys_service::{ApiKeyView, CreatedKey};
-use super::auth_service::{LoginResult, SetupRefused, SignedIn, WindowSignedIn};
+use super::auth_service::{CodeResult, LoginResult, Outside, SetupRefused, SignedIn, WindowSignedIn};
+use super::factors::{Begun, DeviceView, FactorView};
 use super::passwords::password_problem;
 use super::users_repository::PersonView;
 use super::users_service::MAX_NAME;
@@ -35,6 +38,16 @@ where
         .route("/api/v1/auth/state", get(state))
         .route("/api/v1/auth/setup", post(setup))
         .route("/api/v1/auth/login", post(login))
+        .route("/api/v1/auth/login/code", post(login_code))
+        .route("/api/v1/auth/factor", get(factor))
+        .route("/api/v1/auth/factor/begin", post(factor_begin))
+        .route("/api/v1/auth/factor/confirm", post(factor_confirm))
+        .route("/api/v1/auth/factor/off", post(factor_off))
+        .route("/api/v1/auth/factor/recovery", post(factor_recovery))
+        .route("/api/v1/auth/devices", get(devices))
+        .route("/api/v1/auth/devices/{id}", delete(forget_device))
+        .route("/api/v1/users/{id}/factor/reset", post(reset_factor))
+        .route("/api/v1/access/outside", get(outside).put(set_outside))
         .route("/api/v1/auth/window", post(window))
         .route("/api/v1/auth/me", get(me))
         .route("/api/v1/auth/password", put(password))
@@ -192,18 +205,260 @@ async fn login(
     caller: Caller,
     headers: HeaderMap,
     Body(body): Input,
-) -> ApiResult<SignedIn> {
+) -> ApiResult<Value> {
     json_only(&headers)?;
-    if caller.zone == Zone::Remote && !config.gateway.panel_remote {
-        return Err(ApiError::forbidden(crate::tr!("Вход вне дома выключен (PANEL_REMOTE).")));
-    }
+    let outside = outside_of(&caller, &config, &headers, &body)?;
     let name = body.get("name").and_then(Value::as_str);
     let password = body.get("password").and_then(Value::as_str).unwrap_or("");
-    match access.auth.login(name, password, &caller.source).await? {
-        LoginResult::Ok(signed_in) => Ok(ok(*signed_in)),
+    match access.auth.login_from(name, password, &caller.source, outside).await? {
+        LoginResult::Ok(signed_in) => Ok(ok(json!(*signed_in))),
+        LoginResult::Code { ticket } => Ok(ok(json!({ "next": "code", "ticket": ticket }))),
+        LoginResult::NoCodes => Err(ApiError::forbidden(crate::tr!(
+            "Чтобы входить снаружи, включите коды дома: «Доступ» → «Вход с кодами»."
+        ))),
         LoginResult::Throttled { wait_ms } => Err(too_many_tries(wait_ms)),
         LoginResult::Wrong => Err(ApiError::unauthorized(crate::tr!("Неверное имя или пароль."))),
     }
+}
+
+/// A sign-in from outside the home, as the request says it (docs/plans/self-host-stage3.md, 2.5): through the relay
+/// while «Внешний пульт» is on, behind PANEL_REMOTE while it is; at home none. The device's mark comes in the body
+/// (`device`), its name too (`deviceName`, else the browser's own words).
+fn outside_of(
+    caller: &Caller,
+    config: &Config,
+    headers: &HeaderMap,
+    body: &Map<String, Value>,
+) -> Result<Option<Outside>, ApiError> {
+    if caller.relay().is_some() {
+        caller.outside_door()?;
+    } else if caller.zone == Zone::Remote && !config.gateway.panel_remote {
+        return Err(ApiError::forbidden(crate::tr!("Вход вне дома выключен (PANEL_REMOTE).")));
+    }
+    if caller.zone != Zone::Remote {
+        return Ok(None);
+    }
+    let mark = body.get("device").and_then(Value::as_str).map(str::trim).filter(|mark| !mark.is_empty());
+    Ok(Some(Outside {
+        way: if caller.relay().is_some() { "relay" } else { "remote" },
+        mark: mark.map(|mark| mark.chars().take(200).collect()),
+        device: device_name(body, headers),
+    }))
+}
+
+/// The device as the panel names it («Safari · iPhone»), else the start of the browser's own `User-Agent`.
+fn device_name(body: &Map<String, Value>, headers: &HeaderMap) -> String {
+    let named = body.get("deviceName").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
+    let agent = || headers.get(header::USER_AGENT).and_then(|value| value.to_str().ok()).unwrap_or("").trim();
+    named.unwrap_or_else(agent).chars().filter(|c| !c.is_control()).take(80).collect()
+}
+
+/// The code step of a sign-in from outside: the ticket of the password step and the code from the person's app (or
+/// a recovery code); `remember` gives the device a mark for 30 days.
+async fn login_code(
+    Uses(access): Uses<Arc<AccessService>>,
+    Uses(config): Uses<Arc<Config>>,
+    caller: Caller,
+    headers: HeaderMap,
+    Body(body): Input,
+) -> ApiResult<Value> {
+    json_only(&headers)?;
+    outside_of(&caller, &config, &headers, &body)?;
+    let text = |key: &str| body.get(key).and_then(Value::as_str);
+    let remember = body.get("remember").and_then(Value::as_bool).unwrap_or(false);
+    let device = device_name(&body, &headers);
+    let result = access.auth.login_code(
+        text("ticket").unwrap_or(""),
+        text("code"),
+        text("recovery"),
+        remember,
+        &device,
+        &caller.source,
+        crate::utils::time::now_ms(),
+    )?;
+    match result {
+        CodeResult::Ok { signed_in, mark } => {
+            let mut answer = json!(*signed_in);
+            if let Some(mark) = mark {
+                answer["device"] = json!(mark);
+            }
+            Ok(ok(answer))
+        }
+        CodeResult::Wrong => Err(ApiError::unauthorized(crate::tr!("Неверный код."))),
+        // Another status than a wrong code's: the panel goes back to the password.
+        CodeResult::Expired => Err(ApiError::conflict(crate::tr!("Время на код вышло. Войдите с паролем ещё раз."))),
+        CodeResult::Locked { wait_ms } => Err(too_many_tries(wait_ms)),
+    }
+}
+
+/// The person signed in, a person (not a key), and their record.
+fn person_of(
+    access: &AccessService,
+    caller: &Caller,
+) -> Result<(crate::core::identity::Principal, super::users_repository::UserRecord), ApiError> {
+    let principal = caller.signed_in()?.clone();
+    if principal.kind != PrincipalKind::User {
+        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+    }
+    let Some(user) = access.auth.person(&principal.id)? else {
+        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+    };
+    Ok((principal, user))
+}
+
+/// One's own codes: on or off, the recovery codes left.
+async fn factor(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<FactorView> {
+    let (principal, _) = person_of(&access, &caller)?;
+    Ok(ok(access.factors.view(&principal.id)?))
+}
+
+/// The codes' setup begins, at home only: the secret and its QR address for the person's app.
+async fn factor_begin(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<Begun> {
+    caller.zone_at_least(Zone::Home)?;
+    let (principal, user) = person_of(&access, &caller)?;
+    let now = crate::utils::time::now_ms();
+    Ok(ok(access.factors.begin(&principal.id, &access.home_name(), &user.name, now)))
+}
+
+/// The first code from the app: the codes on, and the ten recovery codes, shown this once.
+async fn factor_confirm(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Body(body): Input) -> ApiResult<Value> {
+    caller.zone_at_least(Zone::Home)?;
+    let (principal, _) = person_of(&access, &caller)?;
+    let code = body.get("code").and_then(Value::as_str).unwrap_or("");
+    let actor = format!("person-{}", principal.id);
+    match access.factors.confirm(&principal.id, code, crate::utils::time::now_ms(), &actor)? {
+        Some(recovery) => Ok(ok(json!({ "recovery": recovery }))),
+        None => Err(ApiError::bad_request(crate::tr!(
+            "Код не подошёл. Проверьте время на телефоне и введите код, который приложение показывает сейчас."
+        ))),
+    }
+}
+
+/// One's own codes off, at home only: the sign-in from outside closes for this person until they turn them on again.
+async fn factor_off(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> Result<StatusCode, ApiError> {
+    caller.zone_at_least(Zone::Home)?;
+    let (principal, _) = person_of(&access, &caller)?;
+    access.factors.off(&principal.id, "off", &format!("person-{}", principal.id))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// New recovery codes, at home only: the ones left stop working.
+async fn factor_recovery(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<Value> {
+    caller.zone_at_least(Zone::Home)?;
+    let (principal, _) = person_of(&access, &caller)?;
+    match access.factors.new_recovery(&principal.id, &format!("person-{}", principal.id))? {
+        Some(recovery) => Ok(ok(json!({ "recovery": recovery }))),
+        None => Err(ApiError::conflict(crate::tr!("Коды не включены."))),
+    }
+}
+
+/// One's devices remembered for the sign-in from outside.
+async fn devices(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<Vec<DeviceView>> {
+    let (principal, user) = person_of(&access, &caller)?;
+    Ok(ok(access.factors.devices(&principal.id, user.token_version, crate::utils::time::now_ms())?))
+}
+
+/// One of one's devices forgotten: it signs in with a code again.
+async fn forget_device(
+    Uses(access): Uses<Arc<AccessService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let (principal, _) = person_of(&access, &caller)?;
+    if !access.factors.forget_device(&principal.id, &id)? {
+        return Err(ApiError::not_found(crate::tr!("Нет такого устройства.")));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An admin turns a person's codes off, at home only: they set them up again at home.
+async fn reset_factor(
+    Uses(access): Uses<Arc<AccessService>>,
+    caller: Caller,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    caller.zone_at_least(Zone::Home)?;
+    let principal = caller.permitted(USERS_MANAGE)?.clone();
+    if access.auth.person(&id)?.is_none() {
+        return Err(ApiError::not_found(crate::tr!("Нет такого человека.")));
+    }
+    access.factors.off(&id, "reset", &format!("person-{}", principal.id))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// One person as «Снаружи» lists them: whether they have codes.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OutsidePerson {
+    id: String,
+    name: String,
+    role: Role,
+    codes: bool,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct OutsideView {
+    on: bool,
+    /// The admin asking has codes: only then may they turn the switch on.
+    mine: bool,
+    people: Vec<OutsidePerson>,
+}
+
+/// «Внешний пульт» and who has codes, for admins.
+async fn outside(Uses(access): Uses<Arc<AccessService>>, caller: Caller) -> ApiResult<OutsideView> {
+    let principal = caller.permitted(USERS_MANAGE)?.clone();
+    let codes = access.factors.with_codes()?;
+    let people = access
+        .users
+        .list()?
+        .into_iter()
+        .filter(|person| person.can_sign_in)
+        .map(|person| OutsidePerson {
+            codes: codes.contains(&person.id),
+            id: person.id,
+            name: person.name,
+            role: person.role,
+        })
+        .collect();
+    Ok(ok(OutsideView { on: access.outside_on(), mine: codes.contains(&principal.id), people }))
+}
+
+/// «Внешний пульт» on or off: an admin, from home, who has codes on (to turn it on).
+async fn set_outside(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Body(body): Input) -> ApiResult<Value> {
+    caller.zone_at_least(Zone::Home)?;
+    let principal = caller.permitted(USERS_MANAGE)?.clone();
+    let Some(on) = body.get("on").and_then(Value::as_bool) else {
+        return Err(ApiError::bad_request("on: true or false"));
+    };
+    if on && (principal.kind != PrincipalKind::User || !access.factors.has(&principal.id)?) {
+        return Err(ApiError::conflict(crate::tr!(
+            "Сначала включите себе коды: «Настройки» → «Люди и доступ» → «Вход с кодами». Без них внешний пульт не открыть."
+        )));
+    }
+    access.set_outside(on, caller.actor())?;
+    Ok(ok(json!({ "on": on })))
+}
+
+/// The header a fresh token comes in, for a session from outside (docs/plans/self-host-stage3.md, 2.6).
+pub const TOKEN_HEADER: &str = "x-duowave-token";
+
+/// Middleware: an answer to a request whose outside token is more than a day old carries a fresh one, so a session
+/// in use from outside lasts a month from its last use (three months at most from its sign-in).
+pub async fn renew_token(State(access): State<Arc<AccessService>>, request: Request, next: Next) -> Response {
+    let authorization =
+        request.headers().get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).map(str::to_string);
+    let mut response = next.run(request).await;
+    // Only a request that went through is the session's use: a refused one (the switch off, a right missing) is not.
+    if !response.status().is_success() {
+        return response;
+    }
+    if let Some(token) = authorization.as_deref().and_then(|authorization| access.auth.renewed(Some(authorization))) {
+        if let Ok(value) = HeaderValue::from_str(&token) {
+            response.headers_mut().insert(TOKEN_HEADER, value);
+        }
+    }
+    response
 }
 
 #[derive(Debug, Serialize)]
@@ -232,7 +487,8 @@ async fn me(caller: Caller) -> ApiResult<Me> {
 async fn password(Uses(access): Uses<Arc<AccessService>>, caller: Caller, Body(body): Input) -> ApiResult<Value> {
     let principal = caller.signed_in()?.clone();
     access.users.change_own_password(&principal, body.get("current"), body.get("next")).await?;
-    let token = access.auth.reissue(&principal.id)?.ok_or_else(|| ApiError::unauthorized("Unauthorized"))?;
+    let outside = caller.zone == Zone::Remote;
+    let token = access.auth.reissue(&principal.id, outside)?.ok_or_else(|| ApiError::unauthorized("Unauthorized"))?;
     Ok(ok(json!({ "token": token })))
 }
 

@@ -252,7 +252,7 @@ pub fn set_hidden(read: HiddenLine) {
 }
 
 /// A line typed with no echo: the computer's reader, else — the station — busybox's stty.
-fn hidden(question: &str) -> std::io::Result<String> {
+pub fn hidden(question: &str) -> std::io::Result<String> {
     match HIDDEN.get() {
         Some(read) => read(question),
         None => hidden_by_stty(question),

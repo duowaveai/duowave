@@ -1,6 +1,7 @@
 // Texts: screens/helpers.tsx (the Home page), screens/helper-pc.tsx (the Turbo computer's own side), the desk scene's
 // Turbo, the brain's lines about a Turbo's model, the status line (docs/plans/home-and-helpers.md, block 1). People call
 // a helper “Turbo” (owner, 16.11); the code keeps “helper”.
+import { plural } from '../../format';
 import type { Translation } from '../../types';
 import type ru from '../ru/helpers';
 
@@ -242,6 +243,60 @@ const en: Translation<typeof ru> = {
     powersNone: 'Nothing yet: no hearing, voice or model on this computer.',
     becomeGateway: 'Become the hub yourself',
     becomeGatewaySub: 'the computer will answer, the speaker will listen',
+
+    hubTitle: 'Where the hub is',
+    hubHome: 'At home',
+    hubHomeLine: 'The hub runs on a computer or a speaker at home.',
+    hubOwn: 'On my own server',
+    hubOwnLine: 'The hub runs on your server outside the home.',
+    hubCloud: 'In DuoWave’s cloud',
+    hubCloudLine: 'The hub runs in DuoWave’s cloud.',
+    hubNotLet: 'The regulator “What may leave home” does not let the hub be where it is now. Move the hub or choose a wider regulator.',
+    hubPaused: 'The hub is moving. Changes wait until it is done.',
+    hubAdminOnly: 'Only the home’s admin can change this.',
+    makeHub: 'Make the hub',
+    makeHubSub: 'the home moves to this computer',
+    makeHubHelpOff: 'First turn on “Help the hub” on this computer. Then the hub can move to it.',
+    makeHubAsk: (name: string) => `Make “${name}” the hub?`,
+    hubOnStation: (station: string) =>
+        `This home’s hub is on the speaker “${station}”. To move it, first bring the hub back to this computer: “Move the hub back to the computer” in the speaker’s window. Then “Make the hub” takes it further.`,
+    makeHubAlice: (names: string[]) =>
+        names.length === 1
+            ? `The speaker “${names[0]}” sends its voice to this computer. After the move it answers as the usual Alice while this computer is on.`
+            : `The speakers ${names.map((name) => `“${name}”`).join(', ')} send their voice to this computer. After the move they answer as the usual Alice while this computer is on.`,
+    makeHubQuiet: (names: string[]) =>
+        names.length === 1
+            ? `The speaker “${names[0]}” is in “Your AI” mode and never talks to Yandex. After the move it goes silent.`
+            : `The speakers ${names.map((name) => `“${name}”`).join(', ')} are in “Your AI” mode and never talk to Yandex. After the move they go silent.`,
+    makeHubText:
+        'The home’s settings, people, keys, skills, apps and their data move. The folders with people’s files and what is plugged into this computer stay here. Then this computer becomes a Turbo of the new hub, and the home’s panel opens there.',
+    makeHubMeanwhile: (stations: boolean): string =>
+        stations
+            ? 'While the home moves, no changes are taken. What people say to a speaker meanwhile and the results of works already running stay on this computer. They do not reach the new hub.'
+            : 'While the home moves, no changes are taken. The results of works already running stay on this computer. They do not reach the new hub.',
+    makeHubOk: 'Move the hub',
+    moveAsking: 'Asking the Turbo…',
+    movePacking: 'Packing the home…',
+    moveSending: (sent: number, count: number) => `Moving the home: ${sent} of ${count}`,
+    moveCommitting: 'The new hub takes the home…',
+    moveCommitted: 'The new hub is putting the home in place. This computer restarts and becomes its Turbo.',
+    moveFailed: (why: string) => `The hub did not move: ${why}`,
+    moveFailedPlain: 'The hub did not move.',
+    moveAborted: 'The move was stopped. The hub stays here.',
+    moveAbort: 'Stop',
+    moveStay: 'Stay the hub here',
+    moveStayLine: 'The new hub never took the home. The hub can stay here.',
+    moveStayAsk: 'Stay the hub here?',
+    moveStayText:
+        'This computer becomes the hub again and restarts. If the new hub starts after all, the home’s devices will not take it. What was changed there does not come here.',
+    moveStayOk: 'Stay',
+    keptTitle: 'Old copies of the home',
+    keptLine: (count: number, size: string) =>
+        `${count} ${plural(count, { one: 'copy', other: 'copies' })}, ${size}. A move of the hub left them.`,
+    keptAsk: 'Remove the old copies of the home?',
+    keptText:
+        'These are copies of the database and folders a move of the hub left on this computer. The home works without them and does not change. Once removed, the copies cannot come back.',
+    keptOk: 'Remove',
 };
 
 export default en;

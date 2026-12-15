@@ -9,8 +9,12 @@ pub use duowave_home::helpers::*;
 
 pub mod builtin;
 pub mod clients;
+pub mod dial_in;
+pub mod dial_out;
+pub mod direct;
 pub mod helping;
 pub mod link_serve;
+pub mod outside;
 pub mod routes;
 pub mod wake;
 
@@ -21,6 +25,8 @@ crate::route_needs!(
     Arc<crate::settings::SettingsService>,
     crate::core::events::EventBus,
     Arc<link_serve::LinkServer>,
+    Arc<dial_in::DialIn>,
+    Arc<dial_out::DialOut>,
     Arc<crate::placement::watch::StationGateways>,
 );
 

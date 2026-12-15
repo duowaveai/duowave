@@ -99,6 +99,10 @@ pub struct HomeDevice {
     /// row, «голос не на связи» on it when its voice went back to Yandex.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice: Option<DeviceState>,
+    /// The home's relay for «Внешний пульт» (docs/plans/self-host-stage3.md, 2.1), listed among the Turbos: the panel
+    /// names it «Пересылка» and opens a window of its own for it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub relay: bool,
 }
 
 impl HomeDevice {
@@ -122,6 +126,7 @@ impl HomeDevice {
             kept: None,
             older: false,
             voice: None,
+            relay: false,
         }
     }
 }
@@ -250,10 +255,23 @@ pub fn gather(
         devices.push(ear);
     }
 
+    // One device per helper: a Mac-Турбо away from home dials in by an entry of its own (docs/plans/self-host-stage3.md,
+    // 2.7) while its entry at home sleeps. The entry on the line stands for it then, the sleeping one is passed by.
+    let on_line = |helper: &HelperView| matches!(helper.state, HelperState::Up | HelperState::Itself);
+    let named =
+        |helper: &HelperView| helper.helper.as_ref().map(|identity| identity.id.clone()).filter(|id| !id.is_empty());
+    let stands_by_another = |helper: &HelperView| {
+        named(helper).is_some_and(|id| {
+            !on_line(helper)
+                && helpers.iter().any(|other| {
+                    other.id != helper.id && !other.builtin && on_line(other) && named(other).as_deref() == Some(&id)
+                })
+        })
+    };
     let mut order = 0;
     for helper in helpers {
         // The computer's own Turbo is the centre itself; a second entry of the same helper answers once.
-        if helper.builtin || helper.state == HelperState::Twin {
+        if helper.builtin || helper.state == HelperState::Twin || stands_by_another(helper) {
             continue;
         }
         order += 1;
@@ -291,6 +309,7 @@ pub fn gather(
         turbo.enabled = Some(helper.enabled);
         turbo.kept = (!helper.allowed).then_some(true);
         turbo.older = helper.contract.is_some_and(|version| version < crate::helpers::contract::VERSION);
+        turbo.relay = helper.relay;
         devices.push(turbo);
     }
 
@@ -510,6 +529,8 @@ mod tests {
             version: None,
             abilities: Vec::new(),
             link: None,
+            dial: None,
+            relay: false,
         }
     }
 
@@ -556,6 +577,43 @@ mod tests {
         assert_eq!(list.devices[1].state, DeviceState::Offline, "a server away is offline, not asleep");
         assert!(!list.devices[1].hears, "a server has no microphone");
         assert_eq!((list.devices[2].state, list.devices[2].order), (DeviceState::Off, Some(2)));
+    }
+
+    /// The home's relay (2.1) is listed with the Turbos and marked, so the panel names it «Пересылка» and gives it a
+    /// window of its own; a Turbo is not marked.
+    #[test]
+    fn the_relay_is_marked_in_the_list_and_a_turbo_is_not() {
+        let mut relay = helper("cloud-1", HelperKind::Cloud, HelperState::Up, true, false);
+        relay.relay = true;
+        let turbo = helper("srv", HelperKind::Own, HelperState::Up, true, false);
+        let list = gather(home(), station_centre(), &[], &[relay, turbo], &HashSet::new());
+        let marks: Vec<(&str, bool)> = list.devices.iter().map(|device| (device.id.as_str(), device.relay)).collect();
+        assert_eq!(marks, [("station:d-kitchen", false), ("turbo:cloud-1", true), ("turbo:srv", false)]);
+        let json = serde_json::to_value(&list.devices).unwrap();
+        assert_eq!(json[1]["relay"], serde_json::json!(true));
+        assert!(json[2].get("relay").is_none(), "a Turbo's row says nothing of it");
+    }
+
+    /// A Mac-Турбо away from home dials in (2.7): its entry at home sleeps, its dialing entry is on the line. One row,
+    /// the one on the line; at home again, the entry at home and its dialing twin are one row too.
+    #[test]
+    fn a_turbo_that_dials_in_away_from_home_is_one_row() {
+        let at_home = helper("mac", HelperKind::Home, HelperState::Down, true, false);
+        let mut dialing = helper("dial-1a2b", HelperKind::Home, HelperState::Up, true, false);
+        dialing.helper = at_home.helper.clone();
+        let list = gather(home(), station_centre(), &[], &[at_home.clone(), dialing.clone()], &HashSet::new());
+        let turbos: Vec<(&str, DeviceState)> =
+            list.devices.iter().skip(1).map(|device| (device.id.as_str(), device.state)).collect();
+        assert_eq!(turbos, [("turbo:dial-1a2b", DeviceState::Online)]);
+        let back = HelperView { state: HelperState::Up, ..at_home.clone() };
+        let twin = HelperView { state: HelperState::Twin, ..dialing.clone() };
+        let list = gather(home(), station_centre(), &[], &[back, twin], &HashSet::new());
+        let turbos: Vec<&str> = list.devices.iter().skip(1).map(|device| device.id.as_str()).collect();
+        assert_eq!(turbos, ["turbo:mac"]);
+        // Both away: both rows, as before.
+        let away = HelperView { state: HelperState::Down, ..dialing };
+        let list = gather(home(), station_centre(), &[], &[at_home, away], &HashSet::new());
+        assert_eq!(list.devices.len(), 3);
     }
 
     #[test]

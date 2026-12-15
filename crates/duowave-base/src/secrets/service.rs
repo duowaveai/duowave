@@ -65,6 +65,12 @@ impl SecretsService {
         Ok(SecretsService::with_key(db, loaded))
     }
 
+    /// The secrets opened with the key of a file kept apart from the database (SECRETS_KEY_FILE): read only.
+    pub fn opened_from(db: Arc<Db>, file: &Path) -> std::io::Result<SecretsService> {
+        let loaded = super::secret_box::load_key_file(file)?;
+        Ok(SecretsService::with_key(db, loaded))
+    }
+
     /// The secrets opened with a loaded key. Those that open only with the other key found beside it (an older build
     /// made one while the key was in the Keychain, hand check 30.11) are sealed again with this key, so they stay.
     fn with_key(db: Arc<Db>, loaded: LoadedKey) -> SecretsService {
@@ -113,6 +119,12 @@ impl SecretsService {
             );
         }
         service
+    }
+
+    /// Whether the home is held (a move of the hub, `Db::held`): a secret that would change at its service too — a
+    /// renewed sign-in — waits for the move to end.
+    pub fn held(&self) -> bool {
+        self.db.held()
     }
 
     pub fn get(&self, id: &str) -> Option<String> {
@@ -171,6 +183,56 @@ impl SecretsService {
         Ok(())
     }
 
+    /// Every secret this gateway holds, sealed with `key` into the `secrets` of another database — a hub's snapshot
+    /// (docs/plans/self-host.md, 2.3) —, whose rows it replaces: this gateway's own key never leaves it. How many.
+    pub fn seal_into(&self, connection: &rusqlite::Connection, key: &Key) -> rusqlite::Result<usize> {
+        let values = self.values.read().unwrap().clone();
+        let transaction = connection.unchecked_transaction()?;
+        transaction.execute("DELETE FROM secrets", [])?;
+        let now = now_iso();
+        for (id, value) in &values {
+            let sealed = seal(key, id, value);
+            transaction.execute(
+                "INSERT INTO secrets (id, ciphertext, iv, tag, updated_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![id, sealed.ciphertext, sealed.iv, sealed.tag, now],
+            )?;
+        }
+        transaction.commit()?;
+        Ok(values.len())
+    }
+
+    /// The `secrets` of another database sealed with `from` — a snapshot taken in — sealed again with this gateway's
+    /// own key; a row that does not open with `from` is dropped. How many were kept and how many dropped.
+    pub fn reseal_from(&self, connection: &rusqlite::Connection, from: &Key) -> rusqlite::Result<(usize, usize)> {
+        let rows: Vec<(String, Sealed)> = {
+            let mut statement = connection.prepare("SELECT id, ciphertext, iv, tag FROM secrets")?;
+            let rows = statement.query_map([], |row| {
+                Ok((row.get(0)?, Sealed { ciphertext: row.get(1)?, iv: row.get(2)?, tag: row.get(3)? }))
+            })?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        let transaction = connection.unchecked_transaction()?;
+        let (mut kept, mut dropped) = (0, 0);
+        for (id, sealed) in rows {
+            match open(from, &id, &sealed) {
+                Some(value) => {
+                    let again = seal(&self.key, &id, &value);
+                    transaction.execute(
+                        "UPDATE secrets SET ciphertext = ?2, iv = ?3, tag = ?4 WHERE id = ?1",
+                        params![id, again.ciphertext, again.iv, again.tag],
+                    )?;
+                    kept += 1;
+                }
+                None => {
+                    transaction.execute("DELETE FROM secrets WHERE id = ?1", params![id])?;
+                    dropped += 1;
+                }
+            }
+        }
+        transaction.commit()?;
+        Ok((kept, dropped))
+    }
+
     /// Hides every known secret value in a text before it reaches a log or the journal: the gateway's keys from 8
     /// characters, the plugins' from 4. The longest first, so a value inside another does not leave the rest of it.
     pub fn redact(&self, text: &str) -> String {
@@ -215,6 +277,35 @@ mod tests {
         assert!(again.ids("mcp:").is_empty());
         again.set("llm:claude:key", Some("")).unwrap();
         assert!(!again.has("llm:claude:key"));
+    }
+
+    /// Self-host 2.3: a hub's secrets go into its snapshot sealed with the move's key, never with its own; the new
+    /// hub seals them again with its own key, and a row that does not open with the move's key is dropped.
+    #[test]
+    fn a_snapshots_secrets_travel_under_the_moves_key_and_are_sealed_again_with_the_receivers() {
+        let (hub_key, move_key, own_key) =
+            (super::super::secret_box::fresh(), super::super::secret_box::fresh(), super::super::secret_box::fresh());
+        let loaded = |key: &Key| LoadedKey { key: *key, created: false, file: None, keychain: false, other: None };
+        let hub = SecretsService::with_key(Arc::new(Db::memory()), loaded(&hub_key));
+        hub.set("llm:duowave:key", Some("dw-0123456789")).unwrap();
+        hub.set("home:key", Some("ab".repeat(32).as_str())).unwrap();
+        let snapshot = Db::memory();
+        snapshot.with(|c| hub.seal_into(c, &move_key)).unwrap();
+        snapshot
+            .with(|c| {
+                let stray = seal(&hub_key, "connector:x", "sealed-with-the-hubs-own-key");
+                c.execute(
+                    "INSERT INTO secrets (id, ciphertext, iv, tag, updated_at) VALUES ('connector:x', ?1, ?2, ?3, '')",
+                    params![stray.ciphertext, stray.iv, stray.tag],
+                )
+            })
+            .unwrap();
+        let receiver = SecretsService::with_key(Arc::new(Db::memory()), loaded(&own_key));
+        assert_eq!(snapshot.with(|c| receiver.reseal_from(c, &move_key)).unwrap(), (2, 1));
+        let db = Arc::new(snapshot);
+        let opened = SecretsService::with_key(db, loaded(&own_key));
+        assert_eq!(opened.get("llm:duowave:key").as_deref(), Some("dw-0123456789"));
+        assert_eq!(opened.ids(""), vec!["home:key", "llm:duowave:key"]);
     }
 
     /// Hand check 30.11: an older build ran while the key was in the Keychain, made a key file of its own and sealed

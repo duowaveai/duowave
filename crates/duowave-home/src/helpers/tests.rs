@@ -280,6 +280,8 @@ impl Station {
             enabled: true,
             without: Vec::new(),
             helper_id: None,
+            also: Vec::new(),
+            dial: None,
         };
         self.secrets.set(&key_secret(id), Some(KEY)).unwrap();
         self.helpers
@@ -480,6 +482,23 @@ async fn history_stays_with_its_first_helper_while_it_is_away_or_kept_out() {
     assert_eq!(station.by(Ability::Apps).as_deref(), Some("home-b"));
 }
 
+/// Self-host 2.4: a hub on one's own server (HUB_PLACE=own, the server recipes) refuses «Только дома» with what to
+/// do first, and keeps the regulator it had; in DuoWave's cloud it refuses «Дом и моё облако» too.
+#[test]
+fn a_hub_away_from_home_refuses_a_regulator_that_would_not_let_it_stay() {
+    let station = station(&[("HUB_PLACE", "own")]);
+    let refused = station.helpers.set_away(Away::Home, None).unwrap_err();
+    assert_eq!(refused.message, "Хаб сейчас на сервере: сначала верните его домой.");
+    assert_eq!(station.helpers.away(), Away::Any, "the regulator stays as it was");
+    station.helpers.set_away(Away::Mine, None).unwrap();
+    assert_eq!(station.helpers.away(), Away::Mine);
+
+    let station = station_with(&[("DUOWAVE_MANAGED", "cloud")], false);
+    assert!(station.helpers.set_away(Away::Mine, None).unwrap_err().message.contains("на свой сервер"));
+    assert!(station.helpers.set_away(Away::Home, None).is_err());
+    station.helpers.set_away(Away::Any, None).unwrap();
+}
+
 #[tokio::test]
 async fn only_at_home_keeps_my_server_and_the_clouds_out() {
     let (a, b) = (stand(contract("a", ALL)).await, stand(contract("b", ALL)).await);
@@ -504,6 +523,40 @@ async fn only_at_home_keeps_my_server_and_the_clouds_out() {
     assert_eq!(station.helpers.state(), HomeServer::Down, "not on what it showed before it was kept out");
     looks(&station, 1).await;
     assert_eq!(station.helpers.state(), HomeServer::Up);
+}
+
+#[tokio::test]
+async fn a_device_that_dials_in_is_one_entry_that_sends_its_own_requests_while_the_regulator_lets_its_road_out() {
+    let station = station(&[]);
+    let device = HelperIdentity { id: "pc-0a1b2c".into(), name: "Ноутбук".into() };
+    let pin = |byte: &str| HelperPin { sha256: Some(byte.repeat(32)), public: None, since: String::new() };
+    let mark = DialMark { own_home: false, device: "mac".into(), since: String::new(), person: None };
+    let key = format!("dwl1_{}_{}", "1".repeat(12), "a".repeat(64));
+    assert!(!station.helpers.dial_wanted(), "no device yet");
+    let id = station.helpers.add_dialing(&device, "  ", &key, pin("ab"), mark.clone(), None).unwrap();
+    let entry = station.helpers.entry(&id).unwrap();
+    assert!(id.starts_with("dial-"), "{id}");
+    assert_eq!((entry.name.as_str(), entry.url.as_str()), ("Устройство", ""), "no name told: the default");
+    assert_eq!(reach_of(&entry), Reach::Mine, "it is reached from outside the home");
+    assert!(station.helpers.takes_up(&id), "its own requests are taken");
+    assert!(station.helpers.dial_wanted(), "the relay's pipes are wanted for it");
+    assert_eq!(station.helpers.dialing_by_key_id(&"1".repeat(12)).map(|(entry, _)| entry.id), Some(id.clone()));
+    // «Только дома» keeps its road out, and its requests with it.
+    station.helpers.set_away(Away::Home, None).unwrap();
+    assert!(!station.helpers.takes_up(&id));
+    station.helpers.set_away(Away::Any, None).unwrap();
+    // Paired again: the same entry, its new key, its new name.
+    let key2 = format!("dwl1_{}_{}", "2".repeat(12), "b".repeat(64));
+    let again = station.helpers.add_dialing(&device, "Ноутбук Ани", &key2, pin("cd"), mark, None).unwrap();
+    assert_eq!(again, id);
+    assert_eq!(station.helpers.entry(&id).unwrap().name, "Ноутбук Ани");
+    assert!(station.helpers.dialing_by_key_id(&"1".repeat(12)).is_none(), "the old key is gone");
+    assert!(station.helpers.dialing_by_key_id(&"2".repeat(12)).is_some());
+    // Switched off: no requests, no pipes wanted for it.
+    station.helpers.update(&id, Change { name: None, enabled: Some(false), without: None }, None).unwrap();
+    assert!(!station.helpers.takes_up(&id) && !station.helpers.dial_wanted());
+    station.helpers.remove(&id, None).unwrap();
+    assert!(station.helpers.entry(&id).is_none());
 }
 
 #[tokio::test]
@@ -569,6 +622,8 @@ async fn a_station_started_in_svoi_with_every_helper_kept_out_leaves_it_at_the_f
             enabled: true,
             without: Vec::new(),
             helper_id: None,
+            also: Vec::new(),
+            dial: None,
         };
         settings.set(&HELPERS, &vec![entry], None).unwrap();
         settings.set(&AWAY_SETTING, &Away::Home, None).unwrap();
@@ -614,6 +669,8 @@ async fn http_and_home_are_only_for_home_addresses() {
         enabled: true,
         without: Vec::new(),
         helper_id: None,
+        also: Vec::new(),
+        dial: None,
     };
     assert_eq!(reach_of(&entry("http://127.0.0.1:7780", HelperKind::Own)), Reach::Mine, "its kind's reach");
     assert_eq!(reach_of(&entry("https://helper.example.com", HelperKind::Home)), Reach::Mine, "its address's");
@@ -1337,27 +1394,31 @@ async fn the_pairing_check_refuses_this_gateway_the_pairs_door_and_a_listed_help
     let words = |result: Result<(), ApiError>| result.map_err(|error| (error.status.as_u16(), error.message));
     let me = station.helpers.me().unwrap();
     assert_eq!(
-        words(check(&helper(&me), &pin("b"))),
+        words(check(&helper(&me), &pin("b"), &Value::Null)),
         Err((409, "Это сам этот хаб: себя в Турбо не добавляют.".into()))
     );
     assert_eq!(
-        words(check(&helper("the-computer"), &pin("b"))),
+        words(check(&helper("the-computer"), &pin("b"), &Value::Null)),
         Err((409, "Это Турбо уже в списке: «Турбо home-computer».".into()))
     );
     assert_eq!(
-        words(check(&helper("the-server"), &pin("b"))),
+        words(check(&helper("the-server"), &pin("b"), &Value::Null)),
         Err((409, "Это Турбо уже в списке: «Турбо own-a».".into()))
     );
-    assert_eq!(words(check(&helper(""), &pin("b"))).unwrap_err().0, 502, "a helper that names itself not");
-    assert!(check(&helper("someone-new"), &pin("b")).is_ok());
+    assert_eq!(
+        words(check(&helper(""), &pin("b"), &Value::Null)).unwrap_err().0,
+        502,
+        "a helper that names itself not"
+    );
+    assert!(check(&helper("someone-new"), &pin("b"), &Value::Null).is_ok());
     // The very certificate pinned for it: a re-pairing of that entry.
-    assert!(check(&helper("the-server"), &pin("a")).is_ok());
+    assert!(check(&helper("the-server"), &pin("a"), &Value::Null).is_ok());
     // «Подключить заново» on that entry; never on the pair's door, nor on an entry not there.
-    assert!(station.helpers.pair_check(Some("own-a".into()))(&helper("the-server"), &pin("b")).is_ok());
+    assert!(station.helpers.pair_check(Some("own-a".into()))(&helper("the-server"), &pin("b"), &Value::Null).is_ok());
     let door = station.helpers.pair_check(Some(HOME_COMPUTER.into()));
-    assert_eq!(words(door(&helper("someone-new"), &pin("b"))).unwrap_err().0, 409);
+    assert_eq!(words(door(&helper("someone-new"), &pin("b"), &Value::Null)).unwrap_err().0, 409);
     let gone = station.helpers.pair_check(Some("own-zz".into()));
-    assert_eq!(words(gone(&helper("someone-new"), &pin("b"))).unwrap_err().0, 404);
+    assert_eq!(words(gone(&helper("someone-new"), &pin("b"), &Value::Null)).unwrap_err().0, 404);
     // What a pairing renews: the entry `replace` names, or the one of the same helper with the same pin.
     let paired = |id: &str, pin: HelperPin| crate::helpers::link::Paired {
         helper: helper(id),
@@ -1453,6 +1514,8 @@ fn idle_link(station: &Station, id: &str, key: &str, pin: HelperPin) -> Arc<link
         helper_id: entry.helper_id.clone().unwrap_or_default(),
         me: Arc::new(remote::Me::default_for_tests),
         up: None,
+        pipes: None,
+        also: Default::default(),
     };
     let held = link::Link::idle(setup, LinkTiming::default(), Arc::new(|_: &str, _: LinkNews| {}));
     remote.hold_link(held.clone());
@@ -1557,7 +1620,7 @@ async fn pins_that_do_not_read_stop_a_pairing_before_its_key_is_spent_and_a_remo
     unreadable(true);
     let other = HelperPin { sha256: Some("cd".repeat(32)), public: None, since: String::new() };
     let helper = HelperIdentity { id: "srv-new".into(), name: "Сервер".into() };
-    let refused = station.helpers.pair_check(None)(&helper, &other).unwrap_err();
+    let refused = station.helpers.pair_check(None)(&helper, &other, &Value::Null).unwrap_err();
     assert_eq!(refused.status, StatusCode::SERVICE_UNAVAILABLE, "refused before the key is spent");
     // A pairing that got through all the same (the pins went in between): nothing stored.
     let paired = Paired {
@@ -1763,4 +1826,34 @@ async fn the_helpers_say_by_name_why_nobody_gives_an_ability_now() {
 
     station.change("mac", Change { enabled: Some(false), without: Some(Vec::new()), ..Change::default() });
     assert_eq!(why_not(&station.helpers, Ability::Apps).as_deref(), Some("Турбо mac выключен в «Доме»"));
+}
+
+/// Self-host, stage 1: a helper of its own home tells the other addresses its link answers at. The hub keeps the
+/// home's ones only — not the internet's, not plain http, not the entry's own —, each once, and a status without the
+/// list (an older helper) leaves them be.
+#[tokio::test]
+async fn the_addresses_a_helper_tells_for_its_link_are_kept_at_home_only() {
+    let (port, _) = own_port().await;
+    let station = station(&[]);
+    station.helpers.set_local_port(port);
+    put_linked(&station, "own-t", "https://192.168.1.20:7781", "pc");
+    let remote = station.helpers.remote(&station.helpers.entry("own-t").unwrap()).unwrap();
+    let mut status = contract("pc", ALL);
+    status["links"] = json!([
+        "https://192.168.1.20:7781",
+        "https://10.0.0.5:7781/",
+        "https://10.0.0.5:7781",
+        "https://8.8.8.8:7781",
+        "http://192.168.1.21:7781",
+        "https://192.168.1.22:7781/path",
+        42
+    ]);
+    station.helpers.on_link("own-t", LinkNews::Up(status));
+    assert_eq!(station.helpers.entry("own-t").unwrap().also, vec!["https://10.0.0.5:7781".to_string()]);
+    assert!(!remote.tell_also(vec!["https://10.0.0.5:7781".into()]), "the running link has them too");
+    station.helpers.on_link("own-t", LinkNews::Status(contract("pc", ALL)));
+    assert_eq!(station.helpers.entry("own-t").unwrap().also.len(), 1, "a status without the list changes nothing");
+    let many: Vec<String> = (1..20).map(|n| format!("https://10.0.1.{n}:7781")).collect();
+    assert_eq!(links_of(&many.iter().map(|link| json!(link)).collect::<Vec<_>>(), "https://10.0.1.1:7781").len(), 8);
+    station.helpers.stop();
 }

@@ -233,7 +233,7 @@ async fn work_said(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<Stri
 /// A text typed or a button pressed in the panel: who, and their role (a system's question takes only the admin's
 /// answer, docs/plans/work-systems.md, D3).
 pub(super) fn typed(caller: &Caller) -> Origin {
-    let origin = Origin::computer(Activator::Text);
+    let origin = Origin::computer(Activator::Text).at_home(caller.zone != crate::platform::http::Zone::Remote);
     match caller.principal() {
         Some(principal) => origin.of(principal),
         None => origin,
@@ -267,6 +267,13 @@ async fn work_do(
     let pack = super::pack::of(talk.lang(COMPUTER));
     if matches!(action, "answer" | "keep-file") && body.get("answer").and_then(Value::as_str) != Some("details") {
         may_answer(&talk, principal, &work)?;
+    }
+    // A dangerous yes only from home (docs/plans/self-host.md, stage 1): a choice counts as a yes, as the systems take it.
+    if action == "answer" {
+        if let Some(question) = &work.question {
+            let affirmative = matches!(body.get("answer").and_then(Value::as_str), Some("yes" | "fit" | "choice"));
+            question.refuses_yes(affirmative, caller.zone != crate::platform::http::Zone::Remote)?;
+        }
     }
     // «Сохранить в Документы» on a sheet of a file the work made (docs/plans/landing-chat-tasks.md §8).
     if action == "keep-file" {
@@ -883,6 +890,8 @@ async fn talk(
 ) -> Result<Response, ApiError> {
     let principal = caller.permitted(&use_of(CapabilityName::Chat))?.clone();
     let mut turn = turn_of(&body)?;
+    // Said at home, or from outside: a new app's rights are agreed to at home only (docs/plans/self-host.md).
+    turn.origin.home = caller.zone != crate::platform::http::Zone::Remote;
     // The chat it is said in (docs/plans/own-agent/home-agent.md): the project the panel has open, else the person's
     // general chat. The works it begins report there.
     let thread = chat.thread_for(&principal, body.get("thread").and_then(Value::as_str))?;
@@ -1020,8 +1029,8 @@ pub(crate) mod tests {
     pub(crate) struct Gateless;
 
     impl crate::platform::http::Gate for Gateless {
-        fn home_networks(&self) -> &[String] {
-            &[]
+        fn home_networks(&self) -> std::sync::Arc<Vec<String>> {
+            Default::default()
         }
         fn panel_remote(&self) -> bool {
             false

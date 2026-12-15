@@ -1,7 +1,8 @@
 //! Two answers to what a web page in a household browser could do to a server on the home network. A page on another
 //! site may not frame ours or read it through a DNS name that points here (DNS rebinding): requests come in by an
-//! address, a local name or a name the owner listed; anything else gets 421. And every response says what it is (no
-//! sniffing), keeps the referrer, and is never framed.
+//! address, a local name or a name the owner listed; anything else gets 421. Through the home's relay only the home's
+//! outside name is let in, and the answer says to keep to https (docs/plans/self-host-stage3.md, 2.3). And every
+//! response says what it is (no sniffing), keeps the referrer, and is never framed.
 
 use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
@@ -11,6 +12,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 
+use super::caller::RelayOrigin;
 use crate::operations::networks::{local_name, via_tunnel};
 
 /// Whether a Host header is one this gateway answers: an IP, a local name, a name without a dot, or a listed one.
@@ -68,8 +70,15 @@ impl AllowedHosts {
 /// Middleware: the Host check, then the headers every response carries.
 pub async fn security(State(names): State<Arc<AllowedHosts>>, request: Request, next: Next) -> Response {
     let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).map(str::to_string);
-    if !via_tunnel(request.headers()) && !names.allows(host.as_deref()) {
-        let mut response = (StatusCode::MISDIRECTED_REQUEST, "Unknown host: add it to ALLOWED_HOSTS\n").into_response();
+    let relay = request.extensions().get::<RelayOrigin>().cloned();
+    let allowed = match &relay {
+        // Through the relay: the home's outside name and nothing else, whatever the request's headers say.
+        Some(relay) => relay.allows(host.as_deref()),
+        None => via_tunnel(request.headers()) || names.allows(host.as_deref()),
+    };
+    if !allowed {
+        let words = if relay.is_some() { "Unknown host\n" } else { "Unknown host: add it to ALLOWED_HOSTS\n" };
+        let mut response = (StatusCode::MISDIRECTED_REQUEST, words).into_response();
         response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
         return response;
     }
@@ -83,6 +92,10 @@ pub async fn security(State(names): State<Arc<AllowedHosts>>, request: Request, 
     if media {
         // Our files for the station's player: never a page that runs.
         headers.insert("content-security-policy", HeaderValue::from_static("sandbox; default-src 'none'"));
+    }
+    if relay.is_some() {
+        // The outside name is reached by https only: a browser keeps to it for a year.
+        headers.insert(header::STRICT_TRANSPORT_SECURITY, HeaderValue::from_static("max-age=31536000"));
     }
     response
 }
@@ -102,6 +115,23 @@ mod tests {
         assert!(allowed_host(Some("GW.example.com"), &names));
         assert!(!allowed_host(Some("evil.example.net"), &names));
         assert!(!allowed_host(Some("evil.example.net:3000"), &names));
+    }
+
+    #[test]
+    fn through_the_relay_only_the_outside_name_is_let_in() {
+        let relay = RelayOrigin {
+            entry: "cloud-1".into(),
+            from: Some("203.0.113.7:51234".parse().unwrap()),
+            edge: true,
+            names: Arc::new(vec!["k3xq9m2pfa.hubs.example".into()]),
+        };
+        assert!(relay.allows(Some("k3xq9m2pfa.hubs.example")));
+        assert!(relay.allows(Some("K3XQ9M2PFA.hubs.example.:443")));
+        assert!(!relay.allows(None), "no Host: nothing to answer by");
+        assert!(!relay.allows(Some("192.168.1.30")), "an address is no outside name");
+        assert!(!relay.allows(Some("alice.local")));
+        assert!(!relay.allows(Some("p7w2n4b8xq.hubs.example")), "another home's name");
+        assert_eq!(relay.source(), "relay:203.0.113.7");
     }
 
     #[test]

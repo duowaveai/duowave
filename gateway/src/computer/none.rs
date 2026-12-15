@@ -49,6 +49,16 @@ pub fn own_addresses() -> Vec<std::net::IpAddr> {
     Vec::new()
 }
 
+/// No adapters listed: the station's build has no «Сети дома» offers (src/panel/networks.rs).
+pub fn own_networks() -> Vec<crate::operations::networks::OwnAddress> {
+    Vec::new()
+}
+
+/// The station is no container.
+pub fn in_container() -> bool {
+    false
+}
+
 /// The computer's services: none.
 pub struct Computer;
 
@@ -172,6 +182,11 @@ impl Building {
 }
 
 impl Computer {
+    /// No agent's machine on the station.
+    pub fn agent_machine(&self, _peer: std::net::IpAddr) -> bool {
+        false
+    }
+
     /// The home asks no computer here.
     pub fn home(&self) -> Option<Arc<dyn home::computer::ComputerHome>> {
         None

@@ -47,6 +47,12 @@ pub struct Db {
     file: Option<PathBuf>,
     applied: usize,
     backup: Option<PathBuf>,
+    /// The home is held: a move of the hub packs it (docs/plans/self-host.md, 2.3). The home's background work waits
+    /// meanwhile (the agents' timers, the inbox and the outbox, the night, the bot, the apps' schedules, the catalog's
+    /// and the program's own updates), so nothing it would write after the snapshot is lost to the new hub; it goes on
+    /// here if the move ends without the hub leaving. What a station near this device does at a time a person chose
+    /// (timers, reminders, delayed commands) is not held: the station stays with this device.
+    held: std::sync::atomic::AtomicBool,
 }
 
 impl Db {
@@ -72,7 +78,14 @@ impl Db {
         if let Some(file) = &file {
             protect(file);
         }
-        Ok(Db { connection: Mutex::new(connection), course: Default::default(), file, applied, backup })
+        Ok(Db {
+            connection: Mutex::new(connection),
+            course: Default::default(),
+            file,
+            applied,
+            backup,
+            held: Default::default(),
+        })
     }
 
     /// A fresh database in memory, migrated: tests.
@@ -93,6 +106,16 @@ impl Db {
     /// The copy taken before those migrations, when the database had data.
     pub fn backup(&self) -> Option<&Path> {
         self.backup.as_deref()
+    }
+
+    /// The home held, or let go again (crates/duowave-home, hub_move.rs).
+    pub fn hold(&self, on: bool) {
+        self.held.store(on, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Whether the home's background work waits now: a move of the hub is under way.
+    pub fn held(&self) -> bool {
+        self.held.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     /// The event log's writer: `db.course().write(event)` queues, `course::flush` writes (crate::course).

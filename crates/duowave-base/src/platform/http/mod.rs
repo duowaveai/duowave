@@ -9,6 +9,6 @@ pub mod state;
 pub mod zone;
 
 pub use api::{created, ok, Api, ApiError, ApiResult, Body};
-pub use caller::{Caller, Gate, LinkOrigin, UpOrigin};
+pub use caller::{Caller, Gate, LinkOrigin, RelayOrigin, UpOrigin};
 pub use state::{GateOf, Provides, RouteState, Uses};
 pub use zone::Zone;

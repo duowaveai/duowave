@@ -533,7 +533,12 @@ impl Clock {
                     _ = nudged.notified() => {}
                 }
                 let Some(clock) = me.upgrade() else { break };
-                clock.tick(now_ms());
+                // A move of the hub holds the home: the agents' timers wait for whoever is the hub after it. The riders
+                // decide for themselves: the apps' schedules wait too, a delayed command to a station runs at its time
+                // (the station stays with this device).
+                if !clock.db.held() {
+                    clock.tick(now_ms());
+                }
                 for rider in clock.riders() {
                     tokio::spawn(async move { rider.ride().await });
                 }

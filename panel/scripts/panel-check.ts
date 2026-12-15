@@ -28,6 +28,7 @@ import type { PlacementHealth } from '../src/api.ts';
 import { awayBackup, awayBehind } from '../src/screens/onb/brain-home.ts';
 import { NO_BACKUP, backupIdle, backupOf, backupShown, blankBackups, pickValue } from '../src/screens/brain-backup.ts';
 import { fallLine, fallOf, turboOf } from '../src/screens/turbo-model.ts';
+import { hubAddress } from '../src/screens/onb/hub-address.ts';
 import type { HelperView, HelpersView, HomeDevice, HomeDevices } from '../src/api.ts';
 import { FULL_REACH, type Laid, type Rect, arrange, dashboard, overlaps, pushApart, underTop, wideColumns } from '../src/screens/desk-places.ts';
 import { stationOfferOf, stationUpdatePressable, stationUpdateStep } from '../src/station-update.ts';
@@ -2396,6 +2397,21 @@ check('an_agent_or_a_system_name_in_a_sentence_is_quoted_whole', () => {
             expect(body.includes(`${open}{`), `${lang}/${file}.ts ${key} puts the name bare: ${body.trim()}`);
         }
     expect(setAgentRu.noWebSearch(['Простой агент']).includes('«Простой агент» отвечает'), 'the no-web hint quotes the name');
+});
+
+check('a hub is typed by its address, a name or the panel\'s own address, port 7780 unless written', () => {
+    const same = (text: string, address: string, port: number) => {
+        const hub = hubAddress(text);
+        expect(hub?.address === address && hub.port === port, `${text} → ${JSON.stringify(hub)}`);
+    };
+    same('100.101.102.103', '100.101.102.103', 7780);
+    same(' hub.lan:7790 ', 'hub.lan', 7790);
+    same('[fd7a:115c:a1e0::1]:7780', 'fd7a:115c:a1e0::1', 7780);
+    same('fd7a:115c:a1e0::1', 'fd7a:115c:a1e0::1', 7780);
+    same('http://100.101.102.103:7780/panel/', '100.101.102.103', 7780);
+    expect(hubAddress('') === null, 'nothing is no address');
+    expect(hubAddress('hub:99999') === null, 'no such port');
+    expect(hubAddress('my hub') === null, 'a space is no address');
 });
 
 let failed = 0;

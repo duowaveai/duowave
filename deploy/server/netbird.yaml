@@ -1,0 +1,56 @@
+# A hub on a server of one's own, reached only through NetBird (its cloud or a NetBird server of one's own):
+# deploy/server/README.md.
+#
+#   # .env: NB_SETUP_KEY=… for the first start; NB_MANAGEMENT_URL=https://netbird.example.com for one's own server
+#   docker compose -f compose.yaml -f deploy/server/netbird.yaml up -d
+#   docker compose -f compose.yaml -f deploy/server/netbird.yaml exec netbird netbird status
+#
+# The gateway shares the network of the netbird container and publishes nothing on the server. In that network the
+# gateway listens on every address, and there are three: loopback, wt0 (the NetBird network) and the compose network's
+# own (reached only from this machine and its containers). So the panel answers at http://<NetBird address>:7780 and
+# the server's public address does not answer at all.
+services:
+  netbird:
+    # Pinned: the newest release on 13.12.2026, bumped by hand.
+    image: netbirdio/netbird:0.85.1
+    restart: unless-stopped
+    # The peer's name in NetBird: duowave.<NetBird's domain>.
+    hostname: ${NB_HOSTNAME:-duowave}
+    environment:
+      NB_SETUP_KEY: ${NB_SETUP_KEY:-}
+      # NetBird's own cloud unless .env names one's own server.
+      NB_MANAGEMENT_URL: ${NB_MANAGEMENT_URL:-https://api.netbird.io:443}
+    volumes:
+      - netbird-state:/var/lib/netbird
+    # The kernel's WireGuard when the server has it, else NetBird's own on /dev/net/tun. Either way the gateway sees
+    # each device's own NetBird address. NetBird's guide also adds SYS_ADMIN and SYS_RESOURCE (for eBPF): add them
+    # here if its log asks for them.
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+
+  gateway:
+    # The server image: the gateway with Claude Code, Codex, git, Node and uv (Dockerfile.prod, stage server).
+    image: ${GATEWAY_IMAGE:-ghcr.io/duowaveai/duowave/gateway:latest-server}
+    build:
+      target: ${GATEWAY_TARGET:-server}
+    network_mode: service:netbird
+    # Nothing on the server's own addresses.
+    ports: !reset []
+    depends_on:
+      netbird:
+        condition: service_started
+        restart: true
+    environment:
+      # No port mapping in a shared network: the gateway listens on 7780 itself, the link on the port after it.
+      PORT: ${GATEWAY_PORT:-7780}
+      PUBLIC_PORT: ${GATEWAY_PORT:-7780}
+      # NetBird's addresses: 100.64.0.0/10.
+      HOME_NETWORKS: private,100.64.0.0/10
+      # A hub on this server is on one's own server: the regulator «Только дома» does not let it stay here
+      # (docs/plans/self-host.md, 2.4).
+      HUB_PLACE: own
+
+volumes:
+  netbird-state:

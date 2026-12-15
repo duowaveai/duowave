@@ -5,4 +5,15 @@ set -u
 export HOME=/opt/data
 export FREEHAND_HOME=/opt/data/.freehand
 cd /opt/data || exit 2
+if [ "${DUOWAVE_MACHINE:-}" = container ] && [ "$(id -u)" = 0 ]; then
+    # In a container the shared folders are the gateway's own files: the agent writes them as the gateway's user
+    # (HERMES_UID, HERMES_GID), not as root. On a Mac the machine's share makes them the person's whatever writes.
+    exec python3 -c '
+import os, sys
+os.setgroups([])
+os.setgid(int(os.environ["HERMES_GID"]))
+os.setuid(int(os.environ["HERMES_UID"]))
+os.execv(sys.executable, [sys.executable, "/duowave/door.py"])
+'
+fi
 exec python3 /duowave/door.py

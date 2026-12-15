@@ -12,10 +12,14 @@ pub use duowave_home::home_server::*;
 use crate::platform::http::{ok, ApiResult, Caller};
 
 pub mod devices;
+/// `/home/v1/hub/*`: this computer takes the hub of its home (docs/plans/self-host.md, 2.3).
+pub mod hub_take;
 pub mod serve;
 /// `/home/v1/systems/call`: this computer's work systems for the hub (docs/plans/work-systems.md, stage 9).
 pub mod systems;
 pub mod voice_plan;
+/// `/home/v1/works/*`: this computer's works in folders for the hub (docs/plans/self-host.md, stage 2, 2.2).
+pub mod works;
 
 crate::route_needs!(
     serve::Door,
@@ -42,7 +46,9 @@ crate::route_needs!(
     Arc<crate::settings::SettingsService>,
     Arc<crate::bus::Bus>,
     Arc<crate::midi::MidiService>,
-    Arc<crate::talk::systems::Systems>
+    Arc<crate::talk::systems::Systems>,
+    Arc<crate::home::hub_move::HubMove>,
+    Option<Arc<crate::works::FolderWorks>>
 );
 
 /// The home server's routes with the computer's own: `/home/v1` and «Что даю колонке».
@@ -53,6 +59,7 @@ where
     duowave_home::home_server::router::<S>()
         .merge(serve::router())
         .merge(systems::router())
+        .merge(works::router())
         .route("/api/v1/home-server/served", get(served))
 }
 

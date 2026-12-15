@@ -139,6 +139,33 @@ const en: Translation<typeof ru> = {
     changeAction: 'Change the password',
     signOut: 'Sign out',
     signOutEverywhere: 'Sign out everywhere',
+    // «Home networks» (docs/plans/self-host.md, decision 6)
+    homeNetworksTitle: 'Home networks',
+    homeNetworksAbout:
+        'The hub counts devices in these networks as home: they can open the panel and join the home. A private network gives the phone and the Mac an address where the hub is seen away from home too. Any one works: Tailscale, NetBird, ZeroTier, WireGuard or a VPN on the router.',
+    homeNetworksBase: 'From the server settings',
+    homeNetworksPrivate: 'home networks and this computer',
+    homeNetworksRemove: 'Remove',
+    homeNetworksAdd: 'Add',
+    homeNetworksOffer: (name: string) => `${name} on this computer`,
+    homeNetworksOfferWarn: 'Every device in an added network can open the panel. Add only your own private network.',
+    homeNetworksTyped: 'Another network',
+    homeNetworksTypedNote: 'For example 100.64.0.0/10 or 10.8.0.0/24.',
+    homeNetworksReaches: 'Where the hub is reached',
+    homeNetworksAtHome: 'counts as home',
+    homeNetworksOutside: 'not home yet',
+    homeNetworksInternet: 'internet',
+    homeNetworksPublic: (address: string) =>
+        `The hub also answers at an internet address, ${address}. Sign-in from outside is off, but the port is better closed: let the hub listen on the private network only.`,
+    homeNetworksContainer: 'The hub runs in a container and does not see the server’s addresses. Check that its port is not open to the internet.',
+    homeNetworksKind: {
+        tailscale: 'Tailscale',
+        netbird: 'NetBird',
+        zerotier: 'ZeroTier',
+        wireguard: 'WireGuard',
+        vpn: 'VPN',
+        lan: 'Home network',
+    },
 };
 
 export default en;

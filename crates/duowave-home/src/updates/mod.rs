@@ -309,6 +309,9 @@ pub struct UpdatesService {
     at_start: Mutex<Option<trial::AtStart>>,
     /// The station's files, the running program and the restart: the real ones unless a test set its own.
     station_env: OnceLock<StationEnv>,
+    /// The home's database, whose hold (a move of the hub, docs/plans/self-host.md, 2.3) an urgent release waits out:
+    /// a restart would cut the move.
+    held_by: OnceLock<Arc<crate::storage::Db>>,
 }
 
 impl UpdatesService {
@@ -353,6 +356,7 @@ impl UpdatesService {
             hooks: OnceLock::new(),
             at_start: Mutex::new(None),
             station_env: OnceLock::new(),
+            held_by: OnceLock::new(),
         }
     }
 
@@ -1041,6 +1045,11 @@ impl UpdatesService {
         Ok(format!("duowave {} installed; restart the gateway to run it", offer.version))
     }
 
+    /// An urgent release waits while the home is held (`Db::held`).
+    pub fn hold_by(&self, db: Arc<crate::storage::Db>) {
+        let _ = self.held_by.set(db);
+    }
+
     /// Checks half a minute after start (the gateway is up by then) and then every UPDATE_CHECK_HOURS, while there is a feed.
     /// An urgent release found there installs at once (`install_if_critical`).
     pub fn spawn_checks(self: &Arc<Self>) {
@@ -1065,6 +1074,9 @@ impl UpdatesService {
     /// it) installs its own updates and UPDATE_AUTO_CRITICAL is on. One that fails is tried again at the next check.
     /// True when an install started.
     fn install_if_critical(self: &Arc<Self>) -> bool {
+        if self.held_by.get().is_some_and(|db| db.held()) {
+            return false;
+        }
         let status = self.status();
         let Some(offer) = status.available.filter(|offer| offer.critical) else {
             return false;

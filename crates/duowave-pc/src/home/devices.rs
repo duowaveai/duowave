@@ -16,7 +16,19 @@ pub fn link_home(pc: &Computer, parts: &Parts) -> Option<crate::helpers::clients
     if !pc.link.helps() || !pc.station_gateway.all().is_empty() || !parts.stations.list().is_empty() {
         return None;
     }
-    pc.clients.view(&[]).into_iter().find(|client| client.via == "link" && !client.own_home && client.home.is_some())
+    // A hub that moved away from here (docs/plans/self-host.md, 2.3) is a device of its home now: the new hub's link is
+    // its home's, though the home is its own. A hub that took its home here never counts the old hub's link of before.
+    let moved = parts.settings.get(&crate::home::hub_install::HUB_MOVED, None).map(|moved| moved.home);
+    let own = parts.identity.home().map(|home| home.id);
+    pc.clients.view(&[]).into_iter().find(|client| {
+        let home = client.home.as_ref().map(|home| home.id.as_str());
+        client.via == "link"
+            && home.is_some()
+            && match moved.as_deref() {
+                Some(moved) if home == Some(moved) => true,
+                _ => !client.own_home && home != own.as_deref(),
+            }
+    })
 }
 
 /// The home this computer is the Turbo of over the link, as /health tells the panel (`placement.centre`, stage 7 of

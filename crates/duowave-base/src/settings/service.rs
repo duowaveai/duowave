@@ -33,6 +33,12 @@ impl SettingsService {
         SettingsService { db, events }
     }
 
+    /// The event log of the database the settings are in (docs/architecture/course.md): for a part that has the
+    /// settings and nothing else of the database.
+    pub fn course(&self) -> &crate::course::CourseLog {
+        self.db.course()
+    }
+
     /// The value for a person: theirs, then the global one; None when neither is stored or parses.
     pub fn get<T>(&self, definition: &SettingDefinition<T>, user_id: Option<&str>) -> Option<T> {
         if let (Some(user_id), SettingScope::User) = (user_id, definition.scope) {

@@ -6,7 +6,43 @@
 #   ping                 «pong»: the machine is up
 #   stats                its memory and its own disk in KB: «mem <total> <available> disk <size> <used>»
 #                        (the panel's «Память и диск машины», docs/plans/one-interface.md, stage 10)
+#   box                  the box's name (/duowave/box.json): `hermes`, `light`
+#   state                «running» (a machine that answers runs)
+#
+# In a container (DUOWAVE_MACHINE=container) the words come over TCP port 1024 and the container stays up:
+#   start                its agent starts, or starts again when it runs: «starting»
+#   stop                 its agent stops: «stopping»
+#   kill                 its agent ends at once: «killed»
+#   restart              its agent stops and starts again: «restarting», or «stopped» when it is not wanted
+#   state                «running» while it is wanted, «stopping» while it ends, else «stopped»
+#   time                 «ok»: the container's clock is the server's
+#   stats                its memory as its cgroup counts it, and the disk of its root
 read -r word rest
+
+container=0
+[ "${DUOWAVE_MACHINE:-}" = container ] && container=1
+
+if [ "$container" = 1 ]; then
+    # The agent in this container reaches the port too: only DuoWave's word counts, by its address on the network.
+    peer="${SOCAT_PEERADDR:-}"
+    peer="${peer#::ffff:}"
+    ours=0
+    while read -r address _; do
+        [ -n "$peer" ] && [ "$address" = "$peer" ] && ours=1
+    done < <(getent ahostsv4 "${DUOWAVE_HUB:-gateway}" 2> /dev/null)
+    if [ "$ours" = 0 ]; then
+        echo "not yours"
+        exit 0
+    fi
+    init_pid=$(cat /run/duowave/init.pid 2> /dev/null || echo 1)
+    want=/run/duowave/want
+    agent_alive() {
+        local pid
+        pid=$(cat /run/duowave/agent.pid 2> /dev/null) || return 1
+        [ -n "$pid" ] && kill -0 "$pid" 2> /dev/null
+    }
+fi
+
 case "$word" in
     stats)
         total=0
@@ -17,20 +53,76 @@ case "$word" in
                 MemAvailable:) available=$value ;;
             esac
         done < /proc/meminfo
+        if [ "$container" = 1 ] && [ -r /sys/fs/cgroup/memory.current ]; then
+            # The container's own: its limit (the server's memory without one), and what it uses but the page cache
+            # it may drop, as `docker stats` counts it.
+            limit=$(cat /sys/fs/cgroup/memory.max 2> /dev/null)
+            [ "$limit" != max ] && [ -n "$limit" ] && total=$((limit / 1024))
+            used=$(($(cat /sys/fs/cgroup/memory.current) / 1024))
+            while read -r name value; do
+                [ "$name" = inactive_file ] && used=$((used - value / 1024))
+            done < /sys/fs/cgroup/memory.stat
+            [ "$used" -lt 0 ] && used=0
+            available=$((total > used ? total - used : 0))
+        fi
         # The machine's own disk, the root; the shared folders are the Mac's.
         set -- $(df -Pk / 2> /dev/null | tail -n 1)
         echo "mem $total $available disk ${2:-0} ${3:-0}"
         ;;
+    box)
+        sed -n 's/.*"box": *"\([^"]*\)".*/\1/p' /duowave/box.json 2> /dev/null | head -n 1
+        ;;
+    start)
+        if [ "$container" = 1 ]; then
+            # An agent still running from before (the gateway ended without its `stop`) starts again: each start reads
+            # the settings DuoWave has just written, as a new machine on a Mac does.
+            touch "$want"
+            agent_alive && kill -USR1 "$init_pid"
+            echo starting
+        else
+            echo "unknown: $word"
+        fi
+        ;;
     stop)
         echo stopping
-        kill -TERM 1
+        if [ "$container" = 1 ]; then
+            rm -f "$want"
+            kill -USR1 "$init_pid"
+        else
+            kill -TERM 1
+        fi
+        ;;
+    kill)
+        if [ "$container" = 1 ]; then
+            rm -f "$want"
+            pid=$(cat /run/duowave/agent.pid 2> /dev/null)
+            [ -n "$pid" ] && kill -KILL -- "-$pid" 2> /dev/null
+            echo killed
+        else
+            echo "unknown: $word"
+        fi
         ;;
     restart)
-        echo restarting
-        kill -USR1 1
+        if [ "$container" = 1 ] && [ ! -e "$want" ]; then
+            echo stopped
+        else
+            echo restarting
+            kill -USR1 "${init_pid:-1}"
+        fi
+        ;;
+    state)
+        if [ "$container" = 0 ] || [ -e "$want" ]; then
+            echo running
+        elif agent_alive; then
+            echo stopping
+        else
+            echo stopped
+        fi
         ;;
     time)
-        if date -s "@${rest%%[!0-9]*}" > /dev/null 2>&1; then echo ok; else echo "bad time"; fi
+        if [ "$container" = 1 ]; then
+            echo ok
+        elif date -s "@${rest%%[!0-9]*}" > /dev/null 2>&1; then echo ok; else echo "bad time"; fi
         ;;
     ping)
         echo pong

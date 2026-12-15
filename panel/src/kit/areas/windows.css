@@ -159,6 +159,10 @@
 /* Deevi's box (ui/mascot.tsx): the body takes ~43 % of its height, the rest is room for hops, dots and waves. */
 .k-win-x-auth-mascot { width: 190px; height: 168px; }
 .k-win-x-auth-head { display: flex; flex-direction: column; gap: 6px; text-align: center; }
+/* «Запомнить это устройство» of the code step: the box beside its line and the warning under it. */
+.k-win-x-auth-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.k-win-x-auth-check > input { margin: 3px 0 0; flex: none; width: 18px; height: 18px; accent-color: var(--k-text); }
+.k-win-x-auth-check > span { display: flex; flex-direction: column; gap: 2px; }
 @media (max-width: 420px) {
     .k-win-x-auth-box { padding: 20px 16px; box-shadow: var(--k-ring); }
     .k-win-x-auth-mascot { width: 150px; height: 132px; }

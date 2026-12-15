@@ -849,6 +849,8 @@ impl BrainService {
                     self.apply_grant(&row, &given)?;
                     grant = Some(given);
                 }
+                // A relay's key is the helpers', never a provider's (oauth/controller.rs routes it there).
+                Credential::Relay(_) => return Err(crate::oauth::stale()),
                 Credential::Tokens(record) => {
                     let text = serde_json::to_string(&record).map_err(ApiError::internal)?;
                     self.secrets.set(&record_id(id), Some(&text))?;
@@ -1704,7 +1706,7 @@ fn target_of(row: &ProviderRow) -> Target {
 fn token_flow(preset: &str) -> Option<&'static tokens::TokenFlow> {
     match preset_of(preset)?.sign_in.as_ref()?.flow {
         Flow::Tokens(flow) => Some(flow),
-        Flow::KeyExchange { .. } => None,
+        Flow::KeyExchange { .. } | Flow::RelayKey { .. } => None,
     }
 }
 
@@ -3118,7 +3120,7 @@ pub mod tests {
             ..TokenRecord::default()
         };
         let target = brain.sign_in_target("chatgpt").unwrap();
-        let Target::Provider { id, created_at } = target;
+        let Target::Provider { id, created_at } = target else { unreachable!("a provider's sign-in") };
         brain.signed_in(&id, &created_at, Credential::Tokens(record), None).unwrap();
         let view = serde_json::to_value(brain.view()).unwrap();
         let card = &view["providers"][0];

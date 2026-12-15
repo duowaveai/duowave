@@ -1,0 +1,13 @@
+# The agent's container beside a gateway in NetBird's network (deploy/server/README.md): after netbird.yaml and
+# agent.yaml. The gateway shares the network of the netbird container and joins no network of its own, so the network
+# `agent` goes to that container, under the name the agent knows the gateway by.
+#
+#   COMPOSE_FILE=compose.yaml:deploy/server/netbird.yaml:deploy/server/agent.yaml:deploy/server/agent-netbird.yaml
+services:
+  gateway:
+    networks: !reset {}
+  netbird:
+    networks:
+      default: {}
+      agent:
+        aliases: [gateway]

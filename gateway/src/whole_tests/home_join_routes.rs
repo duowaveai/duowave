@@ -104,3 +104,25 @@ async fn the_admin_allows_or_turns_down_and_the_asker_reads_how_it_ended() {
     assert_eq!(denied["message"]["status"], "denied");
     assert!(denied["message"].get("grant").is_none());
 }
+
+/// A computer that joined a hub on another computer or a server by its address (docs/plans/self-host.md, 2.1) is no
+/// hub: a join asked of it is turned down with the hub's name, until it leaves that hub.
+#[cfg(feature = "pc")]
+#[tokio::test]
+async fn a_computer_joined_to_a_hub_elsewhere_takes_no_joins() {
+    use crate::helpers::clients::Names;
+    use crate::helpers::contract::Abilities;
+    let env = Env::from_pairs([("STATE_DIR", "")]);
+    let app = App::build(Config::for_tests(&env)).unwrap();
+    let ask =
+        || send(&app, "POST", "/api/v1/home/join", None, json!({ "kind": "turbo", "name": "Ноутбук" }), "192.168.1.20");
+    let (status, asked) = ask().await;
+    assert_eq!(status, StatusCode::CREATED, "a hub of its own: {asked}");
+    let (hub, _) = app.pc.clients.pair_giving("home-hub", "gw-hub", false, None, Abilities::NONE, true).unwrap();
+    assert!(app.pc.clients.confirm(&hub, Names { gateway: "Сервер".into(), home: "Дом на сервере".into() }));
+    let (status, refused) = ask().await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["message"], "Это не хаб дома: подключайтесь к хабу «Дом на сервере».");
+    app.pc.clients.remove(&hub, None).unwrap();
+    assert_eq!(ask().await.0, StatusCode::CREATED, "left that hub: a hub of its own again");
+}

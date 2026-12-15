@@ -28,6 +28,10 @@ pub mod computer;
 pub mod copy;
 pub mod devices;
 pub mod ear;
+/// The hub's snapshot, its install and the old hub's step-down (docs/plans/self-host.md, 2.3).
+pub mod hub_install;
+/// Where the hub is and how it moves (docs/plans/self-host.md, 2.3–2.4).
+pub mod hub_move;
 pub mod join;
 pub mod join_say;
 pub mod queue;

@@ -18,6 +18,8 @@ pub mod export;
 pub mod folders;
 pub mod git;
 pub mod harness;
+/// The works a hub began here: their numbered logs for the hub (docs/plans/self-host.md, stage 2, 2.2).
+pub mod hub;
 pub mod plugs;
 pub mod routes;
 mod runner;
@@ -156,6 +158,9 @@ pub struct Record {
     /// «С проверкой»: `clean`, `fixed:<n>`, or the remarks left.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub review: Option<String>,
+    /// A hub began it (docs/plans/self-host.md, stage 2, 2.2): its face is the hub's, what it tells goes to its log.
+    #[serde(skip)]
+    pub hub: Option<hub::HubMark>,
 }
 
 impl Record {
@@ -190,6 +195,9 @@ struct Kept {
     changed: bool,
     #[serde(default)]
     error: Option<String>,
+    /// The hub that began it, and its door's word.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hub: Option<hub::HubMark>,
 }
 
 #[derive(Debug, Clone, Serialize, serde::Deserialize)]
@@ -211,7 +219,7 @@ fn record_of(row: &Row<'_>) -> rusqlite::Result<Record> {
         row.get::<_, Option<String>>(17)?.and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
     let maybe = |value: Option<i64>| value.map(|value| value.max(0) as u64);
     let model_set = kept.set.clone();
-    let (way, plan, review) = (kept.way.clone(), kept.plan.clone(), kept.review.clone());
+    let (way, plan, review, hub) = (kept.way.clone(), kept.plan.clone(), kept.review.clone(), kept.hub.clone());
     Ok(Record {
         id: row.get(0)?,
         folder: row.get(1)?,
@@ -257,6 +265,7 @@ fn record_of(row: &Row<'_>) -> rusqlite::Result<Record> {
         way,
         plan,
         review,
+        hub,
     })
 }
 
@@ -281,6 +290,7 @@ fn save(db: &Db, record: &Record) {
         way: record.way.clone(),
         plan: record.plan.clone(),
         review: record.review.clone(),
+        hub: record.hub.clone(),
     };
     let done = db.with(|c| {
         c.execute(
@@ -361,6 +371,21 @@ fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// The work an event is of.
+fn event_work(event: &PortEvent) -> &str {
+    match event {
+        PortEvent::Taken { id }
+        | PortEvent::Goes { id }
+        | PortEvent::Model { id, .. }
+        | PortEvent::Waits { id, .. }
+        | PortEvent::Budget { id, .. }
+        | PortEvent::Plan { id, .. }
+        | PortEvent::Planned { id, .. }
+        | PortEvent::Ran { id, .. }
+        | PortEvent::Ended { id, .. } => id,
+    }
+}
+
 pub struct FolderWorks {
     me: Weak<FolderWorks>,
     pub(crate) db: Arc<Db>,
@@ -389,6 +414,8 @@ pub struct FolderWorks {
     pub watch: Arc<watch::Watcher>,
     /// The event log's export (works/export.rs): its loop from `start_course`.
     pub export: Arc<export::Export>,
+    /// The numbered logs of the works a hub began here (works/hub.rs).
+    pub hubs: hub::HubLogs,
 }
 
 impl FolderWorks {
@@ -402,6 +429,24 @@ impl FolderWorks {
         secrets: Arc<SecretsService>,
         events: EventBus,
     ) -> Arc<FolderWorks> {
+        // The hub's works going on when the gateway stopped: their logs say so, and the hub goes on with them.
+        let hubs_cut: Vec<String> = db
+            .with(|c| {
+                let mut statement =
+                    c.prepare("SELECT id, checks FROM folder_works WHERE state IN ('working', 'waiting', 'queued')")?;
+                let rows =
+                    statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, kept)| {
+                kept.as_deref()
+                    .and_then(|text| serde_json::from_str::<Kept>(text).ok())
+                    .is_some_and(|kept| kept.hub.is_some())
+            })
+            .map(|(id, _)| id)
+            .collect();
         let cut = db
             .with(|c| {
                 c.execute(
@@ -419,6 +464,10 @@ impl FolderWorks {
         let agents = agents::Agents::new(settings.clone());
         let watch = watch::Watcher::new(&db, Some(settings.clone()));
         let export = export::Export::new(&db, settings.clone(), dir.with_file_name("course-export.json"));
+        let hubs = hub::HubLogs::new(dir.clone());
+        for id in &hubs_cut {
+            hubs.add(id, hub::LinkEvent::Cut);
+        }
         Arc::new_cyclic(|me| FolderWorks {
             me: me.clone(),
             db,
@@ -437,6 +486,7 @@ impl FolderWorks {
             places_tried: Mutex::new(std::collections::HashSet::new()),
             watch,
             export,
+            hubs,
         })
     }
 
@@ -487,6 +537,13 @@ impl FolderWorks {
     }
 
     pub(crate) fn tell(&self, event: PortEvent) {
+        // A work a hub began: its log, for the hub; nobody here hears it — no deal, no question, no course event.
+        let record = self.record(event_work(&event)).filter(|record| record.hub.is_some());
+        if let Some(record) = record {
+            let event = self.link_event(&record, event);
+            self.hubs.add(&record.id, event);
+            return;
+        }
         let listeners = self.listeners.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         for listener in listeners {
             listener(event.clone());
@@ -568,7 +625,22 @@ impl FolderWorks {
 
     pub(crate) fn keep(&self, record: &mut Record) {
         record.updated_at = now_ms();
+        // A hub's mark changes only by its letters (`set_word`): a copy the runner held while it waited keeps the new.
+        if record.hub.is_some() {
+            if let Some(mark) = self.record(&record.id).and_then(|kept| kept.hub) {
+                record.hub = Some(mark);
+            }
+        }
         save(&self.db, record);
+    }
+
+    /// The hub's door said again of its work (with «добавить»): asked before its next run.
+    pub fn set_word(&self, id: &str, word: hub::Word) {
+        let Some(mut record) = self.record(id) else { return };
+        let Some(mark) = record.hub.as_mut() else { return };
+        mark.word = Some(word);
+        record.updated_at = now_ms();
+        save(&self.db, &record);
     }
 
     /// The branches the other works of a folder took.
@@ -596,7 +668,7 @@ impl FolderWorks {
         self.folder_of(id).join("copy")
     }
 
-    fn going_of(&self, id: &str) -> Option<Arc<Going>> {
+    pub(crate) fn going_of(&self, id: &str) -> Option<Arc<Going>> {
         locked(&self.going).get(id).cloned()
     }
 
@@ -645,6 +717,7 @@ impl FolderWorks {
             let ended = ended.unwrap_or(0).max(0) as u64;
             if now.saturating_sub(ended) > KEPT_MS {
                 let _ = tokio::fs::remove_dir_all(self.folder_of(&id)).await;
+                self.hubs.forget(&id);
                 let _ = self.db.with(|c| {
                     c.execute("DELETE FROM work_runs WHERE work = ?1", params![id])?;
                     c.execute("DELETE FROM folder_works WHERE id = ?1", params![id])
@@ -669,8 +742,141 @@ impl FolderWorks {
         }
     }
 
+    /// An event of a hub's work as its log keeps it.
+    fn link_event(&self, record: &Record, event: PortEvent) -> hub::LinkEvent {
+        use crate::helpers::remote_works::{end_word, RunSpent};
+        match event {
+            PortEvent::Taken { .. } => hub::LinkEvent::Taken,
+            PortEvent::Model { provider, model, .. } => hub::LinkEvent::Model { provider, model },
+            PortEvent::Waits { until, agent, .. } => hub::LinkEvent::Waits { until, agent },
+            PortEvent::Goes { .. } => hub::LinkEvent::Goes,
+            PortEvent::Budget { deal, .. } => {
+                hub::LinkEvent::Budget { budget: deal.budget, scope: deal.scope, spent: deal.spent, step: deal.step }
+            }
+            PortEvent::Plan { plan, .. } => hub::LinkEvent::Plan { plan },
+            PortEvent::Planned { entries, .. } => hub::LinkEvent::Planned { entries },
+            PortEvent::Ran { n, spent, .. } => hub::LinkEvent::Ran { run: n, spent: RunSpent::of(&spent) },
+            PortEvent::Ended { end, .. } => hub::LinkEvent::Ended {
+                end: end_word(end).to_string(),
+                told: self.told_of(record),
+                changes: self.changes_of(&record.id),
+            },
+        }
+    }
+
+    /// What a hub's work changed, for its end: the files with their lines, and whether its folder has a remote.
+    pub fn changes_of(&self, id: &str) -> crate::helpers::remote_works::Changes {
+        crate::helpers::remote_works::Changes {
+            counts: WorksPort::changed_counts(self, id),
+            files: WorksPort::changed_files(self, id),
+            remote: WorksPort::has_remote(self, id),
+        }
+    }
+
+    /// The hub's work by its id: none when it is not one, or another hub's.
+    pub fn hub_record(&self, hub: &str, id: &str) -> Option<Record> {
+        self.record(id).filter(|record| record.hub.as_ref().is_some_and(|mark| mark.hub == hub))
+    }
+
+    /// A work a hub begins here, by the id the hub chose and with its door's word. A start sent again (the hub did not
+    /// hear the answer) begins nothing new; an id taken by another work is refused.
+    pub fn start_for_hub(
+        &self,
+        hub: &str,
+        start: crate::helpers::remote_works::StartLetter,
+        word: Option<hub::Word>,
+    ) -> Result<(), String> {
+        let valid = start.id.len() <= 40
+            && !start.id.is_empty()
+            && start.id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
+        if !valid {
+            return Err("a work's id is letters and digits".into());
+        }
+        if let Some(known) = self.record(&start.id) {
+            return match known.hub {
+                Some(mark) if mark.hub == hub => Ok(()),
+                _ => Err("the id is taken".into()),
+            };
+        }
+        let mark = hub::HubMark { hub: hub.to_string(), word, resume: start.resume.clone() };
+        let id = start.id.clone();
+        self.begin(id, start.start(), Some(mark)).map(|_| ())
+    }
+
+    /// A new work: its record, then its job. `hub` — a hub began it, with this id.
+    fn begin(&self, id: String, start: FolderStart, hub: Option<hub::HubMark>) -> Result<String, String> {
+        let folder = folders::get(&self.settings, &start.folder).ok_or("no such work folder")?;
+        // The work's ask, else its folder's, else the seat «Исполнитель» (router_seats), else Claude Code.
+        let seat = self.settings.get(&ROUTER_SEATS, None).unwrap_or_default().worker;
+        let (agent, model) = crate::router::seats::worker_of(
+            (start.agent.as_deref(), start.model.as_deref()),
+            (folder.agent.as_deref(), folder.model.as_deref()),
+            &seat,
+            |agent| self.harness(agent).is_some(),
+        );
+        if self.harness(&agent).is_none() {
+            return Err(format!("no agent {agent}"));
+        }
+        // The set (router/sets.rs, stage 5 of docs/plans/work-systems.md): one chosen for this work gives the model
+        // unless the work names one; the folder's set and the home's only give a model nobody named.
+        let sets = self.settings.get(&crate::router::sets::WORK_SETS, None).unwrap_or_default();
+        let set_id =
+            crate::router::sets::chosen(start.set.as_deref(), folder.set.as_deref(), &sets).map(str::to_string);
+        let by_set = set_id
+            .as_deref()
+            .and_then(|id| crate::router::sets::find(&sets, id))
+            .and_then(|set| crate::router::sets::model_of(&set, &agent, crate::router::sets::Tier::Mid));
+        let chosen_here = start.set.is_some() && start.model.is_none();
+        let (model, model_set) = match by_set {
+            Some(by_set) if chosen_here || model.is_none() => (Some(by_set), set_id),
+            _ => (model, None),
+        };
+        let now = now_ms();
+        let mut record = Record {
+            id,
+            folder: folder.id.clone(),
+            folder_name: folder.name.clone(),
+            agent,
+            model,
+            title: start.title.clone(),
+            task: start.task.clone(),
+            branch: format!("duowave/{}", git::slug(&start.title)),
+            base: None,
+            base_commit: None,
+            copy: None,
+            billing: None,
+            session: None,
+            state: State::Working,
+            why: None,
+            wait_until: None,
+            last: None,
+            checks: None,
+            checks_skipped: false,
+            committed: false,
+            fetched: false,
+            changed: false,
+            error: None,
+            usd_micro: None,
+            runs: 0,
+            created_at: now,
+            updated_at: now,
+            ended_at: None,
+            session_model: None,
+            model_set,
+            way: ways::parse(start.way.as_deref()).map(str::to_string),
+            plan: None,
+            review: None,
+            hub,
+        };
+        self.keep(&mut record);
+        folders::used(&self.settings, &folder.id, now);
+        self.spawn(&record.id, start.task, What::Work, start.resume)?;
+        tracing::info!(target: "works", "work {} began in the folder {} with {}", record.id, folder.id, record.agent);
+        Ok(record.id)
+    }
+
     /// What the record tells of its end.
-    fn told_of(&self, record: &Record) -> FolderTold {
+    pub(crate) fn told_of(&self, record: &Record) -> FolderTold {
         let agent = self.harness(&record.agent).map(|harness| harness.title()).unwrap_or_else(|| record.agent.clone());
         FolderTold {
             folder: record.folder_name.clone(),
@@ -704,73 +910,7 @@ impl WorksPort for FolderWorks {
     }
 
     fn start(&self, start: FolderStart) -> Result<String, String> {
-        let folder = folders::get(&self.settings, &start.folder).ok_or("no such work folder")?;
-        // The work's ask, else its folder's, else the seat «Исполнитель» (router_seats), else Claude Code.
-        let seat = self.settings.get(&ROUTER_SEATS, None).unwrap_or_default().worker;
-        let (agent, model) = crate::router::seats::worker_of(
-            (start.agent.as_deref(), start.model.as_deref()),
-            (folder.agent.as_deref(), folder.model.as_deref()),
-            &seat,
-            |agent| self.harness(agent).is_some(),
-        );
-        if self.harness(&agent).is_none() {
-            return Err(format!("no agent {agent}"));
-        }
-        // The set (router/sets.rs, stage 5 of docs/plans/work-systems.md): one chosen for this work gives the model
-        // unless the work names one; the folder's set and the home's only give a model nobody named.
-        let sets = self.settings.get(&crate::router::sets::WORK_SETS, None).unwrap_or_default();
-        let set_id =
-            crate::router::sets::chosen(start.set.as_deref(), folder.set.as_deref(), &sets).map(str::to_string);
-        let by_set = set_id
-            .as_deref()
-            .and_then(|id| crate::router::sets::find(&sets, id))
-            .and_then(|set| crate::router::sets::model_of(&set, &agent, crate::router::sets::Tier::Mid));
-        let chosen_here = start.set.is_some() && start.model.is_none();
-        let (model, model_set) = match by_set {
-            Some(by_set) if chosen_here || model.is_none() => (Some(by_set), set_id),
-            _ => (model, None),
-        };
-        let now = now_ms();
-        let mut record = Record {
-            id: self.new_id(),
-            folder: folder.id.clone(),
-            folder_name: folder.name.clone(),
-            agent,
-            model,
-            title: start.title.clone(),
-            task: start.task.clone(),
-            branch: format!("duowave/{}", git::slug(&start.title)),
-            base: None,
-            base_commit: None,
-            copy: None,
-            billing: None,
-            session: None,
-            state: State::Working,
-            why: None,
-            wait_until: None,
-            last: None,
-            checks: None,
-            checks_skipped: false,
-            committed: false,
-            fetched: false,
-            changed: false,
-            error: None,
-            usd_micro: None,
-            runs: 0,
-            created_at: now,
-            updated_at: now,
-            ended_at: None,
-            session_model: None,
-            model_set,
-            way: ways::parse(start.way.as_deref()).map(str::to_string),
-            plan: None,
-            review: None,
-        };
-        self.keep(&mut record);
-        folders::used(&self.settings, &folder.id, now);
-        self.spawn(&record.id, start.task, What::Work, start.resume)?;
-        tracing::info!(target: "works", "work {} began in the folder {} with {}", record.id, folder.id, record.agent);
-        Ok(record.id)
+        self.begin(self.new_id(), start, None)
     }
 
     fn add(&self, id: &str, text: &str) -> bool {

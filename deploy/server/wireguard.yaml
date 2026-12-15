@@ -1,0 +1,25 @@
+# A hub on a server that already has a WireGuard interface of its own (wg-quick, a router's VPN, ZeroTier works the
+# same way): the gateway's ports are published on that interface's address only. deploy/server/README.md.
+#
+#   # .env: WG_ADDRESS=10.8.0.1 (the server's address in the WireGuard network, `ip -4 addr show wg0`)
+#   docker compose -f compose.yaml -f deploy/server/wireguard.yaml up -d
+#
+# The interface must be up before Docker starts the gateway: a port on an address the server does not have yet is
+# refused, and the gateway does not start.
+services:
+  gateway:
+    # The server image: the gateway with Claude Code, Codex, git, Node and uv (Dockerfile.prod, stage server).
+    image: ${GATEWAY_IMAGE:-ghcr.io/duowaveai/duowave/gateway:latest-server}
+    build:
+      target: ${GATEWAY_TARGET:-server}
+    # In place of compose.yaml's ports, which listen on every address of the server (!override, not a merge).
+    ports: !override
+      - '${WG_ADDRESS:?set WG_ADDRESS in .env, the server address in the WireGuard network}:${GATEWAY_PORT:-7780}:3000'
+      - '${WG_ADDRESS:?set WG_ADDRESS in .env}:${GATEWAY_LINK_PORT:-7781}:3001'
+    environment:
+      # 10.x, 172.16-31.x and 192.168.x count as home already. A WireGuard network outside them (100.64.0.0/10, say):
+      # WG_NETWORK=100.80.0.0/24 in .env.
+      HOME_NETWORKS: private${WG_NETWORK:+,${WG_NETWORK}}
+      # A hub on this server is on one's own server: the regulator «Только дома» does not let it stay here
+      # (docs/plans/self-host.md, 2.4).
+      HUB_PLACE: own

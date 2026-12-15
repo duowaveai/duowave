@@ -72,6 +72,8 @@ import sdk from './sdk';
 import frame from './frame';
 import media from './media';
 import share from './share';
+import outside from './outside';
+import dial from './dial';
 import cloudVoices from './cloudVoices';
 import router from './router';
 import egress from './egress';
@@ -164,6 +166,8 @@ const ru = {
     frame,
     media,
     share,
+    outside,
+    dial,
     cloudVoices,
     router,
     egress,

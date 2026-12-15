@@ -464,6 +464,8 @@ async fn an_entry_pointing_at_this_computer_is_itself() {
         enabled: true,
         without: Vec::new(),
         helper_id: None,
+        also: Vec::new(),
+        dial: None,
     };
     app.secrets.set(&key_secret("home-me"), Some("vgw_me")).unwrap();
     app.helpers

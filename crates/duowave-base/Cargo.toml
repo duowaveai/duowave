@@ -35,6 +35,8 @@ rand.workspace = true
 regex.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
+# The passphrase of a home's encrypted copy (src/secrets/backup.rs).
+scrypt.workspace = true
 rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true

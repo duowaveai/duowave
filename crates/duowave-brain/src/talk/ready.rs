@@ -305,7 +305,8 @@ impl TalkLayer {
         if work.kind == super::works::FOLDER {
             return self.finish_folder(work, executor);
         }
-        let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let planned_home = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let planned = planned_home.is_some();
         let mut fills = None;
         let (line, kind, end) = match work.state {
             WorkState::Failed => {
@@ -335,7 +336,11 @@ impl TalkLayer {
             }
             // «На стол» was said while it was being made: there now, nothing asked.
             _ if planned && !work.again => {
-                let by = ByVoice { device: work.device().to_string(), who: work.origin.who.clone() };
+                let by = ByVoice {
+                    device: work.device().to_string(),
+                    who: work.origin.who.clone(),
+                    home: planned_home.unwrap_or(false),
+                };
                 let ready = fill(say.ready_line, &[("title", &title)]);
                 match executor.put(&work, End::Desk, by).await {
                     Ok(put) => {
@@ -359,7 +364,7 @@ impl TalkLayer {
                 if work.again && facts.installed {
                     // A new version of a thing on the desk: there at once when it asks for nothing new.
                     let clean = facts.ready && facts.rights.is_empty() && facts.hosts.is_empty() && !facts.dangerous;
-                    let by = ByVoice { device: work.device().to_string(), who: work.origin.who.clone() };
+                    let by = ByVoice { device: work.device().to_string(), who: work.origin.who.clone(), home: false };
                     let put = if clean { executor.put(&work, End::Desk, by).await.ok() } else { None };
                     match put {
                         Some(Put::OnDesk { .. }) => {
@@ -418,8 +423,13 @@ impl TalkLayer {
         let say = &pack.work.say;
         // The thing is called what its maker named it.
         let title = Some(draft.title.trim()).filter(|title| !title.is_empty()).unwrap_or(&work.title).to_string();
-        let by = ByVoice { device: work.device().to_string(), who: work.origin.who.clone() };
-        let planned = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let planned_home = self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(&work.id);
+        let planned = planned_home.is_some();
+        let by = ByVoice {
+            device: work.device().to_string(),
+            who: work.origin.who.clone(),
+            home: planned_home.unwrap_or(false),
+        };
         let theme = view.face == Some(Face::Theme);
         let mut fills = None;
         let (line, kind, end, state) = match settled {
@@ -562,6 +572,10 @@ impl TalkLayer {
     /// «…: работа прервалась. Продолжить?», and «да» finishes it. The rest stay `interrupted`: a background tool's paid
     /// run, an app's task, a work with no thing yet are not run again unasked.
     pub async fn restarted(self: &Arc<Self>) {
+        // A start while a move of the hub waits for the new hub: the cut works go on only if the hub stays here.
+        while self.held() {
+            tokio::time::sleep(std::time::Duration::from_secs(15)).await;
+        }
         // The works that wait for their time (talk/due.rs) get their timers again.
         self.due_after_restart();
         for work in self.works.cut_at_start() {
@@ -994,7 +1008,7 @@ impl TalkLayer {
         let say = &pack::of(self.lang(&origin.device)).work.say;
         // Still being made, or waiting for its turn: not the template now — the thing, once it is ready (finish).
         if work.going() || work.state.queued() {
-            self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(work.id.clone());
+            self.planned.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(work.id.clone(), origin.home);
             return Ok(say.desk_later.to_string());
         }
         // A skill an agent wrote for this work: «да» switches it on (stage 3).
@@ -1010,7 +1024,7 @@ impl TalkLayer {
         }
         // The thing's keeper: an agent's draft is the Workshop's to put (stage 3).
         let (executor, work) = self.keeper(work).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
-        let by = ByVoice { device: origin.device.clone(), who: origin.who.clone() };
+        let by = ByVoice { device: origin.device.clone(), who: origin.who.clone(), home: origin.home };
         let put = executor.put(&work, End::Desk, by).await.map_err(Refusal::Failed)?;
         Ok(desk_words(say, put, work.face == Some(Face::Theme)).0)
     }
@@ -1444,7 +1458,10 @@ impl TalkLayer {
     /// Puts a work's thing where the person said, by the device's voice.
     async fn put_by(&self, work: &Work, device: &str, end: End) -> Result<Put, Refusal> {
         let (executor, work) = self.keeper(work).ok_or_else(|| Refusal::Failed("its executor is gone".into()))?;
-        executor.put(&work, end, ByVoice { device: device.to_string(), who: None }).await.map_err(Refusal::Failed)
+        executor
+            .put(&work, end, ByVoice { device: device.to_string(), who: None, home: false })
+            .await
+            .map_err(Refusal::Failed)
     }
 }
 

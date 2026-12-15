@@ -132,6 +132,35 @@ pub fn load_key(dir: Option<&Path>) -> std::io::Result<LoadedKey> {
     Ok(LoadedKey { key, created: true, file: Some(file), keychain: false, other: None })
 }
 
+/// The key from a file kept apart from the database (SECRETS_KEY_FILE, docs/plans/self-host.md, stage 1): a server's
+/// own disk or a secret its container is given, never the data volume. It is only read: none there, or no key in it,
+/// is an error and the gateway does not start. A new key would make a new home, and the old secrets would never open.
+pub fn load_key_file(file: &Path) -> std::io::Result<LoadedKey> {
+    let text = std::fs::read_to_string(file).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!("the secrets' key {} (SECRETS_KEY_FILE) cannot be read: {error}", file.display()),
+        )
+    })?;
+    let key = key_of(&text).ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!("{} (SECRETS_KEY_FILE) holds no key: base64 of 32 bytes is expected", file.display()),
+        )
+    })?;
+    Ok(LoadedKey { key, created: false, file: Some(file.to_path_buf()), keychain: false, other: None })
+}
+
+/// A key's text, as its file keeps it: for a copy of the home (backup.rs).
+pub fn key_text(key: &Key) -> String {
+    text_of(key)
+}
+
+/// A key read back from its text, as a copy of the home carries it.
+pub fn key_from_text(text: &str) -> Option<Key> {
+    key_of(text)
+}
+
 /// The key of a folder from where `place` keeps it. A folder whose key moved into the Keychain and is opened with
 /// [`KeyPlace::File`] gets its key back into the file (keychain.rs).
 pub fn load_key_in(dir: Option<&Path>, place: KeyPlace) -> std::io::Result<LoadedKey> {

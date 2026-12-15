@@ -10,6 +10,7 @@ pub mod folders;
 pub mod helpers;
 pub mod identity;
 pub mod llm;
+pub mod notices;
 pub mod origin;
 pub mod requests;
 pub mod settings;

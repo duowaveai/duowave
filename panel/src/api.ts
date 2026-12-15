@@ -102,6 +102,73 @@ export const sessionStore = {
     },
 };
 
+/**
+ * Сессия снаружи (через пересылку дома) живёт месяц с последнего входа в пульт: ответ шлюза приносит свежий токен в
+ * этом заголовке, если старому больше суток (docs/plans/self-host-stage3.md, 2.6).
+ */
+const FRESH_TOKEN = 'x-duowave-token';
+
+function keepFreshToken(response: Response): void {
+    const fresh = response.headers.get(FRESH_TOKEN);
+    if (!fresh || VIA) return;
+    const session = sessionStore.get();
+    if (session) sessionStore.set({ ...session, token: fresh });
+}
+
+/**
+ * Метка запомненного устройства для входа снаружи: с ней пароль пускает без кода 30 дней. Своя у каждого хаба, по
+ * его адресу.
+ */
+const DEVICE_KEY = 'glass-device';
+
+export const deviceMark = {
+    get: (): string | undefined => {
+        try {
+            return localStorage.getItem(`${DEVICE_KEY}:${location.host}`) ?? undefined;
+        } catch {
+            return undefined;
+        }
+    },
+    set: (mark: string | undefined): void => {
+        try {
+            if (mark) localStorage.setItem(`${DEVICE_KEY}:${location.host}`, mark);
+            else localStorage.removeItem(`${DEVICE_KEY}:${location.host}`);
+        } catch {
+            // приватное окно: устройство не запомнится
+        }
+    },
+};
+
+/** Как пульт называет это устройство в списке запомненных: браузер и система («Safari · iPhone»). */
+export function deviceName(): string {
+    const agent = navigator.userAgent;
+    const browser = /Edg\//.test(agent)
+        ? 'Edge'
+        : /YaBrowser\//.test(agent)
+          ? 'Yandex'
+          : /Firefox\//.test(agent)
+            ? 'Firefox'
+            : /Chrome\//.test(agent)
+              ? 'Chrome'
+              : /Safari\//.test(agent)
+                ? 'Safari'
+                : '';
+    const system = /iPhone/.test(agent)
+        ? 'iPhone'
+        : /iPad/.test(agent)
+          ? 'iPad'
+          : /Android/.test(agent)
+            ? 'Android'
+            : /Mac OS X/.test(agent)
+              ? 'Mac'
+              : /Windows/.test(agent)
+                ? 'Windows'
+                : /Linux/.test(agent)
+                  ? 'Linux'
+                  : '';
+    return [browser, system].filter(Boolean).join(' · ');
+}
+
 /** Есть ли у вошедшего право (по ответу /auth/me; `*` у администратора разворачивается шлюзом). */
 export function can(permission: string): boolean {
     return sessionStore.get()?.permissions?.includes(permission) ?? false;
@@ -131,6 +198,7 @@ async function call<T>(method: string, path: string, body?: unknown, signal?: Ab
     });
     if (pass && response.status !== 503) noteAnswer(response.headers.get('x-duowave-copy-at'), response.headers.get('x-duowave-away-since'));
     if (!response.ok) throw new ApiError(response.status, await response.text().catch(() => ''));
+    keepFreshToken(response);
     // Центр не на связи: компьютер сохранил правку и отдаст её центру, когда тот вернётся (docs/plans/home-and-devices.md,
     // этап 3). Экран показывает эти слова там же, где показал бы отказ, — правка не потеряна, но и не сделана.
     if (response.status === 202 && pass) throw new QueuedChange(await response.text().catch(() => ''));
@@ -1477,6 +1545,54 @@ export type Away = 'home' | 'mine' | 'any';
 /** Как далеко дорога: дома, моё облако, чужие облака по ключам. */
 export type Reach = 'home' | 'mine' | 'foreign';
 
+/** Где хаб (self-host 2.4): дома, на своём сервере, в облаке DuoWave. */
+export type HubPlace = 'home' | 'own' | 'cloud';
+/** Ход переезда хаба (self-host 2.3). */
+export type HubMoveStage = 'asking' | 'packing' | 'sending' | 'committing' | 'committed' | 'failed' | 'aborted';
+
+export interface HubMoveView {
+    id: string;
+    /** Запись Турбо в списке и его имя. */
+    helper: string;
+    name: string;
+    stage: HubMoveStage;
+    sent: number;
+    count: number;
+    bytes: number;
+    epoch: number;
+    why?: string;
+    started: string;
+}
+
+/** GET /api/v1/home/hub: где хаб, что говорит регулятор, переезд и Турбо, куда хаб может переехать. */
+export interface HubView {
+    place: HubPlace;
+    placeWords: string;
+    placeFromEnv: boolean;
+    away: Away;
+    /** Регулятор пускает хаб туда, где он сейчас. */
+    lets: boolean;
+    epoch: number;
+    canMove: boolean;
+    move: HubMoveView | null;
+    candidates: string[];
+    moved: { to: string; to_name: string; urls: string[]; epoch: number; at: string } | null;
+    paused: boolean;
+    /** «Остаться хабом здесь»: a quarter of an hour after the commit the new hub has not taken the home. */
+    canStay?: boolean;
+    /**
+     * The stations whose voice comes to this computer: they stay with it after a move. `alice` — its voice goes to
+     * Yandex now, so afterwards it answers as the usual Alice; the others («Ваш ИИ») go silent.
+     */
+    stations?: { name: string; alice: boolean }[];
+    /** The station whose gateway is the home's hub while this computer is its Турбо: the hub does not move from here. */
+    hubOnStation?: string | null;
+    /** Turbos joined to this hub with «Помогать хабу» off: the hub moves to one once it is on there. */
+    helpOff?: string[];
+    /** The copies moves of the hub left on this device: how many, their bytes, their size in words. */
+    kept?: { count: number; bytes: number; size: string };
+}
+
 export interface AbilityView {
     id: Ability;
     ready: boolean;
@@ -1513,6 +1629,11 @@ export interface HelperView {
     /** Объявленные умения, как прочитаны последний раз. */
     abilities: AbilityView[];
     link?: LinkView;
+    /** Устройство звонит хабу через пересылку (docs/plans/self-host-stage3.md, 2.7): без адреса, подключается заново новым ключом. */
+    /** Как устройство сопряглось снаружи. `person`: id человека, от чьего имени оно работает (телефон). */
+    dial?: { ownHome: boolean; device: 'mac' | 'phone' | 'other' | string; since: string; person?: string };
+    /** Пересылка дома для «Внешнего пульта»: своё окно, хаб на неё не переезжает. */
+    relay?: boolean;
 }
 
 /** Строка «Где сейчас»: кто даёт умение сейчас и, если не первый по порядку, почему. */
@@ -1590,6 +1711,8 @@ export interface HomeDevice {
     older?: boolean;
     /** Центр на колонке: как её собственный голос (клиент колонки у своего шлюза) — «голос не на связи» на той же строке. */
     voice?: HomeDeviceState;
+    /** Пересылка дома для «Внешнего пульта», в списке среди Турбо: «Пересылка» и своё окно. */
+    relay?: boolean;
 }
 
 /** Комната дома (этап 2): что в ней своё — режим Алисы, громкость, кто отвечает; нет — как во всём доме. */
@@ -1709,6 +1832,10 @@ export interface ClientView {
     gives: Ability[];
     since?: string;
     today?: Partial<Record<Ability, { count: number; avgMs: number }>>;
+    /** Только окно: хаб ничего не берёт у этого компьютера, «Помогать хабу» выключено. Шлюз постарше не присылает. */
+    window?: boolean;
+    /** Хаб, к которому этот компьютер подключился по адресу (docs/plans/self-host.md, 2.1). */
+    joined?: boolean;
 }
 
 /** Этот шлюз: его имя (данное человеком или по умолчанию) и дом. */
@@ -5131,6 +5258,121 @@ export interface Person {
     createdAt: string;
 }
 
+/** Ответ входа: токен и кто вошёл. */
+export interface SignedIn {
+    token: string;
+    user: PanelUser;
+}
+
+/** Вход снаружи: пароль верный, дальше код. */
+export interface CodeNext {
+    next: 'code';
+    ticket: string;
+}
+
+/** Свои коды входа снаружи. */
+export interface FactorView {
+    on: boolean;
+    recoveryLeft: number;
+    since?: string;
+}
+
+/** Устройство, запомненное для входа снаружи. */
+export interface RememberedDevice {
+    id: string;
+    name: string;
+    createdAt: string;
+    lastUsedAt?: string;
+    /** Мс от эпохи: до какого времени пароль пускает без кода. */
+    expiresAt: number;
+}
+
+/** «Внешний пульт»: включён ли, включены ли коды у того, кто смотрит, и у кого из людей они есть. */
+export interface OutsideAccess {
+    on: boolean;
+    mine: boolean;
+    people: Array<{ id: string; name: string; role: Role; codes: boolean }>;
+}
+
+/** Пересылка, через которую идёт внешний пульт (docs/plans/self-host-stage3.md, 2.1). */
+export interface OutsideRelay {
+    entry: string;
+    name: string;
+    details: { ready: boolean; names: string[]; pipes: number; window: number; links: number; why?: string };
+    /** Связь с пересылкой есть. */
+    up: boolean;
+    /** Хаб ушёл «Только дома»: пересылка ничего не несёт. */
+    keptOut: boolean;
+    /** Внешний пульт идёт через неё сейчас. */
+    carries: boolean;
+}
+
+/** «Подключить снаружи» на хабе (docs/plans/self-host-stage3.md, 2.7): имя снаружи, пути к хабу, ключ, пока он ждёт, и устройства, которые звонят хабу. */
+export interface DialKey {
+    /** Имя дома снаружи; нет, пока пересылка его не дала. */
+    name?: string;
+    /** Где телефон найдёт хаб напрямую (docs/plans/self-host-phone-spec.md, 10.3): сначала сеть дома, потом частная сеть. */
+    paths?: DialPath[];
+    /** Отпечаток ключа хаба снаружи, hex. */
+    pin?: string;
+    /** Одноразовый ключ, пока он ждёт устройство. */
+    key?: string;
+    /** Текст QR: `duowave://dial?host=…&lan=…&private=…&pin=…&key=…`, без имени или без адресов, когда их нет. */
+    line?: string;
+    until?: string;
+    /** Для кого показан ключ, когда админ выбрал человека («Чей телефон»). */
+    person?: DialPerson;
+    devices: DialDevice[];
+}
+
+/** Человек дома, для которого ключ или от чьего имени работает устройство. Имени нет, когда его больше нет в доме. */
+export interface DialPerson {
+    id: string;
+    name?: string;
+}
+
+/** Адрес прямого входа хаба: в сети дома или в частной сети (Tailscale, WireGuard и другие). */
+export interface DialPath {
+    kind: 'lan' | 'private';
+    /** Адрес и порт: `192.168.1.20:7781`, `[fd12:3456::20]:7781`. */
+    addr: string;
+}
+
+/** Устройство, которое звонит хабу: дома напрямую, по частной сети или через пересылку. */
+export interface DialDevice {
+    /** Его строка в «Устройствах». */
+    id: string;
+    name: string;
+    device: 'mac' | 'phone' | 'other';
+    ownHome: boolean;
+    since: string;
+    enabled: boolean;
+    /** Его звонок на связи сейчас. */
+    online: boolean;
+    /** Даёт хабу что-то, как сказал в последний раз: Турбо. Иначе окно. */
+    gives?: boolean;
+    /** От чьего имени оно работает (телефон). Нет: каждый его запрос сам называет человека (Турбо). */
+    person?: DialPerson;
+    /** Как оно позвонило в последний раз, с запуска хаба. */
+    via?: 'lan' | 'private' | 'relay';
+}
+
+/** Где звонок хабу сейчас: на связи, дома (хаб звонит сам), или почему связи нет. */
+export type DialState = 'calling' | 'up' | 'home' | 'away' | 'late' | 'busy' | 'foreign' | 'version' | 'refused';
+
+/** Хаб, которому этот компьютер звонит снаружи. */
+export interface DialHub {
+    /** Его строка в «Помогаю» (`link:…`). */
+    id: string;
+    home: string;
+    hub: string;
+    host: string;
+    since: string;
+    /** «Помогать хабу» включено. */
+    helps: boolean;
+    state: DialState;
+}
+
 /** Роли, права и возможности: из чего выбирают редакторы пульта. Источник — шлюз. */
 export interface AccessCatalog {
     roles: Array<{ id: Role; title: string; description: string; grants: string[] }>;
@@ -6241,6 +6483,9 @@ export const api = {
         put<EgressView>(`/api/v1/egress/rows/${encodeURIComponent(id)}`, change),
     resetEgressRows: () => del<EgressView>('/api/v1/egress/rows'),
     setEgressCustom: (hosts: string[]) => put<EgressView>('/api/v1/egress/custom', { hosts }),
+    // «Сети дома» (docs/plans/self-host.md, decision 6): the networks whose devices count as home, the hub's addresses.
+    homeNetworks: () => get<HomeNetworksView>('/api/v1/access/home-networks'),
+    setHomeNetworks: (added: string[]) => put<HomeNetworksView>('/api/v1/access/home-networks', { added }),
     egressSeen: () => post<{ seen: boolean }>('/api/v1/egress/seen', {}),
     talkInput: () => get<VoiceInputSetting>('/api/v1/talk/input'),
     // Голос компьютера: ухо и голос приложения (этап 3 аудиоинтерфейса).
@@ -6328,7 +6573,9 @@ export const api = {
     relinkStation: (station: string, password: string, name?: string) =>
         ownCall<StationGatewayView>('POST', '/api/v1/placement/relink-station', { station, password, name: name || undefined }),
     /** «Дом уже есть»: компьютер просится в дом Турбо — центр говорит код (этапы 2–3 плана home-setup-flow). */
-    pairCode: (address: string, port?: number, kind?: 'turbo' | 'ear') => post<PairCodeAsked>('/api/v1/placement/pair-code', { address, port, kind }),
+    /** `window`: a hub typed by its address (docs/plans/self-host.md, stage 1) pairs as a window only, «Помогать» off. */
+    pairCode: (address: string, port?: number, kind?: 'turbo' | 'ear', window?: boolean) =>
+        post<PairCodeAsked>('/api/v1/placement/pair-code', { address, port, kind, window }),
     pairCodeEnter: (id: string, code: string) =>
         post<StationGatewayView & { joined: boolean; helping: boolean }>(`/api/v1/placement/pair-code/${encodeURIComponent(id)}`, { code }),
     pairCodeLook: (id: string) => get<PairCodeLook>(`/api/v1/placement/pair-code/${encodeURIComponent(id)}`),
@@ -6408,6 +6655,14 @@ export const api = {
     removeHelper: (id: string) => del<HelpersView>(`/api/v1/helpers/${encodeURIComponent(id)}`),
     checkHelper: (id: string) => post<HelpersView>(`/api/v1/helpers/${encodeURIComponent(id)}/check`),
     setAway: (away: Away) => put<HelpersView>('/api/v1/helpers/away', { away }),
+    /** Где хаб и его переезд (self-host 2.3–2.4). */
+    hub: () => get<HubView>('/api/v1/home/hub'),
+    setHubPlace: (place: HubPlace) => put<HubView>('/api/v1/home/hub/place', { place }),
+    /** «Сделать хабом»: переезд на Турбо с этой записью. */
+    moveHub: (helper: string) => post<HubView>('/api/v1/home/hub/move', { helper }),
+    abortHubMove: () => post<HubView>('/api/v1/home/hub/move/abort'),
+    stayHub: () => post<HubView>('/api/v1/home/hub/move/stay'),
+    removeHubKept: () => post<HubView>('/api/v1/home/hub/kept/remove'),
     /** «Где работает» (stage 10): a device for one ability (an entry's id, `self` for this computer), null — the order. */
     chooseHelperDevice: (ability: ChosenAbility, device: string | null) =>
         put<HelpersView>('/api/v1/helpers/chosen', { ability, device }),
@@ -6421,6 +6676,8 @@ export const api = {
     setHelperOutside: (url: string | null) => put<HelperKeyView>('/api/v1/helpers/key/outside', { url }),
     helperClients: (signal?: AbortSignal) => get<{ clients: ClientView[] }>('/api/v1/helpers/clients', signal),
     setClientGives: (id: string, gives: Ability[]) => put<{ clients: ClientView[] }>(`/api/v1/helpers/clients/${encodeURIComponent(id)}`, { gives }),
+    /** «Помогать хабу»: включено — хаб берёт то, что взял бы свой дом, выключено — ничего. */
+    setClientHelping: (id: string, helping: boolean) => put<{ clients: ClientView[] }>(`/api/v1/helpers/clients/${encodeURIComponent(id)}`, { helping }),
     removeClient: (id: string) => del<{ clients: ClientView[] }>(`/api/v1/helpers/clients/${encodeURIComponent(id)}`),
     /** Сказать текст колонкой: `voice` — голосом персонажа (`own`) или Алисы; без него — как настроена речь. */
     say: (text: string, voice?: 'own' | 'alice') => post<{ outcome: string }>('/api/v1/station/sessions/latest/say', { text, voice }),
@@ -6553,8 +6810,48 @@ export const api = {
     /** Первый пароль владельца компьютера: старого нет (часть K). */
     setFirstPassword: (next: string) => put<{ token: string }>('/api/v1/auth/password', { next }),
     setup: (password: string, code?: string) => post<{ token: string; user: PanelUser }>('/api/v1/auth/setup', { password, code }),
+    /**
+     * Вход паролем. Снаружи (через пересылку дома) ответ — `{ next: 'code', ticket }`: дальше код из приложения
+     * (`loginCode`); с запомненного устройства пароль пускает сразу.
+     */
     login: (name: string | undefined, password: string) =>
-        post<{ token: string; user: PanelUser }>('/api/v1/auth/login', { name, password }),
+        post<SignedIn | CodeNext>('/api/v1/auth/login', { name, password, device: deviceMark.get(), deviceName: deviceName() }),
+    /** Второй шаг входа снаружи: код из приложения или резервный код. `remember` — запомнить устройство на 30 дней. */
+    loginCode: (ticket: string, answer: { code?: string; recovery?: string }, remember: boolean) =>
+        post<SignedIn & { device?: string }>('/api/v1/auth/login/code', { ticket, ...answer, remember, deviceName: deviceName() }),
+    /** Свои коды входа снаружи: включены ли, сколько резервных кодов осталось. */
+    factor: () => get<FactorView>('/api/v1/auth/factor'),
+    /** Начать настройку кодов (только дома): секрет и адрес для QR. */
+    factorBegin: () => post<{ secret: string; uri: string }>('/api/v1/auth/factor/begin'),
+    /** Первый код из приложения включает коды. Ответ — десять резервных кодов, показываются один раз. */
+    factorConfirm: (code: string) => post<{ recovery: string[] }>('/api/v1/auth/factor/confirm', { code }),
+    factorOff: () => post<void>('/api/v1/auth/factor/off'),
+    factorRecovery: () => post<{ recovery: string[] }>('/api/v1/auth/factor/recovery'),
+    /** Устройства, запомненные для входа снаружи. */
+    devices: () => get<RememberedDevice[]>('/api/v1/auth/devices'),
+    forgetDevice: (id: string) => del<void>(`/api/v1/auth/devices/${encodeURIComponent(id)}`),
+    /** Администратор выключает коды человека (только дома): тот настроит их заново. */
+    resetFactor: (id: string) => post<void>(`/api/v1/users/${encodeURIComponent(id)}/factor/reset`),
+    /** «Внешний пульт» и у кого из людей включены коды (администратору). */
+    outsideAccess: () => get<OutsideAccess>('/api/v1/access/outside'),
+    setOutsideAccess: (on: boolean) => put<{ on: boolean }>('/api/v1/access/outside', { on }),
+    /** Пересылка, через которую идёт внешний пульт: её имя дома и на связи ли она. */
+    outsideRelay: () => get<{ relay: OutsideRelay | null }>('/api/v1/helpers/outside'),
+    /** «Войти и вернуться» of «Внешний пульт»: the DuoWave site's page for the relay key, and the sign-in to ask after. */
+    outsideSignIn: () => post<SignInStart>('/api/v1/helpers/outside/signin', {}),
+    /** «Ключ с сайта» pasted by hand: the hub pairs with DuoWave's relay. */
+    outsideKey: (key: string) => post<{ relay: OutsideRelay | null }>('/api/v1/helpers/outside/key', { key }),
+    /** «Подключить снаружи» на хабе: имя, ключ, пока он ждёт, устройства, которые звонят. Администратору. */
+    dialKey: () => get<DialKey>('/api/v1/helpers/dial'),
+    /** Новый одноразовый ключ на 15 минут, только из дома. */
+    /** Новый ключ «Подключить снаружи». `person`: чей это телефон, устройство будет работать от его имени. */
+    armDial: (person?: string) => post<DialKey>('/api/v1/helpers/dial/key', person ? { person } : {}),
+    disarmDial: () => del<DialKey>('/api/v1/helpers/dial/key'),
+    /** Хабы, которым этот компьютер звонит снаружи (у его собственного шлюза, `ownApi`). */
+    dialHubs: (signal?: AbortSignal) => get<DialHub[]>('/api/v1/helpers/dials', signal),
+    /** Подключиться к хабу по его строке из «Подключить снаружи». */
+    addDialHub: (line: string) => post<{ dial?: DialHub; dials: DialHub[] }>('/api/v1/helpers/dials', { line }),
+    forgetDialHub: (id: string) => del<DialHub[]>(`/api/v1/helpers/dials/${encodeURIComponent(id)}`),
     me: () => get<Me>('/api/v1/auth/me'),
     changePassword: (current: string, next: string) => put<{ token: string }>('/api/v1/auth/password', { current, next }),
     logoutEverywhere: () => post<void>('/api/v1/auth/logout-everywhere'),
@@ -7390,6 +7687,35 @@ export interface EgressRow {
     reach: { blocked?: string[]; only?: string[] } | null;
     learned: { blocked: boolean; why: string; at: string } | null;
     new: boolean;
+}
+
+/** A private network by its adapter: the hub is tied to none of them. */
+export type PrivateKind = 'tailscale' | 'netbird' | 'zerotier' | 'wireguard' | 'vpn' | 'lan';
+
+/** An address of the hub where other devices may reach it. */
+export interface HubReach {
+    adapter: string;
+    address: string;
+    kind: PrivateKind;
+    /** The network to add so that its devices count as home; none for the internet itself. */
+    network?: string;
+    /** Devices in this network count as home already. */
+    home: boolean;
+    /** An address on the internet. */
+    public: boolean;
+}
+
+/** «Сети дома»: `.env`'s networks, the added ones, the hub's addresses and how it listens. */
+export interface HomeNetworksView {
+    base: string[];
+    added: string[];
+    reaches: HubReach[];
+    /** The hub's addresses that face the internet (a public IPv4, a server's public IPv6). */
+    exposed: string[];
+    /** The one address the hub listens on; null — every address. */
+    listens: string | null;
+    container: boolean;
+    remote: boolean;
 }
 
 export interface EgressView {

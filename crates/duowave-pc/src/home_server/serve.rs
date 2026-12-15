@@ -87,6 +87,7 @@ pub fn router<S: crate::home_server::RouteNeeds>() -> Router<S> {
         .route("/home/v1/history/lines", post(history_lines))
         .route("/home/v1/history/fetch", post(history_fetch))
         .merge(super::devices::router())
+        .merge(super::hub_take::router())
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
 
@@ -807,11 +808,15 @@ pub(crate) fn contract(builtin: &Arc<crate::helpers::builtin::BuiltinHelper>) ->
     builtin.contract()
 }
 
-/// What a home over the link is given (stage 7): its abilities, and whether its home key proved it this computer's own.
+/// What a home over the link is given (stage 7): its abilities, whether its home key proved it this computer's own,
+/// and whether its link comes from this computer's «Сети дома» (`LinkOrigin.near`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Given {
     pub abilities: crate::helpers::contract::Abilities,
     pub own_home: bool,
+    pub near: bool,
+    /// Whether this computer takes that home's hub (`Clients::hub_take`); None when not known yet (at the pairing).
+    pub hub: Option<crate::helpers::contract::HubTake>,
 }
 
 /// What is ready here, for the station: the fields a station of 0.11 and before reads, and the contract they are
@@ -835,10 +840,10 @@ pub fn status_of(
             }
         }
     }
-    // A home over the link reaches this computer from outside: its things at hand are not that home's now (owner
-    // 20.11, 6); a home at the home network's address does.
+    // A home over the link from outside: its things at hand are not that home's now (owner 20.11, 6); a home at the
+    // home network's address, or whose link comes from this computer's «Сети дома», has them (self-host.md, 2.1).
     for state in contract.abilities.iter_mut().filter(|state| state.id == Ability::Devices) {
-        state.details.insert("home".into(), json!(given.is_none()));
+        state.details.insert("home".into(), json!(given.is_none_or(|given| given.near)));
     }
     let voice = contract.get(Ability::Voice).and_then(|voice| voice.details.get("voice")).cloned();
     let mut status = json!({
@@ -855,7 +860,34 @@ pub fn status_of(
     if given.is_none_or(|given| given.own_home) {
         status["device"] = crate::operations::device_state::shared().snapshot();
     }
+    // The addresses its link answers at, for its own home's hub to try in turn (docs/plans/self-host.md, stage 1).
+    if given.as_ref().is_some_and(|given| given.own_home) {
+        status["links"] = json!(link_addresses(link));
+    }
+    // Whether that home's hub may move here: its «Сделать хабом» offers only a computer that takes it (2.3).
+    if let Some(hub) = given.and_then(|given| given.hub) {
+        status["hubTake"] = json!(hub);
+    }
     status
+}
+
+/// The link's addresses on this computer: the home network's and the private networks', never the internet's; none
+/// from a container, whose adapters are not the machine's.
+pub fn link_addresses(link: &crate::helpers::link_serve::LinkServer) -> Vec<String> {
+    use crate::stations::connect::station_connect::{in_container, own_networks};
+    let Some(port) = link.port().filter(|_| link.helps()) else { return Vec::new() };
+    if in_container() {
+        return Vec::new();
+    }
+    crate::operations::networks::reaches(&own_networks(), &[])
+        .into_iter()
+        .filter(|reach| !reach.public)
+        .map(|reach| match reach.address.contains(':') {
+            true => format!("https://[{}]:{port}", reach.address),
+            false => format!("https://{}:{port}", reach.address),
+        })
+        .take(8)
+        .collect()
 }
 
 async fn status(
@@ -867,7 +899,12 @@ async fn status(
     caller: Caller,
 ) -> Result<Response, ApiError> {
     allowed(&door, &caller, Needs::Status)?;
-    let given = caller.link().map(|link| Given { abilities: clients.given(&link.client), own_home: link.own_home });
+    let given = caller.link().map(|link| Given {
+        abilities: clients.given(&link.client),
+        own_home: link.own_home,
+        near: link.near,
+        hub: Some(clients.hub_take(&link.client, link.own_home)),
+    });
     Ok(axum::Json(status_of(&builtin, &link_service, &voice, given)).into_response())
 }
 

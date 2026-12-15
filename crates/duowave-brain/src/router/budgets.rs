@@ -187,7 +187,7 @@ fn default_watch() -> Budget {
 }
 
 /// Which budget holds.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Scope {
     Works,
@@ -215,8 +215,8 @@ pub fn narrowest(work: Option<&Budget>, folder: Option<&Budget>, general: &Budge
 }
 
 /// What a work spent so far, by its deals.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Spending {
     pub usd_micro: u64,
     pub tokens: Tokens,

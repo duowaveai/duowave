@@ -31,6 +31,7 @@ import { TryStep } from './onb/try';
 import { TurboStep } from './onb/turbo';
 import { StatusStep } from './onb/status';
 import { AllowStep } from './onb/allow';
+import { hubAddress } from './onb/hub-address';
 import type { PermissionItem } from '../api';
 import { type Permissions, PermissionRows, actionable, needs, useGranted, usePermissions } from '../ui/permissions';
 import { ONBOARDING, TOP_VIA, VIA } from '../via';
@@ -391,8 +392,11 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
     };
     const atDoors = !door && !onStation && !turbo;
 
-    const helper = scan.withGateway[0];
-    const helperShown = step === 'where' && !!helper && !scan.helperDeclined;
+    // A hub typed by its address (docs/plans/self-host.md, stage 1): on a server, or in another network this computer
+    // reaches through a private one. It goes before a hub found on the home network: the person asked for it.
+    const [byAddress, setByAddress] = useState<Found | null>(null);
+    const helper = byAddress ?? scan.withGateway[0];
+    const helperShown = step === 'where' && !!helper && (!!byAddress || !scan.helperDeclined);
     const wake = choice === 'computer' && !onStation ? 'computer' : 'station';
     // Полоса шагов холста: «Пароль» уже пройден, дальше шаги этого пути.
     const withPassword = passwordStep(door, onStation) && !steps.includes('password');
@@ -453,8 +457,14 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                 <TurboStep station={turbo.key} name={turbo.name} onDone={() => setTurbo({ ...turbo, status: true })} />
                             ) : helperShown ? (
                                 <HelperStep
+                                    key={helper.address}
                                     found={helper}
                                     onNo={() => {
+                                        // A typed hub: «нет» only closes it, the home network's search stays as it was.
+                                        if (byAddress) {
+                                            setByAddress(null);
+                                            return;
+                                        }
                                         // «Это новый дом» (этап 0 плана home-setup-flow): дом — на этом компьютере, колонку
                                         // в другом доме не трогаем: ни подключения мастера, ни переноса на неё.
                                         avoidStations(scan.withGateway.map((station) => station.address));
@@ -488,6 +498,7 @@ export function Onboarding({ onClose }: { onClose: () => void }) {
                                         setChoice(value);
                                         patchRecord({ choice: value, step, picked: undefined });
                                     }}
+                                    onAddress={setByAddress}
                                 />
                             ) : step === 'brain' ? (
                                 <BrainStep />
@@ -605,6 +616,8 @@ interface Found extends FoundStation {
     version?: string | null;
     /** Центр дома — компьютер или сервер (его объявление `_duowave._tcp`), а не колонка. */
     computer?: boolean;
+    /** Хаб введён по адресу (docs/plans/self-host.md, этап 1): этот компьютер ему окно, «Помогать» выключено. */
+    typed?: boolean;
 }
 
 interface Scan {
@@ -796,8 +809,28 @@ function choiceMap(choice: Choice): { nodes: MapNode[]; links: MapLink[]; badge:
 /** Что из разрешений мешает поиску колонки (docs/plans/permissions.md). */
 const SEARCH_ITEMS: PermissionItem[] = ['localNetwork', 'firewall', 'networkProfile'];
 
-function WhereStep({ choice, scan, perms, onPick }: { choice: Choice; scan: Scan; perms: Permissions; onPick: (choice: Choice) => void }) {
+function WhereStep({
+    choice,
+    scan,
+    perms,
+    onPick,
+    onAddress,
+}: {
+    choice: Choice;
+    scan: Scan;
+    perms: Permissions;
+    onPick: (choice: Choice) => void;
+    onAddress: (hub: Found) => void;
+}) {
     const t = tr.onboarding;
+    const [typing, setTyping] = useState(false);
+    const [typed, setTyped] = useState('');
+    const [typedWrong, setTypedWrong] = useState(false);
+    const joinTyped = () => {
+        const hub = hubAddress(typed);
+        setTypedWrong(!hub);
+        if (hub) onAddress({ address: hub.address, name: hub.address, txt: { role: 'centre' }, gatewayPort: hub.port, computer: true, typed: true });
+    };
     // Шаг «Разрешения» пропустили или отказали: строка с кнопкой здесь же; разрешили — поиск повторяется сам.
     useGranted(perms, SEARCH_ITEMS, () => scan.again());
     const canAct = actionable(perms.view);
@@ -863,6 +896,44 @@ function WhereStep({ choice, scan, perms, onPick }: { choice: Choice; scan: Scan
                         </button>
                     </div>
                 )}
+                {/* A hub on a server, or in another network reached through a private one (docs/plans/self-host.md). */}
+                {scan.done &&
+                    (typing ? (
+                        <form
+                            class="field"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                joinTyped();
+                            }}
+                        >
+                            <label for="onb-hub-address">{t.byAddressLabel}</label>
+                            <input
+                                id="onb-hub-address"
+                                class="input"
+                                autoFocus
+                                autocomplete="off"
+                                spellcheck={false}
+                                placeholder="100.101.102.103"
+                                value={typed}
+                                aria-invalid={typedWrong || undefined}
+                                aria-describedby="onb-hub-address-note"
+                                onInput={(event) => {
+                                    setTyped((event.target as HTMLInputElement).value);
+                                    setTypedWrong(false);
+                                }}
+                            />
+                            <span id="onb-hub-address-note" class={typedWrong ? 'small onb-code-shy' : 'small'} role={typedWrong ? 'alert' : undefined}>
+                                {typedWrong ? t.byAddressWrong : t.byAddressNote}
+                            </span>
+                            <button type="submit" class="dw-btn dw-btn-light" style={{ alignSelf: 'flex-start' }} disabled={!typed.trim()}>
+                                {t.byAddressGo}
+                            </button>
+                        </form>
+                    ) : (
+                        <button type="button" class="btn-ghost" style={{ alignSelf: 'flex-start', padding: 0 }} onClick={() => setTyping(true)}>
+                            {t.byAddressOpen}
+                        </button>
+                    ))}
                 {/* Поиск не мог и спросить: на Mac у DuoWave нет «Локальной сети» (находка 3 проверки шага 11), на Windows —
                     брандмауэр или общедоступная сеть. В приложении на этом компьютере — строка с кнопкой, иначе — текст. */}
                 {scan.done && blocking.length > 0 ? (
@@ -1026,7 +1097,7 @@ function HelperStep({
         setLook(null);
         setCode('');
         try {
-            setAsked(await api.pairCode(found.address, port));
+            setAsked(await api.pairCode(found.address, port, undefined, found.typed));
         } catch (e) {
             setAsked(null);
             setError(problemOf(e));

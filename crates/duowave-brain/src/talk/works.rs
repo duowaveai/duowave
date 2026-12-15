@@ -497,6 +497,19 @@ pub struct Fill {
 }
 
 impl Question {
+    /// A yes to a dangerous question from where it may not come: outside the home (the panel through PANEL_REMOTE or a
+    /// tunnel), or a client that is not the panel (a phone, the Mac's strip). The panel at home — this computer, the
+    /// home network, «Сети дома», a Turbo's window — gives it (docs/plans/self-host.md, stage 1). Voice is refused
+    /// further on, where it is told apart.
+    pub fn refuses_yes(&self, affirmative: bool, trusted: bool) -> Result<(), crate::platform::http::ApiError> {
+        if self.dangerous && affirmative && !trusted {
+            return Err(crate::platform::http::ApiError::forbidden(crate::tr!(
+                "Опасное разрешают только из дома, кнопкой в пульте: на компьютере хаба или в сети дома."
+            )));
+        }
+        Ok(())
+    }
+
     /// Kept past its wait, by «Не сейчас» or by silence: its answer goes to the work as words when it goes on.
     pub fn kept(&self) -> bool {
         self.later_at.is_some() || self.held_at.is_some()
@@ -1506,6 +1519,19 @@ mod tests {
     use super::*;
     use crate::talk::origin::Activator;
 
+    /// A dangerous yes comes only from home (docs/plans/self-host.md, stage 1); a no, and a plain question's yes,
+    /// from anywhere.
+    #[test]
+    fn a_dangerous_yes_comes_only_from_home() {
+        let mut question = Question::new("Удалить папку?".into(), 0, crate::talk::asked::Kind::Permission);
+        assert!(question.refuses_yes(true, false).is_ok(), "a plain question");
+        question.dangerous = true;
+        let refused = question.refuses_yes(true, false).err().map(|error| error.status);
+        assert_eq!(refused, Some(axum::http::StatusCode::FORBIDDEN));
+        assert!(question.refuses_yes(true, true).is_ok(), "from home");
+        assert!(question.refuses_yes(false, false).is_ok(), "a no from outside");
+    }
+
     /// Migration 0020 on a copy of a live database (docs/plans/work-systems.md, stage 1), by the same code as the
     /// gateway's start: the works get `system`, `outside` and `watched`; the works there read as before; a work of a
     /// system is kept and read back, and leaves nothing behind. `DUOWAVE_DB_COPY=<the copy's state folder> cargo test
@@ -2011,6 +2037,8 @@ mod many {
     #[derive(Default)]
     struct Keeper {
         added: Mutex<Vec<(String, String)>>,
+        /// Each «на стол»: whether it was said at home.
+        put_home: Mutex<Vec<bool>>,
     }
 
     impl Executor for Keeper {
@@ -2044,13 +2072,36 @@ mod many {
             &'a self,
             _work: &'a Work,
             _end: End,
-            _by: crate::talk::executor::ByVoice,
+            by: crate::talk::executor::ByVoice,
         ) -> BoxFuture<'a, Result<crate::talk::executor::Put, String>> {
+            self.put_home.lock().unwrap().push(by.home);
             Box::pin(async { Ok(crate::talk::executor::Put::Parked) })
         }
         fn stop(&self, _work: &Work) -> bool {
             true
         }
+    }
+
+    /// Self-host, stage 1: «на стол» carries whether it was said at home, so a new app's rights are agreed to at home
+    /// only. A typed phrase from outside, a program's and one read back from the records are not at home; a station's
+    /// room is.
+    #[tokio::test]
+    async fn the_desk_knows_whether_the_yes_was_said_at_home() {
+        let layer = TalkLayer::new(None, EventBus::new());
+        let keeper = Arc::new(Keeper::default());
+        layer.add_executor(keeper.clone());
+        layer.start(Origin::computer(Activator::Text), "сделай часы", None, Some("Часы"), true).unwrap();
+        let id = layer.works().all(None, None)[0].id.clone();
+        let work = layer.works().update(&id, |work| work.state = WorkState::Ready).unwrap();
+        let outside = Origin::computer(Activator::Text);
+        let at_home = Origin::computer(Activator::Text).at_home(true);
+        let station = Origin::station("kitchen", false);
+        for origin in [&outside, &at_home, &station] {
+            layer.desk(origin, &work).await.unwrap();
+        }
+        assert_eq!(*keeper.put_home.lock().unwrap(), vec![false, true, true]);
+        let read: Origin = serde_json::from_value(serde_json::to_value(&at_home).unwrap()).unwrap();
+        assert!(!read.home, "read back from the records, a phrase is not at home");
     }
 
     #[tokio::test]

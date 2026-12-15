@@ -588,11 +588,12 @@ jobs:
     # The gateway's image for amd64 and arm64: the very programs of gateway-binaries' Linux archives (static musl, the
     # feed and the station's build inside), put into Dockerfile.prod's runtime stage (GATEWAY=prebuilt). Only that stage
     # runs on arm64 under QEMU: an addgroup and a mkdir (the setcap runs on the build machine). Only the two Linux
-    # programs matter here, so another platform's failed build does not hold the image back.
+    # programs matter here, so another platform's failed build does not hold the image back. Then the server image on
+    # top of it (Dockerfile.prod's server stage: apk and npm, under QEMU for arm64), tagged <tag>-server.
     needs: gateway-binaries
     if: ${{ !cancelled() && needs.gateway-binaries.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     permissions:
       contents: read
       packages: write
@@ -636,10 +637,35 @@ jobs:
         with:
           context: .
           file: Dockerfile.prod
+          # The gateway alone: the Home Assistant add-on builds on this tag. The server stage follows it in the file.
+          target: production
           platforms: linux/amd64,linux/arm64
           build-args: GATEWAY=prebuilt
           push: true
           tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+      # The same tags with -server: 0.34.0-server, 0.34-server, latest-server (compose.yaml pulls latest-server).
+      - name: The server image's tags
+        id: server-tags
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          {
+            echo 'tags<<EOF'
+            printf '%s\n' "$TAGS" | sed '/^$/d; s/$/-server/'
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        env:
+          DOCKER_BUILD_RECORD_UPLOAD: false
+        with:
+          context: .
+          file: Dockerfile.prod
+          target: server
+          platforms: linux/amd64,linux/arm64
+          build-args: GATEWAY=prebuilt
+          push: true
+          tags: ${{ steps.server-tags.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
   images:

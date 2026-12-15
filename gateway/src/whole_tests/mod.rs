@@ -4,12 +4,14 @@
 mod access_audit;
 mod access_cli;
 mod access_controller;
+mod access_outside;
 mod ask_controller;
 mod brain_controller;
 mod caller;
 mod characters;
 pub(crate) mod characters_contributes;
 mod connectors_controller;
+mod course_stop;
 #[cfg(feature = "yandex-station")]
 mod debug_controller;
 mod ear_mode;

@@ -1,0 +1,60 @@
+# A hub on a server of one's own, reached only through Tailscale (or Headscale): deploy/server/README.md.
+#
+#   # .env: TS_AUTHKEY=tskey-auth-… for the first start (without it, the log of tailscale gives a sign-in link)
+#   docker compose -f compose.yaml -f deploy/server/tailscale.yaml up -d
+#   docker compose -f compose.yaml -f deploy/server/tailscale.yaml exec tailscale tailscale ip -4
+#
+# The gateway shares the network of the tailscale container and publishes nothing on the server. In that network the
+# gateway listens on every address, and there are three: loopback, tailscale0 (the tailnet) and the compose network's
+# own (reached only from this machine and its containers). So the panel answers at http://<tailnet address>:7780 and
+# the server's public address does not answer at all.
+services:
+  tailscale:
+    # Pinned: the newest stable on 13.12.2026, bumped by hand.
+    image: tailscale/tailscale:v1.106.5
+    restart: unless-stopped
+    environment:
+      TS_AUTHKEY: ${TS_AUTHKEY:-}
+      TS_HOSTNAME: ${TS_HOSTNAME:-duowave}
+      TS_STATE_DIR: /var/lib/tailscale
+      # The kernel's network, not tailscaled's own (userspace): the gateway then sees each device's own tailnet
+      # address. In userspace mode tailscaled hands connections on from 127.0.0.1, and every device of the tailnet
+      # would look like this computer.
+      TS_USERSPACE: 'false'
+      # Headscale instead of Tailscale's service: TS_EXTRA_ARGS=--login-server=https://headscale.example.com in .env.
+      TS_EXTRA_ARGS: ${TS_EXTRA_ARGS:-}
+      # https for the phone's browser (the microphone needs it): tailscale serve in front of the panel. Uncomment this
+      # and the volume below, and turn on MagicDNS and HTTPS certificates in the tailnet's settings.
+      # TS_SERVE_CONFIG: /config/serve.json
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      # - ./deploy/server/tailscale-serve.json:/config/serve.json:ro
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    cap_add:
+      - NET_ADMIN
+
+  gateway:
+    # The server image: the gateway with Claude Code, Codex, git, Node and uv (Dockerfile.prod, stage server).
+    image: ${GATEWAY_IMAGE:-ghcr.io/duowaveai/duowave/gateway:latest-server}
+    build:
+      target: ${GATEWAY_TARGET:-server}
+    network_mode: service:tailscale
+    # Nothing on the server's own addresses.
+    ports: !reset []
+    depends_on:
+      tailscale:
+        condition: service_started
+        restart: true
+    environment:
+      # No port mapping in a shared network: the gateway listens on 7780 itself, the link on the port after it.
+      PORT: ${GATEWAY_PORT:-7780}
+      PUBLIC_PORT: ${GATEWAY_PORT:-7780}
+      # Tailscale's addresses: 100.64.0.0/10 (its IPv6 range is inside fc00::/7, already in private).
+      HOME_NETWORKS: private,100.64.0.0/10
+      # A hub on this server is on one's own server: the regulator «Только дома» does not let it stay here
+      # (docs/plans/self-host.md, 2.4).
+      HUB_PLACE: own
+
+volumes:
+  tailscale-state:

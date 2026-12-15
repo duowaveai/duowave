@@ -22,6 +22,9 @@
 //! - **Up** (stage 7 of docs/plans/home-setup-flow.md): a home whose gateway said at its upgrade that it takes them
 //!   (`UP_HEADER`) gets this computer's own requests over the same link — the pass to that home's panel
 //!   (placement/proxy.rs) for the person signed in here. Their answers come back as `up-res` and pieces.
+//! - **A device's direct call** (docs/plans/self-host-phone-spec.md, 10.3): our app's ALPN `duowave/1` on this port gets
+//!   the hub's outside key in place of the link's certificate, and its upgrade goes to the devices' door (dial_in.rs)
+//!   with where it came from and the address it came to (`direct::DirectCall`). A home's link is never served there.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::convert::Infallible;
@@ -61,8 +64,8 @@ use super::contract::HelperIdentity;
 use super::link::{
     answer, bound_host, decode_chunk, headers_from, link_proof, read_text, same, sha256, up_piece, wrapped_link_key,
     Binding, ConnectionKey, Out, Session, Transcript, Way, Wire, WireSink, WireStream, BODY_MAX, BUSY, CARRIED, DONE,
-    FRAME_MAX, GATEWAY_HEADER, GATEWAY_NAME_HEADER, GOING, HOME_HEADER, LINK_ID_HEADER, PAIR_FRAME_MAX, PAIR_HEADER,
-    PATH, PROTOCOL, REFUSED, SILENT, UP_BIT, UP_HEADER, VERSION, VERSION_HEADER,
+    FRAME_MAX, GATEWAY_HEADER, GATEWAY_NAME_HEADER, GOING, HOME_HEADER, HUB_EPOCH_HEADER, LINK_ID_HEADER,
+    PAIR_FRAME_MAX, PAIR_HEADER, PATH, PROTOCOL, REFUSED, SILENT, UP_BIT, UP_HEADER, VERSION, VERSION_HEADER,
 };
 use crate::config::Config;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
@@ -71,7 +74,7 @@ use crate::home_server::serve::{status_of, Given};
 use crate::operations::networks::{beyond, in_list, in_networks, invalid_networks, wider_than, LOOPBACK};
 use crate::platform::http::LinkOrigin;
 use crate::secrets::SecretsService;
-use crate::settings::definitions::HELPER_OUTSIDE;
+use crate::settings::definitions::{HELPER_OUTSIDE, HUB_EPOCHS};
 use crate::settings::SettingsService;
 use crate::speech::VoiceService;
 use crate::utils::time::now_iso;
@@ -196,9 +199,14 @@ pub struct TlsIdentity {
 impl TlsIdentity {
     /// The one kept, else one made now and kept.
     pub fn load_or_make(secrets: &SecretsService) -> anyhow::Result<TlsIdentity> {
+        TlsIdentity::load_or_make_at(secrets, TLS_SECRET)
+    }
+
+    /// The same, kept under another secret: the hub's outside key (`outside:tls`, helpers/outside.rs).
+    pub fn load_or_make_at(secrets: &SecretsService, secret: &str) -> anyhow::Result<TlsIdentity> {
         let b64 = base64::engine::general_purpose::STANDARD;
         use base64::Engine;
-        if let Some(stored) = secrets.get(TLS_SECRET) {
+        if let Some(stored) = secrets.get(secret) {
             let value: Value = serde_json::from_str(&stored)?;
             let field = |name: &str| -> anyhow::Result<Vec<u8>> {
                 Ok(b64.decode(value.get(name).and_then(Value::as_str).unwrap_or(""))?)
@@ -210,7 +218,7 @@ impl TlsIdentity {
         }
         let identity = TlsIdentity::make()?;
         let stored = json!({ "cert": b64.encode(&identity.cert), "key": b64.encode(&identity.key) });
-        secrets.set(TLS_SECRET, Some(&stored.to_string())).map_err(|error| anyhow::anyhow!(error.message))?;
+        secrets.set(secret, Some(&stored.to_string())).map_err(|error| anyhow::anyhow!(error.message))?;
         Ok(identity)
     }
 
@@ -226,12 +234,17 @@ impl TlsIdentity {
 
     /// TLS 1.3 only (both ends are ours), HTTP/1.1, no tickets and no session cache: every link is a full handshake.
     pub fn server_config(&self) -> anyhow::Result<Arc<ServerConfig>> {
+        self.server_config_with(vec![b"http/1.1".to_vec()])
+    }
+
+    /// The same with these ALPN protocols.
+    pub fn server_config_with(&self, alpn: Vec<Vec<u8>>) -> anyhow::Result<Arc<ServerConfig>> {
         let key = PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(self.key.clone()));
         let mut config = ServerConfig::builder_with_provider(super::link::provider())
             .with_protocol_versions(&[&rustls::version::TLS13])?
             .with_no_client_auth()
             .with_single_cert(vec![CertificateDer::from(self.cert.clone())], key)?;
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        config.alpn_protocols = alpn;
         config.send_tls13_tickets = 0;
         config.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
         Ok(Arc::new(config))
@@ -390,6 +403,8 @@ pub struct LinkIo {
     stream: TlsStream<TcpStream>,
     deadline: Arc<Deadline>,
     expires: Pin<Box<Sleep>>,
+    /// The address of this computer a device's direct call came to (our app's ALPN); none for a home's link.
+    direct: Option<SocketAddr>,
 }
 
 impl LinkIo {
@@ -434,6 +449,8 @@ impl AsyncWrite for LinkIo {
 pub struct LinkListener {
     listener: TcpListener,
     tls: Arc<ServerConfig>,
+    /// The hub's outside TLS for the devices' direct calls (`with_dial`); none: a home's link only.
+    dial: Option<Arc<ServerConfig>>,
     handshakes: JoinSet<Option<(LinkIo, SocketAddr)>>,
     limits: Arc<Limits>,
     shaking: Arc<Limits>,
@@ -448,12 +465,19 @@ impl LinkListener {
         LinkListener {
             listener,
             tls,
+            dial: None,
             handshakes: JoinSet::new(),
             limits,
             shaking: Limits::new(HANDSHAKES, HANDSHAKES_PER_SOURCE),
             to_upgrade: TO_UPGRADE,
             handshake: HANDSHAKE,
         }
+    }
+
+    /// The devices' direct calls too (direct.rs): a ClientHello that offers our app's ALPN gets the hub's outside TLS.
+    pub fn with_dial(mut self, dial: Arc<ServerConfig>) -> LinkListener {
+        self.dial = Some(dial);
+        self
     }
 
     /// For tests: shorter times to the TLS handshake and the upgrade.
@@ -478,18 +502,28 @@ impl axum::serve::Listener for LinkListener {
                         // Handshakes going on: a few sources holding silent sockets never take them all.
                         let Some(shaking) = self.shaking.take(&source) else { continue };
                         let (tls, handshake, to_upgrade) = (self.tls.clone(), self.handshake, self.to_upgrade);
+                        let dial = self.dial.clone();
                         let accepted = Instant::now();
                         self.handshakes.spawn(async move {
                             let _ = tcp.set_nodelay(true);
+                            let local = tcp.local_addr().unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
                             let hello = tokio_rustls::LazyConfigAcceptor::new(rustls::server::Acceptor::default(), tcp);
                             let start = tokio::time::timeout(HELLO.min(handshake), hello).await.ok()?.ok()?;
+                            // Our app's ALPN is a device's direct call: the hub's outside key, the devices' door.
+                            let device = dial.filter(|_| {
+                                start.client_hello().alpn().is_some_and(|mut protocols| {
+                                    protocols.any(|protocol| protocol == super::outside::APP_ALPN)
+                                })
+                            });
+                            let direct = device.is_some().then_some(local);
+                            let config = device.unwrap_or(tls);
                             let stream =
-                                tokio::time::timeout_at(accepted + handshake, start.into_stream(tls)).await.ok()?.ok()?;
+                                tokio::time::timeout_at(accepted + handshake, start.into_stream(config)).await.ok()?.ok()?;
                             drop(shaking);
                             let deadline =
                                 Arc::new(Deadline { armed: AtomicBool::new(true), permit: Mutex::new(Some(permit)) });
                             let expires = Box::pin(tokio::time::sleep(to_upgrade));
-                            Some((LinkIo { stream, deadline, expires }, address))
+                            Some((LinkIo { stream, deadline, expires, direct }, address))
                         });
                     }
                     Err(error) => {
@@ -524,10 +558,12 @@ pub enum Transport {
     Tls,
 }
 
-/// Per connection of the link port: the link's router with the peer, the deadline and the transport.
+/// Per connection of the link port: the link's router with the peer, the deadline and the transport; a device's direct
+/// call goes to the devices' door with where it came from and to.
 #[derive(Clone)]
 pub struct LinkService {
     router: Router,
+    dial: Option<Router>,
 }
 
 impl<'a> tower::Service<axum::serve::IncomingStream<'a, LinkListener>> for LinkService {
@@ -540,12 +576,13 @@ impl<'a> tower::Service<axum::serve::IncomingStream<'a, LinkListener>> for LinkS
     }
 
     fn call(&mut self, stream: axum::serve::IncomingStream<'a, LinkListener>) -> Self::Future {
-        let router = self
-            .router
-            .clone()
-            .layer(axum::Extension(ConnectInfo(*stream.remote_addr())))
-            .layer(axum::Extension(stream.io().deadline.clone()))
-            .layer(axum::Extension(Transport::Tls));
+        let from = *stream.remote_addr();
+        let routes = match (stream.io().direct, &self.dial) {
+            (Some(local), Some(dial)) => dial.clone().layer(axum::Extension(super::direct::DirectCall { from, local })),
+            _ => self.router.clone().layer(axum::Extension(Transport::Tls)),
+        };
+        let router =
+            routes.layer(axum::Extension(ConnectInfo(from))).layer(axum::Extension(stream.io().deadline.clone()));
         std::future::ready(Ok(router))
     }
 }
@@ -578,10 +615,28 @@ pub async fn bind(
     let ip = main.local_addr().map(|address| address.ip()).unwrap_or(IpAddr::from([0, 0, 0, 0]));
     match TcpListener::bind((ip, port)).await {
         Ok(listener) => {
-            let bound = listener.local_addr().map(|address| address.port()).unwrap_or(port);
+            let local = listener.local_addr().ok();
+            let bound = local.map(|address| address.port()).unwrap_or(port);
             server.set_port(bound);
             tracing::info!("link: listening on port {bound} (TLS)");
-            Some(LinkListener::new(listener, tls, server.connections.clone()))
+            let listening = LinkListener::new(listener, tls, server.connections.clone());
+            // The devices' direct entry beside the link (direct.rs), once the gateway gave its door.
+            let dial = server.dial_door.get().and_then(|_| match super::outside::outside_tls(&server.secrets) {
+                Ok((dial, _)) => Some(dial),
+                Err(error) => {
+                    tracing::warn!(
+                        "link: the hub's outside key is not there, devices call through the relay only: {error}"
+                    );
+                    None
+                }
+            });
+            match dial {
+                Some(dial) => {
+                    *locked(&server.direct) = local;
+                    Some(listening.with_dial(dial))
+                }
+                None => Some(listening),
+            }
         }
         Err(error) => {
             tracing::warn!("link: port {port} is not free: {error}");
@@ -600,7 +655,8 @@ pub async fn serve(
     listener: LinkListener,
     stop: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> io::Result<()> {
-    axum::serve(listener, LinkService { router: link_router(server) }).with_graceful_shutdown(stop).await
+    let dial = server.dial_door.get().cloned();
+    axum::serve(listener, LinkService { router: link_router(server), dial }).with_graceful_shutdown(stop).await
 }
 
 /// The soft limit of open files raised to 4096 (or the hard one): the desktop app starts with 256 on a Mac, and the
@@ -730,6 +786,8 @@ pub struct LinkParts {
     /// `/home/v1` as the gateway serves it, for a link's requests: made for each link and gone with it, so the gateway
     /// is never held by its own link server. None once the gateway is gone.
     pub home_v1: Arc<dyn Fn() -> Option<Router> + Send + Sync>,
+    /// «Сети дома» as the gateway counts them now: a link from one of them brings the things at hand (`near`).
+    pub home_networks: Arc<crate::operations::networks::HomeNetworks>,
 }
 
 /// The helper's side of the link on this computer.
@@ -744,9 +802,15 @@ pub struct LinkServer {
     parts: OnceLock<Arc<LinkParts>>,
     helps: bool,
     port: AtomicU16,
+    /// The devices' direct entry on the link port (direct.rs): the door their calls go to, and where it listens.
+    dial_door: OnceLock<Router>,
+    direct: Mutex<Option<SocketAddr>>,
     problem: Mutex<Option<String>>,
     key: Mutex<Option<KeyState>>,
     pub armed_until: Mutex<Option<Instant>>,
+    /// The connection key a hub was offered for a window only (docs/plans/self-host.md, stage 1): the pairing it
+    /// proves gives that home nothing, «Помогать» off. Its owner turns that on later on «Этот компьютер».
+    window_key: Mutex<Option<ConnectionKey>>,
     pub shared: Arc<LinkServerShared>,
     pub throttle: LinkThrottle,
     /// Wrong link keys over plain HTTP waiting their second (`PLAIN_WAITS`).
@@ -763,7 +827,13 @@ pub struct LinkServer {
     centres: Mutex<HashMap<String, bool>>,
     stopping: CancellationToken,
     nudge: Arc<Notify>,
+    /// Told when a home's hub comes with a newer epoch than this computer had seen (docs/plans/self-host.md, 2.3): an
+    /// old hub waiting for the new one's link steps down.
+    on_epoch: Mutex<Option<EpochHeard>>,
 }
+
+/// What hears a home's newer epoch: the home's id and the epoch.
+pub type EpochHeard = Arc<dyn Fn(&str, u64) + Send + Sync>;
 
 impl LinkServer {
     /// Never fails: a certificate that cannot be made or read is logged and leaves the link off, said on the key sheet.
@@ -821,9 +891,12 @@ impl LinkServer {
             parts: OnceLock::new(),
             helps,
             port: AtomicU16::new(0),
+            dial_door: OnceLock::new(),
+            direct: Mutex::new(None),
             problem: Mutex::new(problem),
             key: Mutex::new(None),
             armed_until: Mutex::new(None),
+            window_key: Mutex::new(None),
             shared: Arc::new(LinkServerShared {
                 pairing: PairGate {
                     open: Mutex::new(HashSet::new()),
@@ -842,7 +915,51 @@ impl LinkServer {
             centres: Mutex::new(HashMap::new()),
             stopping: CancellationToken::new(),
             nudge: Arc::new(Notify::new()),
+            on_epoch: Mutex::new(None),
         }
+    }
+
+    /// Who hears a home's newer epoch (src/computer: the hub's move); the last one set wins (a test's own).
+    pub fn set_on_epoch(&self, heard: EpochHeard) {
+        *locked(&self.on_epoch) = Some(heard);
+    }
+
+    /// A home's hub comes with its epoch (docs/plans/self-host.md, 2.3): one older than this computer has seen of that
+    /// home is refused — a home never has two hubs —; a newer one is kept, the home's links of before are closed and
+    /// the gateway is told. A home whose hub never moved says none (0).
+    pub fn epoch_fits(&self, home: &str, epoch: u64) -> bool {
+        let home = home.to_string();
+        if home.is_empty() {
+            return true;
+        }
+        let mut known = self.settings.get(&HUB_EPOCHS, None).unwrap_or_default();
+        let seen = known.get(&home).copied().unwrap_or(0);
+        if epoch < seen {
+            tracing::warn!("link: a hub of home {home} came with epoch {epoch}, older than {seen}: refused");
+            return false;
+        }
+        if epoch > seen {
+            known.insert(home.clone(), epoch);
+            if let Err(error) = self.settings.set(&HUB_EPOCHS, &known, None) {
+                tracing::warn!("link: the epoch of home {home} is not kept: {}", error.message);
+            }
+            let before: Vec<String> = self
+                .clients
+                .view(&[])
+                .into_iter()
+                .filter(|other| other.home.as_ref().is_some_and(|other| other.id == home))
+                .map(|other| other.id)
+                .collect();
+            for other in before {
+                self.cut(&other);
+            }
+            tracing::info!("link: home {home}'s hub came with epoch {epoch}");
+            let heard = locked(&self.on_epoch).clone();
+            if let Some(heard) = heard {
+                heard(&home, epoch);
+            }
+        }
+        true
     }
 
     /// The gateway's parts, for the pairings and the homes' links; and the news that change what a home is given.
@@ -892,6 +1009,16 @@ impl LinkServer {
     /// The port the link listens on now; none before it is bound or when it could not be.
     pub fn port(&self) -> Option<u16> {
         Some(self.port.load(Ordering::SeqCst)).filter(|port| *port > 0)
+    }
+
+    /// The devices' door on the link port (dial_in.rs): given before the port is bound, else no device calls there.
+    pub fn set_dial_door(&self, door: Router) {
+        let _ = self.dial_door.set(door);
+    }
+
+    /// Where the devices' direct entry listens: the link port's address, once bound with the hub's outside key.
+    pub fn direct(&self) -> Option<SocketAddr> {
+        *locked(&self.direct)
     }
 
     pub fn set_problem(&self, words: String) {
@@ -945,6 +1072,16 @@ impl LinkServer {
         state.as_ref().map(|state| state.key.clone()).unwrap_or_default()
     }
 
+    /// The pairing that proves this key is a window's only: the hub gets nothing of this computer.
+    pub fn window_only(&self, key: &ConnectionKey) {
+        *locked(&self.window_key) = Some(key.clone());
+    }
+
+    /// Whether a pairing that proved `key` is a window's only.
+    fn for_window(&self, key: &ConnectionKey) -> bool {
+        locked(&self.window_key).as_ref().is_some_and(|window| same(window.bytes(), key.bytes()))
+    }
+
     /// «Сменить ключ»: a new key, taken for the next 15 minutes; the old one opens nothing more.
     pub fn rotate(&self, actor: Option<Actor>) -> ConnectionKey {
         let key = ConnectionKey::new();
@@ -986,6 +1123,7 @@ impl LinkServer {
         let key = ConnectionKey::new();
         self.store_key(&key);
         *state = Some(KeyState { key, since: Some(now_iso()) });
+        *locked(&self.window_key) = None;
         true
     }
 
@@ -999,6 +1137,17 @@ impl LinkServer {
         for live in locked(&self.live).values().filter(|live| live.client == client) {
             live.cut.cancel();
         }
+    }
+
+    /// Whether a link of a home is on the line now, besides the client's own: at home the hub dials this computer, and
+    /// this computer's own call to it from outside waits meanwhile (dial_out.rs).
+    pub fn home_on_line(&self, home: &str, except: &str) -> bool {
+        let on_line: Vec<String> =
+            locked(&self.live).values().map(|live| live.client.clone()).filter(|client| client != except).collect();
+        !on_line.is_empty()
+            && self.clients.view(&[]).into_iter().any(|client| {
+                on_line.contains(&client.id) && client.home.as_ref().is_some_and(|named| named.id == home)
+            })
     }
 
     /// Shutdown: every live link closed with 1001.
@@ -1030,6 +1179,15 @@ impl LinkServer {
     fn proxied_from(&self, peer: SocketAddr) -> bool {
         let address = peer.ip().to_string();
         in_list(&address, LOOPBACK) || in_networks(&address, &self.config.app.link_proxy_from)
+    }
+
+    /// A link from `peer` comes from this computer's «Сети дома» (docs/plans/self-host.md, 2.1): the things at hand go
+    /// to its home. Never through a proxy — loopback or one the owner named —, whose own address says nothing of where
+    /// the hub is; never before the gateway's parts are there.
+    pub fn near(&self, peer: SocketAddr) -> bool {
+        let Some(parts) = self.parts() else { return false };
+        let address = peer.ip().to_canonical().to_string();
+        !self.proxied_from(peer) && in_networks(&address, &parts.home_networks.all())
     }
 
     /// What a pairing binds on this side: on the link port this certificate's fingerprint; over plain HTTP — only from
@@ -1087,7 +1245,9 @@ impl LinkServer {
 /// A plain upgrade to `/home/v1/link` on the main port: the link's door for a proxy on this computer. Ahead of every
 /// route and of the Host check (a proxy passes the site's name); anything else goes on.
 pub async fn link_socket(State(server): State<Arc<LinkServer>>, request: Request, next: Next) -> Response {
-    if request.uri().path() != PATH || !request.headers().contains_key(header::UPGRADE) || !server.helps() {
+    // Through the home's relay the link's door stays shut (stage 3, M1): such a request goes on to the routes.
+    let relayed = request.extensions().get::<crate::platform::http::caller::RelayOrigin>().is_some();
+    if relayed || request.uri().path() != PATH || !request.headers().contains_key(header::UPGRADE) || !server.helps() {
         return next.run(request).await;
     }
     upgrade(server, Transport::Plain, request).await
@@ -1254,6 +1414,12 @@ async fn door(server: Arc<LinkServer>, transport: Transport, request: Request) -
         unproven,
         // The gateway takes this computer's own requests (`up`): it said so at its upgrade.
         up: parts.headers.get(UP_HEADER).and_then(|value| value.to_str().ok()).map(str::trim) == Some("1"),
+        epoch: parts
+            .headers
+            .get(HUB_EPOCH_HEADER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.trim().parse().ok())
+            .unwrap_or(0),
     };
     socket.max_frame_size(FRAME_MAX).max_message_size(FRAME_MAX).on_upgrade(move |socket| async move {
         let (sink, stream) = axum_wire(socket);
@@ -1288,6 +1454,8 @@ pub struct Knock {
     pub unproven: Option<tokio::sync::OwnedSemaphorePermit>,
     /// The gateway takes this computer's own requests (`UP_HEADER`).
     pub up: bool,
+    /// The home's epoch the hub came with (`HUB_EPOCH_HEADER`); 0 — none said.
+    pub epoch: u64,
 }
 
 /// A later link after its upgrade: the challenge, the proof of the key within `PROOF` of the upgrade — a wrong one closed
@@ -1308,10 +1476,15 @@ pub async fn link_session(server: Arc<LinkServer>, mut sink: WireSink, mut strea
         let _ = sink.send(Wire::Close(BUSY, String::new())).await;
         return;
     };
+    // A hub of an older epoch than this computer has seen of its home is not the home's hub any more.
+    if !server.epoch_fits(&knock.client.home.id, knock.epoch) {
+        let _ = sink.send(Wire::Close(REFUSED, String::new())).await;
+        return;
+    }
     if let Some(deadline) = &knock.deadline {
         deadline.release();
     }
-    serve_home(server, sink, stream, knock.client, knock.named, knock.peer, permit, knock.up).await;
+    serve_home(server, sink, stream, knock.client, knock.named, knock.peer, permit, knock.up, false).await;
 }
 
 /// How a link's proof came: right, a `proof` whose MAC does not hold, or none (gone, silent, or not a proof).
@@ -1531,7 +1704,13 @@ async fn exchange(
     }
     let own_home =
         secrets.get(HOME_KEY).is_some_and(|home_key| same(&field("homeMac"), &transcript.home_proof(&home_key)));
-    let given = Given { abilities: super::clients::given_at_pairing(own_home), own_home };
+    // A window only (docs/plans/self-host.md, stage 1): the hub on a server shows its panel here and takes nothing.
+    let window = server.for_window(&key);
+    let abilities =
+        if window { super::contract::Abilities::default() } else { super::clients::given_at_pairing(own_home) };
+    // Things at hand are told as not at home until the link itself comes: its own address says (`LinkOrigin.near`).
+    // Whether it takes this home's hub is told once the link comes: the client is written after this answer.
+    let given = Given { abilities, own_home, near: false, hub: own_home.then_some(super::contract::HubTake::Yes) };
     let mut paired = json!({
         "t": "paired",
         "mac": b64(&transcript.proof(key.bytes(), "helper")),
@@ -1543,8 +1722,10 @@ async fn exchange(
         return Ok(());
     }
     // «Помогаю» that does not read is never written over: no key given out, the connection key not spent.
-    let (client, link_key) =
-        server.clients.pair(&home, &gateway, own_home, Some(binding)).map_err(|_| Spoiled::Quiet)?;
+    let (client, link_key) = server
+        .clients
+        .pair_giving(&home, &gateway, own_home, Some(binding), abilities, window)
+        .map_err(|_| Spoiled::Quiet)?;
     pending.id = Some(client.clone());
     // Wrapped: behind a proxy this answer crosses a plain hop, and the key must not be read there.
     let wrapped = wrapped_link_key(&link_key, &transcript.key_wrap(key.bytes())).ok_or(Spoiled::Quiet)?;
@@ -1636,7 +1817,8 @@ pub struct Home {
 }
 
 /// A home's link at this computer, as its record names the home (never as the gateway's headers do); `up` — its gateway
-/// takes this computer's own requests over it.
+/// takes this computer's own requests over it. `dialed` — this computer called its hub from outside (dial_out.rs,
+/// self-host stage 3, 2.7): never near, and its status goes first, the hub's `welcome` having come already.
 #[allow(clippy::too_many_arguments)]
 pub async fn serve_home(
     server: Arc<LinkServer>,
@@ -1647,6 +1829,7 @@ pub async fn serve_home(
     peer: SocketAddr,
     permit: Permit,
     up: bool,
+    dialed: bool,
 ) {
     let id = server.next_live.fetch_add(1, Ordering::SeqCst);
     let cut = CancellationToken::new();
@@ -1657,7 +1840,13 @@ pub async fn serve_home(
         let _ = sink.send(Wire::Close(REFUSED, String::new())).await;
         return;
     }
-    let origin = LinkOrigin { client: client.id.clone(), own_home: client.own_home, home: client.home, gateway: named };
+    let origin = LinkOrigin {
+        client: client.id.clone(),
+        own_home: client.own_home,
+        home: client.home,
+        gateway: named,
+        near: !dialed && server.near(peer),
+    };
     let out = Out::start(sink);
     // This computer's own requests to the home's gateway share the link's writer; the pass finds them here.
     let calls = up.then(|| Session::over(out.clone(), Way::Up));
@@ -1666,7 +1855,7 @@ pub async fn serve_home(
     }
     locked(&server.centres).insert(client.id.clone(), up);
     server.clients.online(&client.id, &origin.gateway, true);
-    let code = serve_link(server.clone(), out, stream, origin.clone(), peer, cut, calls.clone()).await;
+    let code = serve_link(server.clone(), out, stream, origin.clone(), peer, cut, calls.clone(), dialed).await;
     tracing::info!("link: a home's link closed ({code})");
     locked(&server.live).remove(&id);
     if let Some(calls) = calls {
@@ -1689,13 +1878,20 @@ fn status_for(
         builtin,
         link,
         voice,
-        Some(Given { abilities: link.clients.given(&origin.client), own_home: origin.own_home }),
+        Some(Given {
+            abilities: link.clients.given(&origin.client),
+            own_home: origin.own_home,
+            near: origin.near,
+            hub: Some(link.clients.hub_take(&origin.client, origin.own_home)),
+        }),
     )
 }
 
-/// A home's link served until it ends: the welcome, then its requests through `/home/v1`, the status told as it
-/// changes, the client looked at again every `RECHECK` (removed: 4401), silence closed (4408); the answers to this
-/// computer's own requests (`up`, over `calls`) to their callers. The close code.
+/// A home's link served until it ends: the welcome — on a call of this computer's to its hub, its status as an event,
+/// the hub's welcome having come —, then its requests through `/home/v1`, the status told as it changes, the client
+/// looked at again every `RECHECK` (removed: 4401), silence closed (4408); the answers to this computer's own requests
+/// (`up`, over `calls`) to their callers. The close code.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn serve_link(
     server: Arc<LinkServer>,
     out: Out,
@@ -1704,6 +1900,7 @@ pub(crate) async fn serve_link(
     peer: SocketAddr,
     cut: CancellationToken,
     calls: Option<Arc<Session>>,
+    dialed: bool,
 ) -> u16 {
     // The gateway's parts, and `/home/v1` made for this link: none — the gateway is going.
     let Some(parts) = server.parts() else { return going(out).await };
@@ -1713,7 +1910,11 @@ pub(crate) async fn serve_link(
     let client_held = locked(&server.client_bodies).entry(origin.client.clone()).or_default().clone();
     let mut home = Home { origin, peer, router, out, running: HashMap::new(), held: 0, client_held, done };
     let mut told = status_for(&parts.builtin, &server, &parts.voice, &home.origin);
-    home.control(Wire::json(&json!({ "t": "welcome", "v": super::link::VERSION, "status": told })));
+    if dialed {
+        home.control(Wire::json(&json!({ "t": "event", "name": "status", "data": told })));
+    } else {
+        home.control(Wire::json(&json!({ "t": "welcome", "v": super::link::VERSION, "status": told })));
+    }
     let mut told_at = Instant::now();
     // The status to tell once `STATUS_EVERY` has passed since the last: always the latest — none when it came back to
     // the one told.

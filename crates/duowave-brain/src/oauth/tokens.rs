@@ -346,6 +346,14 @@ impl TokenAccess {
         if record.fresh(now) || (record.earliest_refresh_at > now && record.alive(now)) {
             return Ok(record.access_token);
         }
+        // A move of the hub holds the home: a refresh token renewed now would stay here while the new hub took the
+        // old one, which the service then refuses. The sign-in renews after the move; its token serves while it lives.
+        if self.secrets.held() {
+            return match record.alive(now) {
+                true => Ok(record.access_token),
+                false => Err(anyhow!("{}: the sign-in renews once the hub has moved", self.with)),
+            };
+        }
         if record.refresh_token.is_empty() {
             self.save(&record.signed_out()).map_err(|error| anyhow!(error.message))?;
             return Err(self.signed_out("the token ran out and there is nothing to renew it with"));

@@ -81,8 +81,9 @@ pub struct TalkLayer {
     acted: std::sync::Mutex<std::collections::HashMap<String, (String, u64)>>,
     /// Reads a phrase about the works before the talk (reader.rs), once the dialog stands.
     reader: OnceLock<Arc<super::reader::Reader>>,
-    /// The works whose thing goes on the desk once it is ready: «на стол» was said while it was being made.
-    pub(super) planned: std::sync::Mutex<std::collections::HashSet<String>>,
+    /// The works whose thing goes on the desk once it is ready: «на стол» was said while it was being made, and
+    /// whether it was said at home.
+    pub(super) planned: std::sync::Mutex<std::collections::HashMap<String, bool>>,
     /// The day (since the epoch) each device last heard how to add on the way.
     hinted: std::sync::Mutex<std::collections::HashMap<String, u64>>,
     /// What an executor said of a work as it began, until its «Делаю» takes it.
@@ -189,7 +190,7 @@ impl TalkLayer {
             touched: std::sync::Mutex::new(std::collections::HashMap::new()),
             acted: std::sync::Mutex::new(std::collections::HashMap::new()),
             reader: OnceLock::new(),
-            planned: std::sync::Mutex::new(std::collections::HashSet::new()),
+            planned: std::sync::Mutex::new(std::collections::HashMap::new()),
             hinted: std::sync::Mutex::new(std::collections::HashMap::new()),
             notes: std::sync::Mutex::new(std::collections::HashMap::new()),
             waiting_for: std::sync::Mutex::new(std::collections::HashMap::new()),
@@ -251,6 +252,11 @@ impl TalkLayer {
     /// The works whose lines the outbox holds now (`Outbox::held_works`). None without an outbox.
     pub fn held_works(&self) -> std::collections::HashSet<String> {
         self.outbox.get().and_then(Weak::upgrade).map(|outbox| outbox.held_works()).unwrap_or_default()
+    }
+
+    /// Whether a move of the hub holds the home (`Db::held`): works wait to start, the systems are looked at after it.
+    pub fn held(&self) -> bool {
+        self.works.db().is_some_and(|db| db.held())
     }
 
     pub fn works(&self) -> &Works {

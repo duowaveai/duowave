@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'preact/hooks';
 
 import { api, can } from '../api';
-import type { Ability, BrainView, HelperView, HomeDevice, HomeDevices } from '../api';
+import type { Ability, BrainView, HelperView, HelpersView, HomeDevice, HomeDevices } from '../api';
 import { ABILITY_ICONS, abilityTitle, applyHelpers, awayTitle, placeTitle, useHelpers } from '../helpers';
 import { formatList, tr } from '../i18n';
 import { Lines } from '../kit/areas/set-home';
@@ -31,6 +31,7 @@ import {
 } from './helpers';
 import { KDown } from '../kit/icons';
 import { CharacterVoiceRow } from './voice-home';
+import { TurboHubRow } from './hub-move';
 
 /** The four switches of the board; the rest of what it can do is behind «Ещё берёт». */
 const MAIN: Ability[] = ['hearing', 'voice', 'model', 'works'];
@@ -89,6 +90,8 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
                 {error ? <Note tone="danger">{error}</Note> : !view ? <SkeletonRows rows={4} icon label={t.reading} /> : <Note>{tr.devices.givesNone}</Note>}
             </DevWindow>
         );
+    // The home's relay has a window of its own: none of a Турбо's rows, and the hub never moves to it.
+    if (helper.relay) return <RelayWindow device={device} helper={helper} view={view} sub={sub} onClose={close} />;
     const stored = view.helpers.filter((entry) => !entry.builtin);
     const at = stored.indexOf(helper);
     const settable = manage && !helper.builtin;
@@ -153,7 +156,8 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
                         ? [
                               { label: t.rename, act: () => setOpen('name') },
                               { label: t.checkLink, act: () => void change.run(() => api.checkHelper(helper.id)) },
-                              { label: t.repair, act: () => setOpen('repair') },
+                              // A device that dials in pairs again with a new key from «Подключить снаружи».
+                              ...(helper.dial ? [] : [{ label: t.repair, act: () => setOpen('repair') }]),
                           ]
                         : undefined
                 }
@@ -179,6 +183,7 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
                         value={helper.state === 'up' ? placeLine(helper.kind, !!helper.link) : <State tone={stateTone(helper)}>{stateWords(helper)}</State>}
                         onClick={() => setOpen('link')}
                     />
+                    <TurboHubRow helper={helper} />
                 </DevSection>
                 {settable && (
                     <DevDanger>
@@ -249,6 +254,103 @@ export function TurboWindow({ device, devices, sub, onClose }: { device: HomeDev
                 />
             )}
             {open === 'repair' && <AddHelperSheet repair={helper} listed={view.helpers} onClose={() => setOpen(null)} onDone={() => undefined} />}
+        </>
+    );
+}
+
+/**
+ * The home's relay for «Внешний пульт» (docs/plans/self-host-stage3.md, 2.1): it carries the panel from outside and takes
+ * no work. Its window has what it is for, its version and connection, and «Убрать пересылку». None of a Турбо's rows:
+ * what it takes, its models, «Если уснёт», what is plugged into it, «Сделать хабом» (owner's hand check 15.12).
+ */
+function RelayWindow({
+    device,
+    helper,
+    view,
+    sub,
+    onClose,
+}: {
+    device: HomeDevice;
+    helper: HelperView;
+    view: HelpersView;
+    sub?: string;
+    onClose: () => void;
+}) {
+    const panel = usePanel();
+    const t = tr.device;
+    const change = useHelpersChange();
+    const [open, setOpen] = useSub<'link' | 'name'>(sub === 'link' || sub === 'name' ? sub : null);
+    const manage = can('connectors.manage');
+    const lines = connectionLines(helper, view);
+    const check = (): void => void change.run(() => api.checkHelper(helper.id));
+    const remove = async (): Promise<void> => {
+        if (!(await ask({ title: t.relayRemoveTitle(helper.name), text: t.relayRemoveText, ok: t.relayRemoveOk, danger: true }))) return;
+        if (await change.run(() => api.removeHelper(helper.id))) onClose();
+    };
+    const troubled = device.state === 'asleep' || device.state === 'offline';
+    const state = troubled ? (
+        <DevState
+            title={troubleTitle(device)}
+            text={t.relayDown}
+            action={
+                manage && (
+                    <DevStateButton busy={change.busy} onClick={check}>
+                        {t.checkNow}
+                    </DevStateButton>
+                )
+            }
+        />
+    ) : null;
+    const linkState = <State tone={stateTone(helper)}>{stateWords(helper)}</State>;
+    return (
+        <>
+            <DevWindow
+                device={device}
+                name={helper.name}
+                mine={false}
+                chip={roleChip(device)}
+                menu={
+                    manage
+                        ? [
+                              { label: t.rename, act: () => setOpen('name') },
+                              { label: t.checkLink, act: check },
+                          ]
+                        : undefined
+                }
+                state={state}
+                onClose={onClose}
+            >
+                <DevSection title={t.relaySection}>
+                    <Row title={t.relayOutside} sub={t.relayOutsideSub} onClick={() => panel.go('settings', 'access')} />
+                    {helper.version && <Row title={t.relayVersion} value={`DuoWave ${helper.version}`} />}
+                    <Row title={t.link} value={helper.state === 'up' ? placeLine(helper.kind, !!helper.link) : linkState} onClick={() => setOpen('link')} />
+                </DevSection>
+                {change.error && <Note tone="danger">{change.error}</Note>}
+                {manage && (
+                    <DevDanger>
+                        <DangerRow disabled={change.busy} onClick={() => void remove()}>
+                            {t.relayRemove}
+                        </DangerRow>
+                    </DevDanger>
+                )}
+            </DevWindow>
+            {open === 'link' && (
+                <DevSub title={t.link} onClose={() => setOpen(null)}>
+                    <Section group>
+                        <Row title={t.connectionState} sub={lines.length ? <Lines lines={lines} /> : undefined} value={linkState} />
+                        <Row title={t.whereIs} value={placeTitle(helper.kind)} />
+                    </Section>
+                    {change.error && <Note tone="danger">{change.error}</Note>}
+                </DevSub>
+            )}
+            {open === 'name' && (
+                <NameWindow
+                    title={tr.helpers.nameTitle}
+                    name={helper.name}
+                    onSave={async (value) => applyHelpers(await api.updateHelper(helper.id, { name: value }))}
+                    onClose={() => setOpen(null)}
+                />
+            )}
         </>
     );
 }

@@ -1,5 +1,6 @@
-//! The window's size and place (the owner, 13.11.2026). The first start opens it at 80 % of the screen's width, in the
-//! middle, and the whole height the screen gives windows (above the Dock, under the menu bar); after that it opens
+//! The window's size and place (the owner, 13.11.2026; the size 14.12.2026). The first start opens it 1160 × 730
+//! points inside, in the middle of the room the screen gives windows, and no more than 90 % of that room with its title,
+//! so a small screen keeps a margin round it; after that it opens
 //! where it was left: moved or resized, it is written down a second later, in `window.json` beside the app's
 //! settings. A place on a screen that is gone opens as at the first start. Only the app does this: in a browser the
 //! panel is a page, and its size is the browser's.
@@ -12,8 +13,12 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tauri::{LogicalSize, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 
-/// The width the first start gives the window, of the screen's.
-const FIRST_WIDTH: f64 = 0.8;
+/// The inner size the first start gives the window, in points.
+const FIRST: (f64, f64) = (1160.0, 730.0);
+/// The most of the room windows get that the first start takes, each way, the title included.
+const ROOM: f64 = 0.9;
+/// The window's title above its inner size, in points: about macOS's 28 and Windows' 32.
+const TITLE: f64 = 32.0;
 /// How much of a saved window must stay on some screen, in points, for it to open there.
 const VISIBLE: f64 = 120.0;
 /// Moves and resizes come many a second while a person drags: written once they stop for this long.
@@ -55,15 +60,19 @@ fn shows(monitors: &[Monitor], place: &Place) -> bool {
     })
 }
 
-/// The first start's place on `monitor`: 80 % of its width in the middle, all the height windows get there.
+/// The first start's place on `monitor`: [`FIRST`] in the middle of the room windows get there, the whole window
+/// with its title no more than [`ROOM`] of it each way.
 pub fn first(monitor: &Monitor) -> (PhysicalPosition<i32>, PhysicalSize<u32>) {
     let area = monitor.work_area();
-    let width = (area.size.width as f64 * FIRST_WIDTH).round() as u32;
-    let x = area.position.x + ((area.size.width - width) / 2) as i32;
-    (
-        PhysicalPosition::new(x, area.position.y),
-        PhysicalSize::new(width, area.size.height),
-    )
+    let scale = monitor.scale_factor();
+    let (room_width, room_height) = (area.size.width as f64 * ROOM, area.size.height as f64 * ROOM);
+    let width = (FIRST.0 * scale).min(room_width).round() as u32;
+    let title = TITLE * scale;
+    let height = (FIRST.1 * scale).min(room_height - title).max(0.0).round() as u32;
+    let x = area.position.x + ((area.size.width.saturating_sub(width)) / 2) as i32;
+    let outer = height + title.round() as u32;
+    let y = area.position.y + ((area.size.height.saturating_sub(outer)) / 2) as i32;
+    (PhysicalPosition::new(x, y), PhysicalSize::new(width, height))
 }
 
 /// Puts the hidden window where it was left, or where the first start puts it.

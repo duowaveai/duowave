@@ -35,6 +35,7 @@ pub use computer::{
 };
 
 pub mod app;
+pub mod home_copy;
 pub mod links;
 pub mod panel;
 pub mod tools;

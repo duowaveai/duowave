@@ -379,6 +379,12 @@ impl Executor for WorkshopExecutor {
                         self.workshop.tell(draft, "open:consent");
                         return Ok(Put::Dangerous { open });
                     }
+                    // New rights or sites are agreed to at home only (docs/plans/self-host.md, stage 1): a «да» from
+                    // outside, or a program's, opens the consent in the panel.
+                    if !by.home && (!facts.rights.is_empty() || !facts.hosts.is_empty()) {
+                        self.workshop.tell(draft, "open:consent");
+                        return Ok(Put::Approve { open });
+                    }
                     // The «да» after the question that named the new rights and hosts is the consent; the audit
                     // says it was by voice, on which device.
                     let actor = crate::core::events::Actor {

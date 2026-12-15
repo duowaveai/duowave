@@ -63,6 +63,8 @@ pub fn at_start(config: &Config, settings: &SettingsService, secrets: &SecretsSe
                 enabled: true,
                 without: Vec::new(),
                 helper_id: None,
+                also: Vec::new(),
+                dial: None,
             },
         ),
     }
@@ -225,6 +227,8 @@ impl Helpers {
                             enabled: true,
                             without: Vec::new(),
                             helper_id: named.clone(),
+                            also: Vec::new(),
+                            dial: None,
                         };
                         if target == HOME_COMPUTER {
                             list.insert(0, entry);

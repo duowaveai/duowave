@@ -99,7 +99,7 @@ fn places(parts: &Parts) -> Vec<Place> {
         if place.place == HERE {
             places.push(Place { id: HERE.into(), name: place.name, way: Way::Local(parts.midi.clone()) });
         } else if let Some((url, key)) = parts.house.stream_of(&place.place) {
-            places.push(Place { id: place.place, name: place.name, way: Way::Remote { url, key } });
+            places.push(Place { id: place.place, name: place.name, way: Way::of_turbo(url, key) });
         }
     }
     places

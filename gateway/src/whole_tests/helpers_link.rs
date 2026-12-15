@@ -176,7 +176,10 @@ async fn a_pairing_reads_what_the_helper_says_of_itself_as_a_contract_does() {
         });
         let checked: Arc<Mutex<Option<HelperIdentity>>> = Arc::default();
         let into = checked.clone();
-        let check = move |helper: &HelperIdentity, _: &HelperPin| -> Result<(), crate::platform::http::ApiError> {
+        let check = move |helper: &HelperIdentity,
+                          _: &HelperPin,
+                          _: &serde_json::Value|
+              -> Result<(), crate::platform::http::ApiError> {
             *into.lock().unwrap() = Some(helper.clone());
             Ok(())
         };
@@ -344,6 +347,8 @@ pub(crate) async fn session_with(timing: LinkTiming, up: Option<Arc<dyn UpDoor>>
         helper_id: "helper-1".into(),
         me: Arc::new(Me::default_for_tests),
         up,
+        pipes: None,
+        also: Default::default(),
     };
     let link = Link::idle(setup, timing, news);
     let (gateway, helper) = tokio::io::duplex(1 << 20);
@@ -651,7 +656,7 @@ impl UpDoor for Door {
         let role = crate::core::identity::roles::Role::parse(person.get("role")?.as_str()?)?;
         let name = person.get("name").and_then(Value::as_str).unwrap_or("");
         let principal = crate::core::identity::principal::user_principal("u-1", name, role, None);
-        Some(UpOrigin { entry: "own-1".into(), principal })
+        Some(UpOrigin { entry: "own-1".into(), principal, near: true })
     }
 }
 
@@ -790,6 +795,8 @@ async fn the_bridge_takes_only_its_token_from_this_computer() {
         enabled: true,
         without: Vec::new(),
         helper_id: Some("helper-1".into()),
+        also: Vec::new(),
+        dial: None,
     };
     let link_key = format!("dwl1_0123456789ab_{}", "a".repeat(64));
     app.secrets.set("helper:own-1:key", Some(&link_key)).unwrap();
@@ -884,6 +891,8 @@ async fn a_link_never_goes_plain() {
         enabled: true,
         without: Vec::new(),
         helper_id: Some("helper-1".into()),
+        also: Vec::new(),
+        dial: None,
     };
     let reach = |url: String, pin: Option<HelperPin>| {
         RemoteHelper::reached(
@@ -898,7 +907,7 @@ async fn a_link_never_goes_plain() {
     // A pinned entry at a plain address: never dialed, down in words — the key goes nowhere.
     let plain = reach(format!("http://127.0.0.1:{port}"), Some(pin));
     let (_, news) = news_kept();
-    plain.run_link(LinkTiming::default(), news, None);
+    plain.run_link(LinkTiming::default(), news, None, None);
     assert!(plain.link().is_none());
     assert_eq!((plain.state(), plain.error()), (HelperState::Down, Some(REFUSED_WORDS.to_string())));
     // A link key without a pin: no plain look sends it, at whatever address.

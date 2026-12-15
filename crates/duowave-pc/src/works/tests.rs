@@ -1019,3 +1019,449 @@ async fn an_acp_agent_builds_at_the_bench_only_with_http_mcp() {
     assert!(!builder.present() && !builder.ready().await.ready);
     assert_eq!(bench.agent_calls().matches("prompt acp-").count(), 1, "no prompt without the bench");
 }
+
+// ─── Self-host stage 2, 2.2: a work a hub began here (works/hub.rs, home_server/works.rs) ───
+
+use crate::helpers::remote_works::{Letter, LinkEvent, StartLetter, Word};
+use crate::home_server::works::answer;
+
+const HUB: &str = "link:client-1";
+
+fn hub_start(id: &str, task: &str) -> StartLetter {
+    StartLetter {
+        id: id.into(),
+        folder: "sayt".into(),
+        task: task.into(),
+        title: "Страница контактов".into(),
+        resume: RESUME.into(),
+        ..StartLetter::default()
+    }
+}
+
+impl Bench {
+    /// The hub's work's log, whole.
+    fn log_of(&self, id: &str) -> Vec<LinkEvent> {
+        self.works.hubs.since(id, 0, 10_000).0.into_iter().map(|numbered| numbered.event).collect()
+    }
+
+    /// Until the hub's work's log tells its `count`-th end: how it ended.
+    async fn hub_ended(&self, id: &str, count: usize) -> String {
+        for _ in 0..300 {
+            let ends: Vec<String> = self
+                .log_of(id)
+                .into_iter()
+                .filter_map(|event| match event {
+                    LinkEvent::Ended { end, .. } => Some(end),
+                    _ => None,
+                })
+                .collect();
+            if ends.len() >= count {
+                return ends[count - 1].clone();
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the hub's work {id} never ended: {:?} {:?}", self.works.record(id), self.log_of(id));
+    }
+
+    fn letter(&self, hub: &str, letter: serde_json::Value) -> Result<serde_json::Value, crate::ApiError> {
+        answer(&self.works, &self.settings, hub, serde_json::from_value::<Letter>(letter).unwrap())
+    }
+}
+
+/// A hub's work runs here in the folder as any other, but what it tells goes to its numbered log, never to the
+/// listeners here: no deal, no question, no course event of this gateway. The log has who answers, the steps as
+/// course events without a course, the run's spending and the end with what it came to. Only that hub hears of it.
+#[tokio::test]
+async fn a_hubs_work_runs_here_and_tells_only_its_hub() {
+    let bench = Bench::new().await;
+    let id = "h0123456789ab";
+    let started = bench.letter(HUB, serde_json::json!({"verb": "start", "start": hub_start(id, "Сделай контакты")}));
+    assert_eq!(started.unwrap(), serde_json::json!({}));
+    assert_eq!(bench.hub_ended(id, 1).await, "ready");
+    assert!(bench.works.record(id).unwrap().fetched, "the branch reached the folder here");
+    assert!(bench.heard.lock().unwrap().is_empty(), "nobody here heard of it: {:?}", bench.heard.lock().unwrap());
+    let log = bench.log_of(id);
+    let model = log.iter().find(|event| matches!(event, LinkEvent::Model { .. }));
+    assert!(matches!(model, Some(LinkEvent::Model { provider, .. }) if provider == "claude-code"), "{log:?}");
+    let steps: Vec<&crate::course::Event> = log
+        .iter()
+        .filter_map(|event| match event {
+            LinkEvent::Step { event } => Some(event),
+            _ => None,
+        })
+        .collect();
+    assert!(steps.iter().any(|event| event.kind == crate::course::kinds::STEP_TOOL), "{steps:?}");
+    assert!(steps.iter().all(|event| event.course == crate::course::NONE && event.work.is_none()));
+    assert!(steps
+        .iter()
+        .any(|event| event.reference.as_deref().is_some_and(|at| at.starts_with(&format!("steps:{id}/1#")))));
+    let ran: Vec<u32> = log
+        .iter()
+        .filter_map(|event| match event {
+            LinkEvent::Ran { run, spent } => Some((*run, spent.bill.as_ref().and_then(|bill| bill.usd_micro))),
+            _ => None,
+        })
+        .map(|(run, usd)| {
+            assert_eq!(usd, Some(1_200_000));
+            run
+        })
+        .collect();
+    assert_eq!(ran, [1]);
+    match log.last().unwrap() {
+        LinkEvent::Ended { end, told, changes } => {
+            assert_eq!((end.as_str(), told.folder.as_str()), ("ready", "Сайт"));
+            assert_eq!(told.last.as_deref(), Some("Done: the contacts page."));
+            assert!(changes.files.iter().any(|file| file == "contacts.txt"), "{changes:?}");
+        }
+        other => panic!("the end comes last: {other:?}"),
+    }
+    let stored = crate::course::read(&bench.db, &crate::course::Filter { limit: 1000, ..Default::default() }).unwrap();
+    assert!(stored.is_empty(), "no course event here: {stored:?}");
+    // Its events after a number; the told; the deal kept.
+    let look = bench.letter(HUB, serde_json::json!({"verb": "events", "since": {id: 2, "h-unknown": 0}})).unwrap();
+    let mine = &look["works"][id];
+    assert_eq!(mine["known"], true);
+    assert_eq!(mine["going"], false);
+    assert_eq!(mine["events"][0]["n"], 3);
+    assert_eq!(mine["last"].as_u64(), Some(log.len() as u64));
+    assert_eq!(look["works"]["h-unknown"]["known"], false);
+    let told = bench.letter(HUB, serde_json::json!({"verb": "told", "work": id})).unwrap();
+    assert_eq!(told["told"]["branch"], "duowave/stranitsa-kontaktov");
+    bench.letter(HUB, serde_json::json!({"verb": "dealt", "work": id, "run": 1, "deal": 77})).unwrap();
+    assert_eq!(runs::list(&bench.db, id).unwrap()[0].deal, Some(77));
+    // Another hub hears nothing of it; a start sent again begins nothing; a taken id is refused.
+    let other = bench.letter("link:client-2", serde_json::json!({"verb": "told", "work": id}));
+    assert_eq!(other.unwrap_err().status, axum::http::StatusCode::NOT_FOUND);
+    let look = bench.letter("link:client-2", serde_json::json!({"verb": "events", "since": {id: 0}})).unwrap();
+    assert_eq!(look["works"][id]["known"], false);
+    let again = bench.letter(HUB, serde_json::json!({"verb": "start", "start": hub_start(id, "Сделай контакты")}));
+    assert_eq!(again.unwrap(), serde_json::json!({}));
+    assert_eq!(bench.calls().len(), 1, "a start sent again is no new work");
+    let own = bench.start("Своя работа");
+    assert_eq!(bench.ended(&own).await, FolderEnd::Ready);
+    let taken = bench.letter("link:client-2", serde_json::json!({"verb": "start", "start": hub_start(&own, "Чужая")}));
+    assert!(taken.unwrap()["refused"].is_string());
+    let wrong = bench.letter(HUB, serde_json::json!({"verb": "start", "start": hub_start("H/../x", "Чужая")}));
+    assert!(wrong.unwrap()["refused"].is_string());
+    // The folders the hub may begin a work in, with who does their works here.
+    let listed = bench.letter(HUB, serde_json::json!({"verb": "folders"})).unwrap();
+    assert_eq!(listed["folders"][0]["id"], "sayt");
+    assert_eq!(listed["folders"][0]["system"], "duowave");
+    assert!(listed["agents"].as_array().unwrap().iter().any(|agent| agent["id"] == "claude-code"));
+}
+
+/// The hub's door decides a hub's work's budget: its word comes with the start — the budget and what was spent —,
+/// the runs here since the hub's last deal are counted on top; the question goes to the log and the work waits for a
+/// nudge with a new word.
+#[tokio::test]
+async fn a_hubs_work_follows_its_hubs_word_and_waits_for_the_next() {
+    let bench = Bench::new().await;
+    let router = crate::router::Router::new(
+        bench.db.clone(),
+        bench.settings.clone(),
+        EventBus::new(),
+        crate::router::pool::EnvModel { kind: crate::config::DialogProvider::None, base_url: None },
+    );
+    let of = router.clone();
+    bench.works.attach_door(Arc::new(move |_key: &str, ask: crate::router::WorkerAsk| of.worker(&ask)));
+    let id = "h00000000beef";
+    let word = Word {
+        budget: crate::router::budgets::Budget::usd(1.4),
+        scope: crate::router::budgets::Scope::Works,
+        spent: crate::router::budgets::Spending::default(),
+        upto: 0,
+        closed: false,
+    };
+    let start = serde_json::json!({"verb": "start", "start": hub_start(id, "Сделай страницу"), "word": word});
+    assert_eq!(bench.letter(HUB, start).unwrap(), serde_json::json!({}));
+    let ended = bench.hub_ended(id, 1).await;
+    assert_eq!(ended, "ready", "{:?}", bench.works.record(id));
+    assert!(bench.calls()[0].contains("--max-budget-usd 1.40"), "{}", bench.calls()[0]);
+    // The hub has not dealt the first run yet: 1.20 of 1.40 counted here — past 0.8, the next run goes cheaper.
+    let again = serde_json::json!({"verb": "again", "work": id, "text": "и кнопку"});
+    assert_eq!(bench.letter(HUB, again).unwrap(), serde_json::json!({}));
+    assert_eq!(bench.hub_ended(id, 2).await, "ready");
+    assert!(bench.calls()[1].contains("--model haiku"), "{}", bench.calls()[1]);
+    // 2.40 of 1.40: the question to the hub; the work waits.
+    bench.letter(HUB, serde_json::json!({"verb": "again", "work": id, "text": "и подвал"})).unwrap();
+    bench
+        .until("the budget's question", |bench| {
+            bench.log_of(id).iter().any(|event| matches!(event, LinkEvent::Budget { .. }))
+        })
+        .await;
+    let asked = bench.log_of(id).into_iter().find(|event| matches!(event, LinkEvent::Budget { .. })).unwrap();
+    assert!(
+        matches!(&asked, LinkEvent::Budget { scope: crate::router::budgets::Scope::Works, spent, .. } if spent.usd_micro == 2_400_000),
+        "{asked:?}"
+    );
+    assert_eq!(bench.works.record(id).unwrap().state, State::Waiting);
+    // «Добавить» at the hub: the work's own budget there, both runs dealt; the run goes with what is left.
+    let raised = Word {
+        budget: crate::router::budgets::Budget::usd(10.0),
+        scope: crate::router::budgets::Scope::Work,
+        spent: crate::router::budgets::Spending { usd_micro: 2_400_000, ..Default::default() },
+        upto: 2,
+        closed: false,
+    };
+    let nudged = bench.letter(HUB, serde_json::json!({"verb": "nudge", "work": id, "word": raised})).unwrap();
+    assert_eq!(nudged["nudged"], true);
+    assert_eq!(bench.hub_ended(id, 3).await, "ready");
+    let calls = bench.calls();
+    assert!(!calls[2].contains("--model") && calls[2].contains("--max-budget-usd 7.60"), "{}", calls[2]);
+    assert!(bench.heard.lock().unwrap().is_empty());
+}
+
+/// The computer stopped while a hub's work went on — closing, or cut off at once: its log says so either way, and the
+/// work goes on in its session when the hub says «again», its numbers going on.
+#[tokio::test]
+async fn a_hubs_work_cut_by_a_restart_says_so_and_goes_on() {
+    let bench = Bench::new().await;
+    bench.mode("slow");
+    let id = "h0000000c0ffe";
+    bench.letter(HUB, serde_json::json!({"verb": "start", "start": hub_start(id, "Сделай страницу")})).unwrap();
+    bench
+        .until("the agent runs", |bench| {
+            bench.works.doing(id).is_some_and(|doing| matches!(doing, FolderDoing::Runs(_)))
+        })
+        .await;
+    // The gateway closes: the run is cut, the work interrupted, and its log says so last.
+    bench.works.stop_all();
+    bench.until("the job ends", |bench| bench.works.doing(id).is_none()).await;
+    bench.until("its log says it was cut", |bench| bench.log_of(id).last() == Some(&LinkEvent::Cut)).await;
+    assert!(!bench.log_of(id).iter().any(|event| matches!(event, LinkEvent::Ended { .. })), "no end told");
+    assert_eq!(bench.works.record(id).unwrap().state, State::Interrupted);
+    // Cut off at once instead (the program killed): the next start finds it going and says so.
+    bench.db.with(|c| c.execute("UPDATE folder_works SET state = 'working' WHERE id = ?1", [id])).unwrap();
+    let cut = bench.works.hubs.last(id);
+    let restarted = FolderWorks::new(
+        bench.db.clone(),
+        bench.works.dir.clone(),
+        Vec::new(),
+        bench.settings.clone(),
+        bench.secrets.clone(),
+        EventBus::new(),
+    );
+    let (events, last, _) = restarted.hubs.since(id, cut, 1000);
+    assert_eq!((events.len(), last), (1, cut + 1));
+    assert_eq!(events[0].event, LinkEvent::Cut);
+    assert_eq!(restarted.record(id).unwrap().state, State::Interrupted);
+    bench.mode("ok");
+    let letter = serde_json::from_value::<Letter>(serde_json::json!({"verb": "again", "work": id, "text": RESUME}));
+    assert_eq!(answer(&restarted, &bench.settings, HUB, letter.unwrap()).unwrap(), serde_json::json!({}));
+    for _ in 0..300 {
+        if restarted.record(id).is_some_and(|record| record.state == State::Ready) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(restarted.record(id).unwrap().state, State::Ready);
+    assert_eq!(runs::list(&bench.db, id).unwrap().last().unwrap().what, runs::What::Resume);
+    let (events, last, _) = restarted.hubs.since(id, 0, 1000);
+    assert!(matches!(events.last().unwrap().event, LinkEvent::Ended { .. }));
+    assert_eq!(last, events.len() as u64, "the numbers go on after the restart");
+    assert!(events.windows(2).all(|pair| pair[1].n == pair[0].n + 1));
+}
+
+// ─── Self-host stage 2, 2.2 whole: a hub and the Mac over the link ───
+
+/// A hub's side of the whole: its talk layer with the works in its own database, a folder executor with no folders of
+/// its own, its router (budget 1.00 a work), and the Mac's works over a link that can drop.
+struct Hub {
+    db: Arc<Db>,
+    layer: Arc<crate::talk::TalkLayer>,
+    turbo: Arc<crate::helpers::remote_works::TurboWorks>,
+    router: Arc<crate::router::Router>,
+    up: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Hub {
+    fn new(bench: &Bench) -> Hub {
+        use crate::helpers::remote_works::{answered, Call, Failed, Read, Source, Turbo, TurboWorks};
+        let up = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        // The link: a letter reaches the Mac's answer as its route gives it, while the link is up.
+        let (mac, settings, link) = (bench.works.clone(), bench.settings.clone(), up.clone());
+        let call: Call = Arc::new(move |letter: serde_json::Value| {
+            let (mac, settings, link) = (mac.clone(), settings.clone(), link.clone());
+            Box::pin(async move {
+                if !link.load(std::sync::atomic::Ordering::Relaxed) {
+                    return Err(Failed::Away("away".into()));
+                }
+                let letter: Letter =
+                    serde_json::from_value(letter).map_err(|error| Failed::Refused(error.to_string()))?;
+                answered(answer(&mac, &settings, "link:hub-1", letter).map_err(|error| Failed::Refused(error.message))?)
+            })
+        });
+        let read: Read = Arc::new(|_path| Box::pin(async { Err("no journal in this test".to_string()) }));
+        let turbo = Turbo { entry: "mac-1".into(), name: "Мак".into(), call, read };
+        let source: Source = Arc::new(move || vec![turbo.clone()]);
+        let db = Arc::new(Db::memory());
+        let settings = Arc::new(SettingsService::new(db.clone(), EventBus::new()));
+        let budgets = crate::router::budgets::Budgets {
+            works: crate::router::budgets::Budget::usd(1.0),
+            ..crate::router::budgets::Budgets::default()
+        };
+        settings.set(&crate::router::settings::BUDGETS, &budgets, None).unwrap();
+        let layer = crate::talk::TalkLayer::new(Some(db.clone()), EventBus::new());
+        let executor = crate::talk::folder::FolderExecutor::new(&layer);
+        let turbo = TurboWorks::new(db.clone(), source);
+        let router = crate::router::Router::new(
+            db.clone(),
+            settings,
+            EventBus::new(),
+            crate::router::pool::EnvModel { kind: crate::config::DialogProvider::None, base_url: None },
+        );
+        // The deals and the door as app.rs makes them.
+        let of = Arc::downgrade(&layer);
+        let work_of = Arc::new(move |key: &str| {
+            let (executor, target) = key.strip_prefix("work:")?.split_once(':')?;
+            of.upgrade()?.work_of(executor, target)
+        });
+        let (closing, hearing, raising, dooring) = (router.clone(), router.clone(), router.clone(), router.clone());
+        let (closed_of, heard_of) = (work_of.clone(), work_of.clone());
+        executor.attach_deals(crate::talk::folder::FolderDeals {
+            close: Arc::new(move |spent: &crate::router::Spent| {
+                let links =
+                    crate::router::Links { request: None, work: closed_of(&spent.key), part: None, course: None };
+                closing.close(spent, links).map(|deal| deal.id)
+            }),
+            heard: Arc::new(move |key: &str, provider: &str, model: &str| {
+                if let Some(work) = heard_of(key) {
+                    hearing.heard(&work, provider, model, crate::router::Seat::Worker);
+                }
+            }),
+            raise: Arc::new(move |work: &str, since: u64, budget: &crate::router::budgets::Budget| {
+                raising.budgets.set(work, since, Some(budget), crate::utils::time::now_ms()).is_ok()
+            }),
+        });
+        let of = Arc::downgrade(&layer);
+        turbo.attach_door(Arc::new(move |key: &str, mut ask: crate::router::WorkerAsk| {
+            let began = work_of(key).and_then(|work| Some((of.upgrade()?.began_at(&work)?, work)));
+            if let Some((since, work)) = &began {
+                ask.spent = dooring.spending(work, since.saturating_sub(1000));
+                ask.work = dooring.budgets.get(work, *since);
+            }
+            dooring.worker(&ask)
+        }));
+        executor.attach_remote(turbo.clone());
+        Hub { db, layer, turbo, router, up }
+    }
+
+    fn admin() -> crate::talk::origin::Origin {
+        let mut admin = crate::talk::origin::Origin::computer(crate::talk::origin::Activator::Button);
+        admin.role = Some(crate::core::identity::Role::Admin);
+        admin
+    }
+
+    /// Looks while `done` says not yet.
+    async fn until(&self, what: &str, done: impl Fn(&Hub) -> bool) {
+        for _ in 0..300 {
+            self.turbo.look().await;
+            if done(self) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("the hub never saw: {what}");
+    }
+
+    /// The hub's newest folder work.
+    fn work(&self) -> crate::talk::works::Work {
+        let mut works = self.layer.works.all(None, None);
+        works.sort_by_key(|work| work.started_at);
+        works.into_iter().rfind(|work| work.executor == crate::talk::folder::FOLDER_EXECUTOR).expect("a folder work")
+    }
+}
+
+/// The whole of 2.2: a hub with no folders of its own begins by voice a work in the Mac's folder «Сайт». It runs there;
+/// the hub hears its steps into its own course, closes the deal of each run under its own key and keeps the end with
+/// what it came to — the Mac writes neither. «Ещё» goes on in its session and words on the way reach it; the link
+/// dropped while it runs loses nothing; the budget's question comes to the hub, and its «добавить» lets the work go on
+/// there.
+#[tokio::test]
+async fn a_work_begun_on_the_hub_runs_in_the_macs_folder_and_keeps_its_face_at_home() {
+    let bench = Bench::new().await;
+    let mac_router = crate::router::Router::new(
+        bench.db.clone(),
+        bench.settings.clone(),
+        EventBus::new(),
+        crate::router::pool::EnvModel { kind: crate::config::DialogProvider::None, base_url: None },
+    );
+    bench.works.attach_door(Arc::new(move |_key: &str, ask: crate::router::WorkerAsk| mac_router.worker(&ask)));
+    let hub = Hub::new(&bench);
+    hub.turbo.look().await;
+    let port = hub.layer.folders().unwrap().giving().expect("the Mac's folders are the hub's");
+    assert_eq!(port.folders(), [("sayt@mac-1".to_string(), "Сайт".to_string())]);
+
+    // Begun by voice at the hub: the work runs in the Mac's folder, by the hub's id.
+    let said = hub.layer.start_folder_said(Hub::admin(), "сделай страницу контактов", Some("сайт"), None).unwrap();
+    assert!(said.starts_with("Взяла в работу"), "{said}");
+    hub.until("the first end", |hub| !hub.work().going()).await;
+    let first = hub.work();
+    assert_eq!(first.state, crate::talk::works::WorkState::Ready, "{:?}", first.result);
+    let target = first.target.clone().unwrap();
+    let (mac_id, entry) = target.split_once('@').unwrap();
+    assert_eq!(entry, "mac-1");
+    let record = bench.works.record(mac_id).unwrap();
+    assert!(record.fetched && record.hub.is_some(), "the branch reached the Mac's folder");
+    assert!(bench.heard.lock().unwrap().is_empty(), "the Mac's own listeners heard nothing");
+    // The deal of the run is the hub's, under its key; the Mac keeps the deal's number.
+    let deals = hub.router.deals.list(&crate::router::deals::DealsQuery::default()).unwrap();
+    assert_eq!(deals.len(), 1);
+    assert_eq!(deals[0].key.as_deref(), Some(format!("work:folder:{target}").as_str()));
+    assert_eq!(runs::list(&bench.db, mac_id).unwrap()[0].deal, Some(deals[0].id));
+    // The steps are the hub's course, of its work; the Mac's course has none.
+    let course = crate::course::read(&hub.db, &crate::course::Filter { limit: 1000, ..Default::default() }).unwrap();
+    let steps: Vec<_> = course.iter().filter(|stored| crate::course::kinds::is_step(&stored.event.kind)).collect();
+    assert!(!steps.is_empty());
+    assert!(steps.iter().all(|stored| stored.event.work.as_deref() == Some(first.id.as_str())));
+    assert!(steps.iter().all(|stored| stored.event.folder.as_deref() == Some("sayt@mac-1")));
+    let at = format!("steps:{target}/1#");
+    assert!(steps.iter().any(|stored| stored.event.reference.as_deref().is_some_and(|at_| at_.starts_with(&at))));
+    let mac_course = crate::course::read(&bench.db, &crate::course::Filter { limit: 1000, ..Default::default() });
+    assert!(mac_course.unwrap().is_empty());
+    let told = hub.layer.folders().unwrap().port().unwrap().told(&target).unwrap();
+    assert_eq!((told.folder.as_str(), told.fetched), ("Сайт", true));
+
+    // «Ещё»: the work goes on in its session there, words added on the way reach it.
+    bench.mode("slow");
+    hub.layer.add(Hub::admin(), "и кнопку", Some(&first.id), false).await.unwrap();
+    bench
+        .until("the agent runs again", |bench| {
+            bench.works.doing(mac_id).is_some_and(|doing| matches!(doing, FolderDoing::Runs(_)))
+        })
+        .await;
+    let second = hub.work();
+    assert_ne!(second.id, first.id, "a new version of the same work");
+    assert_eq!(second.target.as_deref(), Some(target.as_str()));
+    hub.layer.add(Hub::admin(), "и проверку почты", Some(&second.id), false).await.unwrap();
+    hub.turbo.look().await;
+    // The link drops; the run ends there, and the note's run waits on the budget: 1.20 of 1.00, counted there on top
+    // of what the hub dealt.
+    hub.up.store(false, std::sync::atomic::Ordering::Relaxed);
+    std::fs::write(bench.stub.join("go-on"), "").unwrap();
+    bench.until("the budget holds it there", |bench| bench.works.doing(mac_id) == Some(FolderDoing::WaitsBudget)).await;
+    hub.turbo.look().await;
+    assert!(hub.work().question.is_none(), "the hub has not heard yet");
+    // The link is back: nothing was lost, the question is the hub's.
+    hub.up.store(true, std::sync::atomic::Ordering::Relaxed);
+    let budget = Some(crate::talk::asked::Kind::Budget);
+    hub.until("the budget's question", |hub| hub.work().question.is_some_and(|question| question.kind == budget)).await;
+    assert_eq!(hub.router.deals.list(&crate::router::deals::DealsQuery::default()).unwrap().len(), 2, "no run lost");
+    assert_eq!(bench.calls().len(), 2, "nothing runs while it asks");
+    // «Добавить» at the hub: the work's own budget there, 2.00; the run goes on the Mac with what is left.
+    let asking = hub.work();
+    let raised = hub
+        .layer
+        .answer(Hub::admin(), &asking.id, crate::talk::asked::Kind::Budget, false, crate::talk::ready::Answer::Raise)
+        .await;
+    assert!(!raised.is_empty());
+    hub.until("the second end", |hub| !hub.work().going()).await;
+    assert_eq!(hub.work().state, crate::talk::works::WorkState::Ready, "{:?}", hub.work().result);
+    let calls = bench.calls();
+    assert_eq!(calls.len(), 3);
+    assert!(calls[2].contains("--max-budget-usd 0.80"), "{}", calls[2]);
+    let prompts = std::fs::read_to_string(bench.stub.join("prompts.log")).unwrap();
+    assert!(prompts.contains("и проверку почты"), "the words added at the hub reached the agent: {prompts}");
+    assert_eq!(hub.router.deals.list(&crate::router::deals::DealsQuery::default()).unwrap().len(), 3);
+    assert!(bench.heard.lock().unwrap().is_empty(), "the Mac's own listeners heard nothing");
+}

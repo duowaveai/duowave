@@ -75,6 +75,63 @@ impl Away {
     pub fn parse(text: &str) -> Option<Away> {
         serde_json::from_value(Value::String(text.to_string())).ok()
     }
+
+    /// Whether the hub may run at `place` (docs/plans/self-host.md, 2.4): «Только дома» — at home only; «Дом и моё
+    /// облако» — at home or on one's own server, never in DuoWave's cloud; «Любые облака» — anywhere.
+    pub fn lets_hub(self, place: HubPlace) -> bool {
+        match self {
+            Away::Home => place == HubPlace::Home,
+            Away::Mine => place != HubPlace::Cloud,
+            Away::Any => true,
+        }
+    }
+}
+
+/// Where the hub runs (docs/plans/self-host.md, 2.4): at home, on one's own server, in DuoWave's cloud.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HubPlace {
+    #[default]
+    Home,
+    Own,
+    Cloud,
+}
+
+impl HubPlace {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            HubPlace::Home => "home",
+            HubPlace::Own => "own",
+            HubPlace::Cloud => "cloud",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<HubPlace> {
+        [HubPlace::Home, HubPlace::Own, HubPlace::Cloud].into_iter().find(|place| place.as_str() == text.trim())
+    }
+
+    /// The place a helper's kind names: the hub moved to a Турбо is where that Турбо is.
+    pub fn of_kind(kind: HelperKind) -> HubPlace {
+        match kind {
+            HelperKind::Home => HubPlace::Home,
+            HelperKind::Own => HubPlace::Own,
+            HelperKind::Cloud => HubPlace::Cloud,
+        }
+    }
+
+    /// The farther of two places: what a Турбо says of itself and what the hub knows of it, the stricter counts.
+    pub fn farther(self, other: HubPlace) -> HubPlace {
+        let rank = |place: HubPlace| match place {
+            HubPlace::Home => 0,
+            HubPlace::Own => 1,
+            HubPlace::Cloud => 2,
+        };
+        if rank(other) > rank(self) {
+            other
+        } else {
+            self
+        }
+    }
 }
 
 /// A helper as the panel shows it.
@@ -114,6 +171,32 @@ pub struct HelperSetting {
     /// the same helper reached twice by it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub helper_id: Option<String>,
+    /// The other addresses its link answers at, as the helper told them (its own home only, the home's networks
+    /// only): tried in turn when `url` does not answer (docs/plans/self-host.md, stage 1).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
+    /// A device that dials this hub through the home's relay (docs/plans/self-host-stage3.md, 2.7): the hub never
+    /// dials it, `url` is empty, and its link comes when the device calls. None for every entry the hub dials.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dial: Option<DialMark>,
+}
+
+/// How a dialing device paired (2.7): whether it proved this home's key (a Mac-Турбо of this home), and what it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DialMark {
+    #[serde(default)]
+    pub own_home: bool,
+    /// `mac`, `phone` or `other`, as the device said at its pairing.
+    #[serde(default)]
+    pub device: String,
+    #[serde(default)]
+    pub since: String,
+    /// The person of the home the device acts as (docs/plans/self-host-phone-spec.md, 10.1): the one the admin picked
+    /// for the key («Чей телефон»), else, for a phone, the admin who showed it. None: each of its requests names its
+    /// person, as a Турбо's do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person: Option<String>,
 }
 
 fn yes() -> bool {
@@ -133,7 +216,7 @@ pub fn sorted(abilities: impl IntoIterator<Item = Ability>) -> Vec<Ability> {
 
 /// Words of `/api/v1/helpers/<word>` beside `{id}`: never an id. `self` is the built-in helper's row (stage 6);
 /// `chosen` — «Где работает» (docs/plans/one-interface.md, stage 10).
-pub const RESERVED: [&str; 6] = ["order", "away", "key", "clients", "self", "chosen"];
+pub const RESERVED: [&str; 7] = ["order", "away", "key", "clients", "self", "chosen", "outside"];
 /// An entry's id: `[a-z0-9-]{1,40}`, not a route word.
 pub fn valid_id(id: &str) -> bool {
     (1..=40).contains(&id.len())
@@ -183,4 +266,25 @@ pub fn note_turbo_voice(failed: Option<&str>) {
 pub fn turbo_voice_failed(within: std::time::Duration) -> Option<String> {
     let kept = VOICE_FAILED.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     kept.as_ref().filter(|(at, _)| at.elapsed() < within).map(|(_, why)| why.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 2.4: «Только дома» keeps the hub at home, «Дом и моё облако» lets it go to one's own server but not to the
+    /// DuoWave cloud, «Любые облака» lets it go anywhere.
+    #[test]
+    fn the_regulator_keeps_the_hub_where_it_says() {
+        use HubPlace::{Cloud, Home, Own};
+        let lets = |away: Away| [Home, Own, Cloud].map(|place| away.lets_hub(place));
+        assert_eq!(lets(Away::Home), [true, false, false]);
+        assert_eq!(lets(Away::Mine), [true, true, false]);
+        assert_eq!(lets(Away::Any), [true, true, true]);
+        assert_eq!(HubPlace::parse(" own "), Some(Own));
+        assert_eq!(HubPlace::parse("server"), None);
+        assert_eq!(HubPlace::of_kind(HelperKind::Cloud), Cloud);
+        assert_eq!(Home.farther(Own), Own);
+        assert_eq!(Cloud.farther(Own), Cloud);
+    }
 }

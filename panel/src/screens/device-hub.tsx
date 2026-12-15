@@ -22,11 +22,12 @@ import { DevSection, DevState, DevStateButton, DevSub, DevWindow, deviceName, ro
 import { Plugged } from './device-plugged';
 import { HubNameWindow, TalkWindow, giverOf, useKeepAwake } from './helpers';
 import { ComputerModels, OtherHomesWindow } from './device-this';
+import { DialHubsWindow } from './dial';
 import { useHomeStatus } from './home-status';
 import { Updates } from './house';
 import { useTalkChoiceHere } from './voice-input';
 
-type Sub = 'models' | 'phone' | 'version' | 'plugged' | 'homes' | 'name' | 'talk';
+type Sub = 'models' | 'phone' | 'version' | 'plugged' | 'homes' | 'name' | 'talk' | 'dials';
 
 /** «Запускать при входе» (stage 10 of the first plan): the DuoWave app manages it; in a browser there is none. */
 function useLaunchAtLogin(): { shown: boolean; on: boolean; busy: boolean; set: (on: boolean) => void } {
@@ -188,6 +189,7 @@ export function HubWindow({ device, devices, mine, sub, onClose, onOpen }: { dev
                         )}
                         {several && <Row title={t.plugged} onClick={() => setOpen('plugged')} />}
                         {!VIA && placement?.role === 'pc' && <Row title={tr.device.otherHomes} onClick={() => setOpen('homes')} />}
+                        {!VIA && placement?.role === 'pc' && can('users.manage') && <Row title={tr.dial.hubsRow} onClick={() => setOpen('dials')} />}
                     </DevSection>
                 )}
                 {!several && adds && (
@@ -219,6 +221,7 @@ export function HubWindow({ device, devices, mine, sub, onClose, onOpen }: { dev
                 </DevSub>
             )}
             {open === 'homes' && <OtherHomesWindow onClose={() => setOpen(null)} />}
+            {open === 'dials' && <DialHubsWindow onClose={() => setOpen(null)} />}
             {open === 'name' && gatewayName && (
                 <HubNameWindow
                     name={gatewayName}
@@ -245,7 +248,8 @@ function fixOf(row: HomeStatusRow, devices: HomeDevices): { label: string; secti
             return { label: open, section: 'settings', tab: 'voice' };
         case 'turbo':
         case 'firewall': {
-            const turbo = devices.devices.find((entry) => entry.roles.includes('turbo') && (!row.turbo || entry.gatewayId === row.turbo));
+            // The home's relay is listed with the Turbos but takes no work: a row about a Turbo never opens it.
+            const turbo = devices.devices.find((entry) => entry.roles.includes('turbo') && !entry.relay && (!row.turbo || entry.gatewayId === row.turbo));
             return turbo ? { label: open, section: 'settings', tab: 'devices', device: turbo.id } : null;
         }
         case 'mode':

@@ -35,6 +35,11 @@ pub fn role(parts: &Parts, pc: &Computer) -> &'static str {
     if crate::home::devices::centre_elsewhere(&pc.station_gateway).is_some() {
         return "turbo";
     }
+    // Joined to a hub elsewhere by its address (docs/plans/self-host.md, 2.1), or the hub moved from here to another
+    // device (2.3): no hub to offer the home's computers.
+    if pc.clients.joined_hub().is_some() || parts.settings.get(&crate::home::hub_install::HUB_MOVED, None).is_some() {
+        return "turbo";
+    }
     "centre"
 }
 

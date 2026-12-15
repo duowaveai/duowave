@@ -149,6 +149,72 @@ impl PluginsConfig {
 /// are). The station dials whatever port its uniProxyUrl names, so nothing needs 80.
 pub const DEFAULT_PORT: u16 = 7780;
 
+/// Where the built-in agent's machine runs (crates/duowave-pc/src/own_agent; docs/plans/self-host.md, stage 1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentMachineConfig {
+    /// AGENT_MACHINE=container: a sibling container on an internal network (deploy/server/agent.yaml), on the same
+    /// contract as the Linux machine on a Mac. Unset or `vm`: this computer's own machine, which only the Mac app has.
+    pub container: bool,
+    /// AGENT_ADDRESS: the agent container's host name on that network; `agent` by default.
+    pub address: String,
+    /// AGENT_LISTEN: the one address the gateway takes the agent's door and proxy on. Unset: every address, and only
+    /// the agent container's own addresses are let in.
+    pub listen: Option<std::net::IpAddr>,
+}
+
+impl Default for AgentMachineConfig {
+    fn default() -> Self {
+        AgentMachineConfig { container: false, address: "agent".into(), listen: None }
+    }
+}
+
+impl AgentMachineConfig {
+    fn of(env: &Env) -> AgentMachineConfig {
+        let address = env.get("AGENT_ADDRESS").map(str::trim).filter(|name| !name.is_empty());
+        AgentMachineConfig {
+            container: env.get("AGENT_MACHINE").map(str::trim) == Some("container"),
+            address: address.unwrap_or("agent").to_string(),
+            listen: env.get("AGENT_LISTEN").and_then(|address| address.trim().parse().ok()),
+        }
+    }
+
+    /// What is wrong in its variables: a typo must not leave the agent off without a word.
+    fn problems(env: &Env) -> Vec<String> {
+        let mut problems = Vec::new();
+        if !matches!(env.get("AGENT_MACHINE").map(str::trim), None | Some("" | "vm" | "container")) {
+            problems.push("AGENT_MACHINE must be vm or container".into());
+        }
+        let listen = env.get("AGENT_LISTEN").map(str::trim).filter(|address| !address.is_empty());
+        if listen.is_some_and(|address| address.parse::<std::net::IpAddr>().is_err()) {
+            problems.push("AGENT_LISTEN must be an IP address".into());
+        }
+        problems
+    }
+}
+
+#[cfg(test)]
+mod agent_machine_tests {
+    use super::*;
+
+    #[test]
+    fn the_agents_machine_is_the_computers_own_unless_a_container_is_named() {
+        let of =
+            |pairs: &[(&str, &str)]| Config::load(&Env::from_pairs(pairs.iter().copied())).map(|c| c.app.agent_machine);
+        assert_eq!(of(&[]).unwrap(), AgentMachineConfig::default());
+        assert_eq!(of(&[("AGENT_MACHINE", "vm")]).unwrap(), AgentMachineConfig::default());
+        let container = of(&[("AGENT_MACHINE", "container")]).unwrap();
+        assert_eq!(container, AgentMachineConfig { container: true, address: "agent".into(), listen: None });
+        let named = of(&[("AGENT_MACHINE", "container"), ("AGENT_ADDRESS", " box "), ("AGENT_LISTEN", "172.30.0.2")]);
+        assert_eq!(
+            named.unwrap(),
+            AgentMachineConfig { container: true, address: "box".into(), listen: Some("172.30.0.2".parse().unwrap()) }
+        );
+        let wrong = of(&[("AGENT_MACHINE", "contianer"), ("AGENT_LISTEN", "gateway")]).unwrap_err();
+        assert!(wrong.problems.iter().any(|problem| problem.contains("AGENT_MACHINE")), "{:?}", wrong.problems);
+        assert!(wrong.problems.iter().any(|problem| problem.contains("AGENT_LISTEN")), "{:?}", wrong.problems);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct AppConfig {
     /// BIND_ADDRESS: the one address the gateway listens on (its link's port too); unset — every address, as always.
@@ -162,10 +228,16 @@ pub struct AppConfig {
     /// (DUOWAVE_MANAGED=desktop), a file beside the database elsewhere. SECRETS_KEY_PLACE=file brings the key back
     /// into its file, for a build that knows no Keychain; `keychain` asks for the Keychain on any Mac.
     pub secrets_in_keychain: bool,
+    /// SECRETS_KEY_FILE: the secrets' key in a file of its own, apart from the database (docs/plans/self-host.md,
+    /// stage 1): a server's disk outside the data volume, or a secret given to the container. Only read: missing,
+    /// the gateway does not start, never a new key. Unset — beside the database, or in the Keychain.
+    pub secrets_key_file: Option<PathBuf>,
     /// AGENT_BOX_FILE: the built-in agent's boxes from files built here (agent-box/build.sh), instead of the
     /// releases': for a hand check before a release. Several files with `:` between them; each says its box.
     /// DATA_DIR/.env may name it.
     pub agent_box_file: Option<PathBuf>,
+    /// AGENT_MACHINE, AGENT_ADDRESS, AGENT_LISTEN: where the built-in agent's machine runs.
+    pub agent_machine: AgentMachineConfig,
     /// NODE_ENV (kept for the name): development, production.
     pub env: String,
     pub port: u16,
@@ -267,7 +339,9 @@ pub struct GatewayConfig {
     pub stop_end_ms: u64,
     pub recorder: RecorderConfig,
     pub debug_api: bool,
-    /// The home networks (CIDR, "private"): the debug API, the station's HTTP, the first-run setup.
+    /// The home networks (CIDR, "private"): HOME_NETWORKS, or its older name DEBUG_API_ALLOW. Their devices count as
+    /// home: the panel without PANEL_REMOTE, the debug API, the station's HTTP, the first-run setup. «Сети дома» in the
+    /// panel adds to them (operations/networks.rs, `HomeNetworks`; docs/plans/self-host.md, decision 6).
     pub debug_api_allow: Vec<String>,
     /// PANEL_REMOTE: the panel's sign-in and API answer from outside the home too.
     pub panel_remote: bool,
@@ -758,6 +832,10 @@ pub struct PlacementConfig {
     pub role: Option<String>,
     /// DUOWAVE_PRETEND: a pretend station or the Turbo that tries it, on one Mac (docs/plans/pretend-stations.md).
     pub pretend: Option<PretendConfig>,
+    /// HUB_PLACE: where this gateway runs as the hub — home, own (the server recipes), cloud —; unset: `cloud` in
+    /// DuoWave's cloud (DUOWAVE_MANAGED=cloud), else home (docs/plans/self-host.md, 2.4). The setting `hub_place`
+    /// says it once set.
+    pub hub_place: crate::core::helpers::HubPlace,
 }
 
 /// What a pretend station is, or the test Turbo beside the pretend stations (docs/plans/pretend-stations.md). Unset —
@@ -933,7 +1011,13 @@ fn build(env: &Env) -> Config {
                     Some("keychain") => true,
                     _ => env.get("DUOWAVE_MANAGED") == Some("desktop"),
                 },
+            secrets_key_file: env
+                .get("SECRETS_KEY_FILE")
+                .map(str::trim)
+                .filter(|path| !path.is_empty())
+                .map(PathBuf::from),
             agent_box_file: env.get("AGENT_BOX_FILE").map(str::trim).filter(|path| !path.is_empty()).map(PathBuf::from),
+            agent_machine: AgentMachineConfig::of(env),
             env: env.string("NODE_ENV", "development"),
             port,
             public_port: env.get("PUBLIC_PORT").and_then(|port| port.trim().parse().ok()).filter(|port| *port > 0),
@@ -983,7 +1067,10 @@ fn build(env: &Env) -> Config {
                 redact: env.flag("RECORDER_REDACT", true),
             },
             debug_api: env.flag("DEBUG_API_ENABLED", false),
-            debug_api_allow: env.list("DEBUG_API_ALLOW", &["private"]),
+            debug_api_allow: match env.get("HOME_NETWORKS") {
+                Some(_) => env.list("HOME_NETWORKS", &["private"]),
+                None => env.list("DEBUG_API_ALLOW", &["private"]),
+            },
             panel_remote: env.flag("PANEL_REMOTE", false),
             station_pairing: match env.get("STATION_PAIRING") {
                 Some("open") => StationPairing::Open,
@@ -1158,6 +1245,7 @@ fn build(env: &Env) -> Config {
             managed_by: env.optional("DUOWAVE_MANAGED"),
             role: env.optional("DUOWAVE_ROLE"),
             pretend: PretendConfig::of(env),
+            hub_place: hub_place(env),
         },
         models: ModelsConfig {
             tts_dir: env
@@ -1386,6 +1474,19 @@ fn pretend_problems(env: &Env) -> Vec<String> {
     problems
 }
 
+/// Where this gateway runs as the hub when the setting `hub_place` says nothing: HUB_PLACE (the server recipes say
+/// `own`), else `cloud` in DuoWave's cloud (DUOWAVE_MANAGED=cloud), else home.
+fn hub_place(env: &Env) -> crate::core::helpers::HubPlace {
+    use crate::core::helpers::HubPlace;
+    if let Some(place) = env.get("HUB_PLACE").and_then(HubPlace::parse) {
+        return place;
+    }
+    match env.get("DUOWAVE_MANAGED").map(str::trim) {
+        Some("cloud") => HubPlace::Cloud,
+        _ => HubPlace::Home,
+    }
+}
+
 fn validate(env: &Env) -> Vec<String> {
     let mut problems = Vec::new();
     let mut one_of = |key: &str, allowed: &[&str]| {
@@ -1405,6 +1506,7 @@ fn validate(env: &Env) -> Vec<String> {
     one_of("DIALOG_LISTEN", &["question", "always", "never"]);
     one_of("TTS_PROVIDER", &["yandex", "mixed", "own", "none"]);
     one_of("TTS_OWN_FORMAT", &["wav", "opus"]);
+    one_of("HUB_PLACE", &["home", "own", "cloud"]);
     problems.extend(pretend_problems(env));
 
     let mut number = |key: &str, min: Option<f64>, max: Option<f64>| {
@@ -1490,6 +1592,7 @@ fn validate(env: &Env) -> Vec<String> {
             problems.push("LINK_PORT must be a port, 0 or off".into());
         }
     }
+    problems.extend(AgentMachineConfig::problems(env));
 
     for key in [
         "RECORDER_ENABLED",
@@ -1559,6 +1662,22 @@ fn validate(env: &Env) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2.4: HUB_PLACE says where the hub runs; unset, DuoWave's cloud says cloud and every other gateway home; a
+    /// word that is no place stops the start.
+    #[test]
+    fn the_hubs_place_comes_from_hub_place_then_the_cloud_then_home() {
+        use crate::core::helpers::HubPlace;
+        let place = |pairs: &[(&str, &str)]| {
+            Config::load(&Env::from_pairs(pairs.iter().copied())).map(|config| config.placement.hub_place)
+        };
+        assert_eq!(place(&[]).unwrap(), HubPlace::Home);
+        assert_eq!(place(&[("HUB_PLACE", "own")]).unwrap(), HubPlace::Own);
+        assert_eq!(place(&[("DUOWAVE_MANAGED", "cloud")]).unwrap(), HubPlace::Cloud);
+        assert_eq!(place(&[("DUOWAVE_MANAGED", "cloud"), ("HUB_PLACE", "home")]).unwrap(), HubPlace::Home);
+        assert_eq!(place(&[("DUOWAVE_MANAGED", "docker")]).unwrap(), HubPlace::Home);
+        assert!(place(&[("HUB_PLACE", "server")]).is_err());
+    }
 
     #[test]
     fn defaults_are_the_node_gateways() {

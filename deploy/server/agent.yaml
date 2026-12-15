@@ -1,0 +1,90 @@
+# The built-in agent «Агент» on a server: its machine is a container beside the gateway, on the same contract as the
+# Linux machine on a Mac (agent-box/README.md, «As a container»; docs/plans/self-host.md, stage 1). Paths here are the
+# first compose file's, the project's root:
+#
+#   COMPOSE_FILE=compose.yaml:deploy/server/agent.yaml    # in .env (or -f compose.yaml -f deploy/server/agent.yaml)
+#   docker compose build agent && docker compose up -d
+#
+# Then «Агент» → «Включить» in the panel. The gateway (AGENT_MACHINE=container) writes DuoWave's settings for the agent,
+# says `start` to the container and connects it. «Выключить» says `stop`: the container stays and waits.
+#
+# - The container is on the network `agent` only, which is internal: no way out but the gateway's proxy, which refuses
+#   the home network and the gateway itself and writes each host to the agent's log. The gateway takes the agent's door
+#   (7791) and proxy (3128) from the agent's own address only, and the gateway gets no Docker socket.
+# - It sees nothing of /data but its own folders: DuoWave's settings for it (read only), its home, and the home folder's
+#   Agent and Projects. Needs Docker Engine 26 or newer (a volume's subpath). The gateway makes these folders at its
+#   start, so the container starts once the gateway is healthy.
+# - The box: AGENT_BOX=hermes (the default: Hermes, 2 GB of RAM) or AGENT_BOX=light (FreeHand: AGENT_MEMORY=700m too)
+#   in .env, then docker compose build agent && docker compose up -d agent. The gateway takes the box the container
+#   runs; the panel's choice does not change it. In the light box the agent runs as the gateway's user: pip install
+#   --user works, apt-get does not.
+# - With tailscale.yaml or netbird.yaml the gateway is in the network of the tailscale (netbird) container, and a service
+#   with network_mode joins no network of its own: add agent-tailscale.yaml (agent-netbird.yaml) after this file.
+services:
+  gateway:
+    environment:
+      AGENT_MACHINE: container
+      AGENT_ADDRESS: agent
+    # Both: compose.yaml's own network for the ports, and the agent's.
+    networks:
+      default: {}
+      agent: {}
+
+  agent:
+    image: duowave-agent-${AGENT_BOX:-hermes}:local
+    build:
+      context: agent-box
+      dockerfile: ${AGENT_BOX:-hermes}/Dockerfile
+      target: container
+    hostname: agent
+    restart: unless-stopped
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      # The gateway by its name on the network `agent` (agent-box/init).
+      DUOWAVE_HUB: gateway
+      # The gateway's user (Dockerfile.prod): the agent writes the shared folders as it, so the gateway keeps them.
+      HERMES_UID: '1000'
+      HERMES_GID: '1000'
+    networks:
+      - agent
+    # Hermes with its browser peaked under 1.5 GB (docs/plans/own-agent/hermes-slim.md); the light box: 700m.
+    mem_limit: ${AGENT_MEMORY:-2g}
+    # The browser's pages share memory through /dev/shm, which is 64 MB in a container by default.
+    shm_size: 512m
+    pids_limit: 2048
+    # The agent's own end takes up to 10 s (agent-box/init).
+    stop_grace_period: 20s
+    # Only what the first process needs: copy the settings as root, start the agent as the gateway's user, end it.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, FSETID, KILL, SETGID, SETUID]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - type: volume
+        source: gateway-data
+        target: /duowave/policy
+        read_only: true
+        volume:
+          subpath: agent/policy
+      # The box's own home: agent/hermes/home or agent/light/home (crates/duowave-pc/src/own_agent/boxes.rs).
+      - type: volume
+        source: gateway-data
+        target: /opt/data
+        volume:
+          subpath: agent/${AGENT_BOX:-hermes}/home
+      - type: volume
+        source: gateway-data
+        target: /opt/data/DuoWave/Agent
+        volume:
+          subpath: files/home/Agent
+      - type: volume
+        source: gateway-data
+        target: /opt/data/DuoWave/Projects
+        volume:
+          subpath: files/home/Projects
+
+networks:
+  agent:
+    internal: true

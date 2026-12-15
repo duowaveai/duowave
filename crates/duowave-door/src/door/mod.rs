@@ -177,6 +177,10 @@ pub struct Context {
     /// phrase named it. None — the general chat of whoever said it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<String>,
+    /// Said inside the home: the panel at home or this computer (docs/plans/self-host.md, stage 1). A station's room
+    /// is home by its kind.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub home: bool,
 }
 
 /// What the window opened after: Thinking's question, a work's line, a notice.
