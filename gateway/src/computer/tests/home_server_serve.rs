@@ -1006,7 +1006,7 @@ async fn only_the_computers_own_hub_moves_the_hub_here() {
     let (joined, _) = app
         .pc
         .clients
-        .pair_giving("home-1", "gw-1", false, None, crate::helpers::contract::Abilities::NONE, true)
+        .pair_giving("home-1", "gw-1", false, None, crate::helpers::contract::Abilities::NONE, true, true)
         .unwrap();
     assert!(app.pc.clients.confirm(&joined, crate::helpers::clients::Names::default()));
     let (status, body) = over_link_from(&app, "POST", have, &joined, false, false, asked.clone(), Some("ru")).await;

@@ -210,7 +210,7 @@ async fn a_record_that_does_not_read_refuses_no_right_key_cuts_no_link_and_is_ne
 async fn helping_the_hub_gives_it_what_the_own_home_gets_and_off_nothing() {
     let app = computer();
     let mut told = app.events.subscribe();
-    let (hub, _) = app.pc.clients.pair_giving("home-hub", "gw-hub", false, None, Abilities::NONE, true).unwrap();
+    let (hub, _) = app.pc.clients.pair_giving("home-hub", "gw-hub", false, None, Abilities::NONE, true, true).unwrap();
     assert!(app.pc.clients.confirm(&hub, Names { gateway: "Сервер".into(), home: "Дом на сервере".into() }));
     let record = app.pc.clients.record_of(&hub).unwrap();
     assert!(record.window && record.joined && !record.own_home && record.gives.is_empty(), "{record:?}");

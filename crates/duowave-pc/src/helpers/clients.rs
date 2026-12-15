@@ -133,7 +133,8 @@ pub struct ClientView {
     pub today: BTreeMap<Ability, Served>,
     /// A window only: the hub takes nothing of this computer, «Помогать хабу» off (docs/plans/self-host.md, 2.1).
     pub window: bool,
-    /// The hub this computer joined by its address: «Помогать хабу» gives it what its own home would get.
+    /// The hub this computer joined, by its address or asked into with a code («Подключить к дому»): «Помогать хабу»
+    /// gives it what its own home would get, and it may take that hub.
     pub joined: bool,
 }
 
@@ -247,11 +248,14 @@ impl Clients {
         own_home: bool,
         binding: Option<&Binding>,
     ) -> Result<(String, String), ApiError> {
-        self.pair_giving(home, gateway, own_home, binding, given_at_pairing(own_home), false)
+        self.pair_giving(home, gateway, own_home, binding, given_at_pairing(own_home), false, false)
     }
 
     /// A pairing that gives what it is told. `window`: the pairing of a hub this computer joined by its address, which
     /// takes nothing until «Помогать хабу» is on (docs/plans/self-host.md, stage 1 and 2.1): marked so for good.
+    /// `joined`: the hub of a home this computer joined, by its address or asked into with a code, whose hub it may
+    /// take while it helps (2.3); a window is always joined.
+    #[allow(clippy::too_many_arguments)]
     pub fn pair_giving(
         &self,
         home: &str,
@@ -260,6 +264,7 @@ impl Clients {
         binding: Option<&Binding>,
         gives: Abilities,
         window: bool,
+        joined: bool,
     ) -> Result<(String, String), ApiError> {
         let (hex, key) = new_link_key();
         let id = format!("link:{hex}");
@@ -276,7 +281,7 @@ impl Clients {
             binding: binding.map(Binding::stored),
             v3: true,
             window: window || gives.is_empty(),
-            joined: window,
+            joined: joined || window,
         };
         self.change(|record| {
             record.insert(id.clone(), client);
@@ -765,9 +770,9 @@ impl Clients {
     }
 
     /// Whether this computer takes the hub of the home whose link is this client's (docs/plans/self-host.md, 2.3): its
-    /// own home, or the hub it joined by its address while «Помогать хабу» is on. The hub it joined but helps no more
-    /// is a window only; a home it only lends its muscles to never moves its hub here — that would put another home in
-    /// place of this computer's own.
+    /// own home, or the hub it joined (by its address, or with a code) while «Помогать хабу» is on. The hub it joined
+    /// but helps no more is a window only; a home it only lends its muscles to never moves its hub here — that would
+    /// put another home in place of this computer's own.
     pub fn hub_take(&self, client: &str, own_home: bool) -> HubTake {
         if own_home {
             return HubTake::Yes;

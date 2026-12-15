@@ -240,7 +240,7 @@ const device: Translation<typeof ru> = {
     mainTitle: 'Which device is the main one',
     mainLead: 'The hub leads the talk and keeps the characters, the memory and the apps. The others help it.',
     mainMove: 'Make it the hub',
-    mainNoCopy: 'A speaker with a copy of the home, or a computer the hub moves to, can become the hub.',
+    mainNoCopy: 'A speaker with a copy of the home becomes the hub here. A computer becomes the hub in its own window: tap it in “Devices” and find “Make the hub”.',
     mainHere: 'hub',
 
     addSpeaker: 'Add a speaker',

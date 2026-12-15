@@ -593,7 +593,7 @@ jobs:
     needs: gateway-binaries
     if: ${{ !cancelled() && needs.gateway-binaries.result != 'skipped' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     permissions:
       contents: read
       packages: write

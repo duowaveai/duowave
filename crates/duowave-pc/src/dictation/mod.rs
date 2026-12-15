@@ -209,7 +209,8 @@ struct Inner {
     /// «Попробовать» waits for the next dictation until then.
     trying_until: Option<Instant>,
     /// The panel records a new key until then: the one set now is not watched, so pressing it starts nothing.
-    paused_until: Option<Instant>,
+    /// On tokio's clock: the pause's end is slept for, and a test's paused clock must see the same time.
+    paused_until: Option<tokio::time::Instant>,
     last: Option<Last>,
     serial: u64,
 }
@@ -312,7 +313,7 @@ impl DictationService {
     pub fn apply(&self) {
         let Some(port) = self.port() else { return };
         let settings = self.settings();
-        let paused = self.lock().paused_until.is_some_and(|until| Instant::now() < until);
+        let paused = self.lock().paused_until.is_some_and(|until| tokio::time::Instant::now() < until);
         if !settings.on || paused {
             let _ = port.watch(None, self.presses());
             let mut inner = self.lock();
@@ -340,13 +341,13 @@ impl DictationService {
     /// The panel records a new key: the one set now rests, so pressing it there starts no dictation. A minute at
     /// most, in case the page goes away without saying so.
     pub fn pause(&self, paused: bool) {
-        let until = paused.then(|| Instant::now() + PAUSE_FOR);
+        let until = paused.then(|| tokio::time::Instant::now() + PAUSE_FOR);
         self.lock().paused_until = until;
         self.apply();
         let (Some(until), Some(runtime)) = (until, lock(&self.runtime).clone()) else { return };
         let me = self.me.clone();
         runtime.spawn(async move {
-            tokio::time::sleep_until(until.into()).await;
+            tokio::time::sleep_until(until).await;
             let Some(service) = me.upgrade() else { return };
             let over = {
                 let mut inner = service.lock();

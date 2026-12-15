@@ -432,7 +432,7 @@ impl App {
         // The hub's move (docs/plans/self-host.md, 2.3), before the database opens: an old hub that saw the new one
         // steps down; a new hub puts the home it took in place. Either keeps its own database when anything fails.
         if let Some(dir) = state_dir.as_deref() {
-            if let Err(why) = crate::home::hub_install::step_down_at_start(dir) {
+            if let Err(why) = crate::home::hub_install::step_down_at_start(dir, &config) {
                 tracing::error!("hub: the step-down did not happen: {why}");
             }
             if let Err(why) = crate::home::hub_install::install_at_start(dir, &config) {
@@ -2063,7 +2063,10 @@ impl App {
             // decision 10); the sweep never touches it.
             let layer = Arc::downgrade(&talk);
             media.set_outputs(Box::new(move |work| layer.upgrade()?.output_of(work)));
-            let swept = media.sweep(&kept);
+            // A device that stepped down as the hub keeps no works: its sweep would take what is left of the home for
+            // leftovers of a database that no longer knows it (the hand check of 15.12 lost the works' files so).
+            let stepped_down = settings.get(&crate::home::hub_install::HUB_MOVED, None).is_some();
+            let swept = if stepped_down { 0 } else { media.sweep(&kept) };
             if swept > 0 {
                 tracing::info!(target: "mcp", "{swept} folder(s) of works gone removed with their cards' files");
             }

@@ -7,6 +7,7 @@
 // from the context, against the two files. Node's built-in modules only.
 //
 //   node scripts/check-docker-context.mjs
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
@@ -75,19 +76,41 @@ function ignoreRules() {
         });
 }
 
-/** Whether the context has the path: the last line that matches it, or a folder above it, decides. */
-function letIn(file, rules) {
+/** The files git keeps in a folder, as repository paths. Outside git (the public snapshot that publish.sh checks is
+ * a plain folder) the files on disk stand for them. */
+function tracked(folder) {
+    if (existsSync(path.join(ROOT, '.git'))) {
+        return execFileSync('git', ['ls-files', '-z', '--', folder], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
+    }
+    const files = [];
+    const walk = (full) => {
+        if (!existsSync(full)) return;
+        if (!statSync(full).isDirectory()) return void files.push(posix(full));
+        for (const name of readdirSync(full)) walk(path.join(full, name));
+    };
+    walk(path.join(ROOT, folder));
+    return files;
+}
+
+/** The line that leaves the path out of the context, or null when the context has it: the last line that matches the
+ * path, or a folder above it, decides. */
+function leftOutBy(file, rules) {
     const parts = file.split('/');
-    let inside = true;
+    let decider = null;
     for (const rule of rules) {
         for (let depth = 1; depth <= parts.length; depth += 1) {
             if (rule.pattern.test(parts.slice(0, depth).join('/'))) {
-                inside = rule.negated;
+                decider = rule.negated ? null : rule;
                 break;
             }
         }
     }
-    return inside;
+    return decider;
+}
+
+/** Whether the context has the path. */
+function letIn(file, rules) {
+    return leftOutBy(file, rules) === null;
 }
 
 /** Dockerfile.prod's COPY lines by stage, each with where its sources land. */
@@ -146,12 +169,23 @@ const rules = ignoreRules();
 const all = copies();
 const problems = [];
 
-// Each file the Dockerfile copies from the context exists and is let in (a build argument in the path is skipped).
+// Each file the Dockerfile copies from the context exists and is let in (a build argument in the path is skipped). A
+// folder is checked file by file, as git keeps them: a pattern can leave out files inside a folder let in whole
+// (06.12.2026: the marimba of the dictation and of the panel fell to *.wav and *.mp3, and the build from source broke).
+// A line that names the very path (panel/.impeccable) leaves it out on purpose.
 for (const copy of all.filter((copy) => !copy.from)) {
     for (const source of copy.sources.filter((source) => !source.includes('$'))) {
         const file = source.replace(/^\.\//, '').replace(/\/+$/, '');
         if (!existsSync(path.join(ROOT, file))) problems.push(`${copy.stage}: «${copy.line}» copies ${file}, which is not in the repository`);
         else if (!letIn(file, rules)) problems.push(`${copy.stage}: «${copy.line}» copies ${file}, which .dockerignore leaves out`);
+        else if (statSync(path.join(ROOT, file)).isDirectory()) {
+            for (const inner of tracked(file)) {
+                const rule = leftOutBy(inner, rules);
+                if (rule && /[*?]/.test(rule.line)) {
+                    problems.push(`${copy.stage}: «${copy.line}» copies ${inner}, which .dockerignore's «${rule.line}» leaves out`);
+                }
+            }
+        }
     }
 }
 
