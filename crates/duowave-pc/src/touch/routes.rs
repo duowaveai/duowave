@@ -146,7 +146,9 @@ async fn command(
 ) -> ApiResult<Begun> {
     here(&caller)?;
     let person = caller.principal().map(|principal| principal.id.clone());
-    let origin = crate::talk::Origin::computer(crate::talk::Activator::Text).by(person);
+    let mut origin = crate::talk::Origin::computer(crate::talk::Activator::Text).by(person);
+    // Typed, it is answered in its own language, as the chat answers a typed phrase.
+    origin.language = Some(crate::locale::of_phrase(None, None, &input.text));
     let (said, work) = service.command(origin, &input.text).map_err(ApiError::conflict)?;
     Ok(ok(Begun { said, work }))
 }
@@ -165,7 +167,7 @@ async fn listen(
     Uses(voice): Uses<duowave_ears::channel::routes::VoiceHandle>,
 ) -> ApiResult<serde_json::Value> {
     here(&caller)?;
-    service.ready_to_act().map_err(ApiError::conflict)?;
+    service.ready_to_act(&super::page_lang()).map_err(ApiError::conflict)?;
     let voice = voice.0.ok_or_else(|| {
         ApiError::conflict(crate::tr!(
             "Голосовой канал этого компьютера не запущен: нужен микрофон приложения DuoWave."

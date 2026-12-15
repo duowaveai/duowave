@@ -50,7 +50,11 @@ expression over the phrase as normalized (lower case, no punctuation, an apostro
 groups (?P<name>…) keep their names. "examples": for every rule path with patterns, the phrases it takes, as
 normalized. "units" and "megabytes": a form for each CLDR plural category the language has (zero, one, two, few,
 many, other), each with {n}. "needs.one": [ending, line] pairs that pick the line by the ending of a thing's title,
-for a language whose words agree with a noun; a language without that: one pair with an empty ending.`,
+for a language whose words agree with a noun; a language without that: one pair with an empty ending. "screen":
+«Управление экраном» (Screen control): "calls" are the words a command for the Mac's screen begins with, as people say
+them and recognition writes them, lower case, whole words, apostrophes kept («on my mac», «sur l'ordinateur»), not
+regular expressions; the other lines are what it says, the settings, pages and buttons in «» named as the panel names
+them in English («Settings», «Screen control», «Try again»).`,
     sense: `«Чутьё»'s words, the sense that judges a phrase: short answers, the words a phrase hangs on when it is not
 finished, the words of «wait», the words that close the conversation window. Lists of words and phrases as people say
 them, lower case.`,

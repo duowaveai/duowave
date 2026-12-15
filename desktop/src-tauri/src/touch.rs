@@ -20,6 +20,7 @@ static ACTING: Mutex<Option<Acting>> = Mutex::new(None);
 static ACTS: AtomicBool = AtomicBool::new(false);
 /// «Управление экраном»'s key as registered now, and why the last one asked for was not.
 static KEY: Mutex<Option<String>> = Mutex::new(None);
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 static KEY_PROBLEM: Mutex<Option<&'static str>> = Mutex::new(None);
 /// When the key went down: macOS repeats a held hot key's press, the hold is measured from the first (hotkey.rs).
 static PRESSED_AT: Mutex<Option<Instant>> = Mutex::new(None);
@@ -101,6 +102,7 @@ impl TouchPort for AppTouch {
 }
 
 /// Registers «Управление экраном»'s key, the old one goes; None — none is watched. On the main thread.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 fn register(app: &AppHandle, key: Option<&str>) {
     let shortcuts = app.global_shortcut();
     let mut registered = locked(&KEY);

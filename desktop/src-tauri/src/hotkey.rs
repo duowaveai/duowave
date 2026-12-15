@@ -64,6 +64,7 @@ pub fn plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 static ESCAPE_HOLDERS: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 pub const STRIP: u8 = 1;
 pub const DICTATION: u8 = 2;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub const TOUCH: u8 = 4;
 
 /// Holds Escape for one of its holders, or lets it go. Called on the main thread.

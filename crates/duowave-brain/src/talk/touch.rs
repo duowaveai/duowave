@@ -7,6 +7,8 @@
 //! - **Who may.** This computer always. A station of the home (or a box) only when the admin chose «Вы и колонки дома»
 //!   (`TouchSocket::stations`). Any other place never.
 //! - **«Стоп».** A phrase that closes a window («стоп», «хватит», «отмена») stops the work that acts and begins none.
+//! - **Words.** The call words and what it says are the talk pack's `screen` (`ScreenWords`), in every language of the
+//!   packs: a phrase is called by the words of every pack the home holds, and answered in its own language.
 
 use std::sync::{Arc, Weak};
 use std::time::Instant;
@@ -15,32 +17,23 @@ use futures::StreamExt;
 
 use super::layer::TalkLayer;
 use super::origin::Origin;
+use super::pack;
 use crate::door::{self, Event, Events, Failure, Kind, News, Notices, Outcome, Phrase, What};
 
 /// The part's name in `to.part`.
 pub const PART: &str = "touch";
 
-/// The words a command for the screen begins with (the owner chose «На компьютере …», 16.12.2026), as recognition
-/// writes them: Russian and English, a word at a time.
-const CALLS: &[&str] = &[
-    "на компьютере",
-    "на компе",
-    "на маке",
-    "на макбуке",
-    "на ноутбуке",
-    "на ноуте",
-    "on the computer",
-    "on my computer",
-    "on the mac",
-    "on my mac",
-    "on the macbook",
-    "on my macbook",
-    "on the laptop",
-    "on my laptop",
-];
+/// A letter of a call as recognition may write it: one apostrophe for its kinds («комп’ютері», «l’ordinateur»).
+fn plain(c: char) -> char {
+    match c {
+        '\u{2019}' | '\u{2018}' | '\u{02BC}' | '`' | '\u{00B4}' => '\'',
+        c => c,
+    }
+}
 
-/// What follows `call` at the start of `text`, word by word, its case and the spaces between its words aside. None —
-/// the text does not begin with it, or a word of it only begins one of the text («на маке», not «на макете»).
+/// What follows `call` at the start of `text`, word by word, its case, its apostrophes and the spaces between its words
+/// aside. None — the text does not begin with it, or a word of it only begins one of the text («на маке», not «на
+/// макете»).
 fn after_call<'a>(text: &'a str, call: &str) -> Option<&'a str> {
     let mut rest = text;
     for word in call.split(' ') {
@@ -48,7 +41,7 @@ fn after_call<'a>(text: &'a str, call: &str) -> Option<&'a str> {
         let mut end = 0;
         for want in word.chars() {
             let got = rest[end..].chars().next()?;
-            if !got.to_lowercase().eq(want.to_lowercase()) {
+            if !plain(got).to_lowercase().eq(plain(want).to_lowercase()) {
                 return None;
             }
             end += got.len_utf8();
@@ -62,11 +55,19 @@ fn after_call<'a>(text: &'a str, call: &str) -> Option<&'a str> {
 }
 
 /// The command a phrase gives the screen by its words: what follows «На компьютере», without the comma or dash after
-/// it. None — the phrase does not begin with them, or nothing follows.
+/// it. None — the phrase does not begin with them, or nothing follows. The words of every pack the home holds are
+/// heard at once, the longest first («sa computer ko» before «sa computer»).
 pub fn called(text: &str) -> Option<&str> {
-    let rest = CALLS.iter().find_map(|call| after_call(text.trim_start(), call))?;
-    let rest =
-        rest.trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ',' | ':' | ';' | '.' | '—' | '–' | '-'));
+    called_by(text, pack::words_of_all(|pack| pack.screen.calls))
+}
+
+/// `called` by these call words.
+fn called_by<'a>(text: &'a str, mut calls: Vec<&str>) -> Option<&'a str> {
+    calls.sort_by_key(|call| std::cmp::Reverse(call.chars().count()));
+    let rest = calls.iter().find_map(|call| after_call(text.trim_start(), call))?;
+    let rest = rest.trim_start_matches(|c: char| {
+        c.is_whitespace() || matches!(c, ',' | ':' | ';' | '.' | '—' | '–' | '-' | '،' | '।' | '۔')
+    });
     (!rest.trim().is_empty()).then(|| rest.trim_end())
 }
 
@@ -91,8 +92,9 @@ impl TouchThinking {
         TouchThinking { socket, talk: Arc::downgrade(talk) }
     }
 
-    /// The door's events of one phrase.
+    /// The door's events of one phrase, said in its language.
     fn answer(&self, phrase: &Phrase) -> Vec<What> {
+        let words = pack::of(&crate::locale::of_phrase(None, phrase.lang.as_deref(), &phrase.text)).screen;
         let started = Instant::now();
         let ms = || started.elapsed().as_millis() as u64;
         let failed = |why: String| {
@@ -114,12 +116,8 @@ impl TouchThinking {
         match phrase.place.kind {
             Kind::Computer => {}
             Kind::Station | Kind::Box if self.socket.stations() => {}
-            Kind::Station | Kind::Box => {
-                return failed(crate::tr!(
-                    "Управлять экраном с колонки нельзя. Администратор может разрешить это в «Настройки» → «Управление экраном» → «Кто может вызывать голосом»."
-                ))
-            }
-            Kind::Phone | Kind::Other => return failed(crate::tr!("Управление экраном работает только на этом компьютере.")),
+            Kind::Station | Kind::Box => return failed(words.from_station.to_string()),
+            Kind::Phone | Kind::Other => return failed(words.elsewhere.to_string()),
         }
         let text = called(&phrase.text).unwrap_or_else(|| phrase.text.trim());
         if text.is_empty() {
@@ -130,7 +128,7 @@ impl TouchThinking {
             if !self.socket.stop() {
                 return dropped();
             }
-            let said = crate::tr!("Остановил.");
+            let said = words.stopped.to_string();
             return vec![
                 What::Say { text: said.clone() },
                 What::End { outcome: Outcome::Answered, reason: None, said, ms: ms(), error: None },
@@ -283,10 +281,47 @@ mod tests {
     fn stop_stops_the_work_that_acts_and_begins_none() {
         let (thinking, floor) = with(Socket { acting: true.into(), ..socket(Ok(("x".into(), "w".into()))) });
         let whats = thinking.answer(&phrase(Kind::Computer, "Стоп"));
-        assert!(matches!(&whats[0], What::Say { text } if text == "Остановил."));
+        assert!(matches!(&whats[0], What::Say { text } if text == pack::of("ru").screen.stopped));
         assert!(matches!(&whats[1], What::End { outcome: Outcome::Answered, .. }));
         let again = thinking.answer(&phrase(Kind::Computer, "на компьютере хватит"));
         assert!(matches!(&again[0], What::End { outcome: Outcome::Dropped, .. }), "nothing acts now");
         assert!(floor.got.lock().unwrap().is_empty(), "no work began");
+    }
+
+    /// The call words of a pack file.
+    fn calls_of(text: &str) -> Vec<String> {
+        let pack: serde_json::Value = serde_json::from_str(text).expect("a pack is JSON");
+        let calls = pack["screen"]["calls"].as_array().expect("its calls");
+        calls.iter().map(|call| call.as_str().expect("a call").to_string()).collect()
+    }
+
+    /// A home that holds German, Ukrainian and Tagalog is called in them too: by the packs' words, whatever apostrophe
+    /// recognition wrote, the longest call first. Its answers are in the phrase's language.
+    #[test]
+    fn every_language_the_home_holds_calls_the_screen_by_its_pack() {
+        let held: Vec<String> = [
+            include_str!("../../../../gateway/locales/talk/de.json"),
+            include_str!("../../../../gateway/locales/talk/uk.json"),
+            include_str!("../../../../gateway/locales/talk/tl.json"),
+        ]
+        .into_iter()
+        .flat_map(calls_of)
+        .collect();
+        let calls = || held.iter().map(String::as_str).collect::<Vec<_>>();
+        assert_eq!(called_by("Am Computer, öffne Notizen", calls()), Some("öffne Notizen"));
+        assert_eq!(called_by("auf meinem Mac: schreib Anna", calls()), Some("schreib Anna"));
+        assert_eq!(called_by("am Computerspiel weiterspielen", calls()), None, "a word only begins with the call");
+        assert_eq!(called_by("На комп’ютері відкрий нотатки", calls()), Some("відкрий нотатки"), "’ is '");
+        assert_eq!(
+            called_by("sa computer ko, buksan ang Notes", calls()),
+            Some("buksan ang Notes"),
+            "the longest first"
+        );
+        assert_eq!(called_by("на компьютере открой почту", calls()), None, "only the languages held");
+
+        let mut english = phrase(Kind::Station, "on my Mac open Notes");
+        english.lang = Some("en".into());
+        let whats = thinking(Ok(("x".into(), "w".into()))).answer(&english);
+        assert!(matches!(&whats[0], What::Say { text } if text == pack::of("en").screen.from_station));
     }
 }

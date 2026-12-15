@@ -354,7 +354,7 @@ impl TouchService {
     /// The page's view.
     pub async fn view(&self) -> TouchView {
         let machine = self.machine(false).await;
-        let ready = self.ready_to_act().is_ok();
+        let ready = self.ready_to_act(&page_lang()).is_ok();
         let settings = self.settings();
         let server = self.server.view();
         let installed = install::installed(&self.dir);
@@ -404,7 +404,7 @@ impl TouchService {
     /// «Скачать»: the model and its environments come down in the background; the page follows the steps.
     pub async fn install(&self) -> Result<(), String> {
         let machine = self.machine(false).await;
-        if let Some(why) = machine.why_not(self.settings().tight_ok) {
+        if let Some(why) = machine.why_not(self.settings().tight_ok, &page_lang()) {
             return Err(why);
         }
         let cancel = {
@@ -486,40 +486,48 @@ impl TouchService {
         self.executor.get().is_some_and(|executor| executor.stop_all())
     }
 
-    /// Whether a work may act now; why not, in words.
-    pub fn ready_to_act(&self) -> Result<(), String> {
+    /// Whether a work may act now; why not, in the words of `lang` (the talk pack's `screen`).
+    pub fn ready_to_act(&self, lang: &str) -> Result<(), String> {
+        let words = crate::talk::pack::of(lang).screen;
         let settings = self.settings();
         if !settings.on {
-            return Err(crate::tr!("Управление экраном выключено: включите его в «Настройки» → «Управление экраном»."));
+            return Err(words.off.into());
         }
         if port::port().is_none() {
-            return Err(crate::tr!("Управление экраном работает в приложении DuoWave на Mac."));
+            return Err(words.app_only.into());
         }
         let machine = locked(&self.state).machine.clone();
-        if let Some(why) = machine.and_then(|machine| machine.why_not(settings.tight_ok)) {
+        if let Some(why) = machine.and_then(|machine| machine.why_not(settings.tight_ok, lang)) {
             return Err(why);
         }
         if locked(&self.state).installing.is_some() {
-            return Err(crate::tr!("Модель Dexter-1 ещё скачивается."));
+            return Err(words.downloading.into());
         }
         if !install::installed(&self.dir) {
-            return Err(crate::tr!("Модель Dexter-1 не скачана: скачайте её на странице «Управление экраном»."));
+            return Err(words.not_downloaded.into());
         }
-        let permissions = port::permissions();
-        if !permissions.all() {
-            return Err(crate::tr!(
-                "Нужны разрешения macOS для DuoWave: «Универсальный доступ» и «Запись экрана». Они на странице «Управление экраном»."
-            ));
+        if !port::permissions().all() {
+            return Err(words.permissions.into());
         }
         Ok(())
     }
 
-    /// A command for the screen from the page or a key: a work, or why not.
+    /// A command for the screen by voice, from the page or a key: a work, or why not — in the language the person is
+    /// answered in (their phrase's, else the device's).
     pub fn command(&self, origin: Origin, text: &str) -> Result<(String, String), String> {
-        self.ready_to_act()?;
-        let executor = self.executor.get().ok_or_else(|| crate::tr!("Управление экраном сейчас недоступно."))?;
-        executor.begin(origin, text)
+        let Some(executor) = self.executor.get() else {
+            let lang = origin.language.as_deref().unwrap_or(crate::locale::SOURCE);
+            return Err(crate::talk::pack::of(lang).screen.unavailable.into());
+        };
+        let lang = executor.lang_of(&origin);
+        self.ready_to_act(lang)?;
+        executor.begin(origin, text, lang)
     }
+}
+
+/// The language of the page and of the answers to its requests: the request's, else the household's.
+pub fn page_lang() -> String {
+    crate::locale::text::language_now().unwrap_or_else(|| crate::locale::SOURCE.to_string())
 }
 
 /// The talk's socket (talk/touch.rs): a phrase said by «Управление экраном»'s key becomes a work here.

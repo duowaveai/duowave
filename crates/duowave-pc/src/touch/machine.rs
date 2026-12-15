@@ -38,17 +38,19 @@ pub struct Machine {
 }
 
 impl Machine {
-    /// Why «Управление экраном» cannot run here, in words; None — it can (a tight Mac only when the person said so).
-    pub fn why_not(&self, tight_ok: bool) -> Option<String> {
+    /// Why «Управление экраном» cannot run here, in the words of `lang`; None — it can (a tight Mac only when the
+    /// person said so).
+    pub fn why_not(&self, tight_ok: bool, lang: &str) -> Option<String> {
+        let words = crate::talk::pack::of(lang).screen;
         match self.fit {
             Fit::Fits => None,
             Fit::Tight if tight_ok => None,
-            Fit::Tight => Some(crate::tr!(
-                "ОЗУ впритык: {memory} ГБ. Включите «Всё равно» на странице «Управление экраном», если готовы.",
-                memory = self.memory_gb.unwrap_or_default()
+            Fit::Tight => Some(crate::talk::pack::fill(
+                words.memory_tight,
+                &[("memory", &self.memory_gb.unwrap_or_default().to_string())],
             )),
-            Fit::LowMemory => Some(crate::tr!("Мало ОЗУ: нужно от 8 ГБ.")),
-            Fit::NotHere => Some(crate::tr!("Управление экраном работает только на Mac с Apple silicon.")),
+            Fit::LowMemory => Some(words.memory_low.to_string()),
+            Fit::NotHere => Some(words.not_apple_silicon.to_string()),
         }
     }
 }
@@ -107,9 +109,10 @@ mod tests {
     #[test]
     fn a_tight_mac_runs_only_when_the_person_said_so() {
         let tight = Machine { chip: None, memory_gb: Some(8), fit: Fit::Tight };
-        assert!(tight.why_not(false).is_some());
-        assert!(tight.why_not(true).is_none());
+        let said = crate::talk::pack::of("ru").screen.memory_tight.replace("{memory}", "8");
+        assert_eq!(tight.why_not(false, "ru"), Some(said));
+        assert!(tight.why_not(true, "ru").is_none());
         let low = Machine { chip: None, memory_gb: Some(4), fit: Fit::LowMemory };
-        assert!(low.why_not(true).is_some());
+        assert_eq!(low.why_not(true, "en").as_deref(), Some(crate::talk::pack::of("en").screen.memory_low));
     }
 }

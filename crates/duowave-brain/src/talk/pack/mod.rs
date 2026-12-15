@@ -54,6 +54,8 @@ words! {
         pub chat: &'static ChatWords,
         /// The files attached at the chat's line, as the model's question carries them (talk/attach.rs).
         pub files: &'static FileWords,
+        /// «Управление экраном» (docs/plans/touch.md, touch-voice.md): what a command for it begins with, and what it says.
+        pub screen: &'static ScreenWords,
         /// Said when an answer broke off on an error, before the door's `end` (talk/thinking.rs): the details are the
         /// panel's.
         pub failed: &'static str,
@@ -88,6 +90,104 @@ words! {
         pub brief: &'static str,
         /// A size's units and the mark of its fraction: («КБ», «МБ», ',').
         pub units: (&'static str, &'static str, char),
+    }
+
+    /// «Управление экраном» (`touch` in the code, docs/plans/touch.md and touch-voice.md): the words a command for the
+    /// Mac's screen begins with, and what the screen says to people — in the talk, in the pill and on its page. What it
+    /// says to the planning model (a step's result) is not here: the model reads any language. Impersonal or in the
+    /// present tense, as every line of the pack.
+    pub struct ScreenWords {
+        /// What a command for the screen begins with, whole words, as recognition writes them: «на компьютере», «на
+        /// маке». The command is what follows. Every language the home holds is heard at once.
+        pub calls: &'static [&'static str],
+        /// The asker's name over the screen's questions in the pill and the chat.
+        pub title: &'static str,
+        /// The answers of a yes-no-always question: «Да», «Нет», «Всегда».
+        pub yes: &'static str,
+        pub no: &'static str,
+        pub always: &'static str,
+        /// «Стоп» said while a work acts: it stopped.
+        pub stopped: &'static str,
+        /// A station's phrase while the admin keeps the screen to this computer («Кто может вызывать голосом»).
+        pub from_station: &'static str,
+        /// A phrase from a phone or another place.
+        pub elsewhere: &'static str,
+        /// Why a command cannot act now: switched off.
+        pub off: &'static str,
+        /// Not the DuoWave app on a Mac.
+        pub app_only: &'static str,
+        /// The Mac's memory is tight and the person has not said «Всё равно»: `{memory}`, gigabytes.
+        pub memory_tight: &'static str,
+        /// Less memory than the model needs.
+        pub memory_low: &'static str,
+        /// Not a Mac with Apple silicon.
+        pub not_apple_silicon: &'static str,
+        /// The model is still downloading.
+        pub downloading: &'static str,
+        /// The model is not downloaded.
+        pub not_downloaded: &'static str,
+        /// macOS's permissions are missing.
+        pub permissions: &'static str,
+        /// The screen's floor is not up (the app starts or stops).
+        pub unavailable: &'static str,
+        /// A command of no words.
+        pub empty: &'static str,
+        /// What a work does now, for the pill and «как там?»: the model starts.
+        pub starting: &'static str,
+        /// The planning model thinks over the next step.
+        pub thinking: &'static str,
+        /// A step that says nothing of itself.
+        pub looking: &'static str,
+        /// An app opens: `{app}`.
+        pub opening: &'static str,
+        /// Text is typed.
+        pub typing: &'static str,
+        /// The line with its step: `{line}`, `{step}`.
+        pub step: &'static str,
+        /// The questions of a work: show the screen to a model on the internet, `{model}`.
+        pub ask_online: &'static str,
+        /// Press and type in an app the list asks about: `{app}`.
+        pub ask_act_in: &'static str,
+        /// The same for a window of no known app.
+        pub ask_act_here: &'static str,
+        /// Open an app: `{app}`.
+        pub ask_open: &'static str,
+        /// A step that sends, pays, publishes or deletes, when the model gave no question of its own: `{line}`.
+        pub ask_step: &'static str,
+        /// The person said no to showing the screen.
+        pub not_shown: &'static str,
+        /// The person took the mouse.
+        pub mouse_taken: &'static str,
+        /// The list never shows the screen to a model on the internet.
+        pub online_never: &'static str,
+        /// Thinking is not up.
+        pub no_thinking: &'static str,
+        /// No model is chosen for Thinking.
+        pub no_model: &'static str,
+        /// The chosen model does not see pictures: `{model}`.
+        pub blind_model: &'static str,
+        /// The model's server fell three times in five minutes and waits for «Повторить».
+        pub server_paused: &'static str,
+        /// The model's server did not start: `{why}`, its own words (the error, or its exit and its log's last line).
+        pub server_failed: &'static str,
+        /// The model's server did not answer while it started: `{seconds}`.
+        pub server_slow: &'static str,
+        /// The screen's client did not start: `{why}`, its own words.
+        pub client_failed: &'static str,
+        /// The model refused to begin: `{why}`, its words.
+        pub no_session: &'static str,
+        /// The model did not answer: `{error}`.
+        pub no_answer: &'static str,
+        /// The planning model did not answer: `{error}`.
+        pub thinking_failed: &'static str,
+        /// The list's limit of time: `{minutes}`.
+        pub out_of_time: &'static str,
+        /// The list's limit of steps: `{steps}`.
+        pub out_of_steps: &'static str,
+        /// The work ended because the screen's floor went away.
+        pub gone: &'static str,
+        /// A screen work asked to open again: it is done, a new command is a new work.
+        pub done_before: &'static str,
     }
 
     /// The chat by voice (talk/chat.rs, docs/plans/own-agent/home-agent.md, stage 8): regular expressions over the

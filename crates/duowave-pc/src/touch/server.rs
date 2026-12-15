@@ -81,6 +81,22 @@ pub struct ServerView {
     pub paused: bool,
 }
 
+/// Why the server is not up for the work that waited on it. The work says it in the person's language
+/// (`ScreenWords`); the page shows the server's own words (`ServerView::error`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Down {
+    /// It fell three times in five minutes: no more tries until «Повторить».
+    Paused,
+    /// The model is not downloaded.
+    NotInstalled,
+    /// It did not start: its own words — the error, or its exit and its log's last line.
+    Failed(String),
+    /// It did not answer while it started: the seconds it was given.
+    Slow(u64),
+    /// The work or the gateway stopped while it waited.
+    Stopped,
+}
+
 struct Running {
     child: tokio::process::Child,
     /// Held open while the server should run: its end ends the server.
@@ -155,8 +171,9 @@ impl Server {
         }
     }
 
-    /// The address of a running server: started now when it sleeps, waited for while it loads. Why not, in words.
-    pub async fn ensure(&self, cancel: &CancellationToken) -> Result<String, String> {
+    /// The address of a running server: started now when it sleeps, waited for while it loads. Why not: a fall is
+    /// shown on the page in its own words too.
+    pub async fn ensure(&self, cancel: &CancellationToken) -> Result<String, Down> {
         self.used();
         let mut running = self.running.lock().await;
         if let Some(server) = running.as_mut() {
@@ -170,25 +187,29 @@ impl Server {
             self.fell(crate::tr!("Сервер Dexter-1 перестал отвечать."));
         }
         if locked(&self.shown).paused {
-            return Err(crate::tr!(
-                "Сервер Dexter-1 падал три раза за пять минут. Нажмите «Повторить» на странице «Управление экраном»."
-            ));
+            return Err(Down::Paused);
         }
         if !install::installed(&self.dir) {
-            return Err(crate::tr!("Модель Dexter-1 не скачана: скачайте её на странице «Управление экраном»."));
+            return Err(Down::NotInstalled);
         }
         self.show(Phase::Starting, None);
-        let mut server = self.spawn()?;
+        let mut server = match self.spawn() {
+            Ok(server) => server,
+            Err(why) => {
+                self.fell(crate::tr!("Сервер Dexter-1 не запустился: {error}", error = why));
+                return Err(Down::Failed(why));
+            }
+        };
         let started = Instant::now();
         loop {
             if let Ok(Some(status)) = server.child.try_wait() {
-                let why = crate::tr!(
+                let line = last_line(&self.log());
+                self.fell(crate::tr!(
                     "Сервер Dexter-1 остановился при запуске ({status}): {line}",
                     status = status,
-                    line = last_line(&self.log())
-                );
-                self.fell(why.clone());
-                return Err(why);
+                    line = line
+                ));
+                return Err(Down::Failed(format!("{status}: {line}")));
             }
             if probe(server.port).await == Probe::Ready {
                 let port = server.port;
@@ -200,20 +221,19 @@ impl Server {
             }
             if started.elapsed() > START_WITHIN {
                 end(server).await;
-                let why = crate::tr!("Сервер Dexter-1 не ответил за {seconds} с.", seconds = START_WITHIN.as_secs());
-                self.fell(why.clone());
-                return Err(why);
+                self.fell(crate::tr!("Сервер Dexter-1 не ответил за {seconds} с.", seconds = START_WITHIN.as_secs()));
+                return Err(Down::Slow(START_WITHIN.as_secs()));
             }
             tokio::select! {
                 _ = tokio::time::sleep(PROBE_EVERY) => {}
                 _ = cancel.cancelled() => {
                     end(server).await;
                     self.show(Phase::Asleep, None);
-                    return Err(crate::tr!("остановлено"));
+                    return Err(Down::Stopped);
                 }
                 _ = self.stop.cancelled() => {
                     end(server).await;
-                    return Err(crate::tr!("остановлено"));
+                    return Err(Down::Stopped);
                 }
             }
         }
@@ -281,8 +301,7 @@ impl Server {
             .kill_on_drop(true);
         #[cfg(unix)]
         command.process_group(0);
-        let mut child =
-            command.spawn().map_err(|error| crate::tr!("Сервер Dexter-1 не запустился: {error}", error = error))?;
+        let mut child = command.spawn().map_err(|error| error.to_string())?;
         let input = child.stdin.take();
         tracing::info!(target: "touch", "the Dexter server starts on port {port}");
         Ok(Running { child, input, port })

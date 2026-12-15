@@ -169,12 +169,11 @@ impl TouchRights {
         }
     }
 
-    /// The frames going to a model away from this Mac. `yes` — allowed in this work.
-    pub fn screen_online(&self, yes: bool) -> Verdict {
+    /// The frames going to a model away from this Mac. `yes` — allowed in this work. Its refusal ends the work and is
+    /// said to the person, in `lang`.
+    pub fn screen_online(&self, yes: bool, lang: &str) -> Verdict {
         match self.online {
-            Right::Never => Verdict::Refuse(crate::tr!(
-                "Мышление думает через интернет, а показывать туда экран запрещено в листе «Что можно на экране»."
-            )),
+            Right::Never => Verdict::Refuse(crate::talk::pack::of(lang).screen.online_never.to_string()),
             Right::Allow => Verdict::Go,
             Right::Ask if yes => Verdict::Go,
             Right::Ask => Verdict::Ask,
@@ -279,8 +278,11 @@ mod tests {
         assert_eq!(rights.in_app(Some(&app("com.apple.Notes")), false), Verdict::Go);
         assert_eq!(rights.in_app(None, false), Verdict::Go);
         assert_eq!(rights.opening(&app("com.apple.mail"), false), Verdict::Go);
-        assert_eq!(rights.screen_online(false), Verdict::Ask);
-        assert_eq!(rights.screen_online(true), Verdict::Go);
+        assert_eq!(rights.screen_online(false, "ru"), Verdict::Ask);
+        assert_eq!(rights.screen_online(true, "ru"), Verdict::Go);
+        let never = TouchRights { online: Right::Never, ..TouchRights::default() };
+        let refused = Verdict::Refuse(crate::talk::pack::of("en").screen.online_never.to_string());
+        assert_eq!(never.screen_online(true, "en"), refused);
         assert_eq!(rights.dangerous_step(), Verdict::Ask);
     }
 

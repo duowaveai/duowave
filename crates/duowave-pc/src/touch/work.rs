@@ -22,6 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::front::{self, App};
 use super::port::{self, Acting};
 use super::rights::{TouchRights, Verdict};
+use super::server::Down;
 use super::session::{self, Effect, Frame, Session};
 use super::{prompt, TouchService};
 use crate::dialog::llm::{LlmMessage, LlmPicture, LlmTool, ToolCall, ToolResult};
@@ -73,6 +74,8 @@ enum Answer {
 }
 
 struct Run {
+    /// The language it speaks in: its own, else the device's (`TalkLayer::lang_of_work`).
+    lang: &'static str,
     cancel: CancellationToken,
     /// What it does now, for «как там?» and the pill.
     line: Mutex<Option<String>>,
@@ -137,15 +140,21 @@ impl TouchExecutor {
         executor
     }
 
+    /// The language a person is answered in: their phrase's, else the device's (`TalkLayer::lang_of_origin`).
+    pub fn lang_of(&self, origin: &Origin) -> &'static str {
+        self.layer.upgrade().map_or(crate::locale::SOURCE, |layer| layer.lang_of_origin(origin))
+    }
+
     /// A command for the screen becomes a work: at once, or queued behind the one that acts (one mouse). What
-    /// DuoWave says, and the work's id.
-    pub fn begin(&self, origin: Origin, text: &str) -> Result<(String, String), String> {
-        let layer = self.layer.upgrade().ok_or_else(|| crate::tr!("Управление экраном сейчас недоступно."))?;
+    /// DuoWave says in `lang`, and the work's id.
+    pub fn begin(&self, origin: Origin, text: &str, lang: &str) -> Result<(String, String), String> {
+        let screen = pack::of(lang).screen;
+        let layer = self.layer.upgrade().ok_or_else(|| screen.unavailable.to_string())?;
         let text = text.trim();
         if text.is_empty() {
-            return Err(crate::tr!("Нечего делать на экране: команда пустая."));
+            return Err(screen.empty.into());
         }
-        let words = &pack::of(layer.lang(&origin.device)).work.background;
+        let words = &pack::of(lang).work.background;
         let title = title_of(text);
         let wait = layer.works.may_start_kind(TOUCH, &origin, false, now_ms()).is_err();
         let work = layer.works.create(NewWork {
@@ -195,8 +204,8 @@ impl TouchExecutor {
         self.report(Report::Ended { target: target.to_string(), state, line: None, title: None });
     }
 
-    async fn run(self: Arc<Self>, target: String, work: Work, lang: &'static str, text: String, run: Arc<Run>) {
-        let outcome = self.drive(&target, &work, lang, &text, &run).await;
+    async fn run(self: Arc<Self>, target: String, work: Work, text: String, run: Arc<Run>) {
+        let outcome = self.drive(&target, &work, &text, &run).await;
         if let Some(port) = port::port() {
             port.acting(None);
         }
@@ -212,54 +221,47 @@ impl TouchExecutor {
     }
 
     /// The work from its checks to its end; the planner's last words, or how it ended.
-    async fn drive(
-        &self,
-        target: &str,
-        work: &Work,
-        lang: &'static str,
-        text: &str,
-        run: &Run,
-    ) -> Result<String, Ended> {
-        let service =
-            self.service.upgrade().ok_or_else(|| Ended::Failed(crate::tr!("Управление экраном остановлено.")))?;
-        let dialog = self.dialog.upgrade().ok_or_else(|| Ended::Failed(crate::tr!("Мышление недоступно.")))?;
+    async fn drive(&self, target: &str, work: &Work, text: &str, run: &Run) -> Result<String, Ended> {
+        let screen = pack::of(run.lang).screen;
+        let service = self.service.upgrade().ok_or_else(|| Ended::Failed(screen.gone.into()))?;
+        let dialog = self.dialog.upgrade().ok_or_else(|| Ended::Failed(screen.no_thinking.into()))?;
         service.machine(false).await;
-        service.ready_to_act().map_err(Ended::Failed)?;
+        service.ready_to_act(run.lang).map_err(Ended::Failed)?;
         let mut rights = service.rights();
-        let model = dialog.touch_model().ok_or_else(|| Ended::Failed(crate::tr!("Модель Мышления не выбрана.")))?;
+        let model = dialog.touch_model().ok_or_else(|| Ended::Failed(screen.no_model.into()))?;
         if !model.pictures {
-            return Err(Ended::Failed(crate::tr!(
-                "Модель «{model}» не видит картинки, а без снимка экрана не понять, куда нажать. Выберите для «Умной» модель, которая их видит.",
-                model = model.title
-            )));
+            return Err(Ended::Failed(fill(screen.blind_model, &[("model", &model.title)])));
         }
         if model.cloud {
-            match rights.screen_online(false) {
+            match rights.screen_online(false, run.lang) {
                 Verdict::Go => {}
                 Verdict::Refuse(why) => return Err(Ended::Failed(why)),
                 Verdict::Ask => {
-                    let question = crate::tr!("Показывать экран модели «{model}» через интернет?", model = model.title);
+                    let question = fill(screen.ask_online, &[("model", &model.title)]);
                     match self.ask_always(target, run, &question).await {
                         Answer::Yes => {}
                         Answer::Always => {
                             rights.online = Right::Allow;
                             service.save_rights(&rights);
                         }
-                        Answer::No => return Err(Ended::Stopped(Some(crate::tr!("Хорошо, экран не показываю.")))),
+                        Answer::No => return Err(Ended::Stopped(Some(screen.not_shown.into()))),
                     }
                 }
             }
         }
-        self.line(run, crate::tr!("Запускаю Dexter-1"), Doing::Thinking);
-        let address = service.server().ensure(&run.cancel).await.map_err(|why| {
-            if run.cancel.is_cancelled() {
-                Ended::Stopped(None)
-            } else {
-                Ended::Failed(why)
-            }
+        self.line(run, screen.starting.into(), Doing::Thinking);
+        let address = service.server().ensure(&run.cancel).await.map_err(|down| match down {
+            _ if run.cancel.is_cancelled() => Ended::Stopped(None),
+            Down::Paused => Ended::Failed(screen.server_paused.into()),
+            Down::NotInstalled => Ended::Failed(screen.not_downloaded.into()),
+            Down::Failed(why) => Ended::Failed(fill(screen.server_failed, &[("why", &why)])),
+            Down::Slow(seconds) => Ended::Failed(fill(screen.server_slow, &[("seconds", &seconds.to_string())])),
+            Down::Stopped => Ended::Failed(screen.gone.into()),
         })?;
-        let session = Session::open(service.dir(), &address).await.map_err(Ended::Failed)?;
-        let outcome = self.steps(&session, &dialog, &service, target, work, lang, text, run, &mut rights).await;
+        let session = Session::open(service.dir(), &address)
+            .await
+            .map_err(|why| Ended::Failed(fill(screen.client_failed, &[("why", &why)])))?;
+        let outcome = self.steps(&session, &dialog, &service, target, work, text, run, &mut rights).await;
         session.finish().await;
         service.server().used();
         outcome
@@ -273,20 +275,23 @@ impl TouchExecutor {
         service: &TouchService,
         target: &str,
         work: &Work,
-        lang: &'static str,
         text: &str,
         run: &Run,
         rights: &mut TouchRights,
     ) -> Result<String, Ended> {
+        let screen = pack::of(run.lang).screen;
         let started = Instant::now();
         let limit = Duration::from_secs(u64::from(rights.minutes) * 60);
         let front = front::front().await;
         self.fold(run);
-        let first = session.begin(&run.cancel).await.map_err(Ended::Failed)?;
+        let first = session
+            .begin(&run.cancel)
+            .await
+            .map_err(|error| Ended::Failed(fill(screen.no_answer, &[("error", &error)])))?;
         if first.failed {
-            return Err(Ended::Failed(crate::tr!("Dexter не начал сессию: {why}", why = first_line(&first.text))));
+            return Err(Ended::Failed(fill(screen.no_session, &[("why", &first_line(&first.text))])));
         }
-        let system = prompt::system(lang, &session.instructions);
+        let system = prompt::system(run.lang, &session.instructions);
         let tools = tools(session);
         let key = format!("work:{TOUCH_EXECUTOR}:{target}");
         let mut messages = vec![LlmMessage::User(prompt::request(text, front.as_ref()))];
@@ -297,18 +302,15 @@ impl TouchExecutor {
                 return Err(Ended::Stopped(None));
             }
             if started.elapsed() > limit {
-                return Err(Ended::Failed(crate::tr!(
-                    "Команда не уложилась в {minutes} мин: таков предел в листе «Что можно на экране».",
-                    minutes = rights.minutes
-                )));
+                return Err(Ended::Failed(fill(screen.out_of_time, &[("minutes", &rights.minutes.to_string())])));
             }
             for added in std::mem::take(&mut *locked(&run.added)) {
                 messages.push(LlmMessage::User(format!("The person adds, while you work: {added}")));
             }
-            self.line(run, crate::tr!("Думаю над шагом"), Doing::Thinking);
+            self.line(run, screen.thinking.into(), Doing::Thinking);
             let turn = tokio::select! {
                 turn = dialog.touch_round(&key, system.clone(), messages.clone(), tools.clone(), run.cancel.clone()) => {
-                    turn.map_err(|error| Ended::Failed(crate::tr!("Мышление не ответило: {error}", error = error)))?
+                    turn.map_err(|error| Ended::Failed(fill(screen.thinking_failed, &[("error", &error.to_string())])))?
                 }
                 _ = run.cancel.cancelled() => return Err(Ended::Stopped(None)),
             };
@@ -320,7 +322,7 @@ impl TouchExecutor {
             messages.push(LlmMessage::Assistant(turn));
             if calls.is_empty() {
                 return Ok(if words.is_empty() {
-                    pack::of(lang).work.background.done_plain.to_string()
+                    pack::of(run.lang).work.background.done_plain.to_string()
                 } else {
                     words
                 });
@@ -343,10 +345,7 @@ impl TouchExecutor {
             }
             run.steps.store(round, Ordering::Relaxed);
         }
-        Err(Ended::Failed(crate::tr!(
-            "Команда дошла до предела в {steps} шагов из листа «Что можно на экране».",
-            steps = rights.steps
-        )))
+        Err(Ended::Failed(fill(screen.out_of_steps, &[("steps", &rights.steps.to_string())])))
     }
 
     /// One of the planner's calls.
@@ -437,7 +436,7 @@ impl TouchExecutor {
                     Verdict::Go | Verdict::Ask => {
                         let asked = text_of(input, "ask");
                         let question = if asked.is_empty() {
-                            crate::tr!("Сделать на экране: {line}?", line = line)
+                            fill(pack::of(run.lang).screen.ask_step, &[("line", &line)])
                         } else {
                             asked
                         };
@@ -455,7 +454,8 @@ impl TouchExecutor {
                 }
             }
         }
-        self.line(run, if line.is_empty() { crate::tr!("Смотрю на экран") } else { line.clone() }, Doing::Trying);
+        let looking = pack::of(run.lang).screen.looking;
+        self.line(run, if line.is_empty() { looking.into() } else { line.clone() }, Doing::Trying);
         self.fold(run);
         let began = Instant::now();
         let frame = tokio::select! {
@@ -464,11 +464,11 @@ impl TouchExecutor {
         };
         let frame = match frame {
             Ok(frame) => frame,
-            Err(why) => return Ok(Step::error(call, format!("error: {why}"))),
+            Err(why) => return Ok(Step::error(call, format!("error: Dexter did not answer: {why}"))),
         };
         self.course(work, &line, app.as_ref(), effect, count, frame.failed, began.elapsed());
         if frame.took_control() {
-            return Err(Ended::Stopped(Some(crate::tr!("Вы взяли мышь: управление экраном остановлено."))));
+            return Err(Ended::Stopped(Some(pack::of(run.lang).screen.mouse_taken.into())));
         }
         let result = ToolResult { id: call.id.clone(), content: frame.text.clone(), is_error: frame.failed };
         Ok(Step { result, frame: Some(frame), finished: None })
@@ -491,9 +491,10 @@ impl TouchExecutor {
             Verdict::Go => Ok(None),
             Verdict::Refuse(why) => Ok(Some(Step::refused(call, &why))),
             Verdict::Ask => {
+                let screen = pack::of(run.lang).screen;
                 let question = match app {
-                    Some(app) => crate::tr!("Нажимать и печатать в «{app}»?", app = app.name.clone()),
-                    None => crate::tr!("Нажимать и печатать в этом окне?"),
+                    Some(app) => fill(screen.ask_act_in, &[("app", &app.name)]),
+                    None => screen.ask_act_here.into(),
                 };
                 match self.ask_always(target, run, &question).await {
                     Answer::Yes => {
@@ -541,7 +542,7 @@ impl TouchExecutor {
             Verdict::Go => {}
             Verdict::Refuse(why) => return Ok(Step::refused(call, &why)),
             Verdict::Ask => {
-                let question = crate::tr!("Открыть «{app}»?", app = app.name);
+                let question = fill(pack::of(run.lang).screen.ask_open, &[("app", &app.name)]);
                 match self.ask(target, run, &question, Expects::YesNo, false).await {
                     Some(Reply::Yes) => {
                         allowed.opened.insert(app.bundle.clone());
@@ -552,7 +553,7 @@ impl TouchExecutor {
             }
         }
         let _ = service;
-        self.line(run, crate::tr!("Открываю «{app}»", app = app.name), Doing::Trying);
+        self.line(run, fill(pack::of(run.lang).screen.opening, &[("app", &app.name)]), Doing::Trying);
         if let Err(why) = front::open(&app).await {
             return Ok(Step::error(call, format!("error: {why}")));
         }
@@ -580,10 +581,11 @@ impl TouchExecutor {
         if let Some(refused) = self.may_act_in(call, service, target, run, rights, allowed, app.as_ref()).await? {
             return Ok(refused);
         }
-        self.line(run, crate::tr!("Печатаю"), Doing::Writing);
+        let typing = pack::of(run.lang).screen.typing;
+        self.line(run, typing.into(), Doing::Writing);
         let began = Instant::now();
         let typed = super::port::type_text(&text).await;
-        self.course(work, &crate::tr!("Печатаю"), app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
+        self.course(work, typing, app.as_ref(), Effect::None, 0, typed.is_err(), began.elapsed());
         match typed {
             Ok(()) => Ok(Step::ok(call, "typed".into())),
             Err(why) => Ok(Step::error(call, format!("error: {why}"))),
@@ -592,7 +594,8 @@ impl TouchExecutor {
 
     /// A yes-no-always question; anything but yes or always is no.
     async fn ask_always(&self, target: &str, run: &Run, question: &str) -> Answer {
-        let options = vec![crate::tr!("Да"), crate::tr!("Нет"), crate::tr!("Всегда")];
+        let screen = pack::of(run.lang).screen;
+        let options = vec![screen.yes.to_string(), screen.no.to_string(), screen.always.to_string()];
         match self.ask(target, run, question, Expects::Choice { options }, false).await {
             Some(Reply::Yes | Reply::Choice(0)) => Answer::Yes,
             Some(Reply::Choice(2)) => Answer::Always,
@@ -614,7 +617,7 @@ impl TouchExecutor {
         let (answer, answered) = tokio::sync::oneshot::channel();
         locked(&self.waiting).insert(target.to_string(), Waiting { expects: expects.clone(), dangerous, answer });
         *locked(&run.doing) = Doing::Phrase;
-        layer.ask_on(TOUCH_EXECUTOR, target, &crate::tr!("Управление экраном"), text, Some(expects), dangerous);
+        layer.ask_on(TOUCH_EXECUTOR, target, pack::of(run.lang).screen.title, text, Some(expects), dangerous);
         let wait = if dangerous { DANGEROUS_WAIT } else { ASK_WAIT };
         let reply = tokio::select! {
             reply = tokio::time::timeout(wait, answered) => reply.ok().and_then(Result::ok),
@@ -783,7 +786,9 @@ impl Executor for TouchExecutor {
     fn start(&self, work: &Work) -> Result<Started, String> {
         let text = locked(&self.staged).remove(&work.id).unwrap_or_else(|| work.brief.clone());
         let target = format!("touch{}", work.id);
+        let lang = self.layer.upgrade().map_or(crate::locale::SOURCE, |layer| layer.lang_of_work(work));
         let run = Arc::new(Run {
+            lang,
             cancel: CancellationToken::new(),
             line: Mutex::new(None),
             doing: Mutex::new(Doing::Thinking),
@@ -794,8 +799,7 @@ impl Executor for TouchExecutor {
             return Err("no runtime for a screen work".into());
         };
         locked(&self.runs).insert(target.clone(), run.clone());
-        let lang = self.layer.upgrade().map(|layer| layer.lang_of_work(work)).unwrap_or("ru");
-        handle.spawn(me.run(target.clone(), work.clone(), lang, text, run));
+        handle.spawn(me.run(target.clone(), work.clone(), text, run));
         Ok(Started { target, title: work.title.clone(), note: None })
     }
 
@@ -812,9 +816,16 @@ impl Executor for TouchExecutor {
         None
     }
 
-    fn open<'a>(&'a self, _target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
+    /// A screen work does not open again: what it did is done, a new command is a new work.
+    fn open<'a>(&'a self, target: &'a str, _copy: bool) -> BoxFuture<'a, Result<Started, Closed>> {
         async move {
-            Err(Closed::Failed(crate::tr!("Это сделано на экране: скажите новую команду.")))
+            let lang = self.layer.upgrade().map_or(crate::locale::SOURCE, |layer| {
+                layer
+                    .works
+                    .of_target(TOUCH_EXECUTOR, target)
+                    .map_or(crate::locale::SOURCE, |work| layer.lang_of_work(&work))
+            });
+            Err(Closed::Failed(pack::of(lang).screen.done_before.into()))
         }
         .boxed()
     }
@@ -832,7 +843,7 @@ impl Executor for TouchExecutor {
             let line = locked(&run.line).clone()?;
             let steps = run.steps.load(Ordering::Relaxed);
             return Some(if steps > 0 {
-                crate::tr!("{line}, шаг {step}", line = line, step = steps + 1)
+                fill(pack::of(run.lang).screen.step, &[("line", &line), ("step", &(steps + 1).to_string())])
             } else {
                 line
             });
