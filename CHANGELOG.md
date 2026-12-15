@@ -3,6 +3,12 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.35.1 — 16.12.2026
+
+- **Screen control speaks every language of DuoWave.** «На компьютере …» and its answers come in all 14 languages.
+- **The Mac app is signed with a Developer ID and notarized.** It opens without macOS's warning, and its
+  permissions (microphone, Accessibility, screen recording) stay across updates instead of being asked again.
+
 ## 0.35.0 — 16.12.2026
 
 - **Screen control on a Mac** (experimental, off by default). DuoWave presses and types on the Mac's screen by your

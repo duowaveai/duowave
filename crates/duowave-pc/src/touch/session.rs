@@ -91,7 +91,8 @@ pub struct Session {
 }
 
 impl Session {
-    /// Starts the MCP for the server at `server` and reads its `act`.
+    /// Starts the MCP for the server at `server` and reads its `act`. Why not: its own words, said by the work
+    /// (`ScreenWords::client_failed`).
     pub async fn open(dir: &Path, server: &str) -> Result<Session, String> {
         let python = install::python_of(&install::mcp_env(dir));
         let mut env = BTreeMap::new();
@@ -112,27 +113,26 @@ impl Session {
             elicit: None,
         };
         let log = Arc::new(|line: String| tracing::debug!(target: "touch", "dexter mcp: {line}"));
-        let failed = |why: &dyn std::fmt::Display| crate::tr!("Клиент экрана Dexter не запустился: {why}", why = why);
         let (connection, _events) = tokio::time::timeout(OPEN_WITHIN, open_connection(&spec, log))
             .await
-            .map_err(|_| failed(&"timeout"))?
-            .map_err(|error| failed(&error))?;
+            .map_err(|_| "timeout".to_string())?
+            .map_err(|error| error.to_string())?;
         let listed = match connection.tools().await {
             Ok(listed) => listed,
             Err(error) => {
                 connection.close().await;
-                return Err(failed(&error));
+                return Err(error.to_string());
             }
         };
         let Some(act) = listed.iter().find(|tool| tool.name == "act") else {
             connection.close().await;
-            return Err(failed(&"no act tool"));
+            return Err("no act tool".into());
         };
         let parameters = match planner_schema(&act.input_schema) {
             Ok(parameters) => parameters,
             Err(why) => {
                 connection.close().await;
-                return Err(failed(&why));
+                return Err(why);
             }
         };
         let description = format!(
@@ -144,13 +144,13 @@ impl Session {
         Ok(Session { connection, instructions, act: LlmTool { name: "act".into(), description, parameters } })
     }
 
-    /// One `act` with the planner's arguments: DuoWave's own fields taken out.
+    /// One `act` with the planner's arguments: DuoWave's own fields taken out. Why not: the error's own words.
     pub async fn act(&self, input: &Map<String, Value>, cancel: &CancellationToken) -> Result<Frame, String> {
         let result = self
             .connection
             .call("act", forwarded(input), cancel, ACT_WITHIN)
             .await
-            .map_err(|error| crate::tr!("Dexter не ответил: {error}", error = error))?;
+            .map_err(|error| error.to_string())?;
         Ok(frame_of(&result))
     }
 

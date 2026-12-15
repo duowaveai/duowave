@@ -27,6 +27,16 @@
 # the owner's ~/.tauri/duowave-updates.key) and TAURI_SIGNING_PRIVATE_KEY_PASSWORD — and the environment admits tags v*
 # only (Settings → Environments → release). Without the key the files go out unsigned, and nothing installs them.
 #
+# The Macs' Developer ID keeps the same rule. The desktop job's Mac apps come out ad-hoc signed, and mac-sign, in
+# «release» too, signs them with the owner's certificate and has Apple notarize them (scripts/release/mac-sign.sh:
+# Apple's own tools and nothing else). Only then does sign sign their update files. A signature that names the team
+# instead of the build's hash is what lets macOS keep the app's permissions (microphone, Accessibility, screen and
+# sound recording, the Keychain's «Always allow») from one version to the next. The environment's secrets are
+# APPLE_CERTIFICATE (the .p12 of «Developer ID Application», in base64), APPLE_CERTIFICATE_PASSWORD, and an App
+# Store Connect API key for notarization: APPLE_API_KEY (its id), APPLE_API_ISSUER and APPLE_API_PRIVATE_KEY (the .p8's
+# contents). Without APPLE_CERTIFICATE the Macs' files go out as built (ad-hoc), and with it but without the API key
+# the run stops: signed but not notarized, Gatekeeper refuses the app.
+#
 # The run's token reads by default; only publish writes (the draft) and the image jobs push (the registry). Actions are
 # pinned to their commits, pnpm and the Tauri CLI to exact versions, and no checkout leaves the token in .git/config.
 #
@@ -381,7 +391,8 @@ jobs:
         shell: bash
         run: $(command -v python3 || command -v python) scripts/release/fetch-uv.py ${{ matrix.target || '' }}
       # Without the key and without update archives (createUpdaterArtifacts stays off): the next step makes the update
-      # files from the bundles, and sign signs them.
+      # files from the bundles, and sign signs them. On a Mac the app comes out signed ad-hoc (signingIdentity "-") and
+      # no Apple key is here: mac-sign signs it with the Developer ID after this job.
       - name: Build
         shell: bash
         working-directory: desktop/src-tauri
@@ -434,9 +445,75 @@ jobs:
             ${{ env.BUNDLE }}/appimage/*.AppImage
           if-no-files-found: error
 
+  mac-sign:
+    # Each Mac's app signed with the owner's Developer ID and notarized, in «release» like the update key: its update
+    # archive and its disk image, both replaced in their artifacts under the same names, so sign and publish take the
+    # signed ones. Without APPLE_CERTIFICATE the steps are skipped and the files stay as built.
+    needs: desktop
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [macos-aarch64, macos-15-intel]
+    runs-on: macos-15-intel
+    timeout-minutes: 120
+    environment: release
+    env:
+      MAC_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: env.MAC_SIGNING == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.MAC_SIGNING == 'true'
+        with:
+          name: unsigned-app-${{ matrix.name }}
+          path: mac/updater
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: env.MAC_SIGNING == 'true'
+        with:
+          name: desktop-${{ matrix.name }}
+          path: mac/desktop
+      - name: Developer ID and notarization
+        if: env.MAC_SIGNING == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_PRIVATE_KEY: ${{ secrets.APPLE_API_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          one() {
+            local found
+            found=$(find mac -type f -path "$1" -name "$2")
+            [ "$(printf '%s\n' "$found" | grep -c .)" = 1 ] || { echo "::error::$2: expected one file, found: ${found:-none}" >&2; exit 1; }
+            printf '%s\n' "$found"
+          }
+          archive=$(one 'mac/updater/*' 'duowave-app-darwin-*.app.tar.gz')
+          image=$(one 'mac/desktop/*' '*.dmg')
+          scripts/release/mac-sign.sh "$archive" "$image"
+          ls -l mac/updater mac/desktop
+      # The artifacts again under their own names: «unsigned» there means without the updater's signature still.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.MAC_SIGNING == 'true'
+        with:
+          name: unsigned-app-${{ matrix.name }}
+          path: mac/updater/
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.MAC_SIGNING == 'true'
+        with:
+          name: desktop-${{ matrix.name }}
+          path: mac/desktop/
+          if-no-files-found: error
+          overwrite: true
+
   sign:
     # The gateway's archives and the app's update files signed: the same small job as station-sign, in «release».
-    needs: [gateway-binaries, desktop]
+    # After mac-sign, so a Mac's update file is signed in its final form.
+    needs: [gateway-binaries, desktop, mac-sign]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
@@ -578,7 +655,8 @@ jobs:
           else
             echo "no signatures (no TAURI_SIGNING_PRIVATE_KEY): no feed in this release"
           fi
-      # A draft: unsigned installers make the systems warn (desktop/README.md, «Подпись»); the owner looks first.
+      # A draft: unsigned installers make the systems warn (desktop/README.md, «Подпись»: Windows and Linux always, a
+      # Mac without APPLE_CERTIFICATE); the owner looks first.
       - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: true
