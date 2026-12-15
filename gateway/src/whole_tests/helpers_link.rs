@@ -761,6 +761,41 @@ fn the_two_ways_number_their_streams_apart() {
     assert!(!up_path("/health", &Method::POST), "the health is only read");
 }
 
+/// The phone app's tab «Пульт» (docs/plans/self-host-phone-spec.md, 10.4): the panel's page, its files, the plugins'
+/// parts, the media and the windows are read over the line — read only, and nothing that only starts like them.
+#[test]
+fn the_phone_reads_the_whole_panel_over_its_line() {
+    for method in [Method::GET, Method::HEAD] {
+        for path in [
+            "/panel",
+            "/panel/assets/a.js",
+            "/panel/sdk/preact.js",
+            "/panel-plugins/p-0123456789ab/1.0.0/panel.js",
+            "/panel-preview/t0k3n/window.html",
+            "/media/v/k3y?size=256",
+            "/media/packages/p-0123456789ab/avatar.png",
+            "/mcp-view/v-1",
+            "/app-window/p-0123456789ab/1.0.0",
+        ] {
+            assert!(up_path(path, &method), "{method} {path}");
+        }
+    }
+    for (method, path) in [
+        (Method::POST, "/panel/a.js"),
+        (Method::PUT, "/media/v/k3y"),
+        (Method::DELETE, "/app-window/p-0123456789ab/1.0.0"),
+        (Method::GET, "/panelx"),
+        (Method::GET, "/panel/"),
+        (Method::GET, "/panel/../debug/sessions"),
+        (Method::GET, "/media/v/%2e%2e/x"),
+        (Method::GET, "/media"),
+        (Method::GET, "/mcp/plugins"),
+        (Method::GET, "/app-windows/x"),
+    ] {
+        assert!(!up_path(path, &method), "{method} {path}");
+    }
+}
+
 // ── The verifiers, over an in-memory TLS pair ──
 
 // ── The bridge ──

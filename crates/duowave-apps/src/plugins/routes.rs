@@ -436,14 +436,14 @@ async fn panel_file(
 /// An app's HTML window (docs/plans/widgets-apps.md, stage 6): its `window.html` with the storage and the helper in
 /// it, under a content policy of no network (plugins/app_window.rs). The panel's frame sends no key: the page is the
 /// app's public code like `panel.js`, and its data comes only through the app's calls, which ask who calls. Outside the
-/// home only while the panel is open there (`PANEL_REMOTE`), as an outside server's view.
+/// home only for whoever the panel answers there (`Caller::outside_door`): a paired phone over its line, the browser
+/// through the relay while «Внешний пульт» is on, or anyone while `PANEL_REMOTE` is — as an outside server's view.
 async fn app_window_page(
     Uses(plugins): Uses<Arc<PluginHost>>,
     caller: Caller,
     Path((id, version)): Path<(String, String)>,
 ) -> Response {
-    let outside = caller.zone_at_least(Zone::Home).is_err() && !caller.gate().panel_remote();
-    let served = if outside { None } else { plugins.window_page(&id, &version) }
+    let served = if caller.outside_door().is_err() { None } else { plugins.window_page(&id, &version) }
         .map(|html| super::app_window::served(&html, &id, &version));
     let Some((page, policy)) = served else {
         let mut gone = (axum::http::StatusCode::NOT_FOUND, crate::tr!("Окошко уже закрыто.")).into_response();

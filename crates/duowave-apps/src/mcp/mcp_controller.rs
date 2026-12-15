@@ -230,10 +230,10 @@ fn viewer(caller: &Caller) -> Result<&Principal, ApiError> {
 
 /// `GET /mcp-view/{id}`: a window's page for the panel's frame, its content policy in the header. The frame cannot
 /// send the panel's key, so the view's random id is all it shows: the page is the server's own, its data comes to
-/// the frame through the panel. From outside the home only while the panel is open there (PANEL_REMOTE).
+/// the frame through the panel. From outside the home only for whoever the panel answers there (`Caller::outside_door`:
+/// a paired phone over its line, the relay while «Внешний пульт» is on, anyone while PANEL_REMOTE is).
 pub async fn view_page(Uses(mcp): Uses<Arc<McpService>>, caller: Caller, Path(id): Path<String>) -> Response {
-    let outside = caller.zone_at_least(Zone::Home).is_err() && !caller.gate().panel_remote();
-    let served = if outside { None } else { mcp.view_page(&id) };
+    let served = if caller.outside_door().is_err() { None } else { mcp.view_page(&id) };
     let Some((page, policy)) = served else {
         let mut gone = (StatusCode::NOT_FOUND, crate::tr!("Окошко уже закрыто.")).into_response();
         gone.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/plain; charset=utf-8"));
