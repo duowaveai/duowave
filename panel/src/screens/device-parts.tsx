@@ -38,6 +38,7 @@ export function deviceName(device: HomeDevice, mine: boolean): string {
 /** «хаб», «Турбо», or «слышит» of a speaker; the list shows them only with a second device in the home. */
 export function roleChip(device: HomeDevice): string | null {
     const t = tr.setHome;
+    if (device.relay) return t.chipRelay;
     if (device.roles.includes('centre')) return t.chipHub;
     if (device.roles.includes('turbo')) return t.chipTurbo;
     return device.kind === 'station' ? t.chipHears : null;

@@ -350,7 +350,7 @@ async fn upgrade(
         tracing::warn!(target: "uniproxy", "rejected the station socket from {address}: a browser's page ({origin})");
         return refused(StatusCode::FORBIDDEN);
     }
-    if !in_networks(&address, &config.debug_api_allow) {
+    if !in_networks(&address, &caller.home_networks()) {
         tracing::warn!(target: "uniproxy", "rejected the station socket from {address}: not the home network");
         return refused(StatusCode::FORBIDDEN);
     }
@@ -365,6 +365,15 @@ async fn upgrade(
         }
     };
     let device = device_tag_of(&caller.headers, config.recorder.redact);
+    // A device the hub moved away from (docs/plans/self-host.md, 2.3) answers a station as the usual Alice only when its
+    // voice went to Yandex before the move: one in «Ваш ИИ» stays away from Yandex, silent.
+    if sessions.refused_after_move(&device) {
+        tracing::warn!(
+            target: "uniproxy",
+            "rejected station {device} from {address}: the hub moved away, and this station's voice does not go to Yandex"
+        );
+        return refused(StatusCode::FORBIDDEN);
+    }
     // The station of this centre's own ear, its socket opened on by that ear with this centre's pair key: invited, as
     // a station the admin connected from the panel is (src/home/ear.rs, EAR_KEY_HEADER).
     if from_own_ear(&caller, pair_key.as_deref()) {

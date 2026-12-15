@@ -213,6 +213,19 @@ mod tests {
         assert_eq!(client_address(&visitor, peer("10.0.0.2")), "10.0.0.2", "only loopback is trusted to forward");
     }
 
+    /// `tailscale serve` on the server (docs/plans/self-host.md, stage 1): it hands the request on from 127.0.0.1
+    /// with the device's Tailscale address. That device is at home while «Сети дома» hold the Tailscale range, else
+    /// outside; never «this computer».
+    #[test]
+    fn tailscale_serve_brings_a_device_home_only_through_home_networks() {
+        let device = headers(&[("x-forwarded-for", "100.101.102.103"), ("x-forwarded-proto", "https")]);
+        let private = vec!["private".to_string()];
+        assert_eq!(zone_of(&device, peer("127.0.0.1"), &private), Zone::Remote, "100.64.0.0/10 is not private");
+        let tailscale = vec!["private".to_string(), "100.64.0.0/10".to_string()];
+        assert_eq!(zone_of(&device, peer("127.0.0.1"), &tailscale), Zone::Home);
+        assert_eq!(zone_of(&HeaderMap::new(), peer("100.101.102.103"), &tailscale), Zone::Home, "straight, no serve");
+    }
+
     #[test]
     fn a_proxied_request_is_judged_by_the_client_it_came_for() {
         let home = vec!["private".to_string()];

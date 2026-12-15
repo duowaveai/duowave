@@ -97,6 +97,10 @@ pub fn read_messages(
             if home.computer.is_some() {
                 return;
             }
+            // A move of the hub holds the home: the Турбо keeps the messages for whoever is the hub after it.
+            if inbox.db().held() {
+                continue;
+            }
             let Some(remote) = home.helpers.pick_remote(Ability::Messages) else { continue };
             let after = last.get(remote.id()).copied().unwrap_or(0);
             let read = read_from(&remote, after).await;

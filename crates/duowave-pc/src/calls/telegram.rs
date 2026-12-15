@@ -80,6 +80,9 @@ pub struct TelegramMessenger {
     listeners: Mutex<Vec<Listener>>,
     strangers: Mutex<VecDeque<Stranger>>,
     next_stranger: AtomicU64,
+    /// The home's database, whose hold the polling waits out (a move of the hub, docs/plans/self-host.md, 2.3): what
+    /// people write meanwhile stays with Telegram for whoever is the hub after it.
+    held_by: std::sync::OnceLock<Arc<crate::storage::Db>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -121,6 +124,7 @@ impl TelegramMessenger {
             listeners: Mutex::default(),
             strangers: Mutex::default(),
             next_stranger: AtomicU64::new(1),
+            held_by: std::sync::OnceLock::new(),
         })
     }
 
@@ -304,8 +308,20 @@ impl TelegramMessenger {
         Ok(())
     }
 
+    /// The polling waits while the home is held (`Db::held`).
+    pub fn hold_by(&self, db: Arc<crate::storage::Db>) {
+        let _ = self.held_by.set(db);
+    }
+
     async fn poll(self: Arc<Self>, stop: CancellationToken) {
         while self.running.load(Ordering::SeqCst) {
+            if self.held_by.get().is_some_and(|db| db.held()) {
+                tokio::select! {
+                    _ = stop.cancelled() => return,
+                    _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                }
+                continue;
+            }
             let updates = tokio::select! {
                 _ = stop.cancelled() => return,
                 updates = self.updates() => updates,

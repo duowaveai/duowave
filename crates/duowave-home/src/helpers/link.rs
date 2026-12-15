@@ -5,7 +5,8 @@
 //! - **The first meeting** (`pair`): the helper shows a one-time connection key («Подключить шлюз»); the gateway dials
 //!   with any certificate, records it, and both sides prove they know the key with an HMAC over both nonces and the
 //!   certificate's fingerprint (or, behind the owner's proxy with a real domain, the name it was checked for). A
-//!   relay with its own certificate binds another fingerprint and fails; 128 random bits are not guessed. The gateway
+//!   man in the middle with its own certificate binds another fingerprint and fails; 128 random bits are not guessed
+//!   (the DuoWave relay of stage 3 is no such thing: it is a helper of its own, paired as any). The gateway
 //!   also proves its home with a key derived from the home key: only a gateway of the helper's own home gets messages,
 //!   apps and history by default. Then the helper gives this home a link key of its own (`dwl1_…`), and the gateway
 //!   pins the certificate (`helper_pins`).
@@ -23,6 +24,9 @@
 //!   Turbo. `up` with an id above `UP_BIT` (the gateway's stay below it), its body in the same binary pieces, answered
 //!   with `up-res` and pieces, `up-error` after a broken body, `up-cancel` from the helper. Only a gateway whose upgrade
 //!   said `UP_HEADER` is asked; one from before `up` passes the new kinds and ids by as unknown.
+//! - **Pipes** (docs/plans/self-host-stage3.md, 2.2; pipes.rs): a relay (`Ability::Panel`) carries clients of the
+//!   home's outside name to the hub inside the link — `pipe`, pieces whose id has both top bits, `pipe-more`,
+//!   `pipe-reset` —, only to a hub whose upgrade said `PIPE_HEADER` and while it says `pipes` on.
 
 use std::collections::HashMap;
 use std::io;
@@ -62,6 +66,7 @@ use tokio_util::sync::CancellationToken;
 use tower::ServiceExt;
 
 use super::contract::{HelperIdentity, HelperStatus};
+use super::pipes::{pipe_piece, PipeDoor, Pipes, PipesEnd, PIPES_VERSION, PIPE_HEADER};
 use super::remote::Me;
 use crate::core::identity::home::clean_name;
 use crate::helpers::Helpers;
@@ -83,6 +88,15 @@ pub const VERSION_HEADER: &str = "x-duowave-link-version";
 pub const GATEWAY_HEADER: &str = "x-duowave-gateway";
 pub const GATEWAY_NAME_HEADER: &str = "x-duowave-gateway-name";
 pub const HOME_HEADER: &str = "x-duowave-home";
+/// The home's epoch the hub dials with (docs/plans/self-host.md, 2.3): absent — 0, a hub that never moved.
+pub const HUB_EPOCH_HEADER: &str = "x-duowave-hub-epoch";
+/// A device that dials its hub (docs/plans/self-host-stage3.md, 2.7): `helper` — the dialer is the link's helper side,
+/// the hub its gateway side. The dialer proves; the hub checks and gives the link key.
+pub const DIAL_HEADER: &str = "x-duowave-link-dial";
+/// What a dialing device is, at its pairing: `mac`, `phone` or `other`.
+pub const DEVICE_HEADER: &str = "x-duowave-link-device";
+/// Our apps' ALPN through the home's relay: the TLS ends at the hub, with its outside key (`outside:tls`).
+pub const APP_ALPN: &[u8] = b"duowave/1";
 /// Close codes: done, the helper stops, refused (no reason given), a protocol error or a limit, silence, no place for
 /// one more link now (tried again later).
 pub const DONE: u16 = 1000;
@@ -561,6 +575,19 @@ impl ServerCertVerifier for Pinned {
 
 /// A client configuration of its own: no resumption (a resumed session would skip the verifier), HTTP/1.1.
 pub fn client_config(verifier: Option<Arc<dyn ServerCertVerifier>>, tls12: bool) -> Option<Arc<ClientConfig>> {
+    client_config_with(verifier, tls12, b"http/1.1")
+}
+
+/// A device's call to its hub through the relay (2.7): TLS 1.3 only, the hub's outside key pinned, ALPN `duowave/1`.
+pub fn app_client_config(pinned: Arc<Pinned>) -> Option<Arc<ClientConfig>> {
+    client_config_with(Some(pinned), false, APP_ALPN)
+}
+
+fn client_config_with(
+    verifier: Option<Arc<dyn ServerCertVerifier>>,
+    tls12: bool,
+    alpn: &[u8],
+) -> Option<Arc<ClientConfig>> {
     let versions: &[&rustls::SupportedProtocolVersion] =
         if tls12 { &[&rustls::version::TLS13, &rustls::version::TLS12] } else { &[&rustls::version::TLS13] };
     let builder = ClientConfig::builder_with_provider(provider()).with_protocol_versions(versions).ok()?;
@@ -569,7 +596,7 @@ pub fn client_config(verifier: Option<Arc<dyn ServerCertVerifier>>, tls12: bool)
         None => builder.with_root_certificates(roots()).with_no_client_auth(),
     };
     config.resumption = Resumption::disabled();
-    config.alpn_protocols = vec![b"http/1.1".to_vec()];
+    config.alpn_protocols = vec![alpn.to_vec()];
     Some(Arc::new(config))
 }
 
@@ -663,7 +690,7 @@ fn forget_dial(target: &Target) {
 
 /// Dials `wss://host:port/home/v1/link` over TLS it makes itself: the upgrade — and whatever it carries — is written
 /// only once the handshake finished with the verifier's consent.
-async fn dial(
+pub async fn dial(
     target: &Target,
     config: Arc<ClientConfig>,
     headers: Vec<(&'static str, String)>,
@@ -819,6 +846,9 @@ pub fn read_text(text: &str) -> Option<(String, Value)> {
 
 /// The headers a request carries over the link: what the answer depends on, never `authorization`.
 pub const CARRIED: [&str; 3] = ["content-type", "accept", "accept-language"];
+/// The clients' protocol's header (duowave-apps, `client::CLIENT_HEADER`: `ios/1.0; parts=…`), which a device that
+/// dials in sends with its own requests (`up`): the phone app says which parts of the cards it draws.
+const UP_CLIENT: &str = "x-duowave-client";
 
 /// The headers an answer carries back: all but the hop-by-hop ones and cookies.
 pub fn carried_back(name: &str) -> bool {
@@ -926,9 +956,9 @@ impl Way {
     }
 
     /// The headers a request carries: what its answer depends on — the helper's own a range too (a recording played
-    /// from the middle) —, never `authorization`.
+    /// from the middle), and which parts of the cards it draws (`UP_CLIENT`) —, never `authorization`.
     fn carried(self, name: &str) -> bool {
-        CARRIED.contains(&name) || (self == Way::Up && name == "range")
+        CARRIED.contains(&name) || (self == Way::Up && matches!(name, "range" | UP_CLIENT))
     }
 }
 
@@ -1053,6 +1083,10 @@ impl From<DialError> for PairError {
     }
 }
 
+/// What a pairing checks before it spends the key (`Helpers::pair_check`): the helper as it named itself, the pin this
+/// gateway would keep, its status.
+pub type PairCheck = dyn Fn(&HelperIdentity, &HelperPin, &Value) -> Result<(), ApiError> + Sync;
+
 /// The next JSON frame of a pairing; a close 4401 is the helper's refusal.
 async fn next_json<S: AsyncRead + AsyncWrite + Unpin>(
     socket: &mut WebSocketStream<S>,
@@ -1090,7 +1124,7 @@ pub async fn pair(
     home_key: &str,
     timing: &LinkTiming,
     probe: bool,
-    check: &(dyn Fn(&HelperIdentity, &HelperPin) -> Result<(), ApiError> + Sync),
+    check: &PairCheck,
 ) -> Result<Paired, PairError> {
     let target = Target::of(url).ok_or(PairError::BadAddress)?;
     let meeting = FirstMeeting::new();
@@ -1122,7 +1156,7 @@ pub async fn pair_over<S: AsyncRead + AsyncWrite + Unpin>(
     binding: &Binding,
     timing: &LinkTiming,
     probe: bool,
-    check: &(dyn Fn(&HelperIdentity, &HelperPin) -> Result<(), ApiError> + Sync),
+    check: &PairCheck,
 ) -> Result<Paired, PairError> {
     let exchanged = tokio::time::timeout(timing.handshake, exchange(socket, key, me, home_key, binding, probe, check))
         .await
@@ -1141,7 +1175,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     home_key: &str,
     binding: &Binding,
     probe: bool,
-    check: &(dyn Fn(&HelperIdentity, &HelperPin) -> Result<(), ApiError> + Sync),
+    check: &PairCheck,
 ) -> Result<Paired, PairError> {
     let send = |value: Value| Message::Text(value.to_string().into());
     let nonce_g = random_32();
@@ -1173,7 +1207,7 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     let helper = HelperIdentity::read(paired.get("helper"));
     let status = paired.get("status").cloned().unwrap_or(Value::Null);
     let pin = binding.pin();
-    check(&helper, &pin).map_err(PairError::Checked)?;
+    check(&helper, &pin, &status).map_err(PairError::Checked)?;
     if probe {
         return Ok(Paired { helper, key: None, pin, status });
     }
@@ -1190,6 +1224,137 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     match next_json(socket).await? {
         (kind, _) if kind == "confirmed" => Ok(Paired { helper, key: Some(link_key), pin, status }),
         _ => Err(PairError::Mismatch),
+    }
+}
+
+// ── A device's call to its hub (docs/plans/self-host-stage3.md, 2.7) ──
+
+/// The hub as a device reaches it from outside: its outside name (`https://<name>`, or `https://host:port` in tests)
+/// and the SHA-256 of its outside key (`outside:tls`), as the hub's QR gave them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubDoor {
+    pub url: String,
+    pub pin: [u8; 32],
+}
+
+/// Why a device's call gave no link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallError {
+    /// The hub refused the key (401, or 4401 after the proof): for good, until the device pairs again.
+    Refused,
+    /// Another key answered at the hub's name: not this home's hub.
+    Foreign,
+    /// A hub of another link version.
+    Version,
+    /// Too many tries or links now.
+    Busy,
+    /// No answer in time.
+    Late,
+    /// Nothing answered, the relay has no hub there, or no link came of it.
+    Away,
+}
+
+impl CallError {
+    /// For the device's screen and its log: `refused`, `foreign`, `version`, `busy`, `late`, `away`.
+    pub fn word(self) -> &'static str {
+        match self {
+            CallError::Refused => "refused",
+            CallError::Foreign => "foreign",
+            CallError::Version => "version",
+            CallError::Busy => "busy",
+            CallError::Late => "late",
+            CallError::Away => "away",
+        }
+    }
+
+    fn of(error: DialError) -> CallError {
+        match error {
+            DialError::Refused => CallError::Refused,
+            DialError::Version => CallError::Version,
+            DialError::Busy => CallError::Busy,
+            DialError::Timeout => CallError::Late,
+            DialError::Tls { foreign: true } => CallError::Foreign,
+            DialError::Tls { foreign: false } | DialError::Unreachable | DialError::NoLink => CallError::Away,
+        }
+    }
+}
+
+/// The device's pairing with its hub (2.7): dialed through the relay with the hub's pin and ALPN `duowave/1`, then the
+/// pairing of 0.2 with this device in the role `gateway` of the transcript and the hub in the role `helper`, bound to
+/// the hub's outside key. `me` is the device as it names itself; `home_key` proves this home's key when the device holds
+/// it (a Mac-Турбо of this home). The hub's link key comes wrapped, and its `confirmed` closes the pairing.
+#[allow(clippy::too_many_arguments)]
+pub async fn pair_with_hub(
+    hub: &HubDoor,
+    key: &ConnectionKey,
+    me: &Me,
+    home_key: &str,
+    device: &str,
+    timing: &LinkTiming,
+    check: &PairCheck,
+) -> Result<Paired, PairError> {
+    let target = Target::of(&hub.url).ok_or(PairError::BadAddress)?;
+    let pinned = Pinned::new(hub.pin);
+    let config = app_client_config(pinned.clone()).ok_or(PairError::NoLink)?;
+    let headers = vec![
+        (PAIR_HEADER, "pair".to_string()),
+        (VERSION_HEADER, VERSION.to_string()),
+        (DIAL_HEADER, "helper".to_string()),
+        (DEVICE_HEADER, device.to_string()),
+    ];
+    let mut socket = dial(&target, config, headers, PAIR_FRAME_MAX, timing, Some(&pinned)).await?;
+    pair_over(&mut socket, key, me, home_key, &Binding::Tls(hub.pin), timing, false, check).await
+}
+
+/// A device's later call to its hub (2.7): the upgrade with the link key's id, the device's names and its dial, the
+/// proof of the key over the hub's challenge — bound to the hub's outside key —, then the hub's `welcome`: whether it
+/// takes the device's own requests (`up`), its epoch, the hub and its home as they name themselves now. The device
+/// keeps only the key's hash, as every helper does: the proof needs no more.
+pub async fn call_hub(
+    hub: &HubDoor,
+    link_id: &str,
+    key_hash: &[u8; 32],
+    me: &Me,
+    timing: &LinkTiming,
+) -> Result<(LinkSocket, Value), CallError> {
+    let target = Target::of(&hub.url).ok_or(CallError::Refused)?;
+    let link_id = link_id.to_string();
+    let pinned = Pinned::new(hub.pin);
+    let config = app_client_config(pinned.clone()).ok_or(CallError::Away)?;
+    let name: String = clean_name(&me.gateway.name).chars().take(NAME_SENT).collect();
+    let said =
+        |value: &str| HeaderValue::from_bytes(value.as_bytes()).map(|_| value.trim().to_string()).unwrap_or_default();
+    let (gateway, home) = (said(&me.gateway.id), said(&me.home.id));
+    let headers = vec![
+        (LINK_ID_HEADER, link_id.clone()),
+        (VERSION_HEADER, VERSION.to_string()),
+        (DIAL_HEADER, "helper".to_string()),
+        (GATEWAY_HEADER, gateway.clone()),
+        (GATEWAY_NAME_HEADER, name),
+        (HOME_HEADER, home.clone()),
+    ];
+    let mut socket = dial(&target, config, headers, FRAME_MAX, timing, Some(&pinned)).await.map_err(CallError::of)?;
+    let refused = |failure: Failure| match failure {
+        Failure::Final(_) => CallError::Refused,
+        Failure::Again(_) => CallError::Away,
+    };
+    let (kind, challenge) = opening(&mut socket, timing.handshake).await.map_err(refused)?;
+    let Some(nonce) = unb64_32(challenge.get("nonce").and_then(Value::as_str)).filter(|_| kind == "challenge") else {
+        close(&mut socket, PROTOCOL).await;
+        return Err(CallError::Away);
+    };
+    let mac = link_proof(key_hash, &nonce, &Binding::Tls(hub.pin), &link_id, &gateway, &home);
+    if socket.send(Message::Text(json!({ "t": "proof", "mac": b64(&mac) }).to_string().into())).await.is_err() {
+        return Err(CallError::Away);
+    }
+    match opening(&mut socket, timing.handshake).await.map_err(refused)? {
+        (kind, welcome) if kind == "welcome" && welcome.get("v").and_then(Value::as_u64) == Some(VERSION.into()) => {
+            Ok((socket, welcome))
+        }
+        _ => {
+            close(&mut socket, PROTOCOL).await;
+            Err(CallError::Away)
+        }
     }
 }
 
@@ -1247,6 +1412,11 @@ pub struct LinkSetup {
     pub me: Arc<dyn Fn() -> Me + Send + Sync>,
     /// The door for the helper's own requests (`up`); none: this gateway takes none of them.
     pub up: Option<Arc<dyn UpDoor>>,
+    /// The door for a relay's pipes (pipes.rs); none: this link asks for none, and its upgrade says nothing of them.
+    pub pipes: Option<Arc<dyn PipeDoor>>,
+    /// The other addresses the helper's link answers at, as it told them (`HelperSetting::also`): tried in turn after
+    /// the one that answered last and `url`. Read at each try, so a list told on the line counts at the next one.
+    pub also: Arc<Mutex<Vec<String>>>,
 }
 
 /// Who hears what a link tells: its entry's id and the news.
@@ -1309,6 +1479,8 @@ pub struct Link {
     wake: Notify,
     stop: CancellationToken,
     bye: AtomicBool,
+    /// The address that answered last: tried first next time.
+    good: Mutex<Option<String>>,
 }
 
 /// How long a link waits before its next try: the pauses in turn after each failed try or drop, from the first again
@@ -1349,7 +1521,72 @@ impl Link {
             wake: Notify::new(),
             stop: CancellationToken::new(),
             bye: AtomicBool::new(false),
+            good: Mutex::new(None),
         })
+    }
+
+    /// The link of a device that dials this hub (2.7): it never dials; away until the device calls, then each call it
+    /// takes is served on it (`serve_call`).
+    pub fn waiting(setup: LinkSetup, timing: LinkTiming, news: NewsSink) -> Arc<Link> {
+        let link = Link::idle(setup, timing, news);
+        link.set_down(super::AWAY);
+        link
+    }
+
+    /// A device's call the hub took (2.7), its proof checked and its status read: served here — the hub this link's
+    /// gateway side, the device its helper side — until it ends. A newer call of the same device takes the link from an
+    /// older one; a drop stays «on the line» for `silence`, while the device calls again. `near`: the call came straight
+    /// from the home (docs/plans/self-host-phone-spec.md, 10.3), and the device's own requests on it are at home.
+    pub async fn serve_call(self: &Arc<Self>, sink: WireSink, stream: WireStream, status: Value, near: bool) -> End {
+        if self.stop.is_cancelled() {
+            return End::Stopped;
+        }
+        let session = Session::start_call(sink, near);
+        if let Some(older) = locked(&self.session).replace(session.clone()) {
+            older.fail_all("the device called again");
+        }
+        self.set_up(status);
+        let end = session.serve(stream, self).await;
+        let current = {
+            let mut held = locked(&self.session);
+            let current = held.as_ref().is_some_and(|held| Arc::ptr_eq(held, &session));
+            if current {
+                *held = None;
+            }
+            current
+        };
+        session.fail_all(&crate::core::tx(super::AWAY));
+        if !current {
+            return end;
+        }
+        match end {
+            End::Stopped => {}
+            End::Refused => self.set_down(REFUSED_WORDS),
+            End::Dropped => {
+                let link = self.clone();
+                tokio::spawn(async move {
+                    tokio::select! {
+                        _ = tokio::time::sleep(link.timing.silence) => {}
+                        _ = link.stop.cancelled() => return,
+                    }
+                    if !link.connected() {
+                        link.set_down(super::AWAY);
+                    }
+                });
+            }
+            End::Going | End::Protocol | End::Silent => self.set_down(super::AWAY),
+        }
+        end
+    }
+
+    /// The setup's helper id: what a dialing device's status must name.
+    pub fn helper_id(&self) -> &str {
+        &self.setup.helper_id
+    }
+
+    /// The door for the helper's own requests (`up`), when this link has one.
+    pub fn up_door(&self) -> Option<Arc<dyn UpDoor>> {
+        self.setup.up.clone()
     }
 
     pub fn state(&self) -> LinkState {
@@ -1493,11 +1730,47 @@ impl Link {
         }
     }
 
-    /// One try: the pinned TLS (or the public chain for the pinned name), the upgrade with the link key's id and this
-    /// gateway's names, the proof of the key over the helper's challenge, the welcome — from the very helper paired
-    /// with.
+    /// The addresses to try, in turn: the one that answered last, the entry's own, then the others the helper told. A
+    /// helper pinned by its name is reached at that name only.
+    fn addresses(&self) -> Vec<String> {
+        if self.setup.pin.sha256.is_none() {
+            return vec![self.setup.url.clone()];
+        }
+        let good = locked(&self.good).clone();
+        let also = locked(&self.setup.also).clone();
+        let mut addresses: Vec<String> = Vec::new();
+        for url in good.into_iter().chain(std::iter::once(self.setup.url.clone())).chain(also) {
+            if !addresses.contains(&url) && Target::of(&url).is_some() {
+                addresses.push(url);
+            }
+        }
+        addresses
+    }
+
+    /// One try at each address in turn until one answers (`addresses`). Another device at an old address does not
+    /// hold the pin, and the next is tried; the helper itself refusing the key ends the try.
     async fn connect(&self) -> Result<(LinkSocket, Value), Failure> {
-        let target = Target::of(&self.setup.url).ok_or(Failure::Final(REFUSED_WORDS))?;
+        let mut first = None;
+        for url in self.addresses() {
+            match self.connect_at(&url).await {
+                Ok(done) => {
+                    *locked(&self.good) = Some(url);
+                    return Ok(done);
+                }
+                Err(Failure::Final(words)) if words != ANOTHER => return Err(Failure::Final(words)),
+                Err(failure) => {
+                    first.get_or_insert(failure);
+                }
+            }
+        }
+        Err(first.unwrap_or(Failure::Again(super::AWAY)))
+    }
+
+    /// One try at one address: the pinned TLS (or the public chain for the pinned name), the upgrade with the link
+    /// key's id and this gateway's names, the proof of the key over the helper's challenge, the welcome — from the very
+    /// helper paired with.
+    async fn connect_at(&self, url: &str) -> Result<(LinkSocket, Value), Failure> {
+        let target = Target::of(url).ok_or(Failure::Final(REFUSED_WORDS))?;
         let (config, pinned, binding) = match (&self.setup.pin.sha256, &self.setup.pin.public) {
             (Some(hash), _) => {
                 let pin: [u8; 32] =
@@ -1529,9 +1802,16 @@ impl Link {
             (GATEWAY_NAME_HEADER, name),
             (HOME_HEADER, home.clone()),
         ];
+        if me.epoch > 0 {
+            headers.push((HUB_EPOCH_HEADER, me.epoch.to_string()));
+        }
         // This gateway takes the helper's own requests while the entry is a helper at home: only then is it asked.
         if self.setup.up.as_ref().is_some_and(|door| door.open()) {
             headers.push((UP_HEADER, "1".to_string()));
+        }
+        // A relay's link: this hub speaks pipes; the relay sends them once it says `pipes` on.
+        if self.setup.pipes.is_some() {
+            headers.push((PIPE_HEADER, PIPES_VERSION.to_string()));
         }
         let mut socket =
             dial(&target, config, headers, FRAME_MAX, &self.timing, pinned.as_deref()).await.map_err(|error| {
@@ -1569,7 +1849,7 @@ impl Link {
     }
 
     /// The status names the helper this entry was paired with.
-    fn same_helper(&self, status: &Value) -> bool {
+    pub fn same_helper(&self, status: &Value) -> bool {
         HelperStatus::read(status).is_some_and(|status| status.contract.helper.id == self.setup.helper_id)
     }
 
@@ -1647,6 +1927,8 @@ pub struct Session {
     next: AtomicU32,
     queued: Arc<AtomicUsize>,
     pub gone: CancellationToken,
+    /// A device's call that came straight from the home: its own requests (`up`) are at home.
+    near: bool,
 }
 
 impl Session {
@@ -1655,8 +1937,17 @@ impl Session {
         Session::over(Out::start(sink), Way::Req)
     }
 
+    /// The same for a device's call, its own requests at home when the call came straight from the home.
+    pub fn start_call(sink: WireSink, near: bool) -> Arc<Session> {
+        Session::made(Out::start(sink), Way::Req, near)
+    }
+
     /// Requests over a way out already running: the helper's own (`Way::Up`) share its link's writer.
     pub fn over(out: Out, way: Way) -> Arc<Session> {
+        Session::made(out, way, false)
+    }
+
+    fn made(out: Out, way: Way, near: bool) -> Arc<Session> {
         let gone = out.gone.clone();
         Arc::new(Session {
             out,
@@ -1665,6 +1956,7 @@ impl Session {
             next: AtomicU32::new(1),
             queued: Arc::new(AtomicUsize::new(0)),
             gone,
+            near,
         })
     }
 
@@ -1727,7 +2019,14 @@ impl Session {
         let mut last = Instant::now();
         let mut ping = tokio::time::interval_at(Instant::now() + timing.ping, timing.ping);
         let (done, mut finished) = mpsc::unbounded_channel();
-        let mut up = Up::new(self.out.clone(), link.setup.up.clone(), done);
+        let mut up = Up::new(self.out.clone(), link.setup.up.clone(), done, self.near);
+        // A relay's pipes (pipes.rs): asked for at once when the door wants them, ended with the session.
+        let pipes = link.setup.pipes.clone().map(|door| Pipes::new(&link.setup.entry, self.out.clone(), door));
+        let _pipes_end = pipes.clone().map(PipesEnd);
+        let mut changes = pipes.as_ref().map(|pipes| pipes.door().changes());
+        if let Some(pipes) = &pipes {
+            pipes.say(link.status().as_ref());
+        }
         loop {
             tokio::select! {
                 frame = stream.next() => {
@@ -1735,13 +2034,20 @@ impl Session {
                     last = Instant::now();
                     match frame {
                         Wire::Text(text) => {
-                            if let Some(end) = self.on_text(&text, link, &mut up) {
+                            if let Some(end) = self.on_text(&text, link, &mut up, pipes.as_ref()) {
                                 return end;
                             }
                         }
                         Wire::Binary(bytes) => {
-                            // The helper's own requests' bodies to their handlers here; the answers' to their callers.
-                            let fed = if up_piece(&bytes) { up.feed(&bytes) } else { self.on_chunk(&bytes).await };
+                            // A pipe's bytes to its stream (both top bits); the helper's own requests' bodies to their
+                            // handlers; the answers' to their callers.
+                            let fed = if pipe_piece(&bytes) {
+                                pipes.as_ref().is_none_or(|pipes| pipes.feed(&bytes))
+                            } else if up_piece(&bytes) {
+                                up.feed(&bytes)
+                            } else {
+                                self.on_chunk(&bytes).await
+                            };
                             if !fed {
                                 self.close(PROTOCOL);
                                 return End::Protocol;
@@ -1759,6 +2065,18 @@ impl Session {
                     }
                 }
                 Some(id) = finished.recv() => up.finished(id),
+                changed = async {
+                    match changes.as_mut() {
+                        Some(changes) => changes.changed().await.is_ok(),
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    // The switch, the listener or the home's relay changed: the pipes asked for again.
+                    match (&pipes, changed) {
+                        (Some(pipes), true) => pipes.say(link.status().as_ref()),
+                        _ => changes = None,
+                    }
+                }
                 _ = ping.tick() => {
                     if last.elapsed() >= timing.silence {
                         self.close(SILENT);
@@ -1766,6 +2084,9 @@ impl Session {
                     }
                     self.control(Wire::Ping(Bytes::new()));
                     up.give_up_late_bodies(UP_BODY_SILENCE, UP_BODY_WHOLE);
+                    if let Some(pipes) = &pipes {
+                        pipes.sweep();
+                    }
                 }
                 _ = link.stop.cancelled() => {
                     if link.bye.load(Ordering::SeqCst) {
@@ -1784,11 +2105,27 @@ impl Session {
         }
     }
 
-    /// A text frame: an answer's head, a body's error, the helper's news, the helper's own request or its cancel; unknown
-    /// kinds passed by. Some(end) when the link must end (another helper, an `up` that breaks the protocol).
-    fn on_text(self: &Arc<Self>, text: &str, link: &Link, up: &mut Up) -> Option<End> {
+    /// A text frame: an answer's head, a body's error, the helper's news, the helper's own request or its cancel, a
+    /// relay's pipe frames; unknown kinds passed by. Some(end) when the link must end (another helper, an `up` that
+    /// breaks the protocol).
+    fn on_text(self: &Arc<Self>, text: &str, link: &Link, up: &mut Up, pipes: Option<&Arc<Pipes>>) -> Option<End> {
         let (kind, value) = read_text(text)?;
         match (kind.as_str(), frame_id(&value)) {
+            ("pipe", Some(id)) => match pipes {
+                Some(pipes) => pipes.open(&value),
+                // A link that asked for none: the pipe is refused, never left waiting.
+                None => self.control(Wire::json(&json!({ "t": "pipe-reset", "id": id, "why": "off" }))),
+            },
+            ("pipe-more", Some(_)) => {
+                if let Some(pipes) = pipes {
+                    pipes.more(&value);
+                }
+            }
+            ("pipe-reset", Some(_)) => {
+                if let Some(pipes) = pipes {
+                    pipes.reset_by_relay(&value);
+                }
+            }
             ("res", Some(_)) => self.on_answer(&value),
             ("error", Some(_)) => self.on_failure(&value),
             ("up", Some(_)) => {
@@ -1806,7 +2143,10 @@ impl Session {
                     link.stop.cancel();
                     return Some(End::Stopped);
                 }
-                link.set_status(status);
+                link.set_status(status.clone());
+                if let Some(pipes) = pipes {
+                    pipes.say(Some(&status));
+                }
             }
             _ => {}
         }
@@ -2142,6 +2482,12 @@ impl Out {
         });
     }
 
+    /// The writer's queue for a writer that polls for its place (a pipe's stream, pipes.rs): it waits there with the
+    /// frames that may wait.
+    pub(crate) fn poll_sender(&self) -> tokio_util::sync::PollSender<Wire> {
+        tokio_util::sync::PollSender::new(self.queue.clone())
+    }
+
     /// One of the last frames before a close, if there is room for it.
     pub(crate) fn last(&self, wire: Wire) {
         let _ = self.queue.try_send(wire);
@@ -2264,6 +2610,8 @@ struct Up {
     running: HashMap<u32, UpRunning>,
     held: usize,
     done: mpsc::UnboundedSender<u32>,
+    /// The socket's call came straight from the home: its requests are at home, whatever the door says of its entry.
+    near: bool,
 }
 
 impl Drop for Up {
@@ -2278,8 +2626,8 @@ impl Drop for Up {
 }
 
 impl Up {
-    fn new(out: Out, door: Option<Arc<dyn UpDoor>>, done: mpsc::UnboundedSender<u32>) -> Up {
-        Up { out, door, router: None, running: HashMap::new(), held: 0, done }
+    fn new(out: Out, door: Option<Arc<dyn UpDoor>>, done: mpsc::UnboundedSender<u32>, near: bool) -> Up {
+        Up { out, door, router: None, running: HashMap::new(), held: 0, done, near }
     }
 
     /// An `up` frame: run through this gateway's routes as the person it names — unless it is a flood or not of the
@@ -2311,7 +2659,12 @@ impl Up {
             None
         };
         // Nobody named: refused, never let in as the helper itself or a key.
-        let origin = open.filter(|_| refused.is_none()).and_then(|door| door.origin(&value["person"]));
+        let near = self.near;
+        let origin =
+            open.filter(|_| refused.is_none()).and_then(|door| door.origin(&value["person"])).map(|mut origin| {
+                origin.near |= near;
+                origin
+            });
         let refused = refused.or_else(|| origin.is_none().then_some(StatusCode::FORBIDDEN));
         let (None, Some(door), Some(method), Some(origin), Some(uri)) = (refused, open, method, origin, uri) else {
             self.refuse(id, refused.unwrap_or(StatusCode::FORBIDDEN), has_body);
@@ -2501,5 +2854,184 @@ async fn via(Uses(helpers): Uses<Arc<Helpers>>, caller: Caller, request: Request
         Err(LinkError::Away) => (StatusCode::SERVICE_UNAVAILABLE, crate::core::tx(super::AWAY)).into_response(),
         Err(LinkError::Busy) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
         Err(LinkError::Broken(why)) => (StatusCode::BAD_GATEWAY, why).into_response(),
+    }
+}
+
+#[cfg(test)]
+mod address_tests {
+    use super::*;
+
+    /// Self-host, stage 1: the address that answered last is tried first, then the entry's own, then the others the
+    /// helper told, each once; a helper pinned by its name is reached at that name only.
+    #[test]
+    fn the_address_that_answered_last_goes_first_then_the_entrys_then_the_others() {
+        let also = Arc::new(Mutex::new(vec!["https://10.0.0.5:7781".to_string(), "https://192.168.1.20:7781".into()]));
+        let setup = |pin: HelperPin| LinkSetup {
+            entry: "own-t".into(),
+            url: "https://192.168.1.20:7781".into(),
+            pin,
+            key: "dwl1_".into(),
+            helper_id: "helper-1".into(),
+            me: Arc::new(Me::default_for_tests),
+            up: None,
+            pipes: None,
+            also: also.clone(),
+        };
+        let pinned = HelperPin { sha256: Some("00".repeat(32)), public: None, since: String::new() };
+        let link = Link::idle(setup(pinned), LinkTiming::default(), Arc::new(|_: &str, _: LinkNews| {}));
+        assert_eq!(link.addresses(), ["https://192.168.1.20:7781", "https://10.0.0.5:7781"]);
+        *locked(&link.good) = Some("https://10.0.0.5:7781".into());
+        assert_eq!(link.addresses(), ["https://10.0.0.5:7781", "https://192.168.1.20:7781"]);
+        also.lock().unwrap().push("https://10.0.0.6:7781".into());
+        assert_eq!(link.addresses().len(), 3, "a list told on the line counts at the next try");
+        let named = HelperPin { sha256: None, public: Some("turbo.example.org".into()), since: String::new() };
+        let link = Link::idle(setup(named), LinkTiming::default(), Arc::new(|_: &str, _: LinkNews| {}));
+        assert_eq!(link.addresses(), ["https://192.168.1.20:7781"]);
+    }
+}
+
+#[cfg(test)]
+mod vector_tests {
+    //! The vectors of docs/plans/self-host-server-spec.md (0.10) and docs/plans/self-host-phone-spec.md: what the
+    //! relay's and the phone app's own tests carry, checked here against the code they must agree with.
+    use super::*;
+
+    const LINK_ID: &str = "0123456789ab";
+
+    fn key() -> ConnectionKey {
+        ConnectionKey::from_bytes(std::array::from_fn(|i| i as u8))
+    }
+
+    fn link_key() -> String {
+        format!("dwl1_{LINK_ID}_{}", "ab".repeat(32))
+    }
+
+    /// Both nonces' and the challenge's fixed bytes, and one transcript's values: the two proofs, the pad, the wrapped
+    /// link key, its confirmation, a later link's proof, and the home's proof.
+    fn values(binding: &Binding, gateway: &str, home: &str) -> [String; 7] {
+        let (nonce_g, nonce_h, challenge) = ([0x11u8; 32], [0x22u8; 32], [0x44u8; 32]);
+        let t = Transcript { nonce_g: &nonce_g, nonce_h: &nonce_h, binding, gateway, home };
+        let key_hash = link_key_hash(&link_key());
+        let pad = t.key_wrap(key().bytes());
+        [
+            b64(&t.proof(key().bytes(), "gateway")),
+            b64(&t.proof(key().bytes(), "helper")),
+            hex::encode(pad),
+            wrapped_link_key(&link_key(), &pad).unwrap_or_default(),
+            b64(&t.key_confirm(&key_hash)),
+            b64(&link_proof(&key_hash, &challenge, binding, LINK_ID, gateway, home)),
+            b64(&t.home_proof(&"5".repeat(64))),
+        ]
+    }
+
+    #[test]
+    fn the_keys_of_the_vectors() {
+        assert_eq!(key().shown(), "00041-06105-0R3GG-28A1C-60T3GF");
+        assert_eq!(
+            ConnectionKey::parse("0oo41 06IO5 0r3gg 28a1c 60t3gf").map(|key| key.bytes().to_vec()),
+            Some(key().bytes().to_vec())
+        );
+        assert_eq!(
+            hex::encode(link_key_hash(&link_key())),
+            "a7276536b1c73c6eb4fe130bd2ee0ffc888e63b73a2fdeddce7957a6f98ac2cb"
+        );
+        assert_eq!(link_key_id(&link_key()), Some(LINK_ID));
+    }
+
+    #[test]
+    fn the_relays_vectors() {
+        let tls = values(&Binding::Tls([0x33; 32]), "gw-test-1", "home-test-1");
+        assert_eq!(
+            &tls[..6],
+            [
+                "LiJH5K7Yn4jhVw0EPLFC6n07gndtvwYpyjWllRKvxgc=",
+                "l1EHe7mPwskL43SDTqXttMmLVKRBtJN5VaXul7uC5Bs=",
+                "3d84d2fe83a770692ff405d16752791db7c1ba592c37153f77228383380d81b5",
+                "dwl1_0123456789ab_962f7955280cdbc2845fae7accf9d2b61c6a11f2879cbe94dc89282893a62a1e",
+                "cbHB7idoQRNlwwLtk5Ag5MHNDNf/3BrJi1cP7FNJaJE=",
+                "fGAG8ImgS9Vz3KK4dJaIdghlafMQHsgdQg4oYdtJdw8=",
+            ]
+        );
+        let named = Binding::Name("relay.hubs.example".into());
+        assert_eq!(
+            values(&named, "gw-test-1", "home-test-1"),
+            [
+                "igDRNMfRsRcX1f1nDDkk9g8ohskpKdJAbnibJYxw+40=",
+                "vgoZ8cJfe5SYSG0DBBxxYVz/msPPhu7bQka4JSVoiYA=",
+                "63c6b0b61e1b26f48ae641ed8c51656b18450ca8d4b55cabd95da51f1a047f32",
+                "dwl1_0123456789ab_c86d1b1db5b08d5f214dea4627facec0b3eea7037f1ef70072f60eb4b1afd499",
+                "xxvLf0REhFFOcarAt3Pvkp7g+QH5R+iyyMfvPVayS90=",
+                "ZJmyxNEL863qM6tAODdLbpknu0mree9fVmoS5zRt/Ao=",
+                "48cYTCuAnCFm96Q+CVqFSCNFQb5eZnWpJOw1vZ2ntM4=",
+            ]
+        );
+        let (nonce_g, nonce_h) = ([0x11u8; 32], [0x22u8; 32]);
+        let t = Transcript {
+            nonce_g: &nonce_g,
+            nonce_h: &nonce_h,
+            binding: &named,
+            gateway: "gw-test-1",
+            home: "home-test-1",
+        };
+        assert_eq!(hex::encode(t.bytes("gateway")), concat!(
+            "64756f77617665206c696e6b20706169722076310067617465776179001111111111111111111111111111111111111111111111111111",
+            "111111111111222222222222222222222222222222222222222222222222222222222222222200176e616d653a72656c61792e687562",
+            "732e6578616d706c65000967772d746573742d31000b686f6d652d746573742d31",
+        ));
+    }
+
+    /// The phone dials its hub (docs/plans/self-host-phone-spec.md): the phone in the role `gateway`, bound to the
+    /// hub's outside key, its own id for both ids; its requests' ids above `UP_BIT` and below the pipes'.
+    #[test]
+    fn the_phones_vectors() {
+        let phone = "phone-7f3a9c2e41b0";
+        let binding = Binding::Tls([0x33; 32]);
+        assert_eq!(
+            &values(&binding, phone, phone)[..6],
+            [
+                "Akoy9PoCdQuhriUqdyZOZl2k/dKn6pAIPDZ8BNA2dF4=",
+                "iv+Oz/BjTK5cUNQ5YGJXcxg9gE7w+MKYoBGvJVlkbsI=",
+                "f22451dc36d4e4502233f3705c807ab5e09b723d5eb773131e769c44f53c66cc",
+                "dwl1_0123456789ab_598ffa779d7f4ffb899858dbf72bd11e4b30d996f51cd8b8b5dd37ef5e97cd67",
+                "56b5AI6vrTi0Izy3+uLcZMTc/29k14TqKZEOIlJPWNs=",
+                "ZbGc8w8jMMyhvQL+70tPp9yT/XxrBZEgQ1T4WHrIXbg=",
+            ]
+        );
+        let (nonce_g, nonce_h) = ([0x11u8; 32], [0x22u8; 32]);
+        let t = Transcript { nonce_g: &nonce_g, nonce_h: &nonce_h, binding: &binding, gateway: phone, home: phone };
+        assert_eq!(hex::encode(t.bytes("gateway")), concat!(
+            "64756f77617665206c696e6b20706169722076310067617465776179001111111111111111111111111111111111111111111111111111",
+            "111111111111222222222222222222222222222222222222222222222222222222222222222200",
+            "24746c733a3333333333333333333333333333333333333333333333333333333333333333",
+            "001270686f6e652d376633613963326534316230001270686f6e652d376633613963326534316230",
+        ));
+        assert_eq!(hex::encode(encode_chunk(0x8000_0001, false, b"hello")), "800000010068656c6c6f");
+        assert_eq!(hex::encode(encode_chunk(0x8000_0001, true, b"")), "8000000101");
+        assert!(
+            up_piece(&encode_chunk(0x8000_0001, false, b""))
+                && !super::super::pipes::pipe_piece(&encode_chunk(0xBFFF_FFFF, false, b""))
+        );
+        assert!(
+            super::super::pipes::pipe_piece(&encode_chunk(0xC000_0001, false, b"")),
+            "an id with both top bits is a pipe's"
+        );
+        assert_eq!(dial_header_of(Way::Up), ["content-type", "accept", "accept-language", "range", "x-duowave-client"]);
+    }
+
+    /// The request headers that cross the link one way, in a fixed order, from a list of the usual ones.
+    fn dial_header_of(way: Way) -> Vec<&'static str> {
+        [
+            "content-type",
+            "accept",
+            "accept-language",
+            "range",
+            "x-duowave-client",
+            "authorization",
+            "cookie",
+            "x-duowave-token",
+        ]
+        .into_iter()
+        .filter(|name| way.carried(name))
+        .collect()
     }
 }

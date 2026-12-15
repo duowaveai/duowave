@@ -1,0 +1,17 @@
+# The secrets' key apart from the data volume (README.md, «Ключ отдельно от базы»; docs/plans/self-host.md, stage 1):
+# whoever gets a copy of the volume gets no secrets. The key is a file on the server's own disk, readable by the
+# container's user (uid 1000) only; the gateway only reads it and does not start without it.
+#
+#   COMPOSE_FILE=compose.yaml:deploy/server/tailscale.yaml:deploy/server/key.yaml
+#   DUOWAVE_KEY_FILE=/etc/duowave/secrets.key        # in .env, when the key is kept elsewhere
+
+services:
+  gateway:
+    environment:
+      SECRETS_KEY_FILE: /run/secrets/duowave_key
+    secrets:
+      - duowave_key
+
+secrets:
+  duowave_key:
+    file: ${DUOWAVE_KEY_FILE:-/etc/duowave/secrets.key}

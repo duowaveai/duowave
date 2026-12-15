@@ -1,7 +1,7 @@
 import { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 
-import { ConnectJob, ConnectStepId, FoundStation, StationCheck, StationNeighbour, api, can, problemOf } from '../api';
+import { ConnectJob, ConnectStepId, FoundStation, HubReach, StationCheck, StationNeighbour, api, can, problemOf } from '../api';
 import { tr } from '../i18n';
 import { KCheck, KChevron, KPhone, KSpeaker } from '../kit/icons';
 import { Button, Chip, Field, Input, Note, Row, RowGroup, Section, SkeletonRows, TextArea, Tile } from '../kit/parts';
@@ -9,9 +9,12 @@ import { drawingOf } from '../stations';
 import { confetti } from '../ui/confetti';
 import { DuoWaveMark } from '../ui/duowave';
 import { Mascot } from '../ui/mascot';
+import { QrImage } from '../ui/qr-image';
 import { Sheet, WinSection } from '../ui/sheet';
 import { CharactersTab } from './characters';
 import { FirstPassword, useWindowOnly } from '../ui/first-password';
+import { VIA } from '../via';
+import { outsideAddress } from './outside-access';
 import '../kit/areas/set-home-connect.css';
 
 /** «Шаг 2 из 4» — меткой в шапке мастера. */
@@ -352,12 +355,29 @@ export function ConnectFirstCard({ onConnect }: { onConnect: () => void }) {
 export function PhoneLine() {
     const { windowOnly, reread } = useWindowOnly();
     const [addresses, setAddresses] = useState<string[] | null>(null);
+    // The hub's addresses in its private networks (docs/plans/self-host.md, stage 1): a hub on a server has no home
+    // Wi-Fi, a phone reaches it through Tailscale, NetBird or WireGuard. Only those that count as home: others would
+    // not let the panel in.
+    const [privates, setPrivates] = useState<HubReach[]>([]);
+    // The address whose QR is open: a phone's camera opens the panel by it (docs/plans/self-host.md, stage 1).
+    const [shown, setShown] = useState<string | null>(null);
+    // The panel at the home's outside address, while «Внешний пульт» is on (docs/plans/self-host-stage3.md, 2.9).
+    const [outside, setOutside] = useState<string | null>(null);
     useEffect(() => {
         let alive = true;
+        if (can('users.manage') && !VIA)
+            void Promise.all([api.outsideAccess(), api.outsideRelay()])
+                .then(([access, relay]) => alive && setOutside(access.on ? outsideAddress(relay.relay) : null))
+                .catch(() => undefined);
         void api
             .placement()
             .then((view) => alive && setAddresses(view.homeAddresses ?? []))
             .catch(() => alive && setAddresses([]));
+        if (can('settings.edit'))
+            void api
+                .homeNetworks()
+                .then((view) => alive && setPrivates(view.reaches.filter((reach) => reach.kind !== 'lan' && reach.home && !reach.public)))
+                .catch(() => undefined);
         return () => {
             alive = false;
         };
@@ -380,22 +400,53 @@ export function PhoneLine() {
             </Section>
         );
     const host = addresses[0];
-    if (!host) return null;
+    if (!host && !privates.length && !outside) return null;
     // Шлюз отдаёт адрес уже с портом, если он не 80 (station_connect.rs, home_addresses): свой порт — только адресу без него.
-    const withPort = /:\d+$/.test(host) || !location.port ? host : `${host}:${location.port}`;
-    const url = `http://${withPort}/panel/`;
+    const withPort = !host || /:\d+$/.test(host) || !location.port ? host : `${host}:${location.port}`;
+    const port = location.port ? `:${location.port}` : '';
+    const phone = (
+        <Tile>
+            <KPhone size={16} />
+        </Tile>
+    );
+    const home = host ? `http://${withPort}/panel/` : '';
     return (
-        <Section title={t.phoneTitle} group>
-            <Row
-                icon={
-                    <Tile>
-                        <KPhone size={16} />
-                    </Tile>
-                }
-                title={<span class="k-mono">{url}</span>}
-                sub={t.phoneText}
-            />
-        </Section>
+        <>
+            <Section title={t.phoneTitle} group>
+                {host && <Row icon={phone} title={<span class="k-mono">{home}</span>} sub={t.phoneText} onClick={() => setShown(home)} label={t.phoneQrOpen} />}
+                {privates.map((reach) => {
+                    const address = reach.address.includes(':') ? `[${reach.address}]` : reach.address;
+                    const name = tr.settings.homeNetworksKind[reach.kind];
+                    const url = `http://${address}${port}/panel/`;
+                    return (
+                        <Row
+                            key={reach.address}
+                            icon={phone}
+                            title={<span class="k-mono">{url}</span>}
+                            sub={t.phonePrivate(name)}
+                            onClick={() => setShown(url)}
+                            label={t.phoneQrOpen}
+                        />
+                    );
+                })}
+                {outside && (
+                    <Row
+                        icon={phone}
+                        title={<span class="k-mono">{outside}</span>}
+                        sub={tr.outside.phoneOutside}
+                        onClick={() => setShown(outside)}
+                        label={t.phoneQrOpen}
+                    />
+                )}
+            </Section>
+            {shown && (
+                <Sheet title={t.phoneTitle} icon={phone} onClose={() => setShown(null)}>
+                    <p class="k-text">{t.phoneQrText}</p>
+                    <QrImage text={shown} label={t.phoneQrOpen} />
+                    <p class="k-text k-mono">{shown}</p>
+                </Sheet>
+            )}
+        </>
     );
 }
 

@@ -1045,7 +1045,7 @@ html[data-backdrop='on'] .k-shell { background: transparent; }
 .k-win-dirty::before { content: ''; width: 7px; height: 7px; flex: none; border-radius: 999px; background: var(--k-warn); }
 .k-win-grow { flex: 1 1 auto; }
 .k-confirm-title { margin: 0; font-size: 18px; line-height: 24px; font-weight: 500; }
-.k-confirm-text { margin: 0; font-size: 15px; line-height: 22px; color: var(--k-sub); }
+.k-confirm-text { margin: 0; font-size: 15px; line-height: 22px; color: var(--k-sub); white-space: pre-line; }
 .k-update-window { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
 .k-update-window .k-confirm-text:first-of-type { color: var(--k-ink); font-variant-numeric: tabular-nums; }
 .k-confirm-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; padding-top: 8px; }

@@ -39,6 +39,12 @@ const en: Translation<typeof ru> = {
     foundIn: 'Found on the network:',
     noStationShort: 'No speakers found on the network.',
     searchAgain: 'Search again',
+    // A hub by its address (docs/plans/self-host.md, stage 1)
+    byAddressOpen: 'A hub on a server or in another network',
+    byAddressLabel: 'The hub’s address',
+    byAddressNote: 'For example 100.101.102.103 or a name in a private network. Port 7780 unless another is given. This computer and the hub must be in one network: the home one or a private one.',
+    byAddressWrong: 'That is not an address. Example: 100.101.102.103:7780',
+    byAddressGo: 'Connect',
     whereComputer: 'hub: this computer',
     whereStation: 'hub: the speaker',
     changeLater: 'You can change this later in “Settings” → “Home” → “Devices”. Nothing changes on the speaker until you press “Connect”.',

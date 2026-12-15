@@ -127,6 +127,11 @@ pub struct Origin {
     /// may give an agent is the admin's setting (docs/plans/improvements.md, item 1). Not kept in the records.
     #[serde(skip)]
     pub household: bool,
+    /// Said inside the home (docs/plans/self-host.md, stage 1): the panel or a voice at home, a station's room. A
+    /// caller from outside, a program's call and a phrase read back from the records are not: a new app's rights
+    /// and sites are then agreed to in the panel at home only. Not kept in the records.
+    #[serde(skip)]
+    pub home: bool,
 }
 
 impl Origin {
@@ -146,6 +151,7 @@ impl Origin {
             timer: None,
             role: None,
             household: false,
+            home: false,
         }
     }
 
@@ -165,6 +171,8 @@ impl Origin {
             timer: None,
             role: None,
             household: false,
+            // A station hears its own room.
+            home: true,
         }
     }
 
@@ -186,12 +194,20 @@ impl Origin {
             timer: None,
             role: None,
             household: false,
+            // A station hears its own room.
+            home: true,
         }
     }
 
     /// Who said it.
     pub fn by(mut self, who: Option<String>) -> Origin {
         self.who = who.filter(|who| !who.is_empty());
+        self
+    }
+
+    /// Said inside the home, or not: as the caller's zone says.
+    pub fn at_home(mut self, home: bool) -> Origin {
+        self.home = home;
         self
     }
 

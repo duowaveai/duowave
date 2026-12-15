@@ -311,6 +311,21 @@ async fn over_link_in(
     body: Value,
     language: Option<&str>,
 ) -> (StatusCode, Value) {
+    over_link_from(app, method, uri, client, own_home, false, body, language).await
+}
+
+/// [`over_link`] by a link that comes from this computer's «Сети дома» (`near`) or not.
+#[allow(clippy::too_many_arguments)]
+async fn over_link_from(
+    app: &Arc<App>,
+    method: &str,
+    uri: &str,
+    client: &str,
+    own_home: bool,
+    near: bool,
+    body: Value,
+    language: Option<&str>,
+) -> (StatusCode, Value) {
     let mut request = Request::builder().method(method).uri(uri).header("content-type", "application/json");
     request = request.header("authorization", "Bearer anything");
     if let Some(language) = language {
@@ -323,6 +338,7 @@ async fn over_link_in(
         own_home,
         home: HelperIdentity { id: "home-1".into(), name: "Дача".into() },
         gateway: HelperIdentity { id: "gw-1".into(), name: "Колонка".into() },
+        near,
     });
     let response = crate::app::router(app.clone()).oneshot(request).await.unwrap();
     let status = response.status();
@@ -932,4 +948,76 @@ async fn the_bot_passes_the_stations_message_on_or_says_telegram_refused() {
     assert_eq!(refused.status, StatusCode::BAD_GATEWAY);
     assert!(refused.message.starts_with("Telegram не принял сообщение"), "{}", refused.message);
     assert!(!refused.message.contains("123:test"), "never the bot's token");
+}
+
+/// Things at hand — the screen, a flash drive — go over the link only to a hub whose link comes from this computer's
+/// «Сети дома» (docs/plans/self-host.md, 2.1): from outside they stay this computer's (owner 20.11, 6). Its status says
+/// the same to the hub.
+#[tokio::test]
+async fn things_at_hand_go_over_the_link_only_from_the_home_networks() {
+    let app = computer(&[]);
+    // The DuoWave app is there: its screen is a device of this computer.
+    app.screen.set_available(true);
+    let hub = client(&app, false);
+    app.pc.clients.set_gives(&hub, vec![Ability::Devices, Ability::Files], None).unwrap();
+    let away = |body: &Value| body["message"].as_str().unwrap_or_default().contains("не дома");
+    let screen = "/home/v1/devices/screen/call";
+    let letter = json!({ "handle": "windows" });
+    let (status, body) = over_link_from(&app, "POST", screen, &hub, false, false, letter.clone(), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(away(&body), "{body}");
+    let (status, body) = over_link_from(&app, "POST", screen, &hub, false, true, letter, None).await;
+    assert!(!away(&body), "{status} {body}");
+    let drive = json!({ "to": "files/home/Connected/drive", "handle": "list" });
+    let (status, body) =
+        over_link_from(&app, "POST", "/home/v1/files/call", &hub, false, false, drive.clone(), None).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(away(&body), "{body}");
+    let (status, body) = over_link_from(&app, "POST", "/home/v1/files/call", &hub, false, true, drive, None).await;
+    assert!(!away(&body), "{status} {body}");
+
+    let home = |body: &Value| {
+        let contract = HelperStatus::read(body).unwrap().contract;
+        contract.get(Ability::Devices).and_then(|devices| devices.details.get("home").cloned())
+    };
+    let (_, body) = over_link_from(&app, "GET", STATUS, &hub, false, false, Value::Null, None).await;
+    assert_eq!(home(&body), Some(json!(false)), "{body}");
+    let (_, body) = over_link_from(&app, "GET", STATUS, &hub, false, true, Value::Null, None).await;
+    assert_eq!(home(&body), Some(json!(true)), "{body}");
+}
+
+/// Self-host 2.3: the hub moves here only from this computer's own home, or from the hub it joined by its address while
+/// «Помогать хабу» is on. A home this computer only lends its muscles to never puts its home in place of this one's.
+#[tokio::test]
+async fn only_the_computers_own_hub_moves_the_hub_here() {
+    let app = computer(&[]);
+    let have = "/home/v1/hub/have";
+    let asked = json!({ "move": "m-00000000000a", "epoch": 1, "from": "gw-1", "fromName": "Колонка" });
+    let refused = |status: StatusCode| status == StatusCode::FORBIDDEN;
+    // The status tells each home the same word beforehand, so its «Сделать хабом» offers only what takes the hub.
+    let take = |client: String, own_home: bool| {
+        let app = app.clone();
+        async move { over_link(&app, "GET", STATUS, &client, own_home, Value::Null).await.1["hubTake"].clone() }
+    };
+    let other = client(&app, false);
+    assert_eq!(take(other.clone(), false).await, json!("other-home"));
+    let (status, body) = over_link_from(&app, "POST", have, &other, false, false, asked.clone(), Some("ru")).await;
+    assert!(refused(status), "another home, the only one helped: {status} {body}");
+    let (joined, _) = app
+        .pc
+        .clients
+        .pair_giving("home-1", "gw-1", false, None, crate::helpers::contract::Abilities::NONE, true)
+        .unwrap();
+    assert!(app.pc.clients.confirm(&joined, crate::helpers::clients::Names::default()));
+    let (status, body) = over_link_from(&app, "POST", have, &joined, false, false, asked.clone(), Some("ru")).await;
+    assert!(refused(status), "a window only: {status} {body}");
+    assert!(body["message"].as_str().unwrap_or_default().contains("Помогать хабу"), "{body}");
+    assert_eq!(take(joined.clone(), false).await, json!("help-off"));
+    app.pc.clients.set_helping(&joined, true, None).unwrap();
+    assert_eq!(take(joined.clone(), false).await, json!("yes"));
+    let (status, body) = over_link_from(&app, "POST", have, &joined, false, false, asked.clone(), Some("ru")).await;
+    assert!(!refused(status), "the hub it joined and helps: {status} {body}");
+    let own = client(&app, true);
+    let (status, body) = over_link_from(&app, "POST", have, &own, true, false, asked, Some("ru")).await;
+    assert!(!refused(status), "its own home: {status} {body}");
 }

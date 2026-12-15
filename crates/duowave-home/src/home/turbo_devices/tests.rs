@@ -127,6 +127,16 @@ fn a_sleeping_or_absent_turbo_is_said_so_and_remembered() {
     assert!(house.why_none("midi").contains("подключите"));
 }
 
+/// A linked Турбо of contract 4 says itself whether its link comes from its «Сети дома» (docs/plans/self-host.md,
+/// 2.1): trusted; an older one's word over the link is not.
+#[test]
+fn a_linked_turbo_is_at_home_by_its_own_word_from_contract_four() {
+    assert!(at_home(true, false, 0), "at the home network's address, as ever");
+    assert!(at_home(true, true, NEAR_FROM), "over the link from its «Сети дома»");
+    assert!(!at_home(true, true, NEAR_FROM - 1), "an older Турбо over the link");
+    assert!(!at_home(false, true, NEAR_FROM) && !at_home(false, false, NEAR_FROM));
+}
+
 #[test]
 fn a_thing_at_hand_is_the_homes_only_at_home_and_data_from_afar() {
     let mut folders = midi(&[("photos", "Фото")]);

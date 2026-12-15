@@ -5,9 +5,14 @@
 # compiler; only the last stage runs on the target platform. It is the release's Linux build (default features): a
 # static build has no ONNX Runtime, so the end of speech is heard by energy, not Silero, and the call page (WebRTC)
 # and LiveKit are not in it.
+# Two images end here. production is the gateway alone: the release's plain tag and the Home Assistant add-on's base.
+# server is the same with the programs agents work with (Claude Code, Codex, git, Node, uv), for a hub on a server of
+# one's own (docs/plans/self-host.md): the release tags it <version>-server, compose.yaml builds and pulls it.
 ARG NODE_VERSION=26
 ARG RUST_VERSION=1.90
 ARG ALPINE_VERSION=3.22
+# uv and uvx for the server image (a FROM needs its version here, before the first stage). Bumped by hand.
+ARG UV_VERSION=0.13.15
 # Where the program comes from: gateway builds it here (compose, the Home Assistant add-on); prebuilt takes the
 # release's own build from deploy/prebuilt (the release workflow builds each Linux program once, for its archive, and
 # its image carries the same one).
@@ -136,3 +141,44 @@ EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 CMD ["duowave", "health"]
 
 CMD ["duowave", "serve"]
+
+# ---------------------------------------
+# uv and uvx: static programs, taken from their own image
+# ---------------------------------------
+FROM ghcr.io/astral-sh/uv:${UV_VERSION} AS uv
+
+# ---------------------------------------
+# Server: the runtime above with what agents work with, for a hub on a server of one's own (docs/plans/self-host.md,
+# stage 1). Everything of production stays as it was: the user, /data, the port, the health check, the command.
+# ---------------------------------------
+FROM production AS server
+# The agents' programs, pinned: the newest on 13.12.2026, bumped by hand. After a bump, check in the built image that
+# `claude --version`, `codex --version` and `codex-acp --version` answer. The Codex card of the catalog runs codex-acp
+# and installs it from the same two packages (@agentclientprotocol/codex-acp replaced @zed-industries/codex-acp).
+ARG CLAUDE_CODE_VERSION=2.1.346
+ARG CODEX_VERSION=0.177.4
+ARG CODEX_ACP_VERSION=2.14.1
+USER root
+# git and ssh: the agents reach the projects' remotes. bash: the agents' shell. Node and npm: Codex and its ACP bridge
+# run on Node, and so do the apps on Node (DUOWAVE_NODE below: the official Node builds do not run on Alpine).
+# ripgrep, libgcc and libstdc++: Claude Code's build for musl needs them (its own ripgrep does not run on musl).
+RUN apk add --no-cache git openssh-client bash nodejs npm ripgrep libgcc libstdc++
+# npm picks each package's build for this platform and musl, so this runs on the target platform. The programs are
+# not started here: the release builds arm64 under emulation, where a start proves little.
+RUN --mount=type=cache,target=/root/.npm \
+    npm install -g --no-audit --no-fund \
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "@openai/codex@${CODEX_VERSION}" \
+        "@agentclientprotocol/codex-acp@${CODEX_ACP_VERSION}"
+COPY --from=uv /uv /uvx /usr/local/bin/
+# The projects the agents work in: a volume of their own, added in the panel as work folders. Nothing here writes to
+# /data: it is a volume of the stage before, and a change to it in this stage would be lost.
+RUN mkdir -p /projects && chown 1000:1000 /projects
+# Updates of Claude Code come with a new image: the programs belong to root, and the agents run as duowave.
+ENV DUOWAVE_NODE=/usr/bin/node \
+    USE_BUILTIN_RIPGREP=0 \
+    DISABLE_AUTOUPDATER=1
+# The sign-ins of Claude Code (~/.claude, ~/.claude.json) and Codex (~/.codex) live in the user's home, which is /data:
+# they stay in the data volume across updates of the image.
+USER duowave
+VOLUME /projects

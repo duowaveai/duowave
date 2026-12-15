@@ -137,4 +137,31 @@ export default {
     changeAction: 'Сменить пароль',
     signOut: 'Выйти',
     signOutEverywhere: 'Выйти везде',
+    // «Сети дома» (docs/plans/self-host.md, decision 6)
+    homeNetworksTitle: 'Сети дома',
+    homeNetworksAbout:
+        'Устройства из этих сетей хаб считает домашними: им открыт пульт и вход в дом. Частная сеть даёт телефону и Mac адрес, по которому хаб видно и вне дома. Подойдёт любая: Tailscale, NetBird, ZeroTier, WireGuard или VPN на роутере.',
+    homeNetworksBase: 'Из настроек сервера',
+    homeNetworksPrivate: 'домашние сети и этот компьютер',
+    homeNetworksRemove: 'Убрать',
+    homeNetworksAdd: 'Добавить',
+    homeNetworksOffer: (name: string) => `${name} на этом компьютере`,
+    homeNetworksOfferWarn: 'Все устройства добавленной сети смогут открыть пульт. Добавляйте только свою частную сеть.',
+    homeNetworksTyped: 'Другая сеть',
+    homeNetworksTypedNote: 'Например 100.64.0.0/10 или 10.8.0.0/24.',
+    homeNetworksReaches: 'Где хаб доступен',
+    homeNetworksAtHome: 'считается домом',
+    homeNetworksOutside: 'пока не дом',
+    homeNetworksInternet: 'интернет',
+    homeNetworksPublic: (address: string) =>
+        `Хаб отвечает и на адресе в интернете ${address}. Вход снаружи выключен, но порт лучше закрыть: пусть хаб слушает только частную сеть.`,
+    homeNetworksContainer: 'Хаб работает в контейнере и не видит адресов сервера. Проверьте, что его порт не открыт в интернет.',
+    homeNetworksKind: {
+        tailscale: 'Tailscale',
+        netbird: 'NetBird',
+        zerotier: 'ZeroTier',
+        wireguard: 'WireGuard',
+        vpn: 'VPN',
+        lan: 'Домашняя сеть',
+    },
 };

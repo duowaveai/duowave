@@ -443,6 +443,8 @@ mod tests {
             enabled,
             without: Vec::new(),
             helper_id: None,
+            also: Vec::new(),
+            dial: None,
         }
     }
 

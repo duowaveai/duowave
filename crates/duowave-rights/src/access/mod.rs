@@ -7,10 +7,12 @@ pub mod audit_service;
 pub mod auth_service;
 pub mod cli;
 pub mod controller;
+pub mod factors;
 pub mod household_service;
 pub mod passwords;
 pub mod throttle;
 pub mod tokens;
+pub mod totp;
 pub mod users_repository;
 pub mod users_service;
 
@@ -19,13 +21,15 @@ use std::sync::Arc;
 pub use api_keys_service::ApiKeysService;
 pub use audit_service::AuditService;
 pub use auth_service::AuthService;
-pub use controller::routes;
+pub use controller::{renew_token, routes, TOKEN_HEADER};
+pub use factors::FactorsService;
 pub use household_service::{HouseholdService, SpeakerHint};
 pub use users_service::{actor_of, UsersService};
 
 use crate::core::events::EventBus;
 use crate::core::identity::Principal;
 use crate::secrets::SecretsService;
+use crate::settings::definitions::{HOME_IDENTITY, OUTSIDE_PANEL};
 use crate::settings::SettingsService;
 use crate::storage::Db;
 use users_repository::UsersRepository;
@@ -36,6 +40,8 @@ pub struct AccessService {
     pub auth: Arc<AuthService>,
     pub household: Arc<HouseholdService>,
     pub audit: Arc<AuditService>,
+    /// The codes of the sign-in from outside and the devices remembered (docs/plans/self-host-stage3.md, 2.5).
+    pub factors: Arc<FactorsService>,
     events: EventBus,
     settings: Arc<SettingsService>,
 }
@@ -65,20 +71,43 @@ impl AccessService {
         db: Arc<Db>,
         events: EventBus,
         settings: Arc<SettingsService>,
-        secrets: &SecretsService,
+        secrets: &Arc<SecretsService>,
     ) -> anyhow::Result<AccessService> {
         let repository = Arc::new(UsersRepository::new(db.clone()));
         let keys = Arc::new(ApiKeysService::new(db.clone(), events.clone()));
-        let auth = Arc::new(AuthService::new(repository.clone(), keys.clone(), events.clone(), secrets)?);
+        let factors = Arc::new(FactorsService::new(db.clone(), secrets.clone()));
+        let auth =
+            Arc::new(AuthService::new(repository.clone(), keys.clone(), events.clone(), secrets, factors.clone())?);
         Ok(AccessService {
             users: Arc::new(UsersService::new(repository, events.clone())),
             keys,
             auth,
             household: Arc::new(HouseholdService::new(settings.clone())),
             audit: Arc::new(AuditService::new(db)),
+            factors,
             events,
             settings,
         })
+    }
+
+    /// «Внешний пульт» is on (docs/plans/self-host-stage3.md, 2.5).
+    pub fn outside_on(&self) -> bool {
+        self.settings.get(&OUTSIDE_PANEL, None).unwrap_or(false)
+    }
+
+    /// «Внешний пульт» on or off. The route has checked who and from where.
+    pub fn set_outside(&self, on: bool, actor: Option<crate::core::events::Actor>) -> Result<(), crate::ApiError> {
+        self.settings.set(&OUTSIDE_PANEL, &on, actor)
+    }
+
+    /// What the codes' entry in an authenticator app is called: the home's name, or DuoWave.
+    pub fn home_name(&self) -> String {
+        self.settings
+            .get(&HOME_IDENTITY, None)
+            .and_then(|home| home.name)
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| "DuoWave".into())
     }
 
     /// The desktop app's own window, by the key it was given (DUOWAVE_WINDOW_KEY; docs/plans/onboarding-computer.md,
@@ -102,6 +131,15 @@ impl AccessService {
     /// The same, with a failed check as the server's error rather than «not signed in».
     pub fn try_authenticate(&self, authorization: Option<&str>) -> Result<Option<Principal>, crate::ApiError> {
         self.auth.try_authenticate(authorization)
+    }
+
+    /// Who signed a request from outside the home: a token given after the codes, a key only when `keys`.
+    pub fn try_authenticate_outside(
+        &self,
+        authorization: Option<&str>,
+        keys: bool,
+    ) -> Result<Option<Principal>, crate::ApiError> {
+        self.auth.try_authenticate_outside(authorization, keys)
     }
 }
 

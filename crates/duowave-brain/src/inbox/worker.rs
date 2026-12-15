@@ -247,8 +247,12 @@ impl Worker {
         self.cancel.cancel();
     }
 
-    /// One look at the inbox: a turn for each ready key, while there is room.
+    /// One look at the inbox: a turn for each ready key, while there is room. None while a move of the hub holds the
+    /// home: the events wait for whoever is the hub after it.
     pub fn round(self: &Arc<Self>, now: u64) -> usize {
+        if self.inbox.db().held() {
+            return 0;
+        }
         self.inbox.wake_waiting(now);
         let mut started = 0;
         for key in self.inbox.ready_keys(now) {
@@ -520,6 +524,23 @@ mod tests {
         assert_eq!(turns[0], "привет");
         assert!(turns[1].contains("как дела") && turns[1].contains("ты тут?"), "{}", turns[1]);
         assert!(inbox.list(None, 10).iter().all(|event| event.state == RowState::Done));
+    }
+
+    #[tokio::test]
+    async fn a_held_home_starts_no_turn_and_the_events_wait_for_the_end_of_the_hold() {
+        let inbox = Inbox::new(Arc::new(Db::memory()), false);
+        let worker = Worker::new(inbox.clone(), false);
+        let thinking = echo(Duration::from_millis(1));
+        worker.register(THINKING, thinking.clone());
+        inbox.put(NewEvent::message("thread-a", "telegram", "person-1", "привет"));
+        inbox.db().hold(true);
+        assert_eq!(worker.round(now_ms()), 0, "a move of the hub holds the turns");
+        assert_eq!(thinking.calls.load(Ordering::SeqCst), 0);
+        assert!(inbox.list(None, 10).iter().all(|event| event.state != RowState::Done), "the event waits");
+        inbox.db().hold(false);
+        assert_eq!(worker.round(now_ms()), 1, "after the hold the turn goes");
+        settled(&worker).await;
+        assert_eq!(lock(&thinking.turns).clone(), vec!["привет".to_string()]);
     }
 
     #[tokio::test]

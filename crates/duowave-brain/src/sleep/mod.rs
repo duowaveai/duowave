@@ -346,6 +346,10 @@ impl SleepService {
                     _ = ticks.tick() => {}
                 }
                 let Some(sleep) = me.upgrade() else { break };
+                // A move of the hub holds the home: the night waits for whoever is the hub after it.
+                if sleep.db.held() {
+                    continue;
+                }
                 sleep.tick(Utc::now()).await;
             }
         });

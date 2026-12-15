@@ -90,4 +90,8 @@ impl ComputerHome for Computer {
     fn link_centre(&self, parts: &Parts) -> Option<Value> {
         super::devices::link_centre(self, parts)
     }
+
+    fn hub_elsewhere(&self) -> Option<String> {
+        self.clients.joined_hub()
+    }
 }

@@ -6,7 +6,7 @@
 
 import { useEffect, useState } from 'preact/hooks';
 
-import { AccessCatalog, AgentByVoice, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, Person, Role, SpeechLanguage, api, can, problemOf, sessionStore } from '../api';
+import { AccessCatalog, AgentByVoice, ApiKey, AuditEntry, BusMode, BusOverview, BusJournalLine, HomeNetworksView, Person, Role, SpeechLanguage, api, can, problemOf, sessionStore } from '../api';
 import { busChanged, useBusVersion } from '../bus/state';
 import { KIND_TITLES, MODE_HINTS, MODE_TITLES, OUTCOME_TITLES, rootWord } from '../bus/words';
 import { LANGUAGES, languageInfo, setLanguage, tr, useLanguage } from '../i18n';
@@ -24,16 +24,25 @@ import { VIA } from '../via';
 import { useVoiceAction } from '../voice/phrases';
 import { byMode } from '../words';
 import { openOnboarding } from './onboarding';
+import { CodesSection, OutsideSection } from './outside-access';
 
 /** «Люди и доступ»: the parts of the page, each for whoever has the right to it. */
 export function AccessSections() {
     const panel = usePanel();
+    // «Настроить внешний пульт» changes «Снаружи» and «Вход с кодами» both: after it they are read again.
+    const [round, setRound] = useState(0);
     return (
         <>
             {can('users.manage') && <People catalog={panel.catalog} />}
             {can('users.manage') && <Keys catalog={panel.catalog} />}
             {can('plugins.manage') && <AppLinks />}
+            {/* The networks of this computer: in the speaker's panel through a computer they would be the speaker's. */}
+            {can('settings.edit') && !VIA && <HomeNetworks />}
+            {/* The panel from outside through the home's relay (docs/plans/self-host-stage3.md, 2.5): the hub's own. A hub on
+                a station refuses the relay (2.1), so it has none. The codes stay everywhere: PANEL_REMOTE needs them too. */}
+            {can('users.manage') && !VIA && !panel.health?.build?.station && <OutsideSection key={`outside-${round}`} onGuideClosed={() => setRound((n) => n + 1)} />}
             <Account onSignOut={panel.signOut} />
+            {!VIA && <CodesSection key={`codes-${round}`} />}
             {/* The speaker's panel through a computer: the permissions are this computer's, not the speaker's. */}
             {!VIA && <Permissions />}
             {can('audit.view') && <History />}
@@ -669,6 +678,126 @@ function Permissions() {
         <Section title={tr.permissions.sectionTitle}>
             <p class="k-sub">{tr.permissions.sectionAbout}</p>
             <PermissionRows perms={perms} />
+        </Section>
+    );
+}
+
+/**
+ * «Сети дома» (docs/plans/self-host.md, decision 6): the networks whose devices count as home besides `.env`'s, and
+ * where the hub may be reached. The hub is tied to no private network: it offers the networks of its own adapters
+ * (Tailscale, NetBird, ZeroTier, WireGuard, a VPN), and any other is written by hand. The gateway takes a change only
+ * from home and refuses a piece of the internet. The warning stands before the buttons it is about.
+ */
+function HomeNetworks() {
+    const t = tr.settings;
+    const [view, setView] = useState<HomeNetworksView | null>(null);
+    const [problem, setProblem] = useState<string | null>(null);
+    const [typed, setTyped] = useState('');
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        api.homeNetworks().then(
+            (next) => alive && setView(next),
+            (e) => alive && setProblem(problemOf(e)),
+        );
+        return () => {
+            alive = false;
+        };
+    }, []);
+    if (!view) {
+        return problem ? (
+            <Section title={t.homeNetworksTitle}>
+                <Note tone="danger">{problem}</Note>
+            </Section>
+        ) : null;
+    }
+    const save = (added: string[]) => {
+        setBusy(true);
+        setProblem(null);
+        api.setHomeNetworks(added)
+            .then(
+                (next) => {
+                    setView(next);
+                    setTyped('');
+                },
+                (e) => setProblem(problemOf(e)),
+            )
+            .finally(() => setBusy(false));
+    };
+    const named = (network: string) => (network === 'private' ? t.homeNetworksPrivate : network);
+    // A private network of this computer whose devices are not home yet: offered once per network.
+    const offers = view.reaches.filter(
+        (reach, at, all) => !reach.home && !reach.public && reach.kind !== 'lan' && !!reach.network && all.findIndex((other) => other.network === reach.network) === at,
+    );
+
+    const port = location.port || (location.protocol === 'https:' ? '443' : '80');
+    return (
+        <Section title={t.homeNetworksTitle}>
+            <p class="k-sub">{t.homeNetworksAbout}</p>
+            {view.exposed.length > 0 && <Note tone="warn">{t.homeNetworksPublic(view.exposed.join(', '))}</Note>}
+            {view.container && <Note>{t.homeNetworksContainer}</Note>}
+            <div class="k-group">
+                <Row title={view.base.map(named).join(', ')} sub={t.homeNetworksBase} />
+                {view.added.map((network) => (
+                    <Row
+                        key={network}
+                        title={named(network)}
+                        end={
+                            <Button size="sm" disabled={busy} onClick={() => save(view.added.filter((other) => other !== network))}>
+                                {t.homeNetworksRemove}
+                            </Button>
+                        }
+                    />
+                ))}
+            </div>
+            {offers.length > 0 && (
+                <>
+                    <Note tone="warn">{t.homeNetworksOfferWarn}</Note>
+                    <div class="k-group">
+                        {offers.map((reach) => (
+                            <Row
+                                key={reach.network}
+                                title={t.homeNetworksOffer(t.homeNetworksKind[reach.kind])}
+                                sub={`${reach.network} · ${reach.adapter}`}
+                                end={
+                                    <Button size="sm" kind="dark" busy={busy} onClick={() => save([...view.added, reach.network!])}>
+                                        {t.homeNetworksAdd}
+                                    </Button>
+                                }
+                            />
+                        ))}
+                    </div>
+                </>
+            )}
+            <form
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (typed.trim()) save([...view.added, typed.trim()]);
+                }}
+            >
+                <Field label={t.homeNetworksTyped} note={t.homeNetworksTypedNote} error={problem ?? undefined}>
+                    {(id) => <Input id={id} mono value={typed} placeholder="100.64.0.0/10" onInput={(event) => setTyped(event.currentTarget.value)} />}
+                </Field>
+                <div class="k-set-char-actions">
+                    <Button type="submit" busy={busy} disabled={!typed.trim()}>
+                        {t.homeNetworksAdd}
+                    </Button>
+                </div>
+            </form>
+            {view.reaches.length > 0 && (
+                <>
+                    <p class="k-sub">{t.homeNetworksReaches}</p>
+                    <div class="k-group">
+                        {view.reaches.map((reach) => (
+                            <Row
+                                key={`${reach.adapter}-${reach.address}`}
+                                title={reach.address.includes(':') ? reach.address : `${reach.address}:${port}`}
+                                sub={`${reach.public ? t.homeNetworksInternet : t.homeNetworksKind[reach.kind]} · ${reach.adapter} · ${reach.home ? t.homeNetworksAtHome : t.homeNetworksOutside}`}
+                            />
+                        ))}
+                    </div>
+                </>
+            )}
         </Section>
     );
 }

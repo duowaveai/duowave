@@ -5,7 +5,7 @@ use axum::Router;
 
 pub use duowave_home::helpers::routes::*;
 
-use super::helping;
+use super::{dial_in, dial_out, helping};
 
 pub fn router<S>() -> Router<S>
 where
@@ -17,4 +17,8 @@ where
         .route("/api/v1/helpers/key/outside", put(helping::outside))
         .route("/api/v1/helpers/clients", get(helping::clients))
         .route("/api/v1/helpers/clients/{id}", put(helping::set_gives).delete(helping::remove_client))
+        .route("/api/v1/helpers/dial", get(dial_in::view))
+        .route("/api/v1/helpers/dial/key", post(dial_in::arm).delete(dial_in::disarm))
+        .route("/api/v1/helpers/dials", get(dial_out::dials).post(dial_out::add))
+        .route("/api/v1/helpers/dials/{id}", axum::routing::delete(dial_out::remove))
 }

@@ -168,7 +168,7 @@ async fn finish(
     tokio::spawn(async move {
         let taken = oauth.take(&id)?;
         let outcome = match oauth.exchange(&taken, &given).await {
-            Ok(credential) => deliver(&brain, &taken.target, credential, actor),
+            Ok(credential) => deliver(&oauth, &brain, &taken.target, credential, actor).await,
             Err(error) => Err(error),
         };
         oauth.settle(&id, &outcome);
@@ -178,13 +178,18 @@ async fn finish(
     .map_err(ApiError::internal)?
 }
 
-fn deliver(
+/// What a sign-in brought, to who began it: a model provider's key or tokens to «Мозг», a relay's key to the helpers,
+/// which pair with the relay (`OAuthService::set_outside`).
+async fn deliver(
+    oauth: &OAuthService,
     brain: &BrainService,
     target: &Target,
     credential: Credential,
     actor: Option<Actor>,
 ) -> Result<Delivered, ApiError> {
-    match target {
-        Target::Provider { id, created_at } => brain.signed_in(id, created_at, credential, actor),
+    match (target, credential) {
+        (Target::Outside, credential) => oauth.to_outside(credential, actor).await,
+        (Target::Provider { .. }, Credential::Relay(_)) => Err(stale()),
+        (Target::Provider { id, created_at }, credential) => brain.signed_in(id, created_at, credential, actor),
     }
 }

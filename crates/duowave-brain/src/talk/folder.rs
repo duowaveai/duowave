@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock, Weak};
 
 use futures::future::BoxFuture;
 use futures::FutureExt;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::asked::Kind;
 use super::executor::{ByVoice, Closed, Doing, Executor, Facts, Put, Report, Reporter, Started, Told};
@@ -51,7 +51,7 @@ pub struct FolderStart {
 }
 
 /// What a work in a folder is at, from its journal.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "is", content = "what", rename_all = "camelCase")]
 pub enum FolderDoing {
     Begins,
@@ -74,7 +74,7 @@ pub enum FolderDoing {
 }
 
 /// A check of the folder after the agent: the command, whether it passed, its code, how long, the end of its output.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FolderCheck {
     pub command: String,
@@ -86,7 +86,7 @@ pub struct FolderCheck {
 }
 
 /// Why a work in a folder ended as it did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FolderWhy {
     Auth,
@@ -146,8 +146,8 @@ impl FolderWhy {
 /// What a work in a folder came to: the folder and the agent by name, the branch and whether it reached the folder,
 /// the checks, the dollars (by a plan — what a key would have cost; none — unknown), the agent's last message, why it
 /// ended so and the error in the agent's or git's words.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct FolderTold {
     pub folder: String,
     pub agent: String,
@@ -280,6 +280,15 @@ pub trait WorksPort: Send + Sync {
     }
     /// The folders work systems' sessions run in, seen in two sessions or more: they may become found cards.
     fn seen_places(&self, _places: Vec<String>) {}
+    /// Who does a folder's works by the setup of the computer it is on — a Турбо's (helpers/remote_works.rs):
+    /// `duowave`, or a system's id there. None — the hub's own setup decides.
+    fn system_of(&self, _folder: &str) -> Option<String> {
+        None
+    }
+    /// A Турбо's folder as the hub routes it (talk/folder_route.rs); none — the hub's own.
+    fn remote_of(&self, _folder: &str) -> Option<super::folder_route::RemoteOf> {
+        None
+    }
 }
 
 /// Where the runs' deals go (app.rs): closed into the router's journal by `work:folder:<id>` — the deal's id — and
@@ -327,6 +336,8 @@ pub struct FolderExecutor {
     asked_budgets: Mutex<HashMap<String, Budget>>,
     /// Who gives `works` now; unset — the port attached (a test's).
     giver: OnceLock<WorksGiver>,
+    /// The Турбо whose folders the hub serves (docs/plans/self-host.md, stage 2, 2.2): their works by `<work>@<entry>`.
+    remote: OnceLock<Arc<dyn super::folder_route::RemotePorts>>,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -344,6 +355,7 @@ impl FolderExecutor {
             staged: Mutex::new(HashMap::new()),
             asked_budgets: Mutex::new(HashMap::new()),
             giver: OnceLock::new(),
+            remote: OnceLock::new(),
         });
         layer.add_executor(executor.clone());
         layer.set_folders(&executor);
@@ -365,8 +377,42 @@ impl FolderExecutor {
         let _ = self.deals.set(deals);
     }
 
+    /// The Турбо's works (helpers/remote_works.rs): from now on their folders join the hub's own, and their events
+    /// come here as the hub's own do.
+    pub fn attach_remote(self: &Arc<Self>, remote: Arc<dyn super::folder_route::RemotePorts>) {
+        let me = Arc::downgrade(self);
+        remote.listen(Arc::new(move |event| {
+            if let Some(executor) = me.upgrade() {
+                executor.heard(event);
+            }
+        }));
+        let _ = self.remote.set(remote);
+    }
+
+    /// The Турбо's works, when the hub leads any.
+    pub fn remote(&self) -> Option<Arc<dyn super::folder_route::RemotePorts>> {
+        self.remote.get().cloned()
+    }
+
+    /// The works going on, wherever they began: the helper's attached, and the Турбо's by their targets.
     pub fn port(&self) -> Option<Arc<dyn WorksPort>> {
+        self.routed(self.own(), true)
+    }
+
+    fn own(&self) -> Option<Arc<dyn WorksPort>> {
         self.port.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The hub's own port with the Турбо's behind it; with no Турбо known, the hub's own as it is. `all` — the Турбо
+    /// away now too: their works are followed still, their folders not offered.
+    fn routed(&self, own: Option<Arc<dyn WorksPort>>, all: bool) -> Option<Arc<dyn WorksPort>> {
+        let Some(remote) = self.remote.get() else { return own };
+        let giving = remote.ports(false);
+        let known = if all { remote.ports(true) } else { giving.clone() };
+        if known.is_empty() {
+            return own;
+        }
+        Some(Arc::new(super::folder_route::Routed { own, known, giving }))
     }
 
     /// Who gives `works`: asked before each new work.
@@ -377,10 +423,11 @@ impl FolderExecutor {
     /// Where a new work begins: the helper that gives `works` now. The works going on are followed through the port
     /// attached, whoever gives the next.
     pub fn giving(&self) -> Option<Arc<dyn WorksPort>> {
-        match self.giver.get() {
+        let own = match self.giver.get() {
             Some(giver) => giver(),
-            None => self.port(),
-        }
+            None => self.own(),
+        };
+        self.routed(own, false)
     }
 
     fn report(&self, report: Report) {
@@ -1314,9 +1361,19 @@ impl TalkLayer {
                 None => said.and_then(|said| systems.named(said)),
             };
             let our_agent = said.is_some() && named.is_none();
-            let who = systems.who_gets(named.as_deref(), &folder);
+            // A Турбо's folder (docs/plans/self-host.md, stage 2, 2.2): that computer's setup says who, and a system
+            // named counts only when it is one of that computer's.
+            let remote = port.remote_of(&folder);
+            let who = match &remote {
+                Some(remote) => named
+                    .clone()
+                    .filter(|id| id.ends_with(&format!("@{}", remote.entry)))
+                    .unwrap_or_else(|| remote.system.clone()),
+                None => systems.who_gets(named.as_deref(), &folder),
+            };
             if !our_agent && who != super::system::DUOWAVE {
                 let folder_name = port.folder_name(&folder).unwrap_or_default();
+                let folder = remote.map(|remote| remote.folder).unwrap_or(folder);
                 return self.start_in_system(origin, &who, &folder, &folder_name, &task, false);
             }
         }

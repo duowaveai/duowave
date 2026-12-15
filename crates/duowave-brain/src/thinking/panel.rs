@@ -38,7 +38,13 @@ pub fn phrase_of(principal: &Principal, turn: &Turn) -> Phrase {
         place: Place { device: COMPUTER.to_string(), room: None, kind: Kind::Computer, screen: true, speaker: true },
         hands: Vec::new(),
         opened,
-        context: Context { answer_to, fresh: turn.fresh, thread: turn.origin.thread.clone(), ..Context::default() },
+        context: Context {
+            answer_to,
+            fresh: turn.fresh,
+            thread: turn.origin.thread.clone(),
+            home: turn.origin.home,
+            ..Context::default()
+        },
         budget: Budget { voice: turn.voice, first_word_ms: None, limit_ms: None },
         heard: turn.heard.as_ref().map(|heard| Heard {
             by: if heard.by == Where::Cloud { "cloud" } else { "home" }.to_string(),

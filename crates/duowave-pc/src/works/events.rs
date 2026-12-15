@@ -223,6 +223,13 @@ impl RunEvents {
         RunEvents { target: target.to_string(), run, started_at, place: Mutex::new((place, false)) }
     }
 
+    /// The events of a run of a work a hub began (works/hub.rs): no work of this gateway's is looked up for it, the hub
+    /// puts in its own course and work.
+    pub fn for_hub(self) -> RunEvents {
+        self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).1 = true;
+        self
+    }
+
     fn place(&self, db: &Db) -> Place {
         let mut kept = self.place.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if !kept.1 {
@@ -237,13 +244,21 @@ impl RunEvents {
 
     /// A step heard: its event queued, pointing at the step's place in the journal when it was written there.
     pub fn heard(&self, db: &Db, step: &Step, at: Option<u64>) {
+        if let Some(event) = self.event(db, step, at) {
+            db.course().write(event);
+        }
+    }
+
+    /// A step's event, pointing at the step's place in the journal when it was written there; None for what is not
+    /// one.
+    pub fn event(&self, db: &Db, step: &Step, at: Option<u64>) -> Option<Event> {
         if matches!(step, Step::Plan { .. } | Step::Usage { .. } | Step::Cut)
             || matches!(step, Step::Tool { state: ToolState::Pending | ToolState::InProgress, .. })
         {
-            return;
+            return None;
         }
         let place = self.place(db);
-        let Some(mut event) = of_step(&place, step, self.run) else { return };
+        let mut event = of_step(&place, step, self.run)?;
         if matches!(step, Step::End { .. }) {
             if let Some(Value::Object(fields)) = event.data.as_mut() {
                 fields.insert("ms".into(), json!(now_ms().saturating_sub(self.started_at)));
@@ -252,7 +267,7 @@ impl RunEvents {
         if let Some(at) = at {
             event = event.reference(format!("steps:{}/{}#{at}", self.target, self.run));
         }
-        db.course().write(event);
+        Some(event)
     }
 }
 

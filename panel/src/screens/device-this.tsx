@@ -22,13 +22,14 @@ import { VIA } from '../via';
 import { keyLabel, useTalkKeyChoice } from '../voice/talk-key';
 import { DevDanger, DevSection, DevSub, DevWindow, helperOfDevice, useSub } from './device-parts';
 import { TakesRows } from './device-turbo';
+import { DialHubsWindow, useDialHubs } from './dial';
 import { WithoutSheet, useHelpersChange, useKeepAwake } from './helpers';
 import { ClientSheet, GatewayNameSheet, KeySheet } from './helper-pc';
 import { Updates } from './house';
 import { ComputerEar } from './places';
 import { HearingList, VoicesList, useModels } from './models';
 
-type Sub = 'more' | 'models' | 'mic' | 'shares' | 'version' | 'hub' | 'homes' | 'key' | 'name' | 'report';
+type Sub = 'more' | 'models' | 'mic' | 'shares' | 'version' | 'hub' | 'homes' | 'key' | 'name' | 'report' | 'gives' | 'dials';
 
 /** The homes this computer helps, at its own gateway; null — an older gateway without the list. */
 function useClients(): [ClientView[] | null | undefined, (next: ClientView[]) => void, () => void] {
@@ -55,20 +56,45 @@ export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDev
     const awake = useKeepAwake(true);
     const key = keyLabel(useTalkKeyChoice());
     const [clients, setClients] = useClients();
+    const [dials] = useDialHubs();
     const [open, setOpen] = useSub<Sub>((sub as Sub) ?? null);
     const [leaveError, setLeaveError] = useState<string | null>(null);
+    const [helpBusy, setHelpBusy] = useState(false);
+    const [helpError, setHelpError] = useState<string | null>(null);
     const helper = device ? helperOfDevice(device, view) : undefined;
     const name = own?.gateway?.name ?? device?.name ?? t.thisComputer;
     const hub = devices?.devices.find((entry) => entry.id === devices.centre);
     const hubName = hub?.name ?? devices?.home.name;
     // The home the panel shows is the client this computer helps first; the others are «Другие дома».
     const home = clients?.find((entry) => (devices?.home.id ? entry.home?.id === devices.home.id : false)) ?? null;
-    const others = (clients ?? []).filter((entry) => entry !== home);
+    // Its home by another road (dialed from outside, 2.7) is the same home, not another.
+    const others = (clients ?? []).filter((entry) => entry !== home && !(home?.home && entry.home?.id === home.home.id));
     const away = VIA && hub?.state !== 'online' && !!hub;
     const settable = !!helper && can('connectors.manage') && !helper.builtin;
     const give = (ability: Ability, on: boolean): void => {
         if (!helper) return;
         void change.run(() => api.updateHelper(helper.id, { without: on ? helper.without.filter((entry) => entry !== ability) : [...helper.without, ability] }));
+    };
+    // «Помогать хабу» (docs/plans/self-host.md, 2.1): at this computer's own gateway, for the hub it helps over the
+    // link. A gateway without the mark (`window`) does not know the switch.
+    const switchable = !!home && home.via === 'link' && home.window !== undefined && can('connectors.manage');
+    const helping = !!home && !home.window;
+    const helpLine = !helping
+        ? t.helpHubOff
+        : home && home.gives.length > 0
+          ? t.helpHubOn(formatList(home.gives.map((id) => abilityTitle(id).toLowerCase())))
+          : t.helpHubNothing;
+    const setHelping = async (on: boolean): Promise<void> => {
+        if (!home) return;
+        setHelpBusy(true);
+        setHelpError(null);
+        try {
+            setClients((await ownApi.setClientHelping(home.id, on)).clients);
+        } catch (e) {
+            setHelpError(problemOf(e));
+        } finally {
+            setHelpBusy(false);
+        }
     };
     const leave = async (): Promise<void> => {
         if (!home) return;
@@ -118,6 +144,16 @@ export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDev
                     {can('station.view') && <Row title={t.version} value={own?.build?.version ? `DuoWave ${own.build.version}` : undefined} onClick={() => setOpen('version')} />}
                 </DevSection>
                 <DevSection title={t.homeLink}>
+                    {switchable && (
+                        <>
+                            <Row
+                                title={t.helpHub}
+                                sub={helpLine}
+                                end={<Toggle checked={helping} label={t.helpHub} busy={helpBusy} onChange={(on) => void setHelping(on)} />}
+                            />
+                            <Row title={tr.helpers.clientGives} onClick={() => setOpen('gives')} />
+                        </>
+                    )}
                     {hubName && <Row title={t.hub} value={hubName} onClick={() => setOpen('hub')} />}
                     {can('users.manage') && (
                         <Row
@@ -132,7 +168,9 @@ export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDev
                         />
                     )}
                     {clients !== null && <Row title={t.otherHomes} value={others.length ? t.helpsCount(others.length) : t.helpsNobody} onClick={() => setOpen('homes')} />}
+                    {dials && can('users.manage') && <Row title={tr.dial.hubsRow} value={dials.length ? tr.dial.hubsCount(dials.length) : tr.dial.hubsNone} onClick={() => setOpen('dials')} />}
                 </DevSection>
+                {helpError && <Note tone="danger">{helpError}</Note>}
                 {leaveError && <Note tone="danger">{leaveError}</Note>}
                 {home && can('connectors.manage') && (
                     <DevDanger>
@@ -172,6 +210,8 @@ export function ThisWindow({ device, devices, sub, onClose }: { device?: HomeDev
                 </DevSub>
             )}
             {open === 'homes' && <OtherHomesWindow except={home?.id} onClose={() => setOpen(null)} />}
+            {open === 'dials' && <DialHubsWindow onClose={() => setOpen(null)} />}
+            {open === 'gives' && home && <ClientSheet client={home} onClose={() => setOpen(null)} onSaved={setClients} />}
             {open === 'report' && <ReportWindow onClose={() => setOpen(null)} />}
             {open === 'key' && <KeySheet onClose={() => setOpen(null)} />}
             {open === 'name' && <GatewayNameSheet name={name} onClose={() => setOpen(null)} />}
@@ -187,7 +227,9 @@ export function OtherHomesWindow({ except, onClose }: { except?: string; onClose
     const t = tr.device;
     const [clients, setClients, reread] = useClients();
     const [client, setClient] = useState<ClientView | null>(null);
-    const others = (clients ?? []).filter((entry) => !except || entry.id !== except);
+    // The home shown, by any road (at home, and dialed from outside: 2.7), is not another home.
+    const skipped = except ? clients?.find((entry) => entry.id === except)?.home?.id : undefined;
+    const others = (clients ?? []).filter((entry) => (!except || entry.id !== except) && !(skipped && entry.home?.id === skipped));
     return (
         <>
             <DevSub title={t.otherHomes} about={tr.setHome.helpsRowSub} onClose={onClose}>

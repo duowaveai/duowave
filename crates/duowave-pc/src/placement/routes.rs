@@ -516,17 +516,65 @@ pub mod pc {
         ))
     }
 
+    /// The hub's address as a person types it (docs/plans/self-host.md, stage 1): an IPv4, an IPv6, or a name — a
+    /// private network's (MagicDNS, NetBird's) or the home network's. None for anything else.
+    pub fn hub_host(text: &str) -> Option<String> {
+        let text = text.trim();
+        if let Some(plain) = plain_address(text) {
+            return Some(plain);
+        }
+        let bare = text.trim_start_matches('[').trim_end_matches(']');
+        if let Ok(std::net::IpAddr::V6(v6)) = bare.parse::<std::net::IpAddr>() {
+            return Some(v6.to_string());
+        }
+        let name = text.trim_end_matches('.').to_ascii_lowercase();
+        let label = |label: &str| {
+            !label.is_empty()
+                && label.len() <= 63
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && label.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        };
+        // A name of digits and dots alone is a mistyped IPv4, not a name.
+        let named = name.bytes().any(|byte| byte.is_ascii_alphabetic());
+        (named && name.len() <= 253 && name.split('.').all(label)).then_some(name)
+    }
+
+    /// `http://<host>:<port>`, an IPv6 in brackets.
+    pub fn hub_base(host: &str, port: u16) -> String {
+        if host.contains(':') {
+            format!("http://[{host}]:{port}")
+        } else {
+            format!("http://{host}:{port}")
+        }
+    }
+
+    /// This computer's address toward the hub, as its system routes there: the adapter a packet to the hub leaves by —
+    /// the home network's, or a private network's (Tailscale, NetBird, WireGuard). Nothing is sent: a UDP socket only
+    /// picks its route. None when the hub is this computer itself, or its name does not resolve.
+    async fn address_toward(host: &str, port: u16) -> Option<String> {
+        let target = tokio::net::lookup_host((host, port)).await.ok()?.next()?;
+        let socket = std::net::UdpSocket::bind(if target.is_ipv4() { "0.0.0.0:0" } else { "[::]:0" }).ok()?;
+        socket.connect(target).ok()?;
+        let local = socket.local_addr().ok()?.ip();
+        (!local.is_loopback() && !local.is_unspecified()).then(|| local.to_string())
+    }
+
     /// The host of this computer's address in the centre's network, as `pick_home` names it with this gateway's port
     /// (`192.168.1.104:7780`): the link listens on its own port (the two-computer check 22.11 offered
     /// `https://192.168.1.104:7780:7781`, which the centre refused).
     pub fn link_host(best: &str) -> &str {
+        // An IPv6 has colons of its own and no port here.
+        if best.parse::<std::net::Ipv6Addr>().is_ok() {
+            return best;
+        }
         best.rsplit_once(':').filter(|(_, port)| port.parse::<u16>().is_ok()).map_or(best, |(host, _)| host)
     }
 
     /// What answers at that address: `pc` (a computer's or a server's gateway), `station`, or nothing known.
     async fn centre_role(address: &str, port: u16) -> Option<String> {
         let answer = crate::utils::http::client()
-            .get(format!("http://{address}:{port}/health"))
+            .get(format!("{}/health", hub_base(address, port)))
             .timeout(std::time::Duration::from_secs(3))
             .send()
             .await
@@ -618,23 +666,38 @@ pub mod pc {
         Body(body): Body<Value>,
     ) -> ApiResult<Value> {
         caller.permitted(STATIONS_MANAGE)?;
-        let address = body
-            .get("address")
-            .and_then(Value::as_str)
-            .and_then(plain_address)
-            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")))?;
+        // A station by its IPv4 on the home network; a hub on a computer or a server by any address, a private
+        // network's too: an IPv6, or a name (docs/plans/self-host.md, stage 1).
+        let typed = body.get("address").and_then(Value::as_str).unwrap_or_default();
+        let address = hub_host(typed)
+            .ok_or_else(|| ApiError::bad_request(crate::tr!("address: адрес хаба: IPv4, IPv6 или имя")))?;
         let port =
             body.get("port").and_then(Value::as_u64).filter(|port| (1..=65535).contains(port)).unwrap_or(8790) as u16;
-        let addresses = station_connect.home_addresses(
-            &crate::stations::connect::station_connect::host_interfaces(),
-            crate::stations::connect::station_connect::in_container(),
-        );
-        let mine = crate::placement::watch::pick_home(&addresses, &address);
         // «Ещё колонка» (stage 5): this computer, the home's Turbo, takes a station with DuoWave of its own in as the
         // centre's ear — that station says the code, and it asks in the home's name.
         let kind = match body.get("kind").and_then(Value::as_str) {
             Some("ear") => crate::home::join::JoinKind::Ear,
             _ => crate::home::join::JoinKind::Turbo,
+        };
+        let role = match kind {
+            crate::home::join::JoinKind::Turbo => centre_role(&address, port).await,
+            crate::home::join::JoinKind::Ear => None,
+        };
+        // A station is linked by its IPv4 alone.
+        if role.as_deref() != Some("pc") && plain_address(&address).is_none() {
+            return Err(ApiError::bad_request(crate::tr!("address: адрес колонки, IPv4")));
+        }
+        // This computer's address as the hub reaches it: for a station, the home network's that matches it, with this
+        // gateway's port, as always; for a hub on a computer or a server, the route the system takes there — a private
+        // network's when the hub is in one —, else the same as for a station.
+        let addresses = station_connect.home_addresses(
+            &crate::stations::connect::station_connect::host_interfaces(),
+            crate::stations::connect::station_connect::in_container(),
+        );
+        let matching = crate::placement::watch::pick_home(&addresses, &address);
+        let mine = match role.as_deref() {
+            Some("pc") => address_toward(&address, port).await.or(matching),
+            _ => matching,
         };
         let name = match kind {
             crate::home::join::JoinKind::Ear => {
@@ -645,9 +708,7 @@ pub mod pc {
         };
         // A centre on a computer or a server (stage 6 finds those): it pairs with this computer's own connection key
         // over the link, as «Подключить Турбо» with that key does — offered with the request, armed for its minutes.
-        let link = if kind == crate::home::join::JoinKind::Turbo
-            && centre_role(&address, port).await.as_deref() == Some("pc")
-        {
+        let link = if kind == crate::home::join::JoinKind::Turbo && role.as_deref() == Some("pc") {
             let link_port = link_service.port().filter(|_| link_service.helps()).ok_or_else(|| {
                 ApiError::conflict(crate::tr!(
                     "Этот компьютер сейчас не принимает связь Турбо: обновите или перезапустите DuoWave."
@@ -657,18 +718,34 @@ pub mod pc {
                 .as_deref()
                 .map(link_host)
                 .ok_or_else(|| ApiError::conflict(crate::tr!("Не нашёл адрес этого компьютера в сети хаба.")))?;
-            let url = format!("https://{host}:{link_port}");
-            Some(json!({ "url": url, "key": link_service.connection_key(true).shown() }))
+            let url = if host.contains(':') {
+                format!("https://[{host}]:{link_port}")
+            } else {
+                format!("https://{host}:{link_port}")
+            };
+            let key = link_service.connection_key(true);
+            // A window only (docs/plans/self-host.md, stage 1): the panel asks it for a hub typed by its address, a
+            // server's. The pairing that proves this key gives that hub nothing of this computer.
+            if body.get("window").and_then(Value::as_bool) == Some(true) {
+                link_service.window_only(&key);
+            }
+            Some(json!({ "url": url, "key": key.shown() }))
         } else {
             None
         };
         let asked = to_centre(
             reqwest::Method::POST,
-            &format!("http://{address}:{port}/api/v1/home/join"),
+            &format!("{}/api/v1/home/join", hub_base(&address, port)),
             Some(json!({ "kind": kind.as_str(), "name": name, "address": mine, "link": link })),
         )
         .await
         .map_err(|error| match error.status.as_u16() {
+            // The hub takes a join only from home: this computer's network is not one of its «Сети дома».
+            403 if plain_address(&address).is_none() || role.as_deref() == Some("pc") => {
+                ApiError::forbidden(crate::tr!(
+                    "Хаб не считает этот компьютер домашним. На хабе откройте «Доступ» → «Сети дома» и добавьте сеть, через которую этот компьютер его видит."
+                ))
+            }
             // A centre from before the codes: the panel offers the password of its panel instead.
             404 | 405 => ApiError::conflict(crate::tr!(
                 "DuoWave на колонке постарше и кода не знает: обновите его — или подключите по паролю пульта колонки."
@@ -718,7 +795,7 @@ pub mod pc {
         let code = body.get("code").and_then(Value::as_str).unwrap_or_default();
         let answer = to_centre(
             reqwest::Method::POST,
-            &format!("http://{}:{}/api/v1/home/join/{id}/code", outgoing.address, outgoing.port),
+            &format!("{}/api/v1/home/join/{id}/code", hub_base(&outgoing.address, outgoing.port)),
             Some(json!({ "token": outgoing.token, "code": code })),
         )
         .await?;
@@ -742,7 +819,7 @@ pub mod pc {
         let outgoing = outgoing_of(&joins, &id)?;
         let mut look = to_centre(
             reqwest::Method::GET,
-            &format!("http://{}:{}/api/v1/home/join/{id}?token={}", outgoing.address, outgoing.port, outgoing.token),
+            &format!("{}/api/v1/home/join/{id}?token={}", hub_base(&outgoing.address, outgoing.port), outgoing.token),
             None,
         )
         .await?;
@@ -768,7 +845,7 @@ pub mod pc {
         let outgoing = outgoing_of(&joins, &id)?;
         let answer = to_centre(
             reqwest::Method::POST,
-            &format!("http://{}:{}/api/v1/home/join/{id}/say", outgoing.address, outgoing.port),
+            &format!("{}/api/v1/home/join/{id}/say", hub_base(&outgoing.address, outgoing.port)),
             Some(json!({ "token": outgoing.token })),
         )
         .await?;
@@ -786,5 +863,33 @@ pub mod pc {
         let address = station_address(&station_gateway, &pick)?;
         moves.retry(&address).await.map_err(ApiError::unavailable)?;
         Ok(created(json!({ "retried": true })))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::pc::{hub_base, hub_host, link_host};
+
+    #[test]
+    fn a_hub_is_typed_as_an_ipv4_an_ipv6_or_a_name() {
+        assert_eq!(hub_host(" 192.168.1.20 ").as_deref(), Some("192.168.1.20"));
+        assert_eq!(hub_host("100.101.102.103").as_deref(), Some("100.101.102.103"));
+        assert_eq!(hub_host("[fd7a:115c:a1e0::1]").as_deref(), Some("fd7a:115c:a1e0::1"));
+        assert_eq!(hub_host("Hub.Tail1234.ts.net.").as_deref(), Some("hub.tail1234.ts.net"));
+        assert_eq!(hub_host("duowave").as_deref(), Some("duowave"));
+        assert_eq!(hub_host("192.168.1"), None, "a mistyped IPv4 is no name");
+        assert_eq!(hub_host("hub:7780"), None, "the port goes apart");
+        assert_eq!(hub_host("http://hub"), None);
+        assert_eq!(hub_host("-hub"), None);
+        assert_eq!(hub_host(""), None);
+    }
+
+    #[test]
+    fn an_ipv6_goes_in_brackets_and_keeps_its_colons() {
+        assert_eq!(hub_base("100.101.102.103", 7780), "http://100.101.102.103:7780");
+        assert_eq!(hub_base("fd7a::1", 7780), "http://[fd7a::1]:7780");
+        assert_eq!(link_host("192.168.1.104:7780"), "192.168.1.104");
+        assert_eq!(link_host("100.101.102.103"), "100.101.102.103");
+        assert_eq!(link_host("fd7a:115c:a1e0::1"), "fd7a:115c:a1e0::1");
     }
 }

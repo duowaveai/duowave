@@ -128,6 +128,8 @@ mod tls {
             helper_id: "helper-1".into(),
             me: Arc::new(Me::default_for_tests),
             up: None,
+            pipes: None,
+            also: Default::default(),
         };
         let timing = LinkTiming { pauses: vec![Duration::from_millis(10)], ..LinkTiming::default() };
         Link::start(setup, timing, news)
@@ -155,7 +157,10 @@ mod tls {
         tokio::time::sleep(Duration::from_millis(200)).await;
         assert!(tries.load(Ordering::SeqCst) > before, "tried again");
         link.stop();
-        let refuse = |_: &HelperIdentity, _: &HelperPin| -> Result<(), crate::platform::http::ApiError> { Ok(()) };
+        let refuse = |_: &HelperIdentity,
+                      _: &HelperPin,
+                      _: &serde_json::Value|
+         -> Result<(), crate::platform::http::ApiError> { Ok(()) };
         let me = Me::default_for_tests();
         let paired = pair(&url, &ConnectionKey::new(), &me, "", &LinkTiming::default(), true, &refuse).await;
         let error = paired.unwrap_err();
@@ -222,6 +227,8 @@ mod tls {
             helper_id: "helper-1".into(),
             me: Arc::new(Me::default_for_tests),
             up: None,
+            pipes: None,
+            also: Default::default(),
         };
         let timing = LinkTiming { pauses: vec![Duration::from_millis(10)], ..LinkTiming::default() };
         let link = Link::start(setup, timing, news);

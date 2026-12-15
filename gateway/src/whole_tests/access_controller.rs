@@ -137,19 +137,53 @@ async fn the_first_run_from_another_device_at_home_needs_the_code_from_the_log()
 }
 
 #[tokio::test]
-async fn opens_the_panel_from_outside_when_the_owner_allows_it() {
+async fn opens_the_panel_from_outside_when_the_owner_allows_it_with_the_codes() {
     let env = Env::from_pairs([("STATE_DIR", ""), ("PANEL_REMOTE", "true")]);
     let app = App::build(Config::for_tests(&env)).unwrap();
     let signed_in = app.access.auth.setup("admin-password-1", "admin", "setup").await.unwrap().unwrap();
-    let mut request = Request::builder()
-        .uri("/api/v1/auth/me")
-        .header("authorization", format!("Bearer {}", signed_in.token))
-        .body(HttpBody::empty())
-        .unwrap();
-    request.extensions_mut().insert(ConnectInfo(SocketAddr::new("8.8.8.8".parse().unwrap(), 5000)));
-    let response = crate::app::router(app.clone()).oneshot(request).await.unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let (status, _) =
+    let me = |token: String| {
+        let app = app.clone();
+        async move {
+            let mut request = Request::builder()
+                .uri("/api/v1/auth/me")
+                .header("authorization", format!("Bearer {token}"))
+                .body(HttpBody::empty())
+                .unwrap();
+            request.extensions_mut().insert(ConnectInfo(SocketAddr::new("8.8.8.8".parse().unwrap(), 5000)));
+            crate::app::router(app).oneshot(request).await.unwrap().status()
+        }
+    };
+    // Question 6 of docs/plans/self-host-stage3.md (answer А): from outside, behind PANEL_REMOTE too, only a session
+    // signed in with the codes counts.
+    assert_eq!(me(signed_in.token.clone()).await, StatusCode::UNAUTHORIZED, "a token of home");
+    let (status, body) =
         call(&app, "8.8.8.8", "POST", "/api/v1/auth/login", json!({"password": "admin-password-1"})).await;
-    assert_eq!(status, StatusCode::OK, "the login answers from outside too");
+    assert_eq!(status, StatusCode::FORBIDDEN, "no codes yet: {body}");
+    let now = crate::utils::time::now_ms();
+    let begun = app.access.factors.begin(&signed_in.user.id, "Дом", "admin", now);
+    let secret = {
+        const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+        let (mut bytes, mut buffer, mut bits) = (Vec::new(), 0u32, 0u32);
+        for letter in begun.secret.chars() {
+            buffer = (buffer << 5) | ALPHABET.find(letter).unwrap() as u32;
+            bits += 5;
+            if bits >= 8 {
+                bits -= 8;
+                bytes.push((buffer >> bits) as u8);
+            }
+        }
+        bytes
+    };
+    let code = crate::access::totp::code_at(&secret, crate::access::totp::step_of(now));
+    let recovery = app.access.factors.confirm(&signed_in.user.id, &code, now, "person").unwrap().unwrap();
+    let (status, body) =
+        call(&app, "8.8.8.8", "POST", "/api/v1/auth/login", json!({"password": "admin-password-1"})).await;
+    assert_eq!((status, body["message"]["next"].as_str()), (StatusCode::OK, Some("code")), "{body}");
+    let ticket = body["message"]["ticket"].clone();
+    let (status, body) =
+        call(&app, "8.8.8.8", "POST", "/api/v1/auth/login/code", json!({"ticket": ticket, "recovery": recovery[1]}))
+            .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let token = body["message"]["token"].as_str().unwrap().to_string();
+    assert_eq!(me(token).await, StatusCode::OK, "the session of the codes");
 }

@@ -14,4 +14,9 @@ pub fn attach(app: &Arc<App>) {
     let gate: Weak<dyn crate::platform::http::Gate> = weak.clone();
     let router = Arc::new(move || weak.upgrade().map(crate::app::router));
     app.helpers.attach(crate::helpers::UpWay { router, gate });
+    // A relay key the DuoWave site's sign-in brings pairs with the relay of «Внешний пульт» here
+    // (docs/plans/self-host-site-connect-prompt.md).
+    let weak = Arc::downgrade(app);
+    let parts = Arc::new(move || weak.upgrade().map(|app| crate::platform::http::Provides::provide(&*app)));
+    app.oauth.set_outside(Arc::new(crate::helpers::routes::RelayConnector::new(parts)));
 }

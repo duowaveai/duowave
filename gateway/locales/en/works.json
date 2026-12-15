@@ -345,5 +345,7 @@
   "Эта задача не в проекте.": "This task is not in a project.",
   "Проекты сейчас недоступны.": "Projects are not available now.",
   "Такой задачи DuoWave нет.": "There is no such DuoWave task.",
-  "Добавьте хотя бы один.": "Add at least one."
+  "Добавьте хотя бы один.": "Add at least one.",
+  "Опасное разрешают только из дома, кнопкой в пульте: на компьютере хаба или в сети дома.": "Something dangerous is allowed only from home, with a button in the panel: on the hub’s computer or in the home network.",
+  "На этом компьютере нет работ в папках.": "This computer has no works in folders."
 }

@@ -125,6 +125,8 @@ pub enum Put {
 pub struct ByVoice {
     pub device: String,
     pub who: Option<String>,
+    /// Said inside the home (`Origin::home`): only then is a «да» the consent to a new app's rights and sites.
+    pub home: bool,
 }
 
 /// Why a thing cannot get a new version.

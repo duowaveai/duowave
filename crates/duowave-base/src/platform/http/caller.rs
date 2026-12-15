@@ -2,8 +2,10 @@
 //! says otherwise; a handler takes a `Caller` and asks it, in this order, as the guard did:
 //!
 //! 1. `caller.zone_at_least(Zone::Home)?` — only from this computer or the home network (a route's @Zone);
-//! 2. `caller.signed_in()?` / `caller.permitted(perm)?` — from outside the home only with PANEL_REMOTE, then a
-//!    signed-in person or a key (401), then the right (403).
+//! 2. `caller.signed_in()?` / `caller.permitted(perm)?` — from outside the home only with PANEL_REMOTE, or through the
+//!    home's relay with «Внешний пульт» on, then a signed-in person or a key (401), then the right (403). From outside
+//!    a person's sign-in counts only after the codes (docs/plans/self-host-stage3.md, 2.6), and through the relay no
+//!    key counts.
 //!
 //! A public route (@Public) asks none of it and may still read `caller.principal()`: who signed the request, when
 //! anyone did.
@@ -26,6 +28,7 @@ use super::state::RouteState;
 use super::zone::{client_address, zone_allows, zone_of, Zone};
 use crate::core::events::Actor;
 use crate::core::identity::permissions::title_of;
+use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::{can, Principal};
 
 /// A request a home sent over the link (src/helpers/link_serve.rs): which client of this computer it is, whether its
@@ -37,6 +40,9 @@ pub struct LinkOrigin {
     pub own_home: bool,
     pub home: crate::core::helpers::contract::HelperIdentity,
     pub gateway: crate::core::helpers::contract::HelperIdentity,
+    /// The link came from this computer's «Сети дома», not through a proxy (docs/plans/self-host.md, 2.1): the
+    /// things at hand go to such a home (owner 20.11, 6). Still outside the home for everything else.
+    pub near: bool,
 }
 
 impl LinkOrigin {
@@ -50,7 +56,7 @@ impl LinkOrigin {
             (home, gateway) => format!("{home} · {gateway}"),
         };
         Principal {
-            kind: crate::core::identity::principal::PrincipalKind::ApiKey,
+            kind: PrincipalKind::ApiKey,
             id: format!("link-{}", self.client),
             name,
             role: None,
@@ -60,41 +66,113 @@ impl LinkOrigin {
     }
 }
 
+/// A request that came through the home's relay, in a pipe (docs/plans/self-host-stage3.md, 2.3): the relay's entry,
+/// the client's address as the relay saw it, whether the relay ended the client's TLS (`edge`, a browser) or the hub
+/// did (our app), and the home's outside names the relay told. Only the outside listener inserts it, as an extension —
+/// never a header —, and a caller with it is outside the home before anything else: no socket, no forwarding header,
+/// no pair's key counts for it.
+#[derive(Clone, Debug)]
+pub struct RelayOrigin {
+    pub entry: String,
+    pub from: Option<SocketAddr>,
+    pub edge: bool,
+    pub names: Arc<Vec<String>>,
+}
+
+impl RelayOrigin {
+    /// Where its sign-in failures are counted: the client's address behind the relay.
+    pub fn source(&self) -> String {
+        match self.from {
+            Some(from) => format!("relay:{}", from.ip()),
+            None => "relay:unknown".into(),
+        }
+    }
+
+    /// The Host a request through the relay may name: one of the home's outside names, nothing else (421 otherwise).
+    pub fn allows(&self, host_header: Option<&str>) -> bool {
+        let Some(host) = host_header else { return false };
+        let host = host.trim().to_ascii_lowercase();
+        let name = match host.rsplit_once(':') {
+            Some((name, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => name,
+            _ => host.as_str(),
+        };
+        let name = name.strip_suffix('.').unwrap_or(name);
+        self.names.iter().any(|known| known == name)
+    }
+}
+
 /// What a `Caller` asks of the gateway around it — who signed and from where — and nothing else.
 pub trait Gate: Send + Sync + 'static {
-    /// The networks besides this computer's that count as home (DEBUG_API_ALLOW).
-    fn home_networks(&self) -> &[String];
+    /// The networks besides this computer's that count as home: DEBUG_API_ALLOW and «Сети дома»
+    /// (operations/networks.rs, `HomeNetworks`).
+    fn home_networks(&self) -> Arc<Vec<String>>;
+    /// A peer that is never at home, whatever network it is in: the built-in agent's container
+    /// (AGENT_MACHINE=container, docs/plans/self-host.md, stage 1). Its network is a private one, and the agent must
+    /// not reach the panel as the home does.
+    fn never_home(&self, _peer: std::net::IpAddr) -> bool {
+        false
+    }
     /// Whether the panel answers from outside the home (PANEL_REMOTE).
     fn panel_remote(&self) -> bool;
     /// The pair's key, when this gateway has a pair (src/placement).
     fn peer_key(&self) -> Option<&str>;
     /// Whether the home knows a person by this id.
     fn knows_person(&self, id: &str) -> bool;
+    /// A person of the home by id, as their own sign-in names them now: their name, their role and their rights. None
+    /// when the home does not know them or they are switched off. The default, for a gate without people (a test's):
+    /// none.
+    fn person(&self, _id: &str) -> Option<Principal> {
+        None
+    }
     /// Who signed with this `Authorization`: nobody, somebody, or a check that failed (src/access).
     fn authenticate(&self, authorization: Option<&str>) -> Result<Option<Principal>, ApiError>;
+    /// Who signed a request from outside the home (docs/plans/self-host-stage3.md, 2.6 and question 6): a person's
+    /// token only when it was given after the codes (scope `o`), a key only when `keys` (never through the relay: a
+    /// key has no second factor). The default, for a gate without codes (a test's), is `authenticate` without keys.
+    fn authenticate_outside(&self, authorization: Option<&str>, keys: bool) -> Result<Option<Principal>, ApiError> {
+        let principal = self.authenticate(authorization)?;
+        Ok(principal.filter(|principal| keys || principal.kind != PrincipalKind::ApiKey))
+    }
+    /// Whether the panel answers through the home's relay («Внешний пульт», 2.5).
+    fn outside_panel(&self) -> bool {
+        false
+    }
     /// The gateway itself, for the modules that still take it whole (`crate::app::CallerApp`).
     fn as_any(&self) -> &dyn Any;
 }
 
 /// A request a helper at home sent this gateway over its link — its own request, `up` (src/helpers/link.rs; stage 7 of
-/// docs/plans/home-setup-flow.md): its entry, and the person at the helper as its pass names them. Only the link's
-/// `up` inserts it, as an extension — never a header —; a caller with it is at home (never this computer) and is that
-/// person alone, whatever the request carries.
+/// docs/plans/home-setup-flow.md): its entry, and the person at the helper as its pass names them (`up_origin`), or the
+/// person the hub bound a dialing device to (`bound_origin`, a phone). Only the link's
+/// `up` inserts it, as an extension — never a header —; a caller with it is that person alone, whatever the request
+/// carries, and never this computer. `near`: its link came from the home (the hub dialed it there); a device that
+/// dialed in through the relay (docs/plans/self-host-stage3.md, 2.7) is outside, for every «only from home» rule.
 #[derive(Clone, Debug)]
 pub struct UpOrigin {
     pub entry: String,
     pub principal: Principal,
+    pub near: bool,
 }
 
 /// The origin of a helper's own request (`up`) of the entry `entry`: the person its frame names, as a pass names them
 /// (`person_principal`) — their role there (an unknown one is a guest's: never above an admin), their name, their id
 /// when this home knows it. None when it names nobody (no role): such a request is refused, never let in as the helper
 /// or as a key.
-pub fn up_origin(gate: &dyn Gate, entry: &str, person: &serde_json::Value) -> Option<UpOrigin> {
+pub fn up_origin(gate: &dyn Gate, entry: &str, person: &serde_json::Value, near: bool) -> Option<UpOrigin> {
     let field = |name: &str| person.get(name).and_then(serde_json::Value::as_str);
     let role = field("role").map(str::trim).filter(|role| !role.is_empty())?;
     let principal = person_principal(gate, field("name"), Some(role), field("id"));
-    Some(UpOrigin { entry: entry.to_string(), principal })
+    Some(UpOrigin { entry: entry.to_string(), principal, near })
+}
+
+/// The origin of the own request of a device the hub bound to a person (a phone, docs/plans/self-host-phone-spec.md,
+/// 10.1): that person as the home knows them now (`Gate::person`), whatever the request names. The hub's records name
+/// them with the device: «Телефон (Маша)», as a Турбо's people are «Турбо (Маша)».
+pub fn bound_origin(entry: &str, person: Principal, device: &str, near: bool) -> UpOrigin {
+    let name: String = person.name.chars().filter(|c| !c.is_control()).take(40).collect();
+    let word = if device == "phone" { "Телефон" } else { "Турбо" };
+    let principal = Principal { name: format!("{word} ({})", name.trim()), ..person };
+    UpOrigin { entry: entry.to_string(), principal, near }
 }
 
 pub struct Caller {
@@ -110,6 +188,8 @@ pub struct Caller {
     link: Option<LinkOrigin>,
     /// A helper's own request over its link (`up`).
     up: Option<UpOrigin>,
+    /// A request through the home's relay.
+    relay: Option<RelayOrigin>,
     /// Who signed, checked once: nobody, somebody, or a check that failed.
     principal: OnceLock<Result<Option<Principal>, ApiError>>,
 }
@@ -122,24 +202,33 @@ impl<S: RouteState> FromRequestParts<S> for Caller {
         let peer = parts.extensions.get::<ConnectInfo<SocketAddr>>().map(|info| info.0);
         let link = parts.extensions.get::<LinkOrigin>().cloned();
         let up = parts.extensions.get::<UpOrigin>().cloned();
-        // A home over the link is outside, whatever socket the link came by (a proxy on this computer). A helper's own
-        // request is at home: its door lets in only a helper at home, whose pass serves only its home network.
-        let zone = if link.is_some() {
+        let relay = parts.extensions.get::<RelayOrigin>().cloned();
+        // Through the relay, or a home over the link: outside, whatever socket it came by (a proxy on this computer). A
+        // helper's own request is at home when its link came from the home — its door lets in only a helper at home,
+        // whose pass serves only its home network —, outside when the device dialed in through the relay.
+        let zone = if relay.is_some() || link.is_some() {
             Zone::Remote
-        } else if up.is_some() {
-            Zone::Home
+        } else if let Some(up) = &up {
+            if up.near {
+                Zone::Home
+            } else {
+                Zone::Remote
+            }
+        } else if peer.is_some_and(|peer| gate.never_home(peer.ip())) {
+            Zone::Remote
         } else {
-            zone_of(&parts.headers, peer, gate.home_networks())
+            zone_of(&parts.headers, peer, &gate.home_networks())
         };
+        let authorization =
+            || parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(str::to_string);
         // A helper's own request has no socket of its own here: it counts by its entry, and no key it carries counts.
-        let (source, peer, authorization) = match &up {
-            Some(up) => (format!("up:{}", up.entry), None, None),
-            None => (
-                client_address(&parts.headers, peer),
-                peer,
-                parts.headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(str::to_string),
-            ),
+        // Through the relay: by the client's address behind it, never a forwarding header (the client writes them).
+        let (source, peer, authorization) = match (&up, &relay) {
+            (_, Some(relay)) => (relay.source(), None, authorization()),
+            (Some(up), None) => (format!("up:{}", up.entry), None, None),
+            (None, None) => (client_address(&parts.headers, peer), peer, authorization()),
         };
+        let up = up.filter(|_| relay.is_none());
         Ok(Caller {
             gate,
             zone,
@@ -149,6 +238,7 @@ impl<S: RouteState> FromRequestParts<S> for Caller {
             authorization,
             link,
             up,
+            relay,
             principal: OnceLock::new(),
         })
     }
@@ -173,7 +263,7 @@ fn helper_principal(person: Option<&str>, role: Option<&str>, id: Option<&str>) 
         if person.trim().is_empty() { "Турбо".to_string() } else { format!("Турбо ({})", person.trim()) };
     let role = role.map(|role| normalize_role(role.trim())).unwrap_or(Role::Member);
     Principal {
-        kind: crate::core::identity::principal::PrincipalKind::User,
+        kind: PrincipalKind::User,
         // The person by their id in the home when the pass names one the home knows (docs/plans/home-and-devices.md,
         // stage 2): their desk and panel memory are theirs on every device; else the one shared row of the computer.
         id: id.map(str::to_string).unwrap_or_else(|| "helper".into()),
@@ -185,6 +275,11 @@ fn helper_principal(person: Option<&str>, role: Option<&str>, id: Option<&str>) 
 }
 
 impl Caller {
+    /// The networks that count as home now (DEBUG_API_ALLOW and «Сети дома»): for a check by the socket alone.
+    pub fn home_networks(&self) -> Arc<Vec<String>> {
+        self.gate.home_networks()
+    }
+
     /// A caller for a test or a tool: from this computer, signed by `principal`.
     pub fn local(gate: Arc<dyn Gate>, principal: Option<Principal>) -> Caller {
         let cell = OnceLock::new();
@@ -198,6 +293,7 @@ impl Caller {
             authorization: None,
             link: None,
             up: None,
+            relay: None,
             principal: cell,
         }
     }
@@ -205,6 +301,27 @@ impl Caller {
     /// The home that sent this request over the link, when one did.
     pub fn link(&self) -> Option<&LinkOrigin> {
         self.link.as_ref()
+    }
+
+    /// The relay this request came through, when it did.
+    pub fn relay(&self) -> Option<&RelayOrigin> {
+        self.relay.as_ref()
+    }
+
+    /// The panel answers this caller's sign-in: at home always; from outside through the relay while «Внешний пульт»
+    /// is on, otherwise while PANEL_REMOTE is. The refusal says which.
+    pub fn outside_door(&self) -> Result<(), ApiError> {
+        if self.relay.is_some() {
+            if !self.gate.outside_panel() {
+                return Err(ApiError::forbidden(crate::tr!("Внешний пульт выключен.")));
+            }
+            return Ok(());
+        }
+        // A paired device's own request (`up`) from outside is let in as that device, not through «Внешний пульт».
+        if self.zone == Zone::Remote && !self.gate.panel_remote() && self.link.is_none() && self.up.is_none() {
+            return Err(ApiError::forbidden(crate::tr!("Пульт вне дома выключен (PANEL_REMOTE).")));
+        }
+        Ok(())
     }
 
     /// Only from this computer (`Local`) or the home network too (`Home`).
@@ -235,6 +352,10 @@ impl Caller {
             if let Some(up) = &self.up {
                 return Ok(Some(up.principal.clone()));
             }
+            // From outside: a person's sign-in after the codes only; through the relay, no key.
+            if self.zone == Zone::Remote {
+                return self.gate.authenticate_outside(self.authorization.as_deref(), self.relay.is_none());
+            }
             // The pair's key from the home network: the helper — the computer's gateway passing its panel's requests
             // to this station (src/placement/proxy.rs) — acts here with the rights of the role of who is at the
             // computer, under their name. Both headers count only beside the key. A name comes as UTF-8 («Мама»).
@@ -252,13 +373,12 @@ impl Caller {
         })
     }
 
-    /// A signed-in person or a key; from outside the home only when the owner opened it (PANEL_REMOTE) — a home over
-    /// the link aside, which reaches only `/home/v1`. A sign-in that could not be checked is the server's error, not
-    /// «sign in again».
+    /// A signed-in person or a key; from outside the home only when the owner opened it (PANEL_REMOTE, or «Пульт
+    /// снаружи» through the relay) — a home over the link aside, which reaches only `/home/v1`, and a paired device that
+    /// dialed in (its `up`, as the person it names). A sign-in that could not be checked is the server's error, not «sign
+    /// in again».
     pub fn signed_in(&self) -> Result<&Principal, ApiError> {
-        if self.zone == Zone::Remote && !self.gate.panel_remote() && self.link.is_none() {
-            return Err(ApiError::forbidden(crate::tr!("Пульт вне дома выключен (PANEL_REMOTE).")));
-        }
+        self.outside_door()?;
         match self.checked() {
             Ok(Some(principal)) => Ok(principal),
             Ok(None) => Err(ApiError::unauthorized(crate::tr!("Нужно войти."))),

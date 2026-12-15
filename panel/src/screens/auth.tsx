@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks';
 
-import { PanelUser, api, problemOf, sessionStore } from '../api';
+import { ApiError, PanelUser, api, deviceMark, problemOf, sessionStore } from '../api';
 import { Mascot } from '../ui/mascot';
 import { LANGUAGES, language, setLanguage, tr, useLanguage } from '../i18n';
 import { Button, Field, Input, Segments, Select } from '../kit/parts';
@@ -40,6 +40,9 @@ function AuthLanguage() {
  * паролем (имя появится, когда администратор добавит людей). Это же место потом обрастает шагами: люди,
  * обратные звонки, агенты, обновления. The screen is not drawn on the canvas: it takes the kit's look (docs/plans/
  * one-interface.md, stage 9): one card on the ground, the fields with the dark ring on focus, the dark main button.
+ *
+ * Снаружи дома (через пересылку, docs/plans/self-host-stage3.md, 2.5) за паролем идёт второй шаг: код из приложения
+ * или резервный код. Запомненное устройство пропускает этот шаг 30 дней.
  */
 export function AuthScreen({
     mode,
@@ -66,6 +69,12 @@ export function AuthScreen({
     const [code, setCode] = useState('');
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // The code step of a sign-in from outside: its ticket, what was typed, the recovery code instead, «Запомнить».
+    const [ticket, setTicket] = useState<string | null>(null);
+    const [answer, setAnswer] = useState('');
+    const [byRecovery, setByRecovery] = useState(false);
+    const [remember, setRemember] = useState(false);
+    const codeStep = mode === 'login' && ticket !== null;
 
     const finish = (session: { token: string; user: PanelUser }): void => {
         sessionStore.set({ token: session.token, name: session.user.name, role: session.user.role });
@@ -74,17 +83,52 @@ export function AuthScreen({
         onDone();
     };
 
+    /** Back to the password: the ticket ran out of time or tries, or the person asked. */
+    const back = (): void => {
+        setTicket(null);
+        setAnswer('');
+        setByRecovery(false);
+        setPassword('');
+    };
+
+    const submitCode = async (ticketNow: string) => {
+        const typed = answer.trim();
+        const digits = typed.replace(/\D/g, '');
+        if (!byRecovery && digits.length !== 6) return setError(tr.auth.codeNeeded6);
+        if (byRecovery && !typed) return setError(tr.auth.recoveryNeeded);
+        setBusy(true);
+        try {
+            const signed = await api.loginCode(ticketNow, byRecovery ? { recovery: typed } : { code: digits }, remember);
+            if (signed.device) deviceMark.set(signed.device);
+            finish(signed);
+        } catch (e) {
+            // 409: the ticket is gone (time or tries), 429: too many wrong codes. Both start again from the password.
+            if (e instanceof ApiError && (e.status === 409 || e.status === 429)) back();
+            setError(problemOf(e));
+        } finally {
+            setBusy(false);
+        }
+    };
+
     const submit = async () => {
         setError(null);
+        if (codeStep && ticket !== null) return submitCode(ticket);
         if (mode === 'setup' && password.length < 8) return setError(tr.auth.passwordShort);
         if (mode === 'setup' && password !== repeat) return setError(tr.auth.passwordsDiffer);
         if (mode === 'setup' && needsCode && !code.trim()) return setError(tr.auth.codeNeeded);
         if (mode === 'login' && accounts > 1 && name.trim().length < 2) return setError(tr.auth.nameNeeded);
         setBusy(true);
         try {
-            const session =
-                mode === 'setup' ? await api.setup(password, needsCode ? code.trim() : undefined) : await api.login(name, password);
-            finish(session);
+            if (mode === 'setup') return finish(await api.setup(password, needsCode ? code.trim() : undefined));
+            const signed = await api.login(name, password);
+            if ('next' in signed) {
+                // The hub asks for the code: a mark this device kept no longer counts there.
+                deviceMark.set(undefined);
+                setTicket(signed.ticket);
+                setAnswer('');
+                return;
+            }
+            finish(signed);
         } catch (e) {
             setError(problemOf(e));
         } finally {
@@ -137,10 +181,52 @@ export function AuthScreen({
                 </div>
                 <div class="k-win-x-auth-head">
                     <h1 id="auth-h" class="k-h1">
-                        {mode === 'setup' ? tr.auth.welcome : tr.auth.panel}
+                        {codeStep ? tr.auth.codeTitle : mode === 'setup' ? tr.auth.welcome : tr.auth.panel}
                     </h1>
-                    <p class="k-lead">{mode === 'setup' ? tr.auth.setupSteps : accounts > 1 ? tr.auth.loginNamed : tr.auth.loginPassword}</p>
+                    <p class="k-lead">
+                        {codeStep ? tr.auth.codeLead : mode === 'setup' ? tr.auth.setupSteps : accounts > 1 ? tr.auth.loginNamed : tr.auth.loginPassword}
+                    </p>
                 </div>
+
+                {codeStep && (
+                    <>
+                        <Field label={byRecovery ? tr.auth.recoveryCode : tr.auth.code}>
+                            {(id) => (
+                                <Input
+                                    id={id}
+                                    key={byRecovery ? 'recovery' : 'code'}
+                                    value={answer}
+                                    onInput={(e) => setAnswer((e.target as HTMLInputElement).value)}
+                                    placeholder={byRecovery ? 'abcde-23456' : '123456'}
+                                    inputMode={byRecovery ? 'text' : 'numeric'}
+                                    autoComplete="one-time-code"
+                                    autoCapitalize="off"
+                                    spellcheck={false}
+                                    mono
+                                    autoFocus
+                                />
+                            )}
+                        </Field>
+                        <button
+                            type="button"
+                            class="k-link k-link-button"
+                            onClick={() => {
+                                setByRecovery(!byRecovery);
+                                setAnswer('');
+                                setError(null);
+                            }}
+                        >
+                            {byRecovery ? tr.auth.useCode : tr.auth.useRecovery}
+                        </button>
+                        <label class="k-win-x-auth-check">
+                            <input type="checkbox" checked={remember} onChange={(e) => setRemember((e.target as HTMLInputElement).checked)} />
+                            <span>
+                                <span class="k-text">{tr.auth.remember}</span>
+                                <span class="k-sub">{tr.auth.rememberNote}</span>
+                            </span>
+                        </label>
+                    </>
+                )}
 
                 {mode === 'setup' && needsCode && (
                     <Field label={tr.auth.setupCode} note={station ? tr.auth.setupCodeHintStation(location.hostname) : tr.auth.setupCodeHint}>
@@ -157,24 +243,26 @@ export function AuthScreen({
                         )}
                     </Field>
                 )}
-                {mode === 'login' && accounts > 1 && (
+                {mode === 'login' && !codeStep && accounts > 1 && (
                     <Field label={tr.auth.name}>
                         {(id) => <Input id={id} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} autoComplete="username" autoFocus />}
                     </Field>
                 )}
-                <Field label={mode === 'setup' ? tr.auth.adminPassword : tr.auth.password}>
-                    {(id) => (
-                        <Input
-                            id={id}
-                            type="password"
-                            value={password}
-                            onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
-                            placeholder={mode === 'setup' ? tr.auth.passwordPlaceholder : undefined}
-                            autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
-                            autoFocus={!(mode === 'setup' && needsCode) && !(mode === 'login' && accounts > 1)}
-                        />
-                    )}
-                </Field>
+                {!codeStep && (
+                    <Field label={mode === 'setup' ? tr.auth.adminPassword : tr.auth.password}>
+                        {(id) => (
+                            <Input
+                                id={id}
+                                type="password"
+                                value={password}
+                                onInput={(e) => setPassword((e.target as HTMLInputElement).value)}
+                                placeholder={mode === 'setup' ? tr.auth.passwordPlaceholder : undefined}
+                                autoComplete={mode === 'setup' ? 'new-password' : 'current-password'}
+                                autoFocus={!(mode === 'setup' && needsCode) && !(mode === 'login' && accounts > 1)}
+                            />
+                        )}
+                    </Field>
+                )}
                 {mode === 'setup' && (
                     <Field label={tr.auth.passwordAgain}>
                         {(id) => <Input id={id} type="password" value={repeat} onInput={(e) => setRepeat((e.target as HTMLInputElement).value)} autoComplete="new-password" />}
@@ -190,8 +278,15 @@ export function AuthScreen({
                 <Button type="submit" kind="dark" wide busy={busy}>
                     {busy ? tr.auth.wait : mode === 'setup' ? tr.auth.saveAndEnter : tr.auth.enter}
                 </Button>
+                {codeStep && (
+                    <button type="button" class="k-link k-link-button" onClick={back}>
+                        {tr.auth.back}
+                    </button>
+                )}
 
-                <p class="k-sub">{mode === 'setup' ? (needsCode ? tr.auth.setupNoteCode : tr.auth.setupNote) : tr.auth.loginNote}</p>
+                <p class="k-sub">
+                    {codeStep ? tr.auth.codeNote : mode === 'setup' ? (needsCode ? tr.auth.setupNoteCode : tr.auth.setupNote) : tr.auth.loginNote}
+                </p>
             </form>
         </main>
     );

@@ -646,7 +646,7 @@ fn may_use_timers(principal: Option<&Principal>) -> bool {
 /// The person who tapped, typing on a computer's panel or a phone: the talk takes their role (a system's question
 /// takes only the admin's answer).
 fn origin_of(caller: &Caller) -> Origin {
-    let origin = Origin::computer(Activator::Text);
+    let origin = Origin::computer(Activator::Text).at_home(caller.zone != crate::platform::http::Zone::Remote);
     match caller.principal() {
         Some(principal) => origin.of(principal),
         None => origin,
@@ -738,6 +738,17 @@ pub async fn tap_card(
     let details = tap.with.as_ref().and_then(|with| with.get("answer")).and_then(Value::as_str) == Some("details");
     if tap.tap == "answer" && !details {
         talk.may_answer(caller.principal(), &work).map_err(ApiError::forbidden)?;
+        // A dangerous yes only from the panel at home (docs/plans/self-host.md, stage 1): a phone or the strip shows
+        // «Подтвердить на компьютере» for it, and now the hub holds to that too.
+        // «Не сейчас» and words it does not know are no yes: they go on to their own answers below.
+        if let Some(question) = work.question.as_ref().filter(|question| question.dangerous) {
+            let affirmative = match reply_of(&tap) {
+                Ok(Ok(answer)) => matches!(answer, Answer::Yes | Answer::Fit),
+                Ok(Err(reply)) => matches!(reply, Reply::Choice(_)),
+                Err(_) => false,
+            };
+            question.refuses_yes(affirmative, client.panel() && caller.zone != crate::platform::http::Zone::Remote)?;
+        }
     }
     let origin = origin_of(caller);
     let pack = crate::talk::pack::of(talk.lang(crate::talk::COMPUTER));
@@ -1008,8 +1019,8 @@ mod tests {
     struct Gateless;
 
     impl crate::platform::http::Gate for Gateless {
-        fn home_networks(&self) -> &[String] {
-            &[]
+        fn home_networks(&self) -> std::sync::Arc<Vec<String>> {
+            Default::default()
         }
         fn panel_remote(&self) -> bool {
             false

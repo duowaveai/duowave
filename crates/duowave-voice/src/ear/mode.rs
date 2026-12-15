@@ -64,6 +64,15 @@ pub struct ModeService {
     /// station alone, on the station with a helper only while one is on the line and gives it hearing and voice.
     gate: Arc<dyn ModeGate>,
     mode: Mutex<PanelMode>,
+    /// On a device the hub moved away from (docs/plans/self-host.md, 2.3): its stations are never answered from the
+    /// home it gave away.
+    moved_away: std::sync::OnceLock<MovedAway>,
+}
+
+/// Where the hub went, and the stations that answer as the usual Alice here since: those whose voice went to Yandex
+/// before the move.
+struct MovedAway {
+    alice: std::collections::BTreeSet<String>,
 }
 
 impl ModeService {
@@ -94,7 +103,7 @@ impl ModeService {
             mode = PanelMode::Gateway;
             let _ = settings.set(&MODE, &ModeSetting { mode }, None);
         }
-        ModeService { settings, events, voice, gate, mode: Mutex::new(mode) }
+        ModeService { settings, events, voice, gate, mode: Mutex::new(mode), moved_away: std::sync::OnceLock::new() }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, PanelMode> {
@@ -171,9 +180,29 @@ impl ModeService {
         room.filter(|mode| self.gate.check(*mode).is_ok()).unwrap_or(home)
     }
 
-    /// The session a connecting station gets by its room's mode.
+    /// The hub moved away to `hub`: the stations of `alice` (device tags), whose voice went to Yandex before the move,
+    /// answer as the usual Alice from now on, whatever their room's mode was. Any other station is refused
+    /// (`refused_after_move`): a move never sends its voice to Yandex.
+    pub fn moved_away(&self, hub: &str, alice: impl IntoIterator<Item = String>) {
+        let alice: std::collections::BTreeSet<String> = alice.into_iter().collect();
+        let count = alice.len();
+        if self.moved_away.set(MovedAway { alice }).is_ok() {
+            tracing::info!(
+                target: "mode",
+                "mode: the hub is «{hub}» now; {count} station(s) answer here as the usual Alice, any other is refused"
+            );
+        }
+    }
+
+    /// On a device the hub moved away from, a station that may not answer as the usual Alice: its voice never went to
+    /// Yandex («Ваш ИИ»), or this device did not know it at the move.
+    pub fn refused_after_move(&self, device: &str) -> bool {
+        self.moved_away.get().is_some_and(|moved| !moved.alice.contains(device))
+    }
+
+    /// The session a connecting station gets by its room's mode; on a device the hub moved away from, Yandex's.
     pub fn session_kind_for(&self, device: Option<&str>) -> SessionKind {
-        if self.current_for(device) == PanelMode::Relay {
+        if self.moved_away.get().is_some() || self.current_for(device) == PanelMode::Relay {
             SessionKind::Relay
         } else {
             SessionKind::Gateway
@@ -351,6 +380,27 @@ mod tests {
             voice,
             events,
         )
+    }
+
+    /// A device the hub moved away from: a station whose voice went to Yandex before the move is the usual Alice,
+    /// whatever its room's mode is now; one in «Ваш ИИ» then, or one the device did not know, is refused.
+    #[test]
+    fn a_hub_that_moved_away_gives_only_its_yandex_stations_to_yandex() {
+        let (modes, _voice, _events) = build("yandex", true);
+        let mut rooms = BTreeMap::new();
+        rooms.insert(
+            "bedroom".to_string(),
+            crate::settings::definitions::RoomSetting { mode: Some(PanelMode::Own), ..Default::default() },
+        );
+        modes.settings.set(&ROOMS, &rooms, None).unwrap();
+        assert_eq!(modes.session_kind_for(Some("kitchen")), SessionKind::Gateway);
+        assert!(!modes.refused_after_move("kitchen"), "the hub is here");
+        modes.moved_away("Сервер", ["kitchen".to_string()]);
+        assert_eq!(modes.session_kind_for(Some("kitchen")), SessionKind::Relay);
+        assert!(!modes.refused_after_move("kitchen"));
+        assert!(modes.refused_after_move("bedroom"), "«Ваш ИИ» before the move");
+        assert!(modes.refused_after_move("hall"), "a station it did not know");
+        assert_eq!(modes.current(), PanelMode::Gateway, "the computer's own mode stays as it was");
     }
 
     #[test]

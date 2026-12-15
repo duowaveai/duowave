@@ -67,12 +67,26 @@ pub fn own_addresses() -> Vec<std::net::IpAddr> {
     own_agent::proxy::own_addresses()
 }
 
+/// This computer's addresses with their adapters, for «Сети дома» (src/panel/networks.rs).
+pub fn own_networks() -> Vec<crate::operations::networks::OwnAddress> {
+    stations::connect::station_connect::own_networks()
+}
+
+/// Whether the gateway runs in a container: its adapters are then the container's, not the machine's.
+pub fn in_container() -> bool {
+    stations::connect::station_connect::in_container()
+}
+
 /// The computer's services in the gateway.
 pub struct Computer {
     /// Who this computer helps over the link («Помогаю», helpers/clients.rs).
     pub clients: Arc<helpers::clients::Clients>,
     /// The helper's side of the link (helpers/link_serve.rs): its TLS port, the pairings, the homes' links.
     pub link: Arc<helpers::link_serve::LinkServer>,
+    /// The devices that dial this hub through the home's relay (helpers/dial_in.rs, self-host stage 3, 2.7).
+    pub dial: Arc<helpers::dial_in::DialIn>,
+    /// This computer's own calls to its hubs from outside (helpers/dial_out.rs, 2.7).
+    pub dial_out: Arc<helpers::dial_out::DialOut>,
     /// Recognition on this computer itself (speech/asr/local), when it hears by itself (ASR_PROVIDER=local).
     pub local_asr: Option<Arc<speech::asr::local::supervisor::LocalAsr>>,
     /// The own voice's server the desktop app sets up and keeps (speech/tts/managed.rs).
@@ -128,6 +142,8 @@ pub struct Base<'a> {
 pub struct Building {
     clients: Option<Arc<helpers::clients::Clients>>,
     link: Option<Arc<helpers::link_serve::LinkServer>>,
+    dial: Option<Arc<helpers::dial_in::DialIn>>,
+    dial_out: Option<Arc<helpers::dial_out::DialOut>>,
     local_asr: Option<Arc<speech::asr::local::supervisor::LocalAsr>>,
     managed_tts: Option<Arc<speech::tts::managed::ManagedTts>>,
     builtin: Option<Arc<helpers::builtin::BuiltinHelper>>,
@@ -167,6 +183,13 @@ impl Building {
             clients.clone(),
             !station,
         ));
+        self.dial = Some(Arc::new(helpers::dial_in::DialIn::new(base.secrets.clone(), base.settings.clone(), &link)));
+        self.dial_out = Some(Arc::new(helpers::dial_out::DialOut::new(
+            link.clone(),
+            base.settings.clone(),
+            base.secrets.clone(),
+            base.events.clone(),
+        )));
         self.clients = Some(clients);
         self.link = Some(link);
     }
@@ -371,6 +394,8 @@ impl Building {
             Arc::new(calls::SpeechOpus),
             Arc::new(links::calls::CallsSettings(connector_settings.clone())),
         );
+        // A move of the hub holds the home: the bot reads nothing meanwhile (docs/plans/self-host.md, 2.3).
+        calls.telegram.hold_by(base.db.clone());
         links::calls::follow_settings(&calls, connector_settings);
         let skills = links::calls::calls_links(&calls);
         self.calls = Some(calls);
@@ -585,6 +610,7 @@ impl Building {
 
     /// The built-in agent (own_agent): on a Mac in the desktop app, Hermes in its own Linux machine, connected as one
     /// of «Свой агент»'s connections. AGENT_BOX_FILE runs boxes built here (agent-box/build.sh), `:` between files.
+    /// Beside a gateway in Docker the same box runs as a container (AGENT_MACHINE=container).
     pub fn own_agent(
         &mut self,
         base: &Base<'_>,
@@ -605,6 +631,9 @@ impl Building {
             paths,
             config.app.port,
             config.placement.managed_by.as_deref() == Some("desktop"),
+            // AGENT_MACHINE=container: beside a gateway in Docker, the box runs as a sibling container
+            // (deploy/server/agent.yaml).
+            &config.app.agent_machine,
             local_boxes,
             base.settings.clone(),
             base.secrets.clone(),
@@ -637,6 +666,8 @@ impl Building {
         Computer {
             clients,
             link,
+            dial: self.dial.expect(MADE),
+            dial_out: self.dial_out.expect(MADE),
             local_asr: self.local_asr,
             managed_tts: self.managed_tts,
             builtin: self.builtin.expect(MADE),
@@ -660,6 +691,11 @@ impl Building {
 }
 
 impl Computer {
+    /// Whether a peer is the built-in agent's container (AGENT_MACHINE=container): never at home.
+    pub fn agent_machine(&self, peer: std::net::IpAddr) -> bool {
+        self.own_agent.is_machine_address(peer)
+    }
+
     /// What the home asks of this computer (`home::Parts::computer`).
     pub fn home(&self) -> Option<Arc<dyn home::computer::ComputerHome>> {
         Some(self.home.clone())
@@ -770,6 +806,7 @@ impl Computer {
     /// (1001), this gateway's own links close (1000).
     pub fn before_shutdown(&self) {
         self.calls.stop();
+        self.dial_out.stop();
         self.link.close_all();
     }
 
@@ -799,7 +836,28 @@ pub fn attach(app: &Arc<App>) {
         builtin: pc.builtin.clone(),
         voice: app.voice.clone(),
         home_v1: Arc::new(move || weak.upgrade().map(|app| home_server::serve::router().with_state(app))),
+        home_networks: app.home_networks.clone(),
     });
+    // The devices that dial this hub through the home's relay (docs/plans/self-host-stage3.md, 2.7): the helpers' list
+    // they are kept in, and who this hub is.
+    pc.dial.attach(helpers::dial_in::DialParts { helpers: app.helpers.clone(), identity: app.identity.clone() });
+    // And this computer's own calls to its hubs from outside, once the link knows who this computer is.
+    pc.dial_out.start();
+    // The hub's move (docs/plans/self-host.md, 2.3): a computer's hub moves — it arms a connection key for the new hub
+    // and says its link's addresses —, and an old hub that hears the new one's epoch steps down.
+    app.hub_move.set_seat(Arc::new(HubSeat {
+        link: pc.link.clone(),
+        settings: app.settings.clone(),
+        stations: app.stations.clone(),
+        modes: app.modes.clone(),
+        station_gateway: pc.station_gateway.clone(),
+    }));
+    let weak = Arc::downgrade(app);
+    pc.link.set_on_epoch(Arc::new(move |home: &str, epoch: u64| {
+        if let Some(app) = weak.upgrade() {
+            app.hub_move.heard_epoch(home, epoch);
+        }
+    }));
     // The home this computer is the Turbo of over the link, for /health's `placement.centre`.
     let weak = Arc::downgrade(app);
     pc.placement.set_centre(Arc::new(move || {
@@ -835,6 +893,57 @@ pub fn attach(app: &Arc<App>) {
     }
 }
 
+/// A computer's seat for the hub's move: the link's addresses (its own networks', and «Адрес снаружи»), a connection
+/// key armed for the new hub, the stations whose voice comes here, and the station whose gateway is the hub while this
+/// computer is its Турбо.
+struct HubSeat {
+    link: Arc<helpers::link_serve::LinkServer>,
+    settings: Arc<SettingsService>,
+    stations: Arc<StationsService>,
+    modes: Arc<crate::ear::mode::ModeService>,
+    station_gateway: Arc<placement::watch::StationGateways>,
+}
+
+/// How lately a station was heard to count as one whose voice comes here: a month.
+const HEARD_LATELY_MS: u64 = 30 * 24 * 60 * 60 * 1000;
+
+impl crate::home::hub_move::HubSeat for HubSeat {
+    fn addresses(&self) -> Vec<String> {
+        let link = &self.link;
+        if link.port().is_none() || !link.helps() {
+            return Vec::new();
+        }
+        let mut urls = home_server::serve::link_addresses(link);
+        let outside = self.settings.get(&crate::settings::definitions::HELPER_OUTSIDE, None).map(|outside| outside.url);
+        if let Some(outside) = outside.filter(|url| !url.trim().is_empty() && !urls.contains(url)) {
+            urls.push(outside);
+        }
+        urls
+    }
+
+    fn arm(&self) -> String {
+        self.link.connection_key(true).shown()
+    }
+
+    fn stations(&self) -> Vec<crate::home::hub_move::SeatStation> {
+        let since = crate::utils::time::now_ms().saturating_sub(HEARD_LATELY_MS);
+        self.stations
+            .heard_since(since)
+            .into_iter()
+            .map(|(device, name)| crate::home::hub_move::SeatStation {
+                alice: self.modes.yandex_allowed_for(Some(&device)),
+                device,
+                name,
+            })
+            .collect()
+    }
+
+    fn hub_on_station(&self) -> Option<String> {
+        let centre = home::devices::centre_elsewhere(&self.station_gateway)?;
+        Some(centre.name().or_else(|| centre.record().map(|record| record.address)).unwrap_or_default())
+    }
+}
+
 /// The computer's routes: our calls, Windows' reach and the report, the works in folders (folders, agents, runs and
 /// their journals), the helper's pass to the station's gateway.
 pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
@@ -853,9 +962,12 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
 }
 
 /// Outermost: the link's door for a proxy on this computer (a plain upgrade to /home/v1/link) — the proxy passes the
-/// site's name, which the Host check does not know.
+/// site's name, which the Host check does not know —, and around it the door of the devices that dial this hub
+/// through the home's relay, which also keeps everything else from the relay out while «Внешний пульт» is off.
 pub fn outermost(routes: Router, app: &Arc<App>) -> Router {
-    routes.layer(axum::middleware::from_fn_with_state(app.pc.link.clone(), helpers::link_serve::link_socket))
+    routes
+        .layer(axum::middleware::from_fn_with_state(app.pc.link.clone(), helpers::link_serve::link_socket))
+        .layer(axum::middleware::from_fn_with_state(app.pc.dial.clone(), helpers::dial_in::dial_socket))
 }
 
 /// The link's port beside the HTTP one (helpers/link_serve.rs), bound with it.
@@ -863,26 +975,47 @@ pub struct LinkPort(Option<helpers::link_serve::LinkListener>);
 
 pub async fn bind_link(app: &Arc<App>, listener: &TcpListener) -> LinkPort {
     helpers::link_serve::raise_open_files();
+    // The devices' direct entry on the same port (docs/plans/self-host-phone-spec.md, 10.3): their door first.
+    app.pc.link.set_dial_door(helpers::dial_in::direct_router(app.pc.dial.clone()));
     LinkPort(helpers::link_serve::bind(&app.pc.link, &app.config, listener).await)
 }
 
-/// The HTTP server, and the link's port beside it until `stop`.
+/// The HTTP server, and beside it until `stop` the link's port and the pipes of the home's relay.
 pub async fn serve_with(
     app: &Arc<App>,
     link: LinkPort,
     main: impl std::future::IntoFuture<Output = std::io::Result<()>>,
     stop: tokio_util::sync::CancellationToken,
 ) -> std::io::Result<()> {
+    let outside = outside(app, stop.clone());
     match link.0 {
         Some(port) => {
             let link = helpers::link_serve::serve(app.pc.link.clone(), port, stop.cancelled_owned());
-            let (served, linked) = tokio::join!(main.into_future(), link);
+            let (served, linked, ()) = tokio::join!(main.into_future(), link, outside);
             if let Err(error) = linked {
                 tracing::warn!("link: the port stopped: {error}");
             }
             served
         }
-        None => main.await,
+        None => tokio::join!(main.into_future(), outside).0,
+    }
+}
+
+/// The panel from outside (docs/plans/self-host-stage3.md, 2.3): the pipes of the home's relay served by the same
+/// router as the main port, until `stop`. The helpers' relay link asks for pipes only once this listens.
+async fn outside(app: &Arc<App>, stop: tokio_util::sync::CancellationToken) {
+    let tls = match helpers::outside::outside_tls(&app.secrets) {
+        Ok((tls, _)) => tls,
+        Err(error) => {
+            tracing::warn!("outside: the hub's outside key is not there, the panel from outside stays off: {error}");
+            return;
+        }
+    };
+    let (way, pipes) = tokio::sync::mpsc::channel(helpers::outside::WAITING);
+    app.helpers.attach_outside(way);
+    let router = crate::app::router(app.clone());
+    if let Err(error) = helpers::outside::serve(router, pipes, tls, stop.cancelled_owned()).await {
+        tracing::warn!("outside: the pipes stopped: {error}");
     }
 }
 
@@ -931,6 +1064,8 @@ provides! {
     moves: Arc<placement::moves::MovesService>,
     clients: Arc<helpers::clients::Clients>,
     link: Arc<helpers::link_serve::LinkServer>,
+    dial: Arc<helpers::dial_in::DialIn>,
+    dial_out: Arc<helpers::dial_out::DialOut>,
 }
 
 impl Provides<home_server::serve::Door> for App {

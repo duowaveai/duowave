@@ -120,8 +120,8 @@
     background: var(--k-surface);
     box-shadow: var(--k-ring);
     color: var(--k-text);
-    font-size: 15px;
-    line-height: 22px;
+    font-size: 14px;
+    line-height: 20px;
 }
 .k-chat-msg.is-char .k-chat-bub { border-bottom-left-radius: var(--k-r-tail); }
 .k-chat-msg.is-person .k-chat-bub { border-bottom-right-radius: var(--k-r-tail); background: var(--k-ink); color: var(--k-on-ink); box-shadow: none; }

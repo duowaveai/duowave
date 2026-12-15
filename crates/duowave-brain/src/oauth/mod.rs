@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
+use futures::future::BoxFuture;
 use futures::StreamExt;
 use serde::ser::{SerializeStruct, Serializer};
 use serde::Serialize;
@@ -34,6 +35,7 @@ use sha2::{Digest, Sha256};
 pub use controller::routes;
 pub use tokens::{AccountView, Problem, TokenAccess, TokenFlow, TokenRecord};
 
+use crate::core::events::Actor;
 use crate::platform::http::ApiError;
 use crate::secrets::SecretsService;
 use crate::utils::http::client_builder;
@@ -74,7 +76,7 @@ impl Serialize for SignIn {
         }
         match self.flow {
             Flow::Tokens(_) => out.serialize_field("keyless", &true)?,
-            Flow::KeyExchange { .. } => out.skip_field("keyless")?,
+            Flow::KeyExchange { .. } | Flow::RelayKey { .. } => out.skip_field("keyless")?,
         }
         out.end()
     }
@@ -91,8 +93,34 @@ pub enum Flow {
     /// `extras`: the page also takes `start` (an invitation's code) and `client` (this device's name) — only a service
     /// of ours gets them, never another's.
     KeyExchange { authorize: &'static str, exchange: &'static str, extras: bool },
+    /// DuoWave's relay key for «Внешний пульт» (docs/plans/self-host-site-connect-prompt.md): the page and the code of
+    /// `KeyExchange`, with `client` (this hub's name) and never an invitation. The exchange answers the relay's
+    /// connection key and its address (`RelayGrant`), and the hub pairs with the relay at once.
+    RelayKey { authorize: &'static str, exchange: &'static str },
     /// OAuth 2.0 with PKCE and tokens kept and renewed (tokens.rs): ChatGPT's plan.
     Tokens(&'static TokenFlow),
+}
+
+/// The DuoWave site's page and exchange for a hub's relay key (docs/plans/self-host-site-connect-prompt.md).
+pub const RELAY_SIGN_IN: SignIn = SignIn {
+    with: "DuoWave",
+    label: None,
+    flow: Flow::RelayKey {
+        authorize: "https://my.duowave.app/connect/hub",
+        exchange: "https://api.duowave.dev/v1/hubs/keys",
+    },
+};
+
+/// DuoWave's relay: where a key taken on the site by hand pairs, and the address an exchange that names none gives.
+pub const RELAY_ADDRESS: &str = "https://relay.duowave.app";
+
+/// The only domain a relay key's exchange may send the hub to: a forged answer pairs with no one else's relay.
+const RELAY_DOMAIN: &str = "duowave.app";
+
+/// What a relay key's sign-in hands over: the key, and the relay it pairs with.
+pub trait OutsideRelay: Send + Sync {
+    /// Pairs with the relay (the helpers, a floor above) and says how it went, for the page and the panel.
+    fn connect(&self, grant: RelayGrant, actor: Option<Actor>) -> BoxFuture<'static, Result<Delivered, ApiError>>;
 }
 
 /// Where the owner's browser brings the return.
@@ -113,6 +141,8 @@ pub enum Return {
 pub enum Target {
     /// A model provider of «Мозг»: the one created at `created_at`, not a later one that took its id.
     Provider { id: String, created_at: String },
+    /// The relay of «Внешний пульт» (`RELAY_SIGN_IN`): the key goes to the helpers, which pair with it.
+    Outside,
 }
 
 impl Target {
@@ -120,6 +150,7 @@ impl Target {
     pub fn record_id(&self) -> String {
         match self {
             Target::Provider { id, .. } => record_id(id),
+            Target::Outside => "oauth:outside".to_string(),
         }
     }
 }
@@ -135,6 +166,53 @@ pub enum Credential {
     Key(KeyGrant),
     /// Tokens, kept on this gateway and renewed (tokens.rs).
     Tokens(TokenRecord),
+    /// A relay's connection key, for «Внешний пульт» (`Target::Outside`).
+    Relay(RelayGrant),
+}
+
+/// A relay key's exchange answered: the connection key (26 characters) and the relay, in DuoWave's domain only.
+/// No Debug: it holds the key.
+#[derive(Clone)]
+pub struct RelayGrant {
+    pub key: String,
+    /// `https://host[:port]`; `RELAY_ADDRESS` when the answer names none.
+    pub relay_url: String,
+    /// The hub's name the person picked, for the panel's words.
+    pub name: Option<String>,
+}
+
+impl RelayGrant {
+    /// The answer of a relay key's exchange; None without a key, or with a relay outside DuoWave's domain.
+    fn of(answer: &Value) -> Option<RelayGrant> {
+        let key = answer.get("key").and_then(Value::as_str).map(str::trim).filter(|key| plain_token(key, 64))?;
+        let relay_url = match answer.get("relay_url").and_then(Value::as_str) {
+            None => RELAY_ADDRESS.to_string(),
+            Some(given) => match relay_address(given) {
+                Some(address) => address,
+                None => {
+                    tracing::warn!(target: "oauth", "DuoWave: the exchange named a relay outside its domain");
+                    return None;
+                }
+            },
+        };
+        Some(RelayGrant { key: key.to_string(), relay_url, name: short(answer.get("name"), 64) })
+    }
+}
+
+/// A relay's address as an exchange may give it: `https`, a host in `RELAY_DOMAIN`, no login, path, query or fragment.
+fn relay_address(given: &str) -> Option<String> {
+    let url = url::Url::parse(given.trim()).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    let ours = host == RELAY_DOMAIN || host.ends_with(&format!(".{RELAY_DOMAIN}"));
+    let bare = url.username().is_empty()
+        && url.password().is_none()
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && matches!(url.path(), "" | "/");
+    (url.scheme() == "https" && ours && bare).then(|| match url.port() {
+        Some(port) => format!("https://{host}:{port}"),
+        None => format!("https://{host}"),
+    })
 }
 
 /// A key's exchange answered: the key, and — from a service that gives them (DuoWave's) — its address, the models of
@@ -290,6 +368,58 @@ fn exchange_refused(with: &str, error: &CallError) -> ApiError {
     }
 }
 
+/// A relay key's exchange the site refused, in our words: the site's own codes for hubs, else as any key's exchange.
+/// A relay that did not answer (`HUBS_UNAVAILABLE`, the site keeps the code two minutes more) and no answer at all are
+/// one thing for the person: the site cannot connect the hub now.
+fn relay_refused(with: &str, error: &CallError) -> ApiError {
+    let unavailable = || {
+        ApiError::new(
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            crate::tr!("Сайт DuoWave сейчас не может подключить хаб. Попробуйте через пару минут."),
+        )
+    };
+    match error.code.as_deref() {
+        Some("HUB_LIMIT") => ApiError::conflict(crate::tr!(
+            "У вашего аккаунта DuoWave уже есть хаб. Удалите его на сайте в разделе «Внешний пульт» и подключите снова."
+        )),
+        Some("HUB_NAME_REFUSED") => ApiError::conflict(match error.reason.as_deref() {
+            Some("taken") => {
+                crate::tr!("Это имя хаба только что заняли. Нажмите «Войти и вернуться» ещё раз и выберите другое.")
+            }
+            Some("too_soon") => crate::tr!(
+                "Имя хаба можно менять раз в 30 дней. Подключите хаб под прежним именем или попробуйте позже."
+            ),
+            _ => crate::tr!("Такое имя хаба взять нельзя. Нажмите «Войти и вернуться» ещё раз и выберите другое."),
+        }),
+        Some("HUB_KEYS_RATE") => ApiError::new(
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+            crate::tr!("Ключей за час взято слишком много. Попробуйте через час."),
+        ),
+        Some("HUBS_UNAVAILABLE") | Some("SERVICE_BUSY") => unavailable(),
+        Some("HUBS_OFF") => ApiError::new(
+            axum::http::StatusCode::SERVICE_UNAVAILABLE,
+            crate::tr!("Внешний пульт на сайте DuoWave пока выключен. Попробуйте позже."),
+        ),
+        None if again(error) => unavailable(),
+        _ => exchange_refused(with, error),
+    }
+}
+
+/// An exchange worth another try with the same code: no answer at all, or a site that could not do it now (a 503
+/// keeps the code two minutes more; a 502 or 504 is the way to it). The others spend the code.
+fn again(error: &CallError) -> bool {
+    matches!(error.status, None | Some(502..=504))
+}
+
+/// The pauses before a relay key's exchange is tried again: three tries in all, well within the code's two minutes.
+fn relay_pauses() -> [Duration; 2] {
+    if cfg!(test) {
+        [Duration::from_millis(5); 2]
+    } else {
+        [Duration::from_secs(5), Duration::from_secs(15)]
+    }
+}
+
 /// What a return brought: the code, and the client a service names when it registered one on the fly.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Given {
@@ -363,6 +493,8 @@ pub struct OAuthService {
     secrets: Arc<SecretsService>,
     /// The sign-ins begun, by id; one older than `WAIT` is dropped.
     entries: Mutex<HashMap<String, Entry>>,
+    /// Who pairs with a relay a sign-in brought (`Target::Outside`): the helpers, set by the gateway at its start.
+    outside: std::sync::OnceLock<Arc<dyn OutsideRelay>>,
 }
 
 /// An address on this computer for a service's return: `localhost`, with the port unless it is 80.
@@ -410,6 +542,8 @@ fn refused(with: &str) -> ApiError {
 pub struct CallError {
     pub status: Option<u16>,
     pub code: Option<String>,
+    /// Why, where the service says it beside the code (`{"error": {"code": …, "reason": "taken"}}`).
+    pub reason: Option<String>,
     detail: String,
 }
 
@@ -431,7 +565,7 @@ pub(crate) fn http_client() -> Result<reqwest::Client, CallError> {
         .timeout(EXCHANGE_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .map_err(|error| CallError { status: None, code: None, detail: error.to_string() })
+        .map_err(|error| CallError { status: None, code: None, reason: None, detail: error.to_string() })
 }
 
 /// A request whose answer is JSON: the answer, or the status with the OAuth error code (`{"error": "invalid_grant"}`,
@@ -440,6 +574,7 @@ pub(crate) async fn call(request: reqwest::RequestBuilder) -> Result<Value, Call
     let response = request.send().await.map_err(|error| CallError {
         status: None,
         code: None,
+        reason: None,
         detail: crate::dialog::llm::describe_http_error(&error),
     })?;
     let status = response.status();
@@ -449,12 +584,14 @@ pub(crate) async fn call(request: reqwest::RequestBuilder) -> Result<Value, Call
         let chunk = chunk.map_err(|error| CallError {
             status: Some(status.as_u16()),
             code: None,
+            reason: None,
             detail: error.to_string(),
         })?;
         if bytes.len() + chunk.len() > BODY_LIMIT {
             return Err(CallError {
                 status: Some(status.as_u16()),
                 code: None,
+                reason: None,
                 detail: "the answer is too large".into(),
             });
         }
@@ -469,11 +606,13 @@ pub(crate) async fn call(request: reqwest::RequestBuilder) -> Result<Value, Call
             }
             _ => None,
         };
-        return Err(CallError { status: Some(status.as_u16()), code, detail: String::new() });
+        let reason = short(body.get("error").and_then(|error| error.get("reason")), 32);
+        return Err(CallError { status: Some(status.as_u16()), code, reason, detail: String::new() });
     }
     serde_json::from_slice(&bytes).map_err(|error| CallError {
         status: Some(status.as_u16()),
         code: None,
+        reason: None,
         detail: format!("the answer is not JSON: {error}"),
     })
 }
@@ -481,11 +620,34 @@ pub(crate) async fn call(request: reqwest::RequestBuilder) -> Result<Value, Call
 impl OAuthService {
     /// The engine; `port` is where a browser on this computer reaches the gateway.
     pub fn new(port: u16, secrets: Arc<SecretsService>) -> OAuthService {
-        OAuthService { port, callback: return_url(port, CALLBACK_PATH), secrets, entries: Mutex::new(HashMap::new()) }
+        OAuthService {
+            port,
+            callback: return_url(port, CALLBACK_PATH),
+            secrets,
+            entries: Mutex::new(HashMap::new()),
+            outside: std::sync::OnceLock::new(),
+        }
     }
 
     pub fn callback_url(&self) -> &str {
         &self.callback
+    }
+
+    /// Who pairs with the relay a sign-in brings; set once, at the gateway's start.
+    pub fn set_outside(&self, relay: Arc<dyn OutsideRelay>) {
+        let _ = self.outside.set(relay);
+    }
+
+    pub fn outside(&self) -> Option<Arc<dyn OutsideRelay>> {
+        self.outside.get().cloned()
+    }
+
+    /// A sign-in for «Внешний пульт» brought this: a relay key goes to the helpers, anything else is refused.
+    pub async fn to_outside(&self, credential: Credential, actor: Option<Actor>) -> Result<Delivered, ApiError> {
+        match (credential, self.outside()) {
+            (Credential::Relay(grant), Some(relay)) => relay.connect(grant, actor).await,
+            _ => Err(stale()),
+        }
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
@@ -509,29 +671,35 @@ impl OAuthService {
         let id = random_hex(16);
         let verifier = verifier();
         let nonce = random_hex(16);
-        let (url, mode, redirect, client) = match sign_in.flow {
-            Flow::KeyExchange { authorize, extras, .. } => {
-                let mut url = url::Url::parse(authorize).expect("a flow's address is a URL");
-                {
-                    let mut query = url.query_pairs_mut();
-                    if here {
-                        query.append_pair("callback_url", &self.callback);
-                        query.append_pair("state", &id);
-                    }
-                    query.append_pair("code_challenge", &challenge(&verifier));
-                    query.append_pair("code_challenge_method", "S256");
-                    query.append_pair("key_label", APP_NAME);
-                    if extras {
-                        if let Some(invite) = extra.invite.as_deref().filter(|code| invite_code(code)) {
-                            query.append_pair("start", invite);
-                        }
-                        if let Some(client) = extra.client.as_deref().and_then(client_name) {
-                            query.append_pair("client", &client);
-                        }
+        // A key's page: the return and the challenge, then what the page takes beyond them. A relay key's page takes
+        // the hub's name and never an invitation.
+        let key_page = |authorize: &str, invite: bool, client: bool| {
+            let mut url = url::Url::parse(authorize).expect("a flow's address is a URL");
+            {
+                let mut query = url.query_pairs_mut();
+                if here {
+                    query.append_pair("callback_url", &self.callback);
+                    query.append_pair("state", &id);
+                }
+                query.append_pair("code_challenge", &challenge(&verifier));
+                query.append_pair("code_challenge_method", "S256");
+                query.append_pair("key_label", APP_NAME);
+                if invite {
+                    if let Some(invite) = extra.invite.as_deref().filter(|code| invite_code(code)) {
+                        query.append_pair("start", invite);
                     }
                 }
-                (url.to_string(), if here { Return::Here } else { Return::Code }, String::new(), String::new())
+                if client {
+                    if let Some(client) = extra.client.as_deref().and_then(client_name) {
+                        query.append_pair("client", &client);
+                    }
+                }
             }
+            (url.to_string(), if here { Return::Here } else { Return::Code }, String::new(), String::new())
+        };
+        let (url, mode, redirect, client) = match sign_in.flow {
+            Flow::KeyExchange { authorize, extras, .. } => key_page(authorize, extras, extras),
+            Flow::RelayKey { authorize, .. } => key_page(authorize, false, true),
             Flow::Tokens(flow) => {
                 // A later sign-in goes with the client registered at the first one, and says whose it was.
                 let earlier = self
@@ -659,6 +827,35 @@ impl OAuthService {
                     }
                 }
             }
+            Flow::RelayKey { exchange, .. } => {
+                let body =
+                    json!({ "code": given.code, "code_verifier": taken.verifier, "code_challenge_method": "S256" });
+                let client = http_client().map_err(|_| refused(taken.with))?;
+                let mut pauses = relay_pauses().into_iter();
+                let answer = loop {
+                    let error = match call(client.post(exchange).json(&body)).await {
+                        Ok(answer) => break answer,
+                        Err(error) => error,
+                    };
+                    match pauses.next().filter(|_| again(&error)) {
+                        Some(pause) => {
+                            tracing::info!(target: "oauth", "{}: the relay key's exchange, again in {pause:?}: {error}", taken.with);
+                            tokio::time::sleep(pause).await;
+                        }
+                        None => {
+                            tracing::warn!(target: "oauth", "{}: the relay key's exchange did not go through: {error}", taken.with);
+                            return Err(relay_refused(taken.with, &error));
+                        }
+                    }
+                };
+                match RelayGrant::of(&answer) {
+                    Some(grant) => Ok(Credential::Relay(grant)),
+                    None => {
+                        tracing::warn!(target: "oauth", "{}: the exchange gave no relay key", taken.with);
+                        Err(refused(taken.with))
+                    }
+                }
+            }
             Flow::Tokens(flow) => {
                 let registering = flow.registers && taken.client == flow.client;
                 // A registration names the client it issued; a later sign-in names none, or the same one.
@@ -741,7 +938,28 @@ pub mod tests {
         if body["code"] == json!("many-keys") {
             return (StatusCode::CONFLICT, r#"{"error":{"code":"KEY_LIMIT","message":"five keys"}}"#).into_response();
         }
-        if body["code"] != json!("good-code") || Some(challenge(verifier)) != expected {
+        if body["code"] == json!("hub-limit") {
+            return (StatusCode::CONFLICT, r#"{"error":{"code":"HUB_LIMIT","message":"one home"}}"#).into_response();
+        }
+        if body["code"] == json!("relay-down") {
+            return (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":{"code":"HUBS_UNAVAILABLE","message":"relay"}}"#)
+                .into_response();
+        }
+        for (code, reason) in [("name-taken", "taken"), ("name-soon", "too_soon"), ("name-form", "form")] {
+            if body["code"] == json!(code) {
+                let refused = json!({ "error": { "code": "HUB_NAME_REFUSED", "message": "no", "reason": reason } });
+                return (StatusCode::CONFLICT, Json(refused)).into_response();
+            }
+        }
+        // The relay did not answer the first time only: the same code goes through on the next try.
+        let once = body["code"] == json!("relay-once");
+        if once
+            && service.exchanges.lock().unwrap().iter().filter(|sent| sent["code"] == json!("relay-once")).count() == 1
+        {
+            return (StatusCode::SERVICE_UNAVAILABLE, r#"{"error":{"code":"HUBS_UNAVAILABLE","message":"relay"}}"#)
+                .into_response();
+        }
+        if (body["code"] != json!("good-code") && !once) || Some(challenge(verifier)) != expected {
             return (StatusCode::FORBIDDEN, r#"{"error":{"message":"Invalid code or code_verifier"}}"#).into_response();
         }
         let answer = service.answer.lock().unwrap().clone();
@@ -775,6 +993,162 @@ pub mod tests {
 
     fn provider() -> Target {
         Target::Provider { id: "openrouter".into(), created_at: "2026-11-12T10:00:00.000Z".into() }
+    }
+
+    /// The fake service as the DuoWave site's page and exchange for a hub's relay key.
+    async fn relay_site() -> (Service, SignIn) {
+        let (service, sign_in) = service().await;
+        let Flow::KeyExchange { authorize, exchange, .. } = sign_in.flow else { unreachable!("a key's flow") };
+        (service, SignIn { with: "DuoWave", label: None, flow: Flow::RelayKey { authorize, exchange } })
+    }
+
+    const RELAY_KEY: &str = "00041061050R3GG28A1C60T3GF";
+
+    /// The helpers as the gateway sets them: what they were given, and their answer.
+    #[derive(Default)]
+    struct Relays(Mutex<Vec<(String, String)>>);
+
+    impl OutsideRelay for Relays {
+        fn connect(&self, grant: RelayGrant, _: Option<Actor>) -> BoxFuture<'static, Result<Delivered, ApiError>> {
+            self.0.lock().unwrap().push((grant.key, grant.relay_url));
+            Box::pin(async { Ok(Delivered { title: "DuoWave".into(), note: Some("connected".into()) }) })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_relay_key_goes_to_the_helpers_and_nothing_else_does() {
+        let grant = || RelayGrant { key: RELAY_KEY.into(), relay_url: RELAY_ADDRESS.into(), name: None };
+        let (engine, _) = engine();
+        // Before the gateway set the helpers: nobody to pair with.
+        assert!(engine.to_outside(Credential::Relay(grant()), None).await.is_err());
+        let relays = Arc::new(Relays::default());
+        engine.set_outside(relays.clone());
+        let delivered = engine.to_outside(Credential::Relay(grant()), None).await.unwrap();
+        assert_eq!(delivered.note.as_deref(), Some("connected"));
+        assert_eq!(*relays.0.lock().unwrap(), vec![(RELAY_KEY.to_string(), RELAY_ADDRESS.to_string())]);
+        let key = KeyGrant::of(&json!({ "key": "sk-or-v1-abc" }), "https://openrouter.ai/api/v1/auth/keys", "Fake");
+        assert!(
+            engine.to_outside(Credential::Key(key.unwrap()), None).await.is_err(),
+            "a provider's key is no relay's"
+        );
+        assert_eq!(relays.0.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_relay_comes_only_from_duowaves_domain_over_https() {
+        assert_eq!(relay_address("https://relay.duowave.app").as_deref(), Some("https://relay.duowave.app"));
+        assert_eq!(relay_address(" https://relay.duowave.app/ ").as_deref(), Some("https://relay.duowave.app"));
+        assert_eq!(relay_address("https://eu.duowave.app:8443").as_deref(), Some("https://eu.duowave.app:8443"));
+        for forged in [
+            "http://relay.duowave.app",
+            "https://relay.duowave.app.evil.example",
+            "https://evilduowave.app",
+            "https://relay.duowave.me",
+            "https://user@relay.duowave.app",
+            "https://relay.duowave.app/home",
+            "https://relay.duowave.app/?x=1",
+            "https://relay.duowave.app/#x",
+            "relay.duowave.app",
+        ] {
+            assert_eq!(relay_address(forged), None, "{forged}");
+        }
+    }
+
+    #[test]
+    fn a_relay_grant_holds_its_key_and_duowaves_relay_only() {
+        let answer = json!({ "key": RELAY_KEY, "relay_url": "https://relay.duowave.app/", "name": "masha" });
+        let grant = RelayGrant::of(&answer).unwrap();
+        assert_eq!(grant.key, RELAY_KEY);
+        assert_eq!(grant.relay_url, "https://relay.duowave.app");
+        assert_eq!(grant.name.as_deref(), Some("masha"));
+        // An answer that names no relay: DuoWave's own.
+        assert_eq!(RelayGrant::of(&json!({ "key": RELAY_KEY })).unwrap().relay_url, RELAY_ADDRESS);
+        // A relay elsewhere, no key, a key that is no token: nothing to pair with.
+        assert!(RelayGrant::of(&json!({ "key": RELAY_KEY, "relay_url": "https://relay.evil.example" })).is_none());
+        assert!(RelayGrant::of(&json!({ "relay_url": RELAY_ADDRESS })).is_none());
+        assert!(RelayGrant::of(&json!({ "key": "two words" })).is_none());
+    }
+
+    #[test]
+    fn the_relay_page_takes_the_hubs_name_and_never_an_invitation() {
+        let (engine, _) = engine();
+        let extra = Extra { invite: Some("s_OfxFjzLq".into()), client: Some("MacBook".into()) };
+        let here = engine.start(&RELAY_SIGN_IN, Target::Outside, true, &extra).unwrap();
+        assert!(here.url.starts_with("https://my.duowave.app/connect/hub?"), "{}", here.url);
+        assert_eq!(param(&here.url, "callback_url").as_deref(), Some("http://localhost:7780/api/v1/oauth/callback"));
+        assert_eq!(param(&here.url, "state").as_deref(), Some(here.id.as_str()));
+        assert_eq!(param(&here.url, "code_challenge").map(|c| c.len()), Some(43));
+        assert_eq!(param(&here.url, "code_challenge_method").as_deref(), Some("S256"));
+        assert_eq!(param(&here.url, "client").as_deref(), Some("MacBook"));
+        assert_eq!(param(&here.url, "start"), None);
+        assert_eq!(here.mode, Return::Here);
+        // The panel on another device: no return, the site shows the key for the panel's field.
+        let away = engine.start(&RELAY_SIGN_IN, Target::Outside, false, &extra).unwrap();
+        assert_eq!((param(&away.url, "callback_url"), param(&away.url, "state")), (None, None));
+        assert_eq!(away.mode, Return::Code);
+    }
+
+    #[tokio::test]
+    async fn the_relay_keys_exchange_gives_the_key_and_the_sites_refusals_in_our_words() {
+        let (service, sign_in) = relay_site().await;
+        let (engine, _) = engine();
+        *service.answer.lock().unwrap() = Some(json!({
+            "key": RELAY_KEY, "relay_url": "https://relay.duowave.app", "name": "masha",
+            "url": "https://masha.duowave.me/panel/", "expires_at": "2026-12-15T12:00:00.000Z"
+        }));
+        let started = engine.start(&sign_in, Target::Outside, true, &Extra::default()).unwrap();
+        shown(&service, &started.url);
+        let taken = engine.take(&started.id).unwrap();
+        let given = Given { code: "good-code".into(), client_id: None };
+        let Ok(Credential::Relay(grant)) = engine.exchange(&taken, &given).await else { panic!("a relay key") };
+        assert_eq!((grant.key.as_str(), grant.relay_url.as_str()), (RELAY_KEY, RELAY_ADDRESS));
+        assert_eq!(service.exchanges.lock().unwrap()[0]["code_challenge_method"], json!("S256"));
+
+        // A code the site spent is not tried again; a site that could not do it now is, twice, within the code's life.
+        for (code, status, words, tries) in [
+            ("hub-limit", 409, "уже есть хаб", 1),
+            ("name-taken", 409, "только что заняли", 1),
+            ("name-soon", 409, "раз в 30 дней", 1),
+            ("name-form", 409, "Такое имя хаба взять нельзя", 1),
+            ("old-code", 400, "устарела", 1),
+            ("relay-down", 503, "не может подключить хаб", 3),
+        ] {
+            let before = service.exchanges.lock().unwrap().len();
+            let started = engine.start(&sign_in, Target::Outside, true, &Extra::default()).unwrap();
+            shown(&service, &started.url);
+            let taken = engine.take(&started.id).unwrap();
+            let Err(refused) = engine.exchange(&taken, &Given { code: code.into(), client_id: None }).await else {
+                panic!("{code} is refused")
+            };
+            assert_eq!(refused.status.as_u16(), status, "{code}");
+            assert!(refused.message.contains(words), "{code}: {}", refused.message);
+            assert_eq!(service.exchanges.lock().unwrap().len() - before, tries, "{code}: tries");
+        }
+
+        let started = engine.start(&sign_in, Target::Outside, true, &Extra::default()).unwrap();
+        shown(&service, &started.url);
+        let taken = engine.take(&started.id).unwrap();
+        let given = Given { code: "relay-once".into(), client_id: None };
+        let Ok(Credential::Relay(grant)) = engine.exchange(&taken, &given).await else { panic!("the second try") };
+        assert_eq!(grant.key, RELAY_KEY);
+    }
+
+    #[tokio::test]
+    async fn no_answer_at_all_is_tried_again_and_said_as_a_site_that_cannot_connect_now() {
+        // A port nobody listens on: the exchange is not reached.
+        let free = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = free.local_addr().unwrap();
+        drop(free);
+        let exchange: &'static str = Box::leak(format!("http://{address}/v1/hubs/keys").into_boxed_str());
+        let sign_in = SignIn { with: "DuoWave", label: None, flow: Flow::RelayKey { authorize: exchange, exchange } };
+        let (engine, _) = engine();
+        let started = engine.start(&sign_in, Target::Outside, true, &Extra::default()).unwrap();
+        let taken = engine.take(&started.id).unwrap();
+        let Err(refused) = engine.exchange(&taken, &Given { code: "good-code".into(), client_id: None }).await else {
+            panic!("nobody answered")
+        };
+        assert_eq!(refused.status.as_u16(), 503);
+        assert!(refused.message.contains("не может подключить хаб"), "{}", refused.message);
     }
 
     pub fn engine() -> (OAuthService, Arc<SecretsService>) {

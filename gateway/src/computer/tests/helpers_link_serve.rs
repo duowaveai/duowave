@@ -66,7 +66,7 @@ async fn pairing(app: &Arc<App>, key: &ConnectionKey, probe: bool, accept: bool)
         let (app, binding) = (app.clone(), binding.clone());
         tokio::spawn(async move { pair_session(app.pc.link.clone(), sink, stream, binding, "127.0.0.1").await })
     };
-    let check = move |_: &HelperIdentity, _: &crate::settings::definitions::HelperPin| {
+    let check = move |_: &HelperIdentity, _: &crate::settings::definitions::HelperPin, _: &serde_json::Value| {
         if accept {
             Ok(())
         } else {
@@ -418,6 +418,23 @@ async fn the_connection_key_is_spent_only_by_a_confirmed_pairing() {
     assert!(app.pc.clients.check(&pending).unwrap().is_none());
 }
 
+/// A hub typed by its address pairs as a window only (docs/plans/self-host.md, stage 1): the pairing that proves the
+/// key offered for it gives that hub nothing, «Помогать» off; the next pairing, with the next key, gives as before.
+#[tokio::test]
+async fn a_window_only_pairing_gives_the_hub_nothing() {
+    use crate::helpers::contract::Abilities;
+    let app = computer(&[]);
+    let given = |paired: Paired| {
+        let client = app.pc.clients.check(&paired.key.expect("a link key")).unwrap().expect("its client");
+        app.pc.clients.given(&client.id)
+    };
+    let key = app.pc.link.connection_key(true);
+    app.pc.link.window_only(&key);
+    assert_eq!(given(pairing(&app, &key, false, true).await.unwrap()), Abilities::default());
+    let next = app.pc.link.connection_key(true);
+    assert_ne!(given(pairing(&app, &next, false, true).await.unwrap()), Abilities::default());
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_key_is_taken_only_within_a_quarter_hour_of_being_shown() {
     let app = computer(&[]);
@@ -581,6 +598,16 @@ async fn home_link_taking(
     client: &str,
     up: bool,
 ) -> (tokio::task::JoinHandle<()>, WebSocketStream<tokio::io::DuplexStream>) {
+    home_link_from(app, client, up, "192.0.2.5").await
+}
+
+/// A home's link as `home_link_taking`, its socket from `source`.
+async fn home_link_from(
+    app: &Arc<App>,
+    client: &str,
+    up: bool,
+    source: &str,
+) -> (tokio::task::JoinHandle<()>, WebSocketStream<tokio::io::DuplexStream>) {
     let (gateway, helper) = tokio::io::duplex(1 << 22);
     let gateway = WebSocketStream::from_raw_socket(gateway, Role::Client, None).await;
     let config = WebSocketConfig::default().max_frame_size(Some(FRAME_MAX)).max_message_size(Some(FRAME_MAX));
@@ -589,10 +616,11 @@ async fn home_link_taking(
     let record = app.pc.clients.record_of(client).expect("a client");
     let client = LinkClient { id: client.to_string(), own_home: record.own_home, home: record.home, binding: None };
     let named = HelperIdentity { id: "gw-1".into(), name: "Колонка".into() };
-    let peer = SocketAddr::new("192.0.2.5".parse().unwrap(), 5000);
-    let permit = app.pc.link.links.take("192.0.2.5").unwrap();
+    let peer = SocketAddr::new(source.parse().unwrap(), 5000);
+    let permit = app.pc.link.links.take(source).unwrap();
     let link = app.pc.link.clone();
-    let served = tokio::spawn(async move { serve_home(link, sink, stream, client, named, peer, permit, up).await });
+    let served =
+        tokio::spawn(async move { serve_home(link, sink, stream, client, named, peer, permit, up, false).await });
     (served, gateway)
 }
 
@@ -605,6 +633,35 @@ fn confirmed_key(app: &App, gateway: &str) -> (String, String) {
     let (id, key) = app.pc.clients.pair("home-1", gateway, false, None).unwrap();
     assert!(app.pc.clients.confirm(&id, Names { gateway: "Колонка".into(), home: "Дача".into() }));
     (id, key)
+}
+
+/// Things at hand go to a hub whose link comes from this computer's «Сети дома» (docs/plans/self-host.md, 2.1): its
+/// own address in one of them — a private network's by default, a Tailscale one once the owner adds it —, never a
+/// proxy's, whose address says nothing of where the hub is (owner 20.11, 6).
+#[tokio::test]
+async fn a_link_from_the_home_networks_is_near_and_a_proxys_never() {
+    let app = computer(&[("LINK_PROXY_FROM", "10.9.0.2")]);
+    let at = |ip: &str| SocketAddr::new(ip.parse().unwrap(), 5000);
+    assert!(app.pc.link.near(at("192.168.1.30")) && app.pc.link.near(at("10.0.0.7")));
+    assert!(app.pc.link.near(at("::ffff:10.0.0.7")), "an IPv4 as an IPv6 socket shows it");
+    assert!(!app.pc.link.near(at("198.51.100.7")), "the internet");
+    assert!(!app.pc.link.near(at("100.64.0.9")), "a Tailscale address until «Сети дома» holds it");
+    assert!(!app.pc.link.near(at("127.0.0.1")), "a proxy on this computer");
+    assert!(!app.pc.link.near(at("10.9.0.2")), "the proxy the owner named");
+    app.home_networks.set_added(&["100.64.0.0/10".to_string()]);
+    assert!(app.pc.link.near(at("100.64.0.9")));
+
+    // The status a home's link is told says it: the devices at home for a link from «Сети дома» only.
+    let client = confirmed(&app, "gw-1");
+    app.pc.clients.set_gives(&client, vec![Ability::Devices], None).unwrap();
+    for (source, near) in [("100.64.0.9", true), ("192.168.1.30", true), ("198.51.100.7", false), ("127.0.0.1", false)]
+    {
+        let (_, mut gateway) = home_link_from(&app, &client, false, source).await;
+        let welcome = next_frame(&mut gateway).await.unwrap();
+        let abilities = welcome["status"]["contract"]["abilities"].as_array().cloned().unwrap_or_default();
+        let devices = abilities.iter().find(|state| state["id"] == "devices").expect("devices given");
+        assert_eq!(devices["details"]["home"], json!(near), "{source}: {devices}");
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -930,6 +987,7 @@ async fn knocking(
         deadline: None,
         unproven: None,
         up: false,
+        epoch: 0,
     };
     let link = app.pc.link.clone();
     (tokio::spawn(async move { link_session(link, sink, stream, knock).await }), gateway)
@@ -1049,6 +1107,7 @@ fn bare_home(app: &Arc<App>) -> Home {
             own_home: false,
             home: identity("home-1"),
             gateway: identity("gw-1"),
+            near: false,
         },
         peer: SocketAddr::new("192.0.2.5".parse().unwrap(), 5000),
         router: inner_router(&app.pc.link.parts().expect("attached")).expect("the gateway"),
@@ -1542,4 +1601,121 @@ async fn an_older_centre_is_never_asked_and_a_silent_one_lets_the_request_go_in_
     )
     .await;
     assert_eq!(next_frame(&mut gateway).await, Err(Some((PROTOCOL, String::new()))));
+}
+
+/// Self-host 2.3: a home's hub comes with its epoch; a newer one is kept and told once, an older one refused — a home
+/// never has two hubs —, and a home whose hub never moved (none said) goes on as before.
+#[tokio::test]
+async fn a_hub_older_than_the_epoch_seen_of_its_home_is_refused_and_a_newer_one_is_told() {
+    let turbo = computer(&[]);
+    let heard = Arc::new(std::sync::Mutex::new(Vec::<(String, u64)>::new()));
+    let told = heard.clone();
+    turbo.pc.link.set_on_epoch(Arc::new(move |home: &str, epoch: u64| {
+        told.lock().unwrap().push((home.to_string(), epoch));
+    }));
+    let link = &turbo.pc.link;
+    assert!(link.epoch_fits("home-1", 0), "a hub that never moved");
+    assert!(heard.lock().unwrap().is_empty());
+    assert!(link.epoch_fits("home-1", 2), "the hub moved twice");
+    assert!(link.epoch_fits("home-1", 2), "the same hub again");
+    assert!(!link.epoch_fits("home-1", 1), "the hub of before");
+    assert!(!link.epoch_fits("home-1", 0));
+    assert!(link.epoch_fits("home-2", 0), "another home's hub");
+    assert_eq!(*heard.lock().unwrap(), vec![("home-1".to_string(), 2)]);
+    let known = turbo.settings.get(&crate::settings::definitions::HUB_EPOCHS, None).unwrap_or_default();
+    assert_eq!(known.get("home-1"), Some(&2));
+}
+
+/// Self-host 2.3–2.4 through the API: an admin at home sees where the hub is and that a computer's hub can move; a
+/// member does not move it; the regulator keeps the hub's place; a move to nobody or an abort with no move is refused.
+#[tokio::test]
+async fn the_hubs_place_and_move_are_an_admins_at_home_and_the_regulator_holds_the_place() {
+    let app = computer(&[]);
+    let admin = app.access.auth.setup("admin-password-1", "Мама", "test").await.unwrap().unwrap().token;
+    let member = signed_in(&app, "Аня", "member").await;
+    // A station whose voice comes here: the sheet names it before a move (it stays with this computer).
+    assert!(app.stations.admit("kitchen", "192.168.1.10").ok);
+    let home = "10.0.0.20";
+    let (status, view) = ask(&app, home, "GET", "/api/v1/home/hub", &admin).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let view = &view["message"];
+    assert_eq!(
+        (view["place"].as_str(), view["canMove"].as_bool(), view["epoch"].as_u64()),
+        (Some("home"), Some(true), Some(0))
+    );
+    assert_eq!(view["candidates"], json!([]));
+    let alice = app.modes.yandex_allowed_for(Some("kitchen"));
+    assert_eq!(view["stations"], json!([{ "name": "Колонка", "alice": alice }]));
+    assert_eq!(view["hubOnStation"], Value::Null, "the hub is this computer");
+    assert_eq!(view["kept"]["count"], json!(0), "no copies a move left");
+    assert_eq!(ask(&app, home, "POST", "/api/v1/home/hub/move", &member).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ask(&app, home, "POST", "/api/v1/home/hub/kept/remove", &member).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ask(&app, "8.8.8.8", "POST", "/api/v1/home/hub/kept/remove", &admin).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(ask(&app, "8.8.8.8", "POST", "/api/v1/home/hub/move", &admin).await.0, StatusCode::FORBIDDEN);
+    let with = |uri: &str, method: &str, body: Value| {
+        let mut request = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header("content-type", "application/json")
+            .header("accept-language", "ru")
+            .header("authorization", format!("Bearer {admin}"))
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        request.extensions_mut().insert(ConnectInfo(SocketAddr::new(home.parse().unwrap(), 5000)));
+        let app = app.clone();
+        async move { answered(crate::app::router(app).oneshot(request).await.unwrap()).await }
+    };
+    let (status, body) = with("/api/v1/home/hub/move", "POST", json!({ "helper": "nobody" })).await;
+    assert_eq!((status, body["message"].as_str()), (StatusCode::NOT_FOUND, Some("Такого Турбо нет.")));
+    let (status, body) = with("/api/v1/home/hub/move/abort", "POST", json!({})).await;
+    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some("Хаб сейчас не переезжает.")));
+    let (status, body) = with("/api/v1/home/hub/move/stay", "POST", json!({})).await;
+    assert_eq!((status, body["message"].as_str()), (StatusCode::CONFLICT, Some("Хаб сейчас не ждёт нового.")));
+    // «Только дома» keeps the hub out of a server; «Дом и моё облако» lets it be there, and then cannot be set back.
+    app.settings.set(&crate::settings::definitions::AWAY, &crate::core::helpers::Away::Home, None).unwrap();
+    let (status, body) = with("/api/v1/home/hub/place", "PUT", json!({ "place": "own" })).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (StatusCode::CONFLICT, Some("Регулятор «Только дома» не пускает хаб на сервер."))
+    );
+    app.settings.set(&crate::settings::definitions::AWAY, &crate::core::helpers::Away::Mine, None).unwrap();
+    let (status, body) = with("/api/v1/home/hub/place", "PUT", json!({ "place": "own" })).await;
+    assert_eq!((status, body["message"]["place"].as_str()), (StatusCode::OK, Some("own")), "{body}");
+    let refused = app.helpers.set_away(crate::core::helpers::Away::Home, None).unwrap_err();
+    assert_eq!(refused.message, "Хаб сейчас на сервере: сначала верните его домой.");
+    // A move holds the home (`Db::held`): the API takes no changes, the move's own routes answer; the end lets go.
+    app.db.hold(true);
+    let (status, view) = ask(&app, home, "GET", "/api/v1/home/hub", &admin).await;
+    assert_eq!((status, &view["message"]["paused"]), (StatusCode::OK, &json!(true)), "{view}");
+    assert_eq!(ask(&app, home, "POST", "/api/v1/no-such-thing", &admin).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    let (status, body) = with("/api/v1/home/hub/kept/remove", "POST", json!({})).await;
+    assert_eq!(
+        (status, body["message"].as_str()),
+        (StatusCode::CONFLICT, Some("Хаб переезжает: старые копии можно удалить, когда он закончит."))
+    );
+    app.db.hold(false);
+    assert_ne!(ask(&app, home, "POST", "/api/v1/no-such-thing", &admin).await.0, StatusCode::SERVICE_UNAVAILABLE);
+    // Nobody moved: the old address says so to whoever comes looking.
+    let (status, body) = ask(&app, home, "GET", "/api/v1/home/hub/moved", "").await;
+    assert_eq!((status, &body["message"]["moved"]), (StatusCode::OK, &Value::Null), "{body}");
+    // The Турбо of a hub on a station holds a copy of that home: the hub does not move from it, it is brought here
+    // first (a move from here would leave the home with two hubs).
+    let record = crate::settings::definitions::StationPlacement {
+        placement: crate::core::availability::Placement::StationServer,
+        address: "127.0.0.1".into(),
+        port: 9,
+        device: Some("h:kitchen".into()),
+        settings_home: crate::settings::definitions::SettingsHome::Station,
+        auto_update: false,
+        managed: false,
+        home_key_id: None,
+        moved_at: None,
+    };
+    app.pc.station_gateway.watch("h:kitchen").set_record(Some(&record), None).unwrap();
+    let (status, view) = ask(&app, home, "GET", "/api/v1/home/hub", &admin).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!((&view["message"]["canMove"], &view["message"]["hubOnStation"]), (&json!(false), &json!("127.0.0.1")));
+    let (status, body) = with("/api/v1/home/hub/move", "POST", json!({ "helper": "nobody" })).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert!(body["message"].as_str().unwrap_or_default().contains("«Вернуть хаб на компьютер»"), "{body}");
 }

@@ -24,6 +24,7 @@ use serde_json::{json, Value};
 use super::contract::Ability;
 use super::now::NowRow;
 pub use super::{AddInput, Away, Change, HelperKind, HelperView, Parts};
+use crate::core::events::Actor;
 use crate::core::identity::home::{GatewayHealth, Identity};
 use crate::core::identity::permissions::{CONNECTORS_MANAGE, CONNECTORS_VIEW};
 use crate::helpers::Helpers;
@@ -35,6 +36,9 @@ pub fn router<S: crate::helpers::RouteNeeds>() -> Router<S> {
         .route("/api/v1/helpers", get(list).post(add))
         .route("/api/v1/helpers/order", put(order))
         .route("/api/v1/helpers/away", get(away).put(set_away))
+        .route("/api/v1/helpers/outside", get(outside))
+        .route("/api/v1/helpers/outside/signin", post(outside_sign_in))
+        .route("/api/v1/helpers/outside/key", post(outside_key))
         .route("/api/v1/helpers/chosen", put(set_chosen))
         .route("/api/v1/helpers/{id}", put(update).delete(remove))
         .route("/api/v1/helpers/{id}/check", post(check));
@@ -133,7 +137,7 @@ async fn add(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) 
 
 /// A helper's address for its link: `https://host:port`, the port always written (`http://host` — port 80; a bare
 /// `host:port` — that port; `https://host` — 443), no path.
-fn link_url(text: &str) -> Option<String> {
+pub(crate) fn link_url(text: &str) -> Option<String> {
     let text = text.trim();
     let (scheme, rest) = match text.split_once("://") {
         Some((scheme, rest)) => (scheme.to_ascii_lowercase(), rest),
@@ -197,19 +201,7 @@ async fn pair(
     key: super::link::ConnectionKey,
     dry: bool,
 ) -> ApiResult<Value> {
-    let url = link_url(&input.url)
-        .ok_or_else(|| ApiError::bad_request(crate::tr!("Адрес Турбо: http://адрес:порт или https://…")))?;
-    if input.kind == Some(HelperKind::Home) && !crate::operations::networks::is_local_url(Some(&url)) {
-        return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")));
-    }
-    input.name = input.name.as_deref().map(super::helper_name).transpose()?;
-    let me = super::remote::Me::of(&parts.identity);
-    let home_key = parts.secrets.get(crate::core::identity::home::HOME_KEY).unwrap_or_default();
-    let check = parts.helpers.pair_check(input.replace.clone());
-    let timing = parts.helpers.link_timing();
-    let paired = super::link::pair(&url, &key, &me, &home_key, &timing, dry, &check)
-        .await
-        .map_err(|error| error.into_api(&url))?;
+    let (url, paired) = paired(parts, &mut input, &key, dry).await?;
     if dry {
         let helper = parts.helpers.paired_view(&url, input.name.as_deref(), input.kind, &paired);
         let mut answer = json!({ "helper": helper });
@@ -283,6 +275,122 @@ async fn check(Uses(parts): Uses<Parts>, caller: Caller, Path(id): Path<String>)
 async fn away(Uses(helpers): Uses<Arc<Helpers>>, caller: Caller) -> ApiResult<Value> {
     caller.permitted(CONNECTORS_VIEW)?;
     Ok(ok(json!({ "away": helpers.away() })))
+}
+
+/// The relay that carries the panel from outside (docs/plans/self-host-stage3.md, 2.1): its name, whether it is linked
+/// and whether it carries the panel now; null with no relay.
+async fn outside(Uses(helpers): Uses<Arc<Helpers>>, caller: Caller) -> ApiResult<Value> {
+    caller.permitted(CONNECTORS_VIEW)?;
+    Ok(ok(json!({ "relay": helpers.outside_view() })))
+}
+
+/// The pairing's checks and the link's pairing itself, for a helper added by its address and key and for the relay
+/// of «Внешний пульт»: the address and the name checked, this home proven, `pair_check` before anything is spent.
+async fn paired(
+    parts: &Parts,
+    input: &mut super::AddInput,
+    key: &super::link::ConnectionKey,
+    dry: bool,
+) -> Result<(String, super::link::Paired), ApiError> {
+    let url = link_url(&input.url)
+        .ok_or_else(|| ApiError::bad_request(crate::tr!("Адрес Турбо: http://адрес:порт или https://…")))?;
+    if input.kind == Some(HelperKind::Home) && !crate::operations::networks::is_local_url(Some(&url)) {
+        return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")));
+    }
+    input.name = input.name.as_deref().map(super::helper_name).transpose()?;
+    let me = super::remote::Me::of(&parts.identity);
+    let home_key = parts.secrets.get(crate::core::identity::home::HOME_KEY).unwrap_or_default();
+    let check = parts.helpers.pair_check(input.replace.clone());
+    let timing = parts.helpers.link_timing();
+    let paired = super::link::pair(&url, key, &me, &home_key, &timing, dry, &check)
+        .await
+        .map_err(|error| error.into_api(&url))?;
+    Ok((url, paired))
+}
+
+/// Pairs with a relay of «Внешний пульт» by its connection key: the one taken on the DuoWave site by hand, or the one
+/// its sign-in brought (`RelayConnector`). The entry is the cloud's, last in the list; its id.
+pub async fn connect_relay(parts: &Parts, address: &str, key: &str, actor: Option<Actor>) -> Result<String, ApiError> {
+    let key = relay_key(key)?;
+    let mut input = super::AddInput {
+        url: address.to_string(),
+        key: String::new(),
+        name: None,
+        kind: Some(HelperKind::Cloud),
+        without: Vec::new(),
+        replace: None,
+    };
+    let (url, paired) = paired(parts, &mut input, &key, false).await?;
+    let (id, _) = parts.helpers.add_linked(&url, None, input.kind, Vec::new(), None, paired, actor).await?;
+    Ok(id)
+}
+
+/// A relay key as the site shows it and a person pastes it: 26 letters and digits, dashes and spaces aside.
+pub(super) fn relay_key(text: &str) -> Result<super::link::ConnectionKey, ApiError> {
+    super::link::ConnectionKey::parse(text.trim()).ok_or_else(|| {
+        ApiError::bad_request(crate::tr!("Ключ с сайта: 26 букв и цифр. Скопируйте его на сайте DuoWave целиком."))
+    })
+}
+
+/// The relay's key, from the sign-in on the DuoWave site, to the helpers: the oauth engine hands it over here
+/// (`OAuthService::set_outside`, set by the gateway at its start). It holds the gateway weakly, as the helpers'
+/// `UpWay` does: the gateway holds the engine, and a strong hold back would keep it from ever ending.
+pub struct RelayConnector {
+    parts: Arc<dyn Fn() -> Option<Parts> + Send + Sync>,
+}
+
+impl RelayConnector {
+    pub fn new(parts: Arc<dyn Fn() -> Option<Parts> + Send + Sync>) -> RelayConnector {
+        RelayConnector { parts }
+    }
+}
+
+impl crate::oauth::OutsideRelay for RelayConnector {
+    fn connect(
+        &self,
+        grant: crate::oauth::RelayGrant,
+        actor: Option<Actor>,
+    ) -> futures::future::BoxFuture<'static, Result<crate::oauth::Delivered, ApiError>> {
+        let parts = (self.parts)();
+        Box::pin(async move {
+            let parts = parts.ok_or_else(crate::oauth::stale)?;
+            connect_relay(&parts, &grant.relay_url, &grant.key, actor).await?;
+            Ok(crate::oauth::Delivered {
+                title: "DuoWave".to_string(),
+                note: Some(crate::tr!("Хаб подключён к пересылке. Вернитесь в пульт.").to_string()),
+            })
+        })
+    }
+}
+
+/// «Войти и вернуться» of «Внешний пульт»: the DuoWave site's page for the relay key, and the sign-in's id the panel
+/// asks after (`GET /api/v1/oauth/{id}`). From this computer the browser comes back by itself; from another device the
+/// site shows the key, and it goes to `outside/key`.
+async fn outside_sign_in(
+    Uses(parts): Uses<Parts>,
+    Uses(oauth): Uses<Arc<crate::oauth::OAuthService>>,
+    caller: Caller,
+) -> ApiResult<crate::oauth::SignInStart> {
+    let principal = caller.permitted(CONNECTORS_MANAGE)?;
+    if principal.kind != crate::core::identity::PrincipalKind::User {
+        return Err(ApiError::forbidden(crate::tr!("Это для людей, не для ключей.")));
+    }
+    caller.zone_at_least(crate::platform::http::Zone::Home)?;
+    parts.helpers.relay_wanted()?;
+    let here = caller.zone == crate::platform::http::Zone::Local;
+    let extra = crate::oauth::Extra { invite: None, client: parts.identity.gateway().map(|me| me.name) };
+    Ok(ok(oauth.start(&crate::oauth::RELAY_SIGN_IN, crate::oauth::Target::Outside, here, &extra)?))
+}
+
+/// `{key}`: the relay key taken on the DuoWave site, pasted by hand; it pairs with DuoWave's relay. The page of the
+/// relay in one answer, as `outside` gives it.
+async fn outside_key(Uses(parts): Uses<Parts>, caller: Caller, Body(body): Body<Value>) -> ApiResult<Value> {
+    caller.permitted(CONNECTORS_MANAGE)?;
+    caller.zone_at_least(crate::platform::http::Zone::Home)?;
+    parts.helpers.relay_wanted()?;
+    let key = text(&body, "key")?.unwrap_or_default();
+    connect_relay(&parts, crate::oauth::RELAY_ADDRESS, &key, caller.actor()).await?;
+    Ok(ok(json!({ "relay": parts.helpers.outside_view() })))
 }
 
 /// `{ability: "hearing" | "voice" | "model", device: <entry id> | "self" | null}`: «Где работает» — the home takes that

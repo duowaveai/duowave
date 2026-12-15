@@ -11,9 +11,10 @@ The desktop app downloads the chosen box's file, checks it and starts the machin
 - `kernel/`: Linux 6.18 LTS from kernel.org (checked by its sha256), the architecture's defconfig and
   `kernel.config` over it, all built in: no modules, no initramfs. One kernel for every box.
 - `<box>/`: one folder per box, each with its `Dockerfile`, `VERSION` and `box.json` (`{"box", "agent"}`, also in the
-  machine as `/duowave/box.json`). The Dockerfile has three stages:
+  machine as `/duowave/box.json`). The Dockerfile has four stages:
   - `machine`: the agent's files with `socat` and `iproute2`, our `init` and `control`, and the image's environment
     written down (`/duowave/image.env`). `ARG AGENT_SOURCE` and `ARG AGENT_VERSION` name the agent.
+  - `container`: the same files as a container beside a gateway in Docker (below, «As a container»).
   - `disk`: the machine's files in one ext4 image of 8 GB (sparse), compressed with zstd.
   - `box`: the kernel (the build context `kernel`) and the disk.
 - `hermes/`: Hermes's image (`nousresearch/hermes-agent`, pinned by its digest), without what the machine never uses
@@ -23,7 +24,7 @@ The desktop app downloads the chosen box's file, checks it and starts the machin
   settings into `/etc/duowave` (and `/etc/hermes` for Hermes), opens the line to DuoWave over vsock and keeps the
   agent running: the box's `/duowave/start`, else Hermes.
 - `control`: DuoWave's word to the machine: `stop`, `restart`, `time <unix seconds>`, `ping`, `stats` (its memory and
-  its own disk, for the panel's «Память и диск машины»).
+  its own disk, for the panel's «Память и диск машины»), `box`, `state`; in a container also `start` and `kill`.
 - `build.sh <box>`: builds the kernel and the box for this processor (or the one named) and packs
   `duowave-agent-box-<version>-<arch>.tar` for `hermes`, `duowave-agent-box-<box>-<version>-<arch>.tar` for another
   (`box.json`, `kernel`, `disk.img.zst`) with its `.sha256`.
@@ -51,6 +52,27 @@ outside service is in the machine: DuoWave puts the key on each request on its w
 | `agent-folder` | `~/DuoWave/Agent` | `/opt/data/DuoWave/Agent` |
 | `projects-folder` | `~/DuoWave/Projects` | `/opt/data/DuoWave/Projects` |
 | `duowave-policy` | `DATA_DIR/agent/policy` | read-only, copied into `/etc/duowave` (and `/etc/hermes`, Hermes's managed scope) |
+
+## As a container
+
+On a server whose gateway runs in Docker the same box runs as a container beside it, on the same contract
+(deploy/server/agent.yaml, docs/plans/self-host.md stage 1). The gateway (`AGENT_MACHINE=container`) never gets the
+Docker socket: Docker starts the container, and the gateway turns its agent on and off with the control word.
+
+- `DUOWAVE_MACHINE=container` (the `container` stage sets it): `init` mounts nothing and keeps `/etc/resolv.conf`, the
+  folders come from Docker, `HERMES_UID` and `HERMES_GID` from the environment.
+- The line is TCP on an internal network with no way out. Inside, the relays still listen on 127.0.0.1:7781 and :3128
+  and go to the gateway (`DUOWAVE_HUB`) on 7791 and 3128: 7781 is the gateway's link port on Linux. The agent's API
+  (8642) and the control word (1024) listen on the container's own addresses. `control` answers the gateway only, by
+  its address.
+- The container stays up; its agent runs only after `start` and until `stop` (`/run/duowave/want`). DuoWave's settings
+  are copied from the read-only `/duowave/policy` at each start.
+- `stats` counts the container's memory by its cgroup.
+- The box is chosen where the container is built (`AGENT_BOX`); the gateway takes the box the container names.
+
+```bash
+docker compose -f compose.yaml -f deploy/server/agent.yaml build agent
+```
 
 ## Build here
 

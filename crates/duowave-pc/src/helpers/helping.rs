@@ -17,7 +17,7 @@ use crate::core::identity::principal::PrincipalKind;
 use crate::core::identity::roles::Role;
 use crate::helpers::clients::ClientView;
 use crate::helpers::contract::Ability;
-use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses};
+use crate::platform::http::{ok, ApiError, ApiResult, Body, Caller, Uses, Zone};
 use crate::settings::definitions::{HelperOutside, HELPER_OUTSIDE};
 use crate::settings::SettingsService;
 use crate::stations::connect::station_connect::{home_ranked, host_interfaces, Iface};
@@ -55,6 +55,11 @@ fn admin(link: &Arc<crate::helpers::link_serve::LinkServer>, caller: &Caller) ->
     if !link.helps() {
         return Err(not_here());
     }
+    password_admin(caller)
+}
+
+/// An administrator signed in by password: a connection key — and whatever pairs with one — is no one else's.
+pub(crate) fn password_admin(caller: &Caller) -> Result<(), ApiError> {
     let principal = caller.permitted(USERS_MANAGE)?;
     if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) || principal.id == "helper" {
         return Err(ApiError::forbidden(crate::tr!(
@@ -226,7 +231,19 @@ fn link_client(id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `{gives}`: what a home over the link is given.
+/// «Помогать хабу» (docs/plans/self-host.md, 2.1) gives the hub what this computer's own home gets: only an admin, a
+/// person and at home — never a key, never the pair's pass, never from outside.
+fn helping_admin(caller: &Caller) -> Result<(), ApiError> {
+    caller.zone_at_least(Zone::Home)?;
+    let principal = caller.permitted(CONNECTORS_MANAGE)?;
+    if principal.kind != PrincipalKind::User || principal.role != Some(Role::Admin) || principal.id == "helper" {
+        return Err(ApiError::forbidden(crate::tr!("«Помогать хабу» включает и выключает администратор.")));
+    }
+    Ok(())
+}
+
+/// `{gives}`: what a home over the link is given. `{helping}`: «Помогать хабу» on or off — on gives what a pairing
+/// with this computer's own home gives, off nothing (docs/plans/self-host.md, 2.1).
 pub async fn set_gives(
     Uses(link): Uses<Arc<crate::helpers::link_serve::LinkServer>>,
     Uses(station_gateway): Uses<Arc<crate::placement::watch::StationGateways>>,
@@ -239,6 +256,12 @@ pub async fn set_gives(
         return Err(not_here());
     }
     link_client(&id)?;
+    if let Some(helping) = body.get("helping") {
+        let on = helping.as_bool().ok_or_else(|| ApiError::bad_request(crate::tr!("helping: true или false.")))?;
+        helping_admin(&caller)?;
+        link.clients.set_helping(&id, on, caller.actor())?;
+        return Ok(ok(json!({ "clients": views(&station_gateway, &link) })));
+    }
     let gives: Vec<Ability> = body
         .get("gives")
         .and_then(Value::as_array)

@@ -87,6 +87,10 @@
 .k-set-home-step-s { font-size: 13px; line-height: 19px; color: var(--k-sub); }
 .k-set-home-step-done { font-size: 13px; line-height: 18px; color: var(--k-accent-text); }
 .k-set-home-step-form { display: flex; flex-direction: column; gap: 8px; max-width: 420px; }
+/* «Внешний пульт» on a phone: the word beside a done step would wrap under its tick, and the tick says it alone. */
+@media (max-width: 520px) {
+    .k-outside-guide .k-set-home-step-done { display: none; }
+}
 
 /* A code of six digits, a box each (board `SetAdd`), and the same code big in the line over every place. */
 .k-set-home-code { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -150,6 +154,8 @@
 /* ─── Small parts of the pages and windows ────────────────────── */
 /* A block inside a group of rows that is not a row: a slider, a list chosen elsewhere, notes of a choice. */
 .k-set-home-block { padding: 10px 16px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* The recovery codes of «Вход с кодами» (screens/outside-access.tsx): two columns, easy to copy by hand. */
+.k-set-home-recovery { margin: 0; padding: 10px 12px; border-radius: var(--k-r-inner); background: var(--k-ground); columns: 2; column-gap: 24px; white-space: pre; user-select: all; line-height: 1.7; }
 /* «Выше» in the order of the Turbos: the kit's «down» turned over. */
 .k-set-home-up { transform: rotate(180deg); }
 /* A slider: the answer's volume of a room. */

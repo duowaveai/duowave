@@ -22,7 +22,7 @@ use super::ways;
 use super::workspace::{Opened, Place};
 use super::{folders, git, locked, FolderWorks, Going, Record, State};
 use crate::config::DialogProvider;
-use crate::router::budgets::Act;
+use crate::router::budgets::{Act, Scope};
 use crate::router::pool::PriceSource;
 use crate::router::{Answerer, Bill, Billing, Outcome, Reason, Seat, Spent, Tokens, WorkerAsk, WorkerDeal};
 use crate::settings::definitions::WorkFolder;
@@ -99,6 +99,9 @@ impl FolderWorks {
         tracing::info!(target: "works", "work {id} ended: {}", came.state.as_str());
         if !closing {
             self.tell(PortEvent::Ended { id: id.to_string(), end });
+        } else if record.hub.is_some() {
+            // A hub's work cut by the gateway's own stop: its hub hears it at its next look and says «again».
+            self.hubs.add(id, super::hub::LinkEvent::Cut);
         }
     }
 
@@ -546,7 +549,9 @@ impl FolderWorks {
             cwd: Some(self.copy_of(id).display().to_string()),
             ..events::Place::default()
         };
+        let hub = record.hub.is_some();
         let course = events::RunEvents::new(id, run.n, run.started_at, place);
+        let course = if hub { course.for_hub() } else { course };
         let heard = Box::new(move |step: &Step, at: Option<u64>| {
             if let Some(doing) = doing_of(step) {
                 *locked(&going.doing) = Some(doing);
@@ -568,7 +573,12 @@ impl FolderWorks {
                 works.tell(PortEvent::Planned { id: work.clone(), entries });
             }
             works.told(&work, n, "step");
-            course.heard(&works.db, step, at);
+            if !hub {
+                course.heard(&works.db, step, at);
+            } else if let Some(event) = course.event(&works.db, step, at) {
+                // A hub's work: the event goes to the hub with the rest, which writes it into its own course.
+                works.hubs.add(&work, super::hub::LinkEvent::Step { event });
+            }
         });
         let log = RunLog::create(&self.dir, id, run.n, heard)?;
         Ok((run, log))
@@ -606,14 +616,21 @@ impl FolderWorks {
         let Some(door) = self.door.get() else { return Ok(None) };
         let cut = if untouched { State::Failed } else { State::Unfinished };
         loop {
-            let ask = WorkerAsk {
+            let mut ask = WorkerAsk {
                 agent: record.agent.clone(),
                 model: record.model.clone(),
                 cloud: harness.cloud(),
                 folder: folders::budget_of(folder),
                 ..WorkerAsk::default()
             };
-            let deal = door(&deal_key(id), ask);
+            // A hub's work: the hub's door said the budget and what it spent, asked afresh after each nudge.
+            let word = self.record(id).and_then(|fresh| fresh.hub).and_then(|mark| mark.word);
+            let held = word.map(|word| self.hub_ask(id, &word, &mut ask));
+            let mut deal = door(&deal_key(id), ask);
+            if let Some((scope, closed)) = held {
+                deal.scope = scope;
+                deal.closed |= closed && harness.cloud();
+            }
             if deal.closed {
                 return Err(Came::why(cut, FolderWhy::Closed, None));
             }
@@ -629,6 +646,22 @@ impl FolderWorks {
                 _ => return Ok(Some(deal)),
             }
         }
+    }
+
+    /// The door's ask for a hub's work by its word: what it spent by the hub's deals and by its runs here since, the
+    /// work's own budget there over this folder's, this folder's over the hub's general one. The scope that holds, and
+    /// whether the hub's regulator keeps the agent's model in.
+    fn hub_ask(&self, id: &str, word: &super::hub::Word, ask: &mut WorkerAsk) -> (Scope, bool) {
+        ask.spent = super::hub::plus(word.spent, self.hubs.spent_after(id, word.upto));
+        let scope = match word.scope {
+            Scope::Work => Scope::Work,
+            _ if ask.folder.is_some() => Scope::Folder,
+            _ => Scope::Works,
+        };
+        if scope != Scope::Folder {
+            ask.work = Some(word.budget.clone());
+        }
+        (scope, word.closed)
     }
 
     /// A run in a session that changes nothing (the plan, the review of stage 6): its own row and journal, a fresh

@@ -3319,6 +3319,12 @@ impl PackageCatalog {
             tokio::time::sleep(SHELF_FIRST).await;
             loop {
                 let Some(catalog) = me.upgrade() else { return };
+                // A move of the hub holds the home: the shelf is taken again a minute later, by whoever is the hub.
+                if catalog.db.held() {
+                    drop(catalog);
+                    tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                    continue;
+                }
                 catalog.update_shelf().await;
                 drop(catalog);
                 tokio::time::sleep(FRESH).await;

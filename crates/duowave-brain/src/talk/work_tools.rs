@@ -503,7 +503,7 @@ impl TalkLayer {
         // Talked about: the thing stays in focus, and the history keeps its line for this phrase.
         self.works.update(&work.id, |_| {});
         self.acted_on(device, &work.id);
-        let by = super::executor::ByVoice { device: device.to_string(), who: origin.who.clone() };
+        let by = super::executor::ByVoice { device: device.to_string(), who: origin.who.clone(), home: origin.home };
         Ok(match action {
             // A work in a folder: its line from the agent's journal — «В работе шесть минут: правит `form.ts`».
             "status" if work.going() && work.kind == super::works::FOLDER => {

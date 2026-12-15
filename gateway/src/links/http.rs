@@ -14,8 +14,12 @@ use crate::secrets::SecretsService;
 use crate::settings::SettingsService;
 
 impl Gate for App {
-    fn home_networks(&self) -> &[String] {
-        &self.config.gateway.debug_api_allow
+    fn home_networks(&self) -> Arc<Vec<String>> {
+        self.home_networks.all()
+    }
+
+    fn never_home(&self, peer: std::net::IpAddr) -> bool {
+        self.pc.agent_machine(peer)
     }
 
     fn panel_remote(&self) -> bool {
@@ -30,8 +34,24 @@ impl Gate for App {
         UsersRepository::new(self.db.clone()).by_id(id).ok().flatten().is_some()
     }
 
+    fn person(&self, id: &str) -> Option<Principal> {
+        use crate::access::users_repository::UserStatus;
+        use crate::core::identity::principal::user_principal;
+        let user = UsersRepository::new(self.db.clone()).by_id(id).ok().flatten()?;
+        (user.status == UserStatus::Active)
+            .then(|| user_principal(&user.id, &user.name, user.role, Some(&user.restrictions)))
+    }
+
     fn authenticate(&self, authorization: Option<&str>) -> Result<Option<Principal>, ApiError> {
         self.access.try_authenticate(authorization)
+    }
+
+    fn authenticate_outside(&self, authorization: Option<&str>, keys: bool) -> Result<Option<Principal>, ApiError> {
+        self.access.try_authenticate_outside(authorization, keys)
+    }
+
+    fn outside_panel(&self) -> bool {
+        self.access.outside_on()
     }
 
     fn as_any(&self) -> &dyn Any {
@@ -278,4 +298,5 @@ provides! {
     helpers: Arc<crate::helpers::Helpers>,
     joins: Arc<crate::home::join::Joins>,
     house: Arc<crate::home::turbo_devices::HouseDevices>,
+    hub_move: Arc<crate::home::hub_move::HubMove>,
 }

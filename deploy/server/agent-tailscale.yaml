@@ -1,0 +1,13 @@
+# The agent's container beside a gateway in Tailscale's network (deploy/server/README.md): after tailscale.yaml and
+# agent.yaml. The gateway shares the network of the tailscale container and joins no network of its own, so the network
+# `agent` goes to that container, under the name the agent knows the gateway by.
+#
+#   COMPOSE_FILE=compose.yaml:deploy/server/tailscale.yaml:deploy/server/agent.yaml:deploy/server/agent-tailscale.yaml
+services:
+  gateway:
+    networks: !reset {}
+  tailscale:
+    networks:
+      default: {}
+      agent:
+        aliases: [gateway]

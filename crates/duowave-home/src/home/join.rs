@@ -506,7 +506,8 @@ fn changed(parts: &Parts, id: &str, change: &str, actor: Option<Actor>) {
     parts.events.emit(GatewayEvent::HomeJoin { id: id.to_string(), change: change.to_string(), actor });
 }
 
-/// This gateway is the home's centre: not an ear of another's, and — on a computer — not the Turbo of a station's.
+/// This gateway is the home's centre: not an ear of another's, and — on a computer — not the Turbo of a station's, nor
+/// joined to a hub elsewhere by its address.
 fn centre_here(parts: &Parts) -> Result<(), ApiError> {
     if let Some((ear, _)) = super::ear::centre(&parts.settings, &parts.secrets) {
         return Err(ApiError::conflict(crate::tr!(
@@ -519,6 +520,13 @@ fn centre_here(parts: &Parts) -> Result<(), ApiError> {
             "Это не хаб дома: подключайтесь к хабу, {address}.",
             address = address
         )));
+    }
+    // Joined to a hub on another computer or a server by its address (docs/plans/self-host.md, 2.1): that hub takes
+    // the joins.
+    // A hub that moved from here to another device (docs/plans/self-host.md, 2.3) is that hub's device now.
+    let moved = parts.settings.get(&super::hub_install::HUB_MOVED, None).map(|moved| moved.to_name);
+    if let Some(name) = moved.or_else(|| parts.computer.as_ref().and_then(|computer| computer.hub_elsewhere())) {
+        return Err(ApiError::conflict(crate::tr!("Это не хаб дома: подключайтесь к хабу «{name}».", name = name)));
     }
     Ok(())
 }

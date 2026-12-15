@@ -8,6 +8,8 @@ mod support;
 mod builtin;
 #[path = "helpers/computer.rs"]
 mod computer;
+#[path = "helpers/dial.rs"]
+mod dial;
 #[path = "helpers/link.rs"]
 mod link;
 #[path = "helpers/stand.rs"]

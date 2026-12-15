@@ -51,6 +51,9 @@ pub const VOICE_WAKE_WAIT: Duration = Duration::from_secs(8);
 const WAKE_LOOK: Duration = Duration::from_secs(2);
 /// A letter to a Турбо's device waits this long for its answer.
 const CALL_WAIT: Duration = Duration::from_secs(15);
+/// The contract from which a Турбо over the link says itself whether its things at hand are the home's
+/// (docs/plans/self-host.md, 2.1).
+pub const NEAR_FROM: u32 = 4;
 
 /// One handle of a kind as a Турбо gives it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -120,8 +123,8 @@ pub trait TurboSource: Send + Sync {
     fn call(&self, turbo: &str, kind: &str, handle: &str, input: Value) -> BoxFuture<'static, Result<Value, String>>;
     /// Looks at it now: whether it is on the line.
     fn look(&self, turbo: &str) -> BoxFuture<'static, bool>;
-    /// Its notes' channel, when it is reached at its home address (the link carries no WebSocket): the address and the
-    /// key (src/midi/relay.rs).
+    /// Its notes' channel and the key (src/midi/relay.rs): at its home address the socket's `ws://`; over the link,
+    /// which carries no WebSocket, the `http://` base of its lines and requests (docs/plans/self-host.md, 2.1).
     fn stream(&self, _turbo: &str) -> Option<(String, String)> {
         None
     }
@@ -1050,6 +1053,13 @@ fn read_details(details: &Map<String, Value>) -> (Vec<GivenKind>, bool, Vec<Stri
     (kinds, home, macs)
 }
 
+/// Whether a Турбо's things at hand are the home's: as its status says (`home`), at the home network's address; over
+/// the link only from contract 4, which counts a link from its own «Сети дома» (docs/plans/self-host.md, 2.1) — an
+/// older one said nothing of it.
+pub fn at_home(home: bool, linked: bool, contract: u32) -> bool {
+    home && (!linked || contract >= NEAR_FROM)
+}
+
 impl TurboSource for HelpersSource {
     fn turbos(&self) -> Vec<TurboAt> {
         let Some(helpers) = self.helpers.upgrade() else { return Vec::new() };
@@ -1062,6 +1072,7 @@ impl TurboSource for HelpersSource {
                 let (kinds, home, macs) =
                     devices.as_ref().map(|devices| read_details(&devices.details)).unwrap_or_default();
                 let files = status.as_ref().is_some_and(|status| status.contract.ready(Ability::Files));
+                let contract = status.as_ref().map_or(0, |status| status.contract.version);
                 let entry = helpers.entry(remote.id());
                 let computer = entry
                     .as_ref()
@@ -1075,7 +1086,7 @@ impl TurboSource for HelpersSource {
                     name,
                     cloud: remote.kind() == HelperKind::Cloud,
                     up: remote.up() && remote.gives(Ability::Devices),
-                    home: home && !remote.linked(),
+                    home: at_home(home, remote.linked(), contract),
                     kinds,
                     files: files && remote.up(),
                     macs,
@@ -1113,8 +1124,16 @@ impl TurboSource for HelpersSource {
     fn stream(&self, turbo: &str) -> Option<(String, String)> {
         let helpers = self.helpers.upgrade()?;
         let remote = helpers.entry(turbo).and_then(|entry| helpers.remote(&entry))?;
-        if remote.linked() || !remote.up() {
+        if !remote.up() {
             return None;
+        }
+        // Over the link, which carries no WebSocket: its lines and requests through this gateway's bridge
+        // (docs/plans/self-host.md, 2.1).
+        if remote.linked() {
+            return Some((
+                format!("{}/home/v1/devices/midi", remote.base().trim_end_matches('/')),
+                remote.credential(),
+            ));
         }
         let base = remote.url().trim_end_matches('/');
         let socket = if let Some(rest) = base.strip_prefix("https://") {

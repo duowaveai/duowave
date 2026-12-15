@@ -490,6 +490,13 @@ pub async fn install(
     Body(body): Body<InstallBody>,
 ) -> ApiResult<InstallReport> {
     let actor = admin(&caller)?;
+    // New rights and sites are given at home only (docs/plans/self-host.md, stage 1), as the agent's rights are.
+    if body.approve && caller.zone == Zone::Remote {
+        let plan = workshop.plan(&id).await?;
+        if !plan.added.is_empty() || !plan.hosts_added.is_empty() {
+            return Err(ApiError::forbidden(crate::tr!("Новые права и сайты приложению даются только из дома.")));
+        }
+    }
     let report = workshop.install(&id, body.approve, &body.settings, actor).await?;
     if report.installed {
         characters.sync();
@@ -795,8 +802,8 @@ mod tests {
     struct Gateless;
 
     impl crate::platform::http::Gate for Gateless {
-        fn home_networks(&self) -> &[String] {
-            &[]
+        fn home_networks(&self) -> std::sync::Arc<Vec<String>> {
+            Default::default()
         }
         fn panel_remote(&self) -> bool {
             false

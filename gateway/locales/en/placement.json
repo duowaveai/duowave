@@ -423,6 +423,8 @@
  "Сертификат связи не создан: {error}": "The link certificate was not made: {error}",
  "Этот хаб не помогает другим домам: он не Турбо.": "This hub does not help other homes: it is not a Turbo.",
  "gives: список умений.": "gives: a list of abilities.",
+ "helping: true или false.": "helping: true or false.",
+ "«Помогать хабу» включает и выключает администратор.": "«Help the hub» is turned on and off by an administrator.",
  "Нет такого дома среди тех, кому помогает этот компьютер.": "No such home among those this computer helps.",
  "Список Турбо сейчас не читается — попробуйте ещё раз через минуту.": "The list of Turbo cannot be read now — try again in a minute.",
  "не пускает «Что уходит из дома»": "kept out by “What leaves the home”",
@@ -477,6 +479,7 @@
  "Три неверных кода: запрос закрыт. Попросите новый код.": "Three wrong codes: the request is closed. Ask for a new code.",
  "В доме ответили «Это не я»: подключение отклонено.": "The home answered “That’s not me”: the connection was declined.",
  "Это не хаб дома: подключайтесь к хабу, {address}.": "This is not the home’s hub: connect to the hub, {address}.",
+ "Это не хаб дома: подключайтесь к хабу «{name}».": "This is not the home’s hub: connect to the hub «{name}».",
  "Запросы на подключение видят только администраторы дома.": "Only the home’s admins see the requests to join.",
  "kind: turbo или ear": "kind: turbo or ear",
  "link: url и key — адрес связи и ключ подключения": "link: url and key — the link’s address and the connection key",
@@ -559,5 +562,14 @@
  "Это устройство само этого не делает: выберите Турбо.": "This device does not do it by itself: choose a Turbo.",
  "скачивание стоит, за минуту не пришло ничего. Проверьте интернет и попробуйте ещё раз.": "the download stands still, nothing came for a minute. Check the internet and try again.",
  "На этой колонке хаб дома: убрать её из дома нельзя. Вернуть её Яндексу — «Вернуть колонку Яндексу».": "This speaker is the home’s hub: it cannot be removed from the home. To return it to stock: «Return the speaker to stock».",
- "Своя настройка колонки вела не к Яндексу: на ней осталась только наша копия настройки голоса с адресами Яндекса.": "The speaker’s own setting did not lead to stock: only our copy of its voice setting stays on it, with the stock addresses."
+ "Своя настройка колонки вела не к Яндексу: на ней осталась только наша копия настройки голоса с адресами Яндекса.": "The speaker’s own setting did not lead to stock: only our copy of its voice setting stays on it, with the stock addresses.",
+ "Это не сеть: {networks}. Пишите так: 100.64.0.0/10.": "Not a network: {networks}. Write it like this: 100.64.0.0/10.",
+ "Слишком широкая сеть: {networks}. Это часть интернета, а не своя сеть.": "Too wide a network: {networks}. That is a piece of the internet, not a network of your own.",
+ "address: адрес хаба: IPv4, IPv6 или имя": "address: the hub’s address: IPv4, IPv6 or a name",
+ "Хаб не считает этот компьютер домашним. На хабе откройте «Доступ» → «Сети дома» и добавьте сеть, через которую этот компьютер его видит.": "The hub does not count this computer as home. On the hub open «Access» → «Home networks» and add the network this computer reaches it through.",
+ "Хаб на колонке не держит внешний пульт. Подключите пересылку к хабу на компьютере или сервере.": "A hub on a speaker does not carry the remote panel. Connect the relay to a hub on a computer or a server.",
+ "Внешний пульт уже идёт через «{name}». У дома одна пересылка: сначала удалите ту.": "The remote panel already goes through “{name}”. A home has one relay: remove that one first.",
+ "К пересылке «{name}» подключился кто-то ещё от имени этого дома. Если это не вы, удалите её в «Устройствах» и подключите заново: у дома будут новый ключ и новое имя снаружи.": "Someone else connected to the relay “{name}” on behalf of this home. If it was not you, remove it in «Devices» and connect it again: the home gets a new key and a new outside name.",
+ "Ключ с сайта: 26 букв и цифр. Скопируйте его на сайте DuoWave целиком.": "The key from the site is 26 letters and digits. Copy all of it on the DuoWave site.",
+ "Хаб подключён к пересылке. Вернитесь в пульт.": "The hub is connected to the relay. Go back to the panel."
 }

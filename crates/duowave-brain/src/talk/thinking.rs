@@ -123,6 +123,8 @@ pub fn turn_of(phrase: &Phrase) -> Turn {
         timer: None,
         role: None,
         household: false,
+        // Said at home: as the panel's caller was, or in a station's room.
+        home: phrase.context.home || phrase.place.kind == door::Kind::Station,
     };
     let heard = phrase.heard.as_ref().map(|heard| Heard {
         by: if heard.by == "cloud" { Place::Cloud } else { Place::Own },

@@ -1254,7 +1254,8 @@ impl Outbox {
     /// One round: new items, held items whose time came (as summaries where several wait), old `next_talk` items,
     /// and the cleaning once an hour.
     pub fn round(self: &Arc<Self>, now: u64) {
-        if self.channels().is_none() {
+        // A move of the hub holds the home: what waits is sent by whoever is the hub after it.
+        if self.channels().is_none() || self.db.held() {
             return;
         }
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };

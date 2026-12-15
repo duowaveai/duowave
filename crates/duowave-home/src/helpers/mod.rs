@@ -32,18 +32,22 @@ pub mod home_voice;
 pub mod link;
 pub mod models;
 pub mod now;
+pub mod pipes;
 pub mod registry;
 pub mod remote;
 /// A Турбо's work systems on the hub (docs/plans/work-systems.md, stage 9).
 pub mod remote_systems;
+/// A Турбо's works in folders led from the hub (docs/plans/self-host.md, stage 2, 2.2).
+pub mod remote_works;
 pub mod routes;
 pub mod wake;
 
 /// The words of a helper the floors below share (core/helpers): its kind, how far its road goes, the regulator, an
 /// entry of the setting `helpers`, the contract of `/home/v1` and the reasons «Свой» gives way.
 pub use crate::core::helpers::{
-    abilities_lenient, contract, parse_helpers, sorted, valid_id, Away, HelperKind, HelperSetting, HelperState, Reach,
-    AWAY, BACK, GIVEN, HEARING_NOT_READY, NAME_MAX, NO_HEARING, NO_VOICE, RESERVED, SHUT, VOICE_NOT_READY,
+    abilities_lenient, contract, parse_helpers, sorted, valid_id, Away, DialMark, HelperKind, HelperSetting,
+    HelperState, Reach, AWAY, BACK, GIVEN, HEARING_NOT_READY, NAME_MAX, NO_HEARING, NO_VOICE, RESERVED, SHUT,
+    VOICE_NOT_READY,
 };
 
 use std::collections::BTreeMap;
@@ -54,9 +58,10 @@ use std::time::{Duration, Instant};
 use futures::future::BoxFuture;
 use serde::Serialize;
 use serde_json::{json, Value};
+use tokio::sync::{mpsc, watch};
 use tokio_util::sync::CancellationToken;
 
-use self::contract::{Abilities, Ability, AbilityState, Contract, HelperIdentity, HelperStatus};
+use self::contract::{Abilities, Ability, AbilityState, Contract, HelperIdentity, HelperStatus, PanelDetails};
 use self::link::{LinkNews, LinkState, LinkTiming, Paired};
 use self::remote::RemoteHelper;
 use crate::config::Config;
@@ -64,11 +69,15 @@ use crate::core::availability::HomeServer;
 use crate::core::build::Profile;
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::home::{clean_name, Identity};
+use crate::core::identity::Principal;
+use crate::core::notices::AdminNotices;
 use crate::ear::mode::ModeService;
 use crate::operations::networks::is_local_url;
 use crate::platform::http::ApiError;
 use crate::secrets::{SecretMask, SecretsService};
-use crate::settings::definitions::{HelperPin, PanelMode, AWAY as AWAY_SETTING, HELPERS, HELPERS_CHOSEN, HELPER_PINS};
+use crate::settings::definitions::{
+    HelperPin, PanelMode, AWAY as AWAY_SETTING, HELPERS, HELPERS_CHOSEN, HELPER_PINS, OUTSIDE_PANEL,
+};
 use crate::settings::SettingsService;
 use crate::speech::asr::speech_recognizer::SpeechRecognizer;
 use crate::speech::tts::own_speech::OwnSpeech;
@@ -99,12 +108,14 @@ crate::route_needs!(
     Arc<crate::core::identity::home::Identity>,
     Arc<crate::settings::SettingsService>,
     crate::core::events::EventBus,
+    Arc<crate::oauth::OAuthService>,
 );
 
 /// How far an entry's road goes: the larger of its kind's reach and its address's (a home address — home, any other —
-/// mine). An outside address is never «дома», whatever kind was given.
+/// mine). An outside address is never «дома», whatever kind was given, and neither is a device that dials in through
+/// the home's relay (docs/plans/self-host-stage3.md, 2.7): it has no address, and its road leaves the home.
 pub fn reach_of(entry: &HelperSetting) -> Reach {
-    let address = if is_local_url(Some(&entry.url)) { Reach::Home } else { Reach::Mine };
+    let address = if entry.dial.is_none() && is_local_url(Some(&entry.url)) { Reach::Home } else { Reach::Mine };
     entry.kind.reach().max(address)
 }
 
@@ -305,7 +316,46 @@ pub struct Helpers {
     /// The looks have started, and the server listens on its port (the bridge's address): links run once both hold.
     started: AtomicBool,
     listening: AtomicBool,
+    /// Where a relay's pipes go: the computer's outside listener once it serves (duowave-pc, helpers/outside.rs).
+    outside: OnceLock<mpsc::Sender<pipes::Pipe>>,
+    /// «Внешний пульт» as last read (`OUTSIDE_PANEL`).
+    outside_switch: AtomicBool,
+    /// A key of «Подключить снаружи» is shown now (2.7): the relay's pipes are wanted for it.
+    dial_armed: AtomicBool,
+    /// Bumped whenever the pipes a relay's link asks for may have changed: the switch, the listener, the list, a
+    /// relay's status.
+    outside_changes: watch::Sender<u64>,
+    /// What each relay told last of its panel: its names, a second link of this home seen there.
+    outside_told: Mutex<BTreeMap<String, OutsideTold>>,
+    /// The admins' notices, once the gateway is built.
+    notices: OnceLock<Arc<dyn AdminNotices>>,
 }
+
+/// The home's relay as «Снаружи» shows it (2.9): its entry, what it told last, whether its link is up, whether the
+/// regulator keeps it out, whether its pipes come now.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OutsideView {
+    pub entry: String,
+    pub name: String,
+    pub details: PanelDetails,
+    pub up: bool,
+    pub kept_out: bool,
+    pub carries: bool,
+}
+
+/// What a relay told last of the home's panel (`PanelDetails`): its names, and whether a second link of this home is
+/// at it (told to the admins once, `second_link`; `checking` while its grace runs).
+#[derive(Debug, Clone, Default)]
+struct OutsideTold {
+    names: Vec<String>,
+    second_link: bool,
+    checking: bool,
+}
+
+/// A second link of this home at the relay counts only once it outlived this long: the relay closes a link that went
+/// silent after 45 s, so this hub's own link from before a reconnect is not taken for someone else's.
+const SECOND_LINK_GRACE: Duration = Duration::from_secs(90);
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -352,8 +402,15 @@ impl Helpers {
             link_timing: Mutex::new(LinkTiming::default()),
             started: AtomicBool::new(false),
             listening: AtomicBool::new(false),
+            outside: OnceLock::new(),
+            outside_switch: AtomicBool::new(false),
+            dial_armed: AtomicBool::new(false),
+            outside_changes: watch::Sender::new(0),
+            outside_told: Mutex::new(BTreeMap::new()),
+            notices: OnceLock::new(),
         });
         let _ = helpers.this.set(Arc::downgrade(&helpers));
+        helpers.reread_outside();
         helpers.reread();
         helpers.follow();
         helpers
@@ -432,6 +489,12 @@ impl Helpers {
         let me = Arc::downgrade(self);
         let follower = self.events.on("helpers", move |event| {
             let GatewayEvent::SettingsChanged { key, user_id: None, .. } = &*event else { return };
+            if key == OUTSIDE_PANEL.key {
+                if let Some(helpers) = me.upgrade() {
+                    helpers.reread_outside();
+                }
+                return;
+            }
             if key != HELPERS.key && key != AWAY_SETTING.key && key != HELPER_PINS.key && key != HELPERS_CHOSEN.key {
                 return;
             }
@@ -597,10 +660,210 @@ impl Helpers {
             });
             let door = self.up.get().map(|up| {
                 let helpers = self.this.get().cloned().unwrap_or_default();
-                Arc::new(EntryDoor { helpers, up: up.clone(), entry: entry.id.clone() }) as Arc<dyn link::UpDoor>
+                let near = entry.dial.is_none();
+                Arc::new(EntryDoor { helpers, up: up.clone(), entry: entry.id.clone(), near }) as Arc<dyn link::UpDoor>
             });
-            remote.run_link(self.link_timing(), news, door);
+            remote.run_link(self.link_timing(), news, door, self.pipe_door(entry));
         }
+        self.nudge_outside();
+    }
+
+    /// The door for a relay's pipes (stage 3, 2.2): an entry outside the home, on a computer or a server. A station
+    /// carries no outside panel (its memory), so its links never say they speak pipes.
+    fn pipe_door(&self, entry: &HelperSetting) -> Option<Arc<dyn pipes::PipeDoor>> {
+        if self.profile.station || !matches!(entry.kind, HelperKind::Cloud | HelperKind::Own) {
+            return None;
+        }
+        let helpers = self.this.get().cloned().unwrap_or_default();
+        Some(Arc::new(OutsideDoor { helpers, entry: entry.id.clone(), changes: self.outside_changes.subscribe() }))
+    }
+
+    /// The computer's outside listener serves from now on: a relay's pipes go to it (stage 3, 2.3).
+    pub fn attach_outside(&self, way: mpsc::Sender<pipes::Pipe>) {
+        if self.outside.set(way).is_ok() {
+            self.nudge_outside();
+        }
+    }
+
+    /// The admins' notices go through the gateway's outbox from now on.
+    pub fn set_notices(&self, notices: Arc<dyn AdminNotices>) {
+        let _ = self.notices.set(notices);
+    }
+
+    /// «Внешний пульт» is on.
+    pub fn outside_on(&self) -> bool {
+        self.outside_switch.load(Ordering::SeqCst)
+    }
+
+    /// The switch read again (its route changed it, a test): the relay's link asks for pipes again.
+    fn reread_outside(&self) {
+        let on = self.settings.get(&OUTSIDE_PANEL, None).unwrap_or(false);
+        if self.outside_switch.swap(on, Ordering::SeqCst) != on {
+            self.nudge_outside();
+        }
+    }
+
+    fn nudge_outside(&self) {
+        self.outside_changes.send_modify(|changes| *changes = changes.wrapping_add(1));
+    }
+
+    /// The entry the panel goes through from outside: the first one switched on, not this gateway, whose status
+    /// declares `panel` (one relay at a time in stage 3).
+    pub fn outside_relay(&self) -> Option<String> {
+        let snap = self.snap();
+        let remotes = locked(&self.remotes).clone();
+        snap.list
+            .iter()
+            .filter(|entry| entry.enabled && !self.is_self(entry))
+            .find(|entry| {
+                remotes
+                    .get(&entry.id)
+                    .and_then(|remote| remote.status())
+                    .is_some_and(|status| status.contract.declares(Ability::Panel))
+            })
+            .map(|entry| entry.id.clone())
+    }
+
+    /// Whether an entry is the home's relay (2.1): its status serves `panel`, on or off. The hub never moves to it
+    /// (home/hub_move.rs).
+    pub fn is_relay(&self, id: &str) -> bool {
+        locked(&self.remotes)
+            .get(id)
+            .and_then(|remote| remote.status())
+            .is_some_and(|status| status.contract.declares(Ability::Panel))
+    }
+
+    /// Whether this hub may take a relay for «Внешний пульт», asked before the trip to the DuoWave site (its sign-in
+    /// takes a key there): not on a station, and no relay listed yet, on or off. `pair_check` says the same at the
+    /// pairing.
+    pub fn relay_wanted(&self) -> Result<(), ApiError> {
+        if self.profile.station {
+            return Err(ApiError::conflict(crate::tr!(
+                "Хаб на колонке не держит внешний пульт. Подключите пересылку к хабу на компьютере или сервере."
+            )));
+        }
+        let snap = self.snap();
+        let remotes = locked(&self.remotes).clone();
+        let relay = snap.list.iter().find(|entry| {
+            remotes
+                .get(&entry.id)
+                .and_then(|remote| remote.status())
+                .is_some_and(|status| status.contract.declares(Ability::Panel))
+        });
+        match relay {
+            Some(entry) => Err(ApiError::conflict(crate::tr!(
+                "Внешний пульт уже идёт через «{name}». У дома одна пересылка: сначала удалите ту.",
+                name = entry.name
+            ))),
+            None => Ok(()),
+        }
+    }
+
+    /// The relay's panel as it told it last, for «Снаружи» (2.9).
+    pub fn outside_view(&self) -> Option<OutsideView> {
+        let id = self.outside_relay()?;
+        let entry = self.entry(&id)?;
+        let remote = locked(&self.remotes).get(&id).cloned()?;
+        let details = remote.status().and_then(|status| PanelDetails::of(&status.contract))?;
+        Some(OutsideView {
+            kept_out: self.kept_out(&id),
+            up: matches!(remote.link_state(), Some(LinkState::Up { .. })),
+            carries: self.carries_outside(&id),
+            entry: id,
+            name: entry.name,
+            details,
+        })
+    }
+
+    /// Whether an entry's link asks for pipes now: the switch on — or a device that dials in (2.7) —, the listener
+    /// serving, the entry the home's relay and let out by the regulator («Только дома» keeps it out: its link stops
+    /// too), not a station.
+    fn carries_outside(&self, entry: &str) -> bool {
+        !self.profile.station
+            && self.outside.get().is_some()
+            && (self.outside_on() || self.dial_wanted())
+            && !self.kept_out(entry)
+            && self.outside_relay().as_deref() == Some(entry)
+    }
+
+    /// What a relay told of the panel: its names (a change is an event), and a second link of this home at it — told to
+    /// the admins once it outlived its grace, with an event. The pipes are asked for again: the home's relay may be this
+    /// entry now.
+    fn outside_news(&self, remote: &RemoteHelper, news: &LinkNews) {
+        let (LinkNews::Up(status) | LinkNews::Status(status)) = news else { return };
+        let Some(details) = HelperStatus::read(status).and_then(|status| PanelDetails::of(&status.contract)) else {
+            return;
+        };
+        let id = remote.id().to_string();
+        let (renamed, check) = {
+            let mut told = locked(&self.outside_told);
+            let before = told.entry(id.clone()).or_default();
+            // The first names of a run are only kept: they were given at the pairing, or before a restart.
+            let renamed = !before.names.is_empty() && before.names != details.names;
+            before.names = details.names.clone();
+            let check = details.links > 1 && !before.second_link && !before.checking;
+            before.checking |= check;
+            if details.links <= 1 {
+                before.second_link = false;
+            }
+            (renamed, check)
+        };
+        if renamed {
+            let change = if details.names.is_empty() { "removed" } else { "given" };
+            self.outside_event(&id, details.name(), change, None, details.links);
+        }
+        if check {
+            let me = self.this.get().cloned().unwrap_or_default();
+            tokio::spawn(async move {
+                tokio::time::sleep(SECOND_LINK_GRACE).await;
+                if let Some(helpers) = me.upgrade() {
+                    helpers.second_link(&id);
+                }
+            });
+        }
+        self.nudge_outside();
+    }
+
+    /// After its grace: a second link of this home still at the relay is someone else's, holding this home's link key.
+    /// The admins hear it once, the way out with it: remove the relay and add it again (a new key, a new name).
+    fn second_link(&self, id: &str) {
+        let Some(remote) = locked(&self.remotes).get(id).cloned() else { return };
+        let details = remote.status().and_then(|status| PanelDetails::of(&status.contract));
+        let still = details.as_ref().is_some_and(|details| details.links > 1);
+        {
+            let mut told = locked(&self.outside_told);
+            let entry = told.entry(id.to_string()).or_default();
+            entry.checking = false;
+            if !still || entry.second_link {
+                return;
+            }
+            entry.second_link = true;
+        }
+        let Some(details) = details else { return };
+        let name = self.entry(id).map(|entry| entry.name).unwrap_or_else(|| id.to_string());
+        tracing::warn!("helpers: a second link of this home at the relay «{id}» ({} links)", details.links);
+        self.outside_event(id, details.name(), "second_link", None, details.links);
+        if let Some(notices) = self.notices.get() {
+            let text = crate::tr!(
+                "К пересылке «{name}» подключился кто-то ещё от имени этого дома. Если это не вы, удалите её в «Устройствах» и подключите заново: у дома будут новый ключ и новое имя снаружи.",
+                name = name
+            );
+            notices.tell_admins("outside", &format!("second-link:{id}"), &text);
+        }
+    }
+
+    /// An `outside.name` event (docs/architecture/course.md).
+    fn outside_event(&self, entry: &str, name: Option<&str>, change: &str, why: Option<&str>, links: u32) {
+        use crate::course::{kinds, Event, How, DUOWAVE, NONE};
+        let mut data = json!({ "entry": entry, "change": change, "links": links });
+        if let Some(name) = name {
+            data["name"] = json!(name);
+        }
+        if let Some(why) = why {
+            data["why"] = json!(why);
+        }
+        let how = if change == "removed" && links == 0 { How::Seen } else { How::Told };
+        self.settings.course().write(Event::new(NONE, kinds::OUTSIDE_NAME, DUOWAVE, how).data(data));
     }
 
     /// Whether an entry's helper may ask this gateway for its own panel's requests over its link now (`up`, stage 7
@@ -615,15 +878,148 @@ impl Helpers {
     /// requests reach only the panel's API and the health (`link::up_path`), from the home zone, never this computer's.
     /// The owner made it this home's Turbo with its connection key or the household's code; another kind, «Выключить»
     /// or «Удалить» closes the door at the next request.
+    ///
+    /// A device that dials in through the relay (docs/plans/self-host-stage3.md, 2.7) is let in the same way — an admin
+    /// showed it the key of «Подключить снаружи» —, as long as the regulator lets its road out; its requests are
+    /// outside the home (`UpOrigin::near`), for every «only from home» rule.
     pub fn takes_up(&self, id: &str) -> bool {
         let snap = self.snap();
         snap.list.iter().find(|entry| entry.id == id).is_some_and(|entry| {
+            let at_home = entry.kind == HelperKind::Home && reach_of(entry) == Reach::Home;
             entry.enabled
-                && entry.kind == HelperKind::Home
-                && reach_of(entry) == Reach::Home
-                && snap.away.lets(Reach::Home)
+                && (at_home || entry.dial.is_some())
+                && snap.away.lets(reach_of(entry))
                 && !self.is_self(entry)
         })
+    }
+
+    /// A person of the home by id, as the gateway knows them now (`Gate::person`): none before the gateway joins.
+    pub fn home_person(&self, id: &str) -> Option<Principal> {
+        self.up.get()?.gate.upgrade()?.person(id)
+    }
+
+    /// The gateway's gate once it joined: its «Сети дома» and the peers that are never at home, for a device's direct
+    /// call (docs/plans/self-host-phone-spec.md, 10.3).
+    pub fn gate(&self) -> Option<Arc<dyn crate::platform::http::Gate>> {
+        self.up.get()?.gate.upgrade()
+    }
+
+    /// Whom an entry's own requests act as (docs/plans/self-host-phone-spec.md, 10.1): the person the pairing bound the
+    /// device to, as the home knows them now; else the person each request names, as a Турбо's do. A phone acts as
+    /// its person only: one paired with nobody (never through the panel), or bound to a person the home no longer has,
+    /// is let in as nobody.
+    pub fn up_person(&self, id: &str) -> UpPerson {
+        let Some(entry) = self.entry(id) else { return UpPerson::Nobody };
+        let Some(mark) = entry.dial else { return UpPerson::Named };
+        match mark.person {
+            Some(person) => match self.home_person(&person) {
+                Some(person) => UpPerson::Bound { person, device: mark.device },
+                None => UpPerson::Nobody,
+            },
+            None if mark.device == "phone" => UpPerson::Nobody,
+            None => UpPerson::Named,
+        }
+    }
+
+    /// A device that dialed in and paired (docs/plans/self-host-stage3.md, 2.7): kept as an entry that dials — the hub
+    /// never dials it —, with its link key and the pin of the hub's outside key its proofs bind. A device that pairs
+    /// again (its helper id among the dialing entries) keeps its entry: the new key and pin replace the old ones, and
+    /// its old link says `bye`. The entry's id.
+    pub fn add_dialing(
+        &self,
+        helper: &HelperIdentity,
+        name: &str,
+        key: &str,
+        pin: HelperPin,
+        mark: DialMark,
+        actor: Option<Actor>,
+    ) -> Result<String, ApiError> {
+        Helpers::writable(&self.settings)?;
+        if self.me().as_deref() == Some(helper.id.as_str()) {
+            return Err(ApiError::conflict(crate::tr!("Это сам хаб.")));
+        }
+        let name = {
+            let told = clean_name(name).chars().take(NAME_MAX).collect::<String>();
+            if told.trim().is_empty() {
+                crate::tr!("Устройство")
+            } else {
+                told
+            }
+        };
+        let again = self
+            .snap()
+            .list
+            .iter()
+            .find(|entry| entry.dial.is_some() && entry.helper_id.as_deref() == Some(&helper.id))
+            .map(|entry| entry.id.clone());
+        let id = match again {
+            Some(id) => {
+                self.say_bye(&id);
+                self.secrets.set(&key_secret(&id), Some(key))?;
+                self.set_pin(&id, Some(pin))?;
+                self.write(actor.clone(), |list| {
+                    let entry = list.iter_mut().find(|entry| entry.id == id).ok_or_else(no_such_helper)?;
+                    entry.name = name.clone();
+                    entry.dial = Some(mark.clone());
+                    Ok(Some(()))
+                })?;
+                tracing::info!("helpers: the dialing device «{id}» paired again");
+                self.changed(Some(&id), "updated", actor);
+                id
+            }
+            None => {
+                let id = loop {
+                    let id = format!("dial-{}", crate::utils::ids::random_hex(4));
+                    if self.entry(&id).is_none() {
+                        break id;
+                    }
+                };
+                let draft = HelperSetting {
+                    id: id.clone(),
+                    name,
+                    url: String::new(),
+                    kind: HelperKind::Home,
+                    enabled: true,
+                    without: Vec::new(),
+                    helper_id: Some(helper.id.clone()),
+                    also: Vec::new(),
+                    dial: Some(mark),
+                };
+                // Its key first, then its pin, then the entry: never an entry with a pin and no key.
+                self.secrets.set(&key_secret(&id), Some(key))?;
+                self.set_pin(&id, Some(pin))?;
+                self.write(actor.clone(), |list| {
+                    list.push(draft.clone());
+                    Ok(Some(()))
+                })?;
+                tracing::info!("helpers: a dialing device paired as «{id}»");
+                self.changed(Some(&id), "added", actor);
+                id
+            }
+        };
+        Ok(id)
+    }
+
+    /// The dialing entry whose link key has this id, with the key: none when no such device is in the list.
+    pub fn dialing_by_key_id(&self, link_id: &str) -> Option<(HelperSetting, String)> {
+        self.snap().list.iter().filter(|entry| entry.dial.is_some()).find_map(|entry| {
+            let key = self.secrets.get(&key_secret(&entry.id))?;
+            (link::link_key_id(&key) == Some(link_id)).then(|| (entry.clone(), key))
+        })
+    }
+
+    /// The devices that dial this hub, switched on: the relay's pipes are wanted for them even with «Внешний пульт»
+    /// off (2.7). A key of «Подключить снаружи» shown now wants them too (`set_dial_armed`).
+    pub fn dial_wanted(&self) -> bool {
+        self.dial_armed.load(Ordering::SeqCst)
+            || self.snap().list.iter().any(|entry| entry.enabled && entry.dial.is_some())
+    }
+
+    /// A key of «Подключить снаружи» is shown (or no more): the relay's pipes are asked for again.
+    pub fn set_dial_armed(&self, armed: bool) {
+        if self.dial_armed.swap(armed, Ordering::SeqCst) != armed {
+            self.nudge_outside();
+        }
     }
 
     /// What a link told: the entry's state and status at once, the events, «Свой»; a helper on the line with a bot has
@@ -634,6 +1030,8 @@ impl Helpers {
         let Some(remote) = locked(&self.remotes).get(id).cloned() else { return };
         let before = remote.status().map(|status| declared_of(&status.contract));
         let changed = remote.linked_seen(&news);
+        self.links_told(&remote, &news);
+        self.outside_news(&remote, &news);
         if self.kept_out(id) {
             remote.reset();
             return;
@@ -650,6 +1048,29 @@ impl Helpers {
             });
         }
         self.settle();
+    }
+
+    /// The other addresses a helper's link answers at, as its status tells them (`links`, its own home only): the
+    /// home's only, kept for the link's next tries and after a restart (docs/plans/self-host.md, stage 1). A status
+    /// without the list (an older helper) changes nothing.
+    fn links_told(&self, remote: &RemoteHelper, news: &LinkNews) {
+        let (LinkNews::Up(status) | LinkNews::Status(status)) = news else { return };
+        let Some(told) = status.get("links").and_then(serde_json::Value::as_array) else { return };
+        let also = links_of(told, remote.url());
+        if !remote.tell_also(also.clone()) {
+            return;
+        }
+        let id = remote.id().to_string();
+        let written = self.write(None, |list| {
+            let Some(entry) = list.iter_mut().find(|entry| entry.id == id && entry.also != also) else {
+                return Ok(None);
+            };
+            entry.also = also;
+            Ok(Some(()))
+        });
+        if let Err(error) = written {
+            tracing::warn!(target: "helpers", "the addresses {id} told are not kept: {}", error.message);
+        }
     }
 
     /// A linked helper's bot found or gone, read through the bridge (`RemoteHelper::read_contacts`): news for the
@@ -1372,6 +1793,8 @@ impl Helpers {
             enabled: true,
             without: sorted(input.without.iter().copied()),
             helper_id: None,
+            also: Vec::new(),
+            dial: None,
         };
         let remote = RemoteHelper::new(&draft, key.clone(), &self.config, self.identity.clone(), self.local.clone());
         let status = remote.look().await.map_err(ApiError::bad_gateway)?;
@@ -1439,15 +1862,29 @@ impl Helpers {
     /// What a pairing checks before it spends anything (`link::pair`, before `ok`): the helper is not this gateway
     /// itself, nor the pair's door `home-computer` (D27), nor another entry's helper — unless `replace` names that
     /// entry or the pin is the one stored for it —, and the list and the pins read now (`writable`): the key is never
-    /// spent for an entry that could not be stored.
+    /// spent for an entry that could not be stored. A relay (its status declares `panel`, stage 3) is refused on a
+    /// station, and while another relay carries the panel (one at a time).
     pub fn pair_check(
         &self,
         replace: Option<String>,
-    ) -> impl Fn(&HelperIdentity, &HelperPin) -> Result<(), ApiError> + Send + Sync + 'static {
+    ) -> impl Fn(&HelperIdentity, &HelperPin, &Value) -> Result<(), ApiError> + Send + Sync + 'static {
         let snap = self.snap();
         let me = self.me();
         let settings = self.settings.clone();
-        move |helper: &HelperIdentity, pin: &HelperPin| {
+        let station = self.profile.station;
+        let remotes = locked(&self.remotes).clone();
+        let relays: Vec<(String, String, Option<String>)> = snap
+            .list
+            .iter()
+            .filter(|entry| {
+                remotes
+                    .get(&entry.id)
+                    .and_then(|remote| remote.status())
+                    .is_some_and(|status| status.contract.declares(Ability::Panel))
+            })
+            .map(|entry| (entry.id.clone(), entry.name.clone(), entry.helper_id.clone()))
+            .collect();
+        move |helper: &HelperIdentity, pin: &HelperPin, status: &Value| {
             if helper.id.is_empty() {
                 return Err(ApiError::bad_gateway(crate::tr!("По этому адресу не Турбо DuoWave.")));
             }
@@ -1464,6 +1901,22 @@ impl Helpers {
                 let same = snap.pins.get(&entry.id).is_some_and(|stored| same_pin(stored, pin));
                 if entry.id == HOME_COMPUTER || (replace.as_deref() != Some(entry.id.as_str()) && !same) {
                     return Err(listed(&entry.name));
+                }
+            }
+            if HelperStatus::read(status).is_some_and(|status| status.contract.declares(Ability::Panel)) {
+                if station {
+                    return Err(ApiError::conflict(crate::tr!(
+                        "Хаб на колонке не держит внешний пульт. Подключите пересылку к хабу на компьютере или сервере."
+                    )));
+                }
+                let other = relays.iter().find(|(id, _, helper_id)| {
+                    replace.as_deref() != Some(id.as_str()) && helper_id.as_deref() != Some(helper.id.as_str())
+                });
+                if let Some((_, name, _)) = other {
+                    return Err(ApiError::conflict(crate::tr!(
+                        "Внешний пульт уже идёт через «{name}». У дома одна пересылка: сначала удалите ту.",
+                        name = name
+                    )));
                 }
             }
             Helpers::writable(&settings)
@@ -1486,12 +1939,15 @@ impl Helpers {
     ) -> Result<(String, Option<String>), ApiError> {
         let key = paired.key.clone().ok_or_else(|| ApiError::internal("helpers: a pairing without its key"))?;
         let home = is_local_url(Some(url));
+        let relay = HelperStatus::read(&paired.status).and_then(|status| PanelDetails::of(&status.contract));
         let kind = match kind {
             Some(HelperKind::Home) if !home => {
                 return Err(ApiError::bad_request(crate::tr!("Турбо по адресу вне дома не может быть «дома».")))
             }
             Some(kind) => kind,
             None if home => HelperKind::Home,
+            // A relay told no kind is the DuoWave cloud's (stage 3); a relay of one's own comes with its code.
+            None if relay.is_some() => HelperKind::Cloud,
             None => HelperKind::Own,
         };
         let name = name.as_deref().map(helper_name).transpose()?;
@@ -1528,6 +1984,8 @@ impl Helpers {
                     enabled: true,
                     without: sorted(without.iter().copied()),
                     helper_id: Some(paired.helper.id.clone()),
+                    also: Vec::new(),
+                    dial: None,
                 };
                 let id = loop {
                     let id = format!("{}-{}", kind.as_str(), crate::utils::ids::random_hex(4));
@@ -1547,6 +2005,12 @@ impl Helpers {
                 id
             }
         };
+        // A relay's outside name, as the pairing gave it.
+        if let Some(relay) = &relay {
+            locked(&self.outside_told)
+                .insert(id.clone(), OutsideTold { names: relay.names.clone(), ..OutsideTold::default() });
+            self.outside_event(&id, relay.name(), "given", None, relay.links);
+        }
         // What it gives, as the pairing read it; its link comes up in a moment.
         if let Some(remote) = self.entry(&id).and_then(|entry| self.remote(&entry)) {
             remote.linked_seen(&LinkNews::Status(paired.status.clone()));
@@ -1570,6 +2034,8 @@ impl Helpers {
             enabled: true,
             without: Vec::new(),
             helper_id: Some(paired.helper.id.clone()),
+            also: Vec::new(),
+            dial: None,
         };
         let mut view = self.view_of(&draft, &Snapshot::default(), None);
         view.state = HelperState::Up;
@@ -1709,16 +2175,32 @@ impl Helpers {
     /// hears `bye` first (it forgets this home), and its pin goes — nothing goes unless the list and the pins read.
     pub fn remove(&self, id: &str, actor: Option<Actor>) -> Result<(), ApiError> {
         Helpers::writable(&self.settings)?;
-        self.write(actor.clone(), |list| {
+        let relay = locked(&self.remotes)
+            .get(id)
+            .and_then(|remote| remote.status())
+            .and_then(|status| PanelDetails::of(&status.contract));
+        let dialed = self.write(actor.clone(), |list| {
             let at = list.iter().position(|entry| entry.id == id).ok_or_else(no_such_helper)?;
-            list.remove(at);
-            Ok(Some(()))
+            let removed = list.remove(at);
+            Ok(Some(removed.dial.is_some()))
         })?;
         self.say_bye(id);
         self.set_pin(id, None)?;
         self.secrets.delete(&key_secret(id))?;
         self.forget_chosen(id);
         tracing::info!("helpers: «{id}» removed");
+        if let Some(relay) = relay {
+            locked(&self.outside_told).remove(id);
+            self.outside_event(id, relay.name(), "removed", None, 0);
+        }
+        if dialed == Some(true) {
+            use crate::course::{kinds, person, Event, How, DUOWAVE, NONE};
+            let who = actor.as_ref().map(|actor| person(&actor.id)).unwrap_or_else(|| DUOWAVE.to_string());
+            let how = if actor.is_some() { How::Said } else { How::Seen };
+            let event =
+                Event::new(NONE, kinds::DEVICE_REMOVED, &who, how).data(json!({ "device": id, "why": "removed" }));
+            self.settings.course().write(event);
+        }
         self.changed(Some(id), "removed", actor);
         Ok(())
     }
@@ -1743,6 +2225,9 @@ impl Helpers {
 
     /// The regulator.
     pub fn set_away(&self, away: Away, actor: Option<Actor>) -> Result<(), ApiError> {
+        // The hub stays where the regulator lets it (docs/plans/self-host.md, 2.4): a regulator that would keep it out
+        // of where it is now is refused with what to do first.
+        crate::home::hub_move::regulator_fits(away, crate::home::hub_move::place(&self.settings, &self.config))?;
         let before = {
             let _writing = locked(&self.writing);
             self.settings.set(&AWAY_SETTING, &away, actor.clone())?;
@@ -1770,7 +2255,7 @@ impl Helpers {
             name: entry.name.clone(),
             kind: entry.kind,
             builtin: false,
-            url: Some(entry.url.clone()),
+            url: entry.dial.is_none().then(|| entry.url.clone()),
             enabled: entry.enabled,
             without: entry.without.clone(),
             key: (!entry.id.is_empty()).then(|| self.secrets.mask(&key_secret(&entry.id))),
@@ -1783,6 +2268,8 @@ impl Helpers {
             version: None,
             abilities: Vec::new(),
             link: snap.pins.get(&entry.id).map(|pin| LinkView::of(pin, None)),
+            dial: entry.dial.clone(),
+            relay: false,
         };
         let Some(remote) = remote else {
             if !entry.id.is_empty() {
@@ -1954,6 +2441,8 @@ fn own_view(own: &dyn OwnParts) -> HelperView {
         version: None,
         abilities: contract.abilities,
         link: None,
+        dial: None,
+        relay: false,
     }
 }
 
@@ -1963,6 +2452,7 @@ fn fill_status(view: &mut HelperView, status: &HelperStatus) {
     view.helper = (!status.contract.helper.id.is_empty()).then(|| status.contract.helper.clone());
     view.version = status.program.clone();
     view.abilities = status.contract.abilities.clone();
+    view.relay = status.contract.declares(Ability::Panel);
 }
 
 /// Where a linked helper's own requests (`up`) go, from the gateway once it is built (`Helpers::attach`,
@@ -1974,12 +2464,25 @@ pub struct UpWay {
     pub gate: Weak<dyn crate::platform::http::Gate>,
 }
 
+/// Whom a linked entry's own requests (`up`) act as (`Helpers::up_person`).
+#[derive(Debug, Clone)]
+pub enum UpPerson {
+    /// The person each request names (`caller::up_origin`): a Турбо's people, at home or dialing in.
+    Named,
+    /// The person the hub bound the dialing device to, as the home knows them now, and the device's kind.
+    Bound { person: Principal, device: String },
+    /// Nobody: every request is refused.
+    Nobody,
+}
+
 /// A linked entry's door for its helper's own requests (`link::UpDoor`): open while `Helpers::takes_up` says so; the
-/// gateway's routes, and the person a request names (`caller::up_origin`), from the gateway as it is now.
+/// gateway's routes, and the person a request acts as (`Helpers::up_person`), from the gateway as it is now.
 struct EntryDoor {
     helpers: Weak<Helpers>,
     up: UpWay,
     entry: String,
+    /// Its link came from the home (the hub dialed it); a device that dials in is outside (`UpOrigin::near`).
+    near: bool,
 }
 
 impl link::UpDoor for EntryDoor {
@@ -1992,8 +2495,47 @@ impl link::UpDoor for EntryDoor {
     }
 
     fn origin(&self, person: &Value) -> Option<crate::platform::http::UpOrigin> {
-        let gate = self.up.gate.upgrade()?;
-        crate::platform::http::caller::up_origin(&*gate, &self.entry, person)
+        use crate::platform::http::caller::{bound_origin, up_origin};
+        match self.helpers.upgrade()?.up_person(&self.entry) {
+            UpPerson::Named => up_origin(&*self.up.gate.upgrade()?, &self.entry, person, self.near),
+            UpPerson::Bound { person, device } => Some(bound_origin(&self.entry, person, &device, self.near)),
+            UpPerson::Nobody => None,
+        }
+    }
+}
+
+/// A relay's door for its pipes (`pipes::PipeDoor`): open while `Helpers::carries_outside` says so; the pipes go to
+/// the computer's outside listener.
+struct OutsideDoor {
+    helpers: Weak<Helpers>,
+    entry: String,
+    changes: watch::Receiver<u64>,
+}
+
+impl pipes::PipeDoor for OutsideDoor {
+    fn wanted(&self) -> bool {
+        self.helpers.upgrade().is_some_and(|helpers| helpers.carries_outside(&self.entry))
+    }
+
+    fn changes(&self) -> watch::Receiver<u64> {
+        self.changes.clone()
+    }
+
+    fn take(&self, pipe: pipes::Pipe) -> Result<(), Box<pipes::Refused>> {
+        let refused = |pipe, why| Box::new(pipes::Refused { pipe, why });
+        let Some(helpers) = self.helpers.upgrade() else { return Err(refused(pipe, pipes::Why::Off)) };
+        let way = match helpers.outside.get() {
+            Some(way) if helpers.carries_outside(&self.entry) => way.clone(),
+            _ => return Err(refused(pipe, pipes::Why::Off)),
+        };
+        // A browser's pipe only while «Внешний пульт» is on: the devices that dial in (2.7) come in our app's pipes.
+        if matches!(pipe.info.kind, pipes::PipeKind::Http) && !helpers.outside_on() {
+            return Err(refused(pipe, pipes::Why::Off));
+        }
+        way.try_send(pipe).map_err(|error| match error {
+            mpsc::error::TrySendError::Full(pipe) => refused(pipe, pipes::Why::Busy),
+            mpsc::error::TrySendError::Closed(pipe) => refused(pipe, pipes::Why::Off),
+        })
     }
 }
 
@@ -2033,6 +2575,14 @@ pub struct HelperView {
     /// A linked helper's link (stage 7).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link: Option<LinkView>,
+    /// A device that dials this hub through the relay (docs/plans/self-host-stage3.md, 2.7): it has no address, and
+    /// it pairs again with a new one-time key, never by «Подключить заново».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dial: Option<DialMark>,
+    /// The home's relay for «Внешний пульт» (2.1): its status serves `panel`. It carries the panel from outside and
+    /// takes no work, so the panel gives it a window of its own and the hub never moves to it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub relay: bool,
 }
 
 /// A linked helper's link as the panel shows it: its state, since when, why away, and what was pinned.
@@ -2128,3 +2678,21 @@ impl crate::speech::voice_service::HomeVoice for Helpers {
 /// the program's tests too (feature `testing`).
 #[cfg(any(test, feature = "testing"))]
 pub mod tests;
+
+#[cfg(test)]
+mod relay_tests;
+
+/// The addresses a helper told for its link, as they are tried: `https://` ones in the home's networks only, not the
+/// entry's own, each once, eight at most.
+fn links_of(told: &[serde_json::Value], url: &str) -> Vec<String> {
+    let mut links: Vec<String> = Vec::new();
+    for link in told.iter().filter_map(serde_json::Value::as_str).map(|link| link.trim().trim_end_matches('/')) {
+        let fits = link.starts_with("https://")
+            && url::Url::parse(link).is_ok_and(|parsed| parsed.path() == "/" && parsed.query().is_none())
+            && crate::operations::networks::is_local_url(Some(link));
+        if fits && link != url && !links.iter().any(|known| known == link) && links.len() < 8 {
+            links.push(link.to_string());
+        }
+    }
+    links
+}

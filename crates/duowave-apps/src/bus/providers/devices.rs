@@ -127,7 +127,8 @@ pub trait House: Send + Sync {
     fn why_none(&self, kind: &str) -> String;
     /// The Турбо whose folders are the home's now: its name.
     fn folders_at_turbo(&self) -> Option<String>;
-    /// A Турбо's notes' channel for the relay: its home address and key; none over the link.
+    /// A Турбо's notes' channel for the relay and its key: its socket's `ws://` address at home; over the link the
+    /// `http://` base of its lines and requests (src/midi/events.rs, docs/plans/self-host.md, 2.1).
     fn stream_of(&self, place: &str) -> Option<(String, String)>;
     /// Where a kind's act goes for this ear, and what is said of the choice.
     fn choose(&self, kind: &str, ear: &str) -> Result<Choice, BusError>;

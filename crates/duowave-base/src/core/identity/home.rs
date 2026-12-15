@@ -271,6 +271,11 @@ impl Identity {
     }
 
     /// The home's name: the one the household gave, else «Дом». Not shown in block 1; a helper hears it at pairing.
+    /// The home's epoch (docs/plans/self-host.md, 2.3): raised by each move of the hub; 0 before the first.
+    pub fn hub_epoch(&self) -> u64 {
+        self.settings.get(&crate::settings::definitions::HUB_EPOCH, None).unwrap_or(0)
+    }
+
     pub fn home_name(&self) -> String {
         self.settings
             .get(&HOME_IDENTITY, None)

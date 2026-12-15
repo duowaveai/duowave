@@ -36,6 +36,7 @@ import { SaveBar, Sheet, WinSection } from '../ui/sheet';
 import { noteVoiceInput, onComputer, useOnComputer } from '../voice-input';
 import { BackupChoice } from './brain';
 import { fallOf, turboOf } from './turbo-model';
+import { HubPlaceSection } from './hub-move';
 
 /** Abilities this panel knows (a newer gateway may list more). */
 const known = (helper: HelperView) => helper.abilities.filter((ability) => ability.id in ABILITY_ICONS);
@@ -269,6 +270,7 @@ export function AwayPage() {
                 {!manage && <p class="k-sub">{tr.helpers.awayAdminOnly}</p>}
                 {!onComputer() && <p class="k-sub">{tr.helpers.awayYandex}</p>}
             </Section>
+            <HubPlaceSection />
         </>
     );
 }
@@ -456,6 +458,20 @@ export function WithoutSheet({ helper, onClose }: { helper: HelperView; onClose:
     const [without, setWithout] = useState<Ability[]>(helper.without);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // The relay that carries the panel from outside (docs/plans/self-host-stage3.md, 2.1): its name as the home's
+    // outside address, under the sheet's head.
+    const [outside, setOutside] = useState<string | null>(null);
+    useEffect(() => {
+        let alive = true;
+        if (helper.kind === 'cloud' || helper.kind === 'own')
+            api.outsideRelay().then(
+                ({ relay }) => alive && setOutside(relay && relay.entry === helper.id ? (relay.details.names[0] ?? '') : null),
+                () => undefined,
+            );
+        return () => {
+            alive = false;
+        };
+    }, [helper.id, helper.kind]);
     const declared = new Map(helper.abilities.map((ability) => [ability.id, ability]));
     const save = async (): Promise<void> => {
         setBusy(true);
@@ -483,6 +499,7 @@ export function WithoutSheet({ helper, onClose }: { helper: HelperView; onClose:
                 <>
                     <State tone={stateTone(helper)}>{stateWords(helper)}</State>
                     <Chip>{placeTitle(helper.kind)}</Chip>
+                    {outside !== null && <Chip>{tr.outside.switchTitle}</Chip>}
                     {helper.version && <Chip>DuoWave {helper.version}</Chip>}
                 </>
             }
@@ -490,6 +507,7 @@ export function WithoutSheet({ helper, onClose }: { helper: HelperView; onClose:
             footer={dirty || busy ? <SaveBar dirty={dirty} busy={busy} saveLabel={t.save} onRevert={revert} onSave={() => void save()} /> : undefined}
         >
             <p class="k-sub">{t.withoutAbout}</p>
+            {outside && <Row title={<span class="k-mono">{outside}</span>} sub={tr.outside.name} />}
             {lastError && <Note tone="warn">{t.lastError(lastError)}</Note>}
             <div class="k-group">
                 <Row title={t.takeFrom} sub={enabled ? undefined : t.takeFromOff} end={<Toggle checked={enabled} label={t.takeFrom} onChange={setEnabled} />} />

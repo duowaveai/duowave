@@ -4,8 +4,9 @@
 //!
 //! - **Legs.** The relay keeps one leg per place: this gateway's own service (an owner of the app, as a page's socket
 //!   would be), and each Турбо at home by its own channel `/home/v1/devices/midi/stream` (the centre's owner there,
-//!   src/home_server/devices.rs) — by the home network only: the link carries no WebSocket, and a thing at hand is the
-//!   home's only at home (owner 20.11, 6).
+//!   src/home_server/devices.rs) — by the home network; over the link, which carries no WebSocket, by the same frames
+//!   as lines of one long answer and requests (`…/events`, `…/send`, src/midi/events.rs), only from the Турбо's own
+//!   «Сети дома»: a thing at hand is the home's only at home (owner 20.11, 6; docs/plans/self-host.md, 2.1).
 //! - **Ids name their place**: a Турбо's `in-2` is `home-computer:in-2` to the page (src/home/turbo_devices.rs), this
 //!   gateway's own stay bare. What the page listens to or plays goes to the leg its id names; `listen *` and `stop` to
 //!   all; a melody with no keyboard named to the place the home chose.
@@ -60,6 +61,19 @@ pub enum Way {
     Local(Arc<MidiService>),
     /// A Турбо's channel: `ws://…/home/v1/devices/midi/stream` and its key.
     Remote { url: String, key: String },
+    /// A Турбо over the link: `http://…/home/v1/devices/midi` (its `events` and `send`) and its key.
+    Linked { base: String, key: String },
+}
+
+impl Way {
+    /// A Турбо's way as the home gives it (`House::stream_of`): a socket's address at home, the link's otherwise.
+    pub fn of_turbo(url: String, key: String) -> Way {
+        if url.starts_with("ws://") || url.starts_with("wss://") {
+            Way::Remote { url, key }
+        } else {
+            Way::Linked { base: url, key }
+        }
+    }
 }
 
 /// One place the relay hears.
@@ -226,6 +240,9 @@ pub async fn run(
             }
             Way::Remote { url, key } => {
                 tokio::spawn(remote_leg(index, place.name.clone(), url, key, commands, up_tx.clone(), leg_done));
+            }
+            Way::Linked { base, key } => {
+                tokio::spawn(linked_leg(index, place.name.clone(), base, key, commands, up_tx.clone(), leg_done));
             }
         }
         legs.push(Leg {
@@ -647,6 +664,189 @@ async fn remote_leg(
     }
 }
 
+/// A Турбо over the link as one leg (docs/plans/self-host.md, 2.1): the link carries no WebSocket, so its notes come as
+/// lines of one long answer (`…/events`) and the page's frames go as requests (`…/send`) with the owner's token, in
+/// their order. The answer ends before the link's limit for one request; at its `renew` the leg asks again, and the
+/// new owner takes the old one over by its token, in the frames' queue, so no frame goes with a token already gone.
+async fn linked_leg(
+    index: usize,
+    name: String,
+    base: String,
+    key: String,
+    mut commands: mpsc::Receiver<Value>,
+    up: mpsc::Sender<(usize, Value)>,
+    done: CancellationToken,
+) {
+    let client = crate::utils::http::client_without_redirects();
+    let (queue, queued) = mpsc::channel::<Sent>(SENT_QUEUE);
+    tokio::spawn(post_in_order(index, client.clone(), base.clone(), key.clone(), queued, up.clone()));
+    let mut token: Option<String> = None;
+    'channel: loop {
+        let response = match events(&client, &base, &key).await {
+            Ok(response) => response,
+            Err(why) => {
+                let text = crate::tr!("{name}: {why}", name = name, why = why);
+                let _ = up.send((index, json!({ "t": "why", "text": text, "end": true }))).await;
+                return;
+            }
+        };
+        let mut body = response.bytes_stream();
+        let mut buffer: Vec<u8> = Vec::new();
+        let mut last_heard = Instant::now();
+        loop {
+            if let Some(at) = buffer.iter().position(|byte| *byte == b'\n') {
+                let line: Vec<u8> = buffer.drain(..=at).collect();
+                let Ok(frame) = serde_json::from_slice::<Value>(&line) else { continue };
+                match frame.get("t").and_then(Value::as_str).unwrap_or_default() {
+                    "ka" => {}
+                    "renew" => continue 'channel,
+                    "hello" => {
+                        let Some(fresh) = frame.get("token").and_then(Value::as_str).map(str::to_string) else {
+                            continue;
+                        };
+                        // A renewed answer's owner takes the old one over before the next frame goes.
+                        if queue.send(Sent::Token { fresh: fresh.clone(), old: token.replace(fresh) }).await.is_err()
+                            || up.send((index, frame)).await.is_err()
+                        {
+                            return;
+                        }
+                    }
+                    _ => {
+                        if up.send((index, frame)).await.is_err() {
+                            return;
+                        }
+                    }
+                }
+                continue;
+            }
+            tokio::select! {
+                _ = done.cancelled() => return,
+                chunk = body.next() => match chunk {
+                    Some(Ok(bytes)) if buffer.len() + bytes.len() <= 4 * READ_LIMIT => {
+                        last_heard = Instant::now();
+                        buffer.extend_from_slice(&bytes);
+                    }
+                    _ => break,
+                },
+                command = commands.recv() => match command {
+                    Some(command) => {
+                        if queue.try_send(Sent::Frame(command)).is_err() {
+                            tracing::debug!(target: "midi", "{name}: a frame dropped, the requests do not keep up");
+                        }
+                    }
+                    None => return,
+                },
+                _ = tokio::time::sleep_until((last_heard + SILENT).into()) => break,
+            }
+        }
+        let text = crate::tr!("Клавиатура отключилась, потому что {name} не на связи.", name = name);
+        let _ = up.send((index, json!({ "t": "why", "text": text, "end": true }))).await;
+        return;
+    }
+}
+
+/// Frames for a Турбо over the link held at most this many while the requests go.
+const SENT_QUEUE: usize = 512;
+
+/// What goes to a Турбо over the link, in order: a frame of the page's, or the owner's new token (and the old one it
+/// takes over).
+enum Sent {
+    Frame(Value),
+    Token { fresh: String, old: Option<String> },
+}
+
+/// The requests of a leg over the link, one after another: frames before the first token wait for it.
+async fn post_in_order(
+    index: usize,
+    client: reqwest::Client,
+    base: String,
+    key: String,
+    mut queued: mpsc::Receiver<Sent>,
+    up: mpsc::Sender<(usize, Value)>,
+) {
+    let mut token: Option<String> = None;
+    let mut waiting: Vec<Value> = Vec::new();
+    while let Some(sent) = queued.recv().await {
+        let frames = match sent {
+            Sent::Token { fresh, old } => {
+                if let Some(old) = old {
+                    let resume = json!({ "t": "resume", "token": old });
+                    if let Err(why) = post_frame(&client, &base, &key, &fresh, &resume).await {
+                        tracing::debug!(target: "midi", "the renewed channel took nothing over: {why}");
+                    }
+                }
+                token = Some(fresh);
+                std::mem::take(&mut waiting)
+            }
+            Sent::Frame(frame) if token.is_none() => {
+                if waiting.len() < SENT_QUEUE {
+                    waiting.push(frame);
+                }
+                continue;
+            }
+            Sent::Frame(frame) => vec![frame],
+        };
+        let Some(token) = &token else { continue };
+        for frame in frames {
+            let answer = match post_frame(&client, &base, &key, token, &frame).await {
+                Ok(answer) => answer,
+                Err(why) => Some(json!({ "t": "why", "text": why, "of": frame.get("t") })),
+            };
+            if let Some(answer) = answer {
+                if up.send((index, answer)).await.is_err() {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// The words of a Турбо's refusal: its own message, else its status.
+async fn refusal(response: reqwest::Response) -> String {
+    let status = response.status().as_u16();
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    body.get("message")
+        .and_then(Value::as_str)
+        .map(str::to_string)
+        .unwrap_or_else(|| crate::tr!("Турбо не открыло клавиатуру (HTTP {status}).", status = status))
+}
+
+/// The long answer of a Турбо's notes over the link: its first word within the time of a request at home.
+async fn events(client: &reqwest::Client, base: &str, key: &str) -> Result<reqwest::Response, String> {
+    let asked = client.get(format!("{base}/events")).bearer_auth(key).send();
+    let response = match tokio::time::timeout(CONNECT_WAIT, asked).await {
+        Ok(Ok(response)) => response,
+        _ => return Err(crate::tr!("Турбо не ответило.")),
+    };
+    if !response.status().is_success() {
+        return Err(refusal(response).await);
+    }
+    Ok(response)
+}
+
+/// A frame for the owner whose token the leg holds: the Турбо's answer to it, when it has one.
+async fn post_frame(
+    client: &reqwest::Client,
+    base: &str,
+    key: &str,
+    token: &str,
+    frame: &Value,
+) -> Result<Option<Value>, String> {
+    let response = client
+        .post(format!("{base}/send"))
+        .bearer_auth(key)
+        .timeout(SEND_WAIT)
+        .json(&json!({ "token": token, "frame": frame }))
+        .send()
+        .await
+        .map_err(|_| crate::tr!("Турбо не ответило."))?;
+    if !response.status().is_success() {
+        return Err(refusal(response).await);
+    }
+    let body: Value = response.json().await.unwrap_or(Value::Null);
+    Ok(body.pointer("/message/answer").cloned().filter(|answer| !answer.is_null()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::ports::{Fake, FakePorts};
@@ -723,6 +923,126 @@ mod tests {
         // The relay answers the page's ping on its own clock.
         page_in.send(json!({ "t": "ping", "at": 5 })).await.unwrap();
         assert_eq!(next(&mut page, "pong").await["at"], 5);
+        done.cancel();
+    }
+
+    /// A Турбо over the link (docs/plans/self-host.md, 2.1): its notes come as lines of one long answer, the page's
+    /// frames go as requests with the owner's token — one channel to the page all the same.
+    #[tokio::test]
+    async fn a_turbo_over_the_link_is_heard_by_lines_and_played_by_requests() {
+        use axum::routing::{get, post};
+        let (mac, mac_keys) = keyboard("Keystation 49");
+        let events = {
+            let mac = mac.clone();
+            move || {
+                let lines =
+                    super::super::events::open(mac.clone(), super::super::CENTRE, Zone::Home, Arc::new(|| Ok(())));
+                async move { axum::body::Body::from_stream(lines.unwrap()) }
+            }
+        };
+        let send = {
+            let mac = mac.clone();
+            move |axum::Json(sent): axum::Json<Value>| {
+                let answer = super::super::events::send(
+                    &mac,
+                    super::super::CENTRE,
+                    sent["token"].as_str().unwrap(),
+                    &sent["frame"],
+                );
+                async move { axum::Json(json!({ "message": { "answer": answer.unwrap() } })) }
+            }
+        };
+        let routes = axum::Router::new()
+            .route("/home/v1/devices/midi/events", get(events))
+            .route("/home/v1/devices/midi/send", post(send));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        let base = format!("http://{address}/home/v1/devices/midi");
+        let places = vec![Place { id: "mac".into(), name: "Mac".into(), way: Way::of_turbo(base, "k".into()) }];
+        assert!(matches!(places[0].way, Way::Linked { .. }));
+        let (page_in, from_page) = mpsc::channel(16);
+        let (to_page, mut page) = mpsc::channel(64);
+        let done = CancellationToken::new();
+        tokio::spawn(run(relay(places, None), from_page, to_page, done.clone()));
+        let hello = next(&mut page, "hello").await;
+        assert_eq!(hello["devices"][0]["input"], "mac:in-1", "{hello}");
+        page_in.send(json!({ "t": "listen", "d": "*" })).await.unwrap();
+        next(&mut page, "listening").await;
+        assert!(mac_keys.is_open("in-1"));
+        assert!(mac_keys.press("in-1", 1000, &[0x90, 60, 100]));
+        let note = next(&mut page, "on").await;
+        assert_eq!(note["d"].as_str(), Some("mac:in-1"));
+        page_in.send(json!({ "t": "on", "d": "mac:out-1", "n": 64, "v": 90 })).await.unwrap();
+        page_in.send(json!({ "t": "off", "d": "mac:out-1", "n": 64 })).await.unwrap();
+        for _ in 0..500 {
+            if mac_keys.sent().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let sent: Vec<u8> = mac_keys.sent().iter().map(|(_, bytes)| bytes[0] & 0xf0).collect();
+        assert_eq!(sent, [0x90, 0x80], "in the page's order");
+        done.cancel();
+    }
+
+    /// A renewed answer over the link takes the old owner over before the next frame goes, and every frame after it
+    /// goes with the new token.
+    #[tokio::test]
+    async fn a_renewed_answer_over_the_link_takes_the_owner_over_first() {
+        use axum::routing::{get, post};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let asked = Arc::new(AtomicUsize::new(0));
+        let sent: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+        let events = {
+            let asked = asked.clone();
+            move || {
+                let count = asked.fetch_add(1, Ordering::SeqCst);
+                let device = json!({ "name": "Keys", "input": "in-1", "output": "out-1" });
+                let mut lines =
+                    vec![json!({ "t": "hello", "devices": [device], "now": 0, "token": format!("t{count}") })];
+                if count == 0 {
+                    lines.push(json!({ "t": "renew" }));
+                }
+                let lines =
+                    lines.into_iter().map(|line| Ok::<_, std::io::Error>(axum::body::Bytes::from(format!("{line}\n"))));
+                let body = futures::stream::iter(lines).chain(futures::stream::pending());
+                async move { axum::body::Body::from_stream(body) }
+            }
+        };
+        let send = {
+            let sent = sent.clone();
+            move |axum::Json(body): axum::Json<Value>| {
+                let token = body["token"].as_str().unwrap_or_default().to_string();
+                sent.lock().unwrap().push((token, body["frame"].clone()));
+                async move { axum::Json(json!({ "message": { "answer": null } })) }
+            }
+        };
+        let routes = axum::Router::new().route("/m/events", get(events)).route("/m/send", post(send));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        let places = vec![Place {
+            id: "mac".into(),
+            name: "Mac".into(),
+            way: Way::of_turbo(format!("http://{address}/m"), "k".into()),
+        }];
+        let (page_in, from_page) = mpsc::channel(16);
+        let (to_page, mut page) = mpsc::channel(64);
+        let done = CancellationToken::new();
+        tokio::spawn(run(relay(places, None), from_page, to_page, done.clone()));
+        next(&mut page, "hello").await;
+        page_in.send(json!({ "t": "on", "d": "mac:out-1", "n": 60, "v": 90 })).await.unwrap();
+        for _ in 0..500 {
+            if sent.lock().unwrap().len() >= 2 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let sent = sent.lock().unwrap().clone();
+        assert_eq!(asked.load(Ordering::SeqCst), 2, "asked again at the renew");
+        assert_eq!(sent[0], ("t1".to_string(), json!({ "t": "resume", "token": "t0" })), "{sent:?}");
+        assert_eq!((sent[1].0.as_str(), &sent[1].1["t"]), ("t1", &json!("on")), "{sent:?}");
         done.cancel();
     }
 

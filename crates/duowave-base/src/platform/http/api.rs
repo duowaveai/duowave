@@ -152,21 +152,26 @@ fn json_response(status: StatusCode, body: &Value) -> Response {
     response
 }
 
+/// An error's answer with its body, for the request's path: what `error_bodies` makes of it, for a layer outside it.
+pub fn error_response(error: ApiError, path: &str) -> Response {
+    let mut body = json!({
+        "code": error.status.as_u16(),
+        "timestamp": now_iso(),
+        "path": path,
+        "message": error.message,
+    });
+    if let Some(errors) = error.errors {
+        body["errors"] = errors;
+    }
+    json_response(error.status, &body)
+}
+
 /// Middleware: an ApiError gets its body with the request's path (and query, as Express's `request.url` had it).
 pub async fn error_bodies(request: Request, next: Next) -> Response {
     let path = request.uri().path_and_query().map(|pq| pq.as_str().to_string()).unwrap_or_else(|| "/".into());
     let mut response = next.run(request).await;
     if let Some(error) = response.extensions_mut().remove::<ApiError>() {
-        let mut body = json!({
-            "code": error.status.as_u16(),
-            "timestamp": now_iso(),
-            "path": path,
-            "message": error.message,
-        });
-        if let Some(errors) = error.errors {
-            body["errors"] = errors;
-        }
-        let mut replaced = json_response(error.status, &body);
+        let mut replaced = error_response(error, &path);
         for (name, value) in response.headers() {
             if name != header::CONTENT_TYPE && name != header::CONTENT_LENGTH {
                 replaced.headers_mut().insert(name.clone(), value.clone());

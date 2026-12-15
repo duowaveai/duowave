@@ -4,7 +4,7 @@
 // frame of the home's window (`?own=workshop`: drafts are written on this computer). They talk to this computer's own
 // gateway past the pass (`ownApi`), so they work while the hub is away.
 
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 
 import { ApiError, api, can, ownApi, problemOf } from '../api';
 import type {
@@ -18,7 +18,7 @@ import { tr } from '../i18n';
 import { clock, since } from '../time';
 import { ask } from '../ui/confirm';
 import { TextField } from '../ui/fields';
-import { encodeQr, qrPath } from '../ui/qr';
+import { QrImage } from '../ui/qr-image';
 import { SaveBar, Sheet, SkeletonRows, WinRow, WinSection } from '../ui/sheet';
 import { Switch } from '../ui/switch';
 import { Command } from './connect';
@@ -278,21 +278,6 @@ export function GatewayNameSheet({ name, onClose }: { name: string; onClose: () 
     );
 }
 
-/** The QR of the connection text: black on white in every theme (cameras need it), 208 px. */
-function QrImage({ text }: { text: string }) {
-    const code = useMemo(() => encodeQr(text), [text]);
-    if (!code) return null;
-    const side = code.size + 8;
-    return (
-        <div class="qr-card">
-            <svg viewBox={`0 0 ${side} ${side}`} width={208} height={208} shape-rendering="crispEdges" role="img" aria-label={tr.helpers.keyQr}>
-                <rect width={side} height={side} fill="#fff" />
-                <path d={qrPath(code)} fill="#000" />
-            </svg>
-        </div>
-    );
-}
-
 /** How long a key is taken once «Подключить шлюз» is opened (the gateway's ARMED_FOR). */
 const ARMED_MS = 15 * 60_000;
 
@@ -440,7 +425,7 @@ export function KeySheet({ onClose }: { onClose: () => void }) {
                                             </select>
                                         </label>
                                     )}
-                                    <QrImage text={text} />
+                                    <QrImage text={text} label={tr.helpers.keyQr} />
                                     {/* The connect sheet's field: selected whole, copied by a button (plain http: selected). */}
                                     <Command text={text} label={t.keyText} />
                                     <div class="win-group">

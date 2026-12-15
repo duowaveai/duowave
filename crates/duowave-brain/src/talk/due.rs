@@ -180,6 +180,11 @@ impl TalkLayer {
             self.start_when_due(id, due_at);
             return;
         }
+        // A move of the hub holds the home: the work starts after it, here or on the new hub (its due time moved with it).
+        if self.held() {
+            self.start_when_due(id, now + 15_000);
+            return;
+        }
         let late = now.saturating_sub(due_at);
         let started = late <= LATE_MS;
         if let Some(db) = self.works.db() {

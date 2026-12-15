@@ -212,6 +212,32 @@ kinds! {
         household, data: device, timers (their ids), by (voice, button), kept.";
     TIMER_MISSED = "timer.missed", Shown => "A countdown timer the gateway keeps came due while it was down and is too late to \
         ring: dropped without a word. how=seen, who=duowave, data: device, timer, seconds, name, late_ms.";
+    HUB_MOVED = "hub.moved", Hidden => "The hub moved to another device of the home (docs/plans/self-host.md, 2.3). \
+        how=seen, who=person-… (the admin who moved it) or duowave, data: from, to (the gateways' ids), to_name, \
+        epoch (the home's epoch after the move), bytes (the snapshot's), ms (from the pause to the commit), outcome \
+        (installed: written by the new hub at its start; stepped_down: by the old one as it became a device).";
+    HUB_MOVE_FAILED = "hub.move.failed", Hidden => "A move of the hub did not happen and the old hub went on as the \
+        hub. how=seen, who=person-… or duowave, data: from, to, epoch (the one it would have been), bytes, ms, \
+        outcome (aborted: a person stopped it; refused: the Турбо or the regulator said no; failed: the pieces or the \
+        install broke; stayed: after the commit the new hub never took the home and an admin kept the hub here), why.";
+    HUB_COPIES_REMOVED = "hub.copies.removed", Hidden => "An admin removed the copies moves of the hub left on this \
+        device: the home's database an old hub set aside, a new hub's own data from before (docs/plans/self-host.md, \
+        2.3). how=said, who=person-…, data: count, bytes.";
+    ACCESS_OUTSIDE = "access.outside", Hidden => "A sign-in from outside the home (docs/plans/self-host-stage3.md, \
+        2.5). how=seen, who=person-… when the name is known, else household, data: way (relay, remote), outcome (ok, \
+        remembered, recovery, wrong_password, wrong_code, no_factor, locked), new_device, source.";
+    ACCESS_FACTOR = "access.factor", Hidden => "A person's codes for the sign-in from outside changed (2.5). how=said, \
+        who=person-… (the person or an admin), data: user, change (on, off, recovery_new, reset).";
+    OUTSIDE_NAME = "outside.name", Hidden => "The hub's outside name through the relay (2.1). how=told (the relay \
+        said it) or seen, who=duowave, data: name, entry, change (given, removed, second_link), why, links.";
+    DEVICE_PAIRED = "device.paired", Hidden => "A device dialed the hub and paired with the key of «Подключить \
+        снаружи» (docs/plans/self-host-stage3.md, 2.7). how=seen, who=person-… (the admin who showed the key) or \
+        duowave, data: device (its entry), name, kind (mac, phone, other), own_home, via (relay, or lan and private \
+        straight to the hub, docs/plans/self-host-phone-spec.md, 10.3), again, \
+        person (person-…, whose device it is: the person the key was shown for, else for a phone the admin who \
+        showed it; none for a computer that names its people itself).";
+    DEVICE_REMOVED = "device.removed", Hidden => "A device that dials the hub was removed and its link key taken back \
+        (2.7). how=said with who=person-… (the admin), else seen with who=duowave, data: device (its entry), why.";
     LOG_DROPPED = "log.dropped", Hidden => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }

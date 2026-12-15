@@ -11,7 +11,7 @@ use serde_json::{json, Map};
 use crate::app::App;
 use crate::config::{Config, Env};
 use crate::helpers::clients::*;
-use crate::helpers::contract::{Abilities, Ability, HelperIdentity};
+use crate::helpers::contract::{Abilities, Ability, HelperIdentity, HubTake};
 use crate::platform::http::{Caller, LinkOrigin};
 
 fn computer() -> Arc<App> {
@@ -145,6 +145,7 @@ async fn last_seen_is_written_at_close_and_rarely_otherwise() {
         own_home: false,
         home: HelperIdentity { id: "home-1".into(), name: "Дача".into() },
         gateway: HelperIdentity { id: "gw-1".into(), name: "Колонка".into() },
+        near: false,
     };
     let link = caller(&app, &[], Some(origin.clone())).await;
     for _ in 0..100 {
@@ -199,4 +200,125 @@ async fn a_record_that_does_not_read_refuses_no_right_key_cuts_no_link_and_is_ne
     assert_eq!(app.pc.clients.view(&[]).iter().map(|view| view.id.as_str()).collect::<Vec<_>>(), [id.as_str()]);
     app.pc.clients.persist_seen();
     assert!(!locked(&app.pc.clients.memory).dirty);
+}
+
+/// «Помогать хабу» (docs/plans/self-host.md, 2.1): the hub this computer joined by its address pairs as a window — it
+/// takes nothing, and the record keeps both marks —; the switch on gives it what this computer's own home gets though
+/// no home key proved it, off nothing again, each change told once (`gives`, which the link's status follows). Another
+/// home switched on gets what its pairing gave it, the muscles; «Что давать» keeps the window mark in step.
+#[tokio::test]
+async fn helping_the_hub_gives_it_what_the_own_home_gets_and_off_nothing() {
+    let app = computer();
+    let mut told = app.events.subscribe();
+    let (hub, _) = app.pc.clients.pair_giving("home-hub", "gw-hub", false, None, Abilities::NONE, true).unwrap();
+    assert!(app.pc.clients.confirm(&hub, Names { gateway: "Сервер".into(), home: "Дом на сервере".into() }));
+    let record = app.pc.clients.record_of(&hub).unwrap();
+    assert!(record.window && record.joined && !record.own_home && record.gives.is_empty(), "{record:?}");
+    assert_eq!(app.pc.clients.given(&hub), Abilities::NONE);
+    assert_eq!(app.pc.clients.joined_hub().as_deref(), Some("Дом на сервере"));
+    let view = |id: &str| app.pc.clients.view(&[]).into_iter().find(|view| view.id == id).unwrap();
+    assert!(view(&hub).window && view(&hub).joined);
+    // Its hub is not taken while it is a window: the status and the move say what to switch on (self-host.md, 2.3).
+    assert_eq!(app.pc.clients.hub_take(&hub, false), HubTake::HelpOff);
+
+    /// The changes of `gives` told since the last look.
+    fn gives(told: &mut tokio::sync::broadcast::Receiver<Arc<crate::core::events::GatewayEvent>>) -> usize {
+        let mut count = 0;
+        while let Ok(event) = told.try_recv() {
+            if let crate::core::events::GatewayEvent::HelperClients { change, .. } = &*event {
+                count += usize::from(change == "gives");
+            }
+        }
+        count
+    }
+    gives(&mut told);
+    app.pc.clients.set_helping(&hub, true, None).unwrap();
+    assert_eq!(app.pc.clients.given(&hub), given_at_pairing(true), "the own home's: devices, folders, works too");
+    assert!(!view(&hub).window && view(&hub).joined);
+    assert_eq!(app.pc.clients.hub_take(&hub, false), HubTake::Yes);
+    assert_eq!(gives(&mut told), 1);
+    app.pc.clients.set_helping(&hub, true, None).unwrap();
+    assert_eq!(gives(&mut told), 0, "no change, nothing told");
+    app.pc.clients.set_helping(&hub, false, None).unwrap();
+    assert_eq!(app.pc.clients.given(&hub), Abilities::NONE);
+    assert!(view(&hub).window && view(&hub).joined, "a window again, still the hub it joined");
+    assert_eq!(app.pc.clients.hub_take(&hub, false), HubTake::HelpOff);
+    assert_eq!(gives(&mut told), 1);
+
+    // Another home, paired as ever: off and on again gives back its pairing's muscles, never the own home's.
+    let (other, _) = confirmed(&app, "home-other", "gw-1", false);
+    assert!(!app.pc.clients.record_of(&other).unwrap().joined);
+    app.pc.clients.set_helping(&other, false, None).unwrap();
+    assert!(view(&other).window && app.pc.clients.given(&other) == Abilities::NONE);
+    app.pc.clients.set_helping(&other, true, None).unwrap();
+    assert_eq!(app.pc.clients.given(&other), MUSCLES);
+    // A home it only lends its muscles to never takes its hub here; its own home always does.
+    assert_eq!(app.pc.clients.hub_take(&other, false), HubTake::OtherHome);
+    assert_eq!(app.pc.clients.hub_take(&other, true), HubTake::Yes);
+    // «Что давать» keeps the mark in step: nothing given is a window.
+    app.pc.clients.set_gives(&other, vec![], None).unwrap();
+    assert!(view(&other).window);
+    app.pc.clients.set_gives(&other, vec![Ability::Hearing], None).unwrap();
+    assert!(!view(&other).window);
+    assert_eq!(
+        app.pc.clients.set_helping("link:000000000000", true, None).unwrap_err().status,
+        axum::http::StatusCode::NOT_FOUND
+    );
+    // Left: no hub joined any more.
+    app.pc.clients.remove(&hub, None).unwrap();
+    assert_eq!(app.pc.clients.joined_hub(), None);
+}
+
+/// A hub paired at home and dialed from outside (docs/plans/self-host-stage3.md, 2.7) is one help: the dialed record
+/// starts as the one at home gives, and «Помогать хабу» and «Что давать» change both roads. A hub never paired at home
+/// gets what a pairing would give: its own home's everything, another home nothing (a window).
+#[tokio::test]
+async fn a_hub_dialed_from_outside_is_the_same_help_as_the_one_at_home() {
+    use crate::helpers::link::{new_link_key, Binding};
+    let app = computer();
+    let identity = |id: &str, name: &str| HelperIdentity { id: id.into(), name: name.into() };
+    let (at_home, _) = confirmed(&app, "home-1", "gw-hub", true);
+    app.pc.clients.set_gives(&at_home, vec![Ability::Hearing], None).unwrap();
+    let (_, key) = new_link_key();
+    let dialed = app
+        .pc
+        .clients
+        .keep_dialed(&key, &identity("home-1", "Дача"), &identity("gw-hub", "Сервер"), &Binding::Tls([1; 32]), false)
+        .unwrap();
+    let record = app.pc.clients.record_of(&dialed).unwrap();
+    assert!(record.confirmed && record.own_home && !record.window, "{record:?}");
+    assert_eq!(record.gives, [Ability::Hearing], "what it gives at home");
+    assert_eq!(
+        app.pc.clients.by_key_id(dialed.trim_start_matches("link:")).unwrap().map(|(client, _)| client.home.id),
+        Some("home-1".to_string())
+    );
+
+    app.pc.clients.set_helping(&dialed, false, None).unwrap();
+    assert!(app.pc.clients.record_of(&at_home).unwrap().window, "off on one road is off on both");
+    app.pc.clients.set_gives(&at_home, vec![Ability::Voice], None).unwrap();
+    assert_eq!(app.pc.clients.record_of(&dialed).unwrap().gives, [Ability::Voice], "«Что давать» on both");
+
+    let (_, key) = new_link_key();
+    let other = app
+        .pc
+        .clients
+        .keep_dialed(&key, &identity("home-2", "Офис"), &identity("gw-2", "Хаб"), &Binding::Tls([2; 32]), false)
+        .unwrap();
+    let record = app.pc.clients.record_of(&other).unwrap();
+    assert!(record.window && record.joined && !record.own_home && record.gives.is_empty(), "{record:?}");
+    assert_eq!(
+        app.pc.clients.record_of(&at_home).unwrap().gives,
+        [Ability::Voice],
+        "another home changes nothing here"
+    );
+
+    let (_, key) = new_link_key();
+    let own = app
+        .pc
+        .clients
+        .keep_dialed(&key, &identity("home-3", "Дом"), &identity("gw-3", "Хаб"), &Binding::Tls([3; 32]), true)
+        .unwrap();
+    let record = app.pc.clients.record_of(&own).unwrap();
+    assert!(record.own_home && !record.window && !record.joined, "{record:?}");
+    assert_eq!(app.pc.clients.given(&own), given_at_pairing(true));
 }

@@ -54,6 +54,8 @@ pub struct App {
     pub events: EventBus,
     pub secrets: Arc<SecretsService>,
     pub settings: Arc<SettingsService>,
+    /// The networks that count as home: `.env`'s and «Сети дома» (docs/plans/self-host.md, decision 6).
+    pub home_networks: Arc<crate::operations::networks::HomeNetworks>,
     /// Who this gateway is (src/core/identity/home.rs): the home it is in, its own id and name.
     pub identity: Arc<Identity>,
     pub access: Arc<AccessService>,
@@ -184,6 +186,8 @@ pub struct App {
     pub sessions: Arc<SessionRegistry>,
     /// The requests into the home by a code, while this gateway is its centre (src/home/join.rs).
     pub joins: Arc<crate::home::join::Joins>,
+    /// Where the hub is and its move (docs/plans/self-host.md, 2.3–2.4).
+    pub hub_move: Arc<crate::home::hub_move::HubMove>,
     /// When this gateway started: uptime, and the stations' «reconnecting».
     pub started: Instant,
     pub started_at: String,
@@ -398,6 +402,8 @@ impl App {
         self.sessions.start();
         // A computer's: the voice lab, the calls, the shop, recognition and the own voice's server here.
         self.pc.start().await?;
+        // The hub's move: what an install or a step-down at this start did, and the old hub paired as a Турбо.
+        self.hub_move.after_start();
         Ok(())
     }
 
@@ -423,7 +429,22 @@ impl App {
         // Where the program lies on the station's disk, for the floors below (the apps' storage reserve).
         crate::core::build::station_program_by(|| crate::placement::station_fs::StationFs::real().program_on_disk());
         let state_dir = config.skills.state_dir.clone();
+        // The hub's move (docs/plans/self-host.md, 2.3), before the database opens: an old hub that saw the new one
+        // steps down; a new hub puts the home it took in place. Either keeps its own database when anything fails.
+        if let Some(dir) = state_dir.as_deref() {
+            if let Err(why) = crate::home::hub_install::step_down_at_start(dir) {
+                tracing::error!("hub: the step-down did not happen: {why}");
+            }
+            if let Err(why) = crate::home::hub_install::install_at_start(dir, &config) {
+                tracing::error!("hub: the home taken in was not put in place: {why}");
+            }
+        }
         let db = Arc::new(Db::open(state_dir.as_deref())?);
+        // A start while a move of the hub waits for the new hub: the home is held before any background work begins
+        // (`HubMove::after_start` goes on waiting).
+        if state_dir.as_deref().and_then(crate::home::hub_install::waiting).is_some() {
+            db.hold(true);
+        }
         if let Some(file) = db.file() {
             tracing::info!("database: {} ({} migration(s) applied)", file.display(), db.applied_migrations());
         }
@@ -441,7 +462,22 @@ impl App {
         } else {
             crate::secrets::KeyPlace::File
         };
-        let secrets = Arc::new(SecretsService::opened(db.clone(), state_dir.as_deref(), key_place)?);
+        // SECRETS_KEY_FILE: in a file apart from the database (docs/plans/self-host.md, stage 1), read only.
+        let secrets = Arc::new(match &config.app.secrets_key_file {
+            Some(file) => {
+                let beside = state_dir.as_deref().map(|dir| dir.join(crate::secrets::secret_box::KEY_FILE));
+                if let Some(beside) = beside.filter(|beside| beside.exists() && beside != file) {
+                    tracing::warn!(
+                        "secrets: the key is read from {} (SECRETS_KEY_FILE), and an old key file is still beside the \
+                         database: {}. Delete it once the gateway runs: whoever has the data volume has the secrets",
+                        file.display(),
+                        beside.display()
+                    );
+                }
+                SecretsService::opened_from(db.clone(), file)?
+            }
+            None => SecretsService::opened(db.clone(), state_dir.as_deref(), key_place)?,
+        });
         // Settings the other gateway of the pair sent (src/placement/transfer.rs): applied before anything reads them.
         if let Some(dir) = state_dir.as_deref() {
             let station = crate::core::build::Profile::for_role(config.placement.role.as_deref()).station;
@@ -456,6 +492,11 @@ impl App {
             crate::placement::transfer::apply_incoming(dir, &db, &secrets, station, Some(&pictures));
         }
         let settings = Arc::new(SettingsService::new(db.clone(), events.clone()));
+        let home_networks =
+            Arc::new(crate::operations::networks::HomeNetworks::new(config.gateway.debug_api_allow.clone()));
+        if let Some(added) = settings.get(&crate::settings::definitions::HOME_NETWORKS, None) {
+            home_networks.set_added(&added);
+        }
         // The household's language for the gateway's own words (src/locale/text.rs).
         crate::locale::text::remember_household(crate::locale::household(&settings));
         // Who this gateway is: its home and itself, made when missing — after the other gateway's package, which may
@@ -635,6 +676,11 @@ impl App {
         ));
         // The computer's microphone holds «Своё» (src/talk/input.rs), whatever mode was stored.
         crate::talk::input::hold_at_start(&mode_service, &settings, profile.station);
+        // A device the hub moved away from (docs/plans/self-host.md, 2.3): the stations whose voice still comes here
+        // are never answered from the home it gave away. Those whose voice went to Yandex are the usual Alice.
+        if let Some(moved) = settings.get(&crate::home::hub_install::HUB_MOVED, None) {
+            mode_service.moved_away(&moved.to_name, moved.alice);
+        }
         let modes: Arc<dyn ModeSource> = mode_service.clone();
         availability.set_modes(modes.clone());
         // The gateway's own switch out of «Свой» and back, as its helpers go and come.
@@ -673,6 +719,8 @@ impl App {
         health.set_gate(availability.clone());
         health.set_identity(identity.clone());
         let updates = Arc::new(UpdatesService::new(&config, events.clone()));
+        // A move of the hub holds the home: an urgent release waits, its restart would cut the move.
+        updates.hold_by(db.clone());
         if profile.station {
             updates.set_station(placement.managed_by());
         }
@@ -1180,9 +1228,19 @@ impl App {
         {
             let source = crate::helpers::remote_systems::source_of(&helpers);
             let remote = crate::helpers::remote_systems::RemoteSystems::new(&systems, source);
+            // A Турбо whose works in folders go over the link (below) offers no runner of its own as a system.
+            remote.set_served(crate::helpers::remote_works::served_by(&helpers));
+            remote.hold_by(db.clone());
             remote.run();
             system_executor.set_remote_folders(Arc::new(move || remote.folders()));
         }
+        // Self-host stage 2, 2.2: a Турбо's work folders join the hub's own; a work there keeps its face here.
+        let turbo_works = crate::helpers::remote_works::TurboWorks::new(
+            db.clone(),
+            crate::helpers::remote_works::source_of(&helpers),
+        );
+        turbo_works.run();
+        folder_executor.attach_remote(turbo_works.clone());
         let system_tools = Arc::new(crate::mcp::for_systems::SystemTools(mcp.clone()));
         pc.works(&base, &folder_executor, &plugins, &helpers, &systems, system_tools);
         // The computer's agents that can build at the Workshop's bench: the plumbing the home's agent uses.
@@ -1378,9 +1436,10 @@ impl App {
                 }),
             });
             // The router's door before each run of a work in a folder: what the work spent since it began and its own
-            // budget, by its record in the talk layer. A computer's works take it; the station's build has none.
+            // budget, by its record in the talk layer. A computer's own works take it, and in both builds the works
+            // led on a Турбо (helpers/remote_works.rs).
             let (layer, door_of) = (Arc::downgrade(&talk), Arc::downgrade(&router));
-            pc.works_door(Arc::new(move |key: &str, mut ask: crate::router::WorkerAsk| {
+            let door = Arc::new(move |key: &str, mut ask: crate::router::WorkerAsk| {
                 let began = work_of(key).and_then(|work| {
                     let since = layer.upgrade()?.began_at(&work)?;
                     Some((work, since))
@@ -1394,7 +1453,10 @@ impl App {
                     ask.work = router.budgets.get(work, *since);
                 }
                 router.worker(&ask)
-            }));
+            });
+            // The Турбо's works are asked here as the computer's own: what they spent is in the hub's deals.
+            turbo_works.attach_door(door.clone());
+            pc.works_door(door);
         }
         // The apps' history (src/plugins/history), in DATA_DIR/package-history: the workshop's steps, the versions
         // the workshop, the catalog and copies put in, the plugins' data before each change.
@@ -1855,6 +1917,13 @@ impl App {
         home_line.set_outbox(&spine.outbox);
         home_line.set_memory(&memory);
         talk.set_outbox(&spine.outbox);
+        // The admins hear of the relay and of the sign-in from outside (docs/plans/self-host-stage3.md, 2.1 and 2.5).
+        {
+            let notices: Arc<dyn crate::core::notices::AdminNotices> =
+                links::always_on::AdminLines::new(&spine.outbox, &access);
+            helpers.set_notices(notices.clone());
+            access.auth.set_notices(notices);
+        }
         spine.outbox.follow_requests(&events);
         links::always_on::record_results(&events, &spine.inbox, &talk);
         // One clock for everything (stage 5): the apps' rhythms and the delayed commands are its rows, run by their own
@@ -2223,12 +2292,23 @@ impl App {
             let _ = computer_home.set(home);
         }
 
+        let hub_move = crate::home::hub_move::HubMove::new(
+            config.clone(),
+            db.clone(),
+            settings.clone(),
+            secrets.clone(),
+            identity.clone(),
+            helpers.clone(),
+            placement.clone(),
+        );
         let app = Arc::new(App {
+            hub_move,
             config,
             db,
             events,
             secrets,
             settings,
+            home_networks,
             identity,
             egress,
             access,
@@ -2469,6 +2549,8 @@ pub fn router(app: Arc<App>) -> Router {
         .merge(crate::home_server::router())
         .merge(crate::helpers::routes::router())
         .merge(crate::home::routes())
+        // Where the hub is and its move (docs/plans/self-host.md, 2.3–2.4).
+        .merge(crate::home::hub_move::routes())
         // The bridge of this gateway's own clients to its linked helpers (src/helpers/link.rs).
         .merge(crate::helpers::link::via_routes())
         .merge(crate::voice_lab::router());
@@ -2490,6 +2572,12 @@ pub fn router(app: Arc<App>) -> Router {
     // An ear of the home's centre (src/home/ear.rs, stage 4): the home is edited at the centre, not here.
     #[cfg(feature = "yandex-station")]
     let routes = routes.layer(axum::middleware::from_fn_with_state(app.clone(), crate::home::ear::guard));
+    // A home paused for its hub's move takes no changes through the API (src/home/hub_move.rs).
+    let routes =
+        routes.layer(axum::middleware::from_fn_with_state(app.hub_move.clone(), crate::home::hub_move::pause_guard));
+    // A session from outside lasts a month from its last use: its answers carry a fresh token (docs/plans/
+    // self-host-stage3.md, 2.6).
+    let routes = routes.layer(axum::middleware::from_fn_with_state(app.access.clone(), crate::access::renew_token));
     let routes = routes
         .layer(axum::middleware::from_fn(error_bodies))
         // The language of the request (`Accept-Language`): the views of the apps answer in it (src/locale).
@@ -2577,6 +2665,10 @@ pub async fn serve(
             SERVICES_LIMIT.as_secs()
         );
     }
+    // What is still going is journaled as cancelled, and the event log's queue is written: its writer runs once a
+    // second, so the events of the stop's last second would be lost (codes turned on, then the app quit at once).
+    app.requests.shutdown();
+    crate::course::flush(&app.db);
     served
 }
 
@@ -2588,10 +2680,27 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     // the station's own build plays none (src/computer).
     let pretend = crate::computer::pretend(&config)?;
     let app = App::build(config)?;
+    // The networks the admin added count for what stays at home, in this process (operations/networks.rs).
+    app.home_networks.serve();
     app.start().await?;
     crate::computer::pretend_started(&app, pretend).await;
     let listener = TcpListener::bind((bind, port)).await?;
     tracing::info!("HTTP server running on {bind}:{port}");
+    // A hub on a rented server answers on its public address unless told otherwise (docs/plans/self-host.md, stage 1):
+    // say so at the start. In a container the adapters are the container's: deploy/server/ binds it there.
+    if bind.is_unspecified() {
+        let own = crate::computer::own_networks();
+        let open =
+            crate::operations::networks::exposed(&crate::operations::networks::reaches(&own, &app.home_networks.all()));
+        if !open.is_empty() {
+            tracing::warn!(
+                "the hub answers on internet addresses too: {}. Sign-in from outside is {}. Let it listen on the private \
+                 network only (BIND_ADDRESS, deploy/server/), or close port {port} in the firewall",
+                open.join(", "),
+                if app.config.gateway.panel_remote { "on (PANEL_REMOTE)" } else { "off" }
+            );
+        }
+    }
     let plugins = app.plugins.clone();
     let stop = async move {
         let again = shutdown_signal().await;

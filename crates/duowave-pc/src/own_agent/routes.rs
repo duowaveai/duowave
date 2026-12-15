@@ -54,6 +54,9 @@ async fn set_rights(
     Body(body): Body<serde_json::Value>,
 ) -> ApiResult<RightsView> {
     may_change(&caller)?;
+    // What the agent may do without asking is given only from home (docs/plans/self-host.md, stage 1): a session
+    // taken outside could not hand itself the dangerous yes it may not give.
+    caller.zone_at_least(crate::platform::http::Zone::Home)?;
     Ok(ok(agent.set_rights(&body, caller.actor())?))
 }
 

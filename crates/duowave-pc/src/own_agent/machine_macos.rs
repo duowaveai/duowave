@@ -32,6 +32,8 @@ use objc2_virtualization::{
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::sync::{mpsc, oneshot};
 
+use super::machine::MachineState;
+
 /// What the machine is made of.
 #[derive(Debug, Clone)]
 pub struct MachineSpec {
@@ -49,17 +51,6 @@ pub struct MachineSpec {
 }
 
 /// The machine's state, as the framework says it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MachineState {
-    Stopped,
-    Running,
-    Paused,
-    Error,
-    Starting,
-    Stopping,
-    Other,
-}
-
 fn state_of(state: VZVirtualMachineState) -> MachineState {
     match state {
         VZVirtualMachineState::Stopped => MachineState::Stopped,

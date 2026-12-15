@@ -3,6 +3,23 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.34.0 — 15.12.2026
+
+- **The hub in any private network or on your own server.** «Сети дома» lists the home's networks and the hub's
+  addresses; another device joins the hub by its address; a server image and guides for private networks come with
+  it. The home can be copied whole, encrypted.
+- **A dangerous yes only from home.** Paying, sending and the like are confirmed only from a device at home.
+- **The hub moves between devices.** «Сделать хабом» moves the whole home to another computer; «Где хаб» shows where
+  it is and keeps it there.
+- **A Mac helps a hub elsewhere.** Its works run in folders led by the hub, and a MIDI keyboard on it plays for the
+  hub over the link.
+- **Remote panel.** The panel opens from outside the home through the DuoWave relay, with a password and a one-time
+  code; set up in one window: codes, signing in to the relay, and a switch with a QR code.
+- **A computer away from home** reaches its hub through the relay.
+- **The relay has its own page** in «Устройства».
+- The app's window opens 1160 × 730 points on the first start, smaller on a small screen.
+- The chat's text is a little smaller and denser.
+
 ## 0.33.1 — 13.12.2026
 
 - **An app put in but off is said so.** The chat says «Поставила, но не включилось» with the reason, and the card

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::contract::{Abilities, Ability, HelperIdentity};
+use super::contract::{Abilities, Ability, HelperIdentity, HubTake};
 use super::link::{link_key_hash, new_link_key, Binding};
 use crate::core::events::{Actor, EventBus, GatewayEvent};
 use crate::core::identity::home::clean_name;
@@ -39,6 +39,18 @@ pub fn given_at_pairing(own_home: bool) -> Abilities {
     } else {
         MUSCLES
     }
+}
+
+/// The confirmed clients that are `client`'s home by any road: itself first, then the others of the same home (paired
+/// at home, and dialing it from outside: docs/plans/self-host-stage3.md, 2.7). None when `client` is not confirmed.
+fn roads_of(record: &BTreeMap<String, HelperClient>, client: &str) -> Option<Vec<String>> {
+    let found = record.get(client).filter(|found| found.confirmed)?;
+    let home = found.home.id.as_str();
+    let others = record
+        .iter()
+        .filter(|(id, other)| id.as_str() != client && other.confirmed && !home.is_empty() && other.home.id == home)
+        .map(|(id, _)| id.clone());
+    Some(std::iter::once(client.to_string()).chain(others).collect())
 }
 
 /// What the owner may give a home on «Этот компьютер»: contract 1's and contract 3's.
@@ -119,6 +131,10 @@ pub struct ClientView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
     pub today: BTreeMap<Ability, Served>,
+    /// A window only: the hub takes nothing of this computer, «Помогать хабу» off (docs/plans/self-host.md, 2.1).
+    pub window: bool,
+    /// The hub this computer joined by its address: «Помогать хабу» gives it what its own home would get.
+    pub joined: bool,
 }
 
 /// What is known in memory of a gateway: when it was last seen, how many links it holds now.
@@ -231,9 +247,22 @@ impl Clients {
         own_home: bool,
         binding: Option<&Binding>,
     ) -> Result<(String, String), ApiError> {
+        self.pair_giving(home, gateway, own_home, binding, given_at_pairing(own_home), false)
+    }
+
+    /// A pairing that gives what it is told. `window`: the pairing of a hub this computer joined by its address, which
+    /// takes nothing until «Помогать хабу» is on (docs/plans/self-host.md, stage 1 and 2.1): marked so for good.
+    pub fn pair_giving(
+        &self,
+        home: &str,
+        gateway: &str,
+        own_home: bool,
+        binding: Option<&Binding>,
+        gives: Abilities,
+        window: bool,
+    ) -> Result<(String, String), ApiError> {
         let (hex, key) = new_link_key();
         let id = format!("link:{hex}");
-        let gives = given_at_pairing(own_home);
         let client = HelperClient {
             home: HelperIdentity { id: home.chars().take(100).collect(), name: String::new() },
             own_home,
@@ -246,6 +275,8 @@ impl Clients {
             confirmed: false,
             binding: binding.map(Binding::stored),
             v3: true,
+            window: window || gives.is_empty(),
+            joined: window,
         };
         self.change(|record| {
             record.insert(id.clone(), client);
@@ -255,6 +286,57 @@ impl Clients {
             tracing::warn!("helpers: a pairing's key not kept: {}", error.message);
         }
         Ok((id, key))
+    }
+
+    /// A hub this computer paired with by dialing it from outside (docs/plans/self-host-stage3.md, 2.7): the hub gave
+    /// the link key, so the record is written confirmed at once, the key kept only hashed as every client's. What it
+    /// gives is what this computer gives that home already, over a pairing at home (a Mac-Турбо of the home away from
+    /// it: the same help by another road). Else this computer's own home (`own_home`: it proved the home's key) gets
+    /// what a pairing at home would give it, and another home nothing: a window joined to that hub until «Помогать хабу»
+    /// is on. Its id.
+    pub fn keep_dialed(
+        &self,
+        key: &str,
+        home: &HelperIdentity,
+        gateway: &HelperIdentity,
+        binding: &Binding,
+        own_home: bool,
+    ) -> Result<String, ApiError> {
+        let hex = super::link::link_key_id(key)
+            .ok_or_else(|| ApiError::internal("helpers: the hub gave no link key"))?
+            .to_string();
+        let id = format!("link:{hex}");
+        let home_id: String = home.id.chars().take(100).collect();
+        let at_home = self.record()?.into_values().find(|client| {
+            client.confirmed && client.home.id == home_id && client.binding.as_deref() != Some(&binding.stored())
+        });
+        let (own_home, gives, window, joined) = match at_home {
+            Some(client) => (client.own_home, client.gives, client.window, client.joined),
+            None if own_home => (true, given_at_pairing(true).iter().collect(), false, false),
+            None => (false, Vec::new(), true, true),
+        };
+        let client = HelperClient {
+            home: HelperIdentity { id: home_id, name: kept_name(&home.name) },
+            own_home,
+            gateways: BTreeMap::from([(
+                gateway.id.chars().take(100).collect(),
+                SeenGateway { name: kept_name(&gateway.name), last_seen: Some(now_iso()) },
+            )]),
+            gives,
+            since: now_iso(),
+            confirmed: true,
+            binding: Some(binding.stored()),
+            v3: true,
+            window,
+            joined,
+        };
+        self.secrets.set(&key_secret(&id), Some(&hex::encode(link_key_hash(key))))?;
+        self.change(|record| {
+            record.insert(id.clone(), client);
+            Some(())
+        })?;
+        self.emit("paired", &id, None);
+        Ok(id)
     }
 
     /// The home said `ok`: confirmed, with the names it gave. A pairing of this computer's own home (its home key proved
@@ -373,24 +455,80 @@ impl Clients {
         self.given(client).has(ability)
     }
 
-    /// What a link client is given, as the owner set it on «Этот компьютер».
+    /// What a link client is given, as the owner set it on «Этот компьютер». The same for every road to its home: a
+    /// hub paired at home and dialed from outside (docs/plans/self-host-stage3.md, 2.7) is one help.
     pub fn set_gives(&self, client: &str, gives: Vec<Ability>, actor: Option<Actor>) -> Result<(), ApiError> {
         let gives: Vec<Ability> =
             gives.into_iter().filter(|ability| givable(*ability)).collect::<Abilities>().iter().collect();
+        let window = gives.is_empty();
         let changed = self.change(|record| {
-            let found = record.get_mut(client).filter(|found| found.confirmed)?;
-            (found.gives != gives || !found.v3).then(|| {
-                found.gives = gives.clone();
-                found.v3 = true;
-            })
+            let roads = roads_of(record, client)?;
+            let changed: Vec<String> = roads
+                .into_iter()
+                .filter(|id| {
+                    let Some(found) = record.get_mut(id) else { return false };
+                    let differs = found.gives != gives || !found.v3 || found.window != window;
+                    if differs {
+                        found.gives = gives.clone();
+                        found.v3 = true;
+                        found.window = window;
+                    }
+                    differs
+                })
+                .collect();
+            (!changed.is_empty()).then_some(changed)
         })?;
         if !self.alive(client) {
             return Err(no_such_client());
         }
-        if changed.is_some() {
-            self.emit("gives", client, actor);
+        for id in changed.unwrap_or_default() {
+            self.emit("gives", &id, actor.clone());
         }
         Ok(())
+    }
+
+    /// «Помогать хабу» on «Этот компьютер» (docs/plans/self-host.md, 2.1): on — the home is given what a pairing with
+    /// this computer's own home gives (the hub it joined by its address counts as its own; another home gets what its
+    /// pairing gave it, the muscles); off — nothing, a window again. Told to the home as a change of `gives` is: its
+    /// links' status says it, no new pairing. The same for every road to its home, as `set_gives`.
+    pub fn set_helping(&self, client: &str, on: bool, actor: Option<Actor>) -> Result<(), ApiError> {
+        let changed = self.change(|record| {
+            let roads = roads_of(record, client)?;
+            let changed: Vec<String> = roads
+                .into_iter()
+                .filter(|id| {
+                    let Some(found) = record.get_mut(id) else { return false };
+                    let gives: Vec<Ability> =
+                        if on { given_at_pairing(found.own_home || found.joined).iter().collect() } else { Vec::new() };
+                    let differs = found.gives != gives || !found.v3 || found.window == on;
+                    if differs {
+                        found.gives = gives;
+                        found.v3 = true;
+                        found.window = !on;
+                    }
+                    differs
+                })
+                .collect();
+            (!changed.is_empty()).then_some(changed)
+        })?;
+        if !self.alive(client) {
+            return Err(no_such_client());
+        }
+        for id in changed.unwrap_or_default() {
+            self.emit("gives", &id, actor.clone());
+        }
+        Ok(())
+    }
+
+    /// The hub this computer joined by its address and still helps (docs/plans/self-host.md, 2.1): the latest such
+    /// home's name, its client's id when it gave none. None — this computer joined no hub that way.
+    pub fn joined_hub(&self) -> Option<String> {
+        let record = self.record().ok()?;
+        let (id, client) = record
+            .iter()
+            .filter(|(_, client)| client.confirmed && client.joined)
+            .max_by(|a, b| a.1.since.cmp(&b.1.since))?;
+        Some(if client.home.name.is_empty() { id.clone() } else { client.home.name.clone() })
     }
 
     /// A link client removed: its record and key, its links cut.
@@ -588,6 +726,8 @@ impl Clients {
                     gateways,
                     gives: client.gives,
                     since: Some(client.since),
+                    window: client.window,
+                    joined: client.joined,
                 }
             })
             .collect();
@@ -617,9 +757,26 @@ impl Clients {
                 gives: Ability::V1.to_vec(),
                 since: None,
                 today: today(id),
+                window: false,
+                joined: false,
             });
         }
         views
+    }
+
+    /// Whether this computer takes the hub of the home whose link is this client's (docs/plans/self-host.md, 2.3): its
+    /// own home, or the hub it joined by its address while «Помогать хабу» is on. The hub it joined but helps no more
+    /// is a window only; a home it only lends its muscles to never moves its hub here — that would put another home in
+    /// place of this computer's own.
+    pub fn hub_take(&self, client: &str, own_home: bool) -> HubTake {
+        if own_home {
+            return HubTake::Yes;
+        }
+        match self.record_of(client).filter(|found| found.confirmed && found.joined) {
+            Some(found) if !found.window => HubTake::Yes,
+            Some(_) => HubTake::HelpOff,
+            None => HubTake::OtherHome,
+        }
     }
 
     /// A client's record.

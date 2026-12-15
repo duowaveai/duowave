@@ -231,6 +231,8 @@ mod tests {
                 enabled: true,
                 without: Vec::new(),
                 helper_id: None,
+                also: Vec::new(),
+                dial: None,
             };
             settings.set(&HELPERS, &vec![entry], None).unwrap();
             settings.set(&AWAY_SETTING, &Away::Home, None).unwrap();

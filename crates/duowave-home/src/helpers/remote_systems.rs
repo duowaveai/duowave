@@ -90,6 +90,11 @@ pub struct RemoteSystems {
     since: Mutex<HashMap<String, u64>>,
     listed: Mutex<HashMap<String, Instant>>,
     folders: Mutex<HashMap<String, Vec<RemoteFolder>>>,
+    /// The Турбо whose works in folders the hub leads over the link (helpers/remote_works.rs): their runner is no
+    /// system of the hub.
+    served: std::sync::OnceLock<super::remote_works::Served>,
+    /// The home's database, whose hold (a move of the hub) the look waits out: the Турбо's events are read after it.
+    held_by: std::sync::OnceLock<Arc<crate::storage::Db>>,
 }
 
 impl RemoteSystems {
@@ -101,7 +106,20 @@ impl RemoteSystems {
             since: Mutex::new(HashMap::new()),
             listed: Mutex::new(HashMap::new()),
             folders: Mutex::new(HashMap::new()),
+            served: std::sync::OnceLock::new(),
+            held_by: std::sync::OnceLock::new(),
         })
+    }
+
+    /// Which Турбо's works in folders go over the link: its system `duowave` is left out (docs/plans/self-host.md,
+    /// stage 2, 2.2).
+    pub fn set_served(&self, served: super::remote_works::Served) {
+        let _ = self.served.set(served);
+    }
+
+    /// The look waits while the home is held (`Db::held`).
+    pub fn hold_by(&self, db: Arc<crate::storage::Db>) {
+        let _ = self.held_by.set(db);
     }
 
     /// The slow look, while the hub lives (none outside a runtime).
@@ -112,6 +130,9 @@ impl RemoteSystems {
             loop {
                 tokio::time::sleep(LOOK_EVERY).await;
                 let Some(me) = me.upgrade() else { break };
+                if me.held_by.get().is_some_and(|db| db.held()) {
+                    continue;
+                }
                 me.look().await;
             }
         });
@@ -138,8 +159,16 @@ impl RemoteSystems {
         let Some(systems) = self.systems.upgrade() else { return };
         let Ok(answer) = call(json!({ "verb": "systems" })).await else { return };
         locked(&self.listed).insert(entry.to_string(), Instant::now());
+        let served = self.served.get().is_some_and(|served| served(entry));
         for listed in answer.get("systems").and_then(Value::as_array).cloned().unwrap_or_default() {
             let Ok(about) = serde_json::from_value::<About>(listed["about"].clone()) else { continue };
+            if served && about.id == crate::talk::system::DUOWAVE {
+                // Its works in folders are the hub's folder works now: begun, followed and asked there.
+                if locked(&self.made).remove(&id_of(&about.id, entry)).is_some() {
+                    systems.remove(&id_of(&about.id, entry));
+                }
+                continue;
+            }
             let can: Can = serde_json::from_value(listed["can"].clone()).unwrap_or_default();
             let ready: SystemReady = serde_json::from_value(listed["ready"].clone()).unwrap_or_default();
             let present = listed["present"].as_bool().unwrap_or(false);

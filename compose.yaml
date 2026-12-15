@@ -5,6 +5,8 @@
 #   docker compose --profile full up -d     # + our recognition (GigaAM) and voices (Silero, Piper) on the processor
 #   docker compose --profile gpu up -d      # the same on an NVIDIA card (amd64, NVIDIA Container Toolkit)
 #   docker compose -f compose.yaml -f compose.calls.yaml up -d   # + calls through the station (Linux only)
+#   docker compose -f compose.yaml -f deploy/server/tailscale.yaml up -d   # a server reached through a private network
+#                                           # only (deploy/server/README.md: Tailscale, NetBird, WireGuard)
 #
 # Settings: the panel keeps them (models, keys, routes, people) in the data volume. A .env beside this file is
 # optional, for what the panel does not set — see .env.example; the paths below win over it.
@@ -19,10 +21,14 @@ services:
     # The release's image, pulled: nothing to compile (a build from source compiles some 600 crates, on a Raspberry Pi
     # too). From source instead: docker compose build gateway, then up -d — the local build takes this name and is
     # used until the next pull.
+    # The gateway alone. The server image adds Claude Code, Codex, git, Node and uv for the agents (Dockerfile.prod,
+    # stage server): the recipes of deploy/server take it, or GATEWAY_IMAGE=…:latest-server with GATEWAY_TARGET=server
+    # in .env.
     image: ${GATEWAY_IMAGE:-ghcr.io/duowaveai/duowave/gateway:latest}
     build:
       context: .
       dockerfile: Dockerfile.prod
+      target: ${GATEWAY_TARGET:-production}
     restart: unless-stopped
     # The panel and the station's voice connection on this machine's port 7780 (GATEWAY_PORT in .env for another):
     # the station dials whatever port its uniProxyUrl names, and an uncommon one is free on most machines. Beside it the
@@ -46,6 +52,9 @@ services:
       CONTENT_DIR: /data/content
       VOICE_LAB_DIR: /data/voice-lab
       TTS_MODELS_DIR: /data/voices
+      # The networks whose devices count as home (.env.example): «private» by default. The older name DEBUG_API_ALLOW
+      # in .env still counts, since a value here would hide it. The recipes of deploy/server add their private network.
+      HOME_NETWORKS: ${HOME_NETWORKS:-${DEBUG_API_ALLOW:-private}}
       # Our model servers by their service names: they answer when the full or gpu profile runs. A name without a
       # dot counts as home (gateway/src/operations/networks.rs): nothing sent there leaves the house.
       ASR_BASE_URL: ${ASR_BASE_URL:-http://asr:8090/v1}
@@ -54,6 +63,8 @@ services:
       - gateway-data:/data
       # The voices the panel downloads, read by the voice server.
       - voices:/data/voices
+      # The projects the agents work in: add /projects/<name> in the panel as a work folder.
+      - projects:/projects
 
   # --- full: our models on the processor -------------------------------------------------------------------------
   asr:
@@ -104,5 +115,6 @@ services:
 volumes:
   gateway-data:
   voices:
+  projects:
   asr-cache:
   tts-cache:

@@ -59,6 +59,19 @@ pub mod ids {
 pub mod files {
     use std::path::Path;
 
+    /// Free bytes on the disk that holds a path, the nearest existing folder above it asked when it is not there yet; 0
+    /// when the system does not say (the hearing core's).
+    pub use duowave_hearing::local::disk::free_bytes;
+
+    /// The bytes of a file, or of a folder and everything in it; links are not followed, and 0 is nothing there.
+    pub fn size_of(path: &Path) -> u64 {
+        let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
+        if !meta.is_dir() {
+            return meta.len();
+        }
+        std::fs::read_dir(path).map(|entries| entries.flatten().map(|entry| size_of(&entry.path())).sum()).unwrap_or(0)
+    }
+
     pub fn owner_only(path: &Path) {
         #[cfg(unix)]
         {

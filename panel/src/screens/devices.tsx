@@ -20,11 +20,14 @@ import { KHomeIcon, KOwnDevice, KSpeakerPill } from '../kit/areas/set-home';
 import { Button, Chip, Field, Input, Note, PageHead, Row, Section, SkeletonRows, State, Tile } from '../kit/parts';
 import { forgetPlace, forgetPlaceSoon, rememberPlaceForRestart } from '../return-to';
 import { useLinkedItem, usePanel } from '../shell/context';
+import { useHiddenDevOptions } from '../shell/dev';
 import { clock } from '../time';
 import { useWindowOnly } from '../ui/first-password';
 import { Sheet } from '../ui/sheet';
+import { Step, Steps } from '../ui/steps';
 import {  VIA } from '../via';
 import { AddSpeakerWindow, FoundRows } from './add-speaker';
+import { DialSheet } from './dial';
 import { PhoneLine } from './connect';
 import { DeviceIcon, deviceName, deviceTone, helperOfDevice, roleChip } from './device-parts';
 import { THIS, openDevice, subOfView, useOpenedDevice } from './device-window';
@@ -68,6 +71,8 @@ function centreVerbs(view: ReturnType<typeof useHelpers>['view']): string[] {
 function doesLine(device: HomeDevice, view: ReturnType<typeof useHelpers>['view'], several: boolean): string {
     const t = tr.setHome;
     const centre = device.roles.includes('centre');
+    // The home's relay takes no work: it carries the panel from outside (owner's hand check 15.12).
+    if (device.relay) return t.doesRelay;
     if (device.kind === 'station') return centre && several ? t.doesHubStation : t.doesEar;
     if (centre) {
         const verbs = centreVerbs(view);
@@ -398,40 +403,6 @@ function AddDevicePage({ view, onBack }: { view?: HomeDevices; onBack: () => voi
     );
 }
 
-/** One step of a list: its mark (a number, a tick when done, dark when it is the step now), words and what to press. */
-function Step({ mark, state, title, sub, top, children, end }: { mark: number; state: 'done' | 'now' | 'next'; title: ComponentChildren; sub?: ComponentChildren; top?: boolean; children?: ComponentChildren; end?: ComponentChildren }) {
-    return (
-        <li class={`k-set-home-step${top ? ' is-top' : ''}`}>
-            <span class={`k-set-home-step-mark${state === 'done' ? ' is-done' : state === 'now' ? ' is-now' : ''}`} aria-hidden="true">
-                {state === 'done' ? (
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M5 12.5l4.5 4.5L19 7.5" />
-                    </svg>
-                ) : (
-                    mark
-                )}
-            </span>
-            <div class="k-set-home-step-main">
-                <div class="k-set-home-step-head">
-                    <span class="k-set-home-step-t">{title}</span>
-                    {sub && <span class="k-set-home-step-s">{sub}</span>}
-                </div>
-                {children}
-            </div>
-            {state === 'done' && !end ? <span class="k-set-home-step-done">{tr.setHome.stepDone}</span> : end}
-        </li>
-    );
-}
-
-function Steps({ title, children }: { title: string; children: ComponentChildren }) {
-    return (
-        <section class="k-set-home-steps" aria-label={title}>
-            <h2 class="k-set-home-steps-title">{title}</h2>
-            <ol class="k-set-home-steps-list">{children}</ol>
-        </section>
-    );
-}
-
 /** The first password, step one of every kind: done once a password is set. */
 function PasswordStep({ windowOnly, onDone, mark = 1 }: { windowOnly: boolean | null; onDone: () => void; mark?: number }) {
     const t = tr.setHome;
@@ -509,6 +480,7 @@ function ComputerSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; w
     const helpers = useHelpers().view;
     const requests = useHomeJoins().filter((request) => request.kind === 'turbo');
     const [adding, setAdding] = useState(false);
+    const [dialing, setDialing] = useState(false);
     const [joined, setJoined] = useState<string | null>(null);
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
@@ -590,12 +562,15 @@ function ComputerSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; w
                     }
                 />
             </Steps>
-            {can('connectors.manage') && helpers && (
+            {((can('connectors.manage') && helpers) || can('users.manage')) && (
                 <Section group>
-                    <Row icon={<Tile><KPlus size={16} /></Tile>} title={t.byKey} sub={t.byKeySub} onClick={() => setAdding(true)} />
+                    {can('connectors.manage') && helpers && <Row icon={<Tile><KPlus size={16} /></Tile>} title={t.byKey} sub={t.byKeySub} onClick={() => setAdding(true)} />}
+                    {/* A computer away from home calls the hub through the relay (docs/plans/self-host-stage3.md, 2.7). */}
+                    {can('users.manage') && <Row icon={<Tile><KGlobe size={16} /></Tile>} title={tr.dial.addRow} sub={tr.dial.addRowSub} onClick={() => setDialing(true)} />}
                 </Section>
             )}
             {adding && helpers && <AddHelperSheet listed={helpers.helpers} onClose={() => setAdding(false)} onDone={() => setAdding(false)} />}
+            {dialing && <DialSheet onClose={() => setDialing(false)} />}
         </>
     );
 }
@@ -632,9 +607,16 @@ function StationSteps({ view, windowOnly, onPassword }: { view?: HomeDevices; wi
     );
 }
 
-/** A phone: the password, then the address of this panel in the home network. */
+/**
+ * A phone: the password, then the address of this panel in the home network. Below, for an admin: the DuoWave app on a
+ * phone, which calls the hub through the relay as the person the admin picks (docs/plans/self-host-phone-spec.md, 10.2).
+ */
 function PhoneSteps({ windowOnly, onPassword }: { windowOnly: boolean | null; onPassword: () => void }) {
     const t = tr.setHome;
+    const [dialing, setDialing] = useState(false);
+    // The phone app is not out yet: its row shows only with the hidden developer options, eight taps on «Для
+    // разработчиков» (owner 15.12).
+    const hidden = useHiddenDevOptions();
     return (
         <>
             <Steps title={t.stepsPhone}>
@@ -642,6 +624,12 @@ function PhoneSteps({ windowOnly, onPassword }: { windowOnly: boolean | null; on
                 <Step mark={2} state={windowOnly === false ? 'now' : 'next'} title={t.stepPhone} sub={t.stepPhoneSub} />
             </Steps>
             {windowOnly === false && <PhoneLine />}
+            {can('users.manage') && hidden && (
+                <Section group>
+                    <Row icon={<Tile><KPhone size={16} /></Tile>} title={tr.dial.phoneRow} sub={tr.dial.phoneRowSub} onClick={() => setDialing(true)} />
+                </Section>
+            )}
+            {dialing && <DialSheet phone onClose={() => setDialing(false)} />}
         </>
     );
 }

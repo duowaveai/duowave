@@ -35,6 +35,15 @@ RUN env | grep -v -E '^(HOSTNAME|HOME|PWD|SHLVL|OLDPWD|TERM|_)=' | sort | \
     python3 -c "import shlex, sys; [print('export ' + k + '=' + shlex.quote(v)) for k, v in (line.rstrip('\n').split('=', 1) for line in sys.stdin if '=' in line)]" \
     > /duowave/image.env
 
+# ---------- Or the same files as a container beside a gateway in Docker (deploy/server/agent.yaml) ----------
+# The same init and control, in their container mode (agent-box/init): Docker gives the mounts and the internal
+# network. Not part of the release's file: build.sh takes `--target box`.
+FROM machine AS container
+ENV DUOWAVE_MACHINE=container
+STOPSIGNAL SIGTERM
+ENTRYPOINT ["/duowave/init"]
+CMD []
+
 # ---------- The disk: the machine's files in one ext4 image, compressed ----------
 FROM ${DEBIAN} AS disk
 ARG DISK_SIZE=8G

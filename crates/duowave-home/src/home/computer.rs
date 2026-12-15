@@ -33,4 +33,9 @@ pub trait ComputerHome: Send + Sync {
     fn join_station<'a>(&'a self, station: &'a str) -> BoxFuture<'a, Result<(), ApiError>>;
     /// The home this computer is the Turbo of over the link, as /health tells the panel.
     fn link_centre(&self, parts: &Parts) -> Option<Value>;
+    /// The hub on another computer or a server this computer joined by its address, by its name: this computer is no
+    /// hub then, and takes no joins (docs/plans/self-host.md, 2.1). None — it joined none that way.
+    fn hub_elsewhere(&self) -> Option<String> {
+        None
+    }
 }
