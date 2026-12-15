@@ -804,7 +804,7 @@ mod tests {
             lang: None,
             alts: Vec::new(),
             who: Who::default(),
-            to: To { agent: Some("butler:otto".into()), by: By::Word, name: Some("Отто".into()) },
+            to: To { agent: Some("butler:otto".into()), by: By::Word, name: Some("Отто".into()), part: None },
             place: Where { device: COMPUTER.into(), room: None, kind: Kind::Computer, screen: true, speaker: true },
             hands: Vec::new(),
             opened,

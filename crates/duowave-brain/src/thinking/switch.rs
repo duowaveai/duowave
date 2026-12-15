@@ -25,6 +25,45 @@ pub enum Whose {
     Ours,
     /// A second agent's Thinking, by its agent's id.
     Agent(String),
+    /// A part said to by its own key (`to.part`, docs/plans/touch.md), or called by its words («На компьютере …»,
+    /// docs/plans/touch-voice.md): «Управление экраном».
+    Part(String),
+}
+
+/// Whether a phrase calls a part by its words at the start («На компьютере …»).
+pub type Calls = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+
+/// One of the computer's own parts behind the door.
+#[derive(Clone)]
+pub struct Part {
+    pub thinking: Arc<dyn door::Thinking>,
+    /// Whether a phrase calls it by its words: it may say no while the part is off. None — only its own key says to it.
+    pub called: Option<Calls>,
+}
+
+/// The computer's own parts, said to by their own key (`to.part`) or called by their words. One for the gateway: the
+/// computer's door and the stations' share it, so a part added once is heard from both.
+#[derive(Default)]
+pub struct OwnParts(Mutex<HashMap<String, Part>>);
+
+impl OwnParts {
+    pub fn add(&self, name: &str, part: Part) {
+        lock(&self.0).insert(name.to_string(), part);
+    }
+
+    pub fn thinking(&self, name: &str) -> Option<Arc<dyn door::Thinking>> {
+        lock(&self.0).get(name).map(|part| part.thinking.clone())
+    }
+
+    /// The part this phrase calls by its words.
+    pub fn called(&self, text: &str) -> Option<String> {
+        let parts: Vec<(String, Part)> =
+            lock(&self.0).iter().map(|(name, part)| (name.clone(), part.clone())).collect();
+        parts
+            .into_iter()
+            .find(|(_, part)| part.called.as_ref().is_some_and(|called| called(text)))
+            .map(|(name, _)| name)
+    }
 }
 
 /// The door's one side, with several Thinkings behind it.
@@ -33,6 +72,9 @@ pub struct Switch {
     ours: Arc<dyn door::Thinking>,
     /// Second agents' Thinkings (M10): `to.agent` → its Thinking.
     agents: Mutex<HashMap<String, Arc<dyn door::Thinking>>>,
+    /// The parts said to by their own keys (`to.part`) or called by their words. They say nothing outside a turn:
+    /// what they start is a work, and the work's end is the talk's notice.
+    parts: Arc<OwnParts>,
     settings: Arc<SettingsService>,
     turns: Arc<Mutex<HashMap<String, Whose>>>,
     /// A device → its turn going on: a new phrase there stops it, whoever's it is (the contract's rule 6).
@@ -60,10 +102,21 @@ fn kind_of(device: Option<&str>) -> Kind {
 
 impl Switch {
     pub fn new(talk: Arc<dyn door::Thinking>, ours: Arc<dyn door::Thinking>, settings: Arc<SettingsService>) -> Switch {
+        Switch::with_parts(talk, ours, settings, Arc::default())
+    }
+
+    /// The same, with the gateway's own parts: those added to them later are heard here too.
+    pub fn with_parts(
+        talk: Arc<dyn door::Thinking>,
+        ours: Arc<dyn door::Thinking>,
+        settings: Arc<SettingsService>,
+        parts: Arc<OwnParts>,
+    ) -> Switch {
         Switch {
             talk,
             ours,
             agents: Mutex::new(HashMap::new()),
+            parts,
             settings,
             turns: Arc::new(Mutex::new(HashMap::new())),
             devices: Arc::new(Mutex::new(HashMap::new())),
@@ -82,18 +135,31 @@ impl Switch {
         lock(&self.agents).remove(agent);
     }
 
+    /// A part takes the phrases said to it by its own key (`to.part`) from now on.
+    pub fn add_part(&self, part: &str, thinking: Arc<dyn door::Thinking>) {
+        self.parts.add(part, Part { thinking, called: None });
+    }
+
     fn thinking(&self, whose: &Whose) -> Option<Arc<dyn door::Thinking>> {
         match whose {
             Whose::Talk => Some(self.talk.clone()),
             Whose::Ours => Some(self.ours.clone()),
             Whose::Agent(agent) => lock(&self.agents).get(agent).cloned(),
+            Whose::Part(part) => self.parts.thinking(part),
         }
     }
 
     /// Who takes this phrase.
     pub fn whose(&self, phrase: &Phrase) -> Whose {
+        if let Some(part) = phrase.to.part.as_deref().filter(|part| self.parts.thinking(part).is_some()) {
+            return Whose::Part(part.to_string());
+        }
         if let Some(agent) = phrase.to.agent.as_deref().filter(|agent| lock(&self.agents).contains_key(*agent)) {
             return Whose::Agent(agent.to_string());
+        }
+        // «На компьютере …» (docs/plans/touch-voice.md): the part its words call, unless an agent of its own took it.
+        if let Some(part) = self.parts.called(&phrase.text) {
+            return Whose::Part(part);
         }
         let settings = Settings::of(&self.settings);
         match settings.implementation(Where::of(phrase.place.kind, phrase.budget.voice)) {
@@ -109,7 +175,7 @@ impl door::Thinking for Switch {
         let chain = match &whose {
             Whose::Talk => "talk",
             Whose::Ours => "ours",
-            Whose::Agent(agent) => agent.as_str(),
+            Whose::Agent(agent) | Whose::Part(agent) => agent.as_str(),
         };
         tracing::info!(target: "thinking", "{} {}: the phrase goes to {chain}", phrase.place.device, phrase.turn);
         let Some(thinking) = self.thinking(&whose) else { return self.ours.phrase(phrase) };

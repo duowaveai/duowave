@@ -179,6 +179,9 @@ pub const LOCAL_SETTINGS: &[&str] = &[
     "dictation",
     // Call notes (src/meetings): their microphone and the computer's sound are this computer's.
     "meetings",
+    // «Управление экраном» (docs/plans/touch.md): its flag and key, and its rights, which name this Mac's apps.
+    "touch",
+    "touch_rights",
     // Where this gateway runs as the hub, and where the hub went when it moved away (src/home/hub_move.rs,
     // docs/plans/self-host.md, 2.3–2.4): each gateway's own.
     "hub_place",

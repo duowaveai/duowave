@@ -245,10 +245,10 @@ fn desk_line(pack: &Pack, desk: &[String], room: usize) -> Option<String> {
     }
 }
 
-/// What a work is called in the block: its face, «фоновое дело» for a tool's call and an app's task, «работа в
-/// папке» for an agent in a work folder.
+/// What a work is called in the block: its face, «фоновое дело» for a tool's call, an app's task and a command on the
+/// screen, «работа в папке» for an agent in a work folder.
 fn face_of(work: &Work, words: &super::pack::WorkWords) -> &'static str {
-    if matches!(work.kind.as_str(), super::works::TOOL | super::works::TASK) {
+    if matches!(work.kind.as_str(), super::works::TOOL | super::works::TASK | super::works::TOUCH) {
         return words.background.face;
     }
     if matches!(work.kind.as_str(), super::works::FOLDER | super::works::SYSTEM) {

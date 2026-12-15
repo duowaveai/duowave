@@ -6,6 +6,8 @@ const en: Translation<typeof ru> = {
     listenTitle: 'Listen',
     needsTitle: 'What it needs',
     licenseTitle: 'Licence',
+    authorTitle: 'Author',
+    authorPage: 'Author’s page',
     kindCharacter: 'character',
     kindPlugin: 'in DuoWave',
     kindApp: 'on the computer',

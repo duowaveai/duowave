@@ -58,6 +58,7 @@ import {
 } from '../voice/pill-model';
 import { useStripSpeaker } from '../voice/strip-speaker';
 import { keyLabel, talkKey } from '../voice/talk-key';
+import { readTouch, touchReady, touchShown, useTouch } from '../voice/touch';
 import '../ui/voice-strip.css';
 
 /** Полоса для хаба: её детали — без поля (фокуса нет) и без картинок; остальное хаб заменит кнопкой «в пульте». */
@@ -122,6 +123,8 @@ interface Voice {
     language?: string;
     /** Таймеры компьютера: звенящие первыми. */
     timers?: TimerView[];
+    /** Сессия части (`touch`): каждая фраза — команда экрану (docs/plans/touch-voice.md). */
+    session?: string;
 }
 
 /** Только что прозвучавший ответ: его дочитывают. */
@@ -247,6 +250,7 @@ export function VoiceStripPage() {
                 problem: message.problem,
                 language: message.language,
                 timers: message.timers,
+                session: message.session,
             });
             failed(message.problem);
         });
@@ -277,7 +281,8 @@ export function VoiceStripPage() {
             (voice.state === 'speaking' && was !== 'speaking') ||
             voice.state === 'listening' ||
             (voice.state === 'window' && !!voice.heard) ||
-            voice.state === 'quiet';
+            // A session listens on after each quiet: folded, it stays folded until it ends or you speak.
+            (voice.state === 'quiet' && !voice.session);
         if (unfolds) {
             setFolded(false);
             foldedSpeech.current = false;
@@ -347,6 +352,15 @@ export function VoiceStripPage() {
         ringing: !!ringingTimer,
     });
 
+    // «Экран» of the ready island: «Управление экраном» as the gateway says now, read again each time the island opens.
+    // On a Mac where it is not set up yet, the button opens its settings page.
+    useTouch();
+    const touchOn = touchReady();
+    const touchHas = touchShown();
+    useEffect(() => {
+        if (shown.kind === 'ready') void readTouch();
+    }, [shown.kind]);
+
     // Итог работы — из последнего сообщения агента, а не строка для голоса.
     const resultCard = shown.kind === 'result' ? results.find((card) => card.id === shown.id) : undefined;
     useEffect(() => {
@@ -383,6 +397,23 @@ export function VoiceStripPage() {
         setReadyUntil(0);
         setNow(at);
         void api.voicePress().catch(() => setPressedUntil(0));
+    };
+    // «Экран» (docs/plans/touch-voice.md): the session of «Управление экраном» — every phrase a command for the screen
+    // until «хватит», a minute of quiet or the island's «Хватит».
+    const screen = () => {
+        const at = Date.now();
+        talkFromIsland.current = true;
+        setPressedUntil(at + PRESSED_FOR_MS);
+        setReadyUntil(0);
+        setNow(at);
+        void api.touchListen().catch(() => setPressedUntil(0));
+    };
+    const enough = () => void api.touchListenStop().catch(() => undefined);
+    // Not set up yet (off, the model, a permission): «Настройки» → «Управление экраном» in DuoWave's window.
+    const screenSettings = () => {
+        setReadyUntil(0);
+        setTappedUntil(0);
+        void api.voicePanel({ place: 'settings:touch' }).catch(() => undefined);
     };
     // «Открыть DuoWave»: the island folds at once, DuoWave's window shows the talk; before, it stayed open over the
     // window for the 8 seconds of «готов слушать».
@@ -431,6 +462,7 @@ export function VoiceStripPage() {
             fromIsland: talkFromIsland.current,
             open: openDuoWave,
             window: windowOf(voice.request),
+            enough,
         });
     } else if (shown.kind === 'ringing' && ringingTimer) {
         view = {
@@ -457,17 +489,14 @@ export function VoiceStripPage() {
     } else if (shown.kind === 'problem' && problem) {
         view = problemView(problem.code, () => setProblem(null));
     } else if (shown.kind === 'ready') {
+        const items: PillButton[] = [{ label: tr.voice.pillTalk, tone: 'lime', act: talk }];
+        if (touchHas) items.push({ label: tr.voice.pillScreen, tone: 'dark', act: touchOn ? screen : screenSettings });
+        items.push({ label: tr.voice.pillOpen, tone: 'dark', act: openDuoWave });
         view = {
             face: 'idle',
             rows: [
                 { t: 'sub', text: tr.voice.pillReady(key) },
-                {
-                    t: 'buttons',
-                    items: [
-                        { label: tr.voice.pillTalk, tone: 'lime', act: talk },
-                        { label: tr.voice.pillOpen, tone: 'dark', act: openDuoWave },
-                    ],
-                },
+                { t: 'buttons', items },
             ],
             keycap: key,
             open: openDuoWave,
@@ -629,7 +658,8 @@ export function VoiceStripPage() {
     dismissRef.current = () => {
         setSaid(null);
         setTappedUntil(0);
-        const goesOn = voice.state === 'recognizing' || voice.state === 'thinking' || voice.state === 'speaking';
+        // A session goes on too: a click beside (or a click of its own command) only folds the island.
+        const goesOn = voice.state === 'recognizing' || voice.state === 'thinking' || voice.state === 'speaking' || !!voice.session;
         if (shown.kind === 'voice' && goesOn) {
             foldedSpeech.current = voice.state === 'speaking';
             setFolded(true);
@@ -720,10 +750,29 @@ function voiceView(
         open: () => void;
         /** Ответ с окном инструмента: «Открыть» рядом со «Стоп». */
         window?: () => void;
+        /** «Хватит» сессии «Управления экраном». */
+        enough: () => void;
     },
 ): PillView {
     const openPanel = ctx.open;
     const words = (text: string): PillRow => ({ t: 'words', text, language: voice.language });
+    // A session of «Управление экраном» (docs/plans/touch-voice.md): its name over the island, and while it listens a
+    // line for the command and its «Хватит».
+    if (voice.session) {
+        const listens = voice.state === 'listening' || (voice.state === 'window' && voice.why === 'session');
+        const view: PillView = listens
+            ? {
+                  face: 'listen',
+                  level: voice.level,
+                  rows: [
+                      voice.heard ? words(voice.heard) : { t: 'sub', text: tr.voice.pillScreenSay },
+                      { t: 'buttons', items: [{ label: tr.voice.pillScreenEnough, tone: 'stop', act: ctx.enough }] },
+                  ],
+                  open: openPanel,
+              }
+            : voiceView({ ...voice, session: undefined }, you, answer, steps, ctx);
+        return { ...view, note: tr.voice.pillScreenNote };
+    }
     switch (voice.state) {
         case 'listening': {
             // Opened from the island's «Говорить», it keeps its rows: a line until your words come, not the bare top.

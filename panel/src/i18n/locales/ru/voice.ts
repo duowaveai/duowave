@@ -125,6 +125,11 @@ export default {
     pillReady: (key: string) => `Нажмите ${key} и говорите.`,
     pillTalk: 'Говорить',
     pillSpeakNow: 'Говорите, я слушаю.',
+    // «Управление экраном» голосом (docs/plans/touch-voice.md): кнопка острова и сессия, где каждая фраза — команда.
+    pillScreen: 'Экран',
+    pillScreenNote: 'управление экраном',
+    pillScreenSay: 'Говорите команду для экрана.',
+    pillScreenEnough: 'Хватит',
     pillLine: 'Поговорить с DuoWave',
     pillMicTitle: 'Нет доступа к микрофону',
     pillMicText: 'macOS не даёт DuoWave слушать. Разрешите один раз, и всё заработает.',

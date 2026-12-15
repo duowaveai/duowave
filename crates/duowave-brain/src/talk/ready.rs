@@ -298,8 +298,12 @@ impl TalkLayer {
         if work.bench_draft().is_some() && self.finish_made(&work).await {
             return;
         }
-        // A work system's work ends as a background one: its summary from the system, «подробнее» for the rest.
-        if matches!(work.kind.as_str(), super::works::TOOL | super::works::TASK | super::works::SYSTEM) {
+        // A work system's work ends as a background one: its summary from the system, «подробнее» for the rest. So
+        // does a command on the screen: «Управление экраном»'s last words.
+        if matches!(
+            work.kind.as_str(),
+            super::works::TOOL | super::works::TASK | super::works::SYSTEM | super::works::TOUCH
+        ) {
             return self.finish_background(work, executor);
         }
         if work.kind == super::works::FOLDER {

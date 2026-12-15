@@ -62,7 +62,7 @@ use crate::talk::{Parts, Why, COMPUTER};
 
 pub use out::{Ended, Out};
 pub use settings::{Settings, THINKING};
-pub use switch::Switch;
+pub use switch::{Calls, OwnParts, Part, Switch};
 
 /// The changes of a work after which its line is said.
 const SAID_ON: &[&str] = &["ready", "unfinished", "failed", "done"];

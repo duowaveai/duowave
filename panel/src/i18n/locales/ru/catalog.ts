@@ -4,6 +4,8 @@ export default {
     listenTitle: 'Послушать',
     needsTitle: 'Что понадобится',
     licenseTitle: 'Лицензия',
+    authorTitle: 'Автор',
+    authorPage: 'Страница автора',
     kindCharacter: 'персонаж',
     kindPlugin: 'в DuoWave',
     kindApp: 'на компьютере',

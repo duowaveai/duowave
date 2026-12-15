@@ -600,6 +600,17 @@ export function CatalogEntrySheet({
                     ))}
                 </WinSection>
             )}
+            {entry.author?.name && (
+                <WinSection title={tr.catalog.authorTitle} group>
+                    <WinRow title={entry.author.name}>
+                        {entry.author.url?.startsWith('https://') && (
+                            <a class="k-link" href={entry.author.url} target="_blank" rel="noopener noreferrer">
+                                {tr.catalog.authorPage}
+                            </a>
+                        )}
+                    </WinRow>
+                </WinSection>
+            )}
             {(entry.license || entry.runtime === 'node' || entry.runtime === 'process') && (
                 <WinSection title={tr.catalog.licenseTitle} group>
                     {entry.license && <WinRow title={entry.license} />}

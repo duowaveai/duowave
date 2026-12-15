@@ -40,6 +40,7 @@ pub mod platform;
 pub mod settings;
 pub mod speech;
 pub mod stations;
+pub mod touch;
 pub mod voice_lab;
 
 /// What the computer's floor says at the program's start, before the configuration is read: that it is in this program

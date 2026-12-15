@@ -30,6 +30,7 @@ const CATALOGS: &[(&str, &[&str])] = &[(
         include_str!("../../../../gateway/locales/en/placement.json"),
         include_str!("../../../../gateway/locales/en/plugins.json"),
         include_str!("../../../../gateway/locales/en/services.json"),
+        include_str!("../../../../gateway/locales/en/touch.json"),
         include_str!("../../../../gateway/locales/en/works.json"),
     ],
 )];

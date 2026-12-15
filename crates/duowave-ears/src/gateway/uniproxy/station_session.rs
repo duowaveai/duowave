@@ -156,6 +156,9 @@ pub struct StationThinking {
     pub door: Arc<dyn crate::door::Thinking>,
     /// Whether it takes the station now: the setting, read per phrase.
     pub takes: Arc<dyn Fn() -> bool + Send + Sync>,
+    /// Whether a phrase calls one of the computer's own parts by its words («На компьютере …», «Управление экраном»,
+    /// docs/plans/touch-voice.md): such a phrase goes through the door whatever the setting and the station's routes.
+    pub calls: Arc<dyn Fn(&str) -> bool + Send + Sync>,
     /// Where the station's request is offered for the brain to go on in: one request per phrase.
     pub offers: Arc<crate::core::requests::RequestOffers>,
 }
@@ -2496,6 +2499,21 @@ impl StationSession {
             let who = input.principal.as_ref().map(|principal| principal.name.clone());
             trip.set_origin(self.origin(inner.activation(r#ref).as_ref(), request).by(who));
         }
+        // «На компьютере …» (docs/plans/touch-voice.md): the computer's own part takes it before Yandex and the
+        // station's routes, and says itself whether this station may command that screen.
+        if let Some(thinking) = self.deps.thinking.clone().filter(|thinking| (thinking.calls)(text)) {
+            self.record(
+                EventDirection::Note,
+                "route",
+                Some(format!("the computer's part: \"{text}\"")),
+                Some(&json!({ "executor": "part", "text": text })),
+                false,
+            );
+            if let Some(trip) = inner.trip(r#ref) {
+                trip.routed(None, "own");
+            }
+            return self.think(inner, r#ref, request, text, &thinking, Answering::Conversation);
+        }
         // Right after connecting a request can come before our session with Yandex is up (live 02.11: «Кто сейчас
         // играет?» 80 ms early got «Этого я пока не умею»): what Yandex would take waits for the opening session.
         if let (false, Some(yandex), false) = (waited, inner.yandex.clone(), input.yandex_available) {
@@ -3600,6 +3618,7 @@ impl StationSession {
                 agent: origin.character.clone(),
                 by: if word { By::Word } else { By::Window },
                 name: origin.name.clone(),
+                part: None,
             },
             place: Place {
                 device: self.device_tag.clone(),

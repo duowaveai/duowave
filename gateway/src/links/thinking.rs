@@ -134,7 +134,8 @@ pub fn ours(
     }))
 }
 
-/// The door for an audio side: the switch in front of ours and the talk layer's stand-in.
-pub fn door(app: &App, talk: Arc<dyn Thinking>) -> Arc<dyn Thinking> {
-    Arc::new(Switch::new(talk, app.thinking.clone(), app.settings.clone()))
+/// The door for an audio side: the switch in front of ours and the talk layer's stand-in, with the computer's own parts
+/// («Управление экраном» hears what its own key opened, and «На компьютере …», docs/plans/touch.md, touch-voice.md).
+pub fn door(app: &App, talk: Arc<dyn Thinking>) -> Arc<Switch> {
+    Arc::new(Switch::with_parts(talk, app.thinking.clone(), app.settings.clone(), app.own_parts.clone()))
 }

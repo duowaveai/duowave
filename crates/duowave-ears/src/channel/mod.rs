@@ -86,6 +86,12 @@ const CHECK_TAIL_MS: u64 = 600;
 const CHECK_SOUND_LEAST_MS: u64 = 500;
 /// How long Thinking may say nothing at all before the channel gives up on the turn (the contract's rule 7).
 const TURN_SILENT: Duration = Duration::from_secs(60);
+/// A part's session (docs/plans/touch-voice.md) listens this long without a word, then ends.
+const SESSION_QUIET: Duration = Duration::from_secs(60);
+/// While a work the session began may act, the quiet does not count, up to this: the work's «готово» counts as a word.
+const SESSION_WORK: Duration = Duration::from_secs(5 * 60);
+/// A session's listening shorter than this is not begun: the quiet is over.
+const SESSION_LEAST: Duration = Duration::from_secs(1);
 /// The microphone gives no sound at all this long: the ear stops listening (27.11, the trial of main: with macOS's
 /// question about the microphone open, no frames came and «Слушаю» stayed on for good).
 const NO_SOUND: Duration = Duration::from_secs(20);
@@ -166,6 +172,10 @@ pub struct View {
     /// shows a ringing one with its «Стоп» (stage 6 of docs/plans/agent-first-decisions.md).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub timers: Vec<TimerView>,
+    /// The part whose session stands (docs/plans/touch-voice.md): `touch` — every thought goes to «Управление экраном»
+    /// and the channel listens again after each. The pill shows it with its «Хватит».
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
 }
 
 impl Default for View {
@@ -182,6 +192,7 @@ impl Default for View {
             problem: None,
             language: None,
             timers: Vec::new(),
+            session: None,
         }
     }
 }
@@ -381,9 +392,11 @@ pub struct Checked {
 enum Command {
     /// The gateway stops: the microphone and the sound end, and the channel with them.
     Shutdown,
-    /// «Сказать» or the key; `held` — the key is down now and its release ends the thought.
+    /// «Сказать» or the key; `held` — the key is down now and its release ends the thought. `part`: a part's own key
+    /// (`touch`), the phrase is said to it.
     Press {
         held: bool,
+        part: Option<&'static str>,
     },
     Release {
         held_ms: u64,
@@ -395,6 +408,8 @@ enum Command {
     Timers(Vec<TimerView>),
     /// A timer came due: its line, said after a ring (`Ringer::rang`).
     Rang(String),
+    /// A part's session begins (Some) or ends (None): docs/plans/touch-voice.md.
+    Session(Option<&'static str>),
 }
 
 /// The channel's handle: what the routes, the app's key and the word ask it.
@@ -473,6 +488,9 @@ impl VoiceChannel {
             ring_lines: VecDeque::new(),
             struck: false,
             ring_saying: None,
+            part: None,
+            session: None,
+            quiet_next: false,
             deps,
         };
         tokio::spawn(actor.run(receiver));
@@ -480,15 +498,33 @@ impl VoiceChannel {
     }
 
     pub fn press(&self) {
-        let _ = self.commands.send(Command::Press { held: false });
+        let _ = self.commands.send(Command::Press { held: false, part: None });
     }
 
     /// The key went down: as `press`, and while it is held no pause ends the thought — its release does.
     pub fn press_held(&self) {
-        let _ = self.commands.send(Command::Press { held: true });
+        let _ = self.commands.send(Command::Press { held: true, part: None });
+    }
+
+    /// A part's own key went down (docs/plans/touch.md: ⌃⌥ Space, «Управление экраном»): as `press_held`, and the
+    /// thought is said to that part (`To::part`).
+    pub fn press_held_for(&self, part: &'static str) {
+        let _ = self.commands.send(Command::Press { held: true, part: Some(part) });
     }
 
     /// The gateway stops: the microphone closes, the sound stops, the channel ends.
+    /// A part's session begins (docs/plans/touch-voice.md, the button of «Управление экраном»): the microphone opens,
+    /// every thought goes to the part, and the channel listens again after each, until a minute of quiet, «хватит» or
+    /// `end_session`.
+    pub fn session(&self, part: &'static str) {
+        let _ = self.commands.send(Command::Session(Some(part)));
+    }
+
+    /// The session ends; what it began goes on.
+    pub fn end_session(&self) {
+        let _ = self.commands.send(Command::Session(None));
+    }
+
     pub fn shutdown(&self) {
         let _ = self.commands.send(Command::Shutdown);
     }
@@ -647,6 +683,11 @@ struct Ear {
     heard_any: bool,
     /// The question's trip in the journal: from the press, or from the first speech in a window.
     trip: Option<Arc<RequestHandle>>,
+    /// The part the thought is said to: its own key was pressed (`Command::Press`), or a part's session stands.
+    part: Option<&'static str>,
+    /// Opened by a part's session: it waits as long as the session's quiet, its trip begins with the speech, and a
+    /// notice or a ring takes its place while nobody speaks.
+    session: bool,
 }
 
 /// A piece recognized.
@@ -698,6 +739,8 @@ struct Check {
 
 struct Actor {
     deps: Deps,
+    /// The part the press being taken is for (`Command::Press`): the thought it opens takes it.
+    part: Option<&'static str>,
     mouth: Mouth,
     told: mpsc::UnboundedReceiver<Spoken>,
     notices: Notices,
@@ -737,6 +780,40 @@ struct Actor {
     struck: bool,
     /// The line of a timer the mouth says now, by its id.
     ring_saying: Option<(u64, String)>,
+    /// A part's session that stands (`Command::Session`).
+    session: Option<Session>,
+    /// The next listening makes no sound: the session listens on after a silence.
+    quiet_next: bool,
+}
+
+/// A part's session (docs/plans/touch-voice.md): each thought heard in it goes to the part, and after each answer, the
+/// work's «готово» or a silence the channel listens again — until the quiet, a closing word, another key or a call.
+struct Session {
+    part: &'static str,
+    /// Since when nothing was said or told in it.
+    quiet_from: Instant,
+    /// A turn of it began a work: the quiet waits for the work's «готово», up to `SESSION_WORK`.
+    work_from: Option<Instant>,
+    /// «Хватит», «стоп» said in it: the part stops what it does, and then the session ends.
+    closing: bool,
+}
+
+impl Session {
+    fn new(part: &'static str) -> Session {
+        Session { part, quiet_from: Instant::now(), work_from: None, closing: false }
+    }
+
+    /// How long it listens now; None — its quiet is over.
+    fn left(&self) -> Option<Duration> {
+        if self.work_from.is_some_and(|from| from.elapsed() < SESSION_WORK) {
+            return Some(SESSION_QUIET);
+        }
+        SESSION_QUIET.checked_sub(self.quiet_from.elapsed()).filter(|left| *left >= SESSION_LEAST)
+    }
+
+    fn heard(&mut self) {
+        self.quiet_from = Instant::now();
+    }
 }
 
 /// The next of an optional receiver, or never.
@@ -867,6 +944,7 @@ impl Actor {
     /// The view and the live channel's `voice` (the level only while listening).
     fn show(&mut self, level: Option<f32>) {
         let why = self.ear.as_ref().and_then(|ear| match ear.opened {
+            Opened::Window if ear.session => Some("session"),
             Opened::Window => Some(match (ear.over.is_some(), ear.after) {
                 (true, _) => "barge",
                 (_, Some(After::Work)) => "work",
@@ -891,6 +969,7 @@ impl Actor {
         let problem = self.problem.take().map(|problem| problem.as_str().to_string());
         let language = self.deps.hear.language();
         let timers = self.timers.clone();
+        let session = self.session.as_ref().map(|session| session.part.to_string());
         self.view.send_modify(|view| {
             view.state = state;
             view.why = why.map(str::to_string);
@@ -902,6 +981,7 @@ impl Actor {
             view.problem = problem.clone();
             view.language = language.clone();
             view.timers = timers.clone();
+            view.session = session.clone();
             if state != State::Quiet && state != State::Speaking {
                 view.note = None;
             }
@@ -919,6 +999,7 @@ impl Actor {
             problem,
             language,
             timers: timers.iter().filter_map(|timer| serde_json::to_value(timer).ok()).collect(),
+            session,
         });
     }
 
@@ -990,24 +1071,41 @@ impl Actor {
     fn listen(&mut self, opened: Opened, after: Option<After>, answer_to: Option<String>, over: Option<String>) {
         if let Some((refused, problem)) = self.cannot_listen() {
             self.problem = Some(problem);
+            // Without the microphone a part's session cannot go on.
+            self.session = None;
             self.say_own(refused);
             return;
         }
         // A new try: what went wrong before is not shown any more.
         self.problem = None;
         let window = opened == Opened::Window;
-        // After an app's word no tone: the plain capture has no echo cancelling, the tone would be heard as speech.
-        let tone = if opened == Opened::Word { None } else { self.talk_sound(tones::listen) }.unwrap_or_default();
+        // A part's session (docs/plans/touch-voice.md): what is said goes to the part — not an answer to a question,
+        // which goes home, nor what an app's word opened, which goes to its own.
+        let session = self.session.as_ref().filter(|_| answer_to.is_none() && opened != Opened::Word);
+        let session_part = session.map(|session| session.part);
+        let session_wait = session.filter(|_| over.is_none()).map(|session| session.left().unwrap_or(SESSION_LEAST));
+        // After an app's word no tone: the plain capture has no echo cancelling, the tone would be heard as speech. A
+        // session listening on after a silence makes none either.
+        let quiet = std::mem::take(&mut self.quiet_next);
+        let tone =
+            if opened == Opened::Word || quiet { None } else { self.talk_sound(tones::listen) }.unwrap_or_default();
         let tone_ms = tone.ms().min(tones::QUIET_MS);
         if !tone.samples.is_empty() {
             mouth::sound(&self.deps.port, tone);
         }
-        let goes_on = if window { None } else { self.parked.take().map(|parked| parked.text) };
+        // A thought left hanging goes on with the next press, or with the session's next listening.
+        let goes_on =
+            if window && session_wait.is_none() { None } else { self.parked.take().map(|parked| parked.text) };
         let (pieces, heard) = recognizer(self.deps.hear.clone());
-        // A press, a word: a question begins now. A window: only once someone speaks in it.
-        let trip = if window { None } else { self.trip_begins() };
+        // A press, a word: a question begins now. A window, a session: only once someone speaks in it.
+        let trip = if window || session_wait.is_some() { None } else { self.trip_begins() };
+        let wait_ms = match session_wait {
+            Some(wait) => wait.as_millis() as u64,
+            None if window => WINDOW_MS,
+            None => endpoint::START_WAIT_MS,
+        };
         self.ear = Some(Ear {
-            endpoint: Endpoint::new(tone_ms, if window { WINDOW_MS } else { endpoint::START_WAIT_MS }),
+            endpoint: Endpoint::new(tone_ms, wait_ms),
             opened,
             after,
             answer_to,
@@ -1023,8 +1121,14 @@ impl Actor {
             sound_at: Instant::now(),
             heard_any: false,
             trip,
+            part: match opened {
+                Opened::Button => self.part.take().or(session_part),
+                Opened::Window => session_part,
+                _ => None,
+            },
+            session: session_wait.is_some(),
         });
-        self.window_until = window.then(|| Instant::now() + Duration::from_millis(WINDOW_MS));
+        self.window_until = window.then(|| Instant::now() + Duration::from_millis(wait_ms));
         self.set(if window { State::Window } else { State::Listening });
     }
 
@@ -1159,6 +1263,8 @@ impl Actor {
         let said = ear.texts.join(" ");
         let said = strip_word(&said, ear.word.as_ref());
         if ending == Ending::Nobody || said.trim().is_empty() {
+            // A session's silence: it listens on without a sound, or ends (`session_listens`).
+            self.quiet_next = ear.session;
             self.trip_ends(ear.trip.as_ref(), RequestStatus::Silent);
             if let (true, Some(question)) = (window, ear.answer_to.clone()) {
                 self.deps.thinking.tell(News::new(Told::NoAnswer { question }));
@@ -1180,8 +1286,11 @@ impl Actor {
             Some(before) => format!("{before} {said}"),
             None => said.clone(),
         };
-        // Left hanging after «и…» or «подожди»: it waits for the next press.
-        if ending == Ending::Silence && matches!(ear.endpoint.end(), End::Hanging | End::Wait) && !window {
+        // Left hanging after «и…» or «подожди»: it waits for the next press (or the session's next listening).
+        if ending == Ending::Silence
+            && matches!(ear.endpoint.end(), End::Hanging | End::Wait)
+            && (!window || ear.session)
+        {
             // The thought waits for the next press, which begins a trip of its own with the whole of it.
             self.trip_heard(ear.trip.as_ref(), &text);
             self.trip_ends(ear.trip.as_ref(), RequestStatus::Silent);
@@ -1200,6 +1309,13 @@ impl Actor {
             self.set(State::Quiet);
             return self.tell_next();
         }
+        // A part's session: its quiet counts from this; «хватит» said to the part ends it once the part answered.
+        if let Some(session) = self.session.as_mut() {
+            session.heard();
+            if ear.part == Some(session.part) && sense::home().window(&text, None) == Window::Close {
+                session.closing = true;
+            }
+        }
         if let Some(tone) = self.talk_sound(tones::heard) {
             mouth::sound(&self.deps.port, tone);
         }
@@ -1212,14 +1328,16 @@ impl Actor {
         let turn = format!("t-{}-{id}", now_ms());
         let person = self.person.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone();
         let (to, opened) = match &ear.word {
-            Some(woken) => {
-                (To { agent: woken.agent.clone(), by: By::Word, name: Some(woken.word.clone()) }, Opened::Word)
-            }
+            Some(woken) => (
+                To { agent: woken.agent.clone(), by: By::Word, name: Some(woken.word.clone()), part: None },
+                Opened::Word,
+            ),
             None => (
                 To {
                     agent: None,
                     by: if ear.opened == Opened::Window { By::Window } else { By::Button },
                     name: Some(APP.to_string()),
+                    part: ear.part.map(str::to_string),
                 },
                 ear.opened,
             ),
@@ -1483,6 +1601,14 @@ impl Actor {
                 mouth::sound(&self.deps.port, tone);
             }
         }
+        // A part's session: its quiet counts from the answer, and a work the turn began keeps it listening until the
+        // work's word comes (`Session::left`).
+        if let Some(session) = self.session.as_mut() {
+            session.heard();
+            if turn.work {
+                session.work_from = Some(Instant::now());
+            }
+        }
         match outcome {
             Outcome::Asked => self.listen(Opened::Window, Some(After::Ask), turn.asked, None),
             Outcome::Answered if turn.work => self.listen(Opened::Window, Some(After::Work), None, None),
@@ -1517,9 +1643,18 @@ impl Actor {
 
     fn command(&mut self, command: Command) {
         match command {
-            Command::Press { held } => self.key_press(held),
+            Command::Press { held, part } => {
+                // Another key than the session's: the talk as usual from now on.
+                if self.session.as_ref().is_some_and(|session| Some(session.part) != part) {
+                    self.end_session();
+                }
+                self.part = part;
+                self.key_press(held);
+                self.part = None;
+            }
             Command::Release { held_ms } => self.key_release(held_ms),
             Command::Stop => {
+                self.session = None;
                 self.mouth.ask(Say::Stop);
                 self.stop_turn(StopWhy::Word);
                 self.drop_ear();
@@ -1541,7 +1676,94 @@ impl Actor {
                 self.struck = false;
                 self.ring_at = Some(Instant::now());
             }
+            Command::Session(Some(part)) => self.start_session(part),
+            Command::Session(None) => self.end_session(),
             Command::Shutdown => {}
+        }
+    }
+
+    // ── a part's session (docs/plans/touch-voice.md) ──────────────────────────────────────────────────────────────
+
+    /// The session begins: what goes on stops as for a press, and the microphone opens for the part.
+    fn start_session(&mut self, part: &'static str) {
+        if let Some((refused, problem)) = self.cannot_listen() {
+            self.problem = Some(problem);
+            self.say_own(refused);
+            return;
+        }
+        tracing::info!(target: "talk", "the computer's session for «{part}» begins, in state {}", self.state.as_str());
+        match self.state {
+            // A thought heard now is the session's first, unless it answers a question or an app's word opened it.
+            State::Listening | State::Recognizing => {
+                self.session = Some(Session::new(part));
+                if let Some(ear) = self.ear.as_mut().filter(|ear| ear.answer_to.is_none() && ear.word.is_none()) {
+                    ear.part = Some(part);
+                }
+                return self.show(None);
+            }
+            State::Speaking | State::Thinking => {
+                self.mouth.ask(Say::Stop);
+                self.stop_turn(StopWhy::Word);
+                self.barge = None;
+                if let Some((notice, _)) = self.telling.take() {
+                    self.told_notice(notice, false);
+                }
+            }
+            State::Window => {
+                self.drop_ear();
+                self.window_until = None;
+            }
+            State::Quiet => {}
+        }
+        self.session = Some(Session::new(part));
+        // Something is still said (a notice, a ring's line): the session listens once it is over (`tell_next`).
+        if self.ear.is_none() && self.telling.is_none() && self.ring_saying.is_none() && self.check.is_none() {
+            self.listen(Opened::Button, None, None, None);
+        } else {
+            self.show(None);
+        }
+    }
+
+    /// The session ends; what was already said to the part goes on. Its ear nobody speaks into closes.
+    fn end_session(&mut self) {
+        let Some(session) = self.session.take() else { return };
+        tracing::info!(target: "talk", "the computer's session for «{}» is over", session.part);
+        if self.session_ear_quiet() {
+            self.drop_ear();
+            self.window_until = None;
+            self.set(State::Quiet);
+            return self.tell_next();
+        }
+        self.show(None);
+    }
+
+    /// The session's ear is open and nobody speaks into it.
+    fn session_ear_quiet(&self) -> bool {
+        self.ear.as_ref().is_some_and(|ear| ear.session && !ear.endpoint.spoke() && ear.ending.is_none())
+    }
+
+    /// Nothing goes on and nothing waits: the session listens again, or ends — its quiet is over, «хватит» was said
+    /// in it, or the microphone is in a call.
+    fn session_listens(&mut self) {
+        let Some(session) = self.session.as_ref() else { return };
+        let left = if session.closing { None } else { session.left() };
+        if left.is_none() || self.deps.port.mic_busy() {
+            let (part, closing) = (session.part, session.closing);
+            self.session = None;
+            tracing::info!(target: "talk", "the computer's session for «{part}» is over: {}",
+                if closing { "a closing word" } else { "quiet" });
+            return self.show(None);
+        }
+        self.listen(Opened::Window, None, None, None);
+    }
+
+    /// Something is to be said (a notice, a ring): the session's ear nobody speaks into gives way, and the session
+    /// listens again once it is said.
+    fn session_yields(&mut self) {
+        if self.session_ear_quiet() {
+            self.drop_ear();
+            self.window_until = None;
+            self.set(State::Quiet);
         }
     }
 
@@ -1687,6 +1909,7 @@ impl Actor {
                 }
                 self.waiting.retain(|(waits, _)| waits.notice != notice.notice);
                 self.waiting.push_back((notice, Instant::now()));
+                self.session_yields();
                 self.tell_next();
             }
             Unasked::Withdraw { notice } => self.waiting.retain(|(waits, _)| waits.notice != notice),
@@ -1700,7 +1923,7 @@ impl Actor {
         if !self.free() || self.rings() {
             return;
         }
-        let Some((notice, since)) = self.waiting.pop_front() else { return };
+        let Some((notice, since)) = self.waiting.pop_front() else { return self.session_listens() };
         if notice.until.is_some_and(|until| until < now_ms()) {
             self.delivered(&notice, Delivery::Dropped);
             return self.tell_next();
@@ -1727,6 +1950,11 @@ impl Actor {
 
     fn told_notice(&mut self, notice: Notice, full: bool) {
         self.delivered(&notice, if full { Delivery::Said } else { Delivery::Cut });
+        // A part's session: a notice told counts as a word, and the work it waited for has said its own.
+        if let Some(session) = self.session.as_mut() {
+            session.heard();
+            session.work_from = None;
+        }
         match (full, notice.question.clone()) {
             (true, Some(question)) => self.listen(Opened::Window, Some(After::Notice), Some(question), None),
             _ => {
@@ -1790,6 +2018,7 @@ impl Actor {
             return;
         }
         let now = Instant::now();
+        self.session_yields();
         if !self.free() {
             self.ring_at = Some(now + RING_EVERY);
             return;
@@ -1879,8 +2108,10 @@ impl Actor {
             goes_on: None,
             sound_at: Instant::now(),
             heard_any: true,
-            // Said over the answer: a question of its own.
+            // Said over the answer: a question of its own — a part's, while its session stands.
             trip: self.trip_begins(),
+            part: self.session.as_ref().map(|session| session.part),
+            session: false,
         };
         let _ = ear.endpoint.take_rest();
         self.ear = Some(ear);
@@ -1951,6 +2182,7 @@ impl Actor {
         }) {
             tracing::warn!(target: "talk", "the computer's microphone gave no sound for {NO_SOUND:?}: it stops listening");
             self.problem = Some(Problem::Silent);
+            self.session = None;
             self.end_thought(Ending::Nobody);
         }
         if self.parked.as_ref().is_some_and(|parked| parked.until <= Instant::now()) {

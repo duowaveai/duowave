@@ -104,6 +104,7 @@ export default {
         'timer.stopped': 'Таймер остановлен',
         'timer.cancelled': 'Таймер отменён',
         'timer.missed': 'Таймер пропущен',
+        'touch.step': 'Управление экраном: шаг',
     } as Record<string, string>,
     // A work's state in words (`WorkState` in crates/duowave-brain/src/talk/works.rs): its end and `work.state`'s `to`;
     // the panel check holds a word for every state.

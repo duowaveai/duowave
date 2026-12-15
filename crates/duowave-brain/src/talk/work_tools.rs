@@ -525,7 +525,10 @@ impl TalkLayer {
             }
             "status"
                 if work.going()
-                    && matches!(work.kind.as_str(), super::works::TOOL | super::works::TASK | super::works::SYSTEM) =>
+                    && matches!(
+                        work.kind.as_str(),
+                        super::works::TOOL | super::works::TASK | super::works::SYSTEM | super::works::TOUCH
+                    ) =>
             {
                 let words = &pack::of(self.lang(device)).work.background;
                 let since = say.duration(now_ms().saturating_sub(work.started_at));

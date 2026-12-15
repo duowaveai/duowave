@@ -239,6 +239,13 @@ kinds! {
         showed it; none for a computer that names its people itself).";
     DEVICE_REMOVED = "device.removed", Hidden => "A device that dials the hub was removed and its link key taken back \
         (2.7). how=said with who=person-… (the admin), else seen with who=duowave, data: device (its entry), why.";
+    TOUCH_STEP = "touch.step", Shown => "«Управление экраном» (touch) acted on this Mac's screen \
+        (docs/plans/touch.md): one step of a command — Dexter-1's actions, the typing, an app opened. how=seen, \
+        who=duowave, work, text: the step's words for the person, data: app (the bundle id in front), effect (none, \
+        send, pay, publish, delete), actions (how many), failed, ms.";
+    TOUCH_SERVER = "touch.server", Hidden => "The model server of «Управление экраном» (touch) on this Mac started, \
+        fell or went to sleep. how=seen, who=duowave, data: phase (running, failed, asleep), ms (how long the start \
+        took), why (a fall's last line), paused (three falls in five minutes: it waits for «Повторить»).";
     LOG_DROPPED = "log.dropped", Hidden => "The writer's queue was full and dropped events (step events first). \
         how=seen, who=duowave, data: count.";
 }

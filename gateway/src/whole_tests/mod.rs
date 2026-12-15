@@ -41,6 +41,8 @@ mod talk_ready;
 mod talk_ready_gateway;
 mod talk_rules_gateway;
 mod thinking;
+#[cfg(feature = "pc")]
+mod touch_routes;
 mod workshop;
 mod workshop_agent;
 mod workshop_routes;

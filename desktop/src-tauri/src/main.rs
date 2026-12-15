@@ -28,6 +28,8 @@ mod player;
 mod screen;
 // The strip over the windows while a talk goes on («К8»).
 mod strip;
+// «Управление экраном»: «Запись экрана», the strip while a work acts, its own key (docs/plans/touch.md).
+mod touch;
 mod updates;
 
 use std::path::PathBuf;
@@ -191,6 +193,10 @@ fn main() {
             // Call notes: the gateway records and writes the meeting down, the app gives the microphone and what the
             // computer plays.
             duowave::computer::meetings::port::set_port(meetings::AppMeetings::new());
+            // «Управление экраном» on a Mac: the gateway acts on the screen with Dexter-1, the app gives «Запись
+            // экрана», the strip while a work acts and the key.
+            #[cfg(target_os = "macos")]
+            duowave::computer::touch::port::set_port(touch::AppTouch::new(handle.clone()));
             // The key «Сказать» from any program, and the strip over the windows while a talk goes on.
             hotkey::follow(&handle);
             strip::follow(&handle);

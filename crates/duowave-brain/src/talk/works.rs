@@ -63,6 +63,11 @@ pub const FOLDERS_AT_ONCE: usize = 1;
 /// A work a work system leads by its own rules (docs/plans/work-systems.md): Claude Code run by hand, bb, T3 Code.
 /// It counts against none of our limits (decision 16): the system keeps its own.
 pub const SYSTEM: &str = "system";
+/// A command on this Mac's screen (docs/plans/touch.md): «Управление экраном» moves the one mouse there is, so one at a
+/// time; the next waits in the queue. No day's limit: every step is allowed or asked by «Что можно на экране».
+pub const TOUCH: &str = "touch";
+/// Works on the screen at once: one mouse.
+pub const TOUCHES_AT_ONCE: usize = 1;
 
 /// Which works count together against the limits: the things made (apps), the background tools, the apps' tasks, the
 /// works in folders — those have their own count, and their new ones by voice count with the apps' for the day.
@@ -72,6 +77,7 @@ fn pool(kind: &str) -> u8 {
         TASK => 2,
         FOLDER => 3,
         SYSTEM => 4,
+        TOUCH => 5,
         _ => 0,
     }
 }
@@ -1005,6 +1011,8 @@ impl Works {
             2 | 4 => return Ok(()),
             1 if list.iter().filter(|work| work.going()).count() >= TOOLS_AT_ONCE => return Err(Refused::Busy),
             1 => return Ok(()),
+            5 if list.iter().filter(|work| work.going()).count() >= TOUCHES_AT_ONCE => return Err(Refused::Busy),
+            5 => return Ok(()),
             _ => {}
         }
         // The things made have the Workshop's places (talk/builds.rs); works in folders one at a time.

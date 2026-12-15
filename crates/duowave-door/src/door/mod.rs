@@ -98,6 +98,10 @@ pub struct To {
     /// The word or the button as people know it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// A part of the home the phrase is said to by its own key, past the agents: `touch` — «Управление экраном», the
+    /// screen of this computer (docs/plans/touch.md). None: the phrase goes as any other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub part: Option<String>,
 }
 
 /// How the audio side knows whom a phrase is said to.

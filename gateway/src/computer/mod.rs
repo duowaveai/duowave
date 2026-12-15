@@ -10,7 +10,7 @@ use tokio::net::TcpListener;
 
 pub use duowave_pc::{
     calls, capabilities, characters, dictation, helpers, home, home_server, mcp, meetings, models, own_agent,
-    permissions, placement, platform, settings, speech, stations, voice_lab, works,
+    permissions, placement, platform, settings, speech, stations, touch, voice_lab, works,
 };
 
 use crate::access::AccessService;
@@ -126,6 +126,9 @@ pub struct Computer {
     pub dictation: Arc<dictation::DictationService>,
     /// Call notes, «Встречи» (docs/plans/hearing-core-and-apps.md, stage 3): the app gives its ears through the port.
     pub meetings: Arc<meetings::MeetingsService>,
+    /// «Управление экраном» (docs/plans/touch.md): Dexter-1 acts on this Mac's screen; the app gives «Запись экрана»,
+    /// the pill and the key through its port.
+    pub touch: Arc<touch::TouchService>,
 }
 
 /// What each step of `App::build` takes of the gateway's base.
@@ -159,6 +162,7 @@ pub struct Building {
     own_agent: Option<Arc<own_agent::OwnAgent>>,
     dictation: Option<Arc<dictation::DictationService>>,
     meetings: Option<Arc<meetings::MeetingsService>>,
+    touch: Option<Arc<touch::TouchService>>,
 }
 
 /// A step's part that an earlier step made.
@@ -277,6 +281,9 @@ impl Building {
             meetings::MeetingsService::new(base.settings.clone(), base.db.clone(), config.data_dir.clone(), vad);
         meetings.set_hearings(dictation::hearing::Hearings { local: local_asr.clone(), ..Default::default() });
         self.meetings = Some(meetings);
+        // «Управление экраном»: its model and environments in DATA_DIR/touch, on the person's request only.
+        let data_dir = config.data_dir.clone().unwrap_or_else(|| std::path::PathBuf::from("data"));
+        self.touch = Some(touch::TouchService::new(&data_dir, base.settings.clone(), Some(base.db.clone())));
         self.local_asr = local_asr;
         self.managed_tts = managed_tts;
         self.builtin = Some(builtin);
@@ -686,6 +693,7 @@ impl Building {
             own_agent: self.own_agent.expect(MADE),
             dictation: self.dictation.expect(MADE),
             meetings: self.meetings.expect(MADE),
+            touch: self.touch.expect(MADE),
         }
     }
 }
@@ -762,6 +770,7 @@ impl Computer {
         self.own_agent.start();
         self.dictation.start();
         self.meetings.start();
+        self.touch.start();
         Ok(())
     }
 
@@ -792,6 +801,8 @@ impl Computer {
         }
         self.dictation.shutdown();
         self.meetings.shutdown();
+        // A work on the screen stops, and Dexter's server ends with the gateway.
+        self.touch.shutdown().await;
         if let Some(local) = &self.local_asr {
             local.shutdown().await;
         }
@@ -863,6 +874,10 @@ pub fn attach(app: &Arc<App>) {
     pc.placement.set_centre(Arc::new(move || {
         weak.upgrade().and_then(|app| home::devices::link_centre(&app.pc.home, &Provides::provide(&app)))
     }));
+    // The computer's own parts behind every door of Thinking: the computer's and the stations' (src/app.rs).
+    for (name, part) in thinking_parts(app) {
+        app.own_parts.add(name, part);
+    }
     // The computer's own ear and voice, when the app gave its audio port (part К).
     voice::attach(app);
     // Dictation hears in the cloud only when the person chose it (docs/plans/dictation.md, principle 2).
@@ -876,6 +891,8 @@ pub fn attach(app: &Arc<App>) {
         cloud: Some(app.cloud_speech.clone()),
     });
     pc.meetings.set_writer(meetings::notes::BrainNotes::new(app.dialog.clone()));
+    // «Управление экраном»'s works join the talk; its planner thinks through «Мышление».
+    pc.touch.join(&app.talk, &app.dialog);
     app.search.add(meetings::search::MeetingsSource::new(&pc.meetings));
     // A watch rule that stops a work stops it as «стоп» does (works/watch).
     if let Some(works) = &pc.works {
@@ -963,6 +980,17 @@ pub fn routes(routes: Router<Arc<App>>) -> Router<Arc<App>> {
         .merge(own_agent::routes::routes())
         .merge(dictation::routes::routes())
         .merge(meetings::routes::routes())
+        .merge(touch::routes::routes())
+}
+
+/// The computer's own parts behind the door of Thinking (thinking/switch.rs): «Управление экраном» hears the phrases
+/// said by its own key (docs/plans/touch.md), and, while it is on, those that begin with «На компьютере …»
+/// (docs/plans/touch-voice.md).
+fn thinking_parts(app: &App) -> Vec<(&'static str, crate::thinking::Part)> {
+    let touch = app.pc.touch.clone();
+    let thinking = Arc::new(crate::talk::touch::TouchThinking::new(touch.clone(), &app.talk));
+    let called = Arc::new(move |text: &str| touch.settings().on && crate::talk::touch::called(text).is_some());
+    vec![(crate::talk::touch::PART, crate::thinking::Part { thinking, called: Some(called) })]
 }
 
 /// Outermost: the link's door for a proxy on this computer (a plain upgrade to /home/v1/link) — the proxy passes the
@@ -1056,6 +1084,7 @@ provides! {
     own_agent: Arc<own_agent::OwnAgent>,
     dictation: Arc<dictation::DictationService>,
     meetings: Arc<meetings::MeetingsService>,
+    touch: Arc<touch::TouchService>,
     voice_lab: Arc<voice_lab::VoiceLabService>,
     builtin: Arc<helpers::builtin::BuiltinHelper>,
     models: Arc<models::ModelsService>,

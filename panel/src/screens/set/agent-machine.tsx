@@ -215,6 +215,57 @@ export function useAgentRights(on: boolean): [OwnAgentRights | null, (next: OwnA
 type RightKey = 'sites' | 'commands' | 'purchases' | 'homeNetwork';
 
 /**
+ * One right with «Разрешать · Спрашивать · Никогда»: the agent's «Что ему можно» and «Что можно на экране» (screens/
+ * touch.tsx). `only`: the choices offered (sending is «Спрашивать» or «Никогда»); `after`: a control beside them.
+ */
+export function RightRow({
+    icon,
+    title,
+    sub,
+    value,
+    disabled,
+    only,
+    after,
+    onChange,
+}: {
+    icon?: ComponentChildren;
+    title: string;
+    sub?: ComponentChildren;
+    value: AgentRight;
+    disabled?: boolean;
+    only?: AgentRight[];
+    after?: ComponentChildren;
+    onChange: (next: AgentRight) => void;
+}) {
+    const t = tr.setAgent;
+    const choices: Array<{ id: AgentRight; label: string }> = [
+        { id: 'allow', label: t.allow },
+        { id: 'ask', label: t.ask },
+        { id: 'never', label: t.never },
+    ];
+    return (
+        <div class="k-row is-top k-set-agent-right">
+            {icon && <Tile>{icon}</Tile>}
+            <span class="k-row-main">
+                <span class="k-row-t">{title}</span>
+                {sub && <span class="k-row-s">{sub}</span>}
+            </span>
+            <span class="k-row-end">
+                <Segments<AgentRight>
+                    role="group"
+                    size="sm"
+                    label={t.rightLabel(title)}
+                    value={value}
+                    onChange={(next) => !disabled && next !== value && onChange(next)}
+                    items={choices.filter((choice) => !only || only.includes(choice.id)).map((choice) => ({ ...choice, disabled }))}
+                />
+                {after}
+            </span>
+        </div>
+    );
+}
+
+/**
  * «Что ему можно» as a choice: each right with «Разрешать · Спрашивать · Никогда» (and `extra` rows, the folders, under
  * them), then the sites it asked to open and the sites allowed by hand.
  */
@@ -249,11 +300,6 @@ export function RightsSection({
         { key: 'purchases', title: t.rightPurchases, sub: t.rightPurchasesSub },
         { key: 'homeNetwork', title: t.rightHome },
     ];
-    const choices = (): Array<{ id: AgentRight; label: string }> => [
-        { id: 'allow', label: t.allow },
-        { id: 'ask', label: t.ask },
-        { id: 'never', label: t.never },
-    ];
     const asked = rights.asked.filter((host) => !rights.hosts.includes(host));
     return (
         <>
@@ -263,23 +309,15 @@ export function RightsSection({
                 const fixed = row.key === 'commands' && !!rights.commandsFixed;
                 const sub = fixed ? t.rightCommandsFixed : row.sub;
                 return (
-                    <div key={row.key} class="k-row is-top k-set-agent-right">
-                        <Tile>{icons[row.key]}</Tile>
-                        <span class="k-row-main">
-                            <span class="k-row-t">{row.title}</span>
-                            {sub && <span class="k-row-s">{sub}</span>}
-                        </span>
-                        <span class="k-row-end">
-                            <Segments<AgentRight>
-                                role="group"
-                                size="sm"
-                                label={t.rightLabel(row.title)}
-                                value={rights[row.key]}
-                                onChange={(value) => mayChange && !fixed && !busy && value !== rights[row.key] && change(row.key, { [row.key]: value })}
-                                items={choices().map((choice) => ({ ...choice, disabled: !mayChange || fixed || busy !== null }))}
-                            />
-                        </span>
-                    </div>
+                    <RightRow
+                        key={row.key}
+                        icon={icons[row.key]}
+                        title={row.title}
+                        sub={sub}
+                        value={rights[row.key]}
+                        disabled={!mayChange || fixed || busy !== null}
+                        onChange={(value) => change(row.key, { [row.key]: value })}
+                    />
                 );
             })}
             {extra}

@@ -1181,7 +1181,7 @@ fn heard(turn: &str, text: &str, opened: duowave::door::Opened, over: Option<&st
         lang: None,
         alts: Vec::new(),
         who: Who::default(),
-        to: To { agent: None, by: By::Button, name: Some("app".into()) },
+        to: To { agent: None, by: By::Button, name: Some("app".into()), part: None },
         place: Place { device: "computer".into(), room: None, kind: Kind::Computer, screen: true, speaker: true },
         hands: Vec::new(),
         opened,

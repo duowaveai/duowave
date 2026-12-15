@@ -45,7 +45,7 @@ pub fn phrase(turn: &str, text: &str, opened: Opened, context: Context) -> Phras
         lang: None,
         alts: Vec::new(),
         who: Who::default(),
-        to: To { agent: None, by: By::Button, name: Some("app".into()) },
+        to: To { agent: None, by: By::Button, name: Some("app".into()), part: None },
         place: Place { device: "computer".into(), room: None, kind: Kind::Computer, screen: true, speaker: true },
         hands: Vec::new(),
         opened,
@@ -398,7 +398,7 @@ fn calling(app: &Arc<App>) -> (Arc<crate::thinking::OurThinking>, Arc<crate::dia
 /// A phrase of the kitchen's station, by its word.
 fn kitchen(turn: &str, text: &str) -> Phrase {
     Phrase {
-        to: To { agent: None, by: By::Word, name: Some("Алиса".into()) },
+        to: To { agent: None, by: By::Word, name: Some("Алиса".into()), part: None },
         place: Place {
             device: "kitchen".into(),
             room: Some("kitchen".into()),
@@ -885,7 +885,7 @@ async fn a_word_s_agent_answers_its_talk_and_its_window_then_the_home_s_characte
         characters: Some(characters),
     }));
     let mut to_otto = phrase("t-1", "Отто, поставь таймер на чай", Opened::Word, Context::default());
-    to_otto.to = To { agent: Some("butler:otto".into()), by: By::Word, name: Some("Отто".into()) };
+    to_otto.to = To { agent: Some("butler:otto".into()), by: By::Word, name: Some("Отто".into()), part: None };
     let first = talk(&*ours, to_otto).await;
     assert!(first.iter().all(|event| event.speaker.as_deref() == Some("butler:otto")), "{first:?}");
     let What::Begun { request, .. } = &first[0].what else { panic!("begun first") };

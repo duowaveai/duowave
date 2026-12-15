@@ -92,6 +92,9 @@ pub mod threads;
 /// The thought's numbers and the words of the language pack are «Чутьё»'s (crates/duowave-sense, since 27.11.2026).
 pub use crate::sense::{thought, words};
 pub mod tools;
+/// «Управление экраном»'s door: a phrase said by its own key becomes a work on this computer's screen
+/// (docs/plans/touch.md).
+pub mod touch;
 pub mod window;
 pub mod work_tools;
 pub mod works;
@@ -156,6 +159,7 @@ crate::route_needs!(
     OnStation,
     Arc<crate::ear::mode::ModeService>,
     Arc<crate::thinking::OurThinking>,
+    Arc<crate::thinking::OwnParts>,
 );
 
 /// A request's start → its handle in the journal, answered by our side.

@@ -164,7 +164,8 @@ async fn a_phrase_said_to_a_second_agent_goes_to_its_thinking_and_the_rest_to_ou
     let switch = Switch::new(talk, ours.clone(), settings());
     switch.add_agent("agent:hermes", hermes.clone());
     let mut to_hermes = phrase("t-1", Kind::Computer, true);
-    to_hermes.to = To { agent: Some("agent:hermes".into()), by: door::By::Word, name: Some("Гермес".into()) };
+    to_hermes.to =
+        To { agent: Some("agent:hermes".into()), by: door::By::Word, name: Some("Гермес".into()), part: None };
     assert_eq!(said(switch.phrase(to_hermes)).await, ["hermes"]);
     assert_eq!(said(switch.phrase(phrase("t-2", Kind::Computer, true))).await, ["ours"]);
     switch.remove_agent("agent:hermes");
@@ -218,7 +219,8 @@ async fn a_foreign_agent_answers_in_its_voice_and_its_notices_carry_its_as() {
     let foreign = Arc::new(super::foreign::Foreign { id: "agent:hermes".into(), agent: hermes.clone() });
     switch.add_agent("agent:hermes", foreign);
     let mut to_hermes = phrase("t-1", Kind::Computer, true);
-    to_hermes.to = To { agent: Some("agent:hermes".into()), by: door::By::Word, name: Some("Гермес".into()) };
+    to_hermes.to =
+        To { agent: Some("agent:hermes".into()), by: door::By::Word, name: Some("Гермес".into()), part: None };
     let events: Vec<_> = switch.phrase(to_hermes).collect().await;
     assert!(events.iter().all(|event| event.speaker.as_deref() == Some("agent:hermes")), "{events:?}");
     assert!(matches!(&events[0].what, What::Say { text } if text == "Гермес: привет"));
@@ -245,4 +247,37 @@ async fn a_new_phrase_on_the_device_stops_the_turn_going_on_there() {
     let _next: Vec<_> = switch.phrase(phrase("t-2", Kind::Computer, true)).collect().await;
     let stops: Vec<_> = slow.news().into_iter().filter(|news| matches!(news.what, Told::Stop { .. })).collect();
     assert_eq!(stops.len(), 1, "the slow agent's turn is stopped by the new phrase on its device");
+}
+
+/// «На компьютере …» (docs/plans/touch-voice.md): the computer's own part takes a phrase its words call, from every
+/// switch that shares the parts; its own key always; the rest goes on as before. While the part says no to its words
+/// (off), the phrase is ours.
+#[tokio::test]
+async fn a_phrase_that_calls_a_part_by_its_words_goes_to_it_from_every_switch_sharing_the_parts() {
+    let (talk, ours) = (Arc::new(Script::saying("talk")), Arc::new(Script::saying("ours")));
+    let screen = Arc::new(Script::saying("screen"));
+    let parts = Arc::new(super::OwnParts::default());
+    let computer = Switch::with_parts(talk.clone(), ours.clone(), settings(), parts.clone());
+    let station = Switch::with_parts(talk, ours, settings(), parts.clone());
+    let on = Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let called = {
+        let on = on.clone();
+        Arc::new(move |text: &str| on.load(std::sync::atomic::Ordering::SeqCst) && text.starts_with("на компьютере"))
+    };
+    parts.add("touch", super::Part { thinking: screen.clone(), called: Some(called) });
+    let mut said_to = phrase("t-1", Kind::Computer, true);
+    said_to.text = "на компьютере открой почту".into();
+    assert_eq!(said(computer.phrase(said_to)).await, ["screen"]);
+    let mut from_station = phrase("t-2", Kind::Station, true);
+    from_station.text = "на компьютере открой почту".into();
+    assert_eq!(said(station.phrase(from_station)).await, ["screen"], "the part added once is heard from both");
+    assert_eq!(said(computer.phrase(phrase("t-3", Kind::Computer, true))).await, ["ours"]);
+    let mut by_key = phrase("t-4", Kind::Computer, true);
+    by_key.to.part = Some("touch".into());
+    assert_eq!(said(computer.phrase(by_key)).await, ["screen"], "its own key, whatever the words");
+    on.store(false, std::sync::atomic::Ordering::SeqCst);
+    let mut off = phrase("t-5", Kind::Computer, true);
+    off.text = "на компьютере открой почту".into();
+    assert_eq!(said(computer.phrase(off)).await, ["ours"], "off, its words are ours");
+    assert_eq!(screen.phrases().len(), 3);
 }
