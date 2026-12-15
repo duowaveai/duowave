@@ -3,6 +3,11 @@
 What a gateway user can see, release by release. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [SemVer](https://semver.org/).
 
+## 0.35.2 — 16.12.2026
+
+- **The Linux AppImage starts again.** Its first window no longer stops the app with «Unable to spawn …
+  WebKitNetworkProcess».
+
 ## 0.35.1 — 16.12.2026
 
 - **Screen control speaks every language of DuoWave.** «На компьютере …» and its answers come in all 14 languages.

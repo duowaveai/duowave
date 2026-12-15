@@ -1,6 +1,9 @@
 // The desktop app: the gateway (the Rust engine, in this process), its panel in a window, a tray icon to run it all.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// The working folder inside an AppImage: links that keep WebKit's way to its helper programs (Linux).
+#[cfg(any(target_os = "linux", all(unix, test)))]
+mod appimage;
 // The computer's own ear and voice on a Mac (docs/plans/audio-interface-3.md, «К3»).
 #[cfg(target_os = "macos")]
 mod audio_port;
@@ -140,13 +143,14 @@ fn main() {
             let paths = resolve_paths(&handle, data)?;
             // The engine finds what ships beside it (clone-server/, the voice lab's code) in its working folder, as
             // the Node gateway did in its bundle — and never a working copy's, whose .env is someone's keys.
-            if let Ok(resources) = handle.path().resource_dir() {
-                let _ = std::env::set_current_dir(resources);
-            }
+            let working = enter_working_folder(&handle);
             std::fs::create_dir_all(&paths.data)?;
             let first_env = envfile::ensure(&paths.data.join(".env"))?;
             let keep_awake = awake::load_setting(&paths.data);
             let gateway = Arc::new(Gateway::new(paths, keep_awake));
+            if let Err(error) = working {
+                gateway.note(&format!("the working folder stayed where it was: {error}"));
+            }
             if first_env {
                 gateway.note("wrote the first .env (PORT=7780)");
             }
@@ -303,6 +307,26 @@ fn data_dir(identifier: &str) -> Option<PathBuf> {
         Some(dir) => std::path::absolute(PathBuf::from(dir)).ok(),
         None => dirs::data_dir().map(|dir| dir.join(identifier)),
     }
+}
+
+/// Into the engine's working folder: the app's resources, or inside an AppImage a folder of links to them and to the
+/// image's own lib/ and share/, where WebKit finds its helper programs (appimage.rs). Err: why the folder stayed as
+/// the system gave it — inside an AppImage the image's usr/, where the window still opens.
+fn enter_working_folder(handle: &AppHandle) -> Result<(), String> {
+    let resources = handle.path().resource_dir().map_err(|error| error.to_string())?;
+    #[cfg(target_os = "linux")]
+    if let Some(usr) = appimage::usr(&resources) {
+        // Never the resources themselves there: WebKit could not start its helpers, and the first window stopped the
+        // app.
+        let folder = handle
+            .path()
+            .app_cache_dir()
+            .map_err(|error| error.to_string())?
+            .join(appimage::FOLDER);
+        appimage::links(&usr, &resources, &folder).map_err(|error| format!("{}: {error}", folder.display()))?;
+        return std::env::set_current_dir(&folder).map_err(|error| format!("{}: {error}", folder.display()));
+    }
+    std::env::set_current_dir(&resources).map_err(|error| format!("{}: {error}", resources.display()))
 }
 
 fn resolve_paths(app: &AppHandle, data: Option<PathBuf>) -> tauri::Result<Paths> {
