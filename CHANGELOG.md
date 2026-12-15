@@ -7,7 +7,8 @@ What a gateway user can see, release by release. The format follows
 
 - **Screen control speaks every language of DuoWave.** «На компьютере …» and its answers come in all 14 languages.
 - **The Mac app is signed with a Developer ID and notarized.** It opens without macOS's warning, and its
-  permissions (microphone, Accessibility, screen recording) stay across updates instead of being asked again.
+  permissions (microphone, Accessibility, screen recording) stay across updates instead of being asked again. This
+  first signed version asks for them once more; the old DuoWave line in Accessibility can be removed.
 
 ## 0.35.0 — 16.12.2026
 
